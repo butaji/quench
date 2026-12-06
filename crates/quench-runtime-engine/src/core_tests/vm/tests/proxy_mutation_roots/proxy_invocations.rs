@@ -66,7 +66,7 @@ fn check_proxy_invocation_roots(
     let arg = ranked_object(&mut vm, program, 47.0);
     let handles = [proxy, receiver, arg].map(|value| vm.heap.weak_handle(value).unwrap());
     let roots = vm.heap.root_count_for_test();
-    let calls = vm.active_call_roots.len();
+    let calls = vm.active.call_roots.len();
     let result = if construct {
         vm.proxy_construct(program, proxy, proxy, &[arg])
     } else {
@@ -78,7 +78,7 @@ fn check_proxy_invocation_roots(
         "construct={construct} {phase}"
     );
     assert_eq!(vm.heap.root_count_for_test(), roots);
-    assert_eq!(vm.active_call_roots.len(), calls);
+    assert_eq!(vm.active.call_roots.len(), calls);
     let result_handle = invocation_outcome(
         &mut vm,
         program,

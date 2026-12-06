@@ -60,7 +60,7 @@ fn import_activation_target(
     callee: Value,
     argc: u16,
 ) -> Option<ScriptCallTarget> {
-    if constructing_in_lane(vm, callee) || vm.with_scope_entered {
+    if constructing_in_lane(vm, callee) || vm.scope.with_entered {
         return None;
     }
     let target = match vm.cross_call_entry(callee) {

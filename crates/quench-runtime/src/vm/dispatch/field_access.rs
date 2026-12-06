@@ -67,7 +67,7 @@ impl Vm {
                 Ok(self.read(frame, operand.payload() as Register))
             }
             Some(crate::bytecode::OperandKind::Constant) => {
-                debug_assert_eq!(self.frames[frame].program, self.active_program);
+                debug_assert_eq!(self.frames[frame].program, self.active.program);
                 self.active_constant(operand.payload() as usize)
                     .ok_or_else(|| {
                         JsError::validation("constant operand is outside program".into())

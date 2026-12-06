@@ -87,9 +87,9 @@ impl Vm {
         let has_instance_symbol = self.well_known_symbols[WellKnownSymbol::HasInstance];
         let has_instance = self.native_value(Native::FunctionPrototypeHasInstance);
         self.set_builtin_function_name(has_instance, "[Symbol.hasInstance]")?;
-        self.set_symbol_property(self.function_proto, has_instance_symbol, has_instance)?;
+        self.set_symbol_property(self.proto.function, has_instance_symbol, has_instance)?;
         self.set_property_attributes(
-            self.function_proto,
+            self.proto.function,
             property_key::PropertyKey::symbol(has_instance_symbol),
             PropertyAttributes {
                 writable: false,
@@ -116,7 +116,7 @@ impl Vm {
             )?;
         }
         self.install_array_species()?;
-        self.install_array_unscopables(self.array_proto)?;
+        self.install_array_unscopables(self.proto.array)?;
         self.install_abstract_module_source(program)?;
         self.global(program, "Symbol", symbol)?;
         self.install_family_symbols(program)?;

@@ -126,8 +126,8 @@ impl Vm {
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        let declined = self.declined_fast.take() == Some(Native::ArrayIndexOf);
-        let recorded = self.declined_resume.take();
+        let declined = self.call.declined_fast.take() == Some(Native::ArrayIndexOf);
+        let recorded = self.call.declined_resume.take();
         let resume = if declined {
             recorded
         } else {

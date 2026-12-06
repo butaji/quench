@@ -12,6 +12,11 @@ mod prototype_chains;
 mod reentry_fallbacks;
 mod spread_sources;
 
+/// Every entry the method-cache sites recorded.
+fn method_cache_entries(vm: &Vm) -> impl Iterator<Item = &MethodCache> {
+    vm.method.caches.iter().flatten()
+}
+
 fn field_cache_entries(vm: &Vm, program: &ResidualProgram, atom: Atom) -> Vec<FieldCache> {
     let mut sites = Vec::new();
     for function in &program.functions {
@@ -44,13 +49,13 @@ fn field_cache_entries(vm: &Vm, program: &ResidualProgram, atom: Atom) -> Vec<Fi
         .into_iter()
         .flat_map(|site| {
             let index = vm.field_cache_index(site);
-            let primary = (index < vm.field_caches.len())
-                .then(|| vm.field_caches.get(index))
+            let primary = (index < vm.field.caches.len())
+                .then(|| vm.field.caches.get(index))
                 .filter(|entry| entry.receiver != NO_FIELD_RECEIVER);
-            let table = (index < vm.megamorphic_field_indices.len())
-                .then(|| vm.megamorphic_field_indices.get(index))
+            let table = (index < vm.field.megamorphic_indices.len())
+                .then(|| vm.field.megamorphic_indices.get(index))
                 .filter(|index| *index != NO_MEGAMORPHIC_FIELD)
-                .and_then(|index| vm.megamorphic_fields.get(index as usize));
+                .and_then(|index| vm.field.megamorphic.get(index as usize));
             let entries = table.into_iter().flat_map(|table| {
                 table.overflow.as_ref().map_or_else(
                     || table.entries[..usize::from(table.len)].to_vec(),

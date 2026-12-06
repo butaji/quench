@@ -100,7 +100,7 @@ impl Vm {
             },
             crate::WasmBinding::Element(_) => Value::UNDEFINED,
             crate::WasmBinding::Tag(index) => linked.tags[index].unwrap_or_else(|| {
-                let object = Box::new(Self::empty_object(self.wasm_js.tag));
+                let object = Box::new(Self::empty_object(self.module.wasm_js.tag));
                 self.heap.alloc(Cell::WasmTag {
                     object,
                     declarations: module.signatures.declarations.clone(),

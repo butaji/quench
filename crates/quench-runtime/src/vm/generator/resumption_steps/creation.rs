@@ -13,7 +13,7 @@ impl Vm {
         context: CallContext,
     ) -> Result<Value, JsError> {
         self.profile
-            .function(self.active_program.raw(), id as usize);
+            .function(self.active.program.raw(), id as usize);
         let function = &p.function(id as usize);
         let mut frame =
             self.generator_activation_frame(p, id, parent, this, args, context, function)?;
@@ -55,7 +55,7 @@ impl Vm {
         }
         self.initialize_frame_invocation(p, &mut frame, function, context, args);
         frame.function = id;
-        frame.program = self.active_program;
+        frame.program = self.active.program;
         frame.pc = 0;
         frame.pc_is_resume = true;
         frame.binding_site_pc = None;
@@ -125,7 +125,7 @@ impl Vm {
         }
         if function.rest {
             frame.locals[fixed] = self.heap.alloc_array(crate::heap::ArrayObject::new(
-                Self::empty_object(self.array_proto),
+                Self::empty_object(self.proto.array),
                 args.get(fixed..).unwrap_or_default().to_vec(),
             ));
         }
@@ -143,7 +143,7 @@ impl Vm {
     ) -> Result<(), JsError> {
         let mapped = function.arguments_are_mapped();
         let arguments = self.heap.alloc_array(crate::heap::ArrayObject::new(
-            Self::empty_object(self.object_proto),
+            Self::empty_object(self.proto.object),
             args.to_vec(),
         ));
         frame.locals[usize::from(slot)] = arguments;
@@ -238,9 +238,9 @@ impl Vm {
                 }
             })
             .unwrap_or(if is_async {
-                self.async_generator_proto
+                self.proto.async_generator
             } else {
-                self.generator_proto
+                self.proto.generator
             })
     }
 }

@@ -59,14 +59,14 @@ impl Vm {
             .map(|index| args.get(index).copied().unwrap_or(Value::UNDEFINED));
         // The heap does not move values: the call roots keep the arguments, and the key once
         // converted, across the conversions' guest code.
-        let start = self.active_call_roots.len();
-        self.active_call_roots.extend([target, key, descriptor]);
+        let start = self.active.call_roots.len();
+        self.active.call_roots.extend([target, key, descriptor]);
         let outcome = (|| {
             if !self.is_object_like(target) {
                 return Err(self.type_error(p, "defineProperty target is not an object".into()));
             }
             let key = self.to_property_key(p, key)?;
-            self.active_call_roots.push(key);
+            self.active.call_roots.push(key);
             let record = self.to_property_descriptor(p, descriptor)?;
             match kind {
                 PropertyDefinitionKind::Reflect => {
@@ -79,7 +79,7 @@ impl Vm {
                 }
             }
         })();
-        self.active_call_roots.truncate(start);
+        self.active.call_roots.truncate(start);
         outcome
     }
 
@@ -125,8 +125,8 @@ impl Vm {
         }
         // The heap does not move values, so the call roots keep each of them, unchanged,
         // across whatever guest code a deferred namespace or a lazy member runs.
-        let start = self.active_call_roots.len();
-        self.active_call_roots.extend(
+        let start = self.active.call_roots.len();
+        self.active.call_roots.extend(
             [target, key]
                 .into_iter()
                 .chain(record.value)
@@ -134,7 +134,7 @@ impl Vm {
                 .chain(record.setter),
         );
         let outcome = self.define_ordinary_own_property(p, target, key, record);
-        self.active_call_roots.truncate(start);
+        self.active.call_roots.truncate(start);
         outcome
     }
 
@@ -213,7 +213,7 @@ impl Vm {
         descriptor: PropertyDescriptorRecord,
     ) -> Result<Option<bool>, JsError> {
         if self.heap.array(object).is_some()
-            && atom == self.length_atom
+            && atom == self.atom.length
             && !self
                 .object_data(object)
                 .is_some_and(Object::is_arguments_object)

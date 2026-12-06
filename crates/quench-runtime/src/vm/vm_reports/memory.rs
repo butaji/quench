@@ -164,7 +164,7 @@ impl Vm {
         let frame_bytes: usize = self
             .frames
             .iter()
-            .chain(&self.frame_pool)
+            .chain(&self.reuse.frames)
             .map(|frame| {
                 frame.locals.capacity() * size_of::<Value>()
                     + frame.registers.capacity() * size_of::<Value>()
@@ -176,44 +176,46 @@ impl Vm {
             self.shapes.capacity(),
             self.shape_table_bytes(),
             self.shape_lookup_payload_bytes(),
-            self.transitions.len(),
-            self.transitions.bytes(),
+            self.shape.transitions.len(),
+            self.shape.transitions.bytes(),
         );
     }
 
     /// The third piece: field caches and the field-add cache.
     fn write_field_memory(&self) {
         let megamorphic_field_entries: usize =
-            self.megamorphic_fields.iter().map(FieldCacheSet::len).sum();
+            self.field.megamorphic.iter().map(FieldCacheSet::len).sum();
         let max_megamorphic_field_entries = self
-            .megamorphic_fields
+            .field
+            .megamorphic
             .iter()
             .map(FieldCacheSet::len)
             .max()
             .unwrap_or(0);
         let active_field_caches = self
-            .field_caches
+            .field
+            .caches
             .iter()
             .filter(|cache| cache.receiver != NO_FIELD_RECEIVER)
             .count();
         let (field_add_cache_entries, field_add_cache_depth_counts, field_add_set_occupancy) =
             self.field_add_census();
-        let field_add_cache_bytes = self.field_add_indices.capacity_bytes()
+        let field_add_cache_bytes = self.field.add_indices.capacity_bytes()
             + self.field_add_set_bytes()
-            + self.field_add_chains.bytes();
+            + self.field.add_chains.bytes();
         eprint!(
             "\"field_cache_bytes\":{},\"field_cache_sites\":{},\"field_cache_site_capacity\":{},\"active_field_caches\":{active_field_caches},\"megamorphic_field_sites\":{},\"megamorphic_field_entries\":{megamorphic_field_entries},\"max_megamorphic_field_entries\":{max_megamorphic_field_entries},\"field_cache_data_bytes\":{},\"megamorphic_field_index_bytes\":{},\"field_add_index_bytes\":{},\"field_add_set_bytes\":{},\"field_add_sets\":{},\"field_add_cache_entries\":{field_add_cache_entries},\"field_add_cache_depth_counts\":{field_add_cache_depth_counts:?},\"field_add_set_occupancy\":{field_add_set_occupancy:?},",
-            self.field_caches.capacity_bytes()
-                + self.megamorphic_field_indices.capacity_bytes()
+            self.field.caches.capacity_bytes()
+                + self.field.megamorphic_indices.capacity_bytes()
                 + field_add_cache_bytes,
-            self.field_caches.len(),
-            self.field_caches.capacity(),
-            self.megamorphic_fields.len(),
-            self.field_caches.capacity_bytes(),
-            self.megamorphic_field_indices.capacity_bytes(),
-            self.field_add_indices.capacity_bytes(),
+            self.field.caches.len(),
+            self.field.caches.capacity(),
+            self.field.megamorphic.len(),
+            self.field.caches.capacity_bytes(),
+            self.field.megamorphic_indices.capacity_bytes(),
+            self.field.add_indices.capacity_bytes(),
             self.field_add_set_bytes(),
-            self.field_add_sets.len(),
+            self.field.add_sets.len(),
         );
     }
 
@@ -221,8 +223,8 @@ impl Vm {
     fn write_method_memory(&self) {
         eprintln!(
             "\"method_cache_bytes\":{},\"megamorphic_method_sites\":{}}}",
-            self.method_caches.capacity_bytes(),
-            self.megamorphic_methods.len(),
+            self.method.caches.capacity_bytes(),
+            self.method.megamorphic.len(),
         );
     }
 
@@ -236,14 +238,14 @@ impl Vm {
     ) {
         let mut entries = 0usize;
         let mut depth_counts = [0usize; FIELD_ADD_CACHE_MAX_PROTO_DEPTH + 1];
-        for set in &self.field_add_sets {
+        for set in &self.field.add_sets {
             for cache in set.entries() {
                 entries += 1;
                 depth_counts[usize::from(cache.prototype_depth)] += 1;
             }
         }
         let mut occupancy = [0usize; FIELD_ADD_CACHE_WAYS + 1];
-        for set in &self.field_add_sets {
+        for set in &self.field.add_sets {
             occupancy[usize::from(set.len)] += 1;
         }
         (entries, depth_counts, occupancy)
@@ -251,7 +253,7 @@ impl Vm {
 
     /// The bytes of the field-add set table.
     fn field_add_set_bytes(&self) -> usize {
-        self.field_add_sets.capacity() * size_of::<FieldAddCacheSet>()
+        self.field.add_sets.capacity() * size_of::<FieldAddCacheSet>()
     }
 
     /// The bytes of the shape table.
@@ -273,23 +275,23 @@ impl Vm {
         SideTableBytes {
             shape_table: self.shape_table_bytes(),
             shape_lookup: self.shape_lookup_payload_bytes(),
-            transition_table: self.transitions.bytes(),
+            transition_table: self.shape.transitions.bytes(),
             descriptor_table: self.descriptors.capacity()
                 * size_of::<((Value, property_key::PropertyKey), PropertyAttributes)>(),
-            cache_table: self.field_caches.capacity_bytes()
-                + self.megamorphic_field_indices.capacity_bytes()
-                + self.field_add_indices.capacity_bytes()
+            cache_table: self.field.caches.capacity_bytes()
+                + self.field.megamorphic_indices.capacity_bytes()
+                + self.field.add_indices.capacity_bytes()
                 + self.field_add_set_bytes()
-                + self.method_caches.capacity_bytes(),
+                + self.method.caches.capacity_bytes(),
             atom_table: self.atoms.capacity() * (size_of::<Atom>() + 1)
-                + self.atom_sequence.appended_record_bytes()
-                + (0..self.atom_sequence.appended_len())
-                    .map(|offset| self.atom_sequence.appended(offset).capacity())
+                + self.atom.sequence.appended_record_bytes()
+                + (0..self.atom.sequence.appended_len())
+                    .map(|offset| self.atom.sequence.appended(offset).capacity())
                     .sum::<usize>(),
             frame: self
                 .frames
                 .iter()
-                .chain(&self.frame_pool)
+                .chain(&self.reuse.frames)
                 .map(|frame| {
                     frame.locals.capacity() * size_of::<Value>()
                         + frame.registers.capacity() * size_of::<Value>()

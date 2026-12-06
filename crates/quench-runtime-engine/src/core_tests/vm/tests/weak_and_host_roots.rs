@@ -54,17 +54,20 @@ fn closure_identity_cache_prunes_collected_cells_and_keeps_rooted_cells() {
     assert!(!vm.heap.is_live(dead));
     assert!(vm.heap.is_live(kept));
     assert!(
-        !vm.function_values
+        !vm.call
+            .function_values
             .contains_key(&(super::super::program_store::ProgramId::MAIN, 0))
     );
     assert!(
-        vm.function_values
+        vm.call
+            .function_values
             .contains_key(&(super::super::program_store::ProgramId::MAIN, 1))
     );
     assert!(vm.release_root(root));
     vm.collect_now(&program);
     assert!(
-        !vm.function_values
+        !vm.call
+            .function_values
             .contains_key(&(super::super::program_store::ProgramId::MAIN, 1))
     );
 }
@@ -78,7 +81,7 @@ fn closure_identity_cache_rejects_reused_function_slots() {
     let key = (super::super::program_store::ProgramId::MAIN, 1);
     let allocation_bound = vm.heap.stats().2 + 1;
     vm.collect_now(&program);
-    assert!(!vm.function_values.contains_key(&key));
+    assert!(!vm.call.function_values.contains_key(&key));
     let mut reused = false;
     for _ in 0..allocation_bound {
         let replacement = vm.heap.alloc_function(
@@ -101,7 +104,7 @@ fn closure_identity_cache_rejects_reused_function_slots() {
             .is_none()
     );
     vm.prune_function_values(true);
-    assert!(!vm.function_values.contains_key(&key));
+    assert!(!vm.call.function_values.contains_key(&key));
 }
 
 #[test]

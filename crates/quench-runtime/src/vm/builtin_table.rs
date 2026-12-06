@@ -146,7 +146,7 @@ impl Vm {
             let native_typed_array = self.native_value(Native::TypedArray);
             self.install_typed_array_species(
                 native_typed_array,
-                self.typed_array_proto,
+                self.proto.typed_array,
                 self.realm.globals,
             )?;
             self.install_array_buffer_species()?;
@@ -155,12 +155,12 @@ impl Vm {
             let native_reg_exp = self.native_value(Native::RegExp);
             self.install_regexp_symbol_properties(
                 native_reg_exp,
-                self.regexp_proto,
+                self.proto.regexp,
                 self.realm.globals,
             )?;
         }
         if self.builtins.shadow_realm.is_some() {
-            self.install_shadow_realm_tag(self.shadow_realm_proto)?;
+            self.install_shadow_realm_tag(self.proto.shadow_realm)?;
         }
         if self.builtins.date.is_some() {
             self.install_date_to_primitive(program)?;
@@ -174,11 +174,11 @@ impl Vm {
         let native_set = self.native_value(Native::Set);
         self.install_collection_symbols(
             native_map,
-            self.map_proto,
+            self.proto.map,
             native_set,
-            self.set_proto,
-            self.weak_map_proto,
-            self.weak_set_proto,
+            self.proto.set,
+            self.proto.weak_map,
+            self.proto.weak_set,
         )
     }
 }

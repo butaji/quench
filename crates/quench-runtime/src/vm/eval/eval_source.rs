@@ -156,7 +156,7 @@ impl Vm {
     /// made the caller: its sites may meet more than one home, so the names it sees are shared
     /// (`PrivateClasses::share`).
     fn eval_private_names(&mut self, p: &ResidualProgram) -> Vec<(String, String)> {
-        let private_names = if self.direct_eval {
+        let private_names = if self.eval.direct {
             self.direct_eval_private_names(p)
                 .map_or_else(Vec::new, |(_, names)| names)
         } else {
@@ -185,7 +185,7 @@ impl Vm {
         } else {
             Vec::new()
         };
-        let key = match text.filter(|_| self.direct_eval) {
+        let key = match text.filter(|_| self.eval.direct) {
             Some(source) => Some(DirectEvalKey {
                 source: source.clone(),
                 strict,
@@ -219,7 +219,7 @@ impl Vm {
     /// global lexical declarations (when it may declare globals) and the bindings a `var`
     /// would conflict with. Indirect eval has none.
     pub(super) fn annex_b_forbidden_names(&self, caller_has_global_variables: bool) -> Vec<String> {
-        if !self.direct_eval {
+        if !self.eval.direct {
             return Vec::new();
         }
         (0..crate::compile::AtomPrefix::len(self) as Atom)

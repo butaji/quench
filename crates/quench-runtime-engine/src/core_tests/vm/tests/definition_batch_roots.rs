@@ -66,7 +66,7 @@ fn assert_batch_definition_roots_release(compile: Compile, phase: &str) {
         vm.own_property(vm.realm.globals, atom).unwrap()
     });
     let roots = vm.heap.root_count_for_test();
-    let calls = vm.active_call_roots.len();
+    let calls = vm.active.call_roots.len();
     let result = vm.object_define_properties(&program, &values[..2]);
     // End this direct host job before checking temporary-root cleanup.
     vm.clear_kept_objects();
@@ -79,7 +79,7 @@ fn assert_batch_definition_roots_release(compile: Compile, phase: &str) {
         _ => assert_eq!(result.unwrap_err().thrown_value(), Some(values[2])),
     }
     assert_eq!(vm.heap.root_count_for_test(), roots, "{phase}");
-    assert_eq!(vm.active_call_roots.len(), calls, "{phase}");
+    assert_eq!(vm.active.call_roots.len(), calls, "{phase}");
     let weak = vm.intern_atom("weak");
     let weak = vm.own_property(vm.realm.globals, weak).unwrap();
     let weak = match vm.heap.get(weak) {
@@ -108,7 +108,7 @@ fn definition_record_stack_exhaustion_preserves_root_scopes() {
     let record =
         super::super::object_descriptors::PropertyDescriptorRecord::data(Value::number(42.0));
     let roots = vm.heap.root_count_for_test();
-    let calls = vm.active_call_roots.len();
+    let calls = vm.active.call_roots.len();
     let mut guards = Vec::new();
     while let Ok(guard) = quench_stack::StackGuard::enter() {
         guards.push(guard);
@@ -122,7 +122,7 @@ fn definition_record_stack_exhaustion_preserves_root_scopes() {
             .contains(quench_stack::STACK_EXHAUSTED_MESSAGE)
     );
     assert_eq!(vm.heap.root_count_for_test(), roots);
-    assert_eq!(vm.active_call_roots.len(), calls);
+    assert_eq!(vm.active.call_roots.len(), calls);
     assert!(
         vm.define_own_property_record(&program, target, key, record)
             .unwrap()
@@ -186,7 +186,7 @@ fn assert_definition_record_roots_release(compile: Compile, phase: &str) {
     let record = vm.to_property_descriptor(&program, values[2]).unwrap();
     let weak = vm.heap.weak_handle(record.value.unwrap()).unwrap();
     let roots = vm.heap.root_count_for_test();
-    let calls = vm.active_call_roots.len();
+    let calls = vm.active.call_roots.len();
     let result = vm.define_own_property_record(&program, values[0], values[1], record);
     if phase.ends_with("-throw") || phase == "proxy-invariant" {
         let error = result.unwrap_err();
@@ -203,7 +203,7 @@ fn assert_definition_record_roots_release(compile: Compile, phase: &str) {
         assert_eq!(result.unwrap(), phase.ends_with("-ok"), "{phase}");
     }
     assert_eq!(vm.heap.root_count_for_test(), roots);
-    assert_eq!(vm.active_call_roots.len(), calls);
+    assert_eq!(vm.active.call_roots.len(), calls);
     vm.collect_now(&program);
     assert_eq!(
         vm.heap.weak_value(weak).is_some(),
@@ -276,7 +276,7 @@ fn assert_reflect_definition_roots_release(compile: Compile, phase: &str) {
         vm.own_property(vm.realm.globals, atom).unwrap()
     });
     let roots = vm.heap.root_count_for_test();
-    let calls = vm.active_call_roots.len();
+    let calls = vm.active.call_roots.len();
     let result = vm.reflect_define_property(&program, &args);
     let succeeds = matches!(
         phase,
@@ -302,7 +302,7 @@ fn assert_reflect_definition_roots_release(compile: Compile, phase: &str) {
         assert_eq!(result.unwrap(), Vm::integrity_bool(phase != "proxy-false"));
     }
     assert_eq!(vm.heap.root_count_for_test(), roots);
-    assert_eq!(vm.active_call_roots.len(), calls);
+    assert_eq!(vm.active.call_roots.len(), calls);
 }
 
 fn define_property_record_source() -> &'static str {

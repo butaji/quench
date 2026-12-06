@@ -92,7 +92,7 @@ impl Vm {
         let caller = &mut *self.frames[f];
         caller.pc = pc;
         caller.pc_is_resume = true;
-        debug_assert_eq!(caller.program, self.active_program);
+        debug_assert_eq!(caller.program, self.active.program);
         let direct_eval = i.direct_eval() && self.calls_direct_eval(callee);
         self.check_parameter_eval_arguments(p, f, i, direct_eval)?;
         let (previous_binding_site_pc, previous_this, previous_eval) =
@@ -180,13 +180,13 @@ impl Vm {
             None
         };
         let parameter_eval = direct_eval && i.parameter_eval();
-        let previous_eval = (self.direct_eval, self.parameter_eval);
+        let previous_eval = (self.eval.direct, self.eval.parameter);
         let previous_this = (direct_eval && !this.is_undefined())
             .then(|| std::mem::replace(&mut self.frames[f].this, this));
         // The dispatch loop offers every plain call to `try_inline_user_call` first.
         // Compilation flags every call that falls into a return of its result.
-        self.direct_eval = direct_eval;
-        self.parameter_eval = parameter_eval;
+        self.eval.direct = direct_eval;
+        self.eval.parameter = parameter_eval;
         (previous_binding_site_pc, previous_this, previous_eval)
     }
 
@@ -207,7 +207,7 @@ impl Vm {
     }
 
     fn restore_eval_flags(&mut self, previous: (bool, bool)) {
-        (self.direct_eval, self.parameter_eval) = previous;
+        (self.eval.direct, self.eval.parameter) = previous;
     }
 
     /// The tail forms of a window call: a Wasm call that returns from its frame, or a JavaScript proper tail call.

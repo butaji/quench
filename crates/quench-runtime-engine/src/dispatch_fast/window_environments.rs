@@ -56,7 +56,7 @@ fn window_bindings(
     let body = code.function(function as usize);
     if !body.is_arrow && body.activation_bindings_observable(code) && body.maker_bindings_read(code)
     {
-        bindings.insert(0, (vm.runtime_atoms.lexical_this, this));
+        bindings.insert(0, (vm.atom.runtime.lexical_this, this));
     }
     bindings
 }

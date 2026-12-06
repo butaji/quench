@@ -28,7 +28,7 @@ impl Vm {
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        if self.declined_fast.take() != Some(Native::StringSplit)
+        if self.call.declined_fast.take() != Some(Native::StringSplit)
             && let Some(parts) = self.split_in_place(Native::StringSplit, this, args)
         {
             return Ok(parts);
@@ -83,7 +83,7 @@ impl Vm {
         }
         let values = crate::heap::ArrayElements::from_slice(&parts);
         self.heap.alloc_array(crate::heap::ArrayObject::new(
-            Self::empty_object(self.array_proto),
+            Self::empty_object(self.proto.array),
             values,
         ))
     }
@@ -233,7 +233,7 @@ impl Vm {
         } else {
             Native::StringReplace
         };
-        if self.declined_fast.take() != Some(native)
+        if self.call.declined_fast.take() != Some(native)
             && let Some(replaced) = self.replace_string_pattern(p, native, this, args)
         {
             return replaced;

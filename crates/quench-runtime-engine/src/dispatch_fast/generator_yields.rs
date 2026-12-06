@@ -145,7 +145,7 @@ fn suspend_job_root(
         vm.suspend_job_window(job, pc, destination, value, 0);
     }
     vm.lane_stack.pop_activation();
-    vm.lane_completion.set(LaneCompletion::Suspended(value));
+    vm.lane.completion.set(LaneCompletion::Suspended(value));
 }
 
 script_handler! {
@@ -171,7 +171,7 @@ impl Vm {
     /// (`queue_resumed`), with no other job queued and no host watching promises, awaiting a
     /// non-object or a fulfilled promise.
     fn settled_await(&self, job: JobRoot, source: Value) -> Option<Value> {
-        if self.queue_resumed != job.object
+        if self.job.queue_resumed != job.object
             || !self.realm.jobs.is_empty()
             || self.host.observes_promise_lifecycle()
         {
@@ -276,7 +276,7 @@ fn enqueue_settling_resume(
     ) {
         Ok(()) => resume_after_call_in_lane(&activation, memory, promise),
         Err(error) => {
-            vm.lane_completion.raise(error);
+            vm.lane.completion.raise(error);
             Resumed::Exit(exit(activation.call()))
         }
     }

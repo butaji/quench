@@ -130,7 +130,7 @@ fn region_facts(
         entry_types: entry_types(region, r),
         string_entries: string_registers(machine, r, region),
         operand_kinds: machine.region_operand_kinds(
-            machine.active_program,
+            machine.active.program,
             function,
             region.header as usize..=region.backedge as usize,
         ),
@@ -178,7 +178,7 @@ fn start_region(
     base: bool,
     facts: &RegionFacts,
 ) -> Option<crate::compiled::PendingOsrRegion> {
-    let program = machine.programs.get(machine.active_program);
+    let program = machine.programs.get(machine.active.program);
     let program = program.as_deref();
     let function = site.function();
     let (calls, stores) = region_plans(cx, machine, program, function, base);
@@ -233,7 +233,7 @@ fn region_plans(
         .unwrap_or_default();
     let stores = program
         .filter(|program| machine.specialized && program.specialized)
-        .map(|_| machine.method_cache_atoms.bits().clone());
+        .map(|_| machine.method.cache_atoms.bits().clone());
     (calls, stores)
 }
 
@@ -246,7 +246,7 @@ fn online_constants(cx: *mut LaneContext, base: bool) -> Option<crate::compiled:
     Some(crate::compiled::OsrOnline {
         constants: unsafe { vm(cx) }
             .programs
-            .constants(unsafe { vm(cx) }.active_program)
+            .constants(unsafe { vm(cx) }.active.program)
             .to_vec(),
     })
 }

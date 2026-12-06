@@ -155,7 +155,7 @@ fn check_integrity_phase(
         .unwrap();
     let weak = vm.heap.weak_handle(object);
     let roots = vm.heap.root_count_for_test();
-    let calls = vm.active_call_roots.len();
+    let calls = vm.active.call_roots.len();
     let outcome = if test {
         vm.object_is_integrity_level(program, &[object], freeze)
     } else {
@@ -167,7 +167,7 @@ fn check_integrity_phase(
         roots,
         "test={test} freeze={freeze} phase={phase}"
     );
-    assert_eq!(vm.active_call_roots.len(), calls);
+    assert_eq!(vm.active.call_roots.len(), calls);
     if let Some(weak) = weak {
         vm.collect_now(program);
         assert!(
@@ -226,11 +226,11 @@ fn check_from_entries_phase(program: &quench_runtime::ResidualProgram, phase: &s
     let atom = vm.intern_atom("source");
     let source = vm.own_property(vm.realm.globals, atom).unwrap();
     let roots = vm.heap.root_count_for_test();
-    let calls = vm.active_call_roots.len();
+    let calls = vm.active.call_roots.len();
     let result = vm.object_from_entries(program, source);
     assert_eq!(result.is_err(), phase != "success", "{phase}");
     assert_eq!(vm.heap.root_count_for_test(), roots);
-    assert_eq!(vm.active_call_roots.len(), calls);
+    assert_eq!(vm.active.call_roots.len(), calls);
     match result {
         Ok(result) => {
             let weak = vm.heap.weak_handle(result).unwrap();
@@ -301,13 +301,13 @@ fn check_group_by_phase(
     vm.execute(program).unwrap();
     let (source, callback) = group_by_source_and_callback(&mut vm);
     let roots = vm.heap.root_count_for_test();
-    let calls = vm.active_call_roots.len();
+    let calls = vm.active.call_roots.len();
     let result = vm.group_by(program, &[source, callback], kind);
     let fails =
         phase != "success" && !(phase == "key" && matches!(kind, super::super::GroupByKind::Map));
     assert_eq!(result.is_err(), fails, "{phase}");
     assert_eq!(vm.heap.root_count_for_test(), roots);
-    assert_eq!(vm.active_call_roots.len(), calls);
+    assert_eq!(vm.active.call_roots.len(), calls);
     if let Ok(result) = result {
         let weak = vm.heap.weak_handle(result).unwrap();
         vm.collect_now(program);

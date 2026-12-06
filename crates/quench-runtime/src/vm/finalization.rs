@@ -49,7 +49,7 @@ impl Vm {
         let registry = self.native_value(Native::FinalizationRegistry);
         self.set_builtin_function_name(registry, "FinalizationRegistry")?;
         let prototype = self.object();
-        self.finalization_registry_proto = prototype;
+        self.proto.finalization_registry = prototype;
         self.set_builtin_value_named(registry, "prototype", prototype)?;
         self.seal_prototype_slot(registry);
         self.set_builtin_value_named(prototype, "constructor", registry)?;
@@ -133,7 +133,7 @@ impl Vm {
             if self.object_data(realm_prototype).is_some() {
                 realm_prototype
             } else {
-                self.finalization_registry_proto
+                self.proto.finalization_registry
             }
         };
         Ok(self.heap.alloc(Cell::FinalizationRegistry {

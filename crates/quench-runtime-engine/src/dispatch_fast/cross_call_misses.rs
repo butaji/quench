@@ -119,7 +119,7 @@ script_handler! {
             sibling!(script_call_cross_miss, r, ip, Carried::script_in(cx, view))
         }
         if let Some(target) = vm.resolve_script_call_target(code, callee) {
-            if target.program() == vm.active_program {
+            if target.program() == vm.active.program {
                 // Under a pending construction no cached target admits a call
                 // (`LaneStack::set_refused`): the call leaves the lane, as it would. Nor in a run that
                 // makes no script calls (`NO_SCRIPT_CALLS`), whose admission no target carries: the

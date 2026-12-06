@@ -122,7 +122,7 @@ impl Vm {
         // a site whose reads alternate between receiver shapes walks from the head to its own.
         let site = self.field_cache_index(site);
         // SAFETY: as `cached_inherited_field_value`: every site index was installed with its entry.
-        let head = unsafe { self.inherited_field_indices.get_unchecked(site) };
+        let head = unsafe { self.field.inherited_indices.get_unchecked(site) };
         if head != NO_INHERITED_FIELD
             && let Some(value) = self.proved_inherited_entry_value(head, object)
         {
@@ -157,7 +157,8 @@ impl Vm {
         debug_assert!(self.specialized_operations_enabled(p));
         // SAFETY: as for `cached_inherited_field_value`.
         let index = unsafe {
-            self.inherited_field_indices
+            self.field
+                .inherited_indices
                 .get_unchecked(self.field_cache_index(site))
         };
         if index == NO_INHERITED_FIELD {
@@ -288,7 +289,8 @@ impl Vm {
 
     /// Whether the site has an inherited entry (`inherited_field_hit`).
     pub(in crate::vm) fn field_site_inherited(&self, site: u16) -> bool {
-        self.inherited_field_indices
+        self.field
+            .inherited_indices
             .get(self.field_cache_index(site))
             != NO_INHERITED_FIELD
     }
@@ -300,13 +302,13 @@ impl Vm {
     pub fn field_site_tier(&self, site: u16) -> crate::vm::engine_types::FieldSiteTier {
         use crate::vm::engine_types::FieldSiteTier;
         let index = self.field_cache_index(site);
-        if self.accessor_field_indices.get(index) != NO_ACCESSOR_FIELD {
+        if self.field.accessor_indices.get(index) != NO_ACCESSOR_FIELD {
             FieldSiteTier::Getter
-        } else if self.megamorphic_field_indices.get(index) != NO_MEGAMORPHIC_FIELD {
+        } else if self.field.megamorphic_indices.get(index) != NO_MEGAMORPHIC_FIELD {
             FieldSiteTier::Polymorphic
-        } else if self.field_caches.get(index).holder != NO_FIELD_HOLDER {
+        } else if self.field.caches.get(index).holder != NO_FIELD_HOLDER {
             FieldSiteTier::Holder
-        } else if self.inherited_field_indices.get(index) != NO_INHERITED_FIELD {
+        } else if self.field.inherited_indices.get(index) != NO_INHERITED_FIELD {
             FieldSiteTier::Inherited
         } else {
             FieldSiteTier::Own
@@ -315,7 +317,8 @@ impl Vm {
 
     /// Whether a read at the site met an accessor it cached (`cached_field_getter`).
     pub(in crate::vm) fn field_site_getter(&self, site: u16) -> bool {
-        self.accessor_field_indices
+        self.field
+            .accessor_indices
             .get(self.field_cache_index(site))
             != NO_ACCESSOR_FIELD
     }
@@ -323,12 +326,12 @@ impl Vm {
     /// Whether the site's primary entry names a prototype holder (`primary_holder_field_hit`).
     /// Whether the site cached no entry yet: its first read has not recorded one.
     pub fn field_site_empty(&self, site: u16) -> bool {
-        let entry = self.field_caches.get(self.field_cache_index(site));
+        let entry = self.field.caches.get(self.field_cache_index(site));
         entry.receiver == EMPTY_CACHE.receiver && entry.holder == EMPTY_CACHE.holder
     }
 
     /// Whether the site's primary entry is a prototype's (`FieldSiteTier::Holder`).
     pub(in crate::vm) fn field_site_holder(&self, site: u16) -> bool {
-        self.field_caches.get(self.field_cache_index(site)).holder != NO_FIELD_HOLDER
+        self.field.caches.get(self.field_cache_index(site)).holder != NO_FIELD_HOLDER
     }
 }

@@ -26,7 +26,7 @@ impl Vm {
                 self.to_number(p, atomic_argument(args, ATOMIC_REPLACEMENT_ARGUMENT))?;
             let expected = self.atomic_number_value(kind, expected);
             let matches = self.atomic_number_value(kind, old_number) == expected;
-            if !matches && self.test262_agent.active_callback && self.agent_spin_escape() {
+            if !matches && self.job.test262_agent.active_callback && self.agent_spin_escape() {
                 self.typed_array_set(p, view, index, Value::number(replacement))?;
                 return Ok(Value::number(0.0));
             }
@@ -110,9 +110,9 @@ impl Vm {
     fn atomic_number_stored(&self, native: Native, kind: TypedArrayKind, next: f64) -> f64 {
         if native == Native::AtomicsStore
             && kind == TypedArrayKind::Int32
-            && !self.test262_agent.active_callback
+            && !self.job.test262_agent.active_callback
             && next == 0.0
-            && !self.test262_agent.waiters.is_empty()
+            && !self.job.test262_agent.waiters.is_empty()
         {
             1.0
         } else {
@@ -168,7 +168,7 @@ impl Vm {
                 == self.normalize_atomic_bigint(old_number.clone());
         if native == Native::AtomicsCompareExchange
             && !compare
-            && self.test262_agent.active_callback
+            && self.job.test262_agent.active_callback
             && self.agent_spin_escape()
         {
             let value = self.heap.alloc(Cell::bigint(replacement));
@@ -229,9 +229,9 @@ impl Vm {
     /// while another agent waits, as `atomic_number_stored` does for Number elements.
     fn atomic_bigint_stored(&self, native: Native, next: num_bigint::BigInt) -> num_bigint::BigInt {
         if native == Native::AtomicsStore
-            && !self.test262_agent.active_callback
+            && !self.job.test262_agent.active_callback
             && next == num_bigint::BigInt::from(0_u8)
-            && !self.test262_agent.waiters.is_empty()
+            && !self.job.test262_agent.waiters.is_empty()
         {
             num_bigint::BigInt::from(1_u8)
         } else {

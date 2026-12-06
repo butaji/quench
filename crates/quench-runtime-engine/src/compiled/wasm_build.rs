@@ -202,7 +202,7 @@ fn emitter_body<'b>(
     Body::new(
         builder,
         context,
-        poll_address(&analysis.vm.execution_interrupt),
+        poll_address(&analysis.vm.execution.interrupt),
         Int32Extension::Zero,
     )
 }

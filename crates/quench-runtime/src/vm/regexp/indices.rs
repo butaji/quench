@@ -13,7 +13,7 @@ impl Vm {
             .map(|range| self.regexp_index_pair(range))
             .collect::<Vec<_>>();
         let indices = self.heap.alloc_array(crate::heap::ArrayObject::new(
-            Self::empty_object(self.array_proto),
+            Self::empty_object(self.proto.array),
             entries,
         ));
         let groups = if !named.is_empty() {
@@ -41,7 +41,7 @@ impl Vm {
             Value::number(range.end as f64),
         ];
         self.heap.alloc_array(crate::heap::ArrayObject::new(
-            Self::empty_object(self.array_proto),
+            Self::empty_object(self.proto.array),
             pair,
         ))
     }

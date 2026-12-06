@@ -93,7 +93,7 @@ impl Vm {
         if !self.is_object_like(iterator) {
             return Err(self.type_error(p, "iterator receiver is not an object".into()));
         }
-        let next_atom = self.runtime_atoms.next;
+        let next_atom = self.atom.runtime.next;
         self.with_call_roots([iterator], |vm| {
             let next = vm.get_property(p, iterator, next_atom)?;
             vm.with_call_roots([next], |vm| vm.protocol_iterator(iterator, next))

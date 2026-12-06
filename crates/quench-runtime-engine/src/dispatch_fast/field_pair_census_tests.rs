@@ -15,7 +15,7 @@ fn single_reads_count_no_pair(
     first: Value,
 ) {
     let cache = site.first.1;
-    for second_step in [None, Some((vm.length_atom, cache))] {
+    for second_step in [None, Some((vm.atom.length, cache))] {
         site.second = second_step;
         vm.profile.field_primitives = Default::default();
         let _ = nested_own_field_hit(vm, program, site, first);

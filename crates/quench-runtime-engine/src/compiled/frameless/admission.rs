@@ -50,7 +50,7 @@ fn admit(
         ..entry
     };
     let slot = (callee.to_bits() as usize) & (CACHE_ENTRIES - 1);
-    let cache = vm.frameless.cache_mut();
+    let cache = vm.call.frameless.cache_mut();
     cache[slot] = entry;
     Some(&cache[slot])
 }
@@ -63,7 +63,7 @@ fn admitted_function(
     dispatch: &JsStepDispatch,
     (owner, function, env): (quench_runtime::vm::ProgramId, u32, Value),
 ) -> Option<CallEntry> {
-    let &(admitted, admitted_env, entry) = vm.frameless.functions.get(function as usize)?;
+    let &(admitted, admitted_env, entry) = vm.call.frameless.functions.get(function as usize)?;
     if admitted != owner.raw()
         || owner != dispatch.program_id
         || entry.code == 0
@@ -162,7 +162,7 @@ fn remember_function(
     entry: CallEntry,
 ) {
     let index = function as usize;
-    let functions = &mut vm.frameless.functions;
+    let functions = &mut vm.call.frameless.functions;
     if functions.len() <= index {
         functions.resize(index + 1, (0, Value::UNDEFINED, CallEntry::default()));
     }

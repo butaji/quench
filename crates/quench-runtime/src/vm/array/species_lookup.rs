@@ -8,7 +8,7 @@ impl Vm {
     /// holds it as one (`own_plain_data`), with the value `undefined` or this realm's
     /// `%Array%`, whose `@@species` getter is intrinsic. The reads observe nothing.
     pub(super) fn array_species_is_intrinsic(&self, array: Value) -> bool {
-        let atom = self.runtime_atoms.constructor;
+        let atom = self.atom.runtime.constructor;
         if self.heap.array(array).is_none() {
             return false;
         }
@@ -72,10 +72,10 @@ impl Vm {
         let mut constructor = if self.is_array(p, source)? {
             // An array's `constructor` is a data property of its chain where none runs guest code
             // (`plain_property_lookup`); a Proxy or an accessor takes the general read.
-            let key = PropertyKey::string(self.runtime_atoms.constructor);
+            let key = PropertyKey::string(self.atom.runtime.constructor);
             match self.plain_property_lookup(source, key) {
                 Some(found) => found.unwrap_or(Value::UNDEFINED),
-                None => self.get_property(p, source, self.runtime_atoms.constructor)?,
+                None => self.get_property(p, source, self.atom.runtime.constructor)?,
             }
         } else {
             Value::UNDEFINED
@@ -120,7 +120,7 @@ impl Vm {
             shape: proved,
             prototype: holder,
             constructor: Some(constructor),
-        }) = self.array_species_proof
+        }) = self.proof.array_species
             && proved == shape
             && holder == prototype
         {
@@ -143,7 +143,7 @@ impl Vm {
         prototype: Value,
     ) -> bool {
         use crate::code_dependencies::IntactFuse;
-        let proved = matches!(self.array_species_proof, Some(proof) if proof.shape == shape && proof.prototype == prototype);
+        let proved = matches!(self.proof.array_species, Some(proof) if proof.shape == shape && proof.prototype == prototype);
         if !proved && !self.array_shape_lacks_constructor(shape, prototype) {
             return false;
         }
@@ -165,7 +165,8 @@ impl Vm {
             return false;
         }
         if let Some(proof) = self
-            .array_species_proof
+            .proof
+            .array_species
             .as_mut()
             .filter(|proof| proof.shape == shape && proof.prototype == prototype)
         {
@@ -180,10 +181,10 @@ impl Vm {
     #[inline(never)]
     pub(super) fn array_shape_lacks_constructor(&mut self, shape: u32, prototype: Value) -> bool {
         let lacks = self
-            .property_shape_slot(shape, PropertyKey::string(self.runtime_atoms.constructor))
+            .property_shape_slot(shape, PropertyKey::string(self.atom.runtime.constructor))
             .is_none();
         if lacks && !self.shape_is_dictionary(shape) {
-            self.array_species_proof = Some(ArraySpeciesProof {
+            self.proof.array_species = Some(ArraySpeciesProof {
                 shape,
                 prototype,
                 constructor: None,

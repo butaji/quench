@@ -459,9 +459,9 @@ impl Vm {
             .programs
             .get(id)
             .ok_or_else(|| self.type_error(context, "dynamic program is unavailable".into()))?;
-        let eval_script_context = std::mem::replace(&mut self.eval_script_context, true);
+        let eval_script_context = std::mem::replace(&mut self.eval.script_context, true);
         let result = self.instantiate_global_declarations(&residual);
-        self.eval_script_context = eval_script_context;
+        self.eval.script_context = eval_script_context;
         result
     }
 }

@@ -92,7 +92,7 @@ fn default_locale_compare(vm: &Vm, receiver: Value, args: &[Value]) -> Option<Va
     {
         return None;
     }
-    let collation = vm.default_collation.as_ref()?;
+    let collation = vm.native.default_collation.as_ref()?;
     let (left, right) = (
         vm.heap_reads().string(receiver)?,
         vm.heap_reads().string(*other)?,

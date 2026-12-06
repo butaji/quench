@@ -61,10 +61,10 @@ impl Vm {
             return None;
         }
         let (shape, slot) =
-            self.instanceof_constructor_layouts[instanceof_layout_index(object.shape())]?;
+            self.proof.instanceof_constructor_layouts[instanceof_layout_index(object.shape())]?;
         let holder = object.proto();
         if shape != object.shape()
-            || object.proto_link() != self.instanceof_has_instance_link
+            || object.proto_link() != self.proof.instanceof_has_instance_link
                 && !self.remembers_inheriting_holder(holder)
         {
             return None;
@@ -123,7 +123,7 @@ impl Vm {
     ) -> Option<crate::code_dependencies::PrototypeChain> {
         let mut current = constructor;
         let mut depth = 1u8;
-        while current != self.instanceof_has_instance_holder {
+        while current != self.proof.instanceof_has_instance_holder {
             current = self.heap.object(current)?.proto();
             depth = depth.checked_add(1)?;
         }

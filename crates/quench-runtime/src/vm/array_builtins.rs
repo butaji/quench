@@ -29,22 +29,22 @@ const ARRAY_STATIC_METHODS: &[(&str, Native)] = super::native_rows::ARRAY_STATIC
 impl Vm {
     pub(super) fn install_array(&mut self, program: &ResidualProgram) -> Result<(), JsError> {
         let array = self.native_value(Native::Array);
-        self.array_proto = self.heap.alloc_array(crate::heap::ArrayObject::new(
-            Self::empty_object(self.object_proto),
+        self.proto.array = self.heap.alloc_array(crate::heap::ArrayObject::new(
+            Self::empty_object(self.proto.object),
             Vec::new(),
         ));
         self.realm
             .intrinsics
             .builtin_prototypes
-            .insert((self.realm.globals, Native::Array), self.array_proto);
+            .insert((self.realm.globals, Native::Array), self.proto.array);
         self.set_builtin_function_name(array, "Array")?;
         for &(name, native) in ARRAY_PROTOTYPE_METHODS {
-            self.set_builtin_named(program, self.array_proto, name, native)?;
+            self.set_builtin_named(program, self.proto.array, name, native)?;
         }
-        self.set_builtin_named(program, self.array_proto, "constructor", Native::Array)?;
+        self.set_builtin_named(program, self.proto.array, "constructor", Native::Array)?;
         self.set_builtin_value_named(array, "length", Value::number(ARRAY_CONSTRUCTOR_LENGTH))?;
         self.set_array_length_attributes(array);
-        self.set_builtin_value_named(array, "prototype", self.array_proto)?;
+        self.set_builtin_value_named(array, "prototype", self.proto.array)?;
         self.set_array_prototype_attributes(array);
         for &(name, native) in ARRAY_STATIC_METHODS {
             self.set_builtin_named(program, array, name, native)?;
@@ -85,7 +85,7 @@ impl Vm {
 
     /// `Array`'s own `length`: not writable, not enumerable, configurable.
     fn set_array_length_attributes(&mut self, array: Value) {
-        let length_atom = self.length_atom;
+        let length_atom = self.atom.length;
         self.set_property_attributes(
             array,
             PropertyKey::string(length_atom),

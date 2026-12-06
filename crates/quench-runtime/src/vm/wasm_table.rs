@@ -115,7 +115,7 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let signatures = self
             .programs
-            .wasm_signatures(self.active_program)
+            .wasm_signatures(self.active.program)
             .ok_or_else(|| JsError::validation("missing Wasm function facts".into()))?;
         signatures
             .get(function as usize)
@@ -138,7 +138,7 @@ impl Vm {
                 .ok_or_else(|| JsError::validation("invalid Wasm function import binding".into()));
         };
         let cached = self
-            .cached_functions_in_environment(self.active_program, function, env)
+            .cached_functions_in_environment(self.active.program, function, env)
             .next();
         match cached {
             Some(value) => Ok(value),

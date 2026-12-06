@@ -83,7 +83,7 @@ impl Vm {
             self.native_with_realm(Native::TemporalPlainTime, temporal, self.realm.globals);
         self.set_builtin_function_name(constructor, "PlainTime")?;
         let prototype = self.object();
-        self.temporal_plain_time_proto = prototype;
+        self.proto.temporal_plain_time = prototype;
         self.set_builtin_value_named(constructor, "prototype", prototype)?;
         self.set_builtin_named(p, constructor, "compare", Native::TemporalPlainTimeCompare)?;
         let prototype_atom = self.prototype_atom();
@@ -339,7 +339,7 @@ impl Vm {
         &mut self,
         time: [i32; PLAIN_TIME_FIELD_COUNT],
     ) -> Result<Value, JsError> {
-        let object = self.allocate_object(Self::empty_object(self.temporal_plain_time_proto));
+        let object = self.allocate_object(Self::empty_object(self.proto.temporal_plain_time));
         for (name, value) in PLAIN_TIME_FIELDS.into_iter().zip(time) {
             let atom = self.intern_atom(name);
             self.set_property(object, atom, Value::number(f64::from(value)))?;
@@ -353,7 +353,7 @@ impl Vm {
         };
         let mut prototype = object.proto();
         while !prototype.is_null() {
-            if prototype == self.temporal_plain_time_proto {
+            if prototype == self.proto.temporal_plain_time {
                 return true;
             }
             let Some(object) = self.object_data(prototype) else {

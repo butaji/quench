@@ -200,7 +200,7 @@ fn direct_eval_in_window(
     match result {
         Ok(value) => Some(value),
         Err(error) => {
-            vm.lane_completion.raise(error);
+            vm.lane.completion.raise(error);
             None
         }
     }
@@ -221,13 +221,13 @@ fn begin_direct_eval(
     receiver: Value,
 ) -> EvalEntry {
     let flags = (
-        std::mem::replace(&mut vm.direct_eval, true),
-        std::mem::replace(&mut vm.parameter_eval, parameter_eval),
+        std::mem::replace(&mut vm.eval.direct, true),
+        std::mem::replace(&mut vm.eval.parameter, parameter_eval),
     );
     // SAFETY: as `promote_window`.
     let previous_this =
         (!receiver.is_undefined()).then(|| unsafe { (*record).replace_this(receiver) });
-    vm.eval_callers.push(EvalCaller {
+    vm.eval.callers.push(EvalCaller {
         frames: vm.frames.len(),
         record,
     });
@@ -248,8 +248,8 @@ unsafe fn end_direct_eval(
     entry: EvalEntry,
     entries: *mut Value,
 ) {
-    vm.eval_callers.pop();
-    (vm.direct_eval, vm.parameter_eval) = entry.flags;
+    vm.eval.callers.pop();
+    (vm.eval.direct, vm.eval.parameter) = entry.flags;
     // SAFETY: the caller's contract.
     unsafe { settle_eval_record(record, entry.previous_this, entries) };
 }

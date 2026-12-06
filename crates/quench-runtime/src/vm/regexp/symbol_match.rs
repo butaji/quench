@@ -125,7 +125,7 @@ impl Vm {
         self.set_property_with_program_mode(p, matcher, atom, Value::number(index as f64), true)?;
         let flags = flags.host_string();
         Ok(self.heap.alloc_iterator(IteratorRecord {
-            object: Self::empty_object(self.regexp_string_iterator_proto),
+            object: Self::empty_object(self.proto.regexp_string_iterator),
             source: matcher,
             kind: IteratorKind::RegExpStringMatchAll,
             index: 0,

@@ -137,7 +137,7 @@ impl Vm {
         source: Value,
         consumer: Native,
     ) -> Result<Value, JsError> {
-        let mode = self.execution_mode;
+        let mode = self.execution.mode;
         let compiled = self.with_wasm_source(p, source, consumer, |host, bytes| {
             (!bytes.is_empty()).then(|| host.compile_wasm(bytes, mode))
         })?;
@@ -152,7 +152,7 @@ impl Vm {
         let module =
             compiled.map_err(|message| self.wasm_js_error(p, Native::WasmCompileError, message))?;
         Ok(self.heap.alloc(Cell::WasmObject {
-            object: Box::new(Self::empty_object(self.wasm_js.module)),
+            object: Box::new(Self::empty_object(self.module.wasm_js.module)),
             slot: WasmObjectSlot::Module(Box::new(module)),
         }))
     }
@@ -289,7 +289,7 @@ impl Vm {
         self.release_root(instance.environment);
         let exports = exports?;
         Ok(self.heap.alloc(Cell::WasmObject {
-            object: Box::new(Self::empty_object(self.wasm_js.instance)),
+            object: Box::new(Self::empty_object(self.module.wasm_js.instance)),
             slot: WasmObjectSlot::Instance { exports },
         }))
     }

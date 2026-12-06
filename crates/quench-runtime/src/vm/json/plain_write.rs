@@ -78,7 +78,7 @@ impl Vm {
     /// The kept writer (`JsonPlainCache`), or a new one, set up for a run under `options`.
     fn json_writer(&mut self, options: JsonOptions) -> Box<JsonWriter> {
         let epoch = self.json_epoch();
-        let mut writer = match self.json_plain.write.take() {
+        let mut writer = match self.shape.json_plain.write.take() {
             Some(writer) => writer,
             None => {
                 let to_json = self.intern_atom("toJSON");
@@ -103,7 +103,7 @@ impl Vm {
         if writer.key_text.len() > JSON_RETAINED_KEY_BYTES {
             writer.forget_plans();
         }
-        self.json_plain.write = Some(writer);
+        self.shape.json_plain.write = Some(writer);
     }
 
     /// SerializeJSONProperty of the root value under the key "" of its wrapper object, which

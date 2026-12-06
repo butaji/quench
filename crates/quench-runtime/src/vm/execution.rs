@@ -7,16 +7,16 @@ impl Vm {
     #[cfg(any(test, feature = "test-support"))]
     #[quench_macros::test_visible]
     pub(crate) fn name_method_atom(&mut self, atom: crate::bytecode::Atom) {
-        self.method_cache_atoms.name(atom);
+        self.method.cache_atoms.name(atom);
     }
 
     #[quench_macros::test_visible]
     pub(crate) fn execution_interrupt_handle(&self) -> crate::ExecutionInterrupt {
-        self.execution_interrupt.clone()
+        self.execution.interrupt.clone()
     }
 
     pub fn check_execution_interrupt(&self) -> Result<(), JsError> {
-        if self.execution_interrupt.is_termination_requested() {
+        if self.execution.interrupt.is_termination_requested() {
             Err(JsError::execution_terminated())
         } else {
             Ok(())

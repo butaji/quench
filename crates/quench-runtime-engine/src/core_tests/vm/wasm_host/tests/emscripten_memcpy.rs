@@ -238,7 +238,7 @@ fn compiled_emscripten_memcpy_import_reads_current_view_and_honors_method_replac
     );
     assert_with_shadow_keeps_lexical_view(&mut vm, &module, signature);
     assert!(vm.host_frame_count() == 0);
-    assert!(vm.active_call_roots.is_empty());
+    assert!(vm.active.call_roots.is_empty());
 }
 
 /// The memory-copy helper is recognized by its shape, not its spelling: any names for the

@@ -12,7 +12,7 @@ impl Vm {
         atom: Atom,
         site: u16,
     ) -> Option<Option<FieldCacheHit>> {
-        self.primitive_field_cache_read(self.string_proto, atom, site)
+        self.primitive_field_cache_read(self.proto.string, atom, site)
     }
 
     /// `string_field_cache_read` for a primitive whose reads `prototype` answers.
@@ -41,7 +41,7 @@ impl Vm {
         atom: Atom,
         site: u16,
     ) -> Option<Value> {
-        if atom == self.length_atom {
+        if atom == self.atom.length {
             return self.string_length_value(object);
         }
         self.heap.string(object)?;
@@ -53,7 +53,7 @@ impl Vm {
         // present one the site has not recorded is left to the general read, which records
         // it (`get_string_field_miss`), so the site's later reads hit.
         self.string_prototype_field_hit(site).or_else(|| {
-            match self.plain_property_lookup(self.string_proto, PropertyKey::string(atom)) {
+            match self.plain_property_lookup(self.proto.string, PropertyKey::string(atom)) {
                 Some(None) => Some(Value::UNDEFINED),
                 _ => None,
             }
@@ -87,7 +87,7 @@ impl Vm {
     /// reading neither `length` nor an index, which the string itself answers, nor a name
     /// no shape answers. It depends on the site alone, so a handler checks it once.
     pub fn string_field_site_cacheable(&self, p: &ResidualProgram, atom: Atom) -> bool {
-        atom != self.length_atom
+        atom != self.atom.length
             && self.specialized
             && p.specialized
             && !self.atom_class(atom).contains(AtomClass::ARRAY_INDEX)
@@ -98,7 +98,7 @@ impl Vm {
     /// `string_field_site_cacheable` admits.
     #[inline(always)]
     pub fn string_prototype_field_hit(&self, site: u16) -> Option<Value> {
-        self.prototype_field_hit(self.string_proto, site)
+        self.prototype_field_hit(self.proto.string, site)
     }
 
     /// Whether a number primitive's read of `atom` in `p` can take the `Number.prototype`
@@ -107,14 +107,14 @@ impl Vm {
     pub fn number_field_site_cacheable(&self, p: &ResidualProgram, atom: Atom) -> bool {
         self.specialized
             && p.specialized
-            && self.number_proto.is_heap()
+            && self.proto.number.is_heap()
             && self.field_cache_atom_eligible(atom)
     }
 
     /// The `Number.prototype` data property site `site` caches.
     #[inline(always)]
     pub fn number_prototype_field_hit(&self, site: u16) -> Option<Value> {
-        self.prototype_field_hit(self.number_proto, site)
+        self.prototype_field_hit(self.proto.number, site)
     }
 
     /// The data property of `prototype`'s own storage that site `site` caches.
@@ -176,7 +176,7 @@ impl Vm {
     ) -> Option<FieldCacheHit> {
         let receiver_shape = receiver.shape();
         // SAFETY: the active program's layout reserves every compiler-emitted site.
-        let cache = unsafe { self.field_caches.get_unchecked(site) };
+        let cache = unsafe { self.field.caches.get_unchecked(site) };
         if cache.receiver == receiver_shape && cache.holder == NO_FIELD_HOLDER {
             // SAFETY: receiver shape and slot were recorded together for an
             // own data property on the cache miss path.
@@ -214,7 +214,7 @@ impl Vm {
         receiver: &Object,
     ) -> Option<FieldCacheHit> {
         // SAFETY: the active program's layout reserves every compiler-emitted site.
-        self.ordinary_holder_entry_value(unsafe { self.field_caches.get_unchecked(site) }, receiver)
+        self.ordinary_holder_entry_value(unsafe { self.field.caches.get_unchecked(site) }, receiver)
     }
 
     /// `cached_ordinary_holder_field_value` of the site entry `cache`.
@@ -267,7 +267,7 @@ impl Vm {
             None => self.non_record_hit_holder(receiver.proto(), atom)?,
         };
         // SAFETY: the active program's layout reserves every compiler-emitted site.
-        let cache = unsafe { self.field_caches.get_unchecked(site) };
+        let cache = unsafe { self.field.caches.get_unchecked(site) };
         let (cache, tier) = if cache.receiver == receiver.shape() && cache.holder == holder.shape()
         {
             (cache, 0)
@@ -300,7 +300,7 @@ impl Vm {
     pub(super) fn non_record_hit_holder(&self, proto: Value, atom: Atom) -> Option<&Object> {
         if let Some(holder) = self.heap.object(proto)
             && !holder.has_exotic_access()
-            && atom != self.length_atom
+            && atom != self.atom.length
             && !self
                 .atom_class(atom)
                 .intersects(AtomClass::FAMILY_SENSITIVE)

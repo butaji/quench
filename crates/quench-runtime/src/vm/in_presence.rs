@@ -55,7 +55,7 @@ impl Vm {
         let Some((holder, depth, cell)) = self.presence_chain(proto, shape) else {
             return;
         };
-        self.in_presences[index] = Some(InPresence {
+        self.proof.in_presences[index] = Some(InPresence {
             atom,
             shape,
             link,
@@ -69,7 +69,7 @@ impl Vm {
     /// Whether the memo entry at `index` already holds the answer `(atom, shape, link, present)`
     /// while its chain's cell holds.
     fn presence_memoized(&self, index: usize, answer: (Atom, u32, u32, bool)) -> bool {
-        self.in_presences[index].is_some_and(|entry| {
+        self.proof.in_presences[index].is_some_and(|entry| {
             (entry.atom, entry.shape, entry.link, entry.present) == answer && entry.cell.holds()
         })
     }
@@ -112,6 +112,7 @@ impl Vm {
     /// prototypes' values and layouts.
     pub fn presence_fact(&self, atom: Atom) -> Option<InPresence> {
         let mut answers = self
+            .proof
             .in_presences
             .iter()
             .flatten()

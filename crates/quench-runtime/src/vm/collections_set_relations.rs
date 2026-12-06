@@ -92,7 +92,7 @@ impl Vm {
             .map(|value| (value, self.same_value_zero_hash(value)));
         let entries = crate::heap::CollectionEntries::from_hashed(entries).into();
         self.heap
-            .alloc_set(Self::empty_object(self.set_proto), entries)
+            .alloc_set(Self::empty_object(self.proto.set), entries)
     }
 
     pub(super) fn set_relation(

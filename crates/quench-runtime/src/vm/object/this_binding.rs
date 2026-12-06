@@ -45,7 +45,7 @@ impl Vm {
     /// constructor has not yet initialized it.
     #[inline(never)]
     fn lexical_this(&mut self, frame: usize) -> Option<Value> {
-        let atom = self.runtime_atoms.lexical_this;
+        let atom = self.atom.runtime.lexical_this;
         let value = self
             .dynamic_binding(self.frame_caller(frame), atom)
             .unwrap_or(self.frames[frame].this);

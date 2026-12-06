@@ -83,7 +83,7 @@ impl Vm {
     /// run a function of `program`: the innermost runs its lane context's program, and each
     /// names its caller's, the outermost's being a frame's.
     pub(crate) fn deferred_activations_run(&self, program: ProgramId) -> bool {
-        let Some(DeferredLaneCall { cx, .. }) = &self.lane_deferred else {
+        let Some(DeferredLaneCall { cx, .. }) = &self.lane.deferred else {
             return false;
         };
         // SAFETY: the deferred call's lane runs, so its context lives.
@@ -100,7 +100,7 @@ impl Vm {
     /// stack while a native runs, which guest code, a stack capture and a collection do.
     #[inline(always)]
     pub(crate) fn materialize_deferred_lane(&mut self) {
-        if self.lane_deferred.is_some() {
+        if self.lane.deferred.is_some() {
             self.materialize_deferred_lane_now();
         }
     }
@@ -115,14 +115,14 @@ impl Vm {
 
     /// Whether the lane may run program `id`: every program in a dynamic build, else one with a loaded AOT image.
     pub(crate) fn may_run_in_lane(&self, id: ProgramId, code: &ResidualProgram) -> bool {
-        self.execution_mode.allows_dynamic_execution()
+        self.execution.mode.allows_dynamic_execution()
             || self.programs.ahead_images(id, code).is_some()
     }
 
     /// Whether an AOT image's bodies run where the lane enters them: with lane bodies, or as the only code.
     pub(crate) fn images_run_in_lane(&self) -> bool {
         self.programs.js_jit_lane_methods_enabled()
-            || !self.execution_mode.allows_dynamic_execution()
+            || !self.execution.mode.allows_dynamic_execution()
     }
 
     pub(crate) fn admits_in_lane(&self, id: ProgramId, code: &ResidualProgram) -> bool {
@@ -142,7 +142,7 @@ impl Vm {
         function: u32,
     ) -> Option<*const LaneView> {
         let code = self.programs.residual(program)?;
-        if !self.runs_lane || !self.may_run_in_lane(program, code) {
+        if !self.execution.runs_lane || !self.may_run_in_lane(program, code) {
             return None;
         }
         let image = self.programs.ahead_images(program, code).is_some();

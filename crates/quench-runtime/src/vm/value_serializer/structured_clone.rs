@@ -201,7 +201,7 @@ impl Vm {
         let message_value = self.heap.alloc_string(message.into());
         let error = self
             .construct_error_native(program, Native::Error, &[message_value])
-            .unwrap_or_else(|_| self.heap.alloc_object(Object::error(self.object_proto)));
+            .unwrap_or_else(|_| self.heap.alloc_object(Object::error(self.proto.object)));
         let name = self.heap.alloc_string("DataCloneError".into());
         let _ = self.set_builtin_value_named(error, "name", name);
         JsError::data_clone(error, message)

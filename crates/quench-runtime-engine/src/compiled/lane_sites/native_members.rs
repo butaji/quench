@@ -81,9 +81,9 @@ impl Vm {
         holder: quench_runtime::vm::native_rows::Holder,
     ) -> quench_runtime::value::Value {
         match holder {
-            quench_runtime::vm::native_rows::Holder::ArrayPrototype => self.array_proto,
-            quench_runtime::vm::native_rows::Holder::DataViewPrototype => self.data_view_proto,
-            _ => self.string_proto,
+            quench_runtime::vm::native_rows::Holder::ArrayPrototype => self.proto.array,
+            quench_runtime::vm::native_rows::Holder::DataViewPrototype => self.proto.data_view,
+            _ => self.proto.string,
         }
     }
 
@@ -130,7 +130,7 @@ impl Vm {
         &mut self,
         observed: quench_runtime::vm::FieldCache,
     ) -> Option<quench_runtime::value::Value> {
-        [self.map_proto, self.set_proto]
+        [self.proto.map, self.proto.set]
             .into_iter()
             .find(|prototype| {
                 self.native_holder(*prototype) == Some(observed.holder)
@@ -144,10 +144,10 @@ impl Vm {
         holder: quench_runtime::vm::native_rows::Holder,
     ) -> Option<quench_runtime::value::Value> {
         match holder {
-            quench_runtime::vm::native_rows::Holder::MapPrototype => Some(self.map_proto),
-            quench_runtime::vm::native_rows::Holder::SetPrototype => Some(self.set_proto),
-            quench_runtime::vm::native_rows::Holder::WeakMapPrototype => Some(self.weak_map_proto),
-            quench_runtime::vm::native_rows::Holder::WeakSetPrototype => Some(self.weak_set_proto),
+            quench_runtime::vm::native_rows::Holder::MapPrototype => Some(self.proto.map),
+            quench_runtime::vm::native_rows::Holder::SetPrototype => Some(self.proto.set),
+            quench_runtime::vm::native_rows::Holder::WeakMapPrototype => Some(self.proto.weak_map),
+            quench_runtime::vm::native_rows::Holder::WeakSetPrototype => Some(self.proto.weak_set),
             _ => None,
         }
     }

@@ -85,8 +85,8 @@ unsafe fn enter_activation<'a>(
     let dispatch = unsafe { &mut *context.adapter_payload.cast::<JsStepDispatch>() };
     // SAFETY: as the caller promises.
     let vm = unsafe { &mut *context.vm.cast::<Vm>() };
-    if vm.active_program != dispatch.program_id {
-        entered_from.set(Some(vm.active_program));
+    if vm.active.program != dispatch.program_id {
+        entered_from.set(Some(vm.active.program));
         vm.set_active_program(dispatch.program_id);
     }
     // SAFETY: the owning activation (`JsStepDispatch::with`) admits both pointers once and retains the shared
@@ -315,7 +315,7 @@ fn leave_chain(
     if !js_native_frame_storage_unchanged(frame, site.dispatch) {
         // The operation ran once. Return the transition to the frame owner at its already-computed successor.
         frame.js_jit_skip_entry_once = next == 0;
-        site.vm.active_registers = frame.registers.as_mut_ptr();
+        site.vm.active.registers = frame.registers.as_mut_ptr();
         return Some(stop_continuing(pc, next));
     }
     if site.vm.frames.len() != entry.depth

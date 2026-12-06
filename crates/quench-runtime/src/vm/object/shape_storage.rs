@@ -185,7 +185,7 @@ impl Vm {
         // its unchanged attributes derive from the array exotic contract.
         self.side_descriptor(object, key)
             .or_else(|| {
-                (key == PropertyKey::string(self.length_atom)
+                (key == PropertyKey::string(self.atom.length)
                     && self.own_array_length(object).is_some())
                 .then_some(super::super::object_array::ARRAY_LENGTH_ATTRIBUTES)
             })
@@ -221,7 +221,7 @@ impl Vm {
     ) {
         let (length, index) = match key {
             PropertyKey::String(atom) => (
-                atom == self.length_atom,
+                atom == self.atom.length,
                 self.atom_class(atom).contains(AtomClass::ARRAY_INDEX),
             ),
             _ => (false, false),

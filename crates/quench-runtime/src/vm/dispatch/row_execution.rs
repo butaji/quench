@@ -132,7 +132,7 @@ impl Vm {
         allow_inline_calls: bool,
         context: crate::staged::DecodeContext<'_>,
     ) -> RowRun {
-        if self.pending_row.take().is_some() {
+        if self.active.pending_row.take().is_some() {
             return RowRun::Declined;
         }
         // A record that writes `this` other than a read is the miss path's; a read's store into `this` is `run_row_completed`'s.
@@ -280,6 +280,7 @@ impl Vm {
         }
         #[cfg(not(feature = "wasm"))]
         {
+            let _ = (p, f, i, pc);
             return Err(JsError::validation(
                 "WebAssembly is unavailable in this build".into(),
             ));

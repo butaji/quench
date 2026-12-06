@@ -7,7 +7,7 @@ impl Vm {
     #[cold]
     #[inline(never)]
     fn materialize_deferred_lane_now(&mut self) {
-        let Some(DeferredLaneCall { cx, call_pc, .. }) = self.lane_deferred.take() else {
+        let Some(DeferredLaneCall { cx, call_pc, .. }) = self.lane.deferred.take() else {
             return;
         };
         let before = self.frames.len();
@@ -130,7 +130,7 @@ impl Vm {
     /// register access names from now on (`enter_frame_in_lane`).
     fn enter_innermost_frame(&mut self, cx: *mut LaneContext, caller: usize) {
         let registers = Registers(self.frames[caller].registers.as_mut_ptr());
-        self.active_registers = registers.0;
+        self.active.registers = registers.0;
         unsafe {
             (*cx).root = LaneRoot::Frame(caller);
             (*cx).registers = registers;

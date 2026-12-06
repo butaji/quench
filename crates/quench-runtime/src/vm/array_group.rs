@@ -36,10 +36,10 @@ impl Vm {
     fn new_group_collection(&mut self, to_map: bool) -> Value {
         if to_map {
             self.heap
-                .alloc_map(Self::empty_object(self.map_proto), Default::default())
+                .alloc_map(Self::empty_object(self.proto.map), Default::default())
         } else {
             self.heap
-                .alloc_object(Self::empty_object(self.object_proto))
+                .alloc_object(Self::empty_object(self.proto.object))
         }
     }
 
@@ -96,7 +96,7 @@ impl Vm {
         value: Value,
     ) -> Result<(), JsError> {
         let bucket = self.heap.alloc_array(crate::heap::ArrayObject::new(
-            Self::empty_object(self.array_proto),
+            Self::empty_object(self.proto.array),
             vec![value],
         ));
         if let Some(atom) = key_atom {

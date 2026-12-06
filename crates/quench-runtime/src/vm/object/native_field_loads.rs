@@ -103,7 +103,8 @@ impl Vm {
     fn inherited_native_loads(&self, site: u16) -> Vec<crate::vm::engine_types::NativeFieldLoad> {
         let mut loads = Vec::new();
         let mut index = self
-            .inherited_field_indices
+            .field
+            .inherited_indices
             .get(self.field_cache_index(site));
         while index != NO_INHERITED_FIELD {
             let cache = self.heap.dependencies().inherited(index);
@@ -175,7 +176,7 @@ impl Vm {
     ) -> Vec<crate::vm::engine_types::NativeFieldLoad> {
         let index = self.field_cache_index(site);
         // SAFETY: compiler-produced sites index exactly-sized cache vectors.
-        let table_index = unsafe { self.megamorphic_field_indices.get_unchecked(index) };
+        let table_index = unsafe { self.field.megamorphic_indices.get_unchecked(index) };
         if table_index == NO_MEGAMORPHIC_FIELD {
             let cache = self.field_cache_entry(site);
             return match cache.holder {
@@ -188,7 +189,7 @@ impl Vm {
             };
         }
         // SAFETY: every non-sentinel index was installed together with its table.
-        let set = unsafe { self.megamorphic_fields.get_unchecked(table_index as usize) };
+        let set = unsafe { self.field.megamorphic.get_unchecked(table_index as usize) };
         // A site past its inline entries reads its hashed ones (`object_slots::field_load_groups`).
         let overflow = set.overflow.iter().flat_map(|entries| entries.values());
         let mut loads: Vec<_> = set

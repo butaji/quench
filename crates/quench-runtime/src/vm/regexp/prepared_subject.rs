@@ -32,7 +32,7 @@ impl Vm {
             | FlatUnits::AsciiPrefix(..)
             | FlatUnits::Latin1(_)
             | FlatUnits::Latin1Prefix(..) => {
-                return self.regexp_subjects.run(&flat);
+                return self.regexp.subjects.run(&flat);
             }
             FlatUnits::Parts(_) => {
                 unreachable!("a string of parts is written out before it is read")
@@ -55,15 +55,16 @@ impl Vm {
         // The cache is ordered by recency: a hit moves to the front, and a miss takes the
         // least recent entry's place, reusing its allocation when no match holds it.
         if let Some(position) = self.whole_subject_position(text) {
-            self.regexp_subjects.whole[..=position].rotate_right(1);
-            return PreparedSubject::Shared(Rc::clone(&self.regexp_subjects.whole[0]));
+            self.regexp.subjects.whole[..=position].rotate_right(1);
+            return PreparedSubject::Shared(Rc::clone(&self.regexp.subjects.whole[0]));
         }
         PreparedSubject::Shared(self.store_whole_subject(fresh))
     }
 
     /// The position of the whole-storage subject the cache holds for `text`, if any.
     fn whole_subject_position(&self, text: &FlatUnits) -> Option<usize> {
-        self.regexp_subjects
+        self.regexp
+            .subjects
             .whole
             .iter()
             .position(|subject| match text {
@@ -80,11 +81,12 @@ impl Vm {
         &mut self,
         fresh: impl FnOnce() -> quench_regexp::Subject,
     ) -> Rc<quench_regexp::Subject> {
-        if self.regexp_subjects.whole.len() < REGEXP_SUBJECT_CACHE_ENTRIES {
-            self.regexp_subjects.whole.push(Rc::new(fresh()));
+        if self.regexp.subjects.whole.len() < REGEXP_SUBJECT_CACHE_ENTRIES {
+            self.regexp.subjects.whole.push(Rc::new(fresh()));
         } else {
             let least_recent = self
-                .regexp_subjects
+                .regexp
+                .subjects
                 .whole
                 .last_mut()
                 .expect("the cache is full");
@@ -93,8 +95,8 @@ impl Vm {
                 None => *least_recent = Rc::new(fresh()),
             }
         }
-        self.regexp_subjects.whole.rotate_right(1);
-        Rc::clone(&self.regexp_subjects.whole[0])
+        self.regexp.subjects.whole.rotate_right(1);
+        Rc::clone(&self.regexp.subjects.whole[0])
     }
 }
 

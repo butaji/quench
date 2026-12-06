@@ -87,7 +87,7 @@ fn gathering_linked_call_in_lane(
     // frames (`script_call_frame_in_lane`), after which the caller may not go on in the lane.
     let returns = i.a & quench_runtime::bytecode::RETURN_REGISTER != 0;
     if (returns && !returning_call_admitted(cx))
-        || vm.with_scope_entered
+        || vm.scope.with_entered
         || !quench_runtime::staged::call_keeping::concrete_admits_keeping(
             vm.lane_stack.activation_count(),
             vm.lane_stack.activation_limit.get(),
@@ -155,6 +155,6 @@ fn plain_linked_admits_in_lane(
         && !target.forwards()
         && (argc <= target.params || target.drops_extra_arguments())
         && (!returns || returning_call_admitted(cx))
-        && !vm.with_scope_entered
+        && !vm.scope.with_entered
         && activation_room_in_lane(vm, target)
 }

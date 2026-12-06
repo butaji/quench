@@ -44,10 +44,7 @@ impl Vm {
             .heap
             .root_value(receiver_root)
             .unwrap_or(Value::UNDEFINED);
-        let keys = self
-            .heap
-            .root_value(keys_root)
-            .unwrap_or(Value::UNDEFINED);
+        let keys = self.heap.root_value(keys_root).unwrap_or(Value::UNDEFINED);
         let iterator = match self.call_value(p, keys, receiver, &[]) {
             Ok(iterator) if self.is_object_like(iterator) => iterator,
             Ok(_) => {
@@ -56,7 +53,7 @@ impl Vm {
             Err(error) => return Err(error),
         };
         let iterator_root = self.heap.root(iterator);
-        let next_atom = self.runtime_atoms.next;
+        let next_atom = self.atom.runtime.next;
         let next_method = match self.get_property(p, iterator, next_atom) {
             Ok(method) if self.is_function(method) => method,
             Ok(_) => {
@@ -83,8 +80,8 @@ impl Vm {
         p: &ResidualProgram,
         result: Value,
     ) -> Result<Option<Value>, JsError> {
-        let done_atom = self.runtime_atoms.done;
-        let value_atom = self.runtime_atoms.value;
+        let done_atom = self.atom.runtime.done;
+        let value_atom = self.atom.runtime.value;
         let done = self.get_property(p, result, done_atom)?;
         if self.truthy(done) {
             return Ok(None);

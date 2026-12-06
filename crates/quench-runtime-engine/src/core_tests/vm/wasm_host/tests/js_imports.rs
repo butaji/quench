@@ -222,8 +222,8 @@ fn assert_host_replies_rejected(
         );
         assert_eq!(vm.heap.root_count_for_test(), count);
         assert!(vm.host_frame_count() == 0);
-        assert!(vm.active_call_roots.is_empty());
-        assert_eq!(vm.active_program, ProgramId::MAIN);
+        assert!(vm.active.call_roots.is_empty());
+        assert_eq!(vm.active.program, ProgramId::MAIN);
     }
 }
 
@@ -337,8 +337,8 @@ fn compiled_js_import_converts_inline_arguments_and_result() {
         Some(WasmValue::I32(71_113))
     );
     assert!(vm.host_frame_count() == 0);
-    assert!(vm.active_call_roots.is_empty());
-    assert_eq!(vm.active_program, quench_runtime::vm::ProgramId::MAIN);
+    assert!(vm.active.call_roots.is_empty());
+    assert_eq!(vm.active.program, quench_runtime::vm::ProgramId::MAIN);
 }
 
 #[test]
@@ -377,8 +377,8 @@ fn compiled_js_import_keeps_opaque_caller_boundary() {
         Some(WasmValue::I32(1))
     );
     assert!(vm.host_frame_count() == 0);
-    assert!(vm.active_call_roots.is_empty());
-    assert_eq!(vm.active_program, quench_runtime::vm::ProgramId::MAIN);
+    assert!(vm.active.call_roots.is_empty());
+    assert_eq!(vm.active.program, quench_runtime::vm::ProgramId::MAIN);
 }
 
 #[test]
@@ -417,8 +417,8 @@ fn compiled_js_import_preserves_strict_undefined_receiver() {
         Some(WasmValue::I32(1))
     );
     assert!(vm.host_frame_count() == 0);
-    assert!(vm.active_call_roots.is_empty());
-    assert_eq!(vm.active_program, quench_runtime::vm::ProgramId::MAIN);
+    assert!(vm.active.call_roots.is_empty());
+    assert_eq!(vm.active.program, quench_runtime::vm::ProgramId::MAIN);
 }
 
 #[test]
@@ -455,8 +455,8 @@ fn compiled_js_import_throw_after_collection_restores_roots_and_vm_state() {
     assert_eq!(error.thrown_value(), Some(marker));
     assert_eq!(vm.heap.root_count_for_test(), roots_before);
     assert!(vm.host_frame_count() == 0);
-    assert!(vm.active_call_roots.is_empty());
-    assert_eq!(vm.active_program, quench_runtime::vm::ProgramId::MAIN);
+    assert!(vm.active.call_roots.is_empty());
+    assert_eq!(vm.active.program, quench_runtime::vm::ProgramId::MAIN);
     assert_eq!(vm.realm.globals, realm_before);
     assert!(vm.heap.is_live(target));
     assert!(vm.heap.is_live(marker));

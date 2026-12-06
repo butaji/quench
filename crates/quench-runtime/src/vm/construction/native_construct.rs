@@ -88,7 +88,7 @@ impl Vm {
                 .regexp_intrinsics
                 .get(&realm)
                 .map(|intrinsics| intrinsics.prototype)
-                .unwrap_or(self.regexp_proto));
+                .unwrap_or(self.proto.regexp));
         }
         if let Some(prototype) = self
             .realm
@@ -204,7 +204,7 @@ impl Vm {
             ProxyKind::Object
         };
         Ok(self.heap.alloc(Cell::Proxy {
-            object: Box::new(crate::heap::Object::proxy(self.object_proto)),
+            object: Box::new(crate::heap::Object::proxy(self.proto.object)),
             kind,
             target,
             handler,

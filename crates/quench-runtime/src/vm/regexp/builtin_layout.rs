@@ -43,7 +43,7 @@ impl Vm {
         proto: Value,
         receiver_shape: u32,
     ) -> Option<Option<Value>> {
-        let layout = self.regexp_symbol_layouts.iter().find(|layout| {
+        let layout = self.regexp.symbol_layouts.iter().find(|layout| {
             layout.symbol == symbol
                 && layout.realm == realm
                 && layout.prototype_object == proto
@@ -109,10 +109,11 @@ impl Vm {
         slot: usize,
     ) {
         let (receiver_shape, prototype_shape) = shapes;
-        self.regexp_symbol_layouts
+        self.regexp
+            .symbol_layouts
             .retain(|layout| layout.realm != realm || layout.prototype == prototype_shape);
         remember_shape_proof(
-            &mut self.regexp_symbol_layouts,
+            &mut self.regexp.symbol_layouts,
             REGEXP_SYMBOL_LAYOUTS * REGEXP_RECEIVER_SHAPES,
             RegExpSymbolLayout {
                 realm,
@@ -166,7 +167,7 @@ impl Vm {
         let realm = self.realm.globals;
         // A recorded proof names its realm's prototype, so a match needs no intrinsics lookup.
         let proto_shape = self.object_data(proto).map(|data| data.shape());
-        if let Some(layout) = self.regexp_builtin_layouts.iter().find(|layout| {
+        if let Some(layout) = self.regexp.builtin_layouts.iter().find(|layout| {
             layout.realm == realm
                 && layout.prototype_object == proto
                 && layout.receiver == receiver_shape
@@ -205,10 +206,11 @@ impl Vm {
         exec_slot: usize,
     ) {
         let (receiver_shape, prototype_shape) = shapes;
-        self.regexp_builtin_layouts
+        self.regexp
+            .builtin_layouts
             .retain(|layout| layout.realm != realm || layout.prototype == prototype_shape);
         remember_shape_proof(
-            &mut self.regexp_builtin_layouts,
+            &mut self.regexp.builtin_layouts,
             REGEXP_RECEIVER_SHAPES,
             RegExpBuiltinLayout {
                 realm,
@@ -233,7 +235,7 @@ impl Vm {
             regexp_flags: flags_atom,
             regexp_flag_accessors,
             ..
-        } = self.runtime_atoms;
+        } = self.atom.runtime;
         if self
             .property_attributes(receiver, PropertyKey::string(exec))
             .is_some()
@@ -284,7 +286,7 @@ impl Vm {
         intrinsics: &RegExpIntrinsics,
         shape: u32,
     ) -> Option<usize> {
-        let exec = PropertyKey::string(self.runtime_atoms.regexp_exec);
+        let exec = PropertyKey::string(self.atom.runtime.regexp_exec);
         if self.property_shape_slot(shape, exec).is_some() {
             return None;
         }

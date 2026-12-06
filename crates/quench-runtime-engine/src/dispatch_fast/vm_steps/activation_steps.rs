@@ -77,7 +77,7 @@ unsafe fn owner_step_in(cx: *mut LaneContext, call_pc: u64, record: WideInstruct
         let owner = vm.running_owner();
         vm.owner_step(code, owner, instruction, pc + 1)?;
         // The activations stayed the lane's while the step made no frame of them.
-        Ok(vm.lane_deferred.is_none().then(|| {
+        Ok(vm.lane.deferred.is_none().then(|| {
             record
                 .returns_from_frame()
                 .then(|| vm.read(vm.frames.len() - 1, instruction.result_register()))

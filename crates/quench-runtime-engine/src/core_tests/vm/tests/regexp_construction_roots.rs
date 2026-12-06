@@ -107,7 +107,7 @@ fn check_construction_case(compile: CompileFn, kind: &str, phase: &str, abrupt: 
         .map(|value| vm.heap.weak_handle(*value).unwrap())
         .collect::<Vec<_>>();
     let roots = vm.heap.root_count_for_test();
-    let calls = vm.active_call_roots.len();
+    let calls = vm.active.call_roots.len();
     let args = if explicit_flags {
         &values[..2]
     } else {
@@ -138,7 +138,7 @@ fn assert_call_roots_held(
     values: &[Value],
 ) {
     assert_eq!(vm.heap.root_count_for_test(), roots, "{case}");
-    assert_eq!(vm.active_call_roots.len(), calls, "{case}");
+    assert_eq!(vm.active.call_roots.len(), calls, "{case}");
     for (handle, value) in handles.iter().zip(values) {
         assert_eq!(vm.heap.weak_value(*handle), Some(*value), "{case}");
     }
@@ -324,7 +324,7 @@ fn check_entrypoint_case(compile: CompileFn, kind: &str, phase: &str, abrupt: bo
     let values = entrypoint_values(&mut vm, &program, kind);
     let handles = regexp_entrypoint_weak_handles(&vm, &values);
     let roots = vm.heap.root_count_for_test();
-    let calls = vm.active_call_roots.len();
+    let calls = vm.active.call_roots.len();
     let case = format!("{kind}/{phase}/{abrupt}");
     let outcome = call_entrypoint(&mut vm, &program, kind, &values);
     assert_eq!(outcome.is_ok(), !abrupt, "{case}");

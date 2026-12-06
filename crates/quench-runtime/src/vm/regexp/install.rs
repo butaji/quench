@@ -79,11 +79,11 @@ impl Vm {
             self.intern_atom(name);
         }
         let constructor = self.native_value(Native::RegExp);
-        self.regexp_proto = self.object();
-        self.install_regexp_intrinsics(self.realm.globals, constructor, self.regexp_proto)?;
+        self.proto.regexp = self.object();
+        self.install_regexp_intrinsics(self.realm.globals, constructor, self.proto.regexp)?;
         self.set_builtin_named(program, constructor, "escape", Native::RegExpEscape)?;
-        self.install_regexp_symbol_properties(constructor, self.regexp_proto, self.realm.globals)?;
-        self.install_regexp_accessors(program, self.regexp_proto, self.realm.globals)?;
+        self.install_regexp_symbol_properties(constructor, self.proto.regexp, self.realm.globals)?;
+        self.install_regexp_accessors(program, self.proto.regexp, self.realm.globals)?;
         self.install_regexp_legacy_accessors(program, constructor, self.realm.globals)?;
         self.global(program, "RegExp", constructor)
     }

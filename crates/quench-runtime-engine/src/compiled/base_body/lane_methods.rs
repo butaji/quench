@@ -223,7 +223,7 @@ impl Vm {
         InlineBody::of(
             program.function_get(function as usize)?,
             program.shared_register_root_masks(function),
-            self.programs.constants(self.active_program),
+            self.programs.constants(self.active.program),
         )
     }
 

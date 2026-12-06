@@ -136,7 +136,7 @@ pub(crate) fn call_for_each_once_in_lane(
 ) -> Option<(Registers, Ip)> {
     let vm = unsafe { vm(cx) };
     // The callback's target is found through the admission word (`callback_target_in_lane`).
-    if vm.with_scope_entered || vm.own_array_length(receiver) != Some(1) {
+    if vm.scope.with_entered || vm.own_array_length(receiver) != Some(1) {
         return None;
     }
     let element = lane_dense_element(vm, receiver, 0)?;
@@ -240,7 +240,7 @@ fn array_iteration_setup_in_lane(
     PreparedEntry,
 )> {
     let vm = unsafe { vm(cx) };
-    if !unsafe { (*cx).script_calls } || vm.with_scope_entered {
+    if !unsafe { (*cx).script_calls } || vm.scope.with_entered {
         return None;
     }
     let length = array_object_in_lane(vm, receiver)?.elements().len();
@@ -353,7 +353,8 @@ fn array_complete_in_lane(
     };
     unsafe { (*cx).registers }.set(i.a, value);
     unsafe { vm(cx) }
-        .lane_completion
+        .lane
+        .completion
         .set(LaneCompletion::NativeReturned(value));
     Resumed::Exit(exit(ip))
 }

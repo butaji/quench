@@ -57,7 +57,8 @@ impl Vm {
             return false;
         };
         self.initialize_plain_copy(target, source_shape, &values, atoms.iter().copied());
-        self.plain_copy_shapes
+        self.shape
+            .plain_copy
             .record(target_shape, source_shape, source_shape);
         true
     }
@@ -128,10 +129,10 @@ impl Vm {
         source_shape: u32,
         target_shape: u32,
     ) -> bool {
-        if self.plain_copy_shapes.get(target_shape, source_shape) != Some(source_shape) {
+        if self.shape.plain_copy.get(target_shape, source_shape) != Some(source_shape) {
             return false;
         }
-        let Some(slots) = self.enumerable_keys.get(source_shape) else {
+        let Some(slots) = self.shape.enumerable_keys.get(source_shape) else {
             return false;
         };
         if slots.len() == 0 {
@@ -234,7 +235,8 @@ impl Vm {
                 cell,
                 words: None,
             };
-            self.plain_assign_shapes
+            self.shape
+                .plain_assign
                 .record(target_shape, (source_shape, target_proto), entry);
         }
     }
@@ -247,7 +249,8 @@ impl Vm {
         source_shape: u32,
         target_proto: Value,
     ) -> bool {
-        self.plain_assign_shapes
+        self.shape
+            .plain_assign
             .get(target_shape, (source_shape, target_proto))
             .is_some_and(|entry| entry.cell.holds())
     }

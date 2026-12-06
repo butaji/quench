@@ -6,7 +6,10 @@ impl Vm {
     /// A frame from the pool, or a fresh one; its fields are set by activation.
     #[quench_macros::test_visible]
     pub(in crate::vm) fn pooled_frame(&mut self) -> Box<Frame> {
-        self.frame_pool.pop().unwrap_or_else(|| self.empty_frame())
+        self.reuse
+            .frames
+            .pop()
+            .unwrap_or_else(|| self.empty_frame())
     }
 
     pub fn promote_frame_environment(&mut self, frame: usize) -> Value {
@@ -212,7 +215,7 @@ impl Vm {
     pub fn pool_frame(&mut self, frame: impl Into<Box<Frame>>) {
         let mut frame = frame.into();
         Self::recycle_frame(&mut frame);
-        self.frame_pool.push(frame);
+        self.reuse.frames.push(frame);
     }
 
     /// Empties a finished frame's appendable buffers and drops its callee for reuse, bounding

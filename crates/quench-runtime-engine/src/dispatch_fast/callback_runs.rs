@@ -11,10 +11,10 @@ impl Vm {
         callee: Value,
         receiver: Value,
     ) -> Option<PreparedLaneCallback> {
-        if !self.execution_mode.allows_dynamic_execution() || self.lane_deferred.is_some() {
+        if !self.execution.mode.allows_dynamic_execution() || self.lane.deferred.is_some() {
             return None;
         }
-        let site = self.lane_native?;
+        let site = self.lane.native?;
         let cx: *mut LaneContext = site.cx.cast();
         if !self.prepared_site_admitted(site, cx) {
             return None;
@@ -35,7 +35,7 @@ impl Vm {
             // SAFETY: as `native_callback_in_lane`'s copy; the native's caller resumes with it.
             caller: unsafe { std::ptr::read(cx) },
             shape: None,
-            pending: self.pending_call_stacks.pop().unwrap_or_default(),
+            pending: self.reuse.call_stacks.pop().unwrap_or_default(),
             // SAFETY: as above.
             executing: quench_runtime::vm::dispatch_frame::ExecutingProgram {
                 id: unsafe { (*cx).program },
@@ -56,7 +56,7 @@ impl Vm {
         }
         let PreparedLaneCallback { mut pending, .. } = prepared;
         pending.clear();
-        self.pending_call_stacks.push(pending);
+        self.reuse.call_stacks.push(pending);
     }
 
     /// `native_callback_in_lane` of the prepared callee with `args`, past what the loop proved:
@@ -77,10 +77,10 @@ impl Vm {
         }
         self.refresh_prepared_target(prepared)?;
         Self::refresh_prepared_shape(prepared, args.len());
-        let registers = self.active_registers;
+        let registers = self.active.registers;
         let start = Self::enter_prepared_callback(prepared, cx, args)?;
         let exit = dispatch_in_lane(cx, start);
-        let outcome = match self.lane_completion.take_native_returned() {
+        let outcome = match self.lane.completion.take_native_returned() {
             Some(value) => {
                 debug_assert!(
                     prepared.executing.retained.is_none(),
@@ -90,8 +90,8 @@ impl Vm {
             }
             None => self.finish_prepared_callback(prepared, site, program, exit),
         };
-        self.active_registers = registers;
-        if self.active_program != program {
+        self.active.registers = registers;
+        if self.active.program != program {
             self.set_active_program(program);
         }
         Some(outcome)
@@ -103,7 +103,7 @@ impl Vm {
         site.frames == self.frames.len()
             && context_in_lane() == cx
             && self.lane_stack.activation_count() == 0
-            && !self.with_scope_entered
+            && !self.scope.with_entered
             // SAFETY: the lane's context lives while its native runs.
             && self.lane_stack.admits_program(unsafe { (*cx).program })
     }
@@ -143,9 +143,9 @@ impl Vm {
     fn prepared_callback_refused(&self, site: LaneNativeCall, program: ProgramId) -> bool {
         site.frames != self.frames.len()
             || self.lane_stack.activation_count() != 0
-            || self.lane_deferred.is_some()
-            || self.with_scope_entered
-            || self.active_program != program
+            || self.lane.deferred.is_some()
+            || self.scope.with_entered
+            || self.active.program != program
             || self.collection_due()
     }
 
@@ -213,7 +213,7 @@ impl Vm {
             "the callback's activation became a frame"
         );
         self.frames[frame].pc = pc;
-        let raised = self.lane_completion.take_raised();
+        let raised = self.lane.completion.take_raised();
         // SAFETY: as `native_callback_in_lane`'s; the copy holds no drop glue.
         unsafe { restore_context_in_lane(cx, std::ptr::read(&prepared.caller)) };
         let result = self.run_exited_callback(prepared, program, frame, raised);

@@ -384,6 +384,7 @@ impl Vm {
             return Ok(Value::NULL);
         }
         if let Some(wrapper) = self
+            .module
             .wasm_exported_functions
             .get(&function)
             .and_then(|handle| self.heap.weak_value(*handle))
@@ -403,7 +404,7 @@ impl Vm {
             .heap
             .weak_handle(wrapper)
             .expect("a fresh wrapper is a heap cell");
-        self.wasm_exported_functions.insert(function, handle);
+        self.module.wasm_exported_functions.insert(function, handle);
         Ok(wrapper)
     }
 }

@@ -22,7 +22,7 @@ impl Vm {
         // The plain body answers when every copy is an ordinary data copy; it declines before
         // any guest code could observe a difference, so only the spec slow tail is left below.
         // A fast call that already declined (`declined_fast`) is not tried again.
-        if self.declined_fast.take() != Some(Native::ObjectAssign)
+        if self.call.declined_fast.take() != Some(Native::ObjectAssign)
             && let Some(target) = self.plain_object_assign(args)
         {
             return Ok(target);
@@ -54,7 +54,7 @@ impl Vm {
         let mut result_root = None;
         let outcome = (|| {
             let receiver = self.heap.root_value(iterator).unwrap();
-            let next = self.get_property(p, receiver, self.runtime_atoms.next)?;
+            let next = self.get_property(p, receiver, self.atom.runtime.next)?;
             let next = self.heap.root(next);
             next_root = Some(next);
             let result = self.new_from_entries_result();
@@ -108,7 +108,7 @@ impl Vm {
             .builtin_prototypes
             .get(&(self.realm.globals, Native::Object))
             .copied()
-            .unwrap_or(self.object_proto);
+            .unwrap_or(self.proto.object);
         self.heap.alloc_object(Self::empty_object(prototype))
     }
 

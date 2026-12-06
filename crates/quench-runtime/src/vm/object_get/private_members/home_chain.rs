@@ -79,7 +79,7 @@ impl Vm {
         })?;
         // Eval-introduced private bindings live only in environments made for that eval, so
         // a cached chain never gains a nearer one.
-        self.private_homes.insert(key, home);
+        self.private.homes.insert(key, home);
         Some(home)
     }
 

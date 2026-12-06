@@ -165,7 +165,7 @@ fn internal_promise_then_handlers_survive_species_reentry_and_release_after_jobs
     vm.promise_then(&program, promise, handler, Value::UNDEFINED)
         .unwrap();
     assert_eq!(vm.heap.weak_value(weak), Some(held));
-    assert!(vm.active_call_roots.is_empty());
+    assert!(vm.active.call_roots.is_empty());
     vm.drain_jobs(&program).unwrap();
     vm.collect_now(&program);
     assert!(vm.heap.weak_value(weak).is_none());
@@ -241,14 +241,14 @@ fn assert_finally_restores_roots(
     let receiver_weak = vm.heap.weak_handle(receiver).unwrap();
     let handler_weak = vm.heap.weak_handle(handler).unwrap();
     let roots = vm.heap.root_count_for_test();
-    let incoming = vm.active_call_roots.len();
+    let incoming = vm.active.call_roots.len();
     let result = vm.call_native(program, Native::PromiseFinally, receiver, &[handler]);
     assert_eq!(result.is_err(), fails, "{source}");
     if !fails {
         assert_eq!(result.unwrap(), Value::number(42.0));
     }
     assert_eq!(vm.heap.root_count_for_test(), roots, "{source}");
-    assert_eq!(vm.active_call_roots.len(), incoming, "{source}");
+    assert_eq!(vm.active.call_roots.len(), incoming, "{source}");
     vm.collect_now(program);
     assert!(vm.heap.weak_value(receiver_weak).is_none(), "{source}");
     assert!(vm.heap.weak_value(handler_weak).is_none(), "{source}");

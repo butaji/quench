@@ -19,7 +19,7 @@ fn wasm_entry_views_preserve_js_roots_and_restore_program_after_traps() {
             vm.execute_wasm_i32(&trap, &[]).unwrap_err().wasm_trap(),
             Some(quench_runtime::WasmTrap::Unreachable)
         );
-        assert_eq!(vm.active_program, ProgramId::MAIN);
+        assert_eq!(vm.active.program, ProgramId::MAIN);
         assert!(vm.frames.is_empty());
         assert_eq!(vm.programs.len(), 2);
         vm.collect_now(&script);
@@ -90,7 +90,7 @@ fn wasm_program_constants_remain_owned_across_registration_and_collection() {
             vm.collect_now(function.residual());
         }
         assert_eq!(vm.programs.len(), 2);
-        assert_eq!(vm.active_program, ProgramId::MAIN);
+        assert_eq!(vm.active.program, ProgramId::MAIN);
     }
 }
 
@@ -268,6 +268,6 @@ fn wasm_program_signatures_share_module_authority_and_reject_rebinding() {
     assert_rebinding_rejected(&mut vm, id, &function);
     vm.collect_now(function.residual());
     assert_eq!(vm.execute_wasm_i32(&function, &[7]).unwrap(), Some(7));
-    assert_eq!(vm.active_program, ProgramId::MAIN);
+    assert_eq!(vm.active.program, ProgramId::MAIN);
     assert_eq!(vm.programs.len(), 2);
 }

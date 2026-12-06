@@ -84,7 +84,7 @@ pub(super) fn async_call_resumed_in_lane(
     beside: bool,
     result: Result<Value, JsError>,
 ) -> Resumed {
-    let unobserved = beside && vm.lane_deferred.take().is_some();
+    let unobserved = beside && vm.lane.deferred.take().is_some();
     match result {
         Ok(promise) => {
             // The activations may have become frames, whose registers the context now names.
@@ -94,14 +94,14 @@ pub(super) fn async_call_resumed_in_lane(
         }
         Err(error) => {
             if unobserved {
-                vm.lane_deferred = Some(DeferredLaneCall {
+                vm.lane.deferred = Some(DeferredLaneCall {
                     cx: cx.cast(),
                     call_pc,
                     frames: vm.frames.len(),
                 });
                 vm.materialize_deferred_lane();
             }
-            vm.lane_completion.raise(error);
+            vm.lane.completion.raise(error);
             Resumed::Exit(exit(ip))
         }
     }
@@ -113,7 +113,7 @@ pub(super) fn async_call_resumed_in_lane(
 pub(super) fn park_async_caller_in_lane(vm: &mut Vm, cx: *mut LaneContext, call_pc: usize) -> bool {
     let beside = vm.lane_stack.has_frames();
     if beside {
-        vm.lane_deferred = Some(DeferredLaneCall {
+        vm.lane.deferred = Some(DeferredLaneCall {
             cx: cx.cast(),
             call_pc,
             frames: vm.frames.len(),
@@ -271,7 +271,7 @@ fn retire_returned_frame_in_lane(
 /// The value a returning call's caller takes: the caller's registers become the active ones,
 /// which the completion may read (`CallCompletion::Assigned`).
 fn caller_completion_value(vm: &mut Vm, call: &PendingGeneralCall, value: Value) -> Value {
-    vm.active_registers = vm.frames[call.caller].registers.as_mut_ptr();
+    vm.active.registers = vm.frames[call.caller].registers.as_mut_ptr();
     vm.completed_call_value(&call.completion, call.caller, call.destination, value)
 }
 
@@ -305,7 +305,7 @@ pub(super) fn return_frame_in_lane(r: Registers, ip: Ip) -> Resumed {
         return Resumed::Exit(exit(ip));
     };
     vm.retire_wasm_frame();
-    vm.active_registers = vm.frames[call.caller].registers.as_mut_ptr();
+    vm.active.registers = vm.frames[call.caller].registers.as_mut_ptr();
     vm.write(call.caller, call.destination, value);
     drop(call.call_guard);
     let pc = vm.frames[call.caller].pc;

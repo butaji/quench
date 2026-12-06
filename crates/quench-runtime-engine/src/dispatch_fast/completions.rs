@@ -231,7 +231,7 @@ pub(crate) fn returning_call_admitted(cx: *mut LaneContext) -> bool {
 /// general loop returns it from the frame at that instruction (`Vm::returned_in_lane`).
 #[inline(always)]
 pub(crate) fn frame_return(vm: &mut Vm, call: Ip, value: Value) -> Ip {
-    vm.lane_completion.set(LaneCompletion::Returned(value));
+    vm.lane.completion.set(LaneCompletion::Returned(value));
     exit(call)
 }
 
@@ -328,7 +328,8 @@ pub(crate) fn complete_native_callback_in_lane(
     }
     let frame = vm.lane_stack.pop_activation()?;
     restore_caller_in_lane(cx, &frame);
-    vm.lane_completion
+    vm.lane
+        .completion
         .set(LaneCompletion::NativeReturned(value));
     Some(Resumed::Exit(exit(frame.call())))
 }

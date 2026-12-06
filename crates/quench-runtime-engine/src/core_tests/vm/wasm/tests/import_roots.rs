@@ -287,7 +287,7 @@ fn failed_start_releases_instance_root_and_restores_shared_activation_owner() {
                 .wasm_trap(),
             Some(quench_runtime::WasmTrap::Unreachable)
         );
-        assert_eq!(vm.active_program, ProgramId::MAIN);
+        assert_eq!(vm.active.program, ProgramId::MAIN);
         assert!(vm.frames.is_empty());
         assert_eq!(vm.heap.root_count_for_test(), roots);
         vm.collect_now(&script);

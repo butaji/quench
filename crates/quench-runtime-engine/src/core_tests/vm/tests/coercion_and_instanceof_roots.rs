@@ -53,13 +53,13 @@ fn assert_error_kind(
 
 /// The root count and the active call roots an operation must restore when it completes.
 fn call_marks(vm: &Vm) -> (usize, usize) {
-    (vm.heap.root_count_for_test(), vm.active_call_roots.len())
+    (vm.heap.root_count_for_test(), vm.active.call_roots.len())
 }
 
 /// Checks that an operation has restored the root count and call roots it started with.
 fn assert_marks_restored(vm: &Vm, marks: (usize, usize)) {
     assert_eq!(vm.heap.root_count_for_test(), marks.0);
-    assert_eq!(vm.active_call_roots.len(), marks.1);
+    assert_eq!(vm.active.call_roots.len(), marks.1);
 }
 
 /// The script whose two operands coerce through `Symbol.toPrimitive`, one of them throwing in `phase`.

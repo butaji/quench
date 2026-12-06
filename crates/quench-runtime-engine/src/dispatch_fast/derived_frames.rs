@@ -73,7 +73,7 @@ fn super_construct_admitted(cx: *mut LaneContext, vm: &Vm, i: &LaneInstruction) 
         && quench_runtime::staged::call_construct::concrete_admits_construct(
             calls,
             constructs,
-            vm.construct_target.is_some(),
+            vm.call.construct_target.is_some(),
         )
         && (!returns || returning_call_admitted(cx))
 }
@@ -194,7 +194,7 @@ fn fail_construction(
     if let Some(saved) = caller_program {
         leave_callee_program(cx, saved);
     }
-    vm.lane_completion.raise(error);
+    vm.lane.completion.raise(error);
 }
 
 /// The lane going on in the constructor's frame `push_construction_frame` pushed, above its

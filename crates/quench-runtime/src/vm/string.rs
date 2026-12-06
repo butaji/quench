@@ -320,7 +320,7 @@ impl Vm {
             }
         };
         Ok(self.heap.alloc_iterator(IteratorRecord {
-            object: Self::empty_object(self.string_iterator_proto),
+            object: Self::empty_object(self.proto.string_iterator),
             source,
             kind: IteratorKind::String,
             index: 0,

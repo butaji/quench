@@ -136,7 +136,7 @@ impl Vm {
             | Native::FunctionBoundCall
             | Native::ReflectApply
             | Native::ReflectConstruct => super::activation::NativeCallBoundary::Forward,
-            Native::Eval if self.direct_eval => super::activation::NativeCallBoundary::Forward,
+            Native::Eval if self.eval.direct => super::activation::NativeCallBoundary::Forward,
             _ => super::activation::NativeCallBoundary::Opaque,
         }
     }
@@ -229,7 +229,7 @@ impl Vm {
         let function_prototype = self.realm_function_prototype(realm);
         // Every promise makes two resolving functions, whose own `length` (1) and `name` ("")
         // reach the shape the first one's adds recorded: the next ones are made finished there.
-        if promise_resolver && let Some(shape) = self.resolver_function_shape {
+        if promise_resolver && let Some(shape) = self.shape.resolver_function {
             return self.finished_resolver_function(kind, env, realm, function_prototype, shape);
         }
         let function = self.alloc_function_in(
@@ -242,7 +242,7 @@ impl Vm {
         );
         self.define_native_function_attributes(function, kind, env, promise_resolver);
         if promise_resolver {
-            self.resolver_function_shape = self
+            self.shape.resolver_function = self
                 .object_data(function)
                 .map(crate::heap::Object::shape)
                 .filter(|&shape| !self.shape_is_dictionary(shape));
@@ -258,7 +258,7 @@ impl Vm {
         function_prototype: Value,
         shape: u32,
     ) -> Value {
-        let name = self.atom_string(self.runtime_atoms.empty);
+        let name = self.atom_string(self.atom.runtime.empty);
         let object = self.finished_closure_object(
             function_prototype,
             shape,
@@ -300,7 +300,7 @@ impl Vm {
 
     /// Defines `function`'s `length` as a native function's: read-only, not enumerable.
     pub(in crate::vm) fn define_native_length(&mut self, function: Value, length: f64) {
-        let atom = self.length_atom;
+        let atom = self.atom.length;
         let _ = self.set_property_with_attributes(
             function,
             atom,
@@ -317,8 +317,8 @@ impl Vm {
     }
 
     fn define_native_empty_name(&mut self, function: Value) {
-        let atom = self.runtime_atoms.name;
-        let empty_name = self.atom_string(self.runtime_atoms.empty);
+        let atom = self.atom.runtime.name;
+        let empty_name = self.atom_string(self.atom.runtime.empty);
         let _ = self.set_property_with_attributes(
             function,
             atom,

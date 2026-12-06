@@ -48,7 +48,7 @@ impl Vm {
             function,
             env,
             numeric: self.numeric_body(program, function),
-            cross: program != self.active_program,
+            cross: program != self.active.program,
         };
         // Only plain closures' functions are known (`remember_target`): a hit needs no class or admission.
         if !site.cross

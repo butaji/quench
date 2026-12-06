@@ -40,7 +40,7 @@ pub(super) fn activate_unproven_in_lane<const ARGC: u16>(
         return None;
     }
     // A `with` scope refuses every cached target (`LaneStack::refuse_cached_calls`), and only an admitted one reaches here.
-    debug_assert!(!vm.with_scope_entered);
+    debug_assert!(!vm.scope.with_entered);
     let returns = i.a & quench_runtime::bytecode::RETURN_REGISTER != 0;
     if returns && !returning_call_admitted(cx) {
         return Some(Resumed::Exit(exit(ip)));
@@ -375,8 +375,8 @@ pub(super) fn settling_body_suspends(cx: *mut LaneContext, target: &ScriptCallTa
 #[inline(always)]
 pub(super) fn step_atoms_of(vm: &Vm) -> call_iteration::StepAtoms {
     call_iteration::StepAtoms {
-        done: u64::from(vm.runtime_atoms.done),
-        value: u64::from(vm.runtime_atoms.value),
+        done: u64::from(vm.atom.runtime.done),
+        value: u64::from(vm.atom.runtime.value),
     }
 }
 
@@ -429,10 +429,10 @@ pub(super) fn name_resolution(cx: *mut LaneContext, atom: u32) -> NameResolution
             quench_runtime::bytecode::intrinsic_name_native(&code.atoms[atom as usize])
     {
         let slot = atom as usize;
-        if vm.intrinsic_natives.len() <= slot {
-            vm.intrinsic_natives.resize(slot + 1, None);
+        if vm.native.intrinsics.len() <= slot {
+            vm.native.intrinsics.resize(slot + 1, None);
         }
-        vm.intrinsic_natives[slot] = Some(native);
+        vm.native.intrinsics[slot] = Some(native);
         return NameResolution::Native;
     }
     // The running function decides the name's scope: a running leaf's is its materialized

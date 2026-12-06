@@ -171,7 +171,7 @@ impl Vm {
         };
         // A first original name makes the function record what it constructs.
         if shape_names(&self.shapes, shape).0.is_none() {
-            self.constructed_shapes.fill(ConstructedShape::EMPTY);
+            self.call.constructed_shapes.fill(ConstructedShape::EMPTY);
         }
         self.append_function_name(function, shape, name);
     }
@@ -246,7 +246,7 @@ impl Vm {
     /// holds no original name yet, and no construction has seen its cell since the last
     /// collection, which cleared `constructed_shapes`, so no memo entry names it.
     pub(super) fn capture_fresh_closure_name(&mut self, function: Value, name: Option<Atom>) {
-        let name = name.unwrap_or(self.runtime_atoms.empty);
+        let name = name.unwrap_or(self.atom.runtime.empty);
         let Some(shape) = self.object_data(function).map(Object::shape) else {
             return;
         };
@@ -265,12 +265,12 @@ impl Vm {
     /// `shape` with the original function name `name` recorded (`ShapeTransition::FunctionName`),
     /// through the transitions it remembers (`function_name_shapes`).
     pub(super) fn function_name_shape(&mut self, shape: u32, name: Atom) -> u32 {
-        if let Some(named) = self.function_name_shapes.get(shape, name) {
+        if let Some(named) = self.shape.function_name.get(shape, name) {
             return named;
         }
         let named =
             self.append_cached_shape_transition(shape, ShapeTransition::FunctionName { name });
-        self.function_name_shapes.record(shape, name, named);
+        self.shape.function_name.record(shape, name, named);
         named
     }
 
@@ -345,13 +345,13 @@ impl Vm {
             return;
         }
         // An array's own `length` answers the read before any function's could.
-        let array_length = atom == self.length_atom
+        let array_length = atom == self.atom.length
             && self
                 .heap
                 .array(object)
                 .is_some_and(|array| !array.is_arguments_object());
         if !array_length {
-            self.prepare_function_info_prototypes(object, atom, atom == self.runtime_atoms.name);
+            self.prepare_function_info_prototypes(object, atom, atom == self.atom.runtime.name);
         }
     }
 
@@ -359,7 +359,7 @@ impl Vm {
     /// information keys `name` and `length`. Fixed per read site, so a site may decide it once.
     #[inline(always)]
     pub fn reads_function_info(&self, atom: Atom) -> bool {
-        atom == self.runtime_atoms.name || atom == self.length_atom
+        atom == self.atom.runtime.name || atom == self.atom.length
     }
 
     // Ordinary property reads never need text inspection or a prototype walk.

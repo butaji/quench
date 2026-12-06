@@ -58,11 +58,11 @@ fn assert_dynamic_constructor_prototype_roots(
     let argument = vm.heap.alloc_string("return 42".into());
     let weak_argument = vm.heap.weak_handle(argument).unwrap();
     let roots = vm.heap.root_count_for_test();
-    let calls = vm.active_call_roots.len();
+    let calls = vm.active.call_roots.len();
     let result = vm.construct_value_with_new_target(&program, constructor, target, &[argument]);
     assert_eq!(result.is_err(), fails);
     assert_eq!(vm.heap.root_count_for_test(), roots);
-    assert_eq!(vm.active_call_roots.len(), calls);
+    assert_eq!(vm.active.call_roots.len(), calls);
     let weak_result = result.ok().map(|result| {
         assert!(vm.is_function(result));
         assert_eq!(vm.object_data(result).unwrap().proto(), prototype);
@@ -129,7 +129,7 @@ fn assert_error_setup_scopes_release(compile: Compile, native: Native, setup: &s
     };
     for with_new_target in [false, true] {
         let roots = vm.heap.root_count_for_test();
-        let calls = vm.active_call_roots.len();
+        let calls = vm.active.call_roots.len();
         let result = if with_new_target {
             let new_target = vm.native_value(native);
             vm.construct_error_with_new_target(&program, native, &args, new_target)
@@ -141,7 +141,7 @@ fn assert_error_setup_scopes_release(compile: Compile, native: Native, setup: &s
             fails && (native != Native::SuppressedError || !message.is_undefined())
         );
         assert_eq!(vm.heap.root_count_for_test(), roots);
-        assert_eq!(vm.active_call_roots.len(), calls);
+        assert_eq!(vm.active.call_roots.len(), calls);
         if let Ok(value) = result {
             let handle = vm.heap.weak_handle(value).unwrap();
             vm.collect_now(&program);
@@ -166,11 +166,11 @@ fn assert_construct_scope_releases(compile: Compile, fails: bool) {
         .unwrap();
     let weak = vm.heap.weak_handle(argument).unwrap();
     let roots = vm.heap.root_count_for_test();
-    let calls = vm.active_call_roots.len();
+    let calls = vm.active.call_roots.len();
     let result = vm.construct_value(&program, constructor, &[argument]);
     assert_eq!(result.is_err(), fails);
     assert_eq!(vm.heap.root_count_for_test(), roots);
-    assert_eq!(vm.active_call_roots.len(), calls);
+    assert_eq!(vm.active.call_roots.len(), calls);
     if let Ok(result) = result {
         let atom = vm.intern_atom("answer");
         assert_eq!(vm.own_property(result, atom), Some(Value::number(42.0)));
@@ -219,12 +219,12 @@ fn assert_error_new_target_roots_release(compile: Compile, native: Native, fails
         .map(|value| vm.heap.weak_handle(*value).unwrap())
         .collect::<Vec<_>>();
     let roots = vm.heap.root_count_for_test();
-    let calls = vm.active_call_roots.len();
+    let calls = vm.active.call_roots.len();
     let constructor = vm.native_value(native);
     let result = vm.construct_value_with_new_target(&program, constructor, target, &args);
     assert_eq!(result.is_err(), fails);
     assert_eq!(vm.heap.root_count_for_test(), roots);
-    assert_eq!(vm.active_call_roots.len(), calls);
+    assert_eq!(vm.active.call_roots.len(), calls);
     let result = result.ok().map(|value| vm.heap.weak_handle(value).unwrap());
     vm.collect_now(&program);
     assert!(
@@ -400,12 +400,12 @@ fn assert_aggregate_reject_callbacks_restore(
         .call_value(&program, factory, Value::UNDEFINED, &[])
         .unwrap();
     let roots = vm.heap.root_count_for_test();
-    let incoming = vm.active_call_roots.len();
+    let incoming = vm.active.call_roots.len();
     assert!(
         vm.promise_aggregate(&program, constructor, &[input], mode)
             .is_err(),
         "{setup}"
     );
     assert_eq!(vm.heap.root_count_for_test(), roots, "{setup}");
-    assert_eq!(vm.active_call_roots.len(), incoming, "{setup}");
+    assert_eq!(vm.active.call_roots.len(), incoming, "{setup}");
 }

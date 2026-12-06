@@ -316,7 +316,7 @@ pub(crate) fn general_field_read(
 pub(super) fn nested_row_site(vm: &Vm, code: &ResidualProgram, i: &LaneInstruction) -> bool {
     code.field_sites
         .get(i.imm() as usize)
-        .is_some_and(|site| site.second.is_some_and(|(atom, _)| atom != vm.length_atom))
+        .is_some_and(|site| site.second.is_some_and(|(atom, _)| atom != vm.atom.length))
 }
 
 /// Whether site `site` is a field read of a Math call's callee (`MATH_CALL_SITE`, `MATH_CALL2_SITE`,

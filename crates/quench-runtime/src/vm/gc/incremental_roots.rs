@@ -37,7 +37,7 @@ impl Vm {
         let pinned = if repin {
             0
         } else {
-            self.rc_pinned_shapes.min(shape_count)
+            self.shape.rc_pinned.min(shape_count)
         };
         for shape in 0..pinned {
             if shape_lookup::is_owned_dictionary(&self.shapes[shape]) {
@@ -53,28 +53,38 @@ impl Vm {
     /// traces as roots.
     fn append_counted_roots(&self, owned_roots: &OwnedRoots, roots: &mut Vec<Value>) {
         roots.extend(owned_roots.values().flatten().copied());
-        if let Some(strings) = &self.dynamic_strings {
+        if let Some(strings) = &self.atom.dynamic_strings {
             roots.extend(strings.values().copied());
         }
         roots.extend(
-            self.holder_hints
+            self.field
+                .holder_hints
                 .holder
                 .iter()
                 .flat_map(|hint| [hint.holder, hint.value]),
         );
-        roots.extend(self.holder_hints.getter.iter().map(|hint| hint.holder));
         roots.extend(
-            self.holder_hints
+            self.field
+                .holder_hints
+                .getter
+                .iter()
+                .map(|hint| hint.holder),
+        );
+        roots.extend(
+            self.field
+                .holder_hints
                 .own
                 .iter()
                 .flat_map(|hint| [hint.holder, hint.value]),
         );
         roots.extend(
-            self.private_homes
+            self.private
+                .homes
                 .iter()
                 .flat_map(|(key, home)| [key.environment, *home]),
         );
-        self.private_site_homes
+        self.private
+            .site_homes
             .for_each_value(|value| roots.push(value));
     }
 }

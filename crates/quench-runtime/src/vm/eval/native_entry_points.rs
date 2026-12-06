@@ -19,7 +19,7 @@ impl Vm {
                 .unwrap_or(Value::UNDEFINED);
             return Err(JsError::thrown(error, message.into()));
         }
-        if self.execution_mode.allows_dynamic_execution() {
+        if self.execution.mode.allows_dynamic_execution() {
             Ok(())
         } else {
             self.record_native_execution_rejection();
@@ -155,7 +155,7 @@ impl Vm {
             std::borrow::Cow::Borrowed(host_text)
         };
         let text = text.as_ref();
-        let inherited_strict = self.direct_eval
+        let inherited_strict = self.eval.direct
             && (self.in_class_initializer(p)
                 || self
                     .eval_caller_function(p)

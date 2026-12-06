@@ -26,7 +26,7 @@ impl Vm {
         };
         // The callback's activation is made: a materialization from now on gives the
         // caller's activations the outer pending calls and executing program.
-        let run = CallbackRun::new(saved, self.pending_call_stacks.pop().unwrap_or_default());
+        let run = CallbackRun::new(saved, self.reuse.call_stacks.pop().unwrap_or_default());
         Some((run, lower, start))
     }
 
@@ -34,7 +34,7 @@ impl Vm {
     /// native's observation of the frame stack would have them.
     fn abandon_deferred_callback(&mut self, deferred: DeferredLaneCall) {
         if self.frames.len() != deferred.frames {
-            self.lane_deferred = None;
+            self.lane.deferred = None;
             self.resume_deferred_caller(deferred.call_pc, deferred.frames);
         }
     }
@@ -55,11 +55,11 @@ impl Vm {
         // A callback of a native an earlier callback's frames run nests its own boundary.
         let outer_boundary_frames = self.lane_stack.boundary_frames.take();
         // A native the callback calls defers in its own turn, with its own window.
-        self.lane_deferred = None;
-        let window = self.running_window.take();
+        self.lane.deferred = None;
+        let window = self.lane.running_window.take();
         unsafe { (*cx).memory = MemoryView::script(cx) };
         let exit = dispatch_in_lane(cx, start);
-        let returned = self.lane_completion.take_native_returned();
+        let returned = self.lane.completion.take_native_returned();
         let boundary_frames =
             std::mem::replace(&mut self.lane_stack.boundary_frames, outer_boundary_frames);
         if let (Some(value), None) = (returned, boundary_frames) {
@@ -106,8 +106,8 @@ impl Vm {
     ) -> Value {
         self.lane_stack.native_boundary = None;
         run.restore_callers(cx);
-        self.lane_deferred = Some(deferred);
-        self.running_window = window;
+        self.lane.deferred = Some(deferred);
+        self.lane.running_window = window;
         self.end_callback_run(run, registers);
         value
     }
@@ -167,7 +167,7 @@ impl Vm {
         match (returned, exit_pc) {
             (Some(value), _) => Ok(value),
             (None, Some(frame)) => {
-                let raised = self.lane_completion.take_raised();
+                let raised = self.lane.completion.take_raised();
                 // SAFETY: the lane's program outlives its run.
                 let code = unsafe { &*run.saved.code };
                 let executing = quench_runtime::vm::dispatch_frame::ExecutingProgram {
@@ -193,7 +193,7 @@ impl Vm {
             // header naming the trampoline already becomes a record (one-frame-one-call.md F2c).
             && !self.lane_stack.activations().is_empty()
             && self.lane_stack.native_boundary.is_none()
-            && !self.with_scope_entered
+            && !self.scope.with_entered
             // SAFETY: as `lane_native_callback`'s.
             && self.lane_stack.admits_program(unsafe { (*cx).program })
             && !self.collection_due()
@@ -225,10 +225,11 @@ impl Vm {
         self.restore_deferred_caller(cx, run, caller);
         let result = self.deferred_result(run, returned, exit_pc);
         run.pending.clear();
-        self.pending_call_stacks
+        self.reuse
+            .call_stacks
             .push(std::mem::take(&mut run.pending));
-        self.active_registers = self.frames[caller].registers.as_mut_ptr();
-        if self.active_program != run.program {
+        self.active.registers = self.frames[caller].registers.as_mut_ptr();
+        if self.active.program != run.program {
             self.set_active_program(run.program);
         }
         result

@@ -301,6 +301,5 @@ pub(crate) fn direct_callee_in_lane(
     target: ScriptCallTarget,
 ) -> Option<crate::compiled::DirectCallee> {
     let binding = this_binding_of(vm, target)?;
-    enters_in_lane(vm, target, argc)
-        .then(|| admitted_callee(view, function, pc, target, binding))
+    enters_in_lane(vm, target, argc).then(|| admitted_callee(view, function, pc, target, binding))
 }

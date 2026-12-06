@@ -26,7 +26,7 @@ impl Vm {
     /// push; its calls take the general path's frame (`frame_call_in_lane`).
     pub(crate) fn user_target_in_lane(&self, callee: Value) -> Option<(ProgramId, u32, Value)> {
         let target = self.same_realm_user_target(callee)?;
-        let takes_with_chain = self.with_scope_entered
+        let takes_with_chain = self.scope.with_entered
             && self
                 .programs
                 .residual(target.0)

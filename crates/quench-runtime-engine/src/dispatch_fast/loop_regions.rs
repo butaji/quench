@@ -121,7 +121,7 @@ fn region_probe_pointers(cx: *mut LaneContext) -> (*mut Vm, ProgramId, *const Ex
         (
             context.vm,
             context.program,
-            std::ptr::addr_of!((*context.vm).execution_interrupt),
+            std::ptr::addr_of!((*context.vm).execution.interrupt),
         )
     }
 }

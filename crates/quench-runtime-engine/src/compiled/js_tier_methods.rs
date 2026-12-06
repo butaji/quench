@@ -5,8 +5,8 @@ use super::*;
 #[quench_macros::ext(CompiledJsTierVm)]
 impl Vm {
     pub(crate) fn set_execution_mode(&mut self, mode: ExecutionMode) {
-        self.execution_mode = mode;
-        self.lane_tiers_run = None;
+        self.execution.mode = mode;
+        self.lane.tiers_run = None;
         #[cfg(feature = "jit")]
         crate::regexp_native::enable(
             mode.runs_native(),
@@ -30,21 +30,21 @@ impl Vm {
     }
 
     pub(crate) fn native_execution_rejections(&self) -> u64 {
-        self.native_execution_rejections
+        self.native.execution_rejections
     }
 
     pub(crate) fn record_native_execution_rejection(&mut self) {
-        self.native_execution_rejections = self.native_execution_rejections.saturating_add(1);
+        self.native.execution_rejections = self.native.execution_rejections.saturating_add(1);
     }
 
     pub(crate) fn execution_mode(&self) -> ExecutionMode {
-        self.execution_mode
+        self.execution.mode
     }
 
     /// A compiled tier's poll page is usable only when the shared entry can
     /// resume the protected-page fault back into the interpreter.
     pub(crate) fn compiled_poll_page(&self) -> Option<(usize, usize)> {
-        native_poll_page(&self.execution_interrupt)
+        native_poll_page(&self.execution.interrupt)
     }
 
     /// Whether the entry paths claim `function`: a numeric candidate that pays for a native
@@ -230,10 +230,10 @@ impl Vm {
         program: &ResidualProgram,
         callee: usize,
     ) -> Result<quench_runtime::vm::FrameOutcome, JsError> {
-        let caller_registers = self.active_registers;
-        self.active_registers = self.frames[callee].registers.as_mut_ptr();
+        let caller_registers = self.active.registers;
+        self.active.registers = self.frames[callee].registers.as_mut_ptr();
         let result = self.run_frame_general(program, callee);
-        self.active_registers = caller_registers;
+        self.active.registers = caller_registers;
         result
     }
 
@@ -302,7 +302,7 @@ impl Vm {
         program: &ResidualProgram,
         frame: usize,
     ) -> Option<usize> {
-        if !self.execution_mode.compiles() {
+        if !self.execution.mode.compiles() {
             return None;
         }
         if std::mem::take(&mut self.frames[frame].js_jit_skip_entry_once) {

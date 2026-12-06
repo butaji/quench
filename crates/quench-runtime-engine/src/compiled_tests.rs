@@ -125,7 +125,7 @@ fn semantic_program(program: ResidualProgram) -> Vm {
         .resize(usize::from(body.locals), Value::UNDEFINED);
     frame.initialized_registers = frame.registers.len();
     vm.frames.push(frame);
-    vm.active_registers = vm.frames[0].registers.as_mut_ptr();
+    vm.active.registers = vm.frames[0].registers.as_mut_ptr();
     vm
 }
 
@@ -172,7 +172,7 @@ fn with_semantic_context(
         let dispatch = &mut *activation;
         let mut context = CallContext::native_adapter(
             (dispatch as *mut JsStepDispatch).cast(),
-            vm.execution_interrupt.attention_flag(),
+            vm.execution.interrupt.attention_flag(),
             None,
         );
         let vm = vm as *mut Vm;

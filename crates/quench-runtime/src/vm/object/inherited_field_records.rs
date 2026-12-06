@@ -14,14 +14,14 @@ impl Vm {
         shapes: &[u32],
     ) {
         cache.chain = self.heap.dependencies_mut().intern_inherited_chain(shapes);
-        let head = self.inherited_field_indices.get(site);
+        let head = self.field.inherited_indices.get(site);
         if let Some(slot) = record_mru_entry(
             self.heap.dependencies_mut(),
             head,
             INHERITED_FIELD_CACHE_WAYS,
             cache,
         ) {
-            self.inherited_field_indices.set(site, slot);
+            self.field.inherited_indices.set(site, slot);
         }
     }
 
@@ -90,7 +90,7 @@ impl Vm {
     fn inherited_entry_for(&self, site: usize, shape: u32) -> Option<(u32, &InheritedFieldCache)> {
         // SAFETY: compiler-produced sites index exactly-sized cache vectors; every other
         // index was installed together with its entry.
-        let mut index = unsafe { self.inherited_field_indices.get_unchecked(site) };
+        let mut index = unsafe { self.field.inherited_indices.get_unchecked(site) };
         loop {
             if index == NO_INHERITED_FIELD {
                 return None;

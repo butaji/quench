@@ -22,7 +22,7 @@ impl Vm {
     /// key or base. Index-named string keys reach the integer-keyed reads instead
     /// (`canonical_index_key`).
     pub fn keyed_array_length(&self, base: Value, key: Value) -> Option<Value> {
-        if self.lookup_string_atom(key)? != self.length_atom {
+        if self.lookup_string_atom(key)? != self.atom.length {
             return None;
         }
         self.own_array_length(base).map(Value::length)
@@ -161,7 +161,7 @@ impl Vm {
             .object_data(object)
             .is_some_and(|data| data.is_extensible() && !data.is_frozen())
             && self
-                .property_attributes(object, PropertyKey::string(self.length_atom))
+                .property_attributes(object, PropertyKey::string(self.atom.length))
                 .is_none_or(|attributes| attributes.writable)
             && self.inherited_index_unclaimed(object, index);
         adds && self.store_validated_array_element(object, index, value)

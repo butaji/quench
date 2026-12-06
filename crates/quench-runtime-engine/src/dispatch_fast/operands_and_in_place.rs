@@ -374,7 +374,7 @@ pub(super) fn unwound_in_place<T>(
 #[cold]
 #[inline(never)]
 fn defer_beside_record(cx: *mut LaneContext, vm: &mut Vm, pc: usize) {
-    vm.lane_deferred = Some(DeferredLaneCall {
+    vm.lane.deferred = Some(DeferredLaneCall {
         cx: cx.cast(),
         call_pc: pc,
         frames: vm.frames.len(),
@@ -404,7 +404,7 @@ pub(super) fn raised_in_place(
         defer_beside_record(cx, vm, pc);
         vm.materialize_deferred_lane();
     }
-    vm.lane_completion.raise(error);
+    vm.lane.completion.raise(error);
     if unwinds {
         handler_edges::unwind_raised(cx, ip)
     } else {
@@ -444,7 +444,7 @@ pub(super) fn made_in_place<T>(
     }
     let made = if !beside {
         InPlaceMade::Frame
-    } else if vm.lane_deferred.take().is_some() {
+    } else if vm.lane.deferred.take().is_some() {
         InPlaceMade::Beside
     } else {
         InPlaceMade::Materialized

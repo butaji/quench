@@ -40,7 +40,7 @@ impl Vm {
         match self.plain_resolution_then(value) {
             Some(then) => Ok(then),
             None => {
-                let then_atom = self.runtime_atoms.then;
+                let then_atom = self.atom.runtime.then;
                 self.get_property(p, value, then_atom)
             }
         }

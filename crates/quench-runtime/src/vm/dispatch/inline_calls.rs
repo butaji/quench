@@ -17,8 +17,8 @@ impl Vm {
         f: usize,
         i: WideInstruction,
     ) -> bool {
-        self.direct_eval
-            || self.parameter_eval
+        self.eval.direct
+            || self.eval.parameter
             || p.kind == crate::bytecode::ProgramKind::Wasm
             || f + 1 != self.frames.len()
             || self.frames[f].function == super::super::ROOT_FUNCTION_ID
@@ -311,8 +311,8 @@ impl Vm {
         this: Value,
         destination: crate::bytecode::Register,
     ) -> Option<Result<StepResult, JsError>> {
-        if self.direct_eval
-            || self.parameter_eval
+        if self.eval.direct
+            || self.eval.parameter
             || p.kind == crate::bytecode::ProgramKind::Wasm
             || f + 1 != self.frames.len()
             || self.frames[f].function == super::super::ROOT_FUNCTION_ID
@@ -361,7 +361,7 @@ impl Vm {
     ) -> Option<super::super::InLoopCallTarget> {
         let heap_index = callee.heap_index()?;
         let index = heap_index as usize & (super::super::CALL_TARGET_CACHE_SIZE - 1);
-        let cached = self.call_targets[index];
+        let cached = self.call.targets[index];
         if cached.callee == callee {
             return Some(cached);
         }
@@ -379,7 +379,7 @@ impl Vm {
             return None;
         };
         let index = heap_index as usize & (super::super::CALL_TARGET_CACHE_SIZE - 1);
-        let cached = self.call_targets[index];
+        let cached = self.call.targets[index];
         if cached.callee == callee && cached.push != super::super::InLoopPush::Unpushed {
             return Some(cached);
         }
@@ -397,7 +397,7 @@ impl Vm {
         index: usize,
     ) -> Option<super::super::InLoopCallTarget> {
         let (program, function, env) = self.same_realm_user_target(callee)?;
-        let owner = if program == self.active_program {
+        let owner = if program == self.active.program {
             p
         } else {
             self.programs.residual(program)?
@@ -423,7 +423,7 @@ impl Vm {
         if push != super::super::InLoopPush::Unpushed
             || construct != super::super::ConstructKind::No
         {
-            self.call_targets[index] = target;
+            self.call.targets[index] = target;
         }
         Some(target)
     }

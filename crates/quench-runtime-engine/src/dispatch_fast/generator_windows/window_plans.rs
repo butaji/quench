@@ -131,9 +131,9 @@ fn shared_window_plan(
     frame: &FrameRecord,
     key: PlanKey,
 ) -> Option<WindowPlan> {
-    let shared = (vm.active_program, frame.function);
+    let shared = (vm.active.program, frame.function);
     let slot = frame.function as usize % SHARED_PLANS;
-    if frame.program == vm.active_program
+    if frame.program == vm.active.program
         && let Some((.., plan)) = vm.lane_stack.last_window_plan[slot]
             .filter(|(program, function, plan)| (*program, *function) == shared && plan.holds(key))
     {

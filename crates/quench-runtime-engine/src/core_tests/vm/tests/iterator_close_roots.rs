@@ -87,14 +87,14 @@ fn run_iterator_step_case(program: &ResidualProgram, cached: bool, phase: &str) 
         .unwrap();
     let handle = vm.heap.weak_handle(iterator).unwrap();
     let roots = vm.heap.root_count_for_test();
-    let calls = vm.active_call_roots.len();
+    let calls = vm.active.call_roots.len();
     let result = if cached {
         step_cached_iterator(&mut vm, program, iterator)
     } else {
         vm.iterator_step_value(program, iterator)
     };
     assert_eq!(vm.heap.root_count_for_test(), roots);
-    assert_eq!(vm.active_call_roots.len(), calls);
+    assert_eq!(vm.active.call_roots.len(), calls);
     assert_eq!(
         vm.heap.weak_value(handle),
         Some(iterator),
@@ -208,14 +208,14 @@ fn run_iterator_close_case(program: &ResidualProgram, wrapper: &str, phase: &str
     let iterator = close_test_iterator(&mut vm, program, wrapper, source);
     let handles = [source, iterator].map(|v| vm.heap.weak_handle(v).unwrap());
     let roots = vm.heap.root_count_for_test();
-    let calls = vm.active_call_roots.len();
+    let calls = vm.active.call_roots.len();
     let result = vm.iterator_close(program, iterator);
     assert_eq!(
         result.is_ok(),
         matches!(phase, "success" | "absent" | "null")
     );
     assert_eq!(vm.heap.root_count_for_test(), roots);
-    assert_eq!(vm.active_call_roots.len(), calls);
+    assert_eq!(vm.active.call_roots.len(), calls);
     for (handle, value) in handles.iter().zip([source, iterator]) {
         assert_eq!(
             vm.heap.weak_value(*handle),
@@ -243,7 +243,7 @@ fn close_test_iterator(
         _ => vm
             .heap
             .alloc_iterator(quench_runtime::heap::IteratorRecord {
-                object: Vm::empty_object(vm.async_from_sync_iterator_proto),
+                object: Vm::empty_object(vm.proto.async_from_sync_iterator),
                 source,
                 kind: super::super::IteratorKind::AsyncFromSync,
                 index: 0,

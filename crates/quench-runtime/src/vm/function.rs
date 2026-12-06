@@ -186,10 +186,10 @@ impl Vm {
     /// The slots of a bound function's three words in `shape`'s layout: the layout
     /// `bound_parts_layout` keeps when it is `shape`'s, else found by name once per shape.
     fn bound_parts_slots(&self, shape: u32) -> Option<[u16; 3]> {
-        match self.bound_parts_layout.get() {
+        match self.shape.bound_parts_layout.get() {
             Some((layout, slots)) if layout == shape => Some(slots),
             _ => {
-                let atoms = self.runtime_atoms;
+                let atoms = self.atom.runtime;
                 let slots = [atoms.bound_target, atoms.bound_this, atoms.bound_args].map(|atom| {
                     self.shape_slot(shape, atom)
                         .and_then(|slot| u16::try_from(slot).ok())
@@ -199,7 +199,8 @@ impl Vm {
                         if !self.shape_may_have_accessors(shape)
                             && !self.shape_is_dictionary(shape) =>
                     {
-                        self.bound_parts_layout
+                        self.shape
+                            .bound_parts_layout
                             .set(Some((shape, [target, this, args])));
                         Some([target, this, args])
                     }
@@ -231,10 +232,10 @@ impl Vm {
                 )
             },
             None => (
-                self.own_property(env, self.runtime_atoms.bound_target)?,
-                self.own_property(env, self.runtime_atoms.bound_this)
+                self.own_property(env, self.atom.runtime.bound_target)?,
+                self.own_property(env, self.atom.runtime.bound_this)
                     .unwrap_or(Value::UNDEFINED),
-                self.own_property(env, self.runtime_atoms.bound_args),
+                self.own_property(env, self.atom.runtime.bound_args),
             ),
         };
         Some((target, receiver, arguments.unwrap_or(Value::UNDEFINED)))

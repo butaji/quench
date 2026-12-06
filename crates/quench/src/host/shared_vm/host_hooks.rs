@@ -5,7 +5,7 @@ use super::bootstrap_globals::{install_event_emitter, install_gc_global};
 use super::catalog::{global_operations, BESIDE_OPERATIONS, OPERATION_DESCRIPTORS, OPERATION_ROWS};
 use super::*;
 use crate::modules::js::node_state;
-use quench_runtime::{HostFunctionDescriptor, SystemHost};
+use quench_runtime::{HostCallback, HostFunctionDescriptor, SystemHost};
 
 impl quench_runtime::Host for NodeHost {
     fn observes_promise_lifecycle(&self) -> bool {

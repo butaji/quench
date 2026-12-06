@@ -214,7 +214,7 @@ impl crate::staged::Frame<Concrete> for InterpreterFrame<'_> {
         name: u64,
     ) -> Option<(u64, InterpreterFact)> {
         Some((
-            self.vm().typeof_names[name as usize].to_bits(),
+            self.vm().atom.typeof_names[name as usize].to_bits(),
             InterpreterFact::Value,
         ))
     }

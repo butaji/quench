@@ -42,7 +42,7 @@ impl Vm {
                 let dynamic_bindings = self.heap.environment_bindings(env)?;
                 dynamic_bindings.is_empty()
                     || (dynamic_bindings.len() == 1
-                        && dynamic_bindings[0].0 == self.runtime_atoms.lexical_this)
+                        && dynamic_bindings[0].0 == self.atom.runtime.lexical_this)
             };
             if scope.with_objects().is_empty() && !lexical_this_wrapper {
                 break;
@@ -116,7 +116,7 @@ impl Vm {
         let Some(program) = root else {
             return self.slot_binding(slots, slot);
         };
-        let owner = program.map_or(self.active_program, super::super::ProgramId::from_raw);
+        let owner = program.map_or(self.active.program, super::super::ProgramId::from_raw);
         match self.programs.root_slot(owner, slot) {
             RootSlotRule::Binding => self.slot_binding(slots, slot),
             RootSlotRule::GlobalLexical(atom) => {
@@ -125,7 +125,7 @@ impl Vm {
                     None => self.slot_binding(slots, slot),
                 }
             }
-            RootSlotRule::GlobalVar(atom) if self.direct_eval_var_program != Some(owner) => {
+            RootSlotRule::GlobalVar(atom) if self.eval.direct_var_program != Some(owner) => {
                 self.plain_named_get(self.realm.globals, atom)
             }
             RootSlotRule::GlobalVar(_) | RootSlotRule::Import => None,
@@ -142,7 +142,7 @@ impl Vm {
             .then(|| scope.program())
             .filter(|program| {
                 !self.programs.root_slots_are_bindings(
-                    program.map_or(self.active_program, super::super::ProgramId::from_raw),
+                    program.map_or(self.active.program, super::super::ProgramId::from_raw),
                 )
             })
     }
@@ -226,7 +226,7 @@ impl Vm {
         depth: u16,
         slot: u16,
     ) -> Option<Value> {
-        let walk = &self.capture_walks[capture_walk_index(env, depth)?];
+        let walk = &self.call.capture_walks[capture_walk_index(env, depth)?];
         if walk.depth != depth
             || walk.cache.env != env
             || walk.cache.captured != captured
@@ -254,7 +254,7 @@ impl Vm {
     ) -> Option<(*const crate::heap::EnvironmentSlots, Option<Option<u32>>)> {
         let epoch = self.cache_epochs.gc;
         let index = capture_walk_index(env, depth)?;
-        let walk = &self.capture_walks[index];
+        let walk = &self.call.capture_walks[index];
         if walk.depth == depth
             && walk.cache.env == env
             && walk.cache.captured == captured
@@ -278,7 +278,7 @@ impl Vm {
     ) -> Option<(*const crate::heap::EnvironmentSlots, Option<Option<u32>>)> {
         let (slots, root) = self.environment_capture_slots(env, captured, depth)?;
         let slots: *const crate::heap::EnvironmentSlots = slots;
-        self.capture_walks[index] = CaptureWalk {
+        self.call.capture_walks[index] = CaptureWalk {
             depth,
             cache: CaptureCache {
                 env,

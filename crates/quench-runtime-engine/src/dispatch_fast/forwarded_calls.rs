@@ -15,7 +15,7 @@ pub(super) fn note_forwarded_in_lane(
     callee: Value,
 ) {
     if let Some((program, function, _, false)) = vm.same_realm_script_target(callee)
-        && program == vm.active_program
+        && program == vm.active.program
     {
         vm.note_site_callee(
             &i.call_link,
@@ -258,7 +258,7 @@ pub(super) fn forwarded_cell_entry_in_lane(
     (target.entry == CallEntry::Activates
         && !crosses_in_lane::<true>(cx, target)
         && i.a & quench_runtime::bytecode::RETURN_REGISTER == 0
-        && !vm.with_scope_entered
+        && !vm.scope.with_entered
         && activation_room_in_lane(vm, target))
     .then_some(())?;
     let method = unsafe { (*target.view).entered_cell_body() }?;
@@ -311,7 +311,7 @@ fn cross_or_own_target_in_lane(cx: *mut LaneContext, callee: Value) -> Option<Sc
         vm.script_call_entry(callee)
             .map(|entry| unsafe { &*entry })
             .filter(|target| {
-                target.entry == CallEntry::Environment && target.program() == vm.active_program
+                target.entry == CallEntry::Environment && target.program() == vm.active.program
             })
     };
     match cross {
@@ -360,7 +360,7 @@ pub(super) fn activate_kept_in_lane<const MAY_CROSS: bool>(
     if !target.forwards()
         && (argc <= target.params || target.drops_extra_arguments())
         && (!returns || returning_call_admitted(cx))
-        && !vm.with_scope_entered
+        && !vm.scope.with_entered
         && activation_room_in_lane(vm, target)
     {
         return Ok(push_passed_in_lane::<MAY_CROSS, false>(

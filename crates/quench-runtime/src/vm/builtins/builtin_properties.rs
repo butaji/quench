@@ -64,7 +64,7 @@ impl Vm {
         function: Value,
         name: &str,
     ) -> Result<(), JsError> {
-        let atom = self.runtime_atoms.name;
+        let atom = self.atom.runtime.name;
         let current = self.own_property(function, atom);
         if current.is_some_and(|value| {
             !self
@@ -82,7 +82,7 @@ impl Vm {
         function: Value,
         name: &str,
     ) -> Result<(), JsError> {
-        let atom = self.runtime_atoms.name;
+        let atom = self.atom.runtime.name;
         let property = PropertyKey::string(atom);
         // An existing `name` is made writable so the store below replaces it. A function
         // without one (a fresh bound function) gets it from the store; recording attributes
@@ -121,7 +121,7 @@ impl Vm {
         existing: bool,
         value: Value,
     ) -> Result<(), JsError> {
-        let atom = self.runtime_atoms.name;
+        let atom = self.atom.runtime.name;
         let property = PropertyKey::string(atom);
         let attributes = PropertyAttributes {
             writable: false,

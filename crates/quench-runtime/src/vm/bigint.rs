@@ -9,7 +9,7 @@ const BIGINT_MAX_RADIX: f64 = 36.0;
 impl Vm {
     pub(super) fn install_bigint(&mut self, p: &ResidualProgram) -> Result<(), JsError> {
         let constructor = self.native_value(Native::BigInt);
-        self.install_bigint_for_realm(p, self.realm.globals, self.object_proto, constructor)
+        self.install_bigint_for_realm(p, self.realm.globals, self.proto.object, constructor)
     }
 
     pub(super) fn install_bigint_for_realm(

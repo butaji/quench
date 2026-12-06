@@ -55,24 +55,26 @@ fn assert_dictionary_shapes_uncached(vm: &mut Vm, mode: &str) {
             .expect("global binding exists");
         let shape = vm.object_data(object).expect("object value").shape();
         assert!(
-            vm.field_caches.iter().all(|cache| cache.receiver != shape),
+            vm.field.caches.iter().all(|cache| cache.receiver != shape),
             "{mode}: dictionary shape entered a monomorphic field cache for {name}"
         );
         assert!(
-            vm.megamorphic_fields
+            vm.field
+                .megamorphic
                 .iter()
                 .all(|cache| cache.get(shape, NO_FIELD_HOLDER).is_none()),
             "{mode}: dictionary shape entered a megamorphic field cache for {name}"
         );
         assert!(
-            vm.method_caches
+            vm.method
+                .caches
                 .iter()
                 .flatten()
                 .all(|cache| cache.shape != shape),
             "{mode}: dictionary shape entered a monomorphic method cache for {name}"
         );
         assert!(
-            vm.megamorphic_methods.iter().all(|cache| {
+            vm.method.megamorphic.iter().all(|cache| {
                 cache.entries[..usize::from(cache.len)]
                     .iter()
                     .all(|entry| entry.shape != shape)

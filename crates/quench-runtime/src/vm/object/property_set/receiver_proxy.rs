@@ -62,12 +62,12 @@ impl Vm {
             ));
         }
         if self
-            .descriptor_field(p, current, self.runtime_atoms.get)?
+            .descriptor_field(p, current, self.atom.runtime.get)?
             .is_some()
             || self
-                .descriptor_field(p, current, self.runtime_atoms.set)?
+                .descriptor_field(p, current, self.atom.runtime.set)?
                 .is_some()
-            || !self.descriptor_flag(current, self.runtime_atoms.writable)
+            || !self.descriptor_flag(current, self.atom.runtime.writable)
         {
             return Ok(None);
         }

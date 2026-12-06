@@ -169,7 +169,7 @@ pub(super) fn lane_regexp_argument_value(
     match result {
         Ok(value) => Some(value),
         Err(error) => {
-            vm.lane_completion.raise(error);
+            vm.lane.completion.raise(error);
             None
         }
     }
@@ -221,7 +221,7 @@ pub(super) fn closure_in_lane(
     function: u32,
     env: Value,
 ) -> Option<Value> {
-    if !vm.with_scope_entered
+    if !vm.scope.with_entered
         && code
             .functions
             .get(function as usize)
@@ -249,7 +249,7 @@ pub(super) fn regexp_literal_value_in_lane(cx: *mut LaneContext, site: u32) -> O
         Ok(value) => Some(value),
         Err(error) => {
             if !vm.lane_stack.has_frames() {
-                vm.lane_completion.raise(error);
+                vm.lane.completion.raise(error);
             }
             None
         }
@@ -284,7 +284,7 @@ pub(super) fn object_literal_value_in_lane(
     let properties = unsafe {
         std::slice::from_raw_parts(r.0.add(usize::from(window.base)), usize::from(window.count))
     };
-    let value = vm.allocate_object_with_properties(vm.object_proto, shape, properties);
+    let value = vm.allocate_object_with_properties(vm.proto.object, shape, properties);
     note_allocation(vm);
     value
 }
@@ -406,7 +406,7 @@ fn const_array_in_lane(
         usize::from(array.element_count()),
     )?;
     let array_value = vm.allocate_array(quench_runtime::tier_surface::ArrayObject::new(
-        Vm::empty_object(vm.array_proto),
+        Vm::empty_object(vm.proto.array),
         elements,
     ));
     r.set(array.result_register(), array_value);

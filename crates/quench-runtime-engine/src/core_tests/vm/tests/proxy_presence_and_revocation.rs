@@ -146,7 +146,7 @@ fn check_presence_case(program: &ResidualProgram, case: PresenceCase) {
     }
     let handles = [proxy, key].map(|value| vm.heap.weak_handle(value).unwrap());
     let roots = vm.heap.root_count_for_test();
-    let calls = vm.active_call_roots.len();
+    let calls = vm.active.call_roots.len();
     let result = vm.call_reflect_native(program, case.native(), &[proxy, key]);
     assert_eq!(
         result.is_ok(),
@@ -154,7 +154,7 @@ fn check_presence_case(program: &ResidualProgram, case: PresenceCase) {
         "remove={remove} symbol={symbol} {phase}"
     );
     assert_eq!(vm.heap.root_count_for_test(), roots);
-    assert_eq!(vm.active_call_roots.len(), calls);
+    assert_eq!(vm.active.call_roots.len(), calls);
     match result {
         Ok(result) => assert_presence_ok(&vm, case, result, [proxy, key], handles),
         Err(error) => assert_presence_error(&mut vm, program, phase, &error),

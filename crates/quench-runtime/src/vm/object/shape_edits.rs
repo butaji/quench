@@ -50,7 +50,7 @@ impl Vm {
             {
                 Some(last)
             } else {
-                self.transitions.get(&self.shapes, shape, key)
+                self.shape.transitions.get(&self.shapes, shape, key)
             };
             if let Some(next) = next {
                 self.shapes[shape as usize].last_child.set(next);

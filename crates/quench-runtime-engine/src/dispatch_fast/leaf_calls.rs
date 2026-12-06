@@ -67,7 +67,7 @@ script_handler! {
         // The cached target is of the running program (`Vm::script_call_holds`).
         debug_assert!(!crosses_in_lane::<true>(cx, target));
         // An admitted target runs under no `with` scope (`LaneStack::refuse_cached_calls`).
-        debug_assert!(!vm.with_scope_entered);
+        debug_assert!(!vm.scope.with_entered);
         if !admits_window_in_lane(vm, target, ARGC) {
             sibling!(script_call_full_miss, r, ip, Carried::script(cx))
         }

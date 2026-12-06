@@ -204,7 +204,7 @@ fn native_calls_reuse_root_lists_instead_of_accumulating_them() {
     )
     .unwrap();
     runtime.execute(&program).unwrap();
-    let pooled = runtime.vm.native_root_lists.len();
+    let pooled = runtime.vm.native.root_lists.len();
     assert!(
         pooled <= 1,
         "{pooled} root lists pooled after sequential native calls"

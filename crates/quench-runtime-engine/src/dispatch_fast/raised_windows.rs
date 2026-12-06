@@ -14,7 +14,7 @@ use crate::ext_traits::*;
 /// open loops (closed by a frame's unwinding) or runs beside a native's deferred call.
 pub(crate) fn settle_raised_window(cx: *mut LaneContext, record: Ip) -> Option<Ip> {
     let vm = unsafe { vm(cx) };
-    if vm.lane_deferred.is_some() || vm.lane_stack.native_boundary.is_some() {
+    if vm.lane.deferred.is_some() || vm.lane_stack.native_boundary.is_some() {
         return None;
     }
     let depth = vm.lane_stack.activation_count().checked_sub(1)?;

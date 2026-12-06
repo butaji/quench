@@ -131,11 +131,11 @@ impl Vm {
     /// `Math.random`: one xorshift64 step of the VM's state, its top 53 bits over 2^53.
     fn math_random(&mut self) -> Value {
         crate::clock::note_input("Math.random");
-        let mut state = self.random_state;
+        let mut state = self.native.random_state;
         state ^= state << XORSHIFT64_LEFT_FIRST;
         state ^= state >> XORSHIFT64_RIGHT;
         state ^= state << XORSHIFT64_LEFT_LAST;
-        self.random_state = state;
+        self.native.random_state = state;
         Value::number(
             (state >> (u64::BITS - RANDOM_MANTISSA_BITS)) as f64
                 / (1u64 << RANDOM_MANTISSA_BITS) as f64,

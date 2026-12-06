@@ -23,14 +23,15 @@ impl Vm {
     ) -> Result<Value, JsError> {
         // The roots are pushed as a slice: a chained iterator's extend cost a callback from an
         // array method about 60 instructions (`Array.prototype.map`, 1,000-element arrays).
-        let start = self.active_call_roots.len();
-        self.active_call_roots
+        let start = self.active.call_roots.len();
+        self.active
+            .call_roots
             .reserve(args.len() + CALL_ROOTS_BESIDE_ARGUMENTS);
-        self.active_call_roots.push(callee);
-        self.active_call_roots.push(this);
-        self.active_call_roots.extend_from_slice(args);
+        self.active.call_roots.push(callee);
+        self.active.call_roots.push(this);
+        self.active.call_roots.extend_from_slice(args);
         let result = self.call_value_with_target_inner(p, callee, this, args, target);
-        self.active_call_roots.truncate(start);
+        self.active.call_roots.truncate(start);
         result
     }
 
@@ -52,7 +53,7 @@ impl Vm {
         let result = body(self, &mut prepared);
         if let CallbackProof::Lane { roots, lane } = prepared.proof {
             self.finish_lane_callback(lane);
-            self.prepared_roots.truncate(roots);
+            self.active.prepared_roots.truncate(roots);
         }
         result
     }
@@ -100,11 +101,11 @@ impl Vm {
         args: &[Value],
     ) -> Option<Result<Value, JsError>> {
         if args.len() > PREPARED_ARGUMENT_ROOTS
-            || self.prepared_roots.len() != arguments + PREPARED_ARGUMENT_ROOTS
+            || self.active.prepared_roots.len() != arguments + PREPARED_ARGUMENT_ROOTS
         {
             return None;
         }
-        let slots = &mut self.prepared_roots[arguments..arguments + PREPARED_ARGUMENT_ROOTS];
+        let slots = &mut self.active.prepared_roots[arguments..arguments + PREPARED_ARGUMENT_ROOTS];
         for (index, slot) in slots.iter_mut().enumerate() {
             *slot = args.get(index).copied().unwrap_or(Value::UNDEFINED);
         }
@@ -120,15 +121,18 @@ impl Vm {
         this: Value,
         args: &[Value],
     ) -> CallbackProof {
-        let start = self.active_call_roots.len();
-        self.active_call_roots.extend_from_slice(args);
+        let start = self.active.call_roots.len();
+        self.active.call_roots.extend_from_slice(args);
         let lane = self.prepare_lane_callback(callee, this);
-        self.active_call_roots.truncate(start);
+        self.active.call_roots.truncate(start);
         match lane {
             Some(lane) => {
-                let roots = self.prepared_roots.len();
-                self.prepared_roots.extend_from_slice(&[callee, this]);
-                self.prepared_roots
+                let roots = self.active.prepared_roots.len();
+                self.active
+                    .prepared_roots
+                    .extend_from_slice(&[callee, this]);
+                self.active
+                    .prepared_roots
                     .extend_from_slice(&[Value::UNDEFINED; PREPARED_ARGUMENT_ROOTS]);
                 CallbackProof::Lane { roots, lane }
             }
@@ -145,7 +149,7 @@ impl Vm {
         this: Value,
         args: &[Value],
     ) -> Option<Result<Value, JsError>> {
-        if self.lane_native.is_none()
+        if self.lane.native.is_none()
             || !matches!(
                 self.heap.function(callee),
                 Some(FunctionRecord {
@@ -156,11 +160,11 @@ impl Vm {
         {
             return None;
         }
-        let start = self.active_call_roots.len();
-        self.active_call_roots.extend_from_slice(&[callee, this]);
-        self.active_call_roots.extend_from_slice(args);
+        let start = self.active.call_roots.len();
+        self.active.call_roots.extend_from_slice(&[callee, this]);
+        self.active.call_roots.extend_from_slice(args);
         let result = self.native_callback_in_lane(callee, this, args);
-        self.active_call_roots.truncate(start);
+        self.active.call_roots.truncate(start);
         result
     }
 
@@ -232,7 +236,7 @@ impl Vm {
         this: Value,
         args: &[Value],
     ) -> Option<Result<Value, JsError>> {
-        if self.lane_deferred.is_none() || self.callee_runs_beside_activations(callee) {
+        if self.lane.deferred.is_none() || self.callee_runs_beside_activations(callee) {
             return None;
         }
         if matches!(
@@ -261,7 +265,7 @@ impl Vm {
     ) -> Result<Value, JsError> {
         // A native a lane called runs its callee in that lane where the lane's own call
         // of it would.
-        if self.lane_native.is_some()
+        if self.lane.native.is_some()
             && let Some(result) = self.native_callback_in_lane(callee, this, args)
         {
             return result;
@@ -314,6 +318,7 @@ impl Vm {
             .function_get(id as usize)
             .is_some_and(|function| function.is_class_constructor)
             && !self
+                .call
                 .construct_target
                 .is_some_and(|target| target.callee == callee);
         if uncallable_class {
@@ -339,10 +344,10 @@ impl Vm {
         values: impl IntoIterator<Item = Value>,
         call: impl FnOnce(&mut Self) -> R,
     ) -> R {
-        let start = self.active_call_roots.len();
-        self.active_call_roots.extend(values);
+        let start = self.active.call_roots.len();
+        self.active.call_roots.extend(values);
         let result = call(self);
-        self.active_call_roots.truncate(start);
+        self.active.call_roots.truncate(start);
         result
     }
 

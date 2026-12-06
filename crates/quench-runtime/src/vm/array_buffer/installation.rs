@@ -8,15 +8,15 @@ impl Vm {
         program: &ResidualProgram,
     ) -> Result<(), JsError> {
         let (array_buffer, prototype) =
-            self.install_array_buffer_for_realm(program, self.realm.globals, self.object_proto)?;
-        self.array_buffer_proto = prototype;
+            self.install_array_buffer_for_realm(program, self.realm.globals, self.proto.object)?;
+        self.proto.array_buffer = prototype;
         self.global(program, "ArrayBuffer", array_buffer)?;
         let (shared_array_buffer, prototype) = self.install_shared_array_buffer_for_realm(
             program,
             self.realm.globals,
-            self.object_proto,
+            self.proto.object,
         )?;
-        self.shared_array_buffer_proto = prototype;
+        self.proto.shared_array_buffer = prototype;
         self.global(program, "SharedArrayBuffer", shared_array_buffer)
     }
 
@@ -198,10 +198,10 @@ impl Vm {
 
     pub(in crate::vm) fn install_array_buffer_species(&mut self) -> Result<(), JsError> {
         for (native, prototype, tag) in [
-            (Native::ArrayBuffer, self.array_buffer_proto, "ArrayBuffer"),
+            (Native::ArrayBuffer, self.proto.array_buffer, "ArrayBuffer"),
             (
                 Native::SharedArrayBuffer,
-                self.shared_array_buffer_proto,
+                self.proto.shared_array_buffer,
                 "SharedArrayBuffer",
             ),
         ] {

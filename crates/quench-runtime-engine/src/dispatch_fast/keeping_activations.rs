@@ -129,7 +129,7 @@ fn admit_keeping_window(
     if returns && !returning_call_admitted(cx) {
         return Err(exit(ip));
     }
-    if plan.argc > usize::from(u16::MAX) || vm.with_scope_entered {
+    if plan.argc > usize::from(u16::MAX) || vm.scope.with_entered {
         return Err(exit(ip));
     }
     let needed = fill_room::<ACTIVATION_FILL_BLOCK>(plan.window_size);

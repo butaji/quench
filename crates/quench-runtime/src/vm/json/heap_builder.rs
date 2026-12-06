@@ -108,7 +108,7 @@ impl<'v> JsonHeapBuilder<'v> {
     pub(super) fn new(vm: &'v mut Vm) -> Self {
         let globals = vm.realm.globals;
         let object_prototype = vm.realm_object_prototype(globals);
-        let mut cache = vm.json_parse_cache.0.take().unwrap_or_default();
+        let mut cache = vm.shape.json_parse_cache.0.take().unwrap_or_default();
         cache.prepare(vm.heap.collection_epoch(), object_prototype, || {
             Vm::empty_object(object_prototype).shape()
         });
@@ -285,7 +285,7 @@ impl Drop for JsonHeapBuilder<'_> {
         let mut cache = unsafe { std::mem::ManuallyDrop::take(&mut self.cache) };
         cache.trim_keys();
         if cache.small() {
-            self.vm.json_parse_cache = JsonParseCache(Some(cache));
+            self.vm.shape.json_parse_cache = JsonParseCache(Some(cache));
         }
     }
 }

@@ -15,12 +15,12 @@ impl Vm {
             constructed: shape,
         };
         let index = entry.cache_index();
-        let cached = self.constructed_shapes[index];
+        let cached = self.call.constructed_shapes[index];
         if cached.same_construction(&entry) {
             return cached.constructed;
         }
         let constructed = self.derive_constructed_shape(shape, constructor, new_target_is_base);
-        self.constructed_shapes[index] = ConstructedShape {
+        self.call.constructed_shapes[index] = ConstructedShape {
             constructed,
             ..entry
         };

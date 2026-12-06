@@ -107,7 +107,7 @@ impl Vm {
                 .is_some_and(|now| held.upgrade().is_some_and(|held| Rc::ptr_eq(&now, &held)))
         };
         if let Some((stub, chunk, kind @ FunctionKind::User(id, _))) =
-            self.first_chunks.get(&(program, function))
+            self.program.first_chunks.get(&(program, function))
             && live(program, stub)
             && live(*id, chunk)
         {
@@ -126,18 +126,18 @@ impl Vm {
             // Dead entries are swept only when the table is full, and a sweep that frees under
             // a quarter of it grows it: each entry is swept a bounded number of times. A sweep
             // per insert cost each first call the whole table (2000 stubs: 20K Ir per call).
-            if self.first_chunks.len() == self.first_chunks.capacity() {
-                self.first_chunks.retain(|_, (stub, chunk, _)| {
+            if self.program.first_chunks.len() == self.program.first_chunks.capacity() {
+                self.program.first_chunks.retain(|_, (stub, chunk, _)| {
                     stub.strong_count() > 0 && chunk.strong_count() > 0
                 });
-                let capacity = self.first_chunks.capacity();
-                if self.first_chunks.len() * FIRST_CHUNK_LOAD_DENOMINATOR
+                let capacity = self.program.first_chunks.capacity();
+                if self.program.first_chunks.len() * FIRST_CHUNK_LOAD_DENOMINATOR
                     > capacity * FIRST_CHUNK_LOAD_NUMERATOR
                 {
-                    self.first_chunks.reserve(capacity);
+                    self.program.first_chunks.reserve(capacity);
                 }
             }
-            self.first_chunks.insert(
+            self.program.first_chunks.insert(
                 (program, function),
                 (Rc::downgrade(&stub), Rc::downgrade(&chunk), kind),
             );
@@ -146,7 +146,8 @@ impl Vm {
 
     /// Forgets the chunks whose programs are gone, which a collection finds out.
     pub(super) fn prune_first_chunks(&mut self) {
-        self.first_chunks
+        self.program
+            .first_chunks
             .retain(|_, (stub, chunk, _)| stub.strong_count() > 0 && chunk.strong_count() > 0);
     }
 
@@ -167,7 +168,8 @@ impl Vm {
         let Some(span) = p.functions[stub.1 as usize].header().source_span else {
             return Ok(None);
         };
-        if span.end - span.start < STREAMED_RUNS_MIN || self.streamed_stubs.contains(&stub) {
+        if span.end - span.start < STREAMED_RUNS_MIN || self.program.streamed_stubs.contains(&stub)
+        {
             return Ok(None);
         }
         let run = StreamRun::first(span.start);
@@ -208,7 +210,7 @@ impl Vm {
         stub: (ProgramId, u32),
         callee: Value,
     ) -> Result<(Value, Value, Value), JsError> {
-        self.streamed_stubs.insert(stub);
+        self.program.streamed_stubs.insert(stub);
         match self.heap.function(callee) {
             Some(record) => Ok((self.record_realm(record), record.env, record.object.proto())),
             None => Err(JsError::validation(

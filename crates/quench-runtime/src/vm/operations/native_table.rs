@@ -70,7 +70,7 @@ impl Vm {
                 self.type_error(p, "WebAssembly is unavailable in this build".into())
             )),
             Native::IntlInitialize => {
-                let (global, object_prototype) = (self.realm.globals, self.object_proto);
+                let (global, object_prototype) = (self.realm.globals, self.proto.object);
                 Some(
                     crate::vm::layer_hooks::install_intl_for_realm(
                         self,

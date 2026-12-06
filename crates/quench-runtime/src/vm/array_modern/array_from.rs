@@ -254,7 +254,7 @@ impl Vm {
         map_this: Value,
     ) -> Result<Value, JsError> {
         // GetIteratorFromMethod reads `next` once; every step calls that method.
-        let next = self.get_property(p, iterator, self.runtime_atoms.next)?;
+        let next = self.get_property(p, iterator, self.atom.runtime.next)?;
         let next = *next_root.insert(self.heap.root(next));
         let mut index = 0;
         loop {

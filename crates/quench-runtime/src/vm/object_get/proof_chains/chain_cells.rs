@@ -80,7 +80,7 @@ impl Vm {
 
     /// Holds fact-table entry `entry` under `subjects`, whose change clears it.
     pub(in crate::vm) fn hold_fact(&self, entry: u32, subjects: &[u32]) {
-        if let Some(store) = self.symbol_load_proofs.store_handle() {
+        if let Some(store) = self.proof.symbol_load.store_handle() {
             self.heap.dependencies().prove_fact(store, entry, subjects);
         }
     }

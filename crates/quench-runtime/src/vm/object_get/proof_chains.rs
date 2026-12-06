@@ -135,7 +135,7 @@ impl Vm {
         let probed = key.key32().map(|key32| {
             (
                 data.layout_id(),
-                self.symbol_load_proofs.word(data.layout_id(), key32),
+                self.proof.symbol_load.word(data.layout_id(), key32),
             )
         });
         if let Some(word) = probed
@@ -162,7 +162,7 @@ impl Vm {
         if let Some(key32) = key.key32() {
             let word = match probed {
                 Some((layout, word)) if layout == data.layout_id() => word,
-                _ => self.symbol_load_proofs.word(data.layout_id(), key32),
+                _ => self.proof.symbol_load.word(data.layout_id(), key32),
             };
             if let Some(word) = word
                 && let Some(answer) = self.proved_word_read(data, key32, word)
@@ -210,7 +210,7 @@ impl Vm {
         key32: u32,
         word: super::super::symbol_load_proof::FactWord,
     ) -> Option<Value> {
-        let holder = match self.symbol_load_proofs.holder(data.layout_id(), key32) {
+        let holder = match self.proof.symbol_load.holder(data.layout_id(), key32) {
             Some(id) if id != 0 => self.heap.object_record_by_id(id - 1),
             _ => self.proof_holder(data, word.hops())?,
         };
@@ -398,16 +398,17 @@ impl Vm {
         // fact under their subjects for a proof no later read would use.
         if depth > 0
             && let Some(key32) = key.key32()
-            && self.symbol_load_proofs.word(layout, key32).is_none()
+            && self.proof.symbol_load.word(layout, key32).is_none()
         {
-            self.symbol_load_proofs.record_absent_own(layout, key32);
+            self.proof.symbol_load.record_absent_own(layout, key32);
             return false;
         }
         let Some(subjects) = self.heap.chain_subjects(prototype, depth) else {
             return false;
         };
         let holder = holder_record_id(holder, depth);
-        self.symbol_load_proofs
+        self.proof
+            .symbol_load
             .record_with_holder(layout, key, answer, holder)
             .map(|entry| self.hold_fact(entry, &subjects))
             .is_some()
@@ -436,7 +437,8 @@ impl Vm {
         if kind != KIND_GETTER {
             // An own accessor's holder is each receiver itself, never the one recorded.
             let holder_id = holder_record_id(holder, depth);
-            self.symbol_load_proofs
+            self.proof
+                .symbol_load
                 .record_accessor(layout, key32, depth, slot, kind, holder_id);
         }
     }

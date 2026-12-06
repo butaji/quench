@@ -8,10 +8,10 @@ impl Vm {
         program: &ResidualProgram,
         constructor: Value,
     ) -> Result<(), JsError> {
-        self.string_proto = self.install_string_prototype(
+        self.proto.string = self.install_string_prototype(
             program,
             constructor,
-            self.object_proto,
+            self.proto.object,
             self.realm.globals,
         )?;
         let iterator = self.native_value(Native::StringValues);

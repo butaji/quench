@@ -66,7 +66,7 @@ impl Vm {
         #[cfg(feature = "profile-field-primitives")]
         self.profile.field_primitives.report();
         #[cfg(feature = "profile-memory")]
-        self.name_atom_memo.report_queries();
+        self.atom.name_memo.report_queries();
         #[cfg(feature = "profile-allocator")]
         self.report_allocator_if_enabled("complete");
         #[cfg(feature = "profile-gc-time")]
@@ -171,9 +171,9 @@ impl Vm {
             promise.reaction_capabilities.len(),
             self.realm.jobs.len(),
             self.descriptors.len(),
-            self.function_values.len(),
+            self.call.function_values.len(),
             self.frames.len(),
-            self.active_call_roots.len(),
+            self.active.call_roots.len(),
         );
     }
 

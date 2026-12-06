@@ -86,7 +86,7 @@ impl Vm {
     ) -> Result<Value, JsError> {
         // The active realm's `%Promise.prototype%`, null before its `Promise` is installed, as
         // the intrinsics table's absent entry read (`Vm::note_realm_promise`).
-        let prototype = self.promise_proto;
+        let prototype = self.proto.promise;
         let host_context = if self.host.observes_promise_lifecycle() {
             self.host.create_promise_context(parent)
         } else {

@@ -25,7 +25,7 @@ pub(crate) fn cross_leaf_call_in_lane(
         return None;
     }
     let vm = unsafe { vm(cx) };
-    if vm.with_scope_entered || vm.lane_stack.refuses() || !unsafe { (*cx).leaf.call }.is_null() {
+    if vm.scope.with_entered || vm.lane_stack.refuses() || !unsafe { (*cx).leaf.call }.is_null() {
         return None;
     }
     let this = leaf_this_in_lane(vm, target, form, r.get(i.c))?;

@@ -366,7 +366,7 @@ impl Vm {
         options: Value,
     ) -> Result<std::rc::Rc<Collation>, JsError> {
         let default = locales.is_undefined() && options.is_undefined();
-        if default && let Some(collation) = &self.default_collation {
+        if default && let Some(collation) = &self.native.default_collation {
             return Ok(collation.clone());
         }
         // `localeCompare` runs without observing the global `Intl`: its group may still be lazy.
@@ -384,7 +384,7 @@ impl Vm {
                 .ok_or_else(|| JsError("Intl.Collator construction lost its collation".into()))?,
         );
         if default {
-            self.default_collation = Some(collation.clone());
+            self.native.default_collation = Some(collation.clone());
         }
         Ok(collation)
     }
@@ -397,7 +397,7 @@ impl Vm {
         let locale = self
             .collator_locale_slot(this)
             .ok_or_else(|| self.type_error(p, "not an Intl object".into()))?;
-        let result = self.allocate_object(Self::empty_object(self.object_proto));
+        let result = self.allocate_object(Self::empty_object(self.proto.object));
         for (key, value) in [
             ("locale", self.allocate_string(locale.into())),
             (

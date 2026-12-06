@@ -65,7 +65,8 @@ pub(super) fn safepoint_at(ip: Ip, target: Ip, acc: Slot<Value>) -> Ip {
     // SAFETY: called only while a lane runs, from one of its handlers.
     if unsafe { vm(cx) }.collection_due()
         || unsafe { vm(cx) }
-            .execution_interrupt
+            .execution
+            .interrupt
             .is_termination_requested()
     {
         // SAFETY: as above.
@@ -172,7 +173,7 @@ pub(super) fn frame_state_in_lane(
 #[cold]
 #[inline(never)]
 fn derive_lane_view<'a>(vm: &mut Vm, program: ProgramId, function: u32) -> &'a LaneView {
-    if !vm.runs_lane {
+    if !vm.execution.runs_lane {
         unreachable!("a host that runs no lane has no lane frame");
     }
     let image = vm
@@ -205,7 +206,7 @@ fn install_running_frame(
 ) -> MemoryView {
     let view = frame_memory_view(cx, view_in_lane, r);
     // The general path's register access names the active frame's register file.
-    vm.active_registers = r.0;
+    vm.active.registers = r.0;
     unsafe {
         (*cx).root = LaneRoot::Frame(frame);
         (*cx).registers = r;

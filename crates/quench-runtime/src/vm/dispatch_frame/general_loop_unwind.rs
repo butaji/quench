@@ -220,7 +220,7 @@ impl Vm {
         let frame = pending.caller;
         let pc = self.frames[frame].pc;
         self.restore_caller_program(entry_program, frame, pending, executing, cursor, fast_lane);
-        self.active_registers = self.frames[frame].registers.as_mut_ptr();
+        self.active.registers = self.frames[frame].registers.as_mut_ptr();
         drop(pending.call_guard.take());
         (frame, pc, pending.call_pc)
     }
@@ -354,7 +354,7 @@ impl Vm {
         inherited_with_scope: bool,
         program_kind: crate::bytecode::ProgramKind,
     ) -> Option<Vec<Value>> {
-        if !self.with_scope_entered
+        if !self.scope.with_entered
             || !inherited_with_scope && program_kind != crate::bytecode::ProgramKind::Eval
         {
             return None;
@@ -370,7 +370,7 @@ impl Vm {
         window: crate::bytecode::RegisterWindow,
     ) -> &[Value] {
         debug_assert!(std::ptr::eq(
-            self.active_registers,
+            self.active.registers,
             self.frames[f].registers.as_ptr()
         ));
         debug_assert!(
@@ -380,7 +380,7 @@ impl Vm {
         // `active_registers` names.
         unsafe {
             std::slice::from_raw_parts(
-                self.active_registers.add(usize::from(window.base)),
+                self.active.registers.add(usize::from(window.base)),
                 usize::from(window.count),
             )
         }
@@ -408,25 +408,25 @@ impl Vm {
     #[inline(always)]
     pub fn read(&self, f: usize, r: u16) -> Value {
         debug_assert!(std::ptr::eq(
-            self.active_registers,
+            self.active.registers,
             self.frames[f].registers.as_ptr()
         ));
         debug_assert!(usize::from(r) < self.frames[f].registers.len());
         // SAFETY: register access happens only while dispatching frame `f`, whose register file
         // `active_registers` names (see `run_general_loop`); compiler-issued registers are below
         // the verified register count the file was sized to.
-        unsafe { *self.active_registers.add(usize::from(r)) }
+        unsafe { *self.active.registers.add(usize::from(r)) }
     }
 
     #[inline(always)]
     pub fn write(&mut self, f: usize, r: u16, v: Value) {
         debug_assert!(std::ptr::eq(
-            self.active_registers,
+            self.active.registers,
             self.frames[f].registers.as_ptr()
         ));
         debug_assert!(usize::from(r) < self.frames[f].registers.len());
         // SAFETY: same active-frame invariant as `read`; mutation stays here.
-        unsafe { *self.active_registers.add(usize::from(r)) = v };
+        unsafe { *self.active.registers.add(usize::from(r)) = v };
     }
 
     #[inline(always)]

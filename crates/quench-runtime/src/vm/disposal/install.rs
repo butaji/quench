@@ -11,9 +11,7 @@ impl Vm {
         disposable_stack: Value,
     ) -> Result<(), JsError> {
         let constructor = disposable_stack;
-        let prototype = self
-            .heap
-            .alloc_object(Self::empty_object(object_prototype));
+        let prototype = self.heap.alloc_object(Self::empty_object(object_prototype));
         self.set_builtin_value_named(prototype, "constructor", constructor)?;
         self.install_sync_disposable_stack_methods(p, prototype)?;
         self.install_builtin_to_string_tag(prototype, "DisposableStack")?;
@@ -134,9 +132,7 @@ impl Vm {
         async_disposable_stack: Value,
     ) -> Result<(), JsError> {
         let constructor = async_disposable_stack;
-        let prototype = self
-            .heap
-            .alloc_object(Self::empty_object(object_prototype));
+        let prototype = self.heap.alloc_object(Self::empty_object(object_prototype));
         self.install_async_disposable_stack_methods(p, prototype)?;
         self.set_builtin_value_named(prototype, "constructor", constructor)?;
         self.install_builtin_to_string_tag(prototype, "AsyncDisposableStack")?;

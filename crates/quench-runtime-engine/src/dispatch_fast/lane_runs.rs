@@ -10,7 +10,7 @@ impl Vm {
         let Some(code) = self.programs.residual(program) else {
             return std::ptr::null();
         };
-        if !self.runs_lane || !self.may_run_in_lane(program, code) {
+        if !self.execution.runs_lane || !self.may_run_in_lane(program, code) {
             return std::ptr::null();
         }
         // A Wasm function that may loop, or one of a program with an AOT image, gets its view at entry; any
@@ -36,7 +36,7 @@ impl Vm {
     /// one by one, by calls and by loop work.
     fn credits_backedges_in_lane(&self, code: &ResidualProgram, program: ProgramId) -> bool {
         code.kind == quench_runtime::bytecode::ProgramKind::Wasm
-            && self.execution_mode.compiles()
+            && self.execution.mode.compiles()
             && matches!(self.programs.compiled(program), Some(None))
             && self.programs.wasm_module_selective(program)
     }
@@ -152,10 +152,10 @@ impl Vm {
         receiver: Value,
         args: &[Value],
     ) -> Option<Result<Value, JsError>> {
-        if !self.execution_mode.allows_dynamic_execution() {
+        if !self.execution.mode.allows_dynamic_execution() {
             return None;
         }
-        let site = self.lane_native?;
+        let site = self.lane.native?;
         let cx: *mut LaneContext = site.cx.cast();
         // The native runs from the lane's frame, the innermost, with no activation above it:
         // `call_native_in_lane` made them frames, and only this run makes more.
@@ -170,7 +170,7 @@ impl Vm {
             .enter_generation((self.cache_epochs.gc, self.realm.globals));
         let (target, crosses) = native_callback_target_in_lane(cx, callee)?;
         let this = call_this_in_lane(self, &target, receiver)?;
-        let registers = self.active_registers;
+        let registers = self.active.registers;
         let (mut run, start) =
             self.start_native_callback(cx, site, &target, this, args, crosses)?;
         let outcome = self.run_native_callback(cx, &mut run, site, &target, crosses, start);
@@ -193,10 +193,10 @@ impl Vm {
         receiver: Value,
         args: &[Value],
     ) -> Option<Result<Value, JsError>> {
-        if !self.execution_mode.allows_dynamic_execution() {
+        if !self.execution.mode.allows_dynamic_execution() {
             return None;
         }
-        let deferred = self.lane_deferred?;
+        let deferred = self.lane.deferred?;
         let cx: *mut LaneContext = deferred.cx.cast();
         if !self.deferred_callback_admitted(deferred, cx) {
             return None;
@@ -210,7 +210,7 @@ impl Vm {
             return None;
         }
         let this = call_this_in_lane(self, &target, receiver)?;
-        let registers = self.active_registers;
+        let registers = self.active.registers;
         let (run, lower, start) =
             self.start_deferred_callback(cx, deferred, &target, this, args)?;
         Some(self.run_deferred_callback(cx, deferred, run, lower, start, registers))

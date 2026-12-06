@@ -102,7 +102,7 @@ impl Vm {
         } = self.heap.environment(env)?;
         let owner_id = scope
             .program()
-            .map_or(self.active_program, super::super::ProgramId::from_raw);
+            .map_or(self.active.program, super::super::ProgramId::from_raw);
         let owner = self.programs.residual(owner_id)?;
         if let Some(atom) = self.root_global_var_atom(owner, owner_id, *function, usize::from(slot))
         {
@@ -132,7 +132,7 @@ impl Vm {
         else {
             return false;
         };
-        debug_assert_eq!(program, self.active_program);
+        debug_assert_eq!(program, self.active.program);
         if !environment_admits_direct_store(p, program, *function, scope, slot)
             && !root_binding_store(&self.programs, program, *function, scope, slot)
         {

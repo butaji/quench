@@ -133,7 +133,7 @@ fn check_introspection_roots(
         .map(|value| vm.heap.weak_handle(*value).unwrap())
         .collect::<Vec<_>>();
     let roots = vm.heap.root_count_for_test();
-    let calls = vm.active_call_roots.len();
+    let calls = vm.active.call_roots.len();
     let result = introspection_result(&mut vm, program, operation, &args);
     let succeeds = matches!(
         phase,
@@ -141,7 +141,7 @@ fn check_introspection_roots(
     );
     assert_eq!(result.is_ok(), succeeds, "{operation} {phase}");
     assert_eq!(vm.heap.root_count_for_test(), roots);
-    assert_eq!(vm.active_call_roots.len(), calls);
+    assert_eq!(vm.active.call_roots.len(), calls);
     let result_handle = match result {
         Ok(result) => assert_introspection_result(&mut vm, operation, phase, result),
         Err(error) => {

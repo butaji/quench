@@ -196,8 +196,9 @@ impl Vm {
         // native scope, so the two slots are a push and a truncate, and the result's per-step
         // update an indexed store, where the table cost an insert, a remove and a slot lookup
         // per update. Everything the loop's callbacks push above them they truncate again.
-        let roots = self.active_call_roots.len();
-        self.active_call_roots
+        let roots = self.active.call_roots.len();
+        self.active
+            .call_roots
             .extend_from_slice(&[iteration.receiver, iteration.result]);
         let mut filtered_value_roots = Vec::new();
         let outcome =
@@ -210,7 +211,7 @@ impl Vm {
                     &mut filtered_value_roots,
                 )
             });
-        self.active_call_roots.truncate(roots);
+        self.active.call_roots.truncate(roots);
         for root in filtered_value_roots {
             self.heap.release_root(root);
         }
@@ -296,7 +297,7 @@ impl Vm {
         if let Some(done) = self.array_iteration_apply(p, iteration, index, value, mapped)? {
             return Ok(Some(done));
         }
-        self.active_call_roots[roots + 1] = iteration.result;
+        self.active.call_roots[roots + 1] = iteration.result;
         Ok(None)
     }
 

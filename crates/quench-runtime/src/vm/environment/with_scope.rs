@@ -135,7 +135,7 @@ impl Vm {
         atom: Atom,
     ) -> Result<Option<(Value, Value)>, JsError> {
         // Object environments exist only after some `with` statement was entered.
-        if !self.with_scope_entered || self.atom_class(atom).contains(AtomClass::INTERNAL) {
+        if !self.scope.with_entered || self.atom_class(atom).contains(AtomClass::INTERNAL) {
             return Ok(None);
         }
         let objects = self.with_objects_before_binding(self.owner_view(owner), atom);

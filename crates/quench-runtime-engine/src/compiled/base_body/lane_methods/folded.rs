@@ -30,7 +30,7 @@ impl Vm {
         let code: Vec<_> = body.instructions().collect();
         // The region keeps the function's whole code (a function's span is all of it), which the rest reads back.
         let region =
-            LoopRegion::of_function(code, self.programs.constants(self.active_program), masks)?;
+            LoopRegion::of_function(code, self.programs.constants(self.active.program), masks)?;
         let seen = observed(parameters);
         let callees = self.stitch_callees(program, function, region.instructions(), &direct(self));
         let invalidation = Invalidation::default();
@@ -77,13 +77,13 @@ impl Vm {
         let known = Known {
             program,
             stitch: &self.programs.tiers().stitch,
-            stores: folds.then(|| self.method_cache_atoms.bits()),
+            stores: folds.then(|| self.method.cache_atoms.bits()),
             reads: folds.then_some(&reads as &dyn Fn(u16) -> Vec<NativeFieldLoad>),
             adds: folds.then_some(&adds as &dyn Fn(u16, Atom, bool) -> Option<AddSite>),
             names: folds.then_some(&names as &dyn Fn(u16, Atom) -> Option<(Transition, u64)>),
             invalidation: Some(inputs.invalidation.address()),
-            constants: self.programs.constants(self.active_program),
-            typeof_names: &self.typeof_names,
+            constants: self.programs.constants(self.active.program),
+            typeof_names: &self.atom.typeof_names,
             instanceofs: folds
                 .then_some(&instanceofs as &dyn Fn(usize) -> Option<(Value, InstanceofFact)>),
             presences: folds.then_some(presences.as_slice()),
@@ -118,7 +118,7 @@ impl Vm {
         region: &LoopRegion,
     ) -> Vec<Option<quench_runtime::tier_surface::TypedArrayKind>> {
         self.programs
-            .views_in_lane(self.active_program)
+            .views_in_lane(self.active.program)
             .and_then(|views| views.get(function as usize))
             .and_then(quench_runtime::vm::program_store::derived_lane_view)
             .map(|view| {

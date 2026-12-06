@@ -168,7 +168,7 @@ impl Vm {
             return false;
         };
         metadata.declares_environment_atom(atom)
-            && (!self.parameter_eval
+            && (!self.eval.parameter
                 || caller.function() == super::super::ROOT_FUNCTION_ID
                 || metadata.parameter_atoms.contains(&atom))
     }

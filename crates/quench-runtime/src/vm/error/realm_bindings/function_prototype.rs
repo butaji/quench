@@ -35,7 +35,7 @@ impl Vm {
     ) -> Result<(), JsError> {
         self.set_builtin_function_name(constructor, "Function")?;
         self.set_builtin_value_named(constructor, "length", Value::number(1.0))?;
-        let constructor_length = self.length_atom;
+        let constructor_length = self.atom.length;
         self.set_property_attributes(
             constructor,
             PropertyKey::string(constructor_length),
@@ -88,7 +88,7 @@ impl Vm {
     ) -> Result<(), JsError> {
         self.set_builtin_value_named(prototype, "constructor", constructor)?;
         self.set_builtin_value_named(prototype, "length", Value::number(0.0))?;
-        let length = self.length_atom;
+        let length = self.atom.length;
         self.set_property_attributes(
             prototype,
             PropertyKey::string(length),

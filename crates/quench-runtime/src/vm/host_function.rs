@@ -115,7 +115,7 @@ impl Vm {
         let function = self.native_with_env(Native::HostFunction, environment);
         // A fresh function holds neither key and no cache can name it yet, so its `length`
         // and `name` are plain shape additions.
-        let length_key = PropertyKey::string(self.length_atom);
+        let length_key = PropertyKey::string(self.atom.length);
         self.create_shape_data_property(
             function,
             length_key,
@@ -166,8 +166,8 @@ impl Vm {
     fn install_constructor_prototype(&mut self, function: Value) -> Result<(), JsError> {
         let prototype = self
             .heap
-            .alloc_object(Self::empty_object(self.object_proto));
-        let constructor_atom = self.runtime_atoms.constructor;
+            .alloc_object(Self::empty_object(self.proto.object));
+        let constructor_atom = self.atom.runtime.constructor;
         self.set_property_with_attributes(
             prototype,
             constructor_atom,
@@ -398,6 +398,7 @@ impl Vm {
             .ok_or_else(|| JsError("unknown host function index".into()))?;
         let callee = self.active_native_callable();
         let new_target = self
+            .call
             .construct_target
             .filter(|target| Some(target.callee) == callee)
             .map(|target| target.new_target);

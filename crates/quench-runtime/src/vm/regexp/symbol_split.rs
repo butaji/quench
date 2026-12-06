@@ -188,7 +188,7 @@ impl Vm {
                 limit,
                 unicode,
                 last_index_atom: vm.intern_atom("lastIndex"),
-                length_atom: vm.length_atom,
+                length_atom: vm.atom.length,
                 p_index: 0,
             };
             split.run(vm)

@@ -220,7 +220,7 @@ impl Vm {
             && (!length_descriptor
                 || self
                     .descriptors
-                    .get(&(target, PropertyKey::string(self.length_atom)))
+                    .get(&(target, PropertyKey::string(self.atom.length)))
                     .is_none_or(|length| length.writable));
         plain && self.set_array_element(target, index, value)
     }
@@ -273,10 +273,10 @@ impl Vm {
         if !mutate && length > MAX_ARRAY_LENGTH {
             return Err(self.range_error(p, "invalid array length".into()));
         }
-        let roots = self.active_call_roots.len();
+        let roots = self.active.call_roots.len();
         let (mut values, undefined_count) = match self.dense_sort_values(object, length) {
             Some((values, undefined_count)) => {
-                self.active_call_roots.extend_from_slice(&values);
+                self.active.call_roots.extend_from_slice(&values);
                 (values, undefined_count)
             }
             None => self.read_sort_values(p, object, length, mutate)?,
@@ -293,7 +293,7 @@ impl Vm {
         };
         let outcome = sorted
             .and_then(|()| self.store_sorted(p, object, &values, undefined_count, length, mutate));
-        self.active_call_roots.truncate(roots);
+        self.active.call_roots.truncate(roots);
         outcome
     }
 

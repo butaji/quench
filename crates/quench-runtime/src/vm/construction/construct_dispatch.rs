@@ -34,7 +34,7 @@ impl Vm {
                 })
             }
             FunctionKind::Native(Native::FunctionBoundCall) => self
-                .own_property(*env, self.runtime_atoms.bound_target)
+                .own_property(*env, self.atom.runtime.bound_target)
                 .is_some_and(|target| self.is_constructable(target)),
             FunctionKind::Native(native) => native_constructors::native_is_constructor(*native),
         }
@@ -200,8 +200,8 @@ impl Vm {
             Some(FunctionRecord { env, .. }) => *env,
             _ => return Err(self.type_error(p, "invalid bound function".into())),
         };
-        let target_atom = self.runtime_atoms.bound_target;
-        let args_atom = self.runtime_atoms.bound_args;
+        let target_atom = self.atom.runtime.bound_target;
+        let args_atom = self.atom.runtime.bound_args;
         let target = self
             .own_property(env, target_atom)
             .ok_or_else(|| self.type_error(p, "invalid bound function".into()))?;
@@ -286,7 +286,7 @@ impl Vm {
         } else {
             self.allocate_constructed_receiver(p, callee, new_target)?
         };
-        let previous_target = self.construct_target;
+        let previous_target = self.call.construct_target;
         self.set_construct_target(Some(ConstructionTarget { callee, new_target }));
         let result = if derived_constructor {
             self.call_user_for_construct(p, callee, args)
@@ -385,7 +385,7 @@ impl Vm {
         if !self.is_constructable(superclass) {
             return Err(self.type_error(p, "superclass is not a constructor".into()));
         }
-        let new_target_atom = self.runtime_atoms.new_target;
+        let new_target_atom = self.atom.runtime.new_target;
         let new_target = self
             .frames
             .len()

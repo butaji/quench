@@ -61,7 +61,7 @@ impl Vm {
         element_kind: ArrayLikeElementKind,
         elements: &mut Vec<RootId>,
     ) -> Result<(), JsError> {
-        let length_atom = self.length_atom;
+        let length_atom = self.atom.length;
         let length_value =
             self.get_property(p, self.heap.root_value(object).unwrap(), length_atom)?;
         let length_value = self.heap.root(length_value);

@@ -25,7 +25,7 @@ impl Vm {
         let mut values = Vec::new();
         let outcome = (|| {
             let value = self.heap.root_value(iterator_root).unwrap();
-            let next_atom = self.runtime_atoms.next;
+            let next_atom = self.atom.runtime.next;
             let value = self.get_property(p, value, next_atom)?;
             let next_root = self.heap.root(value);
             next = Some(next_root);
@@ -111,12 +111,12 @@ impl Vm {
     ) -> Result<Option<Value>, JsError> {
         self.require_iterator_result(p, step)?;
         self.with_call_roots([step], |vm| {
-            let done_atom = vm.runtime_atoms.done;
+            let done_atom = vm.atom.runtime.done;
             let done = vm.get_property(p, step, done_atom)?;
             if vm.truthy(done) {
                 return Ok(None);
             }
-            let value_atom = vm.runtime_atoms.value;
+            let value_atom = vm.atom.runtime.value;
             vm.get_property(p, step, value_atom).map(Some)
         })
     }

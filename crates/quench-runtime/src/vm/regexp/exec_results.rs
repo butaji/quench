@@ -284,7 +284,7 @@ impl Vm {
         let input_value = self.string_value_from(argument, &input);
         let (values, groups) = self.regexp_result_values(&matched, &named, &input, input_value)?;
         let index = Value::number(matched.range.start as f64);
-        let array = crate::heap::ArrayObject::new(Self::empty_object(self.array_proto), values);
+        let array = crate::heap::ArrayObject::new(Self::empty_object(self.proto.array), values);
         let result = self.alloc_exec_result(array, index, input_value, groups)?;
         if has_indices {
             let indices = self.regexp_indices_array(&matched, &named)?;

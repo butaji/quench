@@ -152,7 +152,7 @@ script_handler! {
         let atom = i.imm();
         // A read the general path found past a scope that could declare the name holds only
         // until some scope does (`Vm::note_dynamic_scope_name`).
-        if SCOPED && vm.scope_names.declared(atom) {
+        if SCOPED && vm.scope.names.declared(atom) {
             requicken(ip, exit_lane);
             return exit(ip);
         }

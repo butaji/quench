@@ -92,7 +92,7 @@ impl Vm {
         });
         Some(
             self.heap
-                .alloc_literal_array_from_parts(self.array_proto, &[parts.as_slice()]),
+                .alloc_literal_array_from_parts(self.proto.array, &[parts.as_slice()]),
         )
     }
 

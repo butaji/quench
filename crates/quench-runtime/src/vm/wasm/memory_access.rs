@@ -328,9 +328,9 @@ impl Vm {
         let byte_length = view.len();
         let buffer = self.heap.alloc(Cell::ArrayBuffer {
             object: Box::new(Self::empty_object(if shared {
-                self.shared_array_buffer_proto
+                self.proto.shared_array_buffer
             } else {
-                self.array_buffer_proto
+                self.proto.array_buffer
             })),
             bytes: view,
             shared,

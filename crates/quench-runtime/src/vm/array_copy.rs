@@ -55,7 +55,7 @@ impl Vm {
     ) -> Result<Value, JsError> {
         // The dense body of `with` (`plain_array_with`) first, unless the in-place attempt declined it.
         if native == Native::ArrayWith
-            && self.declined_fast.take() != Some(Native::ArrayWith)
+            && self.call.declined_fast.take() != Some(Native::ArrayWith)
             && let Some(with) = self.plain_array_with(this, args)
         {
             return Ok(with);

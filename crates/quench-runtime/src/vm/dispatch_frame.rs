@@ -206,7 +206,7 @@ impl Vm {
         resume: Option<GeneralResume>,
     ) -> Result<FrameOutcome, JsError> {
         let (executing, raised, entered) = self.resumed_program(frame, resume);
-        let returned_in_lane = self.lane_completion.take_returned();
+        let returned_in_lane = self.lane.completion.take_returned();
         let _guest_frame = self.wasm_entry_frame_guard(entry_program, frame)?;
         let (_stack, raised) = self.enter_general_loop_stack(entry_program.kind, raised)?;
         let mut state = GeneralLoop {

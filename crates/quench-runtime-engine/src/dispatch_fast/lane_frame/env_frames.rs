@@ -84,7 +84,7 @@ pub(super) unsafe fn environment_slot_write(cx: *mut (), slot: u16, value: Value
         return false;
     }
     let vm = unsafe { vm(cx) };
-    if vm.with_scope_entered {
+    if vm.scope.with_entered {
         return false;
     }
     let frame = &vm.frames[unsafe { (*cx).frame() }];

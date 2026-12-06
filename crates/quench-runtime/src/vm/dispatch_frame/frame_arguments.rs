@@ -177,7 +177,7 @@ impl Vm {
             binding = self.materialize_activation_arguments(p, f)?;
         }
         match key {
-            None => self.get_property(p, binding, self.length_atom),
+            None => self.get_property(p, binding, self.atom.length),
             Some(key) => self.get_index(p, binding, key),
         }
     }
@@ -203,7 +203,7 @@ impl Vm {
         }
         let mapped = function.arguments_are_mapped();
         let mut array = crate::heap::ArrayObject::new(
-            Self::empty_object(self.object_proto),
+            Self::empty_object(self.proto.object),
             crate::heap::ArrayElements::from_slice(args),
         );
         array.set_arguments_object();
@@ -288,7 +288,7 @@ impl Vm {
         if let Some(object) = self.object_data_mut(arguments) {
             object.set_arguments_object();
         }
-        self.define_length_property(arguments, self.length_atom, args.len())?;
+        self.define_length_property(arguments, self.atom.length, args.len())?;
         let callee = self.intern_atom("callee");
         self.initialize_callee_property(arguments, callee, callable, expose_callee)?;
         if let Some(iterator) = self.well_known_symbols.get(WellKnownSymbol::Iterator) {
@@ -296,7 +296,7 @@ impl Vm {
             self.cache_arguments_object_template(
                 arguments,
                 (self.realm.globals, expose_callee),
-                self.length_atom,
+                self.atom.length,
                 callee,
                 iterator,
             );

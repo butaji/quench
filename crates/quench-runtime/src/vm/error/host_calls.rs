@@ -12,13 +12,13 @@ impl Vm {
         {
             return Ok(self.object());
         }
-        let prototype = self.primitive_prototype(value).unwrap_or(self.object_proto);
+        let prototype = self.primitive_prototype(value).unwrap_or(self.proto.object);
         let object = self.heap.alloc_object(Self::empty_object(prototype));
         // A String wrapper's index properties are its text's (`string_wrapper`).
         // Its length is read without the units: boxing a rope for a sloppy function's `this`
         // left it flat for its life (V8-v7 RegExp's harness check: 491 input variants, 1.6 MB).
         if let Some(units) = self.heap.string(value).map(JsString::len) {
-            let length = self.length_atom;
+            let length = self.atom.length;
             self.set_property_with_attributes(
                 object,
                 length,
@@ -52,7 +52,7 @@ impl Vm {
             .get(&(realm, Native::BigInt))
             .copied()
             .or_else(|| self.primitive_prototype(value))
-            .unwrap_or(self.object_proto);
+            .unwrap_or(self.proto.object);
         let object = self.heap.alloc_object(Self::empty_object(prototype));
         self.object_data_mut(object)
             .expect("bigint wrapper")
@@ -262,13 +262,13 @@ impl Vm {
         kept_key: &[&str; 2],
         program_id: super::super::program_store::ProgramId,
     ) {
-        if self.dynamic_functions_to_keep > 0
+        if self.eval.dynamic_functions_to_keep > 0
             && let Some(compiled) = self.programs.get(program_id)
             && let Some(bytes) = self.encode_cached_program(&compiled)
         {
             self.host
                 .keep_compiled_program(source_name, kept_key, &bytes);
-            self.dynamic_functions_to_keep -= 1;
+            self.eval.dynamic_functions_to_keep -= 1;
         }
     }
 

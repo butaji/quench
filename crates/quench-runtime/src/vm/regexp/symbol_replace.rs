@@ -185,7 +185,7 @@ impl Vm {
                 break;
             }
             results.push(result);
-            self.active_call_roots.push(result);
+            self.active.call_roots.push(result);
             if !global {
                 break;
             }
@@ -238,7 +238,7 @@ impl Vm {
         result: Value,
         input_length: usize,
     ) -> Result<ProtocolMatch, JsError> {
-        let atom = self.length_atom;
+        let atom = self.atom.length;
         let length = self.get_property(p, result, atom)?;
         let length = self.regexp_to_length_value(p, length)?;
         let matched = self.protocol_matched_text(p, result)?;
@@ -288,7 +288,7 @@ impl Vm {
                 self.heap.alloc_string(string)
             };
             captures.push(capture);
-            self.active_call_roots.push(capture);
+            self.active.call_roots.push(capture);
         }
         Ok(captures)
     }

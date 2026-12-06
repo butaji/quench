@@ -107,7 +107,7 @@ impl Vm {
         // only reads.
         let value = self.js_jit_compiled_call(
             p,
-            (self.active_program, u32::from(i.known_function_index())),
+            (self.active.program, u32::from(i.known_function_index())),
             i.returns_from_frame(),
             unsafe { &*call_arguments },
         )?;

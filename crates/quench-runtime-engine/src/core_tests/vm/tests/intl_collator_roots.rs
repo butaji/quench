@@ -68,7 +68,7 @@ fn check_collator_construction(
         .get(&vm.realm.globals)
         .unwrap();
     let roots = vm.heap.root_count_for_test();
-    let calls = vm.active_call_roots.len();
+    let calls = vm.active.call_roots.len();
     let locales = if matches!(phase, "length" | "index" | "locale") {
         Value::number(42.0)
     } else {
@@ -77,7 +77,7 @@ fn check_collator_construction(
     let result = vm.intl_collator_construct(program, &[locales, Value::number(7.0)], constructor);
     assert_eq!(result.is_ok(), !abrupt, "{phase}/{abrupt}");
     assert_eq!(vm.heap.root_count_for_test(), roots);
-    assert_eq!(vm.active_call_roots.len(), calls);
+    assert_eq!(vm.active.call_roots.len(), calls);
     match result {
         Ok(collator) => assert_constructed_collator(&mut vm, program, collator, phase),
         Err(error) => {
@@ -184,11 +184,11 @@ fn check_coerced_view(
     let weak = vm.heap.weak_handle(locale).unwrap();
     let locale_owner = vm.heap.root(locale);
     let roots = vm.heap.root_count_for_test();
-    let calls = vm.active_call_roots.len();
+    let calls = vm.active.call_roots.len();
     let result = construct_coerced_view(&mut vm, program, kind, constructor, locale);
     assert_eq!(result.is_ok(), !abrupt, "{kind}/{phase}/{abrupt}");
     assert_eq!(vm.heap.root_count_for_test(), roots);
-    assert_eq!(vm.active_call_roots.len(), calls);
+    assert_eq!(vm.active.call_roots.len(), calls);
     assert_eq!(vm.heap.weak_value(weak), Some(locale), "{kind}/{phase}");
     match result {
         Ok(instance) => {

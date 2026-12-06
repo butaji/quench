@@ -284,14 +284,15 @@ impl Vm {
         specifier: &str,
     ) -> Result<Option<ModuleSource>, crate::ModuleLoadError> {
         let key = (referrer.to_owned(), specifier.to_owned());
-        if let Some(module) = self.resolved_module_requests.get(&key) {
+        if let Some(module) = self.module.resolved_requests.get(&key) {
             return Ok(Some(module.clone()));
         }
         let module = self.host.resolve_dynamic_import(referrer, specifier)?;
         if let Some(module) = &module {
-            self.resolved_module_names
+            self.module
+                .resolved_names
                 .insert(key.clone(), module.name.clone());
-            self.resolved_module_requests.insert(key, module.clone());
+            self.module.resolved_requests.insert(key, module.clone());
         }
         Ok(module)
     }
@@ -304,7 +305,7 @@ impl Vm {
         specifier: &str,
     ) -> Result<Option<String>, crate::ModuleLoadError> {
         let key = (referrer.to_owned(), specifier.to_owned());
-        if let Some(name) = self.resolved_module_names.get(&key) {
+        if let Some(name) = self.module.resolved_names.get(&key) {
             return Ok(Some(name.clone()));
         }
         Ok(self

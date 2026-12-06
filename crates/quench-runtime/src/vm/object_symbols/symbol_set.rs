@@ -72,14 +72,14 @@ impl Vm {
     /// accessor or read-only property on the chain (`symbol_write_proofs`); `None` where the
     /// prototype guard cannot be made.
     fn prove_symbol_add(&mut self, object: Value, proto: Value, key: Value) -> Option<()> {
-        if self.symbol_write_proofs.proof_cell(proto, key).is_some() {
+        if self.proof.symbol_write.proof_cell(proto, key).is_some() {
             return Some(());
         }
         let guard = self.add_prototype_guard(object, PropertyKey::symbol(key))?;
         // Marking a link that was no prototype yet changes no layout, so the guard holds
         // under the cell made after it.
         if let Some(cell) = self.chain_cell(proto, guard.depth) {
-            self.symbol_write_proofs.record(proto, key, cell);
+            self.proof.symbol_write.record(proto, key, cell);
         }
         Some(())
     }
@@ -142,7 +142,7 @@ impl Vm {
         if !data.is_extensible() {
             return false;
         }
-        match self.symbol_write_proofs.site_step(site, data.shape(), key) {
+        match self.proof.symbol_write.site_step(site, data.shape(), key) {
             Some(SymbolWriteStep::Replace(slot)) => {
                 self.heap.property_set(object, slot as usize, value)
             }
@@ -171,7 +171,8 @@ impl Vm {
         if let Some(before) = before
             && let Some((step, cell)) = self.symbol_write_step(object, before, key)
         {
-            self.symbol_write_proofs
+            self.proof
+                .symbol_write
                 .record_site_step(site, before, key, cell, step);
         }
         true
@@ -200,7 +201,7 @@ impl Vm {
             return None;
         }
         if after != before {
-            let cell = self.symbol_write_proofs.proof_cell(prototype, key)?;
+            let cell = self.proof.symbol_write.proof_cell(prototype, key)?;
             return Some((
                 SymbolWriteStep::Add {
                     prototype,

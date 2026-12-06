@@ -190,7 +190,7 @@ impl Vm {
         // their records are pinned (`Heap::rc_pin`) so no epoch frees them; when counts
         // restarted, which drops pins, every one is taken and pinned again.
         let rc = self.heap.rc_active();
-        let repin = rc && self.rc_pin_epoch != self.heap.rc_pin_epoch();
+        let repin = rc && self.shape.rc_pin_epoch != self.heap.rc_pin_epoch();
         let all_roots = full || repin;
         let mut pins = Vec::new();
         self.gather_roots(&mut roots, &mut pins, rc, all_roots, external_roots);
@@ -243,25 +243,25 @@ impl Vm {
         let (marked_shape_bits, marked_constructor_shape_bits) = self.prepare_shape_marks();
         let shape_trace = shape_trace_of(
             &self.shapes,
-            &self.shape_accessors,
-            &self.shape_constructors,
+            &self.shape.accessors,
+            &self.shape.constructors,
             &marked_shape_bits,
             &marked_constructor_shape_bits,
             owned_roots,
         );
         self.append_incremental_roots(&shape_trace, full, rc, repin, &mut roots, &mut pins);
         if !full && rc {
-            self.rc_pinned_shapes = shape_trace.shape_count;
+            self.shape.rc_pinned = shape_trace.shape_count;
         }
         if rc {
             self.heap.rc_pin(&pins);
-            self.rc_pin_epoch = self.heap.rc_pin_epoch();
+            self.shape.rc_pin_epoch = self.heap.rc_pin_epoch();
         }
         roots.append(&mut pins);
         collect_traced_heap(
             &mut self.heap,
             &self.programs,
-            self.runtime_atoms.lexical_this,
+            self.atom.runtime.lexical_this,
             &shape_trace,
             roots,
             full,
@@ -279,7 +279,7 @@ impl Vm {
         // The heap's collection counter advanced inside that call, the only path into it: every
         // cache keyed on `CacheEpochs::gc` retires here, before any VM code reads one again.
         self.cache_epochs.bump_gc();
-        self.concat_memo.clear();
+        self.atom.concat_memo.clear();
         self.refresh_startup_roots_old();
         #[cfg(any(feature = "profile-aggregate", feature = "profile-gc-time"))]
         let after_collection_started = std::time::Instant::now();
@@ -318,7 +318,7 @@ impl Vm {
         let generation_key = (self.cache_epochs.gc, self.realm.globals);
         self.lane_stack.retire_after_collection(generation_key);
         // A swept function's id may go to another record (`RealmNativeProofs`).
-        self.realm_native_proofs.forget();
+        self.proof.realm_native.forget();
         crate::vm::engine_calls::retire_running_lane_context();
         self.forget_dead_parked_lanes_and_hints();
     }
@@ -344,7 +344,7 @@ impl Vm {
         self.for_in_forget_active();
         self.clear_call_targets();
         self.forget_outer_environments();
-        self.resolved_module_requests.clear();
+        self.module.resolved_requests.clear();
         if full {
             self.host.at_collection_boundary(self.memory_policy());
         } else {
@@ -354,20 +354,27 @@ impl Vm {
         if crate::trace::Channel::FunctionUse.on() {
             self.report_function_use();
         }
-        self.constructed_shapes
+        self.call
+            .constructed_shapes
             .fill(super::provenance::ConstructedShape::EMPTY);
         // Atom strings are not kept, so a collection may free a cached key string.
-        self.enumerable_key_value_lists.clear();
-        self.preshaped_receivers.clear();
+        self.shape.enumerable_key_value_lists.clear();
+        self.call.preshaped_receivers.clear();
         // The sampled receivers may be freed; the counts stay as hints.
         self.forget_learned_receiver_samples();
         // Prepared regexp subjects share their strings' text: kept across a collection, they
         // would keep a dropped subject's text alive however large, as no string holds them.
-        self.regexp_subjects.clear();
+        self.regexp.subjects.clear();
         if full {
             self.trim_frame_pool();
         }
         #[cfg(feature = "profile-aggregate")]
+        self.profile_collected_frames();
+    }
+
+    /// Records each frame a collection starts under in the aggregate profile, innermost last.
+    #[cfg(feature = "profile-aggregate")]
+    fn profile_collected_frames(&mut self) {
         for (index, frame) in self.frames.iter().enumerate() {
             self.profile.gc_frame(
                 frame.program.raw(),
@@ -398,11 +405,13 @@ impl Vm {
         // A home stays reachable through its environment; entries of swept environments go
         // before their slots can name new cells.
         let heap = &self.heap;
-        self.private_homes
+        self.private
+            .homes
             .retain(|key, _| heap.is_live(key.environment));
-        self.private_site_homes
+        self.private
+            .site_homes
             .prune_dead(|value| heap.is_live(value));
-        self.private_classes.prune_dead(|value| heap.is_live(value));
+        self.private.classes.prune_dead(|value| heap.is_live(value));
     }
 
     fn reclaim_collected_programs(&mut self, full: bool) {
@@ -428,7 +437,7 @@ impl Vm {
             self.compact_live_shapes(live_shapes);
             // Compaction renumbers the shapes: pins taken stay, but which shapes they cover is
             // not known by index any more.
-            self.rc_pinned_shapes = 0;
+            self.shape.rc_pinned = 0;
         } else {
             self.retain_live_method_caches();
         }
@@ -445,7 +454,7 @@ impl Vm {
             self.host.release_promise_contexts(&abandoned.promises);
         }
         self.prune_dead_promise_and_string_tables();
-        (self.host_statics.after_collection)(&mut crate::CollectionContext::new(
+        (self.execution.host_statics.after_collection)(&mut crate::CollectionContext::new(
             &mut *self.host,
             &mut self.heap,
         ));

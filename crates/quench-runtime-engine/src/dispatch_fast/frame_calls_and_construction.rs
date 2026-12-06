@@ -67,9 +67,9 @@ fn run_native_call_from_frame(
         call: ip,
         frames: vm.frames.len(),
     };
-    let outer = vm.lane_native.replace(site);
+    let outer = vm.lane.native.replace(site);
     let result = call(vm, code);
-    vm.lane_native = outer;
+    vm.lane.native = outer;
     // The native's allocations may make a collection due, which the lane's safepoints take.
     note_allocation(vm);
     // A host edge can change the thread's guest-call allowance. Rebind the
@@ -78,7 +78,7 @@ fn run_native_call_from_frame(
     match result {
         Ok(value) => Some(value),
         Err(error) => {
-            vm.lane_completion.raise(error);
+            vm.lane.completion.raise(error);
             None
         }
     }
@@ -98,7 +98,7 @@ pub(super) fn construct_native_in_lane(
     args: &[Value],
 ) -> Option<Value> {
     let vm = unsafe { vm(cx) };
-    if !unsafe { (*cx).script_calls } || vm.construct_target.is_some() {
+    if !unsafe { (*cx).script_calls } || vm.call.construct_target.is_some() {
         return None;
     }
     // The values are copied before activations become frames, which moves the registers
@@ -130,7 +130,7 @@ fn enter_construction_in_lane(
     // runs (`call_native_in_lane`): the first point that observes frames makes them frames.
     let beside = vm.lane_stack.has_frames() && vm.constructs_beside_activations(callee);
     if beside {
-        vm.lane_deferred = Some(DeferredLaneCall {
+        vm.lane.deferred = Some(DeferredLaneCall {
             cx: cx.cast(),
             call_pc,
             frames: vm.frames.len(),
@@ -154,20 +154,20 @@ fn finish_construction_in_lane(
     beside: bool,
     result: Result<Value, JsError>,
 ) -> Option<Value> {
-    let unobserved = beside && vm.lane_deferred.take().is_some();
+    let unobserved = beside && vm.lane.deferred.take().is_some();
     match result {
         Ok(value) => Some(value),
         Err(error) => {
             // The general path raises it from the frames the activations become.
             if unobserved {
-                vm.lane_deferred = Some(DeferredLaneCall {
+                vm.lane.deferred = Some(DeferredLaneCall {
                     cx: cx.cast(),
                     call_pc,
                     frames: vm.frames.len(),
                 });
                 vm.materialize_deferred_lane();
             }
-            vm.lane_completion.raise(error);
+            vm.lane.completion.raise(error);
             None
         }
     }
@@ -243,7 +243,7 @@ pub(super) fn construct_forwarded_parent_in_lane(
     let vm = unsafe { vm(cx) };
     // An array subclass's `super(...)`: the intrinsic's array with the class's `prototype`,
     // made in place and named as the general path names it (`capture_constructed_value`).
-    if vm.construct_target.is_none()
+    if vm.call.construct_target.is_none()
         && matches!(
             vm.function_record(parent),
             Some(FunctionRecord {
@@ -432,7 +432,7 @@ fn admit_keeping_window_in_lane(
     window_size: usize,
 ) -> Result<(), Ip> {
     let returns = i.a & quench_runtime::bytecode::RETURN_REGISTER != 0;
-    if (returns && !returning_call_admitted(cx)) || vm.with_scope_entered {
+    if (returns && !returning_call_admitted(cx)) || vm.scope.with_entered {
         return Err(exit(ip));
     }
     let room = fill_room::<ACTIVATION_FILL_BLOCK>(window_size).max(usize::from(target.room));

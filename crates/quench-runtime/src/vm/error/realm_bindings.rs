@@ -69,27 +69,27 @@ impl Vm {
             .intrinsics
             .function_constructors
             .insert((self.realm.globals, Native::Function), function);
-        self.set_builtin_value_named(function, "prototype", self.function_proto)?;
+        self.set_builtin_value_named(function, "prototype", self.proto.function)?;
         let prototype = self.prototype_atom();
         self.set_property_attributes(
             function,
             PropertyKey::string(prototype),
             hidden_attributes(false),
         );
-        self.set_builtin_value_named(self.function_proto, "constructor", function)?;
+        self.set_builtin_value_named(self.proto.function, "constructor", function)?;
         self.set_builtin_value_named(
-            self.function_proto,
+            self.proto.function,
             "length",
             Value::number(FUNCTION_PROTOTYPE_LENGTH),
         )?;
-        let prototype_length = self.length_atom;
+        let prototype_length = self.atom.length;
         self.set_property_attributes(
-            self.function_proto,
+            self.proto.function,
             PropertyKey::string(prototype_length),
             hidden_attributes(true),
         );
-        self.set_builtin_function_name(self.function_proto, "")?;
-        let length = self.length_atom;
+        self.set_builtin_function_name(self.proto.function, "")?;
+        let length = self.atom.length;
         self.set_builtin_value_named(function, "length", Value::number(1.0))?;
         self.set_property_attributes(
             function,
@@ -178,7 +178,7 @@ impl Vm {
         self.set_named(program, constructor, "name", name)?;
         let name_atom = self.intern_atom("name");
         let prototype_atom = self.prototype_atom();
-        let constructor_atom = self.runtime_atoms.constructor;
+        let constructor_atom = self.atom.runtime.constructor;
         self.set_property_attributes(
             constructor,
             PropertyKey::string(prototype_atom),

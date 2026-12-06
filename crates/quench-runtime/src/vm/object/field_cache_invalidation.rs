@@ -5,76 +5,77 @@ use super::*;
 impl Vm {
     pub(in crate::vm) fn invalidate_field_caches(&mut self) {
         self.reset_field_cache_tables();
-        self.symbol_write_proofs.clear();
-        self.symbol_load_proofs.clear();
-        self.array_iteration_shape = None;
-        self.collection_iteration_shape = None;
-        self.array_species_proof = None;
-        self.concat_spreadable_proof = None;
-        self.for_in.forget_snapshot();
-        self.species_slot_proof.set(None);
-        self.promise_species_proof.take();
-        self.promise_then_memo.take();
+        self.proof.symbol_write.clear();
+        self.proof.symbol_load.clear();
+        self.shape.array_iteration = None;
+        self.shape.collection_iteration = None;
+        self.proof.array_species = None;
+        self.proof.concat_spreadable = None;
+        self.shape.for_in.forget_snapshot();
+        self.proof.species_slot.set(None);
+        self.proof.promise_species.take();
+        self.shape.promise_then_memo.take();
         self.heap.dependencies_mut().retire_all();
-        self.enumerable_keys.clear();
-        self.enumerable_key_lists.clear();
-        self.enumerable_key_value_lists.clear();
-        self.field_add_sets.clear();
-        self.keyed_adds.clear();
-        self.field_add_chains.clear();
-        self.megamorphic_fields.clear();
-        self.field_stubs.clear();
+        self.shape.enumerable_keys.clear();
+        self.shape.enumerable_key_lists.clear();
+        self.shape.enumerable_key_value_lists.clear();
+        self.field.add_sets.clear();
+        self.field.keyed_adds.clear();
+        self.field.add_chains.clear();
+        self.field.megamorphic.clear();
+        self.field.stubs.clear();
         self.heap.dependencies_mut().clear_inherited();
-        self.accessor_fields.clear();
-        self.instanceof_constructor_layouts = [None; INSTANCEOF_CONSTRUCTOR_LAYOUTS];
-        self.in_presences = [None; super::super::in_presence::IN_PRESENCES];
-        self.closure_shapes = [None; _];
-        self.resolver_function_shape = None;
-        self.bound_function_shape = None;
-        self.function_name_shapes.clear();
-        self.closure_templates.clear();
-        self.iterator_result_header = None;
-        self.reused_iterator_result = Value::UNDEFINED;
-        self.descriptor_shapes = [None; _];
-        self.descriptor_layout = None;
-        self.regexp_object_header = None;
-        self.regexp_last_index_layouts.clear();
-        self.regexp_builtin_layouts.clear();
-        self.regexp_symbol_layouts.clear();
+        self.field.accessors.clear();
+        self.proof.instanceof_constructor_layouts = [None; INSTANCEOF_CONSTRUCTOR_LAYOUTS];
+        self.proof.in_presences = [None; super::super::in_presence::IN_PRESENCES];
+        self.shape.closure = [None; _];
+        self.shape.resolver_function = None;
+        self.shape.bound_function = None;
+        self.shape.function_name.clear();
+        self.call.closure_templates.clear();
+        self.shape.iterator_result_header = None;
+        self.reuse.iterator_result = Value::UNDEFINED;
+        self.shape.descriptor = [None; _];
+        self.shape.descriptor_layout = None;
+        self.regexp.object_header = None;
+        self.regexp.last_index_layouts.clear();
+        self.regexp.builtin_layouts.clear();
+        self.regexp.symbol_layouts.clear();
     }
     /// Empties the per-site cache tables: the sites written since the last reset where they were
     /// tracked, else every site, which starts the tracking (`field_cache_writes`).
     fn reset_field_cache_tables(&mut self) {
-        match &mut self.field_cache_writes {
+        match &mut self.field.cache_writes {
             Some(sites) => {
                 for &site in sites.iter() {
                     let site = site as usize;
-                    self.field_caches.set(site, EMPTY_CACHE);
-                    self.field_add_indices.set(site, NO_FIELD_ADD_SET);
-                    self.megamorphic_field_indices
+                    self.field.caches.set(site, EMPTY_CACHE);
+                    self.field.add_indices.set(site, NO_FIELD_ADD_SET);
+                    self.field
+                        .megamorphic_indices
                         .set(site, NO_MEGAMORPHIC_FIELD);
-                    self.inherited_field_indices.set(site, NO_INHERITED_FIELD);
-                    self.accessor_field_indices.set(site, NO_ACCESSOR_FIELD);
+                    self.field.inherited_indices.set(site, NO_INHERITED_FIELD);
+                    self.field.accessor_indices.set(site, NO_ACCESSOR_FIELD);
                 }
                 sites.clear();
             }
             None => {
-                self.field_caches.reset();
-                self.field_add_indices.reset();
-                self.megamorphic_field_indices.reset();
-                self.inherited_field_indices.reset();
-                self.accessor_field_indices.reset();
-                self.field_cache_writes = Some(Vec::new());
+                self.field.caches.reset();
+                self.field.add_indices.reset();
+                self.field.megamorphic_indices.reset();
+                self.field.inherited_indices.reset();
+                self.field.accessor_indices.reset();
+                self.field.cache_writes = Some(Vec::new());
             }
         }
     }
     /// Notes that `site`'s per-site cache entries change (`field_cache_writes`).
     pub fn note_field_cache_write(&mut self, site: usize) {
-        if let Some(sites) = &mut self.field_cache_writes {
-            if sites.len() < self.field_caches.len() / FIELD_CACHE_SPARSE_RESET_SHARE {
+        if let Some(sites) = &mut self.field.cache_writes {
+            if sites.len() < self.field.caches.len() / FIELD_CACHE_SPARSE_RESET_SHARE {
                 sites.push(site as u32);
             } else {
-                self.field_cache_writes = None;
+                self.field.cache_writes = None;
             }
         }
     }

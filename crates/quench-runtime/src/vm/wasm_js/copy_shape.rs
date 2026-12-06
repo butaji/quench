@@ -306,7 +306,7 @@ impl Vm {
         {
             return None;
         }
-        let (depth, slot) = copy_within_capture(self.runtime_atoms.copy_within, metadata)?;
+        let (depth, slot) = copy_within_capture(self.atom.runtime.copy_within, metadata)?;
         let owner_environment = self.environment_capture_env(*env, false, depth)?;
         let view_atom = self.captured_binding_atom(owner_environment, slot)?;
         self.lexical_capture_owner(*env, owner_environment, view_atom, slot)

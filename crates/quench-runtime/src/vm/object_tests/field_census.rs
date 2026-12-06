@@ -276,40 +276,48 @@ fn field_cache_invalidation_resets_every_written_site() {
             );
         }
     };
-    let all_empty = |vm: &Vm| {
-        vm.field_caches
-            .iter()
-            .all(|cache| cache.receiver == EMPTY_CACHE.receiver)
-            && vm
-                .megamorphic_field_indices
-                .iter()
-                .all(|index| index == NO_MEGAMORPHIC_FIELD)
-    };
     // Few writes reset one by one; more than the sparse share overflow to a full reset.
     for written in [vec![3, 40], (0..SITES).collect::<Vec<_>>()] {
         for &site in &written {
             record(&mut vm, site);
         }
-        assert!(!all_empty(&vm));
+        assert!(!field_caches_empty(&vm));
         assert_eq!(
-            vm.field_cache_writes.is_none(),
+            vm.field.cache_writes.is_none(),
             written.len() > SITES / super::super::FIELD_CACHE_SPARSE_RESET_SHARE
         );
         vm.invalidate_field_caches();
-        assert!(all_empty(&vm), "{} written sites reset", written.len());
-        assert_eq!(vm.field_cache_writes.as_deref(), Some(&[][..]));
+        assert!(
+            field_caches_empty(&vm),
+            "{} written sites reset",
+            written.len()
+        );
+        assert_eq!(vm.field.cache_writes.as_deref(), Some(&[][..]));
     }
+}
+
+/// Whether every field cache site and megamorphic index is empty.
+fn field_caches_empty(vm: &Vm) -> bool {
+    vm.field
+        .caches
+        .iter()
+        .all(|cache| cache.receiver == EMPTY_CACHE.receiver)
+        && vm
+            .field
+            .megamorphic_indices
+            .iter()
+            .all(|index| index == NO_MEGAMORPHIC_FIELD)
 }
 
 /// A VM whose field caches all start empty and whose write log is armed.
 fn cleared_field_cache_vm() -> Vm {
     let mut vm = Vm::new(TestHost::default());
-    vm.field_caches = CacheSiteTable::with_empty(SITES);
+    vm.field.caches = CacheSiteTable::with_empty(SITES);
     vm.refresh_active_field_entries();
-    vm.megamorphic_field_indices = CacheSiteTable::with_empty(SITES);
-    vm.field_add_indices = CacheSiteTable::with_empty(SITES);
-    vm.inherited_field_indices = CacheSiteTable::with_empty(SITES);
-    vm.accessor_field_indices = CacheSiteTable::with_empty(SITES);
-    vm.field_cache_writes = Some(Vec::new());
+    vm.field.megamorphic_indices = CacheSiteTable::with_empty(SITES);
+    vm.field.add_indices = CacheSiteTable::with_empty(SITES);
+    vm.field.inherited_indices = CacheSiteTable::with_empty(SITES);
+    vm.field.accessor_indices = CacheSiteTable::with_empty(SITES);
+    vm.field.cache_writes = Some(Vec::new());
     vm
 }

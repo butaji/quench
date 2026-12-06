@@ -82,7 +82,7 @@ impl Vm {
         destination: crate::bytecode::Register,
         completion: CallCompletion,
     ) -> Option<Result<StepResult, JsError>> {
-        let caller_program = self.active_program;
+        let caller_program = self.active.program;
         let callee_residual = if program == caller_program {
             None
         } else {

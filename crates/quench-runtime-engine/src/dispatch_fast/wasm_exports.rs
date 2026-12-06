@@ -42,7 +42,7 @@ impl quench_runtime::staged::wasm_activation::WasmExportCall for LaneExportCall 
         let returns = i.a & quench_runtime::bytecode::RETURN_REGISTER != 0;
         (unsafe { (*cx).script_calls })
             && (!returns || returning_call_admitted(cx))
-            && !vm.execution_mode.compiles()
+            && !vm.execution.mode.compiles()
     }
     #[inline(always)]
     fn export(&mut self) -> Option<LaneExport> {
@@ -155,7 +155,7 @@ impl quench_runtime::staged::wasm_activation::WasmExportCall for LaneExportCall 
             set_script_calls_in_lane(cx, true)
         };
         drop(call.call_guard.take());
-        vm.active_registers = vm.frames[call.caller].registers.as_mut_ptr();
+        vm.active.registers = vm.frames[call.caller].registers.as_mut_ptr();
         call
     }
     #[inline(always)]
@@ -340,6 +340,6 @@ fn trap_export_frame(
     enter_program_in_lane(cx, caller_program);
     // SAFETY: the context's program, the caller's again, outlives the lane run.
     let error = vm.trap_raised_in_javascript(unsafe { &*(*cx).code }, error);
-    vm.lane_completion.raise(error);
+    vm.lane.completion.raise(error);
     Resumed::Exit(exit(ip))
 }

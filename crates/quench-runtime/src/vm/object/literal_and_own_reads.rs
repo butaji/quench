@@ -44,12 +44,12 @@ impl Vm {
     ) -> Value {
         let shape = self.object_site_shape(program, site);
         self.heap
-            .alloc_object_pair(self.object_proto, shape, first, second)
+            .alloc_object_pair(self.proto.object, shape, first, second)
     }
     #[inline(always)]
     pub fn object_site_shape(&mut self, program: &ResidualProgram, site: usize) -> u32 {
         if self.specialized && program.specialized {
-            let shape = self.object_shapes.get(self.object_cache_index(site));
+            let shape = self.shape.object.get(self.object_cache_index(site));
             if shape != NO_OBJECT_SHAPE {
                 return shape;
             }
@@ -121,7 +121,7 @@ impl Vm {
         let start = values.len() - count;
         let object =
             self.heap
-                .alloc_object_with_properties(self.object_proto, shape, &values[start..]);
+                .alloc_object_with_properties(self.proto.object, shape, &values[start..]);
         values.truncate(start);
         object
     }
@@ -133,7 +133,7 @@ impl Vm {
         let shape = self.literal_shape(&program.object_sites[site].atoms);
         if self.specialized && program.specialized {
             let cache_site = self.object_cache_index(site);
-            self.object_shapes.set(cache_site, shape);
+            self.shape.object.set(cache_site, shape);
         }
         shape
     }
@@ -164,14 +164,14 @@ impl Vm {
         {
             return None;
         }
-        let slot = self.shape_slot(object.shape(), self.length_atom)?;
+        let slot = self.shape_slot(object.shape(), self.atom.length)?;
         self.heap
             .property_get(object, slot)
             .filter(|value| !self.is_accessor_pair(object.shape(), *value))
     }
 
     pub fn own_property(&self, object: Value, atom: Atom) -> Option<Value> {
-        if atom == self.length_atom
+        if atom == self.atom.length
             && let Some(length) = self.own_array_length(object)
         {
             return Some(Value::length(length));
@@ -190,7 +190,7 @@ impl Vm {
         atom: Atom,
         slot: Option<usize>,
     ) -> Option<Value> {
-        if atom == self.length_atom
+        if atom == self.atom.length
             && let Some(length) = self.own_array_length(object)
         {
             return Some(Value::length(length));
@@ -250,7 +250,7 @@ impl Vm {
     /// into an accessor or hide, so reading it needs no lookup.
     #[inline(always)]
     pub fn array_length_field(&self, object: Value, atom: Atom) -> Option<Value> {
-        if atom != self.length_atom {
+        if atom != self.atom.length {
             return None;
         }
         // The staged row answers a direct array without extras; any other (an arguments object,

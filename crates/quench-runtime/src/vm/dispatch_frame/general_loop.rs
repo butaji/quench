@@ -215,7 +215,7 @@ impl Vm {
         initial_error: Option<JsError>,
         raised: Option<Option<JsError>>,
     ) -> Result<(), JsError> {
-        self.active_registers = self.frames[s.frame].registers.as_mut_ptr();
+        self.active.registers = self.frames[s.frame].registers.as_mut_ptr();
         if let Some(error) = initial_error {
             let function = self.frames[s.frame].function as usize;
             s.pc = self.exception_handler_target(
@@ -325,7 +325,7 @@ impl Vm {
             &mut s.executing,
             s.allow_inline_calls,
         );
-        s.returned_in_lane = self.lane_completion.take_returned();
+        s.returned_in_lane = self.lane.completion.take_returned();
         crate::clock::note_lane_run();
         s.after_lane_exit = self.heap.should_collect();
         // The lane may leave in a frame of another program, its activations' calls
@@ -334,7 +334,7 @@ impl Vm {
         self.follow_lane_exit(s);
         // A call the lane made in place failed: it throws at its instruction, as the
         // general path's call would have.
-        if let Some(error) = self.lane_completion.take_raised() {
+        if let Some(error) = self.lane.completion.take_raised() {
             self.raise_at_record(s, error)?;
             return Ok(Flow::Next);
         }
@@ -369,7 +369,7 @@ impl Vm {
             s.cursor = self.frame_cursor(s);
         }
         s.published_pc = &mut self.frames[s.frame].pc;
-        self.active_registers = self.frames[s.frame].registers.as_mut_ptr();
+        self.active.registers = self.frames[s.frame].registers.as_mut_ptr();
     }
 
     /// The end of a parameter-initialization run at its stop PC, not past a native step that
@@ -415,7 +415,7 @@ impl Vm {
         s.pc = self.frames[s.frame].pc;
         s.cursor = self.frame_cursor(s);
         s.published_pc = &mut self.frames[s.frame].pc;
-        self.active_registers = self.frames[s.frame].registers.as_mut_ptr();
+        self.active.registers = self.frames[s.frame].registers.as_mut_ptr();
     }
 
     /// Throws `error` at the loop's PC, the record it resumes at, as a call made there would.

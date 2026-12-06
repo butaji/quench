@@ -177,7 +177,7 @@ impl Vm {
         let marked_constructor_shape_bits = (0..shape_word_count)
             .map(|_| AtomicU64::new(0))
             .collect::<Vec<_>>();
-        let constructors = &mut self.shape_constructors;
+        let constructors = &mut self.shape.constructors;
         for shape in &self.shapes[constructors.len()..] {
             let constructor = match shape.transition {
                 ShapeTransition::Constructed { constructor, .. } => constructor,

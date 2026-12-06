@@ -7,7 +7,7 @@ impl Vm {
         let date = self.native_value(Native::Date);
         let prototype = self
             .heap
-            .alloc_object(Self::empty_object(self.object_proto));
+            .alloc_object(Self::empty_object(self.proto.object));
         self.install_date_for_realm(program, self.realm.globals, date, prototype)
     }
 

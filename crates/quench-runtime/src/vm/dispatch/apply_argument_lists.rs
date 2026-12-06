@@ -52,11 +52,11 @@ impl Vm {
         let elements = object.elements();
         let length = if object.is_arguments_object() {
             let attributes =
-                self.property_attributes(list, PropertyKey::string(self.length_atom))?;
+                self.property_attributes(list, PropertyKey::string(self.atom.length))?;
             if attributes.accessor {
                 return None;
             }
-            usize::try_from(self.own_property(list, self.length_atom)?.as_int()?).ok()?
+            usize::try_from(self.own_property(list, self.atom.length)?.as_int()?).ok()?
         } else {
             elements.len()
         };

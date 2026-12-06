@@ -45,7 +45,7 @@ impl Vm {
             cx,
             call_pc,
             frames,
-        } = self.lane_deferred?;
+        } = self.lane.deferred?;
         let cx = cx.cast::<LaneContext>();
         // SAFETY: the deferred call's lane runs, so its context lives.
         let (root, innermost_program) = unsafe { ((*cx).root, (*cx).program) };

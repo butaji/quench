@@ -32,7 +32,7 @@ impl Vm {
             .map(|constant| self.materialize_constant(constant))
             .collect();
         self.programs.push_constants(program, constants.into_iter());
-        if program == self.active_program {
+        if program == self.active.program {
             self.set_active_program(program);
         }
         Some(FunctionKind::User(program, target))

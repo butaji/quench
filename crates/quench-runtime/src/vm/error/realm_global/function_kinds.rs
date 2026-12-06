@@ -22,7 +22,7 @@ impl Vm {
         let generator_protos = (realm_generator_proto, realm_async_generator_proto);
         let prototypes = FUNCTION_KIND_CONSTRUCTORS.map(|_| {
             self.heap
-                .alloc_object(Self::empty_object(self.function_proto))
+                .alloc_object(Self::empty_object(self.proto.function))
         });
         for ((name, native), prototype) in FUNCTION_KIND_CONSTRUCTORS.into_iter().zip(prototypes) {
             self.install_function_kind_constructor(
@@ -62,7 +62,7 @@ impl Vm {
             native,
             Native::GeneratorFunction | Native::AsyncGeneratorFunction
         ) {
-            let constructor_atom = self.runtime_atoms.constructor;
+            let constructor_atom = self.atom.runtime.constructor;
             self.set_property_attributes(
                 prototype,
                 PropertyKey::string(constructor_atom),
@@ -143,7 +143,7 @@ impl Vm {
             PropertyKey::string(prototype_atom),
             hidden_attributes(true),
         );
-        let constructor_atom = self.runtime_atoms.constructor;
+        let constructor_atom = self.atom.runtime.constructor;
         self.set_property_attributes(
             prototype,
             PropertyKey::string(constructor_atom),

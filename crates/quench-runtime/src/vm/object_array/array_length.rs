@@ -38,7 +38,7 @@ impl Vm {
         }
         let current_len = self.own_array_length(target).expect("array length owner");
         let current_writable = self
-            .property_attributes(target, PropertyKey::string(self.length_atom))
+            .property_attributes(target, PropertyKey::string(self.atom.length))
             .expect("array length has attributes")
             .writable;
         let next_len = requested_len.unwrap_or(current_len);
@@ -60,7 +60,7 @@ impl Vm {
         self.heap.sparse_set_length(target, next_len);
         self.insert_descriptor(
             target,
-            PropertyKey::string(self.length_atom),
+            PropertyKey::string(self.atom.length),
             PropertyAttributes {
                 writable,
                 ..ARRAY_LENGTH_ATTRIBUTES
@@ -141,7 +141,7 @@ impl Vm {
         if !writable {
             self.insert_descriptor(
                 target,
-                PropertyKey::string(self.length_atom),
+                PropertyKey::string(self.atom.length),
                 PropertyAttributes {
                     writable: false,
                     ..ARRAY_LENGTH_ATTRIBUTES

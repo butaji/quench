@@ -81,7 +81,7 @@ script_handler! {
                     return match getter_activation_in_lane(cx, r, ip, i) {
                         Ok((registers, base)) => next!(cx, registers, base, Carried::script(cx)),
                         // A native getter that raised is not called again: the general path raises it.
-                        Err(next) if (vm(cx)).lane_completion.is_raised() => next,
+                        Err(next) if (vm(cx)).lane.completion.is_raised() => next,
                         Err(_) => sibling!(returning_miss::<RETURNING_FIELD, LEAF>, r, ip, Carried::script(cx)),
                     };
                 }

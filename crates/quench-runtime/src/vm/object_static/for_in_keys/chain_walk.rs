@@ -50,11 +50,12 @@ impl Vm {
         let result = self.walk_chain_keys(chain, last);
         let keys = self.array_of(&result);
         if provable {
-            self.for_in
+            self.shape
+                .for_in
                 .walked
                 .record(keys, self.heap.collection_epoch(), &chain[..=last]);
         } else {
-            self.for_in.walked.forget();
+            self.shape.for_in.walked.forget();
         }
         keys
     }
@@ -179,7 +180,7 @@ impl Vm {
         let slot_words = self.enumerated_slot_words(shape, &slots);
         // The memo holds while the chain past the receiver keeps its cell (`chain_cell_to_end`).
         let prototype = chain.get(1).map_or(Value::NULL, |&(object, _)| object);
-        self.for_in.own_keys = self.chain_cell_to_end(prototype).map(|cell| ForInOwnKeys {
+        self.shape.for_in.own_keys = self.chain_cell_to_end(prototype).map(|cell| ForInOwnKeys {
             shape,
             epoch,
             keys,
@@ -190,9 +191,9 @@ impl Vm {
             stepped: None,
         });
         if provable {
-            self.for_in.walked.record(keys, epoch, &chain[..1]);
+            self.shape.for_in.walked.record(keys, epoch, &chain[..1]);
         } else {
-            self.for_in.walked.forget();
+            self.shape.for_in.walked.forget();
         }
         keys
     }

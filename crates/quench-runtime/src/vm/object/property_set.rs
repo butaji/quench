@@ -403,7 +403,7 @@ impl Vm {
             return Ok(false);
         }
         let current = self
-            .descriptor_field(p, descriptor, self.runtime_atoms.value)?
+            .descriptor_field(p, descriptor, self.atom.runtime.value)?
             .unwrap_or(Value::UNDEFINED);
         Ok(self.same_value(current, value))
     }
@@ -449,7 +449,7 @@ impl Vm {
         if !self.heap.array(receiver).is_some() {
             return Ok(None);
         }
-        if atom == self.length_atom
+        if atom == self.atom.length
             && !self
                 .object_data(receiver)
                 .is_some_and(Object::is_arguments_object)

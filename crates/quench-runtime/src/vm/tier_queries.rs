@@ -380,7 +380,7 @@ impl Vm {
         (
             FactWatch {
                 heap: &mut self.heap,
-                readers: self.method_cache_atoms.readers(),
+                readers: self.method.cache_atoms.readers(),
             },
             &self.programs,
         )

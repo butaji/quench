@@ -77,7 +77,7 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         let object = args.first().copied().unwrap_or(Value::UNDEFINED);
-        if self.declined_fast.take() != Some(native)
+        if self.call.declined_fast.take() != Some(native)
             && self.is_object_like(object)
             && let Some(listed) = self.plain_enumerable_own_properties(object, kind)
         {

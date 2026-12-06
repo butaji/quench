@@ -216,7 +216,7 @@ fn assert_lane_matches_interpreter(source: &str, name: &str, globals: &[&str]) {
 /// evaluated once (`PrivateClasses::unique_name`), so its warm sites answer from shapes alone.
 fn private_name_unique(vm: &Vm, label: &str) -> bool {
     let suffix = format!(":{label}");
-    let count = vm.atom_text.len() + vm.atom_sequence.appended_len();
+    let count = vm.atom.text.len() + vm.atom.sequence.appended_len();
     let names = (0..count as quench_runtime::bytecode::Atom)
         .filter(|atom| {
             let name = vm.atom_name(*atom);
@@ -224,7 +224,7 @@ fn private_name_unique(vm: &Vm, label: &str) -> bool {
         })
         .collect::<Vec<_>>();
     assert_eq!(names.len(), 1, "one identity for #{label}");
-    vm.private_classes.unique_name(names[0])
+    vm.private.classes.unique_name(names[0])
 }
 
 /// Asserts that the lane body of `drive`, run in `vm`, never left at a method call.

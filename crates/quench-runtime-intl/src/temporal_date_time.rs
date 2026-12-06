@@ -91,7 +91,7 @@ impl Vm {
         let prototype = if self.is_object_like(prototype) {
             prototype
         } else {
-            self.object_proto
+            self.proto.object
         };
         Ok(self.allocate_plain_date_time(prototype, date, time, calendar))
     }

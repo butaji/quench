@@ -74,7 +74,7 @@ impl Vm {
         function: Value,
         length: usize,
     ) -> Result<(), JsError> {
-        let atom = self.length_atom;
+        let atom = self.atom.length;
         self.set_property_with_attributes(
             function,
             atom,
@@ -116,7 +116,7 @@ impl Vm {
         let arguments = self.encode_wasm_host_arguments(args, &signature)?;
         let program = self
             .programs
-            .get(self.active_program)
+            .get(self.active.program)
             .ok_or_else(|| JsError::validation("missing host caller program".into()))?;
         let result = self.call_value(&program, function, Value::UNDEFINED, &arguments)?;
         self.decode_wasm_result_types(&signature.results, result, signature.declarations())
@@ -237,8 +237,8 @@ impl Vm {
         current_memory: Value,
         memcpy_fast_path_hits: *mut u64,
     ) -> Result<Value, JsError> {
-        let call_roots = self.active_call_roots.len();
-        self.active_call_roots.extend(
+        let call_roots = self.active.call_roots.len();
+        self.active.call_roots.extend(
             [wrapper, receiver, current_memory]
                 .into_iter()
                 .chain(args.iter().copied()),
@@ -253,7 +253,7 @@ impl Vm {
             memcpy_fast_path_hits,
         };
         let called = self.call_wasm_js_import_for_wrapper(program, p, wrapper, receiver, import);
-        self.active_call_roots.truncate(call_roots);
+        self.active.call_roots.truncate(call_roots);
         match called {
             Ok(result) => result,
             Err(panic) => std::panic::resume_unwind(panic),

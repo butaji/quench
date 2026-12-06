@@ -56,7 +56,7 @@ fn assert_raw_case(
         .map(|value| vm.heap.weak_handle(*value).unwrap())
         .collect::<Vec<_>>();
     let roots = vm.heap.root_count_for_test();
-    let calls = vm.active_call_roots.len();
+    let calls = vm.active.call_roots.len();
     let outcome = vm.string_raw(&program, &values);
     assert_eq!(outcome.is_ok(), !abrupt, "{kind}/{phase}/{abrupt}");
     let label = format!("{kind}/{phase}/{abrupt}");
@@ -125,7 +125,7 @@ fn assert_inputs_kept(
     label: &str,
 ) {
     assert_eq!(vm.heap.root_count_for_test(), roots);
-    assert_eq!(vm.active_call_roots.len(), calls);
+    assert_eq!(vm.active.call_roots.len(), calls);
     for (handle, value) in handles.iter().zip(values) {
         assert_eq!(vm.heap.weak_value(*handle), Some(*value), "{label}");
     }

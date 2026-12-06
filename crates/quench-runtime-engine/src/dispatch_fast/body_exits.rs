@@ -230,10 +230,10 @@ pub(crate) unsafe fn refresh_region_bases_of(context: u64) {
 /// activations become first (`in_place_in_lane`).
 pub(super) fn raised_exit_in_lane(cx: *mut LaneContext, record: Ip) -> Ip {
     let vm = unsafe { vm(cx) };
-    let (function, throw_pc) = crate::compiled::raise_site_parts(vm.lane_raise_site);
+    let (function, throw_pc) = crate::compiled::raise_site_parts(vm.lane.raise_site);
     // SAFETY: the context's program outlives the lane run.
     let code = unsafe { &*(*cx).code };
-    if let Some(error) = vm.lane_completion.raised_mut() {
+    if let Some(error) = vm.lane.completion.raised_mut() {
         error.capture_source_location(code, function, throw_pc);
     }
     if let Some(settled) = raised_windows::settle_raised_window(cx, record) {
@@ -242,7 +242,7 @@ pub(super) fn raised_exit_in_lane(cx: *mut LaneContext, record: Ip) -> Ip {
     if vm.lane_stack.has_frames() {
         // SAFETY: `record` is one of the running function's records.
         let call_pc = unsafe { record_pc(cx, record) } as usize;
-        vm.lane_deferred = Some(DeferredLaneCall {
+        vm.lane.deferred = Some(DeferredLaneCall {
             cx: cx.cast(),
             call_pc,
             frames: vm.frames.len(),

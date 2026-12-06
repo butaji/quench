@@ -57,7 +57,7 @@ impl WasmException for ExceptionStage<'_> {
     }
 
     fn js_tag(&mut self) -> u64 {
-        self.vm.wasm_js.js_tag.to_bits()
+        self.vm.module.wasm_js.js_tag.to_bits()
     }
 
     fn payload_present(&mut self, exception: u64, index: u32) -> u64 {
@@ -194,7 +194,7 @@ impl Vm {
         }
         let declarations = crate::WasmTypes::from_functions([wasmparser::FuncType::new(types, [])]);
         Ok(self.heap.alloc(Cell::WasmTag {
-            object: Box::new(Self::empty_object(self.wasm_js.tag)),
+            object: Box::new(Self::empty_object(self.module.wasm_js.tag)),
             declarations,
             ty: 0,
         }))

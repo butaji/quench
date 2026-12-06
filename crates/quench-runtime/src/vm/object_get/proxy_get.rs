@@ -77,7 +77,7 @@ impl Vm {
             return Err(self.type_error(p, "cannot access a revoked proxy".into()));
         }
         self.with_call_roots([target, handler, receiver, key], |vm| {
-            let trap = vm.proxy_trap(p, handler, vm.runtime_atoms.get)?;
+            let trap = vm.proxy_trap(p, handler, vm.atom.runtime.get)?;
             if trap.is_null() || trap.is_undefined() {
                 return vm.proxy_get_target(p, target, receiver, property, key);
             }
@@ -220,7 +220,7 @@ impl Vm {
         match self.shape_slot(data.shape(), atom) {
             None => {
                 if let Some((layout, key32, _)) = facts {
-                    self.symbol_load_proofs.record_absent_own(layout, key32);
+                    self.proof.symbol_load.record_absent_own(layout, key32);
                 }
                 true
             }
@@ -270,7 +270,7 @@ impl Vm {
             KIND_ABSENT, KIND_ABSENT_OWN, KIND_GETTER, KIND_GETTER_PAIR, KIND_GETTER_SLOT,
             KIND_INHERITED, KIND_OWN,
         };
-        let word = self.symbol_load_proofs.word(layout, key32)?;
+        let word = self.proof.symbol_load.word(layout, key32)?;
         match word.kind() {
             KIND_OWN => Some(
                 self.shape_slot_attributes(data.shape(), word.slot())
@@ -293,7 +293,7 @@ impl Vm {
             .filter(|array| !array.is_arguments_object())?;
         // An array's `length` is non-configurable and writable unless a descriptor says
         // otherwise; its elements are configurable unless a descriptor was recorded.
-        if atom == self.length_atom {
+        if atom == self.atom.length {
             return Some(!array.has_length_descriptor());
         }
         if self.atom_class(atom).contains(AtomClass::ARRAY_INDEX) {

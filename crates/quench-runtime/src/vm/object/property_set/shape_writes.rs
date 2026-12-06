@@ -101,7 +101,7 @@ impl Vm {
         let slot = u32::try_from(self.shapes[shape as usize].storage_len())
             .expect("object property index exceeds u32");
         let added = self.transition_data_property_shape(shape, key, DEFAULT_DATA_ATTRIBUTES);
-        let recorded = ShapeAttributes::record(attributes, &mut self.shape_accessors);
+        let recorded = ShapeAttributes::record(attributes, &mut self.shape.accessors);
         let next_shape = self.append_cached_shape_transition(
             added,
             ShapeTransition::Descriptor {

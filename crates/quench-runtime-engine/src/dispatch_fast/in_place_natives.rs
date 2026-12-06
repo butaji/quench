@@ -69,7 +69,7 @@ impl Vm {
     #[inline(always)]
     pub(crate) fn fast_declined(&mut self, native: Native, value: Option<Value>) -> Option<Value> {
         if value.is_none() {
-            self.declined_fast = Some(native);
+            self.call.declined_fast = Some(native);
         }
         value
     }
@@ -86,8 +86,8 @@ impl Vm {
         match found {
             Ok(value) => Some(value),
             Err(resume) => {
-                self.declined_fast = Some(native);
-                self.declined_resume = resume;
+                self.call.declined_fast = Some(native);
+                self.call.declined_resume = resume;
                 None
             }
         }

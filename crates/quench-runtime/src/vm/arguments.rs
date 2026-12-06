@@ -102,7 +102,7 @@ impl Vm {
             // A suspended function's lane activation holds the parameters in its window.
             let home = self
                 .programs
-                .residual(self.active_program)
+                .residual(self.active.program)
                 .and_then(|code| {
                     self.lane_stack
                         .window_parameter(&self.heap, code, object, slot)

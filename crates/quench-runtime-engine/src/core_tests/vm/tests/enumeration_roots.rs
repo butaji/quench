@@ -105,7 +105,7 @@ fn check_array_like_list_phase(compile: CompileFn, property_keys: bool, phase: &
         .unwrap();
     let weak = vm.heap.weak_handle(list).unwrap();
     let roots = vm.heap.root_count_for_test();
-    let calls = vm.active_call_roots.len();
+    let calls = vm.active.call_roots.len();
     let kind = if property_keys {
         ArrayLikeElementKind::PropertyKey
     } else {
@@ -119,7 +119,7 @@ fn check_array_like_list_phase(compile: CompileFn, property_keys: bool, phase: &
         roots,
         "{phase}/{property_keys}"
     );
-    assert_eq!(vm.active_call_roots.len(), calls, "{phase}/{property_keys}");
+    assert_eq!(vm.active.call_roots.len(), calls, "{phase}/{property_keys}");
     vm.collect_now(&program);
     assert!(
         vm.heap.weak_value(weak).is_none(),
@@ -245,11 +245,11 @@ fn check_own_enumeration_phase(compile: CompileFn, kind: &str, phase: &str) {
         .unwrap();
     let source_weak = vm.heap.weak_handle(source).unwrap();
     let roots = vm.heap.root_count_for_test();
-    let calls = vm.active_call_roots.len();
+    let calls = vm.active.call_roots.len();
     let result = vm.enumerable_own_properties(&program, source, enumeration_projection(kind));
     let result_weak = assert_own_enumeration_outcome(&mut vm, &program, kind, phase, result);
     assert_eq!(vm.heap.root_count_for_test(), roots, "{kind}/{phase}");
-    assert_eq!(vm.active_call_roots.len(), calls, "{kind}/{phase}");
+    assert_eq!(vm.active.call_roots.len(), calls, "{kind}/{phase}");
     vm.collect_now(&program);
     assert!(vm.heap.weak_value(source_weak).is_none(), "{kind}/{phase}");
     if let Some(result_weak) = result_weak {
@@ -390,12 +390,12 @@ fn check_for_in_phase(compile: CompileFn, query: bool, phase: &str) {
     // Snapshot collection has no key input to keep alive.
     let key_root = (!query).then(|| vm.heap.root(key));
     let roots = vm.heap.root_count_for_test();
-    let calls = vm.active_call_roots.len();
+    let calls = vm.active.call_roots.len();
     let result = for_in_result(&mut vm, &program, query, source, key);
     let succeeds = matches!(phase, "success" | "cycle" | "shadow" | "missing");
     assert_eq!(result.is_ok(), succeeds, "query={query} {phase}");
     assert_eq!(vm.heap.root_count_for_test(), roots);
-    assert_eq!(vm.active_call_roots.len(), calls);
+    assert_eq!(vm.active.call_roots.len(), calls);
     let result_handle = assert_for_in_outcome(&mut vm, &program, query, phase, result);
     if let Some(root) = key_root {
         vm.heap.release_root(root);

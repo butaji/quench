@@ -85,7 +85,8 @@ impl Vm {
             .filter(|(_, instruction)| {
                 instruction.op().field_store().is_some()
                     && self
-                        .field_add_indices
+                        .field
+                        .add_indices
                         .get(self.field_cache_index(instruction.cache_site_index()))
                         != quench_runtime::vm::NO_FIELD_ADD_SET
             })

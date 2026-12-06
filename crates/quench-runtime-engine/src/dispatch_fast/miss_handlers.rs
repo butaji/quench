@@ -52,7 +52,7 @@ lane_handler! {
             }
             Ok(other) => unreachable!("an in-place step only continues: {:?} gave {}", instruction.op(), match other { StepResult::Return(_) => "Return", _ => "another result" }),
             Err(error) => {
-                vm.lane_completion.raise(error);
+                vm.lane.completion.raise(error);
                 return exit(ip);
             }
         }

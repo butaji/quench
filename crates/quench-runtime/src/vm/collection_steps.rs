@@ -116,14 +116,14 @@ impl Vm {
         let Some(second) = second else {
             return value;
         };
-        if self.share_entry_pair
+        if self.reuse.share_entry_pair
             && let Some(pair) = self.shared_entry_pair_of(value, second)
         {
             return pair;
         }
         let pair = [value, second];
         self.heap
-            .alloc_literal_array(self.array_proto, ENTRY_PAIR_LENGTH, |index| pair[index])
+            .alloc_literal_array(self.proto.array, ENTRY_PAIR_LENGTH, |index| pair[index])
     }
 
     /// `shared_entry_pair` holding `key` and `value`, for a for-of step whose value goes only to
@@ -133,18 +133,18 @@ impl Vm {
     /// this checks is still the one a pattern would get, so no code can keep or see it, and the
     /// next such step may rewrite it. `None` where iteration of the pair is not intact.
     fn shared_entry_pair_of(&mut self, key: Value, value: Value) -> Option<Value> {
-        let pair = self.shared_entry_pair;
+        let pair = self.reuse.entry_pair;
         if pair.is_undefined() {
             let values = [key, value];
             let pair =
                 self.heap
-                    .alloc_literal_array(self.array_proto, ENTRY_PAIR_LENGTH, |index| {
+                    .alloc_literal_array(self.proto.array, ENTRY_PAIR_LENGTH, |index| {
                         values[index]
                     });
             if !self.array_iteration_intact(pair) {
                 return None;
             }
-            self.shared_entry_pair = pair;
+            self.reuse.entry_pair = pair;
             return Some(pair);
         }
         // The pair keeps the shape, prototype and length it was made with, as nothing else
@@ -152,7 +152,7 @@ impl Vm {
         if !(self
             .heap
             .array(pair)
-            .is_some_and(|array| array.proto() == self.array_proto)
+            .is_some_and(|array| array.proto() == self.proto.array)
             && self.fuse_intact(crate::code_dependencies::IntactFuse::ArrayIterator)
             && self.fuse_intact(crate::code_dependencies::IntactFuse::ArrayIteratorNext))
         {

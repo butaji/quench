@@ -75,7 +75,7 @@ impl Vm {
             holders: 0,
             overflowed: 0,
         };
-        for set in &self.megamorphic_fields {
+        for set in &self.field.megamorphic {
             let entries: Vec<FieldCache> = match &set.overflow {
                 Some(overflow) => {
                     census.overflowed += 1;

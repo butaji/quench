@@ -11,7 +11,7 @@ impl Vm {
         write_host: impl FnOnce(&dyn Host, &mut crate::SnapshotWriter<'_>) -> Result<(), String>,
     ) -> SnapshotResult<Vec<u8>> {
         #[cfg(feature = "native-execution")]
-        if self.native_program_resolver.is_some() {
+        if self.native.program_resolver.is_some() {
             return Err(SnapshotError::unsupported(
                 "a runtime native source resolver",
             ));
@@ -33,22 +33,21 @@ impl Vm {
     fn write_atoms_and_heap(&self, mut writer: &mut Writer) -> SnapshotResult<()> {
         let Self {
             specialized,
-            main_realm,
-            atom_text,
-            atom_sequence,
+            proto,
+            atom,
             heap,
             ..
         } = self;
         writer.bool(*specialized);
-        writer.value(*main_realm);
+        writer.value(proto.main_realm);
         // Atoms first: the programs decode against the restored sequence.
-        writer.len(atom_text.len());
-        atom_text.iter().for_each(|name| writer.str(name));
-        writer.len(atom_sequence.appended_len());
+        writer.len(atom.text.len());
+        atom.text.iter().for_each(|name| writer.str(name));
+        writer.len(atom.sequence.appended_len());
         // Each appended name with its text hash, which a restore indexes it by instead of
         // hashing it again: the hash is a function of the text alone.
-        for offset in 0..atom_sequence.appended_len() {
-            let name = atom_sequence.appended(offset);
+        for offset in 0..atom.sequence.appended_len() {
+            let name = atom.sequence.appended(offset);
             name.write_snapshot(&mut writer);
             writer.u32(name.units().text_hash());
         }
@@ -81,10 +80,11 @@ impl Vm {
         template_objects.snap(&mut writer)?;
         promise.write_snapshot(&mut writer)?;
         macro_rules! write_prototypes {
-            ($($field:ident),*) => { $( writer.value(self.$field); )* };
+            ($($field:ident),*) => { $( writer.value(self.proto.$field); )* };
         }
         builtin_prototypes!(write_prototypes);
-        self.typed_array_protos
+        self.proto
+            .typed_arrays
             .iter()
             .for_each(|proto| writer.value(*proto));
         Ok(())
@@ -93,19 +93,19 @@ impl Vm {
     /// Writes the native table, kept atom strings, startup intrinsics, and the programs.
     fn write_runtime_tables(&self, mut writer: &mut Writer) -> SnapshotResult<()> {
         let Self {
-            natives,
+            native,
             startup_intrinsics,
-            with_scope_entered,
+            scope,
             programs,
             ..
         } = self;
-        natives.snap(&mut writer)?;
+        native.table.snap(&mut writer)?;
         self.heap
             .kept_atom_strings()
             .collect::<Vec<_>>()
             .snap(&mut writer)?;
         startup_intrinsics.write_snapshot(&mut writer)?;
-        writer.bool(*with_scope_entered);
+        writer.bool(scope.with_entered);
         programs.write_snapshot(&mut writer)?;
         Ok(())
     }
@@ -114,37 +114,30 @@ impl Vm {
     fn write_shapes_and_symbols(&self, mut writer: &mut Writer) -> SnapshotResult<()> {
         let Self {
             shapes,
-            shape_constructors,
-            shape_accessors,
-            transitions,
-            symbol_registry,
+            shape,
             well_known_symbols,
-            length_atom,
-            prototype_atom,
-            to_fixed_atom,
-            to_precision_atom,
-            runtime_atoms,
+            atom,
             descriptors,
             ..
         } = self;
         // The shape table and its transition index as they stand: fixed-width records and raw
         // slots, which a restore copies back with no shape made again.
         writer.records(shapes.iter().map(snap_impls::shape_record));
-        shape_constructors.snap(&mut writer)?;
-        shape_accessors.snap(&mut writer)?;
-        writer.u64s(transitions.slots());
+        shape.constructors.snap(&mut writer)?;
+        shape.accessors.snap(&mut writer)?;
+        writer.u64s(shape.transitions.slots());
         shape_lookup::owned_dictionaries(shapes).snap(&mut writer)?;
-        symbol_registry.snap(&mut writer)?;
+        atom.symbol_registry.snap(&mut writer)?;
         well_known_symbols.snap(&mut writer)?;
-        for atom in [
-            length_atom,
-            prototype_atom,
-            to_fixed_atom,
-            to_precision_atom,
+        for fixed in [
+            atom.length,
+            atom.prototype,
+            atom.to_fixed,
+            atom.to_precision,
         ] {
-            writer.u32(*atom);
+            writer.u32(fixed);
         }
-        runtime_atoms.snap(&mut writer)?;
+        atom.runtime.snap(&mut writer)?;
         descriptors.snap(&mut writer)?;
         Ok(())
     }
@@ -172,17 +165,11 @@ impl Vm {
 
     /// Writes the private names and classes, the WebAssembly intrinsics and the instanceof holder.
     fn write_private_and_wasm_state(&self, writer: &mut Writer) -> SnapshotResult<()> {
-        let Self {
-            private_homes,
-            private_classes,
-            wasm_js,
-            instanceof_has_instance_holder,
-            ..
-        } = self;
-        private_homes.snap(writer)?;
+        let Self { private, proof, .. } = self;
+        private.homes.snap(writer)?;
         // The heap keeps the closures and homes of the classes evaluated so far, so a restored
         // VM must know them: a second evaluation of one shares its private names.
-        private_classes.snap(writer)?;
+        private.classes.snap(writer)?;
         let wasm_js::WasmJsIntrinsics {
             module,
             instance,
@@ -191,16 +178,16 @@ impl Vm {
             global,
             tag,
             js_tag,
-        } = wasm_js;
+        } = &self.module.wasm_js;
         [*module, *instance, *memory, *table, *global, *tag, *js_tag].snap(writer)?;
-        writer.value(*instanceof_has_instance_holder);
+        writer.value(proof.instanceof_has_instance_holder);
         Ok(())
     }
 
     /// Writes each function-cache key with its live functions, held weakly by the heap.
     fn write_function_values(&self, writer: &mut Writer) -> SnapshotResult<()> {
-        writer.len(self.function_values.len());
-        for (key, handles) in self.function_values.iter() {
+        writer.len(self.call.function_values.len());
+        for (key, handles) in self.call.function_values.iter() {
             key.snap(writer)?;
             let live = handles
                 .iter()
@@ -214,7 +201,8 @@ impl Vm {
     /// Writes each module instance's hoisted declarations that the heap still holds.
     fn write_module_functions(&self, writer: &mut Writer) -> SnapshotResult<()> {
         let live_module_functions = self
-            .module_functions
+            .module
+            .functions
             .iter()
             .filter_map(|(program, id, handle)| Some((program, id, self.heap.weak_value(handle)?)))
             .collect::<Vec<_>>();
@@ -239,18 +227,18 @@ impl Vm {
             (
                 "a running frame",
                 self.frames.is_empty()
-                    && self.native_stack_frames.is_empty()
-                    && self.active_call_roots.is_empty(),
+                    && self.native.stack_frames.is_empty()
+                    && self.active.call_roots.is_empty(),
             ),
             ("a with statement", self.with_stack.is_empty()),
             (
                 "a pending job",
                 self.realm.jobs.is_empty()
-                    && self.kept_alive.is_empty()
-                    && !self.native_microtask_running,
+                    && self.job.kept_alive.is_empty()
+                    && !self.native.microtask_running,
             ),
-            ("a lane completion", self.lane_completion.is_none()),
-            ("a lane native call", self.lane_native.is_none()),
+            ("a lane completion", self.lane.completion.is_none()),
+            ("a lane native call", self.lane.native.is_none()),
         ];
         running
             .into_iter()
@@ -263,18 +251,21 @@ impl Vm {
         let running = [
             (
                 "an Atomics waiter",
-                self.shared_async_waiters.is_empty() && !self.test262_agent.installed,
+                self.job.shared_async_waiters.is_empty() && !self.job.test262_agent.installed,
             ),
             (
                 "an eval or construction",
-                !self.direct_eval
-                    && self.direct_eval_var_program.is_none()
-                    && !self.parameter_eval
-                    && !self.eval_script_context
-                    && !self.deferred_dependency_batch
-                    && self.construct_target.is_none(),
+                !self.eval.direct
+                    && self.eval.direct_var_program.is_none()
+                    && !self.eval.parameter
+                    && !self.eval.script_context
+                    && !self.module.deferred_dependency_batch
+                    && self.call.construct_target.is_none(),
             ),
-            ("WebAssembly", self.wasm_exported_functions.is_empty()),
+            (
+                "WebAssembly",
+                self.module.wasm_exported_functions.is_empty(),
+            ),
         ];
         running
             .into_iter()

@@ -51,7 +51,7 @@ pub(super) fn activate_in_lane(
 fn plain_activation_refused(cx: *mut LaneContext, vm: &Vm, ip: Ip) -> bool {
     // SAFETY: `ip` is a record of the running view.
     let returns = unsafe { (*ip).a } & quench_runtime::bytecode::RETURN_REGISTER != 0;
-    (returns && !returning_call_admitted(cx)) || vm.with_scope_entered
+    (returns && !returning_call_admitted(cx)) || vm.scope.with_entered
 }
 
 /// Whether a call of `target` passed `argc` values keeps the values past its parameters: those stay observable

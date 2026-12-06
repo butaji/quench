@@ -20,7 +20,7 @@ impl Vm {
             return;
         }
         if !arrow && frame.function != super::super::ROOT_FUNCTION_ID {
-            let atom = self.runtime_atoms.new_target;
+            let atom = self.atom.runtime.new_target;
             frame.dynamic_bindings.push((atom, new_target));
         }
         let inherits_this = arrow
@@ -31,7 +31,7 @@ impl Vm {
                     .get(frame.program)
                     .is_some_and(|program| program.kind == crate::bytecode::ProgramKind::Eval));
         if !inherits_this {
-            let atom = self.runtime_atoms.lexical_this;
+            let atom = self.atom.runtime.lexical_this;
             frame.dynamic_bindings.push((atom, frame.this));
         }
         frame.fixed_this = this_is_fixed(inherits_this, frame.this);
@@ -105,7 +105,7 @@ impl Vm {
         context: CallContext,
     ) -> Result<usize, JsError> {
         self.profile
-            .function(self.active_program.raw(), id as usize);
+            .function(self.active.program.raw(), id as usize);
         let this = self.lexical_activation_this(function, parent, this)?;
         let mut frame = self.pooled_frame();
         let local_count = if function.call_plan(p).addresses_locals {
@@ -138,12 +138,12 @@ impl Vm {
         context: CallContext,
     ) -> Result<usize, JsError> {
         self.profile
-            .function(self.active_program.raw(), id as usize);
+            .function(self.active.program.raw(), id as usize);
         let function = &p.function(id as usize);
         let mut frame = self.pooled_frame();
         self.bind_activation_arguments(p, &mut frame, function, context, args)?;
         let (this, captured_this) = self.general_receiver(function, parent, this)?;
-        frame.place(id, self.active_program, parent, this, self.with_stack.len());
+        frame.place(id, self.active.program, parent, this, self.with_stack.len());
         self.bind_module_environment(id, &mut frame);
         self.push_inherited_with_scopes(parent, function, p.kind);
         if id == super::super::ROOT_FUNCTION_ID {
@@ -250,7 +250,7 @@ impl Vm {
         context: CallContext,
     ) -> Result<(), JsError> {
         self.profile
-            .function(self.active_program.raw(), id as usize);
+            .function(self.active.program.raw(), id as usize);
         let function = &p.function(id as usize);
         let placeholder = self.pooled_frame();
         let old = std::mem::replace(&mut self.frames[frame_index], placeholder);
@@ -259,7 +259,7 @@ impl Vm {
         Self::recycle_frame(&mut frame);
         self.bind_activation_arguments(p, &mut frame, function, context, args)?;
         let (this, captured_this) = self.general_receiver(function, parent, this)?;
-        frame.place(id, self.active_program, parent, this, self.with_stack.len());
+        frame.place(id, self.active.program, parent, this, self.with_stack.len());
         self.push_inherited_with_scopes(parent, function, p.kind);
         let observable = Self::bindings_observed(p, id, function);
         self.bind_activation_registers(
@@ -271,7 +271,7 @@ impl Vm {
             observable,
         );
         let placeholder = std::mem::replace(&mut self.frames[frame_index], frame);
-        self.frame_pool.push(placeholder);
+        self.reuse.frames.push(placeholder);
         Ok(())
     }
 

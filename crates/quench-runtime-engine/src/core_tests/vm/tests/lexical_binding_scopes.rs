@@ -15,7 +15,7 @@ fn in_loop_callee_bindings_retire_at_collection_and_heap_reset() {
     for full in [false, true] {
         let callee = vm.own_property(vm.realm.globals, atom).unwrap();
         let target = vm.in_loop_call_target(&program, callee).unwrap();
-        assert!(vm.call_targets.iter().any(|entry| entry.callee == callee));
+        assert!(vm.call.targets.iter().any(|entry| entry.callee == callee));
         assert_eq!(
             vm.call_value(&program, callee, Value::UNDEFINED, &[])
                 .unwrap(),
@@ -23,7 +23,8 @@ fn in_loop_callee_bindings_retire_at_collection_and_heap_reset() {
         );
         vm.collect_slow(&program, full);
         assert!(
-            vm.call_targets
+            vm.call
+                .targets
                 .iter()
                 .all(|entry| entry.callee.is_undefined())
         );
@@ -304,7 +305,8 @@ fn lane_hoisted_length_survives_inlined_calls() {
 fn assert_heap_reset_retires_targets(vm: &mut Vm, program: &quench_runtime::ResidualProgram) {
     vm.initialize(&program).unwrap();
     assert!(
-        vm.call_targets
+        vm.call
+            .targets
             .iter()
             .all(|entry| entry.callee.is_undefined())
     );

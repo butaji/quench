@@ -52,9 +52,13 @@ impl Vm {
     #[cfg(feature = "profile-aggregate")]
     pub(in crate::vm) fn snapshot_method_caches(&mut self, reason: usize) {
         let Self {
-            method_caches,
-            megamorphic_methods,
-            invalidated_methods,
+            method:
+                MethodSites {
+                    caches: method_caches,
+                    megamorphic: megamorphic_methods,
+                    invalidated: invalidated_methods,
+                    ..
+                },
             profile,
             ..
         } = self;
@@ -65,9 +69,13 @@ impl Vm {
     #[cfg(feature = "profile-aggregate")]
     pub(super) fn snapshot_method_caches_for_atom(&mut self, atom: Atom, reason: usize) {
         let Self {
-            method_caches,
-            megamorphic_methods,
-            invalidated_methods,
+            method:
+                MethodSites {
+                    caches: method_caches,
+                    megamorphic: megamorphic_methods,
+                    invalidated: invalidated_methods,
+                    ..
+                },
             profile,
             ..
         } = self;
@@ -80,9 +88,13 @@ impl Vm {
     pub(super) fn snapshot_shadowed_method_caches(&mut self, object: Value, atom: Atom) {
         let Self {
             heap,
-            method_caches,
-            megamorphic_methods,
-            invalidated_methods,
+            method:
+                MethodSites {
+                    caches: method_caches,
+                    megamorphic: megamorphic_methods,
+                    invalidated: invalidated_methods,
+                    ..
+                },
             profile,
             ..
         } = self;
@@ -94,13 +106,15 @@ impl Vm {
 
     #[cfg(feature = "profile-aggregate")]
     pub(super) fn method_cache_entry_count(&self) -> usize {
-        self.method_caches
+        self.method
+            .caches
             .recorded()
             .flat_map(|entries| entries.iter())
             .filter(|entry| entry.target.is_some())
             .count()
             + self
-                .megamorphic_methods
+                .method
+                .megamorphic
                 .iter()
                 .map(|set| usize::from(set.len))
                 .sum::<usize>()
@@ -109,8 +123,8 @@ impl Vm {
     #[cfg(feature = "profile-aggregate")]
     pub(in crate::vm) fn retain_live_gc_method_snapshots(&mut self) {
         let heap = &self.heap;
-        let before = self.invalidated_methods.len();
-        self.invalidated_methods.retain(|key, entry| {
+        let before = self.method.invalidated.len();
+        self.method.invalidated.retain(|key, entry| {
             let proto_live = !key.proto.is_heap() || heap.is_live(key.proto);
             let env = match entry.target {
                 CallTarget::User(_, _, env) => Some(env),
@@ -118,7 +132,7 @@ impl Vm {
             };
             proto_live && env.is_none_or(|value| !value.is_heap() || heap.is_live(value))
         });
-        self.profile.method_cache_dead_after_gc += (before - self.invalidated_methods.len()) as u64;
+        self.profile.method_cache_dead_after_gc += (before - self.method.invalidated.len()) as u64;
     }
 
     #[cfg(feature = "profile-aggregate")]
@@ -130,7 +144,8 @@ impl Vm {
         target: CallTarget,
     ) {
         let invalidated = self
-            .invalidated_methods
+            .method
+            .invalidated
             .remove(&MethodCacheKey { site, shape, proto });
         self.profile.method_cache_refill(
             invalidated.map(|entry| usize::from(entry.reason)),

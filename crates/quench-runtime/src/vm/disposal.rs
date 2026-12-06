@@ -177,9 +177,7 @@ impl Vm {
         let realm = self
             .heap
             .function(new_target)
-            .map_or(self.realm.globals, |function| {
-                self.record_realm(function)
-            });
+            .map_or(self.realm.globals, |function| self.record_realm(function));
         let constructor_name = if native == Native::AsyncDisposableStack {
             "AsyncDisposableStack"
         } else {
@@ -193,7 +191,7 @@ impl Vm {
         }
         Ok(self
             .own_property(constructor, prototype_atom)
-            .unwrap_or(self.object_proto))
+            .unwrap_or(self.proto.object))
     }
 
     /// A stack object holding `entries`, not disposed, marked async or sync.
@@ -206,7 +204,7 @@ impl Vm {
         let stack = self.heap.alloc_object(Self::empty_object(prototype));
         let root = self.heap.root(stack);
         let entries = self.heap.alloc_array(crate::heap::ArrayObject::new(
-            Self::empty_object(self.array_proto),
+            Self::empty_object(self.proto.array),
             entries,
         ));
         let entries_atom = self.intern_atom(ENTRIES);

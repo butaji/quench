@@ -181,7 +181,7 @@ pub(crate) fn start_called_generator(
     let vm = unsafe { vm(cx) };
     let returns = i.a & quench_runtime::bytecode::RETURN_REGISTER != 0;
     if !unsafe { (*cx).script_calls }
-        || vm.with_scope_entered
+        || vm.scope.with_entered
         || returns && !returning_call_admitted(cx)
     {
         return None;
@@ -320,7 +320,7 @@ fn resumable_generator_frame(
     vm: &mut Vm,
     generator: Value,
 ) -> Option<(*mut GeneratorRecord, (*mut FrameRecord, Option<u16>))> {
-    let (realm, active) = (vm.realm.globals, vm.active_program);
+    let (realm, active) = (vm.realm.globals, vm.active.program);
     let record = vm.generator_record_mut(generator)?;
     let suspended = record.suspended_frame()?;
     // SAFETY: the record keeps the frame boxed.

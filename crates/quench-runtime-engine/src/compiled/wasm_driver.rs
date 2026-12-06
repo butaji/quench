@@ -191,7 +191,7 @@ impl Vm {
         {
             self.programs.release_lane_views(program);
             // Their records' addresses name private-name sites' entries (`PrivateSiteHomes`).
-            self.private_site_homes.clear();
+            self.private.site_homes.clear();
         }
         let started = jit_diagnostics_enabled().then(std::time::Instant::now);
         let compiled = jit_root_override()
@@ -341,7 +341,7 @@ impl Vm {
             head,
             interrupt_owner: std::ptr::null(),
             instance: std::ptr::null(),
-            native_roots: &mut *self.native_roots,
+            native_roots: &mut *self.native.roots,
             memory_grow: wasm_memory_stage::memory_grow_callout as *const () as usize,
             wasm_gc_records: self
                 .heap_reads()
@@ -365,10 +365,10 @@ impl Vm {
             reference_callouts_ptr,
             emscripten_memcpy_fast_path_hits_ptr,
         ) = pointers;
-        let poll = self.execution_interrupt.poll_page();
+        let poll = self.execution.interrupt.poll_page();
         CallContextFields {
             stack_limit: stack_pointer.saturating_sub(COMPILED_STACK_BUDGET),
-            interrupt: self.execution_interrupt.attention_flag(),
+            interrupt: self.execution.interrupt.attention_flag(),
             vm: (self as *mut Self).cast(),
             env,
             callout: import_callout as Callout as usize,

@@ -100,16 +100,16 @@ impl Vm {
         link: ProtoLink,
     ) -> bool {
         // Each entry records one prototype chain; the receiver's must be one of them.
-        let entries = self.field_add_sets[set]
+        let entries = self.field.add_sets[set]
             .matching(shape, atom)
             .collect::<smallvec::SmallVec<[usize; FIELD_ADD_CACHE_WAYS]>>();
         for index in entries {
-            let cache = *self.field_add_sets[set].entry(index);
+            let cache = *self.field.add_sets[set].entry(index);
             let Some(proved) = self.prove_add_chain(&cache, link) else {
                 continue;
             };
             if let Some(cell) = proved {
-                let cache = self.field_add_sets[set].entry_mut(index);
+                let cache = self.field.add_sets[set].entry_mut(index);
                 cache.proved = Some(cell);
                 cache.proved_prototype = link;
             }
@@ -175,7 +175,7 @@ impl Vm {
         value: Value,
         site: usize,
     ) -> bool {
-        let cache = self.field_caches.get(site);
+        let cache = self.field.caches.get(site);
         let (cache, kind) = if cache.receiver == shape && cache.holder == NO_FIELD_HOLDER {
             (cache, 0)
         } else if let Some(cache) = self.megamorphic_field_cache(site, shape, NO_FIELD_HOLDER) {

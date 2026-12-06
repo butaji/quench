@@ -128,7 +128,7 @@ impl Vm {
         let prototype_shape = prototype.shape();
         // The layout last proven here is kept last, where the search starts: a program's
         // steady string method calls meet it at the first compare.
-        let layouts = &mut self.regexp_symbol_layouts;
+        let layouts = &mut self.regexp.symbol_layouts;
         let found = layouts.iter().rposition(|layout| {
             layout.symbol == symbol
                 && layout.realm == realm
@@ -140,7 +140,7 @@ impl Vm {
         // recently met, which `remember_shape_proof` evicts.
         layouts[found..].rotate_left(1);
         let position = layouts.len() - 1;
-        let layout = &self.regexp_symbol_layouts[position];
+        let layout = &self.regexp.symbol_layouts[position];
         if layout
             .steady
             .as_ref()
@@ -162,9 +162,10 @@ impl Vm {
         native: Native,
     ) -> Option<bool> {
         let realm = self.realm.globals;
-        let method_slot = self.regexp_symbol_layouts[position].slot as usize;
+        let method_slot = self.regexp.symbol_layouts[position].slot as usize;
         let exec_slot = self
-            .regexp_builtin_layouts
+            .regexp
+            .builtin_layouts
             .iter()
             .find(|layout| {
                 layout.realm == realm
@@ -175,7 +176,7 @@ impl Vm {
             .exec_slot as usize;
         let proven = self.builtin_values_at(proto, method_slot, exec_slot, native)?;
         if proven {
-            self.regexp_symbol_layouts[position].steady =
+            self.regexp.symbol_layouts[position].steady =
                 crate::heap::watch_prototype_values(prototype_shape);
         }
         Some(proven)

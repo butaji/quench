@@ -140,7 +140,7 @@ impl Vm {
             .flatten()
         {
             // `values` already holds a slot getter.
-            let (getter, setter) = attributes.functions(&self.shape_accessors, || (None, None));
+            let (getter, setter) = attributes.functions(&self.shape.accessors, || (None, None));
             roots.extend(key.symbol_value().into_iter().chain(getter).chain(setter));
         }
         roots.into_boxed_slice()
@@ -241,7 +241,7 @@ impl Vm {
                     raw
                 };
                 let attributes =
-                    attributes.attributes(&self.shape_accessors, || self.slot_held_accessors(raw));
+                    attributes.attributes(&self.shape.accessors, || self.slot_held_accessors(raw));
                 let value = value.unwrap_or(Value::UNDEFINED);
                 Some((key, SlotProperty { value, attributes }))
             })

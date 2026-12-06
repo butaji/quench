@@ -18,9 +18,7 @@ impl Vm {
             left,
             right,
             |vm, left, right| {
-                if let (Some(left), Some(right)) =
-                    (vm.heap.string(left), vm.heap.string(right))
-                {
+                if let (Some(left), Some(right)) = (vm.heap.string(left), vm.heap.string(right)) {
                     return Ok(operator.matches(left.order(&right)));
                 }
                 if let Some(ordering) = compare_bigint_string(&vm.heap, left, right) {
@@ -82,10 +80,8 @@ impl Vm {
         let _stack = self.enter_stack()?;
         self.with_call_roots([object, key], |vm| {
             if vm.is_host_private_symbol(key) {
-                return Ok(
-                    !matches!(vm.heap.get(object), Some(Cell::Proxy { .. }))
-                        && vm.symbol_property(object, key).is_some(),
-                );
+                return Ok(!matches!(vm.heap.get(object), Some(Cell::Proxy { .. }))
+                    && vm.symbol_property(object, key).is_some());
             }
             if let Some((target, handler)) = vm.proxy_parts(object) {
                 return vm.has_property_through_proxy(p, target, handler, key);
@@ -234,10 +230,7 @@ impl Vm {
         if self
             .atom_class(atom)
             .contains(super::object::AtomClass::ARRAY_INDEX)
-            || self
-                .heap
-                .ordinary_object(object)?
-                .is_arguments_object()
+            || self.heap.ordinary_object(object)?.is_arguments_object()
         {
             return None;
         }
@@ -262,10 +255,7 @@ impl Vm {
                     vm.type_error(p, "right-hand side of 'instanceof' is not an object".into())
                 );
             }
-            if let Some(has_instance) = vm
-                .well_known_symbols
-                .get(WellKnownSymbol::HasInstance)
-            {
+            if let Some(has_instance) = vm.well_known_symbols.get(WellKnownSymbol::HasInstance) {
                 let method = vm.get_index(p, constructor, has_instance)?;
                 if !method.is_undefined() && !method.is_null() {
                     if !vm.is_function(method) {
@@ -331,11 +321,7 @@ impl Vm {
             if self.property_shape_slot(data.shape(), property).is_some() {
                 return Some(true);
             }
-            if data.has_side_descriptors()
-                && self
-                    .descriptors
-                    .contains_key(&(current, property))
-            {
+            if data.has_side_descriptors() && self.descriptors.contains_key(&(current, property)) {
                 return None;
             }
             current = data.proto();
@@ -353,7 +339,7 @@ impl Vm {
         use super::symbol_load_proof::SymbolLoadAnswer;
         let data = self.heap.ordinary_object(object)?;
         let (layout, side) = (data.layout_id(), data.has_side_descriptors());
-        match self.symbol_load_proofs.answer(layout, key) {
+        match self.proof.symbol_load.answer(layout, key) {
             Some(SymbolLoadAnswer::Own(_)) => Some(true),
             Some(SymbolLoadAnswer::Absent) if !side => Some(false),
             Some(SymbolLoadAnswer::Inherited { .. } | SymbolLoadAnswer::Getter { .. }) if !side => {

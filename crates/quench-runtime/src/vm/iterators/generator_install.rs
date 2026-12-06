@@ -40,7 +40,7 @@ impl Vm {
         constructor: Value,
     ) -> Result<(), JsError> {
         self.set_builtin_value_named(prototype, "constructor", constructor)?;
-        let constructor_atom = self.runtime_atoms.constructor;
+        let constructor_atom = self.atom.runtime.constructor;
         self.set_property_attributes(
             prototype,
             PropertyKey::string(constructor_atom),
@@ -127,7 +127,7 @@ impl Vm {
             self.set_builtin_value_named(prototype, name, method)?;
         }
         self.set_builtin_value_named(prototype, "constructor", constructor)?;
-        let constructor_atom = self.runtime_atoms.constructor;
+        let constructor_atom = self.atom.runtime.constructor;
         self.set_property_attributes(
             prototype,
             PropertyKey::string(constructor_atom),

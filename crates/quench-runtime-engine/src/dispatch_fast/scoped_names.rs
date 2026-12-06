@@ -16,7 +16,7 @@ use quench_runtime::bytecode::Atom;
 /// The `with` objects of the activation at `depth`'s chain (`LaneStack::with_chain`), which only a `with` statement
 /// that has been entered leaves; none before that.
 fn entered_with_chain(vm: &Vm, depth: usize) -> WithChain {
-    if vm.with_scope_entered {
+    if vm.scope.with_entered {
         WithChain::from_iter(vm.lane_stack.with_chain(depth))
     } else {
         WithChain::new()

@@ -41,7 +41,7 @@ impl Vm {
             "valueOf" => ControlFlow::Break(Ok(self.native_value(Native::SymbolValueOf))),
             _ => ControlFlow::Continue(
                 self.primitive_prototype(object)
-                    .unwrap_or(self.object_proto),
+                    .unwrap_or(self.proto.object),
             ),
         }
     }
@@ -77,7 +77,7 @@ impl Vm {
         match self.heap.get(object) {
             Some(Cell::BigInt(_)) => ControlFlow::Continue(
                 self.primitive_prototype(object)
-                    .unwrap_or(self.object_proto),
+                    .unwrap_or(self.proto.object),
             ),
             _ => match self.heap.object(object) {
                 Some(x) => ControlFlow::Continue(x.proto()),
@@ -127,12 +127,12 @@ impl Vm {
         {
             return ControlFlow::Break(Ok(unit));
         }
-        if atom == self.length_atom {
+        if atom == self.atom.length {
             return ControlFlow::Break(Ok(Value::number(length as f64)));
         }
         let prototype = self
             .primitive_prototype(object)
-            .unwrap_or(self.string_proto);
+            .unwrap_or(self.proto.string);
         ControlFlow::Break(self.get_property_with_receiver(p, prototype, atom, object))
     }
 }

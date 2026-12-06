@@ -130,11 +130,11 @@ fn check_split_case(compile: CompileFn, phase: &str, abrupt: bool) {
     let (receiver, input, limit) = split_case_values(&mut vm, &program);
     let handles = [receiver, input, limit].map(|v| vm.heap.weak_handle(v).unwrap());
     let roots = vm.heap.root_count_for_test();
-    let calls = vm.active_call_roots.len();
+    let calls = vm.active.call_roots.len();
     let outcome = vm.regexp_symbol_split(&program, receiver, &[input, limit]);
     assert_eq!(outcome.is_ok(), !abrupt, "{phase}/{abrupt}");
     assert_eq!(vm.heap.root_count_for_test(), roots);
-    assert_eq!(vm.active_call_roots.len(), calls);
+    assert_eq!(vm.active.call_roots.len(), calls);
     for (handle, value) in handles.iter().zip([receiver, input, limit]) {
         assert_eq!(vm.heap.weak_value(*handle), Some(value), "{phase}/{abrupt}");
     }
@@ -240,11 +240,11 @@ fn check_replace_case(compile: CompileFn, callable: bool, phase: &str, abrupt: b
         .map(|v| vm.heap.weak_handle(*v).unwrap())
         .collect::<Vec<_>>();
     let roots = vm.heap.root_count_for_test();
-    let calls = vm.active_call_roots.len();
+    let calls = vm.active.call_roots.len();
     let outcome = vm.regexp_symbol_replace(&program, values[0], &values[1..]);
     assert_eq!(outcome.is_ok(), !abrupt, "{callable}/{phase}/{abrupt}");
     assert_eq!(vm.heap.root_count_for_test(), roots);
-    assert_eq!(vm.active_call_roots.len(), calls);
+    assert_eq!(vm.active.call_roots.len(), calls);
     for (handle, value) in handles.iter().zip(&values) {
         assert_eq!(vm.heap.weak_value(*handle), Some(*value));
     }

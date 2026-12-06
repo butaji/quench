@@ -20,7 +20,7 @@ pub(crate) fn activate_gathering_in_lane(
     let vm = unsafe { vm(cx) };
     // SAFETY: `ip` is a record of the running view.
     let returns = unsafe { (*ip).a } & quench_runtime::bytecode::RETURN_REGISTER != 0;
-    if (returns && !returning_call_admitted(cx)) || vm.with_scope_entered {
+    if (returns && !returning_call_admitted(cx)) || vm.scope.with_entered {
         return Err(exit(ip));
     }
     let view = target.forms & TARGET_REST_VIEW != 0;

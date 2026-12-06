@@ -15,7 +15,7 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let source = self.box_object_or_type_error(p, this)?;
         // The dense prefix, unless the dispatcher just ran it and it declined (`fast_declined`).
-        if self.declined_fast.take() != Some(Native::ArrayConcat)
+        if self.call.declined_fast.take() != Some(Native::ArrayConcat)
             && let Some(result) = self.array_concat_dense(source, args)
         {
             return Ok(result);
@@ -73,7 +73,7 @@ impl Vm {
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        if self.declined_fast.take() != Some(Native::ArraySlice)
+        if self.call.declined_fast.take() != Some(Native::ArraySlice)
             && let Some(sliced) = self.plain_array_slice(this, args)
         {
             return Ok(sliced);
@@ -114,8 +114,8 @@ impl Vm {
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        let declined = self.declined_fast.take() == Some(Native::ArrayIncludes);
-        let recorded = self.declined_resume.take();
+        let declined = self.call.declined_fast.take() == Some(Native::ArrayIncludes);
+        let recorded = self.call.declined_resume.take();
         let resume = if declined {
             recorded
         } else {

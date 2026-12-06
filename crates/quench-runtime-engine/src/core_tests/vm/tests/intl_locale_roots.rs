@@ -208,11 +208,11 @@ fn run_constructor_views_case(
     vm.execute(program).unwrap();
     let (args, owners) = root_global_factories(&mut vm, program, &["locales", "options", "target"]);
     let roots = vm.heap.root_count_for_test();
-    let calls = vm.active_call_roots.len();
+    let calls = vm.active.call_roots.len();
     let result = construct_intl(&mut vm, program, kind, &args);
     assert_eq!(result.is_ok(), !abrupt, "{kind}/{phase}/{abrupt}");
     assert_eq!(vm.heap.root_count_for_test(), roots);
-    assert_eq!(vm.active_call_roots.len(), calls);
+    assert_eq!(vm.active.call_roots.len(), calls);
     match result {
         Ok(instance) => assert_constructor_view(&mut vm, program, instance, kind, phase, expected),
         Err(error) => assert_thrown_phase(&mut vm, program, &error, phase),
@@ -248,11 +248,11 @@ fn run_locale_views_case(program: &ResidualProgram, kind: &str, phase: &str, abr
     vm.execute(program).unwrap();
     let (args, owners) = root_global_factories(&mut vm, program, &["tag", "options", "target"]);
     let roots = vm.heap.root_count_for_test();
-    let calls = vm.active_call_roots.len();
+    let calls = vm.active.call_roots.len();
     let result = vm.intl_namespace_construct(program, Native::IntlLocale, &args[..2], args[2]);
     assert_eq!(result.is_ok(), !abrupt, "{kind}/{phase}/{abrupt}");
     assert_eq!(vm.heap.root_count_for_test(), roots);
-    assert_eq!(vm.active_call_roots.len(), calls);
+    assert_eq!(vm.active.call_roots.len(), calls);
     match result {
         Ok(instance) => assert_locale_view_released(&mut vm, program, instance, kind, phase),
         Err(error) => assert_thrown_phase(&mut vm, program, &error, phase),
@@ -306,11 +306,11 @@ fn run_supported_locales_case(
     let (inputs, owners) =
         root_global_factories(&mut vm, program, &["query", "locales", "options"]);
     let roots = vm.heap.root_count_for_test();
-    let calls = vm.active_call_roots.len();
+    let calls = vm.active.call_roots.len();
     let result = vm.call_value(program, inputs[0], Value::UNDEFINED, &inputs[1..]);
     assert_eq!(result.is_ok(), !abrupt, "{service}/{kind}/{phase}/{abrupt}");
     assert_eq!(vm.heap.root_count_for_test(), roots);
-    assert_eq!(vm.active_call_roots.len(), calls);
+    assert_eq!(vm.active.call_roots.len(), calls);
     match result {
         Ok(value) => {
             assert_supported_locales_released(&mut vm, program, value, service, kind, phase)

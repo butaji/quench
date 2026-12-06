@@ -3,7 +3,7 @@
 use super::super::capture_scope::{
     BaseBindings, CaptureBase, CaptureLayer, CaptureScope, ScopeChain,
 };
-use super::{FunctionCompiler, LexicalBindingKind};
+use super::{FunctionCompiler, LexicalBinding, LexicalBindingKind};
 use crate::bytecode::Atom;
 use std::rc::Rc;
 

@@ -55,7 +55,7 @@ impl Vm {
             }
             return None;
         }
-        let Some(images) = self.programs.ahead_images(self.active_program, program) else {
+        let Some(images) = self.programs.ahead_images(self.active.program, program) else {
             if traced {
                 eprintln!(
                     "aot-lanes: install function {function}: refused, no image for the program"
@@ -268,7 +268,7 @@ impl Vm {
         (function, pc): (u32, u32),
         (argc, target): (u16, crate::dispatch_fast::ScriptCallTarget),
     ) -> &'static str {
-        let Some(images) = self.programs.ahead_images(self.active_program, program) else {
+        let Some(images) = self.programs.ahead_images(self.active.program, program) else {
             return "no-image";
         };
         let Some(live) = images.linked.as_ref() else {
@@ -304,7 +304,7 @@ impl Vm {
         (function, pc): (u32, u32),
         (argc, target): (u16, crate::dispatch_fast::ScriptCallTarget),
     ) -> Result<DirectCallee, &'static str> {
-        let Some(views) = self.programs.views_in_lane(self.active_program) else {
+        let Some(views) = self.programs.views_in_lane(self.active.program) else {
             return Err("no-views");
         };
         let Some(view) = views

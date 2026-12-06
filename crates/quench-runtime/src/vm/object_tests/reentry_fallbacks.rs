@@ -153,14 +153,12 @@ fn method_cache_fallback_preserves_proxy_get_trap_and_receiver() {
         if vm.specialized {
             let method = vm.intern_atom("method");
             assert!(
-                vm.method_caches
-                    .iter()
-                    .flatten()
-                    .all(|entry| entry.atom != method),
+                method_cache_entries(&vm).all(|entry| entry.atom != method),
                 "Proxy method reads must retain the generic trap path"
             );
             assert!(
-                vm.megamorphic_methods
+                vm.method
+                    .megamorphic
                     .iter()
                     .all(|cache| cache.entries[..usize::from(cache.len)]
                         .iter()
@@ -215,10 +213,7 @@ fn optional_method_lookup_reenters_accessor_once_and_preserves_receiver() {
                 "optional accessor lookup must retain the generic getter path"
             );
             assert!(
-                vm.method_caches
-                    .iter()
-                    .flatten()
-                    .all(|entry| entry.atom != method),
+                method_cache_entries(&vm).all(|entry| entry.atom != method),
                 "optional accessor lookup must not enter the method cache"
             );
         }

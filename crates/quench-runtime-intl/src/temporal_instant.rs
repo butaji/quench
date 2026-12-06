@@ -72,7 +72,7 @@ impl Vm {
         let prototype = if self.is_object_like(prototype) {
             prototype
         } else {
-            self.object_proto
+            self.proto.object
         };
         Ok(self.allocate_cell(Cell::TemporalInstant {
             object: Box::new(Self::empty_object(prototype)),
@@ -314,7 +314,7 @@ impl Vm {
         let prototype = if self.is_object_like(prototype) {
             prototype
         } else {
-            self.object_proto
+            self.proto.object
         };
         Ok(self.allocate_cell(Cell::TemporalInstant {
             object: Box::new(Self::empty_object(prototype)),

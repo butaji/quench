@@ -78,11 +78,11 @@ fn check_match_all_creation_case(compile: CompileFn, phase: &str) {
     let input = vm.heap.alloc_string("a".into());
     let handles = [receiver, input].map(|v| vm.heap.weak_handle(v).unwrap());
     let roots = vm.heap.root_count_for_test();
-    let calls = vm.active_call_roots.len();
+    let calls = vm.active.call_roots.len();
     let result = vm.regexp_symbol_match_all(&program, receiver, &[input]);
     assert_eq!(result.is_ok(), phase == "success", "{phase}");
     assert_eq!(vm.heap.root_count_for_test(), roots);
-    assert_eq!(vm.active_call_roots.len(), calls);
+    assert_eq!(vm.active.call_roots.len(), calls);
     for (handle, value) in handles.iter().zip([receiver, input]) {
         assert_eq!(vm.heap.weak_value(*handle), Some(value), "{phase}");
     }
@@ -197,7 +197,7 @@ fn check_iterator_advance_case(compile: CompileFn, full: bool, phase: &str) {
     let (matcher, iterator) = advance_case_iterator(&mut vm, &program, full);
     let handles = [matcher, iterator].map(|v| vm.heap.weak_handle(v).unwrap());
     let roots = vm.heap.root_count_for_test();
-    let calls = vm.active_call_roots.len();
+    let calls = vm.active.call_roots.len();
     let result = vm.iterator_next(&program, iterator);
     assert_eq!(
         result.is_ok(),
@@ -205,7 +205,7 @@ fn check_iterator_advance_case(compile: CompileFn, full: bool, phase: &str) {
         "{phase}"
     );
     assert_eq!(vm.heap.root_count_for_test(), roots);
-    assert_eq!(vm.active_call_roots.len(), calls);
+    assert_eq!(vm.active.call_roots.len(), calls);
     let result_handle = check_advance_result(&mut vm, &program, result, phase);
     for (handle, value) in handles.iter().zip([matcher, iterator]) {
         assert_eq!(vm.heap.weak_value(*handle), Some(value));
@@ -269,7 +269,7 @@ fn assert_iterator_result(vm: &mut Vm, result: Value, phase: &str) {
 fn match_all_iterator(vm: &mut Vm, matcher: Value, input: Value) -> Value {
     vm.heap
         .alloc_iterator(quench_runtime::heap::IteratorRecord {
-            object: Vm::empty_object(vm.regexp_string_iterator_proto),
+            object: Vm::empty_object(vm.proto.regexp_string_iterator),
             source: matcher,
             kind: super::super::IteratorKind::RegExpStringMatchAll,
             index: 0,
@@ -344,11 +344,11 @@ fn check_search_case(compile: CompileFn, phase: &str, abrupt: bool) {
     let (receiver, input) = receiver_and_input(&mut vm, &program);
     let handles = [receiver, input].map(|v| vm.heap.weak_handle(v).unwrap());
     let roots = vm.heap.root_count_for_test();
-    let calls = vm.active_call_roots.len();
+    let calls = vm.active.call_roots.len();
     let outcome = vm.regexp_symbol_search(&program, receiver, &[input]);
     assert_eq!(outcome.is_ok(), !abrupt, "{phase}/{abrupt}");
     assert_eq!(vm.heap.root_count_for_test(), roots);
-    assert_eq!(vm.active_call_roots.len(), calls);
+    assert_eq!(vm.active.call_roots.len(), calls);
     for (handle, value) in handles.iter().zip([receiver, input]) {
         assert_eq!(vm.heap.weak_value(*handle), Some(value), "{phase}/{abrupt}");
     }
@@ -419,11 +419,11 @@ fn check_match_case(compile: CompileFn, phase: &str, abrupt: bool) {
     let (receiver, input) = receiver_and_input(&mut vm, &program);
     let handles = [receiver, input].map(|v| vm.heap.weak_handle(v).unwrap());
     let roots = vm.heap.root_count_for_test();
-    let calls = vm.active_call_roots.len();
+    let calls = vm.active.call_roots.len();
     let outcome = vm.regexp_symbol_match(&program, receiver, &[input]);
     assert_eq!(outcome.is_ok(), !abrupt, "{phase}/{abrupt}");
     assert_eq!(vm.heap.root_count_for_test(), roots);
-    assert_eq!(vm.active_call_roots.len(), calls);
+    assert_eq!(vm.active.call_roots.len(), calls);
     for (handle, value) in handles.iter().zip([receiver, input]) {
         assert_eq!(vm.heap.weak_value(*handle), Some(value), "{phase}/{abrupt}");
     }

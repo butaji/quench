@@ -320,7 +320,7 @@ impl Vm {
         let function = self.frames[f].function as usize;
         let view = self
             .programs
-            .made_lane_views(self.active_program)
+            .made_lane_views(self.active.program)
             .and_then(|views| views.get(function));
         if let Some(view) = view.and_then(quench_runtime::vm::program_store::derived_lane_view) {
             view.note_element(pc, kind);

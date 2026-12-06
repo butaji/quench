@@ -39,7 +39,7 @@ fn construct_admitted(cx: *mut LaneContext, vm: &mut Vm, callee: Value, returns:
         && quench_runtime::staged::call_construct::concrete_admits_construct(
             unsafe { (*cx).script_calls },
             unsafe { (*cx).script_constructs },
-            vm.construct_target.is_some(),
+            vm.call.construct_target.is_some(),
         )
         && (!returns || returning_call_admitted(cx))
 }

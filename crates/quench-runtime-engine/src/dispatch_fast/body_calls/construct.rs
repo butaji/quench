@@ -91,10 +91,12 @@ fn construct_admitted(cx: *mut LaneContext, vm: &Vm) -> Result<(), u64> {
     ) {
         return Err(miss(vm, Miss::NoScriptCalls));
     }
-    if !quench_runtime::staged::call_construct::concrete_unpending(vm.construct_target.is_some()) {
+    if !quench_runtime::staged::call_construct::concrete_unpending(
+        vm.call.construct_target.is_some(),
+    ) {
         return Err(miss(vm, Miss::Busy));
     }
-    if vm.with_scope_entered {
+    if vm.scope.with_entered {
         return Err(miss(vm, Miss::WithScope));
     }
     if vm.collection_due() {
@@ -207,7 +209,7 @@ fn construct_target_in_lane(
             // SAFETY: the context's program outlives the lane run.
             vm.resolve_script_call_target(unsafe { &*(*cx).code }, callee)
                 .filter(|target| {
-                    concrete_admits_target_program(target.program().raw(), vm.active_program.raw())
+                    concrete_admits_target_program(target.program().raw(), vm.active.program.raw())
                 })
         })
 }

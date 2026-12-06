@@ -128,9 +128,10 @@ impl Vm {
     /// does, a direct eval's record then holding them (`lane_eval`).
     pub(crate) fn innermost_lane_state(&self) -> [Value; INNERMOST_STATE_LEN] {
         let cx = self
-            .lane_deferred
+            .lane
+            .deferred
             .map(|call| call.cx)
-            .or(self.lane_native.map(|call| call.cx));
+            .or(self.lane.native.map(|call| call.cx));
         // SAFETY: a native call's lane runs, so its context lives.
         cx.map_or([Value::UNDEFINED; INNERMOST_STATE_LEN], |cx| unsafe {
             let cx = cx.cast::<LaneContext>();
@@ -152,31 +153,49 @@ impl Vm {
         innermost: [Value; 2],
         run: impl FnOnce(&mut Self) -> T,
     ) -> T {
-        // The stacks swap boxes, as a stack is large to move.
-        let mut stack = self.spare_lane_stacks.pop().unwrap_or_default();
-        // Its cached targets admit calls of the program that runs (`LaneStack::enter_program`).
-        stack.enter_program(self.active_program);
-        std::mem::swap(&mut self.lane_stack, &mut stack);
-        self.lane_roots.push(ParkedLane { stack, innermost });
+        self.park_live_lane(innermost);
         let (deferred, native, window) = (
-            self.lane_deferred.take(),
-            self.lane_native.take(),
-            self.running_window.take(),
+            self.lane.deferred.take(),
+            self.lane.native.take(),
+            self.lane.running_window.take(),
         );
         let result = run(self);
-        (self.lane_deferred, self.lane_native, self.running_window) = (deferred, native, window);
+        (
+            self.lane.deferred,
+            self.lane.native,
+            self.lane.running_window,
+        ) = (deferred, native, window);
+        self.unpark_lane();
+        result
+    }
+
+    /// Parks the live lane stack on the root stack with `innermost`, and starts over a spare
+    /// one that admits calls of the active program (`nested_lane_run`).
+    fn park_live_lane(&mut self, innermost: [Value; 2]) {
+        // The stacks swap boxes, as a stack is large to move.
+        let mut stack = self.lane.spare_stacks.pop().unwrap_or_default();
+        // Its cached targets admit calls of the program that runs (`LaneStack::enter_program`).
+        stack.enter_program(self.active.program);
+        std::mem::swap(&mut self.lane_stack, &mut stack);
+        self.lane.roots.push(ParkedLane { stack, innermost });
+    }
+
+    /// Restores the lane stack the innermost nested run parked, keeping the one that run used
+    /// as a spare when it holds no frames, and retires the restored stack's targets of the
+    /// generation it left (`nested_lane_run`).
+    fn unpark_lane(&mut self) {
         let mut stack = self
-            .lane_roots
+            .lane
+            .roots
             .pop()
             .expect("the lane stack this run parked")
             .stack;
         std::mem::swap(&mut self.lane_stack, &mut stack);
         if !stack.has_frames() {
-            self.spare_lane_stacks.push(stack);
+            self.lane.spare_stacks.push(stack);
         }
         self.lane_stack
             .enter_generation((self.cache_epochs.gc, self.realm.globals));
-        result
     }
 
     /// The context of a lane run that starts as `start` says; its other state starts empty.
@@ -370,9 +389,9 @@ impl Vm {
         let Some(window) = self.admit_job(code, job, frame, resume.sent()) else {
             return Err(resume);
         };
-        let mut pending = self.pending_call_stacks.pop().unwrap_or_default();
+        let mut pending = self.reuse.call_stacks.pop().unwrap_or_default();
         let end = self.drive_job_window(code, job, window, resume, &mut pending);
-        self.pending_call_stacks.push(pending);
+        self.reuse.call_stacks.push(pending);
         Ok(end)
     }
 

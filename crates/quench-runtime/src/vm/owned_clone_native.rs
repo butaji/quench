@@ -197,7 +197,7 @@ impl Vm {
         match node {
             Node::Object(_) => self
                 .heap
-                .alloc_object(Self::empty_object(self.object_proto)),
+                .alloc_object(Self::empty_object(self.proto.object)),
             Node::Map(_) => {
                 let proto = self.intrinsic_builtin_prototype(Native::Map);
                 self.heap

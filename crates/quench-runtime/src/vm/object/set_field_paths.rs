@@ -262,14 +262,14 @@ impl Vm {
     ) -> Option<(usize, &FieldAddCache)> {
         // SAFETY: compiler-produced sites index exactly-sized cache vectors; every non-sentinel
         // index was installed together with its set.
-        let set = unsafe { self.field_add_indices.get_unchecked(site) };
+        let set = unsafe { self.field.add_indices.get_unchecked(site) };
         if set == NO_FIELD_ADD_SET {
             return None;
         }
         let set = set as usize;
         Some((
             set,
-            unsafe { self.field_add_sets.get_unchecked(set) }.find(shape, atom)?,
+            unsafe { self.field.add_sets.get_unchecked(set) }.find(shape, atom)?,
         ))
     }
 
@@ -284,14 +284,14 @@ impl Vm {
         link: ProtoLink,
     ) -> Option<(usize, &FieldAddCache)> {
         // SAFETY: as `field_add_entry`'s.
-        let set = unsafe { self.field_add_indices.get_unchecked(site) };
+        let set = unsafe { self.field.add_indices.get_unchecked(site) };
         if set == NO_FIELD_ADD_SET {
             return None;
         }
         let set = set as usize;
         Some((
             set,
-            unsafe { self.field_add_sets.get_unchecked(set) }.find_for(shape, atom, link)?,
+            unsafe { self.field.add_sets.get_unchecked(set) }.find_for(shape, atom, link)?,
         ))
     }
 

@@ -109,8 +109,8 @@ impl Vm {
             .template_layouts_cell(&layouts)
             .map(std::cell::Cell::new);
         let roots = self.root_template_objects(template, &layouts, &captured);
-        let id = ObjectTemplateId::try_from(self.object_templates.len()).ok()?;
-        self.object_templates.push(ObjectTemplate {
+        let id = ObjectTemplateId::try_from(self.shape.object_templates.len()).ok()?;
+        self.shape.object_templates.push(ObjectTemplate {
             nodes: nodes.into_boxed_slice(),
             layouts: layouts.into_boxed_slice(),
             probes: captured.into_boxed_slice(),
@@ -220,14 +220,14 @@ impl Vm {
         id: ObjectTemplateId,
         arguments: &[Value],
     ) -> Option<Value> {
-        let template = self.object_templates.get(id as usize)?;
+        let template = self.shape.object_templates.get(id as usize)?;
         if template.parameters.len() != arguments.len() || !self.template_reads_hold(template) {
             return None;
         }
         let root = template.nodes.len().checked_sub(1)?;
         let mut copies: SmallVec<[Value; INLINE_COPIES]> = SmallVec::new();
         let mut values: SmallVec<[Value; INLINE_SLOTS]> = SmallVec::new();
-        for index in 0..self.object_templates[id as usize].nodes.len() {
+        for index in 0..self.shape.object_templates[id as usize].nodes.len() {
             let copy = self.copy_template_node(id, index, root, arguments, &copies, &mut values)?;
             copies.push(copy);
         }
@@ -244,7 +244,7 @@ impl Vm {
         copies: &[Value],
         values: &mut SmallVec<[Value; INLINE_SLOTS]>,
     ) -> Option<Value> {
-        let node = &self.object_templates[id as usize].nodes[index];
+        let node = &self.shape.object_templates[id as usize].nodes[index];
         if node.array {
             let prototype = node.prototype;
             return Some(self.new_array_with_prototype(Vec::new(), prototype));
@@ -257,7 +257,7 @@ impl Vm {
             values[slot as usize] = copies[child as usize];
         }
         if index == root {
-            for (&slot, &argument) in self.object_templates[id as usize]
+            for (&slot, &argument) in self.shape.object_templates[id as usize]
                 .parameters
                 .iter()
                 .zip(arguments)
@@ -273,11 +273,8 @@ impl Vm {
 
     /// Renumbers the shapes templates guard as shape compaction renumbers every live one.
     pub(super) fn remap_object_template_shapes(&mut self, mapping: &[u32]) {
-        for layout in self
-            .object_templates
-            .iter_mut()
-            .flat_map(|template| template.layouts.iter_mut())
-        {
+        let templates = self.shape.object_templates.iter_mut();
+        for layout in templates.flat_map(|template| template.layouts.iter_mut()) {
             layout.shape = mapping[layout.shape as usize];
         }
     }

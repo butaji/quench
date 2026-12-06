@@ -333,7 +333,7 @@ impl Vm {
     /// What `key in object` answered at each `in` of `code`, by PC, where its key is a constant string and exactly one
     /// receiver layout answered that key (`Vm::presence_fact`).
     pub(crate) fn membership_facts(&mut self, code: &[WideInstruction]) -> Vec<Option<InPresence>> {
-        let keys = membership_keys(code, self.programs.constants(self.active_program));
+        let keys = membership_keys(code, self.programs.constants(self.active.program));
         keys.into_iter()
             .map(|key| {
                 let atom = self.string_key_atom(key?)?;

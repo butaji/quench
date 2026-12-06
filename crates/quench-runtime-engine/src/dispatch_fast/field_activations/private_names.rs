@@ -57,8 +57,8 @@ pub(crate) fn hint_private_field(
     shape: u32,
     slot: usize,
 ) {
-    if vm.private_classes.unique_name(atom)
-        && vm.private_site_homes.unique_field_slot(ip.addr(), shape) == Some(slot)
+    if vm.private.classes.unique_name(atom)
+        && vm.private.site_homes.unique_field_slot(ip.addr(), shape) == Some(slot)
         && let Ok(slot) = u16::try_from(slot)
         && slot != NO_CALL_LINK
     {

@@ -4,25 +4,25 @@ use super::*;
 
 impl Vm {
     pub(super) fn install_prototypes(&mut self) {
-        self.object_proto = self.heap.alloc_object(Self::empty_object(Value::NULL));
-        self.function_proto = self.alloc_function_in(
+        self.proto.object = self.heap.alloc_object(Self::empty_object(Value::NULL));
+        self.proto.function = self.alloc_function_in(
             FunctionRecord {
-                object: Self::empty_object(self.object_proto),
+                object: Self::empty_object(self.proto.object),
                 kind: FunctionKind::Native(Native::FunctionPrototype),
                 env: Value::NULL,
             },
             self.realm.globals,
         );
         for (native, prototype) in [
-            (Native::Object, self.object_proto),
-            (Native::Function, self.function_proto),
+            (Native::Object, self.proto.object),
+            (Native::Function, self.proto.function),
         ] {
             self.realm
                 .intrinsics
                 .builtin_prototypes
                 .insert((self.realm.globals, native), prototype);
         }
-        let object_proto = self.object_proto;
+        let object_proto = self.proto.object;
         self.object_data_mut(self.realm.globals)
             .unwrap()
             .set_proto(object_proto);

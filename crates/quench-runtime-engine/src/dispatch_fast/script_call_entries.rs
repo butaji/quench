@@ -114,7 +114,7 @@ impl Vm {
     /// `LaneStack::linked` finds them noted, as the interpreter's own link test costs.
     #[inline(always)]
     fn note_linked_callee(&self, link: &std::cell::Cell<u16>, index: usize) {
-        if !self.execution_mode.compiles() {
+        if !self.execution.mode.compiles() {
             return;
         }
         let address = std::ptr::from_ref(link).addr();
@@ -223,7 +223,7 @@ impl Vm {
     ) -> bool {
         self.resolve_script_call_target(code, callee)
             .is_some_and(|target| {
-                target.program() == self.active_program
+                target.program() == self.active.program
             && target.function == function
             && target.entry.activates_registers_only()
             // An arrow that reads none of its maker's bindings has no receiver to bind.

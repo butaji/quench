@@ -226,7 +226,7 @@ fn waits_for_first_plan(vm: &Vm, site: &LoopSite, unplanned: bool) -> bool {
     unplanned
         && vm
             .programs
-            .planned_lane_ir(&(vm.active_program.raw(), site.function, Some(site.header)))
+            .planned_lane_ir(&(vm.active.program.raw(), site.function, Some(site.header)))
             .is_none()
         && wait_for_iterations(vm, site)
 }
@@ -289,7 +289,7 @@ fn wait_for_iterations(vm: &Vm, site: &LoopSite) -> bool {
 fn body_due(vm: &Vm, site: &LoopSite) -> u64 {
     let ir = vm
         .programs
-        .planned_lane_ir(&(vm.active_program.raw(), site.function, Some(site.header)))
+        .planned_lane_ir(&(vm.active.program.raw(), site.function, Some(site.header)))
         .unwrap_or_else(|| {
             crate::compiled::lane_facts::unplanned_ir(&vm.programs.tiers().loops, site.span())
         });
@@ -308,7 +308,7 @@ pub(crate) fn enter_loop_body(
     site: &LoopSite,
 ) -> Option<LoopAttempt> {
     let vm = unsafe { vm(cx) };
-    vm.execution_interrupt.clear_tier_up();
+    vm.execution.interrupt.clear_tier_up();
     // A declined body is terminal: its dispatch has nothing to plan, run or count.
     if !vm.programs.js_jit_lane_methods_enabled()
         || matches!(*site.body.borrow(), LoopBody::Declined)

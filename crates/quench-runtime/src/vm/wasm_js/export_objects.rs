@@ -171,7 +171,8 @@ impl Vm {
     /// Drops wrappers the last collection reclaimed.
     pub(in crate::vm) fn prune_wasm_exported_functions(&mut self) {
         let heap = &self.heap;
-        self.wasm_exported_functions
+        self.module
+            .wasm_exported_functions
             .retain(|_, handle| heap.weak_value(*handle).is_some());
     }
 
@@ -261,7 +262,7 @@ impl Vm {
                     // The interpreted call pushes a frame, which observes the frame stack: a
                     // lane's deferred activations become frames first, from their caller's
                     // program, as a call of guest code makes them (`runs_beside_activations`).
-                    if self.lane_deferred.is_some() {
+                    if self.lane.deferred.is_some() {
                         self.set_active_program(previous);
                         self.materialize_deferred_lane();
                         self.replace_active_program(program);

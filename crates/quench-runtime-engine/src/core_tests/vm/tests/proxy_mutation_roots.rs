@@ -61,7 +61,7 @@ fn check_receiver_proxy_write(
     let value = operands[2];
     let weak = vm.heap.weak_handle(value).unwrap();
     let roots = vm.heap.root_count_for_test();
-    let calls = vm.active_call_roots.len();
+    let calls = vm.active.call_roots.len();
     let result = receiver_write(&mut vm, program, symbol, operands);
     assert_receiver_write_outcome(&mut vm, phase, result);
     assert_eq!(
@@ -70,7 +70,7 @@ fn check_receiver_proxy_write(
         "{phase}, existing={existing}"
     );
     assert_eq!(
-        vm.active_call_roots.len(),
+        vm.active.call_roots.len(),
         calls,
         "{phase}, existing={existing}"
     );
@@ -219,7 +219,7 @@ fn check_proxy_mutation_roots(
     let proto = mutation_prototype(&mut vm, program, prototype);
     let proto_handle = vm.heap.weak_handle(proto);
     let roots = vm.heap.root_count_for_test();
-    let calls = vm.active_call_roots.len();
+    let calls = vm.active.call_roots.len();
     let result = run_proxy_mutation(&mut vm, program, (reflect, prototype), [target, proto]);
     assert_eq!(
         result.is_ok(),
@@ -227,7 +227,7 @@ fn check_proxy_mutation_roots(
         "reflect={reflect} prototype={prototype} {phase}"
     );
     assert_eq!(vm.heap.root_count_for_test(), roots);
-    assert_eq!(vm.active_call_roots.len(), calls);
+    assert_eq!(vm.active.call_roots.len(), calls);
     match result {
         Ok(result) => assert_proxy_mutation_result(
             &mut vm,

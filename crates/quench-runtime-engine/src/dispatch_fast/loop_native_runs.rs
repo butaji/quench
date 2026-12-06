@@ -203,7 +203,7 @@ pub(super) fn count_arithmetic_leave(
     let machine = unsafe { vm(cx) };
     let counted = machine
         .programs
-        .get(machine.active_program)
+        .get(machine.active.program)
         .as_deref()
         .and_then(|program| {
             let body = program.function(site.function() as usize);

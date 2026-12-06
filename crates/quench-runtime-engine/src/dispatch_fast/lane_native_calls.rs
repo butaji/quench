@@ -83,7 +83,7 @@ fn in_place_lane_native(
         Native::DataViewGetFloat64 | Native::DataViewSetFloat64 => {
             let vm = unsafe { vm(cx) };
             let value = vm.data_view_access_of(native, receiver, args)?;
-            if vm.execution_mode.compiles() {
+            if vm.execution.mode.compiles() {
                 vm.programs
                     .note_js_jit_dataview_float64(native == Native::DataViewSetFloat64);
             }
@@ -238,7 +238,7 @@ fn promise_catch_in_lane(
     receiver: Value,
     on_rejected: Value,
 ) -> Option<Value> {
-    let then_atom = vm.runtime_atoms.then;
+    let then_atom = vm.atom.runtime.then;
     let then = vm.plain_named_load(receiver, then_atom)?;
     if !matches!(
         vm.function_record(then),
@@ -370,7 +370,7 @@ pub(super) fn call_deferred_native_in_lane(
     call: impl FnOnce(&mut Vm, &ResidualProgram) -> Result<Value, JsError>,
 ) -> Option<Value> {
     let vm = unsafe { vm(cx) };
-    vm.lane_deferred = Some(DeferredLaneCall {
+    vm.lane.deferred = Some(DeferredLaneCall {
         cx: cx.cast(),
         call_pc,
         frames: vm.frames.len(),
@@ -378,20 +378,20 @@ pub(super) fn call_deferred_native_in_lane(
     let result = call(vm, unsafe { &*(*cx).code });
     note_allocation(vm);
     vm.lane_stack.refresh_activation_limit();
-    let unobserved = vm.lane_deferred.take().is_some();
+    let unobserved = vm.lane.deferred.take().is_some();
     match result {
         Ok(value) => Some(value),
         Err(error) => {
             // The general path raises it from the frames its activations become.
             if unobserved {
-                vm.lane_deferred = Some(DeferredLaneCall {
+                vm.lane.deferred = Some(DeferredLaneCall {
                     cx: cx.cast(),
                     call_pc,
                     frames: vm.frames.len(),
                 });
                 vm.materialize_deferred_lane();
             }
-            vm.lane_completion.raise(error);
+            vm.lane.completion.raise(error);
             None
         }
     }

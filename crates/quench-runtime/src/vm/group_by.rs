@@ -61,7 +61,7 @@ impl Vm {
         let iterator = self.get_iterator(p, value)?;
         let iterator = self.heap.root(iterator);
         roots.iterator = Some(iterator);
-        let next_atom = self.runtime_atoms.next;
+        let next_atom = self.atom.runtime.next;
         let receiver = self.heap.root_value(iterator).unwrap();
         let next = self.get_property(p, receiver, next_atom)?;
         let next = self.heap.root(next);
@@ -91,7 +91,7 @@ impl Vm {
                         .builtin_prototypes
                         .get(&(self.realm.globals, Native::Map))
                         .copied()
-                        .unwrap_or(self.map_proto),
+                        .unwrap_or(self.proto.map),
                 ),
                 Default::default(),
             ),

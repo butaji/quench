@@ -150,7 +150,7 @@ impl Vm {
     /// Whether a store to `atom` on `object` is the length of an array, which `set_array_length`
     /// writes (an arguments object's length is an ordinary property).
     pub(super) fn is_array_length_store(&self, object: Value, atom: Atom) -> bool {
-        atom == self.length_atom
+        atom == self.atom.length
             && self.heap.array(object).is_some()
             && !self
                 .object_data(object)
@@ -203,7 +203,7 @@ impl Vm {
     pub(super) fn guarded_field_add(&mut self, guard: &AddPrototypeGuard) -> FieldAddCache {
         FieldAddCache {
             prototype_depth: guard.depth,
-            chain: self.field_add_chains.intern(guard.shapes()),
+            chain: self.field.add_chains.intern(guard.shapes()),
             ..FieldAddCache::EMPTY
         }
     }
@@ -212,15 +212,16 @@ impl Vm {
         if !self.field_cache_records(site) {
             return;
         }
-        let index = self.field_add_indices.get(site);
+        let index = self.field.add_indices.get(site);
         if index == NO_FIELD_ADD_SET {
             self.note_field_cache_write(site);
-            self.field_add_indices
-                .set(site, self.field_add_sets.len() as u32);
-            self.field_add_sets.push(FieldAddCacheSet::EMPTY);
+            self.field
+                .add_indices
+                .set(site, self.field.add_sets.len() as u32);
+            self.field.add_sets.push(FieldAddCacheSet::EMPTY);
         }
-        let index = self.field_add_indices.get(site) as usize;
-        self.field_add_sets[index].insert(cache);
+        let index = self.field.add_indices.get(site) as usize;
+        self.field.add_sets[index].insert(cache);
     }
 
     /// The add entry a class field define records once per transition (`define_field_missed`), from
@@ -324,7 +325,7 @@ impl Vm {
         // Entries record only non-dictionary source and prototype shapes, a shape's
         // dictionary state is fixed when it is created, and shape compaction clears these
         // caches, so a matching shape needs no dictionary probe here or along the chain.
-        let chain = self.field_add_chains.get(cache.chain, usize::from(depth));
+        let chain = self.field.add_chains.get(cache.chain, usize::from(depth));
         if !self.field_add_prototype_chain_matches(proto, chain) {
             return None;
         }
@@ -349,7 +350,7 @@ impl Vm {
             return false;
         }
         let index = keyed_add_index(shape, atom);
-        let cache = self.keyed_adds[index];
+        let cache = self.field.keyed_adds[index];
         if cache.source_shape != shape || cache.atom != atom || self.is_global_object(object) {
             return false;
         }
@@ -358,8 +359,8 @@ impl Vm {
                 return false;
             };
             if let Some(cell) = proved {
-                self.keyed_adds[index].proved = Some(cell);
-                self.keyed_adds[index].proved_prototype = link;
+                self.field.keyed_adds[index].proved = Some(cell);
+                self.field.keyed_adds[index].proved_prototype = link;
             }
         }
         self.apply_cached_field_add(object, atom, shape, cache.target_shape, cache.slot, value);
@@ -413,7 +414,7 @@ impl Vm {
             return;
         };
         let guarded = self.guarded_field_add(&guard);
-        self.keyed_adds[keyed_add_index(shape, atom)] = FieldAddCache {
+        self.field.keyed_adds[keyed_add_index(shape, atom)] = FieldAddCache {
             atom,
             source_shape: shape,
             target_shape,

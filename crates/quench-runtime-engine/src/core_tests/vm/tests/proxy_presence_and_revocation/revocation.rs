@@ -69,7 +69,7 @@ fn revocation_fixture(vm: &mut Vm, program: &ResidualProgram) -> [Value; 5] {
 fn revocation_baseline(vm: &Vm) -> RevocationBaseline {
     RevocationBaseline {
         roots: vm.heap.root_count_for_test(),
-        calls: vm.active_call_roots.len(),
+        calls: vm.active.call_roots.len(),
         native_frames: vm.host_frame_count(),
         realm: vm.realm.globals,
     }
@@ -178,7 +178,7 @@ fn revoke_twice(
             ),
         };
         assert_eq!(result.unwrap(), Value::UNDEFINED);
-        assert_eq!(vm.active_call_roots.len(), baseline.calls);
+        assert_eq!(vm.active.call_roots.len(), baseline.calls);
         assert_eq!(vm.host_frame_count(), baseline.native_frames);
         assert_eq!(vm.realm.globals, baseline.realm);
     }

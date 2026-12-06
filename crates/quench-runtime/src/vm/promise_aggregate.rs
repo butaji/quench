@@ -10,7 +10,7 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let Some(keys) = keys else {
             return Ok(self.heap.alloc_array(crate::heap::ArrayObject::new(
-                Self::empty_object(self.array_proto),
+                Self::empty_object(self.proto.array),
                 values,
             )));
         };
@@ -108,7 +108,7 @@ impl Vm {
         let aggregate_root = self.heap.root(aggregate);
         let mut then_root = None;
         let outcome = (|| {
-            let then_atom = self.runtime_atoms.then;
+            let then_atom = self.atom.runtime.then;
             let then =
                 self.get_property(p, self.heap.root_value(input_root).unwrap(), then_atom)?;
             if !self.is_function(then) {

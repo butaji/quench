@@ -103,7 +103,7 @@ fn check_uninitialized_namespace_operation(compile: ModuleCompileFn, operation: 
     let (namespace, atom) = uninitialized_export_namespace(&mut vm, &program);
     let key = vm.heap.alloc_string("answer".into());
     let roots = vm.heap.root_count_for_test();
-    let calls = vm.active_call_roots.len();
+    let calls = vm.active.call_roots.len();
     let outcome = namespace_operation(&mut vm, &program, operation, namespace, atom, key);
     let error = outcome.unwrap_err();
     assert!(
@@ -112,7 +112,7 @@ fn check_uninitialized_namespace_operation(compile: ModuleCompileFn, operation: 
         "{operation}"
     );
     assert_eq!(vm.heap.root_count_for_test(), roots);
-    assert_eq!(vm.active_call_roots.len(), calls);
+    assert_eq!(vm.active.call_roots.len(), calls);
 }
 
 #[test]

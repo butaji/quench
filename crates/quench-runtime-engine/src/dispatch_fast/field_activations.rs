@@ -412,9 +412,10 @@ pub(super) fn lane_private_field_slot_at(
 ) -> Option<usize> {
     {
         let vm = unsafe { vm(cx) };
-        if vm.private_classes.unique_name(atom)
+        if vm.private.classes.unique_name(atom)
             && let Some(slot) = vm
-                .private_site_homes
+                .private
+                .site_homes
                 .unique_field_slot(site, vm.object_data(object)?.shape())
         {
             return Some(slot);
@@ -455,7 +456,7 @@ pub(super) fn raise_in_lane<T>(
         drop(error);
         return handler_edges::raise_again(cx, ip, again);
     }
-    vm.lane_completion.raise(error);
+    vm.lane.completion.raise(error);
     handler_edges::unwind_raised(cx, ip)
 }
 

@@ -40,7 +40,7 @@ impl Vm {
         let Some(tag) = self.well_known_symbols.get(WellKnownSymbol::ToStringTag) else {
             return false;
         };
-        [self.object_proto, self.array_proto]
+        [self.proto.object, self.proto.array]
             .into_iter()
             .all(|prototype| {
                 self.own_data_property(prototype, PropertyKey::string(constructor))
@@ -89,7 +89,7 @@ impl Vm {
 
     fn plain_array_elements(&self, value: Value) -> Option<std::borrow::Cow<'_, [Value]>> {
         let array = self.heap.array(value)?;
-        if array.proto() != self.array_proto
+        if array.proto() != self.proto.array
             || array.has_side_descriptors()
             || self.shape_entry_count(array.shape()) != 0
         {
@@ -125,7 +125,7 @@ impl Vm {
     ) -> Option<&crate::heap::Object> {
         let data = self.heap.object_record(value)?;
         let shape = data.shape();
-        let plain = data.proto() == self.object_proto
+        let plain = data.proto() == self.proto.object
             && !data.is_raw_json()
             && !data.is_module_namespace()
             && data.deferred_module().is_none()

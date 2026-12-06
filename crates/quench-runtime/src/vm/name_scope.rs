@@ -78,14 +78,14 @@ impl Vm {
         owner: VarOwner,
         atom: Atom,
     ) -> bool {
-        let lands = !self.with_scope_entered
-            && !self.scope_names.declared(atom)
+        let lands = !self.scope.with_entered
+            && !self.scope.names.declared(atom)
             && matches!(
                 self.resolve_name_source(p, owner, atom),
                 NameLocation::Global
             );
         if lands {
-            self.scope_names.landed.insert_growing(atom as usize);
+            self.scope.names.landed.insert_growing(atom as usize);
         }
         lands
     }
@@ -96,7 +96,7 @@ impl Vm {
     /// relied on them retire (`note_global_lexical_names`). A name that never lands there
     /// retires nothing, and a declared name never lands again.
     pub(super) fn note_dynamic_scope_name(&mut self, atom: Atom) {
-        let names = &mut self.scope_names;
+        let names = &mut self.scope.names;
         if names.declared.insert_growing(atom as usize) && names.landed.contains(atom as usize) {
             self.note_global_lexical_names();
         }
@@ -107,7 +107,7 @@ impl Vm {
     /// global read if the name lands on the global object, else it exits. A probe left at
     /// another instruction is dropped, its record probing again.
     pub(super) fn settle_name_probe(&mut self, p: &ResidualProgram, atom: Atom) {
-        let Some(probe) = self.scope_names.probe.take() else {
+        let Some(probe) = self.scope.names.probe.take() else {
             return;
         };
         let Some(frame) = self.frames.last() else {
@@ -157,7 +157,7 @@ impl Vm {
     ) -> Option<Value> {
         // Once a `with` was entered, a scope the window does not hold may bind the name: the chain
         // eval code's environment captured (`captured_with_objects_for_function`).
-        if self.with_scope_entered
+        if self.scope.with_entered
             || self.binds_before_global_object(
                 p,
                 &NameLookup::new(caller, atom),

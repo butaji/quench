@@ -14,7 +14,7 @@ pub(crate) fn in_place_row_value(
     args: &[Value],
 ) -> Option<Value> {
     // A new attempt clears any flag a previous attempt left for its general native.
-    vm.declined_fast = None;
+    vm.call.declined_fast = None;
     match native {
         Native::StringSplit
         | Native::StringTrim

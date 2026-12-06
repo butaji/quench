@@ -192,7 +192,8 @@ impl Vm {
             return;
         };
         if let Some(entry) = self
-            .symbol_load_proofs
+            .proof
+            .symbol_load
             .record_accessor(layout, key32, hops, slot32, kind, holder_id)
         {
             self.hold_fact(entry, &subjects);
@@ -240,7 +241,7 @@ impl Vm {
         use super::super::symbol_load_proof::{KIND_GETTER, KIND_GETTER_PAIR};
         let key32 = key.key32()?;
         let layout = receiver.layout_id();
-        let word = self.symbol_load_proofs.word(layout, key32)?;
+        let word = self.proof.symbol_load.word(layout, key32)?;
         let kind = word.kind();
         if !(KIND_GETTER..=KIND_GETTER_PAIR).contains(&kind) || receiver.has_side_descriptors() {
             return None;
@@ -248,7 +249,7 @@ impl Vm {
         let holder = if word.hops() == 0 {
             receiver
         } else {
-            match self.symbol_load_proofs.holder(layout, key32) {
+            match self.proof.symbol_load.holder(layout, key32) {
                 Some(id) if id != 0 => self.heap.object_record_by_id(id - 1),
                 _ => self.proof_holder(receiver, word.hops())?,
             }
@@ -313,14 +314,14 @@ impl Vm {
     /// Records `entry` among the site's accessor entries: one for its receiver shape is
     /// replaced, and a full site drops its oldest.
     fn record_accessor_entry(&mut self, site: usize, entry: AccessorFieldCache) {
-        let head = self.accessor_field_indices.get(site);
+        let head = self.field.accessor_indices.get(site);
         if let Some(slot) = record_mru_entry(
-            &mut self.accessor_fields,
+            &mut self.field.accessors,
             head,
             ACCESSOR_FIELD_CACHE_WAYS,
             entry,
         ) {
-            self.accessor_field_indices.set(site, slot);
+            self.field.accessor_indices.set(site, slot);
             self.note_field_cache_write(site);
         }
     }

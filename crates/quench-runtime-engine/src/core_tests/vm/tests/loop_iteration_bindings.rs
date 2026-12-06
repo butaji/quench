@@ -341,7 +341,8 @@ fn point_capture_walk_at(
     old_env: Value,
     old_slots: &quench_runtime::heap::EnvironmentSlots,
 ) {
-    vm.capture_walks
+    vm.call
+        .capture_walks
         .iter_mut()
         .find(|walk| walk.cache.env == old_env)
         .unwrap()

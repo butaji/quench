@@ -145,7 +145,7 @@ impl Vm {
         // only for a function's record on its first call. A run that loads many modules
         // before its first release had kept every decoded body resident (undici npm scenario:
         // 4.2 MB of compile-cache pages at its 30 MB peak).
-        (self.host_statics.kept_bytes_read)((*read).as_ref());
+        (self.execution.host_statics.kept_bytes_read)((*read).as_ref());
         let source_matches = program
             .source
             .as_ref()
@@ -154,8 +154,8 @@ impl Vm {
             return Err("cached program does not match its body".into());
         }
         program.atoms = crate::bytecode::AtomTable::shared(
-            self.atom_sequence.clone(),
-            self.atom_sequence.len(),
+            self.atom.sequence.clone(),
+            self.atom.sequence.len(),
         );
         // The bytes are this build's compiler output (the host keys them by build, and their
         // checksum held), which runs unvalidated when compiled in place; the decoder checked
@@ -199,7 +199,7 @@ impl Vm {
         // only for a function's source text or a lazily compiled body: Air kept four sources'
         // pages (1.5 MB of compile-cache pages) resident at its peak.
         if let crate::bytecode::SourceText::Kept(kept) = &text {
-            (self.host_statics.kept_bytes_read)(kept.as_bytes());
+            (self.execution.host_statics.kept_bytes_read)(kept.as_bytes());
         }
         let specialized = self.specialized;
         let mut kept = self
@@ -453,12 +453,12 @@ impl Vm {
 
     #[quench_macros::test_visible]
     pub(crate) fn compiled_script_is_current(&self, script: &crate::CompiledScript) -> bool {
-        script.state.program.atoms.belongs_to(&self.atom_sequence)
+        script.state.program.atoms.belongs_to(&self.atom.sequence)
             && self.programs.owns_script(&script.state)
     }
 
     pub(crate) fn prepared_script_is_current(&self, prepared: &crate::PreparedScript) -> bool {
-        prepared.program.atoms.belongs_to(&self.atom_sequence)
+        prepared.program.atoms.belongs_to(&self.atom.sequence)
     }
 }
 

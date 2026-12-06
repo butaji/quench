@@ -126,7 +126,7 @@ impl Vm {
     ) -> Result<(), JsError> {
         let entries = self.stack_entries(stack)?;
         let entry = self.heap.alloc_array(crate::heap::ArrayObject::new(
-            Self::empty_object(self.array_proto),
+            Self::empty_object(self.proto.array),
             vec![
                 callback,
                 value,
@@ -165,7 +165,7 @@ impl Vm {
         let prototype_atom = self.prototype_atom();
         let prototype = self
             .own_property(constructor, prototype_atom)
-            .unwrap_or(self.object_proto);
+            .unwrap_or(self.proto.object);
         self.alloc_disposal_stack(prototype, moved, async_stack)
     }
 

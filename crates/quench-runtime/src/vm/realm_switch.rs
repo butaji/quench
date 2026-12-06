@@ -5,9 +5,9 @@ use super::*;
 impl Vm {
     /// Retire weak callee bindings and frameless admissions at their lifetime-changing edge.
     pub(in crate::vm) fn clear_call_targets(&mut self) {
-        self.call_targets.clear();
-        self.construct_targets.clear();
-        self.frameless.clear();
+        self.call.targets.clear();
+        self.call.construct_targets.clear();
+        self.call.frameless.clear();
     }
 
     /// Makes `global`'s realm current, carrying each realm's global lexical
@@ -26,7 +26,7 @@ impl Vm {
     pub(in crate::vm) fn swap_realm_global(&mut self, previous: Value, global: Value) {
         self.clear_call_targets();
         // A native of the realm being left is not the next realm's own.
-        self.realm_native_proofs.forget();
+        self.proof.realm_native.forget();
         // SAFETY: native lane bodies invoke no guest callbacks/realm switches.
         unsafe {
             self.programs.retire_native_calls_across_realms();
@@ -67,7 +67,7 @@ impl Vm {
             },
             prototypes: REALM_FOLLOWING_PROTOTYPES
                 .map(|native| *self.realm_prototype_field(native)),
-            promise_constructor: self.promise_constructor,
+            promise_constructor: self.proto.promise_constructor,
         };
         match self.realm.parked.replace(leaving) {
             Some(parked) if parked.global == global => Some(parked),
@@ -112,7 +112,7 @@ impl Vm {
                 .get(&global)
                 .is_none_or(|intrinsic| *intrinsic == parked.promise_constructor)
         );
-        self.promise_constructor = parked.promise_constructor;
+        self.proto.promise_constructor = parked.promise_constructor;
         parked.state
     }
 
@@ -129,10 +129,10 @@ impl Vm {
             {
                 *self.realm_prototype_field(native) = prototype;
             } else if native == Native::Promise {
-                self.promise_proto = Value::NULL;
+                self.proto.promise = Value::NULL;
             }
         }
-        self.promise_constructor = self
+        self.proto.promise_constructor = self
             .realm
             .intrinsics
             .promise_constructors
@@ -152,8 +152,8 @@ impl Vm {
         prototype: Value,
     ) {
         if global == self.realm.globals {
-            self.promise_constructor = constructor;
-            self.promise_proto = prototype;
+            self.proto.promise_constructor = constructor;
+            self.proto.promise = prototype;
         } else if let Some(parked) = self
             .realm
             .parked
@@ -171,14 +171,14 @@ impl Vm {
     /// The VM field holding the active realm's `native.prototype`.
     pub(in crate::vm) fn realm_prototype_field(&mut self, native: Native) -> &mut Value {
         match native {
-            Native::Object => &mut self.object_proto,
-            Native::Function => &mut self.function_proto,
-            Native::Array => &mut self.array_proto,
-            Native::String => &mut self.string_proto,
-            Native::Promise => &mut self.promise_proto,
-            Native::Map => &mut self.map_proto,
-            Native::Set => &mut self.set_proto,
-            Native::RegExp => &mut self.regexp_proto,
+            Native::Object => &mut self.proto.object,
+            Native::Function => &mut self.proto.function,
+            Native::Array => &mut self.proto.array,
+            Native::String => &mut self.proto.string,
+            Native::Promise => &mut self.proto.promise,
+            Native::Map => &mut self.proto.map,
+            Native::Set => &mut self.proto.set,
+            Native::RegExp => &mut self.proto.regexp,
             _ => unreachable!("only these prototypes follow the active realm"),
         }
     }

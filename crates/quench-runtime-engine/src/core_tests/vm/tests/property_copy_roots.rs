@@ -88,12 +88,12 @@ fn check_property_copy_release(
         .map(|value| vm.heap.weak_handle(*value).unwrap())
         .collect::<Vec<_>>();
     let roots = vm.heap.root_count_for_test();
-    let calls = vm.active_call_roots.len();
+    let calls = vm.active.call_roots.len();
     let result =
         vm.copy_enumerable_properties(program, args[0], args[1], &excluded, copy_kind(create));
     assert_property_copy_outcome(&mut vm, program, &result, create, phase);
     assert_eq!(vm.heap.root_count_for_test(), roots);
-    assert_eq!(vm.active_call_roots.len(), calls);
+    assert_eq!(vm.active.call_roots.len(), calls);
     assert_property_copy_values(&mut vm, program, args[0], phase, atoms);
     vm.collect_now(program);
     for handle in handles.into_iter().chain(excluded_handles) {
@@ -199,7 +199,7 @@ fn check_descriptor_snapshot_roots(
     let later_handle = vm.heap.weak_handle(args[2]).unwrap();
     let atoms = intern_snapshot_atoms(&mut vm);
     let roots = vm.heap.root_count_for_test();
-    let calls = vm.active_call_roots.len();
+    let calls = vm.active.call_roots.len();
     let result = if descriptors {
         vm.object_get_own_property_descriptors(program, &args[1..2])
     } else {
@@ -210,7 +210,7 @@ fn check_descriptor_snapshot_roots(
         assert_thrown_kind(&mut vm, program, error, "later");
     }
     assert_eq!(vm.heap.root_count_for_test(), roots);
-    assert_eq!(vm.active_call_roots.len(), calls);
+    assert_eq!(vm.active.call_roots.len(), calls);
     let result_handle = if let Ok(result) = result {
         assert_snapshot_result(&mut vm, program, result, descriptors, atoms);
         Some(vm.heap.weak_handle(result).unwrap())

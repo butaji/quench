@@ -108,7 +108,7 @@ fn an_object_used_as_a_map_edits_its_own_dictionary_in_place() {
         let mut vm = Vm::new(TestHost::default());
         vm.execute(&Engine::specialize(&source, "map.js").unwrap())
             .unwrap();
-        vm.transitions.children().count()
+        vm.shape.transitions.children().count()
     };
     let (one, three) = (shapes_after(1), shapes_after(3));
     assert!(

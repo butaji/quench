@@ -28,7 +28,7 @@ impl Vm {
                 sites.push(self.heap.root_value(root).unwrap());
             }
             Ok(self.heap.alloc_array(crate::heap::ArrayObject::new(
-                Self::empty_object(self.array_proto),
+                Self::empty_object(self.proto.array),
                 sites,
             )))
         };

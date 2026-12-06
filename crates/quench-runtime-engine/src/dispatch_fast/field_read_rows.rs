@@ -152,10 +152,10 @@ script_handler! {
         // `name` never is (it is no slot until `prepare_function_info_prototypes` makes it one),
         // and every miss still reaches the general read, which prepares it. `user.name` then
         // costs an own read, not the general probe.
-        if vm.reads_function_info(i.imm()) && i.imm() == vm.length_atom {
+        if vm.reads_function_info(i.imm()) && i.imm() == vm.atom.length {
             // A register's `length` is most often an array's, which no function information
             // can answer.
-            let handler: Handler = if i.imm() == vm.length_atom
+            let handler: Handler = if i.imm() == vm.atom.length
                 && quench_runtime::bytecode::FieldBase(i.b).register_index().is_some()
                 && i.b != quench_runtime::bytecode::FieldBase::NESTED
             {

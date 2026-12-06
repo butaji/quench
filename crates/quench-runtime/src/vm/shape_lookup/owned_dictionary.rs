@@ -210,7 +210,9 @@ impl Vm {
             self.profile.dictionary_transition(trigger);
         }
         if let Some(key) = key.filter(|_| !is_owned(&self.shapes[next as usize])) {
-            self.transitions.insert(&self.shapes, shape, key, next);
+            self.shape
+                .transitions
+                .insert(&self.shapes, shape, key, next);
             self.shapes[shape as usize].last_child.set(next);
         }
         next

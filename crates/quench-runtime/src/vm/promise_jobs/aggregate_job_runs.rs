@@ -125,7 +125,7 @@ impl Vm {
         }
         let result = self
             .heap
-            .alloc_object(Self::empty_object(self.object_proto));
+            .alloc_object(Self::empty_object(self.proto.object));
         let status_atom = self.intern_atom("status");
         let status = if rejected { "rejected" } else { "fulfilled" };
         let status_value = self.heap.alloc_string(status.into());

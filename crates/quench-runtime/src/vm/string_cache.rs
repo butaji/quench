@@ -71,7 +71,7 @@ impl Vm {
             return None;
         }
         let (left, right) = (self.concat_key(left)?, self.concat_key(right)?);
-        let (l, r, atom) = self.concat_memo.0[ConcatMemo::index(left, right)];
+        let (l, r, atom) = self.atom.concat_memo.0[ConcatMemo::index(left, right)];
         if l != left || r != right {
             return None;
         }
@@ -88,7 +88,7 @@ impl Vm {
             return;
         };
         if let (Some(l), Some(r)) = (self.concat_key(left), self.concat_key(right)) {
-            self.concat_memo.0[ConcatMemo::index(l, r)] = (l, r, atom);
+            self.atom.concat_memo.0[ConcatMemo::index(l, r)] = (l, r, atom);
         }
     }
 

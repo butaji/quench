@@ -139,7 +139,7 @@ impl Vm {
         let prototype = if self.is_object_like(prototype) {
             prototype
         } else {
-            self.object_proto
+            self.proto.object
         };
         Ok(self.allocate_cell(Cell::TemporalPlainDate {
             object: Box::new(Self::empty_object(prototype)),
@@ -273,7 +273,7 @@ impl Vm {
 
     fn allocate_plain_date(&mut self, date: IsoDate, calendar: String) -> Value {
         self.allocate_cell(Cell::TemporalPlainDate {
-            object: Box::new(Self::empty_object(self.temporal_plain_date_proto)),
+            object: Box::new(Self::empty_object(self.proto.temporal_plain_date)),
             year: date.year,
             month: date.month,
             day: date.day,

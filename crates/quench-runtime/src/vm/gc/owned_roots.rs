@@ -16,7 +16,7 @@ impl Vm {
         // Out-of-cell metadata belongs to its object. Derive the edge index for
         // this collection and visit it only when the owner becomes reachable.
         let mut owned_roots =
-            OwnedRoots::with_capacity_and_hasher(self.gc_owned_root_count, Default::default());
+            OwnedRoots::with_capacity_and_hasher(self.reuse.owned_root_count, Default::default());
         let mut own = |owner: Value, edge: Value| {
             if edge.heap_index().is_some() {
                 owned_roots.entry(owner).or_default().push(edge);
@@ -32,7 +32,7 @@ impl Vm {
             }
         }
         self.realm.promise.for_each_owned_edge(&mut own);
-        self.gc_owned_root_count = owned_roots.len();
+        self.reuse.owned_root_count = owned_roots.len();
         let external_roots = if full {
             Vec::new()
         } else {

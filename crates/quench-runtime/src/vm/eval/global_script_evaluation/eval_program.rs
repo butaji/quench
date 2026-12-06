@@ -21,13 +21,13 @@ impl Vm {
         p: &ResidualProgram,
         program_id: ProgramId,
     ) -> Result<Value, JsError> {
-        let class_initializer = self.direct_eval && self.in_class_initializer(p);
+        let class_initializer = self.eval.direct && self.in_class_initializer(p);
         let residual = self
             .programs
             .get(program_id)
             .ok_or_else(|| self.type_error(p, "dynamic program is unavailable".into()))?;
         let active_program = self.replace_active_program(program_id);
-        let direct_eval = std::mem::replace(&mut self.direct_eval, false);
+        let direct_eval = std::mem::replace(&mut self.eval.direct, false);
         if !direct_eval {
             self.programs.mark_global_scope(program_id);
         }
@@ -46,12 +46,12 @@ impl Vm {
             class_initializer,
         };
         let previous_eval_var_program = std::mem::replace(
-            &mut self.direct_eval_var_program,
+            &mut self.eval.direct_var_program,
             caller_scope.then_some(program_id),
         );
         let result = self.run_eval_root(p, &residual, run);
-        self.direct_eval_var_program = previous_eval_var_program;
-        self.direct_eval = direct_eval;
+        self.eval.direct_var_program = previous_eval_var_program;
+        self.eval.direct = direct_eval;
         self.set_active_program(active_program);
         result
     }
@@ -147,7 +147,7 @@ impl Vm {
     ) -> Result<(), JsError> {
         for &atom in vars {
             if run.caller_scope
-                && self.parameter_eval
+                && self.eval.parameter
                 && self
                     .eval_caller_function(p)
                     .is_some_and(|function| function.parameter_atoms.contains(&atom))
@@ -275,9 +275,9 @@ impl Vm {
     /// eval caller's.
     fn class_initializer_bindings(&self) -> Vec<(Atom, Value)> {
         vec![
-            (self.runtime_atoms.new_target, Value::UNDEFINED),
+            (self.atom.runtime.new_target, Value::UNDEFINED),
             (
-                self.runtime_atoms.lexical_this,
+                self.atom.runtime.lexical_this,
                 self.eval_caller()
                     .map_or(self.realm.globals, |caller| caller.this()),
             ),

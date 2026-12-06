@@ -77,7 +77,7 @@ impl Vm {
     /// primary entry when it names the shape, else the megamorphic own slot, inline or hashed.
     fn own_store_slot(&self, index: usize, shape: u32) -> Option<u16> {
         // SAFETY: the active program's layout reserves every compiler-emitted site.
-        let cache = unsafe { self.field_caches.get_unchecked(index) };
+        let cache = unsafe { self.field.caches.get_unchecked(index) };
         if cache.receiver == shape && cache.holder == NO_FIELD_HOLDER {
             Some(cache.slot)
         } else {

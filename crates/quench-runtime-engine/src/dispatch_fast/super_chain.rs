@@ -139,7 +139,7 @@ fn running_class(
     let code = vm
         .programs
         .residual(*program)
-        .filter(|_| *program == vm.active_program)?;
+        .filter(|_| *program == vm.active.program)?;
     let body = code
         .function_get(*function as usize)
         .filter(|_| code.kind != quench_runtime::bytecode::ProgramKind::Wasm)?;
@@ -218,10 +218,10 @@ fn add_chain_stores(
     argument: &impl Fn(u16) -> Value,
     each: &mut dyn FnMut(&InitializerStore, Value),
 ) -> bool {
-    let running = vm.active_program;
+    let running = vm.active.program;
     let mut added = true;
     for (program, store) in stores {
-        if *program != vm.active_program {
+        if *program != vm.active.program {
             enter_program(vm, *program);
         }
         let Some(code) = vm.programs.residual(*program).map(std::ptr::from_ref) else {
@@ -243,7 +243,7 @@ fn add_chain_stores(
             break;
         }
     }
-    if vm.active_program != running {
+    if vm.active.program != running {
         enter_program(vm, running);
     }
     added
@@ -287,7 +287,7 @@ pub(crate) fn super_construction(
     if !quench_runtime::staged::call_construct::concrete_admits_construct(
         unsafe { (*cx).script_calls },
         unsafe { (*cx).script_constructs },
-        vm.construct_target.is_some(),
+        vm.call.construct_target.is_some(),
     ) {
         return None;
     }

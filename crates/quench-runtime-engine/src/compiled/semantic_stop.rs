@@ -22,8 +22,8 @@ pub(crate) fn settle(vm: &mut Vm, dispatch: &mut JsStepDispatch, step: JsNativeS
         }
         Err(error) if error.is_execution_terminated() => (i64::from(TERMINATED_STATUS), 0),
         Err(error) => {
-            vm.lane_completion.raise(error);
-            vm.lane_raise_site = raise_site(vm.frames[dispatch.frame].function, pc as u32);
+            vm.lane.completion.raise(error);
+            vm.lane.raise_site = raise_site(vm.frames[dispatch.frame].function, pc as u32);
             dispatch.head.returned_pc = pc;
             (i64::from(LANE_BODY_THREW), 0)
         }

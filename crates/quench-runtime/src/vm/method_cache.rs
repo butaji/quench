@@ -26,16 +26,16 @@ impl Vm {
     pub(super) fn clear_method_caches(&mut self, _reason: usize) {
         #[cfg(feature = "profile-aggregate")]
         self.snapshot_method_caches(_reason);
-        self.method_caches.clear_all();
-        self.megamorphic_methods.clear();
-        self.method_cache_atoms.clear();
-        self.method_cache_sites.clear();
+        self.method.caches.clear_all();
+        self.method.megamorphic.clear();
+        self.method.cache_atoms.clear();
+        self.method.cache_sites.clear();
     }
 
     /// Whether any method cache may name `atom`; `false` proves that none does.
     #[inline(always)]
     pub fn method_caches_may_name(&self, atom: Atom) -> bool {
-        self.method_cache_atoms.contains(atom)
+        self.method.cache_atoms.contains(atom)
     }
 
     #[quench_macros::test_visible]
@@ -43,15 +43,15 @@ impl Vm {
         #[cfg(feature = "profile-aggregate")]
         self.snapshot_method_caches_for_atom(atom, 1);
         // Only the sites that recorded the atom can hold it: no scan of every site.
-        if let Some(sites) = self.method_cache_sites.remove(&atom) {
+        if let Some(sites) = self.method.cache_sites.remove(&atom) {
             for site in sites {
-                if let Some(entries) = self.method_caches.recorded_ways_mut(site as usize) {
+                if let Some(entries) = self.method.caches.recorded_ways_mut(site as usize) {
                     let len = entries.len();
                     retain_other_atom(entries, len, atom);
                 }
             }
         }
-        for set in &mut self.megamorphic_methods {
+        for set in &mut self.method.megamorphic {
             set.len = retain_other_atom(&mut set.entries, usize::from(set.len), atom) as u8;
         }
         self.retain_megamorphic_sets();
@@ -63,18 +63,19 @@ impl Vm {
     /// Sound because each site has at most one set and each set has one index, so the rewrite
     /// never moves another site's set.
     fn retain_megamorphic_sets(&mut self) {
-        let sets = std::mem::take(&mut self.megamorphic_methods);
+        let sets = std::mem::take(&mut self.method.megamorphic);
         for (index, set) in sets.into_iter().enumerate() {
-            if self.method_caches.megamorphic_index(set.site) != Some(index) {
+            if self.method.caches.megamorphic_index(set.site) != Some(index) {
                 continue;
             }
             if set.len == 0 {
-                self.method_caches.set_megamorphic_index(set.site, None);
+                self.method.caches.set_megamorphic_index(set.site, None);
                 continue;
             }
-            self.method_caches
-                .set_megamorphic_index(set.site, Some(self.megamorphic_methods.len()));
-            self.megamorphic_methods.push(set);
+            self.method
+                .caches
+                .set_megamorphic_index(set.site, Some(self.method.megamorphic.len()));
+            self.method.megamorphic.push(set);
         }
     }
 
@@ -82,11 +83,11 @@ impl Vm {
         #[cfg(feature = "profile-aggregate")]
         self.snapshot_shadowed_method_caches(object, atom);
         let heap = &self.heap;
-        for entries in self.method_caches.recorded_mut() {
+        for entries in self.method.caches.recorded_mut() {
             let len = entries.len();
             retain_unshadowed_entries(heap, entries, len, object, atom);
         }
-        for set in &mut self.megamorphic_methods {
+        for set in &mut self.method.megamorphic {
             set.len = retain_unshadowed_entries(
                 heap,
                 &mut set.entries,
@@ -117,8 +118,8 @@ impl Vm {
         let before = self.method_cache_entry_count();
         let heap = &self.heap;
         // Rebuilt with the entries, so dropped entries leave no stale sites behind.
-        self.method_cache_sites.clear();
-        for (site, entries) in self.method_caches.recorded_sites_mut() {
+        self.method.cache_sites.clear();
+        for (site, entries) in self.method.caches.recorded_sites_mut() {
             let len = entries.len();
             retain_entries(heap, entries, len);
             for (index, entry) in entries.iter().enumerate() {
@@ -127,14 +128,15 @@ impl Vm {
                         .iter()
                         .any(|other| other.atom == entry.atom)
                 {
-                    self.method_cache_sites
+                    self.method
+                        .cache_sites
                         .entry(entry.atom)
                         .or_default()
                         .push(site as u32);
                 }
             }
         }
-        for set in &mut self.megamorphic_methods {
+        for set in &mut self.method.megamorphic {
             set.len = retain_entries(heap, &mut set.entries, usize::from(set.len)) as u8;
         }
         self.retain_megamorphic_sets();
@@ -149,13 +151,14 @@ impl Vm {
     #[cold]
     #[quench_macros::test_visible]
     pub(super) fn record_method_cache(&mut self, site: usize, cache: MethodCache) {
-        self.method_cache_atoms.name(cache.atom);
-        if let Some(index) = self.method_caches.megamorphic_index(site) {
-            return self.megamorphic_methods[index].record(cache);
+        self.method.cache_atoms.name(cache.atom);
+        if let Some(index) = self.method.caches.megamorphic_index(site) {
+            return self.method.megamorphic[index].record(cache);
         }
-        let entries = self.method_caches.ways_mut(site);
+        let entries = self.method.caches.ways_mut(site);
         if !entries.iter().any(|entry| entry.atom == cache.atom) {
-            self.method_cache_sites
+            self.method
+                .cache_sites
                 .entry(cache.atom)
                 .or_default()
                 .push(site as u32);
@@ -172,9 +175,10 @@ impl Vm {
         };
         set.entries[..METHOD_CACHE_WAYS].copy_from_slice(entries);
         set.entries[METHOD_CACHE_WAYS] = cache;
-        self.method_caches
-            .set_megamorphic_index(site, Some(self.megamorphic_methods.len()));
-        self.megamorphic_methods.push(set);
+        self.method
+            .caches
+            .set_megamorphic_index(site, Some(self.method.megamorphic.len()));
+        self.method.megamorphic.push(set);
     }
 }
 
@@ -381,7 +385,7 @@ impl Vm {
     ) -> Option<(Value, CallTarget, usize)> {
         specialized.then_some(())?;
         let serves = |entry: &MethodCache| entry.serves(shape, atom, proto, this);
-        let inline = self.method_caches[cache_site]
+        let inline = self.method.caches[cache_site]
             .iter()
             .enumerate()
             .find(|(_, entry)| serves(entry))
@@ -389,9 +393,10 @@ impl Vm {
         // The megamorphic set is the tier after the inline ways, read at the index its site
         // recorded when the set was made, so no scan over the sets.
         let megamorphic = || {
-            self.method_caches
+            self.method
+                .caches
                 .megamorphic_index(cache_site)
-                .and_then(|index| self.megamorphic_methods.get(index))
+                .and_then(|index| self.method.megamorphic.get(index))
                 .and_then(|set| {
                     set.entries[..usize::from(set.len)]
                         .iter()

@@ -286,7 +286,7 @@ impl Vm {
         {
             let descriptor = self.object_get_own_property_descriptor(p, &[input, property_key])?;
             return Ok(!descriptor.is_undefined()
-                && self.descriptor_flag(descriptor, self.runtime_atoms.enumerable));
+                && self.descriptor_flag(descriptor, self.atom.runtime.enumerable));
         }
         let key = atom.map_or_else(|| PropertyKey::symbol(property_key), PropertyKey::string);
         Ok(self

@@ -192,7 +192,7 @@ script_handler! {
                 Some(Ok(value)) => Some(value),
                 Some(Err(error)) => {
                     note_allocation(vm);
-                    vm.lane_completion.raise(error);
+                    vm.lane.completion.raise(error);
                     resume!(cx, native_complete_in_lane(cx, ip, i, None))
                 }
                 None => None,
@@ -318,7 +318,7 @@ impl<const ROW: u8> quench_runtime::staged::call_native::InPlaceBody<Concrete>
         .then(|| vm.data_view_access_of(native, receiver, args))
         .flatten()
         {
-            if vm.execution_mode.compiles() {
+            if vm.execution.mode.compiles() {
                 vm.programs
                     .note_js_jit_dataview_float64(native == Native::DataViewSetFloat64);
             }

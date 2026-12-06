@@ -40,7 +40,10 @@ pub(super) unsafe fn type_of_in_lane(
 /// `cx` is the running lane's context.
 pub(super) unsafe fn typeof_string_in_lane(cx: *mut (), name: u64) -> Option<Value> {
     let vm = unsafe { vm(cx.cast::<LaneContext>()) };
-    vm.typeof_names.get(usize::try_from(name).ok()?).copied()
+    vm.atom
+        .typeof_names
+        .get(usize::try_from(name).ok()?)
+        .copied()
 }
 
 /// SetFunctionName of `function` to the program atom `name` through cache `site`, by the VM's own naming

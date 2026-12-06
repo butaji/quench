@@ -25,7 +25,7 @@ impl Vm {
             return Some(value);
         }
         // The general body, which tries the same in-place body first, skips it this once.
-        self.declined_fast = Some(native);
+        self.call.declined_fast = Some(native);
         self.pure_string_general(p, native, receiver, args)
     }
 

@@ -53,7 +53,7 @@ impl Vm {
         sent: Value,
     ) -> Option<JobWindow> {
         // `code` is the active program's (`run_lane_job`).
-        if !self.admits_in_lane(self.active_program, code)
+        if !self.admits_in_lane(self.active.program, code)
             || code.kind == quench_runtime::bytecode::ProgramKind::Wasm
         {
             return None;
@@ -96,7 +96,7 @@ impl Vm {
             id: window.entry.program,
             retained: None,
         };
-        let caller_registers = self.active_registers;
+        let caller_registers = self.active.registers;
         let entered = self.enter_lane_floor(code, window.entry.program);
         let start = job_start(
             code,
@@ -112,7 +112,7 @@ impl Vm {
         });
         let end = self.job_end(code, job, &context, ip, pending, executing);
         pending.clear();
-        self.active_registers = caller_registers;
+        self.active.registers = caller_registers;
         end
     }
 
@@ -128,11 +128,11 @@ impl Vm {
         pending: &mut Vec<PendingGeneralCall>,
         executing: ExecutingProgram,
     ) -> JobEnd {
-        if let Some(value) = self.lane_completion.take_native_returned() {
+        if let Some(value) = self.lane.completion.take_native_returned() {
             self.finish_job_window(job);
             return JobEnd::Returned(value);
         }
-        if let Some(value) = self.lane_completion.take_suspended() {
+        if let Some(value) = self.lane.completion.take_suspended() {
             if self.yielded_async_generator(job) {
                 return JobEnd::Yielded(value);
             }
@@ -140,7 +140,7 @@ impl Vm {
         }
         // A raise the lane settled left the job's root in place: no activation became a frame.
         if matches!(context.root, LaneRoot::Job(_))
-            && let Some(error) = self.lane_completion.take_raised()
+            && let Some(error) = self.lane.completion.take_raised()
         {
             return JobEnd::Threw(error);
         }
@@ -148,7 +148,7 @@ impl Vm {
         // SAFETY: handlers only return records of the active view, which is the innermost
         // frame's, the lane's activations having become frames.
         self.frames[frame].pc = unsafe { pc_in_view(context.base, ip) };
-        let raised = self.lane_completion.take_raised();
+        let raised = self.lane.completion.take_raised();
         JobEnd::Frames(self.run_frames_after_lane_exit(
             code,
             frame,

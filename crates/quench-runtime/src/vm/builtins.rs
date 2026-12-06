@@ -117,9 +117,9 @@ impl Vm {
         self.install_prototypes();
         #[cfg(feature = "profile-memory")]
         self.report_memory_if_enabled("runtime_prototypes");
-        self.natives.reset(self.realm.globals);
+        self.native.table.reset(self.realm.globals);
         // A shared native proved before is no longer in the table (`RealmNativeProofs`).
-        self.realm_native_proofs.forget();
+        self.proof.realm_native.forget();
         #[cfg(feature = "profile-memory")]
         self.report_memory_if_enabled("runtime_native_function_table");
         // Error intrinsics must exist before any guarded initialization step.
@@ -243,7 +243,7 @@ impl Vm {
         self.install_disposable_stacks(
             program,
             self.realm.globals,
-            self.object_proto,
+            self.proto.object,
             native_disposable_stack,
             native_async_disposable_stack,
         )?;
@@ -330,15 +330,15 @@ impl Vm {
     }
     /// The shared function of a `NATIVES` entry, built in the table's realm on first read.
     pub fn native_value(&mut self, kind: Native) -> Value {
-        if let Some(function) = self.natives.get(kind) {
+        if let Some(function) = self.native.table.get(kind) {
             return function;
         }
         debug_assert!(
             super::native_rows::row_name(kind).is_some() || NATIVES.contains(&kind),
             "{kind:?} has no shared function"
         );
-        let function = self.native_with_realm(kind, Value::NULL, self.natives.realm);
-        self.natives.insert(kind, function);
+        let function = self.native_with_realm(kind, Value::NULL, self.native.table.realm);
+        self.native.table.insert(kind, function);
         function
     }
 
@@ -347,7 +347,7 @@ impl Vm {
     /// function. The table enters only `native`'s own function under it (`native_value`).
     #[inline(always)]
     pub(super) fn is_shared_native_of(&self, value: Value, native: Native) -> bool {
-        self.natives.get(native) == Some(value)
+        self.native.table.get(native) == Some(value)
     }
 
     /// Whether `value` is the function every realm shares for its native: one native serves
@@ -356,7 +356,7 @@ impl Vm {
         matches!(
             self.heap.function(value),
             Some(FunctionRecord { kind: FunctionKind::Native(kind), .. })
-                if self.natives.get(*kind) == Some(value)
+                if self.native.table.get(*kind) == Some(value)
         )
     }
     pub(super) fn throw_type_error_for_current_realm(&mut self) -> Value {

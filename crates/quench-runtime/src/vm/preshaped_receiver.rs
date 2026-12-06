@@ -192,11 +192,12 @@ impl Vm {
         new_target: Value,
     ) {
         let index = PreshapedReceiver::index(constructor, start);
-        let entry = &self.preshaped_receivers[index];
+        let entry = &self.call.preshaped_receivers[index];
         if entry.constructor != constructor || entry.start != start {
-            self.preshaped_receivers[index] = self.derive_preshaped_receiver(constructor, start);
+            self.call.preshaped_receivers[index] =
+                self.derive_preshaped_receiver(constructor, start);
         }
-        let len = usize::from(self.preshaped_receivers[index].len);
+        let len = usize::from(self.call.preshaped_receivers[index].len);
         let reserved = self.reserve_learned_receiver(this, new_target, len);
         if len == 0 {
             return;
@@ -204,14 +205,14 @@ impl Vm {
         if !(reserved && self.append_preshaped_fields(this, index)) {
             // Storage sized for the whole layout at once: no inline-to-arena move or regrowth
             // as the fields arrive.
-            let entry = &self.preshaped_receivers[index];
+            let entry = &self.call.preshaped_receivers[index];
             self.heap
                 .initialize_object_properties(this, entry.shape, &entry.values[..len]);
         }
         // As each add would (`create_shape_data_property`), though a fresh receiver is no
         // prototype any cached method was found on.
         for slot in 0..len {
-            let atom = self.preshaped_receivers[index].atoms[slot];
+            let atom = self.call.preshaped_receivers[index].atoms[slot];
             if self.method_caches_may_name(atom) {
                 self.invalidate_method_caches_for_prototype_add(this, atom);
             }
@@ -248,7 +249,7 @@ impl Vm {
         let Some(record_id) = this.direct_object_index() else {
             return false;
         };
-        let entry = &self.preshaped_receivers[index];
+        let entry = &self.call.preshaped_receivers[index];
         let heap = &mut self.heap;
         (0..usize::from(entry.len)).all(|slot| {
             heap.record_property_append_reserved(
@@ -274,7 +275,7 @@ impl Vm {
         preshaped: usize,
     ) -> bool {
         let index = LearnedReceiver::index(new_target);
-        let mut entry = self.learned_receivers[index];
+        let mut entry = self.call.learned_receivers[index];
         if entry.new_target != new_target || entry.samples < LEARNED_SAMPLES {
             entry = self.sample_learned_receiver(index, this, new_target);
         }
@@ -301,7 +302,7 @@ impl Vm {
             return false;
         };
         let (layout, prototype, shape) = (data.layout_id(), data.proto(), data.shape());
-        if layout == self.learned_receivers[index].template
+        if layout == self.call.learned_receivers[index].template
             || data.inline_properties().is_none()
             || data.has_extras()
             || data.has_exotic_access()
@@ -312,7 +313,7 @@ impl Vm {
             return false;
         }
         let header = InlineObjectHeader::of_run(prototype, shape);
-        let entry = &mut self.learned_receivers[index];
+        let entry = &mut self.call.learned_receivers[index];
         entry.template = layout;
         entry.header = header;
         self.heap.reserve_receiver_run(this, layout, header, slots)
@@ -330,7 +331,7 @@ impl Vm {
         this: Value,
         new_target: Value,
     ) -> LearnedReceiver {
-        let mut entry = self.learned_receivers[index];
+        let mut entry = self.call.learned_receivers[index];
         if entry.new_target != new_target {
             entry = LearnedReceiver {
                 new_target,
@@ -347,7 +348,7 @@ impl Vm {
             };
             entry.samples += 1;
         }
-        self.learned_receivers[index] = entry;
+        self.call.learned_receivers[index] = entry;
         entry
     }
 
@@ -366,7 +367,7 @@ impl Vm {
     #[quench_macros::test_visible]
     #[cfg(any(test, feature = "test-support"))]
     pub(super) fn learned_receiver_slots(&self, new_target: Value) -> Option<u8> {
-        let entry = &self.learned_receivers[LearnedReceiver::index(new_target)];
+        let entry = &self.call.learned_receivers[LearnedReceiver::index(new_target)];
         (entry.new_target == new_target).then_some(entry.slots)
     }
 
@@ -374,14 +375,14 @@ impl Vm {
     /// or a restored snapshot), so a sampled receiver's record or a layout's string may now be
     /// free.
     pub(super) fn forget_learned_receivers(&mut self) {
-        self.learned_receivers.clear();
-        self.preshaped_receivers.clear();
+        self.call.learned_receivers.clear();
+        self.call.preshaped_receivers.clear();
     }
 
     /// Restarts every learned receiver's sampling for the next young cycle: the receivers
     /// `last` names may be gone. Counts and templates stay as hints until resampled.
     pub(super) fn forget_learned_receiver_samples(&mut self) {
-        if let Some(entries) = self.learned_receivers.filled_mut() {
+        if let Some(entries) = self.call.learned_receivers.filled_mut() {
             for entry in entries {
                 entry.last = Value::UNDEFINED;
                 entry.samples = 0;

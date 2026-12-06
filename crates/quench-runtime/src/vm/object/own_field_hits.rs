@@ -111,7 +111,7 @@ impl Vm {
         unsafe {
             crate::staged::concrete_site_store(
                 &self.heap,
-                (self.active_field_entries as u64, records as u64),
+                (self.active.field_entries as u64, records as u64),
                 object,
                 offset,
                 value,
@@ -268,16 +268,17 @@ impl Vm {
     #[inline(always)]
     pub fn field_cache_entry(&self, site: u16) -> FieldCache {
         debug_assert_eq!(
-            self.active_field_entries,
-            self.field_caches
+            self.active.field_entries,
+            self.field
+                .caches
                 .entries_from(self.active_cache_layout().field_base)
         );
-        debug_assert!(self.field_cache_index(site) < self.field_caches.len());
+        debug_assert!(self.field_cache_index(site) < self.field.caches.len());
         // SAFETY: `active_field_entries` is re-derived whenever the active program or the
         // table changes, and the active program's layout reserves every compiler-emitted site.
         unsafe {
             super::super::site_table::CacheSiteTable::<FieldCache>::load_from(
-                self.active_field_entries,
+                self.active.field_entries,
                 usize::from(site),
             )
         }

@@ -107,7 +107,7 @@ impl Vm {
         mapper: Option<Value>,
         this_arg: Value,
     ) -> Result<(), JsError> {
-        let length_atom = self.length_atom;
+        let length_atom = self.atom.length;
         let length_value = self.get_property(p, source, length_atom)?;
         let number = self.to_number(p, length_value)?;
         let length = crate::units::to_length(number);
@@ -355,7 +355,7 @@ impl Vm {
         if self.heap.array(target).is_some() {
             return Ok(());
         }
-        let length_atom = self.length_atom;
+        let length_atom = self.atom.length;
         let succeeded = self.set_property_with_receiver(
             p,
             target,

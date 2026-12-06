@@ -16,39 +16,39 @@ use crate::snapshot::{Reader, Snap, SnapshotError, SnapshotResult, Writer, read_
 macro_rules! builtin_prototypes {
     ($apply:ident) => {
         $apply!(
-            object_proto,
-            function_proto,
-            array_proto,
-            string_proto,
-            number_proto,
-            array_buffer_proto,
-            shared_array_buffer_proto,
-            array_iterator_proto,
-            typed_array_proto,
-            data_view_proto,
-            map_proto,
-            set_proto,
-            shadow_realm_proto,
-            map_iterator_proto,
-            set_iterator_proto,
-            weak_map_proto,
-            weak_set_proto,
-            weak_ref_proto,
-            finalization_registry_proto,
-            iterator_proto,
-            string_iterator_proto,
-            regexp_string_iterator_proto,
-            generator_proto,
-            iterator_helper_proto,
-            wrap_for_valid_iterator_proto,
-            async_iterator_proto,
-            async_generator_proto,
-            async_from_sync_iterator_proto,
-            regexp_proto,
-            temporal_plain_date_proto,
-            temporal_plain_time_proto,
-            temporal_plain_month_day_proto,
-            temporal_plain_year_month_proto
+            object,
+            function,
+            array,
+            string,
+            number,
+            array_buffer,
+            shared_array_buffer,
+            array_iterator,
+            typed_array,
+            data_view,
+            map,
+            set,
+            shadow_realm,
+            map_iterator,
+            set_iterator,
+            weak_map,
+            weak_set,
+            weak_ref,
+            finalization_registry,
+            iterator,
+            string_iterator,
+            regexp_string_iterator,
+            generator,
+            iterator_helper,
+            wrap_for_valid_iterator,
+            async_iterator,
+            async_generator,
+            async_from_sync_iterator,
+            regexp,
+            temporal_plain_date,
+            temporal_plain_time,
+            temporal_plain_month_day,
+            temporal_plain_year_month
         )
     };
 }
@@ -85,7 +85,10 @@ impl Vm {
     ) -> SnapshotResult<()> {
         #[cfg(feature = "profile-memory")]
         self.report_memory_if_enabled("snapshot_restore_begin");
-        let mut reader = Reader::new((*bytes).as_ref(), Some(self.host_statics.kept_bytes_read))?;
+        let mut reader = Reader::new(
+            (*bytes).as_ref(),
+            Some(self.execution.host_statics.kept_bytes_read),
+        )?;
         self.read_header(&mut reader, native)?;
         quench_alloc::align_dump_phase();
         self.read_atoms(&mut reader, native.map(|program| &program.atoms))?;
@@ -123,7 +126,7 @@ impl Vm {
         #[cfg(feature = "profile-memory")]
         self.report_memory_if_enabled("snapshot_realm");
         quench_alloc::align_dump_phase();
-        self.programs = ProgramStore::read_snapshot(reader, bytes, &self.atom_sequence)?;
+        self.programs = ProgramStore::read_snapshot(reader, bytes, &self.atom.sequence)?;
         #[cfg(feature = "profile-memory")]
         self.report_memory_if_enabled("snapshot_programs");
         Ok(())
@@ -144,7 +147,7 @@ impl Vm {
         native: Option<&ResidualProgram>,
     ) -> SnapshotResult<()> {
         self.specialized = reader.bool()?;
-        self.main_realm = reader.value()?;
+        self.proto.main_realm = reader.value()?;
         if native.is_some_and(|program| program.specialized != self.specialized) {
             return Err(SnapshotError(
                 "native script specialization does not match runtime".into(),
@@ -157,7 +160,7 @@ impl Vm {
     /// state, as `write_realm` wrote them.
     fn read_realm(&mut self, reader: &mut Reader<'_>) -> SnapshotResult<()> {
         self.realm.globals = reader.value()?;
-        self.realm_native_proofs.forget();
+        self.proof.realm_native.forget();
         self.realm.global_lexical_declarations = Snap::unsnap(reader)?;
         self.realm.global_lexical_bindings = Snap::unsnap(reader)?;
         self.realm.immutable_global_lexical_bindings = Snap::unsnap(reader)?;
@@ -169,20 +172,20 @@ impl Vm {
         self.note_global_lexical_names();
         self.realm.promise = promise::PromiseRuntime::read_snapshot(reader)?;
         macro_rules! read_prototypes {
-            ($($field:ident),*) => { $( self.$field = reader.value()?; )* };
+            ($($field:ident),*) => { $( self.proto.$field = reader.value()?; )* };
         }
         builtin_prototypes!(read_prototypes);
-        for proto in &mut self.typed_array_protos {
+        for proto in &mut self.proto.typed_arrays {
             *proto = reader.value()?;
         }
         // The promise fields follow the restored active realm from its intrinsics.
         let intrinsics = &self.realm.intrinsics;
-        self.promise_proto = intrinsics
+        self.proto.promise = intrinsics
             .builtin_prototypes
             .get(&(self.realm.globals, Native::Promise))
             .copied()
             .unwrap_or(Value::NULL);
-        self.promise_constructor = intrinsics
+        self.proto.promise_constructor = intrinsics
             .promise_constructors
             .get(&self.realm.globals)
             .copied()
@@ -193,12 +196,12 @@ impl Vm {
     /// Reads the native table, the kept atom strings, the startup intrinsics and the scope flag,
     /// then refreshes the call refusal they decide.
     fn read_runtime_tables(&mut self, reader: &mut Reader<'_>) -> SnapshotResult<()> {
-        self.natives = Snap::unsnap(reader)?;
+        self.native.table = Snap::unsnap(reader)?;
         Vec::<(Atom, Value)>::unsnap(reader)?
             .into_iter()
             .for_each(|(atom, string)| self.heap.register_string_atom(string, atom, true));
         self.startup_intrinsics = startup_intrinsics::StartupIntrinsics::read_snapshot(reader)?;
-        self.with_scope_entered = reader.bool()?;
+        self.scope.with_entered = reader.bool()?;
         self.refresh_call_refusal();
         Ok(())
     }
@@ -206,13 +209,13 @@ impl Vm {
     /// Reads the symbol registries, the fixed atoms and the descriptors that
     /// `write_shapes_and_symbols` wrote.
     fn read_symbols_and_descriptors(&mut self, reader: &mut Reader<'_>) -> SnapshotResult<()> {
-        self.symbol_registry = Snap::unsnap(reader)?;
+        self.atom.symbol_registry = Snap::unsnap(reader)?;
         self.well_known_symbols = Snap::unsnap(reader)?;
-        self.length_atom = reader.u32()?;
-        self.prototype_atom = reader.u32()?;
-        self.to_fixed_atom = reader.u32()?;
-        self.to_precision_atom = reader.u32()?;
-        self.runtime_atoms = Snap::unsnap(reader)?;
+        self.atom.length = reader.u32()?;
+        self.atom.prototype = reader.u32()?;
+        self.atom.to_fixed = reader.u32()?;
+        self.atom.to_precision = reader.u32()?;
+        self.atom.runtime = Snap::unsnap(reader)?;
         self.descriptors = Snap::unsnap(reader)?;
         Ok(())
     }
@@ -224,10 +227,10 @@ impl Vm {
         reader: &mut Reader<'_>,
         read_host: impl FnOnce(&mut dyn Host, &mut crate::SnapshotReader<'_, '_>) -> Result<(), String>,
     ) -> SnapshotResult<()> {
-        self.private_homes = Snap::unsnap(reader)?;
-        self.private_classes = Snap::unsnap(reader)?;
+        self.private.homes = Snap::unsnap(reader)?;
+        self.private.classes = Snap::unsnap(reader)?;
         let [module, instance, memory, table, global, tag, js_tag] = <[Value; 7]>::unsnap(reader)?;
-        self.wasm_js = wasm_js::WasmJsIntrinsics {
+        self.module.wasm_js = wasm_js::WasmJsIntrinsics {
             module,
             instance,
             memory,
@@ -264,7 +267,7 @@ impl Vm {
                     })
                 })
                 .collect::<SnapshotResult<Vec<_>>>()?;
-            self.function_values.record(key, handles);
+            self.call.function_values.record(key, handles);
         }
         Ok(())
     }
@@ -279,7 +282,7 @@ impl Vm {
             let handle = self.heap.weak_handle(function).ok_or_else(|| {
                 SnapshotError("snapshot module function names a dead value".into())
             })?;
-            self.module_functions.set(program, id, handle);
+            self.module.functions.set(program, id, handle);
         }
         Ok(())
     }
@@ -299,19 +302,19 @@ impl Vm {
         native: Option<&AtomTable>,
     ) -> SnapshotResult<()> {
         let base = reader.len()?;
-        self.atom_text = read_base_atoms(reader, base, native)?;
+        self.atom.text = read_base_atoms(reader, base, native)?;
         let appended = reader.len()?;
-        self.atom_sequence = Rc::new(crate::bytecode::AtomSequence::new(self.atom_text.clone()));
+        self.atom.sequence = Rc::new(crate::bytecode::AtomSequence::new(self.atom.text.clone()));
         // Sized for every atom at once: growing would hash every name again.
         self.atoms = hashbrown::HashTable::with_capacity(base + appended);
-        self.array_index_atoms.clear();
-        self.name_atom_memo.clear();
-        self.private_site_homes.clear();
-        self.atom_classes.clear();
-        self.intrinsic_natives.clear();
-        self.atom_classes.reserve(base + appended);
-        self.atom_classes.resize_with(base, Default::default);
-        let atom_text = self.atom_text.clone();
+        self.atom.array_index.clear();
+        self.atom.name_memo.clear();
+        self.private.site_homes.clear();
+        self.atom.classes.clear();
+        self.native.intrinsics.clear();
+        self.atom.classes.reserve(base + appended);
+        self.atom.classes.resize_with(base, Default::default);
+        let atom_text = self.atom.text.clone();
         for (id, name) in atom_text.iter().enumerate() {
             self.index_atom(Self::atom_hash_str(name), id as Atom, name);
         }
@@ -343,9 +346,9 @@ impl Vm {
             return Err(SnapshotError("snapshot shape table has no root".into()));
         }
         self.shapes = shapes;
-        self.shape_constructors = Snap::unsnap(reader)?;
-        self.shape_accessors = Snap::unsnap(reader)?;
-        self.transitions = shape_transitions::ShapeTransitionIndex::from_slots(
+        self.shape.constructors = Snap::unsnap(reader)?;
+        self.shape.accessors = Snap::unsnap(reader)?;
+        self.shape.transitions = shape_transitions::ShapeTransitionIndex::from_slots(
             self.shapes.len(),
             reader.u64_iter()?,
         )
@@ -386,7 +389,7 @@ impl Vm {
                     .map_err(|error| SnapshotError(format!("snapshot entry: {error}")))?
             }
         };
-        main.atoms = AtomTable::shared(self.atom_sequence.clone(), self.atom_sequence.len());
+        main.atoms = AtomTable::shared(self.atom.sequence.clone(), self.atom.sequence.len());
         if entry.validated.holds() {
             main.validated.establish();
         }
@@ -395,28 +398,28 @@ impl Vm {
 
     /// Every program's cache layout, in id order, with empty caches.
     fn rebuild_program_cache_layouts(&mut self) {
-        self.program_cache_layouts.clear();
-        self.free_cache_layouts.clear();
-        self.field_caches.clear();
-        self.megamorphic_field_indices.clear();
-        self.field_add_indices.clear();
-        self.inherited_field_indices.clear();
-        self.accessor_field_indices.clear();
-        self.accessor_fields.clear();
-        self.method_caches.clear();
-        self.object_shapes.clear();
-        self.field_cache_writes = Some(Vec::new());
+        self.program.cache_layouts.clear();
+        self.program.free_cache_layouts.clear();
+        self.field.caches.clear();
+        self.field.megamorphic_indices.clear();
+        self.field.add_indices.clear();
+        self.field.inherited_indices.clear();
+        self.field.accessor_indices.clear();
+        self.field.accessors.clear();
+        self.method.caches.clear();
+        self.shape.object.clear();
+        self.field.cache_writes = Some(Vec::new());
         for index in 0..self.programs.len() {
             let id = ProgramId::from_raw(index as u32);
             // A restored program's layout comes from its recorded site counts: decoding it
             // waits for its first use, which primes its loops.
             match self.programs.cache_site_counts(id) {
                 Some(sites) => self.append_cache_layout(id, sites),
-                None => self.program_cache_layouts.push(ProgramCacheLayout {
+                None => self.program.cache_layouts.push(ProgramCacheLayout {
                     sites: Default::default(),
-                    field_base: self.field_caches.len(),
-                    method_base: self.method_caches.len(),
-                    object_base: self.object_shapes.len(),
+                    field_base: self.field.caches.len(),
+                    method_base: self.method.caches.len(),
+                    object_base: self.shape.object.len(),
                     shared_uncached_field: None,
                 }),
             }

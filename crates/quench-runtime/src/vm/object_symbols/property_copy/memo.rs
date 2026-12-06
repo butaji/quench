@@ -20,7 +20,8 @@ impl Vm {
         let Some(shape) = self.object_data(target).map(Object::shape) else {
             return;
         };
-        self.plain_copy_shapes
+        self.shape
+            .plain_copy
             .record(shapes.target_shape, shapes.source_shape, shape);
         // The target is no prototype, so its adds changed no layout of the chain the copy
         // walked, which holds under the cell made now (each link marked a prototype first).
@@ -29,7 +30,7 @@ impl Vm {
         {
             let words = self.plain_copy_words_epoch(shapes.source_shape, shape, slots);
             let entry = super::super::super::shape_memo::PlainAssignShape { shape, cell, words };
-            self.plain_assign_shapes.record(
+            self.shape.plain_assign.record(
                 shapes.target_shape,
                 (shapes.source_shape, shapes.target_proto),
                 entry,
@@ -54,7 +55,8 @@ impl Vm {
         {
             let words = self.plain_copy_words_epoch(shape, shape, &slots);
             let entry = super::super::super::shape_memo::PlainAssignShape { shape, cell, words };
-            self.plain_assign_shapes
+            self.shape
+                .plain_assign
                 .record(target_shape, (shape, target_proto), entry);
         }
     }

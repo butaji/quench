@@ -292,9 +292,9 @@ impl Vm {
         site: u16,
     ) -> Option<Value> {
         debug_assert!(self.specialized_operations_enabled(p));
-        debug_assert!(self.field_cache_index(site) < self.field_caches.len());
+        debug_assert!(self.field_cache_index(site) < self.field.caches.len());
         let (entries, records) = (
-            self.active_field_entries as u64,
+            self.active.field_entries as u64,
             self.heap.object_record_base()? as u64,
         );
         let offset = usize::from(site) as u64 * super::NATIVE_FIELD_CACHE_LAYOUT.entry_size as u64;
@@ -327,7 +327,7 @@ impl Vm {
     ) -> Option<Value> {
         debug_assert!(self.specialized_operations_enabled(p));
         let (entries, records) = (
-            self.active_field_entries as u64,
+            self.active.field_entries as u64,
             self.heap.object_record_base()? as u64,
         );
         let offset =
@@ -367,7 +367,7 @@ impl Vm {
         reps + "\n"
             + &format!(
                 "QUENCH_FIELD_SITES {{\"polymorphic\":{},\"shapes_2\":{},\"shapes_3_4\":{},\"shapes_5_16\":{},\"shapes_17_plus\":{},\"overflowed\":{overflowed},\"own_only\":{own},\"own_one_slot\":{one_slot},\"with_holders\":{holders}}}",
-                self.megamorphic_fields.len(),
+                self.field.megamorphic.len(),
                 shapes_2,
                 shapes_3_4,
                 shapes_5_16,
@@ -381,10 +381,11 @@ impl Vm {
         use crate::typed_ir::SlotType;
         let classes = self.joined_slot_classes();
         let mut reps = [0_usize; SlotType::ALL.len()];
-        let own_entries = (0..self.field_caches.len())
-            .map(|index| self.field_caches.get(index))
+        let own_entries = (0..self.field.caches.len())
+            .map(|index| self.field.caches.get(index))
             .chain(
-                self.megamorphic_fields
+                self.field
+                    .megamorphic
                     .iter()
                     .flat_map(|set| set.recorded().copied().collect::<Vec<_>>()),
             )

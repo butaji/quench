@@ -139,7 +139,7 @@ impl CaptureWalk {
 
     /// Records the native frames above `depth` that the walk has not passed yet.
     fn push_native_frames_above(&mut self, vm: &Vm, depth: usize) {
-        let frames = &vm.native_stack_frames;
+        let frames = &vm.native.stack_frames;
         while self.records.len() < self.limit
             && self.native_taken < frames.len()
             && frames[frames.len() - 1 - self.native_taken].0 > depth
@@ -155,7 +155,7 @@ impl CaptureWalk {
     /// Records the native frames the walk has not passed once every depth is walked, up to the
     /// limit.
     fn push_remaining_native_frames(&mut self, vm: &Vm) {
-        let remaining = &vm.native_stack_frames[..vm.native_stack_frames.len() - self.native_taken];
+        let remaining = &vm.native.stack_frames[..vm.native.stack_frames.len() - self.native_taken];
         for (_, name) in remaining
             .iter()
             .rev()

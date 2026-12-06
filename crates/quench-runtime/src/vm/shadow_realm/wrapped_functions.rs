@@ -99,7 +99,7 @@ impl Vm {
             }
         };
         let wrapper = self.shadow_wrapper_object(p, target, target_root, caller, target_realm)?;
-        let length_atom = self.length_atom;
+        let length_atom = self.atom.length;
         self.set_function_metadata_value(wrapper, name_atom, name)?;
         self.set_function_metadata_value(wrapper, length_atom, length)?;
         self.heap.release_root(target_root);
@@ -131,7 +131,7 @@ impl Vm {
         if length_descriptor.is_undefined() {
             return Ok(Value::number(0.0));
         }
-        let length_atom = self.length_atom;
+        let length_atom = self.atom.length;
         let target_length = self.get_property(p, target, length_atom)?;
         Ok(match target_length.as_number() {
             Some(length) if length == f64::INFINITY => target_length,

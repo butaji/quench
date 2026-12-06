@@ -274,7 +274,8 @@ impl Vm {
         };
         if shapes.memoizes
             && let Some(shape) = self
-                .plain_copy_shapes
+                .shape
+                .plain_copy
                 .get(shapes.target_shape, shapes.source_shape)
         {
             self.initialize_recorded_copy(target, shape, &copies);
@@ -307,10 +308,12 @@ impl Vm {
     ) -> Option<u32> {
         match kind {
             PropertyCopyKind::CreateDataProperty => self
-                .plain_copy_shapes
+                .shape
+                .plain_copy
                 .get(shapes.target_shape, shapes.source_shape),
             PropertyCopyKind::Set => self
-                .plain_assign_shapes
+                .shape
+                .plain_assign
                 .get(
                     shapes.target_shape,
                     (shapes.source_shape, shapes.target_proto),

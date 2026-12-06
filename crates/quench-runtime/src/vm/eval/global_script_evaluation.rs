@@ -120,7 +120,7 @@ impl Vm {
             .programs
             .get(program_id)
             .ok_or_else(|| JsError::validation("global Script program is unavailable".into()))?;
-        let eval_script_context = std::mem::replace(&mut self.eval_script_context, true);
+        let eval_script_context = std::mem::replace(&mut self.eval.script_context, true);
         let active_program = self.replace_active_program(program_id);
         let result = (|| {
             self.instantiate_global_declarations(&residual)?;
@@ -128,7 +128,7 @@ impl Vm {
             self.call_root(&residual, root, self.realm.globals)
         })();
         self.set_active_program(active_program);
-        self.eval_script_context = eval_script_context;
+        self.eval.script_context = eval_script_context;
         result
     }
 

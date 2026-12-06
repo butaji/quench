@@ -50,7 +50,7 @@ impl Vm {
         frame: usize,
         parent: Value,
     ) -> Option<SuperConstruction> {
-        let new_target_atom = self.runtime_atoms.new_target;
+        let new_target_atom = self.atom.runtime.new_target;
         let new_target = self
             .dynamic_binding(self.frame_caller(frame), new_target_atom)
             .filter(|value| !value.is_undefined() && self.is_constructable(*value))?;
@@ -101,9 +101,9 @@ impl Vm {
         if frame + 1 != self.frames.len()
             || caller.function == super::super::ROOT_FUNCTION_ID
             || p.kind == crate::bytecode::ProgramKind::Wasm
-            || self.construct_target.is_some()
-            || self.direct_eval
-            || self.parameter_eval
+            || self.call.construct_target.is_some()
+            || self.eval.direct
+            || self.eval.parameter
             || p.function_get(caller.function as usize)?.dispatch != DispatchClass::General
         {
             return None;

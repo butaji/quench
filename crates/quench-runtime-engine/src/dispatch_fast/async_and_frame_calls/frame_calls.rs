@@ -186,7 +186,7 @@ fn pushed_frame_in_lane(
             enter_pushed_frame_in_lane(call.cx, vm, frame)
         }
         Some(Err(error)) => {
-            vm.lane_completion.raise(error);
+            vm.lane.completion.raise(error);
             Resumed::Exit(exit(call.ip))
         }
         _ => Resumed::Exit(exit(call.ip)),

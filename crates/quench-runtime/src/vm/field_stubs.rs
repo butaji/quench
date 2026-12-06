@@ -110,7 +110,7 @@ impl Vm {
         if let PolymorphicHit::Own(entry) | PolymorphicHit::Holder(entry) = hit
             && !self.is_private_name(atom)
         {
-            self.field_stubs.insert(atom, entry);
+            self.field.stubs.insert(atom, entry);
         }
         Some((value, hit))
     }
@@ -136,7 +136,7 @@ impl Vm {
     #[inline(always)]
     fn field_stub_hit(&mut self, object: Value, atom: Atom) -> Option<(Value, PolymorphicHit)> {
         let receiver = self.heap.record_object_value(object)?;
-        let entry = self.field_stubs.get(receiver.exact_shape(), atom)?;
+        let entry = self.field.stubs.get(receiver.exact_shape(), atom)?;
         if entry.holder == NO_FIELD_HOLDER {
             // SAFETY: the entry is a copy of a site's own entry for this exact shape (`insert`),
             // which matches only outside dictionary storage and names a data slot the shape

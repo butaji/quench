@@ -152,7 +152,7 @@ fn nested_memo_of(vm: &Vm, code: &ResidualProgram, site: u32) -> MemoLeaf {
     let (base, field) = (site.base.0, vm.field_cache_entry(site.first.1));
     match site.second {
         None => MemoLeaf::Field { base, field },
-        Some((atom, _)) if atom == vm.length_atom => MemoLeaf::Length { base, field },
+        Some((atom, _)) if atom == vm.atom.length => MemoLeaf::Length { base, field },
         Some((_, second)) => MemoLeaf::Nested {
             base,
             field,
@@ -187,7 +187,7 @@ fn length_hit(
     this_record: Option<&quench_runtime::tier_surface::Object>,
 ) -> Option<Value> {
     let array = memo_first_step(vm, field, base, arguments, this, this_record)?;
-    vm.array_length_field(array, vm.length_atom)
+    vm.array_length_field(array, vm.atom.length)
 }
 
 /// The nested hit of a memo: its field's object's own field `second`.

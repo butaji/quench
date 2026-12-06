@@ -79,8 +79,8 @@ impl Vm {
         }
         // This realm's `Array` has a non-writable, non-configurable `prototype` that is the realm's
         // Array.prototype, so the realm's intrinsic prototype is read with no lookup on the callee.
-        if self.realm_array_constructor(callee) && self.object_data(self.array_proto).is_some() {
-            return self.array_with_prototype(self.array_proto, args);
+        if self.realm_array_constructor(callee) && self.object_data(self.proto.array).is_some() {
+            return self.array_with_prototype(self.proto.array, args);
         }
         self.array_construction_by(callee, args)
     }

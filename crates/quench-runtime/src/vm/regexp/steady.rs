@@ -34,7 +34,7 @@ impl Vm {
         if let Some(outcome) = self.steady_ascii_direct(receiver, subject, exec, result_used) {
             return Some(outcome);
         }
-        if self.method_caches_may_name(self.runtime_atoms.last_index) {
+        if self.method_caches_may_name(self.atom.runtime.last_index) {
             return None;
         }
         // Proved once, the fuse answers `regexp_exec_is_builtin` with no read of the slot.
@@ -298,7 +298,8 @@ impl Vm {
         };
         let shape = object.shape();
         let slot = match self
-            .regexp_last_index_layouts
+            .regexp
+            .last_index_layouts
             .iter()
             .find(|(cached, _)| *cached == shape)
         {

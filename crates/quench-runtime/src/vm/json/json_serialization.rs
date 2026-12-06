@@ -15,7 +15,7 @@ impl Vm {
         p: &ResidualProgram,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        if self.declined_fast.take() != Some(Native::JsonStringify)
+        if self.call.declined_fast.take() != Some(Native::JsonStringify)
             && let Some(text) = self.json_stringify_steady(args)
         {
             return Ok(text);
@@ -233,7 +233,7 @@ impl Vm {
             // string, so stringifying a long array does not grow the atom table.
             JsonKey::Index(index) => match u32::try_from(index)
                 .ok()
-                .and_then(|small| self.array_index_atoms.get(small))
+                .and_then(|small| self.atom.array_index.get(small))
             {
                 Some(atom) => self.atom_string(atom),
                 None => {

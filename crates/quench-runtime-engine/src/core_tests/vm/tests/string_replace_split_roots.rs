@@ -43,7 +43,7 @@ fn assert_call_kept_roots(
     calls: usize,
 ) {
     assert_eq!(vm.heap.root_count_for_test(), roots);
-    assert_eq!(vm.active_call_roots.len(), calls);
+    assert_eq!(vm.active.call_roots.len(), calls);
     for (handle, value) in handles.iter().zip(values) {
         assert_eq!(vm.heap.weak_value(*handle), Some(*value));
     }
@@ -127,7 +127,7 @@ fn replace_protocol_case(compile: Compile, all: bool, phase: &str, abrupt: bool)
     let values = factory_results(&mut vm, &program, &["receiver", "search", "replacement"]);
     let handles = weak_handles_of(&vm, &values);
     let roots = vm.heap.root_count_for_test();
-    let calls = vm.active_call_roots.len();
+    let calls = vm.active.call_roots.len();
     let outcome = vm.string_replace_native(&program, values[0], &values[1..], all);
     assert_eq!(outcome.is_ok(), !abrupt, "{all}/{phase}/{abrupt}");
     assert_call_kept_roots(&vm, &handles, &values, roots, calls);
@@ -184,7 +184,7 @@ fn replace_fallback_case(compile: Compile, all: bool, kind: &str, phase: &str, a
     let values = factory_results(&mut vm, &program, &["receiver", "search", "replacement"]);
     let handles = weak_handles_of(&vm, &values);
     let roots = vm.heap.root_count_for_test();
-    let calls = vm.active_call_roots.len();
+    let calls = vm.active.call_roots.len();
     let outcome = vm.string_replace_native(&program, values[0], &values[1..], all);
     assert_eq!(outcome.is_ok(), !abrupt, "{all}/{kind}/{phase}/{abrupt}");
     assert_call_kept_roots(&vm, &handles, &values, roots, calls);
@@ -233,7 +233,7 @@ fn split_case(compile: Compile, custom: bool, phase: &str, abrupt: bool) {
     let values = factory_results(&mut vm, &program, &["receiver", "separator", "limit"]);
     let handles = weak_handles_of(&vm, &values);
     let roots = vm.heap.root_count_for_test();
-    let calls = vm.active_call_roots.len();
+    let calls = vm.active.call_roots.len();
     let outcome = vm.string_split_native(&program, values[0], &values[1..]);
     assert_eq!(outcome.is_ok(), !abrupt, "{custom}/{phase}/{abrupt}");
     assert_call_kept_roots(&vm, &handles, &values, roots, calls);

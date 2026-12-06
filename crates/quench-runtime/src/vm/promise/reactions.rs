@@ -76,7 +76,7 @@ impl Vm {
         if let Some(then) = self.memoized_resolution_then(value) {
             return Some(then);
         }
-        let then_atom = self.runtime_atoms.then;
+        let then_atom = self.atom.runtime.then;
         let then = self.plain_named_load(value, then_atom)?;
         self.remember_resolution_then(value, then);
         Some(then)
@@ -86,7 +86,7 @@ impl Vm {
     /// holds for it: one layout compare, its watch's flag and a cell's instead of the read.
     #[inline(always)]
     fn memoized_resolution_then(&self, value: Value) -> Option<Value> {
-        let memo = self.promise_then_memo.borrow();
+        let memo = self.shape.promise_then_memo.borrow();
         let memo = memo.as_ref()?;
         let object = &self.heap.promise(value)?.object;
         (object.layout_id() == memo.layout
@@ -103,7 +103,7 @@ impl Vm {
     #[cold]
     #[inline(never)]
     fn remember_resolution_then(&mut self, value: Value, then: Value) {
-        let key = PropertyKey::string(self.runtime_atoms.then);
+        let key = PropertyKey::string(self.atom.runtime.then);
         let Some(record) = self.heap.promise(value) else {
             return;
         };
@@ -121,7 +121,7 @@ impl Vm {
         }
         self.heap.mark_prototype(prototype);
         if let Some(memo) = self.inherited_then_memo(prototype, key, layout, then) {
-            self.promise_then_memo.replace(Some(memo));
+            self.shape.promise_then_memo.replace(Some(memo));
         }
     }
 
@@ -230,7 +230,7 @@ impl Vm {
         let original = args.first().copied().unwrap_or(Value::UNDEFINED);
         let cleanup = self.call_value(p, callback.handler, Value::UNDEFINED, &[])?;
         let promise = self.promise_resolve_for_constructor(p, callback.constructor, cleanup)?;
-        let then_atom = self.runtime_atoms.then;
+        let then_atom = self.atom.runtime.then;
         let then = self.get_property(p, promise, then_atom)?;
         if !self.is_function(then) {
             return Err(self.type_error(p, "Promise cleanup then is not callable".into()));
@@ -273,7 +273,7 @@ impl Vm {
                 self.type_error(p, "Promise.prototype.catch called on nullish value".into())
             );
         }
-        let then_atom = self.runtime_atoms.then;
+        let then_atom = self.atom.runtime.then;
         let then = self.get_property(p, receiver, then_atom)?;
         if !self.is_function(then) {
             return Err(self.type_error(p, "Promise.prototype.catch then is not callable".into()));
@@ -418,7 +418,7 @@ impl Vm {
 
     /// The `then` a `finally` call reads from its receiver, which must be callable.
     fn finally_then(&mut self, p: &ResidualProgram, receiver: RootId) -> Result<Value, JsError> {
-        let then_atom = self.runtime_atoms.then;
+        let then_atom = self.atom.runtime.then;
         let source = self.heap.root_value(receiver).unwrap();
         let then = self.get_property(p, source, then_atom)?;
         if !self.is_function(then) {

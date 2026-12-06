@@ -127,7 +127,8 @@ unsafe fn keeping_activation_arguments_object(
 /// holds (`Vm::construct_target`): a lane activation would not bind it.
 #[inline(always)]
 pub(super) fn constructing_in_lane(vm: &Vm, callee: Value) -> bool {
-    vm.construct_target
+    vm.call
+        .construct_target
         .is_some_and(|target| target.callee == callee)
 }
 
@@ -165,7 +166,7 @@ pub(super) fn script_target_in_in_lane(
     if vm.lane_stack.refuses_any() || vm.cross_call_entry(callee).is_some() {
         return None;
     }
-    let active = vm.active_program;
+    let active = vm.active.program;
     *resolved = vm
         .resolve_script_call_target(unsafe { &*(*cx).code }, callee)
         .filter(|target| target.program() == active && admits_activation_in_lane(target));

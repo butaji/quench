@@ -242,7 +242,7 @@ impl Vm {
             // the frame's word follows a moved field table from then on (`Vm::rebind_lane_field_entries`).
             if (*frame).bind_run(
                 bound,
-                &self.execution_interrupt,
+                &self.execution.interrupt,
                 || self.program_field_entries(run.program).unwrap_or(0),
                 || self.stack_storage_in_lane(),
             ) {
@@ -299,7 +299,7 @@ impl Vm {
     ) -> BodyReturn {
         // SAFETY: this entry owns the TLS binding until it returns. Reentrant entries
         // checkpoint it in `run_nested_lane_method`; the run bound the rest of it.
-        context.bind_poll_page(native_poll_page(&self.execution_interrupt));
+        context.bind_poll_page(native_poll_page(&self.execution.interrupt));
         // SAFETY: as the caller promises.
         unsafe { entry_protocol::enter(context, descriptor) }
     }

@@ -11,13 +11,13 @@ impl Vm {
         program: &ResidualProgram,
     ) -> Result<(), JsError> {
         let constructor = self.native_value(Native::ShadowRealm);
-        self.shadow_realm_proto = self.install_shadow_realm_for_realm(
+        self.proto.shadow_realm = self.install_shadow_realm_for_realm(
             program,
             self.realm.globals,
             constructor,
-            self.object_proto,
+            self.proto.object,
         )?;
-        self.install_shadow_realm_tag(self.shadow_realm_proto)?;
+        self.install_shadow_realm_tag(self.proto.shadow_realm)?;
         self.global(program, "ShadowRealm", constructor)
     }
 
@@ -77,7 +77,7 @@ impl Vm {
                 setter: None,
             },
         );
-        let constructor_atom = self.runtime_atoms.constructor;
+        let constructor_atom = self.atom.runtime.constructor;
         self.set_property_attributes(
             prototype,
             PropertyKey::string(constructor_atom),
@@ -118,7 +118,7 @@ impl Vm {
         function: Value,
         length: f64,
     ) -> Result<(), JsError> {
-        let atom = self.length_atom;
+        let atom = self.atom.length;
         if self
             .own_property(function, atom)
             .and_then(|value| value.as_number())

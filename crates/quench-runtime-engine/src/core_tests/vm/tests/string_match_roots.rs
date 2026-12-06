@@ -26,14 +26,14 @@ impl CallInputs {
             values,
             handles: values.map(|value| vm.heap.weak_handle(value).unwrap()),
             roots: vm.heap.root_count_for_test(),
-            calls: vm.active_call_roots.len(),
+            calls: vm.active.call_roots.len(),
         }
     }
 
     /// A native call leaves the roots and the weak handles of its inputs as it found them.
     fn assert_kept(&self, vm: &Vm) {
         assert_eq!(vm.heap.root_count_for_test(), self.roots);
-        assert_eq!(vm.active_call_roots.len(), self.calls);
+        assert_eq!(vm.active.call_roots.len(), self.calls);
         for (handle, value) in self.handles.iter().zip(self.values) {
             assert_eq!(vm.heap.weak_value(*handle), Some(value));
         }

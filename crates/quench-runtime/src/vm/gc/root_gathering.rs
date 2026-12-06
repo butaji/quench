@@ -15,15 +15,15 @@ impl Vm {
             self.heap.promotion_age(),
         );
         self.heap.extend_folded_roots(roots);
-        roots.extend(self.wasm_js.roots());
-        roots.extend(self.native_roots.live().iter().copied());
-        roots.extend(self.typed_array_protos);
+        roots.extend(self.module.wasm_js.roots());
+        roots.extend(self.native.roots.live().iter().copied());
+        roots.extend(self.proto.typed_arrays);
         self.append_prototype_roots(roots);
         self.append_global_lexical_roots(roots);
         self.append_builtin_constructor_roots(roots);
         self.append_intl_intrinsic_roots(roots);
-        roots.extend(self.natives.roots());
-        roots.extend(Some(self.main_realm).filter(|realm| !realm.is_null()));
+        roots.extend(self.native.table.roots());
+        roots.extend(Some(self.proto.main_realm).filter(|realm| !realm.is_null()));
         let kept_atoms = self.heap.kept_atom_roots(all_roots);
         (if rc { &mut *pins } else { &mut *roots }).extend(kept_atoms);
         self.append_iterator_roots(roots);
@@ -39,38 +39,38 @@ impl Vm {
     fn append_prototype_roots(&self, roots: &mut Vec<Value>) {
         roots.extend([
             self.realm.globals,
-            self.object_proto,
-            self.function_proto,
-            self.promise_proto,
-            self.promise_constructor,
-            self.array_proto,
-            self.array_buffer_proto,
-            self.shared_array_buffer_proto,
-            self.array_iterator_proto,
-            self.typed_array_proto,
-            self.data_view_proto,
-            self.map_proto,
-            self.set_proto,
-            self.shadow_realm_proto,
-            self.map_iterator_proto,
-            self.set_iterator_proto,
-            self.weak_map_proto,
-            self.weak_set_proto,
-            self.weak_ref_proto,
-            self.finalization_registry_proto,
-            self.iterator_proto,
-            self.string_iterator_proto,
-            self.regexp_string_iterator_proto,
-            self.generator_proto,
-            self.iterator_helper_proto,
-            self.wrap_for_valid_iterator_proto,
-            self.async_iterator_proto,
-            self.async_generator_proto,
-            self.async_from_sync_iterator_proto,
-            self.regexp_proto,
-            self.reused_iterator_result,
-            self.shared_entry_pair,
-            self.spare_await_state,
+            self.proto.object,
+            self.proto.function,
+            self.proto.promise,
+            self.proto.promise_constructor,
+            self.proto.array,
+            self.proto.array_buffer,
+            self.proto.shared_array_buffer,
+            self.proto.array_iterator,
+            self.proto.typed_array,
+            self.proto.data_view,
+            self.proto.map,
+            self.proto.set,
+            self.proto.shadow_realm,
+            self.proto.map_iterator,
+            self.proto.set_iterator,
+            self.proto.weak_map,
+            self.proto.weak_set,
+            self.proto.weak_ref,
+            self.proto.finalization_registry,
+            self.proto.iterator,
+            self.proto.string_iterator,
+            self.proto.regexp_string_iterator,
+            self.proto.generator,
+            self.proto.iterator_helper,
+            self.proto.wrap_for_valid_iterator,
+            self.proto.async_iterator,
+            self.proto.async_generator,
+            self.proto.async_from_sync_iterator,
+            self.proto.regexp,
+            self.reuse.iterator_result,
+            self.reuse.entry_pair,
+            self.reuse.await_state,
         ]);
     }
 
@@ -185,8 +185,8 @@ impl Vm {
                 ]
             },
         ));
-        roots.extend(self.test262_agent.roots());
-        roots.extend(self.shared_async_waiters.iter().map(|w| w.promise));
+        roots.extend(self.job.test262_agent.roots());
+        roots.extend(self.job.shared_async_waiters.iter().map(|w| w.promise));
         self.host_frame_roots(roots);
     }
 
@@ -241,7 +241,8 @@ impl Vm {
         // one collection longer, which is safe; one naming a free record is dropped.
         let lane_start = roots.len();
         self.lane_stack.extend_roots(&self.programs, roots);
-        self.lane_roots
+        self.lane
+            .roots
             .iter()
             .for_each(|parked| parked.extend_roots(&self.programs, roots));
         let heap = &self.heap;
@@ -257,12 +258,12 @@ impl Vm {
     }
 
     fn append_symbol_roots(&self, roots: &mut Vec<Value>) {
-        roots.extend(std::iter::once(self.instanceof_has_instance_holder));
-        roots.extend(self.active_call_roots.iter().copied());
-        roots.extend(self.prepared_roots.iter().copied());
-        roots.extend(self.symbol_registry.values().copied());
+        roots.extend(std::iter::once(self.proof.instanceof_has_instance_holder));
+        roots.extend(self.active.call_roots.iter().copied());
+        roots.extend(self.active.prepared_roots.iter().copied());
+        roots.extend(self.atom.symbol_registry.values().copied());
         roots.extend(self.well_known_symbols.values());
-        roots.extend(self.typeof_names);
+        roots.extend(self.atom.typeof_names);
     }
 
     fn append_startup_roots(

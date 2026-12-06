@@ -5,7 +5,7 @@ use super::*;
 impl Vm {
     pub(in crate::vm) fn primitive_prototype(&self, value: Value) -> Option<Value> {
         if self.heap.is_string(value) {
-            return Some(self.string_proto);
+            return Some(self.proto.string);
         }
         let native = match self.heap.get(value) {
             _ if self.heap.is_symbol(value) => Native::Symbol,

@@ -202,7 +202,7 @@ impl Vm {
         let id = Self::wire_reserve_id(deserializer);
         let object = self
             .heap
-            .alloc_object(Self::empty_object(self.object_proto));
+            .alloc_object(Self::empty_object(self.proto.object));
         let root = self.wire_add_object(deserializer, id, object);
         let count =
             self.wire_read_properties(program, deserializer, hooks, root, tag::END_JS_OBJECT)?;

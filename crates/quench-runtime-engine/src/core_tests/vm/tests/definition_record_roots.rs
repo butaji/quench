@@ -59,7 +59,7 @@ fn check_legacy_accessor_phase(compile: CompileFn, native: Native, phase: &str) 
         .unwrap();
     let weak = vm.heap.weak_handle(accessor).unwrap();
     let roots = vm.heap.root_count_for_test();
-    let calls = vm.active_call_roots.len();
+    let calls = vm.active.call_roots.len();
     let argument = if phase == "invalid" {
         Value::UNDEFINED
     } else {
@@ -69,7 +69,7 @@ fn check_legacy_accessor_phase(compile: CompileFn, native: Native, phase: &str) 
         vm.object_prototype_define_accessor(&program, native, values[0], &[values[1], argument]);
     assert_legacy_accessor_outcome(&mut vm, &program, phase, result, values[2]);
     assert_eq!(vm.heap.root_count_for_test(), roots, "{phase}");
-    assert_eq!(vm.active_call_roots.len(), calls, "{phase}");
+    assert_eq!(vm.active.call_roots.len(), calls, "{phase}");
     vm.collect_now(&program);
     assert_eq!(
         vm.heap.weak_value(weak).is_some(),
@@ -155,11 +155,11 @@ fn check_class_field_phase(compile: CompileFn, phase: &str) {
         .unwrap();
     let weak = vm.heap.weak_handle(value).unwrap();
     let roots = vm.heap.root_count_for_test();
-    let calls = vm.active_call_roots.len();
+    let calls = vm.active.call_roots.len();
     let result = vm.define_class_field(&program, values[0], key, value);
     assert_class_field_outcome(&mut vm, &program, phase, result, values[1]);
     assert_eq!(vm.heap.root_count_for_test(), roots, "{phase}");
-    assert_eq!(vm.active_call_roots.len(), calls, "{phase}");
+    assert_eq!(vm.active.call_roots.len(), calls, "{phase}");
     vm.collect_now(&program);
     assert_eq!(
         vm.heap.weak_value(weak).is_some(),
@@ -258,11 +258,11 @@ fn check_descriptor_phase(compile: CompileFn, phase: &str) {
     let atom = vm.intern_atom("descriptor");
     let descriptor = vm.own_property(vm.realm.globals, atom).unwrap();
     let roots = vm.heap.root_count_for_test();
-    let calls = vm.active_call_roots.len();
+    let calls = vm.active.call_roots.len();
     let result = vm.to_property_descriptor(&program, descriptor);
     assert_eq!(result.is_ok(), phase.ends_with("success"), "{phase}");
     assert_eq!(vm.heap.root_count_for_test(), roots);
-    assert_eq!(vm.active_call_roots.len(), calls);
+    assert_eq!(vm.active.call_roots.len(), calls);
     match result {
         Err(error) => assert_descriptor_error(&mut vm, &program, phase, &error),
         Ok(record) => assert_descriptor_record(&mut vm, &program, phase, record, roots),

@@ -12,7 +12,7 @@ impl Vm {
         p: &ResidualProgram,
         id: u32,
     ) -> *const crate::vm::engine_types::LaneView {
-        let program = self.active_program;
+        let program = self.active.program;
         let runs_in_lane = (Self::FRAME_ENTRY_LANE_RUNS
             || self.programs.ahead_images(program, p).is_some())
             && !self.tier_may_run(crate::jit_mode::Tier::ANY);
@@ -101,12 +101,12 @@ impl Vm {
     ) -> Result<FrameOutcome, JsError> {
         let previous_program = self.replace_active_program(program);
         let previous_global = self.realm.globals;
-        let caller_registers = self.active_registers;
-        let mut pending_calls = self.pending_call_stacks.pop().unwrap_or_default();
+        let caller_registers = self.active.registers;
+        let mut pending_calls = self.reuse.call_stacks.pop().unwrap_or_default();
         let outcome = body(self, &mut pending_calls);
         pending_calls.clear();
-        self.pending_call_stacks.push(pending_calls);
-        self.active_registers = caller_registers;
+        self.reuse.call_stacks.push(pending_calls);
+        self.active.registers = caller_registers;
         self.restore_active_program(previous_program);
         self.switch_realm_global(previous_global);
         outcome
@@ -123,7 +123,7 @@ impl Vm {
         exit: LaneExit,
     ) -> Result<FrameOutcome, JsError> {
         let previous_global = self.realm.globals;
-        let caller_registers = self.active_registers;
+        let caller_registers = self.active.registers;
         let outcome = self.run_general_loop_without_stop(
             entry_program,
             frame,
@@ -132,7 +132,7 @@ impl Vm {
             pending_calls,
             Some(GeneralResume::Lane(exit)),
         );
-        self.active_registers = caller_registers;
+        self.active.registers = caller_registers;
         self.switch_realm_global(previous_global);
         outcome
     }
@@ -178,7 +178,7 @@ impl Vm {
         let _stack = self.enter_stack()?;
         // As the loop checks before each step; a termination selects no guest handler.
         self.check_execution_interrupt()?;
-        self.active_registers = self.frames[frame].registers.as_mut_ptr();
+        self.active.registers = self.frames[frame].registers.as_mut_ptr();
         let mut executing = ExecutingProgram {
             id: cursor.program,
             retained: None,
@@ -215,7 +215,7 @@ impl Vm {
         let stops_here = running == frame
             && pending_calls.is_empty()
             && executing.id == cursor.program
-            && !self.lane_completion.is_raised()
+            && !self.lane.completion.is_raised()
             && pc < body.code.len();
         if stops_here
             && let Some(outcome) =
@@ -224,7 +224,7 @@ impl Vm {
             return Ok(outcome);
         }
         self.frames[running].pc = pc;
-        let raised = self.lane_completion.take_raised();
+        let raised = self.lane.completion.take_raised();
         self.run_frames_after_lane_exit(p, running, pending_calls, LaneExit { executing, raised })
     }
 
@@ -242,7 +242,7 @@ impl Vm {
         pc: usize,
         asynchronous: bool,
     ) -> Option<FrameOutcome> {
-        let returned = match self.lane_completion.take_returned() {
+        let returned = match self.lane.completion.take_returned() {
             Some(value) => Some(value),
             None => crate::staged::meaning_facts::returned_register(
                 crate::staged::Operation::<u64, ()>::of(instruction).as_ref(),

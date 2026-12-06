@@ -29,7 +29,7 @@ impl Vm {
         lane: bool,
     ) -> GeneralCodeCursor {
         let function_code = program.function(function as usize);
-        let interprets = self.execution_mode.allows_dynamic_execution();
+        let interprets = self.execution.mode.allows_dynamic_execution();
         let admitted = lane && self.admits_in_lane(program_id, program);
         let view = if admitted {
             self.entry_lane_view(program_id, function)
@@ -89,7 +89,7 @@ impl Vm {
     }
 
     pub(super) fn take_construction_target(&mut self, context: CallContext) -> Option<Value> {
-        let target = self.construct_target?;
+        let target = self.call.construct_target?;
         if context.callee() != Some(target.callee) {
             return None;
         }
@@ -176,7 +176,7 @@ impl Vm {
             .saturating_mul(std::mem::size_of::<Value>());
         let call_guard = crate::stack::GuestCallGuard::enter_with_storage(frame_storage_bytes)
             .map_err(|crate::stack::StackExhausted| Self::wasm_call_stack_exhausted())?;
-        let program = self.active_program;
+        let program = self.active.program;
         let with_base = self.with_stack.len();
         let mut frame = self.pooled_frame();
         bind_wasm_locals(&mut frame, function, arguments);
@@ -205,7 +205,7 @@ impl Vm {
         // the lane transfers that reservation to the frame's weighted guest-call guard.
         let call_guard = crate::stack::GuestCallGuard::enter_with_storage(frame_storage_bytes)
             .expect("lane Wasm activation storage was admitted before materialization");
-        let program = self.active_program;
+        let program = self.active.program;
         let with_base = self.with_stack.len();
         let mut frame = self.pooled_frame();
         frame.locals.clear();
@@ -224,7 +224,7 @@ impl Vm {
     #[cold]
     #[inline(never)]
     pub(in crate::vm) fn empty_frame(&self) -> Box<Frame> {
-        Box::new(Frame::empty(self.active_program, self.with_stack.len()))
+        Box::new(Frame::empty(self.active.program, self.with_stack.len()))
     }
 
     /// Starts an activation that the dispatch loop runs in place.
@@ -305,7 +305,7 @@ impl Vm {
     ) -> GeneralCodeCursor {
         let body = p.function(id as usize);
         GeneralCodeCursor {
-            program: self.active_program,
+            program: self.active.program,
             function: id,
             code: body.code.as_ptr(),
             wide: body.wide.as_ptr(),
@@ -445,7 +445,7 @@ impl Vm {
         super::super::activation::note_frame_made();
         self.promote_tier0_if_due(p, id);
         self.profile
-            .function(self.active_program.raw(), id as usize);
+            .function(self.active.program.raw(), id as usize);
         // The receiver is already coerced, so binding it cannot fail.
         let this = self
             .lexical_activation_this(function, env, this)
@@ -465,7 +465,7 @@ impl Vm {
         id: u32,
         (env, this): (Value, Value),
     ) {
-        frame.place(id, self.active_program, env, this, self.with_stack.len());
+        frame.place(id, self.active.program, env, this, self.with_stack.len());
         frame.fixed_this = this_is_fixed(false, this);
     }
 

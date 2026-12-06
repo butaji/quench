@@ -51,7 +51,7 @@ pub(crate) fn view_in_lane<'a>(
         vm.programs.tiers(),
     );
     // Where an image's bodies are the only code, the lane takes on every record they leave at.
-    if image && !vm.execution_mode.allows_dynamic_execution() {
+    if image && !vm.execution.mode.allows_dynamic_execution() {
         view.admit_every_record();
     }
     view

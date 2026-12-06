@@ -49,7 +49,7 @@ impl Vm {
         self.programs
             .record_js_jit_native_entry(entry.program, entry.function);
         let poll_page = self.compiled_poll_page();
-        let value = compiled.call(arguments, &self.execution_interrupt, poll_page)?;
+        let value = compiled.call(arguments, &self.execution.interrupt, poll_page)?;
         let (last_pc, terminal) = final_return(function)?;
         Some((last_pc, terminal.register_a(), value))
     }
@@ -149,12 +149,12 @@ impl Vm {
     ) -> Option<Value> {
         if returns
             || !self.tier_may_run(crate::compiled::admission::Tier::ANY)
-            || program_id != self.active_program
+            || program_id != self.active.program
             || program.kind == quench_runtime::bytecode::ProgramKind::Wasm
         {
             return None;
         }
-        let (programs, interrupt) = (&mut self.programs, &self.execution_interrupt);
+        let (programs, interrupt) = (&mut self.programs, &self.execution.interrupt);
         let function = program.function_get(function_id as usize)?;
         let diagnostics = programs.js_jit_diagnostics_enabled();
         let native_result = {
@@ -209,7 +209,7 @@ impl Vm {
         parameters: &[Value],
     ) -> Option<(usize, quench_runtime::bytecode::Register, Value)> {
         let compiled = entry.compiled.upgrade()?;
-        let value = direct_call(&compiled, parameters, &self.execution_interrupt)?;
+        let value = direct_call(&compiled, parameters, &self.execution.interrupt)?;
         let (program, function) = entry.function;
         self.programs
             .record_js_jit_entry(program, function, true, entry.params);
@@ -224,10 +224,11 @@ impl Vm {
     /// mode and memory policy rather than at every lane entry.
     #[inline]
     pub(crate) fn tiers_run_in_lanes(&mut self) -> bool {
-        match self.lane_tiers_run {
+        match self.lane.tiers_run {
             Some(run) => run,
             None => *self
-                .lane_tiers_run
+                .lane
+                .tiers_run
                 .insert(self.tier_may_run(crate::compiled::admission::Tier::ANY)),
         }
     }
@@ -238,7 +239,7 @@ impl Vm {
     #[inline]
     pub(crate) fn tier_may_run(&self, tiers: &[crate::compiled::admission::Tier]) -> bool {
         !cfg!(quench_profiled)
-            && self.execution_mode.compiles()
+            && self.execution.mode.compiles()
             && tier_policy::tier_may_run(self.memory_policy(), tiers)
     }
 
@@ -247,7 +248,8 @@ impl Vm {
     pub(super) fn enter_guarded_call(&self) -> Option<quench_runtime::stack::GuestCallGuard> {
         let guard = quench_runtime::stack::GuestCallGuard::enter().ok()?;
         (!self
-            .execution_interrupt
+            .execution
+            .interrupt
             .atomic_flag()
             .load(std::sync::atomic::Ordering::Relaxed))
         .then_some(guard)

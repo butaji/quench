@@ -222,7 +222,7 @@ impl Vm {
             s.adopt_executing();
             self.set_active_program(s.executing.id);
         }
-        self.active_registers = self.frames[s.frame].registers.as_mut_ptr();
+        self.active.registers = self.frames[s.frame].registers.as_mut_ptr();
     }
 
     /// Resumes the caller's code at its PC, with the cursor it kept or one derived anew.
@@ -300,8 +300,8 @@ impl Vm {
     /// from its frame.
     #[inline]
     fn restore_caller_context(&mut self, s: &GeneralLoop<'_>) {
-        self.active_registers = self.frames[s.frame].registers.as_mut_ptr();
-        if self.active_program != s.executing.id {
+        self.active.registers = self.frames[s.frame].registers.as_mut_ptr();
+        if self.active.program != s.executing.id {
             self.set_active_program(s.executing.id);
         }
     }

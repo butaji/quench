@@ -88,7 +88,7 @@ impl Vm {
     /// name, or no such hint.
     #[inline(always)]
     pub fn getter_hint_operands(&self, index: u16, atom: Atom) -> Option<(u64, u64, u16)> {
-        let hint = self.holder_hints.getter.get(usize::from(index))?;
+        let hint = self.field.holder_hints.getter.get(usize::from(index))?;
         (hint.atom == atom).then(|| {
             (
                 hint.guard,
@@ -113,9 +113,10 @@ impl Vm {
     ) -> Option<u16> {
         let receiver = self.heap.object_record_by_id(object.direct_object_index()?);
         let (guard, prototype) = (receiver.guard_word(), receiver.proto());
-        let owned = owned.filter(|&index| usize::from(index) < self.holder_hints.getter.len());
+        let owned =
+            owned.filter(|&index| usize::from(index) < self.field.holder_hints.getter.len());
         let remakes = owned.map_or(0, |index| {
-            self.holder_hints.getter[usize::from(index)].remakes + 1
+            self.field.holder_hints.getter[usize::from(index)].remakes + 1
         });
         if remakes > GETTER_HINT_REMAKES {
             return None;
@@ -142,13 +143,13 @@ impl Vm {
         limit: u16,
     ) -> Option<u16> {
         if let Some(index) = owned {
-            self.holder_hints.getter[usize::from(index)] = hint;
+            self.field.holder_hints.getter[usize::from(index)] = hint;
             return Some(index);
         }
-        let index = u16::try_from(self.holder_hints.getter.len())
+        let index = u16::try_from(self.field.holder_hints.getter.len())
             .ok()
             .filter(|&index| index < limit)?;
-        self.holder_hints.getter.push(hint);
+        self.field.holder_hints.getter.push(hint);
         Some(index)
     }
 }
@@ -166,7 +167,7 @@ impl Vm {
         atom: Atom,
         object: Value,
     ) -> Option<Value> {
-        let hint = self.holder_hints.own.get(usize::from(index))?;
+        let hint = self.field.holder_hints.own.get(usize::from(index))?;
         let receiver = self.heap.object_record_by_id(object.direct_object_index()?);
         // SAFETY: the hint's watch is live as long as the hint.
         (hint.atom == atom).then(|| unsafe {
@@ -208,15 +209,15 @@ impl Vm {
             value,
             watch,
         };
-        if let Some(index) = owned.filter(|&index| usize::from(index) < self.holder_hints.own.len())
-        {
-            self.holder_hints.own[usize::from(index)] = hint;
+        let own = &mut self.field.holder_hints.own;
+        if let Some(index) = owned.filter(|&index| usize::from(index) < own.len()) {
+            own[usize::from(index)] = hint;
             return Some(index);
         }
-        let index = u16::try_from(self.holder_hints.own.len())
+        let index = u16::try_from(own.len())
             .ok()
             .filter(|&index| index < limit)?;
-        self.holder_hints.own.push(hint);
+        own.push(hint);
         Some(index)
     }
 
@@ -228,7 +229,7 @@ impl Vm {
     /// before its record id can name another object.
     #[inline(always)]
     pub fn own_constant_word_operands(&self, index: u16) -> Option<(u64, u64, u64)> {
-        let hint = self.holder_hints.own.get(usize::from(index))?;
+        let hint = self.field.holder_hints.own.get(usize::from(index))?;
         Some((
             hint.holder.to_bits(),
             std::rc::Rc::as_ptr(&hint.watch) as u64,
@@ -250,13 +251,13 @@ impl Vm {
         limit: u16,
     ) -> Option<u16> {
         let bits = object.to_bits();
-        match self.holder_hints.probes.get(&site).copied() {
+        match self.field.holder_hints.probes.get(&site).copied() {
             None => {
-                self.holder_hints.probes.insert(site, bits);
+                self.field.holder_hints.probes.insert(site, bits);
                 None
             }
             Some(seen) if seen == bits => {
-                self.holder_hints.probes.insert(site, OWN_CONSTANT_REFUSED);
+                self.refuse_own_constant(site);
                 // Only an object already watched as a prototype: admitting any direct object (the
                 // CONSTANT_FORM mark) still sends a read-and-written object's stores to the slow
                 // path (`st.count = st.count + st.step`: 219 -> 931 Ir per iteration).
@@ -269,7 +270,7 @@ impl Vm {
                 self.hold_own_constant_hint(None, atom, object, value, limit)
             }
             Some(_) => {
-                self.holder_hints.probes.insert(site, OWN_CONSTANT_REFUSED);
+                self.refuse_own_constant(site);
                 None
             }
         }
@@ -278,27 +279,31 @@ impl Vm {
     /// Whether the record at `site` has probed: it met an object, or was refused.
     #[inline(always)]
     pub fn own_constant_probed(&self, site: usize) -> bool {
-        self.holder_hints.probes.contains_key(&site)
+        self.field.holder_hints.probes.contains_key(&site)
     }
 
     /// Makes the record at `site` refuse own-constant hints from now on: it met another object,
     /// or the object it read was written.
     #[cold]
     pub fn refuse_own_constant(&mut self, site: usize) {
-        self.holder_hints.probes.insert(site, OWN_CONSTANT_REFUSED);
+        self.field
+            .holder_hints
+            .probes
+            .insert(site, OWN_CONSTANT_REFUSED);
     }
 
     /// Whether the record at `site` may still probe for an own-constant hint.
     #[inline(always)]
     pub fn probes_own_constant(&self, site: usize) -> bool {
-        self.holder_hints.probes.get(&site) != Some(&OWN_CONSTANT_REFUSED)
+        self.field.holder_hints.probes.get(&site) != Some(&OWN_CONSTANT_REFUSED)
     }
 
     /// Whether own-constant hint `index` is held and its watch still published.
     #[quench_macros::test_visible]
     #[cfg_attr(not(test), allow(dead_code))]
     pub(super) fn own_constant_hint_live(&self, index: u16) -> bool {
-        self.holder_hints
+        self.field
+            .holder_hints
             .own
             .get(usize::from(index))
             .is_some_and(|hint| hint.watch.is_published())
@@ -315,6 +320,7 @@ impl Vm {
     ) -> std::collections::BTreeMap<Atom, crate::vm::engine_types::OwnConstant> {
         let mut constants = std::collections::BTreeMap::new();
         for hint in self
+            .field
             .holder_hints
             .own
             .iter()
@@ -334,6 +340,7 @@ impl Vm {
         atom: Atom,
     ) -> Option<crate::vm::engine_types::OwnConstant> {
         let hint = self
+            .field
             .holder_hints
             .own
             .iter()

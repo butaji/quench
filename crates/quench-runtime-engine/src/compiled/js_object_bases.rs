@@ -15,7 +15,7 @@ impl JsStepDispatch {
     #[inline]
     pub(super) fn refresh_object_bases(&mut self, vm: &Vm) {
         let layout = vm.heap_reads().native_layout_epoch();
-        let atoms = vm.method_cache_atoms.words();
+        let atoms = vm.method.cache_atoms.words();
         let (directory, pages) = vm.heap_reads().typed_view_directory();
         if self.records_stand(vm, layout, atoms, (directory, pages)) && self.templates_stand(vm) {
             return;
@@ -64,7 +64,7 @@ impl JsStepDispatch {
         self.reread_collection_state(vm);
         self.empty_string = vm.empty_string_word().to_bits();
         self.store_watch = vm.heap_reads().store_watch_word();
-        let atoms = vm.method_cache_atoms.words();
+        let atoms = vm.method.cache_atoms.words();
         (self.method_cache_atoms, self.method_cache_atom_words) =
             (atoms.as_ptr() as usize, atoms.len());
     }

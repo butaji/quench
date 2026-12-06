@@ -28,7 +28,7 @@ impl Vm {
         }
         let iterator = self.get_iterator(p, source)?;
         Ok(self.heap.alloc_iterator(IteratorRecord {
-            object: Self::empty_object(self.async_from_sync_iterator_proto),
+            object: Self::empty_object(self.proto.async_from_sync_iterator),
             source: iterator,
             kind: IteratorKind::AsyncFromSync,
             index: 0,
@@ -81,10 +81,10 @@ impl Vm {
         p: &ResidualProgram,
         result: Value,
     ) -> Result<(bool, Value), JsError> {
-        let done_atom = self.runtime_atoms.done;
+        let done_atom = self.atom.runtime.done;
         let done = self.get_property(p, result, done_atom)?;
         let done = self.truthy(done);
-        let value_atom = self.runtime_atoms.value;
+        let value_atom = self.atom.runtime.value;
         let value = self.get_property(p, result, value_atom)?;
         Ok((done, value))
     }
@@ -96,7 +96,7 @@ impl Vm {
         close_on_rejection: bool,
     ) -> Value {
         self.heap.alloc_array(crate::heap::ArrayObject::new(
-            Self::empty_object(self.array_proto),
+            Self::empty_object(self.proto.array),
             vec![
                 if done { Value::TRUE } else { Value::FALSE },
                 iterator,

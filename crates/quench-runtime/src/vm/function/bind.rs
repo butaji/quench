@@ -48,7 +48,7 @@ impl Vm {
             ));
         }
         let parts = self.read_bound_function_parts(p, target, args)?;
-        match self.bound_function_shape {
+        match self.shape.bound_function {
             Some((shape, env_shape)) => {
                 Ok(self.bound_function_with_shapes(parts, shape, env_shape))
             }
@@ -77,7 +77,7 @@ impl Vm {
         let (prototype, length, name) = metadata?;
         let this = args.first().copied().unwrap_or(Value::UNDEFINED);
         let bound_args = self.heap.alloc_array(crate::heap::ArrayObject::new(
-            Self::empty_object(self.array_proto),
+            Self::empty_object(self.proto.array),
             args.get(1..).unwrap_or_default().to_vec(),
         ));
         // `name` is "bound " and the target's name, interned as a builtin's name is.
@@ -142,14 +142,14 @@ impl Vm {
         parts: BoundFunctionParts,
     ) -> Result<Value, JsError> {
         let env = self.object();
-        self.set_property(env, self.runtime_atoms.bound_target, parts.target)?;
-        self.set_property(env, self.runtime_atoms.bound_this, parts.this)?;
-        self.set_property(env, self.runtime_atoms.bound_args, parts.bound_args)?;
+        self.set_property(env, self.atom.runtime.bound_target, parts.target)?;
+        self.set_property(env, self.atom.runtime.bound_this, parts.this)?;
+        self.set_property(env, self.atom.runtime.bound_args, parts.bound_args)?;
         let function = self.native_with_env(Native::FunctionBoundCall, env);
         self.object_data_mut(function)
             .expect("bound function has object storage")
             .set_proto(parts.prototype);
-        let length_atom = self.length_atom;
+        let length_atom = self.atom.length;
         self.set_property_with_attributes(
             function,
             length_atom,
@@ -158,7 +158,7 @@ impl Vm {
         )?;
         self.set_property_with_attributes(
             function,
-            self.runtime_atoms.name,
+            self.atom.runtime.name,
             parts.name,
             BOUND_FUNCTION_NAMED_ATTRIBUTES,
         )?;
@@ -168,7 +168,7 @@ impl Vm {
                 .map(crate::heap::Object::shape)
                 .filter(|&shape| !vm.shape_is_dictionary(shape))
         };
-        self.bound_function_shape = shape_of(self, function).zip(shape_of(self, env));
+        self.shape.bound_function = shape_of(self, function).zip(shape_of(self, env));
         Ok(function)
     }
 
@@ -205,8 +205,8 @@ impl Vm {
             .expect("bound target root remains live");
         // A target holding both as own data properties, as a function holds them unless
         // redefined, answers HasOwnProperty and both reads from its shape, running nothing.
-        if let Some(length) = self.plain_own_data(target, self.length_atom)
-            && let Some(name) = self.plain_own_data(target, self.runtime_atoms.name)
+        if let Some(length) = self.plain_own_data(target, self.atom.length)
+            && let Some(name) = self.plain_own_data(target, self.atom.runtime.name)
         {
             return Ok((
                 bound_length(length, bound_count),
@@ -233,7 +233,7 @@ impl Vm {
             .heap
             .root_value(target_root)
             .expect("bound target root remains live");
-        let length_atom = self.length_atom;
+        let length_atom = self.atom.length;
         let length_key = self.heap.alloc_string(self.atom_value(length_atom));
         let length = if self
             .own_property_enumerable(p, target, length_key)?
@@ -260,7 +260,7 @@ impl Vm {
             .heap
             .root_value(target_root)
             .expect("bound target root remains live");
-        let name_atom = self.runtime_atoms.name;
+        let name_atom = self.atom.runtime.name;
         let target_name = self.get_property(p, target, name_atom)?;
         Ok(self
             .heap

@@ -236,20 +236,21 @@ fn method_cache_gc_retains_live_and_rejects_reused_handles() {
     let mut vm = Vm::new(TestHost::default());
     let live = alloc_empty_environment(&mut vm);
     let dead = alloc_empty_environment(&mut vm);
-    vm.method_caches
+    vm.method
+        .caches
         .push([user_method_cache(1, 1, live), user_method_cache(2, 2, dead)]);
-    vm.method_cache_sites.entry(0).or_default().push(0);
+    vm.method.cache_sites.entry(0).or_default().push(0);
     vm.heap.collect([live]);
     vm.retain_live_method_caches();
     assert!(matches!(
-        vm.method_caches[0][0].target,
+        vm.method.caches[0][0].target,
         Some(CallTarget::User(_, 1, env)) if env == live
     ));
-    assert!(vm.method_caches[0][1].target.is_none());
+    assert!(vm.method.caches[0][1].target.is_none());
 
     let reused = alloc_empty_environment(&mut vm);
     assert_eq!(reused, dead);
-    assert!(vm.method_caches[0][1].target.is_none());
+    assert!(vm.method.caches[0][1].target.is_none());
 }
 
 #[cfg(not(quench_profiled))]
@@ -452,8 +453,8 @@ fn a_proof_survives_an_unrelated_prototype_change() {
     let mut vm = Vm::new(TestHost::default());
     vm.execute(&program).unwrap();
     let pair = global_binding(&mut vm, "pair");
-    let key = PropertyKey::string(vm.runtime_atoms.iterator_return);
-    let proto = vm.array_iterator_proto;
+    let key = PropertyKey::string(vm.atom.runtime.iterator_return);
+    let proto = vm.proto.array_iterator;
     assert!(
         vm.array_pattern_fits(pair, 1),
         "an intact pair fits a one-element pattern"

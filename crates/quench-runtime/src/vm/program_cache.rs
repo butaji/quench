@@ -65,32 +65,37 @@ impl Vm {
         id: ProgramId,
         sites: crate::bytecode::CacheSiteCounts,
     ) {
-        debug_assert_eq!(id.raw() as usize, self.program_cache_layouts.len());
+        debug_assert_eq!(id.raw() as usize, self.program.cache_layouts.len());
         self.programs.bump_context_epoch();
-        if let Some(layout) = self.free_cache_layouts.get_mut(&sites).and_then(Vec::pop) {
+        if let Some(layout) = self
+            .program
+            .free_cache_layouts
+            .get_mut(&sites)
+            .and_then(Vec::pop)
+        {
             self.empty_cache_ranges(layout);
-            self.program_cache_layouts.push(layout);
+            self.program.cache_layouts.push(layout);
             return;
         }
-        self.program_cache_layouts.push(ProgramCacheLayout {
+        self.program.cache_layouts.push(ProgramCacheLayout {
             sites,
             shared_uncached_field: ProgramCacheLayout::shared_uncached_field(
-                self.field_caches.len(),
+                self.field.caches.len(),
                 sites.fields,
             ),
-            field_base: self.field_caches.len(),
-            method_base: self.method_caches.len(),
-            object_base: self.object_shapes.len(),
+            field_base: self.field.caches.len(),
+            method_base: self.method.caches.len(),
+            object_base: self.shape.object.len(),
         });
         let fields = usize::from(sites.fields);
-        self.field_caches.extend_empty(fields);
+        self.field.caches.extend_empty(fields);
         self.field_caches_moved();
-        self.megamorphic_field_indices.extend_empty(fields);
-        self.field_add_indices.extend_empty(fields);
-        self.inherited_field_indices.extend_empty(fields);
-        self.accessor_field_indices.extend_empty(fields);
-        self.method_caches.extend_empty(sites.methods);
-        self.object_shapes.extend_empty(sites.objects);
+        self.field.megamorphic_indices.extend_empty(fields);
+        self.field.add_indices.extend_empty(fields);
+        self.field.inherited_indices.extend_empty(fields);
+        self.field.accessor_indices.extend_empty(fields);
+        self.method.caches.extend_empty(sites.methods);
+        self.shape.object.extend_empty(sites.objects);
     }
 
     /// Empties every cache entry in `layout`'s ranges, which a reclaimed program left, for
@@ -102,14 +107,16 @@ impl Vm {
     /// at once, and again on reuse, where only the sites recorded since are written.
     pub(in crate::vm) fn empty_cache_ranges(&mut self, layout: ProgramCacheLayout) {
         let fields = layout.field_base..layout.field_base + usize::from(layout.sites.fields);
-        self.field_caches.empty_range(fields.clone());
-        self.field_add_indices.empty_range(fields.clone());
-        self.megamorphic_field_indices.empty_range(fields.clone());
-        self.inherited_field_indices.empty_range(fields.clone());
-        self.accessor_field_indices.empty_range(fields);
-        self.method_caches
+        self.field.caches.empty_range(fields.clone());
+        self.field.add_indices.empty_range(fields.clone());
+        self.field.megamorphic_indices.empty_range(fields.clone());
+        self.field.inherited_indices.empty_range(fields.clone());
+        self.field.accessor_indices.empty_range(fields);
+        self.method
+            .caches
             .empty_sites(layout.method_base..layout.method_base + layout.sites.methods);
-        self.object_shapes
+        self.shape
+            .object
             .empty_range(layout.object_base..layout.object_base + layout.sites.objects);
     }
 
@@ -117,12 +124,13 @@ impl Vm {
     /// counts to take over (`free_cache_layouts`).
     pub(crate) fn free_cache_layouts_of(&mut self, programs: impl IntoIterator<Item = ProgramId>) {
         for program in programs {
-            let Some(&layout) = self.program_cache_layouts.get(program.raw() as usize) else {
+            let Some(&layout) = self.program.cache_layouts.get(program.raw() as usize) else {
                 continue;
             };
             if layout.sites != crate::bytecode::CacheSiteCounts::default() {
                 self.empty_cache_ranges(layout);
-                self.free_cache_layouts
+                self.program
+                    .free_cache_layouts
                     .entry(layout.sites)
                     .or_default()
                     .push(layout);
@@ -143,7 +151,7 @@ impl Vm {
     #[inline(always)]
     pub(crate) fn program_context(&mut self, program: ProgramId) -> *const ProgramContext {
         let epoch = self.programs.context_epoch();
-        match self.program_contexts.get(program.raw() as usize) {
+        match self.program.contexts.get(program.raw() as usize) {
             Some(context) if context.epoch == epoch => &**context,
             _ => self.derive_program_context(program, epoch),
         }
@@ -154,8 +162,8 @@ impl Vm {
     #[inline(never)]
     fn derive_program_context(&mut self, program: ProgramId, epoch: u64) -> *const ProgramContext {
         let index = program.raw() as usize;
-        while self.program_contexts.len() <= index {
-            self.program_contexts.push(Box::new(ProgramContext::idle()));
+        while self.program.contexts.len() <= index {
+            self.program.contexts.push(Box::new(ProgramContext::idle()));
         }
         let (code, views, constants) = match self.programs.residual(program) {
             Some(code) => (
@@ -172,13 +180,10 @@ impl Vm {
                 &[][..] as *const [Value],
             ),
         };
-        let layout = self
-            .program_cache_layouts
-            .get(index)
-            .copied()
-            .unwrap_or_default();
-        let field_entries = self.field_caches.entries_from(layout.field_base);
-        let context = &mut self.program_contexts[index];
+        let layout = self.program.cache_layouts.get(index);
+        let layout = layout.copied().unwrap_or_default();
+        let field_entries = self.field.caches.entries_from(layout.field_base);
+        let context = &mut self.program.contexts[index];
         **context = ProgramContext {
             epoch,
             code,
@@ -213,7 +218,7 @@ impl Vm {
             unreachable!("a lane target names a program the store holds");
         };
         let views = std::ptr::from_ref(views);
-        let context = &mut self.program_contexts[program.raw() as usize];
+        let context = &mut self.program.contexts[program.raw() as usize];
         context.views = views;
         &**context
     }
@@ -222,7 +227,7 @@ impl Vm {
     /// refuses cached lane calls while it is (`refresh_call_refusal`).
     #[inline]
     pub fn set_construct_target(&mut self, target: Option<ConstructionTarget>) {
-        self.construct_target = target;
+        self.call.construct_target = target;
         self.refresh_call_refusal();
     }
 
@@ -230,18 +235,18 @@ impl Vm {
     /// pending construction, whose calls the lane does not make from a cache.
     #[inline]
     pub(crate) fn refresh_call_refusal(&mut self) {
-        let refused = self.construct_target.is_some();
+        let refused = self.call.construct_target.is_some();
         self.lane_stack.set_refused(refused);
     }
 
     /// `set_active_program` with `program`'s context (`program_context`) in hand.
     #[inline(always)]
     pub fn activate_context(&mut self, program: ProgramId, context: *const ProgramContext) {
-        self.active_program = program;
+        self.active.program = program;
         self.lane_stack.enter_program(program);
-        self.active_context = context;
+        self.active.context = context;
         // SAFETY: a context stays in its box while the VM lives.
-        self.active_field_entries = unsafe { (*context).field_entries };
+        self.active.field_entries = unsafe { (*context).field_entries };
     }
 
     /// Re-derive `active_field_entries` after the active program or the field cache table
@@ -249,14 +254,14 @@ impl Vm {
     /// The field cache entries of `program`'s sites, for generated code that reads them
     /// (`NATIVE_FIELD_CACHE_LAYOUT`); valid until the cache table grows or is replaced.
     pub fn program_field_entries(&self, program: ProgramId) -> Option<usize> {
-        let layout = self.program_cache_layouts.get(program.raw() as usize)?;
-        Some(self.field_caches.entries_from(layout.field_base) as usize)
+        let layout = self.program.cache_layouts.get(program.raw() as usize)?;
+        Some(self.field.caches.entries_from(layout.field_base) as usize)
     }
 
     pub(crate) fn refresh_active_field_entries(&mut self) {
         // Every context's entries point into the table that moved.
         self.programs.bump_context_epoch();
-        self.set_active_program(self.active_program);
+        self.set_active_program(self.active.program);
     }
 
     /// The field cache table grew or was replaced: the only events that move its mapping, and so
@@ -276,10 +281,10 @@ impl Vm {
         // SAFETY: the active context is derived again whenever the active program or its
         // constants change, and an installed constant buffer stays put until the store is
         // reset, which reactivates the main program.
-        let constants = unsafe { (*self.active_context).constants };
+        let constants = unsafe { (*self.active.context).constants };
         debug_assert!(std::ptr::eq(
             constants,
-            self.programs.constants(self.active_program)
+            self.programs.constants(self.active.program)
         ));
         unsafe { (&*constants).get(index).copied() }
     }
@@ -290,7 +295,7 @@ impl Vm {
     /// running program re-derives nothing.
     #[inline(always)]
     pub fn replace_active_program(&mut self, program: ProgramId) -> ProgramId {
-        let previous = self.active_program;
+        let previous = self.active.program;
         self.restore_active_program(program);
         previous
     }
@@ -299,7 +304,7 @@ impl Vm {
     /// where it is not still the executing one.
     #[inline(always)]
     pub(crate) fn restore_active_program(&mut self, previous: ProgramId) {
-        if self.active_program != previous {
+        if self.active.program != previous {
             self.set_active_program(previous);
         }
     }
@@ -307,12 +312,13 @@ impl Vm {
     #[inline(always)]
     pub(in crate::vm) fn active_cache_layout(&self) -> ProgramCacheLayout {
         // SAFETY: a context stays in its box while the VM lives.
-        let layout = unsafe { (*self.active_context).layout };
+        let layout = unsafe { (*self.active.context).layout };
         // Before any program the default context is active, with the default layout.
         debug_assert_eq!(
             layout,
-            self.program_cache_layouts
-                .get(self.active_program.raw() as usize)
+            self.program
+                .cache_layouts
+                .get(self.active.program.raw() as usize)
                 .copied()
                 .unwrap_or_default()
         );
@@ -346,7 +352,7 @@ impl Vm {
         mut program: ResidualProgram,
     ) -> ResidualProgram {
         // Only the names after the VM's sequence are new; the program shares the rest.
-        for index in self.atom_sequence.len()..program.atoms.len() {
+        for index in self.atom.sequence.len()..program.atoms.len() {
             let atom = self.intern_atom(&program.atoms[index]);
             debug_assert_eq!(atom as usize, index);
         }
@@ -359,7 +365,7 @@ impl Vm {
             "a dynamic program's atoms are a prefix of the VM's"
         );
         program.atoms =
-            crate::bytecode::AtomTable::shared(self.atom_sequence.clone(), program.atoms.len());
+            crate::bytecode::AtomTable::shared(self.atom.sequence.clone(), program.atoms.len());
         program
     }
 }

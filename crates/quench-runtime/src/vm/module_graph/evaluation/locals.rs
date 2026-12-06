@@ -132,7 +132,7 @@ impl Vm {
                     "module evaluation rejected".into(),
                 ));
             }
-            PromiseState::Pending if self.deferred_dependency_batch => {}
+            PromiseState::Pending if self.module.deferred_dependency_batch => {}
             PromiseState::Pending => {
                 return Err(self.type_error(
                     p,
@@ -153,7 +153,7 @@ impl Vm {
         evaluation: Value,
         pending: bool,
     ) -> Result<(), JsError> {
-        if pending && self.deferred_dependency_batch {
+        if pending && self.module.deferred_dependency_batch {
             let key = module_cache_key(&module.name, "javascript");
             let Some(module_record) = self.realm.promise.modules.get_mut(&key) else {
                 return Err(self.type_error(

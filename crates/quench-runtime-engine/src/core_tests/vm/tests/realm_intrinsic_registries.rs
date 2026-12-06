@@ -16,14 +16,10 @@ fn in_loop_callee_bindings_retire_only_when_the_realm_changes() {
     let callee = vm.own_property(original, atom).unwrap();
     vm.in_loop_call_target(&program, callee).unwrap();
     vm.switch_realm_global(original);
-    assert!(vm.call_targets.iter().any(|entry| entry.callee == callee));
+    assert!(vm.call.targets.iter().any(|entry| entry.callee == callee));
     let foreign = vm.create_realm_global(&program).unwrap();
     vm.switch_realm_global(foreign);
-    assert!(
-        vm.call_targets
-            .iter()
-            .all(|entry| entry.callee.is_undefined())
-    );
+    assert!(call_targets_unbound(&vm));
     assert!(vm.in_loop_call_target(&program, callee).is_none());
     assert_eq!(
         vm.call_value(&program, callee, Value::UNDEFINED, &[])
@@ -34,13 +30,17 @@ fn in_loop_callee_bindings_retire_only_when_the_realm_changes() {
         vm.realm.globals, foreign,
         "cross-realm return restores its caller"
     );
-    assert!(
-        vm.call_targets
-            .iter()
-            .all(|entry| entry.callee.is_undefined())
-    );
+    assert!(call_targets_unbound(&vm));
     vm.switch_realm_global(original);
     assert!(vm.in_loop_call_target(&program, callee).is_some());
+}
+
+/// Whether no in-loop call target names a callee.
+fn call_targets_unbound(vm: &Vm) -> bool {
+    vm.call
+        .targets
+        .iter()
+        .all(|entry| entry.callee.is_undefined())
 }
 
 #[test]

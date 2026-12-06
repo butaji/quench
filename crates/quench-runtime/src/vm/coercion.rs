@@ -28,7 +28,7 @@ pub fn numeric_unary(op: u32) -> bool {
 impl Vm {
     pub fn typeof_value(&mut self, value: Value) -> Value {
         let mut stage = crate::staged::Concrete::new(std::ptr::null());
-        let names = self.typeof_names.as_ptr() as u64;
+        let names = self.atom.typeof_names.as_ptr() as u64;
         match crate::staged::value::immediate_typeof_string(&mut stage, value.to_bits(), names, ())
         {
             Some(name) => Value::from_bits(name),
@@ -73,18 +73,18 @@ impl Vm {
     /// constant spelling one (`Vm::materialize_constant`) is this value, so `===` between two
     /// of them is identity. `null` and objects share the object's.
     fn typeof_name(&self, kind: crate::ValueType) -> Value {
-        self.typeof_names[typeof_name_index(kind)]
+        self.atom.typeof_names[typeof_name_index(kind)]
     }
 
     /// Interns the eight `typeof` result strings of a fresh heap, in the order of `bytecode::TYPEOF_NAMES`.
     pub(super) fn intern_typeof_names(&mut self) {
-        self.typeof_names =
+        self.atom.typeof_names =
             crate::bytecode::TYPEOF_NAMES.map(|text| self.intern_dynamic_ascii(text));
     }
 
     /// The `typeof` name spelled by `text`, if it spells one (`Vm::typeof_name`).
     pub(super) fn typeof_constant(&self, text: &str) -> Option<Value> {
-        crate::bytecode::typeof_name_index(text).map(|index| self.typeof_names[index])
+        crate::bytecode::typeof_name_index(text).map(|index| self.atom.typeof_names[index])
     }
 
     #[expect(
@@ -258,7 +258,7 @@ impl Vm {
             }
             _ => {}
         }
-        let function = self.get_property(program, value, self.runtime_atoms.value_of)?;
+        let function = self.get_property(program, value, self.atom.runtime.value_of)?;
         if !function.is_undefined() {
             let result = self.call_value(program, function, value, &[])?;
             return self.to_number(program, result);
@@ -303,12 +303,12 @@ impl Vm {
         if let Some(result) = self.heap_value_to_string(program, value) {
             return result;
         }
-        let function = self.get_property(program, value, self.runtime_atoms.to_string)?;
+        let function = self.get_property(program, value, self.atom.runtime.to_string)?;
         if self.is_function(function) {
             let result = self.call_value(program, function, value, &[])?;
             return self.to_string(program, result);
         }
-        let function = self.get_property(program, value, self.runtime_atoms.value_of)?;
+        let function = self.get_property(program, value, self.atom.runtime.value_of)?;
         if self.is_function(function) {
             let result = self.call_value(program, function, value, &[])?;
             if !result.is_heap() || self.heap.is_string(result) {

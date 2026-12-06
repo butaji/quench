@@ -183,7 +183,7 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         let key = args.first().copied().unwrap_or(Value::UNDEFINED);
-        if self.declined_fast.take() != Some(native)
+        if self.call.declined_fast.take() != Some(native)
             && let Some(found) = self.pure_collection_lookup(native, this, key)
         {
             return Ok(found);

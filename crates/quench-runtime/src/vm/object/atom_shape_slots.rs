@@ -6,7 +6,7 @@ impl Vm {
     /// Name-derived property classes, computed from the atom text once per atom.
     #[inline(always)]
     pub fn atom_class(&self, atom: Atom) -> AtomClass {
-        let known = AtomClass(self.atom_classes[atom as usize].get());
+        let known = AtomClass(self.atom.classes[atom as usize].get());
         if known.contains(AtomClass::DERIVED) {
             return known;
         }
@@ -45,7 +45,7 @@ impl Vm {
         if name.contains(crate::bytecode::SELF_BINDING_MARKER) {
             bits |= AtomClass::SELF_BINDING;
         }
-        self.atom_classes[atom as usize].set(bits);
+        self.atom.classes[atom as usize].set(bits);
         AtomClass(bits)
     }
 
@@ -73,13 +73,13 @@ impl Vm {
                 .slot(key)
                 .map(|slot| slot as usize);
         }
-        if let Some(slot) = self.shape_slot_memo.get(shape, key) {
+        if let Some(slot) = self.shape.slot_memo.get(shape, key) {
             return slot.map(|slot| slot as usize);
         }
         let slot = self.walked_property_shape_slot(shape, key);
         // A slot past u32 is never memoized; it is walked again.
         if let Ok(recorded) = slot.map(u32::try_from).transpose() {
-            self.shape_slot_memo.record(shape, key, recorded);
+            self.shape.slot_memo.record(shape, key, recorded);
         }
         slot
     }
@@ -95,6 +95,7 @@ impl Vm {
         // lookup index the size of its chain.
         if self.shapes[shape as usize].storage_len() >= SHAPE_INDEX_WALK_DISTANCE
             && self
+                .shape
                 .transitions
                 .get(
                     &self.shapes,
@@ -178,7 +179,7 @@ impl Vm {
         slot: usize,
     ) -> Option<PropertyAttributes> {
         let attributes = self.shape_slot_attributes(object.shape(), slot)?;
-        Some(attributes.attributes(&self.shape_accessors, || {
+        Some(attributes.attributes(&self.shape.accessors, || {
             self.slot_held_accessors(self.heap.property_get(object, slot))
         }))
     }
@@ -262,11 +263,11 @@ impl Vm {
         let Ok(key) = u32::try_from(slot) else {
             return self.walked_shape_attribute(shape, slot);
         };
-        if let Some(attributes) = self.shape_attribute_memo.get(shape, key) {
+        if let Some(attributes) = self.shape.attribute_memo.get(shape, key) {
             return attributes;
         }
         let attributes = self.walked_shape_attribute(shape, slot);
-        self.shape_attribute_memo.record(shape, key, attributes);
+        self.shape.attribute_memo.record(shape, key, attributes);
         attributes
     }
     pub fn shape_keys(&self, shape: u32) -> Vec<PropertyKey> {

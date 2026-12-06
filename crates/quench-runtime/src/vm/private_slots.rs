@@ -120,12 +120,12 @@ impl Vm {
     ) -> Option<usize> {
         let shape = self.object_data(object)?.shape();
         // A site whose name belongs to a class evaluated once answers from the shape alone.
-        if self.private_classes.unique_name(atom)
-            && let Some(slot) = self.private_site_homes.unique_field_slot(site, shape)
+        if self.private.classes.unique_name(atom)
+            && let Some(slot) = self.private.site_homes.unique_field_slot(site, shape)
         {
             return Some(slot);
         }
-        if let Some(slot) = self.private_site_homes.field_slot(site, scope.0, shape) {
+        if let Some(slot) = self.private.site_homes.field_slot(site, scope.0, shape) {
             return Some(slot);
         }
         self.site_private_field_slot_miss(code, site, scope, object, shape, atom)
@@ -144,8 +144,9 @@ impl Vm {
         let brand = self.site_private_brand(code, site, environment, function, frame, atom)?;
         let slot = self.private_field_slot(object, brand)?;
         if self.private_shape_cacheable(shape) {
-            let unique = self.private_classes.register(atom, brand.home);
-            self.private_site_homes
+            let unique = self.private.classes.register(atom, brand.home);
+            self.private
+                .site_homes
                 .record_field_slot(site, brand.home, shape, slot, unique);
         }
         Some(slot)
@@ -175,7 +176,7 @@ impl Vm {
     /// under the home `environment` finds: a call memo's step (`MemoLeaf`), which holds while
     /// the memo's callee, and so its environment and home, does.
     pub fn site_private_field_entry(&self, site: usize, environment: Value) -> Option<FieldCache> {
-        let (shape, slot) = self.private_site_homes.field_entry(site, environment)?;
+        let (shape, slot) = self.private.site_homes.field_entry(site, environment)?;
         Some(FieldCache::own(shape, u16::try_from(slot).ok()?))
     }
 

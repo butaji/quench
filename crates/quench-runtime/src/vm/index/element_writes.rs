@@ -128,7 +128,7 @@ impl Vm {
                 .own_array_length(object)
                 .is_some_and(|length| index >= length)
             && self
-                .property_attributes(object, PropertyKey::string(self.length_atom))
+                .property_attributes(object, PropertyKey::string(self.atom.length))
                 .is_some_and(|attributes| !attributes.writable)
         {
             return if strict {

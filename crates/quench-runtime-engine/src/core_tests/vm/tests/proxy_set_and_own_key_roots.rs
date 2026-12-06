@@ -79,11 +79,11 @@ fn check_own_key_roots(vm: &mut Vm, program: &ResidualProgram, phase: &str) {
     let proxy = vm.call_value(program, make, Value::UNDEFINED, &[]).unwrap();
     let weak = vm.heap.weak_handle(proxy).unwrap();
     let roots = vm.heap.root_count_for_test();
-    let calls = vm.active_call_roots.len();
+    let calls = vm.active.call_roots.len();
     let result = vm.proxy_own_keys(program, proxy);
     assert_own_keys_outcome(vm, program, phase, result);
     assert_eq!(vm.heap.root_count_for_test(), roots, "{phase}");
-    assert_eq!(vm.active_call_roots.len(), calls, "{phase}");
+    assert_eq!(vm.active.call_roots.len(), calls, "{phase}");
     vm.collect_now(program);
     assert!(vm.heap.weak_value(weak).is_none(), "{phase}");
 }
@@ -180,7 +180,7 @@ fn check_set_roots(vm: &mut Vm, program: &ResidualProgram, symbol: bool, phase: 
     let [target, handler, receiver, key, value] = set_roots_operands(vm, program);
     let weak = vm.heap.weak_handle(value).unwrap();
     let roots = vm.heap.root_count_for_test();
-    let calls = vm.active_call_roots.len();
+    let calls = vm.active.call_roots.len();
     let property = if symbol {
         PropertyKey::symbol(key)
     } else {
@@ -194,7 +194,7 @@ fn check_set_roots(vm: &mut Vm, program: &ResidualProgram, symbol: bool, phase: 
         "{phase}, symbol={symbol}"
     );
     assert_eq!(
-        vm.active_call_roots.len(),
+        vm.active.call_roots.len(),
         calls,
         "{phase}, symbol={symbol}"
     );
@@ -317,12 +317,12 @@ fn check_own_keys_revocation(vm: &mut Vm, program: &ResidualProgram, trapped: bo
     let (target, handler) = captured_target_and_handler(vm, proxy);
     let handles = [proxy, target, handler].map(|value| vm.heap.weak_handle(value).unwrap());
     let roots = vm.heap.root_count_for_test();
-    let calls = vm.active_call_roots.len();
+    let calls = vm.active.call_roots.len();
     let label = format!("trapped={trapped} {phase}");
     let result = vm.proxy_own_keys(program, proxy);
     assert_eq!(result.is_ok(), phase == "success", "{label}");
     assert_eq!(vm.heap.root_count_for_test(), roots);
-    assert_eq!(vm.active_call_roots.len(), calls);
+    assert_eq!(vm.active.call_roots.len(), calls);
     let keys = match result {
         Ok(keys) => assert_captured_keys(
             vm,

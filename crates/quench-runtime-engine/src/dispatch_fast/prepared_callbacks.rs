@@ -127,7 +127,7 @@ script_handler! {
         unsafe { (*cx).registers = caller_registers };
         // What the callback's loops and scopes owned completed with it.
         stack.drop_owned_from(stack.activation_count());
-        vm.lane_completion.set(LaneCompletion::NativeReturned(value));
+        vm.lane.completion.set(LaneCompletion::NativeReturned(value));
         exit(call)
     }
 }

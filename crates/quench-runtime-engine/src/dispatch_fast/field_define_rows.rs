@@ -43,7 +43,7 @@ script_handler! {
                     match getter_activation_in_lane(cx, r, ip, i) {
                         Ok((registers, base)) => next!(cx, registers, base, Carried::script_in(cx, view)),
                         // A native getter that raised is not called again: the general path raises it.
-                        Err(next) if (unsafe { vm(cx) }).lane_completion.is_raised() => return next,
+                        Err(next) if (unsafe { vm(cx) }).lane.completion.is_raised() => return next,
                         Err(_) => {}
                     }
                 }
@@ -81,7 +81,7 @@ script_handler! {
         match read {
             Ok((registers, base)) => next!(cx, registers, base, Carried::script_in(cx, view)),
             // A native getter that raised is not called again: the general path raises it.
-            Err(next) if (unsafe { vm(cx) }).lane_completion.is_raised() => next,
+            Err(next) if (unsafe { vm(cx) }).lane.completion.is_raised() => next,
             Err(_) => sibling!(row_get_field_general, unsafe { (*cx).registers }, ip, Carried::script_in(cx, view)),
         }
     }
@@ -186,7 +186,7 @@ script_handler! {
         let (object, home) = (r.get(i.b), r.get(i.c));
         // The site's last add from this shape under this home (`PrivateSiteHomes::define_shape`).
         if let Some(data) = vm.object_data(object)
-            && let Some(next) = vm.private_site_homes.define_shape(ip.addr(), home, data.shape())
+            && let Some(next) = vm.private.site_homes.define_shape(ip.addr(), home, data.shape())
             && vm.private_element_addable(data)
         {
             vm.add_property(object, r.get(i.a), next);
@@ -203,7 +203,7 @@ script_handler! {
             && vm.private_shape_cacheable(before)
             && vm.private_shape_cacheable(after)
         {
-            vm.private_site_homes.record_define(ip.addr(), home, before, after);
+            vm.private.site_homes.record_define(ip.addr(), home, before, after);
         }
         // Adding a private element can allocate.
         note_allocation(vm);
@@ -223,7 +223,7 @@ script_handler! {
         // the shape lacks the brand, so the object is not branded yet.
         if object != home
             && let Some(data) = vm.object_data(object)
-            && let Some(next) = vm.private_site_homes.define_shape(ip.addr(), home, data.shape())
+            && let Some(next) = vm.private.site_homes.define_shape(ip.addr(), home, data.shape())
             && vm.private_element_addable(data)
         {
             vm.add_property(object, Value::UNDEFINED, next);
@@ -242,7 +242,7 @@ script_handler! {
             && vm.private_shape_cacheable(before)
             && vm.private_shape_cacheable(after)
         {
-            vm.private_site_homes.record_define(ip.addr(), home, before, after);
+            vm.private.site_homes.record_define(ip.addr(), home, before, after);
         }
         // Adding a private element can allocate.
         note_allocation(vm);
@@ -311,17 +311,17 @@ script_handler! {
         // name from the shape alone (`PrivateSiteHomes::unique_carrier`).
         let known = {
             let vm = unsafe { vm(cx) };
-            vm.private_classes.unique_name(atom)
-                && vm.object_data(object).is_some_and(|data| vm.private_site_homes.unique_carrier(ip.addr(), data.shape()))
+            vm.private.classes.unique_name(atom)
+                && vm.object_data(object).is_some_and(|data| vm.private.site_homes.unique_carrier(ip.addr(), data.shape()))
         };
         let carries = if known { Some(true) } else { private_brand_in_lane(cx, ip, code, atom).and_then(|brand| {
             let vm = unsafe { vm(cx) };
             let shape = vm.object_data(object)?.shape();
             let carries = vm.has_private_name(object, brand);
-            if carries && vm.private_shape_cacheable(shape) && vm.private_classes.register(atom, brand.home) {
+            if carries && vm.private_shape_cacheable(shape) && vm.private.classes.register(atom, brand.home) {
                 match vm.private_field_slot(object, brand) {
-                    Some(slot) => vm.private_site_homes.record_field_slot(ip.addr(), brand.home, shape, slot, true),
-                    None => vm.private_site_homes.record_brand_shape(ip.addr(), brand.home, shape),
+                    Some(slot) => vm.private.site_homes.record_field_slot(ip.addr(), brand.home, shape, slot, true),
+                    None => vm.private.site_homes.record_brand_shape(ip.addr(), brand.home, shape),
                 }
             }
             Some(carries)

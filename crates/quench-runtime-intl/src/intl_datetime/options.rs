@@ -67,7 +67,7 @@ impl Vm {
             None => self.allocate_object(Self::empty_object(Value::NULL)),
         };
         let locale = quench_intl::sanitize_datetime_locale(locale);
-        let resolved = self.allocate_object(Self::empty_object(self.object_proto));
+        let resolved = self.allocate_object(Self::empty_object(self.proto.object));
         self.with_call_roots([options, resolved], |vm| {
             vm.date_time_options_from(p, options, defaults, &locale, resolved)
         })

@@ -174,7 +174,8 @@ impl Vm {
         flags: RegExpFlags,
     ) -> Option<(IndexStore, ExecStart)> {
         let slot = self
-            .regexp_last_index_layouts
+            .regexp
+            .last_index_layouts
             .iter()
             .find(|(cached, _)| *cached == shape)?
             .1 as usize;
@@ -185,7 +186,7 @@ impl Vm {
         }?;
         let index = last_index.as_int()?;
         let exec = exec_start_int(flags, index);
-        if exec.stateful && self.method_caches_may_name(self.runtime_atoms.last_index) {
+        if exec.stateful && self.method_caches_may_name(self.atom.runtime.last_index) {
             return None;
         }
         let store = IndexStore {

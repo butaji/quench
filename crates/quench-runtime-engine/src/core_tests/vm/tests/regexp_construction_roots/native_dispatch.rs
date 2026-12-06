@@ -112,7 +112,7 @@ fn check_native_dispatch_case(
     }
     let handles = regexp_entrypoint_weak_handles(&vm, &values);
     let roots = vm.heap.root_count_for_test();
-    let calls = vm.active_call_roots.len();
+    let calls = vm.active.call_roots.len();
     let active_native = vm.host_frame_count();
     let callee = native_callee(&mut vm, native, entry);
     let outcome = call_native_case(&mut vm, &program, native, &values, callee.as_ref());

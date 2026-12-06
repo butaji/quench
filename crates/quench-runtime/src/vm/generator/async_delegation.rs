@@ -218,7 +218,7 @@ impl Vm {
         async_from_sync: bool,
     ) -> Value {
         self.heap.alloc_array(crate::heap::ArrayObject::new(
-            Self::empty_object(self.array_proto),
+            Self::empty_object(self.proto.array),
             vec![
                 generator,
                 Value::number(f64::from(destination)),
@@ -279,13 +279,13 @@ impl Vm {
             let error = self.type_error(p, "iterator result is not an object".into());
             return self.resume_async_generator_with_throw(p, generator, error);
         }
-        let done_atom = self.runtime_atoms.done;
+        let done_atom = self.atom.runtime.done;
         let done_value = match self.get_property(p, result, done_atom) {
             Ok(value) => value,
             Err(error) => return self.resume_async_generator_with_throw(p, generator, error),
         };
         let done = self.truthy(done_value);
-        let value_atom = self.runtime_atoms.value;
+        let value_atom = self.atom.runtime.value;
         let value = match self.get_property(p, result, value_atom) {
             Ok(value) => value,
             Err(error) => return self.resume_async_generator_with_throw(p, generator, error),

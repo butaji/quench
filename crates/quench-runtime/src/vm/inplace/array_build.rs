@@ -17,7 +17,7 @@ impl Vm {
     pub fn plain_array_fill(&mut self, receiver: Value, args: &[Value]) -> Option<Value> {
         let length = self.dense_array_length(receiver)?;
         let object = self.heap.array(receiver)?;
-        if object.proto() != self.array_proto || object.is_frozen() {
+        if object.proto() != self.proto.array || object.is_frozen() {
             return None;
         }
         let mut operands = args.iter().copied();

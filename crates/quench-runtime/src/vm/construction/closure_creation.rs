@@ -12,7 +12,7 @@ impl Vm {
     /// (`Value::known_closure`), whose function has none.
     #[inline(always)]
     pub fn closure_template_in_lane(&self, id: u32) -> Option<ClosureTemplate> {
-        if self.with_scope_entered {
+        if self.scope.with_entered {
             return None;
         }
         self.recorded_closure_template(id, self.realm.globals)
@@ -39,7 +39,7 @@ impl Vm {
                 _ => {
                     let env = self.outer_environment(parent, maker);
                     let index = closure_template_index(template.program, template.function);
-                    if let Some(slot) = self.closure_templates[index].as_mut() {
+                    if let Some(slot) = self.call.closure_templates[index].as_mut() {
                         slot.outer_environment = Some((parent, env));
                     }
                     env
@@ -54,7 +54,7 @@ impl Vm {
     #[cold]
     pub(super) fn outer_environment(&mut self, parent: Value, maker: u32) -> Value {
         let slots = crate::heap::EnvironmentSlots::from_values(std::iter::once(Value::DELETED));
-        let scope = crate::heap::EnvironmentScopeRef::of_program(self.active_program.raw());
+        let scope = crate::heap::EnvironmentScopeRef::of_program(self.active.program.raw());
         let (environment, storage) = self.heap.alloc_environment(parent, maker, slots, scope);
         if let Some(crate::heap::EnvironmentRecord { function: owner, slots: parent_slots, .. }) = self.heap.environment(parent)
             && *owner != u32::MAX
@@ -79,7 +79,7 @@ impl Vm {
     /// Forgets the outer environments the templates hold (`ClosureTemplate::outer_environment`):
     /// at a collection, which they do not root.
     pub(in crate::vm) fn forget_outer_environments(&mut self) {
-        if let Some(templates) = self.closure_templates.filled_mut() {
+        if let Some(templates) = self.call.closure_templates.filled_mut() {
             for template in templates.iter_mut().flatten() {
                 template.outer_environment = None;
             }
@@ -93,11 +93,13 @@ impl Vm {
         id: u32,
         realm: Value,
     ) -> Option<ClosureTemplate> {
-        self.closure_templates[closure_template_index(self.active_program, id)].filter(|template| {
-            template.function == id
-                && template.program == self.active_program
-                && template.realm == realm
-        })
+        self.call.closure_templates[closure_template_index(self.active.program, id)].filter(
+            |template| {
+                template.function == id
+                    && template.program == self.active.program
+                    && template.realm == realm
+            },
+        )
     }
 
     /// A closure's object allocated finished: its own `length`, `name` and `prototype` under
@@ -243,14 +245,14 @@ impl Vm {
         }
         // No `with` was ever entered, so no closure captures a `with` object
         // (`Vm::with_scope_entered`): a recorded closure needs none of the scope work below.
-        if !self.with_scope_entered
+        if !self.scope.with_entered
             && let Some(template) = self.recorded_closure_template(id, realm)
         {
             let function = self.closure_of_template(template, env);
             if let Some(slot) = p.functions.get(id as usize)
                 && self.records_closure(p, &slot.header(), id)
             {
-                self.record_closure(self.active_program, id, function);
+                self.record_closure(self.active.program, id, function);
             }
             return Ok(function);
         }

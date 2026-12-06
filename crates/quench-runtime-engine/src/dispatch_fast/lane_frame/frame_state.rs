@@ -172,7 +172,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
         // A string's own `length`, which its chain never shadows, as a tokenizer's
         // `this.input.length` reads: no cache records a primitive's, and the probes below
         // all decline it (`Vm::cached_string_field_hit`).
-        if atom == vm.length_atom {
+        if atom == vm.atom.length {
             if let Some(length) = vm.string_length_value(object) {
                 return Ok(Some(length));
             }

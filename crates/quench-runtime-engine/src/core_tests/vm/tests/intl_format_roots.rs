@@ -48,13 +48,13 @@ fn check_list_format(
     vm.execute(program).unwrap();
     let (inputs, owners) = list_format_inputs(&mut vm, program);
     let roots = vm.heap.root_count_for_test();
-    let calls = vm.active_call_roots.len();
+    let calls = vm.active.call_roots.len();
     let atom = vm.intern_atom("invoke");
     let function = vm.own_property(vm.realm.globals, atom).unwrap();
     let result = vm.call_value(program, function, Value::UNDEFINED, &inputs);
     assert_eq!(result.is_ok(), !abrupt, "{method}/{phase}/{abrupt}");
     assert_eq!(vm.heap.root_count_for_test(), roots);
-    assert_eq!(vm.active_call_roots.len(), calls);
+    assert_eq!(vm.active.call_roots.len(), calls);
     match result {
         Ok(value) => assert_list_format_output(&mut vm, program, value, method, phase),
         Err(error) => {
@@ -215,7 +215,7 @@ fn check_segmenter_cursor(
     let mut vm = Vm::new(TestHost::default().with_test262());
     vm.execute(program).unwrap();
     let initial = vm.heap.root_count_for_test();
-    let calls = vm.active_call_roots.len();
+    let calls = vm.active.call_roots.len();
     let (iterator, iterator_owner, [formatter_weak, segments_weak, iterator_weak]) =
         take_segment_cursor(&mut vm, program, granularity);
     let mut input_identity = None;
@@ -241,7 +241,7 @@ fn check_segmenter_cursor(
         assert!(vm.heap.weak_value(weak).is_none());
     }
     assert_eq!(vm.heap.root_count_for_test(), initial);
-    assert_eq!(vm.active_call_roots.len(), calls);
+    assert_eq!(vm.active.call_roots.len(), calls);
 }
 
 /// Checks a segment record's `segment`, `index` and `input` fields, and returns its `input`.
@@ -280,7 +280,7 @@ fn assert_segment_record(
     let roots = vm.heap.root_count_for_test();
     let record = vm.iterator_step_value(program, iterator).unwrap().unwrap();
     assert_eq!(vm.heap.root_count_for_test(), roots);
-    assert_eq!(vm.active_call_roots.len(), calls);
+    assert_eq!(vm.active.call_roots.len(), calls);
     let weak = vm.heap.weak_handle(record).unwrap();
     let owner = vm.heap.root(record);
     vm.collect_now(program);
@@ -344,10 +344,10 @@ fn check_number_format_legacy_view(program: &quench_runtime::ResidualProgram, ki
         .call_value(program, factory, Value::UNDEFINED, &[])
         .unwrap();
     let roots = vm.heap.root_count_for_test();
-    let calls = vm.active_call_roots.len();
+    let calls = vm.active.call_roots.len();
     let result = vm.call_value(program, method, wrapper, &[]).unwrap();
     assert_eq!(vm.heap.root_count_for_test(), roots);
-    assert_eq!(vm.active_call_roots.len(), calls);
+    assert_eq!(vm.active.call_roots.len(), calls);
     let result_weak = vm.heap.weak_handle(result).unwrap();
     let owner = vm.heap.root(result);
     let atom = vm.intern_atom("last");
@@ -363,7 +363,7 @@ fn check_number_format_legacy_view(program: &quench_runtime::ResidualProgram, ki
     vm.collect_now(program);
     assert!(vm.heap.weak_value(weak).is_none());
     assert!(vm.heap.weak_value(result_weak).is_none());
-    assert_eq!(vm.active_call_roots.len(), calls);
+    assert_eq!(vm.active.call_roots.len(), calls);
     assert_eq!(vm.heap.root_count_for_test(), roots - 1);
 }
 

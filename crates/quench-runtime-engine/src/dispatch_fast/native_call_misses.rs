@@ -16,7 +16,7 @@ impl Vm {
         args: &[Value],
     ) -> Option<Value> {
         // A new attempt clears any flag a previous attempt left for its general native.
-        self.declined_fast = None;
+        self.call.declined_fast = None;
         let first = args.first().copied();
         match native {
             Native::ArrayPush => self.array_push_dense(receiver, args),
@@ -257,7 +257,7 @@ script_handler! {
     /// moves the record back to `script_construct_miss`.
     pub(super) fn planned_construct_miss<>(cx, r, ip, i, view) {
         let vm = unsafe { vm(cx) };
-        if !quench_runtime::staged::call_construct::concrete_admits_construct(unsafe { (*cx).script_calls }, unsafe { (*cx).script_constructs }, vm.construct_target.is_some()) {
+        if !quench_runtime::staged::call_construct::concrete_admits_construct(unsafe { (*cx).script_calls }, unsafe { (*cx).script_constructs }, vm.call.construct_target.is_some()) {
             return exit(ip);
         }
         let Some(this) = planned_inline_quick_in_lane(vm, r.get(i.b), r, i) else {
@@ -307,7 +307,7 @@ script_handler! {
     /// to `script_construct_miss`.
     pub(super) fn planned_construct_returned_miss<>(cx, r, ip, i, view) {
         let vm = unsafe { vm(cx) };
-        if !quench_runtime::staged::call_construct::concrete_admits_construct(unsafe { (*cx).script_calls }, unsafe { (*cx).script_constructs }, vm.construct_target.is_some()) {
+        if !quench_runtime::staged::call_construct::concrete_admits_construct(unsafe { (*cx).script_calls }, unsafe { (*cx).script_constructs }, vm.call.construct_target.is_some()) {
             return exit(ip);
         }
         let planned = finishes_construction_in_lane(cx, i)

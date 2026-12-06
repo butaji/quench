@@ -9,10 +9,10 @@ impl Vm {
     ) -> Result<(), JsError> {
         let constructor = self.native_value(Native::DataView);
         self.set_builtin_function_name(constructor, "DataView")?;
-        self.data_view_proto = self
+        self.proto.data_view = self
             .heap
-            .alloc_object(Self::empty_object(self.object_proto));
-        let prototype = self.data_view_proto;
+            .alloc_object(Self::empty_object(self.proto.object));
+        let prototype = self.proto.data_view;
         self.install_data_view_for_realm(program, self.realm.globals, constructor, prototype)?;
         self.seal_initialized_intrinsic(constructor);
         self.seal_initialized_intrinsic(prototype);
@@ -120,7 +120,7 @@ impl Vm {
             .builtin_prototypes
             .get(&(self.realm.globals, Native::DataView))
             .copied()
-            .unwrap_or(self.data_view_proto)
+            .unwrap_or(self.proto.data_view)
     }
 
     pub(in crate::vm) fn construct_data_view_native(

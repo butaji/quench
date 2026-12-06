@@ -28,7 +28,7 @@ pub(super) fn geometry_read_in_lane(
 /// (`Vm::typed_array_geometry_read_inline`); `None` for any other receiver.
 #[inline(always)]
 pub(super) fn length_read(vm: &mut Vm, receiver: Value) -> Option<Value> {
-    let atom = vm.length_atom;
+    let atom = vm.atom.length;
     vm.arguments_object_length(receiver)
         .or_else(|| vm.plain_function_length(receiver))
         .or_else(|| vm.typed_array_geometry_read_inline(receiver, atom))
@@ -46,7 +46,7 @@ pub(super) fn field_site_tier_in_lane(
             !vm.reads_function_info(site.first.0)
                 && site
                     .second
-                    .is_none_or(|(atom, _)| atom == vm.length_atom || !vm.reads_function_info(atom))
+                    .is_none_or(|(atom, _)| atom == vm.atom.length || !vm.reads_function_info(atom))
         });
         if nested_own {
             FieldSiteTier::Nested
@@ -134,7 +134,7 @@ pub(super) fn lane_nested_second_value(
     first: Value,
 ) -> Option<Value> {
     match site.second {
-        Some((atom, cache)) if atom != vm.length_atom => {
+        Some((atom, cache)) if atom != vm.atom.length => {
             vm.megamorphic_field_hit(code, first, atom, cache)
         }
         _ => None,
@@ -173,7 +173,7 @@ pub(super) unsafe fn nested_polymorphic_value_in_lane(
     }
     match site.second {
         None => Some(first),
-        Some((atom, _)) if atom == vm.length_atom => own_length(vm, first),
+        Some((atom, _)) if atom == vm.atom.length => own_length(vm, first),
         Some((atom, cache)) => vm
             .primary_own_field_hit(code, first, cache)
             .or_else(|| vm.megamorphic_field_hit(code, first, atom, cache)),
@@ -191,7 +191,7 @@ pub(crate) fn nested_own_field_hit(
 ) -> Option<Value> {
     // Two ordinary field reads are one chain row, which proves the tables once
     // (`Vm::primary_own_chain_hit`); a single read or a `length` step is `nested_last_step`'s.
-    let Some((_, second)) = site.second.filter(|(atom, _)| *atom != vm.length_atom) else {
+    let Some((_, second)) = site.second.filter(|(atom, _)| *atom != vm.atom.length) else {
         let first = vm.primary_own_field_hit(code, base, site.first.1)?;
         return nested_last_step(vm, code, site, first);
     };
@@ -231,7 +231,7 @@ pub(super) fn nested_last_step(
 ) -> Option<Value> {
     match site.second {
         None => Some(first),
-        Some((atom, _)) if atom == vm.length_atom => own_length(vm, first),
+        Some((atom, _)) if atom == vm.atom.length => own_length(vm, first),
         Some((_, cache)) => {
             let value = vm.primary_own_field_hit(code, first, cache);
             #[cfg(feature = "profile-field-primitives")]
@@ -254,7 +254,7 @@ pub(super) fn own_length(vm: &Vm, object: Value) -> Option<Value> {
     vm.length_value(object)
         .or_else(|| match vm.heap_reads().string(object) {
             Some(text) => Some(Value::length(text.len())),
-            None => vm.array_length_field(object, vm.length_atom),
+            None => vm.array_length_field(object, vm.atom.length),
         })
 }
 

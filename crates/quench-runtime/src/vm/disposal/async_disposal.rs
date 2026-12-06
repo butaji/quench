@@ -71,12 +71,12 @@ impl Vm {
         };
         let resource_count = values.len();
         let resources = self.heap.alloc_array(crate::heap::ArrayObject::new(
-            Self::empty_object(self.array_proto),
+            Self::empty_object(self.proto.array),
             values,
         ));
         let result = self.with_call_roots([resources], |vm| vm.promise_object())?;
         let state = self.heap.alloc_array(crate::heap::ArrayObject::new(
-            Self::empty_object(self.array_proto),
+            Self::empty_object(self.proto.array),
             vec![
                 resources,
                 Value::number(resource_count as f64),

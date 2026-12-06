@@ -37,11 +37,11 @@ impl Vm {
             .filter(|body| body.binding_sites.is_empty())?;
         let key = PrivateHomeKey {
             environment,
-            program: self.active_program,
+            program: self.active.program,
             function,
             name: atom,
         };
-        if let Some(home) = self.private_homes.get(&key) {
+        if let Some(home) = self.private.homes.get(&key) {
             return Some(PrivateBrand {
                 home: *home,
                 name: atom,
@@ -82,7 +82,7 @@ impl Vm {
         object: Value,
     ) -> Option<super::super::private_site_home::PrivateElement> {
         use super::super::private_site_home::PrivateElement;
-        if let Some(element) = self.private_site_homes.element(site, brand.home) {
+        if let Some(element) = self.private.site_homes.element(site, brand.home) {
             return Some(element);
         }
         let key = PropertyKey::string(brand.name);
@@ -103,7 +103,8 @@ impl Vm {
                 return None;
             }
         };
-        self.private_site_homes
+        self.private
+            .site_homes
             .record_element(site, brand.home, element);
         Some(element)
     }
@@ -325,7 +326,7 @@ impl Vm {
         let static_bindings = p
             .function_get(key.function as usize)
             .is_some_and(|function| function.binding_sites.is_empty());
-        if static_bindings && let Some(home) = self.private_homes.get(&key) {
+        if static_bindings && let Some(home) = self.private.homes.get(&key) {
             return Some(Some(*home));
         }
         if let Some(binding) = self.name_binding(self.owner_view(owner), atom)
@@ -333,11 +334,11 @@ impl Vm {
         {
             let home = self.load_name_binding(p, owner, binding).ok();
             if static_bindings && let Some(home) = home {
-                self.private_homes.insert(key, home);
+                self.private.homes.insert(key, home);
             }
             return Some(home);
         }
-        self.private_homes.get(&key).map(|home| Some(*home))
+        self.private.homes.get(&key).map(|home| Some(*home))
     }
 
     pub(in crate::vm) fn get_private_proxy_field(

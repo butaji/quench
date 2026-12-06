@@ -7,7 +7,8 @@ impl Vm {
         program: ProgramId,
         id: u32,
     ) -> impl DoubleEndedIterator<Item = Value> + '_ {
-        self.function_values
+        self.call
+            .function_values
             .get(&(program, id))
             .into_iter()
             .flatten()
@@ -54,7 +55,9 @@ impl Vm {
             return;
         }
         if let Some(handle) = self.heap.weak_handle(value) {
-            self.function_values.record((program, function), [handle]);
+            self.call
+                .function_values
+                .record((program, function), [handle]);
         }
     }
 
@@ -63,7 +66,7 @@ impl Vm {
     #[quench_macros::test_visible]
     pub(super) fn prune_function_values(&mut self, full: bool) {
         let heap = &self.heap;
-        let FunctionValues { entries, young } = &mut self.function_values;
+        let FunctionValues { entries, young } = &mut self.call.function_values;
         let live = |entry: &mut Handles| {
             entry.retain(|handle| heap.weak_value(*handle).is_some());
             !entry.is_empty()
@@ -194,14 +197,15 @@ impl Vm {
     /// The hoisted function `id` of module instance `program`, if its instance made one that is
     /// still live.
     pub(super) fn module_function(&self, program: ProgramId, id: u32) -> Option<Value> {
-        self.module_functions
+        self.module
+            .functions
             .get(program, id)
             .and_then(|handle| self.heap.weak_value(handle))
     }
 
     /// Whether module instance `program` made hoisted function `id` at instantiation.
     pub fn is_module_function(&self, program: ProgramId, id: u32) -> bool {
-        self.module_functions.contains(program, id)
+        self.module.functions.contains(program, id)
     }
 
     /// Whether the make-closure row of function `id` in frame `frame` is a module's hoisted
@@ -223,13 +227,14 @@ impl Vm {
             .heap
             .weak_handle(function)
             .expect("new closure is live");
-        self.module_functions.set(program, id, handle);
+        self.module.functions.set(program, id, handle);
     }
 
     /// Drops the module functions' handles a collection freed, before their slots are reused.
     pub(super) fn prune_module_functions(&mut self) {
         let heap = &self.heap;
-        self.module_functions
+        self.module
+            .functions
             .retain(|handle| heap.weak_value(handle).is_some());
     }
 }

@@ -35,7 +35,7 @@ impl Vm {
         };
         let mut current = holder;
         loop {
-            if current == self.instanceof_has_instance_holder {
+            if current == self.proof.instanceof_has_instance_holder {
                 self.remember_inheriting_holder(holder);
                 return true;
             }
@@ -65,7 +65,7 @@ impl Vm {
     pub(super) fn remember_inheriting_holder(&mut self, holder: Value) {
         let mut current = holder;
         let mut depth = 0u8;
-        while current != self.instanceof_has_instance_holder {
+        while current != self.proof.instanceof_has_instance_holder {
             let Some(object) = self.heap.object(current) else {
                 return;
             };
@@ -76,7 +76,7 @@ impl Vm {
             depth = deeper;
         }
         if let Some(cell) = self.chain_cell(holder, depth) {
-            self.instanceof_inheriting_holders[instanceof_holder_index(holder)] =
+            self.proof.instanceof_inheriting_holders[instanceof_holder_index(holder)] =
                 Some((holder, cell));
         }
     }
@@ -105,8 +105,8 @@ impl Vm {
     }
 
     pub(in crate::vm) fn set_instanceof_has_instance_holder(&mut self, holder: Value) {
-        self.instanceof_has_instance_holder = holder;
-        self.instanceof_has_instance_link = ProtoLink::of(holder);
+        self.proof.instanceof_has_instance_holder = holder;
+        self.proof.instanceof_has_instance_link = ProtoLink::of(holder);
     }
 
     pub fn ordinary_has_instance(
@@ -129,7 +129,7 @@ impl Vm {
                 _ => None,
             };
             if let Some(env) = bound_env {
-                let target_atom = vm.runtime_atoms.bound_target;
+                let target_atom = vm.atom.runtime.bound_target;
                 let target = vm
                     .own_property(env, target_atom)
                     .unwrap_or(Value::UNDEFINED);
@@ -229,9 +229,9 @@ impl Vm {
             return None;
         }
         let (shape, slot) =
-            self.instanceof_constructor_layouts[instanceof_layout_index(object.shape())]?;
+            self.proof.instanceof_constructor_layouts[instanceof_layout_index(object.shape())]?;
         if shape != object.shape()
-            || object.proto_link() != self.instanceof_has_instance_link
+            || object.proto_link() != self.proof.instanceof_has_instance_link
                 && !self.remembers_inheriting_holder(object.proto())
         {
             return None;
@@ -251,7 +251,7 @@ impl Vm {
     /// nothing, so a handler's hit path builds no frame.
     #[inline(always)]
     pub fn record_instanceof(&self, value: Value, constructor: Value) -> Option<bool> {
-        let proof = &self.instanceof_proofs[instanceof_holder_index(constructor)];
+        let proof = &self.proof.instanceof[instanceof_holder_index(constructor)];
         if proof.0 != constructor
             || !proof
                 .2
@@ -283,7 +283,7 @@ impl Vm {
     /// use reads neither its layout nor its `prototype`.
     #[inline(always)]
     pub fn proved_instanceof(&mut self, value: Value, constructor: Value) -> Option<bool> {
-        let proof = &self.instanceof_proofs[instanceof_holder_index(constructor)];
+        let proof = &self.proof.instanceof[instanceof_holder_index(constructor)];
         if proof.0 != constructor
             || !proof
                 .2
@@ -321,7 +321,7 @@ impl Vm {
             // The constructor's own values and layout retire the watch; the chain it inherits
             // `@@hasInstance` through retires the cell. Another prototype's change leaves both.
             if crate::heap::hold_prototype_values(shape, &code) {
-                self.instanceof_proofs[instanceof_holder_index(constructor)] =
+                self.proof.instanceof[instanceof_holder_index(constructor)] =
                     (constructor, target, Some((watch, chain)));
             }
         }
@@ -332,11 +332,11 @@ impl Vm {
     /// `@@hasInstance`: of no chain where the link is the native holder's, else the remembered
     /// holder's (`remember_inheriting_holder`), where it still holds.
     fn inheriting_cell(&mut self, link: ProtoLink) -> Option<crate::heap::ChainCell> {
-        if link == self.instanceof_has_instance_link {
+        if link == self.proof.instanceof_has_instance_link {
             return self.chain_cell(Value::NULL, 0);
         }
         let holder = link.prototype();
-        self.instanceof_inheriting_holders[instanceof_holder_index(holder)]
+        self.proof.instanceof_inheriting_holders[instanceof_holder_index(holder)]
             .filter(|(held, cell)| *held == holder && cell.holds())
             .map(|(_, cell)| cell)
     }
@@ -366,7 +366,7 @@ impl Vm {
     /// names where the memo holds for `shape`, else at the slot found now and remembered unless
     /// `shape` is a dictionary's.
     fn instanceof_prototype(&mut self, constructor: Value, shape: u32) -> Option<Value> {
-        let remembered = self.instanceof_constructor_layouts[instanceof_layout_index(shape)]
+        let remembered = self.proof.instanceof_constructor_layouts[instanceof_layout_index(shape)]
             .filter(|(cached, _)| *cached == shape)
             .map(|(_, slot)| slot);
         let slot = match remembered {
@@ -374,7 +374,7 @@ impl Vm {
             None => {
                 let slot = self.instanceof_constructor_slot(constructor)?;
                 if !self.shape_is_dictionary(shape) {
-                    self.instanceof_constructor_layouts[instanceof_layout_index(shape)] =
+                    self.proof.instanceof_constructor_layouts[instanceof_layout_index(shape)] =
                         Some((shape, slot));
                 }
                 slot
@@ -422,7 +422,7 @@ impl Vm {
     /// (`Vm::instanceof_inheriting_holders`).
     #[inline(always)]
     pub(in crate::vm) fn remembers_inheriting_holder(&self, holder: Value) -> bool {
-        self.instanceof_inheriting_holders[instanceof_holder_index(holder)]
+        self.proof.instanceof_inheriting_holders[instanceof_holder_index(holder)]
             .is_some_and(|(held, cell)| held == holder && cell.holds())
     }
 }

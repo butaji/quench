@@ -193,13 +193,13 @@ impl Vm {
         match native {
             Native::SymbolFor => {
                 let key = self.to_string(p, args.first().copied().unwrap_or(Value::UNDEFINED))?;
-                if let Some(value) = self.symbol_registry.get(&key).copied() {
+                if let Some(value) = self.atom.symbol_registry.get(&key).copied() {
                     return Ok(value);
                 }
                 let value = self
                     .heap
                     .alloc_symbol(crate::heap::SymbolData::public(Some(key.clone())));
-                self.symbol_registry.insert(key, value);
+                self.atom.symbol_registry.insert(key, value);
                 Ok(value)
             }
             Native::SymbolKeyFor => {
@@ -208,6 +208,7 @@ impl Vm {
                     return Err(self.type_error(p, "symbol keyFor argument is not a symbol".into()));
                 }
                 Ok(self
+                    .atom
                     .symbol_registry
                     .iter()
                     .find_map(|(key, candidate)| {

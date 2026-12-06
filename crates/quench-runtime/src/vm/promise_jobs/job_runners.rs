@@ -22,11 +22,11 @@ impl Vm {
         // job's own, may have left (`Vm::run_job_queue`).
         self.restore_queue_program();
         let previous = self.host.enter_job_context(context);
-        let chainable = std::mem::replace(&mut self.chainable_job, false);
+        let chainable = std::mem::replace(&mut self.job.chainable, false);
         let outcome = self
             .promise_job_boundary(Some(context), true)
             .and_then(|()| body(self));
-        self.chainable_job = chainable;
+        self.job.chainable = chainable;
         self.restore_queue_program();
         let after = self.promise_job_boundary(Some(context), false);
         self.host.restore_job_context(previous);

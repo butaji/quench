@@ -149,7 +149,7 @@ fn proxy_read_check(
     property: PropertyKey,
 ) -> Option<quench_runtime::heap::WeakHandle> {
     let roots = vm.heap.root_count_for_test();
-    let calls = vm.active_call_roots.len();
+    let calls = vm.active.call_roots.len();
     let handler = if phase == "revoked" {
         Value::NULL
     } else {
@@ -165,7 +165,7 @@ fn proxy_read_check(
         "symbol={symbol} {phase}"
     );
     assert_eq!(vm.heap.root_count_for_test(), roots);
-    assert_eq!(vm.active_call_roots.len(), calls);
+    assert_eq!(vm.active.call_roots.len(), calls);
     proxy_read_outcome(vm, program, phase, symbol, args[2], key, result)
 }
 

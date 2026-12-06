@@ -30,7 +30,7 @@ impl Vm {
         names: &mut super::super::object_keys::EnumerableKeys<Atom>,
     ) -> Result<(), JsError> {
         let descriptor = self.object_get_own_property_descriptor(p, &[object, key])?;
-        if self.descriptor_flag(descriptor, self.runtime_atoms.enumerable)
+        if self.descriptor_flag(descriptor, self.atom.runtime.enumerable)
             && let Some(name) = self.heap.string(key).cloned()
         {
             names.push(self.intern_js_atom(&name));

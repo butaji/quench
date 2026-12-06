@@ -13,7 +13,7 @@ impl Vm {
         if self.promise_species_proved(promise) {
             return true;
         }
-        let constructor_atom = self.runtime_atoms.constructor;
+        let constructor_atom = self.atom.runtime.constructor;
         let Some(constructor) = self.plain_named_load(promise, constructor_atom) else {
             return false;
         };
@@ -33,7 +33,7 @@ impl Vm {
     /// made in.
     #[inline]
     pub(in crate::vm) fn promise_species_proved(&self, promise: Value) -> bool {
-        let proofs = self.promise_species_proof.borrow();
+        let proofs = self.proof.promise_species.borrow();
         let Some(proof) = proofs.as_ref() else {
             return false;
         };
@@ -62,11 +62,11 @@ impl Vm {
         };
         let (layout, key, prototype) = (
             data.layout_id(),
-            PropertyKey::string(self.runtime_atoms.constructor),
+            PropertyKey::string(self.atom.runtime.constructor),
             data.proto(),
         );
         let Some(SymbolLoadAnswer::Inherited { hops, .. }) =
-            self.symbol_load_proofs.answer(data.layout_id(), key)
+            self.proof.symbol_load.answer(data.layout_id(), key)
         else {
             return;
         };
@@ -74,7 +74,7 @@ impl Vm {
             return;
         };
         let proof = self.species_proof(layout, prototype, hops, holder, constructor);
-        *self.promise_species_proof.borrow_mut() = proof;
+        *self.proof.promise_species.borrow_mut() = proof;
     }
 
     /// The object `hops` links up from `promise`, where its `constructor` was found; `None`
@@ -128,9 +128,9 @@ impl Vm {
                 .promise_constructors
                 .get(&self.realm.globals)
                 .copied(),
-            Some(self.promise_constructor)
+            Some(self.proto.promise_constructor)
         );
-        self.promise_constructor
+        self.proto.promise_constructor
     }
 
     pub(in crate::vm) fn promise_species_constructor(
@@ -142,7 +142,7 @@ impl Vm {
         if self.promise_species_intrinsic(promise) {
             return Ok(self.intrinsic_promise_constructor());
         }
-        let constructor_atom = self.runtime_atoms.constructor;
+        let constructor_atom = self.atom.runtime.constructor;
         let constructor = self.get_property(p, promise, constructor_atom)?;
         if constructor.is_undefined() {
             return Ok(self.intrinsic_promise_constructor());
@@ -190,7 +190,7 @@ impl Vm {
         let outcome = (|| {
             let input = self.heap.root_value(value).unwrap();
             if self.is_promise(input) {
-                let constructor_atom = self.runtime_atoms.constructor;
+                let constructor_atom = self.atom.runtime.constructor;
                 let observed = self.get_property(p, input, constructor_atom)?;
                 if observed == self.heap.root_value(constructor).unwrap() {
                     return Ok(self.heap.root_value(value).unwrap());
@@ -218,7 +218,7 @@ impl Vm {
     /// prototype's. A getter reads as `undefined` here (`slot_data_value`), which names no
     /// constructor. `None` leaves the read to [[Get]].
     fn promise_constructor_data(&self, promise: Value) -> Option<Value> {
-        let atom = self.runtime_atoms.constructor;
+        let atom = self.atom.runtime.constructor;
         let own = self.shape_property_lookup(promise, atom)?;
         if self.shape_slot(own.shape(), atom).is_some() {
             return None;
