@@ -19,6 +19,8 @@ mod input;
 mod line_terminators;
 /// Standard input's descriptor, which the support's input reads.
 use libc::STDIN_FILENO as STANDARD_INPUT;
+#[path = "../../../../quench-runtime/src/number_radix.rs"]
+mod number_radix;
 #[path = "../../../../quench-runtime/src/number_format.rs"]
 #[allow(dead_code)]
 mod number_format;
@@ -65,7 +67,7 @@ pub(super) fn set_arguments(arguments: &[String]) {
 
 /// The address of the edge row `name` (`lower::EDGES`).
 pub(super) fn edge(name: &str) -> Option<usize> {
-    let rows: [(&str, usize); 34] = [
+    let rows: [(&str, usize); 36] = [
         (
             "quench_ignore_sigpipe",
             quench_ignore_sigpipe as *const () as usize,
@@ -139,6 +141,10 @@ pub(super) fn edge(name: &str) -> Option<usize> {
             edges::quench_math_pow as *const () as usize,
         ),
         (
+            "quench_number_remainder",
+            edges::quench_number_remainder as *const () as usize,
+        ),
+        (
             "quench_number_fixed",
             frames::quench_number_fixed as *const () as usize,
         ),
@@ -146,6 +152,7 @@ pub(super) fn edge(name: &str) -> Option<usize> {
             "quench_number_precision",
             frames::quench_number_precision as *const () as usize,
         ),
+        ("quench_number_radix", frames::quench_number_radix as *const () as usize),
         ("quench_sites", frames::quench_sites as *const () as usize),
         ("quench_throw", unwind::quench_throw as *const () as usize),
         (

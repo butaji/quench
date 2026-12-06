@@ -17,7 +17,7 @@ const LIMBS: usize = 140;
 const SIGNIFICAND_BITS: i32 = 53;
 pub(super) use super::number_format::{FRACTION_BITS, FRACTION_MASK};
 /// The all-ones biased exponent that marks infinity.
-const INFINITE_EXPONENT: u64 = 2047;
+pub(super) const INFINITE_EXPONENT: u64 = 2047;
 /// The exponent bias of binary64: the biased exponent of 2^0.
 pub(super) const EXPONENT_BIAS: i32 = 1023;
 /// The unbiased exponent of the smallest normal binary64, 2^-1022.

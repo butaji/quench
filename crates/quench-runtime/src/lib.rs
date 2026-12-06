@@ -106,6 +106,8 @@ pub mod number_to_string;
 /// `toFixed` and `toPrecision` text, shared with the AOT image.
 mod line_terminators;
 mod number_format;
+/// `Number::toString(number, radix)` text, shared with the AOT image.
+mod number_radix;
 /// Number::toString's layout, shared with the AOT image, and the image's shortest digits, which the VM writes by
 /// Ryu instead (faster, and a crate the image cannot link): its tests check the two agree.
 #[cfg_attr(not(test), allow(dead_code))]
