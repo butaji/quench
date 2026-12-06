@@ -518,6 +518,9 @@ pub(crate) struct LaneFrame<const ACC: u8> {
     vectors: Option<WasmVectors>,
     /// The constants, local slots and outer captures the staged row's operands name.
     reads: Reads,
+    /// The lane context and the record whose feedback byte an arithmetic row notes where it leaves int32
+    /// (`NumericFrame::note_beyond_int32`), where the record has one (`notes_number_operands`).
+    pub(crate) feedback: Option<(*mut LaneContext, super::Ip)>,
     /// The window of an environment activation's run, where a window record reads its locals
     /// (`FLAG_WINDOW`): the register at its base, whose locals follow its environment and slots
     /// words (`WINDOW_LOCALS`). `None` in a frame's run.
@@ -1263,6 +1266,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
             frame_this: None,
             arguments: None,
             kept_binding: None,
+            feedback: None,
             kept: 0,
             scope: None,
             environment: None,
@@ -3235,6 +3239,17 @@ impl<const ACC: u8> quench_runtime::staged::ElementFrame<Concrete> for LaneFrame
 
 impl<const ACC: u8> NumericFrame<Concrete> for LaneFrame<ACC> {
     const STEP_SHARD: u8 = ACC;
+    #[inline(always)]
+    fn note_beyond_int32(&mut self, stage: &mut Concrete, left: Operand, right: Operand) {
+        let Some((cx, ip)) = self.feedback else { return };
+        let unread = Value::integer(0).to_bits();
+        let pair = (
+            Value::from_bits(self.operand_word(stage, left).unwrap_or(unread)),
+            Value::from_bits(self.operand_word(stage, right).unwrap_or(unread)),
+        );
+        // SAFETY: `feedback` names this arithmetic record of the running view, which has a feedback byte.
+        unsafe { crate::dispatch_fast::operand_feedback::note_unless_int32(cx, ip, pair, Value::UNDEFINED) };
+    }
     /// A register's word, or the constant or local the record names.
     #[inline(always)]
     fn operand_word(&mut self, stage: &mut Concrete, operand: Operand) -> Option<u64> {
