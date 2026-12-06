@@ -2682,7 +2682,7 @@ pub(crate) mod derived_frames;
 pub(crate) mod local_fields;
 use local_fields::local_field_handler;
 pub(crate) mod window_bodies;
-pub(crate) use window_bodies::{LocalsOf, body_locals};
+pub(crate) use window_bodies::{BodyLocals, LocalsOf, body_locals};
 pub(crate) mod lane_reads;
 pub(crate) mod loop_body;
 pub(crate) mod loop_resume;

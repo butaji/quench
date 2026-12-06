@@ -540,7 +540,7 @@ impl Vm {
     ) -> Result<StepResult, JsError> {
         let operation = match crate::staged::Operation::<u64, ()>::of(i) {
             Some(operation)
-                if crate::staged::meaning_facts::is_register_row_operation(Some(&operation)) =>
+                if crate::staged::meaning_facts::is_register_row_operation(&operation) =>
             {
                 operation
             }

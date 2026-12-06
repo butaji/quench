@@ -109,6 +109,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
             .map(|(state, leader)| (state.is_some() && *leader).then(|| b.create_block()))
             .collect();
         let copies = super::loop_copy::build(b, &blocks, super::loop_version::plan(module, kinds));
+        let loops = super::loop_access::loops(&code);
         Ok(Self {
             module,
             data,
@@ -121,6 +122,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
             vars: Variables::new(
                 module.pointer,
                 module.analysis.facts.grown.iter().map(|(site, _)| *site).collect(),
+                loops,
             ),
             fields,
             call_unkilled: false,
@@ -231,6 +233,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
 
     pub(super) fn instruction(&mut self, pc: usize) -> Result<(), String> {
         self.at = pc;
+        self.vars.at = pc;
         self.vars.steps = self.step_reads(pc);
         let state = self.state(pc)?;
         let (instruction, returning) = self.code[pc].split_return();
@@ -314,6 +317,9 @@ impl<'a, 'f> Emitter<'a, 'f> {
         let block = self.edge_block(from, to);
         self.convert(after, to)?;
         self.exit_steps(from, to)?;
+        if self.vars.enters_loop(from, to) {
+            self.load_headers(to);
+        }
         if let Some(block) = block {
             code::jump(self.b, block, &[]);
         }
@@ -651,6 +657,13 @@ impl<'a, 'f> Emitter<'a, 'f> {
 
     /// `reload_headers` for the instruction at `pc`: a handler's block reloads where its throwing calls may have grown.
     pub(super) fn reload_headers_at(&mut self, pc: usize) {
+        if self.vars.looped(pc) {
+            self.load_headers(pc);
+        }
+    }
+
+    /// Defines the header variables of the growing arrays the instruction at `pc` finds in registers.
+    fn load_headers(&mut self, pc: usize) {
         let kinds = self.kinds;
         if let Some(Some(state)) = kinds.states.get(pc) {
             super::register_emit::reload_headers(self.b, &mut self.vars, state);

@@ -48,6 +48,9 @@ pub(super) fn specialize_environment_window(
         rest: function.rest,
         self_binding: function.self_binding_slot,
         parameter_registers: function.parameters_promoted_in_place(),
+        arguments: function
+            .arguments_slot
+            .map(|slot| (slot, function.reads_passed_arguments_only())),
     })
 }
 /// The replacement of each record of `decoded` in the environment window of `function`: its handler

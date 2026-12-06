@@ -379,16 +379,40 @@ pub(super) struct Variables {
     grown: BTreeSet<(u32, u32)>,
     /// The registers the instruction being emitted reads at their stepped values (`loop_step::step_reads`).
     pub(super) steps: Vec<super::loop_step::StepRead>,
+    /// Each loop of the function as `(head, latch)` (`loop_access::loops`): only inside one does a header live in variables.
+    loops: Vec<(usize, usize)>,
+    /// The pc of the instruction being emitted.
+    pub(super) at: usize,
 }
 
 impl Variables {
-    pub(super) fn new(pointer: ir::Type, grown: BTreeSet<(u32, u32)>) -> Self {
+    pub(super) fn new(pointer: ir::Type, grown: BTreeSet<(u32, u32)>, loops: Vec<(usize, usize)>) -> Self {
         Self {
             map: BTreeMap::new(),
             pointer,
             grown,
             steps: Vec::new(),
+            loops,
+            at: 0,
         }
+    }
+
+    /// Whether `pc` lies in a loop: a header read there each iteration stays in its variables, loaded where the loop is
+    /// entered (`enters_loop`) and after each call in it; anywhere else a read loads it from the record, so straight code
+    /// keeps no header live across it.
+    pub(super) fn looped(&self, pc: usize) -> bool {
+        self.loops.iter().any(|&(head, latch)| (head..=latch).contains(&pc))
+    }
+
+    /// `looped` at the instruction being emitted.
+    pub(super) fn holds_headers(&self) -> bool {
+        self.looped(self.at)
+    }
+
+    /// Whether going from `from` (`None` at the entry) to `to` enters loops from straight code: from inside any loop the
+    /// header variables already hold, so an inner loop's entry loads nothing.
+    pub(super) fn enters_loop(&self, from: Option<usize>, to: usize) -> bool {
+        self.looped(to) && !from.is_some_and(|from| self.looped(from))
     }
 
     /// Whether a register of `kind` holds a growing array (or a union of them, all growing): its header (length and

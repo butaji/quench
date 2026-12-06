@@ -707,6 +707,15 @@ impl<W, P> Operation<W, P> {
         )
     }
 
+    /// The register an element access indexes (`ElementRead`, `ElementWrite`), if this is one: a frame local's base
+    /// (`ElementReadOperand`) is no register.
+    pub fn element_base(&self) -> Option<Register> {
+        match self {
+            Self::ElementRead { base, .. } | Self::ElementWrite { base, .. } => Some(*base),
+            _ => None,
+        }
+    }
+
     /// The Wasm i32 jumps of `decode` (`Decoder::WasmJump`), from any record's wide fields
     /// (`Fields::wide`).
     #[inline(always)]

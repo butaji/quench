@@ -25,7 +25,6 @@
 use crate::ext_traits::*;
 use quench_runtime::bytecode::{ImmediateRole, OperandKind, WideInstruction};
 use quench_runtime::compile::liveness::RegisterMasks;
-use quench_runtime::staged::meaning_facts as facts;
 use quench_runtime::value::Value;
 
 pub(crate) use quench_runtime::vm::engine_types::Kind;
@@ -233,7 +232,7 @@ fn operand_registers_read(
 ) -> quench_runtime::compile::liveness::RegisterSet {
     let mut read = quench_runtime::compile::liveness::RegisterSet::default();
     for &instruction in decoded {
-        if facts::is_binary_instruction(instruction) || facts::is_compare_jump(instruction) {
+        if quench_runtime::staged::meaning_facts::reads_operator_operands(instruction) {
             for operand in [instruction.operand_b(), instruction.operand_c()] {
                 if let (Some(OperandKind::Register), Some(register)) =
                     (operand.kind(), operand.register_index())
@@ -435,28 +434,18 @@ fn kind_of(
     if instruction.result_flags() != 0 {
         return Kind::Tagged;
     }
-    match () {
-        _ if facts::is_load_const_instruction(instruction) => {
-            match constants.get(instruction.constant_index()) {
-                Some(constant) if constant.as_int().is_some() => Kind::Int32,
-                _ => Kind::Tagged,
-            }
-        }
-        _ if facts::is_move_instruction(instruction) => register_kind(instruction.register_b()),
-        _ if facts::is_inc_dec_instruction(instruction)
-            && speculate
-            && instruction.numeric_local_target().is_none() =>
-        {
-            match register_kind(instruction.register_b()) {
-                Kind::Tagged => Kind::Tagged,
-                _ => Kind::Speculative,
-            }
-        }
-        _ if facts::is_binary_instruction(instruction)
-            && instruction.numeric_local_target().is_none() =>
-        {
-            binary_kind(instruction, constants, register_kind)
-        }
+    use quench_runtime::staged::meaning_facts::{ResultSource, result_source};
+    match result_source(instruction) {
+        Some(ResultSource::Constant(index)) => match constants.get(index) {
+            Some(constant) if constant.as_int().is_some() => Kind::Int32,
+            _ => Kind::Tagged,
+        },
+        Some(ResultSource::Copy(register)) => register_kind(register),
+        Some(ResultSource::Step(register)) if speculate => match register_kind(register) {
+            Kind::Tagged => Kind::Tagged,
+            _ => Kind::Speculative,
+        },
+        Some(ResultSource::Operator) => binary_kind(instruction, constants, register_kind),
         _ => Kind::Tagged,
     }
 }

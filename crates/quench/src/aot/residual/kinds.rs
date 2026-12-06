@@ -72,9 +72,9 @@ pub(super) enum Val {
     /// int32 range by a nonzero constant (`-0` a quotient only of `0` by a negative divisor), by a constant, and by a
     /// comparison's edge (`reals::narrow`).
     Real(f64, f64, bool, bool),
-    /// A binary64 Number that is an integer in this range, within `IntRange::EXACT` (so every integer of it is exact):
-    /// the sum, difference or product of integers whose exact result stays there (`ops::number`), an index past int32.
-    /// Integral already, its element read tests the key by one conversion and the length's unsigned compare
+    /// A binary64 Number that is an integer or an infinity, whose saturating 64-bit conversion lies in this range
+    /// (`integral`): the sum, difference or product of integers that may not be NaN (`ops::number`), an index past
+    /// int32. Integral already, its element read tests the key by one conversion and the length's unsigned compare
     /// (`closed_code::integer_index`), with no integrality test.
     Integer(IntRange),
     Text(Held<str>),
@@ -704,16 +704,16 @@ impl Val {
     }
 }
 
-/// The join of two integer values one of which is an `Integer`: their hull, widened as the int32 joins are, as an `Integer`.
-/// Both lie within `IntRange::EXACT` (an `Integer` does, and an int32), so their join does too: a widening past it is
-/// clamped there, which bounds the chain of joins. `None` unless both are integers and one is an `Integer`.
+/// The join of two integer values one of which is an `Integer`: their hull, widened as the int32 joins are and then to
+/// every integral binary64 (`integral::widened`), which bounds the chain of joins. `None` unless both are integers and
+/// one is an `Integer`.
 fn integer_hull(left: &Val, right: &Val, widen: Widen) -> Option<Val> {
     let integral = matches!(left, Val::Integer(_)) || matches!(right, Val::Integer(_));
     let (a, b) = (left.integer()?, right.integer()?);
     if !integral {
         return None;
     }
-    Some(widen(a, b).intersect(IntRange::EXACT).map_or(Val::Number, Val::Integer))
+    Some(Val::Integer(super::integral::widened(widen(a, b), a, b)))
 }
 
 /// The lesser of two binary64s in the total order, where `-0` is below `+0` (`f64::min` leaves the zeros' order open).

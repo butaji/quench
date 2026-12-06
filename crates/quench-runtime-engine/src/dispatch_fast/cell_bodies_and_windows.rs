@@ -99,7 +99,9 @@ pub(super) fn enter_cell_body_in_lane(
         return None;
     }
     begin_cell_leaf_in_lane(cx, ip, r, target, argc, this, window);
-    let direct_calls = direct_calls_in_lane(cx);
+    // Only a body that names direct callees reads whether the run may make them (`BodyRun::direct_calls`).
+    let direct_calls =
+        (!method.direct.is_empty() || method.proven_calls) && direct_calls_in_lane(cx);
     let materialized = direct_calls && !method.direct.is_empty();
     if materialized {
         super::leaf_calls::materialize_running_leaf_in_lane(cx);
@@ -119,6 +121,7 @@ pub(super) fn enter_cell_body_in_lane(
             CALLEE_ACTIVATION_PENDING
         },
         bases_stand: false,
+        locals: cell_locals_in_lane(cx, target.function),
     };
     Some(cell_body_ended_in_lane(
         cx,
@@ -128,6 +131,21 @@ pub(super) fn enter_cell_body_in_lane(
         method,
         vm.run_lane_body(&run),
     ))
+}
+
+/// The locals the body of a lane call's callee `function` reads, known at its cell entry without
+/// resolving the running activation: a function none of whose records addresses a local
+/// (`CallPlan::addresses_locals`) reads none, so it binds none, with storage that holds no slot.
+/// `None` for one that addresses some, which the binding resolves (`body_locals`).
+#[inline(always)]
+fn cell_locals_in_lane(cx: *mut LaneContext, function: u32) -> Option<BodyLocals> {
+    // SAFETY: the running lane's context; its program outlives the run.
+    let code = unsafe { &*(*cx).code };
+    (!code.function(function as usize).call_plan(code).addresses_locals).then(|| BodyLocals {
+        locals: std::ptr::null_mut(),
+        count: 0,
+        environment: quench_runtime::tier_surface::absent_environment_storage(),
+    })
 }
 
 /// Makes the call of `target` the context's running leaf (`CONTEXT_LEAF`), which holds what its
