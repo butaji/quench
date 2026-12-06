@@ -137,10 +137,15 @@ script_handler! {
         if const { FORM == OPERANDS_REGISTER_INT32 } && r.int(left).is_none() {
             sibling!(full, r, ip, view)
         }
+        // The operands the form proved, stated with their kinds (as `returning_operator_row` states its
+        // own), so the step decodes neither: the right one of an int32 form is the record's immediate.
+        let left = Operand::register(left);
         let number = if const { FORM == OPERANDS_PROVEN } {
-            quench_runtime::staged::numeric::binary_operation(OPERATOR as u32, i.a, Operand(i.b), Operand(i.c))
+            let right = Operand::register(i.c & Operand::PAYLOAD_MASK);
+            quench_runtime::staged::numeric::binary_operation(OPERATOR as u32, i.a, left, right)
         } else {
-            quench_runtime::staged::numeric::int32_binary_operation(OPERATOR as u32, i.a, Operand(i.b), Operand(i.c))
+            let right = Operand::constant(0).expect("constant index 0 fits an operand");
+            quench_runtime::staged::numeric::int32_binary_operation(OPERATOR as u32, i.a, left, right)
         };
         let Some(number) = number else { sibling!(full, r, ip, view) };
         let mut stage = Concrete::new(std::ptr::null());
