@@ -119,18 +119,9 @@ impl LaneStack {
         let ActivationKind::Script(script) = activation.kind() else {
             unreachable!()
         };
-        use quench_runtime::staged::protocol::{PlainHeader, push_plain};
-        let header = PlainHeader::new(
-            activation.call().expose_provenance() as u64,
-            activation.caller_registers().0.expose_provenance() as u64,
-            activation.caller_base().expose_provenance() as u64,
-            activation.function(),
-            script.argc,
-            flags,
-            script.callee.to_bits(),
-        );
+        let header = plain_header(&activation, script, flags);
         let side = lane_frames::Side::of(script, activation.caller_program(), flags);
-        push_plain(
+        quench_runtime::staged::protocol::push_plain(
             &mut quench_runtime::staged::Concrete::new(std::ptr::null()),
             self.plain_frames_word() as u64,
             window.expose_provenance() as u64,
@@ -338,4 +329,21 @@ impl LaneStack {
     fn current_admission(&self) -> Admission {
         Admission(self.admission.0 & !Admission::CONDITIONS)
     }
+}
+
+/// The plain header that records the script `activation` with its `flags`.
+fn plain_header(
+    activation: &Activation,
+    script: &ScriptActivation,
+    flags: u64,
+) -> quench_runtime::staged::protocol::PlainHeader {
+    quench_runtime::staged::protocol::PlainHeader::new(
+        activation.call().expose_provenance() as u64,
+        activation.caller_registers().0.expose_provenance() as u64,
+        activation.caller_base().expose_provenance() as u64,
+        activation.function(),
+        script.argc,
+        flags,
+        script.callee.to_bits(),
+    )
 }
