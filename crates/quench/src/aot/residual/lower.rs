@@ -27,7 +27,7 @@ pub(super) enum T {
 }
 
 /// The support object's edge rows the lowering may call, in declaration order (`Edge`).
-pub(super) const EDGES: [(&str, &[T], &[T]); 35] = [
+pub(super) const EDGES: [(&str, &[T], &[T]); 36] = [
     ("quench_ignore_sigpipe", &[], &[]),
     ("quench_argument_count", &[], &[T::I32]),
     ("quench_argument", &[T::F64, T::P, T::P, T::P], &[T::P]),
@@ -49,6 +49,7 @@ pub(super) const EDGES: [(&str, &[T], &[T]); 35] = [
     ("quench_number_remainder", &[T::F64, T::F64], &[T::F64]),
     ("quench_number_fixed", &[T::F64, T::I32, T::P], &[T::P]),
     ("quench_number_precision", &[T::F64, T::I32, T::P], &[T::P]),
+    ("quench_number_radix", &[T::F64, T::I32, T::P], &[T::P]),
     ("quench_sites", &[T::P, T::P], &[]),
     ("quench_throw", &[T::P], &[]),
     ("quench_text_begin", &[], &[]),
@@ -92,8 +93,8 @@ pub(super) enum Edge {
     NumberRemainder,
     NumberFixed,
     NumberPrecision,
-    /// Registers the image's site table (`unwind::register`) and the collector's roots: the entry's frame, which
-    /// the row reads, and the image's root table (`frames::quench_sites`).
+    NumberRadix,
+    /// Registers the site table (`unwind::register`) and the collector's roots: the entry's frame and the root table.
     Sites,
     /// Throws an error record (`unwind::throw`): it returns to a handler, never to its call.
     Throw,
@@ -120,7 +121,7 @@ impl Edge {
     /// safepoint. A row that only grows a buffer (an array's values, a message's text) allocates without collecting:
     /// what growth leaves behind is at most what the buffer holds, and the next new object collects it.
     pub(super) const fn collects(self) -> bool {
-        matches!(self, Edge::ArenaAllocate | Edge::NumberFixed | Edge::NumberPrecision | Edge::TextString)
+        matches!(self, Edge::ArenaAllocate | Edge::NumberFixed | Edge::NumberPrecision | Edge::NumberRadix | Edge::TextString)
     }
 }
 

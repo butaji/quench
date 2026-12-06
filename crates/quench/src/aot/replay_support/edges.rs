@@ -384,6 +384,22 @@ pub(super) unsafe extern "C" fn number_precision(
     unsafe { arena_text(&text, written, length) }
 }
 
+/// `Number.prototype.toString(radix)` of `value` (`radix` in 2..=36, which the residual proved): the text in the arena,
+/// its length in `length`. The decimal radix and a non-finite value write `Number::toString`.
+///
+/// # Safety
+/// `length` must be writable.
+pub(super) unsafe extern "C" fn number_radix(value: f64, radix: i32, length: *mut usize) -> *const u8 {
+    if radix == super::number_radix::DECIMAL_RADIX || !value.is_finite() {
+        let mut text = [0u8; super::number_format::FORMAT_BYTES];
+        let written = to_string(value, &mut text);
+        // SAFETY: the caller's contract.
+        return unsafe { arena_text(&text, written, length) };
+    }
+    // SAFETY: the caller's contract.
+    super::number_radix::with_radix_text(value, radix as u32, |text| unsafe { arena_text(text, text.len(), length) })
+}
+
 /// `Number::toString(value)` (ECMA-262 6.1.6.1.20) in `text`: its byte count, the shortest digits laid out by the
 /// point's position (`number_shortest`, the engine's own).
 fn to_string(value: f64, text: &mut [u8; super::number_format::FORMAT_BYTES]) -> usize {

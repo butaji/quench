@@ -59,6 +59,7 @@ recorded! {
     quench_arena_allocate => super::arena::arena_allocate,
     quench_number_fixed => super::edges::number_fixed,
     quench_number_precision => super::edges::number_precision,
+    quench_number_radix => super::edges::number_radix,
     quench_text_string => super::edges::text_string,
 }
 

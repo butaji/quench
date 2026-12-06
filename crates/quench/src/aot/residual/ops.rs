@@ -747,13 +747,17 @@ pub(super) const MATH_CONSTANTS: [(&str, f64); 8] = [
     ("SQRT2", std::f64::consts::SQRT_2),
 ];
 
-/// The methods of `Number.prototype` a residual image calls as edge rows, by name: the row, and the least digits
-/// argument it takes (`toFixed` takes 0..=100 fraction digits, `toPrecision` 1..=100 significant ones; outside that
-/// they throw a RangeError, which the residual declines).
-pub(super) const NUMBER_METHODS: [(&str, super::lower::Edge, i64); 2] = [
-    ("toFixed", super::lower::Edge::NumberFixed, 0),
-    ("toPrecision", super::lower::Edge::NumberPrecision, 1),
+/// The methods of `Number.prototype` a residual image calls as edge rows, by name: the row, and the least and most
+/// argument it takes (`toFixed` takes 0..=100 fraction digits, `toPrecision` 1..=100 significant ones, `toString` a
+/// radix of 2..=36; outside that they throw a RangeError, which the residual declines).
+pub(super) const NUMBER_METHODS: [(&str, super::lower::Edge, i64, i64); 3] = [
+    ("toFixed", super::lower::Edge::NumberFixed, 0, MOST_FORMAT_DIGITS),
+    ("toPrecision", super::lower::Edge::NumberPrecision, 1, MOST_FORMAT_DIGITS),
+    ("toString", super::lower::Edge::NumberRadix, LEAST_RADIX, MOST_RADIX),
 ];
+/// The radixes `toString` takes.
+const LEAST_RADIX: i64 = 2;
+const MOST_RADIX: i64 = 36;
 /// The most digits `toFixed` and `toPrecision` take.
 pub(super) const MOST_FORMAT_DIGITS: i64 = 100;
 
@@ -1689,15 +1693,15 @@ pub(super) fn call(
         // proves in the method's domain: a text an edge row writes.
         Val::NumberMethod(index) => {
             let receiver = register(state, instruction.register_c())?;
-            let least = NUMBER_METHODS
+            let (least, most) = NUMBER_METHODS
                 .get(usize::from(index))
-                .map_or(0, |(_, _, least)| *least);
+                .map_or((0, 0), |(_, _, least, most)| (*least, *most));
             match (receiver, arguments.first()) {
                 (Val::Unset, _) | (_, Some(Val::Unset)) => Ok(Val::Unset),
                 (receiver, Some(Val::Int(digits)))
                     if receiver.rank().is_some()
                         && digits.min >= least
-                        && digits.max <= MOST_FORMAT_DIGITS =>
+                        && digits.max <= most =>
                 {
                     Ok(Val::Bytes)
                 }

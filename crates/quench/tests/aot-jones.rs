@@ -224,6 +224,12 @@ fn text_null_print_what_node_prints() {
     residual_prints("text_null", "13 1 65537 255 35\n");
 }
 
+/// `Number.prototype.toString(radix)` of run-time numbers: the engine's radix text, shared with the image's edge row.
+#[test]
+fn number_radix_print_what_node_prints() {
+    residual_prints("number_radix", "ff -1000000000000 0.3lllllllllm\n1e+21 3.6 NaN\n");
+}
+
 /// Compiles `tests/fixtures/residual/{name}.js` as a residual program and checks that it prints `printed`.
 fn residual_prints(name: &str, printed: &str) {
     let directory = directory(name);

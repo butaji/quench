@@ -1247,7 +1247,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
         receiver: u16,
         window: RegisterWindow,
     ) -> Result<Held, String> {
-        let (_, edge, _) = ops::NUMBER_METHODS
+        let (_, edge, ..) = ops::NUMBER_METHODS
             .get(usize::from(index))
             .copied()
             .ok_or("a Number method past the table")?;
