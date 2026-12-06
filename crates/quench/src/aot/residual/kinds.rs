@@ -2269,16 +2269,36 @@ fn join_into(slot: &mut Option<Vec<Val>>, state: &[Val], combine: fn(&Val, &Val)
     let mut changed = false;
     for (kept, incoming) in old.iter_mut().zip(state) {
         // Both joins are idempotent: a register that arrives as it is kept stays.
-        if kept == incoming {
+        if same(kept, incoming) {
             continue;
         }
         let joined = combine(kept, incoming);
-        if joined != *kept {
+        if !same(&joined, kept) {
             *kept = joined;
             changed = true;
         }
     }
     changed
+}
+
+/// `left == right`, decided in line for the kinds a state's registers mostly hold: the join compares every register of
+/// every successor's state, so the call the derived comparison costs was most of each comparison.
+#[inline(always)]
+fn same(left: &Val, right: &Val) -> bool {
+    match (left, right) {
+        (Val::Int(a), Val::Int(b)) | (Val::Integer(a), Val::Integer(b)) => a == b,
+        (Val::Object(a), Val::Object(b))
+        | (Val::Ref(a), Val::Ref(b))
+        | (Val::Closure(a), Val::Closure(b))
+        | (Val::Bound(a), Val::Bound(b)) => a == b,
+        (Val::Unset, Val::Unset)
+        | (Val::Undefined, Val::Undefined)
+        | (Val::Number, Val::Number)
+        | (Val::Null, Val::Null)
+        | (Val::Top, Val::Top) => true,
+        _ if std::mem::discriminant(left) != std::mem::discriminant(right) => false,
+        _ => left == right,
+    }
 }
 
 /// The value of `operand` in `state`.
