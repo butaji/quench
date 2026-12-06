@@ -33,6 +33,8 @@ use quench_runtime::staged::{
 };
 use quench_runtime::tier_surface::Native;
 
+use self::control::{block_leaders, state_blocks};
+
 #[path = "emit/arguments.rs"]
 mod arguments;
 #[path = "emit/arrays.rs"]

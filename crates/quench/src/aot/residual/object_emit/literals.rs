@@ -54,7 +54,9 @@ impl Emitter<'_, '_> {
                 return self.object_literal_plan(pc, state, instruction);
             }
             // A constant array is its site's words, each element written as the program constant it holds.
-            Allocation::ConstArray { constant, count } => self.constant_array(pc, constant, count)?,
+            Allocation::ConstArray { constant, count } => {
+                self.constant_array(pc, constant, count)?
+            }
             // A bound closure is its maker's record (`Facts::bound`): this function's.
             Allocation::Closure { function } if self.module.analysis.facts.bound(function) => {
                 self.record_of(self.index)
@@ -101,13 +103,19 @@ impl Emitter<'_, '_> {
     /// The keys of an object literal the build writes, each with its register: a default a callee overwrites first
     /// (`Bodies::overwritten`) is no write.
     fn live_literal_keys(&self, instruction: WideInstruction) -> Result<Vec<(u32, u16)>, String> {
-        let (site, values) = super::super::heap::object_literal(instruction).ok_or("no object literal")?;
+        let (site, values) =
+            super::super::heap::object_literal(instruction).ok_or("no object literal")?;
         let atoms = self
             .module
             .program
             .object_site_atoms(site)
             .ok_or("an object literal of no shape")?;
-        let overwritten = |atom: &u32| self.module.analysis.bodies.overwritten(self.index, site, *atom);
+        let overwritten = |atom: &u32| {
+            self.module
+                .analysis
+                .bodies
+                .overwritten(self.index, site, *atom)
+        };
         Ok(atoms
             .iter()
             .zip(values)

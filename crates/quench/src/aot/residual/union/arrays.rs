@@ -10,7 +10,7 @@ pub(in crate::aot::residual) fn masked_element(
     site: (u32, u32),
     mask: u32,
 ) -> Result<Val, String> {
-    let length = super::heap::literal_length(cx.bodies, cx.facts, site).unwrap_or(0);
+    let length = super::super::heap::literal_length(cx.bodies, cx.facts, site).unwrap_or(0);
     if mask as usize >= length {
         return Err("an element at a masked index past its array literal".into());
     }
@@ -43,7 +43,10 @@ pub(in crate::aot::residual) fn last_distinct<T: PartialEq>(unions: Vec<T>) -> V
 /// members' values are their join, so each member's record holds the one representation a read through the union
 /// takes. A group with a member no `push` or `new Array(n)` grows is left as it is: a union of it declines where it is
 /// read (`union_site`).
-pub(in crate::aot::residual) fn link_arrays(functions: &[Option<FunctionKinds>], facts: &mut Facts) {
+pub(in crate::aot::residual) fn link_arrays(
+    functions: &[Option<FunctionKinds>],
+    facts: &mut Facts,
+) {
     for group in link_groups(functions, facts) {
         join_group(facts, &group);
     }

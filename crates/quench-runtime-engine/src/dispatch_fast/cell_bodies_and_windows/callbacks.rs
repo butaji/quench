@@ -5,7 +5,7 @@ use super::*;
 
 /// The frameless target of another program's function `callee` a native calls from the
 /// lane (`Vm::native_callback_in_lane`), as a trap's (`AccessorCall::trap_target`).
-pub(super) fn cross_callback_target_in_lane(
+pub(in crate::dispatch_fast) fn cross_callback_target_in_lane(
     cx: *mut LaneContext,
     callee: Value,
 ) -> Option<(ScriptCallTarget, bool)> {
@@ -21,7 +21,7 @@ pub(super) fn cross_callback_target_in_lane(
 /// without room, which grows the stack for the general path it takes, as
 /// `activate_keeping_in_lane` makes it. Its first record, or `None` where the lane would not
 /// activate the call.
-pub(super) fn push_callback_in_lane(
+pub(in crate::dispatch_fast) fn push_callback_in_lane(
     cx: *mut LaneContext,
     call: Ip,
     target: &ScriptCallTarget,

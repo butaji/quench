@@ -18,13 +18,23 @@ use quench_runtime::typed_ir::IntRange;
 use quench_runtime::ResidualProgram;
 use std::rc::Rc;
 
+#[path = "kinds/analyze.rs"]
 mod analyze;
+#[path = "kinds/calls.rs"]
 mod calls;
+#[path = "kinds/fixpoint.rs"]
 mod fixpoint;
+#[path = "kinds/join.rs"]
 mod join;
+#[path = "kinds/raise.rs"]
 mod raise;
+#[path = "kinds/propagate.rs"]
+mod propagate;
+#[path = "kinds/solve.rs"]
 mod solve;
+#[path = "kinds/tags.rs"]
 mod tags;
+#[path = "kinds/transfer.rs"]
 mod transfer;
 
 use analyze::*;
@@ -32,6 +42,7 @@ use calls::*;
 use fixpoint::*;
 use join::*;
 use raise::*;
+use propagate::*;
 use solve::*;
 use tags::*;
 use transfer::*;

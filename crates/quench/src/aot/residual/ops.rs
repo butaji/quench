@@ -36,17 +36,29 @@ use quench_runtime::vm::operations::{NumberArithmetic, NumberBitwise};
 use std::borrow::Cow;
 use std::sync::LazyLock;
 
+#[path = "ops/arith.rs"]
 mod arith;
+#[path = "ops/binary.rs"]
 mod binary;
+#[path = "ops/call.rs"]
 mod call;
+#[path = "ops/compare.rs"]
 mod compare;
+#[path = "ops/elements.rs"]
 mod elements;
+#[path = "ops/fields.rs"]
 mod fields;
+#[path = "ops/frame.rs"]
 mod frame;
+#[path = "ops/intrinsics.rs"]
 mod intrinsics;
+#[path = "ops/narrow.rs"]
 mod narrow;
+#[path = "ops/operands.rs"]
 mod operands;
+#[path = "ops/text.rs"]
 mod text;
+#[path = "ops/unary.rs"]
 mod unary;
 
 pub(super) use arith::*;

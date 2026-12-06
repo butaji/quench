@@ -114,14 +114,20 @@ impl Emitter<'_, '_> {
 
     /// The 64-bit key a growing store writes at: an int32 sign-extended, an `Integer` (a binary64 integer) converted,
     /// saturated past `i64`.
-    fn grow_key(&mut self, state: &[Val], instruction: WideInstruction) -> Result<ir::Value, String> {
+    fn grow_key(
+        &mut self,
+        state: &[Val],
+        instruction: WideInstruction,
+    ) -> Result<ir::Value, String> {
         let key = kinds::register(state, instruction.register_c())?;
-        Ok(match (self.read(usize::from(instruction.register_c()), &key), &key) {
-            (Held::Number(key, RANK_INT32), _) => code::sign_extended(self.b, key),
-            (Held::Number(key, super::super::kinds::RANK_NUMBER), Val::Integer(_)) => {
-                code::integer_key(self.b, key)
-            }
-            _ => return Err("an element store at no int32 or Integer key".into()),
-        })
+        Ok(
+            match (self.read(usize::from(instruction.register_c()), &key), &key) {
+                (Held::Number(key, RANK_INT32), _) => code::sign_extended(self.b, key),
+                (Held::Number(key, super::super::kinds::RANK_NUMBER), Val::Integer(_)) => {
+                    code::integer_key(self.b, key)
+                }
+                _ => return Err("an element store at no int32 or Integer key".into()),
+            },
+        )
     }
 }

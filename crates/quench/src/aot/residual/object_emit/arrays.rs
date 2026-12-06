@@ -20,7 +20,11 @@ impl Emitter<'_, '_> {
     }
 
     /// The address of element `index` of the array literal at `site`, and the element's kind.
-    pub(super) fn element_at(&self, site: (u32, u32), index: usize) -> Result<(usize, Val), String> {
+    pub(super) fn element_at(
+        &self,
+        site: (u32, u32),
+        index: usize,
+    ) -> Result<(usize, Val), String> {
         let kind = self
             .module
             .analysis
@@ -173,7 +177,11 @@ impl Emitter<'_, '_> {
     /// The growing array `new Array(n)` at `pc` builds for an `n` known only at run time: its record, then `n + 1`
     /// holes through the growth edge (`Edge::ArrayReserve`, which holds an index at `n`), then its length word
     /// takes `n`, so the extra hole is past the length. `n` is the int32 in `length`.
-    pub(in crate::aot::residual) fn ranged_holes(&mut self, pc: usize, length: Held) -> Result<ir::Value, String> {
+    pub(in crate::aot::residual) fn ranged_holes(
+        &mut self,
+        pc: usize,
+        length: Held,
+    ) -> Result<ir::Value, String> {
         let Held::Number(length, RANK_INT32) = length else {
             return Err("a ranged array of no int32 length".into());
         };
@@ -182,7 +190,8 @@ impl Emitter<'_, '_> {
         let element = self.module.analysis.facts.values((self.index, pc as u32));
         let absent = self.hole_word(&element)?;
         self.edge_call(Edge::ArrayReserve, &[allocated, key, absent]);
-        let length_place = sealed::Place::word(super::super::heap::GROWN_LENGTH, sealed::Held::Int32);
+        let length_place =
+            sealed::Place::word(super::super::heap::GROWN_LENGTH, sealed::Held::Int32);
         closed::field_write(self.b, allocated, length_place, length);
         Ok(allocated)
     }

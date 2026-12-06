@@ -43,13 +43,17 @@ impl Emitter<'_, '_> {
             window,
         };
         let kind = kinds::register(state, callee)?;
+        self.by_kind(call, kind)
+    }
+
+    /// The call `call` of its callee's kind `kind`: a function value, an array method, a Math function, builtin or
+    /// Number method, a text method, or an intrinsic.
+    fn by_kind(&mut self, call: Call<'_>, kind: Val) -> Result<Held, String> {
         match kind {
-            Val::Closure(_)
-            | Val::Bound(_)
-            | Val::Closures(_, false)
-            | Val::Invoke(_)
-            | Val::Apply(_)
-            | Val::Method(_) => self.function_call(call, kind),
+            Val::Closure(_) | Val::Bound(_) | Val::Closures(_, false) => {
+                self.closure_call(call, kind)
+            }
+            Val::Invoke(_) | Val::Apply(_) | Val::Method(_) => self.method_call(call, kind),
             Val::Push(_) | Val::Pop(_) | Val::Join(_) => self.array_call(call, kind),
             Val::MathFunction(_) | Val::Builtin(_) | Val::NumberMethod(_) => {
                 self.math_family_call(call, kind)
@@ -59,48 +63,66 @@ impl Emitter<'_, '_> {
         }
     }
 
-    /// A call of a function value: a closure, a bound closure, a closure set, `f.call`, `f.apply`, or a method.
-    fn function_call(&mut self, call: Call<'_>, kind: Val) -> Result<Held, String> {
-        let Call {
-            pc,
-            state,
-            instruction,
-            site,
-            callee,
-            receiver,
-            window,
-        } = call;
+    /// A call of a closure: a closure, a bound closure, or a closure set (`closure_call`).
+    fn closure_call(&mut self, call: Call<'_>, kind: Val) -> Result<Held, String> {
         match kind {
             Val::Closure(function) => {
-                let function = self.module.analysis.bodies.callee(self.index, pc, function);
-                self.call_method(state, function, None, receiver, window)
+                let function = self
+                    .module
+                    .analysis
+                    .bodies
+                    .callee(self.index, call.pc, function);
+                self.call_method(call.state, function, None, call.receiver, call.window)
             }
             // A bound closure passes its maker's record, the closure's word.
             Val::Bound(function) => {
-                let Held::Pointer(record) = self.read(usize::from(callee), &Val::Bound(function))
+                let Held::Pointer(record) =
+                    self.read(usize::from(call.callee), &Val::Bound(function))
                 else {
                     return Err("a bound closure of no record".into());
                 };
-                let function = self.module.analysis.bodies.callee(self.index, pc, function);
-                self.call_method(state, function, Some(record), receiver, window)
+                let function = self
+                    .module
+                    .analysis
+                    .bodies
+                    .callee(self.index, call.pc, function);
+                self.call_method(
+                    call.state,
+                    function,
+                    Some(record),
+                    call.receiver,
+                    call.window,
+                )
             }
             Val::Closures(functions, false) => {
-                self.call_closures(state, instruction, &functions.get())
+                self.call_closures(call.state, call.instruction, &functions.get())
             }
+            other => Err(format!("a call of {other:?}")),
+        }
+    }
+
+    /// A call of a method: `f.call`, `f.apply`, or a method dispatched over its union of targets.
+    fn method_call(&mut self, call: Call<'_>, kind: Val) -> Result<Held, String> {
+        let window = call.window;
+        match kind {
             // `f.call(receiver, ...)`: `f`'s call, its first argument `this` and the rest its arguments.
             Val::Invoke(function) if window.count > 0 => {
-                let function = self.module.analysis.bodies.callee(self.index, pc, function);
+                let function = self
+                    .module
+                    .analysis
+                    .bodies
+                    .callee(self.index, call.pc, function);
                 let arguments = RegisterWindow {
                     base: window.base + 1,
                     count: window.count - 1,
                 };
-                self.call_method(state, function, None, window.base, arguments)
+                self.call_method(call.state, function, None, window.base, arguments)
             }
             // `f.apply(t, arguments)`: `f`'s call, `t` its `this` and the function's own arguments its arguments.
-            Val::Apply(function) if site.forwards && window.count > 0 => {
-                self.forwarded(pc, state, function, window)
+            Val::Apply(function) if call.site.forwards && window.count > 0 => {
+                self.forwarded(call.pc, call.state, function, window)
             }
-            Val::Method(atom) => self.dispatch(pc, state, instruction, atom),
+            Val::Method(atom) => self.dispatch(call.pc, call.state, call.instruction, atom),
             other => Err(format!("a call of {other:?}")),
         }
     }

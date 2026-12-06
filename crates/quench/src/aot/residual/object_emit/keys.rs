@@ -13,7 +13,8 @@ impl Emitter<'_, '_> {
         site: (u32, u32),
         (key, range): (&Val, quench_runtime::typed_ir::IntRange),
     ) -> Result<ClosedPlans, String> {
-        let element = super::super::union::masked_element(&self.context(), site, ops::masked(range)?)?;
+        let element =
+            super::super::union::masked_element(&self.context(), site, ops::masked(range)?)?;
         let result = self.after(at)?[usize::from(instruction.result_register())].clone();
         let absent = self.absent_hole(&element, &result)?.ok_or_else(|| {
             format!("an element of {element:?} read as {result:?} at an absent key")
@@ -46,7 +47,7 @@ impl Emitter<'_, '_> {
     /// The plan of an element read at an int32 key no fact bounds into the literal (`ops::element`): the key tested
     /// against the literal's length (`closed_code::bounded_index`), its element where it lies inside, else `undefined`
     /// in the result's kind.
-    fn unbounded_element_plan(
+    pub(super) fn unbounded_element_plan(
         &mut self,
         at: usize,
         instruction: WideInstruction,
@@ -107,9 +108,8 @@ impl Emitter<'_, '_> {
         element: &Val,
     ) -> Result<closed::Absent, String> {
         let result = self.after(at)?[usize::from(instruction.result_register())].clone();
-        self.absent_hole(element, &result)?.ok_or_else(|| {
-            format!("an element of {element:?} read as {result:?} past the literal")
-        })
+        self.absent_hole(element, &result)?
+            .ok_or_else(|| format!("an element of {element:?} read as {result:?} past the literal"))
     }
 
     /// The hole a read past an element of `element` takes, as a result of kind `result` holds it (`closed::Absent`);

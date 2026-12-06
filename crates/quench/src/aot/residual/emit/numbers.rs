@@ -98,6 +98,18 @@ impl Emitter<'_, '_> {
         if let Some(plan) = self.argument_number_plan(state, instruction, decoded)? {
             return Ok(plan);
         }
+        self.domain_plan(pc, state, instruction, decoded)
+    }
+
+    /// The plan of a Number row over the ranks its operand and its result hold: `decoded` as its domain's row
+    /// (`specialized_number`), in binary64 unless both are int32.
+    fn domain_plan(
+        &self,
+        pc: usize,
+        state: &[Val],
+        instruction: WideInstruction,
+        decoded: NumberOperation,
+    ) -> Result<ClosedPlans, String> {
         let source = kinds::register(state, instruction.register_b())?.held_rank();
         let result = self
             .after(pc)?

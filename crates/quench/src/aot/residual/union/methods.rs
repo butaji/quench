@@ -153,7 +153,7 @@ fn jump_targets(code: &[WideInstruction]) -> BitSet {
     for (at, instruction) in code.iter().enumerate() {
         quench_runtime::bytecode::for_each_instruction_successor(at, *instruction, |next| {
             if next != at + 1 && next < entered.len() {
-                entered.insert(next)
+                entered.insert(next);
             }
         });
     }
@@ -169,14 +169,14 @@ pub(in crate::aot::residual) fn call(
     instruction: WideInstruction,
     atom: u32,
     arguments: Vec<Val>,
-    calls: &mut Vec<super::kinds::Call>,
+    calls: &mut Vec<super::super::kinds::Call>,
 ) -> Result<Val, String> {
     let mut returns = Val::Unset;
     for target in targets(cx, state, pc, instruction, atom)? {
         let Target::Call(class, function) = target else {
             continue;
         };
-        let this = if super::ops::reads_this(cx, function) {
+        let this = if super::super::ops::reads_this(cx, function) {
             Val::Object(class)
         } else {
             Val::Undefined

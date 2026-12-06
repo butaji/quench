@@ -4,15 +4,15 @@
 //! index the build fixes (`ops::static_index`) with no bounds test.
 use super::emit::{Emitter, Held};
 use super::heap::{FIELD_BYTES, GROWN_CAPACITY, GROWN_VALUES, GROWN_WORDS, INLINE_VALUES};
-use super::kinds::{self, Val, RANK_INT32, RANK_NUMBER, RANK_OPTIONAL};
+use super::kinds::{self, RANK_INT32, RANK_NUMBER, RANK_OPTIONAL, Val};
 use super::lower::{Edge, Key};
 use super::ops;
 use super::trails;
 use quench_layers::engine::closed::{self, ClosedPlans, ElementAt, ElementWrite, Rep};
 use quench_layers::engine::closed_code::{self as code, ir};
-use quench_runtime::bytecode::{Constant, RegisterWindow, WideInstruction};
-use quench_runtime::staged::{sealed, Allocation};
 use quench_runtime::bitset::BitSet;
+use quench_runtime::bytecode::{Constant, RegisterWindow, WideInstruction};
+use quench_runtime::staged::{Allocation, sealed};
 
 mod arrays;
 mod elements;
@@ -70,7 +70,13 @@ impl Emitter<'_, '_> {
 
     /// The object the bump row gave, `bumped`, where the arena had room for it (its cell's words from `written` on
     /// zeroed), else the object the allocating row makes of `bytes`.
-    fn bump_or_grow(&mut self, bumped: ir::Value, bytes: usize, cell: usize, written: usize) -> ir::Value {
+    fn bump_or_grow(
+        &mut self,
+        bumped: ir::Value,
+        bytes: usize,
+        cell: usize,
+        written: usize,
+    ) -> ir::Value {
         let pointer = self.module.pointer;
         let (have, grow, done) = (
             self.b.create_block(),
