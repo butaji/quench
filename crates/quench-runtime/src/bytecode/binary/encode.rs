@@ -337,7 +337,7 @@ fn write_method_sites(out: &mut BinaryWriter, program: &crate::bytecode::Residua
     out.u32(program.method_sites.len() as u32);
     for site in &program.method_sites {
         out.atom(site.atom);
-        out.u16(site.cache);
+        out.u16(site.cache_site);
         out.u32(site.argument_start);
         out.u16(site.argument_count);
         out.optional_atom_pair(site.receiver_path.get());

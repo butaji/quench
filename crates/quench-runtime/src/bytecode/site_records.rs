@@ -6,7 +6,7 @@ use super::*;
 #[derive(Clone, Copy, Debug)]
 pub struct MethodSite {
     pub atom: Atom,
-    pub cache: u16,
+    pub cache_site: u16,
     pub argument_start: u32,
     pub argument_count: u16,
     pub receiver_path: ReceiverPath,
@@ -18,7 +18,7 @@ impl MethodSite {
     pub const fn plain(atom: Atom, cache: u16, argument_start: u32, argument_count: u16) -> Self {
         Self {
             atom,
-            cache,
+            cache_site: cache,
             argument_start,
             argument_count,
             receiver_path: ReceiverPath::NONE,

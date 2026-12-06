@@ -412,11 +412,8 @@ impl Stage for Concrete {
     fn case_first_change_span(&mut self, source: u64, length: u64, upper: bool) -> u64 {
         // SAFETY: a Concrete span names live bytes the caller holds for the call.
         let bytes = unsafe { std::slice::from_raw_parts(source as *const u8, length as usize) };
-        let first = if upper {
-            bytes.iter().position(u8::is_ascii_lowercase)
-        } else {
-            bytes.iter().position(u8::is_ascii_uppercase)
-        };
+        let changing = if upper { b'a'..=b'z' } else { b'A'..=b'Z' };
+        let first = bytes.iter().position(|byte| changing.contains(byte));
         first.unwrap_or(bytes.len()) as u64
     }
 }

@@ -12,6 +12,11 @@ use replay::SiteTable;
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::rc::Rc;
 use std::{fmt, ops::Range};
+/// A byte offset into a program's source text: the identity of a function or body found again
+/// across the parses of that text (a lazily parsed body, a function's text parsed alone).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct SourceOffset(pub u32);
+
 /// Source-shaping inputs shared by host Script preparation and native compilation.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct HostScriptOptions {
@@ -808,7 +813,7 @@ struct Compiler<'a> {
     >,
     /// The source starts of the function expressions whose `prototype` no program text
     /// observes (`call_only`); empty where the source was not analyzed.
-    prototype_unobservable: FxHashSet<u32>,
+    prototype_unobservable: FxHashSet<SourceOffset>,
     script: ScriptFacts,
     constants: SiteTable<'a, Constant>,
     functions: replay::FunctionTable<'a>,
@@ -854,10 +859,10 @@ struct CompileSites<'a> {
 struct LazyBodyState<'a> {
     /// In a replay, the starts of the function bodies the load released
     /// (`ProgramReplay::lazy_bodies`), which the replay releases too (`Nesting::Recorded`).
-    lazy_bodies: FxHashSet<u32>,
+    lazy_bodies: FxHashSet<SourceOffset>,
     /// The starts of the function bodies compiled from their source parsed again, which a
     /// replay stands in the same way (`ProgramReplay::lazy_bodies`).
-    lazy_compiled: Vec<u32>,
+    lazy_compiled: Vec<SourceOffset>,
     /// The starts of the function bodies the load's check found free of early errors
     /// (`BodyFacts::checked`), which its replay keeps (`ProgramReplay::checked_bodies`).
     checked_bodies: Vec<u32>,
@@ -867,8 +872,8 @@ struct LazyBodyState<'a> {
     lazy_arenas: Vec<Allocator>,
     /// The starts of the lazily parsed functions whose bodies compile as a stream of statement
     /// runs (`statement_stream`), and the body the next function compiles streams.
-    streamed: FxHashSet<u32>,
-    stream_candidates: FxHashSet<u32>,
+    streamed: FxHashSet<SourceOffset>,
+    stream_candidates: FxHashSet<SourceOffset>,
     body_stream: Option<statement_stream::StreamedBody>,
     /// The run of a streamed function's body this chunk compiles (`StreamRun`).
     stream_run: Option<&'a statement_stream::StreamRun>,
@@ -921,7 +926,7 @@ struct NameState {
     dynamic_binding_scopes: u32,
     /// The source starts of function expressions called where they are made or marked as
     /// about to run, which keep their records (`note_invoked_callee`).
-    invoked_functions: FxHashSet<u32>,
+    invoked_functions: FxHashSet<SourceOffset>,
     private_name_labels: FxHashMap<(u32, u32), String>,
     private_name_overrides: crate::dense_map::DenseMap<String>,
     /// The lexical bindings of the functions being compiled (`ast::LexicalNames`).
@@ -1496,10 +1501,10 @@ impl<'a> Compiler<'a> {
         };
         match callee {
             Expression::FunctionExpression(function) => {
-                self.names.invoked_functions.insert(function.span.start);
+                self.names.invoked_functions.insert(SourceOffset(function.span.start));
             }
             Expression::ArrowFunctionExpression(arrow) => {
-                self.names.invoked_functions.insert(arrow.span.start);
+                self.names.invoked_functions.insert(SourceOffset(arrow.span.start));
             }
             _ => {}
         }
@@ -1518,7 +1523,11 @@ impl<'a> Compiler<'a> {
             .functions
             .get(id)
             .and_then(|function| function.source_span)
-            .is_some_and(|span| self.names.invoked_functions.remove(&span.start));
+            .is_some_and(|span| {
+                self.names
+                    .invoked_functions
+                    .remove(&SourceOffset(span.start))
+            });
         if self.replays.replay_target.is_none()
             && self.replays.replayable_source
             && !invoked
@@ -1725,8 +1734,8 @@ impl<'a> Compiler<'a> {
         context: replay::PlainFunctionContext,
     ) -> u32 {
         if self.replays.replay_target.is_none()
-            && (self.lazy.streamed.contains(&function.span.start)
-                || self.lazy.stream_candidates.contains(&function.span.start)
+            && (self.lazy.streamed.contains(&SourceOffset(function.span.start))
+                || self.lazy.stream_candidates.contains(&SourceOffset(function.span.start))
                     && self.body_streams(function, &context))
             && let Some(id) = self.compile_streamed_function(function, &context)
         {
@@ -2682,7 +2691,7 @@ impl<'a> Compiler<'a> {
                 arguments.extend(values);
                 MethodSite {
                     atom,
-                    cache,
+                    cache_site: cache,
                     argument_start,
                     argument_count,
                     receiver_path: receiver_path.into(),

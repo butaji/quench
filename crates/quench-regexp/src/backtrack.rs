@@ -34,15 +34,15 @@ pub use insts::{Assertion, Inst, UnitTest};
 pub(crate) use insts::{FOLDED_WORD_UNITS, LINE_TERMINATORS, WORD_UNITS};
 pub use machine::CAPTURE_REGISTERS;
 use native::NativeSlot;
-use specialize::{replay, step, Concrete, Cursor, Replay, Step};
+use specialize::{Concrete, Cursor, Replay, Step, replay, step};
 pub(crate) use workspace::recycle_captures;
-use workspace::{anchored_run_of, class_run_of, AnchoredRun, ClassRun};
+use workspace::{AnchoredRun, ClassRun, anchored_run_of, class_run_of};
 
 use super::{
-    canonical, canonical_preimages_of, class_is_single_unit, class_item_matches,
+    ASCII_MAX, Backreference, ClassExpr, ClassItem, ClassKind, Expr, Flags, LiteralFinder,
+    Lookaround, Unit, canonical, canonical_preimages_of, class_is_single_unit, class_item_matches,
     class_match_widths, class_matches, class_max_width, equal, escape_matches, is_line_terminator,
-    literal_finder, merge_flags, Backreference, ClassExpr, ClassItem, ClassKind, Expr, Flags,
-    LiteralFinder, Lookaround, Unit, ASCII_MAX,
+    literal_finder, merge_flags,
 };
 
 /// A register holding no position: an unset capture bound.
@@ -333,7 +333,7 @@ impl Program {
             class_run,
             restart_skip,
             inner_literal,
-            sets: scanned_sets(std::mem::take(&mut compiler.sets), &compiler.instructions),
+            sets: std::mem::take(&mut compiler.sets).into_boxed_slice(),
             anchored_run: anchored_run_of(&compiler.instructions, capture_count),
             native: NativeSlot::default(),
             instructions: compiler.instructions.into_boxed_slice(),

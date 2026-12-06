@@ -15,7 +15,7 @@ pub(super) fn method_site_entries(
                     .to_vec();
                 format!(
                     "{:?}",
-                    (site.atom, site.cache, arguments, site.receiver_path.get())
+                    (site.atom, site.cache_site, arguments, site.receiver_path.get())
                 )
             },
         );

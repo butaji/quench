@@ -115,7 +115,7 @@ impl Vm {
     /// its memoized slots where it has them, else its own names, and a name an earlier object owns
     /// is skipped.
     fn walk_chain_keys(&mut self, chain: &[(Value, u32)], last: usize) -> Vec<Value> {
-        let mut visited = FxHashSet::default();
+        let mut visited = crate::vm::atom_set::AtomSet::default();
         let mut result: Vec<Value> = Vec::new();
         for (depth, &(object, _)) in chain[..=last].iter().enumerate() {
             let memo = if depth == last {
@@ -149,7 +149,7 @@ impl Vm {
     /// them, whatever the names' enumerability; the last object only checks.
     #[inline(always)]
     fn for_in_shadowed(
-        visited: &mut FxHashSet<Atom>,
+        visited: &mut crate::vm::atom_set::AtomSet,
         atom: Atom,
         depth: usize,
         last: usize,

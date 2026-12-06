@@ -123,7 +123,7 @@ impl LeafRead {
         Some(Self::Field {
             base: entry.b,
             kind: returning_field_kind(handler)?,
-            cache: entry.c,
+            cache_site: entry.c,
         })
     }
 
@@ -163,8 +163,8 @@ impl LeafRead {
             Self::Field {
                 base: field_base,
                 kind,
-                cache,
-            } => field_read(vm, code, base(field_base)?, kind, cache),
+                cache_site,
+            } => field_read(vm, code, base(field_base)?, kind, cache_site),
         }
     }
 }

@@ -11,22 +11,25 @@ use super::{Atom, NO_WORD};
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct ReceiverPath {
     atom: Atom,
-    cache: u16,
+    cache_site: u16,
 }
 
 impl ReceiverPath {
     pub(crate) const NONE: Self = Self {
         atom: NO_WORD,
-        cache: 0,
+        cache_site: 0,
     };
 
     pub(crate) const fn at(atom: Atom, cache: u16) -> Self {
         assert!(atom != NO_WORD, "a receiver path's atom reaches u32::MAX");
-        Self { atom, cache }
+        Self {
+            atom,
+            cache_site: cache,
+        }
     }
 
     pub(crate) fn get(self) -> Option<(Atom, u16)> {
-        (self.atom != NO_WORD).then_some((self.atom, self.cache))
+        (self.atom != NO_WORD).then_some((self.atom, self.cache_site))
     }
 }
 

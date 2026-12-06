@@ -41,10 +41,10 @@ pub(super) fn method_reads(
 > {
     let read = shape
         .method
-        .map(|method| super::plan::method_read(shape.this, method.cache, method.scratch))
+        .map(|method| super::plan::method_read(shape.this, method.cache_site, method.scratch))
         .transpose()?;
     let chain = shape.method.map_or_else(Vec::new, |method| {
-        super::plan::chain_reads(layout, shape.this, method.cache, method.scratch)
+        super::plan::chain_reads(layout, shape.this, method.cache_site, method.scratch)
     });
     layout
         .holders

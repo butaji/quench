@@ -118,7 +118,7 @@ impl Vm {
             globals: Value::NULL,
             global_lexical_declarations: super::AtomSet::default(),
             global_lexical_bindings: Default::default(),
-            immutable_global_lexical_bindings: FxHashSet::default(),
+            immutable_global_lexical_bindings: super::AtomSet::default(),
             global_lexical_states: FxHashMap::default(),
             parked: None,
             intrinsics: RealmIntrinsics::default(),

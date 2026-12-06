@@ -315,7 +315,7 @@ pub(crate) fn held_paths(
     std::collections::BTreeMap<Register, FieldPath>,
     std::collections::BTreeMap<Register, FieldPath>,
 ) {
-    let stored_names: std::collections::BTreeSet<quench_runtime::bytecode::Atom> = instructions
+    let stored_names: quench_runtime::vm::atom_set::AtomSet = instructions
         .iter()
         .filter(|instruction| admitted_store(**instruction))
         .map(|instruction| instruction.atom_index())

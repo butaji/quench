@@ -37,11 +37,6 @@ pub(super) fn ascii_table(ascii: u128) -> AsciiTable {
 /// A set a program's instructions test units against: the set with its `AsciiTable`.
 pub(super) struct MatchSet {
     pub(super) table: AsciiTable,
-    /// A byte per unit of an ASCII subject, for the scan of a repeat (`run_end`): a load
-    /// and a compare a unit, where the bit table takes a shift, a load and a bit test. Only
-    /// a set a `UnitRepeat` scans has one (`Program::compile`): inline in every set it made
-    /// prismjs's ~2,600 sets 0.5 -> 3.7 MB (+1.2 MB max RSS).
-    pub(super) bytes: Option<Box<[bool; 256]>>,
     pub(super) beyond: Beyond,
 }
 
@@ -49,7 +44,6 @@ impl From<UnitSet> for MatchSet {
     fn from(set: UnitSet) -> Self {
         Self {
             table: ascii_table(set.ascii),
-            bytes: None,
             beyond: set.beyond,
         }
     }
@@ -192,11 +186,7 @@ impl Beyond {
                     .iter()
                     .take_while(|(min, _)| *min < ASCII_UNITS)
                     .fold(0u128, |bits, &(min, max)| bits | range_ascii_mask(min, max));
-                if *negative {
-                    !members
-                } else {
-                    members
-                }
+                if *negative { !members } else { members }
             }
             Self::Literal { value, unicode } => folded_ascii_mask(*value, *unicode),
             Self::Class {
