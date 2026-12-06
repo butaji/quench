@@ -84,14 +84,14 @@ pub(in crate::compile) fn free_names(
     program: &Program<'_>,
     scoping: &oxc_semantic::Scoping,
     released: &[Box<str>],
-    bounded: &dyn Fn(u32) -> bool,
-) -> Option<(u32, Box<[Box<str>]>)> {
+    bounded: &dyn Fn(SourceOffset) -> bool,
+) -> Option<(SourceOffset, Box<[Box<str>]>)> {
     if reaches_scopes_by_name(program, bounded) {
         return None;
     }
     let (start, own) = match program.body.first()? {
         Statement::FunctionDeclaration(function) => (
-            function.span.start,
+            SourceOffset(function.span.start),
             function.id.as_ref().map(|id| id.name.as_str()),
         ),
         _ => (alone_start(program)?, None),
@@ -145,18 +145,18 @@ pub(in crate::compile) fn skimmed_free_names(
 
 /// The start of the function `program` holds alone, as `free_names` reads it.
 /// A method checks alone as an object literal's one method (`ParseOptions::lazy_nested_bodies`).
-pub(in crate::compile) fn alone_start(program: &Program<'_>) -> Option<u32> {
+pub(in crate::compile) fn alone_start(program: &Program<'_>) -> Option<SourceOffset> {
     match program.body.first()? {
-        Statement::FunctionDeclaration(function) => Some(function.span.start),
+        Statement::FunctionDeclaration(function) => Some(SourceOffset(function.span.start)),
         Statement::ExpressionStatement(statement) => match statement
             .expression
             .without_parentheses()
         {
-            Expression::FunctionExpression(function) => Some(function.span.start),
+            Expression::FunctionExpression(function) => Some(SourceOffset(function.span.start)),
             Expression::ObjectExpression(object) => match object.properties.as_slice() {
                 [oxc_ast::ast::ObjectPropertyKind::ObjectProperty(property)] if property.method => {
                     match &property.value {
-                        Expression::FunctionExpression(function) => Some(function.span.start),
+                        Expression::FunctionExpression(function) => Some(SourceOffset(function.span.start)),
                         _ => None,
                     }
                 }
@@ -298,7 +298,7 @@ impl Compiler<'_> {
         {
             return None;
         }
-        let names = self.first_call.free_names.get(&start)?;
+        let names = self.first_call.free_names.get(&SourceOffset(start))?;
         let home = match names.iter().any(|name| &**name == SUPER_NAME) {
             true => Some(home.filter(|&home| scopes.find(home).is_some())?),
             false => None,

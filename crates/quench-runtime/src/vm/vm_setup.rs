@@ -176,7 +176,7 @@ impl Vm {
     fn reset_field_caches(&mut self, program: &Rc<ResidualProgram>) {
         self.field.caches =
             site_table::CacheSiteTable::with_empty(usize::from(program.cache_sites.capacity()));
-        self.field.cache_writes = Some(Vec::new());
+        self.field.written_cache_sites = Some(Vec::new());
         program.prime_loop_decoding();
         self.heap.dependencies_mut().clear_inherited();
         self.field.inherited_indices =
@@ -219,10 +219,10 @@ impl Vm {
         self.regexp.builtin_layouts.clear();
         self.regexp.symbol_layouts.clear();
         self.set_instanceof_has_instance_holder(Value::NULL);
-        self.program.cache_layouts.clear();
-        self.program.free_cache_layouts.clear();
+        self.program.cache_site_layouts.clear();
+        self.program.free_cache_site_layouts.clear();
         self.programs.bump_context_epoch();
-        self.program.cache_layouts.push(ProgramCacheLayout {
+        self.program.cache_site_layouts.push(ProgramCacheLayout {
             shared_uncached_field: ProgramCacheLayout::shared_uncached_field(
                 0,
                 program.cache_sites.capacity(),

@@ -17,6 +17,13 @@ use std::{fmt, ops::Range};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct SourceOffset(pub u32);
 
+impl SourceOffset {
+    /// The offset `delta` further on, wrapping as a position moved between two texts does.
+    pub fn shifted(self, delta: u32) -> Self {
+        Self(self.0.wrapping_add(delta))
+    }
+}
+
 /// Source-shaping inputs shared by host Script preparation and native compilation.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct HostScriptOptions {

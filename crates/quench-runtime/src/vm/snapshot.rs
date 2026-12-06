@@ -398,8 +398,8 @@ impl Vm {
 
     /// Every program's cache layout, in id order, with empty caches.
     fn rebuild_program_cache_layouts(&mut self) {
-        self.program.cache_layouts.clear();
-        self.program.free_cache_layouts.clear();
+        self.program.cache_site_layouts.clear();
+        self.program.free_cache_site_layouts.clear();
         self.field.caches.clear();
         self.field.megamorphic_indices.clear();
         self.field.add_indices.clear();
@@ -408,14 +408,14 @@ impl Vm {
         self.field.accessors.clear();
         self.method.caches.clear();
         self.shape.object.clear();
-        self.field.cache_writes = Some(Vec::new());
+        self.field.written_cache_sites = Some(Vec::new());
         for index in 0..self.programs.len() {
             let id = ProgramId::from_raw(index as u32);
             // A restored program's layout comes from its recorded site counts: decoding it
             // waits for its first use, which primes its loops.
             match self.programs.cache_site_counts(id) {
                 Some(sites) => self.append_cache_layout(id, sites),
-                None => self.program.cache_layouts.push(ProgramCacheLayout {
+                None => self.program.cache_site_layouts.push(ProgramCacheLayout {
                     sites: Default::default(),
                     field_base: self.field.caches.len(),
                     method_base: self.method.caches.len(),

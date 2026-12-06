@@ -75,7 +75,7 @@ fn sorted_free_names(facts: &super::BodyFacts) -> Vec<(u32, Vec<String>)> {
     let mut found: Vec<(u32, Vec<String>)> = facts
         .free_names
         .iter()
-        .map(|(start, names)| (*start, names.iter().map(|name| name.to_string()).collect()))
+        .map(|(start, names)| (start.0, names.iter().map(|name| name.to_string()).collect()))
         .collect();
     found.sort_unstable();
     found

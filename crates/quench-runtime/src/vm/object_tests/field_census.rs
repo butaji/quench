@@ -283,7 +283,7 @@ fn field_cache_invalidation_resets_every_written_site() {
         }
         assert!(!field_caches_empty(&vm));
         assert_eq!(
-            vm.field.cache_writes.is_none(),
+            vm.field.written_cache_sites.is_none(),
             written.len() > SITES / super::super::FIELD_CACHE_SPARSE_RESET_SHARE
         );
         vm.invalidate_field_caches();
@@ -292,7 +292,7 @@ fn field_cache_invalidation_resets_every_written_site() {
             "{} written sites reset",
             written.len()
         );
-        assert_eq!(vm.field.cache_writes.as_deref(), Some(&[][..]));
+        assert_eq!(vm.field.written_cache_sites.as_deref(), Some(&[][..]));
     }
 }
 
@@ -318,6 +318,6 @@ fn cleared_field_cache_vm() -> Vm {
     vm.field.add_indices = CacheSiteTable::with_empty(SITES);
     vm.field.inherited_indices = CacheSiteTable::with_empty(SITES);
     vm.field.accessor_indices = CacheSiteTable::with_empty(SITES);
-    vm.field.cache_writes = Some(Vec::new());
+    vm.field.written_cache_sites = Some(Vec::new());
     vm
 }

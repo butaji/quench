@@ -8,7 +8,7 @@ use super::*;
 /// `evaluate`) do not count: a bundle's module that holds them stays a stub.
 pub(in crate::compile) fn reaches_scopes_by_name(
     program: &Program<'_>,
-    bounded: &dyn Fn(u32) -> bool,
+    bounded: &dyn Fn(SourceOffset) -> bool,
 ) -> bool {
     let Some(text) = program
         .source_text
@@ -36,14 +36,14 @@ fn names_scope_words(text: &str) -> bool {
 /// Finds a reach by name in a tree (`reaches_scopes_by_name`).
 struct ReachByName<'s, 'b> {
     source: &'s str,
-    bounded: &'b dyn Fn(u32) -> bool,
+    bounded: &'b dyn Fn(SourceOffset) -> bool,
     found: bool,
 }
 
 impl ReachByName<'_, '_> {
     /// Whether a body whose statements are empty, at `body` of the function at `start`, was
     /// released with text that may reach by name, and is not known to bound its names.
-    fn released_reaches(&self, start: u32, body: oxc_span::Span) -> bool {
+    fn released_reaches(&self, start: SourceOffset, body: oxc_span::Span) -> bool {
         let text = self
             .source
             .get(body.start as usize..body.end as usize)
@@ -73,7 +73,7 @@ impl<'a> oxc_ast_visit::Visit<'a> for ReachByName<'_, '_> {
         }
         match function.body.as_deref() {
             Some(body) if body.statements.is_empty() => {
-                if self.released_reaches(function.span.start, body.span) {
+                if self.released_reaches(SourceOffset(function.span.start), body.span) {
                     self.found = true;
                 } else {
                     oxc_ast_visit::walk::walk_formal_parameters(self, &function.params);
@@ -93,7 +93,7 @@ impl<'a> oxc_ast_visit::Visit<'a> for ReachByName<'_, '_> {
         if let oxc_ast::ast::ArrowFunctionBody::FunctionBody(body) = &arrow.body
             && body.statements.is_empty()
         {
-            if self.released_reaches(arrow.span.start, body.span) {
+            if self.released_reaches(SourceOffset(arrow.span.start), body.span) {
                 self.found = true;
             } else {
                 oxc_ast_visit::walk::walk_formal_parameters(self, &arrow.params);

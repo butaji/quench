@@ -139,9 +139,9 @@ struct Requests<'s> {
     scoping: &'s oxc_semantic::Scoping,
     loaders: &'s LoaderBindings<'s>,
     specifiers: BTreeMap<String, RequestKind>,
-    classified_requires: BTreeSet<u32>,
-    dynamic_requires: BTreeSet<u32>,
-    dynamic_imports: BTreeSet<u32>,
+    classified_requires: BTreeSet<SourceOffset>,
+    dynamic_requires: BTreeSet<SourceOffset>,
+    dynamic_imports: BTreeSet<SourceOffset>,
     literal_imports: BTreeSet<String>,
     host_globals: BTreeSet<String>,
     host_only_globals: BTreeSet<String>,
@@ -151,7 +151,7 @@ struct Requests<'s> {
     reads_this: bool,
     bindings: BTreeSet<String>,
     /// Binding loader reads that call it with a literal name, by their offsets.
-    classified_bindings: BTreeSet<u32>,
+    classified_bindings: BTreeSet<SourceOffset>,
     dynamic_bindings: bool,
 }
 
@@ -304,15 +304,15 @@ impl<'a> Visit<'a> for Requests<'_> {
                             self.request(name.value.to_string(), kind);
                         }
                         _ => {
-                            self.dynamic_requires.insert(call.span.start);
+                            self.dynamic_requires.insert(SourceOffset(call.span.start));
                         }
                     },
                     _ => {
-                        self.dynamic_requires.insert(call.span.start);
+                        self.dynamic_requires.insert(SourceOffset(call.span.start));
                     }
                 },
                 _ => {
-                    self.dynamic_requires.insert(call.span.start);
+                    self.dynamic_requires.insert(SourceOffset(call.span.start));
                 }
             }
         }
@@ -335,9 +335,10 @@ impl<'a> Visit<'a> for Requests<'_> {
             self.intl = true;
         }
         if self.loaders.is_require_reference(name)
-            && !self.classified_requires.contains(&name.span.start)
+            && !self.classified_requires
+                .contains(&SourceOffset(name.span.start))
         {
-            self.dynamic_requires.insert(name.span.start);
+            self.dynamic_requires.insert(SourceOffset(name.span.start));
         }
     }
 
@@ -380,7 +381,7 @@ impl<'a> Visit<'a> for Requests<'_> {
         if expression.operator == oxc_syntax::operator::LogicalOperator::And {
             if let Expression::Identifier(name) = expression.left.get_inner_expression() {
                 if self.loaders.is_require_reference(name) {
-                    self.classified_requires.insert(name.span.start);
+                    self.classified_requires.insert(SourceOffset(name.span.start));
                 }
             }
         }
@@ -395,7 +396,7 @@ impl<'a> Visit<'a> for Requests<'_> {
             (oxc_syntax::operator::UnaryOperator::Typeof, Expression::Identifier(name))
                 if self.loaders.is_require_reference(name) =>
             {
-                self.classified_requires.insert(name.span.start);
+                self.classified_requires.insert(SourceOffset(name.span.start));
             }
             _ => {}
         }
@@ -408,7 +409,7 @@ impl<'a> Visit<'a> for Requests<'_> {
                 self.literal_imports.insert(specifier.value.to_string());
             }
             _ => {
-                self.dynamic_imports.insert(import.span().start);
+                self.dynamic_imports.insert(SourceOffset(import.span().start));
             }
         }
         walk::walk_import_expression(self, import);

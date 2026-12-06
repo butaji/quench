@@ -265,7 +265,7 @@ impl ValueArena {
         )
     }
 
-    pub(super) fn insert_dictionary(&mut self, slots: FxHashMap<u32, Value>) -> u32 {
+    pub(super) fn insert_dictionary(&mut self, slots: DictionarySlots) -> u32 {
         let id = self.free_dictionaries.pop().unwrap_or_else(|| {
             let id = self.next_dictionary;
             self.next_dictionary = id

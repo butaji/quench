@@ -14,14 +14,14 @@ pub(super) fn deep_or_misplaced_target(program: &Program<'_>) -> bool {
 pub(in crate::compile) fn parse_free_names(
     program: &Program<'_>,
     early: &[&str],
-    bounded: &dyn Fn(u32) -> bool,
-) -> Option<(u32, Box<[Box<str>]>)> {
+    bounded: &dyn Fn(SourceOffset) -> bool,
+) -> Option<(SourceOffset, Box<[Box<str>]>)> {
     if crate::compile::first_call::reaches_scopes_by_name(program, bounded) {
         return None;
     }
     let (start, own) = match program.body.first()? {
         Statement::FunctionDeclaration(function) => (
-            function.span.start,
+            SourceOffset(function.span.start),
             function.id.as_ref().map(|id| id.name.as_str()),
         ),
         _ => (crate::compile::first_call::alone_start(program)?, None),

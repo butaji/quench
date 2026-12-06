@@ -632,7 +632,7 @@ pub struct FieldSites {
     /// `field_add_indices`, `inherited_field_indices`) were written since the last
     /// `invalidate_field_caches`, which then resets only those; `None` once they outnumber
     /// `FIELD_CACHE_SPARSE_RESET_SHARE` of the sites, and every site resets.
-    cache_writes: Option<Vec<u32>>,
+    written_cache_sites: Option<Vec<u32>>,
     megamorphic: Vec<FieldCacheSet>,
     /// The megamorphic read stub cache (`field_stubs`): copies of the site entries that
     /// answered reads, by receiver shape and name, shared by every site; cleared with them.
@@ -657,7 +657,7 @@ impl FieldSites {
             add_chains: Default::default(),
             keyed_adds: lazy_table::LazyEntries::new(FieldAddCache::EMPTY),
             megamorphic_indices: Default::default(),
-            cache_writes: Some(Vec::new()),
+            written_cache_sites: Some(Vec::new()),
             megamorphic: vec![],
             stubs: Default::default(),
             holder_hints: Default::default(),
@@ -732,11 +732,11 @@ pub struct ProgramState {
     /// (`Vm::release_lowered_tier0`).
     /// By residual address, which the collection matches against the live programs'.
     lowered_tier0: std::cell::RefCell<Vec<(usize, u32)>>,
-    cache_layouts: Vec<ProgramCacheLayout>,
+    cache_site_layouts: Vec<ProgramCacheLayout>,
     /// The cache-site ranges of reclaimed programs, by their site counts, which the next
     /// program with the same counts takes over (`append_cache_layout`): a loop of `eval` or
     /// `new Function` makes programs alike, and each had appended ranges that never shrink.
-    free_cache_layouts: FxHashMap<crate::bytecode::CacheSiteCounts, Vec<ProgramCacheLayout>>,
+    free_cache_site_layouts: FxHashMap<crate::bytecode::CacheSiteCounts, Vec<ProgramCacheLayout>>,
     /// Each program's context by its index (`program_context`), derived on its first use.
     contexts: Vec<Box<ProgramContext>>,
     /// The context active before any program is, which `active_context` names until then.
@@ -751,8 +751,8 @@ impl ProgramState {
     fn new() -> Self {
         Self {
             lowered_tier0: Default::default(),
-            cache_layouts: Vec::new(),
-            free_cache_layouts: FxHashMap::default(),
+            cache_site_layouts: Vec::new(),
+            free_cache_site_layouts: FxHashMap::default(),
             contexts: Vec::new(),
             idle_context: Box::new(ProgramContext::idle()),
             first_chunks: Default::default(),

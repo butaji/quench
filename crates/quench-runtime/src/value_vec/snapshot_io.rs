@@ -57,11 +57,11 @@ impl ValueArena {
     /// next id to allocate.
     fn write_dictionaries(&self, writer: &mut crate::snapshot::Writer) {
         writer.len(self.dictionaries.len());
-        for (id, entries) in &self.dictionaries {
-            writer.u32(*id);
+        for (id, entries) in self.dictionaries.iter() {
+            writer.u32(id);
             writer.len(entries.len());
-            for (key, value) in entries {
-                writer.u32(*key);
+            for (key, value) in entries.iter() {
+                writer.u32(key);
                 writer.value(*value);
             }
         }
