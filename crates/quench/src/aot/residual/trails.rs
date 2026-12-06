@@ -23,6 +23,19 @@ pub(super) struct Le {
     c: i32,
 }
 
+impl LeTable {
+    /// The rows with each register renamed to its `column`; `None` where a row names a register `column` drops. The
+    /// renaming keeps the registers' order, so the rows stay sorted.
+    pub(super) fn renamed(&self, column: &[Option<u16>]) -> Option<Self> {
+        let renamed = |register: u16| *column.get(usize::from(register))?;
+        self.0
+            .iter()
+            .map(|row| Some(Le { x: renamed(row.x)?, y: renamed(row.y)?, c: row.c }))
+            .collect::<Option<Vec<_>>>()
+            .map(Self)
+    }
+}
+
 /// A table of facts a point holds: the lattice its arms join in (`join`), and how a loop's head widens it (`widen`).
 pub(super) trait FactTable: Sized {
     /// The facts both arms hold.
@@ -201,14 +214,16 @@ fn written(
     rels: &LeTable,
 ) -> Vec<u16> {
     let named = named_writes(cx, instruction);
-    let mut registers: Vec<u16> = rels.0.iter().flat_map(|row| [row.x, row.y]).collect();
-    registers.sort_unstable();
-    registers.dedup();
-    registers.retain(|register| {
-        let at = usize::from(*register);
-        before.get(at) != after.get(at) || named.contains(&at)
-    });
-    registers
+    let mut rowed = quench_runtime::bitset::BitSet::new(after.len());
+    for row in &rels.0 {
+        rowed.insert_growing(usize::from(row.x));
+        rowed.insert_growing(usize::from(row.y));
+    }
+    rowed
+        .iter()
+        .filter(|at| before.get(*at) != after.get(*at) || named.contains(at))
+        .map(|at| at as u16)
+        .collect()
 }
 
 /// The registers `instruction` names as written: its results, its numeric local target, and the local slot it stores

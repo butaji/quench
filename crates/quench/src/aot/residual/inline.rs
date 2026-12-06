@@ -136,14 +136,14 @@ fn unfolds(code: &[WideInstruction]) -> bool {
 pub(super) fn entry_captures(analysis: &Analysis, caller: u32, callee: u32) -> Option<Vec<WideInstruction>> {
     let entry = analysis.entry;
     let depth_of = |function: u32| {
-        let mut frame = analysis.facts.parents.get(function as usize).copied().flatten();
+        let mut frame = analysis.facts.parent(function);
         let mut depth = 0usize;
         while let Some(scope) = frame {
             if scope == entry {
                 return Some(depth);
             }
             depth += 1;
-            frame = analysis.facts.parents.get(scope as usize).copied().flatten();
+            frame = analysis.facts.parent(scope);
         }
         None
     };

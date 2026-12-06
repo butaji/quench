@@ -620,7 +620,7 @@ fn local(cx: &Context<'_>, state: &[Val], instruction: WideInstruction) -> Resul
     let slot = usize::from(quench_runtime::staged::window_slot(instruction.imm()));
     // A shared record's slot holds what any store wrote, its closures' too: the join of every store to it.
     if instruction.op().traits().has(Traits::ENV_LOCAL_LOAD)
-        && cx.facts.boxed.get(cx.function as usize) == Some(&true)
+        && cx.facts.is_boxed(cx.function)
     {
         return Ok(cx
             .facts

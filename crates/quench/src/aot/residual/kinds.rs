@@ -1216,7 +1216,7 @@ pub(super) fn analyze(
     let first = with_constant_copies(program, &clones, first);
     // Capture reads of bindings that hold one constant fold to the constant, and the program is solved again.
     let solved = match super::bodies::Bodies::folded(program, &first) {
-        Some(bodies) => analyze_bodies(program, bodies, &mut Vec::new()).unwrap_or(first),
+        Some(bodies) => super::folded::analysis(program, first, bodies),
         None => first,
     };
     let solved = unfold_rounds(program, solved);
@@ -1298,7 +1298,7 @@ fn reset_uncalled(functions: &mut [Option<FunctionKinds>], entry: u32, called: &
 }
 
 /// The kinds of `program` with its functions' instructions `bodies`.
-fn analyze_bodies(
+pub(super) fn analyze_bodies(
     program: &ResidualProgram,
     bodies: super::bodies::Bodies,
     splits: &mut Vec<super::bodies::Specialized>,
@@ -1345,6 +1345,7 @@ fn analyze_bodies(
             refused(&functions)?;
             super::stdin_lines::confined(program, &bodies, &functions, &facts)?;
             super::regions::mark_regions(&bodies, &mut functions, &facts);
+            super::loop_version::summarize_all((program, &bodies), &mut functions, &facts);
             let tagged = super::union::tagged(&functions, &facts);
             let closure_tags = closure_tags(&functions, &facts)?;
             return Ok(Analysis {
@@ -1936,16 +1937,17 @@ fn solve(
         super::stdin_lines::unrouted(function, code, &states)
             .map_err(|reason| format!("{reason} (function {index})"))?;
     }
-    let loops = super::loop_access::summarize(&cx, function, code, &states);
-    let state_unions = states
-        .iter()
-        .flatten()
-        .flatten()
-        .filter_map(|kind| match kind {
-            Val::Arrays(sites) => Some(sites.get()),
-            _ => None,
-        })
-        .collect();
+    let state_unions = super::union::last_distinct(
+        states
+            .iter()
+            .flatten()
+            .flatten()
+            .filter_map(|kind| match kind {
+                Val::Arrays(sites) => Some(sites.get()),
+                _ => None,
+            })
+            .collect(),
+    );
     Ok(FunctionKinds {
         params: params.to_vec(),
         this: current.this.clone(),
@@ -1955,7 +1957,7 @@ fn solve(
         states,
         relations: tables,
         region: false,
-        loops,
+        loops: Vec::new(),
         refusals,
         state_unions,
     })
