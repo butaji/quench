@@ -5043,6 +5043,27 @@ impl ResidualProgram {
         self.interned(|constant| matches!(constant, Constant::Undefined), || Constant::Undefined)
     }
 
+    /// The index of the first of String constants `texts`, consecutive as a `MakeConstArray` reads them: a run the
+    /// table holds already, else one appended where the table has room (a folded `split` of constants).
+    pub fn string_run(&mut self, texts: &[&str]) -> Option<u32> {
+        let held = |at: usize| {
+            texts.iter().enumerate().all(|(offset, text)| {
+                matches!(self.constants.get(at + offset), Some(Constant::String(held)) if held.as_ref() == *text)
+            })
+        };
+        let at = match (0..self.constants.len()).find(|at| held(*at)) {
+            Some(at) => at,
+            None => {
+                if self.constants.spare() < texts.len() && !self.constants.reserve_unshared(texts.len()) {
+                    return None;
+                }
+                self.constants.append(texts.iter().map(|text| Constant::String((*text).into())));
+                self.constants.len() - texts.len()
+            }
+        };
+        u32::try_from(at).ok()
+    }
+
     /// The index of the first constant `held` accepts, else of `made` appended where the table has room.
     fn interned(&mut self, held: impl Fn(&Constant) -> bool, made: impl FnOnce() -> Constant) -> Option<u32> {
         let at = match self.constants.iter().position(held) {

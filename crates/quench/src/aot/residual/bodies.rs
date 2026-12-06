@@ -60,6 +60,8 @@ pub(super) struct Bodies {
     /// Whether the last unfolding spliced a callee that makes a call: its call is a new call site the next round may
     /// unfold (`kinds::analyze`).
     exposes_calls: bool,
+    /// The literal fields a callee overwrites before any read (`overwritten`): dead stores, defined but never written.
+    overwrites: Vec<super::overwritten::Overwritten>,
 }
 
 /// The program function and instruction (pc) an instruction of a residual function's code is.
@@ -144,6 +146,7 @@ impl Bodies {
             copies,
             own,
             exposes_calls: false,
+            overwrites: Vec::new(),
             argc,
             literals: literals(&code),
             truncated: code.iter().map(|code| truncated(code)).collect(),
@@ -414,6 +417,30 @@ impl Bodies {
                 self.index[function] = Index::of(&code);
                 self.code[function] = code;
                 self.sites[function] = sites;
+            }
+        }
+        self.literals = literals(&self.code);
+        self
+    }
+
+    /// These bodies with the literal fields `overwrites` names held dead (`overwritten`).
+    pub(super) fn overwriting(mut self, overwrites: &[super::overwritten::Overwritten]) -> Self {
+        self.overwrites = overwrites.to_vec();
+        self
+    }
+
+    /// Whether literal `site` of `function` defines field `atom` only for a callee to overwrite it first.
+    pub(super) fn overwritten(&self, function: u32, site: usize, atom: u32) -> bool {
+        self.overwrites.iter().any(|o| (o.function, o.site as usize) == (function, site) && o.atoms.contains(&atom))
+    }
+
+    /// These bodies with each `split` of constants folded to its pieces (`split_fold`).
+    pub(super) fn split_folded(mut self, program: &mut ResidualProgram) -> Self {
+        for function in 0..self.code.len() {
+            if let Some(code) = super::split_fold::folded(program, &self.code[function]) {
+                self.truncated[function] = truncated(&code);
+                self.index[function] = Index::of(&code);
+                self.code[function] = code;
             }
         }
         self.literals = literals(&self.code);

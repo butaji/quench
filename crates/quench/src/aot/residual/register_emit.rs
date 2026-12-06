@@ -230,6 +230,8 @@ struct Registers<'v> {
     loose: bool,
     /// Whether the step relates a `null` operand to a Number, which reads `null` as the int32 zero (`ops::null_relation`).
     null_zero: bool,
+    /// Whether the step is arithmetic that reads a text the build holds as its Number (`ops::reads_text_as_number`).
+    text_numbers: bool,
 }
 
 impl Registers<'_> {
@@ -247,6 +249,34 @@ impl Registers<'_> {
                 None => Rep::Static,
             },
         }
+    }
+}
+
+/// The word of the Number StringToNumber reads `text` as (`ops::text_number`): an int32's, else a binary64's.
+fn text_number_word(builder: &mut FunctionBuilder<'_>, text: &str) -> Option<(ir::Value, Rep)> {
+    let number = ops::text_number(text)?;
+    Some(match super::kinds::number_kind(number) {
+        Val::Int(range) => (code::constant(builder, ir::types::I32, range.min), Rep::Int32),
+        _ => (code::number(builder, number), Rep::Float64),
+    })
+}
+
+impl Registers<'_> {
+    /// The word of a register whose kind the build knows, as the step reads it; `None` where its slot holds the word.
+    /// `null`'s word is 0, `undefined`'s `UNDEFINED_WORD`, which a loose read takes as 0; a boolean the build knows is
+    /// its byte where a row reads it (a store to a boolean field).
+    fn known_word(&self, builder: &mut FunctionBuilder<'_>, kind: &Val) -> Option<Option<(ir::Value, Rep)>> {
+        Some(match kind {
+            Val::Null if self.null_zero => Some((code::constant(builder, ir::types::I32, 0), Rep::Int32)),
+            Val::Null => Some((code::constant(builder, self.pointer, 0), Rep::Word)),
+            Val::Text(text) if self.text_numbers => text_number_word(builder, &text.get()),
+            Val::Undefined => {
+                let word = if self.loose { 0 } else { UNDEFINED_WORD };
+                Some((code::constant(builder, self.pointer, word), Rep::Word))
+            }
+            Val::Bool(value) => Some((code::constant(builder, ir::types::I8, i64::from(*value)), Rep::Byte)),
+            _ => return None,
+        })
     }
 }
 
@@ -285,24 +315,8 @@ impl Homes for Registers<'_> {
             return Some((word, rep));
         }
         let kind = self.before.get(slot)?;
-        // `null`'s word is 0, `undefined`'s `UNDEFINED_WORD`, which a loose read takes as 0.
-        match kind {
-            Val::Null if self.null_zero => {
-                return Some((code::constant(builder, ir::types::I32, 0), Rep::Int32));
-            }
-            Val::Null => return Some((code::constant(builder, self.pointer, 0), Rep::Word)),
-            Val::Undefined => {
-                let word = if self.loose { 0 } else { UNDEFINED_WORD };
-                return Some((code::constant(builder, self.pointer, word), Rep::Word));
-            }
-            _ => {}
-        }
-        // A boolean the build knows is its byte where a row reads it (a store to a boolean field).
-        if let Val::Bool(value) = kind {
-            return Some((
-                code::constant(builder, ir::types::I8, i64::from(*value)),
-                Rep::Byte,
-            ));
+        if let Some(known) = self.known_word(builder, kind) {
+            return known;
         }
         let (value, rep) = rep_of(read_slot(builder, self.vars, slot, kind));
         let value = value?;
@@ -424,6 +438,7 @@ impl Emitter<'_, '_> {
         let program = self.module.program;
         let loose = loosely(instruction);
         let null_zero = self.null_zero(state, instruction);
+        let text_numbers = binary_operator_of(instruction).is_some_and(ops::reads_text_as_number);
         let constant_at = |index: usize| match program.constants.get(index)? {
             Constant::Number(number) => Some(quench_runtime::staged::Constant::untyped(
                 quench_runtime::Value::number(*number),
@@ -478,6 +493,7 @@ impl Emitter<'_, '_> {
             converted,
             loose,
             null_zero,
+            text_numbers,
         };
         let stepped =
             closed::step(self.b, &mut homes, plans, instruction, context).map_err(|_| {

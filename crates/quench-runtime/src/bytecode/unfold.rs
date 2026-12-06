@@ -91,6 +91,11 @@ pub fn constant_load(register: Register, constant: u32) -> WideInstruction {
     WideInstruction::new(Op::LoadConst, register, 0, 0, constant)
 }
 
+/// The array of the `count` program constants from `constant` on into `result`: a call the build folded to them.
+pub fn constant_array(result: Register, count: u16, constant: u32) -> WideInstruction {
+    WideInstruction::new(Op::MakeConstArray, result, count, 0, constant)
+}
+
 /// The read of field `atom` of the object in register `base` into `result`: a keyed read whose key the caller proved
 /// to be that atom's name.
 pub fn named_read(result: Register, base: Register, atom: u32) -> WideInstruction {

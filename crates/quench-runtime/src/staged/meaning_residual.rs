@@ -80,6 +80,11 @@ pub fn reads_register(instruction: WideInstruction, register: crate::bytecode::R
     crate::bytecode::used_registers(instruction).contains(&register)
 }
 
+/// Whether `instruction` is a `SetField` record (a named store).
+pub fn is_set_field_opcode(instruction: WideInstruction) -> bool {
+    instruction.op().is_set_field()
+}
+
 /// Whether `instruction` is a `SetIndex` record (a keyed store).
 pub fn is_set_index_opcode(instruction: WideInstruction) -> bool {
     instruction.op().is_set_index()

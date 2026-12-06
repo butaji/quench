@@ -373,6 +373,10 @@ pub(super) fn numeric(operator: u32, kind: &Val) -> Val {
     ];
     match kind {
         Val::Date if !by_identity.iter().any(|op| *op as u32 == operator) => Val::Number,
+        // A text the build holds, read by an arithmetic operator, is its StringToNumber (`text_number`).
+        Val::Text(text) if reads_text_as_number(operator) => {
+            text_number(&text.get()).map_or_else(|| kind.clone(), super::kinds::number_kind)
+        }
         // An int32 or `undefined` (NaN) as an operator that reads `undefined` as NaN reads it (`Val::Optional`); a
         // binary64 Number-or-absent holds `null` apart (`closed_code::NULL_NUMBER`), which the row reads as 0
         // (`absence`).
@@ -383,6 +387,30 @@ pub(super) fn numeric(operator: u32, kind: &Val) -> Val {
         }
         kind => kind.clone(),
     }
+}
+
+/// Whether binary operator `operator` reads each operand by ToNumber whatever the other is: arithmetic other than `+`.
+pub(super) fn reads_text_as_number(operator: u32) -> bool {
+    [
+        B::Subtraction,
+        B::Multiplication,
+        B::Division,
+        B::Remainder,
+        B::Exponential,
+        B::ShiftLeft,
+        B::ShiftRight,
+        B::ShiftRightZeroFill,
+        B::BitwiseOR,
+        B::BitwiseXOR,
+        B::BitwiseAnd,
+    ]
+    .iter()
+    .any(|op| *op as u32 == operator)
+}
+
+/// StringToNumber of the text `text` the build holds; `None` past ASCII, which the build does not fold.
+pub(super) fn text_number(text: &str) -> Option<f64> {
+    quench_runtime::vm::number::ascii_string_number(text)
 }
 
 /// The kinds binary operator `operator` reads its two operands as (`numeric`), where `+` of an int32 or `undefined`
@@ -1009,7 +1037,13 @@ fn element(
             Ok(Val::Unset)
         }
         (Val::Array(function, pc), Val::Int(range)) => {
+            // A key the kinds fix names its element; one the build holds whole loads nothing (`element_plan`), but a
+            // hole's `undefined`, which the masked read joins with the int32s beside it (`Val::Optional`).
+            let fixed = (range.min == range.max).then(|| cx.facts.element((function, pc), usize::try_from(range.min).ok()?)).flatten();
             match static_index(cx, instruction.operand_c()) {
+                None if fixed.is_some_and(|element| element.whole() && *element != Val::Undefined) => {
+                    Ok(fixed.cloned().unwrap_or(Val::Unset))
+                }
                 Some(index) => Ok(cx
                     .facts
                     .element((function, pc), index)
@@ -1462,10 +1496,15 @@ fn binary(
             .map(|(_, kind)| kind)
             .ok_or_else(|| format!("binary operator {operator}"));
     }
-    if operator != B::Addition as u32 {
-        return Err(format!(
-            "binary operator {operator} of {left:?} and {right:?}"
-        ));
+    concatenation(pc, operator, left, right)
+}
+
+/// The string `+` at `pc` builds of `left` and `right`, where ToPrimitive leaves a string on a side; else it adds
+/// (`undefined + 1` is NaN), which the build does not hold.
+fn concatenation(pc: usize, operator: u32, left: Val, right: Val) -> Result<Val, String> {
+    let stringy = |kind: &Val| matches!(kind, Val::Text(_) | Val::Concat(_) | Val::Str | Val::Argument | Val::Bytes | Val::Failure);
+    if operator != B::Addition as u32 || !(stringy(&left) || stringy(&right)) {
+        return Err(format!("binary operator {operator} of {left:?} and {right:?}"));
     }
     let mut pieces = pieces_of(pc, 0, left)?;
     pieces.extend(pieces_of(pc, 1, right)?);
@@ -1529,6 +1568,7 @@ pub(super) fn call(
         }
         callee @ (Val::Closure(function) | Val::Bound(function)) => {
             let function = cx.bodies.callee(cx.function, pc, function);
+            super::overwritten::observe(cx, pc, state, instruction, function);
             // A plain closure's call site can take a copy of it; a bound one's passes its maker's record.
             let site = matches!(callee, Val::Closure(_)).then_some((cx.function, pc as u32));
             // Its `this`: the receiver register (`undefined` for a plain call), as the engine reads it.

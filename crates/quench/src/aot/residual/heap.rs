@@ -827,7 +827,7 @@ pub(super) fn object_literal(instruction: WideInstruction) -> Option<(usize, Vec
 }
 
 /// An object literal of keys: an object of its site's class (`Bodies::literal_class`), each key a field its
-/// value joins, as a construction's stores would.
+/// value joins, as a construction's stores would, but a default a callee overwrites first (`Bodies::overwritten`).
 pub(super) fn define_literal(
     cx: &Context<'_>,
     pc: usize,
@@ -844,7 +844,7 @@ pub(super) fn define_literal(
         .bodies
         .literal_class(cx.function, pc)
         .ok_or("an object literal at no site")?;
-    for (atom, value) in atoms.iter().zip(&values) {
+    for (atom, value) in atoms.iter().zip(&values).filter(|(atom, _)| !cx.bodies.overwritten(cx.function, site, **atom)) {
         let value = register(state, *value)?;
         if matches!(value, Val::Method(_)) {
             return Err("a literal of a union's method".into());

@@ -103,8 +103,9 @@ impl Emitter<'_, '_> {
     }
 
     /// The constant array `MakeConstArray` builds at `pc`: its words, each element written as the program constant
-    /// it holds (`heap::define_constants` joined their kinds into the site's elements). The row then defines the
-    /// value as the word `allocate_value` takes.
+    /// it holds (`heap::define_constants` joined their kinds into the site's elements), but a text the build holds,
+    /// which every read of it folds to (no word is read). The row then defines the value as the word `allocate_value`
+    /// takes.
     fn constant_array(
         &mut self,
         pc: usize,
@@ -118,6 +119,9 @@ impl Emitter<'_, '_> {
         let allocated = self.array_at(pc, usize::from(count));
         for index in 0..usize::from(count) {
             let (offset, element) = self.element_at(site, index)?;
+            if matches!(element, Val::Text(_)) {
+                continue;
+            }
             let held = self.constant_held(constant as usize + index)?;
             let word = match (held, element.held_rank()) {
                 (Held::Number(value, from), Some(rank)) => self.widen(value, from, rank),
@@ -315,7 +319,7 @@ impl Emitter<'_, '_> {
                 });
             }
             // An object literal of keys is an object of its site's class, each key's value written to its field's
-            // place as a store would write it.
+            // place as a store would write it, but a default a callee overwrites first (`Bodies::overwritten`).
             Some((_, Allocation::ObjectPair { .. } | Allocation::ObjectLiteral { .. })) => {
                 let class = self
                     .module
@@ -332,8 +336,10 @@ impl Emitter<'_, '_> {
                     .program
                     .object_site_atoms(site)
                     .ok_or("an object literal of no shape")?;
-                for (atom, register) in atoms.iter().zip(values) {
-                    self.literal_field(state, allocated, class, *atom, register)?;
+                let overwritten = |atom: &u32| self.module.analysis.bodies.overwritten(self.index, site, *atom);
+                let live: Vec<(u32, u16)> = atoms.iter().zip(values).filter(|(atom, _)| !overwritten(atom)).map(|(atom, register)| (*atom, register)).collect();
+                for (atom, register) in live {
+                    self.literal_field(state, allocated, class, atom, register)?;
                 }
                 return Ok(ClosedPlans {
                     allocated: Some(allocated),
@@ -529,6 +535,12 @@ impl Emitter<'_, '_> {
     ) -> Result<ClosedPlans, String> {
         if instruction.op().stores_element() {
             return self.element_store_plan(at, state, instruction);
+        }
+        // A read whose value the build holds whole (a text every element it reaches is) loads nothing.
+        let read = self.after(at)?.get(usize::from(instruction.result_register())).cloned().ok_or("a read past the frame")?;
+        if read.whole() && matches!(kinds::operand(&self.context(), state, instruction.operand_b()), Ok(Val::Array(..))) {
+            let placeholder = code::constant(self.b, self.module.pointer, 0);
+            return Ok(ClosedPlans { element_read: Some(ElementAt::Known(placeholder, Rep::Static)), ..ClosedPlans::default() });
         }
         let (site, shared) = match kinds::operand(&self.context(), state, instruction.operand_b()) {
             Ok(Val::Array(function, pc)) => ((function, pc), false),

@@ -1220,14 +1220,17 @@ pub(super) fn analyze(
     let mut clones: Vec<super::bodies::Specialized> = Vec::new();
     // Each `for-in` a solve proves enumerates a literal's keys unrolls, and the program is solved again.
     let mut enumerations: Vec<super::enumerate::Enumeration> = Vec::new();
+    // Each literal default a solve proves a callee overwrites first is dead, and the program is solved again.
+    let mut overwrites: Vec<super::overwritten::Overwritten> = Vec::new();
     let first = loop {
         let mut splits = Vec::new();
-        let bodies = super::bodies::Bodies::of(program, &clones).unrolled(program).enumerated(program, &enumerations);
+        let bodies = super::bodies::Bodies::of(program, &clones).split_folded(program).unrolled(program).enumerated(program, &enumerations);
         super::enumerate::take();
-        match analyze_bodies(program, bodies, &mut splits) {
+        super::overwritten::take();
+        match analyze_bodies(program, bodies.overwriting(&overwrites), &mut splits) {
             Ok(analysis) => break analysis,
             Err(reason) if exhausted() => return Err(reason),
-            Err(_) if proved_enumerations(&mut enumerations) => {}
+            Err(_) if proved(&mut enumerations, &mut overwrites) => {}
             Err(reason) => {
                 splits.retain(|split| !clones.contains(split));
                 let copies = super::bodies::copies_of(&clones).len() + super::bodies::copies_of(&splits).len();
@@ -1245,7 +1248,11 @@ pub(super) fn analyze(
     if !enumerations.iter().all(|e| super::enumerate::kept(&first.facts, e.class, &e.atoms)) {
         return Err("a store adds a key to an object a for-in enumerated".into());
     }
-    let first = with_constant_copies(program, (&clones, &enumerations), first);
+    let reproved = super::overwritten::take();
+    if !overwrites.iter().all(|o| reproved.contains(o)) {
+        return Err("a literal default the solve held dead no callee overwrote".into());
+    }
+    let first = with_constant_copies(program, (&clones, &enumerations, &overwrites), first);
     // Capture reads of bindings that hold one constant fold to the constant, and the program is solved again.
     let solved = match super::bodies::Bodies::folded(program, &first) {
         Some(bodies) => super::folded::analysis(program, first, bodies),
@@ -1259,6 +1266,17 @@ pub(super) fn analyze(
 
 /// `first` solved again with the copies its sites that pass constants take (`constant_copies`), beside `clones`;
 /// `first` itself where no site takes one, the copies pass `MOST_COPIES`, or the program with them does not solve.
+/// Adds the enumerations and overwrites the last solve proved to `enumerations` and `overwrites`: whether it added one.
+fn proved(enumerations: &mut Vec<super::enumerate::Enumeration>, overwrites: &mut Vec<super::overwritten::Overwritten>) -> bool {
+    let mut added = proved_enumerations(enumerations);
+    for overwrite in super::overwritten::take() {
+        if !overwrites.contains(&overwrite) {
+            (overwrites.push(overwrite), added = true).1;
+        }
+    }
+    added
+}
+
 /// Adds the enumerations the last solve proved (`enumerate::take`) to `enumerations`: whether it added one.
 /// A later proof of a loop replaces an earlier one.
 fn proved_enumerations(enumerations: &mut Vec<super::enumerate::Enumeration>) -> bool {
@@ -1276,7 +1294,7 @@ fn proved_enumerations(enumerations: &mut Vec<super::enumerate::Enumeration>) ->
 
 fn with_constant_copies(
     program: &mut ResidualProgram,
-    (clones, enumerations): (&[super::bodies::Specialized], &[super::enumerate::Enumeration]),
+    (clones, enumerations, overwrites): (&[super::bodies::Specialized], &[super::enumerate::Enumeration], &[super::overwritten::Overwritten]),
     first: Analysis,
 ) -> Analysis {
     let splits = super::constant_copies::splits(program, &first);
@@ -1284,8 +1302,8 @@ fn with_constant_copies(
     if splits.is_empty() || super::bodies::copies_of(&all).len() > MOST_COPIES || exhausted() {
         return first;
     }
-    let bodies = super::bodies::Bodies::of(program, &all).unrolled(program).enumerated(program, enumerations);
-    analyze_bodies(program, bodies, &mut Vec::new()).unwrap_or(first)
+    let bodies = super::bodies::Bodies::of(program, &all).split_folded(program).unrolled(program).enumerated(program, enumerations);
+    analyze_bodies(program, bodies.overwriting(overwrites), &mut Vec::new()).unwrap_or(first)
 }
 
 /// `lower` of the analysis of the program `specialized` makes. Where the lowering declines a union whose classes keep
@@ -2118,16 +2136,19 @@ pub(super) fn operand(cx: &Context<'_>, state: &[Val], operand: Operand) -> Resu
     }
 }
 
+/// The kind of the Number `number`: an int32's singleton, NaN's Number, or any other's one-point interval.
+pub(super) fn number_kind(number: f64) -> Val {
+    match number {
+        number if is_int32(number) => integer(number),
+        number if number.is_nan() => Val::Number,
+        number => Val::real(number, number, number == 0.0 && number.is_sign_negative()),
+    }
+}
+
 /// The value of the program's constant `index`.
 pub(super) fn constant(program: &ResidualProgram, index: usize) -> Val {
     match program.constants.get(index) {
-        Some(Constant::Number(number)) if is_int32(*number) => integer(*number),
-        Some(Constant::Number(number)) if number.is_nan() => Val::Number,
-        Some(Constant::Number(number)) => Val::real(
-            *number,
-            *number,
-            *number == 0.0 && number.is_sign_negative(),
-        ),
+        Some(Constant::Number(number)) => number_kind(*number),
         Some(Constant::String(text)) => Val::Text(text.clone().into()),
         Some(Constant::Undefined) => Val::Undefined,
         Some(Constant::Null) => Val::Null,

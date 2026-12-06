@@ -192,6 +192,13 @@ fn inherited_makers_print_what_node_prints() {
     residual_prints("inherited_makers", "15\n");
 }
 
+/// `Object.extend(defaults, options)` of a literal whose default a split's text overwrites: the split of constants
+/// folds to its pieces, the overwritten default is a dead store, and the arithmetic reads the text as its Number.
+#[test]
+fn overwritten_defaults_print_what_node_prints() {
+    residual_prints("overwritten_defaults", "73\n");
+}
+
 /// Compiles `tests/fixtures/residual/{name}.js` as a residual program and checks that it prints `printed`.
 fn residual_prints(name: &str, printed: &str) {
     let directory = directory(name);
