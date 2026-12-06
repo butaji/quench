@@ -101,7 +101,7 @@ pub(super) enum Val {
     Argv,
     /// An element of `process.argv`: its bytes, or `undefined` past its end.
     Argument,
-    /// A string an edge row wrote (a Number's `toFixed` text): its bytes' address and length.
+    /// A string an edge row wrote (a Number's `toFixed` text, ASCII): its bytes' address and length.
     Bytes,
     /// Method `NUMBER_METHODS[i]` of `Number.prototype`, read from a Number, a Static value: its call formats the
     /// receiver through an edge row (`ops::NUMBER_METHODS`).
@@ -112,6 +112,8 @@ pub(super) enum Val {
     /// `charAt` read from a text, a Static method of `String.prototype`: its call is the one-unit text there, Static
     /// at an index the build holds, else a string value read off a table of the text's units (`text_units`).
     CharAt,
+    /// `substr` read from an edge row's ASCII string: its call from a Static start is the bytes past it (`text_units`).
+    Substr,
     /// A string built of texts and values captured where it was built.
     Concat(Held<[Piece]>),
     Null,
@@ -497,6 +499,7 @@ impl Val {
                 | Self::NumberMethod(_)
                 | Self::CharCodeAt
                 | Self::CharAt
+                | Self::Substr
                 | Self::Console
                 | Self::Log
                 | Self::Argv
@@ -535,6 +538,7 @@ impl Val {
             | Self::NumberMethod(_)
             | Self::CharCodeAt
                 | Self::CharAt
+                | Self::Substr
             | Self::Date
             | Self::Failure
             | Self::Console
@@ -1006,6 +1010,7 @@ pub(super) fn called(
         | Val::NumberMethod(_)
         | Val::CharCodeAt
         | Val::CharAt
+        | Val::Substr
         | Val::Constructor(_)
         | Val::Export(_)
         | Val::LineNext => Some(Vec::new()),

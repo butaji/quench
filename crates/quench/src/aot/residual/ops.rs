@@ -973,6 +973,7 @@ fn field(cx: &Context<'_>, pc: usize, instruction: WideInstruction, state: &[Val
         }
         (Val::Text(_), Some("charCodeAt")) => Val::CharCodeAt,
         (Val::Text(_), Some("charAt")) => Val::CharAt,
+        (Val::Bytes, Some("substr")) => Val::Substr,
         (base, name) => return Err(format!("the field {name:?} of {base:?}")),
     })
 }
@@ -1504,6 +1505,7 @@ fn typeof_name(kind: &Val) -> Option<&'static str> {
         | Val::NumberMethod(_)
         | Val::CharCodeAt
         | Val::CharAt
+        | Val::Substr
         | Val::Invoke(_)
         | Val::Apply(_)
         | Val::Constructor(_) => "function",
@@ -1738,6 +1740,12 @@ pub(super) fn call(
             (Val::Unset, _) | (_, Some(Val::Unset)) => Ok(Val::Unset),
             (Val::Text(text), index) => text_char(&text.get(), index),
             (receiver, _) => Err(format!("charAt of {receiver:?}")),
+        },
+        // `substr(start)` of an edge row's ASCII string from a Static start at least 0: the bytes past it.
+        Val::Substr => match (register(state, instruction.register_c())?, arguments.as_slice()) {
+            (Val::Unset, _) | (_, [Val::Unset]) => Ok(Val::Unset),
+            (Val::Bytes, [Val::Int(start)]) if start.min == start.max && start.min >= 0 => Ok(Val::Bytes),
+            (receiver, arguments) => Err(format!("substr of {receiver:?} at {arguments:?}")),
         },
         // A builtin of the global object answers from its argument kinds (`builtins::call`).
         Val::Builtin(native) => builtins::call(native, &arguments),

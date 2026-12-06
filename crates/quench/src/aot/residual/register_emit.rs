@@ -466,6 +466,13 @@ impl Emitter<'_, '_> {
         {
             return Ok(false);
         }
+        if self.bytes_part(state, instruction)? {
+            return match returning {
+                true => self.returned(&self.after(pc)?, instruction.result_register()),
+                false => self.value_flow(pc, instruction.defined_register()),
+            }
+            .map(|()| true);
+        }
         let plans = self.plans(pc, state, instruction)?;
         // A capture store into a slot every store fills with a whole value (`SlotAt::Known`, `heap_emit::slot_plan`)
         // writes nothing at run time: its reads fold to that value, and the value is no word to hold.

@@ -1469,6 +1469,11 @@ pub fn unit_or_nan(builder: &mut FunctionBuilder<'_>, units: ir::Value, index: i
     staged::code_units::unit_or_nan(&mut stage(builder), units, index, count)
 }
 
+/// The bytes of an ASCII string past its first `start` (`staged::code_units::suffix`).
+pub fn suffix(builder: &mut FunctionBuilder<'_>, string: (ir::Value, ir::Value), start: i64) -> (ir::Value, ir::Value) {
+    staged::code_units::suffix(&mut stage(builder), string, start)
+}
+
 /// The address of record `index` of `count` records of `1 << shift` bytes from `records`, `outside` where `index` lies
 /// outside them (`staged::code_units::record_or`).
 pub fn record_or(

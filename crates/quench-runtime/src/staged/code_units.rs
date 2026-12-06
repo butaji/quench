@@ -58,6 +58,21 @@ pub fn unit_or_nan<S: Stage + MachineScalar<Word = <S as Stage>::Word>>(
     stage.raw_select(inside, number, nan)
 }
 
+/// The bytes of the ASCII string of `length` bytes at `bytes` past its first `start`: none where `start` lies past them
+/// (`String.prototype.substr(start)`).
+#[inline(always)]
+pub fn suffix<S: Stage + MachineScalar<Word = <S as Stage>::Word>>(
+    stage: &mut S,
+    (bytes, length): (<S as Stage>::Word, <S as Stage>::Word),
+    start: i64,
+) -> (<S as Stage>::Word, <S as Stage>::Word) {
+    let start = stage.raw_const(Lane::I64, start);
+    let past = stage.raw_compare(Relation::UnsignedLess, length, start);
+    let skipped = stage.raw_select(past, length, start);
+    let rest = stage.raw_binary(Binary::Sub, length, skipped);
+    (stage.raw_binary(Binary::Add, bytes, skipped), rest)
+}
+
 /// The address of record `index` of the `count` records of `1 << shift` bytes from `records`, `outside` where the int32
 /// `index` lies outside them (`String.prototype.charAt` of a text the build holds: each record a one-unit string).
 #[inline(always)]

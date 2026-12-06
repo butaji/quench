@@ -230,6 +230,12 @@ fn number_radix_print_what_node_prints() {
     residual_prints("number_radix", "ff -1000000000000 0.3lllllllllm\n1e+21 3.6 NaN\n");
 }
 
+/// `substr` of a Number's radix text from a Static start, joined into text: the bytes past the start, none past the end.
+#[test]
+fn bytes_suffix_print_what_node_prints() {
+    residual_prints("bytes_suffix", "de944a00 []\n");
+}
+
 /// Compiles `tests/fixtures/residual/{name}.js` as a residual program and checks that it prints `printed`.
 fn residual_prints(name: &str, printed: &str) {
     let directory = directory(name);

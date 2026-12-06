@@ -1,6 +1,6 @@
 //! `charCodeAt` of a Static text at an index the build does not hold (`ops::text_unit`): a read of the text's wide
 //! units, laid out once as read-only data, at the index's int32; `charAt` of an ASCII one, the string value of one
-//! unit off a table of such strings, one record each.
+//! unit off a table of such strings, one record each; `substr` of an edge row's ASCII string, the bytes past a start.
 use super::emit::{Emitter, Held};
 use super::kinds::{self, RANK_INT32, RANK_NUMBER, Val};
 use quench_layers::engine::closed;
@@ -54,5 +54,17 @@ impl Emitter<'_, '_> {
         };
         let layout = (text.get().len() as i64, CHAR_RECORD_SHIFT);
         Ok(Held::Pointer(closed::record_or(self.b, records, index, layout, empty)))
+    }
+
+    /// `substr(start)` of the edge row's ASCII string in `receiver` from the Static start in the window's first
+    /// register: its bytes past the start, none where the start lies past them.
+    pub(super) fn bytes_suffix(&mut self, state: &[Val], receiver: u16, window: RegisterWindow) -> Result<Held, String> {
+        let (Held::Bytes(bytes, length), Val::Int(start)) =
+            (self.read(usize::from(receiver), &Val::Bytes), kinds::register(state, window.base)?)
+        else {
+            return Err("a substr of no string".into());
+        };
+        let (bytes, length) = closed::suffix(self.b, (bytes, length), start.min);
+        Ok(Held::Bytes(bytes, length))
     }
 }

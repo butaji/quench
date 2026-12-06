@@ -978,6 +978,22 @@ impl<'a, 'f> Emitter<'a, 'f> {
         }
     }
 
+    /// Whether `instruction` is a string chain's part (ToString of a primitive, `ops::unary`) of a string held as its
+    /// bytes, which is its own part: the bytes go to the result here, and no row runs.
+    pub(super) fn bytes_part(&mut self, state: &[Val], instruction: WideInstruction) -> Result<bool, String> {
+        if !string_part(instruction) {
+            return Ok(false);
+        }
+        let source = instruction.register_b();
+        let kind = kinds::register(state, source)?;
+        let held = self.read(usize::from(source), &kind);
+        if !matches!(held, Held::Bytes(..)) {
+            return Ok(false);
+        }
+        self.write(usize::from(instruction.result_register()), &kind, held);
+        Ok(true)
+    }
+
     /// The plan of a string chain's part (ToString of a primitive, `ops::unary`): the part's own value, which its
     /// piece converts where the concatenation is written, as the row's general arm.
     pub(super) fn part_plan(
@@ -985,20 +1001,11 @@ impl<'a, 'f> Emitter<'a, 'f> {
         state: &[Val],
         instruction: WideInstruction,
     ) -> Result<Option<ClosedPlans>, String> {
-        if instruction.op().immediate_role() != ImmediateRole::UnaryOperator {
-            return Ok(None);
-        }
-        let operator = instruction.unary_operator();
-        if operator != quench_runtime::bytecode::UNARY_ADD_OPERAND_STRING
-            && operator != quench_runtime::bytecode::UNARY_TO_STRING_PRIMITIVE
-        {
+        if !string_part(instruction) {
             return Ok(None);
         }
         let source = instruction.register_b();
         let held = self.read(usize::from(source), &kinds::register(state, source)?);
-        if matches!(held, Held::Bytes(..)) {
-            return Err("a string part of a host string's bytes".into());
-        }
         let host = match super::register_emit::rep_of(held) {
             (Some(word), rep) => (word, rep),
             (None, rep) => (code::constant(self.b, self.module.pointer, 0), rep),
@@ -1219,6 +1226,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
                 Some(Val::Text(_)) => Ok(Held::Known),
                 _ => self.text_char(state, receiver, window),
             },
+            Val::Substr => self.bytes_suffix(state, receiver, window),
             // `String(value)`: the value captured as its text's one part (`ops::call`).
             Val::Constructor(kinds::Intrinsic::String) => {
                 if window.count > 0 {
@@ -1617,4 +1625,11 @@ fn static_index(state: &[Val], operand: Operand) -> Option<usize> {
         Val::Int(range) if range.min == range.max => usize::try_from(range.min).ok(),
         _ => None,
     }
+}
+
+/// Whether `instruction` is a string chain's part: ToString of a primitive (`ops::unary`).
+fn string_part(instruction: WideInstruction) -> bool {
+    instruction.op().immediate_role() == ImmediateRole::UnaryOperator
+        && [quench_runtime::bytecode::UNARY_ADD_OPERAND_STRING, quench_runtime::bytecode::UNARY_TO_STRING_PRIMITIVE]
+            .contains(&instruction.unary_operator())
 }
