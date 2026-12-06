@@ -5033,7 +5033,7 @@ fn boolean_jump_row<const BACKWARD: bool>(operator: u32, constant: Value) -> Opt
 
 /// The first `FLAG` of a comparison jump whose operands the view's int32 kinds prove int32s (`proven_compare_jump`):
 /// `FLAG_COMPARE_PROVEN + 2 * entry + form`, the operator and operand form of `FLAG_COMPARE_FORMED`. It ends the
-/// flag space: the last instance is 251.
+/// formed and operator instances: the last is 251.
 const FLAG_COMPARE_PROVEN: u8 = FLAG_COMPARE_BOOLEAN + BOOLEAN_TESTS.len() as u8;
 const _: () = assert!(FLAG_COMPARE_PROVEN as usize + 2 * FORMED_COMPARISONS.len() <= 256);
 
@@ -5063,6 +5063,9 @@ const fn compare_flag(flag: u8) -> Option<u32> {
     if let Some(offset) = operand_fixed_offset(flag) {
         return Some(FORMED_COMPARISONS[(offset / OPERAND_FORMS) as usize]);
     }
+    if flag == FLAG_COMPARE_INSTANCEOF {
+        return Some(slot_operator(INSTANCEOF_SLOT));
+    }
     None
 }
 
@@ -5071,9 +5074,13 @@ const fn compare_flag(flag: u8) -> Option<u32> {
 const fn compare_operands(flag: u8) -> Option<bool> {
     match operand_fixed_offset(flag) {
         Some(offset) => Some(offset % OPERAND_FORMS == 1),
+        None if flag == FLAG_COMPARE_INSTANCEOF => Some(false),
         None => None,
     }
 }
+
+/// The `FLAG` of an `instanceof` jump over two registers (`compare_jump_row`): past the proven instances.
+const FLAG_COMPARE_INSTANCEOF: u8 = FLAG_COMPARE_PROVEN + 2 * FORMED_COMPARISONS.len() as u8;
 
 /// Whether a comparison jump's `flag` is a proven instance (`FLAG_COMPARE_PROVEN`), whose operands are int32s.
 const fn proven_compare_flag(flag: u8) -> bool {
@@ -5099,10 +5106,15 @@ const fn notes_compare_operands(op: u16, flag: u8) -> bool {
 #[inline(always)]
 fn compare_jump_operands<const FLAG: u8>(cx: *mut LaneContext, r: Registers, i: &LaneInstruction) -> (Value, Value) {
     let unread = Value::integer(0);
-    let left = crate::dispatch_fast::operand_value_in_lane(cx, r, i.b).unwrap_or(unread);
+    let payload = quench_runtime::bytecode::Operand::PAYLOAD_MASK;
+    // A formed instance's left operand is a register (`compare_jump_row`), read without the kind decode.
     match const { compare_operands(FLAG) } {
-        Some(true) => (left, Value::from_bits(i.mode)),
-        _ => (left, crate::dispatch_fast::operand_value_in_lane(cx, r, i.c).unwrap_or(unread)),
+        Some(true) => (r.get(i.b & payload), Value::from_bits(i.mode)),
+        Some(false) => (r.get(i.b & payload), r.get(i.c & payload)),
+        None => (
+            crate::dispatch_fast::operand_value_in_lane(cx, r, i.b).unwrap_or(unread),
+            crate::dispatch_fast::operand_value_in_lane(cx, r, i.c).unwrap_or(unread),
+        ),
     }
 }
 
@@ -5302,6 +5314,9 @@ fn compare_jump_row<const BACKWARD: bool>(
             formed!(0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15);
         return Some(table[2 * entry + form]);
     }
+    if form == Some(0) && compare_slot(operator) == Some(INSTANCEOF_SLOT) {
+        return Some(row!(FLAG_COMPARE_INSTANCEOF));
+    }
     macro_rules! rows { ($($n:literal)+) => { [$(row!(FLAG_COMPARE + $n)),+] } }
     let table: [Handler; COMPARE_OPERATORS as usize] = rows!(0 1 2 3 4 5 6 7 8 9);
     table.get(usize::from(compare_slot(operator)?)).copied()
@@ -5315,7 +5330,8 @@ pub(crate) fn unformed_compare_jump(handler: *const ()) -> Option<Handler> {
         COMPARE_OPERATORS as usize
             + 4 * FORMED_COMPARISONS.len()
             + NULLISH_TESTS.len()
-            + BOOLEAN_TESTS.len()] {
+            + BOOLEAN_TESTS.len()
+            + 1] {
         macro_rules! row {
             ($flag:expr) => {
                 row_jump!(
@@ -5329,14 +5345,16 @@ pub(crate) fn unformed_compare_jump(handler: *const ()) -> Option<Handler> {
             };
         }
         macro_rules! rows { ($($n:literal)+) => { [$(row!(FLAG_COMPARE + $n)),+] } }
-        rows!(0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51)
+        rows!(0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52)
     }
     const _: () = assert!(
         COMPARE_OPERATORS as usize
             + 4 * FORMED_COMPARISONS.len()
             + NULLISH_TESTS.len()
             + BOOLEAN_TESTS.len()
-            == 52
+            + 1
+            == 53
+            && FLAG_COMPARE as usize + 53 == FLAG_COMPARE_INSTANCEOF as usize + 1
     );
     if instances::<false>()
         .iter()
