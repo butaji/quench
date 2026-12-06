@@ -277,11 +277,7 @@ pub(super) fn install(
 /// Whether `candidate` is `original` or an inlined view made of it.
 fn view_of_original(candidate: *const LaneView, original: *const LaneView) -> bool {
     std::ptr::eq(candidate, original)
-        || INLINED.with(|views| {
-            views.borrow().iter().any(|inlined| {
-                std::ptr::eq(inlined.view, candidate) && std::ptr::eq(inlined.original, original)
-            })
-        })
+        || inlined_of(original).is_some_and(|inlined| std::ptr::eq(inlined, candidate))
 }
 
 /// The leaf callees `caller`'s call site at `pc` may inline into `function`'s unit, one per site.

@@ -21,6 +21,7 @@ macro_rules! vacant_frame {
             frame_this: None,
             arguments: None,
             kept_binding: None,
+            feedback: None,
             kept: 0,
             scope: None,
             environment: None,

@@ -64,6 +64,17 @@ impl Vm {
         })
     }
 
+    /// An arrow's `this` binding and value, read from its closure's environment `env`: `None`
+    /// where the captured `this` was deleted.
+    #[inline(always)]
+    fn arrow_this(&self, env: Value) -> Option<(ThisBinding, Value)> {
+        Some(match self.captured_lexical_this(env) {
+            Some(this) if this.is_deleted() => return None,
+            Some(this) => (ThisBinding::Lexical, this),
+            None => (ThisBinding::CallerReceiver, Value::UNDEFINED),
+        })
+    }
+
     /// `callee`'s entry, made from the one `linked` names where that holds another closure of
     /// `callee`'s function in the running program (F4): the function's target is kept and
     /// only the closure's facts are read (`closure_target`), with no resolution; it joins
@@ -176,17 +187,6 @@ impl Vm {
             (target.this_binding, target.lexical_this) = self.arrow_this(env)?;
         }
         Some(target)
-    }
-
-    /// An arrow's `this` over `env`: its maker's lexical `this`, or the caller's receiver where
-    /// no environment binds one; `None` while that `this` is uninitialized (a derived
-    /// constructor before `super()`).
-    fn arrow_this(&self, env: Value) -> Option<(ThisBinding, Value)> {
-        match self.captured_lexical_this(env) {
-            Some(this) if this.is_deleted() => None,
-            Some(this) => Some((ThisBinding::Lexical, this)),
-            None => Some((ThisBinding::CallerReceiver, Value::UNDEFINED)),
-        }
     }
 
     /// `sibling_closure_target`'s entry for `callee` over `env`, its captures read.

@@ -172,7 +172,7 @@ pub(super) fn boolean_jump_row<const BACKWARD: bool>(
 
 /// The first `FLAG` of a comparison jump whose operands the view's int32 kinds prove int32s (`proven_compare_jump`):
 /// `FLAG_COMPARE_PROVEN + 2 * entry + form`, the operator and operand form of `FLAG_COMPARE_FORMED`. It ends the
-/// flag space: the last instance is 251.
+/// formed and operator instances: the last is 251.
 pub(super) const FLAG_COMPARE_PROVEN: u8 = FLAG_COMPARE_BOOLEAN + BOOLEAN_TESTS.len() as u8;
 const _: () = assert!(FLAG_COMPARE_PROVEN as usize + 2 * FORMED_COMPARISONS.len() <= 256);
 
@@ -202,6 +202,9 @@ pub(super) const fn compare_flag(flag: u8) -> Option<u32> {
     if let Some(offset) = operand_fixed_offset(flag) {
         return Some(FORMED_COMPARISONS[(offset / OPERAND_FORMS) as usize]);
     }
+    if flag == FLAG_COMPARE_INSTANCEOF {
+        return Some(slot_operator(INSTANCEOF_SLOT));
+    }
     None
 }
 
@@ -210,9 +213,14 @@ pub(super) const fn compare_flag(flag: u8) -> Option<u32> {
 pub(super) const fn compare_operands(flag: u8) -> Option<bool> {
     match operand_fixed_offset(flag) {
         Some(offset) => Some(offset % OPERAND_FORMS == 1),
+        None if flag == FLAG_COMPARE_INSTANCEOF => Some(false),
         None => None,
     }
 }
+
+/// The `FLAG` of an `instanceof` jump over two registers (`compare_jump_row`): past the proven instances.
+pub(super) const FLAG_COMPARE_INSTANCEOF: u8 =
+    FLAG_COMPARE_PROVEN + 2 * FORMED_COMPARISONS.len() as u8;
 
 /// Whether a comparison jump's `flag` is a proven instance (`FLAG_COMPARE_PROVEN`), whose operands are int32s.
 pub(super) const fn proven_compare_flag(flag: u8) -> bool {

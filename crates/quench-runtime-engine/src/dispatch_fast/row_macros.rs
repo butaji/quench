@@ -165,8 +165,8 @@ macro_rules! arithmetic_operators {
 
 /// The relational operators a returning constant-right `Binary` decides per operator
 /// (`returning_operator_row`, its Number relation): `$pick!(OPERATOR)` of `$operator`'s, else
-/// `None`; or with `all`, the array of every operator's `$pick!`. Their miss is the general step
-/// (`returning_operator_miss_of` names arithmetic alone).
+/// `None`; or with `all`, the array of every operator's `$pick!`. Their miss is
+/// `returning_relation_miss` (`returning_operator_miss_of`).
 macro_rules! relation_operators {
     (@with $form:ident ($($args:tt)*)) => {{
         use quench_runtime::vm::operations::binary_operator as operator;

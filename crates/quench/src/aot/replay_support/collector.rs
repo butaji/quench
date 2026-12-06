@@ -14,8 +14,7 @@
 //!
 //! Allocation pops its class's free list. A page comes from the pool or the heap's top when the list is empty, and a
 //! collection runs first once the bytes handed out since the last one (its free cells, then pages) reach its budget:
-//! a fraction of the bytes it found live (`LIVE_BUDGET_SHIFT`), at least `LEAST_BUDGET`, so the heap peaks at about
-//! a quarter past the live objects.
+//! a multiple of the bytes it found live (`PEAK_OVER_LIVE`), at least `LEAST_BUDGET`.
 
 /// A page's bytes, as a shift: the unit of a size class's cells and of a large object's span.
 const PAGE_SHIFT: u32 = 16;
@@ -28,8 +27,8 @@ const BITMAP_WORD_BITS: usize = 64;
 /// The cell sizes of the size classes, in bytes: every object of at most `SMALL_MOST` bytes takes the least that holds
 /// it, so a cell wastes at most a fifth of itself past the smallest ones.
 const CLASS_BYTES: [usize; CLASSES] = [
-    16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 384, 448, 512, 640, 768, 1024, 1280,
-    1536, 2048,
+    16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 384, 448, 512, 640, 768,
+    1024, 1280, 1536, 2048,
 ];
 const CLASSES: usize = 25;
 /// The size classes twice over: those past `CLASSES` hold objects with no pointer in them (a string's bytes), whose
@@ -49,43 +48,22 @@ const HEAP_BYTES: usize = 1 << 35;
 const LEAST_HEAP_BYTES: usize = 1 << 26;
 /// The least bytes of pages taken between two collections.
 const LEAST_BUDGET: usize = 1 << 20;
-/// The marking's cost per live byte, in milli-Ir: splay's image spends 32.2M Ir per collection over its ~26 MB of
-/// live objects (674d178, callgrind), every word of each read once.
-const MARK_MILLI_IR_PER_BYTE: u64 = 1_240;
-/// The price of one byte kept resident past the live objects, in milli-Ir, over the allocation of one live set's
-/// worth of bytes. A resident byte past C's peak fails the RSS target outright, while marking only spends score a
-/// program has headroom on (splay's image is 5.7x C's), so a resident byte is priced at sixteen markings of it.
-const RESIDENT_MILLI_IR_PER_BYTE: u64 = 16 * MARK_MILLI_IR_PER_BYTE;
-/// The budget past `LEAST_BUDGET` is the bytes the last collection found live shifted right by this: pick = argmin
-/// cost over the shifts 0..=3. Allocating one live set's worth of bytes with a budget of `live >> shift` collects
-/// `1 << shift` times, each marking the live bytes, and keeps `live >> shift` bytes resident past them; both scale
-/// with `live`, so the pick is one shift for every program. At the prices above it is 2, a quarter: the heap peaks
-/// at 1.25 times the live objects, as C that frees each one peaks at about once them plus its allocator's slack.
-const LIVE_BUDGET_SHIFT: u32 = budget_shift();
-
-/// `LIVE_BUDGET_SHIFT`: the shift of least cost per live byte, marking plus residency.
-const fn budget_shift() -> u32 {
-    let (mut best, mut best_cost, mut shift) = (0, u64::MAX, 0);
-    while shift <= 3 {
-        let cost = (MARK_MILLI_IR_PER_BYTE << shift) + (RESIDENT_MILLI_IR_PER_BYTE >> shift);
-        if cost < best_cost {
-            (best, best_cost) = (shift, cost);
-        }
-        shift += 1;
-    }
-    best
-}
+/// The heap's peak over the bytes the last collection found live. Marking reads every live word once per collection,
+/// so each doubling of the budget halves its share of the run: the bound is resident memory, half a generational
+/// engine's peak (splay: Bun 177 MB against ~26 MB live, a ratio of 6.8). At 3 splay's image runs 20-22K in 78 MB;
+/// at 2, 16-17K in 52 MB; at 5, 24-25K in 129 MB, past the bound.
+const PEAK_OVER_LIVE: usize = 3;
 /// Words of a mark-stack entry: an object's start and its bytes.
 const ENTRY_WORDS: usize = 2;
 /// Words of the mark bitmap that cover one page.
 const PAGE_MARK_WORDS: usize = PAGE_BYTES / WORD_BYTES / BITMAP_WORD_BITS;
 
-/// The sweep: free runs and the pool rebuilt from the marks.
-mod sweep;
 /// The cells of a page: how many, and which one holds an address.
 mod cells;
+/// The sweep: free runs and the pool rebuilt from the marks.
+mod sweep;
 pub(super) use cells::class_bytes;
-use cells::{CLASS_CELLS, CLASS_RECIPROCALS, RECIPROCAL_SHIFT, cells, class_index};
+use cells::{cells, class_index, CLASS_CELLS, CLASS_RECIPROCALS, RECIPROCAL_SHIFT};
 
 /// The collector's state: the reservation and its tables, the free lists and the roots. One thread owns it.
 struct Heap {
@@ -185,7 +163,11 @@ pub(super) fn allocate_unzeroed(bytes: usize, collects: bool, scanned: bool) -> 
     unsafe {
         let heap = &mut *core::ptr::addr_of_mut!(HEAP);
         let Some(class) = small_class(bytes, scanned) else {
-            let large = heap.large(((bytes + WORD_BYTES - 1) >> WORD_SHIFT) << WORD_SHIFT, collects, scanned);
+            let large = heap.large(
+                ((bytes + WORD_BYTES - 1) >> WORD_SHIFT) << WORD_SHIFT,
+                collects,
+                scanned,
+            );
             return (large, 0);
         };
         let cursor = heap.cursor.as_mut_ptr().add(class);
@@ -244,7 +226,8 @@ impl Heap {
             let kinds = super::system::reserve(pages) as usize;
             let spans = super::system::reserve(pages * core::mem::size_of::<u32>()) as usize;
             let marks = super::system::reserve(size / BITMAP_WORD_BITS) as usize;
-            let stack = super::system::reserve(size / CLASS_BYTES[0] * ENTRY_WORDS * WORD_BYTES) as usize;
+            let stack =
+                super::system::reserve(size / CLASS_BYTES[0] * ENTRY_WORDS * WORD_BYTES) as usize;
             if base != 0 && kinds != 0 && spans != 0 && marks != 0 && stack != 0 {
                 self.base = (base + PAGE_BYTES - 1) & !(PAGE_BYTES - 1);
                 self.limit = self.base + size;
@@ -375,7 +358,11 @@ impl Heap {
             self.spent += (pages << PAGE_SHIFT) as isize;
             let start = self.take_span(pages);
             let first = self.page_index(start);
-            *self.kinds.add(first) = if scanned { PAGE_LARGE } else { PAGE_LARGE_BYTES };
+            *self.kinds.add(first) = if scanned {
+                PAGE_LARGE
+            } else {
+                PAGE_LARGE_BYTES
+            };
             *self.spans.add(first) = pages as u32;
             for page in first + 1..first + pages {
                 *self.kinds.add(page) = PAGE_SPANNED;
@@ -397,7 +384,9 @@ impl Heap {
     unsafe fn collect(&mut self) {
         unsafe {
             self.live = 0;
-            super::frames::each_root(self.stack_base, |slot| self.mark_range(slot, slot + WORD_BYTES));
+            super::frames::each_root(self.stack_base, |slot| {
+                self.mark_range(slot, slot + WORD_BYTES)
+            });
             let text = core::ptr::addr_of!(super::edges::TEXT.0) as usize;
             self.mark_range(text, text + WORD_BYTES);
             if !self.roots.is_null() {
@@ -409,9 +398,10 @@ impl Heap {
             }
             let (region, region_top) = super::arena::live_range();
             self.mark_range(region, region_top);
-            // The next budget is a share of the bytes the marking found live (`LIVE_BUDGET_SHIFT`), at least
+            // The next budget is the bytes the marking found live times `PEAK_OVER_LIVE` less one, at least
             // `LEAST_BUDGET`: what lies past it starts the count negative, and the sweep's free cells count as handed out.
-            self.spent = -((self.live >> LIVE_BUDGET_SHIFT).saturating_sub(LEAST_BUDGET) as isize);
+            self.spent =
+                -((self.live * (PEAK_OVER_LIVE - 1)).saturating_sub(LEAST_BUDGET) as isize);
             self.sweep();
         }
     }
@@ -451,7 +441,9 @@ impl Heap {
             if word < self.base || word >= self.top {
                 return depth;
             }
-            let Some((object, bytes, scanned)) = self.object_at(word) else { return depth };
+            let Some((object, bytes, scanned)) = self.object_at(word) else {
+                return depth;
+            };
             let bit = (object - self.base) >> WORD_SHIFT;
             let slot = self.marks.add(bit / BITMAP_WORD_BITS);
             let mask = 1u64 << (bit % BITMAP_WORD_BITS);
@@ -486,16 +478,22 @@ impl Heap {
             let page_start = self.base + (page << PAGE_SHIFT);
             match kind {
                 PAGE_POOLED => None,
-                PAGE_LARGE | PAGE_LARGE_BYTES => {
-                    Some((page_start, (*self.spans.add(page) as usize) << PAGE_SHIFT, kind == PAGE_LARGE))
-                }
+                PAGE_LARGE | PAGE_LARGE_BYTES => Some((
+                    page_start,
+                    (*self.spans.add(page) as usize) << PAGE_SHIFT,
+                    kind == PAGE_LARGE,
+                )),
                 class => {
                     let (kind, class) = (usize::from(class), class_index(usize::from(class)));
                     let offset = (address - page_start) as u64;
-                    let cell = (offset * u64::from(*CLASS_RECIPROCALS.get(class)?) >> RECIPROCAL_SHIFT) as usize;
+                    let cell = (offset * u64::from(*CLASS_RECIPROCALS.get(class)?)
+                        >> RECIPROCAL_SHIFT) as usize;
                     let size = class_bytes(class);
-                    (cell < usize::from(*CLASS_CELLS.get(class)?))
-                        .then_some((page_start + cell * size, size, kind < CLASSES))
+                    (cell < usize::from(*CLASS_CELLS.get(class)?)).then_some((
+                        page_start + cell * size,
+                        size,
+                        kind < CLASSES,
+                    ))
                 }
             }
         }
@@ -514,4 +512,3 @@ pub(super) unsafe fn clear(cell: usize, size: usize) {
         at += WORD_BYTES;
     }
 }
-

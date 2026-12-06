@@ -70,6 +70,15 @@ impl<W, P> Operation<W, P> {
         )
     }
 
+    /// The register an element access indexes (`ElementRead`, `ElementWrite`), if this is one: a frame local's base
+    /// (`ElementReadOperand`) is no register.
+    pub fn element_base(&self) -> Option<Register> {
+        match self {
+            Self::ElementRead { base, .. } | Self::ElementWrite { base, .. } => Some(*base),
+            _ => None,
+        }
+    }
+
     /// What a site must show for the packed step helper to run this operation directly (`direct_helper`): the
     /// row's own admission, which the planner checks against the site's feedback. `None` where the row has no
     /// direct run to admit (an operation with no direct arm, or a field read by a site lookup).

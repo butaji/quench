@@ -33,6 +33,10 @@ pub(crate) struct BodyRun<'a> {
     /// (`Vm::run_nested_lane_method`): nothing allocated since that body checked them, so the
     /// entry does not check them again.
     pub(crate) bases_stand: bool,
+    /// The locals the entry already knows its function reads, bound as they are: a lane call's
+    /// cell entry knows its callee's (`enter_cell_body_in_lane`). `None`: the binding resolves them
+    /// from the lane context (`dispatch_fast::body_locals`).
+    pub(crate) locals: Option<crate::dispatch_fast::BodyLocals>,
 }
 
 impl LaneStackEntry {
@@ -119,13 +123,13 @@ fn shadow_frames(run: &BodyRun) -> usize {
 /// `dispatch` is the thread's lane frame's dispatch, and no reference into it is live.
 unsafe fn bind_body_locals(dispatch: *mut JsStepDispatch, run: &BodyRun) {
     // SAFETY: as the caller promises; the body's registers are the frame's own.
-    let locals = unsafe {
+    let locals = run.locals.unwrap_or_else(|| unsafe {
         crate::dispatch_fast::body_locals(
             run.lane_context,
             run.registers,
             crate::dispatch_fast::LocalsOf::Body,
         )
-    };
+    });
     // SAFETY: as the caller promises.
     unsafe {
         (

@@ -41,7 +41,7 @@ fn site_constants(params: &[Val], arguments: &[Val]) -> Vec<Option<u64>> {
 }
 
 /// The callee of a call `instruction` whose state names one closure, if it may run as a copy (`Specialized`) from
-/// `caller`: a plain closure's copy reads only static captures (`kinds::copyable`), a bound one's reads its captures
+/// `caller`: a plain closure's copy reads only static captures (`kinds::copy_target`), a bound one's reads its captures
 /// through the record its call passes (`Bodies::bound_specializable`). Neither reads `arguments` here.
 fn copyable_callee(
     program: &ResidualProgram,
@@ -55,8 +55,9 @@ fn copyable_callee(
     let bodies = &analysis.bodies;
     let copyable = match state.get(usize::from(instruction.register_b()))? {
         Val::Closure(callee) => {
-            super::kinds::copyable((program, bodies, &analysis.facts), caller, *callee)
-                .then_some(*callee)
+            let target =
+                super::kinds::copy_target((program, bodies, &analysis.facts), caller, *callee);
+            (target == Some((*callee, None))).then_some(*callee)
         }
         Val::Bound(callee) => (caller != *callee
             && (*callee as usize) < program.function_count()
@@ -123,6 +124,7 @@ fn site_split(
         callee,
         group,
         argc: None,
+        maker: None,
     })
 }
 

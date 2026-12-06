@@ -55,7 +55,7 @@ fn promoted_store(
     {
         Some(copy) => {
             let store = WideInstruction::new(REGISTER_MOVE, target, source, 0, 0);
-            code.push(encode(store, Instr::new(NOP_OP, 0, 0, 0, 0), wide));
+            code.push(encode(store, Instr::new(NOP, 0, 0, 0, 0), wide));
             WideInstruction::new(REGISTER_MOVE, copy, target, 0, 0)
         }
         None => WideInstruction::new(REGISTER_MOVE, target, source, 0, 0),

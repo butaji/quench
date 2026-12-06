@@ -309,6 +309,12 @@ fn beside_call_out(
     )
     .and_then(|row| row.call_out())
     .expect("a result step is a call-out row");
+    // A step of the activation's own names has its owner only beside a native's deferred call
+    // (`Vm::running_owner`'s window); beside any other frameless activation, such as a resumed
+    // job's, the general path makes the activations frames first.
+    if operation.names_activation() && unsafe { vm(cx) }.lane.deferred.is_none() {
+        return Err(exit(ip));
+    }
     let operands = operation
         .operands()
         .read(&code.method_arguments, |operand| {

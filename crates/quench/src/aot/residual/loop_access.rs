@@ -159,7 +159,7 @@ pub(super) fn summarize(
 }
 
 /// Each loop of `code` as `(head, latch)`: a head is a back edge's target, and its latch the last pc that jumps back to it.
-fn loops(code: &[WideInstruction]) -> Vec<(usize, usize)> {
+pub(super) fn loops(code: &[WideInstruction]) -> Vec<(usize, usize)> {
     let mut latch: Vec<Option<usize>> = vec![None; code.len()];
     for (pc, instruction) in code.iter().enumerate() {
         for next in loop_forms::successors(pc, *instruction) {
@@ -215,7 +215,7 @@ fn calls((head, latch): (usize, usize), code: &[WideInstruction]) -> bool {
 
 /// Whether the counter's test reads `register` from a load the head runs before it (`counter`).
 fn loaded_by_head(code: &[WideInstruction], (head, test): (usize, usize), register: u16) -> bool {
-    (head..test).any(|pc| code[pc].result_register() == register)
+    (head..test).any(|pc| code[pc].defined_register() == Some(register))
 }
 
 /// Whether the span `head..=latch` is entered only at its head: no instruction outside it jumps into it past the head,
@@ -341,19 +341,31 @@ fn in_order((head, latch): (usize, usize), test: usize, code: &[WideInstruction]
 /// Whether the registers the head's loads write before `test` keep their values over the rest of the span: the fast copy's
 /// back edge enters past those loads (`loop_copy::Copy::fast_at`), so where the body writes one of them the copy reruns
 /// the loads (`Counter::reload`).
-fn head_loads_held(cx: &Context<'_>, code: &[WideInstruction], (head, test, latch): (usize, usize, usize)) -> bool {
+fn head_loads_held(
+    cx: &Context<'_>,
+    code: &[WideInstruction],
+    (head, test, latch): (usize, usize, usize),
+) -> bool {
     let loads = &code[head..test];
-    let loaded: Vec<usize> = loads.iter().map(|load| usize::from(load.result_register())).collect();
+    let loaded: Vec<usize> = loads
+        .iter()
+        .filter_map(|load| load.defined_register())
+        .map(usize::from)
+        .collect();
     (test..=latch).all(|pc| {
         loads.iter().any(|load| same_load(*load, code[pc]))
-            || super::trails::named_writes(cx, code[pc]).iter().all(|written| !loaded.contains(written))
+            || super::trails::named_writes(cx, code[pc])
+                .iter()
+                .all(|written| !loaded.contains(written))
     })
 }
 
 /// Whether `other` is the head's captured load `load` again: the same capture into the same register, which writes the
 /// value the head loaded, as no store in the span writes a capture (`uncaptured`).
 fn same_load(load: WideInstruction, other: WideInstruction) -> bool {
-    other.op() == load.op() && other.result_register() == load.result_register() && other.imm() == load.imm()
+    other.op() == load.op()
+        && other.result_register() == load.result_register()
+        && other.imm() == load.imm()
 }
 
 /// Whether every back edge of the span (an instruction that may continue at the head) is a plain jump, which reads no

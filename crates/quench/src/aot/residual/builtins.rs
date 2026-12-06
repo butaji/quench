@@ -2,15 +2,15 @@
 //! (`native_rows::holder_native`), and the residual answers a call from the argument kinds alone, at compile time.
 //! A call the kinds do not prove declines the compile: the residual has no fallback to the engine's conversion.
 
-use super::kinds::{INT32, Val};
+use super::kinds::{Val, INT32, RANK_INT32};
 use quench_runtime::staged::call_native::MathCall;
 use quench_runtime::staged::math::FloatUnary;
-use std::cmp::Ordering;
 use quench_runtime::tier_surface::Native;
 use quench_runtime::typed_ir::IntRange;
-use quench_runtime::vm::native_rows::{Holder, holder_native};
+use quench_runtime::vm::native_rows::{holder_native, Holder};
 use quench_runtime::vm::number;
 use quench_runtime::vm::string_extra::parse_integer;
+use std::cmp::Ordering;
 
 /// The builtins of the global object the residual answers: `parseInt`.
 const GLOBAL_BUILTINS: [Native; 1] = [Native::ParseInt];
@@ -21,20 +21,26 @@ const RADIX_ABSENT: i32 = 0;
 /// The most arguments a `Math.min` or `Math.max` row takes (`MathCall::Extreme`); a missing one is the identity.
 const MAX_EXTREME_ARGUMENTS: usize = 2;
 
-/// The radix of the decimal digits, the only radix a residual call answers.
+/// The radix of the decimal digits, in which an integer's ToString reads back as itself.
 const DECIMAL_RADIX: i64 = 10;
 
 /// The value a global name reads when it names one of `GLOBAL_BUILTINS`.
 pub(super) fn global(name: &str) -> Option<Val> {
     let native = holder_native(Holder::GlobalObject, name)?;
-    GLOBAL_BUILTINS.contains(&native).then_some(Val::Builtin(native))
+    GLOBAL_BUILTINS
+        .contains(&native)
+        .then_some(Val::Builtin(native))
 }
 
 /// The row of a Math function the staged rows lower without an edge (`MathCall::Unary`, `MathCall::Extreme`,
 /// `MathCall::Imul`), which `closed_math::math_row` emits over the Emit stage.
 pub(super) fn math_row(native: Native) -> Option<MathCall> {
-    number::math_call(native)
-        .filter(|call| matches!(call, MathCall::Unary(_) | MathCall::Extreme(_) | MathCall::Imul))
+    number::math_call(native).filter(|call| {
+        matches!(
+            call,
+            MathCall::Unary(_) | MathCall::Extreme(_) | MathCall::Imul
+        )
+    })
 }
 
 /// The answer of builtin `native` called with `arguments`, by their kinds; a call the kinds do not prove declines.
@@ -64,7 +70,11 @@ fn math(call: MathCall, arguments: &[Val]) -> Result<Val, String> {
     }
     for argument in arguments {
         match argument {
-            Val::Number | Val::Real(..) | Val::Integer(_) | Val::Int(_) => {}
+            Val::Number
+            | Val::Real(..)
+            | Val::Integer(_)
+            | Val::Int(_)
+            | Val::NumberOptional(false) => {}
             other => return Err(format!("a Math row of {other:?}")),
         }
     }
@@ -78,30 +88,45 @@ fn math(call: MathCall, arguments: &[Val]) -> Result<Val, String> {
     Ok(rounded.unwrap_or(Val::Number))
 }
 
-/// The kind `Math.max` (`maximum`) or `Math.min` of int32 `arguments` is: one of them, so an int32 between the
-/// extremes of their bounds. Any other operand keeps the Number (`None`).
+/// The kind `Math.max` (`maximum`) or `Math.min` of integer `arguments` is: one of them, so an integer between the
+/// extremes of their bounds, an int32 where every argument is one and an `Integer` (its binary64 word) otherwise. Any
+/// other operand keeps the Number (`None`).
 fn extreme(maximum: bool, arguments: &[Val]) -> Option<Val> {
     let ranges = arguments
         .iter()
-        .map(|argument| match argument {
-            Val::Int(range) => Some(*range),
-            _ => None,
-        })
+        .map(Val::integer)
         .collect::<Option<Vec<IntRange>>>()?;
     let pick = |a: i64, b: i64| if maximum { a.max(b) } else { a.min(b) };
     let first = ranges.first()?;
-    let (low, high) = ranges.iter().fold((first.min, first.max), |(low, high), range| (pick(low, range.min), pick(high, range.max)));
-    IntRange::bounds(low, high).map(Val::Int)
+    let (low, high) = ranges
+        .iter()
+        .fold((first.min, first.max), |(low, high), range| {
+            (pick(low, range.min), pick(high, range.max))
+        });
+    let range = IntRange::bounds(low, high)?;
+    Some(
+        match arguments
+            .iter()
+            .all(|argument| argument.rank() == Some(RANK_INT32))
+        {
+            true => Val::Int(range),
+            false => Val::Integer(range),
+        },
+    )
 }
 
-/// The kind `Math.floor`, `Math.ceil` or `Math.trunc` of `argument` is, where it is an integer: an int32 is its own
-/// (exact), and a Number `Val::Real` in an interval maps to the int32 range its rounded endpoints bound. A `-0` answer
+/// The kind `Math.floor`, `Math.ceil` or `Math.trunc` of `argument` is, where it is an integer: an integer is its own
+/// (exact), and a Number `Val::Real` in an interval maps to the range its rounded endpoints bound, an int32 or an
+/// `Integer`. A `-0` answer
 /// is no int32, so a rounding that could give one (`ceil` and `trunc` of an interval reaching into `(-1, -0]`, `floor`
 /// of an interval holding `-0`) keeps the Number (`None`).
 fn rounding(operation: FloatUnary, argument: &Val) -> Option<Val> {
     let (low, high, negative_zero) = match (operation, argument) {
-        (FloatUnary::Floor | FloatUnary::Ceil | FloatUnary::Trunc, Val::Int(range)) => {
-            return Some(Val::Int(*range));
+        (
+            FloatUnary::Floor | FloatUnary::Ceil | FloatUnary::Trunc,
+            Val::Int(_) | Val::Integer(_),
+        ) => {
+            return Some(argument.clone());
         }
         (FloatUnary::Floor | FloatUnary::Ceil | FloatUnary::Trunc, Val::Real(..)) => {
             finite_interval(argument)?
@@ -125,31 +150,37 @@ fn rounding(operation: FloatUnary, argument: &Val) -> Option<Val> {
         _ => f64::trunc,
     };
     let range = IntRange::bounds(round(low) as i64, round(high) as i64)?;
-    range.fits_int32().then_some(Val::Int(range))
+    // Past int32 the rounded Number is an `Integer`, its own word (a bound past `i64` saturates, as `integral` reads).
+    Some(match range.fits_int32() {
+        true => Val::Int(range),
+        false => Val::Integer(range),
+    })
 }
 
 /// The bounds and `-0` flag of an interval with no NaN member and finite ends: a NaN rounds to NaN, and an infinite end
 /// has no integer to round to.
 fn finite_interval(kind: &Val) -> Option<(f64, f64, bool)> {
     match kind {
-        Val::Real(low, high, zero, false) if low.is_finite() && high.is_finite() => Some((*low, *high, *zero)),
+        Val::Real(low, high, zero, false) if low.is_finite() && high.is_finite() => {
+            Some((*low, *high, *zero))
+        }
         _ => None,
     }
 }
 
-/// `parseInt(value)`, or `parseInt(value, 10)`. An integer answers its own value: its ToString reads back as
-/// itself, and an int32 is never negative zero. A Static text answers the int32 the engine's conversion reads
-/// from it, folded here; a text that is no int32 (NaN, -0, out of range) declines.
+/// `parseInt(value)`, or `parseInt(value, radix)` of a radix the build holds. An integer answers its own value in the
+/// decimal radix: its ToString reads back as itself, and an int32 is never negative zero. A Static text answers the
+/// int32 the engine's conversion reads from it in the radix, folded here; a text that is no int32 (NaN, -0, out of
+/// range) declines.
 fn parse_int(arguments: &[Val]) -> Result<Val, String> {
     let (text, radix) = match arguments {
         [text] => (text, RADIX_ABSENT),
-        [text, Val::Int(radix)] if radix.min == DECIMAL_RADIX && radix.max == DECIMAL_RADIX => {
-            (text, DECIMAL_RADIX as i32)
-        }
+        [text, Val::Int(radix)] if radix.min == radix.max => (text, radix.min as i32),
         _ => return Err(format!("parseInt with arguments {arguments:?}")),
     };
+    let decimal = radix == RADIX_ABSENT || i64::from(radix) == DECIMAL_RADIX;
     match text {
-        Val::Int(range) if fits_int32(range) => Ok(Val::Int(*range)),
+        Val::Int(range) if fits_int32(range) && decimal => Ok(Val::Int(*range)),
         Val::Text(text) => int32_of_text(&text.get(), radix),
         other => Err(format!("parseInt of {other:?}")),
     }

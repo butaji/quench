@@ -41,13 +41,7 @@ impl Vm {
         );
         self.set_builtin_value_named(prototype, "constructor", constructor)?;
         self.set_realm_bigint_methods(global, constructor, prototype)?;
-        if self
-            .well_known_symbols
-            .get(WellKnownSymbol::ToStringTag)
-            .is_some()
-        {
-            self.install_builtin_to_string_tag(prototype, "BigInt")?;
-        }
+        self.install_builtin_to_string_tag(prototype, "BigInt")?;
         self.define_realm_bigint_global(p, global, constructor)
     }
 

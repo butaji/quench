@@ -16,7 +16,6 @@
 
 #[doc(hidden)]
 pub mod execution_interrupt;
-mod line_units;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support;
 /// Numeric facts shared by the runtime and its hosts.
@@ -36,7 +35,7 @@ pub mod units {
     pub const HEXADECIMAL_RADIX: u32 = 16;
     /// A fraction's scale as a percentage.
     pub const PERCENT: f64 = 100.0;
-    pub use crate::line_units::{CARRIAGE_RETURN, LINE_FEED};
+    pub use crate::line_terminators::{CARRIAGE_RETURN, LINE_FEED};
     pub use crate::number_format::HALF_DIGIT;
     /// English month and weekday abbreviations (`Date.prototype.toString`, `util.log`, Intl's
     /// fallback locale), January and Sunday first.
@@ -107,6 +106,7 @@ pub mod fallback;
 pub mod host;
 #[doc(hidden)]
 pub mod integer_conversion;
+mod line_terminators;
 #[cfg(any(feature = "profile-memory", feature = "profile-allocator"))]
 #[doc(hidden)]
 pub mod memory_edge;
@@ -114,6 +114,8 @@ pub mod memory_edge;
 pub mod module_identity;
 /// `toFixed` and `toPrecision` text, shared with the AOT image.
 mod number_format;
+/// `Number::toString(number, radix)` text, shared with the AOT image.
+mod number_radix;
 /// Number::toString's layout, shared with the AOT image, and the image's shortest digits, which the VM writes by
 /// Ryu instead (faster, and a crate the image cannot link): its tests check the two agree.
 #[cfg_attr(not(test), allow(dead_code))]

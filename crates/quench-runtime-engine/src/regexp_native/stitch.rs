@@ -6,27 +6,21 @@
 //! and resume) the rows read through the program record (`RegexpProgram`), which lives beside
 //! the code.
 
+#[path = "stitch/rows.rs"]
+mod rows;
+
 use crate::compiled::stitcher::{self, Behind};
 use crate::compiled::wasm_stitch::{FRAME_ALIGN, RETURN_ADDRESS_BYTES};
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 use quench_bjit::regexp::{self as codes, RegexpProgram};
 use quench_bjit::{HOLES, Row, Stencil, padded_holes};
-use quench_regexp::backtrack::Inst;
+use quench_regexp::backtrack::matcher::Admission;
 use quench_regexp::backtrack::native::{
     NATIVE_FRAME_WORDS, NativeCode, NativeFn, NativePlan, NativeRestarts,
 };
-
-#[path = "stitch/resume_rows.rs"]
-mod resume_rows;
-#[path = "stitch/rows.rs"]
-mod rows;
-
-use resume_rows::resumes;
-use rows::{
-    Planned, Target, admission_words, backtrack_row, enter_row, instruction, leaf,
-    restart_entry_row, test_word,
-};
+use quench_regexp::backtrack::{Assertion, Inst, UnitTest};
+use rows::{RowPlan, Target, row_plan};
 
 /// The tables the program record points into, kept with the code.
 struct Tables {
@@ -57,18 +51,10 @@ const _: () = assert!(
     "the stencil frame is the u-jit's"
 );
 
-/// The codes of the assertions a row tests, by their `Assertion`.
-const START_BUFFER_CODE: u8 = 2;
-const END_BUFFER_CODE: u8 = 3;
-const END_BUFFER_OPTIONAL_NEWLINE_CODE: u8 = 4;
-const BOUNDARY_CODE: u8 = 5;
-const NON_BOUNDARY_CODE: u8 = 6;
-/// The shape of an atomic repeat.
-const ATOMIC_REPEAT_SHAPE: u8 = 3;
-/// The holes a row carries: its three operands.
-const ROW_HOLE_COUNT: usize = 3;
 /// The bytes a lookahead's mark takes in the context.
 const MARK_BYTES: usize = 8;
+/// The holes a row carries: its three operands.
+const ROW_HOLE_COUNT: usize = 3;
 /// The first code past the ASCII range, and the last code within it.
 const ASCII_LIMIT: u32 = 128;
 const ASCII_LAST: u32 = 127;
@@ -76,6 +62,90 @@ const ASCII_LAST: u32 = 127;
 const OVERFLOW_LEAF: usize = 2;
 /// The third hole of a row.
 const THIRD_HOLE: usize = 2;
+
+fn test_word(test: UnitTest) -> u64 {
+    match test {
+        UnitTest::Exact(unit) => u64::from(unit),
+        UnitTest::Set(set) => codes::TEST_SET | u64::from(set),
+    }
+}
+
+fn admission_words(admission: Admission<UnitTest>) -> [u64; 3] {
+    [
+        u64::from(admission.at_start),
+        u64::from(admission.at_end),
+        test_word(admission.units),
+    ]
+}
+
+/// A test's kind and its hole.
+pub(super) fn test_code(test: UnitTest) -> (u8, u64) {
+    match test {
+        UnitTest::Exact(unit) => (codes::EXACT, u64::from(unit)),
+        UnitTest::Set(set) => (codes::SET, u64::from(set)),
+    }
+}
+
+/// The codes of the assertions a row tests, by their `Assertion`.
+const START_BUFFER_CODE: u8 = 2;
+const END_BUFFER_CODE: u8 = 3;
+const END_BUFFER_OPTIONAL_NEWLINE_CODE: u8 = 4;
+const BOUNDARY_CODE: u8 = 5;
+const NON_BOUNDARY_CODE: u8 = 6;
+
+/// The code of an assertion a row tests.
+pub(super) fn assertion_code(assertion: Assertion) -> u8 {
+    match assertion {
+        Assertion::Start => 0,
+        Assertion::End => 1,
+        Assertion::StartBuffer => START_BUFFER_CODE,
+        Assertion::EndBuffer => END_BUFFER_CODE,
+        Assertion::EndBufferOptionalNewline => END_BUFFER_OPTIONAL_NEWLINE_CODE,
+        Assertion::Boundary => BOUNDARY_CODE,
+        Assertion::NonBoundary => NON_BOUNDARY_CODE,
+    }
+}
+
+/// The shape of an atomic repeat.
+const ATOMIC_REPEAT_SHAPE: u8 = 3;
+
+/// The shape code of a repeat: lazy, greedy, or greedy and atomic.
+pub(super) fn repeat_shape(greedy: bool, atomic: bool) -> u8 {
+    if !greedy {
+        0
+    } else if atomic {
+        ATOMIC_REPEAT_SHAPE
+    } else {
+        1
+    }
+}
+
+/// The lookahead whose body ends at the `LookSucceed` at `pc`: its pc, negativity and end.
+pub(super) fn look_of(plan: &NativePlan, pc: u32) -> (u32, bool, u32) {
+    plan.insts
+        .iter()
+        .enumerate()
+        .find_map(|(look, inst)| match inst {
+            Inst::Look { negative, end } if *end == pc + 1 => Some((look as u32, *negative, *end)),
+            _ => None,
+        })
+        .expect("a LookSucceed ends a lookahead's body")
+}
+
+/// The byte offset of the mark of the lookahead `look` (its index in `looks`, the listed
+/// lookaheads) in the context.
+pub(super) fn mark_slot(looks: &[u32], look: u32) -> u64 {
+    looks
+        .iter()
+        .position(|known| *known == look)
+        .expect("a listed lookahead") as u64
+        * MARK_BYTES as u64
+}
+
+/// The slot of a resume of `kind` at `pc` in the resume table, which has a row per kind and pc.
+pub(super) fn resume_slot(kind: u8, pc: u32, count: usize) -> usize {
+    usize::from(kind) * count + pc as usize
+}
 
 /// Whether this target's library has the regexp rows (x86-64 builds them; `regexp_entry.rs`).
 pub(crate) fn available() -> bool {
@@ -92,24 +162,26 @@ pub(crate) fn stitch(plan: &NativePlan) -> Option<Stitched> {
     let mut tables = new_tables(plan, count);
     fill_dispatches(plan, &mut tables);
     let program = program_record(plan, count, &tables, restart);
-    let holes = row_holes(&rows, &program);
-    let stencils: Vec<Stencil> = rows
-        .planned
-        .iter()
-        .map(|row| stitcher::library(&row.name))
-        .collect::<Option<_>>()?;
+    let address = &*program as *const RegexpProgram as u64;
+    let holes = row_holes(&rows, address);
+    let stencils = stencils_of(&rows)?;
     let (code, offsets) = place_rows(&rows, &stencils, &holes, &looks)?;
+    let at = |row: usize| offsets[row];
     Some(Stitched {
         code,
         program,
         tables,
-        pc_offsets: (0..count).map(|pc| offsets[1 + pc]).collect(),
+        pc_offsets: (0..count).map(|pc| at(1 + pc)).collect(),
         resume_offsets: resume_offsets(&rows, &offsets, count),
-        leaves: leaf_offsets(plan, &rows, &offsets),
+        leaves: [
+            accept_row(plan).map_or(at(rows.fail), at),
+            at(rows.fail),
+            at(rows.overflow),
+        ],
     })
 }
 
-/// The pcs of the program's lookaheads, in order.
+/// The pcs of the program's lookaheads, in order: a lookahead's mark is at its index here.
 fn lookahead_pcs(plan: &NativePlan) -> Vec<u32> {
     plan.insts
         .iter()
@@ -118,7 +190,8 @@ fn lookahead_pcs(plan: &NativePlan) -> Vec<u32> {
         .collect()
 }
 
-/// The restart mode of `plan`'s search, and the admission words its restart row carries.
+/// The restart mode of the search and the words its row holds: the admission of an admitted
+/// restart, and zeros otherwise.
 fn restart_words(plan: &NativePlan) -> (u8, [u64; ROW_HOLE_COUNT]) {
     match plan.restarts {
         NativeRestarts::Caller => (codes::RESTART_CALLER, [0; ROW_HOLE_COUNT]),
@@ -129,52 +202,104 @@ fn restart_words(plan: &NativePlan) -> (u8, [u64; ROW_HOLE_COUNT]) {
     }
 }
 
-/// The rows of a search, in the order `stitch` places them, and where each kind sits.
-struct RowPlan {
-    planned: Vec<Planned>,
-    backtrack: usize,
-    restart_row: usize,
-    first_resume: usize,
-    ids: Vec<usize>,
-    fail: usize,
-    overflow: usize,
+/// Each row's holes, padded to the stencil's hole count: the record's address, the pc, and the
+/// row's operands.
+fn row_holes(rows: &RowPlan, address: u64) -> Vec<[u64; HOLES]> {
+    rows.planned
+        .iter()
+        .map(|row| {
+            padded_holes([
+                address,
+                u64::from(row.pc),
+                row.holes[0],
+                row.holes[1],
+                row.holes[THIRD_HOLE],
+            ])
+        })
+        .collect()
 }
 
-/// The rows of `plan`, in placement order (`RowPlan`).
-fn row_plan(plan: &NativePlan, looks: &[u32], restart_mode: u8, count: usize) -> RowPlan {
-    // Rows: the enter row, each pc's row in order (so a pc's next row is the next pc's), the
-    // backtrack and restart rows, each resume's row, then the fail and overflow leaves.
-    let mut planned = vec![enter_row(plan)];
-    planned.extend((0..count as u32).map(|pc| instruction(plan, looks, pc)));
-    let backtrack = planned.len();
-    planned.push(backtrack_row());
-    let restart_row = planned.len();
-    planned.push(restart_entry_row(plan, restart_mode));
-    let resume_rows = resumes(plan);
-    let first_resume = planned.len();
-    let ids = resume_ids(&resume_rows, count);
-    planned.extend(resume_rows.into_iter().map(|(_, _, row)| row));
-    let fail = planned.len();
-    planned.push(leaf("leave_regexp_fail"));
-    let overflow = planned.len();
-    planned.push(leaf("leave_regexp_overflow"));
-    RowPlan {
-        planned,
-        backtrack,
-        restart_row,
-        first_resume,
-        ids,
-        fail,
-        overflow,
+/// The library stencil each row is copied from, or `None` where the library lacks one.
+fn stencils_of(rows: &RowPlan) -> Option<Vec<Stencil>> {
+    rows.planned
+        .iter()
+        .map(|row| stitcher::library(&row.name))
+        .collect()
+}
+
+/// The code offset of each resume by its slot in the resume table, empty where no instruction
+/// pushes the resume.
+fn resume_offsets(rows: &RowPlan, offsets: &[usize], count: usize) -> Vec<Option<usize>> {
+    let mut table = vec![None; codes::RESUME_KINDS * count];
+    for (index, slot) in rows.ids.iter().enumerate() {
+        table[*slot] = Some(offsets[rows.first_resume + index]);
+    }
+    table
+}
+
+/// The row of the program's accepting `Match`, or `None` where the program has none.
+fn accept_row(plan: &NativePlan) -> Option<usize> {
+    (0..plan.insts.len())
+        .find(|pc| matches!(plan.insts[*pc], Inst::Match))
+        .map(|pc| 1 + pc)
+}
+
+/// The context's bytes past the six saved registers: its words and the lookaheads' marks, 8
+/// more than a multiple of 16 so the call of the first row is aligned (`regexp_entry.rs`).
+fn frame_bytes(looks: usize) -> u64 {
+    let bytes = (codes::CONTEXT_MARKS + MARK_BYTES * looks) as u64;
+    if bytes % FRAME_ALIGN == RETURN_ADDRESS_BYTES {
+        bytes
+    } else {
+        bytes + RETURN_ADDRESS_BYTES
     }
 }
 
-/// Each resume row's id: its kind over the pcs, which indexes the program's resume table.
-fn resume_ids(resume_rows: &[(u8, u32, Planned)], count: usize) -> Vec<usize> {
-    resume_rows
-        .iter()
-        .map(|(kind, pc, _)| usize::from(*kind) * count + *pc as usize)
-        .collect()
+impl Stitched {
+    /// The search in executable memory: the record's code addresses filled in from where the
+    /// code was placed.
+    pub(crate) fn publish(self) -> Option<NativeCode> {
+        let Self {
+            code,
+            mut program,
+            mut tables,
+            pc_offsets,
+            resume_offsets,
+            leaves,
+        } = self;
+        let memory = crate::compiled::CodeMemory::new(&code)?;
+        let base = memory.pointer() as usize;
+        for (slot, offset) in tables.pcs.iter_mut().zip(&pc_offsets) {
+            *slot = base + offset;
+        }
+        // A resume no instruction pushes leaves through the overflow routine, which hands the
+        // search to the interpreter.
+        for (slot, offset) in tables.resumes.iter_mut().zip(&resume_offsets) {
+            *slot = base + offset.unwrap_or(leaves[OVERFLOW_LEAF]);
+        }
+        program.accept = base + leaves[0];
+        program.fail = base + leaves[1];
+        program.overflow = base + leaves[OVERFLOW_LEAF];
+        // SAFETY: the code begins with the entry routine, of `NativeFn`'s signature.
+        let entry = unsafe { std::mem::transmute::<*mut u8, NativeFn>(memory.pointer()) };
+        Some(NativeCode {
+            entry,
+            keep: Box::new((memory, program, tables)),
+        })
+    }
+}
+
+/// A set's table: a byte per byte unit, nonzero for an ASCII unit its mask has, so a run's scan
+/// tests a unit with one load.
+fn set_table(&[low, high]: &[u64; 2]) -> [u8; 256] {
+    const ASCII: usize = 128;
+    const WORD_BITS: usize = 64;
+    std::array::from_fn(|unit| {
+        u8::from(
+            unit < ASCII
+                && (if unit < WORD_BITS { low } else { high }) >> (unit % WORD_BITS) & 1 != 0,
+        )
+    })
 }
 
 /// The tables of `plan`'s program, its dispatch intervals still empty (`fill_dispatches`).
@@ -255,24 +380,6 @@ fn program_record(
     })
 }
 
-/// Each row's holes: the program record's address, the row's pc, and its first two operands
-/// and third.
-fn row_holes(rows: &RowPlan, program: &RegexpProgram) -> Vec<[u64; HOLES]> {
-    let address = program as *const RegexpProgram as u64;
-    rows.planned
-        .iter()
-        .map(|row| {
-            padded_holes([
-                address,
-                u64::from(row.pc),
-                row.holes[0],
-                row.holes[1],
-                row.holes[THIRD_HOLE],
-            ])
-        })
-        .collect()
-}
-
 /// The stitched code of `rows` behind the entry routine, and the offset of each row in it.
 fn place_rows(
     rows: &RowPlan,
@@ -307,84 +414,4 @@ fn place_rows(
     )
     .ok()?;
     Some((code, offsets))
-}
-
-/// Each resume's code offset by its id (`resume_ids`), None where no instruction pushes it.
-fn resume_offsets(rows: &RowPlan, offsets: &[usize], count: usize) -> Vec<Option<usize>> {
-    let mut slots = vec![None; codes::RESUME_KINDS * count];
-    for (index, id) in rows.ids.iter().enumerate() {
-        slots[*id] = Some(offsets[rows.first_resume + index]);
-    }
-    slots
-}
-
-/// The accept, fail and overflow leaves' code offsets: accept is the match row when the program
-/// has one, else the fail row.
-fn leaf_offsets(plan: &NativePlan, rows: &RowPlan, offsets: &[usize]) -> [usize; 3] {
-    let match_row = (0..plan.insts.len())
-        .find(|pc| matches!(plan.insts[*pc], Inst::Match))
-        .map(|pc| 1 + pc);
-    [
-        match_row.map_or(offsets[rows.fail], |row| offsets[row]),
-        offsets[rows.fail],
-        offsets[rows.overflow],
-    ]
-}
-
-impl Stitched {
-    /// The search in executable memory: the record's code addresses filled in from where the
-    /// code was placed.
-    pub(crate) fn publish(self) -> Option<NativeCode> {
-        let Self {
-            code,
-            mut program,
-            mut tables,
-            pc_offsets,
-            resume_offsets,
-            leaves,
-        } = self;
-        let memory = crate::compiled::CodeMemory::new(&code)?;
-        let base = memory.pointer() as usize;
-        for (slot, offset) in tables.pcs.iter_mut().zip(&pc_offsets) {
-            *slot = base + offset;
-        }
-        // A resume no instruction pushes leaves through the overflow routine, which hands the
-        // search to the interpreter.
-        for (slot, offset) in tables.resumes.iter_mut().zip(&resume_offsets) {
-            *slot = base + offset.unwrap_or(leaves[OVERFLOW_LEAF]);
-        }
-        program.accept = base + leaves[0];
-        program.fail = base + leaves[1];
-        program.overflow = base + leaves[OVERFLOW_LEAF];
-        // SAFETY: the code begins with the entry routine, of `NativeFn`'s signature.
-        let entry = unsafe { std::mem::transmute::<*mut u8, NativeFn>(memory.pointer()) };
-        Some(NativeCode {
-            entry,
-            keep: Box::new((memory, program, tables)),
-        })
-    }
-}
-
-/// The context's bytes past the six saved registers: its words and the lookaheads' marks, 8
-/// more than a multiple of 16 so the call of the first row is aligned (`regexp_entry.rs`).
-fn frame_bytes(looks: usize) -> u64 {
-    let bytes = (codes::CONTEXT_MARKS + MARK_BYTES * looks) as u64;
-    if bytes % FRAME_ALIGN == RETURN_ADDRESS_BYTES {
-        bytes
-    } else {
-        bytes + RETURN_ADDRESS_BYTES
-    }
-}
-
-/// A set's table: a byte per byte unit, nonzero for an ASCII unit its mask has, so a run's scan
-/// tests a unit with one load.
-fn set_table(&[low, high]: &[u64; 2]) -> [u8; 256] {
-    const ASCII: usize = 128;
-    const WORD_BITS: usize = 64;
-    std::array::from_fn(|unit| {
-        u8::from(
-            unit < ASCII
-                && (if unit < WORD_BITS { low } else { high }) >> (unit % WORD_BITS) & 1 != 0,
-        )
-    })
 }

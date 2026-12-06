@@ -60,6 +60,7 @@ pub(crate) fn window_scope(
         registers: r,
         locals: unsafe { entries.add(usize::from(WINDOW_LOCALS)) },
         local_count: usize::from(body.locals),
+        kept: script.argc,
     })
 }
 
@@ -82,6 +83,7 @@ pub(crate) fn plain_scope(cx: *mut LaneContext, r: Registers) -> Option<WindowSc
         registers: r,
         locals: r.0,
         local_count: 0,
+        kept: 0,
     })
 }
 

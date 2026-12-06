@@ -14,104 +14,16 @@ const RECEIVER_SHIFT: u32 = 16;
 use super::*;
 use crate::compiled::lane_unit::{InlinedCall, Origin};
 use quench_runtime::vm::engine_types::{Ip, LaneView};
-use std::cell::{Cell, RefCell};
 
 #[path = "inlined_views/construction.rs"]
 mod construction;
 use construction::install;
 pub(crate) use construction::make_inlined_view;
 
-/// One inlined view: its records' address range, the origin of each record, the frames it inlines,
-/// and the function's own view.
-pub(crate) struct InlinedView {
-    pub(crate) start: usize,
-    pub(crate) end: usize,
-    pub(crate) origins: Box<[Origin]>,
-    pub(crate) frames: Box<[InlinedCall]>,
-    pub(crate) caller_registers: u16,
-    pub(crate) view: *const LaneView,
-    pub(crate) original: *const LaneView,
-}
-
-thread_local! {
-    /// The lane's inlined views, by the address of their first record.
-    static INLINED: RefCell<Vec<InlinedView>> = const { RefCell::new(Vec::new()) };
-    /// The span every inlined view's records lie in (`(usize::MAX, 0)` while there are none): one
-    /// test tells a record of no inlined view.
-    static SPAN: Cell<(usize, usize)> = const { Cell::new((usize::MAX, 0)) };
-}
-
-/// Registers `inlined`, whose records the program store keeps alive with the original's.
-pub(crate) fn register(inlined: InlinedView) {
-    SPAN.with(|span| {
-        let (low, high) = span.get();
-        span.set((low.min(inlined.start), high.max(inlined.end)));
-    });
-    INLINED.with(|views| {
-        let mut views = views.borrow_mut();
-        let at = views.partition_point(|view| view.start < inlined.start);
-        views.insert(at, inlined);
-    });
-}
-
-/// Whether `ip` may be a record of an inlined view (one test against the span).
-#[inline(always)]
-pub(crate) fn may_be_inlined(ip: Ip) -> bool {
-    let address = ip.addr();
-    SPAN.with(|span| {
-        let (low, high) = span.get();
-        address >= low && address < high
-    })
-}
-
-/// `f` of the inlined view `ip` is a record of, and the record's index there; `None` for a record of
-/// no inlined view.
-#[cold]
-pub(crate) fn with_inlined<R>(ip: Ip, f: impl FnOnce(&InlinedView, usize) -> R) -> Option<R> {
-    let address = ip.addr();
-    INLINED.with(|views| {
-        let views = views.borrow();
-        let at = views
-            .partition_point(|view| view.start <= address)
-            .checked_sub(1)?;
-        let view = &views[at];
-        (address < view.end).then(|| {
-            f(
-                view,
-                (address - view.start)
-                    / size_of::<quench_runtime::vm::engine_types::LaneInstruction>(),
-            )
-        })
-    })
-}
-
-/// The original PC of the record at `ip` of an inlined view: a caller origin's own PC, an inlined
-/// origin's outermost call (the activation the original view would be at). `None` for a record of no
-/// inlined view.
-#[cold]
-pub(crate) fn original_pc(ip: Ip) -> Option<usize> {
-    with_inlined(ip, |view, index| match view.origins[index] {
-        Origin::Caller(pc) => pc as usize,
-        Origin::Inlined { frame, .. } => {
-            let mut frame = frame;
-            while let Some(parent) = view.frames[frame].parent {
-                frame = parent;
-            }
-            view.frames[frame].call as usize
-        }
-    })
-}
-
-/// The inlined view a function's own view `original` runs new activations in, if one is made.
-pub(crate) fn inlined_of(original: *const LaneView) -> Option<*const LaneView> {
-    INLINED.with(|views| {
-        views
-            .borrow()
-            .iter()
-            .find(|view| std::ptr::eq(view.original, original))
-            .map(|view| view.view)
-    })
-}
+#[path = "inlined_views/registry.rs"]
+mod registry;
+pub(crate) use registry::{InlinedView, inlined_of, may_be_inlined, original_pc};
+use registry::{register, with_inlined};
 
 /// Where the run continues once it leaves the inlined record at `ip` with registers `r`: at a caller
 /// origin, the same PC of the function's own records; inside an inlined frame, the frames its

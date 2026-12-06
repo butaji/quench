@@ -3,7 +3,6 @@
 
 use super::records::STRING_RECORD_CAPACITY;
 use super::*;
-use crate::value_vec::HALF_WORD_BITS;
 use crate::vm::wtf16::MAX_PARTS;
 
 /// The bits of `SmallParts::head` and `tail` that hold a string id.
@@ -109,7 +108,7 @@ impl SmallParts {
         Some(Self {
             head: shape << SHAPE_SHIFT | text,
             tail: bits as u32,
-            extra: (bits >> HALF_WORD_BITS) as u32,
+            extra: (bits >> u32::BITS) as u32,
         })
     }
 
@@ -122,7 +121,7 @@ impl SmallParts {
         Self {
             head: SHAPE_WIDE_MIDDLE << SHAPE_SHIFT | template,
             tail: bits as u32,
-            extra: (bits >> HALF_WORD_BITS) as u32,
+            extra: (bits >> u32::BITS) as u32,
         }
     }
 
@@ -139,14 +138,14 @@ impl SmallParts {
         Self {
             head: WRITTEN | length,
             tail: word as u32,
-            extra: (word >> HALF_WORD_BITS) as u32,
+            extra: (word >> u32::BITS) as u32,
         }
     }
 
     /// `tail` and `extra` as one word: a wide Number's bits, or a written text's address and view.
     #[inline(always)]
     fn word(&self) -> u64 {
-        u64::from(self.tail) | u64::from(self.extra) << HALF_WORD_BITS
+        u64::from(self.tail) | u64::from(self.extra) << u32::BITS
     }
 
     /// The slot of a written record's latest view, possibly stale (`NO_VIEW` for none).

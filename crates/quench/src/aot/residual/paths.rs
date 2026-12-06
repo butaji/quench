@@ -4,8 +4,8 @@
 use super::kinds::Context;
 use quench_runtime::bytecode::{ControlFlowLayout, FieldLookup, WideInstruction};
 use quench_runtime::staged::meaning_residual::{
-    is_binary_opcode, is_get_field_opcode, is_get_index_opcode, is_inc_dec_opcode, is_load_const_opcode,
-    is_load_this_opcode, is_move_opcode, is_unary_opcode,
+    is_binary_opcode, is_get_field_opcode, is_get_index_opcode, is_inc_dec_opcode,
+    is_load_const_opcode, is_load_this_opcode, is_move_opcode, is_unary_opcode,
 };
 
 /// What a register holds as a path from a root: `this`, the value one instruction of the run defined, or the value
@@ -25,7 +25,10 @@ fn definition(cx: &Context<'_>, pc: usize, register: u16) -> Option<usize> {
     let mut at = pc;
     while at > 0 && !cx.bodies.lands(cx.function, at) {
         at -= 1;
-        if code[at].written_registers().any(|written| written == register) {
+        if code[at]
+            .written_registers()
+            .any(|written| written == register)
+        {
             return Some(at);
         }
         if !continues(code[at]) {

@@ -68,6 +68,20 @@ impl Vm {
         })
     }
 
+    /// The realm the native `callee` runs in: a realm's own natives run in that realm; a native
+    /// shared by every realm runs in its caller's, which is the realm whose objects it builds.
+    pub fn native_realm(&self, callee: Value) -> Value {
+        match self.heap.function(callee) {
+            Some(record)
+                if self.record_realm(record) == self.realm.globals
+                    || !self.is_shared_native(callee) =>
+            {
+                self.record_realm(record)
+            }
+            _ => self.realm.globals,
+        }
+    }
+
     /// Runs `body` as the native `callee` of kind `native` runs: in its realm, under its
     /// native activation, which stack traces and `caller` read, and its stack guard.
     pub(in crate::vm) fn as_native_activation<R>(
@@ -90,8 +104,7 @@ impl Vm {
         lane_stack: Option<crate::stack::StackLimit>,
         body: impl FnOnce(&mut Self) -> Result<R, JsError>,
     ) -> Result<R, JsError> {
-        let realm = self.native_activation_realm(callee);
-        let previous_global = self.switch_realm_global(realm);
+        let previous_global = self.switch_realm_global(self.native_realm(callee));
         let boundary = self.native_call_boundary(native);
         self.push_host_frame(callee, Value::UNDEFINED, self.frames.len(), boundary);
         let result = (|| {
@@ -107,22 +120,6 @@ impl Vm {
         self.pop_host_frame();
         self.switch_realm_global(previous_global);
         result
-    }
-
-    /// The realm a native `callee` runs in: a realm's own natives run in that realm, and a
-    /// native shared by every realm runs in its caller's, which is the realm whose objects it
-    /// builds.
-    #[inline]
-    fn native_activation_realm(&self, callee: Value) -> Value {
-        match self.heap.function(callee) {
-            Some(record)
-                if self.record_realm(record) == self.realm.globals
-                    || !self.is_shared_native(callee) =>
-            {
-                self.record_realm(record)
-            }
-            _ => self.realm.globals,
-        }
     }
 
     /// The boundary a native call of kind `native` presents to stack traces: the natives that

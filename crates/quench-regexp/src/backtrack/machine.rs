@@ -37,6 +37,12 @@ pub use matching::{assertion, dispatch, guarded_split, split, unit, unit_repeat}
 pub use resume::{give_back, resume, take_more, Resumed};
 pub use step::step;
 
+/// `Machine::class_ends`' result (`native::native_class_ends`) where no match of the class is at the position.
+pub const CLASS_NONE: usize = usize::MAX;
+/// `Machine::class_ends`' result (`native::native_class_ends`) where the stack has no room for the shorter matches.
+pub const CLASS_OVERFLOW: usize = usize::MAX - 1;
+/// A packed result's count of shorter matches is above this many bits.
+pub const CLASS_COUNT_SHIFT: u32 = u32::BITS;
 /// A static count that exceeds any subject (`Inst::UnitRepeat`, `Inst::LoopHead`).
 pub const UNBOUNDED: u32 = u32::MAX;
 /// A loop whose body cannot match empty keeps no iteration start (`Inst::LoopTail`).

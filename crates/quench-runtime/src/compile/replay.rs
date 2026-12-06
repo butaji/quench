@@ -408,8 +408,6 @@ pub(crate) struct ProgramReplay {
     /// so the chunk checks itself.
     pub(super) checked_bodies: Box<[u32]>,
     pub(super) specialized: bool,
-    /// Tagged template sites: a global eval of a program with any (own template objects) is never cached.
-    pub(crate) template_sites: u32,
     pub(super) atoms: ProgramAtomIndex,
     /// Where the load left the tables once each function was compiled.
     pub(super) exits: Box<[TableCursors]>,

@@ -570,8 +570,9 @@ impl FunctionCompiler<'_, '_> {
         if let Some(binding) = class_binding {
             self.initialize_class_binding(binding, class_value);
         }
-
+        let temporaries = self.next_reg; // An element's temporaries die once it is defined.
         for element in &class.body.body {
+            self.next_reg = temporaries;
             match element {
                 ClassElement::PropertyDefinition(_) | ClassElement::AccessorProperty(_) => {
                     let field = match element {

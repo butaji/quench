@@ -29,6 +29,12 @@ pub(super) fn string_to_number_units(units: Units<'_>) -> f64 {
     with_ascii_units(units, string_to_number_bytes)
 }
 
+/// StringToNumber of `text`, where it is ASCII (a constant the residual build folds); `None` past ASCII.
+pub fn ascii_string_number(text: &str) -> Option<f64> {
+    text.is_ascii()
+        .then(|| string_to_number_bytes(text.as_bytes()))
+}
+
 /// StringToNumber of ASCII `bytes`: the text with its whitespace trimmed, as a
 /// StringNumericLiteral. Empty text is 0; `0x`, `0o` and `0b` take no sign; Infinity takes one.
 pub(super) fn string_to_number_bytes(bytes: &[u8]) -> f64 {

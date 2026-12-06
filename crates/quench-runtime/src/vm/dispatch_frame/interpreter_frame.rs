@@ -27,45 +27,6 @@ use allocation::make_allocation;
 pub(in crate::vm) use frame_types::{
     InterpreterControl, InterpreterFact, InterpreterFrame, RowRun,
 };
-
-/// Whether the general loop may run `operation` as its staged row before its arms
-/// (`InterpreterFrame::step_row`): the register, local, constant, capture, Number, compare,
-/// property, name, `typeof`, `void`, completion and suspension rows the frame may answer. A row it
-/// leaves runs the arm the operation's opcode has.
-#[inline(always)]
-// HAND-WRITTEN [Operation CompareJump; Operation ElementRead; Operation ElementWrite; Operation GetField; Operation GlobalTypeof; Operation JumpIf; Operation LoadCapture; Operation LoadConst; Operation LoadLocalChecked; Operation LoadLocalPlain; Operation LoadName; Operation Move; Operation Number; Operation Return; Operation SetField; Operation StoreCapture; Operation StoreLocalChecked; Operation StoreLocalPlain; Operation Suspend; Operation Throw; Operation Void; dispatches per opcode or row]
-// Why: lists the operations that run as rows by name, one arm per opcode.
-// Delete by: a row-run query on the staged row (staged/meaning.rs) answers this, and the opcode list goes.
-pub(in crate::vm) fn runs_row(operation: Operation<u64, ()>) -> bool {
-    matches!(
-        operation,
-        Operation::Move { .. }  // AUDIT(TOD-2539 #71b) open work order (do it, then delete this comment; never delete it unfixed): Classify this arm by frame effect (what it does to the frame), not by grouping Move and LoadLocalPlain variant names.
-            | Operation::LoadLocalPlain { .. }
-            | Operation::StoreLocalPlain { .. }
-            | Operation::JumpIf { .. }
-            | Operation::LoadConst { .. }
-            | Operation::LoadCapture { .. }
-            | Operation::StoreCapture { .. }
-            | Operation::Number(_)
-            | Operation::CompareJump { .. }
-            | Operation::ElementRead { .. }
-            | Operation::ElementWrite { .. }
-            | Operation::GetField { .. }
-            | Operation::SetField { .. }
-            | Operation::LoadLocalChecked { .. }
-            | Operation::StoreLocalChecked { .. }
-            | Operation::LoadName { .. }
-            | Operation::GlobalTypeof { .. }
-            | Operation::Void { .. }
-            | Operation::Return { .. }
-            | Operation::Throw { .. }
-            | Operation::Suspend {
-                kind: crate::staged::Suspension::Await | crate::staged::Suspension::Yield { .. },
-                ..
-            }
-    )
-}
-
 impl<'a> InterpreterFrame<'a> {
     /// The general call `form` of the call-family record `instruction` at resume PC `pc` on frame `frame`, run
     /// after the record's staged row declined (`CallFrame::call_general`). Its completion is `Done` where the

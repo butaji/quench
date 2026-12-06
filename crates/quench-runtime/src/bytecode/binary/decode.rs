@@ -321,7 +321,10 @@ fn assemble_program(
         object_sites: tables.object_sites.into(), regexp_literal_sites: tables.regexp_literal_sites.into(),
         literal_templates: tables.literal_templates.into(), superinstructions: tables.superinstructions.into(),
         rewrite_ranges: records.rewrite_ranges,
-        replay: None, first_call_scopes: tables.first_call_scopes, encoded_records: records.encoded_records,
+        replay: None,
+        // A decoded program is a script or module: only a freshly compiled eval reads this.
+        template_sites: 0,
+        first_call_scopes: tables.first_call_scopes, encoded_records: records.encoded_records,
         validated: Default::default(), undefined_constant: Default::default(),
         load_encoding: Default::default(), closure_reads: tables.closure_reads, wasm_lazy: None,
     }

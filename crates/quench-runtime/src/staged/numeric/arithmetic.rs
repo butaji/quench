@@ -81,6 +81,7 @@ pub(super) fn number_arithmetic<S: NumericStage, F: NumericFrame<S>>(
         #[inline(always)]
         |stage| {
             let number = float_operation(stage, frame, (left, right), operation)?;
+            frame.note_beyond_int32(stage, left, right);
             Some(stage.box_number(Float64::of_row(number)))
         },
     )?;
@@ -98,6 +99,7 @@ fn float_into<S: NumericStage, F: NumericFrame<S>>(
     operation: NumberArithmetic,
 ) -> Option<S::Word> {
     let result = float_operation(stage, frame, (left, right), operation)?;
+    frame.note_beyond_int32(stage, left, right);
     let fact = frame.number_fact();
     frame.write(stage, destination, result, fact);
     Some(result)

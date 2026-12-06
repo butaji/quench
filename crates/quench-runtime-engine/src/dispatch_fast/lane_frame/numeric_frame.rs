@@ -4,6 +4,26 @@ use super::*;
 
 impl<const ACC: u8> NumericFrame<Concrete> for LaneFrame<ACC> {
     const STEP_SHARD: u8 = ACC;
+    #[inline(always)]
+    fn note_beyond_int32(&mut self, stage: &mut Concrete, left: Operand, right: Operand) {
+        let Some((cx, ip)) = self.feedback else {
+            return;
+        };
+        let unread = Value::integer(0).to_bits();
+        let pair = (
+            Value::from_bits(self.operand_word(stage, left).unwrap_or(unread)),
+            Value::from_bits(self.operand_word(stage, right).unwrap_or(unread)),
+        );
+        // SAFETY: `feedback` names this arithmetic record of the running view, which has a feedback byte.
+        unsafe {
+            crate::dispatch_fast::operand_feedback::note_unless_int32(
+                cx,
+                ip,
+                pair,
+                Value::UNDEFINED,
+            )
+        };
+    }
     /// A register's word, or the constant or local the record names.
     #[inline(always)]
     fn operand_word(&mut self, stage: &mut Concrete, operand: Operand) -> Option<u64> {

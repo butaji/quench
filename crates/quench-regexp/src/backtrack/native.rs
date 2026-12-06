@@ -62,9 +62,7 @@ fn case_partners(unicode: bool) -> [u64; CASE_MASK_WORDS] {
     mask
 }
 
-#[path = "class_results.rs"]
-mod class_results;
-pub use class_results::{CLASS_COUNT_SHIFT, CLASS_NONE, CLASS_OVERFLOW};
+pub use super::machine::{CLASS_COUNT_SHIFT, CLASS_NONE, CLASS_OVERFLOW};
 
 /// `Inst::ClassWidths` for native code (`Machine::class_ends`): the matches of class
 /// `class` (`backward` in bit 0 of `class_and_backward`, the class above it) of the ASCII

@@ -7,12 +7,12 @@ use super::kinds::{Analysis, FunctionKinds, Val};
 use quench_layers::engine::closed_code::frontend::{
     FunctionBuilder, FunctionBuilderContext, Variable,
 };
-use quench_layers::engine::closed_code::ir::{self, AbiParam, TargetIsa, types};
+use quench_layers::engine::closed_code::ir::{self, types, AbiParam, TargetIsa};
 use quench_layers::engine::{
-    NATIVE_FUNCTION_NAMESPACE, NativeData, NativeFunction, emit_native_module_with_sites,
+    emit_native_module_with_sites, NativeData, NativeFunction, NATIVE_FUNCTION_NAMESPACE,
 };
-use quench_runtime::ResidualProgram;
 use quench_runtime::vm::jit_backend::NativeTarget;
+use quench_runtime::ResidualProgram;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The ABI types an edge row takes: `P` a pointer.
@@ -27,7 +27,7 @@ pub(super) enum T {
 }
 
 /// The support object's edge rows the lowering may call, in declaration order (`Edge`).
-pub(super) const EDGES: [(&str, &[T], &[T]); 34] = [
+pub(super) const EDGES: [(&str, &[T], &[T]); 36] = [
     ("quench_ignore_sigpipe", &[], &[]),
     ("quench_argument_count", &[], &[T::I32]),
     ("quench_argument", &[T::F64, T::P, T::P, T::P], &[T::P]),
@@ -46,8 +46,10 @@ pub(super) const EDGES: [(&str, &[T], &[T]); 34] = [
     ("quench_time_value", &[], &[T::F64]),
     ("quench_math_log", &[T::F64], &[T::F64]),
     ("quench_math_pow", &[T::F64, T::F64], &[T::F64]),
+    ("quench_number_remainder", &[T::F64, T::F64], &[T::F64]),
     ("quench_number_fixed", &[T::F64, T::I32, T::P], &[T::P]),
     ("quench_number_precision", &[T::F64, T::I32, T::P], &[T::P]),
+    ("quench_number_radix", &[T::F64, T::I32, T::P], &[T::P]),
     ("quench_sites", &[T::P, T::P], &[]),
     ("quench_throw", &[T::P], &[]),
     ("quench_text_begin", &[], &[]),
@@ -61,7 +63,11 @@ pub(super) const EDGES: [(&str, &[T], &[T]); 34] = [
     ("quench_array_reserve", &[T::P, T::I64, T::I64], &[]),
     ("quench_input_line", &[], &[T::P, T::I64]),
     ("quench_input_read", &[T::P, T::I64], &[T::I64]),
-    ("quench_input_line_end", &[T::P, T::I64, T::I64, T::P, T::P], &[T::I32]),
+    (
+        "quench_input_line_end",
+        &[T::P, T::I64, T::I64, T::P, T::P],
+        &[T::I32],
+    ),
 ];
 
 /// An edge row by its index in `EDGES`.
@@ -88,10 +94,11 @@ pub(super) enum Edge {
     TimeValue,
     MathLog,
     MathPow,
+    NumberRemainder,
     NumberFixed,
     NumberPrecision,
-    /// Registers the image's site table (`unwind::register`) and the collector's roots: the entry's frame, which
-    /// the row reads, and the image's root table (`frames::quench_sites`).
+    NumberRadix,
+    /// Registers the site table (`unwind::register`) and the collector's roots: the entry's frame and the root table.
     Sites,
     /// Throws an error record (`unwind::throw`): it returns to a handler, never to its call.
     Throw,
@@ -118,7 +125,14 @@ impl Edge {
     /// safepoint. A row that only grows a buffer (an array's values, a message's text) allocates without collecting:
     /// what growth leaves behind is at most what the buffer holds, and the next new object collects it.
     pub(super) const fn collects(self) -> bool {
-        matches!(self, Edge::ArenaAllocate | Edge::NumberFixed | Edge::NumberPrecision | Edge::TextString)
+        matches!(
+            self,
+            Edge::ArenaAllocate
+                | Edge::NumberFixed
+                | Edge::NumberPrecision
+                | Edge::NumberRadix
+                | Edge::TextString
+        )
     }
 }
 
@@ -379,16 +393,46 @@ pub(super) struct Variables {
     grown: BTreeSet<(u32, u32)>,
     /// The registers the instruction being emitted reads at their stepped values (`loop_step::step_reads`).
     pub(super) steps: Vec<super::loop_step::StepRead>,
+    /// Each loop of the function as `(head, latch)` (`loop_access::loops`): only inside one does a header live in variables.
+    loops: Vec<(usize, usize)>,
+    /// The pc of the instruction being emitted.
+    pub(super) at: usize,
 }
 
 impl Variables {
-    pub(super) fn new(pointer: ir::Type, grown: BTreeSet<(u32, u32)>) -> Self {
+    pub(super) fn new(
+        pointer: ir::Type,
+        grown: BTreeSet<(u32, u32)>,
+        loops: Vec<(usize, usize)>,
+    ) -> Self {
         Self {
             map: BTreeMap::new(),
             pointer,
             grown,
             steps: Vec::new(),
+            loops,
+            at: 0,
         }
+    }
+
+    /// Whether `pc` lies in a loop: a header read there each iteration stays in its variables, loaded where the loop is
+    /// entered (`enters_loop`) and after each call in it; anywhere else a read loads it from the record, so straight code
+    /// keeps no header live across it.
+    pub(super) fn looped(&self, pc: usize) -> bool {
+        self.loops
+            .iter()
+            .any(|&(head, latch)| (head..=latch).contains(&pc))
+    }
+
+    /// `looped` at the instruction being emitted.
+    pub(super) fn holds_headers(&self) -> bool {
+        self.looped(self.at)
+    }
+
+    /// Whether going from `from` (`None` at the entry) to `to` enters loops from straight code: from inside any loop the
+    /// header variables already hold, so an inner loop's entry loads nothing.
+    pub(super) fn enters_loop(&self, from: Option<usize>, to: usize) -> bool {
+        self.looped(to) && !from.is_some_and(|from| self.looped(from))
     }
 
     /// Whether a register of `kind` holds a growing array (or a union of them, all growing): its header (length and

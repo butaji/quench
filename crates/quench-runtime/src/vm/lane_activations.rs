@@ -2,7 +2,7 @@
 //! is (`LaneValues`), so a push or a pop moves one word and no length becomes a division.
 
 use super::engine_types::{Activation, KIND_OFFSET};
-use quench_bjit::shared_words::KIND_NATIVE;
+use crate::staged::frame::KIND_NATIVE;
 
 /// The activations of a lane stack, `base..top`, in an allocation of room up to `end`. An
 /// activation holds no drop glue, so truncation only moves the top.

@@ -16,7 +16,7 @@ use facts::*;
 
 const ENV_LOCAL_LOAD_OP: Op = the_op(Traits::ENV_LOCAL_LOAD);
 const ENV_LOCAL_STORE_OP: Op = the_op(Traits::ENV_LOCAL_STORE);
-use super::rewrite::NOP as NOP_OP;
+use super::rewrite::NOP;
 
 /// What the layout of a function's activation depends on beyond its own code: the slots of
 /// its locals that functions nested in it capture, and whether one of them resolves names

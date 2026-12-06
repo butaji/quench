@@ -94,8 +94,7 @@ pub const DS: Suite = Suite {
     order: Some("crates/quench-tier-corpus/ds_tier_order.txt"),
 };
 
-/// `1` rewrites the debt list shrink-only (seeds it when it is header-only) instead of judging.
-pub(crate) const DEBT_WRITE: &str = "QUENCH_DEBT_WRITE";
+use crate::ratchet::DEBT_WRITE;
 
 impl Suite {
     /// The header a seeded debt list starts with.
@@ -258,11 +257,13 @@ pub(crate) fn debt_write() -> bool {
     env::var(DEBT_WRITE).as_deref() == Ok("1")
 }
 
-/// A debt list's text; a missing list reads empty only when the run seeds it.
-fn debt_before(path: &Path, write: bool) -> Result<String, String> {
+/// The debt list at `path` and whether this run rewrites it (`QUENCH_DEBT_WRITE=1`): a missing
+/// list is empty where the run writes it, and an input error otherwise.
+fn recorded_debt(path: &Path) -> Result<(String, bool), String> {
+    let write = debt_write();
     match read(path) {
-        Ok(text) => Ok(text),
-        Err(_) if write => Ok(String::new()),
+        Ok(text) => Ok((text, write)),
+        Err(_) if write => Ok((String::new(), write)),
         Err(error) => Err(format!(
             "{error}; seed it with {DEBT_WRITE}=1 on a finished sweep"
         )),
@@ -275,8 +276,7 @@ fn order(config: &Config, step: &str, file: &str, sweep: &Path) -> Result<Verdic
     let cells =
         suite_order::parse_cells(&finished(&read(&sweep.join("order.txt"))?, "order.txt")?)?;
     let path = config.root.join(file);
-    let write = debt_write();
-    let before = debt_before(&path, write)?;
+    let (before, write) = recorded_debt(&path)?;
     let recorded = suite_order::parse_debt(file, &before)?;
     let mut judged = suite_order::judge(file, &cells, &recorded);
     if write {
@@ -310,8 +310,7 @@ fn budgets(config: &Config, suite: &Suite) -> Verdict {
     let comparators = parse_comparators(&read(&comparators)?)?;
 
     let debt_path = config.root.join(suite.debt);
-    let write = debt_write();
-    let before = debt_before(&debt_path, write)?;
+    let (before, write) = recorded_debt(&debt_path)?;
     let recorded = parse_debt(suite, &before)?;
     let judgement = judge(suite, &scores, &ir, &comparators, &recorded);
     if !write {

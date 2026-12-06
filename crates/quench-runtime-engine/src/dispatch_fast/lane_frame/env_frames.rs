@@ -16,7 +16,15 @@ pub(super) unsafe fn environment_of(
     store: Option<u16>,
 ) -> Option<(*mut quench_runtime::tier_surface::EnvironmentSlots, Value)> {
     if !unsafe { (*cx).registers }.env().is_deleted() {
-        return None;
+        // A window's record of this row addresses a slot its environment holds (`window_local_handler`
+        // gives its plain locals their own rows), so its storage answers every slot.
+        let (storage, environment, function) = unsafe { window_storage(cx) }?;
+        if aliases_arguments(function)
+            || store.is_some_and(|slot| function.is_self_binding_slot(usize::from(slot)))
+        {
+            return None;
+        }
+        return Some((storage, environment));
     }
     let storage = super::super::frame_storage_in_lane(cx)?;
     let vm = unsafe { vm(cx) };
@@ -39,6 +47,36 @@ pub(super) fn aliases_arguments(function: &quench_runtime::bytecode::Function) -
     function.arguments_slot.is_some() && function.arguments_alias_parameters()
 }
 
+/// The slot storage of the innermost activation where it is an environment window, its environment
+/// (`DELETED` until a closure or frame makes one) and its function: the storage address the window
+/// keeps (`WINDOW_SLOTS`) names its in-place storage before the environment is made and the
+/// environment's after, so a captured slot reads the same way either side (`window_environment`).
+///
+/// # Safety
+/// `cx` is the running lane's context, whose registers are the innermost activation's.
+#[inline(always)]
+unsafe fn window_storage<'a>(
+    cx: *mut LaneContext,
+) -> Option<(
+    *mut quench_runtime::tier_surface::EnvironmentSlots,
+    Value,
+    &'a quench_runtime::bytecode::Function,
+)> {
+    let activation = unsafe { vm(cx) }.lane_stack.top_frame()?;
+    activation.script().filter(|script| script.environment)?;
+    let function = unsafe { &*(*cx).code }.function(activation.function() as usize);
+    // SAFETY: the activation's window follows its registers (`activate_environment_in_lane`).
+    let entries = unsafe { (*cx).registers.0.add(usize::from(function.registers)) };
+    let (storage, environment) = unsafe {
+        (
+            *entries.add(usize::from(WINDOW_SLOTS)),
+            *entries.add(usize::from(WINDOW_ENVIRONMENT)),
+        )
+    };
+    let storage = storage.to_bits() as *mut quench_runtime::tier_surface::EnvironmentSlots;
+    Some((storage, environment, function))
+}
+
 /// `EnvironmentReads::slot_read`: slot `slot` of the frame's environment storage where its function
 /// keeps that slot there (`Function::local_slot_uses_environment`), as `Vm::load_local_binding`
 /// reads it; a binding in its dead zone, or any other function `environment_of` declines, is the
@@ -50,7 +88,18 @@ pub(super) fn aliases_arguments(function: &quench_runtime::bytecode::Function) -
 pub(super) unsafe fn environment_slot_read(cx: *mut (), slot: u16) -> Option<Value> {
     let cx = cx.cast::<LaneContext>();
     if !unsafe { (*cx).registers }.env().is_deleted() {
-        return None;
+        let (storage, _, function) = unsafe { window_storage(cx) }?;
+        if !function.local_slot_uses_environment(usize::from(slot)) || aliases_arguments(function) {
+            return None;
+        }
+        let mut stage = Concrete::new(std::ptr::null());
+        return quench_runtime::staged::environment::environment_slot(
+            &mut stage,
+            storage as u64,
+            slot,
+            (),
+        )
+        .map(Value::from_bits);
     }
     let storage = super::super::frame_storage_in_lane(cx)?;
     let vm = unsafe { vm(cx) };
@@ -80,12 +129,12 @@ pub(super) unsafe fn environment_slot_read(cx: *mut (), slot: u16) -> Option<Val
 #[inline(never)]
 pub(super) unsafe fn environment_slot_write(cx: *mut (), slot: u16, value: Value) -> bool {
     let cx = cx.cast::<LaneContext>();
-    if !unsafe { (*cx).registers }.env().is_deleted() {
-        return false;
-    }
     let vm = unsafe { vm(cx) };
     if vm.scope.with_entered {
         return false;
+    }
+    if !unsafe { (*cx).registers }.env().is_deleted() {
+        return unsafe { window_slot_write(vm, cx, slot, value) };
     }
     let frame = &vm.frames[unsafe { (*cx).frame() }];
     // Only an activation that owns its environment keeps its slots there: an uncaptured frame's
@@ -102,6 +151,29 @@ pub(super) unsafe fn environment_slot_write(cx: *mut (), slot: u16, value: Value
     }
     let env = frame.env;
     vm.store_environment_slot_ordinary(env, usize::from(slot), value)
+}
+
+/// `environment_slot_write` for an activation that is an environment window: the store into the storage the
+/// window keeps, which takes no barrier while the storage is held in place and the made environment's after.
+///
+/// # Safety
+/// `cx` is the running lane's context.
+unsafe fn window_slot_write(vm: &mut Vm, cx: *mut LaneContext, slot: u16, value: Value) -> bool {
+    let Some((storage, environment, function)) = (unsafe { window_storage(cx) }) else {
+        return false;
+    };
+    if !function.local_slot_uses_environment(usize::from(slot))
+        || aliases_arguments(function)
+        || function.is_self_binding_slot(usize::from(slot))
+    {
+        return false;
+    }
+    if !environment.is_deleted() {
+        vm.write_barrier(environment);
+    }
+    unsafe {
+        quench_runtime::staged::environment::concrete_environment_slot_store(storage, slot, value)
+    }
 }
 
 /// `EnvironmentReads::read`: the storage `environment_of` finds for a read.

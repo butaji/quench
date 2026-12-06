@@ -83,8 +83,9 @@ impl Vm {
     }
 
     /// The length (`key` `None`) or element of the running activation `owner`'s `arguments`
-    /// binding in local `slot`. A window or record reads the object its locals hold; only an
-    /// arguments object never made, which a frame keeps as its passed values, takes the frame.
+    /// binding in local `slot`. A window whose binding is the unmade marker answers from the
+    /// values it kept (`window_kept_argument`); any other binding is the object it holds. An
+    /// unmade binding of a frame or record, and a window key its kept values do not hold, take the frame.
     fn owner_arguments_read(
         &mut self,
         p: &ResidualProgram,
@@ -95,12 +96,43 @@ impl Vm {
         let binding = self.load_local_binding(p, owner, usize::from(slot), None)?;
         match owner {
             VarOwner::Frame(frame) => self.read_arguments_binding(p, frame, binding, key),
-            _ if binding == Value::UNMATERIALIZED_ARGUMENTS => {
-                let frame = self.own_frame();
-                self.owner_arguments_read(p, VarOwner::Frame(frame), slot, key)
+            _ if binding != Value::UNMATERIALIZED_ARGUMENTS => {
+                self.arguments_object_read(p, binding, key)
             }
-            _ => self.arguments_object_read(p, binding, key),
+            VarOwner::Window => match self.window_kept_argument(key) {
+                Some(value) => Ok(value),
+                None => self.own_frame_arguments_read(p, slot, key),
+            },
+            _ => self.own_frame_arguments_read(p, slot, key),
         }
+    }
+
+    /// `owner_arguments_read` by the running function's own frame, where the activation keeps no
+    /// arguments the read can answer from.
+    fn own_frame_arguments_read(
+        &mut self,
+        p: &ResidualProgram,
+        slot: u16,
+        key: Option<Value>,
+    ) -> Result<Value, JsError> {
+        let frame = self.own_frame();
+        self.owner_arguments_read(p, VarOwner::Frame(frame), slot, key)
+    }
+
+    /// The length (`key` `None`) or element `key` of a window's `arguments` the marker stands for, from the values
+    /// its activation kept after its locals (`EnvironmentWindow::arguments`): `None` where the kept values do not
+    /// hold the key.
+    fn window_kept_argument(&self, key: Option<Value>) -> Option<Value> {
+        let window = self.lane.running_window.as_ref()?;
+        let Some(key) = key else {
+            return Some(Value::integer(i32::from(window.kept)));
+        };
+        let index = self.array_index_key(key)?;
+        if index >= u32::from(window.kept) {
+            return None;
+        }
+        // SAFETY: the window's locals are followed by the `argc` values the environment entry kept.
+        Some(unsafe { *window.locals.add(window.local_count + index as usize) })
     }
 
     /// The lexical global steps of `name_step`: a read of a global lexical binding and its store.

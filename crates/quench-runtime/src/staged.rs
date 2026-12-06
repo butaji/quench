@@ -23,6 +23,8 @@ use crate::typed_ir::Type;
 mod concrete;
 pub mod numeric;
 pub mod proof;
+#[cfg(not(stencil_build))]
+mod row_queries;
 mod word_ops;
 pub use proof::{
     Float64, HeldLayouts, HeldShapes, HeldViews, Int32, IntFact, IntOf, Linked, NumberFact,

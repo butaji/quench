@@ -79,14 +79,16 @@ pub fn fixed_table_range() -> Option<(usize, usize)> {
 
 #[cfg(all(target_arch = "x86_64", target_os = "linux"))]
 extern "C" fn map_fixed_table() {
-    const MAP_FIXED_NOREPLACE: libc::c_int = 0x100000;
     // SAFETY: an anonymous private mapping at an address nothing else may hold (NOREPLACE).
     let mapped = unsafe {
         libc::mmap(
             FIXED_TABLE as *mut libc::c_void,
             LAYOUT_CAPACITY * size_of::<u64>(),
             libc::PROT_READ | libc::PROT_WRITE,
-            libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE | MAP_FIXED_NOREPLACE,
+            libc::MAP_PRIVATE
+                | libc::MAP_ANONYMOUS
+                | libc::MAP_NORESERVE
+                | libc::MAP_FIXED_NOREPLACE,
             -1,
             0,
         )

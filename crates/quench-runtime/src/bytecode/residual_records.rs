@@ -7,18 +7,65 @@ impl ResidualProgram {
     /// The index of Number constant `value` in the constant table, appended where the table holds none equal to it
     /// (bitwise, so `-0` and `0` stay apart) and has room; `None` where it has none: a value a build proved of the closed program becomes a `LoadConst`.
     pub fn number_constant(&mut self, value: f64) -> Option<u32> {
-        let held = self
-            .constants
-            .iter()
-            .position(|constant| matches!(constant, Constant::Number(number) if number.to_bits() == value.to_bits()));
-        let at = match held {
+        self.interned(
+            |constant| matches!(constant, Constant::Number(number) if number.to_bits() == value.to_bits()),
+            || Constant::Number(value),
+        )
+    }
+
+    /// The index of String constant `text`, appended as `number_constant` appends: the key of an unrolled `for-in`.
+    pub fn string_constant(&mut self, text: &str) -> Option<u32> {
+        self.interned(
+            |constant| matches!(constant, Constant::String(held) if held.as_ref() == text),
+            || Constant::String(text.into()),
+        )
+    }
+
+    /// The index of the `undefined` constant, appended as `number_constant` appends.
+    pub fn undefined_constant(&mut self) -> Option<u32> {
+        self.interned(
+            |constant| matches!(constant, Constant::Undefined),
+            || Constant::Undefined,
+        )
+    }
+
+    /// The index of the first of String constants `texts`, consecutive as a `MakeConstArray` reads them: a run the
+    /// table holds already, else one appended where the table has room (a folded `split` of constants).
+    pub fn string_run(&mut self, texts: &[&str]) -> Option<u32> {
+        let held = |at: usize| {
+            texts.iter().enumerate().all(|(offset, text)| {
+                matches!(self.constants.get(at + offset), Some(Constant::String(held)) if held.as_ref() == *text)
+            })
+        };
+        let at = match (0..self.constants.len()).find(|at| held(*at)) {
+            Some(at) => at,
+            None => {
+                if self.constants.spare() < texts.len()
+                    && !self.constants.reserve_unshared(texts.len())
+                {
+                    return None;
+                }
+                self.constants
+                    .append(texts.iter().map(|text| Constant::String((*text).into())));
+                self.constants.len() - texts.len()
+            }
+        };
+        u32::try_from(at).ok()
+    }
+
+    /// The index of the first constant `held` accepts, else of `made` appended where the table has room.
+    fn interned(
+        &mut self,
+        held: impl Fn(&Constant) -> bool,
+        made: impl FnOnce() -> Constant,
+    ) -> Option<u32> {
+        let at = match self.constants.iter().position(held) {
             Some(at) => at,
             None => {
                 if self.constants.spare() == 0 && !self.constants.reserve_unshared(1) {
                     return None;
                 }
-                self.constants
-                    .append(std::iter::once(Constant::Number(value)));
+                self.constants.append(std::iter::once(made()));
                 self.constants.len() - 1
             }
         };

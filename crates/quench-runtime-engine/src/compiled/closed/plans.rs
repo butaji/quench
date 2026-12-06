@@ -77,6 +77,13 @@ impl Absent {
         }
     }
 
+    /// Whether a read of an int32 `element` that holds this word where its key names no element defines the
+    /// int32-or-absent word (`Rep::Optional`): the int32 sign-extended where it reads one, this absent word else.
+    fn widens(self, element: staged::sealed::Place) -> bool {
+        element.held == staged::sealed::Held::Int32
+            && matches!(self, Absent::Word(ty, _) if ty == ir::types::I64)
+    }
+
     pub(super) fn materialize(self, builder: &mut FunctionBuilder<'_>) -> ir::Value {
         match self {
             Absent::Word(ty, word) => closed_code::constant(builder, ty, word),
@@ -241,9 +248,16 @@ impl ClosedPlans {
                 | ElementAt::Indexed(place)
                 | ElementAt::Offset { element: place, .. }
                 | ElementAt::Through { element: place, .. }
-                | ElementAt::Stepped { element: place, .. }
-                | ElementAt::Optional { element: place, .. },
+                | ElementAt::Stepped { element: place, .. },
             ) => {
+                return Some((word, held_rep(place.held)));
+            }
+            Some(ElementAt::Optional {
+                element, absent, ..
+            }) if absent.widens(element) => {
+                return Some((word, Rep::Optional));
+            }
+            Some(ElementAt::Optional { element: place, .. }) => {
                 return Some((word, held_rep(place.held)));
             }
             Some(ElementAt::Known(_, rep)) => return Some((word, rep)),

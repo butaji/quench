@@ -47,9 +47,7 @@ impl Vm {
             .or_else(|| self.call_requires_new_native(p, native))
             .or_else(|| self.call_host_native(p, native, this, args))
             .or_else(|| self.call_date_native(p, native, args))
-            .or_else(|| self.call_date_getter_native(p, native, this, args))
-            .or_else(|| self.call_date_setter_native(p, native, this, args))
-            .or_else(|| self.call_date_string_native(p, native, this, args))
+            .or_else(|| self.call_date_method_native(p, native, this, args))
             .or_else(|| self.call_regexp_method_native(p, native, this, args))
             .or_else(|| self.call_regexp_symbol_native(p, native, this, args))
             .or_else(|| self.call_regexp_accessor_native(p, native, this, args))
@@ -217,90 +215,17 @@ impl Vm {
         }
     }
 
-    /// The `Date.prototype` getters.
-    fn call_date_getter_native(
+    /// The methods of `Date.prototype`: getters, setters and string conversions.
+    fn call_date_method_native(
         &mut self,
         p: &ResidualProgram,
         native: Native,
         this: Value,
         args: &[Value],
     ) -> Routed {
-        match native {
-            Native::DateGetTime
-            | Native::DateValueOf
-            | Native::DateGetTimezoneOffset
-            | Native::DateGetFullYear
-            | Native::DateGetMonth
-            | Native::DateGetDate
-            | Native::DateGetDay
-            | Native::DateGetHours
-            | Native::DateGetMinutes
-            | Native::DateGetSeconds
-            | Native::DateGetMilliseconds
-            | Native::DateGetUTCFullYear
-            | Native::DateGetUTCMonth
-            | Native::DateGetUTCDate
-            | Native::DateGetUTCDay
-            | Native::DateGetUTCHours
-            | Native::DateGetUTCMinutes
-            | Native::DateGetUTCSeconds
-            | Native::DateGetUTCMilliseconds
-            | Native::DateGetYear => Some(self.date_native(p, native, this, args)),
-            _ => None,
-        }
-    }
-
-    /// The `Date.prototype` setters.
-    fn call_date_setter_native(
-        &mut self,
-        p: &ResidualProgram,
-        native: Native,
-        this: Value,
-        args: &[Value],
-    ) -> Routed {
-        match native {
-            Native::DateSetTime
-            | Native::DateSetFullYear
-            | Native::DateSetMonth
-            | Native::DateSetUTCMonth
-            | Native::DateSetDate
-            | Native::DateSetUTCDate
-            | Native::DateSetUTCFullYear
-            | Native::DateSetHours
-            | Native::DateSetMinutes
-            | Native::DateSetSeconds
-            | Native::DateSetMilliseconds
-            | Native::DateSetUTCHours
-            | Native::DateSetUTCMinutes
-            | Native::DateSetUTCSeconds
-            | Native::DateSetUTCMilliseconds
-            | Native::DateSetYear => Some(self.date_native(p, native, this, args)),
-            _ => None,
-        }
-    }
-
-    /// The `Date.prototype` string conversions and `toJSON`, `toPrimitive` and `toTemporalInstant`.
-    fn call_date_string_native(
-        &mut self,
-        p: &ResidualProgram,
-        native: Native,
-        this: Value,
-        args: &[Value],
-    ) -> Routed {
-        match native {
-            Native::DateToString
-            | Native::DateToDateString
-            | Native::DateToTimeString
-            | Native::DateToUTCString
-            | Native::DateToLocaleString
-            | Native::DateToLocaleDateString
-            | Native::DateToLocaleTimeString
-            | Native::DateToISOString
-            | Native::DateToJSON
-            | Native::DateToPrimitive
-            | Native::DateToTemporalInstant => Some(self.date_native(p, native, this, args)),
-            _ => None,
-        }
+        native
+            .is_date_method()
+            .then(|| self.date_native(p, native, this, args))
     }
 
     /// The `RegExp` constructor's methods that run without a symbol.

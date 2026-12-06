@@ -130,6 +130,7 @@ impl Compiler<'_> {
             source_name: self.source.to_owned(),
             source: Some(self.program_source()),
             functions: self.function_slots(&mut lowered, &room),
+            template_sites: self.sites.template_sites,
             replay: self.program_replay(&atoms, lowered.replays, &lowered.released),
             rewrite_ranges: self.rewrite_ranges(&room),
             first_call_scopes: AppendVec::with_headroom(nested, room.nested_stubs()),
@@ -353,7 +354,6 @@ impl Compiler<'_> {
                 lazy_bodies: lazy_bodies::sorted(std::mem::take(&mut self.lazy.lazy_compiled)),
                 checked_bodies: lazy_bodies::sorted(std::mem::take(&mut self.lazy.checked_bodies)),
                 specialized: self.mode == SpecializationMode::Enabled,
-                template_sites: self.sites.template_sites,
                 atoms: replay::ProgramAtomIndex::new(self.atoms.interned(), atoms),
                 exits: std::mem::take(&mut self.replays.function_exits)
                     .into_vec()

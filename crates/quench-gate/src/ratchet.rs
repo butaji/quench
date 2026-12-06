@@ -6,6 +6,11 @@ use std::{collections::BTreeSet, fs, io, path::Path};
 
 use crate::{owners, runtime_tests::Tally, step::Verdict};
 
+/// Starts a comment line in every ledger file the gate reads.
+pub const COMMENT: char = '#';
+/// Set to rewrite a debt ledger with the measured numbers instead of holding to it.
+pub const DEBT_WRITE: &str = "QUENCH_DEBT_WRITE";
+
 /// The tests listed in `path`, one name per line.
 fn listed(path: &Path) -> io::Result<BTreeSet<String>> {
     Ok(fs::read_to_string(path)?

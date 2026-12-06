@@ -30,7 +30,13 @@ impl LeTable {
         let renamed = |register: u16| *column.get(usize::from(register))?;
         self.0
             .iter()
-            .map(|row| Some(Le { x: renamed(row.x)?, y: renamed(row.y)?, c: row.c }))
+            .map(|row| {
+                Some(Le {
+                    x: renamed(row.x)?,
+                    y: renamed(row.y)?,
+                    c: row.c,
+                })
+            })
             .collect::<Option<Vec<_>>>()
             .map(Self)
     }
@@ -99,7 +105,9 @@ impl LeTable {
         self.0.iter().all(|row| {
             others
                 .find(|candidate| (candidate.x, candidate.y) >= (row.x, row.y))
-                .is_some_and(|candidate| (candidate.x, candidate.y) == (row.x, row.y) && candidate.c <= row.c)
+                .is_some_and(|candidate| {
+                    (candidate.x, candidate.y) == (row.x, row.y) && candidate.c <= row.c
+                })
         })
     }
 
@@ -305,7 +313,11 @@ pub(super) fn increment(instruction: WideInstruction) -> Option<(u16, u16, i32)>
     if dst == src {
         return None;
     }
-    let step = if instruction.boolean_flag()? { -STEP } else { STEP };
+    let step = if instruction.boolean_flag()? {
+        -STEP
+    } else {
+        STEP
+    };
     Some((dst, src, step))
 }
 
@@ -365,7 +377,12 @@ pub(super) fn narrowed<'s>(state: &'s [Val], rels: &LeTable) -> std::borrow::Cow
 
 /// Whether the index in register `key` is below the length of the array literal at `site`: the register is `Below` it, or
 /// an int at least 0 that a row bounds by a register `Below` it with `c` at most `BELOW_BY`.
-pub(super) fn in_bounds(state: &[Val], rels: &LeTable, key: u16, array: super::kinds::Bound) -> bool {
+pub(super) fn in_bounds(
+    state: &[Val],
+    rels: &LeTable,
+    key: u16,
+    array: super::kinds::Bound,
+) -> bool {
     let below = |register: u16| matches!(state.get(usize::from(register)), Some(Val::Below(at, _)) if *at == array);
     let nonnegative = state
         .get(usize::from(key))
@@ -383,7 +400,8 @@ fn copy_source(cx: &Context<'_>, pc: usize, key: u16) -> Option<usize> {
         .enumerate()
         .rev()
         .find(|(_, instruction)| instruction.defined_register() == Some(key))?;
-    let copies = meaning::is_move(*def) || meaning::is_inc_dec(*def) || meaning::is_to_numeric(*def);
+    let copies =
+        meaning::is_move(*def) || meaning::is_inc_dec(*def) || meaning::is_to_numeric(*def);
     copies.then(|| usize::from(def.register_b()))
 }
 

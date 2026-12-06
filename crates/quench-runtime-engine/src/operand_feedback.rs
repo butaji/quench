@@ -19,125 +19,11 @@ use oxc_ast::ast::BinaryOperator;
 /// The size of one record, which the feedback bytes in front of the records are counted in.
 const RECORD_BYTES: usize = std::mem::size_of::<LaneInstruction>();
 
+#[path = "operand_feedback/kinds.rs"]
+mod kinds;
+pub(crate) use kinds::OperandClass;
+pub use kinds::OperandKindsOps1;
 pub(crate) use quench_runtime::vm::engine_types::OperandKinds;
-
-/// The kinds of a site's operands ordered by how much a specialization must allow: a site never
-/// declined (`Unseen`), only int32s, Numbers whose int32 step failed, anything else.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) enum OperandClass {
-    Unseen,
-    Int32,
-    Number,
-    Any,
-}
-
-#[quench_macros::ext(OperandKindsOps1)]
-impl OperandKinds {
-    /// A site that never declined its int32 handler.
-    pub(crate) const NONE: Self = Self(0);
-    /// An int32 operand met in an execution that declined.
-    pub(crate) const INT32: Self = Self(1 << 0);
-    /// A Number that is no int32.
-    pub(crate) const DOUBLE: Self = Self(1 << 1);
-    /// A string operand.
-    pub(crate) const STRING: Self = Self(1 << 2);
-    /// A BigInt operand.
-    pub(crate) const BIGINT: Self = Self(1 << 3);
-    /// Any other operand: undefined, null, a boolean, an object, a symbol.
-    pub(crate) const OTHER: Self = Self(1 << 4);
-    /// Two int32 operands whose int32 step declined: the result left the int32 range.
-    pub(crate) const WIDENED: Self = Self(1 << 5);
-    const ELEMENTS: Self = Self(Self::DENSE.0 | Self::TYPED.0);
-    /// The kinds past Numbers.
-    const BEYOND_NUMBER: Self = Self(Self::STRING.0 | Self::BIGINT.0 | Self::OTHER.0);
-    /// The kinds that make a Number site's int32 step fail.
-    const WIDER_NUMBER: Self = Self(Self::DOUBLE.0 | Self::WIDENED.0);
-
-    #[inline]
-    pub(crate) const fn union(self, other: Self) -> Self {
-        Self(self.0 | other.0)
-    }
-
-    #[inline(always)]
-    pub(crate) const fn contains(self, other: Self) -> bool {
-        self.0 & other.0 == other.0
-    }
-
-    #[inline(always)]
-    const fn intersects(self, other: Self) -> bool {
-        self.0 & other.0 != 0
-    }
-
-    /// Where the site lies in the lattice `Unseen < Int32 < Number < Any`.
-    pub(crate) const fn class(self) -> OperandClass {
-        if self.intersects(Self::BEYOND_NUMBER) {
-            OperandClass::Any
-        } else if self.intersects(Self::WIDER_NUMBER) {
-            OperandClass::Number
-        } else if self.contains(Self::INT32) {
-            OperandClass::Int32
-        } else {
-            OperandClass::Unseen
-        }
-    }
-
-    pub(crate) const fn has_string(self) -> bool {
-        self.contains(Self::STRING)
-    }
-
-    /// Whether an element site met a dense or typed element.
-    pub(crate) const fn element_admitted(self) -> bool {
-        self.intersects(Self::ELEMENTS)
-    }
-
-    /// The kind of one operand: int32 and double by their tags, a string or record by its handle's
-    /// family, the rest out of line.
-    #[inline(always)]
-    fn of(heap: quench_runtime::vm::tier_queries::HeapReads<'_>, value: Value) -> Self {
-        if value.as_int().is_some() {
-            Self::INT32
-        } else if value.is_double() {
-            Self::DOUBLE
-        } else if value.is_record() {
-            // An object or array record, by its handle's family: no cell lookup, and no call
-            // per execution for the `===` of two objects that notes its operands every time.
-            Self::OTHER
-        } else if value.direct_string_index().is_some() {
-            Self::STRING
-        } else {
-            Self::of_cell(heap, value)
-        }
-    }
-
-    /// The kind of a value whose family does not decide it: a legacy cell, a BigInt or other.
-    #[cold]
-    #[inline(never)]
-    fn of_cell(heap: quench_runtime::vm::tier_queries::HeapReads<'_>, value: Value) -> Self {
-        if matches!(
-            heap.get(value),
-            Some(quench_runtime::tier_surface::Cell::BigInt(_))
-        ) {
-            Self::BIGINT
-        } else {
-            Self::OTHER
-        }
-    }
-
-    /// The kinds of an execution's two operands; two int32s that reach here widened.
-    #[inline(always)]
-    fn of_pair(
-        heap: quench_runtime::vm::tier_queries::HeapReads<'_>,
-        left: Value,
-        right: Value,
-    ) -> Self {
-        let kinds = Self::of(heap, left).union(Self::of(heap, right));
-        if kinds == Self::INT32 {
-            kinds.union(Self::WIDENED)
-        } else {
-            kinds
-        }
-    }
-}
 
 /// Whether an instruction's record has a feedback byte: the arithmetic and comparison
 /// instructions whose lane handlers quicken on int32 operands.
@@ -171,6 +57,9 @@ pub(crate) unsafe fn note_operands(cx: *mut LaneContext, ip: Ip, left: Value, ri
     // SAFETY: as the function's own.
     let (heap, cell) = unsafe { (vm(cx).heap_reads(), feedback_cell((*cx).base, ip)) };
     let seen = OperandKinds(cell.get());
+    if seen.settled() {
+        return;
+    }
     let kinds = seen.union(OperandKinds::of_pair(heap, left, right));
     if kinds != seen {
         cell.set(kinds.0);
@@ -220,10 +109,34 @@ pub(crate) unsafe fn note_unless_int32(
     (left, right): (Value, Value),
     result: Value,
 ) {
-    if !int32_words(left, right, result) {
+    // SAFETY: the caller's contract.
+    if !int32_words(left, right, result) && !unsafe { noted_by_words(cx, ip, left, right) } {
         // SAFETY: the caller's contract.
         unsafe { note_completed(cx, ip, left, right, result) }
     }
+}
+
+/// Whether the record's byte already holds the kinds of two operands their words decide
+/// (`OperandKinds::of_word`), other than two int32s, whose pair `of_pair` widens: the `===` of two
+/// objects or a double's relation, repeated, reads one byte rather than noting out of line.
+///
+/// # Safety
+/// As `note_operands`.
+#[inline(always)]
+pub(crate) unsafe fn noted_by_words(
+    cx: *mut LaneContext,
+    ip: Ip,
+    left: Value,
+    right: Value,
+) -> bool {
+    let (Some(left), Some(right)) = (OperandKinds::of_word(left), OperandKinds::of_word(right))
+    else {
+        return false;
+    };
+    let kinds = left.union(right);
+    // SAFETY: as the function's own.
+    kinds != OperandKinds::INT32
+        && OperandKinds(unsafe { feedback_cell((*cx).base, ip) }.get()).contains(kinds)
 }
 
 /// `note_unless_int32`'s note: a relation's Boolean of two int32s stayed int32 and notes nothing.

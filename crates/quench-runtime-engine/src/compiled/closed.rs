@@ -34,7 +34,10 @@ pub use plans::{
     Absence, Absent, ClosedPlans, ElementAt, ElementStore, ElementWrite, FieldAt, SlotAt, StepAt,
     StoreAt,
 };
-pub use sealed::{element, element_read, element_write, field_read, field_write, wide_unit};
+pub use sealed::{
+    element, element_read, element_write, field_read, field_write, record_or, suffix, unit_or_nan,
+    wide_unit,
+};
 pub use step::{Stepped, step};
 
 /// The representation a closed register holds its value in, which its Static fact names: an int32 as

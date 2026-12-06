@@ -279,6 +279,9 @@ pub(crate) struct LaneFrame<const ACC: u8> {
     vectors: Option<WasmVectors>,
     /// The constants, local slots and outer captures the staged row's operands name.
     reads: Reads,
+    /// The lane context and the record whose feedback byte an arithmetic row notes where it leaves int32
+    /// (`NumericFrame::note_beyond_int32`), where the record has one (`notes_number_operands`).
+    pub(crate) feedback: Option<(*mut LaneContext, super::Ip)>,
     /// The window of an environment activation's run, where a window record reads its locals
     /// (`FLAG_WINDOW`): the register at its base, whose locals follow its environment and slots
     /// words (`WINDOW_LOCALS`). `None` in a frame's run.

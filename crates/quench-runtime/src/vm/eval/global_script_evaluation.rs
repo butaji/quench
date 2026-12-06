@@ -184,7 +184,7 @@ impl Vm {
             facts.key.as_mut(),
             cache_source.as_mut(),
         );
-        self.install_eval_program(p, source, residual, facts, cache_source)
+        self.install_eval_program(p, residual, facts, cache_source)
     }
 
     /// The program that a cached eval of `facts`' text, or of the global eval `cache_source`, runs.
@@ -258,12 +258,11 @@ impl Vm {
     fn install_eval_program(
         &mut self,
         p: &ResidualProgram,
-        source: &str,
         residual: ResidualProgram,
         mut facts: eval_source::CallerFacts,
         cache_source: Option<eval_source::EvalSource>,
     ) -> Result<Value, JsError> {
-        let cacheable = eval_source::is_cacheable(&residual, source);
+        let cacheable = eval_source::is_cacheable(&residual);
         let strict_code_key = facts
             .key
             .as_ref()

@@ -72,6 +72,54 @@ pub(crate) const OPERANDS_PROVEN_INT32: u8 = 6;
 pub(crate) const OPERANDS_GUARDED: u8 = 7;
 
 script_handler! {
+    /// `operator_row_full`'s steady entry, the handler a record installs: an int32 form whose
+    /// register needs no accumulator decides its int32 operands once and runs the Number step with
+    /// them proved, so the step holds no conversion or call-out and the handler no stack frame.
+    /// Every other form, operand pair or step outcome runs the full row over the same record, which
+    /// the step has not written.
+    pub(crate) fn operator_row<OP: u16, ACC: u8, OPERATOR: u8, FORM: u8>(cx, r, ip, i, view) {
+        let full: Handler = operator_row_full::<OP, ACC, OPERATOR, FORM>;
+        if const { ACC != ACC_NONE || !(FORM == OPERANDS_REGISTER_INT32 || FORM == OPERANDS_PROVEN || FORM == OPERANDS_PROVEN_INT32 || FORM == OPERANDS_GUARDED) } {
+            sibling!(full, r, ip, view)
+        }
+        // SAFETY: every steady form's left operand is a register (`specialize_plain_operators`), and
+        // the register pairs' right one too.
+        let left = unsafe { Operand(i.b).register_index().unwrap_unchecked() };
+        // SAFETY: the int32 forms' right operand is the int32 constant the record's `mode` holds.
+        if const { FORM == OPERANDS_REGISTER_INT32 || FORM == OPERANDS_PROVEN_INT32 } {
+            unsafe { std::hint::assert_unchecked(Operand(i.c).kind() == Some(quench_runtime::bytecode::OperandKind::Constant)) }
+        }
+        if const { FORM == OPERANDS_GUARDED } {
+            let right = unsafe { Operand(i.c).register_index().unwrap_unchecked() };
+            if r.int(left).is_some() && r.int(right).is_some() {
+                sibling!(operator_row::<OP, ACC, OPERATOR, OPERANDS_PROVEN> as Handler, r, ip, view)
+            }
+            sibling!(full, r, ip, view)
+        }
+        if const { FORM == OPERANDS_REGISTER_INT32 } && r.int(left).is_none() {
+            sibling!(full, r, ip, view)
+        }
+        let number = if const { FORM == OPERANDS_PROVEN } {
+            quench_runtime::staged::numeric::binary_operation(OPERATOR as u32, i.a, Operand(i.b), Operand(i.c))
+        } else {
+            quench_runtime::staged::numeric::int32_binary_operation(OPERATOR as u32, i.a, Operand(i.b), Operand(i.c))
+        };
+        let Some(number) = number else { sibling!(full, r, ip, view) };
+        let mut stage = Concrete::new(std::ptr::null());
+        let mut frame = row_frame::<OP, ACC, FLAG_UNREAD>(cx, r, ip, i, view);
+        frame.binary = None;
+        if const { FORM != OPERANDS_PROVEN } {
+            frame.reads = frame.reads.with_immediate(Value::integer(i.mode as u32 as i32));
+        }
+        frame.operands_int = true;
+        match quench_runtime::staged::step_number(&mut stage, &mut frame, number.into()) {
+            Step::Value(value) => next!(cx, r, following(ip), Carried { acc: Slot::of(Value::from_bits(value)), ..view }),
+            Step::Control(_) | Step::Unresolved => sibling!(full, r, ip, view),
+        }
+    }
+}
+
+script_handler! {
     /// The lane handler of a plain `Binary` of arithmetic operator `OPERATOR` (a `BinaryOperator`'s
     /// value) whose accumulator field is `ACC`: `generated_row`'s row with the operator a parameter of the
     /// instantiation rather than a field the row decodes and dispatches on. `FORM` (`OPERANDS_*`) states
@@ -82,7 +130,8 @@ script_handler! {
     // HAND-WRITTEN [Operation Number; dispatches per opcode or row]
     // Why: dispatches the operator form by hand (registers, constant, int32, proven, guarded) and picks the Number operation
     // Delete by: a staged Number row per operand form should be selected by decode, with operand kinds carried by an edge fact at publish
-    pub(crate) fn operator_row<OP: u16, ACC: u8, OPERATOR: u8, FORM: u8>(cx, r, ip, i, view) {
+    #[inline(never)]
+    pub(crate) fn operator_row_full<OP: u16, ACC: u8, OPERATOR: u8, FORM: u8>(cx, r, ip, i, view) {
         let generic: Handler = generated_row!(OP, ACC, FLAG_UNREAD);
         // SAFETY: `specialize_plain_operators` chose `FORM` from the record's own operand kinds.
         unsafe {
@@ -140,7 +189,7 @@ script_handler! {
         // An int32 or proven form completes int32s only.
         let notes = const { FORM == OPERANDS_REGISTERS || FORM == OPERANDS_REGISTER_CONSTANT || FORM == OPERANDS_ANY };
         let operands = if notes { crate::dispatch_fast::operand_feedback::row_operands(cx, r, i) } else { (Value::integer(0), Value::integer(0)) };
-        match quench_runtime::staged::step_number(&mut stage, &mut frame, Operation::Number(number)) {
+        match quench_runtime::staged::step_number(&mut stage, &mut frame, number.into()) {
             Step::Value(value) => {
                 if notes {
                     // A relation's result is a Boolean, which only its operands' tags decide.

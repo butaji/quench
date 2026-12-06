@@ -15,9 +15,15 @@ mod frames;
 /// Standard input's lines (`residual::stdin_lines`), which the edge row `quench_input_line` returns.
 #[path = "../replay_support/input.rs"]
 mod input;
+#[path = "../../../../quench-runtime/src/line_terminators.rs"]
+mod line_terminators;
+/// Standard input's descriptor, which the support's input reads.
+use libc::STDIN_FILENO as STANDARD_INPUT;
 #[path = "../../../../quench-runtime/src/number_format.rs"]
 #[allow(dead_code)]
 mod number_format;
+#[path = "../../../../quench-runtime/src/number_radix.rs"]
+mod number_radix;
 #[path = "../../../../quench-runtime/src/number_shortest.rs"]
 mod number_shortest;
 #[path = "../replay_support/number_text.rs"]
@@ -61,7 +67,7 @@ pub(super) fn set_arguments(arguments: &[String]) {
 
 /// The address of the edge row `name` (`lower::EDGES`).
 pub(super) fn edge(name: &str) -> Option<usize> {
-    let rows: [(&str, usize); 34] = [
+    let rows: [(&str, usize); 36] = [
         (
             "quench_ignore_sigpipe",
             quench_ignore_sigpipe as *const () as usize,
@@ -135,12 +141,20 @@ pub(super) fn edge(name: &str) -> Option<usize> {
             edges::quench_math_pow as *const () as usize,
         ),
         (
+            "quench_number_remainder",
+            edges::quench_number_remainder as *const () as usize,
+        ),
+        (
             "quench_number_fixed",
             frames::quench_number_fixed as *const () as usize,
         ),
         (
             "quench_number_precision",
             frames::quench_number_precision as *const () as usize,
+        ),
+        (
+            "quench_number_radix",
+            frames::quench_number_radix as *const () as usize,
         ),
         ("quench_sites", frames::quench_sites as *const () as usize),
         ("quench_throw", unwind::quench_throw as *const () as usize),
@@ -218,12 +232,9 @@ fn uncaught(error: usize) -> ! {
     // SAFETY: writing the line to standard error, then ending the process.
     unsafe {
         quench_put(libc::STDERR_FILENO, line.as_ptr(), line.len());
-        libc::_exit(UNCAUGHT_STATUS)
+        libc::_exit(unwind::UNCAUGHT_STATUS)
     }
 }
-
-/// The status of a run an uncaught error ends.
-const UNCAUGHT_STATUS: i32 = 1;
 
 /// The implicit null check of a residual program run in this process (the support object's
 /// `null_fault`): a fault on the first page is a null object's field read, which throws the

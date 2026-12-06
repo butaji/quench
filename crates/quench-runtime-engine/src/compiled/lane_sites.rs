@@ -364,7 +364,8 @@ impl Vm {
             return None;
         };
         let read = member.checked_sub(1)?;
-        if entered.contains(member) || base.register_index()? != code[read].result_register() {
+        if entered.contains(member) || Some(base.register_index()?) != code[read].defined_register()
+        {
             return None;
         }
         let load = code[read];

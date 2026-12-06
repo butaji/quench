@@ -67,9 +67,9 @@ pub fn bounded_number_index(
     (builder.ins().select(present, index, zero), present)
 }
 
-/// A Number `key` that is an integer within `IntRange::EXACT` (`Val::Integer`), against an array of `length` words: the int32
+/// A Number `key` that is an integer or an infinity (`Val::Integer`), against an array of `length` words: the int32
 /// index it reads at (`key` where it lies in `0..length`, else 0, valid where `present`) and whether it lies there. The
-/// conversion is the key's exact value (no NaN, no fraction), so one unsigned compare of the 64-bit value tests the bounds.
+/// conversion is the key's value saturated (no NaN, no fraction), so one unsigned compare of the 64-bit value tests the bounds.
 pub fn integer_index(
     builder: &mut FunctionBuilder<'_>,
     key: ir::Value,
@@ -82,7 +82,8 @@ pub fn integer_index(
     (builder.ins().select(within, index, zero), within)
 }
 
-/// The 64-bit key a Number that is an integer within `IntRange::EXACT` (`Val::Integer`) names: its exact value.
+/// The 64-bit key a Number that is an integer or an infinity (`Val::Integer`) names: its value, saturated past `i64`
+/// (an infinity or a magnitude past 2^63 lies past every array, as the saturated word does).
 pub fn integer_key(builder: &mut FunctionBuilder<'_>, key: ir::Value) -> ir::Value {
     builder.ins().fcvt_to_sint_sat(ir::types::I64, key)
 }

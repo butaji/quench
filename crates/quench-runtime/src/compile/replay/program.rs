@@ -40,7 +40,6 @@ impl ProgramReplay {
             lazy_bodies: Box::default(),
             checked_bodies: Box::default(),
             specialized,
-            template_sites: 0,
             atoms: ProgramAtomIndex {
                 atoms: hashbrown::HashTable::new(),
             },

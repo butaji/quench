@@ -2,7 +2,7 @@
 //! narrowed on each edge of a comparison jump, the interval of an int32 range `+`, `-` or `*` a finite constant,
 //! the int32 range a binary64 interval's ToInt32 lies in (its truncation, with no range test), and a product by a
 //! factor that is exactly 1, which is its other factor.
-use super::kinds::{self, Context, RANK_INT32, RANK_NUMBER, Val};
+use super::kinds::{self, Context, Val, RANK_INT32, RANK_NUMBER};
 use super::ops;
 use quench_runtime::bytecode::{Operand, Register, WideInstruction};
 use quench_runtime::staged::{Domain, NumberOperation};
@@ -21,9 +21,10 @@ fn span(kind: &Val) -> Option<(f64, f64, bool)> {
     match kind {
         Val::Real(low, high, _, nan) => Some((*low, *high, *nan)),
         Val::Number => Some((f64::NEG_INFINITY, f64::INFINITY, true)),
-        _ => kind
-            .integer()
-            .map(|range| (range.min as f64, range.max as f64, false)),
+        _ => kind.integer().map(|range| {
+            let (low, high) = super::integral::bounds(range);
+            (low, high, false)
+        }),
     }
 }
 
@@ -137,7 +138,11 @@ pub(super) fn scaled(
         (NumberArithmetic::Multiply, _) => Some(x * constant),
         _ => None,
     };
-    let (a, b) = (apply(range.min as f64)?, apply(range.max as f64)?);
+    let (min, max) = super::integral::bounds(range);
+    let (a, b) = (apply(min)?, apply(max)?);
+    if a.is_nan() || b.is_nan() {
+        return None;
+    }
     let (low, high) = (a.min(b), a.max(b));
     Some(Val::Real(low, high, low <= 0.0 && high >= 0.0, false))
 }

@@ -33,19 +33,13 @@ fn observed(parameters: &[Value]) -> Vec<Type> {
 
 /// Whether `code` indexes a register an entry's parameter holds a typed array in: a body has no row of a typed
 /// element (its loop regions do), so its first access of one would leave, and every entry after it.
-// HAND-WRITTEN [Operation ElementRead; Operation ElementWrite]
-// Why: checks rows by hand for ElementRead and ElementWrite to see whether a base is a typed entry parameter.
-// Delete by: an element access query on the staged row (staged/element_rows.rs) answers which base is typed, so this scan goes.
 fn indexes_typed_parameter(code: &[WideInstruction], is_typed: impl Fn(Register) -> bool) -> bool {
-    // merge: kept HEAD: decoded_completed sees a result-flagged element access that `Operation::of` declines.
-    code.iter().any(
-        |instruction| match crate::compiled::decoded_completed(instruction) {
-            Some(quench_runtime::staged::Operation::ElementRead { base, .. }) => is_typed(base),
-            Some(quench_runtime::staged::Operation::ElementWrite { base, .. }) => is_typed(base),
-            // A frame local's base (`ElementReadOperand`) is no register an entry parameter holds.
-            _ => false,
-        },
-    )
+    // `decoded_completed` sees a result-flagged element access that `Operation::of` declines.
+    code.iter().any(|instruction| {
+        crate::compiled::decoded_completed(instruction)
+            .and_then(|operation| operation.element_base())
+            .is_some_and(&is_typed)
+    })
 }
 
 /// The PCs a previous body left at: its rows there take the general (tagged) semantics.

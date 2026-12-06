@@ -49,6 +49,9 @@ pub(super) fn specialize_environment_window(
         rest: function.rest,
         self_binding: function.self_binding_slot,
         parameter_registers: function.parameters_promoted_in_place(),
+        arguments: function
+            .arguments_slot
+            .map(|slot| (slot, function.reads_passed_arguments_only())),
     })
 }
 /// The replacement of each record of `decoded` in the environment window of `function`: its handler
@@ -129,7 +132,16 @@ pub(super) fn specialize_register_operands(records: &mut [LaneInstruction]) {
                     )
                 });
         if let Some(row) = row {
-            record.handler = row as *const ();
+            record.handler =
+                lane_frame::int_pair_row::<{ quench_runtime::staged::NUMERIC_ADD_ROW }>(
+                    row as *const (),
+                )
+                .or_else(|| {
+                    lane_frame::int_pair_row::<{ quench_runtime::staged::NUMERIC_MULTIPLY_ROW }>(
+                        row as *const (),
+                    )
+                })
+                .unwrap_or(row) as *const ();
         }
     }
 }

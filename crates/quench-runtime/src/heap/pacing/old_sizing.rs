@@ -179,15 +179,18 @@ pub(super) const MEMORY_FIRST_OLD_SIZING: OldGenerationSizing = OldGenerationSiz
 
 /// Allocation between full collections, as a share of the live set, once most of each young
 /// generation survives (`Regime::FullOnly`) under throughput, in eighths: from a live set and
-/// a half, where a heap starts, to three live sets as full collections take a quarter of the
+/// a half, where a heap starts, to two live sets as full collections take a quarter of the
 /// time (`OldGenerationSizing::headroom`; doxbee-promise max RSS 68 -> 51-60 MB, doxbee-async
 /// 43 -> 36.5, Splay unchanged: its full collections widen it, x86_64 4 vCPU, 2026-11-12).
-/// Three live sets: a heap whose
+/// Wider headroom: a heap whose
 /// survivors fill each young generation, as V8-v7 Splay's tree does, collects only fully, and
 /// each full collection marks the whole live set: at one live set Splay ran 26 full
 /// collections a run (2026-11-01: Score 5140-5204 at 31.8 MB; 3/2: 5960-6124 at 39.3 MB). With
-/// strings of parts (2026-11-11, experiment profile, 8 interleaved runs): 3/2 5613 at 56 MB, 3: 5934 at 82 MB (kept), 4: 6131 at 100 MB (JIT adds 15-25 MB, bar 113).
-const THROUGHPUT_FULL_ONLY_HEADROOM_WIDEST: u32 = 24;
+/// strings of parts (2026-11-11, experiment profile, 8 interleaved runs): 3/2 5613 at 56 MB, 3: 5934 at 82 MB, 4: 6131 at 100 MB (JIT adds 15-25 MB, bar 113).
+/// Two live sets (2026-12-06, x86_64 4 vCPU Firecracker, experiment profile, no-JIT, 5 interleaved
+/// pinned runs): Splay 52.2 -> 42.1 MB max RSS at median Score 6543 -> 6100, against Bun no-JIT's
+/// 54.1 MB at 2331; no other V8-v7 row collects full-only.
+const THROUGHPUT_FULL_ONLY_HEADROOM_WIDEST: u32 = 16;
 const THROUGHPUT_FULL_ONLY_HEADROOM_TIGHTEST: u32 = 12;
 /// Eighths the headroom moves per full collection: half a live set, three steps across the range.
 const THROUGHPUT_FULL_ONLY_HEADROOM_STEP: u32 = 4;

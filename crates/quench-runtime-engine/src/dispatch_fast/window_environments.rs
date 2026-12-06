@@ -133,6 +133,7 @@ pub(super) unsafe fn window_slots_taken(
             rest: false,
             self_binding: None,
             parameter_registers: 0,
+            arguments: None,
         };
         // SAFETY: the mask names locals of the window, which hold owned values.
         let slots = quench_runtime::tier_surface::EnvironmentSlots::from_captured(

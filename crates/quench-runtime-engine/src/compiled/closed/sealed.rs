@@ -39,6 +39,38 @@ pub fn wide_unit(
     staged::code_units::wide_unit(&mut stage(builder), units, index)
 }
 
+/// The binary64 of the wide unit at the int32 `index` of the `count` units at `units`, NaN outside them
+/// (`staged::code_units::unit_or_nan`).
+pub fn unit_or_nan(
+    builder: &mut FunctionBuilder<'_>,
+    units: ir::Value,
+    index: ir::Value,
+    count: i64,
+) -> ir::Value {
+    staged::code_units::unit_or_nan(&mut stage(builder), units, index, count)
+}
+
+/// The bytes of an ASCII string past its first `start` (`staged::code_units::suffix`).
+pub fn suffix(
+    builder: &mut FunctionBuilder<'_>,
+    string: (ir::Value, ir::Value),
+    start: i64,
+) -> (ir::Value, ir::Value) {
+    staged::code_units::suffix(&mut stage(builder), string, start)
+}
+
+/// The address of record `index` of `count` records of `1 << shift` bytes from `records`, `outside` where `index` lies
+/// outside them (`staged::code_units::record_or`).
+pub fn record_or(
+    builder: &mut FunctionBuilder<'_>,
+    records: ir::Value,
+    index: ir::Value,
+    layout: (i64, i64),
+    outside: ir::Value,
+) -> ir::Value {
+    staged::code_units::record_or(&mut stage(builder), records, index, layout, outside)
+}
+
 /// The element at `place` past `address` (`staged::sealed::read_element`).
 pub fn element_read(
     builder: &mut FunctionBuilder<'_>,

@@ -221,3 +221,43 @@ pub(super) fn jump_row_backward<const OP: u16>(handler: *const ()) -> bool {
         false
     }
 }
+
+/// Opcode `OP`'s steady row for a register pair no accumulator stands for (`specialize_register_operands`):
+/// an int32 pair is decided here, once, and the row steps with it proved, so the step holds no call-out,
+/// no operand note and no stack frame. Any other pair runs the `FLAG_REGISTERS` row, which the step here
+/// has not reached.
+pub(crate) fn int_pair_row<const OP: u16>(handler: *const ()) -> Option<Handler> {
+    (handler == generated_row!(OP, ACC_NONE, FLAG_REGISTERS) as Handler as *const ())
+        .then_some(int_pair_steady_row::<OP> as Handler)
+}
+
+script_handler! {
+    /// `int_pair_row`'s handler.
+    pub(crate) fn int_pair_steady_row<OP: u16>(cx, r, ip, i, view) {
+        let general: Handler = generated_row!(OP, ACC_NONE, FLAG_REGISTERS);
+        // SAFETY: the record's operands are registers (`register_operands`), and a record whose result
+        // carries flags holds the general step from its edge on (`derive_lane_view`).
+        unsafe {
+            std::hint::assert_unchecked(register_operands(i));
+            std::hint::assert_unchecked(i.a <= quench_runtime::bytecode::REGISTER_MASK);
+        }
+        if r.int(i.b).is_none() || r.int(i.c).is_none() {
+            sibling!(general, r, ip, view)
+        }
+        let fields = LaneFields::<OP, FLAG_REGISTERS>(i);
+        let Some(operation) = row_decode!(OP, FLAG_REGISTERS, fields) else { sibling!(general, r, ip, view) };
+        let mut stage = Concrete::new(std::ptr::null());
+        let mut frame = row_frame::<OP, ACC_NONE, FLAG_REGISTERS>(cx, r, ip, i, view);
+        frame.binary = None;
+        frame.operands_int = true;
+        match row_step!(LaneFields::<OP, FLAG_REGISTERS>::OPCODE, &mut stage, &mut frame, operation) {
+            Step::Value(value) => {
+                if const { !quench_runtime::staged::row_writes_result(LaneFields::<OP, FLAG_REGISTERS>::OPCODE) } {
+                    r.set(i.a, Value::from_bits(value));
+                }
+                next!(cx, r, following(ip), Carried { acc: Slot::of(Value::from_bits(value)), ..view })
+            }
+            Step::Control(_) | Step::Unresolved => sibling!(general, r, ip, view),
+        }
+    }
+}

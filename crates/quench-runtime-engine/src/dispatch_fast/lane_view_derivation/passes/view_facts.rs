@@ -12,15 +12,17 @@ pub(super) fn reads_through_this(
             .op()
             .traits()
             .has(quench_runtime::bytecode::Traits::THIS_RECEIVER)
-            || match instruction.field_lookup() {
-                Some(quench_runtime::bytecode::FieldLookup::Atom { base, .. }) => {
-                    base == quench_runtime::bytecode::FieldBase::THIS
+            || instruction.op().immediate_role()
+                == quench_runtime::bytecode::ImmediateRole::FieldLookup
+                && match instruction.field_lookup() {
+                    Some(quench_runtime::bytecode::FieldLookup::Atom { base, .. }) => {
+                        base == quench_runtime::bytecode::FieldBase::THIS
+                    }
+                    Some(quench_runtime::bytecode::FieldLookup::Site(index)) => sites
+                        .get(index)
+                        .is_none_or(|site| site.base == quench_runtime::bytecode::FieldBase::THIS),
+                    None => false,
                 }
-                Some(quench_runtime::bytecode::FieldLookup::Site(index)) => sites
-                    .get(index)
-                    .is_none_or(|site| site.base == quench_runtime::bytecode::FieldBase::THIS),
-                None => false,
-            }
             || [instruction.a(), instruction.b(), instruction.c()]
                 .into_iter()
                 .any(|word| {

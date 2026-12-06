@@ -108,7 +108,12 @@ impl LaneStack {
     /// (one-frame-one-call.md F4); what a record would hold past the header goes to the side record
     /// its flags name (`lane_frames::Side`), which keeps the caller's program too.
     #[inline]
-    fn plain_header_below_window(&mut self, activation: Activation, window: *mut Value, flags: u64) {
+    fn plain_header_below_window(
+        &mut self,
+        activation: Activation,
+        window: *mut Value,
+        flags: u64,
+    ) {
         debug_assert!(self.plain_program_holds(activation.caller_program()));
         // The first plain activation over the records names their count to the proved calls above
         // it (`plain_room`), counted from its filled window. Every header's window is the lane

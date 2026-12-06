@@ -26,12 +26,14 @@ pub(super) fn activate_environment_in_lane(
     let cross = target.program() != unsafe { (*cx).program };
     // SAFETY: an environment target's view keeps its window (`ScriptCallTarget::entry`).
     let layout = unsafe { (*target.view).environment_window.unwrap_unchecked() };
-    let (passed, argc) = environment_arguments(cx, vm, ip, target, layout.rest, passed)?;
+    let (kept, argc) = environment_arguments(cx, vm, ip, target, layout.rest, passed)?;
+    let arguments = arguments_local(vm, ip, target, layout, passed)?;
     let needed = environment_room(target, argc);
     if !environment_room_admitted(vm, needed) {
         return Err(script_call_frame_in_lane(ip, needed));
     }
-    let callee_registers = enter_environment_window(vm, target, layout, passed, argc, this);
+    let callee_registers =
+        enter_environment_window(vm, target, layout, (kept, argc), this, arguments);
     let base = push_environment_activation(
         cx,
         vm,
@@ -72,6 +74,38 @@ fn environment_arguments<'a>(
     } else {
         (passed, argc)
     })
+}
+
+/// The `arguments` local's binding (`EnvironmentWindow::arguments`): the unmade marker where the window answers from
+/// its kept values, else the object made from every value passed (cold, and only for a function that has an
+/// `arguments` local). The decline where the object cannot be made leaves the call to the general path.
+#[inline(never)]
+fn arguments_local(
+    vm: &mut Vm,
+    ip: Ip,
+    target: &ScriptCallTarget,
+    layout: EnvironmentWindow,
+    every_passed: &[Value],
+) -> Result<Option<(u16, Value)>, Ip> {
+    let Some((slot, kept)) = layout.arguments else {
+        return Ok(None);
+    };
+    if kept {
+        return Ok(Some((slot, Value::UNMATERIALIZED_ARGUMENTS)));
+    }
+    let Some(code) = vm.programs.residual(target.program()) else {
+        return Err(exit(ip));
+    };
+    let context = CallContext::user_function(target.function, target.callee);
+    // The program store outlives the entry; the record is borrowed only for the object's make.
+    let body = std::ptr::from_ref(code.function(target.function as usize));
+    // SAFETY: as above.
+    let Ok(object) = vm.activation_arguments_object(unsafe { &*body }, context, every_passed)
+    else {
+        return Err(exit(ip));
+    };
+    note_allocation(vm);
+    Ok(Some((slot, object)))
 }
 
 /// Whether a call passing more values than the parameters keeps them past those parameters. A body reading its
@@ -120,9 +154,9 @@ fn enter_environment_window(
     vm: &mut Vm,
     target: &ScriptCallTarget,
     layout: EnvironmentWindow,
-    passed: &[Value],
-    argc: u16,
+    (passed, argc): (&[Value], u16),
     this: Value,
+    arguments: Option<(u16, Value)>,
 ) -> Registers {
     let gathered = rest_array(vm, target, layout.rest, passed);
     let shape = environment_shape(target, layout);
@@ -146,6 +180,12 @@ fn enter_environment_window(
                 capture: target.capture.expose_provenance() as u64,
             },
         );
+        // The `arguments` local: the marker or the object made before the window, written past the `undefined` locals.
+        if let Some((slot, value)) = arguments {
+            registers
+                .add(usize::from(target.registers) + usize::from(WINDOW_LOCALS) + usize::from(slot))
+                .write(value);
+        }
         stack
             .values
             .set_top(registers.add(held + usize::from(argc) + lane_values::CONTEXT));

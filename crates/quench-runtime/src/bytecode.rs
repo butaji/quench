@@ -19,7 +19,7 @@ macro_rules! binary_tags {
     };
 }
 
-mod declared_types;
+pub(crate) mod declared_types;
 mod internal_bindings;
 mod module_records;
 pub(crate) use declared_types::{

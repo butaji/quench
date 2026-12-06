@@ -132,6 +132,20 @@ script_handler! {
 }
 
 script_handler! {
+    /// The miss of a returning constant-right `Binary` of relational operator `OP`
+    /// (`relation_operators`), whose Number row declined the pair (`lst === null` of a list):
+    /// `comparison_decision` decides it with no guest code and the activation completes in the
+    /// lane, as the branching rows decide theirs; a pair it leaves (a relation that converts)
+    /// takes the general step.
+    pub(super) fn returning_relation_miss<OP: u32, LEAF: u8>(cx, r, ip, i, view) {
+        let Some(holds) = vm_steps::comparison_decision(unsafe { vm(cx) }, OP, r.get(i.b), i.constant()) else {
+            sibling!(general_step_in_lane, r, ip, Carried::script_in(cx, view))
+        };
+        lane_return_value!(cx, ip, if holds { Value::TRUE } else { Value::FALSE }, LEAF)
+    }
+}
+
+script_handler! {
     /// `returning_operator_miss` of operands other than two integers: other Numbers, then the
     /// concatenation and BigInt values `returning_binary_value_in_lane` decides; any other takes the
     /// general path. Out of line, so the integer case keeps few values live.

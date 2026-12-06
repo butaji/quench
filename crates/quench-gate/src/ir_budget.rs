@@ -85,7 +85,7 @@ const INTERPRETER_OVER: &str = "crates/quench-tier-corpus/interpreter_over_budge
 const NODE_JIT: &str = "crates/quench-tier-corpus/node_jit.txt";
 /// The shrink-only debt list of ops whose default-mode count is past Node JIT's.
 const DEFAULT_OVER_NODE: &str = "crates/quench-tier-corpus/default_over_node_jit.txt";
-use crate::tiers::DEFAULT;
+use crate::tiers::DEFAULT_MODE;
 /// A handler share under this many instructions per iteration is left out of the split.
 const SHARE_FLOOR: f64 = 0.5;
 /// Handlers the report's ranking lists.
@@ -275,7 +275,7 @@ fn c_floor(
     if let Some(jit) =
         jit.filter(|_| ops.is_empty() && env::var(TIERS_VARIABLE).as_deref() != Ok("off"))
     {
-        for (index, (mode, tier)) in ["--b-jit", DEFAULT].into_iter().zip(jit).enumerate() {
+        for (index, (mode, tier)) in ["--b-jit", DEFAULT_MODE].into_iter().zip(jit).enumerate() {
             let shares: Vec<(String, f64, &[(String, f64)])> = tier
                 .iter()
                 .map(|(name, count, split, _)| (name.clone(), *count, split.as_slice()))

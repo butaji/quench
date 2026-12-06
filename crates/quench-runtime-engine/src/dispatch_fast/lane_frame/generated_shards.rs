@@ -76,83 +76,18 @@ pub(crate) mod trusted_this_rows {
     const TRUSTS_THIS: bool = true;
     include!("../generated_row.rs");
 }
-mod generated_rows_0 {
-    use super::super::*;
-    include!("../generated_row.rs");
+// One codegen unit per shard: each module is the same body over the activation's untrusted `this`.
+macro_rules! untrusted_row_shards {
+    ($($shard:ident)*) => {$(
+        mod $shard {
+            use super::super::*;
+            include!("../generated_row.rs");
+        }
+    )*};
 }
-mod generated_rows_1 {
-    use super::super::*;
-    include!("../generated_row.rs");
-}
-mod generated_rows_2 {
-    use super::super::*;
-    include!("../generated_row.rs");
-}
-mod generated_rows_3 {
-    use super::super::*;
-    include!("../generated_row.rs");
-}
-mod generated_rows_4 {
-    use super::super::*;
-    include!("../generated_row.rs");
-}
-mod generated_rows_5 {
-    use super::super::*;
-    include!("../generated_row.rs");
-}
-mod generated_rows_6 {
-    use super::super::*;
-    include!("../generated_row.rs");
-}
-mod generated_rows_7 {
-    use super::super::*;
-    include!("../generated_row.rs");
-}
-mod generated_rows_8 {
-    use super::super::*;
-    include!("../generated_row.rs");
-}
-mod generated_rows_9 {
-    use super::super::*;
-    include!("../generated_row.rs");
-}
-mod generated_rows_10 {
-    use super::super::*;
-    include!("../generated_row.rs");
-}
-mod generated_rows_11 {
-    use super::super::*;
-    include!("../generated_row.rs");
-}
-mod generated_rows_12 {
-    use super::super::*;
-    include!("../generated_row.rs");
-}
-mod generated_rows_13 {
-    use super::super::*;
-    include!("../generated_row.rs");
-}
-mod generated_rows_14 {
-    use super::super::*;
-    include!("../generated_row.rs");
-}
-mod generated_rows_15 {
-    use super::super::*;
-    include!("../generated_row.rs");
-}
-mod generated_rows_16 {
-    use super::super::*;
-    include!("../generated_row.rs");
-}
-mod generated_rows_17 {
-    use super::super::*;
-    include!("../generated_row.rs");
-}
-mod generated_rows_18 {
-    use super::super::*;
-    include!("../generated_row.rs");
-}
-mod generated_rows_19 {
-    use super::super::*;
-    include!("../generated_row.rs");
-}
+untrusted_row_shards!(
+    generated_rows_0 generated_rows_1 generated_rows_2 generated_rows_3 generated_rows_4
+    generated_rows_5 generated_rows_6 generated_rows_7 generated_rows_8 generated_rows_9
+    generated_rows_10 generated_rows_11 generated_rows_12 generated_rows_13 generated_rows_14
+    generated_rows_15 generated_rows_16 generated_rows_17 generated_rows_18 generated_rows_19
+);

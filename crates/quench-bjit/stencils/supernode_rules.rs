@@ -58,6 +58,7 @@ const DESTINATION_ROLE: u8 = 1 << 0;
 const FIRST_ROLE: u8 = 1 << 1;
 const SECOND_ROLE: u8 = 1 << 2;
 const ALL_ROLES: u8 = DESTINATION_ROLE | FIRST_ROLE | SECOND_ROLE;
+/// The separator of a pattern's labels, and the mark before its links.
 pub(crate) const LABEL_SEPARATOR: &str = " ; ";
 pub(crate) const LINKS_OPEN: &str = " [";
 const LINKS_CLOSE: char = ']';
