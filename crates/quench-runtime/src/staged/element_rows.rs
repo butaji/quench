@@ -98,8 +98,7 @@ fn dense_view<S: Stage, F: ElementFrame<S>>(
 }
 
 /// `base[key]` by the VM's own element step, once the dense arm and the key's int32 left it.
-#[cfg_attr(not(stencil_build), cold, inline(never))]
-#[cfg_attr(stencil_build, inline(always))]
+#[inline(always)]
 fn read_host<S: NumericStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -113,8 +112,7 @@ fn read_host<S: NumericStage, F: NumericFrame<S>>(
 
 /// `base[key]` of a frame that keeps no views: the element of any backing in place, else the
 /// host read.
-#[cfg_attr(not(stencil_build), inline)]
-#[cfg_attr(stencil_build, inline(always))]
+#[inline(always)]
 fn read_any_backing<S: NumericStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -141,8 +139,7 @@ fn read_any_backing<S: NumericStage, F: NumericFrame<S>>(
 /// `base[key]` through the view the access proved: a typed array's element, or the present dense
 /// element, else the host read. The key's int32 is proved first, and leaves at the frame's miss
 /// edge where it does not hold.
-#[cfg_attr(not(stencil_build), inline)]
-#[cfg_attr(stencil_build, inline(always))]
+#[inline(always)]
 fn read_view<S: NumericStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -237,8 +234,7 @@ fn write_typed<S: NumericStage, F: NumericFrame<S>>(
 
 /// The present dense element of `object` replaced in place with `word`, where the array owns its
 /// backing alone and the value needs no barrier log (an immediate type, or the frame's gate).
-#[cfg_attr(not(stencil_build), inline)]
-#[cfg_attr(stencil_build, inline(always))]
+#[inline(always)]
 fn store_present<S: NumericStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -303,8 +299,7 @@ fn write<S: NumericStage, F: NumericFrame<S>>(
 
 /// `ElementRead`: the present element, else the VM's indexed read where the frame takes it
 /// (`CallOut::LoadElement`).
-#[cfg_attr(not(stencil_build), inline)]
-#[cfg_attr(stencil_build, inline(always))]
+#[inline(always)]
 fn read_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -323,8 +318,7 @@ fn read_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
 }
 
 /// `ElementReadOperand`: the VM's indexed read of an operand base.
-#[cfg_attr(not(stencil_build), inline)]
-#[cfg_attr(stencil_build, inline(always))]
+#[inline(always)]
 fn load_operand_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -341,8 +335,7 @@ fn load_operand_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
 
 /// `ElementWrite`: the present element replaced, else the VM's keyed store where the frame takes
 /// it (`CallOut::StoreElement`).
-#[cfg_attr(not(stencil_build), inline)]
-#[cfg_attr(stencil_build, inline(always))]
+#[inline(always)]
 fn write_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -363,9 +356,7 @@ fn write_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
 
 /// The VM's indexed read of `base[key]` into `destination`, which the frame takes where the dense
 /// arm leaves it.
-#[cold]
-#[cfg_attr(not(stencil_build), inline(never))]
-#[cfg_attr(stencil_build, inline(always))]
+#[inline(always)]
 fn load_element<S: NumericStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -382,9 +373,7 @@ fn load_element<S: NumericStage, F: NumericFrame<S>>(
 
 /// The VM's keyed store of `object[index] = value`, which the frame takes where the dense arm
 /// leaves it.
-#[cold]
-#[cfg_attr(not(stencil_build), inline(never))]
-#[cfg_attr(stencil_build, inline(always))]
+#[inline(always)]
 fn store_element<S: NumericStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -405,8 +394,7 @@ fn store_element<S: NumericStage, F: NumericFrame<S>>(
 }
 
 /// The element rows of an operation no element row admits: the frame's catch-all arm.
-#[cfg_attr(not(stencil_build), inline)]
-#[cfg_attr(stencil_build, inline(always))]
+#[inline(always)]
 fn unlisted_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>() -> Step<S::Word, F::Control>
 {
     if const {

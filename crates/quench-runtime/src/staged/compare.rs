@@ -315,8 +315,7 @@ fn vm_decision<S: NumericStage, F: NumericFrame<S>>(
 
 /// The word the VM defines for `call`, where it decides it; `None` leaves the row. Out of line: a
 /// leaving path, which the hit test never reaches.
-#[cfg_attr(not(stencil_build), cold, inline(never))]
-#[cfg_attr(stencil_build, inline(always))]
+#[inline(always)]
 fn vm_word<S: NumericStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
