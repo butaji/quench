@@ -570,8 +570,9 @@ const STAGED_REGEXP_ROWS: &[&str] = &[
 /// resumed activation (`resume!`) or another handler of the same record (`sibling!`).
 const LANE_DISPATCH: &[&str] = &["next!(", "resume!(", "sibling!("];
 
-/// The interpreter's general step (`Vm::step`), which runs the record's staged row on `Concrete`.
-const GENERAL_STEP: &str = "vm.step(";
+/// The interpreter's whole-row steps on `Concrete`: the general step (`Vm::step`) and a generated
+/// row's family step (`row_step!`, which selects `staged::step_flow`, `step_local`, ...).
+const ROW_STEPS: &[&str] = &["vm.step(", "row_step!("];
 
 fn runs_staged_step(body: &str) -> bool {
     let called = |at: usize, name: &str| {
@@ -585,7 +586,7 @@ fn runs_staged_step(body: &str) -> bool {
         name.ends_with("_of") || name == "step_of"
     } && called(at, ident_at(body, at)));
     family
-        || body.contains(GENERAL_STEP)
+        || ROW_STEPS.iter().any(|step| body.contains(step))
         || STAGED_WASM_STEPS
             .iter()
             .chain(STAGED_REGEXP_ROWS)
