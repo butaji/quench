@@ -236,7 +236,7 @@ view_handler! {
                 if records == 0 || hint.receiver == quench_runtime::vm::NO_FIELD_RECEIVER {
                     sibling!(crate::dispatch_fast::local_field_miss, r, ip, Carried::script_in(script, view))
                 }
-                frame.plan = Some(RecordPlan::own_word(hint.receiver, hint.slot, records));
+                frame.plan = Some(RecordPlan::own_word(hint.receiver, hint.slot, None, records));
             } else if const { crate::dispatch_fast::inherited_site(FLAG) } {
                 // A read through the record's inherited hint (`IcOp::Held` over the layout its proof
                 // last answered); at the other site, of any receiver's object part.
@@ -300,7 +300,7 @@ view_handler! {
                 if records == 0 { property_miss!() }
                 if const { crate::dispatch_fast::own_site_this(FLAG) } { frame.this = r.this(); }
                 let hint = i.field_hint();
-                frame.plan = Some(RecordPlan::own_word(hint.receiver, hint.slot, records));
+                frame.plan = Some(RecordPlan::own_word(hint.receiver, hint.slot, None, records));
             } else if const { crate::dispatch_fast::cell_own_site(FLAG) } {
                 // A receiver outside the object records (a function) by its layout id; a direct
                 // object, should the site meet one, through the bound records.
@@ -397,10 +397,9 @@ view_handler! {
             let hint = i.field_hint();
             let form = const { crate::dispatch_fast::own_site_form(FLAG) };
             let fixed = (form != HINTED_FORM).then_some(form & !quench_runtime::staged::TAGGED_SLOTS);
-            // A fixed form is the hint's layout's own (`own_formed_handler` chose the row by it),
-            // stated so the read takes it as a constant, not from the layout table.
-            if let Some(form) = fixed { unsafe { std::hint::assert_unchecked(quench_runtime::staged::ic::layout_form(hint.receiver) == form) } }
-            frame.plan = Some(RecordPlan::own_word(hint.receiver, hint.slot, records));
+            // A fixed form is the hint's layout's own (`own_formed_handler` chose the row by it): the
+            // plan carries it, so the read takes it as a constant, not from the layout table.
+            frame.plan = Some(RecordPlan::own_word(hint.receiver, hint.slot, fixed, records));
             }
         }
         // An arithmetic row completes a double, an int32 overflow and a `% 0` itself, so no miss sees them: it

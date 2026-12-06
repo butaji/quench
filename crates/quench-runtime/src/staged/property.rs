@@ -86,8 +86,13 @@ pub enum FieldPlan<'a> {
     /// An own read of the receiver's record by its layout word and slot: the ops
     /// `[GuardLayout(layout), LoadSlot { slot, storage_len: slot + 1, rep: Tagged, .. }]` held by
     /// value, so a frame whose plan is run-time data (a lane record's hint) keeps it in registers
-    /// rather than in a list it addresses.
-    Own { layout: u32, slot: u16 },
+    /// rather than in a list it addresses. `form` is the storage form the site fixed (the layout's
+    /// own, `ic::layout_form`), which the read takes as a constant; `None` reads it from the layout.
+    Own {
+        layout: u32,
+        slot: u16,
+        form: Option<u32>,
+    },
     /// The VM's entry lookup of `kind` for the receiver (`PropertyFrame::field_entry`), with no
     /// op over its record.
     Entry(EntryKind),
@@ -824,9 +829,9 @@ pub(super) fn read_with<S: Stage, F: PropertyFrame<S>>(
             let records = frame.object_records(stage);
             run_owned(stage, frame, (owner, !readable), ops, (at, records), miss)
         }
-        FieldPlan::Own { layout, slot } => {
+        FieldPlan::Own { layout, slot, form } => {
             let at = frame.receiver_record(stage, owner, object, readable, miss)?;
-            own_slot(stage, frame, (owner, !readable), &at, (layout, slot), miss)
+            own_slot(stage, frame, (owner, !readable), &at, (layout, slot, form), miss)
         }
         FieldPlan::Arms(list) => {
             let at = frame.receiver_record(stage, owner, object, readable, miss)?;
@@ -994,7 +999,7 @@ fn own_slot<S: Stage, F: PropertyFrame<S>>(
     frame: &mut F,
     owned: (Owner, bool),
     at: &Reached<S::Word, S::Cond>,
-    (layout, slot): (u32, u16),
+    (layout, slot, form): (u32, u16, Option<u32>),
     miss: S::Miss,
 ) -> Option<S::Word> {
     // `run_owned`'s arm of the same two ops.
@@ -1003,7 +1008,7 @@ fn own_slot<S: Stage, F: PropertyFrame<S>>(
         frame,
         owned,
         at,
-        layout,
+        (layout, form),
         (
             slot,
             crate::typed_ir::Representation::Tagged,
@@ -1039,7 +1044,7 @@ fn run_owned<S: Stage, F: PropertyFrame<S>>(
             frame,
             (owner, direct),
             &at,
-            *word,
+            (*word, None),
             (*slot, *rep, *storage_len),
             miss,
         );
@@ -1238,9 +1243,9 @@ pub(super) fn get_field<S: Stage, F: PropertyFrame<S>>(
         let records = frame.object_records(stage);
         return run_owned(stage, frame, (owner, true), ops, (at, records), miss);
     }
-    if let FieldPlan::Own { layout, slot } = plan {
+    if let FieldPlan::Own { layout, slot, form } = plan {
         let at = frame.receiver_record(stage, owner, object, false, miss)?;
-        return own_slot(stage, frame, (owner, true), &at, (layout, slot), miss);
+        return own_slot(stage, frame, (owner, true), &at, (layout, slot, form), miss);
     }
     // A prototype-held read, the other plan a row's holes name, inline too: only nested plans recurse.
     if let FieldPlan::Inherited {

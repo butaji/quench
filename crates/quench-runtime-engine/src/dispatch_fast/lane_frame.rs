@@ -778,9 +778,9 @@ pub(crate) struct RecordPlan {
     /// The VM's entry lookup the plan takes where its ops miss, or alone where `len` is zero
     /// (`FieldPlan::Entry`, `FieldPlan::Hinted`); `None` for every other plan.
     entry: Option<quench_runtime::staged::property::EntryKind>,
-    /// An own read of the hint's `(layout, slot)` held by value (`FieldPlan::Own`), in place of
+    /// An own read of the hint's `(layout, slot)`, and the storage form its site fixed, held by value (`FieldPlan::Own`), in place of
     /// `ops`, so the row's plan never lives in a list it addresses; `None` for every other plan.
-    own: Option<(u32, u16)>,
+    own: Option<(u32, u16, Option<u32>)>,
 }
 
 impl RecordPlan {
@@ -822,9 +822,9 @@ impl RecordPlan {
 
 impl RecordPlan {
     /// The own-slot read of the hint `(layout, slot)`: one compare of the record's layout id,
-    /// whose storage form the site fixed where it fixed one (`own_formed_handler`).
+    /// whose storage form `form` is where the site fixed one (`own_formed_handler`).
     #[inline(always)]
-    pub(crate) fn own_word(layout: u32, slot: u16, records: u64) -> Self {
+    pub(crate) fn own_word(layout: u32, slot: u16, form: Option<u32>, records: u64) -> Self {
         let none = quench_runtime::staged::ic::IcOp::GuardLayout(layout);
         Self {
             ops: [none, none],
@@ -837,7 +837,7 @@ impl RecordPlan {
             nested: None,
             host: None,
             entry: None,
-            own: Some((layout, slot)),
+            own: Some((layout, slot, form)),
         }
     }
 
@@ -1213,7 +1213,7 @@ pub(crate) struct LanePlans {
     nested: Option<[(quench_runtime::staged::ic::IcOp<'static>, u16, Form); 2]>,
     host: Option<quench_runtime::staged::property::FieldPlan<'static>>,
     entry: Option<quench_runtime::staged::property::EntryKind>,
-    own: Option<(u32, u16)>,
+    own: Option<(u32, u16, Option<u32>)>,
 }
 
 impl quench_runtime::staged::property::PlanSource for LanePlans {
@@ -1226,8 +1226,8 @@ impl quench_runtime::staged::property::PlanSource for LanePlans {
             return Some(host);
         }
         use quench_runtime::staged::property::FieldPlan;
-        if let Some((layout, slot)) = self.own {
-            return Some(FieldPlan::Own { layout, slot });
+        if let Some((layout, slot, form)) = self.own {
+            return Some(FieldPlan::Own { layout, slot, form });
         }
         match (self.read.as_ref(), self.entry) {
             (Some((ops, len)), Some(entry)) if *len > 0 => Some(FieldPlan::Hinted {
