@@ -145,6 +145,25 @@ fn capture_slot_read(cx: *mut LaneContext, depth: u16, slot: u16, root: bool) ->
     Some(value)
 }
 
+/// The store of `value` to the capture `slot` `depth` scopes past the running function's own, as the
+/// general step stores it (`Vm::store_capture`) where that store is direct: the VM's direct environment
+/// store, which runs no guest code and takes the environment's barrier. `false` where it declines (a
+/// binding in its dead zone, a `with` or foreign scope, a frame whose environment is not made), which
+/// the general step decides.
+#[inline(never)]
+pub(super) fn outer_capture_store(depth: u16, slot: u16, value: Value) -> bool {
+    let cx = context_in_lane();
+    let vm = unsafe { vm(cx) };
+    let env = unsafe { (*cx).registers }.env();
+    if env.is_deleted() {
+        return false;
+    }
+    // SAFETY: the context's program outlives the lane run.
+    let (code, program) = unsafe { (&*(*cx).code, (*cx).program) };
+    vm.environment_capture_env(env, false, depth)
+        .is_some_and(|target| vm.direct_store_environment(code, program, target, slot, value))
+}
+
 /// The capture `slot` `depth` function environments past `env`, by the parent links of their dense
 /// storages (`EnvironmentSlots::link`) in this collection: `depth` hops and an index, as the environment
 /// chain itself is laid out. `None` where a hop has no link of this collection (a root environment, a
