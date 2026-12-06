@@ -443,25 +443,11 @@ fn count_decisions(
             }
         }
     }
-    // Hand-written lane handlers: a `fn lane_` a macro did not generate.
-    // A `#[test]` function is no handler: it checks the lane, whatever its name. A handler that
-    // runs its staged step (`step_*_of`), itself or through a function of its own file that calls
-    // it, is that step's projection, as a stencil row is (rule (a)).
-    let bodies = named_function_bodies(code);
-    let lane_staged = lane_handlers_staged(&bodies);
-    for (at, _) in code.match_indices("fn lane_") {
-        let test = code[..at]
-            .trim_end()
-            .rsplit('\n')
-            .next()
-            .is_some_and(|line| line.trim() == "#[test]");
-        let name = ident_at(code, at + 3);
-        let staged = lane_staged
-            .iter()
-            .any(|(function, staged)| *function == name && *staged);
-        if !code[..at].ends_with(ident_char) && !test && !staged {
-            add("fn:lane_*".to_owned());
-        }
+    // Hand-written lane handlers: a function that continues the threaded dispatch (`LANE_DISPATCH`),
+    // whatever its name. A handler that runs its staged step (`step_*_of`), itself or through a
+    // function of its own file that calls it, is that step's projection, as a stencil row is (rule (a)).
+    for _ in unstaged_lane_handlers(code) {
+        add("fn:lane_*".to_owned());
     }
     // Hand-written b-jit stencil rows: a function of a `stencils/*_rows.rs` file whose body runs
     // no staged step of its opcode: it neither names `staged::` nor calls a family step
@@ -501,6 +487,30 @@ fn lane_handlers_staged<'a>(bodies: &[(&'a str, &'a str)]) -> Vec<(&'a str, bool
             )
         })
         .collect()
+}
+
+/// The functions of `code` that continue the threaded dispatch (`LANE_DISPATCH`) without running a
+/// staged step (`lane_handlers_staged`).
+fn unstaged_lane_handlers(code: &str) -> Vec<&str> {
+    let bodies = named_function_bodies(code);
+    lane_handlers_staged(&bodies)
+        .into_iter()
+        .zip(&bodies)
+        .filter(|((name, staged), (_, body))| {
+            !name.is_empty() && !staged && LANE_DISPATCH.iter().any(|call| body.contains(call))
+        })
+        .map(|((name, _), _)| name)
+        .collect()
+}
+
+#[test]
+fn a_lane_handler_is_known_by_its_dispatch_not_its_name() {
+    let code = "fn wrap() { step_in_place_call_of(a, b) }\n\
+        fn renamed_in_lane() { r.set(a, b); next!(cx, r, ip, view) }\n\
+        fn staged_route() { if wrap().is_none() { sibling!(general, r, ip, view) } next!(cx, r, ip, view) }\n\
+        fn general() { vm.step(code, frame, instruction, &mut next, false); next!(cx, r, ip, view) }\n\
+        fn helper_in_lane() { r.set(a, b) }\n";
+    assert_eq!(unstaged_lane_handlers(code), ["renamed_in_lane"]);
 }
 
 #[test]
@@ -556,6 +566,13 @@ const STAGED_REGEXP_ROWS: &[&str] = &[
 
 /// Whether `body` calls a staged family step (`step_of`, `step_<family>_of`, with or without a
 /// turbofish) or one of `STAGED_WASM_STEPS` or `STAGED_REGEXP_ROWS`, at an identifier boundary.
+/// The calls by which a lane handler continues the threaded dispatch: its successor (`next!`), a
+/// resumed activation (`resume!`) or another handler of the same record (`sibling!`).
+const LANE_DISPATCH: &[&str] = &["next!(", "resume!(", "sibling!("];
+
+/// The interpreter's general step (`Vm::step`), which runs the record's staged row on `Concrete`.
+const GENERAL_STEP: &str = "vm.step(";
+
 fn runs_staged_step(body: &str) -> bool {
     let called = |at: usize, name: &str| {
         let rest = &body[at + name.len()..];
@@ -568,6 +585,7 @@ fn runs_staged_step(body: &str) -> bool {
         name.ends_with("_of") || name == "step_of"
     } && called(at, ident_at(body, at)));
     family
+        || body.contains(GENERAL_STEP)
         || STAGED_WASM_STEPS
             .iter()
             .chain(STAGED_REGEXP_ROWS)
