@@ -10,11 +10,9 @@ use super::*;
 pub(super) fn int_case<S: NumericStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
-    destination: Register,
-    source: Operand,
-    (minimum, maximum): (i32, i32),
-    count: u16,
+    op: IntCaseOperation,
 ) -> Step<S::Word, F::Control> {
+    let IntCaseOperation { destination, source, minimum, maximum, count } = op;
     // An int32 the frame holds is its own integral value: only the label range decides its slot.
     if let Some(value) = frame.held_int(stage, source).map(Int32::word) {
         let slot = int_slot(stage, value, (minimum, maximum), count, None);

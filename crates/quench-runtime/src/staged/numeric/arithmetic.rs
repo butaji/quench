@@ -12,13 +12,9 @@ const NOT_INT32: u64 = 1 << u32::BITS;
 pub(super) fn arithmetic<S: NumericStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
-    destination: Register,
-    left: Operand,
-    right: Operand,
-    operation: NumberArithmetic,
-    domain: Domain,
-    overflow: (Overflow, NegativeZero),
+    op: ArithmeticOperation,
 ) -> Step<S::Word, F::Control> {
+    let ArithmeticOperation { destination, left, right, operation, domain, overflow, zero } = op;
     match domain {
         Domain::Float64 => {
             match number_arithmetic(stage, frame, destination, (left, right), operation) {
@@ -38,7 +34,7 @@ pub(super) fn arithmetic<S: NumericStage, F: NumericFrame<S>>(
                 left,
                 right,
                 operation,
-                overflow,
+                (overflow, zero),
                 miss,
             )
         }

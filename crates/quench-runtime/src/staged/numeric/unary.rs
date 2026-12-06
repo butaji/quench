@@ -13,11 +13,9 @@ const LEAVES: (Overflow, NegativeZero) = (Overflow::Exit, NegativeZero::Exit);
 pub(super) fn unary<S: NumericStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
-    destination: Register,
-    source: Operand,
-    operation: NumberUnary,
-    domain: Domain,
+    op: UnaryOperation,
 ) -> Step<S::Word, F::Control> {
+    let UnaryOperation { destination, source, operation, domain } = op;
     let miss = frame.miss();
     match domain {
         Domain::Float64 => {
@@ -156,9 +154,9 @@ pub(super) fn general_unary<S: NumericStage, F: NumericFrame<S>>(
 pub(super) fn to_numeric<S: NumericStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
-    destination: Register,
-    source: Register,
+    op: ToNumericOperation,
 ) -> Step<S::Word, F::Control> {
+    let ToNumericOperation { destination, source } = op;
     let miss = frame.miss();
     match frame.prove_number(stage, source, miss) {
         Some(()) => Step::Value(frame.move_register(stage, destination, source)),
@@ -171,11 +169,9 @@ pub(super) fn to_numeric<S: NumericStage, F: NumericFrame<S>>(
 pub(super) fn increment<S: NumericStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
-    destination: Register,
-    source: Register,
-    decrement: bool,
-    overflow: Overflow,
+    op: IncDecOperation,
 ) -> Step<S::Word, F::Control> {
+    let IncDecOperation { destination, source, decrement, overflow } = op;
     let miss = frame.miss();
     let operation = if decrement {
         NumberArithmetic::Subtract

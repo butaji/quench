@@ -9,12 +9,9 @@ use super::*;
 pub(super) fn remainder<S: NumericStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
-    destination: Register,
-    left: Operand,
-    right: Operand,
-    domain: Domain,
-    (zero, divisor_nonzero): (NegativeZero, bool),
+    op: RemainderOperation,
 ) -> Step<S::Word, F::Control> {
+    let RemainderOperation { destination, left, right, domain, zero, divisor_nonzero } = op;
     let Some((left, right)) = operands(stage, frame, left, right, domain) else {
         return Step::Unresolved;
     };

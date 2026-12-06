@@ -8,11 +8,9 @@ use super::*;
 pub(super) fn relation<S: NumericStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
-    left: Operand,
-    right: Operand,
-    relation: NumberRelation,
-    domain: Domain,
+    op: RelationOperation,
 ) -> Step<S::Word, F::Control> {
+    let RelationOperation { left, right, relation, domain } = op;
     let Some(holds) = relation_holds(stage, frame, left, right, relation, domain) else {
         return Step::Unresolved;
     };
@@ -24,12 +22,9 @@ pub(super) fn relation<S: NumericStage, F: NumericFrame<S>>(
 pub(super) fn relation_value<S: NumericStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
-    destination: Register,
-    left: Operand,
-    right: Operand,
-    relation: NumberRelation,
-    domain: Domain,
+    op: RelationValueOperation,
 ) -> Step<S::Word, F::Control> {
+    let RelationValueOperation { destination, left, right, relation, domain } = op;
     // An equality of two direct objects or `null`s by their types is their words' identity.
     #[cfg(not(stencil_build))]
     if relation.is_equality() && frame.identity_typed(stage, [left, right]) {
