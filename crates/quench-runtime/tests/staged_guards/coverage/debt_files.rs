@@ -11,6 +11,18 @@ const DEBT_EXEMPT_DIRECTORIES: &[&str] = &["staged", "bytecode", "compile"];
 /// Files of this crate's source the scan leaves out: the module roots of `staged` and `bytecode`.
 const DEBT_EXEMPT_FILES: &[&str] = &["staged.rs", "bytecode.rs"];
 
+/// The files split out of the module root `staged.rs` that hold its tables: the records a lowering
+/// emits, the fused pairs and chains a tier generates records for and their settings, and the rows
+/// a tier names. The root's tables are the staged home's own, so the parts keep the root's place
+/// outside `undecoding_staged_files`, as a split child of a `DEBT_FILES` entry keeps its parent's.
+const STAGED_ROOT_PARTS: &[&str] = &[
+    "staged/emit.rs",
+    "staged/fused_rows.rs",
+    "staged/fused_chains.rs",
+    "staged/fused_settings.rs",
+    "staged/row_consts.rs",
+];
+
 /// Files inside the exempt directories that single out opcodes: the peephole rewriters and the
 /// validator. They are scanned on their own.
 pub(super) const DEBT_FILES: &[&str] = &[
@@ -41,8 +53,9 @@ pub(super) fn debt_exempt(file: &str) -> bool {
 /// Files of `staged/` that name opcodes in code but decode none: no `match` over a record's opcode
 /// (`.op()`) and no opcode or class arm (`Op::X =>`, `Class::X |`). A row decodes its records where it names their opcodes;
 /// a table-only file that names opcodes without decoding them is a tier's opcode knowledge moved
-/// into `staged/`, and counts as debt like any tier file. `wasm_emit/` (the Wasm compiler) and
-/// `emit.rs` (the records a tier's lowering emits) emit opcodes as `compile/` does.
+/// into `staged/`, and counts as debt like any tier file. `wasm_emit/` is the Wasm compiler, which
+/// emits opcodes as `compile/` does. The parts of the module root (`STAGED_ROOT_PARTS`) are the root's
+/// own tables, as the root `staged.rs` is.
 pub(super) fn undecoding_staged_files(root: &Path) -> Vec<String> {
     files_under(root, "staged")
         .into_iter()
@@ -50,7 +63,7 @@ pub(super) fn undecoding_staged_files(root: &Path) -> Vec<String> {
             file.ends_with(".rs")
                 && !is_test_file(file)
                 && !file.starts_with("staged/wasm_emit/")
-                && file != "staged/emit.rs"
+                && !STAGED_ROOT_PARTS.contains(&file.as_str())
         })
         .filter(|file| {
             let source = std::fs::read_to_string(root.join(file)).unwrap();
