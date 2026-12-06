@@ -231,8 +231,10 @@ pub(crate) fn decoder_decode(
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
     let state = decoder_state(context, this)?;
-    let input = decode_input(context, argument(context, args, 0))?;
-    let stream = stream_option(context, argument(context, args, 1))?;
+    let input = argument(context, args, 0);
+    let input = decode_input(context, input)?;
+    let options = argument(context, args, 1);
+    let stream = stream_option(context, options)?;
     let (encoding, fatal, ignore_bom) = decoder_settings(context, state)?;
     let pending = context.get_named_property_rooted(state, PENDING)?;
     let mut bytes = context.view_bytes_rooted(pending).unwrap_or_default();

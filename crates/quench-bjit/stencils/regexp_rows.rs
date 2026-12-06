@@ -12,7 +12,7 @@ use crate::words::{HIGH_SHIFT, S, hole64};
 
 use super::regexp_stage::machine::{self as m, Cursor, Machine, Resumed, Step};
 use super::regexp_stage::matcher::AssertionTest;
-use super::regexp_stage::{Stencil, Way, assertion, backtrack, enter, restart, test};
+use super::regexp_stage::{Stencil, UnitTest, Way, assertion, backtrack, enter, restart, test};
 /// A row's second flag bit in its code operand (the first is `1`).
 const FLAG_TWO: u8 = 2;
 /// The pc a step does not take or continue to: no row's pc equals it, so nothing is patched.
@@ -248,7 +248,11 @@ pub(crate) unsafe fn resume<const A: u8, const B: u8>(s: S) -> Way {
 /// The entry of a resume of kind `A` at `pc`; `None` for the lookahead's mark, which is no
 /// resume the machine runs.
 #[inline(always)]
-fn resumed<const A: u8, const B: u8>(pc: u32, first: usize, second: usize) -> Option<Resumed> {
+fn resumed<const A: u8, const B: u8>(
+    pc: u32,
+    first: usize,
+    second: usize,
+) -> Option<Resumed<usize, UnitTest>> {
     match A {
         RESUME_CHOICE => Some(Resumed::Choice {
             pc,
