@@ -35,8 +35,9 @@ const fn rep_of(place: u8) -> Representation {
     }
 }
 
+/// A stage for the rows' pure word tests, which read no hole.
 #[inline(always)]
-fn stage() -> Concrete {
+pub(crate) fn stage() -> Concrete {
     Concrete::from_hole(0)
 }
 

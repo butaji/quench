@@ -24,7 +24,6 @@ int32_tag quench-bjit/stencils/facade.rs:if self.0 & words::TAG_MASK == words::I
 int32_tag quench-bjit/stencils/facade.rs:} else if self.0 & words::TAG_MASK == words::INT_TAG {
 int32_tag quench-bjit/stencils/words.rs:x >> TAG_SHIFT == INT_TAG >> TAG_SHIFT
 nan_box_tag quench-bjit/stencils/facade.rs:((self.0 >> words::TAG_SHIFT) as u32).wrapping_sub(words::FIRST_TAG_FIELD as u32)
-nan_box_tag quench-bjit/stencils/site_rows.rs:&& (value.wrapping_sub(FIRST_TAG) >> TAG_SHIFT) < hole::<HOLE_FOURTH>() as u32 as u64
 nan_box_tag quench-bjit/stencils/words.rs:pub(crate) fn is_double(x: u64) -> bool {
 nan_box_tag quench-bjit/stencils/words.rs:x.wrapping_sub(FIRST_TAG) >= TAG_SPAN
 nan_box_tag quench-bjit/stencils/words.rs:pub(crate) fn int_word(v: i32) -> u64 {
