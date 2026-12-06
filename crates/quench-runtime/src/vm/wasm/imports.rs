@@ -64,7 +64,7 @@ impl Vm {
             declarations,
             table64,
             ..
-        }) = self.heap.get(value)
+        }) = self.core.heap.get(value)
         else {
             return Err(JsError::wasm_link(
                 "Wasm table import has wrong external kind",
@@ -99,7 +99,7 @@ impl Vm {
                     return Ok(None);
                 };
                 let value = self.wasm_import_value(imports, name.index, "memory")?;
-                let Some(Cell::WasmMemory { bytes, header, .. }) = self.heap.get(value) else {
+                let Some(Cell::WasmMemory { bytes, header, .. }) = self.core.heap.get(value) else {
                     return Err(JsError::wasm_link(
                         "Wasm memory import has wrong external kind",
                     ));
@@ -135,7 +135,7 @@ impl Vm {
                     return Ok(None);
                 };
                 let value = self.wasm_import_value(imports, name.index, "global")?;
-                match self.heap.get(value) {
+                match self.core.heap.get(value) {
                     Some(Cell::WasmGlobal {
                         ty: actual,
                         header,
@@ -197,7 +197,7 @@ impl Vm {
                 let value = self.wasm_import_value(imports, name.index, "tag")?;
                 let Some(Cell::WasmTag {
                     declarations, ty, ..
-                }) = self.heap.get(value)
+                }) = self.core.heap.get(value)
                 else {
                     return Err(incompatible_import());
                 };

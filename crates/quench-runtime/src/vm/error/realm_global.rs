@@ -62,7 +62,7 @@ impl Vm {
     /// the creating realm's global object into the new one.
     fn copy_creator_internal_names(&mut self, global: Value) -> Result<(), JsError> {
         // Compiled code reaches its helper natives through internal global names.
-        let creator = self.realm.globals;
+        let creator = self.core.realm.globals;
         for atom in self.internal_named_keys(creator) {
             if let Some(value) = self.own_property(creator, atom) {
                 let attributes = self.property_attributes(creator, PropertyKey::string(atom));
@@ -101,20 +101,22 @@ impl Vm {
         global: Value,
     ) -> Result<(Value, Value), JsError> {
         let type_error = self.native_with_realm(Native::RealmTypeError, global, global);
-        let type_error_prototype = self.heap.alloc_object(Self::empty_object(Value::NULL));
-        self.realm
+        let type_error_prototype = self.core.heap.alloc_object(Self::empty_object(Value::NULL));
+        self.core
+            .realm
             .intrinsics
             .builtin_prototypes
             .insert((global, Native::TypeError), type_error_prototype);
-        self.realm
+        self.core
+            .realm
             .intrinsics
             .builtin_prototypes
             .insert((global, Native::RealmTypeError), type_error_prototype);
         self.set_named_constant(program, type_error, "prototype", type_error_prototype)?;
         self.set_builtin_value_named(type_error_prototype, "constructor", type_error)?;
-        let type_error_name = self.heap.alloc_string("TypeError".into());
+        let type_error_name = self.core.heap.alloc_string("TypeError".into());
         self.set_builtin_value_named(type_error_prototype, "name", type_error_name)?;
-        let empty_message = self.heap.alloc_string("".into());
+        let empty_message = self.core.heap.alloc_string("".into());
         self.set_builtin_value_named(type_error_prototype, "message", empty_message)?;
         self.set_builtin_function_length(type_error, 1.0)?;
         self.set_builtin_value_named(global, "TypeError", type_error)?;
@@ -134,8 +136,9 @@ impl Vm {
         let function = self.native_with_realm(Native::Function, global, global);
         self.set_named(program, global, "Function", function)?;
         // %Object.prototype% ends every prototype chain of the realm.
-        let object_prototype = self.heap.alloc_object(Self::empty_object(Value::NULL));
-        self.realm
+        let object_prototype = self.core.heap.alloc_object(Self::empty_object(Value::NULL));
+        self.core
+            .realm
             .intrinsics
             .builtin_prototypes
             .insert((global, Native::Object), object_prototype);
@@ -198,13 +201,22 @@ impl Vm {
         let bigint = self.native_with_realm(Native::BigInt, global, global);
         self.install_bigint_for_realm(program, global, object_prototype, bigint)?;
         let data_view = self.native_with_realm(Native::DataView, global, global);
-        let data_view_prototype = self.heap.alloc_object(Self::empty_object(object_prototype));
+        let data_view_prototype = self
+            .core
+            .heap
+            .alloc_object(Self::empty_object(object_prototype));
         self.install_data_view_for_realm(program, global, data_view, data_view_prototype)?;
         let date = self.native_with_realm(Native::Date, global, global);
-        let date_prototype = self.heap.alloc_object(Self::empty_object(object_prototype));
+        let date_prototype = self
+            .core
+            .heap
+            .alloc_object(Self::empty_object(object_prototype));
         self.install_date_for_realm(program, global, date, date_prototype)?;
         let promise = self.native_with_realm(Native::Promise, global, global);
-        let promise_prototype = self.heap.alloc_object(Self::empty_object(object_prototype));
+        let promise_prototype = self
+            .core
+            .heap
+            .alloc_object(Self::empty_object(object_prototype));
         self.install_promise_for_realm(program, promise, promise_prototype, Some(global))
     }
 
@@ -277,13 +289,16 @@ impl Vm {
         set: Value,
         set_prototype: Value,
     ) -> Result<(), JsError> {
-        let array_prototype = self.heap.alloc_array(crate::heap::ArrayObject::new(
+        let array_prototype = self.core.heap.alloc_array(crate::heap::ArrayObject::new(
             Self::empty_object(object_prototype),
             Vec::new(),
         ));
         self.install_array_for_realm(program, global, array_prototype)?;
         let map = self.native_with_realm(Native::Map, global, global);
-        let map_prototype = self.heap.alloc_object(Self::empty_object(object_prototype));
+        let map_prototype = self
+            .core
+            .heap
+            .alloc_object(Self::empty_object(object_prototype));
         self.install_map(program, global, map, map_prototype)?;
         self.set_builtin_value_named(global, "Map", map)?;
         let prototype_atom = self.prototype_atom();
@@ -314,7 +329,10 @@ impl Vm {
         let regexp_escape = self.native_with_realm(Native::RegExpEscape, global, global);
         self.set_builtin_function_name(regexp_escape, "escape")?;
         self.set_builtin_value_named(regexp, "escape", regexp_escape)?;
-        let regexp_prototype = self.heap.alloc_object(Self::empty_object(object_prototype));
+        let regexp_prototype = self
+            .core
+            .heap
+            .alloc_object(Self::empty_object(object_prototype));
         self.install_regexp_intrinsics(global, regexp, regexp_prototype)?;
         self.install_regexp_accessors(program, regexp_prototype, global)?;
         self.install_regexp_legacy_accessors(program, regexp, global)?;
@@ -359,8 +377,12 @@ impl Vm {
         global: Value,
         object_prototype: Value,
     ) -> Result<(Value, Value), JsError> {
-        let realm_error_prototype = self.heap.alloc_object(Self::empty_object(object_prototype));
-        self.realm
+        let realm_error_prototype = self
+            .core
+            .heap
+            .alloc_object(Self::empty_object(object_prototype));
+        self.core
+            .realm
             .intrinsics
             .builtin_prototypes
             .insert((global, Native::Error), realm_error_prototype);
@@ -395,9 +417,9 @@ impl Vm {
         realm_error_prototype: Value,
         realm_error_constructor: Value,
     ) -> Result<(), JsError> {
-        let realm_error_name = self.heap.alloc_string("Error".into());
+        let realm_error_name = self.core.heap.alloc_string("Error".into());
         self.set_builtin_value_named(realm_error_prototype, "name", realm_error_name)?;
-        let realm_empty_message = self.heap.alloc_string("".into());
+        let realm_empty_message = self.core.heap.alloc_string("".into());
         self.set_builtin_value_named(realm_error_prototype, "message", realm_empty_message)?;
         let realm_is_error = self.native_with_realm(Native::ErrorIsError, global, global);
         self.set_builtin_function_name(realm_is_error, "isError")?;
@@ -431,15 +453,16 @@ impl Vm {
             let prototype = self
                 .heap
                 .alloc_object(Self::empty_object(realm_error_prototype));
-            self.realm
+            self.core
+                .realm
                 .intrinsics
                 .builtin_prototypes
                 .insert((global, native), prototype);
             self.set_named_constant(program, constructor, "prototype", prototype)?;
             self.set_builtin_value_named(prototype, "constructor", constructor)?;
-            let name_value = self.heap.alloc_string(name.into());
+            let name_value = self.core.heap.alloc_string(name.into());
             self.set_builtin_value_named(prototype, "name", name_value)?;
-            let empty_message = self.heap.alloc_string("".into());
+            let empty_message = self.core.heap.alloc_string("".into());
             self.set_builtin_value_named(prototype, "message", empty_message)?;
             self.set_builtin_value_named(global, name, constructor)?;
             self.object_data_mut(constructor)

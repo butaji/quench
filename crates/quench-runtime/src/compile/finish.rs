@@ -95,7 +95,7 @@ impl Compiler<'_> {
         // A private name is found by walking the environment chain from the activation that
         // uses it (`Vm::private_home`), and no capture records that walk, so a program that names
         // any private member reads each closure's whole chain.
-        let names_private_members = self.private_names.private_name_references != 0;
+        let names_private_members = self.private_name_references != 0;
         let closure_reads = closure_reads_of(
             &facts,
             functions,
@@ -168,7 +168,8 @@ impl Compiler<'_> {
             method_arguments: AppendVec::with_headroom(method_arguments, room.method_arguments()),
             field_sites: std::mem::take(&mut self.sites.field_sites)
                 .into_headroom(code / FIELD_SITE_WINDOW + room.field_sites() + 1),
-            object_sites: std::mem::take(&mut self.sites.object_sites).into_headroom(room.object_sites()),
+            object_sites: std::mem::take(&mut self.sites.object_sites)
+                .into_headroom(room.object_sites()),
             regexp_literal_sites: std::mem::take(&mut self.sites.regexp_literal_sites)
                 .into_headroom(room.regexp_literal_sites()),
             literal_templates: std::mem::take(&mut self.sites.literal_templates)
@@ -353,12 +354,16 @@ impl Compiler<'_> {
                 specialized: self.mode == SpecializationMode::Enabled,
                 template_sites: self.sites.template_sites,
                 atoms: replay::ProgramAtomIndex::new(self.atoms.interned(), atoms),
-                exits: std::mem::take(&mut self.replays.function_exits).into_vec().into(),
+                exits: std::mem::take(&mut self.replays.function_exits)
+                    .into_vec()
+                    .into(),
                 direct_stubs: self.first_call.direct,
-                chunk_name_sites: replay::ChunkNameSites::new(match &self.sites.name_shared_sites {
-                    NameSharedSites::Load { next, .. } => *next,
-                    _ => crate::bytecode::SHARED_UNCACHED_SITE,
-                }),
+                chunk_name_sites: replay::ChunkNameSites::new(
+                    match &self.sites.name_shared_sites {
+                        NameSharedSites::Load { next, .. } => *next,
+                        _ => crate::bytecode::SHARED_UNCACHED_SITE,
+                    },
+                ),
                 name_shared_sites: self.replay_name_shared_sites(),
                 functions: replays,
                 #[cfg(feature = "verify-replay")]

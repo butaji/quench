@@ -126,11 +126,11 @@ impl Vm {
             StringReceiver::Converted => {}
         }
         self.require_object_coercible(p, receiver)?;
-        if self.heap.is_string(receiver) {
+        if self.core.heap.is_string(receiver) {
             return Ok(receiver);
         }
         let text = self.coerce_js_string(p, receiver)?;
-        Ok(self.heap.alloc_string(text))
+        Ok(self.core.heap.alloc_string(text))
     }
 
     pub(super) fn string_basic_native(
@@ -143,7 +143,7 @@ impl Vm {
         if matches!(native, Native::StringAt | Native::StringCodePointAt) {
             return self.string_position_native(p, native, this, args);
         }
-        let Some(receiver) = self.heap.string(this).cloned() else {
+        let Some(receiver) = self.core.heap.string(this).cloned() else {
             return Err(JsError("string method receiver is not a string".into()));
         };
         match native {
@@ -177,7 +177,7 @@ impl Vm {
             .to_number(p, args.first().copied().unwrap_or(Value::UNDEFINED))?
             .trunc() as i64;
         // Strings are immutable: the receiver's units are read in place.
-        let Some(receiver) = self.heap.string(this) else {
+        let Some(receiver) = self.core.heap.string(this) else {
             return Err(JsError("string method receiver is not a string".into()));
         };
         let units = receiver.units();
@@ -218,7 +218,7 @@ impl Vm {
         {
             return Ok(match mapped {
                 std::borrow::Cow::Borrowed(_) => this,
-                std::borrow::Cow::Owned(text) => self.heap.alloc_string(text),
+                std::borrow::Cow::Owned(text) => self.core.heap.alloc_string(text),
             });
         }
         let text = if matches!(
@@ -229,7 +229,7 @@ impl Vm {
         } else {
             map_case(receiver.units(), str::to_lowercase)
         };
-        Ok(self.heap.alloc_string(text))
+        Ok(self.core.heap.alloc_string(text))
     }
 
     /// The locale-tailored case mapping of `receiver` for the first requested locale: Intl's
@@ -303,7 +303,7 @@ impl Vm {
             "NFKD" => receiver.host_string().nfkd().collect(),
             _ => return Err(self.range_error(p, "invalid normalization form".into())),
         };
-        Ok(self.heap.alloc_string(text))
+        Ok(self.core.heap.alloc_string(text))
     }
 
     pub(super) fn string_iterator_native(
@@ -312,15 +312,15 @@ impl Vm {
         this: Value,
     ) -> Result<Value, JsError> {
         self.require_object_coercible(p, this)?;
-        let source = match self.heap.get(this) {
-            _ if self.heap.is_string(this) => this,
+        let source = match self.core.heap.get(this) {
+            _ if self.core.heap.is_string(this) => this,
             _ => {
                 let text = self.to_string(p, this)?;
-                self.heap.alloc_string(text.into())
+                self.core.heap.alloc_string(text.into())
             }
         };
-        Ok(self.heap.alloc_iterator(IteratorRecord {
-            object: Self::empty_object(self.string_iterator_proto),
+        Ok(self.core.heap.alloc_iterator(IteratorRecord {
+            object: Self::empty_object(self.iteration_prototypes.string_iterator_proto),
             source,
             kind: IteratorKind::String,
             index: 0,
@@ -392,7 +392,11 @@ impl Vm {
     /// or the index is no Number. Interpreter fast paths and the native both call this.
     #[inline(always)]
     pub fn string_char_code_at_core(&mut self, receiver: Value, index: Value) -> Option<Value> {
-        let records = self.heap.string_record_base().unwrap_or(std::ptr::null());
+        let records = self
+            .core
+            .heap
+            .string_record_base()
+            .unwrap_or(std::ptr::null());
         if let Some(code) = concrete_char_code_at(
             ConcreteString::Record {
                 records,
@@ -411,7 +415,7 @@ impl Vm {
             return Some(code);
         }
         let position = string_unit_index(index)?;
-        let text = self.heap.string(receiver)?;
+        let text = self.core.heap.string(receiver)?;
         let unit = usize::try_from(position)
             .ok()
             .and_then(|position| text.units().get(position));
@@ -426,7 +430,11 @@ impl Vm {
     /// string or the index is no Number. Interpreter fast paths and the native both call this.
     #[inline(always)]
     pub fn string_char_at_core(&mut self, receiver: Value, index: Value) -> Option<Value> {
-        let records = self.heap.string_record_base().unwrap_or(std::ptr::null());
+        let records = self
+            .core
+            .heap
+            .string_record_base()
+            .unwrap_or(std::ptr::null());
         let table = self
             .heap
             .ascii_unit_strings_base()
@@ -460,16 +468,16 @@ impl Vm {
     fn char_at_general(&mut self, receiver: Value, index: Value) -> Option<Value> {
         let position = string_unit_index(index)?;
         let unit = {
-            let text = self.heap.string(receiver)?;
+            let text = self.core.heap.string(receiver)?;
             usize::try_from(position)
                 .ok()
                 .and_then(|position| text.units().get(position))
         };
         Some(match unit {
-            None => self.heap.alloc_string(JsString::from_units(&[])),
+            None => self.core.heap.alloc_string(JsString::from_units(&[])),
             Some(unit) => match self.ascii_unit_string(unit) {
                 Some(value) => value,
-                None => self.heap.alloc_string(JsString::from_units(&[unit])),
+                None => self.core.heap.alloc_string(JsString::from_units(&[unit])),
             },
         })
     }

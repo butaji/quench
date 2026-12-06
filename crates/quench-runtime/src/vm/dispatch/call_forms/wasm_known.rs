@@ -13,7 +13,7 @@ impl Vm {
         i: WideInstruction,
         pc: usize,
     ) -> Result<StepResult, JsError> {
-        self.profile.call_source(CallSource::Known);
+        self.core.profile.call_source(CallSource::Known);
         // The native entry the lane makes first, by the same rule (`wasm_activation::enter_native`).
         let mut call = GeneralWasmCall {
             vm: self,
@@ -30,8 +30,8 @@ impl Vm {
         {
             return resumed;
         }
-        self.frames[f].pc = pc;
-        self.frames[f].pc_is_resume = true;
+        self.call_stack.frames[f].pc = pc;
+        self.call_stack.frames[f].pc_is_resume = true;
         let call_guard =
             self.push_wasm_frame(p, f, u32::from(i.known_function_index()), i.call_window())?;
         Ok(StepResult::PushFrame {
@@ -58,7 +58,7 @@ impl crate::staged::wasm_activation::WasmNativeEntry for GeneralWasmCall<'_> {
 
     #[inline(always)]
     fn native_mode(&mut self) -> bool {
-        self.vm.execution_mode.compiles()
+        self.vm.lanes.execution_mode.compiles()
     }
 
     /// The tiers' answer to this entry (`Vm::offer_compiled`, which runs `offer_entry` over the

@@ -396,7 +396,7 @@ impl Vm {
     /// The getter a read of `key` on `object` calls, where a proof records it: the accessor
     /// fact decoder (`Vm::fact_accessor`) answers it for the receiver's layout.
     pub(super) fn proved_getter(&self, object: Value, key: PropertyKey) -> Option<Value> {
-        let data = self.heap.ordinary_object(object)?;
+        let data = self.core.heap.ordinary_object(object)?;
         self.fact_accessor(data, key, false).flatten()
     }
 
@@ -412,7 +412,7 @@ impl Vm {
     ) -> Option<&'a crate::heap::Object> {
         let mut link = data;
         for _ in 0..hops {
-            link = self.heap.object(link.proto())?;
+            link = self.core.heap.object(link.proto())?;
         }
         Some(link)
     }

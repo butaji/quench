@@ -9,7 +9,7 @@ impl Vm {
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        let Some(Cell::ShadowRealm { realm_global, .. }) = self.heap.get(this) else {
+        let Some(Cell::ShadowRealm { realm_global, .. }) = self.core.heap.get(this) else {
             return Err(self.type_error(
                 p,
                 "ShadowRealm.prototype.importValue called on incompatible receiver".into(),
@@ -24,13 +24,13 @@ impl Vm {
                 "ShadowRealm.prototype.importValue export name must be a string".into(),
             ));
         };
-        if !self.heap.is_string(export_name) {
+        if !self.core.heap.is_string(export_name) {
             return Err(self.type_error(
                 p,
                 "ShadowRealm.prototype.importValue export name must be a string".into(),
             ));
         }
-        let caller_global = self.realm.globals;
+        let caller_global = self.core.realm.globals;
         self.start_shadow_realm_import(
             p,
             realm_global,
@@ -48,12 +48,12 @@ impl Vm {
         specifier: JsString,
         export_name: Value,
     ) -> Result<Value, JsError> {
-        let specifier = self.heap.alloc_string(specifier);
+        let specifier = self.core.heap.alloc_string(specifier);
         let prior_global = self.switch_realm_global(realm_global);
         let import = self.call_native(p, Native::DynamicImport, Value::UNDEFINED, &[specifier]);
         self.switch_realm_global(prior_global);
         let import = import?;
-        let import_root = self.heap.root(import);
+        let import_root = self.core.heap.root(import);
         let result = (|| {
             let on_fulfilled =
                 self.shadow_realm_import_handler(export_name, caller_global, false)?;
@@ -62,7 +62,7 @@ impl Vm {
             let then = self.get_property(p, import, then_atom)?;
             self.call_value(p, then, import, &[on_fulfilled, on_rejected])
         })();
-        self.heap.release_root(import_root);
+        self.core.heap.release_root(import_root);
         result
     }
 
@@ -100,7 +100,7 @@ impl Vm {
             .unwrap_or(Value::UNDEFINED);
         let caller = self
             .own_property(env, caller_atom)
-            .unwrap_or(self.realm.globals);
+            .unwrap_or(self.core.realm.globals);
         if self
             .own_property(env, rejected_atom)
             .is_some_and(|value| self.truthy(value))
@@ -123,7 +123,7 @@ impl Vm {
         if descriptor.is_undefined() {
             return self.with_realm_type_error(p, caller, "ShadowRealm export not found");
         }
-        let Some(export_name) = self.heap.string(export_name).cloned() else {
+        let Some(export_name) = self.core.heap.string(export_name).cloned() else {
             return self.with_realm_type_error(p, caller, "ShadowRealm export not found");
         };
         let export_atom = self.intern_js_atom(&export_name);

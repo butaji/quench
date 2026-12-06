@@ -58,7 +58,7 @@ impl Vm {
         let live = masks
             .filter(|masks| !masks.is_windowed())
             .and_then(|masks| masks.get(pc));
-        (live, self.heap.collection_epoch())
+        (live, self.core.heap.collection_epoch())
     }
 
     pub(super) fn call_user_maybe_async(
@@ -142,9 +142,9 @@ impl Vm {
         let continuation =
             Continuation::suspend(frame, Completion::Await(Value::UNDEFINED), None, promise);
         let kind = AwaitKind::function(continuation);
-        let state = self
-            .heap
-            .alloc_await_state(AwaitState::arm(kind, self.realm.globals, promise));
+        let state =
+            self.heap
+                .alloc_await_state(AwaitState::arm(kind, self.core.realm.globals, promise));
         // A due collection runs first, where none of the body is on the stack (`resume_await`).
         self.with_call_roots([state], |vm| {
             vm.maybe_collect(p);
@@ -196,7 +196,7 @@ impl Vm {
     ) -> Result<(), JsError> {
         let reason = error
             .thrown_value()
-            .unwrap_or_else(|| self.heap.alloc(Cell::Error(error.into_message())));
+            .unwrap_or_else(|| self.core.heap.alloc(Cell::Error(error.into_message())));
         self.promise_settle(p, promise, PromiseState::Rejected, reason)
     }
 
@@ -208,7 +208,7 @@ impl Vm {
             let promise = self
                 .promise_object()
                 .expect("a promise without lifecycle hooks runs no guest code");
-            self.heap.root(promise)
+            self.core.heap.root(promise)
         })
     }
 
@@ -236,7 +236,7 @@ impl Vm {
             .heap
             .root_value(root)
             .expect("a settling call roots its promise");
-        self.heap.release_root(root);
+        self.core.heap.release_root(root);
         promise
     }
 
@@ -261,7 +261,7 @@ impl Vm {
             Ok(promise) => promise,
             Err(error) => return Some(Err(error)),
         };
-        let root = self.heap.root(promise);
+        let root = self.core.heap.root(promise);
         let destination = i.result_register();
         let this = self.read(f, i.register_c());
         // The window is read after the promise, whose observers may run guest code.
@@ -355,7 +355,7 @@ impl Vm {
         generator: Option<Value>,
         source: Value,
     ) -> Result<(), JsError> {
-        if !self.host.observes_promise_lifecycle() {
+        if !self.core.host.observes_promise_lifecycle() {
             return self.attach_promise_reaction(p, source, state, state, Value::UNDEFINED);
         }
         self.with_call_roots([state, source], |vm| {
@@ -368,10 +368,10 @@ impl Vm {
     /// one, else a fresh one. The spare is spent and no reaction, job or continuation names
     /// it (`keep_spare_await_state`), so arming it is indistinguishable from allocating.
     fn armed_await_state(&mut self, kind: AwaitKind, promise: Value) -> Value {
-        let realm = self.realm.globals;
-        let spare = std::mem::replace(&mut self.spare_await_state, Value::UNDEFINED);
+        let realm = self.core.realm.globals;
+        let spare = std::mem::replace(&mut self.shape_proofs.spare_await_state, Value::UNDEFINED);
         if !spare.is_undefined()
-            && let Some(state) = self.heap.await_state_mut(spare)
+            && let Some(state) = self.core.heap.await_state_mut(spare)
         {
             debug_assert!(
                 matches!(state, AwaitState::Spent),
@@ -380,7 +380,8 @@ impl Vm {
             *state = AwaitState::arm(kind, realm, promise);
             return spare;
         }
-        self.heap
+        self.core
+            .heap
             .alloc_await_state(AwaitState::arm(kind, realm, promise))
     }
 
@@ -395,21 +396,21 @@ impl Vm {
     /// hold it until the job ends, only keep it alive. A host that observes promise lifecycles
     /// keeps its fresh states, which its resources may be tied to.
     pub(super) fn keep_spare_await_state(&mut self, state: Value) {
-        if self.spare_await_state.is_undefined()
-            && !self.host.observes_promise_lifecycle()
+        if self.shape_proofs.spare_await_state.is_undefined()
+            && !self.core.host.observes_promise_lifecycle()
             && self
                 .heap
                 .await_state(state)
                 .is_some_and(|state| matches!(state, AwaitState::Spent))
         {
-            self.spare_await_state = state;
+            self.shape_proofs.spare_await_state = state;
         }
     }
 
     /// Lets the spare await state go (`spare_await_state`), so the collection before a
     /// snapshot frees it: a snapshot holds no await state.
     pub(crate) fn forget_spare_await_state(&mut self) {
-        self.spare_await_state = Value::UNDEFINED;
+        self.shape_proofs.spare_await_state = Value::UNDEFINED;
     }
 
     /// `enqueue_async_resume` of an activation that awaits again from the reaction of its last
@@ -427,7 +428,7 @@ impl Vm {
         let Some(spent) = resume.state else {
             return self.enqueue_async_resume(p, kind, resume.promise, source);
         };
-        let realm = self.realm.globals;
+        let realm = self.core.realm.globals;
         let state = self
             .heap
             .await_state_mut(spent)
@@ -448,7 +449,7 @@ impl Vm {
         generator: Option<Value>,
         source: Value,
     ) -> Result<(), JsError> {
-        let observes = self.host.observes_promise_lifecycle();
+        let observes = self.core.host.observes_promise_lifecycle();
         let source = if observes && !self.is_promise(source) && !self.is_object_like(source) {
             self.with_call_roots(
                 [source, promise, generator.unwrap_or(Value::UNDEFINED)],

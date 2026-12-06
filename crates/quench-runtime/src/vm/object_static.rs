@@ -77,7 +77,7 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         let object = args.first().copied().unwrap_or(Value::UNDEFINED);
-        if self.declined_fast.take() != Some(native)
+        if self.job_queue.declined_fast.take() != Some(native)
             && self.is_object_like(object)
             && let Some(listed) = self.plain_enumerable_own_properties(object, kind)
         {
@@ -95,7 +95,7 @@ impl Vm {
         let value = args.first().copied().unwrap_or(Value::UNDEFINED);
         if value.is_null() || value.is_undefined() {
             Ok(self.object())
-        } else if matches!(self.heap.get(value), Some(Cell::BigInt(_))) {
+        } else if matches!(self.core.heap.get(value), Some(Cell::BigInt(_))) {
             self.box_bigint_object(p, value)
         } else {
             self.box_object(value)
@@ -184,10 +184,10 @@ impl Vm {
             return Err(self.type_error(p, "Object.hasOwn target is nullish".into()));
         }
         let target = self.box_object(target)?;
-        let target_root = self.heap.root(target);
+        let target_root = self.core.heap.root(target);
         let key = self.to_property_key(p, args.get(1).copied().unwrap_or(Value::UNDEFINED));
-        let target = self.heap.root_value(target_root).unwrap();
-        self.heap.release_root(target_root);
+        let target = self.core.heap.root_value(target_root).unwrap();
+        self.core.heap.release_root(target_root);
         let found = self.own_property_enumerable(p, target, key?)?.is_some();
         Ok(if found { Value::TRUE } else { Value::FALSE })
     }

@@ -101,7 +101,7 @@ impl Vm {
         }
         let view = self.plain_typed_view(receiver)?;
         if matches!(
-            self.heap.get(view.buffer),
+            self.core.heap.get(view.buffer),
             Some(Cell::ArrayBuffer {
                 immutable: true,
                 ..
@@ -123,7 +123,7 @@ impl Vm {
         let view = self.plain_typed_view(receiver)?;
         let search = args.first()?.as_number()?;
         let from = relative_bound(args.get(1), 0, view.length)?;
-        let Some(Cell::ArrayBuffer { bytes, .. }) = self.heap.get(view.buffer) else {
+        let Some(Cell::ArrayBuffer { bytes, .. }) = self.core.heap.get(view.buffer) else {
             return None;
         };
         let elements = bytes.owned()?.get(view.span())?;
@@ -147,7 +147,7 @@ impl Vm {
             object,
             buffer,
             length,
-        }) = self.heap.get(receiver)
+        }) = self.core.heap.get(receiver)
         else {
             return None;
         };
@@ -160,7 +160,7 @@ impl Vm {
             detached: false,
             resizable: false,
             ..
-        }) = self.heap.get(*buffer)
+        }) = self.core.heap.get(*buffer)
         else {
             return None;
         };

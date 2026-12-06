@@ -19,7 +19,7 @@ impl Vm {
         prototype: Value,
         method_realm: Option<Value>,
     ) -> Result<(), JsError> {
-        let global = method_realm.unwrap_or(self.realm.globals);
+        let global = method_realm.unwrap_or(self.core.realm.globals);
         self.register_promise_intrinsics(global, promise, prototype);
         self.link_promise_constructor(promise, prototype)?;
         self.install_rows_in_realm(
@@ -42,11 +42,13 @@ impl Vm {
     }
 
     fn register_promise_intrinsics(&mut self, global: Value, promise: Value, prototype: Value) {
-        self.realm
+        self.core
+            .realm
             .intrinsics
             .promise_constructors
             .insert(global, promise);
-        self.realm
+        self.core
+            .realm
             .intrinsics
             .builtin_prototypes
             .insert((global, Native::Promise), prototype);
@@ -86,13 +88,13 @@ impl Vm {
     ) -> Result<Value, JsError> {
         // The active realm's `%Promise.prototype%`, null before its `Promise` is installed, as
         // the intrinsics table's absent entry read (`Vm::note_realm_promise`).
-        let prototype = self.promise_proto;
-        let host_context = if self.host.observes_promise_lifecycle() {
-            self.host.create_promise_context(parent)
+        let prototype = self.prototypes.promise_proto;
+        let host_context = if self.core.host.observes_promise_lifecycle() {
+            self.core.host.create_promise_context(parent)
         } else {
             None
         };
-        let promise = self.heap.alloc_promise(crate::heap::PromiseCell {
+        let promise = self.core.heap.alloc_promise(crate::heap::PromiseCell {
             object: Self::empty_object(prototype),
             record: PromiseRecord::pending(host_context.into()),
         });
@@ -125,7 +127,7 @@ impl Vm {
 
     #[quench_macros::test_visible]
     pub(in crate::vm) fn promise_resolving_functions(&mut self, promise: Value) -> (Value, Value) {
-        let state = self.heap.alloc(Cell::PromiseResolvingState {
+        let state = self.core.heap.alloc(Cell::PromiseResolvingState {
             promise,
             already_resolved: false,
         });
@@ -143,7 +145,7 @@ impl Vm {
         let Some(Cell::PromiseResolvingState {
             promise,
             already_resolved,
-        }) = self.heap.get_mut(state)
+        }) = self.core.heap.get_mut(state)
         else {
             return Err(self.type_error(p, "invalid Promise resolver state".into()));
         };

@@ -233,15 +233,15 @@ fn shared_osr_reloads_changing_field_receivers_and_exits_before_effects() {
 /// Allocates dead shapes and collects them, asserting that collection compacts the table.
 #[cfg(not(quench_profiled))]
 fn compact_dead_shapes(vm: &mut Vm, program: &quench_runtime::ResidualProgram) {
-    let shape_count_before_churn = vm.shapes.len();
+    let shape_count_before_churn = vm.shape_state.shapes.len();
     for index in 0..shape_count_before_churn * 2 {
         let atom = vm.intern_atom(&format!("dead-osr-field-{index}"));
         vm.transition_shape(0, atom);
     }
-    let shape_count_before_collection = vm.shapes.len();
+    let shape_count_before_collection = vm.shape_state.shapes.len();
     vm.collect_now(program);
     assert!(
-        vm.shapes.len() < shape_count_before_collection,
+        vm.shape_state.shapes.len() < shape_count_before_collection,
         "collection did not compact the test shapes"
     );
 }
@@ -251,11 +251,11 @@ fn compact_dead_shapes(vm: &mut Vm, program: &quench_runtime::ResidualProgram) {
 fn assert_sum_list_over_head(vm: &mut Vm, program: &quench_runtime::ResidualProgram) {
     let sum_list_atom = vm.intern_atom("sumList");
     let sum_list = vm
-        .own_property(vm.realm.globals, sum_list_atom)
+        .own_property(vm.core.realm.globals, sum_list_atom)
         .expect("global sumList function");
     let head_atom = vm.intern_atom("osrFieldHead");
     let head = vm
-        .own_property(vm.realm.globals, head_atom)
+        .own_property(vm.core.realm.globals, head_atom)
         .expect("rooted linked-list head");
     assert_eq!(
         vm.call_value(program, sum_list, Value::UNDEFINED, &[head])
@@ -282,7 +282,7 @@ fn assert_changing_receiver_loop_reloaded(vm: &Vm, function_id: usize, native_ru
         "changing receiver loop never entered native code: {diagnostics:?}"
     );
     assert_eq!(
-        vm.programs.js_jit_field_cache_probes(
+        vm.program_state.programs.js_jit_field_cache_probes(
             quench_runtime::vm::program_store::ProgramId::MAIN,
             function_id as u32
         ),
@@ -402,7 +402,7 @@ fn run_with_compiled_diagnostics(
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
     vm.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
-    vm.programs.enable_js_jit_diagnostics();
+    vm.program_state.programs.enable_js_jit_diagnostics();
     vm.execute(program).unwrap();
     assert_eq!(
         output.borrow().as_slice(),

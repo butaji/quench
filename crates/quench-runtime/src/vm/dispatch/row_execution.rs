@@ -75,8 +75,8 @@ impl Vm {
                 // The target is the next instruction to run, so a collection scans the roots
                 // live before it: a resume PC would name the instruction before the target,
                 // an unrelated one whose liveness can drop registers the target reads.
-                self.frames[f].pc = *pc;
-                self.frames[f].pc_is_resume = false;
+                self.call_stack.frames[f].pc = *pc;
+                self.call_stack.frames[f].pc_is_resume = false;
                 self.maybe_collect(p);
             }
         }
@@ -111,7 +111,7 @@ impl Vm {
             crate::staged::Operation::LoadLocalChecked { .. }
             | crate::staged::Operation::StoreLocalChecked { .. }
             | crate::staged::Operation::InitializeLocal { .. } => {
-                let function = self.frames[f].function;
+                let function = self.call_stack.frames[f].function;
                 p.function(function as usize)
                     .has_plain_locals(function == super::super::ROOT_FUNCTION_ID)
             }
@@ -132,7 +132,7 @@ impl Vm {
         allow_inline_calls: bool,
         context: crate::staged::DecodeContext<'_>,
     ) -> RowRun {
-        if self.pending_row.take().is_some() {
+        if self.call_stack.pending_row.take().is_some() {
             return RowRun::Declined;
         }
         // A record that writes `this` other than a read is the miss path's; a read's store into `this` is `run_row_completed`'s.
@@ -217,12 +217,12 @@ impl Vm {
         }
         if let Some(local) = i.numeric_local_target() {
             let value = self.read(f, i.result_register());
-            self.frames[f].locals[local as usize] = value;
+            self.call_stack.frames[f].locals[local as usize] = value;
             if let Some(kept) = kept {
                 self.write(f, local, kept);
             }
-            self.profile.virtual_opcode(
-                self.frames[f].program.raw(),
+            self.core.profile.virtual_opcode(
+                self.call_stack.frames[f].program.raw(),
                 crate::staged::STORE_LOCAL_PLAIN_ROW as usize,
             );
         }
@@ -233,7 +233,7 @@ impl Vm {
     fn frame_call_site(&self, f: usize, pc: usize) -> super::super::call_out::CallSite {
         super::super::call_out::CallSite {
             owner: VarOwner::Frame(f),
-            function: self.frames[f].function,
+            function: self.call_stack.frames[f].function,
             resume: pc,
         }
     }

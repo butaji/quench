@@ -91,13 +91,17 @@ fn enqueue_dynamic_import_job(vm: &mut Vm, index: usize) -> Value {
     let promise = vm.promise_object().unwrap();
     let name = format!("dynamic-job-{index}.js");
     let source = "$262.gc(); export const value = 57;".to_owned();
-    vm.realm.promise.dynamic_import_jobs.push(DynamicImportJob {
-        cache_key: format!("{name}:javascript"),
-        module: quench_runtime::ModuleSource::text(name, source),
-        promise,
-        realm: vm.realm.globals,
-        module_type: None,
-    });
+    vm.core
+        .realm
+        .promise
+        .dynamic_import_jobs
+        .push(DynamicImportJob {
+            cache_key: format!("{name}:javascript"),
+            module: quench_runtime::ModuleSource::text(name, source),
+            promise,
+            realm: vm.core.realm.globals,
+            module_type: None,
+        });
     promise
 }
 
@@ -116,20 +120,23 @@ fn check_dynamic_import_waiters(collect_while_queued: bool) {
     let mut promises = Vec::new();
     for index in 0..2 {
         let promise = enqueue_dynamic_import_job(&mut vm, index);
-        promises.push((promise, vm.heap.weak_handle(promise).unwrap()));
+        promises.push((promise, vm.core.heap.weak_handle(promise).unwrap()));
     }
     if collect_while_queued {
         vm.collect_now(&program);
         for (promise, weak) in &promises {
-            assert_eq!(vm.heap.weak_value(*weak), Some(*promise));
+            assert_eq!(vm.core.heap.weak_value(*weak), Some(*promise));
         }
         vm.advance_dynamic_import_jobs(&program, false).unwrap();
-        assert_eq!(vm.realm.promise.dynamic_import_jobs.len(), promises.len());
+        assert_eq!(
+            vm.core.realm.promise.dynamic_import_jobs.len(),
+            promises.len()
+        );
     }
     vm.advance_dynamic_import_jobs(&program, true).unwrap();
-    assert!(vm.realm.promise.dynamic_import_jobs.is_empty());
+    assert!(vm.core.realm.promise.dynamic_import_jobs.is_empty());
     for (promise, weak) in &promises {
-        assert_eq!(vm.heap.weak_value(*weak), Some(*promise));
+        assert_eq!(vm.core.heap.weak_value(*weak), Some(*promise));
         assert_eq!(
             vm.promise_record(*promise).expect("promise record").state(),
             PromiseState::Fulfilled
@@ -137,8 +144,8 @@ fn check_dynamic_import_waiters(collect_while_queued: bool) {
     }
     vm.collect_now(&program);
     for (promise, weak) in promises {
-        assert!(vm.heap.weak_value(weak).is_none());
-        assert!(!vm.heap.is_live(promise));
+        assert!(vm.core.heap.weak_value(weak).is_none());
+        assert!(!vm.core.heap.is_live(promise));
     }
 }
 

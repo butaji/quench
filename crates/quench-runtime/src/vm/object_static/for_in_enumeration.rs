@@ -35,9 +35,9 @@ impl Vm {
             )?;
             let elements = keys
                 .iter()
-                .map(|key| self.heap.root_value(*key).unwrap())
+                .map(|key| self.core.heap.root_value(*key).unwrap())
                 .collect::<Vec<_>>();
-            Ok(self.alloc_for_in_key_array(elements.into(), self.array_proto))
+            Ok(self.alloc_for_in_key_array(elements.into(), self.prototypes.array_proto))
         })();
         self.release_for_in_roots(visited_objects, own_keys, keys);
         outcome
@@ -51,7 +51,7 @@ impl Vm {
         keys: Vec<RootId>,
     ) {
         for root in visited_objects.into_values().chain(own_keys).chain(keys) {
-            self.heap.release_root(root);
+            self.core.heap.release_root(root);
         }
     }
 
@@ -68,11 +68,11 @@ impl Vm {
     ) -> Result<(), JsError> {
         let mut current = object;
         while !current.is_null() && !visited_objects.contains_key(&current) {
-            let current_root = self.heap.root(current);
+            let current_root = self.core.heap.root(current);
             visited_objects.insert(current, current_root);
-            if self.shape_lists_enumerable_keys(self.heap.root_value(current_root).unwrap()) {
+            if self.shape_lists_enumerable_keys(self.core.heap.root_value(current_root).unwrap()) {
                 self.collect_ordinary_for_in_names(
-                    self.heap.root_value(current_root).unwrap(),
+                    self.core.heap.root_value(current_root).unwrap(),
                     visited_names,
                     keys,
                 );
@@ -80,7 +80,7 @@ impl Vm {
                 self.collect_own_for_in_keys(p, current_root, visited_names, keys, own_keys)?;
             }
             current =
-                self.object_get_prototype_of(p, self.heap.root_value(current_root).unwrap())?;
+                self.object_get_prototype_of(p, self.core.heap.root_value(current_root).unwrap())?;
         }
         Ok(())
     }
@@ -97,7 +97,7 @@ impl Vm {
         // until each is rooted as a key.
         for (atom, enumerable) in self.for_in_ordinary_names(object) {
             let name = self.atom_string(atom);
-            let Some(text) = self.heap.string(name) else {
+            let Some(text) = self.core.heap.string(name) else {
                 continue;
             };
             let text = text.clone();
@@ -106,7 +106,7 @@ impl Vm {
             }
             visited_names.insert(text);
             if enumerable {
-                keys.push(self.heap.root(name));
+                keys.push(self.core.heap.root(name));
             }
         }
     }
@@ -122,14 +122,18 @@ impl Vm {
         keys: &mut Vec<RootId>,
         own_keys: &mut Vec<RootId>,
     ) -> Result<(), JsError> {
-        let object = self.heap.root_value(current_root).unwrap();
+        let object = self.core.heap.root_value(current_root).unwrap();
         *own_keys = self
             .object_own_key_values(p, object)?
             .into_iter()
-            .map(|key| self.heap.root(key))
+            .map(|key| self.core.heap.root(key))
             .collect();
         for key in own_keys.iter() {
-            let Some(name) = self.heap.string(self.heap.root_value(*key).unwrap()) else {
+            let Some(name) = self
+                .core
+                .heap
+                .string(self.core.heap.root_value(*key).unwrap())
+            else {
                 continue;
             };
             let name = name.clone();
@@ -137,17 +141,21 @@ impl Vm {
                 continue;
             }
             let Some(enumerable) =
-                self.own_property_enumerable(p, object, self.heap.root_value(*key).unwrap())?
+                self.own_property_enumerable(p, object, self.core.heap.root_value(*key).unwrap())?
             else {
                 continue;
             };
             visited_names.insert(name);
             if enumerable {
-                keys.push(self.heap.root(self.heap.root_value(*key).unwrap()));
+                keys.push(
+                    self.core
+                        .heap
+                        .root(self.core.heap.root_value(*key).unwrap()),
+                );
             }
         }
         for root in own_keys.drain(..) {
-            self.heap.release_root(root);
+            self.core.heap.release_root(root);
         }
         Ok(())
     }
@@ -189,31 +197,31 @@ impl Vm {
             return Ok(false);
         }
         let mut current = self.box_object(source)?;
-        if !matches!(self.heap.get(current), Some(Cell::Proxy { .. }))
+        if !matches!(self.core.heap.get(current), Some(Cell::Proxy { .. }))
             && let Some(enumerable) = self.own_property_enumerable(p, current, key)?
         {
             return Ok(enumerable);
         }
-        let key = self.heap.root(key);
+        let key = self.core.heap.root(key);
         let mut visited_objects = FxHashMap::default();
         let outcome = (|| {
             while !current.is_null() && !visited_objects.contains_key(&current) {
-                let current_root = self.heap.root(current);
+                let current_root = self.core.heap.root(current);
                 visited_objects.insert(current, current_root);
                 if let Some(enumerable) = self.own_property_enumerable(
                     p,
-                    self.heap.root_value(current_root).unwrap(),
-                    self.heap.root_value(key).unwrap(),
+                    self.core.heap.root_value(current_root).unwrap(),
+                    self.core.heap.root_value(key).unwrap(),
                 )? {
                     return Ok(enumerable);
                 }
-                current =
-                    self.object_get_prototype_of(p, self.heap.root_value(current_root).unwrap())?;
+                current = self
+                    .object_get_prototype_of(p, self.core.heap.root_value(current_root).unwrap())?;
             }
             Ok(false)
         })();
         for root in visited_objects.into_values().chain([key]) {
-            self.heap.release_root(root);
+            self.core.heap.release_root(root);
         }
         outcome
     }

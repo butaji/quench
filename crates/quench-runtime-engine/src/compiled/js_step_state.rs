@@ -41,7 +41,7 @@ impl JsStepDispatch {
         // SAFETY: the VM outlives this entry; the eval flags hold through it (`function_matches_in_lane`).
         let vm_ref = unsafe { &*vm };
         self.bind_run_storage(vm_ref);
-        self.proper_tail_calls = u64::from(vm_ref.host.proper_tail_calls());
+        self.proper_tail_calls = u64::from(vm_ref.core.host.proper_tail_calls());
         self.element_get = general_elements::general_element_get as *const () as usize;
     }
 
@@ -60,7 +60,7 @@ impl JsStepDispatch {
             return;
         };
         let (payload, layout) = record.stored_words();
-        self.empty_object_proto = vm.realm_object_prototype(vm.realm.globals).to_bits();
+        self.empty_object_proto = vm.realm_object_prototype(vm.core.realm.globals).to_bits();
         (self.empty_object_payload, self.empty_object_layout) = (payload, u64::from(layout));
     }
 
@@ -79,7 +79,9 @@ impl JsStepDispatch {
             return;
         };
         let (payload, layout) = record.stored_words();
-        self.empty_array_proto = vm.array_prototype_for_realm(vm.realm.globals).to_bits();
+        self.empty_array_proto = vm
+            .array_prototype_for_realm(vm.core.realm.globals)
+            .to_bits();
         (self.empty_array_payload, self.empty_array_layout) = (payload, u64::from(layout));
     }
 
@@ -115,7 +117,7 @@ impl JsStepDispatch {
             .map_or(std::ptr::null(), |frame| &frame.this as *const Value);
         self.refresh_capture_view(vm);
         self.field_entries = vm.program_field_entries(self.program_id).unwrap_or(0);
-        self.stores_specialized = usize::from(vm.specialized && program.specialized);
+        self.stores_specialized = usize::from(vm.core.specialized && program.specialized);
     }
 
     /// The window's captures word (`CONTEXT_BODY`): the frame's dense capture slots, which generated reads

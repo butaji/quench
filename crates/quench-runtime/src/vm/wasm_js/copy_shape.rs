@@ -294,11 +294,11 @@ impl Vm {
             kind: FunctionKind::User(program_id, function_id),
             env,
             ..
-        } = self.heap.function(function)?
+        } = self.core.heap.function(function)?
         else {
             return None;
         };
-        let program = self.programs.get(*program_id)?;
+        let program = self.program_state.programs.get(*program_id)?;
         let metadata = program.function_get(*function_id as usize)?;
         if usize::from(metadata.params) != EMSCRIPTEN_MEMCPY_ARITY
             || metadata.inherited_with_scope
@@ -306,7 +306,8 @@ impl Vm {
         {
             return None;
         }
-        let (depth, slot) = copy_within_capture(self.runtime_atoms.copy_within, metadata)?;
+        let (depth, slot) =
+            copy_within_capture(self.atom_state.runtime_atoms.copy_within, metadata)?;
         let owner_environment = self.environment_capture_env(*env, false, depth)?;
         let view_atom = self.captured_binding_atom(owner_environment, slot)?;
         self.lexical_capture_owner(*env, owner_environment, view_atom, slot)
@@ -330,13 +331,13 @@ impl Vm {
                 function: owner_function,
                 slots,
                 scope,
-            } = self.heap.environment(environment)?;
+            } = self.core.heap.environment(environment)?;
             if self.scope_shadows_capture(environment, scope, view_atom)? {
                 return None;
             }
             if environment == owner_environment {
                 let owner_program_id = super::program_store::ProgramId::from_raw(scope.program()?);
-                let owner_program = self.programs.get(owner_program_id)?;
+                let owner_program = self.program_state.programs.get(owner_program_id)?;
                 if !self.owner_declares_atom(&owner_program, *owner_function, view_atom)?
                     || self.local_binding_slot(&owner_program, *owner_function, view_atom)?
                         != usize::from(slot)
@@ -393,7 +394,7 @@ impl Vm {
     fn captured_binding_atom(&self, environment: Value, slot: u16) -> Option<Atom> {
         let crate::heap::EnvironmentRecord {
             function, scope, ..
-        } = self.heap.environment(environment)?;
+        } = self.core.heap.environment(environment)?;
         let program = self
             .programs
             .get(super::program_store::ProgramId::from_raw(scope.program()?))?;

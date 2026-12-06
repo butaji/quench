@@ -477,7 +477,7 @@ struct TransferredBuffer {
 impl Vm {
     fn release_wire_roots(&mut self, roots: &mut Vec<RootId>) {
         for root in roots.drain(..) {
-            self.heap.release_root(root);
+            self.core.heap.release_root(root);
         }
     }
 }

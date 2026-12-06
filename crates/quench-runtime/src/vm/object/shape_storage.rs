@@ -11,11 +11,13 @@ impl Vm {
     ) -> u32 {
         #[cfg(feature = "profile-memory")]
         self.trace_shape_transition(&transition);
-        let next = u32::try_from(self.shapes.len()).expect("object shape table exhausted");
+        let next =
+            u32::try_from(self.shape_state.shapes.len()).expect("object shape table exhausted");
         let child = self.grown_shape(parent, transition, storage_len);
-        push_child(&mut self.shapes, child);
-        let parent_length = self.shapes[parent as usize].storage_len();
-        self.heap
+        push_child(&mut self.shape_state.shapes, child);
+        let parent_length = self.shape_state.shapes[parent as usize].storage_len();
+        self.core
+            .heap
             .register_property_shape(next, storage_len, Some((parent, parent_length)));
         next
     }
@@ -31,16 +33,16 @@ impl Vm {
     ) -> Shape {
         let dictionary_trigger = match transition {
             ShapeTransition::Dictionary { trigger } => Some(trigger),
-            _ => self.shapes[parent as usize].dictionary_trigger(),
+            _ => self.shape_state.shapes[parent as usize].dictionary_trigger(),
         };
-        let parent_facts = self.shapes[parent as usize].facts;
+        let parent_facts = self.shape_state.shapes[parent as usize].facts;
         // The object that grew has moved to the child, so the parent's lookup index moves
         // with it, extended by the transition, and so do the long walks it has spent toward
         // one; an object left on the parent rebuilds it after `SHAPE_INDEX_LONG_WALKS` long
         // walks. Otherwise every intermediate shape of a growing wide object (the global
         // object during bootstrap) kept a full index, or each one walked its whole chain anew.
-        let long_walks = self.shapes[parent as usize].long_walks();
-        let lookup_index = self.shapes[parent as usize]
+        let long_walks = self.shape_state.shapes[parent as usize].long_walks();
+        let lookup_index = self.shape_state.shapes[parent as usize]
             .lookup_index
             .take()
             .and_then(|index| index.extended_by(transition));
@@ -67,12 +69,12 @@ impl Vm {
         let mut extent = length;
         let mut cursor = shape;
         while extent < cap {
-            let entry = &self.shapes[cursor as usize];
+            let entry = &self.shape_state.shapes[cursor as usize];
             if entry.facts.children() != 1 || entry.is_dictionary() {
                 break;
             }
             let child_id = entry.last_child.get();
-            let Some(child) = self.shapes.get(child_id as usize) else {
+            let Some(child) = self.shape_state.shapes.get(child_id as usize) else {
                 break;
             };
             if child.parent() != Some(cursor)
@@ -90,9 +92,10 @@ impl Vm {
     /// Whether `to` is `from` extended by one appended property slot: the shape an add of
     /// one new data property makes, which `Heap::property_add` can apply directly.
     pub(in crate::vm) fn shape_appends_one_slot(&self, from: u32, to: u32) -> bool {
-        let (Some(from_shape), Some(to_shape)) =
-            (self.shapes.get(from as usize), self.shapes.get(to as usize))
-        else {
+        let (Some(from_shape), Some(to_shape)) = (
+            self.shape_state.shapes.get(from as usize),
+            self.shape_state.shapes.get(to as usize),
+        ) else {
             return false;
         };
         to_shape.parent == from
@@ -102,13 +105,13 @@ impl Vm {
     }
 
     pub fn shape_is_dictionary(&self, shape: u32) -> bool {
-        self.shapes[shape as usize].is_dictionary()
+        self.shape_state.shapes[shape as usize].is_dictionary()
     }
     /// Whether a property of `shape` may be an accessor: a dictionary shape keeps its
     /// attributes outside its transitions, any other knows from its chain (`ShapeFacts`).
     #[inline(always)]
     pub fn shape_may_have_accessors(&self, shape: u32) -> bool {
-        let entry = &self.shapes[shape as usize];
+        let entry = &self.shape_state.shapes[shape as usize];
         entry.is_dictionary() || entry.facts.accessors()
     }
     /// Whether a property of `shape` may be an accessor with a setter (`ShapeFacts::ACCESSOR_PAIRS`):
@@ -116,14 +119,14 @@ impl Vm {
     /// its chain.
     #[inline(always)]
     pub(in crate::vm) fn shape_may_have_accessor_pairs(&self, shape: u32) -> bool {
-        let entry = &self.shapes[shape as usize];
+        let entry = &self.shape_state.shapes[shape as usize];
         entry.is_dictionary() || entry.facts.accessor_pairs()
     }
     /// Whether a property of `shape` may be keyed by a symbol or private name (`ShapeFacts::HAS_SYMBOL_KEY`):
     /// a dictionary shape keeps its keys outside its transitions, any other knows from its chain.
     #[inline(always)]
     pub(in crate::vm) fn shape_may_have_symbol_keys(&self, shape: u32) -> bool {
-        let entry = &self.shapes[shape as usize];
+        let entry = &self.shape_state.shapes[shape as usize];
         entry.facts.is_dictionary() || entry.facts.has_symbol_key()
     }
     #[quench_macros::test_visible]
@@ -138,11 +141,11 @@ impl Vm {
         if self.shape_is_dictionary(shape) {
             return;
         }
-        let storage_len = self.shapes[shape as usize].storage_len();
+        let storage_len = self.shape_state.shapes[shape as usize].storage_len();
         let dictionary_shape =
             self.append_shape(shape, ShapeTransition::Dictionary { trigger }, storage_len);
-        self.heap.set_object_shape(object, dictionary_shape);
-        self.profile.dictionary_transition(trigger);
+        self.core.heap.set_object_shape(object, dictionary_shape);
+        self.core.profile.dictionary_transition(trigger);
     }
     #[inline(always)]
     pub fn property_attributes(
@@ -185,7 +188,7 @@ impl Vm {
         // its unchanged attributes derive from the array exotic contract.
         self.side_descriptor(object, key)
             .or_else(|| {
-                (key == PropertyKey::string(self.length_atom)
+                (key == PropertyKey::string(self.atom_state.length_atom)
                     && self.own_array_length(object).is_some())
                 .then_some(super::super::object_array::ARRAY_LENGTH_ATTRIBUTES)
             })
@@ -208,7 +211,7 @@ impl Vm {
         {
             return None;
         }
-        self.descriptors.get(&(object, key)).copied()
+        self.object_tables.descriptors.get(&(object, key)).copied()
     }
     /// The one place descriptors are recorded. Objects remember whether any index-keyed entry
     /// exists, so plain arrays can skip the per-index descriptor proof, and whether a `length`
@@ -221,7 +224,7 @@ impl Vm {
     ) {
         let (length, index) = match key {
             PropertyKey::String(atom) => (
-                atom == self.length_atom,
+                atom == self.atom_state.length_atom,
                 self.atom_class(atom).contains(AtomClass::ARRAY_INDEX),
             ),
             _ => (false, false),
@@ -235,7 +238,9 @@ impl Vm {
                 data.mark_length_descriptor();
             }
         }
-        self.descriptors.insert((object, key), attributes);
+        self.object_tables
+            .descriptors
+            .insert((object, key), attributes);
     }
 
     /// `lacks_own_index` of a holder whose object `data` the caller has read.
@@ -259,7 +264,8 @@ impl Vm {
     /// held proof (`IndexFreeChainProof`), which a change to any prototype it read retires.
     #[inline]
     pub(in crate::vm) fn chain_holds_no_index(&self, first: Value) -> bool {
-        self.heap
+        self.core
+            .heap
             .dependencies()
             .index_free_chain()
             .is_some_and(|proof| proof.first == first || proof.next == first)
@@ -279,7 +285,7 @@ impl Vm {
             let Some(data) = self.object_data(current) else {
                 return false;
             };
-            let is_array = self.heap.array(current).is_some();
+            let is_array = self.core.heap.array(current).is_some();
             if self.may_hold_index(current, data, is_array) {
                 return false;
             }

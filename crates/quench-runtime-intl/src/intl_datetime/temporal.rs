@@ -76,12 +76,12 @@ impl Vm {
         let time_zone = self.allocate_string(time_zone.into());
         self.set_date_time_property(resolved, "timeZone", time_zone)?;
         let instant = self.allocate_cell(Cell::TemporalInstant {
-            object: Box::new(Self::empty_object(self.object_proto)),
+            object: Box::new(Self::empty_object(self.prototypes.object_proto)),
             epoch_nanoseconds: Box::new(zoned.epoch_nanoseconds),
         });
-        self.active_call_roots.push(instant);
+        self.call_stack.active_call_roots.push(instant);
         let result = self.date_time_format(p, formatter, &[instant]);
-        self.active_call_roots.pop();
+        self.call_stack.active_call_roots.pop();
         result
     }
 }

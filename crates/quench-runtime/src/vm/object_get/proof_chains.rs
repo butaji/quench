@@ -59,7 +59,7 @@ impl Vm {
     pub(super) fn ordinary_index_chain(&self, object: Value) -> bool {
         let mut current = object;
         loop {
-            let Some(data) = self.heap.ordinary_object(current) else {
+            let Some(data) = self.core.heap.ordinary_object(current) else {
                 return false;
             };
             if data.is_arguments_object() || self.string_wrapper_primitive(current).is_some() {
@@ -82,7 +82,7 @@ impl Vm {
         object: Value,
         key: PropertyKey,
     ) -> Option<&Object> {
-        if let Some(data) = self.heap.ordinary_object(object) {
+        if let Some(data) = self.core.heap.ordinary_object(object) {
             return Some(data);
         }
         // A name no exotic object answers off its shape: a collection, date, regexp, promise or
@@ -91,20 +91,20 @@ impl Vm {
         if let PropertyKey::String(atom) = key
             && self.plain_named_key(atom)
         {
-            if let Some(data) = self.heap.ordinary_builtin_object(object) {
+            if let Some(data) = self.core.heap.ordinary_builtin_object(object) {
                 return Some(data);
             }
-            if self.heap.array(object).is_some() {
-                return self.heap.object(object);
+            if self.core.heap.array(object).is_some() {
+                return self.core.heap.object(object);
             }
         }
         if !matches!(key, PropertyKey::Symbol(_))
-            || self.heap.array(object).is_some()
-            || matches!(self.heap.get(object), Some(Cell::Proxy { .. }))
+            || self.core.heap.array(object).is_some()
+            || matches!(self.core.heap.get(object), Some(Cell::Proxy { .. }))
         {
             return None;
         }
-        self.heap.object(object)
+        self.core.heap.object(object)
     }
 
     /// An object `plain_property_lookup` walks through as ordinary for `key`: what a proved
@@ -118,8 +118,8 @@ impl Vm {
         array_ordinary: bool,
     ) -> Option<&Object> {
         self.proved_read_receiver(object, key).or_else(|| {
-            (array_ordinary && self.heap.array(object).is_some())
-                .then(|| self.heap.object(object))
+            (array_ordinary && self.core.heap.array(object).is_some())
+                .then(|| self.core.heap.object(object))
                 .flatten()
         })
     }
@@ -129,13 +129,15 @@ impl Vm {
     /// (`symbol_load_proofs`), or by `prove_symbol_load`.
     #[inline(always)]
     pub(super) fn plain_proved_get(&mut self, object: Value, key: PropertyKey) -> Option<Value> {
-        let Some(data) = self.heap.ordinary_object(object) else {
+        let Some(data) = self.core.heap.ordinary_object(object) else {
             return self.plain_proved_get_past_own(object, key, None);
         };
         let probed = key.key32().map(|key32| {
             (
                 data.layout_id(),
-                self.symbol_load_proofs.word(data.layout_id(), key32),
+                self.shape_proofs
+                    .symbol_load_proofs
+                    .word(data.layout_id(), key32),
             )
         });
         if let Some(word) = probed
@@ -143,7 +145,7 @@ impl Vm {
             .filter(|word| word.kind() == super::super::symbol_load_proof::KIND_OWN)
         {
             // SAFETY: the proof recorded this slot for an own data property of this layout's shape.
-            return Some(unsafe { self.heap.property_get_unchecked(data, word.slot()) });
+            return Some(unsafe { self.core.heap.property_get_unchecked(data, word.slot()) });
         }
         self.plain_proved_get_past_own(object, key, probed)
     }
@@ -162,7 +164,10 @@ impl Vm {
         if let Some(key32) = key.key32() {
             let word = match probed {
                 Some((layout, word)) if layout == data.layout_id() => word,
-                _ => self.symbol_load_proofs.word(data.layout_id(), key32),
+                _ => self
+                    .shape_proofs
+                    .symbol_load_proofs
+                    .word(data.layout_id(), key32),
             };
             if let Some(word) = word
                 && let Some(answer) = self.proved_word_read(data, key32, word)
@@ -191,7 +196,7 @@ impl Vm {
         match word.kind() {
             // SAFETY: the proof recorded this slot for an own data property of this shape.
             KIND_OWN => Some(Some(unsafe {
-                self.heap.property_get_unchecked(data, word.slot())
+                self.core.heap.property_get_unchecked(data, word.slot())
             })),
             KIND_INHERITED if inherits => Some(self.proved_inherited_read(data, key32, word)),
             KIND_ABSENT if inherits => Some(Some(Value::UNDEFINED)),
@@ -210,12 +215,16 @@ impl Vm {
         key32: u32,
         word: super::super::symbol_load_proof::FactWord,
     ) -> Option<Value> {
-        let holder = match self.symbol_load_proofs.holder(data.layout_id(), key32) {
-            Some(id) if id != 0 => self.heap.object_record_by_id(id - 1),
+        let holder = match self
+            .shape_proofs
+            .symbol_load_proofs
+            .holder(data.layout_id(), key32)
+        {
+            Some(id) if id != 0 => self.core.heap.object_record_by_id(id - 1),
             _ => self.proof_holder(data, word.hops())?,
         };
         // SAFETY: the entry's subjects keep the holder and the shape its slot was recorded in.
-        unsafe { self.heap.property_get_shaped(holder, word.slot()) }
+        unsafe { self.core.heap.property_get_shaped(holder, word.slot()) }
     }
 
     /// `plain_symbol_get` past its proofs: the chain walk, recording where it found the key
@@ -338,7 +347,7 @@ impl Vm {
         slot: usize,
         depth: u8,
     ) -> Option<LinkStep> {
-        let value = self.heap.property_get(link, slot)?;
+        let value = self.core.heap.property_get(link, slot)?;
         let slot = u32::try_from(slot).ok()?;
         Some(LinkStep::Found(data_slot_answer(depth, slot), value))
     }
@@ -398,16 +407,23 @@ impl Vm {
         // fact under their subjects for a proof no later read would use.
         if depth > 0
             && let Some(key32) = key.key32()
-            && self.symbol_load_proofs.word(layout, key32).is_none()
+            && self
+                .shape_proofs
+                .symbol_load_proofs
+                .word(layout, key32)
+                .is_none()
         {
-            self.symbol_load_proofs.record_absent_own(layout, key32);
+            self.shape_proofs
+                .symbol_load_proofs
+                .record_absent_own(layout, key32);
             return false;
         }
-        let Some(subjects) = self.heap.chain_subjects(prototype, depth) else {
+        let Some(subjects) = self.core.heap.chain_subjects(prototype, depth) else {
             return false;
         };
         let holder = holder_record_id(holder, depth);
-        self.symbol_load_proofs
+        self.shape_proofs
+            .symbol_load_proofs
             .record_with_holder(layout, key, answer, holder)
             .map(|entry| self.hold_fact(entry, &subjects))
             .is_some()
@@ -425,7 +441,7 @@ impl Vm {
         holder: Value,
     ) {
         use super::super::symbol_load_proof::{KIND_GETTER, KIND_GETTER_PAIR, KIND_GETTER_SLOT};
-        let (Some(key32), Some(data)) = (key.key32(), self.heap.object(holder)) else {
+        let (Some(key32), Some(data)) = (key.key32(), self.core.heap.object(holder)) else {
             return;
         };
         let kind = match self.slot_accessor(data.shape(), slot as usize) {
@@ -436,7 +452,8 @@ impl Vm {
         if kind != KIND_GETTER {
             // An own accessor's holder is each receiver itself, never the one recorded.
             let holder_id = holder_record_id(holder, depth);
-            self.symbol_load_proofs
+            self.shape_proofs
+                .symbol_load_proofs
                 .record_accessor(layout, key32, depth, slot, kind, holder_id);
         }
     }

@@ -27,13 +27,15 @@ impl Vm {
         object_prototype: Value,
     ) -> Result<(), JsError> {
         let constructor = self.native_with_realm(Native::IntlCollator, global, global);
-        self.realm
+        self.core
+            .realm
             .intrinsics
             .intl_collator_constructors
             .insert(global, constructor);
         self.set_builtin_function_name(constructor, "Collator")?;
         let prototype = self.allocate_object(Self::empty_object(object_prototype));
-        self.realm
+        self.core
+            .realm
             .intrinsics
             .intl_collator_prototypes
             .insert(global, prototype);
@@ -242,7 +244,7 @@ impl Vm {
                     .realm
                     .intrinsics
                     .intl_collator_constructors
-                    .get(&self.realm.globals)
+                    .get(&self.core.realm.globals)
                     .copied()
                     .ok_or_else(|| JsError("Intl.Collator intrinsic is not installed".into()))?;
                 self.intl_collator_construct(p, args, constructor)
@@ -280,8 +282,11 @@ impl Vm {
         p: &ResidualProgram,
         this: Value,
     ) -> Result<Value, JsError> {
-        let compare =
-            self.native_with_realm(Native::IntlCollatorCompare, Value::NULL, self.realm.globals);
+        let compare = self.native_with_realm(
+            Native::IntlCollatorCompare,
+            Value::NULL,
+            self.core.realm.globals,
+        );
         self.set_builtin_function_name(compare, "compare")?;
         let bound = self.bind_function(p, compare, &[this])?;
         let name = self.allocate_string("".into());
@@ -366,7 +371,7 @@ impl Vm {
         options: Value,
     ) -> Result<std::rc::Rc<Collation>, JsError> {
         let default = locales.is_undefined() && options.is_undefined();
-        if default && let Some(collation) = &self.default_collation {
+        if default && let Some(collation) = &self.object_tables.default_collation {
             return Ok(collation.clone());
         }
         // `localeCompare` runs without observing the global `Intl`: its group may still be lazy.
@@ -375,7 +380,7 @@ impl Vm {
             .realm
             .intrinsics
             .intl_collator_constructors
-            .get(&self.realm.globals)
+            .get(&self.core.realm.globals)
             .copied()
             .ok_or_else(|| JsError("Intl.Collator intrinsic is not installed".into()))?;
         let collator = self.intl_collator_construct(p, &[locales, options], constructor)?;
@@ -384,7 +389,7 @@ impl Vm {
                 .ok_or_else(|| JsError("Intl.Collator construction lost its collation".into()))?,
         );
         if default {
-            self.default_collation = Some(collation.clone());
+            self.object_tables.default_collation = Some(collation.clone());
         }
         Ok(collation)
     }
@@ -397,7 +402,7 @@ impl Vm {
         let locale = self
             .collator_locale_slot(this)
             .ok_or_else(|| self.type_error(p, "not an Intl object".into()))?;
-        let result = self.allocate_object(Self::empty_object(self.object_proto));
+        let result = self.allocate_object(Self::empty_object(self.prototypes.object_proto));
         for (key, value) in [
             ("locale", self.allocate_string(locale.into())),
             (

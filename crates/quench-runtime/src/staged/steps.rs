@@ -214,7 +214,7 @@ const fn value_row_step(op: Op) -> RowStep {
 // HAND-WRITTEN [dispatches per opcode or row]
 // Why: unwraps the WasmInt operation to route it to the integer Wasm step, a per-row dispatch.
 // Delete by: a staged row for Wasm integer operations, run through the staged step, replaces this unwrap.
-pub fn step_wasm_int<F: Frame<Concrete>>(
+pub fn step_wasm_int<F: WasmFrame<Concrete>>(
     stage: &mut Concrete,
     frame: &mut F,
     operation: Operation<u64, ()>,
@@ -232,7 +232,7 @@ pub fn step_wasm_int<F: Frame<Concrete>>(
 // HAND-WRITTEN [dispatches per opcode or row]
 // Why: unwraps the WasmFloat operation to route it to the float Wasm step, a per-row dispatch.
 // Delete by: a staged row for Wasm float operations, run through the staged step, replaces this unwrap.
-pub fn step_wasm_float<F: Frame<Concrete>>(
+pub fn step_wasm_float<F: WasmFrame<Concrete>>(
     stage: &mut Concrete,
     frame: &mut F,
     operation: Operation<u64, ()>,
@@ -249,7 +249,7 @@ pub fn step_wasm_float<F: Frame<Concrete>>(
 // HAND-WRITTEN [dispatches per opcode or row]
 // Why: unwraps the WasmState operation to route it to the instance-state Wasm step, a per-row dispatch.
 // Delete by: a staged row for Wasm instance state, run through the staged step, replaces this unwrap.
-pub fn step_wasm_state<F: Frame<Concrete>>(
+pub fn step_wasm_state<F: WasmFrame<Concrete>>(
     stage: &mut Concrete,
     frame: &mut F,
     operation: Operation<u64, ()>,
@@ -266,7 +266,7 @@ pub fn step_wasm_state<F: Frame<Concrete>>(
 // HAND-WRITTEN [dispatches per opcode or row]
 // Why: unwraps the WasmAccess operation to route it to the direct memory step, a per-row dispatch.
 // Delete by: a staged row for Wasm direct memory, run through the staged step, replaces this unwrap.
-pub fn step_wasm_access<F: Frame<Concrete>>(
+pub fn step_wasm_access<F: WasmFrame<Concrete>>(
     stage: &mut Concrete,
     frame: &mut F,
     operation: Operation<u64, ()>,
@@ -284,7 +284,7 @@ pub fn step_wasm_access<F: Frame<Concrete>>(
 // HAND-WRITTEN [dispatches per opcode or row]
 // Why: unwraps the WasmVector operation to route it to the vector step, a per-row dispatch.
 // Delete by: a staged row for Wasm vector operations, run through the staged step, replaces this unwrap.
-pub fn step_wasm_vector<F: Frame<Concrete>>(
+pub fn step_wasm_vector<F: WasmFrame<Concrete>>(
     stage: &mut Concrete,
     frame: &mut F,
     operation: Operation<u64, ()>,

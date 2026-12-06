@@ -115,15 +115,18 @@ impl Vm {
     /// `report_memory`: the heap line, the shape line, and the field and method cache line,
     /// followed by the memory profile and the composition snapshot.
     pub(super) fn report_memory(&self, phase: &str) {
-        let cell_counts = self.heap.cell_counts();
-        let live_payload_bytes = self.heap.live_payload_bytes();
+        let cell_counts = self.core.heap.cell_counts();
+        let live_payload_bytes = self.core.heap.live_payload_bytes();
         self.write_heap_memory(phase, &cell_counts);
         self.write_shape_memory();
         self.write_field_memory();
         self.write_method_memory();
-        self.heap
-            .memory_profile()
-            .report(phase, cell_counts, live_payload_bytes, &self.heap);
+        self.core.heap.memory_profile().report(
+            phase,
+            cell_counts,
+            live_payload_bytes,
+            &self.core.heap,
+        );
         self.report_memory_snapshot(phase);
     }
 
@@ -137,17 +140,17 @@ impl Vm {
             property_values,
             property_capacity,
             property_free,
-        ) = self.heap.memory_stats();
-        let (live_property_values, live_property_capacity) = self.heap.live_property_stats();
+        ) = self.core.heap.memory_stats();
+        let (live_property_values, live_property_capacity) = self.core.heap.live_property_stats();
         let (
             inline_property_values,
             narrowable_inline_property_values,
             out_of_line_property_values,
             narrowable_out_of_line_property_values,
-        ) = self.heap.live_property_narrow_stats();
-        let (array_elements, array_capacity) = self.heap.array_element_stats();
+        ) = self.core.heap.live_property_narrow_stats();
+        let (array_elements, array_capacity) = self.core.heap.array_element_stats();
         let (dense_array_values, narrowable_dense_array_values) =
-            self.heap.dense_array_element_narrow_stats();
+            self.core.heap.dense_array_element_narrow_stats();
         eprint!(
             "{{\"kind\":\"quench-memory\",\"phase\":\"{phase}\",\"heap_slots\":{slots},\"slot_bytes\":{slot_bytes},\"free_bytes\":{free_bytes},\"cell_bytes\":{cell_bytes},\"cell_counts\":{cell_counts:?},\"property_values\":{property_values},\"property_capacity\":{property_capacity},\"property_free_ranges\":{property_free},\"live_property_values\":{live_property_values},\"live_property_capacity\":{live_property_capacity},\"inline_property_values\":{inline_property_values},\"narrowable_inline_property_values\":{narrowable_inline_property_values},\"out_of_line_property_values\":{out_of_line_property_values},\"narrowable_out_of_line_property_values\":{narrowable_out_of_line_property_values},\"array_elements\":{array_elements},\"array_capacity\":{array_capacity},\"dense_array_values\":{dense_array_values},\"narrowable_dense_array_values\":{narrowable_dense_array_values},"
         );
@@ -164,7 +167,7 @@ impl Vm {
         let frame_bytes: usize = self
             .frames
             .iter()
-            .chain(&self.frame_pool)
+            .chain(&self.call_stack.frame_pool)
             .map(|frame| {
                 frame.locals.capacity() * size_of::<Value>()
                     + frame.registers.capacity() * size_of::<Value>()
@@ -172,19 +175,23 @@ impl Vm {
             .sum();
         eprint!(
             "\"shapes\":{},\"shape_capacity\":{},\"max_shape_width\":{max_shape_width},\"shape_bytes\":{},\"shape_lookup_index_payload_bytes\":{},\"transitions\":{},\"transition_bytes\":{},\"frame_bytes\":{frame_bytes},",
-            self.shapes.len(),
-            self.shapes.capacity(),
+            self.shape_state.shapes.len(),
+            self.shape_state.shapes.capacity(),
             self.shape_table_bytes(),
             self.shape_lookup_payload_bytes(),
-            self.transitions.len(),
-            self.transitions.bytes(),
+            self.shape_state.transitions.len(),
+            self.shape_state.transitions.bytes(),
         );
     }
 
     /// The third piece: field caches and the field-add cache.
     fn write_field_memory(&self) {
-        let megamorphic_field_entries: usize =
-            self.megamorphic_fields.iter().map(FieldCacheSet::len).sum();
+        let megamorphic_field_entries: usize = self
+            .field_state
+            .megamorphic_fields
+            .iter()
+            .map(FieldCacheSet::len)
+            .sum();
         let max_megamorphic_field_entries = self
             .megamorphic_fields
             .iter()
@@ -198,22 +205,22 @@ impl Vm {
             .count();
         let (field_add_cache_entries, field_add_cache_depth_counts, field_add_set_occupancy) =
             self.field_add_census();
-        let field_add_cache_bytes = self.field_add_indices.capacity_bytes()
+        let field_add_cache_bytes = self.field_state.field_add_indices.capacity_bytes()
             + self.field_add_set_bytes()
-            + self.field_add_chains.bytes();
+            + self.field_state.field_add_chains.bytes();
         eprint!(
             "\"field_cache_bytes\":{},\"field_cache_sites\":{},\"field_cache_site_capacity\":{},\"active_field_caches\":{active_field_caches},\"megamorphic_field_sites\":{},\"megamorphic_field_entries\":{megamorphic_field_entries},\"max_megamorphic_field_entries\":{max_megamorphic_field_entries},\"field_cache_data_bytes\":{},\"megamorphic_field_index_bytes\":{},\"field_add_index_bytes\":{},\"field_add_set_bytes\":{},\"field_add_sets\":{},\"field_add_cache_entries\":{field_add_cache_entries},\"field_add_cache_depth_counts\":{field_add_cache_depth_counts:?},\"field_add_set_occupancy\":{field_add_set_occupancy:?},",
-            self.field_caches.capacity_bytes()
-                + self.megamorphic_field_indices.capacity_bytes()
+            self.field_state.field_caches.capacity_bytes()
+                + self.field_state.megamorphic_field_indices.capacity_bytes()
                 + field_add_cache_bytes,
-            self.field_caches.len(),
-            self.field_caches.capacity(),
-            self.megamorphic_fields.len(),
-            self.field_caches.capacity_bytes(),
-            self.megamorphic_field_indices.capacity_bytes(),
-            self.field_add_indices.capacity_bytes(),
+            self.field_state.field_caches.len(),
+            self.field_state.field_caches.capacity(),
+            self.field_state.megamorphic_fields.len(),
+            self.field_state.field_caches.capacity_bytes(),
+            self.field_state.megamorphic_field_indices.capacity_bytes(),
+            self.field_state.field_add_indices.capacity_bytes(),
             self.field_add_set_bytes(),
-            self.field_add_sets.len(),
+            self.field_state.field_add_sets.len(),
         );
     }
 
@@ -221,8 +228,8 @@ impl Vm {
     fn write_method_memory(&self) {
         eprintln!(
             "\"method_cache_bytes\":{},\"megamorphic_method_sites\":{}}}",
-            self.method_caches.capacity_bytes(),
-            self.megamorphic_methods.len(),
+            self.field_state.method_caches.capacity_bytes(),
+            self.field_state.megamorphic_methods.len(),
         );
     }
 
@@ -236,14 +243,14 @@ impl Vm {
     ) {
         let mut entries = 0usize;
         let mut depth_counts = [0usize; FIELD_ADD_CACHE_MAX_PROTO_DEPTH + 1];
-        for set in &self.field_add_sets {
+        for set in &self.field_state.field_add_sets {
             for cache in set.entries() {
                 entries += 1;
                 depth_counts[usize::from(cache.prototype_depth)] += 1;
             }
         }
         let mut occupancy = [0usize; FIELD_ADD_CACHE_WAYS + 1];
-        for set in &self.field_add_sets {
+        for set in &self.field_state.field_add_sets {
             occupancy[usize::from(set.len)] += 1;
         }
         (entries, depth_counts, occupancy)
@@ -251,17 +258,18 @@ impl Vm {
 
     /// The bytes of the field-add set table.
     fn field_add_set_bytes(&self) -> usize {
-        self.field_add_sets.capacity() * size_of::<FieldAddCacheSet>()
+        self.field_state.field_add_sets.capacity() * size_of::<FieldAddCacheSet>()
     }
 
     /// The bytes of the shape table.
     fn shape_table_bytes(&self) -> usize {
-        self.shapes.capacity() * size_of::<Shape>()
+        self.shape_state.shapes.capacity() * size_of::<Shape>()
     }
 
     /// The payload bytes of the shapes' lookup indexes.
     fn shape_lookup_payload_bytes(&self) -> usize {
-        self.shapes
+        self.shape_state
+            .shapes
             .iter()
             .filter_map(|shape| shape.lookup_index.get())
             .map(|index| index.payload_capacity_bytes())
@@ -273,23 +281,23 @@ impl Vm {
         SideTableBytes {
             shape_table: self.shape_table_bytes(),
             shape_lookup: self.shape_lookup_payload_bytes(),
-            transition_table: self.transitions.bytes(),
-            descriptor_table: self.descriptors.capacity()
+            transition_table: self.shape_state.transitions.bytes(),
+            descriptor_table: self.object_tables.descriptors.capacity()
                 * size_of::<((Value, property_key::PropertyKey), PropertyAttributes)>(),
-            cache_table: self.field_caches.capacity_bytes()
-                + self.megamorphic_field_indices.capacity_bytes()
-                + self.field_add_indices.capacity_bytes()
+            cache_table: self.field_state.field_caches.capacity_bytes()
+                + self.field_state.megamorphic_field_indices.capacity_bytes()
+                + self.field_state.field_add_indices.capacity_bytes()
                 + self.field_add_set_bytes()
-                + self.method_caches.capacity_bytes(),
-            atom_table: self.atoms.capacity() * (size_of::<Atom>() + 1)
-                + self.atom_sequence.appended_record_bytes()
-                + (0..self.atom_sequence.appended_len())
-                    .map(|offset| self.atom_sequence.appended(offset).capacity())
+                + self.field_state.method_caches.capacity_bytes(),
+            atom_table: self.atom_state.atoms.capacity() * (size_of::<Atom>() + 1)
+                + self.atom_state.atom_sequence.appended_record_bytes()
+                + (0..self.atom_state.atom_sequence.appended_len())
+                    .map(|offset| self.atom_state.atom_sequence.appended(offset).capacity())
                     .sum::<usize>(),
             frame: self
                 .frames
                 .iter()
-                .chain(&self.frame_pool)
+                .chain(&self.call_stack.frame_pool)
                 .map(|frame| {
                     frame.locals.capacity() * size_of::<Value>()
                         + frame.registers.capacity() * size_of::<Value>()
@@ -302,8 +310,8 @@ impl Vm {
     /// `report_memory_snapshot`: the record pages, the environment storage line, then the
     /// composition line in pieces.
     pub(crate) fn report_memory_snapshot(&self, phase: &str) {
-        self.heap.report_record_pages(phase);
-        let heap = self.heap.memory_composition();
+        self.core.heap.report_record_pages(phase);
+        let heap = self.core.heap.memory_composition();
         let sides = self.side_table_bytes();
         self.write_environment_storage(phase, &heap);
         self.write_composition_head(phase, &heap);
@@ -318,7 +326,7 @@ impl Vm {
     fn write_environment_storage(&self, phase: &str, heap: &crate::HeapMemoryComposition) {
         eprintln!(
             "{{\"kind\":\"quench-environment-storage\",\"phase\":\"{phase}\",\"collection\":{},\"logical_slots\":{},\"storage_bytes\":{},\"sparse_count\":{}}}",
-            self.heap.collection_count(),
+            self.core.heap.collection_count(),
             heap.environment_logical_slots,
             heap.environment_storage_bytes,
             heap.environment_sparse_count,
@@ -333,12 +341,12 @@ impl Vm {
             fully_free_slot_slabs,
             partial_slot_slabs,
             fully_empty_slot_pages,
-        ) = self.heap.slot_slab_census(page_size);
+        ) = self.core.heap.slot_slab_census(page_size);
         let fully_empty_slot_pages =
             fully_empty_slot_pages.map_or_else(|| "null".to_string(), |count| count.to_string());
         eprint!(
             "{{\"kind\":\"quench-memory-composition\",\"phase\":\"{phase}\",\"collection\":{},\"cell_kind_names\":{:?},\"cell_counts\":{:?},\"cell_variant_names\":{:?},\"cell_variant_counts\":{:?},\"occupied_slots\":{},\"complete_slot_slabs\":{complete_slot_slabs},\"fully_free_slot_slabs\":{fully_free_slot_slabs},\"partial_slot_slabs\":{partial_slot_slabs},\"fully_empty_slot_pages\":{fully_empty_slot_pages},",
-            self.heap.collection_count(),
+            self.core.heap.collection_count(),
             CellKind::NAMES,
             heap.cell_counts,
             heap.cell_variant_names,
@@ -353,8 +361,9 @@ impl Vm {
         eprintln!(
             "\"shape_table_bytes\":{},\"shape_count\":{},\"dictionary_shape_count\":{},\"shape_lookup_bytes\":{},\"transition_table_bytes\":{},\"descriptor_side_table_bytes\":{},\"cache_side_table_bytes\":{},\"atom_side_table_bytes\":{},\"frame_bytes\":{},\"profile_instrumentation_bytes\":{},\"accounted_runtime_bytes\":{accounted},\"accounted_with_profile_bytes\":{}}}",
             sides.shape_table,
-            self.shapes.len(),
-            self.shapes
+            self.shape_state.shapes.len(),
+            self.shape_state
+                .shapes
                 .iter()
                 .filter(|shape| shape.is_dictionary())
                 .count(),

@@ -5,9 +5,11 @@ use super::*;
 #[test]
 fn third_receiver_promotes_field_site_to_megamorphic() {
     let mut vm = Vm::new(TestHost::default());
-    vm.field_caches.push(EMPTY_CACHE);
+    vm.field_state.field_caches.push(EMPTY_CACHE);
     vm.refresh_active_field_entries();
-    vm.megamorphic_field_indices.push(NO_MEGAMORPHIC_FIELD);
+    vm.field_state
+        .megamorphic_field_indices
+        .push(NO_MEGAMORPHIC_FIELD);
     for receiver in 1..=4 {
         vm.record_field_cache(
             0,
@@ -19,10 +21,16 @@ fn third_receiver_promotes_field_site_to_megamorphic() {
             },
         );
     }
-    let table = &vm.megamorphic_fields[0];
+    let table = &vm.field_state.megamorphic_fields[0];
     assert_eq!(table.len(), 4);
     assert!(table.get(1, NO_FIELD_HOLDER).is_some() && table.get(4, NO_FIELD_HOLDER).is_some());
-    assert_eq!(vm.megamorphic_field_indices.iter().collect::<Vec<_>>(), [0]);
+    assert_eq!(
+        vm.field_state
+            .megamorphic_field_indices
+            .iter()
+            .collect::<Vec<_>>(),
+        [0]
+    );
 }
 
 #[test]
@@ -65,7 +73,7 @@ fn static_index_field_cache_admits_only_shape_backed_storage() {
             ["41", "41", "42", "43", "44", "44"],
             "{mode}"
         );
-        if vm.specialized {
+        if vm.core.specialized {
             // A canonical index literal reads by its integer (`literal_index_key`), never
             // through a named field site.
             let index = vm.intern_atom("0");
@@ -74,7 +82,7 @@ fn static_index_field_cache_admits_only_shape_backed_storage() {
                 "canonical index names read as integer keys"
             );
             let atom = vm.intern_atom("view");
-            let view = vm.own_property(vm.realm.globals, atom).unwrap();
+            let view = vm.own_property(vm.core.realm.globals, atom).unwrap();
             let noncanonical = vm.intern_atom("01");
             assert!(
                 field_cache_entries(&vm, &program, noncanonical)
@@ -101,25 +109,27 @@ fn exhausted_field_cache_preserves_generic_reads() {
         let mut vm = Vm::new(TestHost::writing_to(output.clone()));
         let program = compile(&source, "field-cache-exhaustion.js").unwrap();
         vm.initialize(&program).unwrap();
-        vm.heap.retain_allocations_for_test();
+        vm.core.heap.retain_allocations_for_test();
         let root = vm.closure(&program, 0, Value::NULL).unwrap();
-        vm.call_value(&program, root, vm.realm.globals, &[])
+        vm.call_value(&program, root, vm.core.realm.globals, &[])
             .unwrap();
         assert_eq!(
-            vm.heap.stats().1,
+            vm.core.heap.stats().1,
             0,
             "cache budget must fill before collection clears it"
         );
         assert_eq!(output.borrow().as_slice(), [expected.as_str()], "{mode}");
-        if vm.specialized {
+        if vm.core.specialized {
             assert!(
-                vm.megamorphic_fields
+                vm.field_state
+                    .megamorphic_fields
                     .iter()
                     .any(|set| set.len() == FIELD_MEGAMORPHIC_LIMIT),
                 "test must exhaust the existing per-site shape budget"
             );
             assert!(
-                vm.megamorphic_fields
+                vm.field_state
+                    .megamorphic_fields
                     .iter()
                     .all(|set| set.len() <= FIELD_MEGAMORPHIC_LIMIT)
             );

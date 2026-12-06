@@ -22,7 +22,7 @@ impl Vm {
             | Native::WasmModuleExports
             | Native::WasmModuleCustomSections
             | Native::WasmModuleImports => self.call_wasm_js_namespace(p, native, args),
-            Native::WasmInstanceExportsGetter => match self.heap.get(this) {
+            Native::WasmInstanceExportsGetter => match self.core.heap.get(this) {
                 Some(Cell::WasmObject {
                     slot: WasmObjectSlot::Instance { exports },
                     ..
@@ -69,7 +69,7 @@ impl Vm {
         let arg = |index: usize| wasm_js_argument(args, index);
         match native {
             Native::WebAssemblyValidate => {
-                let mode = self.execution_mode;
+                let mode = self.lanes.execution_mode;
                 let valid = self.with_wasm_source(p, arg(0), native, |host, bytes| {
                     !bytes.is_empty() && host.validate_wasm(bytes, mode)
                 })?;
@@ -183,7 +183,7 @@ impl Vm {
             None => self.wasm_table_default(ty),
         };
         let target = self.wasm_element_target(value);
-        if let Some(Cell::WasmTable { elements, .. }) = self.heap.get_mut(this) {
+        if let Some(Cell::WasmTable { elements, .. }) = self.core.heap.get_mut(this) {
             elements.fill(index..index + 1, value, target);
         }
         Ok(Value::UNDEFINED)
@@ -206,7 +206,7 @@ impl Vm {
             None => self.wasm_table_default(ty),
         };
         let target = self.wasm_element_target(value);
-        let Some(Cell::WasmTable { elements, .. }) = self.heap.get_mut(this) else {
+        let Some(Cell::WasmTable { elements, .. }) = self.core.heap.get_mut(this) else {
             unreachable!("checked table receiver");
         };
         let grown = usize::try_from(delta)
@@ -254,7 +254,7 @@ impl Vm {
                 let value =
                     self.js_to_wasm(p, wasm_js_argument(args, 0), ty, declarations.as_ref())?;
                 let word = self.wasm_global_bits(ty, value);
-                if let Some(Cell::WasmGlobal { bits, .. }) = self.heap.get_mut(this) {
+                if let Some(Cell::WasmGlobal { bits, .. }) = self.core.heap.get_mut(this) {
                     *bits = word;
                 }
                 Ok(Value::UNDEFINED)

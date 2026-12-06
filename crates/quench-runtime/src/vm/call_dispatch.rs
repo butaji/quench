@@ -23,14 +23,15 @@ impl Vm {
     ) -> Result<Value, JsError> {
         // The roots are pushed as a slice: a chained iterator's extend cost a callback from an
         // array method about 60 instructions (`Array.prototype.map`, 1,000-element arrays).
-        let start = self.active_call_roots.len();
-        self.active_call_roots
+        let start = self.call_stack.active_call_roots.len();
+        self.call_stack
+            .active_call_roots
             .reserve(args.len() + CALL_ROOTS_BESIDE_ARGUMENTS);
-        self.active_call_roots.push(callee);
-        self.active_call_roots.push(this);
-        self.active_call_roots.extend_from_slice(args);
+        self.call_stack.active_call_roots.push(callee);
+        self.call_stack.active_call_roots.push(this);
+        self.call_stack.active_call_roots.extend_from_slice(args);
         let result = self.call_value_with_target_inner(p, callee, this, args, target);
-        self.active_call_roots.truncate(start);
+        self.call_stack.active_call_roots.truncate(start);
         result
     }
 
@@ -52,7 +53,7 @@ impl Vm {
         let result = body(self, &mut prepared);
         if let CallbackProof::Lane { roots, lane } = prepared.proof {
             self.finish_lane_callback(lane);
-            self.prepared_roots.truncate(roots);
+            self.call_stack.prepared_roots.truncate(roots);
         }
         result
     }
@@ -100,11 +101,12 @@ impl Vm {
         args: &[Value],
     ) -> Option<Result<Value, JsError>> {
         if args.len() > PREPARED_ARGUMENT_ROOTS
-            || self.prepared_roots.len() != arguments + PREPARED_ARGUMENT_ROOTS
+            || self.call_stack.prepared_roots.len() != arguments + PREPARED_ARGUMENT_ROOTS
         {
             return None;
         }
-        let slots = &mut self.prepared_roots[arguments..arguments + PREPARED_ARGUMENT_ROOTS];
+        let slots =
+            &mut self.call_stack.prepared_roots[arguments..arguments + PREPARED_ARGUMENT_ROOTS];
         for (index, slot) in slots.iter_mut().enumerate() {
             *slot = args.get(index).copied().unwrap_or(Value::UNDEFINED);
         }
@@ -120,15 +122,18 @@ impl Vm {
         this: Value,
         args: &[Value],
     ) -> CallbackProof {
-        let start = self.active_call_roots.len();
-        self.active_call_roots.extend_from_slice(args);
+        let start = self.call_stack.active_call_roots.len();
+        self.call_stack.active_call_roots.extend_from_slice(args);
         let lane = self.prepare_lane_callback(callee, this);
-        self.active_call_roots.truncate(start);
+        self.call_stack.active_call_roots.truncate(start);
         match lane {
             Some(lane) => {
-                let roots = self.prepared_roots.len();
-                self.prepared_roots.extend_from_slice(&[callee, this]);
-                self.prepared_roots
+                let roots = self.call_stack.prepared_roots.len();
+                self.call_stack
+                    .prepared_roots
+                    .extend_from_slice(&[callee, this]);
+                self.call_stack
+                    .prepared_roots
                     .extend_from_slice(&[Value::UNDEFINED; PREPARED_ARGUMENT_ROOTS]);
                 CallbackProof::Lane { roots, lane }
             }
@@ -145,9 +150,9 @@ impl Vm {
         this: Value,
         args: &[Value],
     ) -> Option<Result<Value, JsError>> {
-        if self.lane_native.is_none()
+        if self.lanes.lane_native.is_none()
             || !matches!(
-                self.heap.function(callee),
+                self.core.heap.function(callee),
                 Some(FunctionRecord {
                     kind: FunctionKind::User(..),
                     ..
@@ -156,11 +161,13 @@ impl Vm {
         {
             return None;
         }
-        let start = self.active_call_roots.len();
-        self.active_call_roots.extend_from_slice(&[callee, this]);
-        self.active_call_roots.extend_from_slice(args);
+        let start = self.call_stack.active_call_roots.len();
+        self.call_stack
+            .active_call_roots
+            .extend_from_slice(&[callee, this]);
+        self.call_stack.active_call_roots.extend_from_slice(args);
         let result = self.native_callback_in_lane(callee, this, args);
-        self.active_call_roots.truncate(start);
+        self.call_stack.active_call_roots.truncate(start);
         result
     }
 
@@ -201,7 +208,7 @@ impl Vm {
         if let Some(result) = self.call_beside_lane_deferred(callee, this, args) {
             return result;
         }
-        if matches!(self.heap.get(callee), Some(Cell::Proxy { .. })) {
+        if matches!(self.core.heap.get(callee), Some(Cell::Proxy { .. })) {
             return self.proxy_call(p, callee, this, args);
         }
         let target = match target {
@@ -212,7 +219,7 @@ impl Vm {
         };
         match target {
             CallTarget::Native(native) => {
-                self.profile.call_target(0, args.len());
+                self.core.profile.call_target(0, args.len());
                 // Every caller holds `args`: `call_value_with_target` roots them, and the
                 // `_from_frame` calls pass the registers of a frame parked at the call, which
                 // the collector scans at the call's liveness, or values their caller roots.
@@ -232,11 +239,11 @@ impl Vm {
         this: Value,
         args: &[Value],
     ) -> Option<Result<Value, JsError>> {
-        if self.lane_deferred.is_none() || self.callee_runs_beside_activations(callee) {
+        if self.lanes.lane_deferred.is_none() || self.callee_runs_beside_activations(callee) {
             return None;
         }
         if matches!(
-            self.heap.function(callee),
+            self.core.heap.function(callee),
             Some(FunctionRecord {
                 kind: FunctionKind::User(..),
                 ..
@@ -261,12 +268,12 @@ impl Vm {
     ) -> Result<Value, JsError> {
         // A native a lane called runs its callee in that lane where the lane's own call
         // of it would.
-        if self.lane_native.is_some()
+        if self.lanes.lane_native.is_some()
             && let Some(result) = self.native_callback_in_lane(callee, this, args)
         {
             return result;
         }
-        let program = self.programs.get(program_id).ok_or_else(|| {
+        let program = self.program_state.programs.get(program_id).ok_or_else(|| {
             self.type_error(p, "function belongs to an unavailable program".into())
         })?;
         self.profile_user_target(&program, id, args.len());
@@ -288,7 +295,8 @@ impl Vm {
         let numeric = program
             .function_get(id as usize)
             .is_some_and(|function| function.dispatch == DispatchClass::Numeric);
-        self.profile
+        self.core
+            .profile
             .call_target(1 + usize::from(numeric), arguments);
     }
 
@@ -297,7 +305,9 @@ impl Vm {
         let realm = self
             .heap
             .function(callee)
-            .map_or(self.realm.globals, |function| self.record_realm(function));
+            .map_or(self.core.realm.globals, |function| {
+                self.record_realm(function)
+            });
         self.switch_realm_global(realm)
     }
 
@@ -331,7 +341,7 @@ impl Vm {
 
     /// Counts collections; see `Heap::collection_epoch`.
     pub(crate) fn collection_epoch(&self) -> u64 {
-        self.heap.collection_epoch()
+        self.core.heap.collection_epoch()
     }
 
     pub fn with_call_roots<R>(
@@ -339,10 +349,10 @@ impl Vm {
         values: impl IntoIterator<Item = Value>,
         call: impl FnOnce(&mut Self) -> R,
     ) -> R {
-        let start = self.active_call_roots.len();
-        self.active_call_roots.extend(values);
+        let start = self.call_stack.active_call_roots.len();
+        self.call_stack.active_call_roots.extend(values);
         let result = call(self);
-        self.active_call_roots.truncate(start);
+        self.call_stack.active_call_roots.truncate(start);
         result
     }
 
@@ -352,7 +362,7 @@ impl Vm {
         callee: Value,
         args: &[Value],
     ) -> Result<(Value, Value), JsError> {
-        let (program_id, id, env, realm) = match self.heap.function(callee) {
+        let (program_id, id, env, realm) = match self.core.heap.function(callee) {
             Some(record) => match record.kind {
                 FunctionKind::User(program_id, id) => {
                     (program_id, id, record.env, self.record_realm(record))
@@ -363,7 +373,7 @@ impl Vm {
             },
             None => return Err(self.type_error(p, "constructor is not a user function".into())),
         };
-        let program = self.programs.get(program_id).ok_or_else(|| {
+        let program = self.program_state.programs.get(program_id).ok_or_else(|| {
             self.type_error(p, "function belongs to an unavailable program".into())
         })?;
         let previous_program = self.replace_active_program(program_id);

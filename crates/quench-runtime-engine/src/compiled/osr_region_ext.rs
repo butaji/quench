@@ -12,7 +12,7 @@ impl EntryStamp {
         registers: *mut Value,
         specialized: bool,
     ) -> Self {
-        let (frame_record, locals) = vm.frames.get(frame).map_or((0, 0), |record| {
+        let (frame_record, locals) = vm.call_stack.frames.get(frame).map_or((0, 0), |record| {
             (
                 std::ptr::from_ref(record).addr(),
                 record.locals.as_ptr().addr(),
@@ -248,7 +248,7 @@ impl CompiledOsrRegion {
             (*(run.lane.0 as *mut quench_runtime::vm::engine_types::LaneContext)).region_calls =
                 outer_calls;
             note_osr_run(
-                (*run.vm).programs.tier_events(),
+                (*run.vm).program_state.programs.tier_events(),
                 outcome,
                 region,
                 self.calls.enters_callees(),
@@ -342,7 +342,7 @@ impl CompiledOsrRegion {
             dispatch.bind_native_storage(std::ptr::from_mut(vm));
             bind_run_loop(dispatch, run, bind);
             // `with_function` admitted the program; it holds it for the run.
-            let Some(residual) = vm.programs.get(program) else {
+            let Some(residual) = vm.program_state.programs.get(program) else {
                 return RegionRun::own(LaneExit::Terminated);
             };
             let lane_context = run.lane.0;
@@ -427,7 +427,7 @@ fn rewarm_stamp(
 fn rebind_stamp(dispatch: &mut JsStepDispatch, vm: &mut Vm, run: LaneRun) -> Option<EntryStamp> {
     let (program, function, frame) = run.activation;
     let lane_context = run.lane.0;
-    let residual = vm.programs.get(program)?;
+    let residual = vm.program_state.programs.get(program)?;
     dispatch.rebind_region(vm, program, &residual, frame, run.registers);
     // SAFETY: as `run_lane`: `run`'s registers belong to this lane activation.
     unsafe {
@@ -447,7 +447,7 @@ fn rebind_stamp(dispatch: &mut JsStepDispatch, vm: &mut Vm, run: LaneRun) -> Opt
             (program, function, frame),
             lane_context,
             run.registers,
-            residual.specialized,
+            residual.core.specialized,
         )
     })
 }

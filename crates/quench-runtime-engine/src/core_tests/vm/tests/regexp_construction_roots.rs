@@ -104,10 +104,10 @@ fn check_construction_case(compile: CompileFn, kind: &str, phase: &str, abrupt: 
     let values = factory_values(&mut vm, &program, explicit_flags, construct);
     let handles = values
         .iter()
-        .map(|value| vm.heap.weak_handle(*value).unwrap())
+        .map(|value| vm.core.heap.weak_handle(*value).unwrap())
         .collect::<Vec<_>>();
-    let roots = vm.heap.root_count_for_test();
-    let calls = vm.active_call_roots.len();
+    let roots = vm.core.heap.root_count_for_test();
+    let calls = vm.call_stack.active_call_roots.len();
     let args = if explicit_flags {
         &values[..2]
     } else {
@@ -137,10 +137,10 @@ fn assert_call_roots_held(
     handles: &[quench_runtime::heap::WeakHandle],
     values: &[Value],
 ) {
-    assert_eq!(vm.heap.root_count_for_test(), roots, "{case}");
-    assert_eq!(vm.active_call_roots.len(), calls, "{case}");
+    assert_eq!(vm.core.heap.root_count_for_test(), roots, "{case}");
+    assert_eq!(vm.call_stack.active_call_roots.len(), calls, "{case}");
     for (handle, value) in handles.iter().zip(values) {
-        assert_eq!(vm.heap.weak_value(*handle), Some(*value), "{case}");
+        assert_eq!(vm.core.heap.weak_value(*handle), Some(*value), "{case}");
     }
 }
 
@@ -152,7 +152,7 @@ fn collect_and_assert_released(
 ) {
     vm.collect_now(program);
     for handle in handles {
-        assert!(vm.heap.weak_value(handle).is_none());
+        assert!(vm.core.heap.weak_value(handle).is_none());
     }
 }
 
@@ -184,9 +184,9 @@ fn assert_constructed_regexp(
     value: Value,
     construct: bool,
 ) {
-    let owner = vm.heap.root(value);
+    let owner = vm.core.heap.root(value);
     vm.collect_now(program);
-    let Some(super::super::Cell::RegExp { object, meta, .. }) = vm.heap.get(value) else {
+    let Some(super::super::Cell::RegExp { object, meta, .. }) = vm.core.heap.get(value) else {
         panic!("constructor returns RegExp");
     };
     let (source, flags) = (&meta.source, meta.flags.text());
@@ -198,7 +198,7 @@ fn assert_constructed_regexp(
         let tag = vm.own_property(proto, atom).unwrap();
         assert_eq!(tag, Value::number(42.0));
     }
-    vm.heap.release_root(owner);
+    vm.core.heap.release_root(owner);
 }
 
 /// Calls each named global factory in order, rooting every value; the caller releases the owners.
@@ -211,19 +211,19 @@ fn call_factories<'a>(
     let mut owners = Vec::new();
     for name in names {
         let atom = vm.intern_atom(name);
-        let factory = vm.own_property(vm.realm.globals, atom).unwrap();
+        let factory = vm.own_property(vm.core.realm.globals, atom).unwrap();
         let value = vm
             .call_value(program, factory, Value::UNDEFINED, &[])
             .unwrap();
         values.push(value);
-        owners.push(vm.heap.root(value));
+        owners.push(vm.core.heap.root(value));
     }
     (values, owners)
 }
 
 fn release_roots(vm: &mut Vm, owners: &[quench_runtime::RootId]) {
     for owner in owners {
-        vm.heap.release_root(*owner);
+        vm.core.heap.release_root(*owner);
     }
 }
 
@@ -323,8 +323,8 @@ fn check_entrypoint_case(compile: CompileFn, kind: &str, phase: &str, abrupt: bo
     vm.execute(&program).unwrap();
     let values = entrypoint_values(&mut vm, &program, kind);
     let handles = regexp_entrypoint_weak_handles(&vm, &values);
-    let roots = vm.heap.root_count_for_test();
-    let calls = vm.active_call_roots.len();
+    let roots = vm.core.heap.root_count_for_test();
+    let calls = vm.call_stack.active_call_roots.len();
     let case = format!("{kind}/{phase}/{abrupt}");
     let outcome = call_entrypoint(&mut vm, &program, kind, &values);
     assert_eq!(outcome.is_ok(), !abrupt, "{case}");
@@ -350,12 +350,12 @@ fn assert_entrypoint_result(
     value: Value,
     receiver: Value,
 ) {
-    let owner = vm.heap.root(value);
+    let owner = vm.core.heap.root(value);
     vm.collect_now(program);
     match kind {
         "compile" => {
             assert_eq!(value, receiver);
-            let Some(super::super::Cell::RegExp { meta, .. }) = vm.heap.get(value) else {
+            let Some(super::super::Cell::RegExp { meta, .. }) = vm.core.heap.get(value) else {
                 panic!("compiled receiver retained");
             };
             let (source, flags) = (&meta.source, meta.flags.text());
@@ -371,7 +371,7 @@ fn assert_entrypoint_result(
         }
         _ => unreachable!(),
     };
-    vm.heap.release_root(owner);
+    vm.core.heap.release_root(owner);
 }
 
 fn regexp_entrypoint_weak_handles(
@@ -380,6 +380,6 @@ fn regexp_entrypoint_weak_handles(
 ) -> Vec<quench_runtime::heap::WeakHandle> {
     values
         .iter()
-        .map(|value| vm.heap.weak_handle(*value).unwrap())
+        .map(|value| vm.core.heap.weak_handle(*value).unwrap())
         .collect()
 }

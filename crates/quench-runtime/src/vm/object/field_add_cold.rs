@@ -11,7 +11,8 @@ impl Vm {
         atom: Atom,
         value: Value,
     ) -> Result<(), JsError> {
-        if self.own_property(object, atom).is_none() && self.host.nonextensible_applies_to_private()
+        if self.own_property(object, atom).is_none()
+            && self.core.host.nonextensible_applies_to_private()
         {
             let extensible = self.object_is_extensible(p, &[object])?;
             if !self.truthy(extensible) {
@@ -150,8 +151,8 @@ impl Vm {
     /// Whether a store to `atom` on `object` is the length of an array, which `set_array_length`
     /// writes (an arguments object's length is an ordinary property).
     pub(super) fn is_array_length_store(&self, object: Value, atom: Atom) -> bool {
-        atom == self.length_atom
-            && self.heap.array(object).is_some()
+        atom == self.atom_state.length_atom
+            && self.core.heap.array(object).is_some()
             && !self
                 .object_data(object)
                 .is_some_and(Object::is_arguments_object)
@@ -203,7 +204,7 @@ impl Vm {
     pub(super) fn guarded_field_add(&mut self, guard: &AddPrototypeGuard) -> FieldAddCache {
         FieldAddCache {
             prototype_depth: guard.depth,
-            chain: self.field_add_chains.intern(guard.shapes()),
+            chain: self.field_state.field_add_chains.intern(guard.shapes()),
             ..FieldAddCache::EMPTY
         }
     }
@@ -212,15 +213,18 @@ impl Vm {
         if !self.field_cache_records(site) {
             return;
         }
-        let index = self.field_add_indices.get(site);
+        let index = self.field_state.field_add_indices.get(site);
         if index == NO_FIELD_ADD_SET {
             self.note_field_cache_write(site);
-            self.field_add_indices
-                .set(site, self.field_add_sets.len() as u32);
-            self.field_add_sets.push(FieldAddCacheSet::EMPTY);
+            self.field_state
+                .field_add_indices
+                .set(site, self.field_state.field_add_sets.len() as u32);
+            self.field_state
+                .field_add_sets
+                .push(FieldAddCacheSet::EMPTY);
         }
-        let index = self.field_add_indices.get(site) as usize;
-        self.field_add_sets[index].insert(cache);
+        let index = self.field_state.field_add_indices.get(site) as usize;
+        self.field_state.field_add_sets[index].insert(cache);
     }
 
     /// The add entry a class field define records once per transition (`define_field_missed`), from
@@ -239,7 +243,8 @@ impl Vm {
         // class's declared type, once the added `value` satisfies it; later adds of the shape
         // reuse this entry and its seed.
         if let Some(ty) = declared_field_type(p, function, atom) {
-            self.heap
+            self.core
+                .heap
                 .seed_declared_slot(target_shape, usize::from(slot), ty, value);
         }
         self.record_field_add_cache(
@@ -295,7 +300,7 @@ impl Vm {
             if depth == FIELD_ADD_CACHE_MAX_PROTO_DEPTH {
                 return None;
             }
-            let data = self.heap.object_record(prototype)?;
+            let data = self.core.heap.object_record(prototype)?;
             let shape = data.shape();
             if data.has_exotic_access()
                 || self.shape_is_dictionary(shape)
@@ -324,7 +329,10 @@ impl Vm {
         // Entries record only non-dictionary source and prototype shapes, a shape's
         // dictionary state is fixed when it is created, and shape compaction clears these
         // caches, so a matching shape needs no dictionary probe here or along the chain.
-        let chain = self.field_add_chains.get(cache.chain, usize::from(depth));
+        let chain = self
+            .field_state
+            .field_add_chains
+            .get(cache.chain, usize::from(depth));
         if !self.field_add_prototype_chain_matches(proto, chain) {
             return None;
         }
@@ -337,7 +345,7 @@ impl Vm {
     /// keyed add entry of its shape (`keyed_adds`), as a named site's cached add makes it
     /// (`try_cached_field_add`). `false` changes nothing.
     pub(in crate::vm) fn keyed_add_hit(&mut self, object: Value, atom: Atom, value: Value) -> bool {
-        let Some(data) = self.heap.object_record(object) else {
+        let Some(data) = self.core.heap.object_record(object) else {
             return false;
         };
         // Entries record no dictionary source, which `exact_shape` never names.
@@ -349,7 +357,7 @@ impl Vm {
             return false;
         }
         let index = keyed_add_index(shape, atom);
-        let cache = self.keyed_adds[index];
+        let cache = self.field_state.keyed_adds[index];
         if cache.source_shape != shape || cache.atom != atom || self.is_global_object(object) {
             return false;
         }
@@ -358,8 +366,8 @@ impl Vm {
                 return false;
             };
             if let Some(cell) = proved {
-                self.keyed_adds[index].proved = Some(cell);
-                self.keyed_adds[index].proved_prototype = link;
+                self.field_state.keyed_adds[index].proved = Some(cell);
+                self.field_state.keyed_adds[index].proved_prototype = link;
             }
         }
         self.apply_cached_field_add(object, atom, shape, cache.target_shape, cache.slot, value);
@@ -373,7 +381,7 @@ impl Vm {
         object: Value,
         atom: Atom,
     ) -> Option<(u32, AddPrototypeGuard)> {
-        let data = self.heap.object_record(object)?;
+        let data = self.core.heap.object_record(object)?;
         let shape = data.shape();
         if self.shape_is_dictionary(shape)
             || self.shape_slot(shape, atom).is_some()
@@ -397,7 +405,7 @@ impl Vm {
         shape: u32,
         guard: AddPrototypeGuard,
     ) {
-        let Some(target_shape) = self.heap.object_record(object).map(Object::shape) else {
+        let Some(target_shape) = self.core.heap.object_record(object).map(Object::shape) else {
             return;
         };
         let Some(slot) = self.shape_slot(target_shape, atom) else {
@@ -405,7 +413,7 @@ impl Vm {
         };
         if target_shape == shape
             || self.shape_is_dictionary(target_shape)
-            || slot != self.shapes[shape as usize].storage_len()
+            || slot != self.shape_state.shapes[shape as usize].storage_len()
         {
             return;
         }
@@ -413,7 +421,7 @@ impl Vm {
             return;
         };
         let guarded = self.guarded_field_add(&guard);
-        self.keyed_adds[keyed_add_index(shape, atom)] = FieldAddCache {
+        self.field_state.keyed_adds[keyed_add_index(shape, atom)] = FieldAddCache {
             atom,
             source_shape: shape,
             target_shape,

@@ -23,8 +23,8 @@ fn moved_shape_lookup_index_matches_the_derived_index() {
     let program = Engine::specialize(source, "wide.js").unwrap();
     vm.execute(&program).unwrap();
     let mut compared = 0;
-    for shape in 0..vm.shapes.len() {
-        let Some(index) = vm.shapes[shape].lookup_index.get() else {
+    for shape in 0..vm.shape_state.shapes.len() {
+        let Some(index) = vm.shape_state.shapes[shape].lookup_index.get() else {
             continue;
         };
         assert_matches_derived(&vm, shape, index);
@@ -35,14 +35,14 @@ fn moved_shape_lookup_index_matches_the_derived_index() {
 
 /// `index`, the moved lookup index of `shape`, answers as the index derived from its chain.
 fn assert_matches_derived(vm: &Vm, shape: usize, index: &ShapeLookupIndex) {
-    let derived = super::derive_shape_lookup_index(&vm.shapes, shape as u32);
+    let derived = super::derive_shape_lookup_index(&vm.shape_state.shapes, shape as u32);
     // A moved index keeps deleted entries vacant until compaction; its live entries,
     // in order, are the derived ones.
     assert!(
         index.live_entries().eq(derived.live_entries()),
         "shape {shape} entries"
     );
-    let storage = vm.shapes[shape].storage_len() as u32;
+    let storage = vm.shape_state.shapes[shape].storage_len() as u32;
     assert!(
         (0..storage).all(|slot| index.stored_attributes(slot) == derived.stored_attributes(slot)),
         "shape {shape} attributes"
@@ -90,7 +90,7 @@ fn objects_leaving_a_shared_dictionary_shape_reuse_its_transitions() {
         let mut vm = Vm::new(TestHost::default());
         vm.execute(&Engine::specialize(&source, "wide.js").unwrap())
             .unwrap();
-        vm.shapes.len()
+        vm.shape_state.shapes.len()
     };
     let growth = shapes_after(3) - shapes_after(1);
     assert!(growth < 16, "each object appended {growth} shapes");
@@ -108,7 +108,7 @@ fn an_object_used_as_a_map_edits_its_own_dictionary_in_place() {
         let mut vm = Vm::new(TestHost::default());
         vm.execute(&Engine::specialize(&source, "map.js").unwrap())
             .unwrap();
-        vm.transitions.children().count()
+        vm.shape_state.transitions.children().count()
     };
     let (one, three) = (shapes_after(1), shapes_after(3));
     assert!(

@@ -81,7 +81,8 @@ impl Vm {
         let constructor = self.native_with_realm(Native::IntlPluralRules, global, global);
         self.set_builtin_function_name(constructor, "PluralRules")?;
         let prototype = self.allocate_object(Self::empty_object(object_prototype));
-        self.realm
+        self.core
+            .realm
             .intrinsics
             .intl_plural_rules_prototypes
             .insert(global, prototype);

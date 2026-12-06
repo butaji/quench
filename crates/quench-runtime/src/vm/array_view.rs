@@ -16,11 +16,12 @@ impl Vm {
     /// indexed descriptors, sparse storage or arguments mapping. A slot holding the hole
     /// marker is a hole. Reading it runs no guest code; a search reads it in place.
     pub(super) fn array_search_elements(&self, this: Value) -> Option<&crate::heap::ArrayElements> {
-        let object = self.heap.array(this)?;
+        let object = self.core.heap.array(this)?;
         // Only an array marked as having held sparse elements (`Object::mark_sparse_elements`,
         // which every side-table insert sets first) can have a side-table entry: an unmarked
         // one is decided by its header, without the side table's hash probe.
-        let sparse = || object.has_sparse_elements() && self.heap.sparse_length(this).is_some();
+        let sparse =
+            || object.has_sparse_elements() && self.core.heap.sparse_length(this).is_some();
         (!object.has_indexed_descriptors() && !object.is_arguments_object() && !sparse())
             .then(|| object.elements())
     }
@@ -66,11 +67,11 @@ impl Vm {
         mode: Match,
     ) -> Search {
         // A string or BigInt `search` is compared by content (`content_matches`).
-        let text = self.heap.string(search);
+        let text = self.core.heap.string(search);
         let needle = Needle::new(
             search,
             mode,
-            text.is_some() || matches!(self.heap.get(search), Some(Cell::BigInt(_))),
+            text.is_some() || matches!(self.core.heap.get(search), Some(Cell::BigInt(_))),
         );
         let content = self.content_matches(search, text);
         let settle = |index, hole| self.settle_search_stop(array, index, hole, search, mode);
@@ -87,7 +88,12 @@ impl Vm {
     ) -> impl Fn(Value) -> bool + 'a {
         move |value| match text {
             Some(text) => {
-                value == search || self.heap.string(value).is_some_and(|other| other == text)
+                value == search
+                    || self
+                        .core
+                        .heap
+                        .string(value)
+                        .is_some_and(|other| other == text)
             }
             None => self.strict_equal(value, search),
         }

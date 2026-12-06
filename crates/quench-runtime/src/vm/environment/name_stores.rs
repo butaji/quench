@@ -48,10 +48,10 @@ impl Vm {
         value: Value,
         strict: bool,
     ) -> Result<(), JsError> {
-        if object == self.realm.globals
+        if object == self.core.realm.globals
             && self.names_resolve_to_global_object(
                 p,
-                VarOwner::Frame(self.frames.len().saturating_sub(1)),
+                VarOwner::Frame(self.call_stack.frames.len().saturating_sub(1)),
                 atom,
             )
         {
@@ -69,11 +69,11 @@ impl Vm {
         if let Some(stored) = self.store_dynamic_scope_name(p, object, atom, value, strict) {
             return stored;
         }
-        let key = self.heap.alloc_string(self.atom_name(atom).into());
+        let key = self.core.heap.alloc_string(self.atom_name(atom).into());
         // ResolveName has already selected a non-global object environment.
         // Preserve that reference even if evaluating the RHS removed the
         // binding before PutValue (the specification's captured Reference).
-        if object != self.realm.globals {
+        if object != self.core.realm.globals {
             return self.store_object_environment_name(p, object, key, atom, value, strict);
         }
         self.store_global_name(p, object, key, atom, value, strict)
@@ -91,7 +91,7 @@ impl Vm {
         if strict {
             Err(self.name_not_defined(p, atom))
         } else {
-            self.set_property_with_program_mode(p, self.realm.globals, atom, value, false)
+            self.set_property_with_program_mode(p, self.core.realm.globals, atom, value, false)
         }
     }
 
@@ -112,7 +112,7 @@ impl Vm {
         }
         self.store_environment_binding(
             p,
-            VarOwner::Frame(self.frames.len() - 1),
+            VarOwner::Frame(self.call_stack.frames.len() - 1),
             environment,
             slot,
             value,
@@ -136,7 +136,7 @@ impl Vm {
         let owner_id = program
             .map(super::super::ProgramId::from_raw)
             .unwrap_or(running_program);
-        let owner_program = self.programs.get(owner_id);
+        let owner_program = self.program_state.programs.get(owner_id);
         let owner = owner_program.as_deref().unwrap_or(p);
         let atom = local_slot_atom(owner, function, slot);
         if deleted {
@@ -165,7 +165,7 @@ impl Vm {
         strict: bool,
     ) -> Result<(), JsError> {
         if !self.store_global_var_binding(p, atom, value, strict)? {
-            self.set_property_with_program_mode(p, self.realm.globals, atom, value, strict)?;
+            self.set_property_with_program_mode(p, self.core.realm.globals, atom, value, strict)?;
         }
         Ok(())
     }
@@ -191,13 +191,14 @@ impl Vm {
         env: Value,
         slot: u16,
     ) -> Result<(u32, Option<u32>, bool), JsError> {
-        match self.heap.environment(env) {
+        match self.core.heap.environment(env) {
             Some(crate::heap::EnvironmentRecord {
                 function, scope, ..
             }) => Ok((
                 *function,
                 scope.program(),
-                self.heap
+                self.core
+                    .heap
                     .environment_slot(env, usize::from(slot))
                     .is_some_and(Value::is_deleted),
             )),
@@ -249,7 +250,7 @@ impl Vm {
             && !owner.function(0).declares_global_lexical(atom)
             && !self.root_local_var_binding(owner, function, atom)
         {
-            self.set_property_with_program_mode(p, self.realm.globals, atom, value, strict)?;
+            self.set_property_with_program_mode(p, self.core.realm.globals, atom, value, strict)?;
         }
         Ok(())
     }
@@ -296,9 +297,9 @@ impl Vm {
         let root_declared = self.owner_view(owner).function() == super::super::ROOT_FUNCTION_ID
             && self.root_declares_binding(p, atom);
         if root_declared
-            && self.own_property(self.realm.globals, atom).is_none()
+            && self.own_property(self.core.realm.globals, atom).is_none()
             && self
-                .object_data(self.realm.globals)
+                .object_data(self.core.realm.globals)
                 .is_some_and(|object| !object.is_extensible())
         {
             return Ok(());
@@ -307,7 +308,7 @@ impl Vm {
         if strict && !initializing && !internal {
             self.require_global_assignment_binding(p, atom)?;
         }
-        let result = self.set_field_cached(p, self.realm.globals, atom, value, cache, strict);
+        let result = self.set_field_cached(p, self.core.realm.globals, atom, value, cache, strict);
         if result.is_ok() && root_declared {
             self.define_root_global_attributes(atom);
         }
@@ -317,7 +318,7 @@ impl Vm {
     /// The attributes of a root `var` the global object holds: writable and enumerable, not configurable.
     fn define_root_global_attributes(&mut self, atom: Atom) {
         self.set_property_attributes(
-            self.realm.globals,
+            self.core.realm.globals,
             PropertyKey::string(atom),
             PropertyAttributes {
                 writable: true,
@@ -413,7 +414,7 @@ impl Vm {
             self.store_name_binding(p, owner, binding, value, strict)?;
             return Ok(true);
         }
-        if self.realm.global_lexical_declarations.contains(&atom) {
+        if self.core.realm.global_lexical_declarations.contains(&atom) {
             self.store_global_lexical_assignment(p, atom, value)?;
             return Ok(true);
         }
@@ -434,7 +435,13 @@ impl Vm {
         atom: Atom,
         value: Value,
     ) -> Result<(), JsError> {
-        self.set_property_with_receiver(p, self.realm.globals, atom, value, self.realm.globals)?;
+        self.set_property_with_receiver(
+            p,
+            self.core.realm.globals,
+            atom,
+            value,
+            self.core.realm.globals,
+        )?;
         Ok(())
     }
 

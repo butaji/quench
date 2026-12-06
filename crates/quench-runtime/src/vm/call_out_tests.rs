@@ -15,7 +15,7 @@ fn printed(source: &str, mode: crate::ExecutionMode) -> Vec<String> {
     vm.set_memory_policy(crate::MemoryPolicy::Throughput);
     vm.set_execution_mode(mode);
     if matches!(mode, crate::ExecutionMode::Compiled) {
-        vm.programs.enable_js_lane_methods();
+        vm.program_state.programs.enable_js_lane_methods();
     }
     vm.execute(&program).unwrap();
     let lines = output.borrow().clone();

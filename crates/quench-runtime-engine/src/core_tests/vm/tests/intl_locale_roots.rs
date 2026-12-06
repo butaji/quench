@@ -148,7 +148,7 @@ fn supported_locales_source(service: &str, kind: &str, phase: &str, abrupt: bool
 
 fn global_function(vm: &mut Vm, name: &str) -> Value {
     let atom = vm.intern_atom(name);
-    vm.own_property(vm.realm.globals, atom).unwrap()
+    vm.own_property(vm.core.realm.globals, atom).unwrap()
 }
 
 fn root_global_factories(
@@ -164,14 +164,14 @@ fn root_global_factories(
             .call_value(program, function, Value::UNDEFINED, &[])
             .unwrap();
         values.push(value);
-        owners.push(vm.heap.root(value));
+        owners.push(vm.core.heap.root(value));
     }
     (values, owners)
 }
 
 fn release_roots(vm: &mut Vm, owners: Vec<RootId>) {
     for owner in owners {
-        vm.heap.release_root(owner);
+        vm.core.heap.release_root(owner);
     }
 }
 
@@ -207,12 +207,12 @@ fn run_constructor_views_case(
     let mut vm = Vm::new(TestHost::default().with_test262());
     vm.execute(program).unwrap();
     let (args, owners) = root_global_factories(&mut vm, program, &["locales", "options", "target"]);
-    let roots = vm.heap.root_count_for_test();
-    let calls = vm.active_call_roots.len();
+    let roots = vm.core.heap.root_count_for_test();
+    let calls = vm.call_stack.active_call_roots.len();
     let result = construct_intl(&mut vm, program, kind, &args);
     assert_eq!(result.is_ok(), !abrupt, "{kind}/{phase}/{abrupt}");
-    assert_eq!(vm.heap.root_count_for_test(), roots);
-    assert_eq!(vm.active_call_roots.len(), calls);
+    assert_eq!(vm.core.heap.root_count_for_test(), roots);
+    assert_eq!(vm.call_stack.active_call_roots.len(), calls);
     match result {
         Ok(instance) => assert_constructor_view(&mut vm, program, instance, kind, phase, expected),
         Err(error) => assert_thrown_phase(&mut vm, program, &error, phase),
@@ -229,7 +229,7 @@ fn assert_constructor_view(
     phase: &str,
     expected: &str,
 ) {
-    let owner = vm.heap.root(instance);
+    let owner = vm.core.heap.root(instance);
     vm.collect_now(program);
     let function = global_function(vm, "inspect");
     let output = vm
@@ -240,19 +240,19 @@ fn assert_constructor_view(
         format!("expected:{expected}"),
         "{kind}/{phase}"
     );
-    vm.heap.release_root(owner);
+    vm.core.heap.release_root(owner);
 }
 
 fn run_locale_views_case(program: &ResidualProgram, kind: &str, phase: &str, abrupt: bool) {
     let mut vm = Vm::new(TestHost::default().with_test262());
     vm.execute(program).unwrap();
     let (args, owners) = root_global_factories(&mut vm, program, &["tag", "options", "target"]);
-    let roots = vm.heap.root_count_for_test();
-    let calls = vm.active_call_roots.len();
+    let roots = vm.core.heap.root_count_for_test();
+    let calls = vm.call_stack.active_call_roots.len();
     let result = vm.intl_namespace_construct(program, Native::IntlLocale, &args[..2], args[2]);
     assert_eq!(result.is_ok(), !abrupt, "{kind}/{phase}/{abrupt}");
-    assert_eq!(vm.heap.root_count_for_test(), roots);
-    assert_eq!(vm.active_call_roots.len(), calls);
+    assert_eq!(vm.core.heap.root_count_for_test(), roots);
+    assert_eq!(vm.call_stack.active_call_roots.len(), calls);
     match result {
         Ok(instance) => assert_locale_view_released(&mut vm, program, instance, kind, phase),
         Err(error) => assert_thrown_phase(&mut vm, program, &error, phase),
@@ -268,8 +268,8 @@ fn assert_locale_view_released(
     kind: &str,
     phase: &str,
 ) {
-    let weak = vm.heap.weak_handle(instance).unwrap();
-    let owner = vm.heap.root(instance);
+    let weak = vm.core.heap.weak_handle(instance).unwrap();
+    let owner = vm.core.heap.root(instance);
     vm.collect_now(program);
     let function = global_function(vm, "inspect");
     let output = vm
@@ -289,9 +289,9 @@ fn assert_locale_view_released(
         "prototype,tag,language,language-string,region,calendar,calendar-string",
         "{kind}/{phase}"
     );
-    vm.heap.release_root(owner);
+    vm.core.heap.release_root(owner);
     vm.collect_now(program);
-    assert!(vm.heap.weak_value(weak).is_none());
+    assert!(vm.core.heap.weak_value(weak).is_none());
 }
 
 fn run_supported_locales_case(
@@ -305,12 +305,12 @@ fn run_supported_locales_case(
     vm.execute(program).unwrap();
     let (inputs, owners) =
         root_global_factories(&mut vm, program, &["query", "locales", "options"]);
-    let roots = vm.heap.root_count_for_test();
-    let calls = vm.active_call_roots.len();
+    let roots = vm.core.heap.root_count_for_test();
+    let calls = vm.call_stack.active_call_roots.len();
     let result = vm.call_value(program, inputs[0], Value::UNDEFINED, &inputs[1..]);
     assert_eq!(result.is_ok(), !abrupt, "{service}/{kind}/{phase}/{abrupt}");
-    assert_eq!(vm.heap.root_count_for_test(), roots);
-    assert_eq!(vm.active_call_roots.len(), calls);
+    assert_eq!(vm.core.heap.root_count_for_test(), roots);
+    assert_eq!(vm.call_stack.active_call_roots.len(), calls);
     match result {
         Ok(value) => {
             assert_supported_locales_released(&mut vm, program, value, service, kind, phase)
@@ -329,8 +329,8 @@ fn assert_supported_locales_released(
     kind: &str,
     phase: &str,
 ) {
-    let weak = vm.heap.weak_handle(value).unwrap();
-    let owner = vm.heap.root(value);
+    let weak = vm.core.heap.weak_handle(value).unwrap();
+    let owner = vm.core.heap.root(value);
     vm.collect_now(program);
     let function = global_function(vm, "inspect");
     let output = vm
@@ -341,7 +341,7 @@ fn assert_supported_locales_released(
         "en|length,has,index,locale,matcher,matcher-string",
         "{service}/{kind}/{phase}"
     );
-    vm.heap.release_root(owner);
+    vm.core.heap.release_root(owner);
     vm.collect_now(program);
-    assert!(vm.heap.weak_value(weak).is_none());
+    assert!(vm.core.heap.weak_value(weak).is_none());
 }

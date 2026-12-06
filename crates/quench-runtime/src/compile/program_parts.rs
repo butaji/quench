@@ -218,13 +218,14 @@ impl Compiler<'_> {
                 records,
                 self.replays.early_replays.len(),
                 self.replays.early_replays.capacity(),
-                self.replays.function_exits.capacity() * std::mem::size_of::<replay::TableCursors>(),
+                self.replays.function_exits.capacity()
+                    * std::mem::size_of::<replay::TableCursors>(),
                 self.replays.function_facts.capacity()
                     * std::mem::size_of::<capture_layout::FunctionFacts>(),
                 self.atoms.len(),
                 self.atoms.index_len(),
                 self.atoms.index_capacity(),
-                self.name_scopes.deferred_name_bindings.len(),
+                self.names.deferred_name_bindings.len(),
             );
         }
     }

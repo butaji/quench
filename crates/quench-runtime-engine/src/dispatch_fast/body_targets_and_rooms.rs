@@ -18,7 +18,7 @@ pub(crate) fn site_targets_in_lane(
     else {
         return Vec::new();
     };
-    let history = vm.lane_stack.call_sites.borrow();
+    let history = vm.lanes.lane_stack.call_sites.borrow();
     // The callees the site resolved or memoized, in the order first seen (`LaneStack::note_site_callee`).
     let recorded = history
         .get(&std::ptr::from_ref(&record.call_link).addr())
@@ -42,13 +42,17 @@ fn linked_site_target<'a>(
     // A collection since the site linked retires its entry; the callee's own entry of this
     // generation, where a call resolved it again, is the same target. A linked entry another
     // site's callee took since names no callee of this site.
-    vm.lane_stack
+    vm.lanes
+        .lane_stack
         .resolved
         .script_targets
         .entries
         .get(link_index(link.get()))
         .and_then(|linked| {
-            if linked.admission.of_generation(vm.lane_stack.admission) {
+            if linked
+                .admission
+                .of_generation(vm.lanes.lane_stack.admission)
+            {
                 Some(linked)
             } else {
                 // SAFETY: as `Vm::script_call_entry`; nothing below resolves a target.
@@ -57,7 +61,7 @@ fn linked_site_target<'a>(
             }
         })
         .filter(|target| {
-            target.program() == vm.active_program
+            target.program() == vm.program_state.active_program
                 && target.entry.activates_registers_only()
                 && target.this_binding.binds_receiver()
                 && recorded.is_none_or(|recorded| {
@@ -149,7 +153,7 @@ pub(super) fn note_construct_site(
     constructor: Value,
     forwarded: &ScriptCallTarget,
 ) {
-    vm.lane_stack.note_site_callee(
+    vm.lanes.lane_stack.note_site_callee(
         &i.call_link,
         crate::compiled::CallTarget {
             callee: crate::compiled::CalleeBinding::Forwarded {
@@ -169,8 +173,8 @@ pub(crate) fn direct_calls_in_lane(cx: *mut LaneContext) -> bool {
     // A direct callee's registers follow the caller's window, where an activation that keeps its
     // locals there (`context_locals_in_window_in_lane`) has them: such a run calls through the lane.
     script_calls
-        && !vm.with_scope_entered
-        && vm.construct_target.is_none()
+        && !vm.call_stack.with_scope_entered
+        && vm.lanes.construct_target.is_none()
         && !unsafe { context_locals_in_window_in_lane(cx as usize) }
 }
 
@@ -200,16 +204,16 @@ pub(super) fn room_admits_in_lane(
     // The values past the stack's top hold the frame slots the rows write past a lane activation's
     // registers (`LaneRecoverySpace::reaching`), whether or not the code inlines an activation.
     (room.activations == 0
-        && (!vm.lane_stack.has_frames() || vm.lane_stack.values.room() >= room.values))
+        && (!vm.lanes.lane_stack.has_frames() || vm.lanes.lane_stack.values.room() >= room.values))
         || (vm
             .lane_stack
             .activation_limit
             .get()
-            .saturating_sub(vm.lane_stack.activation_count() + pending)
+            .saturating_sub(vm.lanes.lane_stack.activation_count() + pending)
             >= room.activations
-            && vm.lane_stack.values.room() >= room.values
+            && vm.lanes.lane_stack.values.room() >= room.values
             && unsafe { (*cx).script_calls }
-            && !vm.with_scope_entered)
+            && !vm.call_stack.with_scope_entered)
 }
 
 /// A compiled region's recovery demand may exceed the calls the lane has observed.
@@ -231,23 +235,23 @@ pub(super) fn body_prepare_recovery_in_lane(
 #[inline(never)]
 pub(super) fn room_prepare_in_lane(cx: *mut LaneContext, room: LaneRecoverySpace) -> bool {
     let vm = unsafe { vm(cx) };
-    if !unsafe { (*cx).script_calls } || vm.with_scope_entered {
+    if !unsafe { (*cx).script_calls } || vm.call_stack.with_scope_entered {
         return false;
     }
-    let values = vm.lane_stack.values.room() < room.values;
-    let activations =
-        vm.lane_stack.frame_capacity() - vm.lane_stack.activation_count() < room.activations;
+    let values = vm.lanes.lane_stack.values.room() < room.values;
+    let activations = vm.lanes.lane_stack.frame_capacity() - vm.lanes.lane_stack.activation_count()
+        < room.activations;
     if !values && !activations {
         return false;
     }
     vm.materialize_lane_activations(cx);
     if values {
-        vm.lane_stack.reserve_values(room.values);
+        vm.lanes.lane_stack.reserve_values(room.values);
     }
     if activations {
-        vm.lane_stack.records_mut().reserve(room.activations);
+        vm.lanes.lane_stack.records_mut().reserve(room.activations);
     }
-    vm.lane_stack.refresh_activation_limit();
+    vm.lanes.lane_stack.refresh_activation_limit();
     true
 }
 

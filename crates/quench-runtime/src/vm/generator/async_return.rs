@@ -15,15 +15,15 @@ impl Vm {
                 let awaited = match vm.promise_for_value(p, value) {
                     Ok(promise) => promise,
                     Err(error) => {
-                        let reason = error
-                            .thrown_value()
-                            .unwrap_or_else(|| vm.heap.alloc(Cell::Error(error.into_message())));
+                        let reason = error.thrown_value().unwrap_or_else(|| {
+                            vm.core.heap.alloc(Cell::Error(error.into_message()))
+                        });
                         vm.promise_settle(p, promise, PromiseState::Rejected, reason)?;
                         return Ok(());
                     }
                 };
-                let environment = vm.heap.alloc_array(crate::heap::ArrayObject::new(
-                    Self::empty_object(vm.array_proto),
+                let environment = vm.core.heap.alloc_array(crate::heap::ArrayObject::new(
+                    Self::empty_object(vm.prototypes.array_proto),
                     vec![generator, iterator, Value::number(f64::from(destination))],
                 ));
                 let start =
@@ -54,7 +54,7 @@ impl Vm {
                 Err(error) => {
                     let reason = error
                         .thrown_value()
-                        .unwrap_or_else(|| vm.heap.alloc(Cell::Error(error.into_message())));
+                        .unwrap_or_else(|| vm.core.heap.alloc(Cell::Error(error.into_message())));
                     if let Some(record) = vm.generator_record_mut(generator) {
                         record.stop();
                     }
@@ -63,8 +63,8 @@ impl Vm {
                     return Ok(());
                 }
             };
-            let environment = vm.heap.alloc_array(crate::heap::ArrayObject::new(
-                Self::empty_object(vm.array_proto),
+            let environment = vm.core.heap.alloc_array(crate::heap::ArrayObject::new(
+                Self::empty_object(vm.prototypes.array_proto),
                 vec![generator, promise],
             ));
             let natives = [
@@ -84,7 +84,7 @@ impl Vm {
         let environment = self
             .active_native_env()
             .ok_or_else(|| JsError("async generator return reaction without state".into()))?;
-        let Some(elements) = self.heap.array_elements(environment) else {
+        let Some(elements) = self.core.heap.array_elements(environment) else {
             return Err(JsError("async generator return state is invalid".into()));
         };
         let held_values = elements.as_slice();
@@ -154,7 +154,7 @@ impl Vm {
         let environment = self
             .active_native_env()
             .ok_or_else(|| JsError("async generator return rejection without state".into()))?;
-        let Some(elements) = self.heap.array_elements(environment) else {
+        let Some(elements) = self.core.heap.array_elements(environment) else {
             return Err(JsError("async generator return state is invalid".into()));
         };
         let held_values = elements.as_slice();
@@ -183,7 +183,7 @@ impl Vm {
         let environment = self
             .active_native_env()
             .ok_or_else(|| JsError("async delegate return without state".into()))?;
-        let Some(elements) = self.heap.array_elements(environment) else {
+        let Some(elements) = self.core.heap.array_elements(environment) else {
             return Err(JsError("async delegate return state is invalid".into()));
         };
         let held_values = elements.as_slice();
@@ -195,7 +195,7 @@ impl Vm {
             source,
             kind: IteratorKind::AsyncFromSync,
             ..
-        }) = self.heap.iterator(*iterator)
+        }) = self.core.heap.iterator(*iterator)
         {
             return self.return_from_async_from_sync(
                 p,

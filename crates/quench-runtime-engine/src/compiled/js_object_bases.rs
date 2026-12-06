@@ -15,7 +15,7 @@ impl JsStepDispatch {
     #[inline]
     pub(super) fn refresh_object_bases(&mut self, vm: &Vm) {
         let layout = vm.heap_reads().native_layout_epoch();
-        let atoms = vm.method_cache_atoms.words();
+        let atoms = vm.field_state.method_cache_atoms.words();
         let (directory, pages) = vm.heap_reads().typed_view_directory();
         if self.records_stand(vm, layout, atoms, (directory, pages)) && self.templates_stand(vm) {
             return;
@@ -47,8 +47,11 @@ impl JsStepDispatch {
     fn templates_stand(&self, vm: &Vm) -> bool {
         self.empty_string != Value::DELETED.to_bits()
             && self.ascii_unit_strings != 0
-            && self.empty_object_proto == vm.realm_object_prototype(vm.realm.globals).to_bits()
-            && self.empty_array_proto == vm.array_prototype_for_realm(vm.realm.globals).to_bits()
+            && self.empty_object_proto == vm.realm_object_prototype(vm.core.realm.globals).to_bits()
+            && self.empty_array_proto
+                == vm
+                    .array_prototype_for_realm(vm.core.realm.globals)
+                    .to_bits()
             && self.collection_record_base
                 == vm
                     .heap_reads()
@@ -64,7 +67,7 @@ impl JsStepDispatch {
         self.reread_collection_state(vm);
         self.empty_string = vm.empty_string_word().to_bits();
         self.store_watch = vm.heap_reads().store_watch_word();
-        let atoms = vm.method_cache_atoms.words();
+        let atoms = vm.field_state.method_cache_atoms.words();
         (self.method_cache_atoms, self.method_cache_atom_words) =
             (atoms.as_ptr() as usize, atoms.len());
     }
@@ -73,11 +76,13 @@ impl JsStepDispatch {
     fn reread_templates(&mut self, vm: &Vm) {
         // The empty object's template is dropped with the bases: the next empty allocation's helper
         // makes an object again, which captures the template anew (`capture_empty_object`).
-        self.empty_object_proto = vm.realm_object_prototype(vm.realm.globals).to_bits();
+        self.empty_object_proto = vm.realm_object_prototype(vm.core.realm.globals).to_bits();
         (self.empty_object_layout, self.empty_object_payload) = (0, 0);
         self.object_cursor = vm.heap_reads().native_object_cursor();
         // The empty array's template is dropped with the bases, as the object's is (`capture_empty_array`).
-        self.empty_array_proto = vm.array_prototype_for_realm(vm.realm.globals).to_bits();
+        self.empty_array_proto = vm
+            .array_prototype_for_realm(vm.core.realm.globals)
+            .to_bits();
         (self.empty_array_layout, self.empty_array_payload) = (0, 0);
         self.array_cursor = vm.heap_reads().native_array_cursor();
     }
@@ -151,6 +156,6 @@ impl JsStepDispatch {
         self.reset_region_run();
         self.refresh_object_bases(vm);
         self.field_entries = vm.program_field_entries(self.program_id).unwrap_or(0);
-        self.stores_specialized = usize::from(vm.specialized && program_specialized);
+        self.stores_specialized = usize::from(vm.core.specialized && program_specialized);
     }
 }

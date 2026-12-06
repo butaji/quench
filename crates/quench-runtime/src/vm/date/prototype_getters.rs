@@ -13,7 +13,7 @@ impl Vm {
         if let Some(result) = self.date_native_without_receiver(p, native, this, args) {
             return result;
         }
-        let Some(Cell::Date { milliseconds, .. }) = self.heap.get(this) else {
+        let Some(Cell::Date { milliseconds, .. }) = self.core.heap.get(this) else {
             return Err(self.type_error(p, "Date method called on incompatible receiver".into()));
         };
         let milliseconds = *milliseconds;
@@ -59,7 +59,7 @@ impl Vm {
             Native::DateToTemporalInstant => self.date_temporal_instant(p, milliseconds),
             _ => {
                 let text = date_text(native, milliseconds)?;
-                Ok(self.heap.alloc_string(text.into()))
+                Ok(self.core.heap.alloc_string(text.into()))
             }
         }
     }
@@ -75,7 +75,7 @@ impl Vm {
         }
         let text = format_date_iso(milliseconds)
             .ok_or_else(|| self.range_error(p, "Invalid time value".into()))?;
-        Ok(self.heap.alloc_string(text.into()))
+        Ok(self.core.heap.alloc_string(text.into()))
     }
 
     /// `toTemporalInstant`: a Temporal.Instant of the finite time, in nanoseconds.
@@ -97,7 +97,7 @@ impl Vm {
     /// A Date getter's call on a Date (`date_reads`), which raises nothing; `None` for any
     /// other receiver, whose TypeError the general call raises.
     pub fn plain_date_get(&self, native: Native, receiver: Value) -> Option<Value> {
-        let Some(Cell::Date { milliseconds, .. }) = self.heap.get(receiver) else {
+        let Some(Cell::Date { milliseconds, .. }) = self.core.heap.get(receiver) else {
             return None;
         };
         date_getter(native, *milliseconds).map(Value::number)

@@ -16,7 +16,7 @@ impl Vm {
         let mut serializer = ValueSerializer::new(WireOutput::default());
         serializer.write_header();
         for (index, transfer) in transfers.iter().enumerate() {
-            let buffer = self.heap.root_value(*transfer).unwrap();
+            let buffer = self.core.heap.root_value(*transfer).unwrap();
             serializer.transfers.insert(buffer, index as u32);
         }
         let mut hooks = MessageHooks {
@@ -48,8 +48,8 @@ impl Vm {
     ) -> Result<Vec<TransferredBuffer>, JsError> {
         let mut transferred = Vec::with_capacity(transfers.len());
         for transfer in transfers {
-            let buffer = self.heap.root_value(*transfer).unwrap();
-            let (bytes, max_byte_length, resizable) = match self.heap.get(buffer) {
+            let buffer = self.core.heap.root_value(*transfer).unwrap();
+            let (bytes, max_byte_length, resizable) = match self.core.heap.get(buffer) {
                 Some(Cell::ArrayBuffer { detached: true, .. }) => (Default::default(), 0, false),
                 Some(Cell::ArrayBuffer {
                     bytes,
@@ -89,7 +89,7 @@ impl Vm {
         if self.wire_primitive(&output, value) {
             return Ok(());
         }
-        match self.heap.get(value) {
+        match self.core.heap.get(value) {
             Some(Cell::BigInt(value)) => {
                 put_tag(&output, tag::BIGINT);
                 put_bigint_contents(&output, &value.to_num());
@@ -99,9 +99,9 @@ impl Vm {
                 // A view's buffer serializes before the view is numbered.
                 let buffer = *buffer;
                 if !serializer.ids.contains_key(&value) && !serializer.views_as_host_objects {
-                    let root = self.heap.root(value);
+                    let root = self.core.heap.root(value);
                     let written = self.wire_receiver(program, serializer, hooks, buffer);
-                    self.heap.release_root(root);
+                    self.core.heap.release_root(root);
                     written?;
                 }
                 self.wire_receiver(program, serializer, hooks, value)
@@ -131,7 +131,7 @@ impl Vm {
             put_number(output, number);
             return true;
         }
-        if let Some(text) = self.heap.string(value) {
+        if let Some(text) = self.core.heap.string(value) {
             put_string(output, text.units());
             return true;
         }
@@ -159,12 +159,12 @@ impl Vm {
             put_tag(output, tag::NUMBER_OBJECT);
             put_double(output, number);
         } else {
-            match self.heap.get(inner) {
+            match self.core.heap.get(inner) {
                 Some(Cell::BigInt(value)) => {
                     put_tag(output, tag::BIGINT_OBJECT);
                     put_bigint_contents(output, &value.to_num());
                 }
-                _ if let Some(text) = self.heap.string(inner) => {
+                _ if let Some(text) = self.core.heap.string(inner) => {
                     put_tag(output, tag::STRING_OBJECT);
                     put_string(output, text.units());
                 }

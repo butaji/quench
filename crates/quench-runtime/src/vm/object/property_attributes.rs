@@ -15,7 +15,8 @@ impl Vm {
             if current == Some(attributes) {
                 return;
             }
-            let recorded = ShapeAttributes::record(attributes, &mut self.shape_accessors);
+            let recorded =
+                ShapeAttributes::record(attributes, &mut self.shape_state.shape_accessors);
             let next_id = self.append_cached_shape_transition(
                 shape,
                 ShapeTransition::Descriptor {
@@ -23,7 +24,7 @@ impl Vm {
                     attributes: recorded,
                 },
             );
-            self.heap.set_object_shape(object, next_id);
+            self.core.heap.set_object_shape(object, next_id);
             self.store_accessor_slot(object, slot, current, attributes, recorded);
             self.invalidate_method_caches_for_key(key);
             return;
@@ -64,7 +65,7 @@ impl Vm {
         current: PropertyAttributes,
         attributes: PropertyAttributes,
     ) -> u32 {
-        let recorded = ShapeAttributes::record(attributes, &mut self.shape_accessors);
+        let recorded = ShapeAttributes::record(attributes, &mut self.shape_state.shape_accessors);
         let next = self.append_cached_shape_transition(
             shape,
             ShapeTransition::Descriptor {
@@ -113,7 +114,7 @@ impl Vm {
             self.invalidate_field_caches();
         }
         if shape != original {
-            self.heap.set_object_shape(object, shape);
+            self.core.heap.set_object_shape(object, shape);
         }
     }
 
@@ -135,11 +136,16 @@ impl Vm {
                     attributes: DEFAULT_SHAPE_ATTRIBUTES,
                 },
             );
-            self.heap.set_object_shape(object, next_id);
+            self.core.heap.set_object_shape(object, next_id);
             self.invalidate_method_caches_for_key(key);
             return;
         }
-        if self.descriptors.remove(&(object, key)).is_some() {
+        if self
+            .object_tables
+            .descriptors
+            .remove(&(object, key))
+            .is_some()
+        {
             self.invalidate_field_caches();
             self.invalidate_method_caches_for_key(key);
         }
@@ -165,6 +171,6 @@ impl Vm {
         } else {
             return;
         };
-        self.heap.property_set(object, slot, value);
+        self.core.heap.property_set(object, slot, value);
     }
 }

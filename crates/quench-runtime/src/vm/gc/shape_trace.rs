@@ -169,7 +169,7 @@ impl Vm {
     /// The mark bits of the shape table and of its constructor edges, one bit per shape, and the
     /// constructor table extended to the shape table's length.
     pub(super) fn prepare_shape_marks(&mut self) -> (Vec<AtomicU64>, Vec<AtomicU64>) {
-        let shape_count = self.shapes.len();
+        let shape_count = self.shape_state.shapes.len();
         let shape_word_count = shape_count.div_ceil(u64::BITS as usize);
         let marked_shape_bits = (0..shape_word_count)
             .map(|_| AtomicU64::new(0))
@@ -177,8 +177,8 @@ impl Vm {
         let marked_constructor_shape_bits = (0..shape_word_count)
             .map(|_| AtomicU64::new(0))
             .collect::<Vec<_>>();
-        let constructors = &mut self.shape_constructors;
-        for shape in &self.shapes[constructors.len()..] {
+        let constructors = &mut self.shape_state.shape_constructors;
+        for shape in &self.shape_state.shapes[constructors.len()..] {
             let constructor = match shape.transition {
                 ShapeTransition::Constructed { constructor, .. } => constructor,
                 _ => shape

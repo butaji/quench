@@ -5,8 +5,8 @@ use super::{
     regexp::RegExpIntrinsics,
 };
 use crate::ext_traits::*;
-use quench_runtime::test_host::TestHost;
 use crate::test_oracle::{Expect, Tier, assert_outcomes_agree_after, assert_tier_agrees};
+use quench_runtime::test_host::TestHost;
 use quench_runtime::vm::tier_events::Event;
 use quench_runtime::{Engine, Value};
 use std::cell::RefCell;
@@ -132,7 +132,10 @@ fn main_osr(vm: &Vm, function: usize) -> quench_runtime::vm::engine_types::OsrDi
 
 #[cfg(not(quench_profiled))]
 /// The index of the function named `name` in `program`.
-pub(in crate::core_tests::vm) fn function_named(program: &quench_runtime::ResidualProgram, name: &str) -> usize {
+pub(in crate::core_tests::vm) fn function_named(
+    program: &quench_runtime::ResidualProgram,
+    name: &str,
+) -> usize {
     program
         .functions
         .iter()
@@ -155,7 +158,7 @@ fn global_text_under(policy: quench_runtime::MemoryPolicy, source: &str, name: &
     vm.set_memory_policy(policy);
     vm.execute(&program).unwrap();
     let name = vm.intern_atom(name);
-    let value = vm.own_property(vm.realm.globals, name).unwrap();
+    let value = vm.own_property(vm.core.realm.globals, name).unwrap();
     vm.to_string(&program, value).unwrap()
 }
 
@@ -177,7 +180,8 @@ fn method_entry_for_test(shape: u32, atom: quench_runtime::bytecode::Atom) -> Me
 
 fn pending_await_continuations(vm: &mut Vm) -> usize {
     let mut pending = 0;
-    vm.heap
+    vm.core
+        .heap
         .for_each_await_state(|state| pending += usize::from(state.holds_continuation()));
     pending
 }
@@ -190,14 +194,14 @@ fn assert_lane_matches_interpreter(source: &str, name: &str, globals: &[&str]) {
     let program = Engine::compile(quench_runtime::ExecutionRequest::script(source, name)).unwrap();
     let read = |mode: quench_runtime::ExecutionMode| {
         let mut vm = Vm::new(TestHost::default().with_test262());
-        vm.programs.enable_js_lane_methods();
+        vm.program_state.programs.enable_js_lane_methods();
         vm.set_execution_mode(mode);
         vm.execute(&program).unwrap();
         globals
             .iter()
             .map(|global| {
                 let atom = vm.intern_atom(global);
-                vm.own_property(vm.realm.globals, atom)
+                vm.own_property(vm.core.realm.globals, atom)
                     .map(|value| vm.to_string(&program, value).unwrap())
             })
             .collect::<Vec<_>>()
@@ -213,7 +217,7 @@ fn assert_lane_matches_interpreter(source: &str, name: &str, globals: &[&str]) {
 /// evaluated once (`PrivateClasses::unique_name`), so its warm sites answer from shapes alone.
 fn private_name_unique(vm: &Vm, label: &str) -> bool {
     let suffix = format!(":{label}");
-    let count = vm.atom_text.len() + vm.atom_sequence.appended_len();
+    let count = vm.atom_state.atom_text.len() + vm.atom_state.atom_sequence.appended_len();
     let names = (0..count as quench_runtime::bytecode::Atom)
         .filter(|atom| {
             let name = vm.atom_name(*atom);
@@ -221,12 +225,16 @@ fn private_name_unique(vm: &Vm, label: &str) -> bool {
         })
         .collect::<Vec<_>>();
     assert_eq!(names.len(), 1, "one identity for #{label}");
-    vm.private_classes.unique_name(names[0])
+    vm.shape_proofs.private_classes.unique_name(names[0])
 }
 
 /// Asserts that the lane body of `drive`, run in `vm`, never left at a method call.
 #[cfg(not(quench_profiled))]
-fn assert_drive_leaves_no_method_call(vm: &Vm, program: &quench_runtime::ResidualProgram, drive: usize) {
+fn assert_drive_leaves_no_method_call(
+    vm: &Vm,
+    program: &quench_runtime::ResidualProgram,
+    drive: usize,
+) {
     let view = vm
         .programs
         .views_in_lane(quench_runtime::vm::program_store::ProgramId::MAIN)
@@ -260,7 +268,10 @@ fn compiled_loop_diagnostics(
     file: &str,
     name: &str,
     expected: &[&str],
-) -> Vec<(quench_runtime::MemoryPolicy, quench_runtime::vm::engine_types::OsrDiagnostics)> {
+) -> Vec<(
+    quench_runtime::MemoryPolicy,
+    quench_runtime::vm::engine_types::OsrDiagnostics,
+)> {
     let program = Engine::specialize(source, file).unwrap();
     let function_id = function_named(&program, name);
     let mut diagnostics = Vec::new();
@@ -272,7 +283,7 @@ fn compiled_loop_diagnostics(
         let mut compiled = Vm::new(TestHost::writing_to(output.clone()));
         compiled.set_memory_policy(policy);
         compiled.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
-        compiled.programs.enable_js_jit_diagnostics();
+        compiled.program_state.programs.enable_js_jit_diagnostics();
         compiled.execute(&program).unwrap();
         assert_eq!(output.borrow().as_slice(), expected, "{policy:?}");
         let views = compiled
@@ -296,9 +307,9 @@ fn leaf_call_output(source: &str, name: &str) -> (Vec<String>, u64) {
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
     let program = Engine::specialize(source, name).unwrap();
-    let epoch = vm.heap.collection_epoch();
+    let epoch = vm.core.heap.collection_epoch();
     vm.execute(&program).unwrap();
-    let collections = vm.heap.collection_epoch() - epoch;
+    let collections = vm.core.heap.collection_epoch() - epoch;
     let printed = output.borrow().clone();
     (printed, collections)
 }

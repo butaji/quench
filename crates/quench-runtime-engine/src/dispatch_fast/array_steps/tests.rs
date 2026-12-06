@@ -57,7 +57,7 @@ fn lane_reducers_keep_reduce_semantics() {
         .unwrap();
         quench_runtime::test_support::execute(&mut vm, &program).unwrap();
         let name = vm.intern_atom("result");
-        let value = vm.own_property(vm.realm.globals, name).unwrap();
+        let value = vm.own_property(vm.core.realm.globals, name).unwrap();
         assert_eq!(
             vm.to_string(&program, value).unwrap(),
             "62|4,32,21,10|5:7@4|7:5@2|0p2|TypeError|TypeError|init|7|>a0c2|CBA|123|6|true|60|59|r3|3.3|6|15|NaN"
@@ -109,7 +109,7 @@ fn lane_plain_array_steps_keep_semantics() {
         .unwrap();
         quench_runtime::test_support::execute(&mut vm, &program).unwrap();
         let name = vm.intern_atom("result");
-        let value = vm.own_property(vm.realm.globals, name).unwrap();
+        let value = vm.own_property(vm.core.realm.globals, name).unwrap();
         assert_eq!(
             vm.to_string(&program, value).unwrap(),
             "2,4,6,8|2,4|10|10|10|4321|true|true|3|2|4,6,8,10|1,2,,,|m3|51,52,53,54|true|1,2,3,4"

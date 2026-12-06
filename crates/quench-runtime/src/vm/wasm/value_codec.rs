@@ -31,7 +31,7 @@ impl Vm {
         }
         match conversion {
             ExternalConversion::Internalize => {
-                if self.heap.wasm_gc(value).is_some() {
+                if self.core.heap.wasm_gc(value).is_some() {
                     return value;
                 }
                 // JS host numbers in the signed i31 range have the canonical immediate representation.
@@ -40,7 +40,7 @@ impl Vm {
                 {
                     return Value::integer(int & crate::wasm::i31::I31_MASK);
                 }
-                self.heap.alloc(Cell::WasmExtern(value))
+                self.core.heap.alloc(Cell::WasmExtern(value))
             }
             ExternalConversion::Externalize => self.wasm_external_value(value),
         }
@@ -48,7 +48,7 @@ impl Vm {
 
     #[quench_macros::test_visible]
     pub(crate) fn wasm_external_value(&self, value: Value) -> Value {
-        if let Some(Cell::WasmExtern(payload)) = self.heap.get(value) {
+        if let Some(Cell::WasmExtern(payload)) = self.core.heap.get(value) {
             return *payload;
         }
         if let Some(bits) = crate::wasm::i31::bits(value) {
@@ -103,7 +103,7 @@ impl Vm {
                 .decode_wasm_value_in(result, *ty, declarations)
                 .map(|value| smallvec::smallvec![value]),
             types => {
-                let Some(elements) = self.heap.array_elements(result) else {
+                let Some(elements) = self.core.heap.array_elements(result) else {
                     return Err(JsError::validation("invalid Wasm result bundle".into()));
                 };
                 if elements.len() != types.len() {
@@ -167,7 +167,7 @@ impl Vm {
         match value.bits().expect("numeric Wasm slot") {
             crate::wasm::ScalarBits::Bits32(bits) => Value::integer(bits as i32),
             crate::wasm::ScalarBits::Bits64(bits) => self.encode_bits64(bits),
-            crate::wasm::ScalarBits::Bits128(bits) => self.heap.alloc_v128(bits),
+            crate::wasm::ScalarBits::Bits128(bits) => self.core.heap.alloc_v128(bits),
         }
     }
 
@@ -175,13 +175,13 @@ impl Vm {
     /// the tag space (`Value::from_bits64`).
     #[inline(always)]
     pub fn encode_bits64(&mut self, bits: u64) -> Value {
-        Value::from_bits64(bits).unwrap_or_else(|| self.heap.alloc(Cell::WasmBits64(bits)))
+        Value::from_bits64(bits).unwrap_or_else(|| self.core.heap.alloc(Cell::WasmBits64(bits)))
     }
 
     /// The 64-bit Wasm payload of a slot value typed i64 or f64.
     #[inline(always)]
     pub fn decode_bits64(&self, value: Value) -> Option<u64> {
-        value.bits64().or_else(|| match self.heap.get(value) {
+        value.bits64().or_else(|| match self.core.heap.get(value) {
             Some(Cell::WasmBits64(bits)) => Some(*bits),
             _ => None,
         })
@@ -237,7 +237,7 @@ impl Vm {
         if value.is_null() {
             return nullable;
         }
-        let Some(record) = self.heap.wasm_gc(value) else {
+        let Some(record) = self.core.heap.wasm_gc(value) else {
             return false;
         };
         record.declarations().reference_subtype(
@@ -267,15 +267,19 @@ impl Vm {
         if value.is_null() {
             return nullable;
         }
-        match self.heap.function(value) {
+        match self.core.heap.function(value) {
             Some(FunctionRecord {
                 kind: FunctionKind::User(program, function),
                 ..
-            }) => self.programs.wasm_signatures(*program).is_some_and(|pool| {
-                pool.defined_type_index(*function).is_some_and(|actual| {
-                    pool.matches_declaration(actual, declarations, index, exact)
-                })
-            }),
+            }) => self
+                .program_state
+                .programs
+                .wasm_signatures(*program)
+                .is_some_and(|pool| {
+                    pool.defined_type_index(*function).is_some_and(|actual| {
+                        pool.matches_declaration(actual, declarations, index, exact)
+                    })
+                }),
             Some(FunctionRecord {
                 kind: FunctionKind::Native(Native::WasmHost),
                 ..
@@ -321,7 +325,7 @@ impl Vm {
         }
         // A vector lives only in its cell, which the scalar probes below would miss first.
         if ty == crate::WasmType::V128 {
-            return match self.heap.v128(value) {
+            return match self.core.heap.v128(value) {
                 Some(bits) => Ok(crate::WasmValue::V128(u128::from_le_bytes(bits))),
                 _ => Err(JsError::validation(
                     "invalid Wasm scalar representation".into(),
@@ -340,7 +344,10 @@ impl Vm {
         } else if let Some(bits) = self.decode_bits64(value) {
             Some(crate::wasm::ScalarBits::Bits64(bits))
         } else {
-            self.heap.v128(value).map(crate::wasm::ScalarBits::Bits128)
+            self.core
+                .heap
+                .v128(value)
+                .map(crate::wasm::ScalarBits::Bits128)
         }
     }
 

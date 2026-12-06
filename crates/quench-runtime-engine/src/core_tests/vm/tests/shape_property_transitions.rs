@@ -27,17 +27,17 @@ fn shape_compaction_clears_own_field_hints() {
             [(50 * (0..SITES).sum::<usize>()).to_string()]
         );
         assert!(held_field_hints(&vm) >= SITES);
-        let shapes = vm.shapes.len();
+        let shapes = vm.shape_state.shapes.len();
         vm.collect_now(&program);
         assert!(
-            vm.shapes.len() < shapes,
+            vm.shape_state.shapes.len() < shapes,
             "the collection compacted the shape table"
         );
         assert_eq!(held_field_hints(&vm), 0);
         // Re-enter the same read sites with `a` in the second slot. A derived slot reader
         // must not keep using its pre-compaction first-slot position.
         let resume = vm.lookup_atom("resume").unwrap();
-        let resume = vm.own_property(vm.realm.globals, resume).unwrap();
+        let resume = vm.own_property(vm.core.realm.globals, resume).unwrap();
         assert_eq!(
             vm.call_value(&program, resume, Value::UNDEFINED, &[])
                 .unwrap(),
@@ -48,7 +48,8 @@ fn shape_compaction_clears_own_field_hints() {
 
 #[cfg(not(quench_profiled))]
 fn held_field_hints(vm: &Vm) -> usize {
-    vm.programs
+    vm.program_state
+        .programs
         .views_in_lane(super::super::program_store::ProgramId::MAIN)
         .into_iter()
         .flatten()
@@ -84,7 +85,7 @@ fn added_property_shapes_preserve_every_attribute_combination_after_table_growth
     let program = Engine::specialize("", "data-attribute-transitions.js").unwrap();
     let mut vm = Vm::new(TestHost::default());
     vm.initialize(&program).unwrap();
-    vm.heap.retain_allocations_for_test();
+    vm.core.heap.retain_allocations_for_test();
     let mut recorded = Vec::new();
     for index in 0..PROPERTY_COUNT {
         let key = PropertyKey::string(vm.intern_atom(&format!("field{index}")));
@@ -99,14 +100,14 @@ fn added_property_shapes_preserve_every_attribute_combination_after_table_growth
             }
         }
     }
-    let shape_count = vm.shapes.len();
+    let shape_count = vm.shape_state.shapes.len();
     for (key, attributes, shape) in recorded {
         let object = vm.object();
         create_data_property(&mut vm, object, key, Value::integer(2), attributes);
         assert_eq!(vm.object_data(object).unwrap().shape(), shape);
         assert!(vm.property_attributes(object, key) == Some(attributes));
     }
-    assert_eq!(vm.shapes.len(), shape_count);
+    assert_eq!(vm.shape_state.shapes.len(), shape_count);
 }
 
 fn data_attributes(
@@ -147,7 +148,7 @@ fn equivalent_data_descriptor_transitions_share_one_shape() {
     let program = Engine::specialize("", "descriptor-transition.js").unwrap();
     let mut vm = Vm::new(TestHost::default());
     vm.initialize(&program).unwrap();
-    vm.heap.retain_allocations_for_test();
+    vm.core.heap.retain_allocations_for_test();
 
     let atom = vm.intern_atom("field");
     let attributes = super::super::PropertyAttributes {
@@ -162,14 +163,14 @@ fn equivalent_data_descriptor_transitions_share_one_shape() {
     vm.set_property(first, atom, Value::integer(1)).unwrap();
     vm.set_property_attributes(first, PropertyKey::string(atom), attributes);
     let first_shape = vm.object_data(first).unwrap().shape();
-    let shape_count = vm.shapes.len();
+    let shape_count = vm.shape_state.shapes.len();
 
     let second = vm.object();
     vm.set_property(second, atom, Value::integer(2)).unwrap();
     vm.set_property_attributes(second, PropertyKey::string(atom), attributes);
 
     assert_eq!(vm.object_data(second).unwrap().shape(), first_shape);
-    assert_eq!(vm.shapes.len(), shape_count);
+    assert_eq!(vm.shape_state.shapes.len(), shape_count);
 }
 
 #[test]
@@ -177,7 +178,7 @@ fn new_accessor_properties_reach_the_two_step_shape_in_one_add() {
     let program = Engine::specialize("", "accessor-add.js").unwrap();
     let mut vm = Vm::new(TestHost::default());
     vm.initialize(&program).unwrap();
-    vm.heap.retain_allocations_for_test();
+    vm.core.heap.retain_allocations_for_test();
 
     let key = super::super::property_key::PropertyKey::string(vm.intern_atom("binding"));
     let accessor = |getter, setter| super::super::PropertyAttributes {
@@ -215,7 +216,7 @@ fn accessor_descriptor_transitions_do_not_root_values_in_the_cache() {
     let program = Engine::specialize("", "accessor-transition.js").unwrap();
     let mut vm = Vm::new(TestHost::default());
     vm.initialize(&program).unwrap();
-    vm.heap.retain_allocations_for_test();
+    vm.core.heap.retain_allocations_for_test();
 
     let atom = vm.intern_atom("field");
     let first_getter = vm.native_value(Native::Object);

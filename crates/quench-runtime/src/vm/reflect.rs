@@ -90,10 +90,10 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let key = self.to_property_key(p, args.get(1).copied().unwrap_or(Value::UNDEFINED))?;
         let receiver = args.get(RECEIVER_ARGUMENT).copied().unwrap_or(target);
-        if self.heap.is_symbol(key) {
+        if self.core.heap.is_symbol(key) {
             return self.get_symbol_property_with_receiver(p, target, key, receiver);
         }
-        let Some(key) = self.heap.string(key).cloned() else {
+        let Some(key) = self.core.heap.string(key).cloned() else {
             unreachable!("ToPropertyKey returns a string or symbol")
         };
         let atom = self.intern_js_atom(&key);
@@ -117,10 +117,10 @@ impl Vm {
             .get(VALUE_ARGUMENT)
             .copied()
             .unwrap_or(Value::UNDEFINED);
-        let succeeded = if self.heap.is_symbol(key) {
+        let succeeded = if self.core.heap.is_symbol(key) {
             self.set_symbol_property_with_receiver(p, target, key, value, receiver)?
         } else {
-            let Some(key) = self.heap.string(key).cloned() else {
+            let Some(key) = self.core.heap.string(key).cloned() else {
                 unreachable!("ToPropertyKey returns a string or symbol")
             };
             let atom = self.intern_js_atom(&key);
@@ -215,9 +215,9 @@ impl Vm {
                 let proto = if target.is_null() || self.is_object_like(target) {
                     target
                 } else {
-                    self.realm_object_prototype(self.realm.globals)
+                    self.realm_object_prototype(self.core.realm.globals)
                 };
-                Ok(self.heap.alloc_object(Self::empty_object(proto)))
+                Ok(self.core.heap.alloc_object(Self::empty_object(proto)))
             }
             _ => {
                 let proto = args.get(1).copied().unwrap_or(Value::UNDEFINED);

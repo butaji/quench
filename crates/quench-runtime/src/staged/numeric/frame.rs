@@ -1,6 +1,8 @@
 //! The frame a Number row runs over: the operand facts and the results' representations it proves and defines.
 
-use super::super::{CallFrame, ElementFrame, GlobalFrame, IntOf, NumberOf, PropertyFrame};
+use super::super::{
+    CallFrame, ElementFrame, EnvironmentFrame, GlobalFrame, IntOf, NumberOf, PropertyFrame,
+};
 use super::*;
 
 /// Machine primitives for the two Number representations: int32 words hold the unsigned
@@ -9,7 +11,7 @@ use super::*;
 /// A frame whose operands a numeric operation proves in its representation and whose result
 /// it defines with that representation's fact.
 pub trait NumericFrame<S: Stage>:
-    Frame<S> + GlobalFrame<S> + PropertyFrame<S> + ElementFrame<S> + CallFrame<S>
+    Frame<S> + GlobalFrame<S> + PropertyFrame<S> + ElementFrame<S> + CallFrame<S> + EnvironmentFrame<S>
 {
     /// The shard module of this frame type's out-of-line `step` (`step_out_of_line`), 0 to 3: frame types with
     /// large instances name different shards, so that each instance gets its own codegen unit.

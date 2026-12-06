@@ -47,8 +47,8 @@ impl Vm {
         key: RootId,
         descriptor: &super::super::property_definition::RootedPropertyDescriptor,
     ) -> Result<(), JsError> {
-        let object = self.heap.root_value(target).unwrap();
-        let property = self.heap.root_value(key).unwrap();
+        let object = self.core.heap.root_value(target).unwrap();
+        let property = self.core.heap.root_value(key).unwrap();
         let current = self.object_get_own_property_descriptor(p, &[object, property])?;
         let current = if current.is_undefined() {
             None
@@ -56,14 +56,14 @@ impl Vm {
             let record = self.own_descriptor_record(current);
             Some(
                 super::super::property_definition::RootedPropertyDescriptor::new(
-                    &mut self.heap,
+                    &mut self.core.heap,
                     record,
                 ),
             )
         };
         let outcome = self.validate_define_record_rooted(p, target, descriptor, current.as_ref());
         if let Some(current) = current {
-            current.release(&mut self.heap);
+            current.release(&mut self.core.heap);
         }
         outcome
     }
@@ -78,10 +78,10 @@ impl Vm {
         descriptor: &super::super::property_definition::RootedPropertyDescriptor,
         current: Option<&super::super::property_definition::RootedPropertyDescriptor>,
     ) -> Result<(), JsError> {
-        let object = self.heap.root_value(target).unwrap();
+        let object = self.core.heap.root_value(target).unwrap();
         let extensible = self.object_is_extensible(p, &[object])?;
-        let record = descriptor.resolve(&self.heap);
-        let current = current.map(|r| r.resolve(&self.heap));
+        let record = descriptor.resolve(&self.core.heap);
+        let current = current.map(|r| r.resolve(&self.core.heap));
         if !record.compatible_with(current, self.truthy(extensible), |a, b| {
             self.same_value(a, b)
         }) {

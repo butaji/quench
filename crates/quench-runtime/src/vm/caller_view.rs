@@ -112,7 +112,7 @@ impl CallerView for FrameRecord {
 impl Vm {
     /// The view of the frame at `index` of the VM's stack.
     pub fn frame_caller(&self, index: usize) -> &dyn CallerView {
-        &*self.frames[index]
+        &*self.call_stack.frames[index]
     }
 
     /// The dynamic bindings `caller` owns: its environment's once that holds them, else its own.
@@ -121,7 +121,8 @@ impl Vm {
         caller: &'a dyn CallerView,
     ) -> Option<&'a [(Atom, Value)]> {
         if caller.owns_environment() {
-            self.heap
+            self.core
+                .heap
                 .environment_bindings(caller.environment())
                 .map(Vec::as_slice)
         } else {
@@ -135,7 +136,7 @@ impl Vm {
         if !caller.owns_environment() {
             return caller.environment();
         }
-        match self.heap.environment(caller.environment()) {
+        match self.core.heap.environment(caller.environment()) {
             Some(crate::heap::EnvironmentRecord { parent, .. }) => *parent,
             _ => Value::NULL,
         }

@@ -48,7 +48,9 @@ fn run(
     let module = lower_global_loop(ty, initial, operators);
     let mut vm = quench_runtime::test_support::vm(quench_runtime::SystemHost);
     if compiled {
-        vm.programs.compile_wasm_modules_at_first_entry();
+        vm.program_state
+            .programs
+            .compile_wasm_modules_at_first_entry();
         vm.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
     }
     let instance = vm.instantiate_wasm_module(&module).unwrap();
@@ -60,7 +62,7 @@ fn run(
         let artifact = vm
             .programs
             .find_shared(&module.program)
-            .and_then(|program| vm.programs.compiled(program).flatten())
+            .and_then(|program| vm.program_state.programs.compiled(program).flatten())
             .expect("compiled program");
         assert_eq!(artifact.native_entries(0), Some(1));
     }

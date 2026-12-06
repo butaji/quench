@@ -121,7 +121,8 @@ impl Vm {
 
     /// The `this` value of an import call: the void constant of `program`.
     fn void_receiver(&self, program: ProgramId) -> Result<Value, JsError> {
-        self.programs
+        self.program_state
+            .programs
             .constant(program, VOID_RESULT_CONSTANT)
             .ok_or_else(|| JsError::validation("missing Wasm void constant".into()))
     }

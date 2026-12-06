@@ -62,7 +62,7 @@ script_handler! {
         // The proof (`Admission::UNPROVEN`): the entry, which the link names, now admits the row's calls
         // from every site whose arguments it takes.
         let (index, resolved) = (link_index(i.call_link.get()), std::ptr::from_ref(target));
-        let entry = &mut vm.lane_stack.resolved.script_targets.entries[index];
+        let entry = &mut vm.lanes.lane_stack.resolved.script_targets.entries[index];
         debug_assert!(std::ptr::eq(entry, resolved), "the link names the entry it resolved");
         // An entry proved already is a site meeting another callee than its link named (a polymorphic
         // `this.task.run(p)`): the link now names this one, and the call activates in place, not
@@ -74,7 +74,7 @@ script_handler! {
             }
         }
         entry.admission.0 &= !Admission::UNPROVEN;
-        debug_assert!(entry.admission == vm.lane_stack.admission, "an admitted entry's word is the lane's");
+        debug_assert!(entry.admission == vm.lanes.lane_stack.admission, "an admitted entry's word is the lane's");
         i.call_link.set(i.call_link.get() | PLAIN_LINK);
         let row = script_call_row(ARGC, PLAIN, returns);
         sibling!(row, r, ip, Carried::script_in(cx, view))
@@ -147,7 +147,7 @@ script_handler! {
             if (argc > target.params && !target.drops_extra_arguments())
                 || !activation_room_in_lane(vm, target)
                 || (returns && !returning_call_admitted(cx))
-                || vm.with_scope_entered
+                || vm.call_stack.with_scope_entered
             {
                 sibling!(script_call_general_miss, r, ip, Carried::script_in(cx, view))
             }
@@ -263,8 +263,8 @@ script_handler! {
         // the promise would otherwise suspend with it ("await requires async continuation").
         if ImmediateLayout::argument_count(i.imm()) > target.params
             || (returns && (!returning_call_admitted(cx) || settling_body_suspends(cx, &target)))
-            || vm.with_scope_entered
-            || vm.host.observes_promise_lifecycle()
+            || vm.call_stack.with_scope_entered
+            || vm.core.host.observes_promise_lifecycle()
         {
             return exit(ip);
         }
@@ -303,7 +303,7 @@ script_handler! {
             push_activation_in_lane::<false, true>(cx, r, ip, &target, arguments, this, false)
         };
         // The promise rides in the activation's side record (one-frame-one-call.md F4 (3)).
-        vm.lane_stack.attach_payload(SidePayload::Settles(root));
+        vm.lanes.lane_stack.attach_payload(SidePayload::Settles(root));
         next!(cx, registers, base, Carried::script_in(cx, view))
     }
 }

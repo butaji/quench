@@ -7,16 +7,16 @@ impl Vm {
     #[cfg(any(test, feature = "test-support"))]
     #[quench_macros::test_visible]
     pub(crate) fn name_method_atom(&mut self, atom: crate::bytecode::Atom) {
-        self.method_cache_atoms.name(atom);
+        self.field_state.method_cache_atoms.name(atom);
     }
 
     #[quench_macros::test_visible]
     pub(crate) fn execution_interrupt_handle(&self) -> crate::ExecutionInterrupt {
-        self.execution_interrupt.clone()
+        self.lanes.execution_interrupt.clone()
     }
 
     pub fn check_execution_interrupt(&self) -> Result<(), JsError> {
-        if self.execution_interrupt.is_termination_requested() {
+        if self.lanes.execution_interrupt.is_termination_requested() {
             Err(JsError::execution_terminated())
         } else {
             Ok(())
@@ -25,21 +25,21 @@ impl Vm {
 
     #[quench_macros::test_visible]
     pub(crate) fn root(&mut self, value: Value) -> RootId {
-        self.heap.root(value)
+        self.core.heap.root(value)
     }
 
     pub(crate) fn update_root(&mut self, root: RootId, value: Value) -> bool {
-        self.heap.update_root(root, value)
+        self.core.heap.update_root(root, value)
     }
 
     #[quench_macros::test_visible]
     pub(crate) fn root_value(&self, root: RootId) -> Option<Value> {
-        self.heap.root_value(root)
+        self.core.heap.root_value(root)
     }
 
     #[quench_macros::test_visible]
     pub(crate) fn enqueue_job(&mut self, callback: Value, args: Vec<Value>) {
-        self.realm.jobs.push_back(PendingJob::Call {
+        self.core.realm.jobs.push_back(PendingJob::Call {
             callback,
             this: Value::UNDEFINED,
             args,
@@ -48,30 +48,30 @@ impl Vm {
 
     #[quench_macros::test_visible]
     pub(crate) fn release_root(&mut self, root: RootId) -> bool {
-        self.heap.release_root(root)
+        self.core.heap.release_root(root)
     }
 
     pub(crate) fn root_scoped(&mut self, value: Value) -> RootId {
-        self.heap.root_scoped(value)
+        self.core.heap.root_scoped(value)
     }
 
     pub(crate) fn scoped_root_height(&self) -> usize {
-        self.heap.scoped_root_height()
+        self.core.heap.scoped_root_height()
     }
 
     pub(crate) fn release_root_scope(&mut self, height: usize) {
-        self.heap.release_root_scope(height);
+        self.core.heap.release_root_scope(height);
     }
 
     pub(crate) fn release_root_scope_keeping(&mut self, height: usize, keep: &[RootId]) {
-        self.heap.release_root_scope_keeping(height, keep);
+        self.core.heap.release_root_scope_keeping(height, keep);
     }
 
     /// Whether a global name read of `atom` may keep the global object's own data property as
     /// its hint: no realm, active or not, declares a global lexical binding of it, so a realm
     /// switch keeps every hint. A later declaration drops them (`note_global_lexical_names`).
     pub fn global_name_hintable(&self, atom: Atom) -> bool {
-        !self.realm.shadows_global_name(atom)
+        !self.core.realm.shadows_global_name(atom)
     }
 
     #[quench_macros::test_visible]
@@ -160,7 +160,7 @@ impl Vm {
         let this = if program.is_module() {
             Value::UNDEFINED
         } else {
-            self.realm.globals
+            self.core.realm.globals
         };
         let result = self.call_root(program, root, this);
         self.finish_main_module(program, &result)?;
@@ -180,13 +180,13 @@ impl Vm {
     #[quench_macros::test_visible]
     #[allow(dead_code)]
     pub(crate) fn host_as<T: Host>(&mut self) -> &mut T {
-        crate::host::host_as::<T>(&mut *self.host)
+        crate::host::host_as::<T>(&mut *self.core.host)
     }
 
     #[quench_macros::test_visible]
     #[allow(dead_code)]
     pub(crate) fn host_ref<T: Host>(&self) -> &T {
-        crate::host::host_ref_as::<T>(&*self.host)
+        crate::host::host_ref_as::<T>(&*self.core.host)
     }
 
     /// `Runtime::end_for_process_exit`: drops the host, and the program store when its drop
@@ -198,15 +198,15 @@ impl Vm {
         let vm = self;
         // SAFETY: per the contract above.
         unsafe {
-            if vm.programs.js_jit_diagnostics_enabled() {
+            if vm.program_state.programs.js_jit_diagnostics_enabled() {
                 eprintln!("{}", vm.field_site_report());
             }
             crate::fact_stats::report();
             vm.report_byte_census();
-            if vm.programs.reports_on_drop() {
-                drop(std::ptr::read(&vm.programs));
+            if vm.program_state.programs.reports_on_drop() {
+                drop(std::ptr::read(&vm.program_state.programs));
             }
-            drop(std::ptr::read(&vm.host));
+            drop(std::ptr::read(&vm.core.host));
         }
     }
 }

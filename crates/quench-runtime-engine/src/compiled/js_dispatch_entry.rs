@@ -18,7 +18,7 @@ impl JsStepDispatch {
         views: bool,
         run: impl FnOnce(&mut Self, &mut Vm) -> R,
     ) -> Option<R> {
-        let function = vm.frames[frame].function;
+        let function = vm.call_stack.frames[frame].function;
         Self::with_function(
             vm,
             program_id,
@@ -44,7 +44,7 @@ impl JsStepDispatch {
         views: bool,
         run: impl FnOnce(&mut Self, &mut Vm) -> R,
     ) -> Option<R> {
-        let program = vm.programs.get(program_id)?;
+        let program = vm.program_state.programs.get(program_id)?;
         let body = program.function_get(function as usize)? as *const _;
         let mut dispatch = Self::activation_dispatch(
             vm,
@@ -71,7 +71,7 @@ impl JsStepDispatch {
         (start_pc, allow_inline_calls): (usize, bool),
     ) -> JsStepDispatch {
         let vm_word = vm as *mut Vm as usize;
-        let activation = &mut vm.frames[frame];
+        let activation = &mut vm.call_stack.frames[frame];
         let dispatch = JsStepDispatch {
             head: JsStepHead {
                 native_locals: activation.locals.as_mut_ptr(),
@@ -89,7 +89,7 @@ impl JsStepDispatch {
             body,
             ..JsStepDispatch::idle()
         };
-        Self::write_receiver(&dispatch, &vm.frames[frame]);
+        Self::write_receiver(&dispatch, &vm.call_stack.frames[frame]);
         dispatch
     }
 

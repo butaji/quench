@@ -61,7 +61,7 @@ impl Vm {
             .realm
             .intrinsics
             .regexp_intrinsics
-            .get(&self.realm.globals)?
+            .get(&self.core.realm.globals)?
             .prototype;
         if !self.fuse_intact_at(IntactFuse::RegExpExec, prototype)
             || !self.regexp_exec_is_builtin(receiver)
@@ -89,14 +89,14 @@ impl Vm {
         check_exec: bool,
         captures: bool,
     ) -> Option<Planned> {
-        let Some(Cell::RegExp { object, meta }) = self.heap.get(receiver) else {
+        let Some(Cell::RegExp { object, meta }) = self.core.heap.get(receiver) else {
             return None;
         };
         let intrinsics = self
             .realm
             .intrinsics
             .regexp_intrinsics
-            .get(&self.realm.globals)?;
+            .get(&self.core.realm.globals)?;
         let shape = object.shape();
         if check_exec && !self.steady_exec_holds(intrinsics, object.proto(), shape) {
             return Some(Planned::Unproven);
@@ -123,7 +123,7 @@ impl Vm {
         exec: ExecStart,
         captures: bool,
     ) -> Option<AsciiFound> {
-        let input = self.heap.string(subject)?;
+        let input = self.core.heap.string(subject)?;
         let Some(crate::vm::wtf16::Units::Ascii(bytes)) = input.existing_units() else {
             return None;
         };
@@ -185,7 +185,7 @@ impl Vm {
         }?;
         let index = last_index.as_int()?;
         let exec = exec_start_int(flags, index);
-        if exec.stateful && self.method_caches_may_name(self.runtime_atoms.last_index) {
+        if exec.stateful && self.method_caches_may_name(self.atom_state.runtime_atoms.last_index) {
             return None;
         }
         let store = IndexStore {
@@ -228,7 +228,7 @@ impl Vm {
         if let Some(value) = stored
             && store.changes(value)
         {
-            self.heap.primitive_cell_property_set(
+            self.core.heap.primitive_cell_property_set(
                 receiver,
                 store.slot,
                 Value::number(value as f64),

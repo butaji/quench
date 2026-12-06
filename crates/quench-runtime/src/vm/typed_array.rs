@@ -52,7 +52,7 @@ pub(super) struct TypedArrayGeometryProofs(
 impl Vm {
     /// `ArrayBuffer.isView(value)`: whether `value` is a typed array or a DataView.
     pub fn is_array_buffer_view(&self, value: Value) -> bool {
-        self.heap.get(value).is_some_and(Cell::is_buffer_view)
+        self.core.heap.get(value).is_some_and(Cell::is_buffer_view)
     }
 
     pub(super) fn maybe_call_typed_array_native(
@@ -157,7 +157,7 @@ impl Vm {
             native,
             Native::Uint8ArrayReverse | Native::Uint8ArrayFill | Native::Uint8ArrayCopyWithin
         ) && matches!(
-            self.heap.get(buffer),
+            self.core.heap.get(buffer),
             Some(Cell::ArrayBuffer {
                 immutable: true,
                 ..
@@ -175,7 +175,7 @@ impl Vm {
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        let Some(Cell::TypedArray { buffer, .. }) = self.heap.get(this) else {
+        let Some(Cell::TypedArray { buffer, .. }) = self.core.heap.get(this) else {
             return Err(self.type_error(p, "typed array receiver is invalid".into()));
         };
         if self.typed_array_out_of_bounds(this) || self.array_buffer_detached(*buffer) {
@@ -238,13 +238,13 @@ impl Vm {
             let count = count
                 .min(current_length.saturating_sub(target))
                 .min(current_length.saturating_sub(start));
-            let (buffer, offset, width) = match self.heap.get(this) {
+            let (buffer, offset, width) = match self.core.heap.get(this) {
                 Some(Cell::TypedArray { buffer, object, .. }) => {
                     (*buffer, object.offset, object.native.kind().width())
                 }
                 _ => unreachable!("typed array receiver was validated"),
             };
-            let Some(Cell::ArrayBuffer { bytes, .. }) = self.heap.get_mut(buffer) else {
+            let Some(Cell::ArrayBuffer { bytes, .. }) = self.core.heap.get_mut(buffer) else {
                 unreachable!("typed array backing buffer was validated");
             };
             let from = offset + start * width;
@@ -272,7 +272,7 @@ impl Vm {
         let start = begin.min(end);
         let count = end.saturating_sub(begin);
         let target = self.typed_array_species_create_for_writing(p, this, count)?;
-        let target_buffer = match self.heap.get(target) {
+        let target_buffer = match self.core.heap.get(target) {
             Some(Cell::TypedArray { buffer, .. }) => *buffer,
             _ => unreachable!("species result was validated as a typed array"),
         };
@@ -293,7 +293,7 @@ impl Vm {
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        let Some(Cell::TypedArray { buffer, object, .. }) = self.heap.get(this) else {
+        let Some(Cell::TypedArray { buffer, object, .. }) = self.core.heap.get(this) else {
             return Err(self.type_error(p, "typed array receiver is invalid".into()));
         };
         let (buffer, kind) = (*buffer, object.native.kind());
@@ -334,7 +334,7 @@ impl Vm {
     ) -> Result<Value, JsError> {
         if kind.is_bigint() {
             let value = self.to_bigint(p, value)?;
-            Ok(self.heap.alloc(Cell::bigint(value)))
+            Ok(self.core.heap.alloc(Cell::bigint(value)))
         } else {
             Ok(Value::number(self.to_number(p, value)?))
         }
@@ -395,9 +395,9 @@ impl Vm {
         {
             return Err(self.type_error(p, "sort comparator is not callable".into()));
         }
-        let source = self.heap.root(this);
+        let source = self.core.heap.root(this);
         let comparator = if native == Native::TypedArrayToSorted {
-            comparator.map(|value| self.heap.root(value))
+            comparator.map(|value| self.core.heap.root(value))
         } else {
             None
         };
@@ -426,15 +426,15 @@ impl Vm {
         values: Vec<RootId>,
     ) {
         if let Some(target) = target {
-            self.heap.release_root(target);
+            self.core.heap.release_root(target);
         }
         for value in values {
-            self.heap.release_root(value);
+            self.core.heap.release_root(value);
         }
         if let Some(root) = comparator {
-            self.heap.release_root(root);
+            self.core.heap.release_root(root);
         }
-        self.heap.release_root(source);
+        self.core.heap.release_root(source);
     }
 
     /// Fills `values` with the source's elements, sorts or reverses them, and writes them into a
@@ -451,11 +451,11 @@ impl Vm {
         length: usize,
     ) -> Result<Value, JsError> {
         for index in 0..length {
-            let this = self.heap.root_value(source).unwrap();
+            let this = self.core.heap.root_value(source).unwrap();
             let value = self
                 .typed_array_get(this, index)
                 .unwrap_or(Value::UNDEFINED);
-            values.push(self.heap.root(value));
+            values.push(self.core.heap.root(value));
         }
         if native == Native::TypedArrayToReversed {
             values.reverse();
@@ -463,14 +463,14 @@ impl Vm {
             self.typed_array_sort_values(p, values, comparator)?;
         }
         let result = self.new_typed_array_of_kind(p, kind, length)?;
-        let result = self.heap.root(result);
+        let result = self.core.heap.root(result);
         *target = Some(result);
         for (index, value) in values.iter().enumerate() {
-            let target = self.heap.root_value(result).unwrap();
-            let value = self.heap.root_value(*value).unwrap();
+            let target = self.core.heap.root_value(result).unwrap();
+            let value = self.core.heap.root_value(*value).unwrap();
             self.typed_array_set(p, target, index, value)?;
         }
-        Ok(self.heap.root_value(result).unwrap())
+        Ok(self.core.heap.root_value(result).unwrap())
     }
 
     fn new_typed_array_of_kind(

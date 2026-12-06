@@ -74,7 +74,7 @@ fn native_callee(
 ) -> Option<(Value, quench_runtime::heap::WeakHandle)> {
     (entry == "guarded").then(|| {
         let function = vm.native_with_env(native, Value::UNDEFINED);
-        (function, vm.heap.weak_handle(function).unwrap())
+        (function, vm.core.heap.weak_handle(function).unwrap())
     })
 }
 
@@ -111,15 +111,15 @@ fn check_native_dispatch_case(
         release_roots(&mut vm, &owners);
     }
     let handles = regexp_entrypoint_weak_handles(&vm, &values);
-    let roots = vm.heap.root_count_for_test();
-    let calls = vm.active_call_roots.len();
+    let roots = vm.core.heap.root_count_for_test();
+    let calls = vm.call_stack.active_call_roots.len();
     let active_native = vm.host_frame_count();
     let callee = native_callee(&mut vm, native, entry);
     let outcome = call_native_case(&mut vm, &program, native, &values, callee.as_ref());
     let case = format!("{kind}/{phase}/{abrupt}");
     assert_eq!(vm.host_frame_count(), active_native);
     if let Some((function, handle)) = callee {
-        assert_eq!(vm.heap.weak_value(handle), Some(function));
+        assert_eq!(vm.core.heap.weak_value(handle), Some(function));
     }
     assert_eq!(outcome.is_ok(), !abrupt, "{case}");
     assert_call_roots_held(&vm, &case, roots, calls, &handles, &values);
@@ -129,7 +129,7 @@ fn check_native_dispatch_case(
     }
     collect_and_assert_released(&mut vm, &program, handles);
     if let Some((_, handle)) = callee {
-        assert!(vm.heap.weak_value(handle).is_none());
+        assert!(vm.core.heap.weak_value(handle).is_none());
     }
 }
 
@@ -142,7 +142,7 @@ fn assert_native_dispatch_outcome(
 ) {
     match outcome {
         Ok(value) => {
-            let owner = vm.heap.root(value);
+            let owner = vm.core.heap.root(value);
             vm.collect_now(program);
             assert_eq!(
                 vm.to_string(program, value).unwrap(),
@@ -153,7 +153,7 @@ fn assert_native_dispatch_outcome(
                     _ => unreachable!(),
                 }
             );
-            vm.heap.release_root(owner);
+            vm.core.heap.release_root(owner);
         }
         Err(error) => {
             let atom = vm.intern_atom("kind");

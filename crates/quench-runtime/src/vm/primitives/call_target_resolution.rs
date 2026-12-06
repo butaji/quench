@@ -5,7 +5,7 @@ use super::*;
 impl Vm {
     #[quench_macros::test_visible]
     pub(in crate::vm) fn call_target(&self, callee: Value) -> Result<CallTarget, JsError> {
-        match self.heap.function(callee) {
+        match self.core.heap.function(callee) {
             Some(FunctionRecord {
                 kind: FunctionKind::User(program, id),
                 env,
@@ -18,8 +18,8 @@ impl Vm {
             // A call-only closure enters its function of the running program, whose code alone
             // names its binding (`Value::known_closure`).
             None => match callee.as_known_closure() {
-                Some((id, env)) => Ok(CallTarget::User(self.active_program, id, env)),
-                None => self.non_callable_target(callee, self.heap.get(callee)),
+                Some((id, env)) => Ok(CallTarget::User(self.program_state.active_program, id, env)),
+                None => self.non_callable_target(callee, self.core.heap.get(callee)),
             },
         }
     }
@@ -31,16 +31,18 @@ impl Vm {
         &self,
         callee: Value,
     ) -> Option<(super::super::ProgramId, u32, Value)> {
-        match self.heap.function(callee) {
-            Some(record) if self.record_realm(record) == self.realm.globals => match record.kind {
-                FunctionKind::User(program, id) => Some((program, id, record.env)),
-                FunctionKind::Native(_) => None,
-            },
+        match self.core.heap.function(callee) {
+            Some(record) if self.record_realm(record) == self.core.realm.globals => {
+                match record.kind {
+                    FunctionKind::User(program, id) => Some((program, id, record.env)),
+                    FunctionKind::Native(_) => None,
+                }
+            }
             Some(_) => None,
             // A call-only closure of the running program (`Value::known_closure`).
             None => callee
                 .as_known_closure()
-                .map(|(id, env)| (self.active_program, id, env)),
+                .map(|(id, env)| (self.program_state.active_program, id, env)),
         }
     }
 

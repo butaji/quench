@@ -88,7 +88,7 @@ script_handler! {
         }
         // SAFETY: `cross_call_holds` found the entry within the cache; nothing below resolves a
         // target or collects.
-        let target = unsafe { &*std::ptr::from_ref(vm.lane_stack.resolved.cross_targets.entries.get_unchecked(index)) };
+        let target = unsafe { &*std::ptr::from_ref(vm.lanes.lane_stack.resolved.cross_targets.entries.get_unchecked(index)) };
         debug_assert!(target.entry == CallEntry::Activates && quench_runtime::staged::call::concrete_fits(u64::from(target.params), u64::from(ARGC)));
         // The stack's room is the one test that stays per call: it is the push's depth check.
         if !activation_room_in_lane(vm, target) {
@@ -119,12 +119,12 @@ script_handler! {
             sibling!(script_call_cross_miss, r, ip, Carried::script_in(cx, view))
         }
         if let Some(target) = vm.resolve_script_call_target(code, callee) {
-            if target.program() == vm.active_program {
+            if target.program() == vm.program_state.active_program {
                 // Under a pending construction no cached target admits a call
                 // (`LaneStack::set_refused`): the call leaves the lane, as it would. Nor in a run that
                 // makes no script calls (`NO_SCRIPT_CALLS`), whose admission no target carries: the
                 // miss would resolve the target again forever (zlib-wasm, tsf-wasm under `--no-jit`).
-                if vm.lane_stack.refuses() || !vm.lane_stack.script_calls_allowed() {
+                if vm.lanes.lane_stack.refuses() || !vm.lanes.lane_stack.script_calls_allowed() {
                     return exit(ip);
                 }
                 sibling!(script_call_prove_miss::<ANY_ARGC, false>, r, ip, Carried::script_in(cx, view))

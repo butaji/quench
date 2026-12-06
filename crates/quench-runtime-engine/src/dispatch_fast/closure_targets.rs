@@ -16,7 +16,7 @@ impl Vm {
         plan: &quench_runtime::bytecode::CallPlan,
         framed: bool,
     ) -> (bool, bool) {
-        let may_settle = !framed && !self.host.observes_promise_lifecycle();
+        let may_settle = !framed && !self.core.host.observes_promise_lifecycle();
         (may_settle, may_settle && settles_in_environment(body, plan))
     }
 
@@ -26,7 +26,7 @@ impl Vm {
     /// push; its calls take the general path's frame (`frame_call_in_lane`).
     pub(crate) fn user_target_in_lane(&self, callee: Value) -> Option<(ProgramId, u32, Value)> {
         let target = self.same_realm_user_target(callee)?;
-        let takes_with_chain = self.with_scope_entered
+        let takes_with_chain = self.call_stack.with_scope_entered
             && self
                 .programs
                 .residual(target.0)
@@ -77,7 +77,7 @@ impl Vm {
             .script_targets
             .entries
             .get(linked)?;
-        if !entry.admission.admits(self.lane_stack.admission) {
+        if !entry.admission.admits(self.lanes.lane_stack.admission) {
             return None;
         }
         let (program, function, env) = self.same_realm_user_target(callee)?;
@@ -87,14 +87,18 @@ impl Vm {
         if let Some(target) = self.sibling_closure_target(&entry, callee, env) {
             // The site's entry turns to the closure in hand in place: a site meeting each
             // fresh closure of one function in turn keeps one entry, with no set displaced.
-            self.lane_stack.resolved.script_targets.entries[linked] = target;
+            self.lanes.lane_stack.resolved.script_targets.entries[linked] = target;
             return Some(linked);
         }
-        let known = self.lane_stack.function_target(program, function, false)?;
+        let known = self
+            .lanes
+            .lane_stack
+            .function_target(program, function, false)?;
         // SAFETY: no program is installed or retired while a call resolves.
-        let code = unsafe { &*std::ptr::from_ref(self.programs.residual(program)?) };
+        let code = unsafe { &*std::ptr::from_ref(self.program_state.programs.residual(program)?) };
         let target = self.closure_target(code, program, callee, env, known)?;
-        self.lane_stack
+        self.lanes
+            .lane_stack
             .remember_script_target(target, self.heap_reads().memory_policy());
         self.script_call_index(callee)
     }
@@ -112,7 +116,7 @@ impl Vm {
             .script_targets
             .entries
             .get(linked)?;
-        if !entry.admission.admits(self.lane_stack.admission)
+        if !entry.admission.admits(self.lanes.lane_stack.admission)
             || entry.function != function
             || !entry.this_binding.binds_receiver()
         {
@@ -124,7 +128,7 @@ impl Vm {
         } else {
             capture
         };
-        let entry = &mut self.lane_stack.resolved.script_targets.entries[linked];
+        let entry = &mut self.lanes.lane_stack.resolved.script_targets.entries[linked];
         entry.callee = callee;
         entry.env = env;
         entry.capture = capture;

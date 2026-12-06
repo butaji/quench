@@ -115,7 +115,9 @@ impl staged::Frame<staged::Concrete> for RegionFrame<'_> {
     fn boolean(&mut self, _stage: &mut staged::Concrete, condition: bool) -> (u64, ()) {
         (Value::boolean(condition).to_bits(), ())
     }
+}
 
+impl staged::WasmFrame<staged::Concrete> for RegionFrame<'_> {
     fn wasm_read(
         &mut self,
         _stage: &mut staged::Concrete,
@@ -197,6 +199,8 @@ impl staged::Frame<staged::Concrete> for RegionFrame<'_> {
         ))
     }
 }
+
+impl staged::EnvironmentFrame<staged::Concrete> for RegionFrame<'_> {}
 
 impl staged::GlobalFrame<staged::Concrete> for RegionFrame<'_> {}
 

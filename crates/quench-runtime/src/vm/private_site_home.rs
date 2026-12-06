@@ -203,8 +203,8 @@ impl Vm {
         constructor: Value,
         prototype: Option<Value>,
     ) {
-        self.private_classes.note_evaluation(
-            (self.active_program, function),
+        self.shape_proofs.private_classes.note_evaluation(
+            (self.program_state.active_program, function),
             constructor,
             prototype,
         );
@@ -216,7 +216,7 @@ impl Vm {
     pub(super) fn share_eval_private_names(&mut self, identities: &[(String, String)]) {
         for (_, identity) in identities {
             let name = self.intern_atom(identity);
-            self.private_classes.share(name);
+            self.shape_proofs.private_classes.share(name);
         }
     }
 
@@ -233,7 +233,7 @@ impl Vm {
         frame: bool,
         atom: Atom,
     ) -> Option<PrivateBrand> {
-        match self.private_site_homes.home(site, environment) {
+        match self.shape_proofs.private_site_homes.home(site, environment) {
             Some(home) => Some(PrivateBrand { home, name: atom }),
             None => self.site_private_brand_miss(p, site, environment, function, frame, atom),
         }
@@ -264,7 +264,8 @@ impl Vm {
         if p.function_get(function as usize)
             .is_some_and(|body| body.binding_sites.is_empty())
         {
-            self.private_site_homes
+            self.shape_proofs
+                .private_site_homes
                 .record(site, environment, brand.home);
         }
         Some(brand)

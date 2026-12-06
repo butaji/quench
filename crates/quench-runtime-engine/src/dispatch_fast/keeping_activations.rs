@@ -31,10 +31,15 @@ pub(super) fn activate_keeping_in_lane<const MAY_CROSS: bool>(
     let rest = keeping_rest_array(vm, r, arguments, target, &plan);
     let returns = i.a & quench_runtime::bytecode::RETURN_REGISTER != 0;
     admit_keeping_window(cx, vm, ip, &plan, returns)?;
-    let callee_registers = fill_keeping_window(&mut vm.lane_stack, r, arguments, &plan, rest);
+    let callee_registers = fill_keeping_window(&mut vm.lanes.lane_stack, r, arguments, &plan, rest);
     let completion = keeping_completion(forwarder.is_some(), constructs, cross);
     let activation = keeping_activation(cx, target, ip, r, &plan, completion);
-    push_keeping_activation(&mut vm.lane_stack, activation, callee_registers, forwarder);
+    push_keeping_activation(
+        &mut vm.lanes.lane_stack,
+        activation,
+        callee_registers,
+        forwarder,
+    );
     let start = enter_keeping_callee(vm, cx, target, this, callee_registers, constructs, cross);
     Ok((callee_registers, start))
 }
@@ -129,14 +134,14 @@ fn admit_keeping_window(
     if returns && !returning_call_admitted(cx) {
         return Err(exit(ip));
     }
-    if plan.argc > usize::from(u16::MAX) || vm.with_scope_entered {
+    if plan.argc > usize::from(u16::MAX) || vm.call_stack.with_scope_entered {
         return Err(exit(ip));
     }
     let needed = fill_room::<ACTIVATION_FILL_BLOCK>(plan.window_size);
     if quench_runtime::staged::call_keeping::concrete_admits_keeping(
-        vm.lane_stack.activation_count(),
-        vm.lane_stack.activation_limit.get(),
-        vm.lane_stack.values.room(),
+        vm.lanes.lane_stack.activation_count(),
+        vm.lanes.lane_stack.activation_limit.get(),
+        vm.lanes.lane_stack.values.room(),
         needed,
     ) {
         return Ok(());
@@ -261,7 +266,8 @@ fn enter_keeping_callee(
     if cross {
         enter_program_in_lane(cx, target.program());
     }
-    vm.programs
+    vm.program_state
+        .programs
         .record_js_jit_lane_entry(target.program(), target.function);
     if constructs {
         base
@@ -278,13 +284,13 @@ fn enter_keeping_callee(
 pub(super) fn script_call_frame_in_lane(ip: Ip, room: usize) -> Ip {
     let cx = context_in_lane();
     let vm = unsafe { vm(cx) };
-    let stack = &vm.lane_stack;
+    let stack = &vm.lanes.lane_stack;
     // The callee's own room, which a function of many registers makes larger than a common
     // window: reserving less would send each of its calls at this depth here again.
     let room = room.max(LANE_SCRIPT_WINDOW);
     let full = stack.full(room);
     vm.materialize_lane_activations(cx);
-    vm.lane_stack.grow(full, room);
+    vm.lanes.lane_stack.grow(full, room);
     exit(ip)
 }
 

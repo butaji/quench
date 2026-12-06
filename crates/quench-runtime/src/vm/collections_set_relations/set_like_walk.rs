@@ -15,10 +15,12 @@ impl SetLikeCursor {
     /// The iterator and `next` method as the heap holds them now.
     fn live(self, vm: &Vm) -> (Value, Value) {
         (
-            vm.heap
+            vm.core
+                .heap
                 .root_value(self.iterator_root)
                 .unwrap_or(self.iterator),
-            vm.heap
+            vm.core
+                .heap
                 .root_value(self.next_root)
                 .unwrap_or(self.next_method),
         )
@@ -26,8 +28,8 @@ impl SetLikeCursor {
 
     /// Releases the walk's roots, then yields `result`.
     fn release_then<T>(self, vm: &mut Vm, result: Result<T, JsError>) -> Result<T, JsError> {
-        vm.heap.release_root(self.iterator_root);
-        vm.heap.release_root(self.next_root);
+        vm.core.heap.release_root(self.iterator_root);
+        vm.core.heap.release_root(self.next_root);
         result
     }
 }
@@ -44,7 +46,11 @@ impl Vm {
             .heap
             .root_value(receiver_root)
             .unwrap_or(Value::UNDEFINED);
-        let keys = self.heap.root_value(keys_root).unwrap_or(Value::UNDEFINED);
+        let keys = self
+            .core
+            .heap
+            .root_value(keys_root)
+            .unwrap_or(Value::UNDEFINED);
         let iterator = match self.call_value(p, keys, receiver, &[]) {
             Ok(iterator) if self.is_object_like(iterator) => iterator,
             Ok(_) => {
@@ -52,20 +58,20 @@ impl Vm {
             }
             Err(error) => return Err(error),
         };
-        let iterator_root = self.heap.root(iterator);
-        let next_atom = self.runtime_atoms.next;
+        let iterator_root = self.core.heap.root(iterator);
+        let next_atom = self.atom_state.runtime_atoms.next;
         let next_method = match self.get_property(p, iterator, next_atom) {
             Ok(method) if self.is_function(method) => method,
             Ok(_) => {
-                self.heap.release_root(iterator_root);
+                self.core.heap.release_root(iterator_root);
                 return Err(self.type_error(p, "iterator next method is not callable".into()));
             }
             Err(error) => {
-                self.heap.release_root(iterator_root);
+                self.core.heap.release_root(iterator_root);
                 return Err(error);
             }
         };
-        let next_root = self.heap.root(next_method);
+        let next_root = self.core.heap.root(next_method);
         Ok(SetLikeCursor {
             iterator,
             iterator_root,
@@ -80,8 +86,8 @@ impl Vm {
         p: &ResidualProgram,
         result: Value,
     ) -> Result<Option<Value>, JsError> {
-        let done_atom = self.runtime_atoms.done;
-        let value_atom = self.runtime_atoms.value;
+        let done_atom = self.atom_state.runtime_atoms.done;
+        let value_atom = self.atom_state.runtime_atoms.value;
         let done = self.get_property(p, result, done_atom)?;
         if self.truthy(done) {
             return Ok(None);
@@ -101,9 +107,9 @@ impl Vm {
             Ok(result) => result,
             Err(error) => return Err(self.iterator_abrupt(p, iterator, error)),
         };
-        let result_root = self.heap.root(result);
+        let result_root = self.core.heap.root(result);
         let read = self.read_set_like_result(p, result);
-        self.heap.release_root(result_root);
+        self.core.heap.release_root(result_root);
         match read {
             Ok(value) => Ok(value),
             Err(error) => {

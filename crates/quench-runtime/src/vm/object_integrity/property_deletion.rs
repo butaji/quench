@@ -14,7 +14,7 @@ impl Vm {
         if self.atom_name(atom).starts_with('\0') {
             return Ok(Value::TRUE);
         }
-        let key = self.heap.alloc_string(self.atom_name(atom).into());
+        let key = self.core.heap.alloc_string(self.atom_name(atom).into());
         let with_objects = self.with_objects_before_binding(self.owner_view(owner), atom);
         for object in with_objects.into_iter().rev() {
             if self.with_binding(p, object, key, atom)? {
@@ -24,10 +24,10 @@ impl Vm {
         if let Some(deleted) = self.delete_environment_binding(p, owner, atom) {
             return Ok(if deleted { Value::TRUE } else { Value::FALSE });
         }
-        if self.realm.global_lexical_bindings.contains_key(&atom) {
+        if self.core.realm.global_lexical_bindings.contains_key(&atom) {
             return Ok(Value::FALSE);
         }
-        self.object_delete_property(p, &[self.realm.globals, key])
+        self.object_delete_property(p, &[self.core.realm.globals, key])
     }
 
     pub(super) fn delete_property_key(
@@ -50,7 +50,7 @@ impl Vm {
         key: Value,
     ) -> Result<Value, JsError> {
         if self.is_host_private_symbol(key)
-            && matches!(self.heap.get(target), Some(Cell::Proxy { .. }))
+            && matches!(self.core.heap.get(target), Some(Cell::Proxy { .. }))
         {
             return Ok(Value::TRUE);
         }
@@ -80,7 +80,7 @@ impl Vm {
             self.object_property_slot(target, property_key)
                 .filter(|(_, slot)| {
                     self.object_data(target)
-                        .and_then(|object| self.heap.property_get(object, *slot))
+                        .and_then(|object| self.core.heap.property_get(object, *slot))
                         .is_some()
                 })
         else {
@@ -147,32 +147,32 @@ impl Vm {
         target: Value,
         key: Value,
     ) -> Result<ControlFlow<Value, PropertyKey>, JsError> {
-        if self.heap.is_symbol(key) {
+        if self.core.heap.is_symbol(key) {
             self.materialize_watched_lazy_member(p, target, PropertyKey::symbol(key))?;
             return Ok(ControlFlow::Continue(PropertyKey::symbol(key)));
         }
-        let Some(key) = self.heap.string(key).cloned() else {
+        let Some(key) = self.core.heap.string(key).cloned() else {
             unreachable!("ToPropertyKey returns a string or symbol")
         };
         let atom = self.intern_js_atom(&key);
         self.evaluate_deferred_namespace_for_key(p, target, Some(PropertyKey::string(atom)))?;
         self.materialize_watched_lazy_member(p, target, PropertyKey::string(atom))?;
         if key.host_string() == "length"
-            && self.heap.array(target).is_some()
+            && self.core.heap.array(target).is_some()
             && !self
                 .object_data(target)
                 .is_some_and(Object::is_arguments_object)
         {
             return Ok(ControlFlow::Break(Value::FALSE));
         }
-        if matches!(self.heap.get(target), Some(Cell::TypedArray { .. }))
+        if matches!(self.core.heap.get(target), Some(Cell::TypedArray { .. }))
             && let Some(answer) = self.typed_array_delete_answer(target, key.host_string())
         {
             return Ok(ControlFlow::Break(answer));
         }
         if let Some(index) =
             super::super::object_static::array_index(key.host_string()).map(|index| index as usize)
-            && self.heap.array(target).is_some()
+            && self.core.heap.array(target).is_some()
         {
             return Ok(ControlFlow::Break(self.delete_array_index(target, index)));
         }

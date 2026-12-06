@@ -40,7 +40,7 @@ impl Vm {
             let parts = vm.number_format_parts_for_text(this, &text)?;
             Ok(
                 vm.allocate_array(quench_runtime::library_surface::ArrayObject::new(
-                    Self::empty_object(vm.array_prototype_for_realm(vm.realm.globals)),
+                    Self::empty_object(vm.array_prototype_for_realm(vm.core.realm.globals)),
                     parts,
                 )),
             )
@@ -69,7 +69,7 @@ impl Vm {
         array: Value,
     ) -> Result<String, JsError> {
         let length = self.array_like_length(p, array)?;
-        let value_atom = self.runtime_atoms.value;
+        let value_atom = self.atom_state.runtime_atoms.value;
         let mut text = String::new();
         for index in 0..length {
             let part = self.get_index(p, array, Value::number(index as f64))?;
@@ -86,7 +86,7 @@ impl Vm {
         unit: Option<&str>,
     ) -> Result<Value, JsError> {
         let object = self.allocate_object(Self::empty_object(
-            self.realm_object_prototype(self.realm.globals),
+            self.realm_object_prototype(self.core.realm.globals),
         ));
         self.set_intl_string_property(object, "type", kind)?;
         self.set_intl_string_property(object, "value", value)?;

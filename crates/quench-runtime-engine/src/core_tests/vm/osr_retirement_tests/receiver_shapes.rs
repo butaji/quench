@@ -15,7 +15,7 @@ fn shared_osr_receiver_shape_departures_between_runs_do_not_exhaust_compilations
     let mut vm = test_vm();
     vm.execute(&program).unwrap();
     let (sum, anchor, list) = sum_and_objects(&mut vm);
-    let mut shape = vm.heap.object(anchor).unwrap().exact_shape();
+    let mut shape = vm.core.heap.object(anchor).unwrap().exact_shape();
     for round in 0..40_i32 {
         let iterations = if round == 0 { 1005.0 } else { 1.0 };
         assert_eq!(

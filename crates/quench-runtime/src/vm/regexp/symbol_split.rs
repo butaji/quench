@@ -63,7 +63,7 @@ impl ExecSplit<'_> {
                 false,
             ));
         }
-        let piece = vm.heap.alloc_string(JsString::from_unit_run(
+        let piece = vm.core.heap.alloc_string(JsString::from_unit_run(
             self.input.units().slice(self.p_index..q),
         ));
         if vm.append_fresh_array_element(self.array, piece) >= self.limit {
@@ -188,7 +188,7 @@ impl Vm {
                 limit,
                 unicode,
                 last_index_atom: vm.intern_atom("lastIndex"),
-                length_atom: vm.length_atom,
+                length_atom: vm.atom_state.length_atom,
                 p_index: 0,
             };
             split.run(vm)
@@ -223,7 +223,7 @@ impl Vm {
             if !flags.host_string().contains('y') {
                 flags.push_js_string(&JsString::from_str("y"));
             }
-            let flags = vm.heap.alloc_string(flags);
+            let flags = vm.core.heap.alloc_string(flags);
             let splitter = vm.construct_value(p, constructor, &[receiver, flags])?;
             Ok::<_, JsError>((unicode, splitter))
         })
@@ -313,7 +313,7 @@ impl Vm {
 
     /// Appends the rest of the input from `p_index`, the last piece of a split, to the array.
     fn append_split_tail(&mut self, input: &JsString, p_index: usize, array: Value) {
-        let tail = self.heap.alloc_string(JsString::from_unit_run(
+        let tail = self.core.heap.alloc_string(JsString::from_unit_run(
             input.units().slice(p_index..input.units().len()),
         ));
         self.append_fresh_array_element(array, tail);
@@ -330,7 +330,8 @@ impl Vm {
     ) -> bool {
         for capture in captures {
             let value = capture.map_or(Value::UNDEFINED, |range| {
-                self.heap
+                self.core
+                    .heap
                     .alloc_string(JsString::from_unit_run(input.units().slice(range)))
             });
             if self.append_fresh_array_element(array, value) >= limit {
@@ -374,7 +375,7 @@ impl Vm {
             return None;
         }
         let intrinsic = self.regexp_intrinsic_constructor();
-        let owner = match self.heap.get(receiver) {
+        let owner = match self.core.heap.get(receiver) {
             Some(Cell::RegExp { meta, .. }) => meta.legacy_constructor,
             _ => return None,
         };
@@ -383,11 +384,17 @@ impl Vm {
             return None;
         }
         let matched = self.regexp_builtin_receiver_matcher(receiver)?;
-        let match_symbol = self.well_known_symbols.get(WellKnownSymbol::Match)?;
+        let match_symbol = self
+            .atom_state
+            .well_known_symbols
+            .get(WellKnownSymbol::Match)?;
         self.regexp_proven_symbol_method(receiver, match_symbol)?;
         let constructor_is_intrinsic =
             self.splitter_constructor_is_intrinsic(receiver, intrinsic)?;
-        let species = self.well_known_symbols.get(WellKnownSymbol::Species)?;
+        let species = self
+            .atom_state
+            .well_known_symbols
+            .get(WellKnownSymbol::Species)?;
         let species_is_builtin = self
             .property_attributes(intrinsic, PropertyKey::symbol(species))
             .and_then(|attributes| attributes.accessor.then_some(attributes.getter).flatten())

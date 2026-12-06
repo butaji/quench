@@ -14,7 +14,7 @@ impl Vm {
         value: Value,
         strict: bool,
     ) -> Option<Result<(), JsError>> {
-        let dynamic_bindings = self.heap.environment_bindings_mut(object)?;
+        let dynamic_bindings = self.core.heap.environment_bindings_mut(object)?;
         if let Some((_, binding)) = dynamic_bindings
             .iter_mut()
             .rev()
@@ -72,14 +72,14 @@ impl Vm {
 
         // A global environment reference consults its declarative record at
         // PutValue, including declarations installed while evaluating the RHS.
-        if self.realm.global_lexical_declarations.contains(&atom) {
+        if self.core.realm.global_lexical_declarations.contains(&atom) {
             return self.store_global_lexical_assignment(p, atom, value);
         }
 
         if self.store_frame_declared_name(p, atom, value, strict)? {
             return Ok(());
         }
-        if let Some(frame_index) = self.frames.len().checked_sub(1)
+        if let Some(frame_index) = self.call_stack.frames.len().checked_sub(1)
             && let Some((env, slot)) = self.outer_environment_binding(
                 self.captured_parent_environment(self.frame_caller(frame_index)),
                 atom,
@@ -108,9 +108,9 @@ impl Vm {
         let with_base = self
             .frames
             .last()
-            .map_or(self.with_stack.len(), |frame| frame.with_base)
-            .min(self.with_stack.len());
-        let with_objects = self.with_stack[with_base..].to_vec();
+            .map_or(self.call_stack.with_stack.len(), |frame| frame.with_base)
+            .min(self.call_stack.with_stack.len());
+        let with_objects = self.call_stack.with_stack[with_base..].to_vec();
         for candidate in with_objects.into_iter().rev() {
             if candidate == object && self.with_binding(p, candidate, key, atom)? {
                 return Ok(true);
@@ -128,13 +128,15 @@ impl Vm {
         value: Value,
         strict: bool,
     ) -> Result<bool, JsError> {
-        let Some(frame_index) = self.frames.len().checked_sub(1) else {
+        let Some(frame_index) = self.call_stack.frames.len().checked_sub(1) else {
             return Ok(false);
         };
         if !self.frame_declares_name(p, frame_index, atom) {
             return Ok(false);
         }
-        let Some(slot) = self.local_binding_slot(p, self.frames[frame_index].function, atom) else {
+        let Some(slot) =
+            self.local_binding_slot(p, self.call_stack.frames[frame_index].function, atom)
+        else {
             return Ok(false);
         };
         self.store_frame_slot(p, frame_index, slot, atom, value, strict)
@@ -143,12 +145,12 @@ impl Vm {
     /// Whether the function of frame `frame_index` declares `atom` as a local, a global lexical, a
     /// global var, or a root local var binding (the names a frame-local store may name).
     fn frame_declares_name(&self, p: &ResidualProgram, frame_index: usize, atom: Atom) -> bool {
-        self.frames[frame_index].function != 0
-            || p.function(self.frames[frame_index].function as usize)
+        self.call_stack.frames[frame_index].function != 0
+            || p.function(self.call_stack.frames[frame_index].function as usize)
                 .declares_global_lexical(atom)
-            || p.function(self.frames[frame_index].function as usize)
+            || p.function(self.call_stack.frames[frame_index].function as usize)
                 .declares_global_var(atom)
-            || self.root_local_var_binding(p, self.frames[frame_index].function, atom)
+            || self.root_local_var_binding(p, self.call_stack.frames[frame_index].function, atom)
     }
 
     /// Stores `value` into `slot` of frame `frame_index`, which declares `atom`: a mirrored global var
@@ -162,9 +164,14 @@ impl Vm {
         value: Value,
         strict: bool,
     ) -> Result<bool, JsError> {
-        let function = self.frames[frame_index].function;
+        let function = self.call_stack.frames[frame_index].function;
         let mirrors_global_var = self
-            .root_global_var_atom(p, self.frames[frame_index].program, function, slot)
+            .root_global_var_atom(
+                p,
+                self.call_stack.frames[frame_index].program,
+                function,
+                slot,
+            )
             .is_some();
         if p.function(function as usize)
             .declares_global_immutable(atom)
@@ -174,10 +181,10 @@ impl Vm {
         if mirrors_global_var
             && !self.set_property_with_receiver(
                 p,
-                self.realm.globals,
+                self.core.realm.globals,
                 atom,
                 value,
-                self.realm.globals,
+                self.core.realm.globals,
             )?
         {
             return if strict {
@@ -193,13 +200,13 @@ impl Vm {
 
     /// Writes `value` to `slot` of frame `frame_index`: into its environment when the frame is captured.
     fn write_frame_local(&mut self, frame_index: usize, slot: usize, value: Value) {
-        if self.frames[frame_index].captured {
-            let env = self.frames[frame_index].env;
-            if let Some(binding) = self.heap.environment_slot_mut(env, slot) {
+        if self.call_stack.frames[frame_index].captured {
+            let env = self.call_stack.frames[frame_index].env;
+            if let Some(binding) = self.core.heap.environment_slot_mut(env, slot) {
                 *binding = value;
             }
         } else {
-            self.frames[frame_index].locals[slot] = value;
+            self.call_stack.frames[frame_index].locals[slot] = value;
         }
     }
 }

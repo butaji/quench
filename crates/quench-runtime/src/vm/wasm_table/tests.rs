@@ -19,8 +19,8 @@ fn table_copy_between_tables_uses_exact_ranges_without_changing_overlap() {
     let destination = vm
         .alloc_wasm_table(table_type, declarations, Value::NULL)
         .unwrap();
-    let values = ["a", "b", "c", "d"].map(|text| vm.heap.alloc_string(text.into()));
-    let Some(Cell::WasmTable { elements, .. }) = vm.heap.get_mut(source) else {
+    let values = ["a", "b", "c", "d"].map(|text| vm.core.heap.alloc_string(text.into()));
+    let Some(Cell::WasmTable { elements, .. }) = vm.core.heap.get_mut(source) else {
         unreachable!()
     };
     elements.copy_from_slice(&values);
@@ -142,29 +142,29 @@ fn table_import_root_transfer_keeps_foreign_capture_then_reclaims_owner_cycle() 
     vm.release_root(handle);
     vm.release_root(second_handle);
     vm.collect_now(importer.residual());
-    assert!(vm.heap.is_live(environment));
+    assert!(vm.core.heap.is_live(environment));
     assert_eq!(
         vm.invoke_wasm(&second, 0, &[]).unwrap(),
         Some(WasmValue::I32(17))
     );
-    let binding = vm.heap.environment_slot(environment, 0).unwrap();
+    let binding = vm.core.heap.environment_slot(environment, 0).unwrap();
     vm.wasm_global_store(binding, Value::integer(23)).unwrap();
     assert_eq!(
         vm.invoke_wasm(&second, 0, &[]).unwrap(),
         Some(WasmValue::I32(23))
     );
-    let roots = vm.heap.root_count_for_test();
+    let roots = vm.core.heap.root_count_for_test();
     let error = vm
         .instantiate_wasm_module_with_imports(&importer, &[handle])
         .err()
         .unwrap();
     assert!(error.wasm_link_error().is_some());
     assert!(error.wasm_trap().is_none());
-    assert_eq!(vm.heap.root_count_for_test(), roots);
+    assert_eq!(vm.core.heap.root_count_for_test(), roots);
     vm.release_root(second.environment);
     vm.collect_now(importer.residual());
     for value in [environment, table, function] {
-        assert!(!vm.heap.is_live(value));
+        assert!(!vm.core.heap.is_live(value));
     }
 }
 
@@ -246,19 +246,19 @@ fn table_function_identity_and_cross_instance_edges_survive_collection_then_rele
     );
     let first_env = vm.root_value(first.environment).unwrap();
     let second_env = vm.root_value(second.environment).unwrap();
-    let table = vm.heap.environment_slot(second_env, 1).unwrap();
+    let table = vm.core.heap.environment_slot(second_env, 1).unwrap();
     vm.wasm_table_fill(table, 0, function, 1).unwrap();
     assert!(vm.release_root(first.environment));
     vm.collect_now(module.residual());
-    assert!(vm.heap.is_live(first_env));
+    assert!(vm.core.heap.is_live(first_env));
     assert!(
-        matches!(vm.heap.function(function), Some(FunctionRecord { env, .. }) if *env == first_env)
+        matches!(vm.core.heap.function(function), Some(FunctionRecord { env, .. }) if *env == first_env)
     );
     assert_eq!(vm.wasm_table_get(table, 0).unwrap(), function);
     assert!(vm.release_root(second.environment));
     vm.collect_now(module.residual());
-    assert!(!vm.heap.is_live(first_env));
-    assert!(!vm.heap.is_live(second_env));
-    assert!(!vm.heap.is_live(function));
-    assert!(!vm.heap.is_live(table));
+    assert!(!vm.core.heap.is_live(first_env));
+    assert!(!vm.core.heap.is_live(second_env));
+    assert!(!vm.core.heap.is_live(function));
+    assert!(!vm.core.heap.is_live(table));
 }

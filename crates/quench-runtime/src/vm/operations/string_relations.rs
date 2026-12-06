@@ -8,7 +8,8 @@ impl Vm {
     /// are equal without reading either; otherwise `order` compares them (in place when flat).
     pub fn string_relation(&self, op: u32, left: Value, right: Value) -> Option<bool> {
         let relation = NumberRelation::from_operator(op)?;
-        let (left_string, right_string) = (self.heap.string(left)?, self.heap.string(right)?);
+        let (left_string, right_string) =
+            (self.core.heap.string(left)?, self.core.heap.string(right)?);
         if left == right {
             return relation.of_ordering(std::cmp::Ordering::Equal);
         }
@@ -31,16 +32,16 @@ impl Vm {
             .or_else(|| self.short_ascii_concat(left, right))
         {
             #[cfg(feature = "profile-aggregate")]
-            self.profile.string_concat(true);
+            self.core.profile.string_concat(true);
             return Ok(value);
         }
         #[cfg(feature = "profile-aggregate")]
-        self.profile.string_concat(false);
+        self.core.profile.string_concat(false);
         // Not interned: hashing the result would read every unit of a growing `out += n`.
         let text = self
             .coerce_js_string(p, left)?
             .concat(&self.coerce_js_string(p, right)?);
-        Ok(self.heap.alloc_string(text))
+        Ok(self.core.heap.alloc_string(text))
     }
 
     /// `+` of two operands that become strings without guest code, Numbers and strings,

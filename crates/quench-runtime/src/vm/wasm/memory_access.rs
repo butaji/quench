@@ -17,7 +17,8 @@ impl Vm {
         let environment = self
             .root_value(instance.environment)
             .ok_or_else(|| JsError::wasm_link("invalid Wasm instance root"))?;
-        self.heap
+        self.core
+            .heap
             .environment_slot(
                 environment,
                 instance
@@ -32,7 +33,7 @@ impl Vm {
         &self,
         memory: Value,
     ) -> Result<crate::wasm::memory::MemoryRead<'_>, JsError> {
-        match self.heap.get(memory) {
+        match self.core.heap.get(memory) {
             Some(Cell::WasmMemory { bytes, .. }) => {
                 Ok(crate::wasm::memory::MemoryRead::Memory(bytes.lock()))
             }
@@ -49,7 +50,7 @@ impl Vm {
         &self,
         memory: Value,
     ) -> Result<wasmparser::MemoryType, JsError> {
-        match self.heap.get(memory) {
+        match self.core.heap.get(memory) {
             Some(Cell::WasmMemory { header, .. }) => Ok(header.ty),
             _ => Err(JsError::validation("invalid Wasm memory binding".into())),
         }
@@ -62,7 +63,7 @@ impl Vm {
         memory: Value,
         rule: impl FnOnce(&mut crate::staged::wasm_machine::ConcreteBytes<'_>) -> R,
     ) -> Result<R, JsError> {
-        let Some(Cell::WasmMemory { bytes, .. }) = self.heap.get(memory) else {
+        let Some(Cell::WasmMemory { bytes, .. }) = self.core.heap.get(memory) else {
             return Err(JsError::validation("invalid Wasm memory binding".into()));
         };
         let guard = bytes.lock();
@@ -81,7 +82,7 @@ impl Vm {
 
     #[inline]
     pub fn wasm_memory_index_type(&self, memory: Value) -> Result<crate::WasmType, JsError> {
-        let Some(Cell::WasmMemory { header, .. }) = self.heap.get(memory) else {
+        let Some(Cell::WasmMemory { header, .. }) = self.core.heap.get(memory) else {
             return Err(JsError::validation("invalid Wasm memory binding".into()));
         };
         crate::WasmType::from_wasm(header.ty.index_type())
@@ -97,7 +98,7 @@ impl Vm {
         &self,
         memory: Value,
     ) -> Result<crate::wasm::memory::MemoryGuard<'_>, JsError> {
-        match self.heap.get(memory) {
+        match self.core.heap.get(memory) {
             Some(Cell::WasmMemory { bytes, .. }) => Ok(bytes.lock()),
             _ => Err(JsError::validation(
                 "invalid mutable Wasm memory binding".into(),
@@ -121,7 +122,7 @@ impl Vm {
             let backward = target < *pc;
             *pc = target;
             if backward {
-                self.frames[f].pc = target;
+                self.call_stack.frames[f].pc = target;
                 self.maybe_collect(p);
             }
         }
@@ -202,7 +203,7 @@ impl Vm {
                 bytes: source_bytes,
                 ..
             }),
-        ) = (self.heap.get(destination), self.heap.get(source))
+        ) = (self.core.heap.get(destination), self.core.heap.get(source))
         else {
             return None;
         };
@@ -268,11 +269,11 @@ impl Vm {
     ) -> Result<(), JsError> {
         let Some(Cell::WasmMemory {
             bytes: destination, ..
-        }) = self.heap.get(destination)
+        }) = self.core.heap.get(destination)
         else {
             unreachable!("validated destination binding")
         };
-        match self.heap.get(source) {
+        match self.core.heap.get(source) {
             Some(Cell::ArrayBuffer { bytes: source, .. }) => {
                 if source.is_wasm_view_of(destination) {
                     destination.lock().copy_within(input, output.start);
@@ -305,7 +306,7 @@ impl Vm {
         };
         let after = bytes.capacity();
         drop(bytes);
-        self.heap.adjust_external_bytes(before, after);
+        self.core.heap.adjust_external_bytes(before, after);
         self.refresh_wasm_memory_buffer(memory);
         Ok(Some(old_pages))
     }
@@ -313,24 +314,24 @@ impl Vm {
     /// The buffer viewing the memory's bytes, created on first request. Shared
     /// buffers preserve their accessible prefix when another agent grows the memory.
     pub(in crate::vm) fn wasm_memory_buffer(&mut self, memory: Value) -> Option<Value> {
-        let Some(Cell::WasmMemory { bytes, buffer, .. }) = self.heap.get(memory) else {
+        let Some(Cell::WasmMemory { bytes, buffer, .. }) = self.core.heap.get(memory) else {
             return None;
         };
         let shared = matches!(&**bytes, crate::wasm::memory::MemoryStorage::Shared(_));
         if !buffer.is_undefined()
             && (!shared
-                || matches!(self.heap.get(*buffer),
+                || matches!(self.core.heap.get(*buffer),
             Some(Cell::ArrayBuffer { bytes: view, .. }) if view.len() == bytes.len()))
         {
             return Some(*buffer);
         }
         let view = crate::heap::BufferBytes::wasm_view(bytes)?;
         let byte_length = view.len();
-        let buffer = self.heap.alloc(Cell::ArrayBuffer {
+        let buffer = self.core.heap.alloc(Cell::ArrayBuffer {
             object: Box::new(Self::empty_object(if shared {
-                self.shared_array_buffer_proto
+                self.prototypes.shared_array_buffer_proto
             } else {
-                self.array_buffer_proto
+                self.prototypes.array_buffer_proto
             })),
             bytes: view,
             shared,
@@ -341,7 +342,7 @@ impl Vm {
         });
         if let Some(Cell::WasmMemory {
             buffer: current, ..
-        }) = self.heap.get_mut(memory)
+        }) = self.core.heap.get_mut(memory)
         {
             *current = buffer;
         }
@@ -351,12 +352,12 @@ impl Vm {
     /// After growth: detaches the buffer viewing the old bytes, so the next request makes
     /// a buffer of the new length.
     pub(super) fn refresh_wasm_memory_buffer(&mut self, memory: Value) {
-        let Some(Cell::WasmMemory { buffer, .. }) = self.heap.get_mut(memory) else {
+        let Some(Cell::WasmMemory { buffer, .. }) = self.core.heap.get_mut(memory) else {
             return;
         };
         let previous = std::mem::replace(buffer, Value::UNDEFINED);
         if matches!(
-            self.heap.get(previous),
+            self.core.heap.get(previous),
             Some(Cell::ArrayBuffer { shared: false, .. })
         ) {
             self.detach_array_buffer(previous);

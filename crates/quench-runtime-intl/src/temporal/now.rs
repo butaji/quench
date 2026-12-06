@@ -21,7 +21,11 @@ impl Vm {
         ] {
             self.set_builtin_named(p, now, name, native)?;
         }
-        if let Some(symbol) = self.well_known_symbols.get(WellKnownSymbol::ToStringTag) {
+        if let Some(symbol) = self
+            .atom_state
+            .well_known_symbols
+            .get(WellKnownSymbol::ToStringTag)
+        {
             let tag = self.allocate_string("Temporal.Now".into());
             self.set_symbol_property(now, symbol, tag)?;
             self.set_property_attributes(
@@ -66,7 +70,7 @@ impl Vm {
 
     fn current_epoch_nanoseconds(&mut self, p: &ResidualProgram) -> Result<i128, JsError> {
         let milliseconds =
-            HostContext::new(&mut *self.host).invoke(CapabilityId::ClockMillis, None);
+            HostContext::new(&mut *self.core.host).invoke(CapabilityId::ClockMillis, None);
         if !milliseconds.is_finite() {
             return Err(self.range_error(p, "Invalid current time".into()));
         }
@@ -120,7 +124,7 @@ impl Vm {
         timezone: String,
     ) -> Result<Value, JsError> {
         let temporal_key = self.intern_atom("Temporal");
-        let temporal = self.get_property(p, self.realm.globals, temporal_key)?;
+        let temporal = self.get_property(p, self.core.realm.globals, temporal_key)?;
         let constructor_key = self.intern_atom("ZonedDateTime");
         let constructor = self.get_property(p, temporal, constructor_key)?;
         let args = [

@@ -29,22 +29,27 @@ const ARRAY_STATIC_METHODS: &[(&str, Native)] = super::native_rows::ARRAY_STATIC
 impl Vm {
     pub(super) fn install_array(&mut self, program: &ResidualProgram) -> Result<(), JsError> {
         let array = self.native_value(Native::Array);
-        self.array_proto = self.heap.alloc_array(crate::heap::ArrayObject::new(
-            Self::empty_object(self.object_proto),
+        self.prototypes.array_proto = self.core.heap.alloc_array(crate::heap::ArrayObject::new(
+            Self::empty_object(self.prototypes.object_proto),
             Vec::new(),
         ));
-        self.realm
-            .intrinsics
-            .builtin_prototypes
-            .insert((self.realm.globals, Native::Array), self.array_proto);
+        self.core.realm.intrinsics.builtin_prototypes.insert(
+            (self.core.realm.globals, Native::Array),
+            self.prototypes.array_proto,
+        );
         self.set_builtin_function_name(array, "Array")?;
         for &(name, native) in ARRAY_PROTOTYPE_METHODS {
-            self.set_builtin_named(program, self.array_proto, name, native)?;
+            self.set_builtin_named(program, self.prototypes.array_proto, name, native)?;
         }
-        self.set_builtin_named(program, self.array_proto, "constructor", Native::Array)?;
+        self.set_builtin_named(
+            program,
+            self.prototypes.array_proto,
+            "constructor",
+            Native::Array,
+        )?;
         self.set_builtin_value_named(array, "length", Value::number(ARRAY_CONSTRUCTOR_LENGTH))?;
         self.set_array_length_attributes(array);
-        self.set_builtin_value_named(array, "prototype", self.array_proto)?;
+        self.set_builtin_value_named(array, "prototype", self.prototypes.array_proto)?;
         self.set_array_prototype_attributes(array);
         for &(name, native) in ARRAY_STATIC_METHODS {
             self.set_builtin_named(program, array, name, native)?;
@@ -59,7 +64,8 @@ impl Vm {
         prototype: Value,
     ) -> Result<(), JsError> {
         let array = self.native_with_realm(Native::Array, global, global);
-        self.realm
+        self.core
+            .realm
             .intrinsics
             .builtin_prototypes
             .insert((global, Native::Array), prototype);
@@ -85,7 +91,7 @@ impl Vm {
 
     /// `Array`'s own `length`: not writable, not enumerable, configurable.
     fn set_array_length_attributes(&mut self, array: Value) {
-        let length_atom = self.length_atom;
+        let length_atom = self.atom_state.length_atom;
         self.set_property_attributes(
             array,
             PropertyKey::string(length_atom),
@@ -124,7 +130,11 @@ impl Vm {
         program: &ResidualProgram,
         prototype: Value,
     ) -> Result<(), JsError> {
-        if let Some(iterator_symbol) = self.well_known_symbols.get(WellKnownSymbol::Iterator) {
+        if let Some(iterator_symbol) = self
+            .atom_state
+            .well_known_symbols
+            .get(WellKnownSymbol::Iterator)
+        {
             let values_atom = self.intern_atom("values");
             let values = self.get_property(program, prototype, values_atom)?;
             self.set_symbol_property(prototype, iterator_symbol, values)?;
@@ -150,7 +160,7 @@ impl Vm {
     }
 
     pub(super) fn install_array_unscopables(&mut self, array_proto: Value) -> Result<(), JsError> {
-        let unscopables = self.heap.alloc_object(Self::empty_object(Value::NULL));
+        let unscopables = self.core.heap.alloc_object(Self::empty_object(Value::NULL));
         for name in UNSCOPABLE_NAMES {
             let atom = self.intern_atom(name);
             self.set_property(unscopables, atom, Value::TRUE)?;

@@ -78,11 +78,14 @@ fn repeated_string_concatenations_preserve_values_across_collection() {
     let right = vm.intern_dynamic_value("right".into());
     let first = vm.intern_dynamic_concat(left, right).unwrap();
     let second = vm.intern_dynamic_concat(left, right).unwrap();
-    assert_eq!(vm.heap.string(first), vm.heap.string(second));
-    assert_eq!(vm.heap.string(first).unwrap().host_string(), "leftright");
-    vm.heap.collect([left, right, first, second]);
+    assert_eq!(vm.core.heap.string(first), vm.core.heap.string(second));
+    assert_eq!(
+        vm.core.heap.string(first).unwrap().host_string(),
+        "leftright"
+    );
+    vm.core.heap.collect([left, right, first, second]);
     let third = vm.intern_dynamic_concat(left, right).unwrap();
-    assert_eq!(vm.heap.string(first), vm.heap.string(third));
+    assert_eq!(vm.core.heap.string(first), vm.core.heap.string(third));
 }
 
 #[test]

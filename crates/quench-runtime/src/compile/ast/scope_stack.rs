@@ -23,7 +23,7 @@ impl<'a, 'b> FunctionCompiler<'a, 'b> {
             && (self.function_id != 0
                 || self.owner.script.module_goal
                 || self.owner.eval_context.is_some()
-                || self.owner.name_scopes.dynamic_binding_scopes != 0)
+                || self.owner.names.dynamic_binding_scopes != 0)
     }
 
     pub(super) fn is_compiler_binding(&self, atom: Atom) -> bool {

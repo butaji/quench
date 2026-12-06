@@ -25,7 +25,7 @@ impl Vm {
             return Some(value);
         }
         // The general body, which tries the same in-place body first, skips it this once.
-        self.declined_fast = Some(native);
+        self.job_queue.declined_fast = Some(native);
         self.pure_string_general(p, native, receiver, args)
     }
 
@@ -39,7 +39,7 @@ impl Vm {
         args: &[Value],
     ) -> bool {
         native.is_pure_string_method()
-            && self.heap.is_string(receiver)
+            && self.core.heap.is_string(receiver)
             && !args.iter().any(|argument| self.is_object_like(*argument))
     }
 
@@ -86,7 +86,7 @@ impl Vm {
         args: &[Value],
     ) -> Option<Value> {
         let result = self.call_primitive_native(p, native, receiver, args).ok();
-        self.heap.charge_materialized_text();
+        self.core.heap.charge_materialized_text();
         result
     }
 }

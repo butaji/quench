@@ -47,7 +47,8 @@ fn property_copy_operands_source(phase: &str) -> String {
 
 fn call_operands(vm: &mut Vm, program: &quench_runtime::ResidualProgram) -> Vec<Value> {
     let operands = call_global(vm, program, "operands", &[]);
-    vm.heap
+    vm.core
+        .heap
         .array_elements(operands)
         .map(|elements| elements.to_vec())
         .expect("operands")
@@ -71,10 +72,10 @@ fn check_property_copy_release(
     let args = call_operands(&mut vm, program);
     let handles = args
         .iter()
-        .map(|v| vm.heap.weak_handle(*v).unwrap())
+        .map(|v| vm.core.heap.weak_handle(*v).unwrap())
         .collect::<Vec<_>>();
     let excluded = if phase == "excluded" {
-        vec![vm.heap.alloc_string("first".into())]
+        vec![vm.core.heap.alloc_string("first".into())]
     } else {
         vec![]
     };
@@ -85,19 +86,19 @@ fn check_property_copy_release(
     );
     let excluded_handles = excluded
         .iter()
-        .map(|value| vm.heap.weak_handle(*value).unwrap())
+        .map(|value| vm.core.heap.weak_handle(*value).unwrap())
         .collect::<Vec<_>>();
-    let roots = vm.heap.root_count_for_test();
-    let calls = vm.active_call_roots.len();
+    let roots = vm.core.heap.root_count_for_test();
+    let calls = vm.call_stack.active_call_roots.len();
     let result =
         vm.copy_enumerable_properties(program, args[0], args[1], &excluded, copy_kind(create));
     assert_property_copy_outcome(&mut vm, program, &result, create, phase);
-    assert_eq!(vm.heap.root_count_for_test(), roots);
-    assert_eq!(vm.active_call_roots.len(), calls);
+    assert_eq!(vm.core.heap.root_count_for_test(), roots);
+    assert_eq!(vm.call_stack.active_call_roots.len(), calls);
     assert_property_copy_values(&mut vm, program, args[0], phase, atoms);
     vm.collect_now(program);
     for handle in handles.into_iter().chain(excluded_handles) {
-        assert!(vm.heap.weak_value(handle).is_none());
+        assert!(vm.core.heap.weak_value(handle).is_none());
     }
 }
 
@@ -195,11 +196,11 @@ fn check_descriptor_snapshot_roots(
     let mut vm = Vm::new(TestHost::default().with_test262());
     vm.execute(program).unwrap();
     let args = call_operands(&mut vm, program);
-    let source_handle = vm.heap.weak_handle(args[1]).unwrap();
-    let later_handle = vm.heap.weak_handle(args[2]).unwrap();
+    let source_handle = vm.core.heap.weak_handle(args[1]).unwrap();
+    let later_handle = vm.core.heap.weak_handle(args[2]).unwrap();
     let atoms = intern_snapshot_atoms(&mut vm);
-    let roots = vm.heap.root_count_for_test();
-    let calls = vm.active_call_roots.len();
+    let roots = vm.core.heap.root_count_for_test();
+    let calls = vm.call_stack.active_call_roots.len();
     let result = if descriptors {
         vm.object_get_own_property_descriptors(program, &args[1..2])
     } else {
@@ -209,19 +210,19 @@ fn check_descriptor_snapshot_roots(
     if let Err(error) = &result {
         assert_thrown_kind(&mut vm, program, error, "later");
     }
-    assert_eq!(vm.heap.root_count_for_test(), roots);
-    assert_eq!(vm.active_call_roots.len(), calls);
+    assert_eq!(vm.core.heap.root_count_for_test(), roots);
+    assert_eq!(vm.call_stack.active_call_roots.len(), calls);
     let result_handle = if let Ok(result) = result {
         assert_snapshot_result(&mut vm, program, result, descriptors, atoms);
-        Some(vm.heap.weak_handle(result).unwrap())
+        Some(vm.core.heap.weak_handle(result).unwrap())
     } else {
         None
     };
     vm.collect_now(program);
-    assert!(vm.heap.weak_value(source_handle).is_none());
-    assert!(vm.heap.weak_value(later_handle).is_none());
+    assert!(vm.core.heap.weak_value(source_handle).is_none());
+    assert!(vm.core.heap.weak_value(later_handle).is_none());
     if let Some(handle) = result_handle {
-        assert!(vm.heap.weak_value(handle).is_none());
+        assert!(vm.core.heap.weak_value(handle).is_none());
     }
 }
 
@@ -373,7 +374,7 @@ fn call_global(
     args: &[Value],
 ) -> Value {
     let atom = vm.intern_atom(name);
-    let function = vm.own_property(vm.realm.globals, atom).unwrap();
+    let function = vm.own_property(vm.core.realm.globals, atom).unwrap();
     vm.call_value(program, function, Value::UNDEFINED, args)
         .unwrap()
 }
@@ -384,7 +385,12 @@ fn call_global_array(
     name: &str,
 ) -> Vec<Value> {
     let array = call_global(vm, program, name, &[]);
-    vm.heap.array_elements(array).unwrap().as_slice().to_vec()
+    vm.core
+        .heap
+        .array_elements(array)
+        .unwrap()
+        .as_slice()
+        .to_vec()
 }
 
 fn capture_probed_template(
@@ -447,10 +453,10 @@ fn capture_parameterized_template(
 }
 
 fn collect_compacting_shapes(vm: &mut Vm, program: &quench_runtime::ResidualProgram) {
-    let shapes = vm.shapes.len();
+    let shapes = vm.shape_state.shapes.len();
     vm.collect_now(&program);
     assert!(
-        vm.shapes.len() < shapes,
+        vm.shape_state.shapes.len() < shapes,
         "the collection compacted the shape table"
     );
 }

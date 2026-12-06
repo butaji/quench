@@ -4,7 +4,7 @@
 //! and a binding that is no mutable global leaves the row to its miss, which raises.
 
 use super::register_frame::WasmRep;
-use super::{Concrete, Constant, DecodeContext, Fields, Frame, Operation, Step};
+use super::{Concrete, Constant, DecodeContext, Fields, Operation, Step, WasmFrame};
 use crate::bytecode::{Op, Register};
 
 /// An operation on the instance's state, with the operands its record names.
@@ -71,7 +71,7 @@ impl<W, P> Operation<W, P> {
 /// Run `operation` on `frame`: its value, or `Unresolved` where the frame leaves it. A global store
 /// answers the word it stored; a fill answers the constant it wrote.
 #[inline(always)]
-pub(crate) fn step<F: Frame<Concrete>>(
+pub(crate) fn step<F: WasmFrame<Concrete>>(
     stage: &mut Concrete,
     frame: &mut F,
     operation: WasmStateOperation,
@@ -97,7 +97,7 @@ pub(crate) fn step<F: Frame<Concrete>>(
 
 /// `destination =` the value of the global bound in `binding`.
 #[inline(always)]
-fn global_get_step<F: Frame<Concrete>>(
+fn global_get_step<F: WasmFrame<Concrete>>(
     stage: &mut Concrete,
     frame: &mut F,
     destination: Register,
@@ -117,7 +117,7 @@ fn global_get_step<F: Frame<Concrete>>(
 
 /// The global bound in `binding` `= source`, answering the stored word.
 #[inline(always)]
-fn global_set_step<F: Frame<Concrete>>(
+fn global_set_step<F: WasmFrame<Concrete>>(
     stage: &mut Concrete,
     frame: &mut F,
     source: Register,
@@ -137,7 +137,7 @@ fn global_set_step<F: Frame<Concrete>>(
 
 /// Every register of the window from `base`, `count` of them, `= constant`.
 #[inline(always)]
-fn fill_step<F: Frame<Concrete>>(
+fn fill_step<F: WasmFrame<Concrete>>(
     stage: &mut Concrete,
     frame: &mut F,
     constant: Constant,
@@ -153,7 +153,7 @@ fn fill_step<F: Frame<Concrete>>(
 
 /// `destination =` the running instance's slot `slot`.
 #[inline(always)]
-fn instance_binding_step<F: Frame<Concrete>>(
+fn instance_binding_step<F: WasmFrame<Concrete>>(
     stage: &mut Concrete,
     frame: &mut F,
     destination: Register,

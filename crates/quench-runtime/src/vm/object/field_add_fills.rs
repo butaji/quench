@@ -17,7 +17,8 @@ impl Vm {
         function: u32,
     ) -> Result<(), JsError> {
         let key = PropertyKey::string(atom);
-        let cacheable = self.specialized && p.specialized && self.field_cache_atom_eligible(atom);
+        let cacheable =
+            self.core.specialized && p.specialized && self.field_cache_atom_eligible(atom);
         let Some(shape) = self.class_field_define_target(object).filter(|_| cacheable) else {
             return self.define_class_field(p, object, key, value);
         };
@@ -80,7 +81,7 @@ impl Vm {
             return None;
         }
         let slot = self.shape_slot(target_shape, atom)?;
-        if slot != self.shapes[shape as usize].storage_len() {
+        if slot != self.shape_state.shapes[shape as usize].storage_len() {
             return None;
         }
         u16::try_from(slot).ok()
@@ -100,16 +101,16 @@ impl Vm {
         link: ProtoLink,
     ) -> bool {
         // Each entry records one prototype chain; the receiver's must be one of them.
-        let entries = self.field_add_sets[set]
+        let entries = self.field_state.field_add_sets[set]
             .matching(shape, atom)
             .collect::<smallvec::SmallVec<[usize; FIELD_ADD_CACHE_WAYS]>>();
         for index in entries {
-            let cache = *self.field_add_sets[set].entry(index);
+            let cache = *self.field_state.field_add_sets[set].entry(index);
             let Some(proved) = self.prove_add_chain(&cache, link) else {
                 continue;
             };
             if let Some(cell) = proved {
-                let cache = self.field_add_sets[set].entry_mut(index);
+                let cache = self.field_state.field_add_sets[set].entry_mut(index);
                 cache.proved = Some(cell);
                 cache.proved_prototype = link;
             }
@@ -125,7 +126,7 @@ impl Vm {
         expected: &[u32],
     ) -> bool {
         for expected_shape in expected {
-            let Some(data) = self.heap.object_record(prototype) else {
+            let Some(data) = self.core.heap.object_record(prototype) else {
                 return false;
             };
             if data.shape() != *expected_shape || data.has_exotic_access() {
@@ -150,10 +151,10 @@ impl Vm {
         site: u16,
         store_owed: bool,
     ) -> bool {
-        if !(self.specialized && p.specialized) || self.is_private_name(atom) {
+        if !(self.core.specialized && p.specialized) || self.is_private_name(atom) {
             return false;
         }
-        let Some(data) = self.heap.object(object) else {
+        let Some(data) = self.core.heap.object(object) else {
             return false;
         };
         if data.has_exotic_access() {
@@ -175,7 +176,7 @@ impl Vm {
         value: Value,
         site: usize,
     ) -> bool {
-        let cache = self.field_caches.get(site);
+        let cache = self.field_state.field_caches.get(site);
         let (cache, kind) = if cache.receiver == shape && cache.holder == NO_FIELD_HOLDER {
             (cache, 0)
         } else if let Some(cache) = self.megamorphic_field_cache(site, shape, NO_FIELD_HOLDER) {
@@ -188,17 +189,19 @@ impl Vm {
             && self.cached_store_is_callable(object, cache.slot as usize, value);
         // SAFETY: a matching immutable shape proves the cached slot layout.
         unsafe {
-            self.heap
+            self.core
+                .heap
                 .property_set_unchecked(object, cache.slot as usize, value);
         }
         if invalidates_method {
             self.invalidate_method_caches_for_atom(atom);
         }
         #[cfg(feature = "profile-field-primitives")]
-        self.profile
+        self.core
+            .profile
             .field_primitives
             .hit(crate::profile::field_primitives::Path::GeneralStore);
-        self.profile.field_cache_hit(kind, 0);
+        self.core.profile.field_cache_hit(kind, 0);
         true
     }
 }

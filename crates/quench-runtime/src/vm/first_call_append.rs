@@ -13,7 +13,7 @@ impl Vm {
         p: &ResidualProgram,
         (program, function): (ProgramId, u32),
     ) -> Option<FunctionKind> {
-        if !self.programs.accepts_chunks(program, p) {
+        if !self.program_state.programs.accepts_chunks(program, p) {
             return None;
         }
         let delta = crate::Engine::append_first_call_chunk(p, function, &*self)?;
@@ -31,8 +31,10 @@ impl Vm {
             .iter()
             .map(|constant| self.materialize_constant(constant))
             .collect();
-        self.programs.push_constants(program, constants.into_iter());
-        if program == self.active_program {
+        self.program_state
+            .programs
+            .push_constants(program, constants.into_iter());
+        if program == self.program_state.active_program {
             self.set_active_program(program);
         }
         Some(FunctionKind::User(program, target))

@@ -34,7 +34,7 @@ pub(in crate::dispatch_fast) fn window_closure_value_in_lane(
     let vm = unsafe { vm(cx) };
     // The innermost read where it is: a plain header's eval record is its side record's
     // (one-frame-one-call.md F4 (3)).
-    let activation = vm.lane_stack.top_frame()?;
+    let activation = vm.lanes.lane_stack.top_frame()?;
     let owner = activation.function();
     // SAFETY: the context's program outlives the lane run.
     let code = unsafe { &*(*cx).code };

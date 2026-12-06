@@ -4,26 +4,27 @@ use super::*;
 
 impl Vm {
     pub(super) fn install_prototypes(&mut self) {
-        self.object_proto = self.heap.alloc_object(Self::empty_object(Value::NULL));
-        self.function_proto = self.alloc_function_in(
+        self.prototypes.object_proto = self.core.heap.alloc_object(Self::empty_object(Value::NULL));
+        self.prototypes.function_proto = self.alloc_function_in(
             FunctionRecord {
-                object: Self::empty_object(self.object_proto),
+                object: Self::empty_object(self.prototypes.object_proto),
                 kind: FunctionKind::Native(Native::FunctionPrototype),
                 env: Value::NULL,
             },
-            self.realm.globals,
+            self.core.realm.globals,
         );
         for (native, prototype) in [
-            (Native::Object, self.object_proto),
-            (Native::Function, self.function_proto),
+            (Native::Object, self.prototypes.object_proto),
+            (Native::Function, self.prototypes.function_proto),
         ] {
-            self.realm
+            self.core
+                .realm
                 .intrinsics
                 .builtin_prototypes
-                .insert((self.realm.globals, native), prototype);
+                .insert((self.core.realm.globals, native), prototype);
         }
-        let object_proto = self.object_proto;
-        self.object_data_mut(self.realm.globals)
+        let object_proto = self.prototypes.object_proto;
+        self.object_data_mut(self.core.realm.globals)
             .unwrap()
             .set_proto(object_proto);
     }
@@ -53,7 +54,11 @@ impl Vm {
         let prototype = self.get_property(program, date, prototype_atom)?;
         let method = self.native_value(Native::DateToPrimitive);
         self.set_builtin_function_name(method, "[Symbol.toPrimitive]")?;
-        let Some(symbol) = self.well_known_symbols.get(WellKnownSymbol::ToPrimitive) else {
+        let Some(symbol) = self
+            .atom_state
+            .well_known_symbols
+            .get(WellKnownSymbol::ToPrimitive)
+        else {
             return Ok(());
         };
         self.set_symbol_property(prototype, symbol, method)?;
@@ -78,9 +83,9 @@ impl Vm {
         global: Value,
     ) -> Result<(), JsError> {
         let prototype = self.realm_object_prototype(global);
-        let json = self.heap.alloc_object(Self::empty_object(prototype));
+        let json = self.core.heap.alloc_object(Self::empty_object(prototype));
         self.install_builtin_to_string_tag(json, "JSON")?;
-        let realm = (global != self.realm.globals).then_some(global);
+        let realm = (global != self.core.realm.globals).then_some(global);
         self.install_rows_in_realm(
             program,
             json,
@@ -132,7 +137,11 @@ impl Vm {
         constructor: Value,
         getter: impl FnOnce(&mut Self) -> Value,
     ) -> Result<(), JsError> {
-        let Some(species) = self.well_known_symbols.get(WellKnownSymbol::Species) else {
+        let Some(species) = self
+            .atom_state
+            .well_known_symbols
+            .get(WellKnownSymbol::Species)
+        else {
             return Ok(());
         };
         let getter = getter(self);
@@ -159,7 +168,7 @@ impl Vm {
             .well_known_symbols
             .get(WellKnownSymbol::ToStringTag)
             .ok_or_else(|| JsError("Symbol.toStringTag is not initialized".into()))?;
-        let value = self.heap.alloc_string(tag.into());
+        let value = self.core.heap.alloc_string(tag.into());
         self.set_symbol_property(object, symbol, value)?;
         self.set_property_attributes(
             object,

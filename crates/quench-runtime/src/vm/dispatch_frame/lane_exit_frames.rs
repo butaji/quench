@@ -12,9 +12,13 @@ impl Vm {
         p: &ResidualProgram,
         id: u32,
     ) -> *const crate::vm::engine_types::LaneView {
-        let program = self.active_program;
+        let program = self.program_state.active_program;
         let runs_in_lane = (Self::FRAME_ENTRY_LANE_RUNS
-            || self.programs.ahead_images(program, p).is_some())
+            || self
+                .program_state
+                .programs
+                .ahead_images(program, p)
+                .is_some())
             && !self.tier_may_run(crate::jit_mode::Tier::ANY);
         if !runs_in_lane
             || p.kind == crate::bytecode::ProgramKind::Wasm
@@ -65,7 +69,7 @@ impl Vm {
         resume: Option<GeneralResume>,
     ) -> Result<FrameOutcome, JsError> {
         debug_assert!(STOPS || stop_pc.is_none());
-        let frame_program = self.frames[frame].program;
+        let frame_program = self.call_stack.frames[frame].program;
         let allow_inline_calls = stop_pc.is_none() && initial_error.is_none();
         self.run_in_program_scope(frame_program, |vm, pending_calls| {
             if STOPS {
@@ -100,13 +104,17 @@ impl Vm {
         body: impl FnOnce(&mut Self, &mut Vec<PendingGeneralCall>) -> Result<FrameOutcome, JsError>,
     ) -> Result<FrameOutcome, JsError> {
         let previous_program = self.replace_active_program(program);
-        let previous_global = self.realm.globals;
-        let caller_registers = self.active_registers;
-        let mut pending_calls = self.pending_call_stacks.pop().unwrap_or_default();
+        let previous_global = self.core.realm.globals;
+        let caller_registers = self.call_stack.active_registers;
+        let mut pending_calls = self
+            .call_stack
+            .pending_call_stacks
+            .pop()
+            .unwrap_or_default();
         let outcome = body(self, &mut pending_calls);
         pending_calls.clear();
-        self.pending_call_stacks.push(pending_calls);
-        self.active_registers = caller_registers;
+        self.call_stack.pending_call_stacks.push(pending_calls);
+        self.call_stack.active_registers = caller_registers;
         self.restore_active_program(previous_program);
         self.switch_realm_global(previous_global);
         outcome
@@ -122,8 +130,8 @@ impl Vm {
         pending_calls: &mut Vec<PendingGeneralCall>,
         exit: LaneExit,
     ) -> Result<FrameOutcome, JsError> {
-        let previous_global = self.realm.globals;
-        let caller_registers = self.active_registers;
+        let previous_global = self.core.realm.globals;
+        let caller_registers = self.call_stack.active_registers;
         let outcome = self.run_general_loop_without_stop(
             entry_program,
             frame,
@@ -132,7 +140,7 @@ impl Vm {
             pending_calls,
             Some(GeneralResume::Lane(exit)),
         );
-        self.active_registers = caller_registers;
+        self.call_stack.active_registers = caller_registers;
         self.switch_realm_global(previous_global);
         outcome
     }
@@ -178,7 +186,7 @@ impl Vm {
         let _stack = self.enter_stack()?;
         // As the loop checks before each step; a termination selects no guest handler.
         self.check_execution_interrupt()?;
-        self.active_registers = self.frames[frame].registers.as_mut_ptr();
+        self.call_stack.active_registers = self.call_stack.frames[frame].registers.as_mut_ptr();
         let mut executing = ExecutingProgram {
             id: cursor.program,
             retained: None,
@@ -215,7 +223,7 @@ impl Vm {
         let stops_here = running == frame
             && pending_calls.is_empty()
             && executing.id == cursor.program
-            && !self.lane_completion.is_raised()
+            && !self.lanes.lane_completion.is_raised()
             && pc < body.code.len();
         if stops_here
             && let Some(outcome) =
@@ -223,8 +231,8 @@ impl Vm {
         {
             return Ok(outcome);
         }
-        self.frames[running].pc = pc;
-        let raised = self.lane_completion.take_raised();
+        self.call_stack.frames[running].pc = pc;
+        let raised = self.lanes.lane_completion.take_raised();
         self.run_frames_after_lane_exit(p, running, pending_calls, LaneExit { executing, raised })
     }
 
@@ -242,7 +250,7 @@ impl Vm {
         pc: usize,
         asynchronous: bool,
     ) -> Option<FrameOutcome> {
-        let returned = match self.lane_completion.take_returned() {
+        let returned = match self.lanes.lane_completion.take_returned() {
             Some(value) => Some(value),
             None => crate::staged::meaning_facts::returned_register(
                 crate::staged::Operation::<u64, ()>::of(instruction).as_ref(),
@@ -250,8 +258,8 @@ impl Vm {
             .map(|source| self.read(frame, source)),
         };
         if let Some(value) = returned {
-            self.frames[frame].pc = pc;
-            self.frames[frame].pc_is_resume = true;
+            self.call_stack.frames[frame].pc = pc;
+            self.call_stack.frames[frame].pc_is_resume = true;
             return Some(FrameOutcome::Complete(value));
         }
         if !crate::staged::Operation::<u64, ()>::is_yield(instruction) {
@@ -281,8 +289,8 @@ impl Vm {
         } else {
             value
         };
-        self.frames[frame].pc = pc + 1;
-        self.frames[frame].pc_is_resume = true;
+        self.call_stack.frames[frame].pc = pc + 1;
+        self.call_stack.frames[frame].pc_is_resume = true;
         Some(FrameOutcome::Suspend(
             Suspended::Yield {
                 value,
@@ -343,8 +351,8 @@ impl Vm {
         } else {
             awaited
         };
-        self.frames[frame].pc = pc + 1;
-        self.frames[frame].pc_is_resume = true;
+        self.call_stack.frames[frame].pc = pc + 1;
+        self.call_stack.frames[frame].pc_is_resume = true;
         Some(value)
     }
 }

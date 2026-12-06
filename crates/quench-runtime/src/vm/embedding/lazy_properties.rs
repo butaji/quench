@@ -14,7 +14,7 @@ impl Vm {
         let key = self.embedding_value(key)?;
         let listener = self.embedding_value(listener)?;
         // Lazy data properties have string keys.
-        let Some(name) = self.heap.string(key).cloned() else {
+        let Some(name) = self.core.heap.string(key).cloned() else {
             return Ok(None);
         };
         let key = PropertyKey::string(self.intern_js_atom(&name));
@@ -90,7 +90,7 @@ impl Vm {
             .zip(members)
             .map(
                 |(&key, &(_, enumerable))| super::super::lazy_data_property::LazyMember {
-                    key: self.heap.root_value(key).unwrap(),
+                    key: self.core.heap.root_value(key).unwrap(),
                     enumerable,
                     redefined: false,
                 },
@@ -104,7 +104,7 @@ impl Vm {
             initializer,
         );
         for key in keys {
-            self.heap.release_root(key);
+            self.core.heap.release_root(key);
         }
         defined
     }
@@ -116,8 +116,8 @@ impl Vm {
             .map(|(name, _)| {
                 // The key shares the atom table's text.
                 let atom = self.intern_atom(name);
-                let name = self.heap.alloc_string(self.atom_value(atom));
-                self.heap.root(name)
+                let name = self.core.heap.alloc_string(self.atom_value(atom));
+                self.core.heap.root(name)
             })
             .collect::<Vec<_>>()
     }

@@ -99,7 +99,9 @@ mod tests {
     use super::*;
     use crate::Value;
     use crate::bytecode::{Op, Operand, Register, WideInstruction};
-    use crate::staged::{Concrete, Constant, Edge, Frame, GlobalFrame, NoPlans, PropertyFrame};
+    use crate::staged::{
+        Concrete, Constant, Edge, EnvironmentFrame, Frame, GlobalFrame, NoPlans, PropertyFrame,
+    };
 
     /// A register file over a function's capture slots, as the interpreter's access sees them:
     /// an uninitialized slot (`Value::DELETED`, a marker) takes neither a read nor a store.
@@ -179,6 +181,8 @@ mod tests {
     }
 
     impl GlobalFrame<Concrete> for CaptureFrame {}
+
+    impl EnvironmentFrame<Concrete> for CaptureFrame {}
 
     impl crate::staged::CallFrame<Concrete> for CaptureFrame {}
     impl crate::staged::ElementFrame<Concrete> for CaptureFrame {}

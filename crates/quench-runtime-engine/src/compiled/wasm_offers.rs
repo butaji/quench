@@ -27,7 +27,7 @@ impl Vm {
     #[cfg(feature = "jit")]
     fn offer_compiled_compiled(&mut self, caller: usize, id: u32) -> Option<Rc<CompiledProgram>> {
         let (program, env) = {
-            let frame = self.frames.get(caller)?;
+            let frame = self.call_stack.frames.get(caller)?;
             (frame.program, frame.env)
         };
         self.offer_compiled_in(program, env, id)
@@ -62,7 +62,7 @@ impl Vm {
         window: quench_runtime::bytecode::RegisterWindow,
     ) -> Option<Result<Value, JsError>> {
         let (program, env) = {
-            let frame = self.frames.get(caller)?;
+            let frame = self.call_stack.frames.get(caller)?;
             (frame.program, frame.env)
         };
         let args = CompiledArgs::RegisterWindow {
@@ -172,12 +172,12 @@ impl Vm {
         env: Value,
         id: u32,
     ) -> Option<Rc<CompiledProgram>> {
-        if !self.execution_mode.compiles() {
+        if !self.lanes.execution_mode.compiles() {
             return None;
         }
         // The common entry: the program's whole compile holds the function, which no counter,
         // escalation or tier changes (the decisions below all start from a missing artifact).
-        if let Some(Some(baseline)) = self.programs.compiled(program)
+        if let Some(Some(baseline)) = self.program_state.programs.compiled(program)
             && baseline.has_function(id as usize)
         {
             return Some(baseline);
@@ -194,7 +194,7 @@ impl Vm {
         env: Value,
         id: u32,
     ) -> Option<Rc<CompiledProgram>> {
-        if !cfg!(feature = "jit") || !self.execution_mode.compiles() {
+        if !cfg!(feature = "jit") || !self.lanes.execution_mode.compiles() {
             return None;
         }
         let wasm_root_only = jit_wasm_root_only_enabled() && self.is_wasm_residual(program);
@@ -217,7 +217,8 @@ impl Vm {
 
     /// Whether `program` is the residual code of a Wasm module.
     fn is_wasm_residual(&self, program: ProgramId) -> bool {
-        self.programs
+        self.program_state
+            .programs
             .residual(program)
             .is_some_and(|code| code.kind == quench_runtime::bytecode::ProgramKind::Wasm)
     }
@@ -231,20 +232,23 @@ impl Vm {
         root_only: bool,
         root_first: bool,
     ) -> Option<Rc<CompiledProgram>> {
-        match self.programs.compiled(program) {
+        match self.program_state.programs.compiled(program) {
             Some(compiled) => compiled,
             None => {
                 if self.is_wasm_residual(program) {
-                    self.host.before_native_compilation();
+                    self.core.host.before_native_compilation();
                 }
                 if root_only || root_first {
                     self.compile_root_mode(program, env, root_first)
                 } else if self.is_wasm_residual(program)
-                    && self.programs.wasm_module_starts_interpreted(program)
+                    && self
+                        .program_state
+                        .programs
+                        .wasm_module_starts_interpreted(program)
                 {
                     // A Wasm module starts in the interpreter and compiles whole once it runs
                     // long (`WasmModuleTier`); a small one compiles whole below, at once.
-                    self.programs.set_compiled(program, None);
+                    self.program_state.programs.set_compiled(program, None);
                     None
                 } else {
                     self.compile_entry_program(program, env)
@@ -328,9 +332,9 @@ impl Vm {
         program: ProgramId,
         compiled: Option<Rc<CompiledProgram>>,
     ) -> Option<Rc<CompiledProgram>> {
-        self.programs.set_compiled(program, compiled);
-        self.programs.settle_wasm_module_tier(program);
-        self.programs.compiled(program).flatten()
+        self.program_state.programs.set_compiled(program, compiled);
+        self.program_state.programs.settle_wasm_module_tier(program);
+        self.program_state.programs.compiled(program).flatten()
     }
 }
 
@@ -358,13 +362,25 @@ impl quench_runtime::staged::wasm_activation::WasmEntryTiers for GeneralTiers<'_
     fn note_module_work(&mut self) -> bool {
         !self.root_only
             && !self.root_first
-            && matches!(self.vm.programs.compiled(self.program), Some(None))
-            && self.vm.programs.note_wasm_module_entry(self.program)
+            && matches!(
+                self.vm.program_state.programs.compiled(self.program),
+                Some(None)
+            )
+            && self
+                .vm
+                .program_state
+                .programs
+                .note_wasm_module_entry(self.program)
     }
 
     fn compile_whole(&mut self) -> quench_runtime::staged::wasm_activation::Compile {
         use quench_runtime::staged::wasm_activation::Compile;
-        if !self.vm.programs.claim_wasm_module_escalation(self.program) {
+        if !self
+            .vm
+            .program_state
+            .programs
+            .claim_wasm_module_escalation(self.program)
+        {
             return Compile::Refused;
         }
         self.vm.escalate_wasm_module(self.program, self.env);
@@ -382,7 +398,14 @@ impl quench_runtime::staged::wasm_activation::WasmEntryTiers for GeneralTiers<'_
     /// ordinary selective tiering.
     fn root_admissible(&mut self, function: u32) -> bool {
         !self.root_only
-            && (!self.root_first || self.vm.programs.compiled(self.program).flatten().is_some())
+            && (!self.root_first
+                || self
+                    .vm
+                    .program_state
+                    .programs
+                    .compiled(self.program)
+                    .flatten()
+                    .is_some())
             && self
                 .vm
                 .programs

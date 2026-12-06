@@ -17,14 +17,15 @@ impl Vm {
         f: usize,
         i: WideInstruction,
     ) -> bool {
-        self.direct_eval
-            || self.parameter_eval
+        self.program_state.direct_eval
+            || self.program_state.parameter_eval
             || p.kind == crate::bytecode::ProgramKind::Wasm
-            || f + 1 != self.frames.len()
-            || self.frames[f].function == super::super::ROOT_FUNCTION_ID
-            || (self.host.proper_tail_calls()
+            || f + 1 != self.call_stack.frames.len()
+            || self.call_stack.frames[f].function == super::super::ROOT_FUNCTION_ID
+            || (self.core.host.proper_tail_calls()
                 && i.returns_from_frame()
-                && p.function(self.frames[f].function as usize).strict)
+                && p.function(self.call_stack.frames[f].function as usize)
+                    .strict)
     }
 
     /// Whether the call at `pc` made by frame `f` is a JavaScript proper tail call: the host
@@ -37,9 +38,9 @@ impl Vm {
         i: WideInstruction,
         pc: usize,
     ) -> bool {
-        self.host.proper_tail_calls()
+        self.core.host.proper_tail_calls()
             && i.returns_from_frame()
-            && p.function(self.frames[f].function as usize)
+            && p.function(self.call_stack.frames[f].function as usize)
                 .permits_js_tail_call_at(pc.saturating_sub(1) as u32)
     }
 
@@ -69,7 +70,7 @@ impl Vm {
             entry => return self.try_user_call_fallback(p, f, i, pc, callee, entry),
         };
         let target = (entry.program, entry.function, entry.env);
-        self.profile.call_source(CallSource::Dynamic);
+        self.core.profile.call_source(CallSource::Dynamic);
         // CallArray's input is an already materialized argument array. Copy its
         // indexed values before pushing the frame, just as `Vm::step` does. The
         // copied Values are rooted through activation setup below because the
@@ -129,7 +130,7 @@ impl Vm {
             return Some(Ok(StepResult::Continue));
         }
         let this = self.read(f, i.register_c());
-        self.profile.call_target(1, arguments.len());
+        self.core.profile.call_target(1, arguments.len());
         self.push_user_call(
             p,
             f,
@@ -311,11 +312,11 @@ impl Vm {
         this: Value,
         destination: crate::bytecode::Register,
     ) -> Option<Result<StepResult, JsError>> {
-        if self.direct_eval
-            || self.parameter_eval
+        if self.program_state.direct_eval
+            || self.program_state.parameter_eval
             || p.kind == crate::bytecode::ProgramKind::Wasm
-            || f + 1 != self.frames.len()
-            || self.frames[f].function == super::super::ROOT_FUNCTION_ID
+            || f + 1 != self.call_stack.frames.len()
+            || self.call_stack.frames[f].function == super::super::ROOT_FUNCTION_ID
         {
             return None;
         }
@@ -361,7 +362,7 @@ impl Vm {
     ) -> Option<super::super::InLoopCallTarget> {
         let heap_index = callee.heap_index()?;
         let index = heap_index as usize & (super::super::CALL_TARGET_CACHE_SIZE - 1);
-        let cached = self.call_targets[index];
+        let cached = self.lanes.call_targets[index];
         if cached.callee == callee {
             return Some(cached);
         }
@@ -379,7 +380,7 @@ impl Vm {
             return None;
         };
         let index = heap_index as usize & (super::super::CALL_TARGET_CACHE_SIZE - 1);
-        let cached = self.call_targets[index];
+        let cached = self.lanes.call_targets[index];
         if cached.callee == callee && cached.push != super::super::InLoopPush::Unpushed {
             return Some(cached);
         }
@@ -397,10 +398,10 @@ impl Vm {
         index: usize,
     ) -> Option<super::super::InLoopCallTarget> {
         let (program, function, env) = self.same_realm_user_target(callee)?;
-        let owner = if program == self.active_program {
+        let owner = if program == self.program_state.active_program {
             p
         } else {
-            self.programs.residual(program)?
+            self.program_state.programs.residual(program)?
         };
         if function == super::super::ROOT_FUNCTION_ID
             || owner.kind == crate::bytecode::ProgramKind::Wasm
@@ -423,7 +424,7 @@ impl Vm {
         if push != super::super::InLoopPush::Unpushed
             || construct != super::super::ConstructKind::No
         {
-            self.call_targets[index] = target;
+            self.lanes.call_targets[index] = target;
         }
         Some(target)
     }
@@ -435,7 +436,7 @@ impl Vm {
         callee: Value,
         body: &crate::bytecode::Function,
     ) -> super::super::ConstructKind {
-        if self.heap.function(callee).is_some() {
+        if self.core.heap.function(callee).is_some() {
             Self::construct_kind(body)
         } else {
             super::super::ConstructKind::No

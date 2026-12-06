@@ -17,7 +17,7 @@ pub(super) fn field_read_beside_activations_in_lane(
     i: &LaneInstruction,
 ) -> Option<Value> {
     let vm = unsafe { vm(cx) };
-    if !vm.lane_stack.has_frames()
+    if !vm.lanes.lane_stack.has_frames()
         || i.b == quench_runtime::bytecode::FieldBase::NESTED
         || vm.is_private_name(i.imm())
     {
@@ -355,9 +355,9 @@ pub(super) fn store_is_strict_in_lane(cx: *mut LaneContext, ip: Ip) -> Option<bo
 // Delete by: a receiver query on the staged SetField row (staged/ rows) answers Register or This; this match is deleted.
 pub(super) fn field_store_at(cx: *mut LaneContext, ip: Ip) -> Option<FieldStore> {
     let vm = unsafe { vm(cx) };
-    let function = match vm.lane_stack.top_frame() {
+    let function = match vm.lanes.lane_stack.top_frame() {
         Some(activation) => activation.function(),
-        None => vm.frames[unsafe { (*cx).frame() }].function,
+        None => vm.call_stack.frames[unsafe { (*cx).frame() }].function,
     };
     // SAFETY: the context's program outlives the lane run, and `ip` is a record of the
     // innermost activation's view.
@@ -412,7 +412,7 @@ pub(super) fn lane_private_field_slot_at(
 ) -> Option<usize> {
     {
         let vm = unsafe { vm(cx) };
-        if vm.private_classes.unique_name(atom)
+        if vm.shape_proofs.private_classes.unique_name(atom)
             && let Some(slot) = vm
                 .private_site_homes
                 .unique_field_slot(site, vm.object_data(object)?.shape())
@@ -451,11 +451,11 @@ pub(super) fn raise_in_lane<T>(
     again: impl FnOnce(&mut Vm, &ResidualProgram) -> Result<T, JsError>,
 ) -> Ip {
     let vm = unsafe { vm(cx) };
-    if vm.lane_stack.has_frames() {
+    if vm.lanes.lane_stack.has_frames() {
         drop(error);
         return handler_edges::raise_again(cx, ip, again);
     }
-    vm.lane_completion.raise(error);
+    vm.lanes.lane_completion.raise(error);
     handler_edges::unwind_raised(cx, ip)
 }
 

@@ -146,7 +146,8 @@ impl<'a> Compiler<'a> {
             RewritePlan::Skip => {}
             RewritePlan::Replay(start) => {
                 self.sites.field_sites.skip_to(start.field_sites as usize);
-                self.sites.superinstructions
+                self.sites
+                    .superinstructions
                     .skip_to(start.superinstructions as usize);
                 self.rewrite_function(function);
             }

@@ -48,8 +48,8 @@ impl Vm {
     ) -> Result<(), JsError> {
         let agent = self.object();
         for (method, name, length) in AGENT_METHODS {
-            let state = self.heap.alloc_array(crate::heap::ArrayObject::new(
-                Self::empty_object(self.array_proto),
+            let state = self.core.heap.alloc_array(crate::heap::ArrayObject::new(
+                Self::empty_object(self.prototypes.array_proto),
                 vec![Value::number(*method as u8 as f64)],
             ));
             let function = self.native_with_env(Native::Test262Agent, state);
@@ -67,7 +67,7 @@ impl Vm {
             self.set_named(p, timeouts, name, Value::number(timeout))?;
         }
         self.set_builtin_value_named(agent, "timeouts", timeouts)?;
-        self.test262_agent.installed = true;
+        self.core.test262_agent.installed = true;
         self.set_builtin_value_named(global, "agent", agent)
     }
 
@@ -77,7 +77,7 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         let method = self.active_native_env().and_then(|env| {
-            let elements = self.heap.array_elements(env)?;
+            let elements = self.core.heap.array_elements(env)?;
             elements.first().and_then(|value| value.as_number())
         });
         match method.and_then(AgentMethod::from_index) {
@@ -92,7 +92,7 @@ impl Vm {
             }
             Some(AgentMethod::SetTimeout) => self.agent_set_timeout(p, args),
             Some(AgentMethod::MonotonicNow) => Ok(Value::number(
-                self.test262_agent.started_at.elapsed().as_secs_f64() * AGENT_SLEEP_UNIT_MS,
+                self.core.test262_agent.started_at.elapsed().as_secs_f64() * AGENT_SLEEP_UNIT_MS,
             )),
             None => Err(JsError("invalid Test262 agent method".into())),
         }
@@ -100,7 +100,7 @@ impl Vm {
 
     fn agent_start(&mut self, p: &ResidualProgram, args: &[Value]) -> Result<Value, JsError> {
         let source = args.first().copied().unwrap_or(Value::UNDEFINED);
-        if !self.heap.is_string(source) {
+        if !self.core.heap.is_string(source) {
             return Err(self.type_error(p, "agent.start expects a string".into()));
         }
         self.begin_agent_callback();
@@ -121,13 +121,13 @@ impl Vm {
         if !self.is_function(callback) {
             return Err(self.type_error(p, "agent.receiveBroadcast expects a callback".into()));
         }
-        self.test262_agent.callbacks.push(callback);
+        self.core.test262_agent.callbacks.push(callback);
         Ok(Value::UNDEFINED)
     }
 
     fn agent_broadcast(&mut self, p: &ResidualProgram, args: &[Value]) -> Result<Value, JsError> {
         let buffer = args.first().copied().unwrap_or(Value::UNDEFINED);
-        let callbacks = self.test262_agent.callbacks.clone();
+        let callbacks = self.core.test262_agent.callbacks.clone();
         for callback in callbacks {
             self.begin_agent_callback();
             let result = self.call_value(p, callback, Value::UNDEFINED, &[buffer]);
@@ -139,15 +139,15 @@ impl Vm {
 
     fn agent_report(&mut self, p: &ResidualProgram, args: &[Value]) -> Result<Value, JsError> {
         let value = self.to_string(p, args.first().copied().unwrap_or(Value::UNDEFINED))?;
-        let report = self.heap.alloc_string(value.clone().into());
-        let index = self.test262_agent.reports.len();
-        self.test262_agent.reports.push(report);
-        self.test262_agent.consumed_reports.push(false);
+        let report = self.core.heap.alloc_string(value.clone().into());
+        let index = self.core.test262_agent.reports.len();
+        self.core.test262_agent.reports.push(report);
+        self.core.test262_agent.consumed_reports.push(false);
         let associates = matches!(value.as_str(), "ok" | "timed-out" | "not-equal")
             || [" ok", " timed-out", " not-equal"]
                 .iter()
                 .any(|suffix| value.ends_with(suffix));
-        if let Some(waiter_id) = self.test262_agent.current_waiter
+        if let Some(waiter_id) = self.core.test262_agent.current_waiter
             && let Some(waiter) = self
                 .test262_agent
                 .waiters
@@ -175,8 +175,8 @@ impl Vm {
             .iter()
             .enumerate()
             .find_map(|(index, report)| {
-                let consumed = self.test262_agent.consumed_reports[index];
-                let waiting = self.test262_agent.waiters.iter().find(|waiter| {
+                let consumed = self.core.test262_agent.consumed_reports[index];
+                let waiting = self.core.test262_agent.waiters.iter().find(|waiter| {
                     waiter.report == Some(index) || waiter.followups.contains(&index)
                 });
                 (!consumed
@@ -188,7 +188,7 @@ impl Vm {
         let Some((index, report)) = report else {
             return Ok(Value::UNDEFINED);
         };
-        self.test262_agent.consumed_reports[index] = true;
+        self.core.test262_agent.consumed_reports[index] = true;
         Ok(report)
     }
 
@@ -215,7 +215,7 @@ impl Vm {
         } else {
             0.0
         };
-        self.test262_agent.timers.push(AgentTimer {
+        self.core.test262_agent.timers.push(AgentTimer {
             callback,
             deadline: Instant::now() + Duration::from_secs_f64(delay / AGENT_SLEEP_UNIT_MS),
         });
@@ -229,7 +229,7 @@ impl Vm {
             .timers
             .drain(..)
             .partition(|timer| timer.deadline <= now);
-        self.test262_agent.timers = pending;
+        self.core.test262_agent.timers = pending;
         for timer in due {
             self.begin_agent_callback();
             let _ = self.call_value(p, timer.callback, Value::UNDEFINED, &[]);
@@ -239,7 +239,7 @@ impl Vm {
 
     fn expire_agent_waiters(&mut self, p: &ResidualProgram) -> Result<(), JsError> {
         let now = Instant::now();
-        let waiters = std::mem::take(&mut self.test262_agent.waiters);
+        let waiters = std::mem::take(&mut self.core.test262_agent.waiters);
         let mut remaining = Vec::with_capacity(waiters.len());
         for waiter in waiters {
             if !waiter.deadline.is_some_and(|deadline| deadline <= now) {
@@ -247,7 +247,7 @@ impl Vm {
                 continue;
             }
             if let Some(promise) = waiter.async_promise {
-                let timeout_result = self.heap.alloc_string("timed-out".into());
+                let timeout_result = self.core.heap.alloc_string("timed-out".into());
                 self.promise_settle(p, promise, PromiseState::Fulfilled, timeout_result)?;
             } else if !waiter.woken {
                 if let Some(report) = waiter.report {
@@ -262,23 +262,28 @@ impl Vm {
                 }
             }
         }
-        self.test262_agent.waiters = remaining;
+        self.core.test262_agent.waiters = remaining;
         Ok(())
     }
 
     fn agent_report_is_number(&self, index: usize) -> bool {
-        self.test262_agent.reports.get(index).is_some_and(|report| {
-            self.heap
-                .string(*report)
-                .is_some_and(|value| value.host_string().parse::<f64>().is_ok())
-        })
+        self.core
+            .test262_agent
+            .reports
+            .get(index)
+            .is_some_and(|report| {
+                self.core
+                    .heap
+                    .string(*report)
+                    .is_some_and(|value| value.host_string().parse::<f64>().is_ok())
+            })
     }
 
     fn replace_agent_report(&mut self, index: usize, status: &str) {
-        let Some(report) = self.test262_agent.reports.get(index).copied() else {
+        let Some(report) = self.core.test262_agent.reports.get(index).copied() else {
             return;
         };
-        let replacement = match self.heap.string(report) {
+        let replacement = match self.core.heap.string(report) {
             Some(value) if value.host_string().contains(' ') => value
                 .host_string()
                 .rsplit_once(' ')
@@ -286,18 +291,19 @@ impl Vm {
             _ => Some(status.to_owned()),
         };
         if let Some(replacement) = replacement {
-            self.test262_agent.reports[index] = self.heap.alloc_string(replacement.into());
+            self.core.test262_agent.reports[index] =
+                self.core.heap.alloc_string(replacement.into());
         }
     }
 
     fn begin_agent_callback(&mut self) {
-        self.test262_agent.active_callback = true;
-        self.test262_agent.spin_count = 0;
-        self.test262_agent.current_waiter = None;
+        self.core.test262_agent.active_callback = true;
+        self.core.test262_agent.spin_count = 0;
+        self.core.test262_agent.current_waiter = None;
     }
 
     fn end_agent_callback(&mut self) {
-        self.test262_agent.active_callback = false;
+        self.core.test262_agent.active_callback = false;
     }
 }
 

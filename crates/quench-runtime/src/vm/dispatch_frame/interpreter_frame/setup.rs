@@ -14,7 +14,7 @@ impl<'a> InterpreterFrame<'a> {
         // SAFETY: `vm` is the running VM, live for the row. The register and local pointers are the
         // running activation's, which stay allocated for the activation's run.
         let (registers, locals, locals_len, function) = unsafe {
-            let running = &mut (&mut *vm).frames[frame];
+            let running = &mut (&mut *vm).call_stack.frames[frame];
             (
                 running.registers.as_mut_ptr(),
                 running.locals.as_mut_ptr(),

@@ -24,7 +24,7 @@ impl Analysis<'_> {
     }
 
     pub(super) fn constant(&self, index: usize) -> Option<Value> {
-        self.vm.programs.constant(self.program, index)
+        self.vm.program_state.programs.constant(self.program, index)
     }
 
     /// The machine kind of a constant: `ref.null`'s null as a reference (`Kind::Reference`, its
@@ -168,7 +168,11 @@ impl Analysis<'_> {
 
     /// The signature of `function` when it is imported.
     pub(super) fn import_signature(&self, function: u32) -> Option<&quench_runtime::WasmSignature> {
-        let signatures = self.vm.programs.wasm_signatures(self.program)?;
+        let signatures = self
+            .vm
+            .program_state
+            .programs
+            .wasm_signatures(self.program)?;
         signatures
             .defined_index(function)
             .is_none()

@@ -36,13 +36,13 @@ impl Vm {
             .modules
             .get(&module_cache_key(name, "javascript"))
             .and_then(|record| record.program)
-            .and_then(|id| self.programs.get(id))
+            .and_then(|id| self.program_state.programs.get(id))
             .filter(|program| {
                 program
                     .source_text()
                     .is_some_and(|text| crate::Engine::compiled_module_text_is(text, source))
             });
-        let host = &mut *self.host;
+        let host = &mut *self.core.host;
         crate::Engine::static_module_analysis_with(source, name, module.typescript, |analyze| {
             if let Some(program) = program {
                 return admitted_static_module_analysis(&program);
@@ -78,7 +78,7 @@ impl Vm {
         graph: &mut Vec<(ModuleSource, ProgramId)>,
     ) -> Result<(), JsError> {
         let key = module_cache_key(&module.name, "javascript");
-        let existing = self.realm.promise.modules.get(&key);
+        let existing = self.core.realm.promise.modules.get(&key);
         if existing.is_some_and(|record| {
             matches!(
                 record.outcome,
@@ -168,7 +168,8 @@ impl Vm {
                     })
             })
             .collect::<Result<Vec<_>, _>>()?;
-        self.realm
+        self.core
+            .realm
             .promise
             .modules
             .get_mut(&module_cache_key(&module.name, "javascript"))
@@ -211,8 +212,9 @@ impl Vm {
         let Some(plan) = self.static_module_plan(&module) else {
             return Err(self.type_error(p, "static module metadata is unavailable".into()));
         };
-        if !resuming_waiting && !self.realm.promise.modules.contains_key(&cache_key) {
-            self.realm
+        if !resuming_waiting && !self.core.realm.promise.modules.contains_key(&cache_key) {
+            self.core
+                .realm
                 .promise
                 .modules
                 .insert(cache_key.clone(), ModuleRecord::evaluating_static());
@@ -238,7 +240,8 @@ impl Vm {
             .get(cache_key)
             .is_none_or(|record| record.phase() == ModulePhase::Loading)
         {
-            self.realm
+            self.core
+                .realm
                 .promise
                 .modules
                 .entry(cache_key.clone())
@@ -256,7 +259,8 @@ impl Vm {
     /// starts.
     fn static_module_resumes_waiting(&self, cache_key: &String) -> bool {
         matches!(
-            self.realm
+            self.core
+                .realm
                 .promise
                 .modules
                 .get(cache_key)
@@ -280,7 +284,8 @@ impl Vm {
             .map(|record| record.outcome)
         {
             Some(ModuleOutcome::Pending(ModulePhase::Linking | ModulePhase::Instantiated)) => {
-                self.realm
+                self.core
+                    .realm
                     .promise
                     .modules
                     .get_mut(cache_key)
@@ -344,7 +349,7 @@ impl Vm {
                     .get_mut(cache_key)
                     .is_some_and(ModuleRecord::wait_for_dependencies);
                 if waiting {
-                    self.realm.promise.waiting_static_modules.push(module);
+                    self.core.realm.promise.waiting_static_modules.push(module);
                 }
                 Ok(())
             }
@@ -376,7 +381,7 @@ impl Vm {
             .map(|object| object.module_bindings().to_vec())
             .unwrap_or_default();
         for (atom, program, slot) in bindings {
-            let Some(environment) = self.programs.module_environment(program) else {
+            let Some(environment) = self.program_state.programs.module_environment(program) else {
                 continue;
             };
             let value = self
@@ -389,7 +394,7 @@ impl Vm {
                 .ok_or_else(|| {
                     self.type_error(p, "module export property is unavailable".into())
                 })?;
-            self.heap.property_set(namespace, property, value);
+            self.core.heap.property_set(namespace, property, value);
             self.invalidate_method_caches_for_atom(atom);
         }
         Ok(())
@@ -400,14 +405,14 @@ impl Vm {
         p: &ResidualProgram,
     ) -> Result<(), JsError> {
         self.settle_pending_async_modules(p)?;
-        let waiting = std::mem::take(&mut self.realm.promise.waiting_static_modules);
+        let waiting = std::mem::take(&mut self.core.realm.promise.waiting_static_modules);
         for module in waiting {
             if self.static_module_has_pending_dependencies(p, &module)? {
-                self.realm.promise.waiting_static_modules.push(module);
+                self.core.realm.promise.waiting_static_modules.push(module);
                 continue;
             }
             let cache_key = module_cache_key(&module.name, "javascript");
-            let Some(record) = self.realm.promise.modules.get(&cache_key) else {
+            let Some(record) = self.core.realm.promise.modules.get(&cache_key) else {
                 continue;
             };
             if record.phase() != ModulePhase::WaitingForDependencies {

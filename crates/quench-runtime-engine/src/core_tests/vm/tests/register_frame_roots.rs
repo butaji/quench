@@ -31,7 +31,7 @@ fn unrepresentable_register_maps_keep_the_conservative_frame_roots() {
     let live = vm
         .heap
         .alloc(quench_runtime::heap::Cell::Error("live register".into()));
-    let original = vm.heap.alloc(quench_runtime::heap::Cell::Error(
+    let original = vm.core.heap.alloc(quench_runtime::heap::Cell::Error(
         "original argument".into(),
     ));
     let mut registers =
@@ -40,18 +40,18 @@ fn unrepresentable_register_maps_keep_the_conservative_frame_roots() {
     push_frame(&mut vm, registers, original);
 
     vm.collect_now(&program);
-    assert!(vm.heap.is_live(live));
-    assert!(vm.heap.is_live(original));
+    assert!(vm.core.heap.is_live(live));
+    assert!(vm.core.heap.is_live(original));
 
-    vm.frames.pop();
+    vm.call_stack.frames.pop();
     vm.collect_now(&program);
-    assert!(!vm.heap.is_live(live));
-    assert!(!vm.heap.is_live(original));
+    assert!(!vm.core.heap.is_live(live));
+    assert!(!vm.core.heap.is_live(original));
 }
 
 /// Pushes a frame that owns `registers` and whose original argument is `original`.
 fn push_frame(vm: &mut Vm, registers: super::super::register_file::RegisterFile, original: Value) {
-    vm.frames.push(Box::new(super::super::Frame {
+    vm.call_stack.frames.push(Box::new(super::super::Frame {
         context: super::super::activation::CallContext::Internal,
         reflected_parameters: 0,
         original_arguments: vec![original],
@@ -97,13 +97,17 @@ fn untaken_closure_branch_does_not_allocate_environments() {
         let program = compile(&source, "lazy-env.js").unwrap();
         let mut vm = Vm::new(TestHost::default());
         vm.initialize(&program).unwrap();
-        vm.heap.retain_allocations_for_test();
-        let baseline = vm.heap.environment_count_for_test();
+        vm.core.heap.retain_allocations_for_test();
+        let baseline = vm.core.heap.environment_count_for_test();
         let root = vm.closure(&program, 0, Value::NULL).unwrap();
-        let globals = vm.realm.globals;
+        let globals = vm.core.realm.globals;
         vm.call_value(&program, root, globals, &[]).unwrap();
-        assert_eq!(vm.heap.stats().1, 0, "census must retain every allocation");
-        vm.heap.environment_count_for_test() - baseline
+        assert_eq!(
+            vm.core.heap.stats().1,
+            0,
+            "census must retain every allocation"
+        );
+        vm.core.heap.environment_count_for_test() - baseline
     }
 
     for compile in [Engine::specialize, Engine::specialize_unspecialized] {
@@ -185,7 +189,7 @@ fn wasm_retirement_invalidates_register_reuse_after_shrinking() {
     ));
     frame.prepare_registers(u16::MAX, quench_runtime::bytecode::InitialRegister::I32Zero);
     let prior_capacity = frame.registers.capacity();
-    vm.frames.push(frame);
+    vm.call_stack.frames.push(frame);
     vm.retire_wasm_frame();
     let mut frame = vm.pooled_frame();
     assert!(frame.registers.capacity() < prior_capacity);
@@ -221,7 +225,7 @@ fn js_jit_enters_compiled_callees_from_frameless_lane_activations() {
     for lane_methods in [false, true] {
         let mut vm = Vm::new(TestHost::default());
         if lane_methods {
-            vm.programs.enable_js_lane_methods();
+            vm.program_state.programs.enable_js_lane_methods();
         }
         vm.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
         vm.execute(&program).unwrap();

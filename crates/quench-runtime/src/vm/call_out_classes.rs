@@ -47,7 +47,7 @@ impl Vm {
                 let object = second.expect("a field definition names its object");
                 let value = first.expect("a field definition names its value");
                 let frame = self.own_frame();
-                let function = self.frames[frame].function;
+                let function = self.call_stack.frames[frame].function;
                 self.define_field_cached(p, object, atom, value, site, function)?;
                 Ok(None)
             }
@@ -80,9 +80,9 @@ impl Vm {
         let frame = self.own_frame();
         let key = self.owner_register(VarOwner::Frame(frame), key);
         let key = self.to_property_key(p, key)?;
-        let key = match self.heap.get(key).cloned() {
+        let key = match self.core.heap.get(key).cloned() {
             _ if let Some(atom) = self.string_key_atom(key) => PropertyKey::string(atom),
-            _ if self.heap.is_symbol(key) => PropertyKey::symbol(key),
+            _ if self.core.heap.is_symbol(key) => PropertyKey::symbol(key),
             _ => return Err(JsError::validation("invalid class field key".into())),
         };
         self.define_class_field(p, object, key, value)
@@ -208,13 +208,13 @@ impl Vm {
         let frame = self.own_frame();
         match step {
             ClassStep::LoadCallee => Ok(Some(
-                self.frames[frame]
+                self.call_stack.frames[frame]
                     .context
                     .callee()
                     .unwrap_or(Value::UNDEFINED),
             )),
             ClassStep::LoadImportMeta => {
-                let program = self.frames[frame].program;
+                let program = self.call_stack.frames[frame].program;
                 self.load_import_meta(program).map(Some)
             }
             _ => unreachable!("only the frame load steps load from the frame"),
@@ -224,29 +224,34 @@ impl Vm {
     /// The import-meta object of `program` (`LoadImportMeta`): made on its first load, with the `url` of its source, and
     /// the `filename` and `dirname` the host gives it, then initialized by the host when it asks.
     pub(super) fn load_import_meta(&mut self, program: ProgramId) -> Result<Value, JsError> {
-        if let Some(value) = self.programs.import_meta(program) {
+        if let Some(value) = self.program_state.programs.import_meta(program) {
             return Ok(value);
         }
-        let value = self.heap.alloc_object(Self::empty_object(Value::NULL));
-        if let Some(source_name) = self.programs.source_name(program).map(str::to_owned) {
-            let url = self.host.import_meta_url(&source_name);
-            let url = self.heap.alloc_string(url.into());
+        let value = self.core.heap.alloc_object(Self::empty_object(Value::NULL));
+        if let Some(source_name) = self
+            .program_state
+            .programs
+            .source_name(program)
+            .map(str::to_owned)
+        {
+            let url = self.core.host.import_meta_url(&source_name);
+            let url = self.core.heap.alloc_string(url.into());
             let url_atom = self.intern_atom("url");
             self.set_property(value, url_atom, url)?;
-            if let Some(filename) = self.host.import_meta_filename(&source_name) {
-                let filename_value = self.heap.alloc_string(filename.as_str().into());
+            if let Some(filename) = self.core.host.import_meta_filename(&source_name) {
+                let filename_value = self.core.heap.alloc_string(filename.as_str().into());
                 let filename_atom = self.intern_atom("filename");
                 self.set_property(value, filename_atom, filename_value)?;
                 let dirname = std::path::Path::new(&filename)
                     .parent()
                     .and_then(|path| path.to_str());
                 if let Some(dirname) = dirname {
-                    let dirname_value = self.heap.alloc_string(dirname.into());
+                    let dirname_value = self.core.heap.alloc_string(dirname.into());
                     let dirname_atom = self.intern_atom("dirname");
                     self.set_property(value, dirname_atom, dirname_value)?;
                 }
             }
-            if self.host.initializes_import_meta() {
+            if self.core.host.initializes_import_meta() {
                 let mut context = crate::NativeContext::new(self);
                 let import_meta = context.scoped_value(value);
                 (context.host_statics().initialize_import_meta)(
@@ -257,7 +262,7 @@ impl Vm {
                 .map_err(|error| context.finish_error(error))?;
             }
         }
-        self.programs.set_import_meta(program, value);
+        self.program_state.programs.set_import_meta(program, value);
         Ok(value)
     }
 }

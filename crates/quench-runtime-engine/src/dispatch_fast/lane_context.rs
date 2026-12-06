@@ -62,7 +62,7 @@ pub(super) fn frame_storage_in_lane(
 ) -> Option<*mut quench_runtime::tier_surface::EnvironmentSlots> {
     let vm = unsafe { vm(cx) };
     let index = unsafe { (*cx).frame() };
-    let frame = &vm.frames[index];
+    let frame = &vm.call_stack.frames[index];
     if !frame.captured || frame.function == quench_runtime::vm::ROOT_FUNCTION_ID {
         return None;
     }
@@ -108,7 +108,8 @@ pub(crate) fn capture_reads(capture: *const usize) -> *const usize {
 pub(super) unsafe fn frame_locals(cx: *mut ()) -> (*mut Value, usize) {
     std::ptr::NonNull::new(cx.cast::<LaneContext>()).map_or((std::ptr::null_mut(), 0), |cx| {
         // SAFETY: the caller's contract; the VM and its frame outlive the lane run.
-        let (frames, root) = unsafe { (&mut vm(cx.as_ptr()).frames, (*cx.as_ptr()).root) };
+        let (frames, root) =
+            unsafe { (&mut vm(cx.as_ptr()).call_stack.frames, (*cx.as_ptr()).root) };
         // A job's activations run in no frame (`LaneRoot::Job`).
         root.frame().map_or((std::ptr::null_mut(), 0), |frame| {
             (
@@ -132,7 +133,7 @@ pub(crate) unsafe fn numeric_local_slot(cx: *mut LaneContext, local: u16) -> Opt
         return None;
     }
     let vm = unsafe { vm(cx) };
-    let frame = &mut vm.frames[unsafe { (*cx).frame() }];
+    let frame = &mut vm.call_stack.frames[unsafe { (*cx).frame() }];
     if frame.function == ROOT_FUNCTION_ID {
         return None;
     }
@@ -287,9 +288,9 @@ pub(crate) fn note_allocation(vm: &Vm) {
         if let Some(fuel) = unsafe { tls_lane_fuel().as_mut() } {
             *fuel = 0;
         }
-        vm.lane_stack.activation_limit.set(0);
+        vm.lanes.lane_stack.activation_limit.set(0);
         // The proved calls' bound on the plain depth (`PlainFrames::bound`) follows the limit.
-        vm.lane_stack.plain.bound.set(0);
+        vm.lanes.lane_stack.plain.bound.set(0);
     }
 }
 
@@ -334,7 +335,6 @@ pub(super) fn exited(ip: Ip) -> (Ip, bool) {
 pub(crate) unsafe fn vm<'a>(cx: *mut LaneContext) -> &'a mut Vm {
     unsafe { &mut *(*cx).vm }
 }
-
 
 /// The handler of the record at `ip`.
 #[inline(always)]

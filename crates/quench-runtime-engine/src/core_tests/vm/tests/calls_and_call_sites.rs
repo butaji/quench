@@ -44,7 +44,7 @@ fn super_inside_with_reads_the_home_object() {
     let mut vm = Vm::new(TestHost::default());
     vm.execute(&program).unwrap();
     let name = vm.intern_atom("result");
-    let result = vm.own_property(vm.realm.globals, name).unwrap();
+    let result = vm.own_property(vm.core.realm.globals, name).unwrap();
     assert_eq!(result.as_number(), Some(15.0));
 }
 
@@ -125,9 +125,6 @@ fn call_apply_and_reflect_apply_push_callees_of_other_programs() {
     );
 }
 
-
-
-
 /// The `source` text of `set_function_name_runs_the_staged_naming_row_from_the_site_it_recorded`.
 const SET_FUNCTION_NAME_RUNS_THE_STAGED_NAMING_ROW_FROM_THE_SITE_IT_RECORDED_SOURCE: &str = r#"
      (function () {
@@ -155,14 +152,14 @@ fn set_function_name_runs_the_staged_naming_row_from_the_site_it_recorded() {
         quench_runtime::ExecutionMode::Compiled,
     ] {
         let mut vm = Vm::new(TestHost::default());
-        vm.programs.enable_js_lane_methods();
+        vm.program_state.programs.enable_js_lane_methods();
         vm.set_execution_mode(mode);
         vm.execute(&program).unwrap();
-        let global = vm.realm.globals;
+        let global = vm.core.realm.globals;
         let atom = vm.intern_atom("answer");
         let answer = vm
             .own_property(global, atom)
-            .and_then(|value| vm.heap.string(value).map(|text| text.to_string()));
+            .and_then(|value| vm.core.heap.string(value).map(|text| text.to_string()));
         answers.push(answer);
     }
     assert!(

@@ -19,7 +19,7 @@ impl Vm {
     /// still make of them, and the end of the values' capacity. It also binds the frame counts the
     /// run's emitted pushes check, which change at every entry.
     pub(crate) fn stack_entry_in_lane(&mut self, frames: usize) -> LaneStackEntry {
-        let stack = &mut self.lane_stack;
+        let stack = &mut self.lanes.lane_stack;
         let frames = frames.min(
             stack
                 .activation_limit
@@ -44,7 +44,7 @@ impl Vm {
     /// The addresses of the lane stack's storage a lane run's direct calls push through
     /// (`LaneStackStorage`). Unlike `stack_entry_in_lane`, this changes nothing.
     pub(crate) fn stack_storage_in_lane(&self) -> LaneStackStorage {
-        let stack = &self.lane_stack;
+        let stack = &self.lanes.lane_stack;
         // SAFETY: reads the records' top word's address alone; no reference into them is made.
         let records = unsafe { &*stack.activation_records.get() };
         LaneStackStorage {

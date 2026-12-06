@@ -7,17 +7,22 @@ impl Vm {
     /// The lane view a general-loop entry of `function` runs with, or null when it runs
     /// without one (`ProgramStore::entry_lane_view`).
     pub(crate) fn entry_lane_view(&self, program: ProgramId, function: u32) -> *const LaneView {
-        let Some(code) = self.programs.residual(program) else {
+        let Some(code) = self.program_state.programs.residual(program) else {
             return std::ptr::null();
         };
-        if !self.runs_lane || !self.may_run_in_lane(program, code) {
+        if !self.core.runs_lane || !self.may_run_in_lane(program, code) {
             return std::ptr::null();
         }
         // A Wasm function that may loop, or one of a program with an AOT image, gets its view at entry; any
         // other derives it once a loop turns hot (`Vm::note_back_edge`).
         let wasm = code.kind == quench_runtime::bytecode::ProgramKind::Wasm;
-        let image = self.programs.ahead_images(program, code).is_some();
-        self.programs
+        let image = self
+            .program_state
+            .programs
+            .ahead_images(program, code)
+            .is_some();
+        self.program_state
+            .programs
             .entry_lane_view(
                 program,
                 function,
@@ -36,9 +41,9 @@ impl Vm {
     /// one by one, by calls and by loop work.
     fn credits_backedges_in_lane(&self, code: &ResidualProgram, program: ProgramId) -> bool {
         code.kind == quench_runtime::bytecode::ProgramKind::Wasm
-            && self.execution_mode.compiles()
-            && matches!(self.programs.compiled(program), Some(None))
-            && self.programs.wasm_module_selective(program)
+            && self.lanes.execution_mode.compiles()
+            && matches!(self.program_state.programs.compiled(program), Some(None))
+            && self.program_state.programs.wasm_module_selective(program)
     }
 
     /// Whether the instruction at `pc` of `view` runs in the lane.
@@ -78,7 +83,7 @@ impl Vm {
     ) -> usize {
         // SAFETY: the cursor's view outlives the lane run.
         let view = unsafe { &*view };
-        let registers = Registers(self.frames[*frame].registers.as_mut_ptr());
+        let registers = Registers(self.call_stack.frames[*frame].registers.as_mut_ptr());
         let entered = self.enter_lane_floor(code, program);
         let start = self.frame_lane_start(
             code,
@@ -92,7 +97,7 @@ impl Vm {
             inline_calls,
         );
         let mut context = self.context_for_start(start);
-        let function = self.frames[*frame].function;
+        let function = self.call_stack.frames[*frame].function;
         let ip = self.drive_lane(&mut context, entered, |cx| {
             frame_start_record(cx, view, registers, function, pc)
         });
@@ -128,9 +133,9 @@ impl Vm {
             inline_calls,
             script_calls: inline_calls
                 && code.kind != quench_runtime::bytecode::ProgramKind::Wasm
-                && frame + 1 == self.frames.len(),
+                && frame + 1 == self.call_stack.frames.len(),
             script_constructs: code
-                .function_get(self.frames[frame].function as usize)
+                .function_get(self.call_stack.frames[frame].function as usize)
                 .is_some_and(|function| {
                     function.dispatch == quench_runtime::bytecode::DispatchClass::General
                 }),
@@ -152,10 +157,10 @@ impl Vm {
         receiver: Value,
         args: &[Value],
     ) -> Option<Result<Value, JsError>> {
-        if !self.execution_mode.allows_dynamic_execution() {
+        if !self.lanes.execution_mode.allows_dynamic_execution() {
             return None;
         }
-        let site = self.lane_native?;
+        let site = self.lanes.lane_native?;
         let cx: *mut LaneContext = site.cx.cast();
         // The native runs from the lane's frame, the innermost, with no activation above it:
         // `call_native_in_lane` made them frames, and only this run makes more.
@@ -166,11 +171,12 @@ impl Vm {
         // whose exhaustion the general path raises.
         let _stack = quench_runtime::stack::StackGuard::enter().ok()?;
         // A collection since the lane entered retires the targets it resolved.
-        self.lane_stack
-            .enter_generation((self.cache_epochs.gc, self.realm.globals));
+        self.lanes
+            .lane_stack
+            .enter_generation((self.program_state.cache_epochs.gc, self.core.realm.globals));
         let (target, crosses) = native_callback_target_in_lane(cx, callee)?;
         let this = call_this_in_lane(self, &target, receiver)?;
-        let registers = self.active_registers;
+        let registers = self.call_stack.active_registers;
         let (mut run, start) =
             self.start_native_callback(cx, site, &target, this, args, crosses)?;
         let outcome = self.run_native_callback(cx, &mut run, site, &target, crosses, start);
@@ -193,24 +199,25 @@ impl Vm {
         receiver: Value,
         args: &[Value],
     ) -> Option<Result<Value, JsError>> {
-        if !self.execution_mode.allows_dynamic_execution() {
+        if !self.lanes.execution_mode.allows_dynamic_execution() {
             return None;
         }
-        let deferred = self.lane_deferred?;
+        let deferred = self.lanes.lane_deferred?;
         let cx: *mut LaneContext = deferred.cx.cast();
         if !self.deferred_callback_admitted(deferred, cx) {
             return None;
         }
         let _stack = quench_runtime::stack::StackGuard::enter().ok()?;
-        self.lane_stack
-            .enter_generation((self.cache_epochs.gc, self.realm.globals));
+        self.lanes
+            .lane_stack
+            .enter_generation((self.program_state.cache_epochs.gc, self.core.realm.globals));
         let target = script_target_in_lane(cx, callee)?;
         // A callback of another program would enter it from the native's caller's view.
         if target.program() != unsafe { (*cx).program } {
             return None;
         }
         let this = call_this_in_lane(self, &target, receiver)?;
-        let registers = self.active_registers;
+        let registers = self.call_stack.active_registers;
         let (run, lower, start) =
             self.start_deferred_callback(cx, deferred, &target, this, args)?;
         Some(self.run_deferred_callback(cx, deferred, run, lower, start, registers))

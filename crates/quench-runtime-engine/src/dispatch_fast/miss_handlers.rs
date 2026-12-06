@@ -22,7 +22,7 @@ lane_handler! {
         // A running leaf has no activation, and the frame is its caller's: it becomes the
         // activation its call would have pushed, whose step runs beside the activations.
         materialize_running_leaf_in_lane(cx);
-        if vm.lane_stack.has_frames() {
+        if vm.lanes.lane_stack.has_frames() {
             resume!(cx, step_beside_activations_in_lane(cx, r, ip));
         }
         // SAFETY: the context's program outlives the lane run, and `ip` is a record of the
@@ -30,15 +30,15 @@ lane_handler! {
         let (code, frame, pc) = unsafe {
             (&*(*cx).code, (*cx).frame(), record_pc(cx, ip) as usize)
         };
-        let function = code.function(vm.frames[frame].function as usize);
+        let function = code.function(vm.call_stack.frames[frame].function as usize);
         let instruction = function.widened(function.code[pc]);
         // A return op itself (a raw return such as `WasmReturn64`) completes the frame, which the general path does.
         if instruction.op().traits().has(quench_runtime::bytecode::Traits::RETURN_FAMILY) {
             return exit(ip);
         }
         let returns = instruction.result_flags() & quench_runtime::bytecode::RETURN_REGISTER != 0;
-        vm.frames[frame].pc = pc;
-        vm.frames[frame].pc_is_resume = false;
+        vm.call_stack.frames[frame].pc = pc;
+        vm.call_stack.frames[frame].pc_is_resume = false;
         let mut next = pc + 1;
         match vm.step(code, frame, instruction, &mut next, false) {
             Ok(StepResult::Continue) if !returns => {}
@@ -52,7 +52,7 @@ lane_handler! {
             }
             Ok(other) => unreachable!("an in-place step only continues: {:?} gave {}", instruction.op(), match other { StepResult::Return(_) => "Return", _ => "another result" }),
             Err(error) => {
-                vm.lane_completion.raise(error);
+                vm.lanes.lane_completion.raise(error);
                 return exit(ip);
             }
         }
@@ -217,7 +217,7 @@ script_handler! {
             None => {}
         }
         let vm = unsafe { vm(cx) };
-        if vm.lane_stack.has_frames() && vm.proved_symbol_getter(base, key).is_none() {
+        if vm.lanes.lane_stack.has_frames() && vm.proved_symbol_getter(base, key).is_none() {
             resume!(cx, get_index_beside_activations_in_lane(cx, ip, i, base, key));
         }
         match index_getter_activation_in_lane(cx, r, ip, base, key) {
@@ -261,7 +261,7 @@ script_handler! {
     #[inline(never)]
     pub(super) fn set_index_slot_miss<>(cx, r, ip, i, view) {
         let vm = unsafe { vm(cx) };
-        if !vm.lane_stack.has_frames() {
+        if !vm.lanes.lane_stack.has_frames() {
             return exit(ip);
         }
         resume!(cx, row_set_index_activation(cx, r, ip, i));

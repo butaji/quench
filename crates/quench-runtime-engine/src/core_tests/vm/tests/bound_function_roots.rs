@@ -152,24 +152,24 @@ fn check_bound_proxy_roots_phase(specialized: bool, phase: &str) {
     .unwrap();
     vm.execute(&program).unwrap();
     let atom = vm.intern_atom("target");
-    let target = vm.own_property(vm.realm.globals, atom).unwrap();
-    let roots_before = vm.heap.root_count_for_test();
+    let target = vm.own_property(vm.core.realm.globals, atom).unwrap();
+    let roots_before = vm.core.heap.root_count_for_test();
     let outcome = vm.bind_function(&program, target, &[]);
-    assert_eq!(vm.heap.root_count_for_test(), roots_before, "{phase}");
+    assert_eq!(vm.core.heap.root_count_for_test(), roots_before, "{phase}");
     match outcome {
         Ok(function) => {
             assert_eq!(phase, "accept");
             assert!(vm.object_data(function).unwrap().proto().is_null());
             let atom = vm.intern_atom("length");
             assert_eq!(vm.own_property(function, atom), Some(Value::number(3.0)));
-            let handle = vm.heap.weak_handle(function).unwrap();
+            let handle = vm.core.heap.weak_handle(function).unwrap();
             vm.collect_now(&program);
-            assert!(vm.heap.weak_value(handle).is_none());
+            assert!(vm.core.heap.weak_value(handle).is_none());
         }
         Err(error) => {
             assert_ne!(phase, "accept");
             let atom = vm.intern_atom("marker");
-            let marker = vm.own_property(vm.realm.globals, atom).unwrap();
+            let marker = vm.own_property(vm.core.realm.globals, atom).unwrap();
             assert_eq!(error.thrown_value(), Some(marker), "{phase}");
         }
     }
@@ -217,15 +217,19 @@ fn bound_function_metadata_roots_release_on_normal_and_abrupt_completion() {
             let program = compile(&source, "bound-metadata-roots.js").unwrap();
             vm.execute(&program).unwrap();
             let atom = vm.intern_atom("target");
-            let target = vm.own_property(vm.realm.globals, atom).unwrap();
-            let roots_before = vm.heap.root_count_for_test();
+            let target = vm.own_property(vm.core.realm.globals, atom).unwrap();
+            let roots_before = vm.core.heap.root_count_for_test();
             let outcome = vm.bind_function(&program, target, &[]);
             assert_eq!(outcome.is_err(), fails, "{metadata:?}");
-            assert_eq!(vm.heap.root_count_for_test(), roots_before, "{metadata:?}");
+            assert_eq!(
+                vm.core.heap.root_count_for_test(),
+                roots_before,
+                "{metadata:?}"
+            );
             if let Ok(function) = outcome {
-                let handle = vm.heap.weak_handle(function).unwrap();
+                let handle = vm.core.heap.weak_handle(function).unwrap();
                 vm.collect_now(&program);
-                assert!(vm.heap.weak_value(handle).is_none());
+                assert!(vm.core.heap.weak_value(handle).is_none());
             }
         }
     }

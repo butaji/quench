@@ -8,10 +8,12 @@ use crate::heap_rows::{context_word, payload, word_at};
 use crate::layout::shared_words::{capture_len, capture_stores, capture_values};
 use crate::layout::{CONTEXT_BODY, JS_STEP_ENV_STORAGE, JS_STEP_OBJECT_RECORD_BASE};
 use crate::places::Places;
+use crate::places_property::PlannedPlaces;
+use crate::places_view::PlacesView;
 use crate::stage::StencilStage;
 use crate::staged::object::{self, Layout, Slots};
 use crate::staged::region::Region;
-use crate::staged::{Frame, GlobalFrame, Stage, environment};
+use crate::staged::{EnvironmentFrame, Frame, GlobalFrame, Stage, environment};
 use crate::typed_ir::Representation;
 use crate::typed_ir::Type;
 use crate::words::{HOLE_A, hole};
@@ -82,22 +84,24 @@ impl Places {
         );
         environment::dense_capture_store(stage, slots, slot, value, ())
     }
+}
 
-    /// `EnvironmentFrame::environment`: the environment window's storage word the payload holds, whose slots
-    /// are read as tagged words.
+impl EnvironmentFrame<Concrete> for Places {
+    /// The environment window's storage word the payload holds, whose slots are read as tagged
+    /// words.
     #[inline(always)]
-    pub(crate) fn environment_storage(&mut self) -> Option<(u64, Representation)> {
+    fn environment(&mut self, _stage: &mut Concrete) -> Option<(u64, Representation)> {
         Some((
             word_at(payload(&self.s), JS_STEP_ENV_STORAGE),
             Representation::Tagged,
         ))
     }
 
-    /// `EnvironmentFrame::environment_write`: the store of `value` to environment slot `slot` of the window's
-    /// storage, where the slot is initialized (`environment::environment_slot_store`), or defined as
-    /// the binding's first value with `initialize` (`environment::environment_slot_define`).
+    /// The store of `value` to environment slot `slot` of the window's storage, where the slot is
+    /// initialized (`environment::environment_slot_store`), or defined as the binding's first value
+    /// with `initialize` (`environment::environment_slot_define`).
     #[inline(always)]
-    pub(crate) fn environment_store(
+    fn environment_write(
         &mut self,
         stage: &mut Concrete,
         slot: u16,
@@ -112,6 +116,10 @@ impl Places {
         }
     }
 }
+
+impl<'a, const N: usize> EnvironmentFrame<Concrete> for PlannedPlaces<'a, N> {}
+
+impl<'a> EnvironmentFrame<Concrete> for PlacesView<'a> {}
 
 impl GlobalFrame<Concrete> for Places {
     /// The global object's slot (the id is hole 1, the byte offset the stage's next site) read into

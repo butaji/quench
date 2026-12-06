@@ -33,7 +33,7 @@ impl Vm {
             }
             receiver.units().extend_into(&mut units);
             units.extend(format!("</{}>", method.tag).encode_utf16());
-            Ok(self.heap.alloc_string(JsString::from_units(&units)))
+            Ok(self.core.heap.alloc_string(JsString::from_units(&units)))
         })())
     }
 
@@ -71,7 +71,7 @@ impl Vm {
         raw: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        let atom = self.length_atom;
+        let atom = self.atom_state.length_atom;
         let length = self.get_property(p, raw, atom)?;
         let length = self.regexp_to_length_value(p, length)?;
         let mut output = JsString::from_str("");
@@ -87,6 +87,6 @@ impl Vm {
                 output.push_js_string(&substitution);
             }
         }
-        Ok(self.heap.alloc_string(output))
+        Ok(self.core.heap.alloc_string(output))
     }
 }

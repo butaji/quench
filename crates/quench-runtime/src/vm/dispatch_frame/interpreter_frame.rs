@@ -214,7 +214,7 @@ impl crate::staged::Frame<Concrete> for InterpreterFrame<'_> {
         name: u64,
     ) -> Option<(u64, InterpreterFact)> {
         Some((
-            self.vm().typeof_names[name as usize].to_bits(),
+            self.vm().atom_state.typeof_names[name as usize].to_bits(),
             InterpreterFact::Value,
         ))
     }
@@ -443,7 +443,7 @@ impl crate::staged::Frame<Concrete> for InterpreterFrame<'_> {
         let VarOwner::Frame(frame) = self.site.owner else {
             return None;
         };
-        self.vm().frames[frame]
+        self.vm().call_stack.frames[frame]
             .active_iterators
             .push(crate::vm::ActiveIterator { iterator, done });
         Some(())
@@ -456,7 +456,11 @@ impl crate::staged::Frame<Concrete> for InterpreterFrame<'_> {
         let VarOwner::Frame(frame) = self.site.owner else {
             return None;
         };
-        if self.vm().frames[frame].active_iterators.pop().is_some() {
+        if self.vm().call_stack.frames[frame]
+            .active_iterators
+            .pop()
+            .is_some()
+        {
             return Some(());
         }
         self.raised = Some(JsError("iterator cleanup stack underflow".into()));

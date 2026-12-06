@@ -54,13 +54,13 @@ impl Vm {
     pub(super) fn zip_collect_roots(&self, roots: &[RootId]) -> Vec<Value> {
         roots
             .iter()
-            .filter_map(|root| self.heap.root_value(*root))
+            .filter_map(|root| self.core.heap.root_value(*root))
             .collect()
     }
 
     pub(super) fn zip_release_roots(&mut self, roots: Vec<RootId>) {
         roots.into_iter().for_each(|root| {
-            self.heap.release_root(root);
+            self.core.heap.release_root(root);
         });
     }
 
@@ -68,7 +68,7 @@ impl Vm {
     fn zip_finish_roots(&mut self, roots: Vec<RootId>, iterator_root: RootId) -> Vec<Value> {
         let values = self.zip_collect_roots(&roots);
         self.zip_release_roots(roots);
-        self.heap.release_root(iterator_root);
+        self.core.heap.release_root(iterator_root);
         values
     }
 
@@ -85,12 +85,12 @@ impl Vm {
             .and_then(|iterator| self.iterator_get_direct(p, iterator))
         {
             Ok(iterator) => {
-                roots.push(self.heap.root(iterator));
-                self.heap.release_root(value_root);
+                roots.push(self.core.heap.root(iterator));
+                self.core.heap.release_root(value_root);
                 Ok(())
             }
             Err(error) => {
-                self.heap.release_root(value_root);
+                self.core.heap.release_root(value_root);
                 Err(error)
             }
         }
@@ -119,28 +119,28 @@ impl Vm {
         let outer = self
             .get_iterator(p, input)
             .and_then(|iterator| self.iterator_get_direct(p, iterator))?;
-        let outer_root = self.heap.root(outer);
+        let outer_root = self.core.heap.root(outer);
         let mut roots = Vec::new();
         loop {
-            let outer = self.heap.root_value(outer_root).unwrap_or(outer);
+            let outer = self.core.heap.root_value(outer_root).unwrap_or(outer);
             let next = self.iterator_helper_step(p, outer, &[]);
             let (value, value_root) = match next {
-                Ok(Some(value)) => (value, self.heap.root(value)),
+                Ok(Some(value)) => (value, self.core.heap.root(value)),
                 Ok(None) => {
                     let iterators = self.zip_collect_roots(&roots);
                     self.zip_release_roots(roots);
-                    self.heap.release_root(outer_root);
+                    self.core.heap.release_root(outer_root);
                     return Ok(iterators);
                 }
                 Err(error) => {
                     let error = self.zip_abort(p, roots, None, error);
-                    self.heap.release_root(outer_root);
+                    self.core.heap.release_root(outer_root);
                     return Err(error);
                 }
             };
             if let Err(error) = self.zip_add_input(p, value, value_root, &mut roots) {
                 let error = self.zip_abort(p, roots, Some(outer), error);
-                self.heap.release_root(outer_root);
+                self.core.heap.release_root(outer_root);
                 return Err(error);
             }
         }
@@ -152,7 +152,7 @@ impl Vm {
         input: Value,
     ) -> Result<(Vec<Value>, Option<Vec<Value>>), JsError> {
         let keys_value = self.object_own_keys(p, input)?;
-        let keys_root = self.heap.root(keys_value);
+        let keys_root = self.core.heap.root(keys_value);
         let keys = self
             .heap
             .array_elements(keys_value)
@@ -166,14 +166,14 @@ impl Vm {
                     .as_chunks::<KEYED_INPUT_ROOTS>()
                     .0
                     .iter()
-                    .filter_map(|[iterator, _]| self.heap.root_value(*iterator))
+                    .filter_map(|[iterator, _]| self.core.heap.root_value(*iterator))
                     .collect::<Vec<_>>();
                 let _ = self.iterator_close_all(p, &iterators, None);
                 Err(error)
             }
         };
         self.zip_release_roots(roots);
-        self.heap.release_root(keys_root);
+        self.core.heap.release_root(keys_root);
         result
     }
 
@@ -192,14 +192,14 @@ impl Vm {
             .and_then(|iterator| self.iterator_get_direct(p, iterator))
         {
             Ok(iterator) => {
-                roots.push(self.heap.root(iterator));
+                roots.push(self.core.heap.root(iterator));
                 roots.push(property_key_root);
-                self.heap.release_root(value_root);
+                self.core.heap.release_root(value_root);
                 Ok(())
             }
             Err(error) => {
-                self.heap.release_root(value_root);
-                self.heap.release_root(property_key_root);
+                self.core.heap.release_root(value_root);
+                self.core.heap.release_root(property_key_root);
                 Err(error)
             }
         }
@@ -216,25 +216,25 @@ impl Vm {
     ) -> Result<(Vec<Value>, Option<Vec<Value>>), JsError> {
         for key in keys {
             let property_key = self.to_property_key(p, key)?;
-            let property_key_root = self.heap.root(property_key);
+            let property_key_root = self.core.heap.root(property_key);
             let atom = self.zip_keyed_atom(p, property_key)?;
             let enumerable = self.zip_keyed_enumerable(p, input, property_key, atom)?;
             if !enumerable {
-                self.heap.release_root(property_key_root);
+                self.core.heap.release_root(property_key_root);
                 continue;
             }
             let value = match self.zip_keyed_value(p, input, property_key, atom) {
                 Ok(value) => value,
                 Err(error) => {
-                    self.heap.release_root(property_key_root);
+                    self.core.heap.release_root(property_key_root);
                     return Err(error);
                 }
             };
             if value.is_undefined() {
-                self.heap.release_root(property_key_root);
+                self.core.heap.release_root(property_key_root);
                 continue;
             }
-            let value_root = self.heap.root(value);
+            let value_root = self.core.heap.root(value);
             self.zip_keyed_add(p, value, value_root, property_key_root, roots)?;
         }
         let (zipped, keyed) = self.zip_keyed_results(roots.as_slice());
@@ -245,12 +245,12 @@ impl Vm {
     fn zip_keyed_results(&self, roots: &[RootId]) -> (Vec<Value>, Vec<Value>) {
         let iterators = roots
             .iter()
-            .filter_map(|root| self.heap.root_value(*root))
+            .filter_map(|root| self.core.heap.root_value(*root))
             .step_by(KEYED_INPUT_ROOTS)
             .collect::<Vec<_>>();
         let output_keys = roots
             .iter()
-            .filter_map(|root| self.heap.root_value(*root))
+            .filter_map(|root| self.core.heap.root_value(*root))
             .skip(1)
             .step_by(KEYED_INPUT_ROOTS)
             .collect::<Vec<_>>();
@@ -263,7 +263,7 @@ impl Vm {
         p: &ResidualProgram,
         property_key: Value,
     ) -> Result<Option<Atom>, JsError> {
-        if self.heap.is_symbol(property_key) {
+        if self.core.heap.is_symbol(property_key) {
             return Ok(None);
         }
         let name = self.coerce_js_string(p, property_key)?;
@@ -278,15 +278,15 @@ impl Vm {
         property_key: Value,
         atom: Option<Atom>,
     ) -> Result<bool, JsError> {
-        if self.heap.array(input).is_some()
+        if self.core.heap.array(input).is_some()
             || matches!(
-                self.heap.get(input),
+                self.core.heap.get(input),
                 Some(Cell::Proxy { .. } | Cell::TypedArray { .. })
             )
         {
             let descriptor = self.object_get_own_property_descriptor(p, &[input, property_key])?;
             return Ok(!descriptor.is_undefined()
-                && self.descriptor_flag(descriptor, self.runtime_atoms.enumerable));
+                && self.descriptor_flag(descriptor, self.atom_state.runtime_atoms.enumerable));
         }
         let key = atom.map_or_else(|| PropertyKey::symbol(property_key), PropertyKey::string);
         Ok(self
@@ -333,11 +333,11 @@ impl Vm {
     ) -> Result<Vec<Value>, JsError> {
         let mut values = Vec::with_capacity(keys.len());
         for key in keys.iter().copied() {
-            let value = if let Some(name) = self.heap.string(key) {
+            let value = if let Some(name) = self.core.heap.string(key) {
                 let name = name.clone();
                 let atom = self.intern_js_atom(&name);
                 self.get_property(p, padding, atom)?
-            } else if self.heap.is_symbol(key) {
+            } else if self.core.heap.is_symbol(key) {
                 self.get_index(p, padding, key)?
             } else {
                 return Err(JsError::validation("invalid zipKeyed property key".into()));
@@ -358,15 +358,15 @@ impl Vm {
         let iterator = self
             .get_iterator(p, padding)
             .and_then(|iterator| self.iterator_get_direct(p, iterator))?;
-        let iterator_root = self.heap.root(iterator);
+        let iterator_root = self.core.heap.root(iterator);
         let mut values = Vec::with_capacity(count);
         let mut value_roots = Vec::with_capacity(count);
         while values.len() < count {
-            let iterator = self.heap.root_value(iterator_root).unwrap_or(iterator);
+            let iterator = self.core.heap.root_value(iterator_root).unwrap_or(iterator);
             match self.iterator_helper_step(p, iterator, &[]) {
                 Ok(Some(value)) => {
                     values.push(value);
-                    value_roots.push(self.heap.root(value));
+                    value_roots.push(self.core.heap.root(value));
                 }
                 Ok(None) => {
                     let mut values = self.zip_finish_roots(value_roots, iterator_root);
@@ -375,12 +375,12 @@ impl Vm {
                 }
                 Err(error) => {
                     self.zip_release_roots(value_roots);
-                    self.heap.release_root(iterator_root);
+                    self.core.heap.release_root(iterator_root);
                     return Err(error);
                 }
             };
         }
-        let iterator = self.heap.root_value(iterator_root).unwrap_or(iterator);
+        let iterator = self.core.heap.root_value(iterator_root).unwrap_or(iterator);
         self.iterator_close(p, iterator)?;
         Ok(self.zip_finish_roots(value_roots, iterator_root))
     }

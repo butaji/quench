@@ -5,7 +5,7 @@ use super::{Value, Vm};
 impl Vm {
     /// Append an own data element to an unexposed dense array. No guest code runs.
     pub(super) fn append_fresh_array_element(&mut self, array: Value, value: Value) -> usize {
-        let Some(length) = self.heap.grow_array_elements(array, |elements| {
+        let Some(length) = self.core.heap.grow_array_elements(array, |elements| {
             elements.push(value);
             elements.len()
         }) else {
@@ -22,7 +22,7 @@ impl Vm {
     /// each step; only the growth past the end (`grow_fresh_array_element`) is out of line.
     #[inline(always)]
     pub(super) fn store_fresh_array_element(&mut self, array: Value, index: usize, value: Value) {
-        let Some(object) = self.heap.array_store_mut(array, value) else {
+        let Some(object) = self.core.heap.array_store_mut(array, value) else {
             unreachable!("fresh array owner remains an array");
         };
         let elements = object.elements_mut();
@@ -39,7 +39,7 @@ impl Vm {
     #[cold]
     #[inline(never)]
     fn grow_fresh_array_element(&mut self, array: Value, index: usize, value: Value) {
-        let Some(object) = self.heap.array_store_mut(array, value) else {
+        let Some(object) = self.core.heap.array_store_mut(array, value) else {
             unreachable!("fresh array owner remains an array");
         };
         let elements = super::index::mutable_array_elements(object.elements_mut());
@@ -51,6 +51,8 @@ impl Vm {
         let capacity = elements.capacity();
         elements.push(value);
         let grown = elements.capacity() - capacity;
-        self.heap.charge_payload_growth(grown * size_of::<Value>());
+        self.core
+            .heap
+            .charge_payload_growth(grown * size_of::<Value>());
     }
 }

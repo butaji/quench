@@ -224,7 +224,7 @@ pub(super) unsafe extern "C" fn call_out_step(
     let cx = context as usize as *mut quench_runtime::vm::engine_types::LaneContext;
     // SAFETY: the running lane's context; the caller's contract, which both steps share.
     unsafe {
-        if (*(*cx).vm).lane_stack.has_frames() {
+        if (*(*cx).vm).lanes.lane_stack.has_frames() {
             crate::dispatch_fast::body_general_step(vm, residual, context, call_pc)
         } else {
             crate::dispatch_fast::vm_operation_step(vm, residual, context, call_pc)

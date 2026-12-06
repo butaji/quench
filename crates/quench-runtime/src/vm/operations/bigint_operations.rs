@@ -40,7 +40,7 @@ impl Vm {
             ));
         };
         match result {
-            Ok(value) => Ok(self.heap.alloc_bigint(value)),
+            Ok(value) => Ok(self.core.heap.alloc_bigint(value)),
             Err(crate::bigint::Error::DivisionByZero) => {
                 Err(self.range_error(p, "Division by zero".into()))
             }
@@ -54,7 +54,7 @@ impl Vm {
     }
 
     pub(super) fn is_bigint(&self, value: Value) -> bool {
-        matches!(self.heap.get(value), Some(Cell::BigInt(_)))
+        matches!(self.core.heap.get(value), Some(Cell::BigInt(_)))
     }
 
     /// BigInt operator `op` of two BigInt values: the result, or the error it raises. `None`
@@ -69,7 +69,7 @@ impl Vm {
     ) -> Option<Result<crate::bigint::JsBigInt, crate::bigint::Error>> {
         const EXPONENTIAL: u32 = BinaryOperator::Exponential as u32;
         let (Some(Cell::BigInt(left)), Some(Cell::BigInt(right))) =
-            (self.heap.get(left), self.heap.get(right))
+            (self.core.heap.get(left), self.core.heap.get(right))
         else {
             return None;
         };
@@ -93,14 +93,14 @@ impl Vm {
     /// allocated, or `None`.
     pub fn bigint_binary_value(&mut self, op: u32, left: Value, right: Value) -> Option<Value> {
         let value = self.bigint_operation(op, left, right)?.ok()?;
-        Some(self.heap.alloc_bigint(value))
+        Some(self.core.heap.alloc_bigint(value))
     }
 
     /// `Date.now()`: the host clock's milliseconds, truncated. It runs no guest code, so the
     /// lane answers it in place (`steady_native_value`) as the native call does.
     pub fn date_now(&mut self) -> Value {
         Value::number(
-            HostContext::new(&mut *self.host)
+            HostContext::new(&mut *self.core.host)
                 .invoke(CapabilityId::ClockMillis, None)
                 .trunc(),
         )
@@ -111,7 +111,7 @@ impl Vm {
     pub fn bigint_relation(&self, op: u32, left: Value, right: Value) -> Option<bool> {
         // One cell read per operand: the pair's own digits order it (`JsBigInt::cmp`).
         let (Some(Cell::BigInt(left)), Some(Cell::BigInt(right))) =
-            (self.heap.get(left), self.heap.get(right))
+            (self.core.heap.get(left), self.core.heap.get(right))
         else {
             return None;
         };
@@ -125,7 +125,7 @@ impl Vm {
         input: Value,
         decrement: bool,
     ) -> Option<Value> {
-        let Some(Cell::BigInt(integer)) = self.heap.get(input) else {
+        let Some(Cell::BigInt(integer)) = self.core.heap.get(input) else {
             return None;
         };
         let one = crate::bigint::JsBigInt::from(1_u8);
@@ -134,6 +134,6 @@ impl Vm {
         } else {
             integer.add(&one)
         };
-        Some(self.heap.alloc_bigint(next))
+        Some(self.core.heap.alloc_bigint(next))
     }
 }

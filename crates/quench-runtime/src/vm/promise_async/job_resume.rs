@@ -33,7 +33,11 @@ impl Vm {
         rejected: bool,
         value: Value,
     ) -> Result<Value, JsError> {
-        let pending = self.heap.await_state(state).and_then(AwaitState::pending);
+        let pending = self
+            .core
+            .heap
+            .await_state(state)
+            .and_then(AwaitState::pending);
         self.resume_pending_await(
             p,
             (state, pending),
@@ -56,9 +60,10 @@ impl Vm {
         rejected: bool,
         value: Value,
     ) -> Result<Value, JsError> {
-        let chainable = std::mem::take(&mut self.chainable_job);
+        let chainable = std::mem::take(&mut self.job_queue.chainable_job);
         let run = match (
-            !self.job_queue_programs.is_empty() && !self.host.observes_promise_lifecycle(),
+            !self.job_queue.job_queue_programs.is_empty()
+                && !self.core.host.observes_promise_lifecycle(),
             chainable,
         ) {
             (false, _) => QueuedRun::RestoresProgram,
@@ -125,7 +130,11 @@ impl Vm {
         p: &ResidualProgram,
         state: Value,
     ) -> Result<(), JsError> {
-        let Some((role, _, promise)) = self.heap.await_state(state).and_then(AwaitState::pending)
+        let Some((role, _, promise)) = self
+            .core
+            .heap
+            .await_state(state)
+            .and_then(AwaitState::pending)
         else {
             return Err(JsError("stale async continuation".into()));
         };
@@ -218,7 +227,7 @@ impl Vm {
 
     /// An await state whose reaction ran: it is spent.
     fn spend_await(&mut self, state: Value) {
-        if let Some(state) = self.heap.await_state_mut(state) {
+        if let Some(state) = self.core.heap.await_state_mut(state) {
             state.spend();
         }
     }
@@ -259,7 +268,7 @@ impl Vm {
         {
             return self.resume_suspended_in(p, program, (owner, job, frame), (how, run));
         }
-        let Some(code) = self.programs.get(program) else {
+        let Some(code) = self.program_state.programs.get(program) else {
             let message = match job.kind {
                 SuspendKind::Generator => "generator continuation program is unavailable",
                 SuspendKind::AsyncFunction | SuspendKind::AsyncGenerator => {
@@ -283,12 +292,13 @@ impl Vm {
         (how, run): (JobResume, QueuedRun),
     ) -> Stop {
         let previous_program = self.replace_active_program(program);
-        let resumed = if self.native_microtask_running && job.kind == SuspendKind::AsyncFunction {
-            job.object
-        } else {
-            Value::UNDEFINED
-        };
-        let outer = std::mem::replace(&mut self.queue_resumed, resumed);
+        let resumed =
+            if self.job_queue.native_microtask_running && job.kind == SuspendKind::AsyncFunction {
+                job.object
+            } else {
+                Value::UNDEFINED
+            };
+        let outer = std::mem::replace(&mut self.job_queue.queue_resumed, resumed);
         let settled = match owner {
             StopOwner::Async(resume) if run == QueuedRun::Chains && self.job_chain_admits(job) => {
                 self.run_job_chain(
@@ -321,7 +331,7 @@ impl Vm {
         outer: Value,
     ) -> Stop {
         let end = self.run_job(code, job, frame, how);
-        self.queue_resumed = outer;
+        self.job_queue.queue_resumed = outer;
         // An async generator's await state is spent once its reaction ran, as an async
         // function's was armed again or spent with its continuation.
         if let StopOwner::Async(AwaitResume {

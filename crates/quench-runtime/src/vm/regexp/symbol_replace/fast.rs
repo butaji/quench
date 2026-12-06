@@ -49,7 +49,7 @@ impl Vm {
             vm.fast_replacement_pieces(p, prepared, input, input_value, replacement, matches)
         })?;
         let output = self.string_build_result(p, output.finish())?;
-        Ok(self.heap.alloc_string(output))
+        Ok(self.core.heap.alloc_string(output))
     }
 
     /// The gaps of the input and the replacement text of each match, appended in order.
@@ -110,7 +110,8 @@ impl Vm {
             .iter()
             .map(|range| {
                 range.clone().map_or(Value::UNDEFINED, |range| {
-                    self.heap
+                    self.core
+                        .heap
                         .alloc_string(JsString::from_unit_run(input.units().slice(range)))
                 })
             })
@@ -139,7 +140,7 @@ impl Vm {
                     p, template, input, position, &matched, &captures, groups,
                 ),
                 FastReplacement::Function(_) => {
-                    let matched = vm.heap.alloc_string(matched.clone());
+                    let matched = vm.core.heap.alloc_string(matched.clone());
                     let mut args =
                         Vec::with_capacity(captures.len() + REPLACER_ARGUMENTS_BESIDE_CAPTURES);
                     args.push(matched);

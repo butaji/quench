@@ -52,7 +52,7 @@ impl<H: Host> Runtime<H> {
     /// How much code the programs this runtime holds carry: programs, functions and
     /// instructions, which an image that runs them natively lowers.
     pub fn held_code_size(&self) -> (usize, usize, usize) {
-        self.vm.programs.residuals().fold(
+        self.vm.program_state.programs.residuals().fold(
             (0, 0, 0),
             |(programs, functions, instructions), program| {
                 let count = program.function_count();
@@ -67,7 +67,7 @@ impl<H: Host> Runtime<H> {
     /// The opcodes the programs this runtime holds run, lowered: a saved runtime's image
     /// links lane handlers for these alone (`LaneTables::kept`).
     pub fn held_opcodes(&self) -> Vec<u16> {
-        self.vm.programs.lowered_ops()
+        self.vm.program_state.programs.lowered_ops()
     }
 
     /// Makes this new runtime the one a `build_snapshot` wrote into `snapshot`, with `entry`

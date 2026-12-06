@@ -168,11 +168,11 @@ fn lane_int_stores_to_packed_objects_keep_their_narrow_form_like_the_interpreter
         quench_runtime::ExecutionMode::Compiled,
     ] {
         let mut vm = Vm::new(TestHost::default());
-        vm.programs.enable_js_lane_methods();
+        vm.program_state.programs.enable_js_lane_methods();
         vm.set_execution_mode(mode);
         vm.execute(&program).unwrap();
-        assert_eq!(vm.heap.unrepresented_slots(), 0);
-        let global = vm.realm.globals;
+        assert_eq!(vm.core.heap.unrepresented_slots(), 0);
+        let global = vm.core.realm.globals;
         let atom = vm.intern_atom("answer");
         answers.push(vm.own_property(global, atom).and_then(Value::as_number));
     }
@@ -215,10 +215,10 @@ fn lane_raw_sums_of_element_reads_store_canonical_numbers() {
         quench_runtime::ExecutionMode::Compiled,
     ] {
         let mut vm = Vm::new(TestHost::default());
-        vm.programs.enable_js_lane_methods();
+        vm.program_state.programs.enable_js_lane_methods();
         vm.set_execution_mode(mode);
         vm.execute(&program).unwrap();
-        let global = vm.realm.globals;
+        let global = vm.core.realm.globals;
         let atom = vm.intern_atom("answer");
         answers.push(vm.own_property(global, atom).and_then(Value::as_number));
     }

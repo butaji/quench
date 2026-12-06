@@ -11,7 +11,10 @@ impl Vm {
         disposable_stack: Value,
     ) -> Result<(), JsError> {
         let constructor = disposable_stack;
-        let prototype = self.heap.alloc_object(Self::empty_object(object_prototype));
+        let prototype = self
+            .core
+            .heap
+            .alloc_object(Self::empty_object(object_prototype));
         self.set_builtin_value_named(prototype, "constructor", constructor)?;
         self.install_sync_disposable_stack_methods(p, prototype)?;
         self.install_builtin_to_string_tag(prototype, "DisposableStack")?;
@@ -105,7 +108,7 @@ impl Vm {
         well_known: WellKnownSymbol,
         native: Native,
     ) -> Result<(), JsError> {
-        if let Some(symbol) = self.well_known_symbols.get(well_known) {
+        if let Some(symbol) = self.atom_state.well_known_symbols.get(well_known) {
             let method = self.native_value(native);
             self.set_index(p, prototype, symbol, method)?;
             self.set_property_attributes(
@@ -132,7 +135,10 @@ impl Vm {
         async_disposable_stack: Value,
     ) -> Result<(), JsError> {
         let constructor = async_disposable_stack;
-        let prototype = self.heap.alloc_object(Self::empty_object(object_prototype));
+        let prototype = self
+            .core
+            .heap
+            .alloc_object(Self::empty_object(object_prototype));
         self.install_async_disposable_stack_methods(p, prototype)?;
         self.set_builtin_value_named(prototype, "constructor", constructor)?;
         self.install_builtin_to_string_tag(prototype, "AsyncDisposableStack")?;

@@ -44,7 +44,7 @@ pub(super) fn start_async_call_in_lane(
     let context = CallContext::user_function(function, callee);
     let result = vm.start_async_call(code, function, env, this, arguments.as_slice(), context);
     note_allocation(vm);
-    vm.lane_stack.refresh_activation_limit();
+    vm.lanes.lane_stack.refresh_activation_limit();
     Some(async_call_resumed_in_lane(
         vm, cx, ip, i, call_pc, beside, result,
     ))
@@ -84,7 +84,7 @@ pub(super) fn async_call_resumed_in_lane(
     beside: bool,
     result: Result<Value, JsError>,
 ) -> Resumed {
-    let unobserved = beside && vm.lane_deferred.take().is_some();
+    let unobserved = beside && vm.lanes.lane_deferred.take().is_some();
     match result {
         Ok(promise) => {
             // The activations may have become frames, whose registers the context now names.
@@ -94,14 +94,14 @@ pub(super) fn async_call_resumed_in_lane(
         }
         Err(error) => {
             if unobserved {
-                vm.lane_deferred = Some(DeferredLaneCall {
+                vm.lanes.lane_deferred = Some(DeferredLaneCall {
                     cx: cx.cast(),
                     call_pc,
-                    frames: vm.frames.len(),
+                    frames: vm.call_stack.frames.len(),
                 });
                 vm.materialize_deferred_lane();
             }
-            vm.lane_completion.raise(error);
+            vm.lanes.lane_completion.raise(error);
             Resumed::Exit(exit(ip))
         }
     }
@@ -111,18 +111,18 @@ pub(super) fn async_call_resumed_in_lane(
 /// step: beside other activations, a deferred lane call the job materializes only if it
 /// observes the caller (true); otherwise the caller's own frame, resuming past the call.
 pub(super) fn park_async_caller_in_lane(vm: &mut Vm, cx: *mut LaneContext, call_pc: usize) -> bool {
-    let beside = vm.lane_stack.has_frames();
+    let beside = vm.lanes.lane_stack.has_frames();
     if beside {
-        vm.lane_deferred = Some(DeferredLaneCall {
+        vm.lanes.lane_deferred = Some(DeferredLaneCall {
             cx: cx.cast(),
             call_pc,
-            frames: vm.frames.len(),
+            frames: vm.call_stack.frames.len(),
         });
     } else {
         // SAFETY: the context outlives the lane run.
         let frame = unsafe { (*cx).frame() };
-        vm.frames[frame].pc = call_pc + 1;
-        vm.frames[frame].pc_is_resume = true;
+        vm.call_stack.frames[frame].pc = call_pc + 1;
+        vm.call_stack.frames[frame].pc_is_resume = true;
     }
     beside
 }
@@ -160,7 +160,7 @@ pub(super) fn enter_script_frame_in_lane(cx: *mut LaneContext, frame: usize) -> 
     let vm = unsafe { vm(cx) };
     // SAFETY: the context's program outlives the lane run.
     let code = unsafe { &*(*cx).code };
-    let function = vm.frames[frame].function;
+    let function = vm.call_stack.frames[frame].function;
     unsafe {
         (*cx).script_constructs = code
             .function_get(function as usize)
@@ -168,7 +168,7 @@ pub(super) fn enter_script_frame_in_lane(cx: *mut LaneContext, frame: usize) -> 
                 function.dispatch == quench_runtime::bytecode::DispatchClass::General
             });
     }
-    enter_frame_in_lane(cx, frame, vm.frames[frame].pc)
+    enter_frame_in_lane(cx, frame, vm.call_stack.frames[frame].pc)
 }
 
 /// The return of the running JavaScript frame with `value` to the caller frame the general
@@ -228,7 +228,7 @@ fn returns_pending_call_here(
     pending.last().is_some_and(|call| {
         lane_completes_return(cx, call, frame, retired)
             && (!matches!(call.completion, CallCompletion::DerivedConstructor)
-                || vm.derived_construct_completes(value, vm.frames[frame].this))
+                || vm.derived_construct_completes(value, vm.call_stack.frames[frame].this))
     })
 }
 
@@ -271,7 +271,7 @@ fn retire_returned_frame_in_lane(
 /// The value a returning call's caller takes: the caller's registers become the active ones,
 /// which the completion may read (`CallCompletion::Assigned`).
 fn caller_completion_value(vm: &mut Vm, call: &PendingGeneralCall, value: Value) -> Value {
-    vm.active_registers = vm.frames[call.caller].registers.as_mut_ptr();
+    vm.call_stack.active_registers = vm.call_stack.frames[call.caller].registers.as_mut_ptr();
     vm.completed_call_value(&call.completion, call.caller, call.destination, value)
 }
 
@@ -292,7 +292,7 @@ pub(super) fn return_frame_in_lane(r: Registers, ip: Ip) -> Resumed {
     if unsafe { (*cx).inline_calls }
         && pending.last().is_some_and(|call| {
             matches!(call.completion, CallCompletion::WasmExport(_))
-                && call.caller + EXPORT_CALLER_GAP == vm.frames.len()
+                && call.caller + EXPORT_CALLER_GAP == vm.call_stack.frames.len()
         })
     {
         return lane_return_wasm_export(cx, r.get(i.a));
@@ -305,10 +305,10 @@ pub(super) fn return_frame_in_lane(r: Registers, ip: Ip) -> Resumed {
         return Resumed::Exit(exit(ip));
     };
     vm.retire_wasm_frame();
-    vm.active_registers = vm.frames[call.caller].registers.as_mut_ptr();
+    vm.call_stack.active_registers = vm.call_stack.frames[call.caller].registers.as_mut_ptr();
     vm.write(call.caller, call.destination, value);
     drop(call.call_guard);
-    let pc = vm.frames[call.caller].pc;
+    let pc = vm.call_stack.frames[call.caller].pc;
     enter_frame_in_lane(cx, call.caller, pc)
 }
 
@@ -318,9 +318,9 @@ pub(super) fn return_frame_in_lane(r: Registers, ip: Ip) -> Resumed {
 /// caller's, as the loop's return restores it.
 fn plain_return_admitted(cx: *mut LaneContext, pending: &[PendingGeneralCall]) -> bool {
     (unsafe { (*cx).inline_calls })
-    &&pending.last().is_some_and(|call| {
-        matches!(call.completion, CallCompletion::Value) && call.caller_program.is_none()
-    })
+        && pending.last().is_some_and(|call| {
+            matches!(call.completion, CallCompletion::Value) && call.caller_program.is_none()
+        })
 }
 
 /// The return of an exported function's frame a JavaScript call pushed

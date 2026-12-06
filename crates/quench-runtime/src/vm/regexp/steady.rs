@@ -34,7 +34,7 @@ impl Vm {
         if let Some(outcome) = self.steady_ascii_direct(receiver, subject, exec, result_used) {
             return Some(outcome);
         }
-        if self.method_caches_may_name(self.runtime_atoms.last_index) {
+        if self.method_caches_may_name(self.atom_state.runtime_atoms.last_index) {
             return None;
         }
         // Proved once, the fuse answers `regexp_exec_is_builtin` with no read of the slot.
@@ -93,7 +93,8 @@ impl Vm {
     ) -> Result<Value, JsError> {
         if let Prefilter::Excludes { stateful } = prefilter {
             if stateful {
-                self.heap
+                self.core
+                    .heap
                     .primitive_cell_property_set(receiver, slot, Value::number(0.0));
             }
             return Ok(if exec { Value::NULL } else { Value::FALSE });
@@ -183,7 +184,7 @@ impl Vm {
         // the match's own effect, the legacy statics, remains, and they find its captures
         // again from its start only if read.
         if !steady.captures {
-            let Some(Cell::RegExp { meta, .. }) = self.heap.get(receiver) else {
+            let Some(Cell::RegExp { meta, .. }) = self.core.heap.get(receiver) else {
                 unreachable!("a steady call's receiver is a RegExp");
             };
             let (owner, matcher) = (meta.legacy_constructor, Self::regexp_matcher(meta)?);
@@ -200,14 +201,14 @@ impl Vm {
     /// recorded proof), under the exec fuse, finds the builtin there with no read of the slot.
     #[inline(always)]
     fn regexp_exec_proven(&self, regexp: Value) -> bool {
-        let Some(Cell::RegExp { object, .. }) = self.heap.get(regexp) else {
+        let Some(Cell::RegExp { object, .. }) = self.core.heap.get(regexp) else {
             return false;
         };
         let Some(intrinsics) = self
             .realm
             .intrinsics
             .regexp_intrinsics
-            .get(&self.realm.globals)
+            .get(&self.core.realm.globals)
         else {
             return false;
         };
@@ -222,14 +223,14 @@ impl Vm {
     /// the matcher: a caller that reads the matcher itself clones nothing for it.
     #[inline(always)]
     pub(in crate::vm) fn regexp_exec_is_builtin(&self, regexp: Value) -> bool {
-        let Some(Cell::RegExp { object, .. }) = self.heap.get(regexp) else {
+        let Some(Cell::RegExp { object, .. }) = self.core.heap.get(regexp) else {
             return false;
         };
         let Some(intrinsics) = self
             .realm
             .intrinsics
             .regexp_intrinsics
-            .get(&self.realm.globals)
+            .get(&self.core.realm.globals)
         else {
             return false;
         };
@@ -252,7 +253,7 @@ impl Vm {
     fn prototype_exec_is_builtin(&self, intrinsics: &RegExpIntrinsics, exec_slot: usize) -> bool {
         // The prototype's exec proved the intrinsic and unchanged since (`IntactFuse`) needs
         // no read of its slot.
-        let fuses = self.heap.dependencies().fuses();
+        let fuses = self.core.heap.dependencies().fuses();
         if fuses.intact(
             crate::code_dependencies::IntactFuse::RegExpExec,
             intrinsics.prototype,
@@ -268,7 +269,7 @@ impl Vm {
         } else {
             None
         };
-        let Some(exec) = exec.or_else(|| self.heap.property_get(data, exec_slot)) else {
+        let Some(exec) = exec.or_else(|| self.core.heap.property_get(data, exec_slot)) else {
             return false;
         };
         if intrinsics.builtin_exec.get() == Some(exec) {
@@ -293,7 +294,7 @@ impl Vm {
         subject: Value,
         captures: bool,
     ) -> Option<SteadyRead> {
-        let Some(Cell::RegExp { object, .. }) = self.heap.get(receiver) else {
+        let Some(Cell::RegExp { object, .. }) = self.core.heap.get(receiver) else {
             return None;
         };
         let shape = object.shape();
@@ -305,7 +306,7 @@ impl Vm {
             Some(&(_, slot)) => slot as usize,
             None => self.regexp_last_index_slot_miss(receiver, shape)?,
         };
-        let Some(Cell::RegExp { object, meta }) = self.heap.get(receiver) else {
+        let Some(Cell::RegExp { object, meta }) = self.core.heap.get(receiver) else {
             return None;
         };
         // A RegExp's `lastIndex`, made first, usually lies in its inline storage.
@@ -315,7 +316,7 @@ impl Vm {
         let last_index = inline.or_else(|| self.regexp_last_index_out_of_line(object, slot))?;
         // A deleted slot is no Number either.
         let index = last_index.as_number()?;
-        let input = self.heap.string(subject)?;
+        let input = self.core.heap.string(subject)?;
         Some(steady_search(
             meta, input, slot, last_index, index, captures,
         ))
@@ -330,7 +331,7 @@ impl Vm {
         object: &crate::heap::Object,
         slot: usize,
     ) -> Option<Value> {
-        self.heap.property_get(object, slot)
+        self.core.heap.property_get(object, slot)
     }
 }
 

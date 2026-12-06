@@ -57,9 +57,9 @@ impl Vm {
         p: &ResidualProgram,
         view: Value,
     ) -> Result<(), JsError> {
-        if let Some(Cell::TypedArray { buffer, .. }) = self.heap.get(view)
+        if let Some(Cell::TypedArray { buffer, .. }) = self.core.heap.get(view)
             && matches!(
-                self.heap.get(*buffer),
+                self.core.heap.get(*buffer),
                 Some(Cell::ArrayBuffer {
                     immutable: true,
                     ..
@@ -72,7 +72,7 @@ impl Vm {
     }
 
     pub(super) fn typed_array_buffer(&self, view: Value) -> Option<Value> {
-        match self.heap.get(view) {
+        match self.core.heap.get(view) {
             Some(Cell::TypedArray { buffer, .. }) => Some(*buffer),
             _ => None,
         }

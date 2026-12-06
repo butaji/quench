@@ -192,7 +192,7 @@ impl Vm {
     /// since every event that could detach, resize or move its buffer ends the view epoch.
     #[inline(always)]
     pub(super) fn typed_cached_length(&self, object: Value) -> Option<Value> {
-        let entry = self.typed_views.entry(object);
+        let entry = self.core.typed_views.entry(object);
         // `fill_typed_view` clamps the count to `i32::MAX`: a longer view takes the full read.
         (entry.view == object.to_bits()
             && entry.epoch == crate::heap::view_epoch()
@@ -210,7 +210,7 @@ impl Vm {
         object: Value,
         key: Value,
     ) -> Option<Value> {
-        let entry = self.typed_views.entry(object);
+        let entry = self.core.typed_views.entry(object);
         if entry.view != object.to_bits() || entry.epoch != crate::heap::view_epoch() {
             return None;
         }
@@ -266,7 +266,7 @@ impl Vm {
         object: Value,
         key: Value,
     ) -> Option<(TypedArrayKind, *mut u8)> {
-        let entry = self.typed_views.entry(object);
+        let entry = self.core.typed_views.entry(object);
         if entry.view != object.to_bits()
             || entry.epoch != crate::heap::view_epoch()
             || !entry.writable
@@ -320,7 +320,7 @@ impl Vm {
             object: view,
             buffer,
             length,
-        }) = self.heap.get(object)
+        }) = self.core.heap.get(object)
         else {
             return;
         };
@@ -336,7 +336,7 @@ impl Vm {
             detached: false,
             immutable,
             ..
-        }) = self.heap.buffer_bytes_mut(buffer)
+        }) = self.core.heap.buffer_bytes_mut(buffer)
         else {
             return;
         };
@@ -360,7 +360,7 @@ impl Vm {
         writable: bool,
     ) {
         let slot = object.to_bits() as usize % TYPED_VIEW_ENTRIES;
-        self.typed_views.0[slot] = TypedViewEntry {
+        self.core.typed_views.0[slot] = TypedViewEntry {
             view: object.to_bits(),
             epoch: crate::heap::view_epoch(),
             elements,
@@ -395,7 +395,7 @@ impl Vm {
             object: view,
             buffer,
             length,
-        }) = self.heap.get(object)
+        }) = self.core.heap.get(object)
         else {
             return None;
         };
@@ -430,7 +430,7 @@ impl Vm {
             detached: false,
             immutable,
             ..
-        }) = self.heap.buffer_bytes_mut(buffer)
+        }) = self.core.heap.buffer_bytes_mut(buffer)
         else {
             return None;
         };

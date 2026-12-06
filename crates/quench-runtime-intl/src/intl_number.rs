@@ -88,7 +88,7 @@ impl Vm {
             .realm
             .intrinsics
             .intl_number_format_constructors
-            .get(&self.realm.globals)
+            .get(&self.core.realm.globals)
             .copied()
             .ok_or_else(|| JsError("Intl.NumberFormat intrinsic is not installed".into()))?;
         let formatter = self.construct_value(p, constructor, args)?;
@@ -274,7 +274,7 @@ impl Vm {
                 .realm
                 .intrinsics
                 .intl_number_format_fallback_symbols
-                .get(&vm.realm.globals)
+                .get(&vm.core.realm.globals)
                 .copied()
             else {
                 return vm.intl_number_format_construct_native(p, args);
@@ -321,7 +321,7 @@ impl Vm {
             return Ok(false);
         }
         let constructor =
-            self.realm.intrinsics.intl_number_format_constructors[&self.realm.globals];
+            self.core.realm.intrinsics.intl_number_format_constructors[&self.core.realm.globals];
         self.ordinary_has_instance(p, constructor, receiver)
     }
 
@@ -341,7 +341,8 @@ impl Vm {
             {
                 return Ok(receiver);
             }
-            let symbol = vm.realm.intrinsics.intl_number_format_fallback_symbols[&vm.realm.globals];
+            let symbol = vm.core.realm.intrinsics.intl_number_format_fallback_symbols
+                [&vm.core.realm.globals];
             vm.get_symbol_property_with_receiver(p, receiver, symbol, receiver)
         })
     }
@@ -362,7 +363,7 @@ impl Vm {
             let function = vm.native_with_realm(
                 Native::IntlNumberFormatFormat,
                 Value::NULL,
-                vm.realm.globals,
+                vm.core.realm.globals,
             );
             let bound = vm.bind_function(p, function, &[this])?;
             vm.override_builtin_function_name(bound, "")?;

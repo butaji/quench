@@ -70,7 +70,8 @@ impl Vm {
                 self.type_error(p, "WebAssembly is unavailable in this build".into())
             )),
             Native::IntlInitialize => {
-                let (global, object_prototype) = (self.realm.globals, self.object_proto);
+                let (global, object_prototype) =
+                    (self.core.realm.globals, self.prototypes.object_proto);
                 Some(
                     crate::vm::layer_hooks::install_intl_for_realm(
                         self,
@@ -130,7 +131,7 @@ impl Vm {
             }
             Native::WithEnter => Some(self.with_enter(p, args)),
             Native::WithExit => {
-                self.with_stack.pop();
+                self.call_stack.with_stack.pop();
                 Some(Ok(Value::UNDEFINED))
             }
             Native::Eval => Some(self.eval_native(p, args)),
@@ -151,7 +152,7 @@ impl Vm {
             return Err(self.type_error(p, "cannot convert nullish value to object".into()));
         }
         let object = self.box_object(value)?;
-        self.with_stack.push(object);
+        self.call_stack.with_stack.push(object);
         self.enter_with_scope();
         Ok(Value::UNDEFINED)
     }

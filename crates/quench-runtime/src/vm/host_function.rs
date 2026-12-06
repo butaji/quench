@@ -23,7 +23,8 @@ const HOST_CALL_INLINE_ARGUMENTS: usize = 6;
 impl Vm {
     /// A native function's private environment: traced slots outside any scope chain.
     pub(super) fn native_environment(&mut self, slots: &[Value]) -> Value {
-        self.heap
+        self.core
+            .heap
             .alloc_environment(
                 Value::NULL,
                 NATIVE_ENVIRONMENT_FUNCTION,
@@ -115,7 +116,7 @@ impl Vm {
         let function = self.native_with_env(Native::HostFunction, environment);
         // A fresh function holds neither key and no cache can name it yet, so its `length`
         // and `name` are plain shape additions.
-        let length_key = PropertyKey::string(self.length_atom);
+        let length_key = PropertyKey::string(self.atom_state.length_atom);
         self.create_shape_data_property(
             function,
             length_key,
@@ -124,7 +125,7 @@ impl Vm {
         )?;
         let name_key = PropertyKey::string(self.intern_atom("name"));
         let name_atom = self.intern_atom(name);
-        let name_value = self.heap.alloc_string(self.atom_value(name_atom));
+        let name_value = self.core.heap.alloc_string(self.atom_value(name_atom));
         self.create_shape_data_property(function, name_key, name_value, FUNCTION_INFO_ATTRIBUTES)?;
         self.capture_function_name_for_atom(function, name_atom);
         if constructible {
@@ -166,8 +167,8 @@ impl Vm {
     fn install_constructor_prototype(&mut self, function: Value) -> Result<(), JsError> {
         let prototype = self
             .heap
-            .alloc_object(Self::empty_object(self.object_proto));
-        let constructor_atom = self.runtime_atoms.constructor;
+            .alloc_object(Self::empty_object(self.prototypes.object_proto));
+        let constructor_atom = self.atom_state.runtime_atoms.constructor;
         self.set_property_with_attributes(
             prototype,
             constructor_atom,
@@ -191,7 +192,8 @@ impl Vm {
     }
 
     pub(super) fn host_function_constructible(&self, environment: Value) -> bool {
-        self.heap
+        self.core
+            .heap
             .environment_slot(environment, HostEnvironmentSlot::Constructible as usize)
             .and_then(Value::as_bool)
             == Some(true)
@@ -204,7 +206,8 @@ impl Vm {
         if environment.as_number().is_some() {
             return Ok(Value::UNDEFINED);
         }
-        self.heap
+        self.core
+            .heap
             .environment_slot(environment, HostEnvironmentSlot::Data as usize)
             .ok_or_else(|| JsError("invalid host function data environment".into()))
     }
@@ -217,7 +220,7 @@ impl Vm {
         let Some(resource) = resource else {
             return Ok(());
         };
-        if !self.host.observes_promise_job_boundaries() {
+        if !self.core.host.observes_promise_job_boundaries() {
             return Ok(());
         }
         let mut context = NativeContext::new(self);
@@ -226,7 +229,7 @@ impl Vm {
     }
 
     pub(super) fn initialize_host(&mut self) -> Result<(), JsError> {
-        for id in self.host.global_functions() {
+        for id in self.core.host.global_functions() {
             let Some(name) = self
                 .host
                 .function_descriptor(id.0 as usize)
@@ -241,7 +244,7 @@ impl Vm {
             // Node defines them, unlike the language's own non-enumerable builtins.
             let atom = self.intern_atom(name);
             self.set_property_with_attributes(
-                self.realm.globals,
+                self.core.realm.globals,
                 atom,
                 function,
                 PropertyAttributes {
@@ -288,7 +291,7 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let result = self.run_host_function(receiver, args);
         // Host operations read strings as text, which they may make on demand.
-        self.heap.charge_materialized_text();
+        self.core.heap.charge_materialized_text();
         result
     }
 
@@ -298,7 +301,8 @@ impl Vm {
         environment
             .as_number()
             .or_else(|| {
-                self.heap
+                self.core
+                    .heap
                     .environment_slot(environment, HostEnvironmentSlot::Operation as usize)
                     .and_then(Value::as_number)
             })
@@ -319,7 +323,8 @@ impl Vm {
         let unnamed = self.unnamed_global_functions();
         let mut held = Vec::new();
         let mut lazy = vec![Vec::new(); unnamed.len()];
-        self.heap
+        self.core
+            .heap
             .for_each_live_function_record(|record_id, function| {
                 if matches!(function.kind, FunctionKind::Native(Native::HostFunction)) {
                     let only = unnamed.iter().position(|(_, functions)| {
@@ -358,7 +363,7 @@ impl Vm {
         {
             operations.push(index);
             if let Some(crate::staged::host_rows::HostRow::PlainText { plain, .. }) =
-                self.host.function_row(index as usize)
+                self.core.host.function_row(index as usize)
             {
                 operations.push(plain);
             }
@@ -373,9 +378,10 @@ impl Vm {
             .active_native_env()
             .and_then(|environment| self.host_operation_index(environment))
             .ok_or_else(|| JsError("invalid host function environment".into()))?;
-        if let Some(plain) =
-            crate::staged::host_rows::concrete_plain(self.host.function_row(index as usize), args)
-        {
+        if let Some(plain) = crate::staged::host_rows::concrete_plain(
+            self.core.host.function_row(index as usize),
+            args,
+        ) {
             // The declared operation answers `false` for a call it leaves to the operation's own steps.
             let written = self.invoke_host_operation(plain, receiver, args)?;
             if written != Value::FALSE {

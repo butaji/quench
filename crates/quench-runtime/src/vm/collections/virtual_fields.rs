@@ -21,7 +21,8 @@ impl Vm {
         let mut data = self.virtual_field_view(object)?;
         loop {
             if data.is_module_namespace()
-                || (data.has_side_descriptors() && self.descriptors.contains_key(&(current, key)))
+                || (data.has_side_descriptors()
+                    && self.object_tables.descriptors.contains_key(&(current, key)))
             {
                 return None;
             }
@@ -34,17 +35,17 @@ impl Vm {
             if current.is_null() {
                 return None;
             }
-            data = self.heap.ordinary_object(current)?;
+            data = self.core.heap.ordinary_object(current)?;
         }
     }
 
     /// The object data of a collection or buffer view, whose intrinsic accessors answer the
     /// virtual field names (`AtomClass::VIRTUAL_FIELD`); `None` for any other value.
     pub(in crate::vm) fn virtual_field_view(&self, object: Value) -> Option<&Object> {
-        if self.heap.is_map(object) || self.heap.is_set(object) {
-            return self.heap.object(object);
+        if self.core.heap.is_map(object) || self.core.heap.is_set(object) {
+            return self.core.heap.object(object);
         }
-        let cell = self.heap.get(object)?;
+        let cell = self.core.heap.get(object)?;
         if !cell.is_buffer_view() {
             return None;
         }

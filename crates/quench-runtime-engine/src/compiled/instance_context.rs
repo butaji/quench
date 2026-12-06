@@ -192,7 +192,12 @@ impl Vm {
         else {
             return None;
         };
-        let imports = self.programs.wasm_signatures(program)?.imports().len();
+        let imports = self
+            .program_state
+            .programs
+            .wasm_signatures(program)?
+            .imports()
+            .len();
         slots.len().checked_sub(imports + 1)
     }
 

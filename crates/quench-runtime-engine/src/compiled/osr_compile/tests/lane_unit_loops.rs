@@ -34,7 +34,6 @@ fn a_return_inside_a_regions_loop_leaves_at_its_return() {
     );
 }
 
-
 /// An inlined callee's loop executes through the lane unit when it lowers.
 #[test]
 fn an_inlined_call_loop_runs_through_the_lane_unit() {
@@ -46,9 +45,9 @@ fn an_inlined_call_loop_runs_through_the_lane_unit() {
         &mut vm,
         quench_runtime::ExecutionMode::Compiled,
     );
-    vm.programs.enable_js_jit_diagnostics();
-    vm.programs.enable_js_lane_methods();
-    vm.programs.disable_js_entry_specializations();
+    vm.program_state.programs.enable_js_jit_diagnostics();
+    vm.program_state.programs.enable_js_lane_methods();
+    vm.program_state.programs.disable_js_entry_specializations();
     let error = quench_runtime::test_support::execute(&mut vm, &program).unwrap_err();
     assert_eq!(
         error.thrown_value(),

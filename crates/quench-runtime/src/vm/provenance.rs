@@ -149,7 +149,7 @@ pub(super) fn shape_function_length_reconfigured(shapes: &[Shape], shape: u32) -
 
 impl Vm {
     pub(super) fn capture_function_name(&mut self, function: Value, name: Value) {
-        let Some(name) = self.heap.string(name) else {
+        let Some(name) = self.core.heap.string(name) else {
             return;
         };
         let name = name.clone();
@@ -170,8 +170,10 @@ impl Vm {
             return;
         };
         // A first original name makes the function record what it constructs.
-        if shape_names(&self.shapes, shape).0.is_none() {
-            self.constructed_shapes.fill(ConstructedShape::EMPTY);
+        if shape_names(&self.shape_state.shapes, shape).0.is_none() {
+            self.shape_state
+                .constructed_shapes
+                .fill(ConstructedShape::EMPTY);
         }
         self.append_function_name(function, shape, name);
     }
@@ -193,14 +195,16 @@ impl Vm {
         let transition = cache.transition();
         let (empty, word) = (self.empty_string_word().to_bits(), self.atom_string(name));
         // SAFETY: a direct function value names a live function record, whose shape the row proves.
-        unsafe { concrete_set_function_name(&mut self.heap, record_id, transition, empty, word) }
+        unsafe {
+            concrete_set_function_name(&mut self.core.heap, record_id, transition, empty, word)
+        }
     }
 
     /// The naming cache `site` recorded for `name` that compiled code may run (`staged::naming`): its edge
     /// and the word of the name's string, which the interpreter's own run found (`atom_string`). `None`
     /// where the site recorded none.
     pub fn native_function_name(&self, site: u16, name: Atom) -> Option<(Transition, u64)> {
-        let word = self.heap.atom_string(name, true)?;
+        let word = self.core.heap.atom_string(name, true)?;
         let edge = self.native_field_add(site, name, false)?;
         Some((edge.transition, word.to_bits()))
     }
@@ -226,7 +230,7 @@ impl Vm {
         if after != before
             && plain(self, before)
             && plain(self, after)
-            && shape_names(&self.shapes, before).0.is_some()
+            && shape_names(&self.shape_state.shapes, before).0.is_some()
         {
             let layouts = Object::add_layouts(layout, after);
             let edge = FieldAddCache {
@@ -246,12 +250,12 @@ impl Vm {
     /// holds no original name yet, and no construction has seen its cell since the last
     /// collection, which cleared `constructed_shapes`, so no memo entry names it.
     pub(super) fn capture_fresh_closure_name(&mut self, function: Value, name: Option<Atom>) {
-        let name = name.unwrap_or(self.runtime_atoms.empty);
+        let name = name.unwrap_or(self.atom_state.runtime_atoms.empty);
         let Some(shape) = self.object_data(function).map(Object::shape) else {
             return;
         };
         debug_assert!(
-            shape_names(&self.shapes, shape).0.is_none(),
+            shape_names(&self.shape_state.shapes, shape).0.is_none(),
             "a fresh closure has no original name"
         );
         self.append_function_name(function, shape, name);
@@ -259,24 +263,26 @@ impl Vm {
 
     fn append_function_name(&mut self, function: Value, shape: u32, name: Atom) {
         let named = self.function_name_shape(shape, name);
-        self.heap.set_object_shape(function, named);
+        self.core.heap.set_object_shape(function, named);
     }
 
     /// `shape` with the original function name `name` recorded (`ShapeTransition::FunctionName`),
     /// through the transitions it remembers (`function_name_shapes`).
     pub(super) fn function_name_shape(&mut self, shape: u32, name: Atom) -> u32 {
-        if let Some(named) = self.function_name_shapes.get(shape, name) {
+        if let Some(named) = self.shape_state.function_name_shapes.get(shape, name) {
             return named;
         }
         let named =
             self.append_cached_shape_transition(shape, ShapeTransition::FunctionName { name });
-        self.function_name_shapes.record(shape, name, named);
+        self.shape_state
+            .function_name_shapes
+            .record(shape, name, named);
         named
     }
 
     pub(super) fn set_function_debug_name(&mut self, function: Value, name: Atom) {
         if matches!(
-            self.heap.function(function),
+            self.core.heap.function(function),
             Some(FunctionRecord {
                 kind: FunctionKind::User(..),
                 ..
@@ -291,14 +297,14 @@ impl Vm {
 
     pub(super) fn default_function_name_info(&self, function: Value, key: PropertyKey) -> bool {
         if !matches!(key, PropertyKey::String(atom) if self.atom_units_equal_str(atom, "name"))
-            || !self.heap.is_function_value(function)
+            || !self.core.heap.is_function_value(function)
         {
             return false;
         }
         let Some(object) = self.object_data(function) else {
             return false;
         };
-        let (name, _, reconfigured) = shape_names(&self.shapes, object.shape());
+        let (name, _, reconfigured) = shape_names(&self.shape_state.shapes, object.shape());
         name.is_some()
             && !reconfigured
             && self
@@ -309,13 +315,13 @@ impl Vm {
     }
 
     pub(super) fn reconfigure_function_name(&mut self, function: Value, key: PropertyKey) {
-        if !self.heap.is_function_value(function) {
+        if !self.core.heap.is_function_value(function) {
             return;
         }
         let Some(object) = self.object_data(function) else {
             return;
         };
-        let (name, _, reconfigured) = shape_names(&self.shapes, object.shape());
+        let (name, _, reconfigured) = shape_names(&self.shape_state.shapes, object.shape());
         if name.is_none() {
             return;
         }
@@ -327,14 +333,17 @@ impl Vm {
             }
             PropertyKey::String(atom)
                 if self.atom_units_equal_str(atom, "length")
-                    && !shape_function_length_reconfigured(&self.shapes, object.shape()) =>
+                    && !shape_function_length_reconfigured(
+                        &self.shape_state.shapes,
+                        object.shape(),
+                    ) =>
             {
                 ShapeTransition::FunctionLengthReconfigured
             }
             _ => return,
         };
         let shape = self.append_cached_shape_transition(object.shape(), transition);
-        self.heap.set_object_shape(function, shape);
+        self.core.heap.set_object_shape(function, shape);
     }
 
     /// V8's named native-info load enters prototype lookup mode, whereas
@@ -345,13 +354,17 @@ impl Vm {
             return;
         }
         // An array's own `length` answers the read before any function's could.
-        let array_length = atom == self.length_atom
+        let array_length = atom == self.atom_state.length_atom
             && self
                 .heap
                 .array(object)
                 .is_some_and(|array| !array.is_arguments_object());
         if !array_length {
-            self.prepare_function_info_prototypes(object, atom, atom == self.runtime_atoms.name);
+            self.prepare_function_info_prototypes(
+                object,
+                atom,
+                atom == self.atom_state.runtime_atoms.name,
+            );
         }
     }
 
@@ -359,7 +372,7 @@ impl Vm {
     /// information keys `name` and `length`. Fixed per read site, so a site may decide it once.
     #[inline(always)]
     pub fn reads_function_info(&self, atom: Atom) -> bool {
-        atom == self.runtime_atoms.name || atom == self.length_atom
+        atom == self.atom_state.runtime_atoms.name || atom == self.atom_state.length_atom
     }
 
     // Ordinary property reads never need text inspection or a prototype walk.
@@ -377,8 +390,8 @@ impl Vm {
                 return;
             }
             if self.own_property(current, atom).is_some() {
-                if self.heap.is_function_value(current)
-                    && native_info_intact(&self.shapes, data.shape(), name)
+                if self.core.heap.is_function_value(current)
+                    && native_info_intact(&self.shape_state.shapes, data.shape(), name)
                 {
                     self.prepare_receiver_prototype_lookup(object);
                 }
@@ -416,13 +429,13 @@ impl Vm {
         // An object record is neither a function nor a proxy, so a run of them is passed
         // reading only each one's prototype, without the cell families' dispatch.
         while let Some(record) = object.direct_object_index() {
-            object = self.heap.object_record_by_id(record).proto();
+            object = self.core.heap.object_record_by_id(record).proto();
         }
         while let Some(data) = self.object_data(object) {
             if self.proxy_parts(object).is_some() {
                 return false;
             }
-            if self.heap.is_function_value(object) {
+            if self.core.heap.is_function_value(object) {
                 return true;
             }
             object = data.proto();
@@ -432,7 +445,7 @@ impl Vm {
 
     pub(super) fn original_function_name(&self, function: Value) -> Option<Atom> {
         let object = self.object_data(function)?;
-        shape_names(&self.shapes, object.shape()).0
+        shape_names(&self.shape_state.shapes, object.shape()).0
     }
 
     /// The source/debug name can differ from the public creation name: dynamic
@@ -441,8 +454,11 @@ impl Vm {
         if let Some(FunctionRecord {
             kind: FunctionKind::User(program, id),
             ..
-        }) = self.heap.function(function)
-            && self.programs.is_function_constructor_body(*program, *id)
+        }) = self.core.heap.function(function)
+            && self
+                .program_state
+                .programs
+                .is_function_constructor_body(*program, *id)
         {
             return None;
         }
@@ -458,7 +474,7 @@ impl Vm {
         if let Some(name_key) = name_key
             && let Some(name) = self
                 .diagnostic_data_property(function, PropertyKey::string(name_key))
-                .and_then(|value| self.heap.string(value))
+                .and_then(|value| self.core.heap.string(value))
         {
             return Some(name.clone());
         }
@@ -470,7 +486,7 @@ impl Vm {
         root: RootId,
     ) -> Result<Option<JsString>, JsError> {
         let value = self.embedding_value(root)?;
-        if !matches!(self.heap.function(value), Some(FunctionRecord { kind, .. }) if !matches!(kind, FunctionKind::Native(Native::FunctionBoundCall)))
+        if !matches!(self.core.heap.function(value), Some(FunctionRecord { kind, .. }) if !matches!(kind, FunctionKind::Native(Native::FunctionBoundCall)))
         {
             return Ok(None);
         }

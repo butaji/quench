@@ -129,7 +129,7 @@ impl Vm {
         let cx = self
             .lane_deferred
             .map(|call| call.cx)
-            .or(self.lane_native.map(|call| call.cx));
+            .or(self.lanes.lane_native.map(|call| call.cx));
         // SAFETY: a native call's lane runs, so its context lives.
         cx.map_or([Value::UNDEFINED; INNERMOST_STATE_LEN], |cx| unsafe {
             let cx = cx.cast::<LaneContext>();
@@ -152,29 +152,34 @@ impl Vm {
         run: impl FnOnce(&mut Self) -> T,
     ) -> T {
         // The stacks swap boxes, as a stack is large to move.
-        let mut stack = self.spare_lane_stacks.pop().unwrap_or_default();
+        let mut stack = self.lanes.spare_lane_stacks.pop().unwrap_or_default();
         // Its cached targets admit calls of the program that runs (`LaneStack::enter_program`).
-        stack.enter_program(self.active_program);
-        std::mem::swap(&mut self.lane_stack, &mut stack);
-        self.lane_roots.push(ParkedLane { stack, innermost });
+        stack.enter_program(self.program_state.active_program);
+        std::mem::swap(&mut self.lanes.lane_stack, &mut stack);
+        self.lanes.lane_roots.push(ParkedLane { stack, innermost });
         let (deferred, native, window) = (
-            self.lane_deferred.take(),
-            self.lane_native.take(),
-            self.running_window.take(),
+            self.lanes.lane_deferred.take(),
+            self.lanes.lane_native.take(),
+            self.lanes.running_window.take(),
         );
         let result = run(self);
-        (self.lane_deferred, self.lane_native, self.running_window) = (deferred, native, window);
+        (
+            self.lanes.lane_deferred,
+            self.lanes.lane_native,
+            self.lanes.running_window,
+        ) = (deferred, native, window);
         let mut stack = self
             .lane_roots
             .pop()
             .expect("the lane stack this run parked")
             .stack;
-        std::mem::swap(&mut self.lane_stack, &mut stack);
+        std::mem::swap(&mut self.lanes.lane_stack, &mut stack);
         if !stack.has_frames() {
-            self.spare_lane_stacks.push(stack);
+            self.lanes.spare_lane_stacks.push(stack);
         }
-        self.lane_stack
-            .enter_generation((self.cache_epochs.gc, self.realm.globals));
+        self.lanes
+            .lane_stack
+            .enter_generation((self.program_state.cache_epochs.gc, self.core.realm.globals));
         result
     }
 
@@ -183,7 +188,7 @@ impl Vm {
     pub(crate) fn context_for_start(&mut self, start: LaneStart<'_>) -> LaneContext {
         self.bind_start_registers(&start);
         let (program, code) = (start.program, start.code);
-        let (views, constants) = self.programs.lane_tables(program);
+        let (views, constants) = self.program_state.programs.lane_tables(program);
         LaneContext {
             binding: self.lane_binding(),
             views: std::ptr::from_ref(views),
@@ -193,7 +198,11 @@ impl Vm {
             script_calls: start.script_calls,
             script_constructs: start.script_constructs,
             tiers_run: self.tiers_run_in_lanes(),
-            ahead_rebinds: self.programs.ahead_images(program, code).is_some(),
+            ahead_rebinds: self
+                .program_state
+                .programs
+                .ahead_images(program, code)
+                .is_some(),
             // `script_calls` starts on only where `inline_calls` is.
             returns_script_frame: false,
             instance: Value::DELETED,
@@ -201,7 +210,7 @@ impl Vm {
             wasm_table: NO_WASM_RUN_TABLE,
             backedges_left: self
                 .credits_backedges_in_lane(code, program)
-                .then_some(self.programs.tiers().wasm.backedges_per_entry),
+                .then_some(self.program_state.programs.tiers().wasm.backedges_per_entry),
             fuel: start_fuel(start.floor),
             floor: start.floor,
             memory: MemoryView::NONE,
@@ -234,7 +243,7 @@ impl Vm {
             LaneRoot::Frame(frame) => self
                 .programs
                 .views_in_lane(program)
-                .and_then(|views| views.get(self.frames[frame].function as usize))
+                .and_then(|views| views.get(self.call_stack.frames[frame].function as usize))
                 .and_then(quench_runtime::vm::program_store::derived_lane_view)
                 .is_none_or(|view| view.this_rows),
             LaneRoot::Job(_) => true,
@@ -266,18 +275,20 @@ impl Vm {
         entered: LaneFloor,
         start: impl FnOnce(*mut LaneContext) -> Ip,
     ) -> Ip {
-        self.lane_stack.refresh_activation_limit();
-        self.lane_stack
-            .enter_generation((self.cache_epochs.gc, self.realm.globals));
+        self.lanes.lane_stack.refresh_activation_limit();
+        self.lanes
+            .lane_stack
+            .enter_generation((self.program_state.cache_epochs.gc, self.core.realm.globals));
         // The tier's diagnostics, which no proved call runs under (`Admission::DIAGNOSED`).
-        self.lane_stack
-            .set_diagnosed(self.programs.js_jit_diagnostics_enabled());
-        let epoch = self.cache_epochs.gc;
+        self.lanes
+            .lane_stack
+            .set_diagnosed(self.program_state.programs.js_jit_diagnostics_enabled());
+        let epoch = self.program_state.cache_epochs.gc;
         let cx: *mut LaneContext = context;
         // The lane's admission mirrors the run's `script_calls` (`LaneStack::set_script_calls`);
         // the outer run's resumes after this one.
-        let outer_script_calls = self.lane_stack.script_calls_allowed();
-        self.lane_stack.set_script_calls(context.script_calls);
+        let outer_script_calls = self.lanes.lane_stack.script_calls_allowed();
+        self.lanes.lane_stack.set_script_calls(context.script_calls);
         let (outer, outer_fuel, tls_guard) = enter_lane_tls(cx);
         let _proofs = quench_runtime::tier_surface::LaneProofScope::enter();
         let (first, left) = exited(start(cx));
@@ -289,9 +300,9 @@ impl Vm {
         self.materialize_lane_exit(cx);
         std::mem::forget(tls_guard);
         LANE_FUEL.with(|current| current.set(outer_fuel));
-        retire_outer_binding(outer, self.cache_epochs.gc != epoch);
+        retire_outer_binding(outer, self.program_state.cache_epochs.gc != epoch);
         self.leave_lane(outer, entered);
-        self.lane_stack.set_script_calls(outer_script_calls);
+        self.lanes.lane_stack.set_script_calls(outer_script_calls);
         ip
     }
 
@@ -321,8 +332,8 @@ impl Vm {
         pc: usize,
     ) {
         if depth > 0 || root.frame().is_some() {
-            self.frames[caller].pc = pc;
-            self.frames[caller].pc_is_resume = true;
+            self.call_stack.frames[caller].pc = pc;
+            self.call_stack.frames[caller].pc_is_resume = true;
         }
     }
 
@@ -360,9 +371,13 @@ impl Vm {
         let Some(window) = self.admit_job(code, job, frame, resume.sent()) else {
             return Err(resume);
         };
-        let mut pending = self.pending_call_stacks.pop().unwrap_or_default();
+        let mut pending = self
+            .call_stack
+            .pending_call_stacks
+            .pop()
+            .unwrap_or_default();
         let end = self.drive_job_window(code, job, window, resume, &mut pending);
-        self.pending_call_stacks.push(pending);
+        self.call_stack.pending_call_stacks.push(pending);
         Ok(end)
     }
 

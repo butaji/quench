@@ -47,13 +47,13 @@ impl Vm {
         {
             return self.prepare_native_script(native);
         }
-        if let Some(bytes) = self.host.kept_compiled_program(name, &parts)
+        if let Some(bytes) = self.core.host.kept_compiled_program(name, &parts)
             && let Ok(program) = self.decode_cached_program(
                 bytes,
                 body.clone(),
                 prefix.len(),
                 name,
-                self.specialized,
+                self.core.specialized,
             )
         {
             return Ok(crate::PreparedScript {
@@ -64,7 +64,7 @@ impl Vm {
         }
         let prepared = self.prepare_embedding_library_body(prefix, body.clone(), suffix, name)?;
         if let Some(bytes) = self.encode_cached_program(&prepared.program) {
-            self.host.keep_compiled_program(name, &parts, &bytes);
+            self.core.host.keep_compiled_program(name, &parts, &bytes);
         }
         Ok(prepared)
     }
@@ -76,7 +76,7 @@ impl Vm {
     /// a module under each specialization replaced each other's entry, and each compiled it
     /// again (typescript.js, 9 MB of source, about 3 s per process).
     pub fn specialization_part(&self) -> &'static str {
-        if self.specialized {
+        if self.core.specialized {
             "specialized"
         } else {
             "unspecialized"
@@ -87,7 +87,7 @@ impl Vm {
     /// encoding when its program is `cached` and the host keeps compiled programs, which
     /// `encode_cached_program` then copies.
     pub(in crate::vm) fn released_records(&self, cached: bool) -> crate::compile::ReleasedRecords {
-        if cached && self.host.keeps_compiled_programs() {
+        if cached && self.core.host.keeps_compiled_programs() {
             crate::compile::ReleasedRecords::Encoded
         } else {
             crate::compile::ReleasedRecords::Dropped
@@ -102,7 +102,7 @@ impl Vm {
         // programs is offered none, so nothing is encoded (async-fs, cold: 43 encodings,
         // 2.4% of its instructions).
         crate::compile::compile_phase_boundary(crate::compile::CompilePhase::Encoding);
-        if !self.host.keeps_compiled_programs() {
+        if !self.core.host.keeps_compiled_programs() {
             return None;
         }
         self.encode_compact_program(program)
@@ -145,7 +145,7 @@ impl Vm {
         // only for a function's record on its first call. A run that loads many modules
         // before its first release had kept every decoded body resident (undici npm scenario:
         // 4.2 MB of compile-cache pages at its 30 MB peak).
-        (self.host_statics.kept_bytes_read)((*read).as_ref());
+        (self.core.host_statics.kept_bytes_read)((*read).as_ref());
         let source_matches = program
             .source
             .as_ref()
@@ -154,13 +154,13 @@ impl Vm {
             return Err("cached program does not match its body".into());
         }
         program.atoms = crate::bytecode::AtomTable::shared(
-            self.atom_sequence.clone(),
-            self.atom_sequence.len(),
+            self.atom_state.atom_sequence.clone(),
+            self.atom_state.atom_sequence.len(),
         );
         // The bytes are this build's compiler output (the host keys them by build, and their
         // checksum held), which runs unvalidated when compiled in place; the decoder checked
         // their structure and every atom is now one of this VM's.
-        self.host.cached_program_decoded();
+        self.core.host.cached_program_decoded();
         Ok(program)
     }
 
@@ -199,9 +199,9 @@ impl Vm {
         // only for a function's source text or a lazily compiled body: Air kept four sources'
         // pages (1.5 MB of compile-cache pages) resident at its peak.
         if let crate::bytecode::SourceText::Kept(kept) = &text {
-            (self.host_statics.kept_bytes_read)(kept.as_bytes());
+            (self.core.host_statics.kept_bytes_read)(kept.as_bytes());
         }
-        let specialized = self.specialized;
+        let specialized = self.core.specialized;
         let mut kept = self
             .decode_cached_program(bytes, text, 0, name, specialized)
             .ok()?;
@@ -358,8 +358,9 @@ impl Vm {
         let mut bytes = self.encode_compact_program(residual)?;
         crate::bytecode::append_kept_source(&mut bytes, source);
         let mode = self.specialization_part();
-        if self.host.keeps_compiled_programs() {
-            self.host
+        if self.core.host.keeps_compiled_programs() {
+            self.core
+                .host
                 .keep_compiled_program(name, &[mode, goal, source], &bytes);
         }
         // The program then runs from its kept form, as every later run of the text does,
@@ -447,18 +448,25 @@ impl Vm {
             program: prepared.program,
             source,
         });
-        self.programs.register_owned_script(&state);
+        self.program_state.programs.register_owned_script(&state);
         Ok(crate::CompiledScript { state })
     }
 
     #[quench_macros::test_visible]
     pub(crate) fn compiled_script_is_current(&self, script: &crate::CompiledScript) -> bool {
-        script.state.program.atoms.belongs_to(&self.atom_sequence)
-            && self.programs.owns_script(&script.state)
+        script
+            .state
+            .program
+            .atoms
+            .belongs_to(&self.atom_state.atom_sequence)
+            && self.program_state.programs.owns_script(&script.state)
     }
 
     pub(crate) fn prepared_script_is_current(&self, prepared: &crate::PreparedScript) -> bool {
-        prepared.program.atoms.belongs_to(&self.atom_sequence)
+        prepared
+            .program
+            .atoms
+            .belongs_to(&self.atom_state.atom_sequence)
     }
 }
 

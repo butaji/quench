@@ -23,7 +23,7 @@ impl Compiler<'_> {
             return id;
         }
         let id = self.functions.reserve();
-        let call_only = self.private_names.prototype_unobservable.contains(&value.span.start);
+        let call_only = self.prototype_unobservable.contains(&value.span.start);
         let source_span = self.source_span(value.span);
         let body_lexicals = if let oxc_ast::ast::ArrowFunctionBody::FunctionBody(body) = &value.body
         {
@@ -92,7 +92,7 @@ impl Compiler<'_> {
             None,
         );
         let binds_dynamically = direct_eval.binds_dynamically();
-        self.name_scopes.dynamic_binding_scopes += u32::from(binds_dynamically);
+        self.names.dynamic_binding_scopes += u32::from(binds_dynamically);
         let names = self.formal_type_names();
         let declared_parameters = super::typescript::declared_parameters(
             &value.params,
@@ -207,7 +207,7 @@ impl Compiler<'_> {
             initial_register: Default::default(),
         };
         self.functions.set(id, result);
-        self.name_scopes.dynamic_binding_scopes -= u32::from(binds_dynamically);
+        self.names.dynamic_binding_scopes -= u32::from(binds_dynamically);
         self.record_function_exit(id);
         id
     }

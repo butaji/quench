@@ -13,9 +13,14 @@ fn in_loop_callee_bindings_retire_at_collection_and_heap_reset() {
     vm.execute(&program).unwrap();
     let atom = vm.lookup_atom("kept").unwrap();
     for full in [false, true] {
-        let callee = vm.own_property(vm.realm.globals, atom).unwrap();
+        let callee = vm.own_property(vm.core.realm.globals, atom).unwrap();
         let target = vm.in_loop_call_target(&program, callee).unwrap();
-        assert!(vm.call_targets.iter().any(|entry| entry.callee == callee));
+        assert!(
+            vm.lanes
+                .call_targets
+                .iter()
+                .any(|entry| entry.callee == callee)
+        );
         assert_eq!(
             vm.call_value(&program, callee, Value::UNDEFINED, &[])
                 .unwrap(),
@@ -23,11 +28,12 @@ fn in_loop_callee_bindings_retire_at_collection_and_heap_reset() {
         );
         vm.collect_slow(&program, full);
         assert!(
-            vm.call_targets
+            vm.lanes
+                .call_targets
                 .iter()
                 .all(|entry| entry.callee.is_undefined())
         );
-        let callee = vm.own_property(vm.realm.globals, atom).unwrap();
+        let callee = vm.own_property(vm.core.realm.globals, atom).unwrap();
         let rebound = vm.in_loop_call_target(&program, callee).unwrap();
         assert_eq!((rebound.0, rebound.1), (target.0, target.1));
         assert_eq!(
@@ -50,17 +56,20 @@ fn retired_callee_bindings_do_not_survive_function_record_reuse() {
     vm.collect_now(&program);
     let first = vm.lookup_atom("first").unwrap();
     let second = vm.lookup_atom("second").unwrap();
-    let first = vm.own_property(vm.realm.globals, first).unwrap();
-    let second = vm.own_property(vm.realm.globals, second).unwrap();
+    let first = vm.own_property(vm.core.realm.globals, first).unwrap();
+    let second = vm.own_property(vm.core.realm.globals, second).unwrap();
     let orphan = vm
         .heap
-        .alloc_function(vm.heap.function(first).unwrap().clone());
+        .alloc_function(vm.core.heap.function(first).unwrap().clone());
     let old = vm.in_loop_call_target(&program, orphan).unwrap();
     vm.collect_now(&program);
-    assert!(!vm.heap.is_live(orphan), "the binding must remain weak");
+    assert!(
+        !vm.core.heap.is_live(orphan),
+        "the binding must remain weak"
+    );
     let replacement = vm
         .heap
-        .alloc_function(vm.heap.function(second).unwrap().clone());
+        .alloc_function(vm.core.heap.function(second).unwrap().clone());
     assert_eq!(replacement, orphan, "the swept function locator is reused");
     let new = vm.in_loop_call_target(&program, replacement).unwrap();
     assert_ne!(
@@ -304,7 +313,8 @@ fn lane_hoisted_length_survives_inlined_calls() {
 fn assert_heap_reset_retires_targets(vm: &mut Vm, program: &quench_runtime::ResidualProgram) {
     vm.initialize(&program).unwrap();
     assert!(
-        vm.call_targets
+        vm.lanes
+            .call_targets
             .iter()
             .all(|entry| entry.callee.is_undefined())
     );

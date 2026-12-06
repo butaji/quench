@@ -141,7 +141,10 @@ impl Vm {
     /// Runs `run`'s body; where it left, or that it returned.
     pub(crate) fn run_lane_body(&mut self, run: &BodyRun) -> LaneExit {
         let frame = frame_in_lane();
-        self.programs.tier_events().record(Event::Entered);
+        self.program_state
+            .programs
+            .tier_events()
+            .record(Event::Entered);
         // SAFETY: the activation's capture slots outlive its body's run, which collects nothing.
         let (view, stores) = unsafe { crate::dispatch_fast::capture_view(run.captures) };
         let (capture_values, capture_len) = view.unwrap_or((std::ptr::null(), 0));
@@ -176,9 +179,15 @@ impl Vm {
 
     /// Records the exit of a body's run: `Returned` where the body returned.
     fn record_body_exit(&self, exit: LaneExit) -> LaneExit {
-        self.programs.tier_events().record(Event::ended(exit));
+        self.program_state
+            .programs
+            .tier_events()
+            .record(Event::ended(exit));
         if let LaneExit::Returned { .. } = exit {
-            self.programs.tier_events().record(Event::Returned);
+            self.program_state
+                .programs
+                .tier_events()
+                .record(Event::Returned);
         }
         exit
     }
@@ -235,18 +244,21 @@ impl Vm {
                 program_id: run.program,
                 lane_context: run.lane_context.addr(),
                 residual: std::ptr::from_ref(run.residual).addr(),
-                stores_specialized: usize::from(self.specialized && run.residual.specialized),
-                stack: self.lane_stack.values.top_word().addr(),
+                stores_specialized: usize::from(self.core.specialized && run.residual.specialized),
+                stack: self.lanes.lane_stack.values.top_word().addr(),
             };
             // A run's field cache entries and lane stack storage are bound once per run (`bind_run`), not per entry;
             // the frame's word follows a moved field table from then on (`Vm::rebind_lane_field_entries`).
             if (*frame).bind_run(
                 bound,
-                &self.execution_interrupt,
+                &self.lanes.execution_interrupt,
                 || self.program_field_entries(run.program).unwrap_or(0),
                 || self.stack_storage_in_lane(),
             ) {
-                self.programs.tier_events().record(Event::RunBound);
+                self.program_state
+                    .programs
+                    .tier_events()
+                    .record(Event::RunBound);
             }
             debug_assert_eq!(
                 (*dispatch).head.field_entries,
@@ -299,7 +311,7 @@ impl Vm {
     ) -> BodyReturn {
         // SAFETY: this entry owns the TLS binding until it returns. Reentrant entries
         // checkpoint it in `run_nested_lane_method`; the run bound the rest of it.
-        context.bind_poll_page(native_poll_page(&self.execution_interrupt));
+        context.bind_poll_page(native_poll_page(&self.lanes.execution_interrupt));
         // SAFETY: as the caller promises.
         unsafe { entry_protocol::enter(context, descriptor) }
     }

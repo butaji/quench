@@ -16,7 +16,7 @@ impl Vm {
                 return Err(vm.type_error(p, "incompatible NumberFormat receiver".into()));
             };
             let result = vm.allocate_object(Self::empty_object(
-                vm.realm_object_prototype(vm.realm.globals),
+                vm.realm_object_prototype(vm.core.realm.globals),
             ));
             let locale_value = vm.allocate_string(locale.clone().into());
             vm.set_named(p, result, "locale", locale_value)?;

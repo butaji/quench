@@ -77,23 +77,25 @@ fn symbol_shape_roots_follow_their_objects(vm: &mut Vm, program: &quench_runtime
     let symbol = vm
         .heap
         .alloc_symbol(quench_runtime::heap::SymbolData::public(None));
-    let symbol_weak = vm.heap.weak_handle(symbol).unwrap();
+    let symbol_weak = vm.core.heap.weak_handle(symbol).unwrap();
     let symbol_shape = vm.transition_property_shape(0, PropertyKey::symbol(symbol));
     let first =
-        vm.heap
+        vm.core
+            .heap
             .alloc_object_with_properties(Value::NULL, symbol_shape, &[Value::UNDEFINED]);
     let second =
-        vm.heap
+        vm.core
+            .heap
             .alloc_object_with_properties(Value::NULL, symbol_shape, &[Value::UNDEFINED]);
-    let first_root = vm.heap.root(first);
-    let second_root = vm.heap.root(second);
+    let first_root = vm.core.heap.root(first);
+    let second_root = vm.core.heap.root(second);
 
     vm.collect_now(program);
-    assert_eq!(vm.heap.weak_value(symbol_weak), Some(symbol));
-    assert!(vm.heap.release_root(first_root));
-    assert!(vm.heap.release_root(second_root));
+    assert_eq!(vm.core.heap.weak_value(symbol_weak), Some(symbol));
+    assert!(vm.core.heap.release_root(first_root));
+    assert!(vm.core.heap.release_root(second_root));
     vm.collect_now(program);
-    assert!(vm.heap.weak_value(symbol_weak).is_none());
+    assert!(vm.core.heap.weak_value(symbol_weak).is_none());
 }
 
 /// The getter of an accessor property stays alive while the property is active, and dies
@@ -107,8 +109,8 @@ fn active_accessor_roots_follow_the_property(
     let owner = vm
         .heap
         .alloc_object_with_properties(Value::NULL, data_shape, &[Value::UNDEFINED]);
-    let getter = vm.heap.alloc_string("getter".into());
-    let getter_weak = vm.heap.weak_handle(getter).unwrap();
+    let getter = vm.core.heap.alloc_string("getter".into());
+    let getter_weak = vm.core.heap.weak_handle(getter).unwrap();
     vm.set_property_attributes(
         owner,
         PropertyKey::string(atom),
@@ -118,9 +120,9 @@ fn active_accessor_roots_follow_the_property(
             ..DEFAULT_PROPERTY_ATTRIBUTES
         },
     );
-    let owner_root = vm.heap.root(owner);
+    let owner_root = vm.core.heap.root(owner);
     vm.collect_now(program);
-    assert_eq!(vm.heap.weak_value(getter_weak), Some(getter));
+    assert_eq!(vm.core.heap.weak_value(getter_weak), Some(getter));
 
     vm.set_property_attributes(
         owner,
@@ -128,8 +130,8 @@ fn active_accessor_roots_follow_the_property(
         DEFAULT_PROPERTY_ATTRIBUTES,
     );
     vm.collect_now(program);
-    assert!(vm.heap.weak_value(getter_weak).is_none());
-    assert!(vm.heap.release_root(owner_root));
+    assert!(vm.core.heap.weak_value(getter_weak).is_none());
+    assert!(vm.core.heap.release_root(owner_root));
 }
 
 #[test]
@@ -196,7 +198,8 @@ fn private_names_resolve_per_class_across_collections() {
 
 /// Allocates an environment with no program and no bindings, returning its value.
 fn alloc_empty_environment(vm: &mut Vm) -> Value {
-    vm.heap
+    vm.core
+        .heap
         .alloc_environment(
             quench_runtime::Value::NULL,
             u32::MAX,
@@ -236,20 +239,25 @@ fn method_cache_gc_retains_live_and_rejects_reused_handles() {
     let mut vm = Vm::new(TestHost::default());
     let live = alloc_empty_environment(&mut vm);
     let dead = alloc_empty_environment(&mut vm);
-    vm.method_caches
+    vm.field_state
+        .method_caches
         .push([user_method_cache(1, 1, live), user_method_cache(2, 2, dead)]);
-    vm.method_cache_sites.entry(0).or_default().push(0);
-    vm.heap.collect([live]);
+    vm.field_state
+        .method_cache_sites
+        .entry(0)
+        .or_default()
+        .push(0);
+    vm.core.heap.collect([live]);
     vm.retain_live_method_caches();
     assert!(matches!(
-        vm.method_caches[0][0].target,
+        vm.field_state.method_caches[0][0].target,
         Some(CallTarget::User(_, 1, env)) if env == live
     ));
-    assert!(vm.method_caches[0][1].target.is_none());
+    assert!(vm.field_state.method_caches[0][1].target.is_none());
 
     let reused = alloc_empty_environment(&mut vm);
     assert_eq!(reused, dead);
-    assert!(vm.method_caches[0][1].target.is_none());
+    assert!(vm.field_state.method_caches[0][1].target.is_none());
 }
 
 #[cfg(not(quench_profiled))]
@@ -325,14 +333,14 @@ fn lane_bodies_keep_the_callees_they_inline_across_collections() {
         quench_runtime::ExecutionMode::Compiled,
     ] {
         let mut vm = Vm::new(TestHost::default());
-        vm.programs.enable_js_lane_methods();
+        vm.program_state.programs.enable_js_lane_methods();
         vm.set_execution_mode(mode);
         if let Err(error) = vm.execute(&program) {
             panic!("{mode:?}: {error:?}");
         }
         let atom = vm.intern_atom("answer");
         assert_eq!(
-            vm.own_property(vm.realm.globals, atom)
+            vm.own_property(vm.core.realm.globals, atom)
                 .and_then(Value::as_number),
             Some((0..40).map(|round| f64::from(200 * round + 300)).sum())
         );
@@ -433,7 +441,7 @@ const PROTOTYPE_VALIDITY_SOURCE: &str = r#"
 /// The global binding `name` of `vm`'s realm.
 fn global_binding(vm: &mut Vm, name: &str) -> Value {
     let atom = vm.intern_atom(name);
-    vm.own_property(vm.realm.globals, atom).unwrap()
+    vm.own_property(vm.core.realm.globals, atom).unwrap()
 }
 
 /// Calls the global function `name` of `program` with no arguments.
@@ -452,8 +460,8 @@ fn a_proof_survives_an_unrelated_prototype_change() {
     let mut vm = Vm::new(TestHost::default());
     vm.execute(&program).unwrap();
     let pair = global_binding(&mut vm, "pair");
-    let key = PropertyKey::string(vm.runtime_atoms.iterator_return);
-    let proto = vm.array_iterator_proto;
+    let key = PropertyKey::string(vm.atom_state.runtime_atoms.iterator_return);
+    let proto = vm.iteration_prototypes.array_iterator_proto;
     assert!(
         vm.array_pattern_fits(pair, 1),
         "an intact pair fits a one-element pattern"

@@ -7,10 +7,10 @@ impl Vm {
     #[cold]
     #[inline(never)]
     fn materialize_deferred_lane_now(&mut self) {
-        let Some(DeferredLaneCall { cx, call_pc, .. }) = self.lane_deferred.take() else {
+        let Some(DeferredLaneCall { cx, call_pc, .. }) = self.lanes.lane_deferred.take() else {
             return;
         };
-        let before = self.frames.len();
+        let before = self.call_stack.frames.len();
         self.materialize_lane_activations(cx.cast::<LaneContext>());
         self.resume_deferred_caller(call_pc, before);
     }
@@ -19,12 +19,12 @@ impl Vm {
     fn resume_deferred_caller(&mut self, call_pc: usize, before: usize) {
         // The natives running beside the activations recorded the frame count without them;
         // their caller is now the innermost new frame (`Vm::function_caller`).
-        let natives = self.realm.promise.active_native.len();
-        self.shift_beside_natives(natives, before, self.frames.len() - before);
+        let natives = self.core.realm.promise.active_native.len();
+        self.shift_beside_natives(natives, before, self.call_stack.frames.len() - before);
         // The call runs from the innermost activation's frame, resuming after it.
-        let frame = self.frames.len() - 1;
-        self.frames[frame].pc = call_pc + 1;
-        self.frames[frame].pc_is_resume = true;
+        let frame = self.call_stack.frames.len() - 1;
+        self.call_stack.frames[frame].pc = call_pc + 1;
+        self.call_stack.frames[frame].pc_is_resume = true;
     }
 
     /// The lane's exit (`dispatch_in_lane`'s exit record): a running leaf, whose records may
@@ -42,14 +42,14 @@ impl Vm {
             "a running leaf materializes at the lane's exit"
         );
         self.link_natives(cx);
-        if !self.lane_stack.has_frames() {
+        if !self.lanes.lane_stack.has_frames() {
             return;
         }
         // Every frame taken off the stack where it is, each as the record its frame becomes reads
         // it, with what its side record carries (one-frame-one-call.md F4 (3)): no spill.
         let (activations, payloads): (Vec<Activation>, Vec<SidePayload>) =
-            self.lane_stack.take_frames().into_iter().unzip();
-        let lane_wasm_storage_bytes = std::mem::take(&mut self.lane_stack.wasm_storage_bytes);
+            self.lanes.lane_stack.take_frames().into_iter().unzip();
+        let lane_wasm_storage_bytes = std::mem::take(&mut self.lanes.lane_stack.wasm_storage_bytes);
         debug_assert_eq!(
             lane_wasm_storage_bytes,
             activations
@@ -77,17 +77,17 @@ impl Vm {
         activations: &[Activation],
     ) -> (MaterializeRun, Vec<ActivationState>) {
         let root = unsafe { (*cx).root };
-        let caller = root.caller_of_first(self.frames.len());
-        let steps = std::mem::take(&mut self.lane_stack.steps).into_iter();
-        let iterators = std::mem::take(&mut self.lane_stack.iterators);
-        let scopes = std::mem::take(&mut self.lane_stack.with_objects);
+        let caller = root.caller_of_first(self.call_stack.frames.len());
+        let steps = std::mem::take(&mut self.lanes.lane_stack.steps).into_iter();
+        let iterators = std::mem::take(&mut self.lanes.lane_stack.iterators);
+        let scopes = std::mem::take(&mut self.lanes.lane_stack.with_objects);
         // The records the lane's frames were eval-promoted into end with the lane's run.
-        self.lane_stack.records.clear();
+        self.lanes.lane_stack.records.clear();
         let states = ActivationState::of(activations, cx);
         // A deferred native's caller activations below its callback take the lane's outer
         // pending calls and executing program (`NativeBoundary`).
-        let boundary = self.lane_stack.native_boundary.take();
-        let before = self.frames.len();
+        let boundary = self.lanes.lane_stack.native_boundary.take();
+        let before = self.call_stack.frames.len();
         (
             MaterializeRun {
                 cx,
@@ -116,21 +116,23 @@ impl Vm {
             let added = *self
                 .lane_stack
                 .boundary_frames
-                .get_or_insert(self.frames.len() - run.before);
-            let natives = boundary.natives.min(self.realm.promise.active_native.len());
+                .get_or_insert(self.call_stack.frames.len() - run.before);
+            let natives = boundary
+                .natives
+                .min(self.core.realm.promise.active_native.len());
             self.shift_beside_natives(natives, boundary.deferred.frames, added);
         }
-        self.lane_stack.values.clear();
+        self.lanes.lane_stack.values.clear();
         // The frames now hold the guards the activations were counted against.
-        self.lane_stack.refresh_activation_limit();
+        self.lanes.lane_stack.refresh_activation_limit();
         self.enter_innermost_frame(cx, run.caller);
     }
 
     /// Makes the lane continue in frame `caller`, the innermost, whose register file the general path's
     /// register access names from now on (`enter_frame_in_lane`).
     fn enter_innermost_frame(&mut self, cx: *mut LaneContext, caller: usize) {
-        let registers = Registers(self.frames[caller].registers.as_mut_ptr());
-        self.active_registers = registers.0;
+        let registers = Registers(self.call_stack.frames[caller].registers.as_mut_ptr());
+        self.call_stack.active_registers = registers.0;
         unsafe {
             (*cx).root = LaneRoot::Frame(caller);
             (*cx).registers = registers;
@@ -211,7 +213,7 @@ impl Vm {
         if let Some(boundary) = run.boundary
             && depth == boundary.activation
         {
-            self.lane_stack.boundary_frames = Some(self.frames.len() - run.before);
+            self.lanes.lane_stack.boundary_frames = Some(self.call_stack.frames.len() - run.before);
         }
     }
 }

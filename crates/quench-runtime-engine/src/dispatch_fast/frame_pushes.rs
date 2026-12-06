@@ -9,7 +9,12 @@ impl Vm {
     fn activation_code<'a>(&mut self, program: ProgramId) -> &'a ResidualProgram {
         self.set_active_program(program);
         // SAFETY: the program store keeps the residual for the lane run.
-        let Some(code) = self.programs.residual(program).map(std::ptr::from_ref) else {
+        let Some(code) = self
+            .program_state
+            .programs
+            .residual(program)
+            .map(std::ptr::from_ref)
+        else {
             unreachable!("an activation runs a function of a program the store holds");
         };
         unsafe { &*code }
@@ -27,7 +32,7 @@ impl Vm {
             // SAFETY: the general loop's executing program outlives the lane run.
             let executing = unsafe { &mut *executing_program };
             debug_assert_eq!(executing.id, activation.caller_program());
-            let retained = self.programs.get(program);
+            let retained = self.program_state.programs.get(program);
             let saved = quench_runtime::vm::dispatch_frame::SavedProgram {
                 id: executing.id,
                 retained: std::mem::replace(&mut executing.retained, retained),
@@ -93,7 +98,7 @@ impl Vm {
             // The lane reserved this payload while it was frameless; its materialized
             // frame holds the same weighted guard until the call returns.
             ActivationKind::Wasm { .. } => {
-                let env = self.frames[run.caller].env;
+                let env = self.call_stack.frames[run.caller].env;
                 self.push_wasm_activation_frame(frame, env)
             }
             // The export's frame, as `lane_wasm_export_frame` pushes it when it cannot
@@ -218,7 +223,7 @@ impl Vm {
                 .filter(|(owner, _)| *owner == frame.depth)
                 .map(|(_, iterator)| *iterator),
         );
-        self.with_stack.extend(
+        self.call_stack.with_stack.extend(
             run.scopes
                 .iter()
                 .filter(|(owner, _)| *owner == frame.depth)

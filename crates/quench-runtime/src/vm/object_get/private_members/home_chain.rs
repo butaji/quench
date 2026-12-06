@@ -23,7 +23,7 @@ impl Vm {
             function,
             slots,
             scope,
-        }) = self.heap.environment(environment)
+        }) = self.core.heap.environment(environment)
         {
             if let Some(home) = self.dynamic_private_home(environment, private_home_binding)? {
                 return Some(home);
@@ -51,7 +51,7 @@ impl Vm {
         environment: Value,
         private_home_binding: Atom,
     ) -> Option<Option<Value>> {
-        let dynamic_bindings = self.heap.environment_bindings(environment)?;
+        let dynamic_bindings = self.core.heap.environment_bindings(environment)?;
         Some(
             dynamic_bindings
                 .iter()
@@ -79,7 +79,7 @@ impl Vm {
         })?;
         // Eval-introduced private bindings live only in environments made for that eval, so
         // a cached chain never gains a nearer one.
-        self.private_homes.insert(key, home);
+        self.object_tables.private_homes.insert(key, home);
         Some(home)
     }
 
@@ -114,7 +114,8 @@ impl Vm {
         homes: &mut Vec<(Atom, Value)>,
     ) -> Option<()> {
         let owner = program.and_then(|program| {
-            self.programs
+            self.program_state
+                .programs
                 .get(super::super::program_store::ProgramId::from_raw(program))
         });
         let owner = owner.as_deref().unwrap_or(p);
@@ -135,7 +136,7 @@ impl Vm {
                 .local_binding_slot(owner, function, *atom)
                 .filter(|slot| *slot < slot_count)
             {
-                homes.push((*atom, self.heap.environment_slot(environment, slot)?));
+                homes.push((*atom, self.core.heap.environment_slot(environment, slot)?));
             }
         }
         Some(())

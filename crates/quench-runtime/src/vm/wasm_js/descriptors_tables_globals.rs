@@ -10,7 +10,7 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let descriptor = self.object();
         for &(name, text) in fields {
-            let value = self.heap.alloc_string(JsString::from_str(text));
+            let value = self.core.heap.alloc_string(JsString::from_str(text));
             self.set_named(p, descriptor, name, value)?;
         }
         Ok(descriptor)
@@ -61,7 +61,7 @@ impl Vm {
         p: &ResidualProgram,
         this: Value,
     ) -> Result<(), JsError> {
-        match self.heap.get(this) {
+        match self.core.heap.get(this) {
             Some(Cell::WasmMemory { .. }) => Ok(()),
             _ => Err(self.type_error(p, "receiver is not a WebAssembly.Memory".into())),
         }
@@ -73,7 +73,7 @@ impl Vm {
         p: &ResidualProgram,
         this: Value,
     ) -> Result<usize, JsError> {
-        match self.heap.get(this) {
+        match self.core.heap.get(this) {
             Some(Cell::WasmTable { elements, .. }) => Ok(elements.len()),
             _ => Err(self.type_error(p, "receiver is not a WebAssembly.Table".into())),
         }
@@ -94,7 +94,7 @@ impl Vm {
 
     /// The declarations of the module that defined `table`'s element type.
     pub(super) fn wasm_table_declarations(&self, table: Value) -> Option<crate::WasmTypes> {
-        match self.heap.get(table) {
+        match self.core.heap.get(table) {
             Some(Cell::WasmTable { declarations, .. }) => Some(declarations.clone()),
             _ => None,
         }
@@ -102,14 +102,14 @@ impl Vm {
 
     /// The declarations of the module that defined `global`'s type.
     pub(super) fn wasm_global_declarations(&self, global: Value) -> Option<crate::WasmTypes> {
-        match self.heap.get(global) {
+        match self.core.heap.get(global) {
             Some(Cell::WasmGlobal { header, .. }) => Some(header.declarations.clone()),
             _ => None,
         }
     }
 
     pub(super) fn wasm_table_element_type(&self, table: Value) -> WasmType {
-        match self.heap.get(table) {
+        match self.core.heap.get(table) {
             Some(Cell::WasmTable {
                 element_type,
                 declarations,
@@ -167,7 +167,7 @@ impl Vm {
         p: &ResidualProgram,
         this: Value,
     ) -> Result<(WasmType, bool), JsError> {
-        match self.heap.get(this) {
+        match self.core.heap.get(this) {
             Some(Cell::WasmGlobal { ty, mutable, .. }) => Ok((*ty, *mutable)),
             _ => Err(self.type_error(p, "receiver is not a WebAssembly.Global".into())),
         }

@@ -15,7 +15,8 @@ fn reload_through_binary(program: &ResidualProgram, kind: &str) -> ResidualProgr
 
 /// The memory of `instance`: slot 0 of its environment.
 fn instance_memory(vm: &Vm, instance: &quench_runtime::WasmInstance) -> Value {
-    vm.heap
+    vm.core
+        .heap
         .environment_slot(instance_environment(vm, instance), 0)
         .unwrap()
 }
@@ -118,8 +119,8 @@ fn serialized_multi_result_bundles_trace_raw_scalars_and_guard_scalar_entry_effe
         vm.wasm_global(&instance, 0).unwrap(),
         quench_runtime::WasmValue::I32(1)
     );
-    assert!(vm.frames.is_empty());
-    assert_eq!(vm.programs.len(), 1);
+    assert!(vm.call_stack.frames.is_empty());
+    assert_eq!(vm.program_state.programs.len(), 1);
     assert!(vm.release_root(root));
 }
 
@@ -214,16 +215,18 @@ fn serialized_memory_bindings_trace_independent_instances_and_raw_bits() {
     let first_memory = instance_memory(&vm, &first);
     let second_memory = instance_memory(&vm, &second);
     assert_ne!(first_memory, second_memory);
-    while !vm.heap.should_collect() {
-        vm.heap.alloc(Cell::WasmBits64(TAG_COLLISION_TEST_BITS));
+    while !vm.core.heap.should_collect() {
+        vm.core
+            .heap
+            .alloc(Cell::WasmBits64(TAG_COLLISION_TEST_BITS));
     }
     let third = vm.instantiate_wasm_module(&module).unwrap();
     assert!(
-        !vm.heap.should_collect(),
+        !vm.core.heap.should_collect(),
         "instantiation is a collection boundary"
     );
-    assert!(vm.heap.is_live(first_memory));
-    assert!(vm.heap.is_live(second_memory));
+    assert!(vm.core.heap.is_live(first_memory));
+    assert!(vm.core.heap.is_live(second_memory));
     assert!(vm.release_root(third.environment));
     assert_first_instance_stores_to_its_own_memory(&mut vm, &module, &first, second_memory);
     assert_first_instance_grows_its_own_memory(
@@ -315,9 +318,9 @@ fn assert_released_first_instance_drops_its_memory(
             .is_err()
     );
     vm.collect_now(module.residual());
-    assert!(!vm.heap.is_live(first_memory));
-    assert!(vm.heap.is_live(second_memory));
-    assert!(vm.frames.is_empty());
+    assert!(!vm.core.heap.is_live(first_memory));
+    assert!(vm.core.heap.is_live(second_memory));
+    assert!(vm.call_stack.frames.is_empty());
 }
 
 /// Two bodies over one passive data segment: a `memory.init` of three arguments, and a
@@ -398,12 +401,13 @@ fn serialized_bulk_bindings_share_immutable_facts_and_drop_only_the_instance_own
     vm.collect_now(module.residual());
     assert_eq!(Rc::strong_count(&module.data[0].bytes), 2);
     assert_eq!(
-        vm.heap
+        vm.core
+            .heap
             .environment_slot(instance_environment(&vm, &first), 1),
         Some(Value::UNDEFINED)
     );
     vm.invoke_wasm(&second, 0, &segment_init_args()).unwrap();
-    assert!(vm.frames.is_empty());
+    assert!(vm.call_stack.frames.is_empty());
     assert!(vm.release_root(first.environment));
     assert!(vm.release_root(second.environment));
     vm.collect_now(module.residual());

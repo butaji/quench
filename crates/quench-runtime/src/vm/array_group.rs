@@ -8,10 +8,10 @@ impl Vm {
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        let Some(elements) = self.heap.array_elements(this) else {
+        let Some(elements) = self.core.heap.array_elements(this) else {
             return Err(JsError("array group receiver is not array".into()));
         };
-        let length = self.heap.sparse_length(this).unwrap_or(elements.len());
+        let length = self.core.heap.sparse_length(this).unwrap_or(elements.len());
         let callback = args.first().copied().unwrap_or(Value::UNDEFINED);
         if !self.is_function(callback) {
             return Err(JsError("array group callback is not callable".into()));
@@ -35,11 +35,14 @@ impl Vm {
     /// The collection `groupBy` fills: a Map for `groupToMap`, else a plain object.
     fn new_group_collection(&mut self, to_map: bool) -> Value {
         if to_map {
-            self.heap
-                .alloc_map(Self::empty_object(self.map_proto), Default::default())
+            self.core.heap.alloc_map(
+                Self::empty_object(self.prototypes.map_proto),
+                Default::default(),
+            )
         } else {
-            self.heap
-                .alloc_object(Self::empty_object(self.object_proto))
+            self.core
+                .heap
+                .alloc_object(Self::empty_object(self.prototypes.object_proto))
         }
     }
 
@@ -79,7 +82,8 @@ impl Vm {
             .and_then(|atom| self.own_property(grouped, atom))
             .or_else(|| {
                 self.map_entry_index(grouped, key).and_then(|index| {
-                    self.heap
+                    self.core
+                        .heap
                         .map_entries(grouped)
                         .map(|entries| entries.value_at(index))
                 })
@@ -95,15 +99,15 @@ impl Vm {
         key: Value,
         value: Value,
     ) -> Result<(), JsError> {
-        let bucket = self.heap.alloc_array(crate::heap::ArrayObject::new(
-            Self::empty_object(self.array_proto),
+        let bucket = self.core.heap.alloc_array(crate::heap::ArrayObject::new(
+            Self::empty_object(self.prototypes.array_proto),
             vec![value],
         ));
         if let Some(atom) = key_atom {
             self.set_property(grouped, atom, bucket)?;
         } else {
             let key_hash = self.same_value_zero_hash(key);
-            if let Some(entries) = self.heap.map_entries_mut(grouped) {
+            if let Some(entries) = self.core.heap.map_entries_mut(grouped) {
                 entries.push((key, bucket), key_hash);
             }
         }

@@ -76,7 +76,7 @@ impl LaneCall<'_> {
         let function_program = unsafe { (*self.cx).program };
         // SAFETY: capacity holds the activation; the window's start has not moved.
         unsafe {
-            let stack = &mut vm.lane_stack;
+            let stack = &mut vm.lanes.lane_stack;
             let at = stack.values.as_mut_ptr().wrapping_add(window);
             stack.push_activation(
                 Activation::of_parts(
@@ -132,7 +132,7 @@ impl WasmNativeEntry for LaneCall<'_> {
         let (vm, program) = (unsafe { vm(self.cx) }, unsafe { (*self.cx).program });
         offer_entry(
             &mut HandoffTiers {
-                store: &mut vm.programs,
+                store: &mut vm.program_state.programs,
                 program,
             },
             function,
@@ -255,13 +255,13 @@ impl WasmActivation for LaneCall<'_> {
     #[inline(always)]
     fn activation_room(&mut self) -> bool {
         let vm = unsafe { vm(self.cx) };
-        vm.lane_stack.activation_count() < vm.lane_stack.activation_limit.get()
+        vm.lanes.lane_stack.activation_count() < vm.lanes.lane_stack.activation_limit.get()
     }
 
     #[inline(always)]
     fn frame_room(&mut self) -> bool {
         let vm = unsafe { vm(self.cx) };
-        vm.frames.len() + vm.lane_stack.activation_count()
+        vm.call_stack.frames.len() + vm.lanes.lane_stack.activation_count()
             < super::dispatch_frame::WASM_ACTIVATION_LIMIT
     }
 
@@ -272,20 +272,20 @@ impl WasmActivation for LaneCall<'_> {
         let vm = unsafe { vm(self.cx) };
         registers.saturating_mul(std::mem::size_of::<Value>())
             <= quench_runtime::stack::GuestCallGuard::remaining_storage_bytes()
-                .saturating_sub(vm.lane_stack.wasm_storage_bytes)
+                .saturating_sub(vm.lanes.lane_stack.wasm_storage_bytes)
     }
 
     #[inline(always)]
     fn values_room(&mut self, registers: usize) -> bool {
         let vm = unsafe { vm(self.cx) };
-        vm.lane_stack.values.room() >= fill_room::<ACTIVATION_FILL_BLOCK>(registers)
+        vm.lanes.lane_stack.values.room() >= fill_room::<ACTIVATION_FILL_BLOCK>(registers)
     }
 
     #[inline(always)]
     fn push_activation(&mut self, function: u32, shape: Self::Shape) -> Resumed {
         let (shape, base) = shape;
         let vm = unsafe { vm(self.cx) };
-        let window = vm.lane_stack.values.len();
+        let window = vm.lanes.lane_stack.values.len();
         let callee = fill_callee_window(vm, self.r, self.i, shape);
         self.push_wasm_record(vm, function, shape, window);
         // A fresh activation's memory register holds no memory until the function's instance
@@ -314,7 +314,7 @@ impl WasmActivation for LaneCall<'_> {
     #[inline(always)]
     fn stack_full(&mut self, room: usize) -> LaneStackFull {
         let vm = unsafe { vm(self.cx) };
-        vm.lane_stack.full(room)
+        vm.lanes.lane_stack.full(room)
     }
 
     fn materialize_activations(&mut self) {
@@ -324,7 +324,7 @@ impl WasmActivation for LaneCall<'_> {
 
     fn grow_stack(&mut self, full: LaneStackFull, room: usize) {
         let vm = unsafe { vm(self.cx) };
-        vm.lane_stack.grow(full, room);
+        vm.lanes.lane_stack.grow(full, room);
     }
 
     #[inline(always)]
@@ -350,8 +350,8 @@ impl WasmActivation for LaneCall<'_> {
         // SAFETY: `ip` is a record of the active view.
         let call_pc = unsafe { record_pc(self.cx, self.ip) };
         let vm = unsafe { vm(self.cx) };
-        vm.frames[caller].pc = call_pc + 1;
-        vm.frames[caller].pc_is_resume = true;
+        vm.call_stack.frames[caller].pc = call_pc + 1;
+        vm.call_stack.frames[caller].pc_is_resume = true;
         unsafe { &mut *(*self.cx).pending }.push(PendingGeneralCall {
             caller,
             caller_cursor: None,
@@ -366,7 +366,7 @@ impl WasmActivation for LaneCall<'_> {
 
     fn refresh_activation_limit(&mut self) {
         let vm = unsafe { vm(self.cx) };
-        vm.lane_stack.refresh_activation_limit();
+        vm.lanes.lane_stack.refresh_activation_limit();
     }
 
     fn enter_frame(&mut self, frame: usize) -> Resumed {
@@ -394,7 +394,7 @@ impl WasmActivation for LaneCall<'_> {
             return None;
         }
         let plan = js_import_of(vm, r.get(i.b))?;
-        if plan.realm != vm.realm.globals {
+        if plan.realm != vm.core.realm.globals {
             return None;
         }
         // SAFETY: the window is the caller's registers.

@@ -88,11 +88,11 @@ fn run(source: &str, mode: quench_runtime::ExecutionMode, float: bool) -> String
     let execute = || {
         let mut vm = Vm::new(quench_runtime::test_host::TestHost::default());
         vm.set_execution_mode(mode);
-        vm.programs.enable_js_lane_methods();
+        vm.program_state.programs.enable_js_lane_methods();
         vm.execute(&program).unwrap();
         let answer = vm.intern_atom("answer");
-        let value = vm.own_property(vm.realm.globals, answer).unwrap();
-        vm.heap.string(value).unwrap().to_string()
+        let value = vm.own_property(vm.core.realm.globals, answer).unwrap();
+        vm.core.heap.string(value).unwrap().to_string()
     };
     if float {
         with_float_slots(execute)

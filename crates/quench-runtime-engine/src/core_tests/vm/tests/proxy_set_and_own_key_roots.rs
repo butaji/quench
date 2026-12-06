@@ -75,17 +75,17 @@ fn own_key_roots_source(phase: &str) -> String {
 fn check_own_key_roots(vm: &mut Vm, program: &ResidualProgram, phase: &str) {
     vm.execute(program).unwrap();
     let make = vm.intern_atom("makeProxy");
-    let make = vm.own_property(vm.realm.globals, make).unwrap();
+    let make = vm.own_property(vm.core.realm.globals, make).unwrap();
     let proxy = vm.call_value(program, make, Value::UNDEFINED, &[]).unwrap();
-    let weak = vm.heap.weak_handle(proxy).unwrap();
-    let roots = vm.heap.root_count_for_test();
-    let calls = vm.active_call_roots.len();
+    let weak = vm.core.heap.weak_handle(proxy).unwrap();
+    let roots = vm.core.heap.root_count_for_test();
+    let calls = vm.call_stack.active_call_roots.len();
     let result = vm.proxy_own_keys(program, proxy);
     assert_own_keys_outcome(vm, program, phase, result);
-    assert_eq!(vm.heap.root_count_for_test(), roots, "{phase}");
-    assert_eq!(vm.active_call_roots.len(), calls, "{phase}");
+    assert_eq!(vm.core.heap.root_count_for_test(), roots, "{phase}");
+    assert_eq!(vm.call_stack.active_call_roots.len(), calls, "{phase}");
     vm.collect_now(program);
-    assert!(vm.heap.weak_value(weak).is_none(), "{phase}");
+    assert!(vm.core.heap.weak_value(weak).is_none(), "{phase}");
 }
 
 fn assert_own_keys_outcome(
@@ -112,7 +112,7 @@ fn assert_own_keys_outcome(
             let marker = vm.intern_atom("marker");
             assert_eq!(
                 result.unwrap_err().thrown_value(),
-                vm.own_property(vm.realm.globals, marker)
+                vm.own_property(vm.core.realm.globals, marker)
             );
         }
     }
@@ -178,9 +178,9 @@ fn check_set_roots(vm: &mut Vm, program: &ResidualProgram, symbol: bool, phase: 
     use super::super::property_key::PropertyKey;
     vm.execute(program).unwrap();
     let [target, handler, receiver, key, value] = set_roots_operands(vm, program);
-    let weak = vm.heap.weak_handle(value).unwrap();
-    let roots = vm.heap.root_count_for_test();
-    let calls = vm.active_call_roots.len();
+    let weak = vm.core.heap.weak_handle(value).unwrap();
+    let roots = vm.core.heap.root_count_for_test();
+    let calls = vm.call_stack.active_call_roots.len();
     let property = if symbol {
         PropertyKey::symbol(key)
     } else {
@@ -189,12 +189,12 @@ fn check_set_roots(vm: &mut Vm, program: &ResidualProgram, symbol: bool, phase: 
     let result = vm.proxy_set(program, target, handler, receiver, property, value);
     assert_set_outcome(vm, program, phase, result);
     assert_eq!(
-        vm.heap.root_count_for_test(),
+        vm.core.heap.root_count_for_test(),
         roots,
         "{phase}, symbol={symbol}"
     );
     assert_eq!(
-        vm.active_call_roots.len(),
+        vm.call_stack.active_call_roots.len(),
         calls,
         "{phase}, symbol={symbol}"
     );
@@ -207,14 +207,14 @@ fn check_set_roots(vm: &mut Vm, program: &ResidualProgram, symbol: bool, phase: 
     assert_set_events(vm, program, phase, symbol);
     vm.collect_now(program);
     assert!(
-        vm.heap.weak_value(weak).is_none(),
+        vm.core.heap.weak_value(weak).is_none(),
         "{phase}, symbol={symbol}"
     );
 }
 
 fn set_roots_operands(vm: &mut Vm, program: &ResidualProgram) -> [Value; 5] {
     let make = vm.intern_atom("makeOperands");
-    let make = vm.own_property(vm.realm.globals, make).unwrap();
+    let make = vm.own_property(vm.core.realm.globals, make).unwrap();
     let operands = vm.call_value(program, make, Value::UNDEFINED, &[]).unwrap();
     vm.array_values(operands).unwrap().try_into().unwrap()
 }
@@ -236,7 +236,7 @@ fn assert_set_outcome(
             let marker = vm.intern_atom("marker");
             assert_eq!(
                 result.unwrap_err().thrown_value(),
-                vm.own_property(vm.realm.globals, marker)
+                vm.own_property(vm.core.realm.globals, marker)
             );
         }
     }
@@ -244,7 +244,7 @@ fn assert_set_outcome(
 
 fn assert_set_events(vm: &mut Vm, program: &ResidualProgram, phase: &str, symbol: bool) {
     let events = vm.intern_atom("events");
-    let events = vm.own_property(vm.realm.globals, events).unwrap();
+    let events = vm.own_property(vm.core.realm.globals, events).unwrap();
     let observed = vm
         .array_values(events)
         .unwrap()
@@ -299,7 +299,7 @@ fn own_keys_revocation_source(trapped: bool, phase: &str) -> String {
 }
 
 fn captured_target_and_handler(vm: &Vm, proxy: Value) -> (Value, Value) {
-    match vm.heap.get(proxy) {
+    match vm.core.heap.get(proxy) {
         Some(super::super::Cell::Proxy {
             target, handler, ..
         }) => (*target, *handler),
@@ -310,19 +310,19 @@ fn captured_target_and_handler(vm: &Vm, proxy: Value) -> (Value, Value) {
 fn check_own_keys_revocation(vm: &mut Vm, program: &ResidualProgram, trapped: bool, phase: &str) {
     vm.execute(program).unwrap();
     let atom = vm.intern_atom("operand");
-    let factory = vm.own_property(vm.realm.globals, atom).unwrap();
+    let factory = vm.own_property(vm.core.realm.globals, atom).unwrap();
     let proxy = vm
         .call_value(program, factory, Value::UNDEFINED, &[])
         .unwrap();
     let (target, handler) = captured_target_and_handler(vm, proxy);
-    let handles = [proxy, target, handler].map(|value| vm.heap.weak_handle(value).unwrap());
-    let roots = vm.heap.root_count_for_test();
-    let calls = vm.active_call_roots.len();
+    let handles = [proxy, target, handler].map(|value| vm.core.heap.weak_handle(value).unwrap());
+    let roots = vm.core.heap.root_count_for_test();
+    let calls = vm.call_stack.active_call_roots.len();
     let label = format!("trapped={trapped} {phase}");
     let result = vm.proxy_own_keys(program, proxy);
     assert_eq!(result.is_ok(), phase == "success", "{label}");
-    assert_eq!(vm.heap.root_count_for_test(), roots);
-    assert_eq!(vm.active_call_roots.len(), calls);
+    assert_eq!(vm.core.heap.root_count_for_test(), roots);
+    assert_eq!(vm.call_stack.active_call_roots.len(), calls);
     let keys = match result {
         Ok(keys) => assert_captured_keys(
             vm,
@@ -343,7 +343,7 @@ fn check_own_keys_revocation(vm: &mut Vm, program: &ResidualProgram, trapped: bo
     };
     vm.collect_now(program);
     for handle in handles.into_iter().chain(keys) {
-        assert!(vm.heap.weak_value(handle).is_none(), "{label}");
+        assert!(vm.core.heap.weak_value(handle).is_none(), "{label}");
     }
 }
 
@@ -360,17 +360,17 @@ fn assert_captured_keys(
     assert_eq!(keys.len(), 2);
     assert_eq!(vm.to_string(program, keys[0]).unwrap(), "first");
     assert!(
-        matches!(vm.heap.symbol_data(keys[1]),Some(quench_runtime::heap::SymbolData { description: Some(name), .. }) if name.as_ref()=="entry")
+        matches!(vm.core.heap.symbol_data(keys[1]),Some(quench_runtime::heap::SymbolData { description: Some(name), .. }) if name.as_ref()=="entry")
     );
     for (handle, value) in handles.iter().zip([proxy, target, handler]) {
-        assert_eq!(vm.heap.weak_value(*handle), Some(value), "{label}");
+        assert_eq!(vm.core.heap.weak_value(*handle), Some(value), "{label}");
     }
     assert!(
-        matches!(vm.heap.get(proxy),Some(super::super::Cell::Proxy {target,handler,..}) if target.is_null()&&handler.is_null())
+        matches!(vm.core.heap.get(proxy),Some(super::super::Cell::Proxy {target,handler,..}) if target.is_null()&&handler.is_null())
     );
     // A key a program spells is its shared atom string (`Vm::atom_string`),
     // kept with the program; the symbol key is the proxy target's own.
     let first = vm.intern_atom("first");
     assert_eq!(keys[0], vm.atom_string(first));
-    vec![vm.heap.weak_handle(keys[1]).unwrap()]
+    vec![vm.core.heap.weak_handle(keys[1]).unwrap()]
 }

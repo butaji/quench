@@ -13,7 +13,7 @@ impl Vm {
         let key = PropertyKey::string(atom);
         let mut holder = object;
         loop {
-            if matches!(self.heap.get(holder), Some(Cell::Proxy { .. })) {
+            if matches!(self.core.heap.get(holder), Some(Cell::Proxy { .. })) {
                 return None;
             }
             if let Some(attributes) = self.property_attributes(holder, key) {
@@ -32,7 +32,7 @@ impl Vm {
     /// Whether `value` is a Wasm GC object (a struct or array reference) in JavaScript: an
     /// exotic object with a null prototype and no properties, which every mutation refuses.
     pub fn is_wasm_gc_object(&self, value: Value) -> bool {
-        self.heap.wasm_gc(value).is_some()
+        self.core.heap.wasm_gc(value).is_some()
     }
 
     /// The TypeError of a mutation of a Wasm GC object (V8: "WebAssembly objects are opaque").
@@ -63,7 +63,7 @@ impl Vm {
     ) -> Result<Value, JsError> {
         Ok(match value {
             WasmValue::I32(value) => Value::number(f64::from(value)),
-            WasmValue::I64(value) => self.heap.alloc(Cell::bigint(value.into())),
+            WasmValue::I64(value) => self.core.heap.alloc(Cell::bigint(value.into())),
             WasmValue::F32(bits) => Value::number(f64::from(f32::from_bits(bits))),
             WasmValue::F64(bits) => Value::number(f64::from_bits(bits)),
             WasmValue::FuncRef(function) => self.wasm_js_function(function, None)?,

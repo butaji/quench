@@ -44,7 +44,7 @@ impl Vm {
         args: &[Value],
         callee: Value,
     ) -> Result<Value, JsError> {
-        let limit = self.lane_stack.native_stack;
+        let limit = self.lanes.lane_stack.native_stack;
         self.native_activation_within(native, callee, Some(limit), |vm| {
             vm.call_native(p, native, this, args)
         })
@@ -62,7 +62,7 @@ impl Vm {
         args: &[Value],
         callee: Value,
     ) -> Result<Value, JsError> {
-        let limit = self.lane_stack.native_stack;
+        let limit = self.lanes.lane_stack.native_stack;
         self.native_activation_within(native, callee, Some(limit), |vm| {
             vm.call_native_arguments_held(p, native, this, args)
         })
@@ -93,7 +93,12 @@ impl Vm {
         let realm = self.native_activation_realm(callee);
         let previous_global = self.switch_realm_global(realm);
         let boundary = self.native_call_boundary(native);
-        self.push_host_frame(callee, Value::UNDEFINED, self.frames.len(), boundary);
+        self.push_host_frame(
+            callee,
+            Value::UNDEFINED,
+            self.call_stack.frames.len(),
+            boundary,
+        );
         let result = (|| {
             // Within the lane's bounds the call needs no guard of its own; outside them (or
             // with no bounds read yet, `StackLimit::CLOSED`) the guard decides, raising its
@@ -114,14 +119,14 @@ impl Vm {
     /// builds.
     #[inline]
     fn native_activation_realm(&self, callee: Value) -> Value {
-        match self.heap.function(callee) {
+        match self.core.heap.function(callee) {
             Some(record)
-                if self.record_realm(record) == self.realm.globals
+                if self.record_realm(record) == self.core.realm.globals
                     || !self.is_shared_native(callee) =>
             {
                 self.record_realm(record)
             }
-            _ => self.realm.globals,
+            _ => self.core.realm.globals,
         }
     }
 
@@ -136,7 +141,9 @@ impl Vm {
             | Native::FunctionBoundCall
             | Native::ReflectApply
             | Native::ReflectConstruct => super::activation::NativeCallBoundary::Forward,
-            Native::Eval if self.direct_eval => super::activation::NativeCallBoundary::Forward,
+            Native::Eval if self.program_state.direct_eval => {
+                super::activation::NativeCallBoundary::Forward
+            }
             _ => super::activation::NativeCallBoundary::Opaque,
         }
     }
@@ -157,11 +164,11 @@ impl Vm {
         let Some(native) = self.regexp_protocol_native(method) else {
             return self.call_value(p, method, receiver, args);
         };
-        self.profile.call_target(0, args.len());
+        self.core.profile.call_target(0, args.len());
         self.push_host_frame(
             method,
             Value::UNDEFINED,
-            self.frames.len(),
+            self.call_stack.frames.len(),
             super::activation::NativeCallBoundary::Opaque,
         );
         let result = (|| {
@@ -173,19 +180,19 @@ impl Vm {
         })();
         self.pop_host_frame();
         // String natives make text on demand; charge it before the caller's next safepoint.
-        self.heap.charge_materialized_text();
+        self.core.heap.charge_materialized_text();
         result
     }
 
     /// The RegExp builtin of the running realm that a protocol method names, if it is one.
     fn regexp_protocol_native(&self, method: Value) -> Option<Native> {
-        match self.heap.function(method) {
+        match self.core.heap.function(method) {
             Some(
                 record @ FunctionRecord {
                     kind: FunctionKind::Native(native),
                     ..
                 },
-            ) if self.record_realm(record) == self.realm.globals
+            ) if self.record_realm(record) == self.core.realm.globals
                 && matches!(
                     native,
                     Native::RegExpSymbolMatch
@@ -217,7 +224,7 @@ impl Vm {
 
     #[quench_macros::test_visible]
     pub(in crate::vm) fn native_with_env(&mut self, kind: Native, env: Value) -> Value {
-        self.native_with_realm(kind, env, self.realm.globals)
+        self.native_with_realm(kind, env, self.core.realm.globals)
     }
 
     pub fn native_with_realm(&mut self, kind: Native, env: Value, realm: Value) -> Value {
@@ -229,7 +236,7 @@ impl Vm {
         let function_prototype = self.realm_function_prototype(realm);
         // Every promise makes two resolving functions, whose own `length` (1) and `name` ("")
         // reach the shape the first one's adds recorded: the next ones are made finished there.
-        if promise_resolver && let Some(shape) = self.resolver_function_shape {
+        if promise_resolver && let Some(shape) = self.shape_state.resolver_function_shape {
             return self.finished_resolver_function(kind, env, realm, function_prototype, shape);
         }
         let function = self.alloc_function_in(
@@ -242,7 +249,7 @@ impl Vm {
         );
         self.define_native_function_attributes(function, kind, env, promise_resolver);
         if promise_resolver {
-            self.resolver_function_shape = self
+            self.shape_state.resolver_function_shape = self
                 .object_data(function)
                 .map(crate::heap::Object::shape)
                 .filter(|&shape| !self.shape_is_dictionary(shape));
@@ -258,7 +265,7 @@ impl Vm {
         function_prototype: Value,
         shape: u32,
     ) -> Value {
-        let name = self.atom_string(self.runtime_atoms.empty);
+        let name = self.atom_string(self.atom_state.runtime_atoms.empty);
         let object = self.finished_closure_object(
             function_prototype,
             shape,
@@ -300,7 +307,7 @@ impl Vm {
 
     /// Defines `function`'s `length` as a native function's: read-only, not enumerable.
     pub(in crate::vm) fn define_native_length(&mut self, function: Value, length: f64) {
-        let atom = self.length_atom;
+        let atom = self.atom_state.length_atom;
         let _ = self.set_property_with_attributes(
             function,
             atom,
@@ -317,8 +324,8 @@ impl Vm {
     }
 
     fn define_native_empty_name(&mut self, function: Value) {
-        let atom = self.runtime_atoms.name;
-        let empty_name = self.atom_string(self.runtime_atoms.empty);
+        let atom = self.atom_state.runtime_atoms.name;
+        let empty_name = self.atom_string(self.atom_state.runtime_atoms.empty);
         let _ = self.set_property_with_attributes(
             function,
             atom,
@@ -336,7 +343,7 @@ impl Vm {
 
     pub(in crate::vm) fn active_native_env(&self) -> Option<Value> {
         let callee = self.active_native_callable()?;
-        match self.heap.function(callee) {
+        match self.core.heap.function(callee) {
             Some(FunctionRecord { env, .. }) if !env.is_null() => Some(*env),
             _ => None,
         }

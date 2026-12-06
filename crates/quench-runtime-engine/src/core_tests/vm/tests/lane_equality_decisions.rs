@@ -149,7 +149,7 @@ fn lane_loose_nullish_tests_follow_the_host_html_dda_capability() {
             quench_runtime::ExecutionMode::Compiled,
         ] {
             let mut vm = Vm::new(host.clone());
-            vm.programs.enable_js_lane_methods();
+            vm.program_state.programs.enable_js_lane_methods();
             vm.set_execution_mode(mode);
             vm.execute(&program).unwrap();
         }

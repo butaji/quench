@@ -103,8 +103,8 @@ impl Vm {
     /// agents are started it also serves every access: they make progress only when an access
     /// yields to them.
     fn test262_agent_owns_atomic(&self, native: Native) -> bool {
-        self.test262_agent.installed
-            && (self.test262_agent.emulates_agents() || waits_or_notifies(native))
+        self.core.test262_agent.installed
+            && (self.core.test262_agent.emulates_agents() || waits_or_notifies(native))
     }
 
     fn atomic_shared_backing(
@@ -115,14 +115,14 @@ impl Vm {
         usize,
         TypedArrayKind,
     )> {
-        let Some(Cell::TypedArray { buffer, object, .. }) = self.heap.get(view) else {
+        let Some(Cell::TypedArray { buffer, object, .. }) = self.core.heap.get(view) else {
             return None;
         };
         let Some(Cell::ArrayBuffer {
             bytes,
             shared: true,
             ..
-        }) = self.heap.get(*buffer)
+        }) = self.core.heap.get(*buffer)
         else {
             return None;
         };
@@ -163,8 +163,8 @@ impl Vm {
             return Ok(operands.stored.unwrap());
         }
         Ok(match kind {
-            TypedArrayKind::BigInt64 => self.heap.alloc(Cell::bigint((old as i64).into())),
-            TypedArrayKind::BigUint64 => self.heap.alloc(Cell::bigint(old.into())),
+            TypedArrayKind::BigInt64 => self.core.heap.alloc(Cell::bigint((old as i64).into())),
+            TypedArrayKind::BigUint64 => self.core.heap.alloc(Cell::bigint(old.into())),
             _ => Value::number(element_bits_number(kind, old)),
         })
     }
@@ -240,7 +240,7 @@ impl Vm {
         operands: &AtomicOperands,
     ) -> Result<Value, JsError> {
         use crate::shared_backing::WaitResult;
-        if !self.host.can_block() {
+        if !self.core.host.can_block() {
             return Err(self.type_error(p, "Atomics.wait cannot block in this agent".into()));
         }
         let result = backing
@@ -258,7 +258,7 @@ impl Vm {
                 "Cancelled wait without interrupt".into(),
             ));
         }
-        Ok(self.heap.alloc_string(wait_result_name(result).into()))
+        Ok(self.core.heap.alloc_string(wait_result_name(result).into()))
     }
 
     /// `Atomics.notify` on the element at `offset`: the number of waiters it woke.
@@ -357,7 +357,7 @@ impl Vm {
         let (is_async, value) = match start {
             AsyncStart::Ready(result) => (
                 false,
-                self.heap.alloc_string(
+                self.core.heap.alloc_string(
                     match result {
                         WaitResult::NotEqual => "not-equal",
                         _ => "timed-out",
@@ -367,7 +367,8 @@ impl Vm {
             ),
             AsyncStart::Pending(token) => {
                 let promise = self.promise_object()?;
-                self.shared_async_waiters
+                self.job_queue
+                    .shared_async_waiters
                     .push(SharedAsyncWaiter { promise, token });
                 (true, promise)
             }
@@ -382,16 +383,16 @@ impl Vm {
         is_async: bool,
         value: Value,
     ) -> Result<Value, JsError> {
-        let value_root = self.heap.root(value);
+        let value_root = self.core.heap.root(value);
         let result = self.object();
-        let result_root = self.heap.root(result);
+        let result_root = self.core.heap.root(result);
         let outcome = (|| {
             for (name, value) in [
                 ("async", if is_async { Value::TRUE } else { Value::FALSE }),
-                ("value", self.heap.root_value(value_root).unwrap()),
+                ("value", self.core.heap.root_value(value_root).unwrap()),
             ] {
-                let key = self.heap.alloc_string(name.into());
-                let target = self.heap.root_value(result_root).unwrap();
+                let key = self.core.heap.alloc_string(name.into());
+                let target = self.core.heap.root_value(result_root).unwrap();
                 if !self.define_own_property_record(
                     p,
                     target,
@@ -401,22 +402,22 @@ impl Vm {
                     return Err(self.type_error(p, "Cannot create async wait result".into()));
                 }
             }
-            Ok(self.heap.root_value(result_root).unwrap())
+            Ok(self.core.heap.root_value(result_root).unwrap())
         })();
-        self.heap.release_root(result_root);
-        self.heap.release_root(value_root);
+        self.core.heap.release_root(result_root);
+        self.core.heap.release_root(value_root);
         outcome
     }
     pub(super) fn poll_shared_async_waiters(&mut self, p: &ResidualProgram) -> Result<(), JsError> {
         use crate::shared_backing::WaitResult;
-        let waits = std::mem::take(&mut self.shared_async_waiters);
+        let waits = std::mem::take(&mut self.job_queue.shared_async_waiters);
         let mut ready = Vec::new();
         for waiter in waits {
             if let Some(result) = waiter.token.poll() {
-                let promise = self.heap.root(waiter.promise);
+                let promise = self.core.heap.root(waiter.promise);
                 ready.push((promise, result))
             } else {
-                self.shared_async_waiters.push(waiter)
+                self.job_queue.shared_async_waiters.push(waiter)
             }
         }
         let result = (|| {
@@ -430,14 +431,14 @@ impl Vm {
                         return Err(JsError::validation("Unexpected async cancellation".into()));
                     }
                 };
-                let value = self.heap.alloc_string(text.into());
-                let promise = self.heap.root_value(*promise).unwrap();
+                let value = self.core.heap.alloc_string(text.into());
+                let promise = self.core.heap.root_value(*promise).unwrap();
                 self.promise_settle(p, promise, PromiseState::Fulfilled, value)?
             }
             Ok(())
         })();
         for (promise, _) in ready {
-            self.heap.release_root(promise);
+            self.core.heap.release_root(promise);
         }
         result
     }

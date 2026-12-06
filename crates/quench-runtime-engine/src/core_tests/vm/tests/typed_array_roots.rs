@@ -87,21 +87,21 @@ fn initialization_case(
     .unwrap();
     vm.execute(&program).unwrap();
     let atom = vm.intern_atom("source");
-    let source = vm.own_property(vm.realm.globals, atom).unwrap();
+    let source = vm.own_property(vm.core.realm.globals, atom).unwrap();
     let atom = vm.intern_atom(name);
-    let constructor = vm.own_property(vm.realm.globals, atom).unwrap();
-    let roots = vm.heap.root_count_for_test();
+    let constructor = vm.own_property(vm.core.realm.globals, atom).unwrap();
+    let roots = vm.core.heap.root_count_for_test();
     let outcome = if from {
         vm.array_modern_native(&program, Native::TypedArrayFrom, constructor, &[source])
     } else {
         vm.construct_typed_array_native(&program, &[source], kind, name)
     };
     assert_eq!(outcome.is_err(), fails, "{name}, from={from}, {source:?}");
-    assert_eq!(vm.heap.root_count_for_test(), roots);
+    assert_eq!(vm.core.heap.root_count_for_test(), roots);
     if let Ok(result) = outcome {
-        let handle = vm.heap.weak_handle(result).unwrap();
+        let handle = vm.core.heap.weak_handle(result).unwrap();
         vm.collect_now(&program);
-        assert!(vm.heap.weak_value(handle).is_none());
+        assert!(vm.core.heap.weak_value(handle).is_none());
     }
 }
 
@@ -150,12 +150,12 @@ fn fill_case(compile: Compile, constructor: &str, setup: &str, fails: bool) {
     let mut values = Vec::new();
     for name in ["source", "value", "start", "end"] {
         let atom = vm.intern_atom(name);
-        values.push(vm.own_property(vm.realm.globals, atom).unwrap());
+        values.push(vm.own_property(vm.core.realm.globals, atom).unwrap());
     }
-    let roots = vm.heap.root_count_for_test();
+    let roots = vm.core.heap.root_count_for_test();
     let result = vm.typed_array_native(&program, Native::Uint8ArrayFill, values[0], &values[1..]);
     assert_eq!(result.is_err(), fails, "{constructor}: {setup}");
-    assert_eq!(vm.heap.root_count_for_test(), roots);
+    assert_eq!(vm.core.heap.root_count_for_test(), roots);
 }
 
 fn set_case(compile: Compile, constructor: &str, element: &str, fails: bool) {
@@ -172,13 +172,13 @@ fn set_case(compile: Compile, constructor: &str, element: &str, fails: bool) {
     .unwrap();
     vm.execute(&program).unwrap();
     let source_atom = vm.intern_atom("source");
-    let source = vm.own_property(vm.realm.globals, source_atom).unwrap();
+    let source = vm.own_property(vm.core.realm.globals, source_atom).unwrap();
     let value_atom = vm.intern_atom("value");
-    let value = vm.own_property(vm.realm.globals, value_atom).unwrap();
-    let roots = vm.heap.root_count_for_test();
+    let value = vm.own_property(vm.core.realm.globals, value_atom).unwrap();
+    let roots = vm.core.heap.root_count_for_test();
     let result = vm.typed_array_set(&program, source, 0, value);
     assert_eq!(result.is_err(), fails);
-    assert_eq!(vm.heap.root_count_for_test(), roots);
+    assert_eq!(vm.core.heap.root_count_for_test(), roots);
 }
 
 #[test]
@@ -227,22 +227,24 @@ fn sort_snapshot_case(
     let program = compile(&source, "typed-sort-roots.js").unwrap();
     vm.execute(&program).unwrap();
     let source_atom = vm.intern_atom("source");
-    let source = vm.own_property(vm.realm.globals, source_atom).unwrap();
+    let source = vm.own_property(vm.core.realm.globals, source_atom).unwrap();
     let comparator_atom = vm.intern_atom("comparator");
-    let comparator = vm.own_property(vm.realm.globals, comparator_atom).unwrap();
-    let roots_before = vm.heap.root_count_for_test();
+    let comparator = vm
+        .own_property(vm.core.realm.globals, comparator_atom)
+        .unwrap();
+    let roots_before = vm.core.heap.root_count_for_test();
     let outcome = vm.typed_array_native(&program, native, source, &[comparator]);
     assert_eq!(
         outcome.is_err(),
         fails && native != Native::TypedArrayToReversed
     );
-    assert_eq!(vm.heap.root_count_for_test(), roots_before);
+    assert_eq!(vm.core.heap.root_count_for_test(), roots_before);
     if native != Native::TypedArraySort
         && let Ok(result) = outcome
     {
-        let handle = vm.heap.weak_handle(result).unwrap();
+        let handle = vm.core.heap.weak_handle(result).unwrap();
         vm.collect_now(&program);
-        assert!(vm.heap.weak_value(handle).is_none());
+        assert!(vm.core.heap.weak_value(handle).is_none());
     }
 }
 
@@ -271,33 +273,33 @@ fn completed_iterator_case(compile: Compile, native: Native) {
     .unwrap();
     vm.execute(&program).unwrap();
     let atom = vm.intern_atom("source");
-    let factory = vm.own_property(vm.realm.globals, atom).unwrap();
+    let factory = vm.own_property(vm.core.realm.globals, atom).unwrap();
     let source = vm
         .call_value(&program, factory, Value::UNDEFINED, &[])
         .unwrap();
     let buffer = typed_array_backing(&vm, source);
     let iterator = vm.array_iterator_native(&program, native, source).unwrap();
-    let handles = [iterator, source, buffer].map(|v| vm.heap.weak_handle(v).unwrap());
-    let owner = vm.heap.root(iterator);
+    let handles = [iterator, source, buffer].map(|v| vm.core.heap.weak_handle(v).unwrap());
+    let owner = vm.core.heap.root(iterator);
     vm.collect_now(&program);
     for (handle, value) in handles.iter().zip([iterator, source, buffer]) {
-        assert_eq!(vm.heap.weak_value(*handle), Some(value));
+        assert_eq!(vm.core.heap.weak_value(*handle), Some(value));
     }
     vm.iterator_next(&program, iterator).unwrap();
     assert_step_done(&mut vm, &program, iterator);
     vm.collect_now(&program);
-    assert_eq!(vm.heap.weak_value(handles[0]), Some(iterator));
-    assert!(vm.heap.weak_value(handles[1]).is_none());
-    assert!(vm.heap.weak_value(handles[2]).is_none());
+    assert_eq!(vm.core.heap.weak_value(handles[0]), Some(iterator));
+    assert!(vm.core.heap.weak_value(handles[1]).is_none());
+    assert!(vm.core.heap.weak_value(handles[2]).is_none());
     assert_step_done(&mut vm, &program, iterator);
-    vm.heap.release_root(owner);
+    vm.core.heap.release_root(owner);
     vm.collect_now(&program);
-    assert!(vm.heap.weak_value(handles[0]).is_none());
+    assert!(vm.core.heap.weak_value(handles[0]).is_none());
 }
 
 /// The backing buffer of the typed array `source`.
 fn typed_array_backing(vm: &Vm, source: Value) -> Value {
-    match vm.heap.get(source) {
+    match vm.core.heap.get(source) {
         Some(super::super::Cell::TypedArray { buffer, .. }) => *buffer,
         _ => panic!("typed source"),
     }
@@ -321,12 +323,12 @@ fn host_byte_views_preserve_intrinsics_backing_and_gc_edges() {
         vm.execute(&program).unwrap();
         for bytes in [vec![], vec![0, 127, 128, 255]] {
             let view = vm.embedding_uint8_array(&bytes).unwrap();
-            let root = vm.heap.root(view);
-            let prototype = match vm.heap.get(view) {
+            let root = vm.core.heap.root(view);
+            let prototype = match vm.core.heap.get(view) {
                 Some(super::super::Cell::TypedArray { object, buffer, .. }) => {
                     assert_eq!(object.native.kind(), TypedArrayKind::Uint8);
                     assert!(matches!(
-                        vm.heap.get(*buffer),
+                        vm.core.heap.get(*buffer),
                         Some(super::super::Cell::ArrayBuffer {
                             shared: false,
                             detached: false,
@@ -341,9 +343,9 @@ fn host_byte_views_preserve_intrinsics_backing_and_gc_edges() {
             };
             assert_eq!(prototype, vm.typed_array_proto(TypedArrayKind::Uint8));
             vm.collect_now(&program);
-            let view = vm.heap.root_value(root).unwrap();
+            let view = vm.core.heap.root_value(root).unwrap();
             assert_eq!(vm.embedding_view_bytes(view).unwrap(), bytes);
-            vm.heap.release_root(root);
+            vm.core.heap.release_root(root);
         }
     }
 }

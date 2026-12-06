@@ -341,7 +341,7 @@ impl Compiler<'_> {
             && self.replays.replay_target.is_none()
             && !function.r#async
             && !function.generator
-            && !self.name_scopes.invoked_functions.contains(&function.span.start)
+            && !self.names.invoked_functions.contains(&function.span.start)
     }
 
     /// `function` compiled as its first-call stub: a function of its name, length,

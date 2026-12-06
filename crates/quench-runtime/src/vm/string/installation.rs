@@ -8,11 +8,11 @@ impl Vm {
         program: &ResidualProgram,
         constructor: Value,
     ) -> Result<(), JsError> {
-        self.string_proto = self.install_string_prototype(
+        self.prototypes.string_proto = self.install_string_prototype(
             program,
             constructor,
-            self.object_proto,
-            self.realm.globals,
+            self.prototypes.object_proto,
+            self.core.realm.globals,
         )?;
         let iterator = self.native_value(Native::StringValues);
         self.set_builtin_function_name(iterator, "[Symbol.iterator]")?;
@@ -53,15 +53,19 @@ impl Vm {
         realm: Value,
     ) -> Result<Value, JsError> {
         self.set_builtin_function_name(constructor, "String")?;
-        let empty = self.heap.alloc_string(JsString::from_str(""));
-        let prototype = self.heap.alloc_object(Self::empty_object(object_proto));
+        let empty = self.core.heap.alloc_string(JsString::from_str(""));
+        let prototype = self
+            .core
+            .heap
+            .alloc_object(Self::empty_object(object_proto));
         self.object_data_mut(prototype)
             .expect("primitive prototype")
             .set_boxed_primitive(empty);
         self.set_named_constant(program, prototype, "length", Value::number(0.0))?;
         self.set_builtin_value_named(prototype, "constructor", constructor)?;
         self.set_builtin_value_named(constructor, "prototype", prototype)?;
-        self.realm
+        self.core
+            .realm
             .intrinsics
             .builtin_prototypes
             .insert((realm, Native::String), prototype);
@@ -117,7 +121,7 @@ impl Vm {
     fn install_string_iterator(&mut self, prototype: Value, realm: Value) -> Result<(), JsError> {
         let iterator = self.native_with_realm(Native::StringValues, realm, realm);
         self.set_builtin_function_name(iterator, "[Symbol.iterator]")?;
-        let symbol = self.well_known_symbols[WellKnownSymbol::Iterator];
+        let symbol = self.atom_state.well_known_symbols[WellKnownSymbol::Iterator];
         self.set_symbol_property(prototype, symbol, iterator)?;
         self.set_property_attributes(
             prototype,

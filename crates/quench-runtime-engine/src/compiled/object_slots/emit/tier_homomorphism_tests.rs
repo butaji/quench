@@ -110,6 +110,8 @@ impl staged::Frame<Emit<'_, '_>> for EmitNumberFrame {
 }
 
 impl staged::GlobalFrame<Emit<'_, '_>> for EmitNumberFrame {}
+
+impl staged::EnvironmentFrame<Emit<'_, '_>> for EmitNumberFrame {}
 impl staged::CallFrame<Emit<'_, '_>> for EmitNumberFrame {}
 impl staged::PropertyFrame<Emit<'_, '_>> for EmitNumberFrame {
     type Plans = staged::NoPlans;

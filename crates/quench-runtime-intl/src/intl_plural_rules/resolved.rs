@@ -18,7 +18,7 @@ impl Vm {
             PLURAL_RULES_MAX_FRACTION_SLOT,
             DEFAULT_MAXIMUM_FRACTION_DIGITS,
         );
-        let result = self.allocate_object(Self::empty_object(self.object_proto));
+        let result = self.allocate_object(Self::empty_object(self.prototypes.object_proto));
         self.store_resolved_identity(result, &locale, &rule_type, &notation)?;
         self.store_resolved_digits(result, this, minimum_fraction, maximum_fraction)?;
         self.store_resolved_categories(result, &locale, &rule_type)?;
@@ -91,7 +91,7 @@ impl Vm {
             .map(|category| self.allocate_string(category.into()))
             .collect::<Vec<_>>();
         let categories = self.allocate_array(quench_runtime::library_surface::ArrayObject::new(
-            Self::empty_object(self.array_proto),
+            Self::empty_object(self.prototypes.array_proto),
             categories,
         ));
         self.set_plural_result_property(result, "pluralCategories", categories)

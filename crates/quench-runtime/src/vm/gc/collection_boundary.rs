@@ -12,6 +12,6 @@ impl Vm {
         } else if full {
             crate::compile::expire_warm_arena();
         }
-        self.host.at_collection_boundary(policy);
+        self.core.host.at_collection_boundary(policy);
     }
 }

@@ -13,7 +13,11 @@ impl Vm {
         if !self.has_property(p, object, key)? {
             return Ok(false);
         }
-        let Some(unscopables) = self.well_known_symbols.get(WellKnownSymbol::Unscopables) else {
+        let Some(unscopables) = self
+            .atom_state
+            .well_known_symbols
+            .get(WellKnownSymbol::Unscopables)
+        else {
             return Ok(true);
         };
         let exclusions = self.get_index(p, object, unscopables)?;
@@ -54,7 +58,7 @@ impl Vm {
             });
         let (mut objects, inherited_count) =
             self.with_objects_before_boundary(parent, boundary, local);
-        let chain = caller.scope_chain(&self.with_stack);
+        let chain = caller.scope_chain(&self.call_stack.with_stack);
         objects.extend_from_slice(&chain[inherited_count.min(chain.len())..]);
         // A lexical declaration inside an active with scope precedes that
         // object environment. Later entered with scopes still precede it.
@@ -88,7 +92,7 @@ impl Vm {
         let mut before_binding = !local;
         let mut environment = parent;
         while let Some(crate::heap::EnvironmentRecord { parent, scope, .. }) =
-            self.heap.environment(environment)
+            self.core.heap.environment(environment)
         {
             let with_objects = scope.with_objects();
             inherited_count += with_objects.len();
@@ -115,9 +119,9 @@ impl Vm {
         named_owner: Option<Value>,
     ) -> usize {
         let owner_depth = named_owner.and_then(|owner| {
-            let crate::heap::EnvironmentRecord { function, scope, .. } = self.heap.environment(owner)?;
+            let crate::heap::EnvironmentRecord { function, scope, .. } = self.core.heap.environment(owner)?;
             let pc = &scope.binding_site_pc()?;
-            let program = self.programs.get(super::super::ProgramId::from_raw(scope.program()?))?;
+            let program = self.program_state.programs.get(super::super::ProgramId::from_raw(scope.program()?))?;
             let metadata = program.function_get(*function as usize)?;
             let site = &metadata.binding_sites[metadata.binding_sites.binary_search_by_key(pc, |site| site.resume_pc).ok()?];
             let crate::bytecode::EvalBindingLocation::Capture { slot, .. } = binding.location else { return None; };
@@ -135,7 +139,9 @@ impl Vm {
         atom: Atom,
     ) -> Result<Option<(Value, Value)>, JsError> {
         // Object environments exist only after some `with` statement was entered.
-        if !self.with_scope_entered || self.atom_class(atom).contains(AtomClass::INTERNAL) {
+        if !self.call_stack.with_scope_entered
+            || self.atom_class(atom).contains(AtomClass::INTERNAL)
+        {
             return Ok(None);
         }
         let objects = self.with_objects_before_binding(self.owner_view(owner), atom);
@@ -154,7 +160,7 @@ impl Vm {
         if objects.is_empty() {
             return Ok(None);
         }
-        let key = self.heap.alloc_string(self.atom_name(atom).into());
+        let key = self.core.heap.alloc_string(self.atom_name(atom).into());
         self.with_call_roots(std::iter::once(key).chain(objects.iter().copied()), |vm| {
             for object in objects.iter().rev().copied() {
                 if vm.with_binding(p, object, key, atom)? {
@@ -191,7 +197,11 @@ impl Vm {
         let Some(value) = self.plain_property_lookup(object, key)? else {
             return Some(None);
         };
-        let Some(unscopables) = self.well_known_symbols.get(WellKnownSymbol::Unscopables) else {
+        let Some(unscopables) = self
+            .atom_state
+            .well_known_symbols
+            .get(WellKnownSymbol::Unscopables)
+        else {
             return Some(Some(value));
         };
         let Some(exclusions) =
@@ -250,7 +260,7 @@ impl Vm {
         // With-object and lexical-this wrappers are allocated function-less, and environment
         // clones keep their source's function, so a function's own layer ends the walk before
         // its boxed scope is read.
-        match self.heap.reachable_environment(env) {
+        match self.core.heap.reachable_environment(env) {
             Some(crate::heap::EnvironmentRecord { function, .. }) if *function == u32::MAX => {
                 self.skip_function_less_layers(env)
             }

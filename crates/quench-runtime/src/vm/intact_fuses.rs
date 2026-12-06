@@ -20,7 +20,7 @@ impl Vm {
     /// prototypes the VM's fields do not follow (`REALM_FOLLOWING_PROTOTYPES`). It holds only
     /// while `holder` keeps the intrinsic as an own data property (`fuse_slot`).
     pub(super) fn fuse_intact_at(&mut self, fuse: IntactFuse, holder: Value) -> bool {
-        match self.heap.dependencies().fuses().intact(fuse, holder) {
+        match self.core.heap.dependencies().fuses().intact(fuse, holder) {
             Some(intact) => intact,
             None => self.prove_fuse(fuse, holder),
         }
@@ -34,26 +34,27 @@ impl Vm {
             // (`Vm::array_species_is_array_create`, through `fuse_intact_at`); proved for the
             // prototype, which keeps no `@@species`, it only ever answers `false`.
             IntactFuse::ArrayIterator | IntactFuse::ArrayConstructor | IntactFuse::ArraySpecies => {
-                self.array_proto
+                self.prototypes.array_proto
             }
-            IntactFuse::ArrayIteratorNext => self.array_iterator_proto,
-            IntactFuse::SetIterator => self.set_proto,
-            IntactFuse::SetIteratorNext => self.set_iterator_proto,
-            IntactFuse::MapIterator => self.map_proto,
-            IntactFuse::MapIteratorNext => self.map_iterator_proto,
+            IntactFuse::ArrayIteratorNext => self.iteration_prototypes.array_iterator_proto,
+            IntactFuse::SetIterator => self.prototypes.set_proto,
+            IntactFuse::SetIteratorNext => self.iteration_prototypes.set_iterator_proto,
+            IntactFuse::MapIterator => self.prototypes.map_proto,
+            IntactFuse::MapIteratorNext => self.iteration_prototypes.map_iterator_proto,
             IntactFuse::StringIterator
             | IntactFuse::StringCharCodeAt
-            | IntactFuse::StringIncludes => self.string_proto,
-            IntactFuse::StringIteratorNext => self.string_iterator_proto,
-            IntactFuse::RegExpTest | IntactFuse::RegExpExec => self.regexp_proto,
+            | IntactFuse::StringIncludes => self.prototypes.string_proto,
+            IntactFuse::StringIteratorNext => self.iteration_prototypes.string_iterator_proto,
+            IntactFuse::RegExpTest | IntactFuse::RegExpExec => self.prototypes.regexp_proto,
             // Proved for the realm's RegExp constructor (`Vm::regexp_literal_argument_of`,
             // through `fuse_intact_at`); proved for the prototype it only answers `false`.
-            IntactFuse::RegExpSpecies => self.regexp_proto,
+            IntactFuse::RegExpSpecies => self.prototypes.regexp_proto,
         }
     }
 
     pub(super) fn iterator_symbol_key(&self) -> Option<PropertyKey> {
-        self.well_known_symbols
+        self.atom_state
+            .well_known_symbols
             .get(WellKnownSymbol::Iterator)
             .map(PropertyKey::symbol)
     }
@@ -63,14 +64,16 @@ impl Vm {
         let (key, native) = IntactFuse::SPEC[fuse as usize];
         let key = match key {
             FuseKey::IteratorSymbol => self.iterator_symbol_key()?,
-            FuseKey::Next => PropertyKey::string(self.runtime_atoms.next),
+            FuseKey::Next => PropertyKey::string(self.atom_state.runtime_atoms.next),
             FuseKey::Named(name) => PropertyKey::string(self.lookup_atom(name)?),
             FuseKey::Method => {
                 PropertyKey::string(self.lookup_atom(super::native_rows::row_name(native)?)?)
             }
-            FuseKey::SpeciesSymbol => {
-                PropertyKey::symbol(self.well_known_symbols.get(WellKnownSymbol::Species)?)
-            }
+            FuseKey::SpeciesSymbol => PropertyKey::symbol(
+                self.atom_state
+                    .well_known_symbols
+                    .get(WellKnownSymbol::Species)?,
+            ),
         };
         Some((key, native))
     }
@@ -81,7 +84,7 @@ impl Vm {
     #[cold]
     #[inline(never)]
     fn prove_fuse(&mut self, fuse: IntactFuse, holder: Value) -> bool {
-        self.heap.mark_prototype(holder);
+        self.core.heap.mark_prototype(holder);
         let slot = self.fuse_slot(fuse, holder);
         if let Some(subject) = self
             .heap
@@ -89,7 +92,8 @@ impl Vm {
             .and_then(|data| data.watched_subject())
         {
             let slot = slot.and_then(|slot| u32::try_from(slot).ok());
-            self.heap
+            self.core
+                .heap
                 .dependencies_mut()
                 .fuses_mut()
                 .prove(fuse, holder, subject, slot);
@@ -116,7 +120,7 @@ impl Vm {
         if !holds {
             return None;
         }
-        let value = self.heap.property_get(data, slot)?;
+        let value = self.core.heap.property_get(data, slot)?;
         self.is_current_realm_native(value, native).then_some(slot)
     }
 
@@ -126,12 +130,12 @@ impl Vm {
     /// ordinary Array with no own `@@iterator` whose prototype is `Array.prototype`, while
     /// both fuses hold (`IntactFuse::ArrayIterator`, `IntactFuse::ArrayIteratorNext`).
     pub fn array_iteration_intact(&mut self, source: Value) -> bool {
-        let Some(array) = self.heap.array(source) else {
+        let Some(array) = self.core.heap.array(source) else {
             return false;
         };
         if array.is_arguments_object()
             || array.has_side_descriptors()
-            || array.proto() != self.array_proto
+            || array.proto() != self.prototypes.array_proto
         {
             return false;
         }
@@ -143,7 +147,8 @@ impl Vm {
     /// realm's array iterator was proved for, or lacks an own `@@iterator`, and both the array
     /// iterator and its `next` are intact.
     fn shape_iteration_intact(&mut self, shape: u32) -> bool {
-        (self.array_iteration_shape == Some(shape) || self.array_shape_lacks_iterator(shape))
+        (self.shape_proofs.array_iteration_shape == Some(shape)
+            || self.array_shape_lacks_iterator(shape))
             && self.fuse_intact(IntactFuse::ArrayIterator)
             && self.fuse_intact(IntactFuse::ArrayIteratorNext)
     }
@@ -162,11 +167,11 @@ impl Vm {
     /// present own data elements, no indexed descriptor, sparse storage or hole. One array
     /// read answers what `array_iteration_intact` and `present_dense_elements` answer apart.
     pub fn intact_spread_length(&mut self, list: Value) -> Option<usize> {
-        let array = self.heap.array(list)?;
+        let array = self.core.heap.array(list)?;
         if array.is_arguments_object()
             || array.has_side_descriptors()
             || array.has_indexed_descriptors()
-            || array.proto() != self.array_proto
+            || array.proto() != self.prototypes.array_proto
         {
             return None;
         }
@@ -181,7 +186,7 @@ impl Vm {
         if elements
             .wide_values()
             .is_some_and(|values| values.iter().any(|value| value.is_deleted()))
-            || (ever_sparse && self.heap.sparse_length(list).is_some())
+            || (ever_sparse && self.core.heap.sparse_length(list).is_some())
         {
             return None;
         }
@@ -193,14 +198,18 @@ impl Vm {
     #[cold]
     #[inline(never)]
     fn array_shape_lacks_iterator(&mut self, shape: u32) -> bool {
-        let Some(symbol) = self.well_known_symbols.get(WellKnownSymbol::Iterator) else {
+        let Some(symbol) = self
+            .atom_state
+            .well_known_symbols
+            .get(WellKnownSymbol::Iterator)
+        else {
             return false;
         };
         let lacks = self
             .property_shape_slot(shape, PropertyKey::symbol(symbol))
             .is_none();
         if lacks && !self.shape_is_dictionary(shape) {
-            self.array_iteration_shape = Some(shape);
+            self.shape_proofs.array_iteration_shape = Some(shape);
         }
         lacks
     }

@@ -56,7 +56,7 @@ fn window_bindings(
     let body = code.function(function as usize);
     if !body.is_arrow && body.activation_bindings_observable(code) && body.maker_bindings_read(code)
     {
-        bindings.insert(0, (vm.runtime_atoms.lexical_this, this));
+        bindings.insert(0, (vm.atom_state.runtime_atoms.lexical_this, this));
     }
     bindings
 }
@@ -236,7 +236,7 @@ pub(super) fn planned_receiver_in_lane(
     if let Some(index) = construct_plan_index(callee)
         && let Some(callee_layout) = vm.function_prototype_layout(callee)
     {
-        vm.lane_stack.construct_plans[index] = ConstructPlan {
+        vm.lanes.lane_stack.construct_plans[index] = ConstructPlan {
             callee,
             callee_layout,
             prototype,

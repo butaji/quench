@@ -42,7 +42,7 @@ impl Vm {
             bytes,
             detached: false,
             ..
-        }) = self.heap.get(view.buffer)
+        }) = self.core.heap.get(view.buffer)
         else {
             return None;
         };

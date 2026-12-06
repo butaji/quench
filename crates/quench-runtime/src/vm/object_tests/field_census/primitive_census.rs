@@ -6,7 +6,7 @@ use super::*;
 /// The hint a child reads through: the child's own shape, with the warmed entry's holder and slot.
 fn inherited_holder_hint(vm: &Vm, child: Value, hint: FieldCache) -> FieldCache {
     FieldCache {
-        receiver: vm.heap.object(child).unwrap().exact_shape(),
+        receiver: vm.core.heap.object(child).unwrap().exact_shape(),
         holder: hint.receiver,
         slot: hint.slot,
         holder_id: NO_FIELD_HOLDER_LAYOUT,
@@ -15,7 +15,7 @@ fn inherited_holder_hint(vm: &Vm, child: Value, hint: FieldCache) -> FieldCache 
 
 #[cfg(feature = "profile-field-primitives")]
 fn global_value(vm: &Vm, name: &str) -> Value {
-    vm.own_property(vm.realm.globals, vm.lookup_atom(name).unwrap())
+    vm.own_property(vm.core.realm.globals, vm.lookup_atom(name).unwrap())
         .unwrap()
 }
 
@@ -45,7 +45,7 @@ fn field_primitive_census_counts_successes_and_preserves_shape_rejections() {
     let child = global_value(&vm, "child");
     let third = global_value(&vm, "third");
     let hint = vm.field_cache_entry(site);
-    vm.profile.field_primitives = Default::default();
+    vm.core.profile.field_primitives = Default::default();
     check_hinted_and_primary_reads(&mut vm, &program, site, hint, [receiver, other, child]);
     check_primary_stores(&mut vm, &program, [receiver, other], (atom, site));
     check_logged_primary_store(&mut vm, &program, receiver, (atom, site));
@@ -69,7 +69,7 @@ fn check_hinted_and_primary_reads(
         Some(Value::integer(0))
     );
     assert_eq!(vm.record_field_entry_hit(hint, other), None);
-    assert_eq!(vm.profile.field_primitives.count(Path::HintOwnRead), 1);
+    assert_eq!(vm.core.profile.field_primitives.count(Path::HintOwnRead), 1);
     // The child inherits exactly the own data slot the warmed entry proves.
     let holder_hint = inherited_holder_hint(vm, child, hint);
     assert_eq!(
@@ -77,13 +77,19 @@ fn check_hinted_and_primary_reads(
         Some(Value::integer(0))
     );
     assert_eq!(vm.record_field_entry_hit(holder_hint, other), None);
-    assert_eq!(vm.profile.field_primitives.count(Path::HintHolderRead), 1);
+    assert_eq!(
+        vm.core.profile.field_primitives.count(Path::HintHolderRead),
+        1
+    );
     assert_eq!(
         vm.primary_own_field_hit(program, receiver, site),
         Some(Value::integer(0))
     );
     assert_eq!(vm.primary_own_field_hit(program, other, site), None);
-    assert_eq!(vm.profile.field_primitives.count(Path::PrimaryOwnRead), 1);
+    assert_eq!(
+        vm.core.profile.field_primitives.count(Path::PrimaryOwnRead),
+        1
+    );
 }
 
 /// The primary own-slot stores, each counted on its own path.
@@ -112,7 +118,10 @@ fn check_primary_stores(
         crate::heap::PropertyStoreLayout::Preserve
     ));
     assert_eq!(
-        vm.profile.field_primitives.count(Path::PrimaryStoreNoLog),
+        vm.core
+            .profile
+            .field_primitives
+            .count(Path::PrimaryStoreNoLog),
         1
     );
 }
@@ -135,7 +144,10 @@ fn check_logged_primary_store(
         crate::heap::PropertyStoreLayout::MayWiden
     ));
     assert_eq!(
-        vm.profile.field_primitives.count(Path::PrimaryStoreLogged),
+        vm.core
+            .profile
+            .field_primitives
+            .count(Path::PrimaryStoreLogged),
         1
     );
 }
@@ -152,7 +164,10 @@ fn check_hinted_primary_store(
     assert!(vm.hinted_primary_field_store_hit::<false>(hint, receiver, atom, Value::integer(2)));
     assert!(!vm.hinted_primary_field_store_hit::<false>(hint, other, atom, Value::integer(2)));
     assert_eq!(
-        vm.profile.field_primitives.count(Path::HintedPrimaryStore),
+        vm.core
+            .profile
+            .field_primitives
+            .count(Path::HintedPrimaryStore),
         1
     );
 }
@@ -169,11 +184,14 @@ fn check_own_and_general_stores(
     use crate::profile::field_primitives::Path;
     assert!(vm.hinted_own_field_store_hit(hint, receiver, atom, Value::integer(3)));
     assert!(!vm.hinted_own_field_store_hit(hint, other, atom, Value::integer(3)));
-    assert_eq!(vm.profile.field_primitives.count(Path::HintedStore), 1);
+    assert_eq!(vm.core.profile.field_primitives.count(Path::HintedStore), 1);
     assert!(vm.cached_field_store_hit(program, receiver, atom, Value::integer(4), site));
-    assert_eq!(vm.profile.field_primitives.count(Path::CachedStore), 1);
+    assert_eq!(vm.core.profile.field_primitives.count(Path::CachedStore), 1);
     assert!(vm.set_field_cache_hit(program, receiver, atom, Value::integer(5), site, true));
-    assert_eq!(vm.profile.field_primitives.count(Path::GeneralStore), 1);
+    assert_eq!(
+        vm.core.profile.field_primitives.count(Path::GeneralStore),
+        1
+    );
     assert_eq!(vm.own_property(receiver, atom), Some(Value::integer(5)));
     assert_eq!(vm.own_property(other, atom), Some(Value::integer(0)));
 }
@@ -207,6 +225,12 @@ fn check_polymorphic_site(
         )
         .is_some()
     );
-    assert_eq!(vm.profile.field_primitives.count(Path::PolymorphicStore), 1);
+    assert_eq!(
+        vm.core
+            .profile
+            .field_primitives
+            .count(Path::PolymorphicStore),
+        1
+    );
     assert_eq!(vm.own_property(other, atom), Some(Value::integer(6)));
 }

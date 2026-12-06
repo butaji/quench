@@ -22,7 +22,7 @@ impl Vm {
             kind: FunctionKind::User(program, function),
             env,
             ..
-        }) = self.heap.function(value)
+        }) = self.core.heap.function(value)
         else {
             return TableTarget::FOREIGN;
         };
@@ -53,11 +53,11 @@ impl Vm {
         index: u64,
         expected_index: u32,
     ) -> Result<Value, JsError> {
-        let Some(Cell::WasmTable { elements, .. }) = self.heap.get(table) else {
+        let Some(Cell::WasmTable { elements, .. }) = self.core.heap.get(table) else {
             return Err(JsError::validation("invalid Wasm table binding".into()));
         };
         self.wasm_indirect_element(
-            self.programs.wasm_signatures(caller),
+            self.program_state.programs.wasm_signatures(caller),
             elements,
             index,
             expected_index,
@@ -88,7 +88,7 @@ impl Vm {
         expected_index: u32,
     ) -> Result<(Value, TableTarget), JsError> {
         self.wasm_indirect_row_with(
-            self.programs.wasm_signatures(caller),
+            self.program_state.programs.wasm_signatures(caller),
             table,
             operand,
             expected_index,
@@ -106,7 +106,7 @@ impl Vm {
     ) -> Result<(Value, TableTarget), JsError> {
         let Some(Cell::WasmTable {
             elements, table64, ..
-        }) = self.heap.get(table)
+        }) = self.core.heap.get(table)
         else {
             return Err(JsError::validation("invalid Wasm table binding".into()));
         };
@@ -149,4 +149,3 @@ impl Vm {
         failure.map_or(Ok((Value::from_bits(reference), row)), Err)
     }
 }
-

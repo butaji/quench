@@ -139,10 +139,10 @@ pub(super) fn memoize_read_in_lane(
     let memo = ReadMemo {
         site,
         callee: target.callee,
-        admission: vm.lane_stack.current_admission(),
+        admission: vm.lanes.lane_stack.current_admission(),
         this_binding: target.this_binding,
         read,
     };
-    store_read_memo(&mut vm.lane_stack.resolved.read_memos, site, memo);
+    store_read_memo(&mut vm.lanes.lane_stack.resolved.read_memos, site, memo);
     requicken(site, handler);
 }

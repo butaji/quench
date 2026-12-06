@@ -304,15 +304,15 @@ pub(crate) fn construct_plan_index(callee: Value) -> Option<usize> {
 /// `prototype`, from which the receiver's template is derived.
 #[inline(always)]
 pub(crate) fn holding_construct_plan(vm: &Vm, callee: Value) -> Option<ConstructPlan> {
-    holding_construct_plan_index(vm, callee).map(|index| vm.lane_stack.construct_plans[index])
+    holding_construct_plan_index(vm, callee).map(|index| vm.lanes.lane_stack.construct_plans[index])
 }
 
 /// The construct plan cache index of `callee`'s plan while it holds (`holding_construct_plan`).
 #[inline(always)]
 pub(crate) fn holding_construct_plan_index(vm: &Vm, callee: Value) -> Option<usize> {
     let index = construct_plan_index(callee)?;
-    (vm.lane_stack.construct_plans[index].callee == callee
-        && vm.lane_stack.construct_watches[index]
+    (vm.lanes.lane_stack.construct_plans[index].callee == callee
+        && vm.lanes.lane_stack.construct_watches[index]
             .as_ref()
             .is_some_and(|watch| watch.is_published()))
     .then_some(index)
@@ -425,7 +425,7 @@ fn publish_construct_plan(
     if plan.nested.is_some() {
         plan.kind = ConstructPlanKind::Defaulted;
     }
-    vm.lane_stack.construct_plans[index] = plan.finish();
+    vm.lanes.lane_stack.construct_plans[index] = plan.finish();
     watch_construct_plan(vm, index, true, &[callee, plan.prototype]);
     if let Some(nested) = plan.nested {
         watch_construct_plan(vm, index, false, nested.held());

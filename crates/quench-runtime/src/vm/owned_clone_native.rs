@@ -25,7 +25,7 @@ impl Vm {
             bytes,
             shared: true,
             ..
-        }) = self.heap.get(v)
+        }) = self.core.heap.get(v)
             && let Some(backing) = bytes.shared_backing()
         {
             return Ok(Some(Metadata::SharedBuffer(backing)));
@@ -54,7 +54,7 @@ impl Vm {
 
     /// The metadata of a cell that is neither an error nor a shared buffer.
     fn cell_clone_metadata(&self, v: Value) -> Option<Metadata<Value>> {
-        match self.heap.get(v) {
+        match self.core.heap.get(v) {
             Some(Cell::RegExp { meta, .. }) => Some(regexp_clone_metadata(meta)),
             Some(Cell::ArrayBuffer {
                 bytes,
@@ -101,7 +101,7 @@ impl Vm {
         let Ok(value) = text.parse() else {
             return Err(self.type_error(&program, "Invalid owned clone BigInt".into()));
         };
-        Ok(self.heap.alloc(Cell::bigint(value)))
+        Ok(self.core.heap.alloc(Cell::bigint(value)))
     }
     pub(crate) fn embedding_clone_allocate(
         &mut self,
@@ -166,7 +166,7 @@ impl Vm {
     ) -> Value {
         let backing = backing.clone_for_agent();
         let proto = self.intrinsic_builtin_prototype(Native::SharedArrayBuffer);
-        self.heap.alloc(Cell::ArrayBuffer {
+        self.core.heap.alloc(Cell::ArrayBuffer {
             object: Box::new(Self::empty_object(proto)),
             bytes: crate::heap::BufferBytes::from_shared(backing.clone()),
             shared: true,
@@ -183,8 +183,8 @@ impl Vm {
         p: &ResidualProgram,
         length: u32,
     ) -> Result<Value, JsError> {
-        let prototype = self.array_prototype_for_realm(self.realm.globals);
-        let v = self.heap.alloc_array(crate::heap::ArrayObject::new(
+        let prototype = self.array_prototype_for_realm(self.core.realm.globals);
+        let v = self.core.heap.alloc_array(crate::heap::ArrayObject::new(
             Self::empty_object(prototype),
             Vec::new(),
         ));
@@ -197,15 +197,17 @@ impl Vm {
         match node {
             Node::Object(_) => self
                 .heap
-                .alloc_object(Self::empty_object(self.object_proto)),
+                .alloc_object(Self::empty_object(self.prototypes.object_proto)),
             Node::Map(_) => {
                 let proto = self.intrinsic_builtin_prototype(Native::Map);
-                self.heap
+                self.core
+                    .heap
                     .alloc_map(Self::empty_object(proto), Default::default())
             }
             Node::Set(_) => {
                 let proto = self.intrinsic_builtin_prototype(Native::Set);
-                self.heap
+                self.core
+                    .heap
                     .alloc_set(Self::empty_object(proto), Default::default())
             }
             _ => unreachable!("non-container node routed to embedding_clone_collection"),
@@ -214,7 +216,7 @@ impl Vm {
 
     fn embedding_clone_date(&mut self, milliseconds: f64) -> Value {
         let proto = self.intrinsic_builtin_prototype(Native::Date);
-        self.heap.alloc(Cell::Date {
+        self.core.heap.alloc(Cell::Date {
             milliseconds,
             object: Box::new(Self::empty_object(proto)),
         })
@@ -226,12 +228,12 @@ impl Vm {
         source: &[u16],
         flags: &str,
     ) -> Result<Value, JsError> {
-        let source = self.heap.alloc_string(JsString::from_units(source));
-        let source = self.heap.root(source);
-        let flags = self.heap.alloc_string(flags.to_owned().into());
-        let source_value = self.heap.root_value(source).unwrap();
+        let source = self.core.heap.alloc_string(JsString::from_units(source));
+        let source = self.core.heap.root(source);
+        let flags = self.core.heap.alloc_string(flags.to_owned().into());
+        let source_value = self.core.heap.root_value(source).unwrap();
         let result = self.regexp_create(p, source_value, flags);
-        self.heap.release_root(source);
+        self.core.heap.release_root(source);
         result
     }
 
@@ -246,7 +248,7 @@ impl Vm {
             return Err(self.range_error(p, "Invalid owned ArrayBuffer bounds".into()));
         }
         let proto = self.intrinsic_builtin_prototype(Native::ArrayBuffer);
-        Ok(self.heap.alloc(Cell::ArrayBuffer {
+        Ok(self.core.heap.alloc(Cell::ArrayBuffer {
             object: Box::new(Self::empty_object(proto)),
             bytes: bytes.to_vec().into(),
             shared: false,
@@ -270,7 +272,7 @@ impl Vm {
             detached,
             resizable,
             ..
-        }) = self.heap.get(buffer)
+        }) = self.core.heap.get(buffer)
         else {
             return Err(self.type_error(p, "Owned view needs ArrayBuffer".into()));
         };
@@ -309,7 +311,7 @@ impl Vm {
         }
         self.materialize_global_intrinsic(p, "DataView")?;
         let proto = self.intrinsic_builtin_prototype(Native::DataView);
-        Ok(self.heap.alloc(Cell::DataView {
+        Ok(self.core.heap.alloc(Cell::DataView {
             object: Box::new(crate::heap::BufferViewObject {
                 native: Default::default(),
                 object: Self::empty_object(proto),
@@ -344,7 +346,7 @@ impl Vm {
         };
         self.embedding_clone_typed_fit(p, kind.width(), span)?;
         let proto = self.typed_array_proto(kind);
-        Ok(self.heap.alloc(Cell::TypedArray {
+        Ok(self.core.heap.alloc(Cell::TypedArray {
             object: Box::new(crate::heap::BufferViewObject {
                 native: crate::heap::NativeView::typed(kind),
                 object: Self::empty_object(proto),
@@ -395,7 +397,7 @@ impl Vm {
             _ => return Err(self.type_error(p, "Unknown owned Error kind".into())),
         };
         let proto = self.intrinsic_builtin_prototype(native);
-        Ok(self.heap.alloc_object(Object::error(proto)))
+        Ok(self.core.heap.alloc_object(Object::error(proto)))
     }
 
     pub(crate) fn embedding_clone_collection_insert(

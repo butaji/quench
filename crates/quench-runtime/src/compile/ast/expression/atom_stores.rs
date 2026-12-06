@@ -50,8 +50,10 @@ impl FunctionCompiler<'_, '_> {
     /// Whether the local `atom` has a register slot a store may write: a binding of this frame or
     /// a lexical or compiler binding, and not a mirrored module or script binding of the top level.
     fn has_promoted_slot(&self, atom: Atom, lexical: bool, compiler_binding: bool) -> bool {
-        let mirrored =
-            !lexical && !compiler_binding && self.function_id == 0 && !self.owner.script.module_goal;
+        let mirrored = !lexical
+            && !compiler_binding
+            && self.function_id == 0
+            && !self.owner.script.module_goal;
         !mirrored
             && (self.frame_var(atom) || lexical || compiler_binding)
             && self.local_slots.contains_key(&atom)

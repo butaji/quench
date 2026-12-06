@@ -21,7 +21,7 @@ impl WriteHooks for MessageHooks {
             write_uint32(output, index as u32);
             return Ok(None);
         }
-        let transfer_required = vm.heap.object_record(object).is_some_and(|object| {
+        let transfer_required = vm.core.heap.object_record(object).is_some_and(|object| {
             object.structured_serialization()
                 == crate::heap::StructuredSerialization::TransferRequired
         });
@@ -41,7 +41,7 @@ impl WriteHooks for MessageHooks {
         _: &ResidualProgram,
         buffer: Value,
     ) -> Result<u32, JsError> {
-        let Some(Cell::ArrayBuffer { bytes, .. }) = vm.heap.get(buffer) else {
+        let Some(Cell::ArrayBuffer { bytes, .. }) = vm.core.heap.get(buffer) else {
             unreachable!("a shared buffer remains an ArrayBuffer");
         };
         let backing = bytes

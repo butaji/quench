@@ -18,18 +18,18 @@ impl Vm {
     /// window, which a step of its function reads where it stands (a plain activation's, registers only,
     /// has no locals: `scoped_names::plain_scope`).
     pub(crate) fn running_owner(&mut self) -> VarOwner {
-        if let Some(DeferredLaneCall { cx, call_pc, .. }) = self.lane_deferred {
+        if let Some(DeferredLaneCall { cx, call_pc, .. }) = self.lanes.lane_deferred {
             let cx = cx.cast::<LaneContext>();
             // SAFETY: the deferred call's lane runs, so its context lives, and the call's record
             // lies in the view of the innermost activation's function.
             let (registers, ip) = unsafe { ((*cx).registers, (*cx).base.add(call_pc)) };
-            self.running_window = super::scoped_names::window_scope(cx, registers, ip, false)
+            self.lanes.running_window = super::scoped_names::window_scope(cx, registers, ip, false)
                 .or_else(|| super::scoped_names::plain_scope(cx, registers));
-            if self.running_window.is_some() {
+            if self.lanes.running_window.is_some() {
                 return VarOwner::Window;
             }
             self.materialize_deferred_lane();
         }
-        VarOwner::Frame(self.frames.len() - 1)
+        VarOwner::Frame(self.call_stack.frames.len() - 1)
     }
 }

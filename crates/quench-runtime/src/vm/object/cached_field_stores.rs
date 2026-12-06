@@ -47,10 +47,10 @@ impl Vm {
         value: Value,
         site: u16,
     ) -> bool {
-        if !(self.specialized && p.specialized) {
+        if !(self.core.specialized && p.specialized) {
             return false;
         }
-        let Some(data) = self.heap.object(object) else {
+        let Some(data) = self.core.heap.object(object) else {
             return false;
         };
         if data.has_exotic_access() {
@@ -62,14 +62,16 @@ impl Vm {
         };
         // SAFETY: a matching immutable shape proves the cached slot layout.
         unsafe {
-            self.heap
+            self.core
+                .heap
                 .property_set_unchecked(object, slot as usize, value)
         };
         #[cfg(feature = "profile-field-primitives")]
-        self.profile
+        self.core
+            .profile
             .field_primitives
             .hit(crate::profile::field_primitives::Path::CachedStore);
-        self.profile.field_cache_hit(0, 0);
+        self.core.profile.field_cache_hit(0, 0);
         true
     }
 
@@ -77,7 +79,7 @@ impl Vm {
     /// primary entry when it names the shape, else the megamorphic own slot, inline or hashed.
     fn own_store_slot(&self, index: usize, shape: u32) -> Option<u16> {
         // SAFETY: the active program's layout reserves every compiler-emitted site.
-        let cache = unsafe { self.field_caches.get_unchecked(index) };
+        let cache = unsafe { self.field_state.field_caches.get_unchecked(index) };
         if cache.receiver == shape && cache.holder == NO_FIELD_HOLDER {
             Some(cache.slot)
         } else {
@@ -108,7 +110,8 @@ impl Vm {
         // SAFETY: the shared admission proves the own data slot; the caller
         // owns the raw writer's type and storage lifetime obligations.
         unsafe {
-            self.heap
+            self.core
+                .heap
                 .flat_property_mut_ptr_unchecked(object, slot, writes)
         }
     }
@@ -126,18 +129,18 @@ impl Vm {
         writes: crate::typed_ir::Type,
     ) -> Option<*mut Value> {
         let slot = self.cached_own_writable_slot(p, object, atom, site)?;
-        let shape = self.heap.object(object)?.shape();
+        let shape = self.core.heap.object(object)?.shape();
         // A Number store's own row admits the domain of the value it stores
         // (`Lowering::admit_slot_writes_as`): the entry keeps a Number slot's narrower type
         // rather than widening it to every Number, which would make an int32 slot hold raw
         // doubles and decline the code its compile planned on that slot.
-        let current = self.heap.slot_type(shape, slot);
+        let current = self.core.heap.slot_type(shape, slot);
         let writes = if writes == crate::typed_ir::Type::NUMBER && current.is_subtype(writes) {
             current
         } else {
             writes
         };
-        if self.heap.slot_holds_raw_doubles(shape, slot) {
+        if self.core.heap.slot_holds_raw_doubles(shape, slot) {
             return self
                 .heap
                 .admit_slot_writes_as(shape, slot, writes, true)
@@ -156,13 +159,13 @@ impl Vm {
         atom: Atom,
         site: u16,
     ) -> Option<usize> {
-        if !(self.specialized && p.specialized)
+        if !(self.core.specialized && p.specialized)
             || !self.field_cache_atom_eligible(atom)
             || self.method_caches_may_name(atom)
         {
             return None;
         }
-        let data = self.heap.object(object)?;
+        let data = self.core.heap.object(object)?;
         let properties = data.properties();
         // A prototype's or a read global's stores move what code holds (`Object::note_value_write`).
         if properties.is_dictionary() || data.observes_value_writes() {
@@ -215,10 +218,10 @@ impl Vm {
         value: Value,
         site: u16,
     ) -> bool {
-        if !(self.specialized && p.specialized) || !self.field_add_atom_eligible(atom) {
+        if !(self.core.specialized && p.specialized) || !self.field_add_atom_eligible(atom) {
             return false;
         }
-        let Some(data) = self.heap.ordinary_object(object) else {
+        let Some(data) = self.core.heap.ordinary_object(object) else {
             return false;
         };
         if !data.admits_cached_add() {

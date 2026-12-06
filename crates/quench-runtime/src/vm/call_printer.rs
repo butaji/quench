@@ -132,7 +132,8 @@ impl Vm {
         construct: bool,
     ) -> Option<Callee> {
         let register = |index: u16| {
-            self.frames
+            self.call_stack
+                .frames
                 .get(frame)?
                 .registers
                 .get(usize::from(index))
@@ -167,7 +168,7 @@ impl Vm {
             if holder.is_null() || holder.is_undefined() {
                 return Some(Value::UNDEFINED);
             }
-            if matches!(self.heap.get(holder), Some(Cell::Proxy { .. })) {
+            if matches!(self.core.heap.get(holder), Some(Cell::Proxy { .. })) {
                 return None;
             }
             if let Some(attributes) = self.property_attributes(holder, key) {
@@ -185,7 +186,7 @@ impl Vm {
     /// V8's `BuildDefaultCallSite`: the callee's type and, for a primitive, its value.
     fn default_call_site(&self, value: Value) -> String {
         let kind = super::coercion::typeof_text(self.typeof_kind(value));
-        if let Some(text) = self.heap.string(value) {
+        if let Some(text) = self.core.heap.string(value) {
             return format!("{kind} \"{text}\"");
         }
         if value.is_null() {

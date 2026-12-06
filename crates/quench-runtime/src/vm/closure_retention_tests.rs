@@ -47,12 +47,12 @@ fn compilations(source: &str, name: &str) -> [(&'static str, crate::bytecode::Re
 /// Whether the object `weak[label]` refers to survived the last collection.
 fn probe_alive(vm: &mut Vm, program: &crate::bytecode::ResidualProgram, label: &str) -> bool {
     let weak = vm.intern_atom("weak");
-    let weak = vm.own_property(vm.realm.globals, weak).unwrap();
+    let weak = vm.own_property(vm.core.realm.globals, weak).unwrap();
     let label_atom = vm.intern_atom(label);
     let reference = vm.get_property(program, weak, label_atom).unwrap();
-    match vm.heap.get(reference) {
+    match vm.core.heap.get(reference) {
         Some(super::Cell::WeakRef { target, .. }) => {
-            target.is_some_and(|target| vm.heap.weak_value(target).is_some())
+            target.is_some_and(|target| vm.core.heap.weak_value(target).is_some())
         }
         _ => panic!("weak.{label} is no WeakRef"),
     }
@@ -67,7 +67,7 @@ fn collect(vm: &mut Vm, program: &crate::bytecode::ResidualProgram) {
 fn new_vm(parallel: bool) -> Vm {
     let mut vm = Vm::new(TestHost::default().with_test262());
     if parallel {
-        vm.heap.force_parallel_mark_for_test();
+        vm.core.heap.force_parallel_mark_for_test();
     }
     vm
 }
@@ -75,11 +75,11 @@ fn new_vm(parallel: bool) -> Vm {
 /// Calls the kept closure, then `release`, which clears what the closure cannot read.
 fn run_kept_and_release(vm: &mut Vm, program: &crate::bytecode::ResidualProgram) {
     let kept = vm.intern_atom("kept");
-    let kept = vm.own_property(vm.realm.globals, kept).unwrap();
+    let kept = vm.own_property(vm.core.realm.globals, kept).unwrap();
     vm.call_value(&program, kept, Value::UNDEFINED, &[])
         .unwrap();
     let release = vm.intern_atom("release");
-    let release = vm.own_property(vm.realm.globals, release).unwrap();
+    let release = vm.own_property(vm.core.realm.globals, release).unwrap();
     vm.call_value(&program, release, Value::UNDEFINED, &[])
         .unwrap();
 }

@@ -226,18 +226,21 @@ impl Vm {
         length: usize,
         mutate: bool,
     ) -> Result<(Vec<Value>, usize), JsError> {
-        let roots = self.active_call_roots.len();
+        let roots = self.call_stack.active_call_roots.len();
         let mut undefined_count = 0;
         for index in 0..length {
             let key = Value::number(index as f64);
             if !mutate || self.has_property(p, object, key)? {
                 match self.get_index(p, object, key)? {
                     Value::UNDEFINED => undefined_count += 1,
-                    value => self.active_call_roots.push(value),
+                    value => self.call_stack.active_call_roots.push(value),
                 }
             }
         }
-        Ok((self.active_call_roots[roots..].to_vec(), undefined_count))
+        Ok((
+            self.call_stack.active_call_roots[roots..].to_vec(),
+            undefined_count,
+        ))
     }
 
     /// Whether the sorted values of `object`, a dense array of `length`, may be written back

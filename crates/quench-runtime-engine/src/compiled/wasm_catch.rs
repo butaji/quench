@@ -106,7 +106,7 @@ pub(super) unsafe extern "C" fn exception_catch_callout(
     if !caught {
         return status;
     }
-    let Some(program) = vm.programs.get(context.program) else {
+    let Some(program) = vm.program_state.programs.get(context.program) else {
         return status;
     };
     let Some(Raised::Error(error)) = context.raised.take() else {

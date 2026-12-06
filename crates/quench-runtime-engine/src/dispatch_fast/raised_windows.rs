@@ -14,11 +14,11 @@ use crate::ext_traits::*;
 /// open loops (closed by a frame's unwinding) or runs beside a native's deferred call.
 pub(crate) fn settle_raised_window(cx: *mut LaneContext, record: Ip) -> Option<Ip> {
     let vm = unsafe { vm(cx) };
-    if vm.lane_deferred.is_some() || vm.lane_stack.native_boundary.is_some() {
+    if vm.lanes.lane_deferred.is_some() || vm.lanes.lane_stack.native_boundary.is_some() {
         return None;
     }
-    let depth = vm.lane_stack.activation_count().checked_sub(1)?;
-    let activation = vm.lane_stack.top_frame()?;
+    let depth = vm.lanes.lane_stack.activation_count().checked_sub(1)?;
+    let activation = vm.lanes.lane_stack.top_frame()?;
     // An in-place request's throw fails it where its frame unwinds (`fail_materialized_request`).
     let script = activation.script().filter(|script| {
         script.completion.is_windowed() && script.completion != Completion::AsyncRequest
@@ -35,7 +35,7 @@ pub(crate) fn settle_raised_window(cx: *mut LaneContext, record: Ip) -> Option<I
         return None;
     }
     let owner = unsafe { (*cx).root };
-    let popped = vm.lane_stack.pop_activation()?;
+    let popped = vm.lanes.lane_stack.pop_activation()?;
     restore_caller_in_lane(cx, &popped);
     Some(match (owner, script.completion) {
         (LaneRoot::Job(job), Completion::ResumesJob) => {

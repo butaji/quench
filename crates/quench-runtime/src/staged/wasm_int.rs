@@ -6,7 +6,7 @@
 
 use super::Concrete;
 use super::machine::MachineStage;
-use super::register_frame::{Frame, Step, WasmRep, wasm_operand, wasm_result};
+use super::register_frame::{Step, WasmFrame, WasmRep, wasm_operand, wasm_result};
 use super::wasm::{Width, binary_result, integer_binary, unary_result};
 use super::wasm_concrete::ConcreteWasm;
 use super::wasm_operation::{Form, Operand, WasmOperation};
@@ -56,7 +56,7 @@ type Computed = (Register, u64, WasmRep);
 /// written in each operand's `WasmRep`. An operand the frame does not hold so, and a trap, leave
 /// at the miss edge (`Step::Unresolved`).
 #[inline(always)]
-pub(crate) fn step<F: Frame<Concrete>>(
+pub(crate) fn step<F: WasmFrame<Concrete>>(
     stage: &mut Concrete,
     frame: &mut F,
     operation: WasmIntOperation,
@@ -74,7 +74,7 @@ pub(crate) fn step<F: Frame<Concrete>>(
 /// is not held so or the operator traps. A raw record (`staged::raw_representation`) reads and writes
 /// its i64 operands as raw words.
 #[inline(always)]
-fn computed<F: Frame<Concrete>>(
+fn computed<F: WasmFrame<Concrete>>(
     stage: &mut Concrete,
     frame: &mut F,
     operation: WasmIntOperation,
@@ -101,7 +101,7 @@ fn computed<F: Frame<Concrete>>(
 /// `Binary`: the two operands in the operator's width, then the operator's word and its result
 /// representation (a comparison or a width change follows `binary_result`).
 #[inline(always)]
-fn computed_binary<F: Frame<Concrete>>(
+fn computed_binary<F: WasmFrame<Concrete>>(
     stage: &mut Concrete,
     frame: &mut F,
     instruction: WideInstruction,
@@ -126,7 +126,7 @@ fn computed_binary<F: Frame<Concrete>>(
 
 /// `Unary`: the operator on the record's `b` operand, in its width.
 #[inline(always)]
-fn computed_unary<F: Frame<Concrete>>(
+fn computed_unary<F: WasmFrame<Concrete>>(
     stage: &mut Concrete,
     frame: &mut F,
     instruction: WideInstruction,
@@ -145,7 +145,7 @@ fn computed_unary<F: Frame<Concrete>>(
 
 /// `BitField`: the i32 shift of `b` by `c`, then its mask from the immediate.
 #[inline(always)]
-fn computed_bit_field<F: Frame<Concrete>>(
+fn computed_bit_field<F: WasmFrame<Concrete>>(
     stage: &mut Concrete,
     frame: &mut F,
     instruction: WideInstruction,

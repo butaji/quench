@@ -36,8 +36,12 @@ impl Vm {
     #[cfg(feature = "profile-aggregate")]
     fn dispatch_rows(&self) -> Vec<(u64, u16, usize, usize, usize)> {
         let mut rows = Vec::new();
-        for (program, functions) in self.profile.site_counts.iter().enumerate() {
-            let Some(residual) = self.programs.residual(ProgramId::from_raw(program as u32)) else {
+        for (program, functions) in self.core.profile.site_counts.iter().enumerate() {
+            let Some(residual) = self
+                .program_state
+                .programs
+                .residual(ProgramId::from_raw(program as u32))
+            else {
                 continue;
             };
             for (function, sites) in functions.iter().enumerate() {
@@ -64,9 +68,9 @@ impl Vm {
         self.report_bytecode();
         self.report_lane_plan();
         #[cfg(feature = "profile-field-primitives")]
-        self.profile.field_primitives.report();
+        self.core.profile.field_primitives.report();
         #[cfg(feature = "profile-memory")]
-        self.name_atom_memo.report_queries();
+        self.atom_state.name_atom_memo.report_queries();
         #[cfg(feature = "profile-allocator")]
         self.report_allocator_if_enabled("complete");
         #[cfg(feature = "profile-gc-time")]
@@ -86,14 +90,16 @@ impl Vm {
             if crate::trace::Channel::Census.value() == Some("all") {
                 self.report_dispatch_by_register_width();
             }
-            self.profile
+            self.core
+                .profile
                 .report_object_literal_sites(ProgramId::MAIN.raw(), program);
             #[cfg(feature = "profile-memory")]
             self.report_memory_if_enabled("complete");
             return;
         }
-        self.profile
-            .report(&self.heap, ProgramId::MAIN.raw(), program);
+        self.core
+            .profile
+            .report(&self.core.heap, ProgramId::MAIN.raw(), program);
         #[cfg(feature = "profile-memory")]
         self.report_memory_if_enabled("complete");
     }
@@ -101,15 +107,17 @@ impl Vm {
     /// Every program's profile, each announced by its own JSON line.
     #[cfg(feature = "profile-aggregate")]
     fn report_all_programs(&mut self) {
-        for index in 0..self.programs.len() {
+        for index in 0..self.program_state.programs.len() {
             let id = ProgramId::from_raw(index as u32);
-            if let Some(residual) = self.programs.get(id) {
+            if let Some(residual) = self.program_state.programs.get(id) {
                 eprintln!(
                     "{{\"kind\":\"quench-profile-program\",\"program_id\":{},\"source_name\":{:?}}}",
                     id.raw(),
                     residual.source_name,
                 );
-                self.profile.report(&self.heap, id.raw(), &residual);
+                self.core
+                    .profile
+                    .report(&self.core.heap, id.raw(), &residual);
             }
         }
     }
@@ -126,8 +134,8 @@ impl Vm {
         if !crate::trace::Channel::GcTime.on() {
             return;
         }
-        let (_, collections, _, _, _, _) = self.heap.stats();
-        let gc = self.heap.gc_profile();
+        let (_, collections, _, _, _, _) = self.core.heap.stats();
+        let gc = self.core.heap.gc_profile();
         eprintln!(
             "{{\"kind\":\"quench-gc-time\",\"collections\":{collections},\"full_collections\":{},\"full_mark_nanos\":{},\"minor_mark_nanos\":{},\"mark_nanos\":{},\"sweep_nanos\":{},\"sweep_phase_nanos\":{:?},\"mark_clear_nanos\":{},\"vm_owner_edges_nanos\":{},\"vm_roots_nanos\":{},\"vm_shape_setup_nanos\":{},\"vm_after_nanos\":{}}}",
             gc.full_collections,
@@ -150,7 +158,8 @@ impl Vm {
     #[cfg(feature = "profile-gc-time")]
     fn report_live_cells(&self) {
         let mut kinds: std::collections::BTreeMap<&'static str, usize> = Default::default();
-        self.heap
+        self.core
+            .heap
             .for_each_live_cell(|cell| *kinds.entry(cell.profile_variant_name()).or_default() += 1);
         let mut kinds: Vec<_> = kinds.into_iter().collect();
         kinds.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
@@ -164,16 +173,16 @@ impl Vm {
     /// rather than with live data is retention.
     #[cfg(feature = "profile-gc-time")]
     fn report_vm_tables(&self) {
-        let promise = &self.realm.promise;
+        let promise = &self.core.realm.promise;
         eprintln!(
             "{{\"kind\":\"quench-vm-tables\",\"live_slots\":{},\"reaction_capabilities\":{},\"jobs\":{},\"descriptors\":{},\"function_values\":{},\"frames\":{},\"active_call_roots\":{}}}",
-            self.heap.live_slots(),
+            self.core.heap.live_slots(),
             promise.reaction_capabilities.len(),
-            self.realm.jobs.len(),
-            self.descriptors.len(),
-            self.function_values.len(),
-            self.frames.len(),
-            self.active_call_roots.len(),
+            self.core.realm.jobs.len(),
+            self.object_tables.descriptors.len(),
+            self.object_tables.function_values.len(),
+            self.call_stack.frames.len(),
+            self.call_stack.active_call_roots.len(),
         );
     }
 
@@ -189,7 +198,7 @@ impl Vm {
     #[cfg(feature = "profile-memory")]
     pub(crate) fn report_function_use(&self) {
         let (mut functions, mut called, mut uncalled_bytes) = (0usize, 0usize, 0usize);
-        for program in self.programs.residuals() {
+        for program in self.program_state.programs.residuals() {
             for function in program
                 .functions
                 .iter()

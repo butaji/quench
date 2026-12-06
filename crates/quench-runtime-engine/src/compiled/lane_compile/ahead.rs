@@ -97,7 +97,8 @@ mod tests {
                 let mut vm = quench_runtime::test_support::vm(TestHost::default());
                 vm.load_ahead_images(AheadImages::from_bytes(&file).unwrap());
                 assert_eq!(
-                    vm.programs
+                    vm.program_state
+                        .programs
                         .ahead_images(quench_runtime::vm::program_store::ProgramId::MAIN, served)
                         .is_some(),
                     expected

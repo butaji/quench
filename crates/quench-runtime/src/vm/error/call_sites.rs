@@ -16,24 +16,25 @@ impl Vm {
         let result = {
             let mut sites = Vec::with_capacity(records.len());
             for record in records {
-                let intrinsics = self.realm.intrinsics.error_intrinsics[&self.realm.globals];
+                let intrinsics =
+                    self.core.realm.intrinsics.error_intrinsics[&self.core.realm.globals];
                 let mut object = Self::empty_object(intrinsics.call_site_prototype);
                 self.capture_constructed_name(&mut object, intrinsics.call_site_constructor, true);
-                let site = self.heap.alloc_object(object);
-                let root = self.heap.root(site);
+                let site = self.core.heap.alloc_object(object);
+                let root = self.core.heap.root(site);
                 roots.push(root);
                 self.object_data_mut(site)
                     .expect("CallSite is an ordinary object")
                     .set_stack_data(StackData::CallSite(record.clone()));
-                sites.push(self.heap.root_value(root).unwrap());
+                sites.push(self.core.heap.root_value(root).unwrap());
             }
-            Ok(self.heap.alloc_array(crate::heap::ArrayObject::new(
-                Self::empty_object(self.array_proto),
+            Ok(self.core.heap.alloc_array(crate::heap::ArrayObject::new(
+                Self::empty_object(self.prototypes.array_proto),
                 sites,
             )))
         };
         for root in roots {
-            self.heap.release_root(root);
+            self.core.heap.release_root(root);
         }
         result
     }
@@ -135,7 +136,10 @@ impl Vm {
         &mut self,
         program: &ResidualProgram,
     ) -> Result<Value, JsError> {
-        let message = self.heap.alloc_string(JsString::from_str("Not supported"));
+        let message = self
+            .core
+            .heap
+            .alloc_string(JsString::from_str("Not supported"));
         let error = self.construct_error_native(program, Native::Error, &[message])?;
         Err(JsError::thrown(error, "Error: Not supported".into()))
     }
@@ -153,11 +157,11 @@ impl Vm {
         match native {
             Native::CallSiteGetMethodName => Ok(self
                 .call_site_method_name(&record)?
-                .map(|name| self.heap.alloc_string(name))
+                .map(|name| self.core.heap.alloc_string(name))
                 .unwrap_or(Value::NULL)),
             Native::CallSiteGetFunctionName => Ok(self
                 .call_site_name(&record)
-                .map(|name| self.heap.alloc_string(name))
+                .map(|name| self.core.heap.alloc_string(name))
                 .unwrap_or(Value::NULL)),
             Native::CallSiteGetLineNumber => Ok(match record.location {
                 CallSiteLocation::Source { line, .. } => Value::number(f64::from(line)),
@@ -183,7 +187,7 @@ impl Vm {
             .find(|(_, candidate)| *candidate == native)
             .map(|(name, _)| *name)
             .expect("CallSite method");
-        let message = if matches!(self.heap.get(receiver), Some(Cell::Proxy { .. })) {
+        let message = if matches!(self.core.heap.get(receiver), Some(Cell::Proxy { .. })) {
             format!("Method {method} called on incompatible receiver #<Object>")
         } else if !self.is_object_like(receiver) {
             format!(
@@ -208,7 +212,7 @@ impl Vm {
             Native::CallSiteGetFileName if record.eval_origin.is_some() => Ok(Value::UNDEFINED),
             Native::CallSiteGetFileName => Ok(match record.location {
                 CallSiteLocation::Source { file_name, .. } => {
-                    self.heap.alloc_string(file_name.into())
+                    self.core.heap.alloc_string(file_name.into())
                 }
                 CallSiteLocation::Native => Value::NULL,
             }),
@@ -264,15 +268,15 @@ impl Vm {
         match native {
             Native::CallSiteGetTypeName => Ok(self
                 .call_site_type_name(&record)?
-                .map(|name| self.heap.alloc_string(name))
+                .map(|name| self.core.heap.alloc_string(name))
                 .unwrap_or(Value::NULL)),
             Native::CallSiteGetEvalOrigin => Ok(record
                 .eval_origin
-                .map(|origin| self.heap.alloc_string(origin))
+                .map(|origin| self.core.heap.alloc_string(origin))
                 .unwrap_or(Value::UNDEFINED)),
             Native::CallSiteToString => {
                 let text = self.format_call_site(program, &record)?;
-                Ok(self.heap.alloc_string(text))
+                Ok(self.core.heap.alloc_string(text))
             }
             _ => Err(JsError::validation(
                 "invalid CallSite native dispatch".into(),

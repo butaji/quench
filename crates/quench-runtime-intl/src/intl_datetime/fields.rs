@@ -262,7 +262,7 @@ impl Vm {
         value: Value,
     ) -> Result<f64, JsError> {
         let milliseconds = if value.is_undefined() {
-            HostContext::new(&mut *self.host)
+            HostContext::new(&mut *self.core.host)
                 .invoke(CapabilityId::ClockMillis, None)
                 .trunc()
         } else {
@@ -451,7 +451,7 @@ impl Vm {
         let mut prototype = object.proto();
         let mut branded = false;
         while !prototype.is_null() {
-            if prototype == self.temporal_plain_time_proto {
+            if prototype == self.prototypes.temporal_plain_time_proto {
                 branded = true;
                 break;
             }

@@ -5,12 +5,20 @@ use super::*;
 impl Vm {
     pub(crate) fn embedding_string_units(&self, root: RootId) -> Result<Option<Vec<u16>>, JsError> {
         let value = self.embedding_value(root)?;
-        Ok(self.heap.string(value).map(|text| text.units().to_vec()))
+        Ok(self
+            .core
+            .heap
+            .string(value)
+            .map(|text| text.units().to_vec()))
     }
 
     pub(crate) fn embedding_string_utf8(&self, root: RootId) -> Result<Option<Vec<u8>>, JsError> {
         let value = self.embedding_value(root)?;
-        Ok(self.heap.string(value).map(|text| text.units().to_utf8()))
+        Ok(self
+            .core
+            .heap
+            .string(value)
+            .map(|text| text.units().to_utf8()))
     }
 
     pub(crate) fn embedding_string_utf8_length(
@@ -18,7 +26,11 @@ impl Vm {
         root: RootId,
     ) -> Result<Option<usize>, JsError> {
         let value = self.embedding_value(root)?;
-        Ok(self.heap.string(value).map(|text| text.units().utf8_len()))
+        Ok(self
+            .core
+            .heap
+            .string(value)
+            .map(|text| text.units().utf8_len()))
     }
 
     /// Whether `accept(index, unit, length)` holds for every code unit of the string at `root`;
@@ -29,7 +41,7 @@ impl Vm {
         mut accept: impl FnMut(usize, u16, usize) -> bool,
     ) -> Result<Option<bool>, JsError> {
         let value = self.embedding_value(root)?;
-        Ok(self.heap.string(value).map(|text| {
+        Ok(self.core.heap.string(value).map(|text| {
             let units = text.units();
             let length = units.len();
             units
@@ -47,7 +59,7 @@ impl Vm {
         limit: u16,
     ) -> Result<Option<usize>, JsError> {
         let value = self.embedding_value(root)?;
-        Ok(self.heap.string(value).map(|text| {
+        Ok(self.core.heap.string(value).map(|text| {
             let units = text.units();
             units
                 .iter()
@@ -85,17 +97,17 @@ impl Vm {
         {
             return self.error_detail(value);
         }
-        if self.heap.object_record(value).is_some() {
+        if self.core.heap.object_record(value).is_some() {
             return "#<Object>".into();
         }
-        if self.heap.array(value).is_some() {
+        if self.core.heap.array(value).is_some() {
             return "[object Array]".into();
         }
 
-        if let Some(text) = self.heap.string(value) {
+        if let Some(text) = self.core.heap.string(value) {
             return text.host_string().to_owned();
         }
-        if let Some(description) = self.heap.symbol_data(value) {
+        if let Some(description) = self.core.heap.symbol_data(value) {
             return Self::detail_symbol(description.as_deref());
         }
         self.cell_detail(value)
@@ -104,7 +116,7 @@ impl Vm {
     /// The value a chain of Proxies reaches, or `None` where it reaches a revoked Proxy.
     fn detail_proxy_target(&self, value: Value) -> Option<Value> {
         let mut value = value;
-        while let Some(Cell::Proxy { target, .. }) = self.heap.get(value) {
+        while let Some(Cell::Proxy { target, .. }) = self.core.heap.get(value) {
             if target.is_null() || target.is_undefined() {
                 return None;
             }
@@ -129,7 +141,7 @@ impl Vm {
 
     /// The detail of a heap cell that is not an object with error data, a string or a symbol.
     fn cell_detail(&self, value: Value) -> String {
-        match self.heap.get(value) {
+        match self.core.heap.get(value) {
             Some(Cell::BigInt(integer)) => {
                 if Self::detail_bigint_is_too_large(&integer.to_num()) {
                     "<a very large BigInt>".into()
@@ -138,11 +150,11 @@ impl Vm {
                 }
             }
             Some(Cell::Error(message)) => format!("Error: {message}"),
-            _ if self.heap.is_map(value) => "#<Map>".into(),
-            _ if self.heap.is_set(value) => "#<Set>".into(),
-            _ if self.heap.array(value).is_some() => "[object Array]".into(),
+            _ if self.core.heap.is_map(value) => "#<Map>".into(),
+            _ if self.core.heap.is_set(value) => "#<Set>".into(),
+            _ if self.core.heap.array(value).is_some() => "[object Array]".into(),
             Some(cell) => format!("[object {}]", cell.class_name().unwrap_or("Object")),
-            None if self.heap.is_function_value(value) => "[object Function]".into(),
+            None if self.core.heap.is_function_value(value) => "[object Function]".into(),
             None => "[object Unknown]".into(),
         }
     }
@@ -181,8 +193,9 @@ impl Vm {
         {
             return None;
         }
-        let value = self.heap.property_get(data, index)?;
-        self.heap
+        let value = self.core.heap.property_get(data, index)?;
+        self.core
+            .heap
             .string(value)
             .map(|text| text.host_string().to_owned())
     }
@@ -192,18 +205,18 @@ impl Vm {
         // atom's shared string value (strings have no identity), else a fresh copy.
         let value = match self.lookup_atom(text) {
             Some(atom) => self.atom_string(atom),
-            None => self.heap.alloc_string(JsString::from_str(text)),
+            None => self.core.heap.alloc_string(JsString::from_str(text)),
         };
         self.root(value)
     }
 
     pub(crate) fn decoded_string_rooted(&mut self, text: &str) -> RootId {
-        let value = self.heap.alloc_string(JsString::decoded(text));
+        let value = self.core.heap.alloc_string(JsString::decoded(text));
         self.root(value)
     }
 
     pub(crate) fn string_units_rooted(&mut self, units: &[u16]) -> RootId {
-        let value = self.heap.alloc_string(JsString::from_units(units));
+        let value = self.core.heap.alloc_string(JsString::from_units(units));
         self.root(value)
     }
 }

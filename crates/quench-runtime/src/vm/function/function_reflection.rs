@@ -14,43 +14,48 @@ impl Vm {
         if let Some(FunctionRecord {
             kind: FunctionKind::Native(native),
             ..
-        }) = self.heap.function(function)
+        }) = self.core.heap.function(function)
             && *native != Native::FunctionBoundCall
             && let Some(name) = self.original_function_name(function)
         {
             let source = native_function_source(self.atom_name(name));
-            return Some(self.heap.alloc_string(source.as_str().into()));
+            return Some(self.core.heap.alloc_string(source.as_str().into()));
         }
         let Some(FunctionRecord {
             kind: FunctionKind::User(program, id),
             ..
-        }) = self.heap.function(function)
+        }) = self.core.heap.function(function)
         else {
             return None;
         };
         let (program, id) = (*program, *id);
-        if let Some(source) = self.programs.function_source(program, id) {
+        if let Some(source) = self.program_state.programs.function_source(program, id) {
             return Some(source);
         }
-        let residual = self.programs.residual(program)?;
+        let residual = self.program_state.programs.residual(program)?;
         let span = residual.functions.get(id as usize)?.header().source_span?;
         let text = residual.source.as_ref()?.slice(span.start, span.end)?;
-        let source = self.heap.alloc_string(text.into());
-        self.programs
+        let source = self.core.heap.alloc_string(text.into());
+        self.program_state
+            .programs
             .cache_function_source(program, id, source)
             .or(Some(source))
     }
 
     pub(in crate::vm) fn function_caller_is_restricted(&self, function: Value) -> bool {
-        match self.heap.function(function) {
+        match self.core.heap.function(function) {
             Some(FunctionRecord {
                 kind: FunctionKind::User(program_id, id),
                 ..
-            }) => self.programs.get(*program_id).is_some_and(|program| {
-                program
-                    .function_get(*id as usize)
-                    .is_some_and(|function| function.has_restricted_legacy_caller_access())
-            }),
+            }) => self
+                .program_state
+                .programs
+                .get(*program_id)
+                .is_some_and(|program| {
+                    program
+                        .function_get(*id as usize)
+                        .is_some_and(|function| function.has_restricted_legacy_caller_access())
+                }),
             Some(FunctionRecord {
                 kind: FunctionKind::Native(_),
                 ..
@@ -72,22 +77,26 @@ impl Vm {
         if caller.as_known_closure().is_some() {
             caller = self.known_closure_function(caller)?;
         }
-        let Some(record) = self.heap.function(caller) else {
+        let Some(record) = self.core.heap.function(caller) else {
             return Ok(caller);
         };
         let FunctionKind::User(program, id) = record.kind else {
             return Ok(caller);
         };
         let realm = self.record_realm(record);
-        let deferred = self.programs.get(program).is_some_and(|code| {
-            code.functions
-                .get(id as usize)
-                .is_some_and(|slot| slot.header().prototype_unobservable && !slot.header().is_arrow)
-        });
+        let deferred = self
+            .program_state
+            .programs
+            .get(program)
+            .is_some_and(|code| {
+                code.functions.get(id as usize).is_some_and(|slot| {
+                    slot.header().prototype_unobservable && !slot.header().is_arrow
+                })
+            });
         let atom = self.intern_atom("prototype");
         if deferred && self.own_property(caller, atom).is_none() {
             let parent = self.realm_object_prototype(realm);
-            let prototype = self.heap.alloc_object(Self::empty_object(parent));
+            let prototype = self.core.heap.alloc_object(Self::empty_object(parent));
             self.define_instance_prototype(caller, atom, prototype, false, false)?;
         }
         Ok(caller)
@@ -101,8 +110,8 @@ impl Vm {
         let Some((id, env)) = known.as_known_closure() else {
             return Ok(known);
         };
-        let program = self.active_program;
-        let Some(code) = self.programs.get(program) else {
+        let program = self.program_state.active_program;
+        let Some(code) = self.program_state.programs.get(program) else {
             return Ok(Value::NULL);
         };
         if !self
@@ -139,21 +148,22 @@ impl Vm {
                 return Value::NULL;
             };
             index = parent;
-            match self.frames[index].context {
+            match self.call_stack.frames[index].context {
                 CallContext::DirectEval(_) => continue,
                 CallContext::Internal | CallContext::IndirectEval(_) => return Value::NULL,
                 CallContext::Function(caller) | CallContext::Constructor(caller) => {
                     // A call-only closure's function is a plain sloppy one of its frame's program
                     // (`Function::prototype_unobservable`).
                     if let Some((id, _)) = caller.as_known_closure() {
-                        let visible =
-                            self.programs
-                                .get(self.frames[index].program)
-                                .is_some_and(|program| {
-                                    program
-                                        .function_get(id as usize)
-                                        .is_some_and(|metadata| !metadata.strict)
-                                });
+                        let visible = self
+                            .program_state
+                            .programs
+                            .get(self.call_stack.frames[index].program)
+                            .is_some_and(|program| {
+                                program
+                                    .function_get(id as usize)
+                                    .is_some_and(|metadata| !metadata.strict)
+                            });
                         return if visible { caller } else { Value::NULL };
                     }
                     return self.visible_user_caller(caller);
@@ -165,18 +175,22 @@ impl Vm {
     /// The caller a `caller` read shows for a user function: the function itself when it is a
     /// plain sloppy function of the global realm, else null.
     pub(super) fn visible_user_caller(&self, caller: Value) -> Value {
-        let Some(record) = self.heap.function(caller) else {
+        let Some(record) = self.core.heap.function(caller) else {
             return Value::NULL;
         };
         let FunctionKind::User(program_id, id) = &record.kind else {
             return Value::NULL;
         };
-        let visible = self.record_realm(record) == self.realm.globals
-            && self.programs.get(*program_id).is_some_and(|program| {
-                program.function_get(*id as usize).is_some_and(|metadata| {
-                    !metadata.strict && !metadata.is_async && !metadata.is_generator
-                })
-            });
+        let visible = self.record_realm(record) == self.core.realm.globals
+            && self
+                .program_state
+                .programs
+                .get(*program_id)
+                .is_some_and(|program| {
+                    program.function_get(*id as usize).is_some_and(|metadata| {
+                        !metadata.strict && !metadata.is_async && !metadata.is_generator
+                    })
+                });
         if visible { caller } else { Value::NULL }
     }
 
@@ -189,7 +203,7 @@ impl Vm {
         else {
             return Ok(Value::NULL);
         };
-        let program = self.programs.get(frame.program);
+        let program = self.program_state.programs.get(frame.program);
         let metadata = program
             .as_deref()
             .and_then(|program| program.function_get(frame.function as usize));
@@ -208,8 +222,8 @@ impl Vm {
         let values = reflected
             .chain(frame.original_arguments.iter().copied())
             .collect::<Vec<_>>();
-        let arguments = self.heap.alloc_array(crate::heap::ArrayObject::new(
-            Self::empty_object(self.realm_object_prototype(self.realm.globals)),
+        let arguments = self.core.heap.alloc_array(crate::heap::ArrayObject::new(
+            Self::empty_object(self.realm_object_prototype(self.core.realm.globals)),
             crate::heap::ArrayElements::from_slice(&values),
         ));
         self.with_call_roots([arguments], |vm| {

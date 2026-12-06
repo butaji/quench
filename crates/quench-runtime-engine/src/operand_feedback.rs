@@ -189,7 +189,11 @@ pub(crate) const fn notes_number_operands(op: Op) -> bool {
 /// the step writes its register: a register, a constant or a plain local; an int32 for any other
 /// operand, which notes nothing of it.
 #[inline(always)]
-pub(crate) fn row_operands(cx: *mut LaneContext, r: Registers, i: &LaneInstruction) -> (Value, Value) {
+pub(crate) fn row_operands(
+    cx: *mut LaneContext,
+    r: Registers,
+    i: &LaneInstruction,
+) -> (Value, Value) {
     let unread = Value::integer(0);
     (
         operand_value_in_lane(cx, r, i.b).unwrap_or(unread),
@@ -313,10 +317,10 @@ impl LaneView {
 impl Vm {
     /// Notes that the element access at `pc` of frame `f` met `kind`, in the frame function's lane view.
     pub(crate) fn note_element_kind(&self, f: usize, pc: usize, kind: OperandKinds) {
-        let function = self.frames[f].function as usize;
+        let function = self.call_stack.frames[f].function as usize;
         let view = self
             .programs
-            .made_lane_views(self.active_program)
+            .made_lane_views(self.program_state.active_program)
             .and_then(|views| views.get(function));
         if let Some(view) = view.and_then(quench_runtime::vm::program_store::derived_lane_view) {
             view.note_element(pc, kind);
@@ -334,7 +338,8 @@ impl Vm {
         function: u32,
         pc: usize,
     ) -> OperandKinds {
-        self.programs
+        self.program_state
+            .programs
             .views_in_lane(program)
             .and_then(|views| views.get(function as usize))
             .and_then(quench_runtime::vm::program_store::derived_lane_view)

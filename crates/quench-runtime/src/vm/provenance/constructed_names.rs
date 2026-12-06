@@ -15,12 +15,12 @@ impl Vm {
             constructed: shape,
         };
         let index = entry.cache_index();
-        let cached = self.constructed_shapes[index];
+        let cached = self.shape_state.constructed_shapes[index];
         if cached.same_construction(&entry) {
             return cached.constructed;
         }
         let constructed = self.derive_constructed_shape(shape, constructor, new_target_is_base);
-        self.constructed_shapes[index] = ConstructedShape {
+        self.shape_state.constructed_shapes[index] = ConstructedShape {
             constructed,
             ..entry
         };
@@ -34,7 +34,8 @@ impl Vm {
         new_target_is_base: bool,
     ) -> u32 {
         if self.original_function_name(constructor).is_none()
-            || shape_names(&self.shapes, shape).1 == Some((constructor, new_target_is_base))
+            || shape_names(&self.shape_state.shapes, shape).1
+                == Some((constructor, new_target_is_base))
         {
             return shape;
         }
@@ -61,7 +62,7 @@ impl Vm {
         new_target_is_base: bool,
     ) {
         let shape = self.constructed_shape(object.shape(), constructor, new_target_is_base);
-        self.heap.set_detached_object_shape(object, shape);
+        self.core.heap.set_detached_object_shape(object, shape);
     }
 
     pub fn capture_constructed_value(
@@ -74,24 +75,25 @@ impl Vm {
             return;
         };
         let shape = self.constructed_shape(shape, constructor, new_target_is_base);
-        self.heap.set_object_shape(value, shape);
+        self.core.heap.set_object_shape(value, shape);
     }
 
     /// A function's existing code kind and creation realm own its factory origin.
     /// Bound functions have no such ordinary-function constructor projection.
     fn function_factory_constructor(&self, value: Value) -> Option<Value> {
-        let record = self.heap.function(value)?;
+        let record = self.core.heap.function(value)?;
         let realm = self.record_realm(record);
         let intrinsic = match record.kind {
             FunctionKind::User(program, id) => {
-                let program = self.programs.get(program)?;
+                let program = self.program_state.programs.get(program)?;
                 let function = program.functions.get(id as usize)?.header();
                 Native::function_constructor(function.is_async, function.is_generator)
             }
             FunctionKind::Native(Native::FunctionBoundCall) => return None,
             FunctionKind::Native(_) => Native::Function,
         };
-        self.realm
+        self.core
+            .realm
             .intrinsics
             .function_constructors
             .get(&(realm, intrinsic))
@@ -110,7 +112,8 @@ impl Vm {
         if object.was_used_as_prototype() {
             return None;
         }
-        if let Some((constructor, new_target_is_base)) = shape_names(&self.shapes, object.shape()).1
+        if let Some((constructor, new_target_is_base)) =
+            shape_names(&self.shape_state.shapes, object.shape()).1
         {
             return new_target_is_base
                 .then(|| self.debug_function_name(constructor))
@@ -121,7 +124,7 @@ impl Vm {
         }
         // These iterator maps have inaccessible intrinsic constructors. Their
         // immutable names derive from the existing iterator kind.
-        let name = match self.heap.iterator(value) {
+        let name = match self.core.heap.iterator(value) {
             Some(IteratorRecord {
                 kind: IteratorKind::MapKeys | IteratorKind::MapValues | IteratorKind::MapEntries,
                 ..

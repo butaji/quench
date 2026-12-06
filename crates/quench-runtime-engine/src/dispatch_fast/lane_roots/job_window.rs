@@ -29,7 +29,7 @@ impl JobWindow {
         // frame's registers, nothing else writing them.
         unsafe {
             (*cx).memory = MemoryView::script(cx);
-            let stack = &mut vm(cx).lane_stack;
+            let stack = &mut vm(cx).lanes.lane_stack;
             stack.push_generator_activation(self.activation);
             stack.restore_iterators(0, &mut (*self.frame).active_iterators);
             stack.restore_with_objects(0, &mut *self.frame);
@@ -47,8 +47,9 @@ impl JobWindow {
         let suspended = self.pc.saturating_sub(1);
         // SAFETY: the running lane's context.
         let vm = unsafe { vm(cx) };
-        vm.lane_completion.raise(error);
-        vm.lane_raise_site = crate::compiled::raise_site(self.entry.function, suspended as u32);
+        vm.lanes.lane_completion.raise(error);
+        vm.lanes.lane_raise_site =
+            crate::compiled::raise_site(self.entry.function, suspended as u32);
         // SAFETY: the suspended instruction's record lies in its function's view, which `base` starts.
         raised_exit_in_lane(cx, unsafe { self.base.add(suspended) })
     }

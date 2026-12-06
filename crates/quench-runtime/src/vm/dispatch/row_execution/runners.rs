@@ -38,7 +38,10 @@ impl Vm {
                 "a row-only opcode's staged row decides it: {:?} flags {:#x} register a {:?} at pc {}",
                 i.op(),
                 i.result_flags(),
-                self.frames[f].registers.get(usize::from(i.a())).copied(),
+                self.call_stack.frames[f]
+                    .registers
+                    .get(usize::from(i.a()))
+                    .copied(),
                 *pc
             ),
         }

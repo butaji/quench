@@ -8,7 +8,6 @@ mod materialized_stops;
 /// Values a pooled frame's buffers keep across activations; larger buffers are shrunk.
 const RETAINED_FRAME_VALUES: usize = 256;
 
-
 #[quench_macros::test_visible]
 #[derive(Clone, Copy)]
 pub struct GeneralCodeCursor {
@@ -213,9 +212,9 @@ impl Vm {
             #[cfg(feature = "native-execution")]
             Some(GeneralResume::Native(step)) => {
                 entered = Some(step);
-                (self.frames[frame].program, None, None)
+                (self.call_stack.frames[frame].program, None, None)
             }
-            None => (self.frames[frame].program, None, None),
+            None => (self.call_stack.frames[frame].program, None, None),
         };
         // The residual being executed: the entry program, or the one `current_program`
         // retains after a cross-program tail call. Updated only where that switch happens.
@@ -224,12 +223,12 @@ impl Vm {
         let mut frame = frame;
         // The completion a call the lane made returned from the frame it left in, taken once
         // per lane exit (`LaneCompletion::Returned`) and returned at that instruction.
-        let mut returned_in_lane = self.lane_completion.take_returned();
+        let mut returned_in_lane = self.lanes.lane_completion.take_returned();
         // The initial Wasm activation is allocated before the dispatch loop and has no
         // caller guard. Account it here so root and reentrant Wasm entries obey the same
         // frame-payload limit as Wasm calls pushed by the loop.
         let _guest_frame = if p.kind == crate::bytecode::ProgramKind::Wasm {
-            let function = p.function(self.frames[frame].function as usize);
+            let function = p.function(self.call_stack.frames[frame].function as usize);
             let frame_storage_bytes = (usize::from(function.locals)
                 + usize::from(function.registers))
             .saturating_mul(std::mem::size_of::<Value>());
@@ -247,8 +246,12 @@ impl Vm {
         let fast_lane = !STOPS
             && stop_pc.is_none()
             && (Self::FRAME_ENTRY_LANE_RUNS
-                || self.programs.ahead_images(executing_program, p).is_some());
-        let initial_function = self.frames[frame].function as usize;
+                || self
+                    .program_state
+                    .programs
+                    .ahead_images(executing_program, p)
+                    .is_some());
+        let initial_function = self.call_stack.frames[frame].function as usize;
         let mut cursor = self.general_cursor(
             executing_program,
             // SAFETY: as for `p` at the top of the loop.
@@ -256,11 +259,11 @@ impl Vm {
             initial_function as u32,
             fast_lane,
         );
-        let mut pc = self.frames[frame].pc;
+        let mut pc = self.call_stack.frames[frame].pc;
         // The active frame's published PC. Frames are boxed, so the slot stays put while that
         // frame is active; every frame change below re-derives it.
-        let mut published_pc: *mut usize = &mut self.frames[frame].pc;
-        self.active_registers = self.frames[frame].registers.as_mut_ptr();
+        let mut published_pc: *mut usize = &mut self.call_stack.frames[frame].pc;
+        self.call_stack.active_registers = self.call_stack.frames[frame].registers.as_mut_ptr();
         if let Some(error) = initial_error {
             pc = self.exception_handler_target(
                 p,
@@ -293,7 +296,7 @@ impl Vm {
                 current_program = executing.retained;
                 executing_residual = current_program.as_deref().unwrap_or(entry_program);
                 (frame, pc) = unwound?;
-                published_pc = &mut self.frames[frame].pc;
+                published_pc = &mut self.call_stack.frames[frame].pc;
             }};
         }
         // A lane exit resumes at its record, which the general path executes, or raises there
@@ -318,8 +321,8 @@ impl Vm {
             // Check the stable entry state. A native tail-call result may already
             // have replaced this frame; its old cursor still identifies the call
             // until the TailCall transition below adopts the replacement.
-            debug_assert_eq!(cursor.program, self.frames[frame].program);
-            debug_assert_eq!(cursor.function, self.frames[frame].function);
+            debug_assert_eq!(cursor.program, self.call_stack.frames[frame].program);
+            debug_assert_eq!(cursor.function, self.call_stack.frames[frame].function);
             if let Err(error) = self.check_execution_interrupt() {
                 let mut executing = ExecutingProgram {
                     id: executing_program,
@@ -388,9 +391,9 @@ impl Vm {
                     &mut executing,
                     allow_inline_calls,
                 );
-                returned_in_lane = self.lane_completion.take_returned();
+                returned_in_lane = self.lanes.lane_completion.take_returned();
                 crate::clock::note_lane_run();
-                after_lane_exit = self.heap.should_collect();
+                after_lane_exit = self.core.heap.should_collect();
                 // The lane may leave in a frame of another program, its activations' calls
                 // having set the loop's executing program aside as the loop's pushes do.
                 executing_program = executing.id;
@@ -398,25 +401,26 @@ impl Vm {
                 executing_residual = current_program.as_deref().unwrap_or(entry_program);
                 // Lane calls and returns can leave a different activation, or a new one in the
                 // same frame slot; diagnostics below must observe that activation's view.
-                if self.frames[frame].function != cursor.function
+                if self.call_stack.frames[frame].function != cursor.function
                     || executing_program != cursor.program
                 {
                     cursor = self.general_cursor(
                         executing_program,
                         // SAFETY: as for `p` at the top of the loop.
                         unsafe { &*executing_residual },
-                        self.frames[frame].function,
+                        self.call_stack.frames[frame].function,
                         fast_lane,
                     );
                 }
                 // SAFETY: as for `p` at the top of the loop; the lane may have left in another program.
                 // Lane calls and returns can leave a different activation, or a new one in the
                 // same frame slot; the active frame's PC slot and register file follow it.
-                published_pc = &mut self.frames[frame].pc;
-                self.active_registers = self.frames[frame].registers.as_mut_ptr();
+                published_pc = &mut self.call_stack.frames[frame].pc;
+                self.call_stack.active_registers =
+                    self.call_stack.frames[frame].registers.as_mut_ptr();
                 // A call the lane made in place failed: it throws at its instruction, as the
                 // general path's call would have.
-                if let Some(error) = self.lane_completion.take_raised() {
+                if let Some(error) = self.lanes.lane_completion.take_raised() {
                     let mut executing = ExecutingProgram {
                         id: executing_program,
                         retained: current_program.take(),
@@ -439,7 +443,7 @@ impl Vm {
                     current_program = executing.retained;
                     executing_residual = current_program.as_deref().unwrap_or(entry_program);
                     (frame, pc) = unwound?;
-                    published_pc = &mut self.frames[frame].pc;
+                    published_pc = &mut self.call_stack.frames[frame].pc;
                     continue;
                 }
                 // A run that stopped at the `await` of the loop's own frame, whose `Await`
@@ -465,8 +469,8 @@ impl Vm {
                     .as_ref()
                     .is_none_or(|step| step.instruction_pc == pc)
             {
-                self.frames[frame].pc = pc;
-                self.frames[frame].pc_is_resume = true;
+                self.call_stack.frames[frame].pc = pc;
+                self.call_stack.frames[frame].pc_is_resume = true;
                 return Ok(FrameOutcome::ParameterInitializationComplete);
             }
             let native_step = native_step.take();
@@ -480,14 +484,14 @@ impl Vm {
                 return Err(self.interpreter_unavailable());
             } else {
                 #[cfg(feature = "profile-memory")]
-                self.heap.set_memory_allocation_site(
+                self.core.heap.set_memory_allocation_site(
                     cursor.program.raw(),
                     cursor.function,
                     instruction_pc,
                 );
                 pc += 1;
                 #[cfg(feature = "profile-aggregate")]
-                self.profile.opcode(
+                self.core.profile.opcode(
                     ins.op() as usize,
                     frame,
                     cursor.program.raw(),
@@ -495,14 +499,14 @@ impl Vm {
                     instruction_pc,
                 );
                 #[cfg(feature = "profile-aggregate")]
-                self.profile.object_literal_instruction(
+                self.core.profile.object_literal_instruction(
                     cursor.program.raw(),
                     cursor.function,
                     instruction_pc,
                     ins.op(),
                 );
                 #[cfg(not(feature = "profile-aggregate"))]
-                self.profile.opcode(ins.op() as usize);
+                self.core.profile.opcode(ins.op() as usize);
                 // Register/local moves and field cache hits cannot allocate, collect or throw, so they
                 // need neither the published root-map PC nor the general step result.
                 match crate::staged::frame_arm::arm(ins.op()) {
@@ -550,7 +554,8 @@ impl Vm {
                         let value = self.read(frame, ins.register_a());
                         let truthy = self.truthy(value);
                         #[cfg(feature = "profile-aggregate")]
-                        self.profile
+                        self.core
+                            .profile
                             .branch_value(value.profile_kind() as usize, truthy);
                         if truthy == crate::staged::frame_arm::jump_taken(ins) {
                             pc = ins.jump_target() as usize;
@@ -570,7 +575,7 @@ impl Vm {
                             .or_else(|| self.identity_equality(operator, left, right))
                             .or_else(|| self.instanceof_truthy(operator, left, right))
                         {
-                            self.profile.binary(
+                            self.core.profile.binary(
                                 operator as usize,
                                 ins.operand_b().0,
                                 ins.operand_c().0,
@@ -591,9 +596,9 @@ impl Vm {
                             .field_store_register()
                             .map(|register| self.read(frame, register))
                             .or_else(|| {
-                                self.frames[frame]
+                                self.call_stack.frames[frame]
                                     .fixed_this
-                                    .then(|| self.frames[frame].this)
+                                    .then(|| self.call_stack.frames[frame].this)
                             }) =>
                     {
                         if self.cached_field_write_hit(
@@ -617,15 +622,15 @@ impl Vm {
                             && let Some(value) =
                                 self.number_binary(ins.binary_operator(), left, right) =>
                     {
-                        self.profile.binary(
+                        self.core.profile.binary(
                             ins.binary_operator() as usize,
                             ins.operand_b().0,
                             ins.operand_c().0,
                         );
                         if let Some(local) = ins.numeric_local_target() {
-                            self.frames[frame].locals[usize::from(local)] = value;
-                            self.profile.virtual_opcode(
-                                self.frames[frame].program.raw(),
+                            self.call_stack.frames[frame].locals[usize::from(local)] = value;
+                            self.core.profile.virtual_opcode(
+                                self.call_stack.frames[frame].program.raw(),
                                 crate::staged::STORE_LOCAL_PLAIN_ROW as usize,
                             );
                         } else {
@@ -669,9 +674,9 @@ impl Vm {
                                 Some(register) => Some(self.read(frame, register)),
                                 // A local base (`FieldBase::local`) is the general path's read.
                                 None if base.local_index().is_some() => None,
-                                None => self.frames[frame]
+                                None => self.call_stack.frames[frame]
                                     .fixed_this
-                                    .then(|| self.frames[frame].this),
+                                    .then(|| self.call_stack.frames[frame].this),
                             } =>
                     {
                         let value = match self.cached_field_hit(p, object, cache_site) {
@@ -734,7 +739,7 @@ impl Vm {
                         continue;
                     }
                     // A back edge collects only once the allocation threshold is reached.
-                    FrameArm::Jump if !self.heap.should_collect() => {
+                    FrameArm::Jump if !self.core.heap.should_collect() => {
                         pc = ins.jump_target() as usize;
                         if pc <= instruction_pc {
                             self.note_back_edge(&mut cursor, instruction_pc + 1 - pc);
@@ -746,9 +751,12 @@ impl Vm {
                 // GC inside a getter or native operation needs this instruction's root map.
                 // SAFETY: `frame` names the active activation, which stays on the frame stack
                 // for every iteration that dispatches it.
-                debug_assert!(std::ptr::eq(published_pc, &self.frames[frame].pc));
+                debug_assert!(std::ptr::eq(
+                    published_pc,
+                    &self.call_stack.frames[frame].pc
+                ));
                 unsafe { *published_pc = instruction_pc };
-                self.frames[frame].pc_is_resume = false;
+                self.call_stack.frames[frame].pc_is_resume = false;
                 // Returns and inline calls produce their step result here rather than through the
                 // general `step` dispatch.
                 match crate::staged::frame_arm::arm(ins.op()) {
@@ -773,7 +781,7 @@ impl Vm {
             match step {
                 Ok(StepResult::Return(mut value)) => {
                     let completion = {
-                        let completed = &mut self.frames[frame];
+                        let completed = &mut self.call_stack.frames[frame];
                         completed.js_jit_interpreter_started.take().map(|started| {
                             (
                                 completed.program,
@@ -783,7 +791,8 @@ impl Vm {
                         })
                     };
                     if let Some((program, function, elapsed_ns)) = completion {
-                        self.programs
+                        self.program_state
+                            .programs
                             .record_js_jit_interpreter_completion(program, function, elapsed_ns);
                     }
                     let mut settle_error;
@@ -791,7 +800,7 @@ impl Vm {
                         if let Some(mut pending) = pending_calls.pop() {
                             debug_assert_eq!(frame, pending.caller + 1);
                             let (completed_frame, mut request_error) =
-                                (self.frames.pop().unwrap(), None);
+                                (self.call_stack.frames.pop().unwrap(), None);
                             // JavaScript in-loop pushes exclude the script root. Wasm calls
                             // share this return path and may enter defined function zero.
                             debug_assert!(
@@ -845,7 +854,8 @@ impl Vm {
                                     current_program.as_deref().unwrap_or(entry_program);
                                 self.set_active_program(executing_program);
                             }
-                            self.active_registers = self.frames[frame].registers.as_mut_ptr();
+                            self.call_stack.active_registers =
+                                self.call_stack.frames[frame].registers.as_mut_ptr();
                             // SAFETY: as for `p` at the top of the loop.
                             settle_error = request_error.take().or_else(|| {
                                 self.trap_result_error(
@@ -906,22 +916,23 @@ impl Vm {
                                     Ok(result) => value = result,
                                     Err(error) => settle_error = Some((pending.call_pc, error)),
                                 }
-                                self.active_registers = self.frames[frame].registers.as_mut_ptr();
-                                if self.active_program != executing_program {
+                                self.call_stack.active_registers =
+                                    self.call_stack.frames[frame].registers.as_mut_ptr();
+                                if self.program_state.active_program != executing_program {
                                     self.set_active_program(executing_program);
                                 }
                             }
-                            pc = self.frames[frame].pc;
+                            pc = self.call_stack.frames[frame].pc;
                             cursor = pending.caller_cursor.unwrap_or_else(|| {
                                 self.general_cursor(
                                     executing_program,
                                     // SAFETY: as for `p` at the top of the loop.
                                     unsafe { &*executing_residual },
-                                    self.frames[frame].function,
+                                    self.call_stack.frames[frame].function,
                                     fast_lane,
                                 )
                             });
-                            published_pc = &mut self.frames[frame].pc;
+                            published_pc = &mut self.call_stack.frames[frame].pc;
                             drop(pending.call_guard);
                             if let Some((call_pc, error)) = settle_error.take() {
                                 unwind_at!(call_pc, error);
@@ -933,8 +944,8 @@ impl Vm {
                             self.write(frame, pending.destination, value);
                             break;
                         }
-                        self.frames[frame].pc = pc;
-                        self.frames[frame].pc_is_resume = true;
+                        self.call_stack.frames[frame].pc = pc;
+                        self.call_stack.frames[frame].pc_is_resume = true;
                         return Ok(FrameOutcome::Complete(value));
                     }
                 }
@@ -945,7 +956,7 @@ impl Vm {
                     completion,
                 }) => {
                     // A callee of another program became active; the loop runs it until it returns.
-                    let callee_program = self.frames[frame + 1].program;
+                    let callee_program = self.call_stack.frames[frame + 1].program;
                     let caller_program = if callee_program == executing_program {
                         None
                     } else {
@@ -972,58 +983,62 @@ impl Vm {
                         caller_program,
                     });
                     frame += 1;
-                    pc = self.frames[frame].pc;
+                    pc = self.call_stack.frames[frame].pc;
                     cursor = self.general_cursor(
                         callee_program,
                         // SAFETY: as for `p` at the top of the loop.
                         unsafe { &*executing_residual },
-                        self.frames[frame].function,
+                        self.call_stack.frames[frame].function,
                         fast_lane,
                     );
-                    published_pc = &mut self.frames[frame].pc;
-                    self.active_registers = self.frames[frame].registers.as_mut_ptr();
+                    published_pc = &mut self.call_stack.frames[frame].pc;
+                    self.call_stack.active_registers =
+                        self.call_stack.frames[frame].registers.as_mut_ptr();
                     // An entry is a safepoint: else a due collection waits for a loop, every call a frame.
                     self.maybe_collect(unsafe { &*executing_residual });
                 }
                 Ok(StepResult::ResumeFrames(recovered)) => {
                     pending_calls.extend(recovered.calls);
-                    frame = self.frames.len() - 1;
-                    pc = self.frames[frame].pc;
+                    frame = self.call_stack.frames.len() - 1;
+                    pc = self.call_stack.frames[frame].pc;
                     // Static inline bindings admit only this program's plain functions.
-                    debug_assert_eq!(self.frames[frame].program, executing_program);
+                    debug_assert_eq!(self.call_stack.frames[frame].program, executing_program);
                     cursor = self.general_cursor(
                         executing_program,
                         unsafe { &*executing_residual },
-                        self.frames[frame].function,
+                        self.call_stack.frames[frame].function,
                         fast_lane,
                     );
-                    published_pc = &mut self.frames[frame].pc;
-                    self.active_registers = self.frames[frame].registers.as_mut_ptr();
+                    published_pc = &mut self.call_stack.frames[frame].pc;
+                    self.call_stack.active_registers =
+                        self.call_stack.frames[frame].registers.as_mut_ptr();
                     if let Some((call_pc, error)) = recovered.failure {
                         unwind_at!(call_pc, error);
                     }
                 }
                 Ok(StepResult::TailCall) => {
-                    let replacement_program = self.frames[frame].program;
+                    let replacement_program = self.call_stack.frames[frame].program;
                     if replacement_program != executing_program {
                         self.set_active_program(replacement_program);
                         current_program = Some(
-                            self.programs
+                            self.program_state
+                                .programs
                                 .get(replacement_program)
                                 .ok_or_else(Self::missing_tail_call_program)?,
                         );
                     }
                     executing_program = replacement_program;
                     executing_residual = current_program.as_deref().unwrap_or(entry_program);
-                    pc = self.frames[frame].pc;
+                    pc = self.call_stack.frames[frame].pc;
                     cursor = self.general_cursor(
                         replacement_program,
                         current_program.as_deref().unwrap_or(entry_program),
-                        self.frames[frame].function,
+                        self.call_stack.frames[frame].function,
                         fast_lane,
                     );
-                    published_pc = &mut self.frames[frame].pc;
-                    self.active_registers = self.frames[frame].registers.as_mut_ptr();
+                    published_pc = &mut self.call_stack.frames[frame].pc;
+                    self.call_stack.active_registers =
+                        self.call_stack.frames[frame].registers.as_mut_ptr();
                     // The replacement frame publishes all callee roots before this back edge.
                     self.maybe_collect(current_program.as_deref().unwrap_or(entry_program));
                 }
@@ -1037,13 +1052,14 @@ impl Vm {
                             && !pending.returns
                             && pending.caller + 1 == frame
                     }) {
-                        self.frames[frame].pc = pc;
-                        self.frames[frame].pc_is_resume = true;
+                        self.call_stack.frames[frame].pc = pc;
+                        self.call_stack.frames[frame].pc_is_resume = true;
                         let mut suspended = self
                             .frames
                             .pop()
                             .expect("the awaiting frame is the innermost");
-                        suspended.with_objects = self.with_stack.split_off(suspended.with_base);
+                        suspended.with_objects =
+                            self.call_stack.with_stack.split_off(suspended.with_base);
                         let promise = self.release_settled_call_root(
                             pending.completion.take_promise().expect("a settling call"),
                         );
@@ -1069,18 +1085,19 @@ impl Vm {
                                 current_program.as_deref().unwrap_or(entry_program);
                             self.set_active_program(executing_program);
                         }
-                        self.active_registers = self.frames[frame].registers.as_mut_ptr();
-                        pc = self.frames[frame].pc;
+                        self.call_stack.active_registers =
+                            self.call_stack.frames[frame].registers.as_mut_ptr();
+                        pc = self.call_stack.frames[frame].pc;
                         cursor = pending.caller_cursor.unwrap_or_else(|| {
                             self.general_cursor(
                                 executing_program,
                                 // SAFETY: as for `p` at the top of the loop.
                                 unsafe { &*executing_residual },
-                                self.frames[frame].function,
+                                self.call_stack.frames[frame].function,
                                 fast_lane,
                             )
                         });
-                        published_pc = &mut self.frames[frame].pc;
+                        published_pc = &mut self.call_stack.frames[frame].pc;
                         drop(pending.call_guard);
                         match enqueued {
                             Ok(()) => self.write(frame, pending.destination, promise),
@@ -1089,8 +1106,8 @@ impl Vm {
                         continue;
                     }
                     debug_assert!(pending_calls.is_empty());
-                    self.frames[frame].pc = pc;
-                    self.frames[frame].pc_is_resume = true;
+                    self.call_stack.frames[frame].pc = pc;
+                    self.call_stack.frames[frame].pc_is_resume = true;
                     return Ok(FrameOutcome::Suspend(
                         Suspended::Await { value, destination },
                         None,
@@ -1098,8 +1115,8 @@ impl Vm {
                 }
                 Ok(StepResult::Suspend(suspended @ Suspended::Yield { .. })) => {
                     debug_assert!(pending_calls.is_empty());
-                    self.frames[frame].pc = pc;
-                    self.frames[frame].pc_is_resume = true;
+                    self.call_stack.frames[frame].pc = pc;
+                    self.call_stack.frames[frame].pc_is_resume = true;
                     return Ok(FrameOutcome::Suspend(suspended, None));
                 }
                 Err(error) => unwind_at!(instruction_pc as u32, error),
@@ -1107,7 +1124,6 @@ impl Vm {
         }
     }
 }
-
 
 /// The slots of the environment a promotion makes of `locals`: those the `selective` capture list
 /// names, moved out and left deleted behind, or, with no list, all of them, which leave the locals

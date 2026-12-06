@@ -15,12 +15,12 @@ impl Vm {
             .realm
             .intrinsics
             .iterator_prototypes
-            .get(&self.realm.globals)
+            .get(&self.core.realm.globals)
             .copied();
         let prototype = prototypes
             .map(|prototypes| prototypes.helper)
-            .unwrap_or(self.iterator_helper_proto);
-        let iterator = self.heap.alloc_iterator(IteratorRecord {
+            .unwrap_or(self.iteration_prototypes.iterator_helper_proto);
+        let iterator = self.core.heap.alloc_iterator(IteratorRecord {
             object: Self::empty_object(prototype),
             source,
             kind,
@@ -39,7 +39,7 @@ impl Vm {
         p: &ResidualProgram,
         iterator: Value,
     ) -> Result<Value, JsError> {
-        match self.heap.iterator(iterator) {
+        match self.core.heap.iterator(iterator) {
             Some(IteratorRecord { ext, .. }) if ext.next_method.is_none() => {
                 self.iterator_get_direct(p, iterator)
             }
@@ -53,7 +53,7 @@ impl Vm {
         iterator: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        let (source, state, running, done) = match self.heap.iterator(iterator) {
+        let (source, state, running, done) = match self.core.heap.iterator(iterator) {
             Some(IteratorRecord {
                 source, done, ext, ..
             }) if let Some(helper) = &ext.helper => (
@@ -155,7 +155,7 @@ impl Vm {
     }
 
     pub(super) fn set_helper_phase(&mut self, iterator: Value, phase: HelperPhase) {
-        if let Some(IteratorRecord { ext, .. }) = self.heap.iterator_mut(iterator) {
+        if let Some(IteratorRecord { ext, .. }) = self.core.heap.iterator_mut(iterator) {
             ext.helper_phase = phase;
         }
     }
@@ -165,7 +165,7 @@ impl Vm {
         p: &ResidualProgram,
         iterator: Value,
     ) -> Result<Value, JsError> {
-        let (done, running, started, active) = match self.heap.iterator(iterator) {
+        let (done, running, started, active) = match self.core.heap.iterator(iterator) {
             Some(IteratorRecord {
                 source, done, ext, ..
             }) if let Some(helper) = &ext.helper => {
@@ -211,12 +211,12 @@ impl Vm {
             done: false,
             ext,
             ..
-        }) = self.heap.iterator(source)
+        }) = self.core.heap.iterator(source)
             && let Some(next) = ext.next_method
         {
             return self.iterator_step_with_method(p, *iterator, next, args);
         }
-        let next_atom = self.runtime_atoms.next;
+        let next_atom = self.atom_state.runtime_atoms.next;
         self.with_call_roots([source], |vm| {
             let next = vm.get_property(p, source, next_atom)?;
             vm.with_call_roots([next], |vm| {
@@ -251,13 +251,13 @@ impl Vm {
     }
 
     pub(super) fn mark_iterator_done(&mut self, iterator: Value) {
-        if let Some(IteratorRecord { done, .. }) = self.heap.iterator_mut(iterator) {
+        if let Some(IteratorRecord { done, .. }) = self.core.heap.iterator_mut(iterator) {
             *done = true;
         }
     }
 
     pub(super) fn update_iterator_helper(&mut self, iterator: Value, state: IteratorHelper) {
-        if let Some(IteratorRecord { ext, .. }) = self.heap.iterator_mut(iterator)
+        if let Some(IteratorRecord { ext, .. }) = self.core.heap.iterator_mut(iterator)
             && let Some(helper) = &mut ext.helper
         {
             **helper = state;

@@ -51,7 +51,8 @@ impl Vm {
         }
         let env = self.with_scope_environment(env, with_objects);
         let parts = self.closure_parts(plan, id, realm);
-        let recorded_shapes = self.closure_shapes[parts.shapes_key].filter(|_| parts.ordinary);
+        let recorded_shapes =
+            self.shape_state.closure_shapes[parts.shapes_key].filter(|_| parts.ordinary);
         let (function, named_shape) = self.alloc_closure(&parts, env, recorded_shapes);
         // A class constructor's closure is a class evaluation, which makes the class's private
         // homes: the closure and its prototype object. No template makes one: only an ordinary
@@ -96,7 +97,8 @@ impl Vm {
         if with_objects.is_empty() {
             return env;
         }
-        self.heap
+        self.core
+            .heap
             .alloc_environment(
                 env,
                 u32::MAX,
@@ -126,12 +128,15 @@ impl Vm {
         let plan_name = plan.name.or(plan.inferred_name);
         // Names are the compiled functions' own, so keeping each one's string is bounded by
         // the code loaded, while every closure of a module function would otherwise make one.
-        let name_value = self.atom_string_kept(plan_name.unwrap_or(self.runtime_atoms.empty), true);
+        let name_value = self.atom_string_kept(
+            plan_name.unwrap_or(self.atom_state.runtime_atoms.empty),
+            true,
+        );
         ClosureParts {
             id,
             realm,
             prototype,
-            function_object_prototype: self.realm.intrinsics.builtin_prototypes
+            function_object_prototype: self.core.realm.intrinsics.builtin_prototypes
                 [&(realm, intrinsic)],
             length_value: Value::number(plan.length as f64),
             name_value,
@@ -149,7 +154,7 @@ impl Vm {
         realm: Value,
     ) -> Value {
         let parent = if plan.is_generator {
-            let prototypes = &self.realm.intrinsics.iterator_prototypes[&realm];
+            let prototypes = &self.core.realm.intrinsics.iterator_prototypes[&realm];
             if plan.is_async {
                 prototypes.async_generator
             } else {
@@ -158,7 +163,7 @@ impl Vm {
         } else {
             self.realm_object_prototype(realm)
         };
-        self.heap.alloc_object(Self::empty_object(parent))
+        self.core.heap.alloc_object(Self::empty_object(parent))
     }
 
     /// The closure of `parts` over `env`, and the shape its own properties are named under where
@@ -181,7 +186,9 @@ impl Vm {
             Some((shape, own_prototype)) => {
                 let named = self.function_name_shape(
                     shape,
-                    parts.plan_name.unwrap_or(self.runtime_atoms.empty),
+                    parts
+                        .plan_name
+                        .unwrap_or(self.atom_state.runtime_atoms.empty),
                 );
                 named_shape = Some(named);
                 self.finished_closure_object(
@@ -193,7 +200,7 @@ impl Vm {
             }
             None => Self::empty_object(parts.function_object_prototype),
         };
-        let kind = FunctionKind::User(self.active_program, parts.id);
+        let kind = FunctionKind::User(self.program_state.active_program, parts.id);
         (
             self.alloc_function_in(FunctionRecord { object, kind, env }, parts.realm),
             named_shape,
@@ -219,8 +226,9 @@ impl Vm {
                 .heap
                 .weak_handle(function)
                 .expect("new closure is live");
-            self.function_values
-                .record((self.active_program, id), [handle]);
+            self.object_tables
+                .function_values
+                .record((self.program_state.active_program, id), [handle]);
         }
     }
 
@@ -234,7 +242,7 @@ impl Vm {
         plan: &crate::bytecode::FunctionHeader,
         id: u32,
     ) -> bool {
-        self.records_closure_of(p, self.active_program, plan, id)
+        self.records_closure_of(p, self.program_state.active_program, plan, id)
     }
 
     /// `records_closure` for a closure of `program`, which need not be the active one (a lane's).
@@ -255,7 +263,8 @@ impl Vm {
             })
         };
         let named = || {
-            self.programs
+            self.program_state
+                .programs
                 .ahead_images(program, p)
                 .is_some_and(|images| images.names_closure(id))
         };
@@ -276,7 +285,9 @@ impl Vm {
     ) {
         let constructor = match (parts.prototype, shapes.prototype) {
             (Some(prototype), Some((_, constructor))) => {
-                self.heap.property_add(prototype, function, constructor);
+                self.core
+                    .heap
+                    .property_add(prototype, function, constructor);
                 Some(constructor)
             }
             _ => None,
@@ -301,9 +312,10 @@ impl Vm {
         constructor: Option<u32>,
         shape: u32,
     ) {
-        self.closure_templates[closure_template_index(self.active_program, parts.id)] =
+        self.shape_proofs.closure_templates
+            [closure_template_index(self.program_state.active_program, parts.id)] =
             Some(ClosureTemplate {
-                program: self.active_program,
+                program: self.program_state.active_program,
                 function: parts.id,
                 realm: parts.realm,
                 function_prototype: parts.function_object_prototype,
@@ -314,7 +326,7 @@ impl Vm {
                 ),
                 length: parts.length_value,
                 name: parts.name_value,
-                kind: FunctionKind::User(self.active_program, parts.id),
+                kind: FunctionKind::User(self.program_state.active_program, parts.id),
                 prototype: constructor.map(|constructor| {
                     crate::heap::InlineObjectHeader::of(
                         self.realm_object_prototype(parts.realm),
@@ -354,7 +366,7 @@ impl Vm {
         plan: &crate::bytecode::FunctionHeader,
         parts: &ClosureParts,
     ) -> Result<(), JsError> {
-        let length = self.length_atom;
+        let length = self.atom_state.length_atom;
         self.set_property_with_attributes(
             function,
             length,
@@ -394,7 +406,7 @@ impl Vm {
             && (parts.prototype.is_none() || prototype_atom.is_some())
             && self.closure_shapes_shared(recorded)
         {
-            self.closure_shapes[parts.shapes_key] = Some(recorded);
+            self.shape_state.closure_shapes[parts.shapes_key] = Some(recorded);
         }
     }
 

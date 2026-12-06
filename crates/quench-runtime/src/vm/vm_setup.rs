@@ -28,7 +28,7 @@ impl Vm {
     /// read's hint names (`dispatch_fast::name_row`), so every such hint is
     /// dropped (`LaneView::clear_name_hints`), and code holding one retires (`note_global_shadowing`).
     pub(super) fn note_global_lexical_names(&self) {
-        self.programs.clear_global_name_hints();
+        self.program_state.programs.clear_global_name_hints();
         self.note_global_shadowing();
     }
 
@@ -42,7 +42,7 @@ impl Vm {
         program: &Rc<ResidualProgram>,
         scope: builtins::RealmScope,
     ) -> Result<(), JsError> {
-        self.specialized = program.specialized;
+        self.core.specialized = program.specialized;
         // Every intrinsic names a value of the heap the reset discards; a new realm can reuse
         // a discarded realm's identity, which must not find the old one's intrinsics.
         self.reset_realm_intrinsics();
@@ -54,183 +54,188 @@ impl Vm {
     }
     /// Resets the realm's intrinsics and its prototype-free state for the new program.
     fn reset_realm_intrinsics(&mut self) {
-        self.realm.intrinsics = Default::default();
+        self.core.realm.intrinsics = Default::default();
         // The snapshot contains heap values, shapes and atom ids from one realm.
         // A host may build a builtin before sealing the replacement realm.
-        self.startup_intrinsics = Default::default();
-        self.shared_async_waiters.clear();
+        self.core.startup_intrinsics = Default::default();
+        self.job_queue.shared_async_waiters.clear();
         // Reset reuses environment locators and collection counters. Retire raw
         // capture views at this boundary before either identity can appear again.
-        self.capture_walks.clear();
+        self.field_state.capture_walks.clear();
         // SAFETY: initialization runs outside any native body, before reuse.
         unsafe {
-            self.programs.retire_native_calls();
+            self.program_state.programs.retire_native_calls();
         }
-        self.heap.reset();
+        self.core.heap.reset();
         self.forget_learned_receivers();
-        self.natives = Default::default();
-        self.frames.clear();
-        self.frame_pool.clear();
-        self.realm.jobs.clear();
-        self.realm.global_lexical_declarations.clear();
-        self.realm.global_lexical_bindings.clear();
-        self.realm.immutable_global_lexical_bindings.clear();
-        self.with_stack.clear();
-        self.direct_eval = false;
-        self.parameter_eval = false;
-        self.eval_script_context = false;
+        self.core.natives = Default::default();
+        self.call_stack.frames.clear();
+        self.call_stack.frame_pool.clear();
+        self.core.realm.jobs.clear();
+        self.core.realm.global_lexical_declarations.clear();
+        self.core.realm.global_lexical_bindings.clear();
+        self.core.realm.immutable_global_lexical_bindings.clear();
+        self.call_stack.with_stack.clear();
+        self.program_state.direct_eval = false;
+        self.program_state.parameter_eval = false;
+        self.program_state.eval_script_context = false;
         self.set_construct_target(None);
-        self.realm.promise = Default::default();
+        self.core.realm.promise = Default::default();
     }
 
     /// Resets the shape table to its root and forgets the shape proofs and memos.
     fn reset_shapes_and_proofs(&mut self) {
-        self.shapes.truncate(1);
-        self.shape_constructors.clear();
+        self.shape_state.shapes.truncate(1);
+        self.shape_state.shape_constructors.clear();
         // The kept root forgets its transitions along with the index.
-        self.shapes[0].last_child.set(NO_LAST_CHILD);
-        self.shapes[0].facts = self.shapes[0].facts.with_children(0);
-        self.transitions.clear();
-        self.shape_slot_memo.clear();
-        self.shape_attribute_memo.clear();
-        self.plain_copy_shapes.clear();
-        self.plain_assign_shapes.clear();
-        self.adopted_shapes.clear();
-        self.embedding_record_shapes.clear();
-        self.function_name_shapes.clear();
-        self.symbol_write_proofs.clear();
-        self.symbol_load_proofs.clear();
-        self.private_site_homes.clear();
-        self.array_iteration_shape = None;
-        self.collection_iteration_shape = None;
-        self.array_species_proof = None;
-        self.concat_spreadable_proof = None;
-        self.for_in.forget_snapshot();
-        self.species_slot_proof.set(None);
-        self.iterator_absence_proof.set(None);
-        self.then_absence_proof = None;
-        self.promise_species_proof.take();
-        self.promise_then_memo.take();
-        self.heap.dependencies_mut().retire_all();
-        self.enumerable_keys.clear();
-        self.enumerable_key_lists.clear();
-        self.enumerable_key_value_lists.clear();
-        self.heap.clear_string_atoms();
-        self.concat_memo.clear();
+        self.shape_state.shapes[0].last_child.set(NO_LAST_CHILD);
+        self.shape_state.shapes[0].facts = self.shape_state.shapes[0].facts.with_children(0);
+        self.shape_state.transitions.clear();
+        self.shape_state.shape_slot_memo.clear();
+        self.shape_state.shape_attribute_memo.clear();
+        self.shape_state.plain_copy_shapes.clear();
+        self.shape_state.plain_assign_shapes.clear();
+        self.shape_state.adopted_shapes.clear();
+        self.shape_state.embedding_record_shapes.clear();
+        self.shape_state.function_name_shapes.clear();
+        self.shape_proofs.symbol_write_proofs.clear();
+        self.shape_proofs.symbol_load_proofs.clear();
+        self.shape_proofs.private_site_homes.clear();
+        self.shape_proofs.array_iteration_shape = None;
+        self.shape_proofs.collection_iteration_shape = None;
+        self.shape_proofs.array_species_proof = None;
+        self.shape_proofs.concat_spreadable_proof = None;
+        self.object_tables.for_in.forget_snapshot();
+        self.shape_proofs.species_slot_proof.set(None);
+        self.shape_proofs.iterator_absence_proof.set(None);
+        self.shape_proofs.then_absence_proof = None;
+        self.shape_proofs.promise_species_proof.take();
+        self.shape_proofs.promise_then_memo.take();
+        self.core.heap.dependencies_mut().retire_all();
+        self.object_tables.enumerable_keys.clear();
+        self.object_tables.enumerable_key_lists.clear();
+        self.object_tables.enumerable_key_value_lists.clear();
+        self.core.heap.clear_string_atoms();
+        self.string_state.concat_memo.clear();
     }
 
     /// Resets the atom tables to the program's atoms and interns the runtime's own.
     fn reset_atom_tables(&mut self, program: &Rc<ResidualProgram>) {
         // The sealed holders and their shapes belong to the discarded heap.
-        self.startup_intrinsics = Default::default();
-        self.atom_text = program.atoms.clone();
-        self.atom_sequence = Rc::new(crate::bytecode::AtomSequence::new(self.atom_text.clone()));
-        self.atoms.clear();
-        self.json_parse_cache = Default::default();
-        self.json_plain = Default::default();
-        self.name_atom_memo.clear();
-        self.array_index_atoms.clear();
-        self.atom_classes.clear();
-        self.intrinsic_natives.clear();
-        self.regexp_subjects.clear();
-        self.regexp_matchers.clear();
-        self.atom_classes
-            .resize_with(self.atom_text.len(), Default::default);
-        self.dynamic_strings = None;
+        self.core.startup_intrinsics = Default::default();
+        self.atom_state.atom_text = program.atoms.clone();
+        self.atom_state.atom_sequence = Rc::new(crate::bytecode::AtomSequence::new(
+            self.atom_state.atom_text.clone(),
+        ));
+        self.atom_state.atoms.clear();
+        self.field_state.json_parse_cache = Default::default();
+        self.object_tables.json_plain = Default::default();
+        self.atom_state.name_atom_memo.clear();
+        self.atom_state.array_index_atoms.clear();
+        self.atom_state.atom_classes.clear();
+        self.atom_state.intrinsic_natives.clear();
+        self.string_state.regexp_subjects.clear();
+        self.string_state.regexp_matchers.clear();
+        self.atom_state
+            .atom_classes
+            .resize_with(self.atom_state.atom_text.len(), Default::default);
+        self.atom_state.dynamic_strings = None;
         self.intern_typeof_names();
-        self.symbol_registry.clear();
-        self.well_known_symbols.clear();
+        self.atom_state.symbol_registry.clear();
+        self.atom_state.well_known_symbols.clear();
         self.clear_call_targets();
-        self.lane_stack.clear_script_targets();
-        let atom_text = self.atom_text.clone();
+        self.lanes.lane_stack.clear_script_targets();
+        let atom_text = self.atom_state.atom_text.clone();
         for (id, name) in atom_text.iter().enumerate() {
             self.index_atom(Self::atom_hash_str(name), id as Atom, name);
         }
-        self.runtime_atoms = self.intern_runtime_atoms();
+        self.atom_state.runtime_atoms = self.intern_runtime_atoms();
     }
 
     /// Resets the call target, field and method caches for the program's sites.
     fn reset_call_and_field_caches(&mut self, program: &Rc<ResidualProgram>) {
         self.reset_field_caches(program);
-        self.length_atom = self.intern_atom("length");
-        self.prototype_atom = self.intern_atom("prototype");
-        self.to_fixed_atom = self.intern_atom("toFixed");
-        self.to_precision_atom = self.intern_atom("toPrecision");
-        self.method_caches =
+        self.atom_state.length_atom = self.intern_atom("length");
+        self.atom_state.prototype_atom = self.intern_atom("prototype");
+        self.atom_state.to_fixed_atom = self.intern_atom("toFixed");
+        self.atom_state.to_precision_atom = self.intern_atom("toPrecision");
+        self.field_state.method_caches =
             method_cache::MethodCacheTable::with_empty(program.method_sites.capacity());
-        self.megamorphic_methods.clear();
-        self.method_cache_atoms.clear();
-        self.method_cache_sites.clear();
-        self.object_shapes =
+        self.field_state.megamorphic_methods.clear();
+        self.field_state.method_cache_atoms.clear();
+        self.field_state.method_cache_sites.clear();
+        self.shape_state.object_shapes =
             site_table::CacheSiteTable::with_empty(program.object_sites.capacity());
-        self.descriptors.clear();
-        self.function_values.clear();
-        self.module_functions.clear();
-        self.wasm_exported_functions.clear();
-        self.private_homes.clear();
+        self.object_tables.descriptors.clear();
+        self.object_tables.function_values.clear();
+        self.object_tables.module_functions.clear();
+        self.object_tables.wasm_exported_functions.clear();
+        self.object_tables.private_homes.clear();
         // The heap reset discards every class closure, and so every private home.
-        self.private_classes.clear();
+        self.shape_proofs.private_classes.clear();
     }
 
     /// Resets the property-access caches of `program`'s sites and the inherited, accessor and add tables.
     fn reset_field_caches(&mut self, program: &Rc<ResidualProgram>) {
-        self.field_caches =
+        self.field_state.field_caches =
             site_table::CacheSiteTable::with_empty(usize::from(program.cache_sites.capacity()));
-        self.field_cache_writes = Some(Vec::new());
+        self.field_state.field_cache_writes = Some(Vec::new());
         program.prime_loop_decoding();
-        self.heap.dependencies_mut().clear_inherited();
-        self.inherited_field_indices =
+        self.core.heap.dependencies_mut().clear_inherited();
+        self.field_state.inherited_field_indices =
             site_table::CacheSiteTable::with_empty(usize::from(program.cache_sites.capacity()));
-        self.accessor_field_indices =
+        self.field_state.accessor_field_indices =
             site_table::CacheSiteTable::with_empty(usize::from(program.cache_sites.capacity()));
-        self.accessor_fields.clear();
-        self.field_add_indices =
+        self.field_state.accessor_fields.clear();
+        self.field_state.field_add_indices =
             site_table::CacheSiteTable::with_empty(usize::from(program.cache_sites.capacity()));
-        self.field_add_sets.clear();
-        self.keyed_adds.clear();
-        self.field_add_chains.clear();
-        self.megamorphic_field_indices =
+        self.field_state.field_add_sets.clear();
+        self.field_state.keyed_adds.clear();
+        self.field_state.field_add_chains.clear();
+        self.field_state.megamorphic_field_indices =
             site_table::CacheSiteTable::with_empty(usize::from(program.cache_sites.capacity()));
-        self.megamorphic_fields.clear();
-        self.field_stubs.clear();
-        self.holder_hints.clear();
+        self.field_state.megamorphic_fields.clear();
+        self.field_state.field_stubs.clear();
+        self.field_state.holder_hints.clear();
     }
 
     /// Installs the program's table and the first cache layout.
     fn reset_program_tables(&mut self, program: &Rc<ResidualProgram>) {
-        self.programs.reset(program.clone());
-        self.instanceof_constructor_layouts = [None; INSTANCEOF_CONSTRUCTOR_LAYOUTS];
-        self.instanceof_inheriting_holders = [None; INSTANCEOF_CONSTRUCTOR_LAYOUTS];
-        self.instanceof_proofs =
+        self.program_state.programs.reset(program.clone());
+        self.shape_proofs.instanceof_constructor_layouts = [None; INSTANCEOF_CONSTRUCTOR_LAYOUTS];
+        self.shape_proofs.instanceof_inheriting_holders = [None; INSTANCEOF_CONSTRUCTOR_LAYOUTS];
+        self.shape_proofs.instanceof_proofs =
             std::array::from_fn(|_| (Value::UNDEFINED, crate::heap::ProtoLink::NULL, None));
-        self.in_presences = [None; in_presence::IN_PRESENCES];
-        self.closure_shapes = [None; CLOSURE_SHAPE_SLOTS];
-        self.resolver_function_shape = None;
-        self.function_name_shapes.clear();
-        self.closure_templates.clear();
-        self.iterator_result_header = None;
-        self.reused_iterator_result = Value::UNDEFINED;
-        self.shared_entry_pair = Value::UNDEFINED;
-        self.spare_await_state = Value::UNDEFINED;
-        self.descriptor_shapes = [None; DESCRIPTOR_SHAPE_SLOTS];
-        self.descriptor_layout = None;
-        self.regexp_object_header = None;
-        self.regexp_last_index_layouts.clear();
-        self.regexp_builtin_layouts.clear();
-        self.regexp_symbol_layouts.clear();
+        self.shape_proofs.in_presences = [None; in_presence::IN_PRESENCES];
+        self.shape_state.closure_shapes = [None; CLOSURE_SHAPE_SLOTS];
+        self.shape_state.resolver_function_shape = None;
+        self.shape_state.function_name_shapes.clear();
+        self.shape_proofs.closure_templates.clear();
+        self.shape_proofs.iterator_result_header = None;
+        self.shape_proofs.reused_iterator_result = Value::UNDEFINED;
+        self.shape_proofs.shared_entry_pair = Value::UNDEFINED;
+        self.shape_proofs.spare_await_state = Value::UNDEFINED;
+        self.shape_state.descriptor_shapes = [None; DESCRIPTOR_SHAPE_SLOTS];
+        self.shape_state.descriptor_layout = None;
+        self.string_state.regexp_object_header = None;
+        self.string_state.regexp_last_index_layouts.clear();
+        self.string_state.regexp_builtin_layouts.clear();
+        self.string_state.regexp_symbol_layouts.clear();
         self.set_instanceof_has_instance_holder(Value::NULL);
-        self.program_cache_layouts.clear();
-        self.free_cache_layouts.clear();
-        self.programs.bump_context_epoch();
-        self.program_cache_layouts.push(ProgramCacheLayout {
-            shared_uncached_field: ProgramCacheLayout::shared_uncached_field(
-                0,
-                program.cache_sites.capacity(),
-            ),
-            ..ProgramCacheLayout::default()
-        });
+        self.program_state.program_cache_layouts.clear();
+        self.program_state.free_cache_layouts.clear();
+        self.program_state.programs.bump_context_epoch();
+        self.program_state
+            .program_cache_layouts
+            .push(ProgramCacheLayout {
+                shared_uncached_field: ProgramCacheLayout::shared_uncached_field(
+                    0,
+                    program.cache_sites.capacity(),
+                ),
+                ..ProgramCacheLayout::default()
+            });
         // The new table moved every pointer into the old one; the layouts now locate its sites.
-        self.active_program = ProgramId::MAIN;
+        self.program_state.active_program = ProgramId::MAIN;
         self.field_caches_moved();
     }
 
@@ -240,17 +245,17 @@ impl Vm {
         program: &Rc<ResidualProgram>,
         scope: builtins::RealmScope,
     ) -> Result<(), JsError> {
-        self.typed_array_proto = Value::NULL;
-        self.finalization_registry_proto = Value::NULL;
-        self.temporal_plain_date_proto = Value::NULL;
-        self.temporal_plain_time_proto = Value::NULL;
-        self.temporal_plain_month_day_proto = Value::NULL;
-        self.temporal_plain_year_month_proto = Value::NULL;
-        self.random_state = fresh_random_seed();
-        self.realm_native_proofs.forget();
-        self.realm.globals = self.heap.alloc_object(Self::empty_object(Value::NULL));
-        if self.main_realm.is_null() {
-            self.main_realm = self.realm.globals;
+        self.prototypes.typed_array_proto = Value::NULL;
+        self.prototypes.finalization_registry_proto = Value::NULL;
+        self.prototypes.temporal_plain_date_proto = Value::NULL;
+        self.prototypes.temporal_plain_time_proto = Value::NULL;
+        self.prototypes.temporal_plain_month_day_proto = Value::NULL;
+        self.prototypes.temporal_plain_year_month_proto = Value::NULL;
+        self.core.random_state = fresh_random_seed();
+        self.lanes.realm_native_proofs.forget();
+        self.core.realm.globals = self.core.heap.alloc_object(Self::empty_object(Value::NULL));
+        if self.core.main_realm.is_null() {
+            self.core.main_realm = self.core.realm.globals;
         }
         #[cfg(feature = "profile-memory")]
         self.report_memory_if_enabled("vm_shell");
@@ -306,12 +311,12 @@ impl Vm {
         match constant {
             Constant::Number(v) => Value::number(*v),
             Constant::WasmBits64(bits) => self.encode_bits64(*bits),
-            Constant::WasmV128(bits) => self.heap.alloc_v128(*bits),
+            Constant::WasmV128(bits) => self.core.heap.alloc_v128(*bits),
             Constant::String(v) => self
                 .typeof_constant(v)
-                .unwrap_or_else(|| self.heap.alloc_string(JsString::from_shared_text(v))),
-            Constant::StringUnits(v) => self.heap.alloc_string(JsString::from_units(v)),
-            Constant::BigInt(v) => self.heap.alloc(Cell::bigint((**v).clone())),
+                .unwrap_or_else(|| self.core.heap.alloc_string(JsString::from_shared_text(v))),
+            Constant::StringUnits(v) => self.core.heap.alloc_string(JsString::from_units(v)),
+            Constant::BigInt(v) => self.core.heap.alloc(Cell::bigint((**v).clone())),
             Constant::Boolean(true) => Value::TRUE,
             Constant::Boolean(false) => Value::FALSE,
             Constant::Null => Value::NULL,
@@ -346,16 +351,16 @@ impl Vm {
             };
             constants.push(value);
         }
-        self.programs.set_constants(
+        self.program_state.programs.set_constants(
             id,
             constants,
             program.constants.capacity() - program.constants.len(),
         );
         // The dropped views' record addresses name private-name sites' entries.
-        self.private_site_homes.clear();
+        self.shape_proofs.private_site_homes.clear();
         // Lane views carry constants, so call targets naming the old views are stale.
-        self.lane_stack.clear_script_targets();
-        if id == self.active_program {
+        self.lanes.lane_stack.clear_script_targets();
+        if id == self.program_state.active_program {
             self.set_active_program(id);
         }
     }

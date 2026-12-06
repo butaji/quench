@@ -133,7 +133,7 @@ impl Vm {
         p: &ResidualProgram,
         f: usize,
     ) -> Result<Value, JsError> {
-        let frame = &self.frames[f];
+        let frame = &self.call_stack.frames[f];
         let function = &p.function(frame.function as usize);
         let slot = usize::from(
             function
@@ -141,11 +141,11 @@ impl Vm {
                 .expect("only an `arguments` binding is unmaterialized"),
         );
         let context = frame.context;
-        let args: *const [Value] = self.frames[f].original_arguments.as_slice();
+        let args: *const [Value] = self.call_stack.frames[f].original_arguments.as_slice();
         // SAFETY: the frame stays on the stack while its `arguments` object is made, nothing in that
         // path writes its kept values, and the buffer does not move when `frames` grows.
         let arguments = self.activation_arguments_object(function, context, unsafe { &*args })?;
-        self.frames[f].locals[slot] = arguments;
+        self.call_stack.frames[f].locals[slot] = arguments;
         Ok(arguments)
     }
 
@@ -162,7 +162,7 @@ impl Vm {
         key: Option<Value>,
     ) -> Result<Value, JsError> {
         if binding == Value::UNMATERIALIZED_ARGUMENTS {
-            let kept = &self.frames[f].original_arguments;
+            let kept = &self.call_stack.frames[f].original_arguments;
             match key {
                 None => return Ok(Value::number(kept.len() as f64)),
                 Some(key) => {
@@ -177,7 +177,7 @@ impl Vm {
             binding = self.materialize_activation_arguments(p, f)?;
         }
         match key {
-            None => self.get_property(p, binding, self.length_atom),
+            None => self.get_property(p, binding, self.atom_state.length_atom),
             Some(key) => self.get_index(p, binding, key),
         }
     }
@@ -203,7 +203,7 @@ impl Vm {
         }
         let mapped = function.arguments_are_mapped();
         let mut array = crate::heap::ArrayObject::new(
-            Self::empty_object(self.object_proto),
+            Self::empty_object(self.prototypes.object_proto),
             crate::heap::ArrayElements::from_slice(args),
         );
         array.set_arguments_object();
@@ -222,7 +222,7 @@ impl Vm {
                 .heap
                 .alloc_array_with_properties(array, shape, &properties));
         }
-        let arguments = self.heap.alloc_array(array);
+        let arguments = self.core.heap.alloc_array(array);
         self.initialize_arguments_object(arguments, context.callee(), args, mapped)?;
         Ok(arguments)
     }
@@ -241,7 +241,7 @@ impl Vm {
             .realm
             .intrinsics
             .arguments_objects
-            .get(&(self.realm.globals, expose_callee))
+            .get(&(self.core.realm.globals, expose_callee))
             .copied()
         else {
             return Ok(None);
@@ -260,7 +260,8 @@ impl Vm {
                 JsError::validation("arguments object requires callable identity".into())
             })?
         } else {
-            self.heap
+            self.core
+                .heap
                 .property_get(anchor, template.callee_slot)
                 .expect("arguments template has a callee accessor")
         };
@@ -281,22 +282,27 @@ impl Vm {
             self.object_data_mut(arguments)
                 .expect("arguments object is an array")
                 .set_arguments_object();
-            self.heap
+            self.core
+                .heap
                 .initialize_object_properties(arguments, shape, &properties);
             return Ok(());
         }
         if let Some(object) = self.object_data_mut(arguments) {
             object.set_arguments_object();
         }
-        self.define_length_property(arguments, self.length_atom, args.len())?;
+        self.define_length_property(arguments, self.atom_state.length_atom, args.len())?;
         let callee = self.intern_atom("callee");
         self.initialize_callee_property(arguments, callee, callable, expose_callee)?;
-        if let Some(iterator) = self.well_known_symbols.get(WellKnownSymbol::Iterator) {
+        if let Some(iterator) = self
+            .atom_state
+            .well_known_symbols
+            .get(WellKnownSymbol::Iterator)
+        {
             self.define_iterator_property(arguments, iterator)?;
             self.cache_arguments_object_template(
                 arguments,
-                (self.realm.globals, expose_callee),
-                self.length_atom,
+                (self.core.realm.globals, expose_callee),
+                self.atom_state.length_atom,
                 callee,
                 iterator,
             );
@@ -372,7 +378,8 @@ impl Vm {
             self.object_property_slot(arguments, property_key::PropertyKey::string(callee))?;
         let (_, iterator_slot) =
             self.object_property_slot(arguments, property_key::PropertyKey::symbol(iterator))?;
-        if self.shapes[shape as usize].storage_len() != ARGUMENTS_OBJECT_PROPERTY_COUNT {
+        if self.shape_state.shapes[shape as usize].storage_len() != ARGUMENTS_OBJECT_PROPERTY_COUNT
+        {
             return None;
         }
         Some((shape, length_slot, callee_slot, iterator_slot))
@@ -388,9 +395,9 @@ impl Vm {
         expose_callee: bool,
     ) -> Option<[Value; ARGUMENTS_OBJECT_PROPERTY_COUNT]> {
         let mut properties = [Value::UNDEFINED; ARGUMENTS_OBJECT_PROPERTY_COUNT];
-        properties[iterator_slot] = self.heap.property_get(object, iterator_slot)?;
+        properties[iterator_slot] = self.core.heap.property_get(object, iterator_slot)?;
         if !expose_callee {
-            properties[callee_slot] = self.heap.property_get(object, callee_slot)?;
+            properties[callee_slot] = self.core.heap.property_get(object, callee_slot)?;
         }
         Some(properties)
     }
@@ -420,7 +427,7 @@ impl Vm {
         let anchor = self
             .heap
             .alloc_object_with_properties(proto, shape, &properties);
-        self.realm.intrinsics.arguments_objects.insert(
+        self.core.realm.intrinsics.arguments_objects.insert(
             key,
             ArgumentsObjectTemplate {
                 anchor,

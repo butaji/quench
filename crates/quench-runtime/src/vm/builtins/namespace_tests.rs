@@ -42,9 +42,9 @@ fn independent_builtin_namespaces_remain_unallocated_until_observed() {
     ] {
         let atom = vm.lookup_atom(name).unwrap();
         assert!(
-            vm.is_pending_lazy_data_property(vm.realm.globals, PropertyKey::string(atom)),
+            vm.is_pending_lazy_data_property(vm.core.realm.globals, PropertyKey::string(atom)),
             "{name}"
         );
     }
-    assert!(vm.natives.get(Native::MathSin).is_none());
+    assert!(vm.core.natives.get(Native::MathSin).is_none());
 }

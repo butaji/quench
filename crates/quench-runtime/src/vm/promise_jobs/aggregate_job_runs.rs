@@ -42,7 +42,8 @@ impl Vm {
 
     /// The mode and settlers of `aggregate`, or `None` when it has no record.
     fn aggregate_settlers(&self, aggregate: Value) -> Option<(AggregateMode, Value, Value)> {
-        self.realm
+        self.core
+            .realm
             .promise
             .aggregates
             .get(&aggregate)
@@ -85,7 +86,13 @@ impl Vm {
             return Ok(());
         }
         let result = self.settled_element_value(mode, aggregate_job.rejected, value)?;
-        let record = self.realm.promise.aggregates.get_mut(&aggregate).unwrap();
+        let record = self
+            .core
+            .realm
+            .promise
+            .aggregates
+            .get_mut(&aggregate)
+            .unwrap();
         record.values[index] = result;
         let Some((values, keys)) = count_element_settled(record) else {
             return Ok(());
@@ -102,7 +109,13 @@ impl Vm {
 
     /// Marks element `index` of `aggregate` called, answering whether this is its first call.
     fn claim_aggregate_element(&mut self, aggregate: Value, index: usize) -> bool {
-        let record = self.realm.promise.aggregates.get_mut(&aggregate).unwrap();
+        let record = self
+            .core
+            .realm
+            .promise
+            .aggregates
+            .get_mut(&aggregate)
+            .unwrap();
         match record.called.get_mut(index) {
             Some(called) if !*called => {
                 *called = true;
@@ -125,10 +138,10 @@ impl Vm {
         }
         let result = self
             .heap
-            .alloc_object(Self::empty_object(self.object_proto));
+            .alloc_object(Self::empty_object(self.prototypes.object_proto));
         let status_atom = self.intern_atom("status");
         let status = if rejected { "rejected" } else { "fulfilled" };
-        let status_value = self.heap.alloc_string(status.into());
+        let status_value = self.core.heap.alloc_string(status.into());
         self.set_property(result, status_atom, status_value)?;
         let key_atom = self.intern_atom(if rejected { "reason" } else { "value" });
         self.set_property(result, key_atom, value)?;

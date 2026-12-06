@@ -44,7 +44,7 @@ script_handler! {
             }
             _ => {}
         }
-        if returns && !vm.lane_stack.has_frames() {
+        if returns && !vm.lanes.lane_stack.has_frames() {
             return exit(ip);
         }
         let argc = usize::from(ImmediateLayout::argument_count(i.imm()));
@@ -89,7 +89,7 @@ script_handler! {
         }
         // The bound function the lane last called (`LaneStack::callees.bound_call`), its words read once: with bound
         // arguments, their call; without, and with tiers off, its target's activation where the site linked it.
-        if let Some((bound, target, this, list)) = vm.lane_stack.callees.bound_call && bound == r.get(i.b) {
+        if let Some((bound, target, this, list)) = vm.lanes.lane_stack.callees.bound_call && bound == r.get(i.b) {
             if !list.is_undefined() { resume!(cx, bound_arguments_call_in_lane(cx, r, ip, i)); }
             if vm.script_call_holds(link, target) && !unsafe { (*cx).tiers_run } { resume!(cx, function_call_activation_in_lane(cx, r, ip, i, target, this, window)) }
         }

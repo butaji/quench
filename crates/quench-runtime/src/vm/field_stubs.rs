@@ -110,7 +110,7 @@ impl Vm {
         if let PolymorphicHit::Own(entry) | PolymorphicHit::Holder(entry) = hit
             && !self.is_private_name(atom)
         {
-            self.field_stubs.insert(atom, entry);
+            self.field_state.field_stubs.insert(atom, entry);
         }
         Some((value, hit))
     }
@@ -135,20 +135,24 @@ impl Vm {
     /// differs.
     #[inline(always)]
     fn field_stub_hit(&mut self, object: Value, atom: Atom) -> Option<(Value, PolymorphicHit)> {
-        let receiver = self.heap.record_object_value(object)?;
-        let entry = self.field_stubs.get(receiver.exact_shape(), atom)?;
+        let receiver = self.core.heap.record_object_value(object)?;
+        let entry = self
+            .field_state
+            .field_stubs
+            .get(receiver.exact_shape(), atom)?;
         if entry.holder == NO_FIELD_HOLDER {
             // SAFETY: the entry is a copy of a site's own entry for this exact shape (`insert`),
             // which matches only outside dictionary storage and names a data slot the shape
             // holds, as for `cached_field_hit`.
             let value = unsafe {
-                self.heap
+                self.core
+                    .heap
                     .property_get_flat(receiver, usize::from(entry.slot))
             };
-            self.profile.field_cache_hit(POLYMORPHIC_HIT_TIER, 0);
+            self.core.profile.field_cache_hit(POLYMORPHIC_HIT_TIER, 0);
             return Some((value, PolymorphicHit::Own(entry)));
         }
-        let holder = self.heap.record_prototype(receiver)?;
+        let holder = self.core.heap.record_prototype(receiver)?;
         if holder.exact_shape() != entry.holder {
             return None;
         }
@@ -156,10 +160,11 @@ impl Vm {
         // receiver's exact shape lacks the name and the holder's exact shape holds a data
         // property at the slot.
         let value = unsafe {
-            self.heap
+            self.core
+                .heap
                 .holder_property_get_flat(holder, usize::from(entry.slot))
         };
-        self.profile.field_cache_hit(POLYMORPHIC_HIT_TIER, 1);
+        self.core.profile.field_cache_hit(POLYMORPHIC_HIT_TIER, 1);
         Some((value, PolymorphicHit::Holder(entry)))
     }
 }

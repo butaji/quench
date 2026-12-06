@@ -60,7 +60,7 @@ impl InterpreterFrame<'_> {
         let start = start as usize;
         let cases = vm
             .programs
-            .constants(vm.frames[frame].program)
+            .constants(vm.call_stack.frames[frame].program)
             .get(start..start + usize::from(count));
         let Some(cases) = cases else {
             self.raised = Some(JsError::validation(

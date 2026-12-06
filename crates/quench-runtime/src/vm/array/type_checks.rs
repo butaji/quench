@@ -11,7 +11,7 @@ impl Vm {
         if let Some(answer) = self.steady_is_array(value) {
             return Ok(answer);
         }
-        match self.heap.get(value) {
+        match self.core.heap.get(value) {
             Some(Cell::Proxy { handler, .. }) if handler.is_null() => {
                 Err(self.type_error(p, "revoked proxy".into()))
             }
@@ -23,9 +23,9 @@ impl Vm {
     /// IsArray of any value but a Proxy, which reads no state beyond the value's kind; `None`
     /// for a Proxy, whose target (or revocation) `is_array` follows.
     pub fn steady_is_array(&self, value: Value) -> Option<bool> {
-        if let Some(object) = self.heap.array(value) {
+        if let Some(object) = self.core.heap.array(value) {
             return Some(!object.is_arguments_object());
         }
-        (!matches!(self.heap.get(value), Some(Cell::Proxy { .. }))).then_some(false)
+        (!matches!(self.core.heap.get(value), Some(Cell::Proxy { .. }))).then_some(false)
     }
 }

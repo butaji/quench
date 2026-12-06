@@ -12,7 +12,7 @@ impl Vm {
             return Ok(());
         }
         let key = module_cache_key(&p.source_name, "javascript");
-        if !self.realm.promise.modules.contains_key(&key) {
+        if !self.core.realm.promise.modules.contains_key(&key) {
             return Ok(());
         }
         match result {
@@ -27,7 +27,7 @@ impl Vm {
             Err(error) => {
                 let reason = error
                     .thrown_value()
-                    .unwrap_or_else(|| self.heap.alloc(Cell::Error(error.to_string())));
+                    .unwrap_or_else(|| self.core.heap.alloc(Cell::Error(error.to_string())));
                 self.fail_main_module(p, &key, reason)
             }
         }
@@ -98,7 +98,9 @@ impl Vm {
                 }),
             )
             .0;
-        self.programs.set_module_environment(program, environment);
+        self.program_state
+            .programs
+            .set_module_environment(program, environment);
         environment
     }
 
@@ -148,7 +150,7 @@ impl Vm {
             self.set_active_program(previous);
             let closure = closure?;
             self.record_module_function(program, function, closure);
-            if let Some(binding) = self.heap.environment_slot_mut(environment, slot) {
+            if let Some(binding) = self.core.heap.environment_slot_mut(environment, slot) {
                 *binding = closure;
             }
         }
@@ -160,7 +162,13 @@ impl Vm {
         p: &ResidualProgram,
         program: ProgramId,
     ) -> Result<(), JsError> {
-        if !p.is_module() || self.programs.module_environment(program).is_some() {
+        if !p.is_module()
+            || self
+                .program_state
+                .programs
+                .module_environment(program)
+                .is_some()
+        {
             return Ok(());
         }
         let Some(root) = p.functions.first() else {
@@ -271,7 +279,9 @@ impl Vm {
             &residual.module_imports,
             &mut ActiveModuleExports::default(),
         )?;
-        self.programs.set_module_imports(program, imports);
+        self.program_state
+            .programs
+            .set_module_imports(program, imports);
         Ok(())
     }
 
@@ -279,7 +289,7 @@ impl Vm {
     fn begin_graph_linking(&mut self, graph: &[(ModuleSource, ProgramId)]) {
         for (module, _) in graph {
             let key = module_cache_key(&module.name, "javascript");
-            if let Some(record) = self.realm.promise.modules.get_mut(&key) {
+            if let Some(record) = self.core.realm.promise.modules.get_mut(&key) {
                 record.begin_linking();
             }
         }

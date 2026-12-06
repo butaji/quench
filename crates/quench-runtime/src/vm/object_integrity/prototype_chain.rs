@@ -16,13 +16,13 @@ impl Vm {
         if handler.is_null() {
             return Err(self.type_error(p, "cannot access a revoked proxy".into()));
         }
-        let proxy = self.heap.root(proxy);
-        let underlying = self.heap.root(underlying);
-        let handler = self.heap.root(handler);
-        let proto = self.heap.root(proto);
+        let proxy = self.core.heap.root(proxy);
+        let underlying = self.core.heap.root(underlying);
+        let handler = self.core.heap.root(handler);
+        let proto = self.core.heap.root(proto);
         let outcome = self.proxy_prototype_set_rooted(p, underlying, handler, proto);
         for root in [proxy, underlying, handler, proto] {
-            self.heap.release_root(root);
+            self.core.heap.release_root(root);
         }
         outcome
     }
@@ -36,12 +36,12 @@ impl Vm {
         proto: crate::heap::RootId,
     ) -> Result<bool, JsError> {
         let atom = self.trap_atom(ProxyTrap::SetPrototypeOf);
-        let trap = self.get_property(p, self.heap.root_value(handler).unwrap(), atom)?;
+        let trap = self.get_property(p, self.core.heap.root_value(handler).unwrap(), atom)?;
         if trap.is_null() || trap.is_undefined() {
             return self.set_prototype_of(
                 p,
-                self.heap.root_value(underlying).unwrap(),
-                self.heap.root_value(proto).unwrap(),
+                self.core.heap.root_value(underlying).unwrap(),
+                self.core.heap.root_value(proto).unwrap(),
             );
         }
         if !self.is_function(trap) {
@@ -50,10 +50,10 @@ impl Vm {
         let result = self.call_value(
             p,
             trap,
-            self.heap.root_value(handler).unwrap(),
+            self.core.heap.root_value(handler).unwrap(),
             &[
-                self.heap.root_value(underlying).unwrap(),
-                self.heap.root_value(proto).unwrap(),
+                self.core.heap.root_value(underlying).unwrap(),
+                self.core.heap.root_value(proto).unwrap(),
             ],
         )?;
         if !self.truthy(result) {
@@ -72,12 +72,13 @@ impl Vm {
         proto: crate::heap::RootId,
     ) -> Result<(), JsError> {
         let extensible =
-            self.object_is_extensible(p, &[self.heap.root_value(underlying).unwrap()])?;
+            self.object_is_extensible(p, &[self.core.heap.root_value(underlying).unwrap()])?;
         if self.truthy(extensible) {
             return Ok(());
         }
-        let current = self.object_get_prototype_of(p, self.heap.root_value(underlying).unwrap())?;
-        if !self.same_value(current, self.heap.root_value(proto).unwrap()) {
+        let current =
+            self.object_get_prototype_of(p, self.core.heap.root_value(underlying).unwrap())?;
+        if !self.same_value(current, self.core.heap.root_value(proto).unwrap()) {
             return Err(self.type_error(
                 p,
                 "proxy setPrototypeOf trap changed a non-extensible target".into(),
@@ -99,9 +100,9 @@ impl Vm {
         // (`FastBuffer`), and its classes their parent constructors (`Readable` from `Stream`).
         self.object_data(target)
             .is_some_and(|data| !data.was_used_as_prototype())
-            && (self.heap.ordinary_object(target).is_some()
-                || self.heap.function(target).is_some()
-                || matches!(self.heap.get(target), Some(Cell::TypedArray { .. })))
+            && (self.core.heap.ordinary_object(target).is_some()
+                || self.core.heap.function(target).is_some()
+                || matches!(self.core.heap.get(target), Some(Cell::TypedArray { .. })))
     }
 
     /// Whether the chain from `start` reaches `target`, which a new prototype of `target` may not do.
@@ -112,7 +113,7 @@ impl Vm {
             if self.same_value(cursor, target) {
                 return true;
             }
-            if matches!(self.heap.get(cursor), Some(Cell::Proxy { .. })) {
+            if matches!(self.core.heap.get(cursor), Some(Cell::Proxy { .. })) {
                 break;
             }
             cursor = self
@@ -134,7 +135,7 @@ impl Vm {
             target: underlying,
             handler,
             ..
-        }) = self.heap.get(target).cloned()
+        }) = self.core.heap.get(target).cloned()
         {
             return self.proxy_set_prototype_of(p, target, underlying, handler, proto);
         }
@@ -147,14 +148,14 @@ impl Vm {
         if self.same_value(data.proto(), proto) {
             return Ok(true);
         }
-        if target == self.object_proto || !data.is_extensible() {
+        if target == self.prototypes.object_proto || !data.is_extensible() {
             return Ok(false);
         }
         let keeps_shape = self.prototype_change_keeps_shape(target);
         if self.prototype_chain_reaches(proto, target) {
             return Ok(false);
         }
-        self.heap.mark_prototype(proto);
+        self.core.heap.mark_prototype(proto);
         self.object_data_mut(target)
             .expect("object validated")
             .set_proto(proto);

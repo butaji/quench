@@ -73,7 +73,8 @@ impl Vm {
     /// Records the deferred namespace of a JavaScript module and settles the import with it.
     fn settle_deferred_import(&mut self, req: ImportRequest<'_>) -> Result<(), JsError> {
         let namespace = self.deferred_module_namespace(req.p, &req.module)?;
-        self.realm
+        self.core
+            .realm
             .promise
             .modules
             .insert(req.record_key, ModuleRecord::deferred(namespace));

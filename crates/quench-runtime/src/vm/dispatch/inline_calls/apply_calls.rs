@@ -53,8 +53,8 @@ impl Vm {
         let (target, this, list) = self.apply_call_parts(f, i, callee, target, this, window)?;
         let arguments = list.as_slice();
         let resolved = self.in_loop_call_target(p, target)?;
-        self.profile.call_source(CallSource::Dynamic);
-        self.profile.call_target(1, arguments.len());
+        self.core.profile.call_source(CallSource::Dynamic);
+        self.core.profile.call_target(1, arguments.len());
         self.push_in_loop_call(
             p,
             f,
@@ -112,7 +112,7 @@ impl Vm {
         this: Value,
         window: &[Value],
     ) -> Option<(Value, Value, ApplyList)> {
-        match self.heap.function(callee) {
+        match self.core.heap.function(callee) {
             // A bound function calls its target with its bound `this`, its bound arguments
             // and then the call's, and takes no observable step of its own.
             Some(FunctionRecord {
@@ -146,7 +146,7 @@ impl Vm {
         match window.get(1).copied().unwrap_or(Value::UNDEFINED) {
             // The caller's unmaterialized `arguments`: the values its frame kept.
             Value::UNMATERIALIZED_ARGUMENTS => {
-                let kept: *const [Value] = self.frames[f].original_arguments.as_slice();
+                let kept: *const [Value] = self.call_stack.frames[f].original_arguments.as_slice();
                 Some((target, this, ApplyList::Borrowed(kept)))
             }
             list => Some((
@@ -185,7 +185,7 @@ impl Vm {
             .get(REFLECT_APPLY_LIST_INDEX)
             .copied()
             .unwrap_or(Value::UNDEFINED);
-        if !crate::staged::calls(i.op()) || self.heap.array(list).is_none() {
+        if !crate::staged::calls(i.op()) || self.core.heap.array(list).is_none() {
             return None;
         }
         let apply_arguments = self.dense_apply_arguments(list)?;
@@ -207,7 +207,7 @@ impl Vm {
         let callee = self.read(f, i.register_b());
         if !crate::staged::calls(i.op())
             || !matches!(
-                self.heap.function(callee),
+                self.core.heap.function(callee),
                 Some(FunctionRecord {
                     kind: FunctionKind::Native(Native::ReflectApply),
                     ..

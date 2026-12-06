@@ -98,21 +98,22 @@ impl Vm {
     /// is looked up or hashed again. `false` leaves `collection` as it was.
     fn copy_collection_table(&mut self, collection: Value, source: Value) -> bool {
         let copy = if let (Some(entries), Some(target)) = (
-            self.heap.set_entries(source),
-            self.heap.set_entries(collection),
+            self.core.heap.set_entries(source),
+            self.core.heap.set_entries(collection),
         ) && target.len() == 0
         {
             TableCopy::Set(entries.duplicate().into())
         } else if let (Some(entries), Some(target)) = (
-            self.heap.map_entries(source),
-            self.heap.map_entries(collection),
+            self.core.heap.map_entries(source),
+            self.core.heap.map_entries(collection),
         ) && target.len() == 0
         {
             TableCopy::Map(entries.duplicate().into())
         } else {
             return false;
         };
-        self.heap
+        self.core
+            .heap
             .grow_collection_payload(collection, |storage| match (storage, copy) {
                 (CollectionStorage::Set(entries), TableCopy::Set(copy)) => *entries = copy,
                 (CollectionStorage::Map(entries), TableCopy::Map(copy)) => *entries = copy,

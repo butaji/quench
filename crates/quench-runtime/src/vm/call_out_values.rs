@@ -75,7 +75,7 @@ impl Vm {
             ValueStep::StringCaseIndex { start, count } => {
                 let cases = self
                     .programs
-                    .constants(self.frames[f].program)
+                    .constants(self.call_stack.frames[f].program)
                     .get(start..start + usize::from(count))
                     .ok_or_else(|| {
                         JsError::validation("switch cases are outside program".into())
@@ -91,7 +91,7 @@ impl Vm {
     fn clone_env_step(&mut self, p: &ResidualProgram, plan: usize) -> Result<(), JsError> {
         let f = self.own_frame();
         let clones = &p
-            .function(self.frames[f].function as usize)
+            .function(self.call_stack.frames[f].function as usize)
             .environment_clones;
         let plan = &clones[plan];
         self.clone_frame_environment(f, &plan.fresh, clones.resets(plan))
@@ -102,11 +102,11 @@ impl Vm {
     fn iterator_cleanup_step(&mut self, step: ValueStep) -> Result<(), JsError> {
         let f = self.own_frame();
         match step {
-            ValueStep::IteratorCleanupPush { iterator, done } => self.frames[f]
+            ValueStep::IteratorCleanupPush { iterator, done } => self.call_stack.frames[f]
                 .active_iterators
                 .push(ActiveIterator { iterator, done }),
             ValueStep::IteratorCleanupPop => {
-                self.frames[f]
+                self.call_stack.frames[f]
                     .active_iterators
                     .pop()
                     .ok_or_else(|| JsError("iterator cleanup stack underflow".into()))?;

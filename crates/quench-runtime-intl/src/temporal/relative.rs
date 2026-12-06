@@ -38,7 +38,7 @@ impl Vm {
         relative: &crate::temporal_zoned_date_time::ZonedDateTimeRecord,
     ) -> Result<(), JsError> {
         let receiver = self.allocate_cell(Cell::TemporalZonedDateTime {
-            object: Box::new(Self::empty_object(self.object_proto)),
+            object: Box::new(Self::empty_object(self.prototypes.object_proto)),
             instant: Box::new(quench_runtime::library_surface::ZonedInstant {
                 epoch_nanoseconds: relative.epoch_nanoseconds,
                 time_zone: relative.time_zone.clone(),

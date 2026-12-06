@@ -245,7 +245,7 @@ impl Vm {
         else {
             return false;
         };
-        let Some(removed_object) = self.heap.array_mut(removed) else {
+        let Some(removed_object) = self.core.heap.array_mut(removed) else {
             unreachable!("matched an array above");
         };
         *removed_object.elements_mut() = taken.into();
@@ -278,7 +278,7 @@ impl Vm {
         if !moved_present || !self.array_indices_store_plainly(this, length..new_length) {
             return None;
         }
-        let Some(object) = self.heap.array_mut(this) else {
+        let Some(object) = self.core.heap.array_mut(this) else {
             unreachable!("matched an array above");
         };
         let elements = super::super::index::mutable_array_elements(object.elements_mut());

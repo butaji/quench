@@ -24,7 +24,7 @@ impl Vm {
     pub fn own_array_length(&self, target: Value) -> Option<usize> {
         // An array with extras (named properties) has its elements' length too, unless it
         // ever held sparse elements, whose length the side table keeps.
-        if let Some(object) = self.heap.record_array(target)
+        if let Some(object) = self.core.heap.record_array(target)
             && (!object.has_extras()
                 || (!object.has_sparse_elements() && !object.is_arguments_object()))
         {
@@ -36,13 +36,14 @@ impl Vm {
     #[inline(never)]
     fn own_array_length_general(&self, target: Value) -> Option<usize> {
         // A direct array's record is found inline, as nearly every `length` read finds it.
-        let object = match self.heap.record_array(target) {
+        let object = match self.core.heap.record_array(target) {
             Some(object) => object,
-            None => self.heap.array(target)?,
+            None => self.core.heap.array(target)?,
         };
         let elements = object.elements();
         (!object.is_arguments_object()).then(|| {
-            self.heap
+            self.core
+                .heap
                 .sparse_length(target)
                 .unwrap_or(0)
                 .max(elements.len())
@@ -55,8 +56,8 @@ impl Vm {
     /// algorithm's deletes do. Anything else leaves `None`, for that algorithm.
     pub(super) fn shift_dense(&mut self, object: Value, length: usize) -> Option<Value> {
         let dense = length > 0
-            && self.heap.sparse_length(object).is_none()
-            && self.heap.array(object).is_some_and(|data| {
+            && self.core.heap.sparse_length(object).is_none()
+            && self.core.heap.array(object).is_some_and(|data| {
                 data.is_extensible()
                     && !data.is_arguments_object()
                     && !data.has_indexed_descriptors()
@@ -66,7 +67,7 @@ impl Vm {
         let writable_length = self
             .property_attributes(
                 object,
-                super::property_key::PropertyKey::string(self.length_atom),
+                super::property_key::PropertyKey::string(self.atom_state.length_atom),
             )
             .is_some_and(|attributes| attributes.writable);
         if !dense || !writable_length {
@@ -99,17 +100,19 @@ impl Vm {
     /// The length of a string primitive, in UTF-16 code units: its own `length`, which no
     /// prototype can shadow.
     pub fn string_length(&self, value: Value) -> Option<usize> {
-        self.heap.string(value).map(|string| string.len())
+        self.core.heap.string(value).map(|string| string.len())
     }
 
     pub(super) fn has_own_array_index(&self, target: Value, index: usize) -> bool {
         self.array_descriptor(target, index).is_some()
-            || self.heap.array_elements(target).is_some() && self.own_element_present(target, index)
+            || self.core.heap.array_elements(target).is_some()
+                && self.own_element_present(target, index)
     }
 
     /// Whether `holder` stores an element at `index`, densely or sparsely.
     pub(super) fn own_element_present(&self, holder: Value, index: usize) -> bool {
-        self.heap
+        self.core
+            .heap
             .array_elements(holder)
             .is_some_and(|elements| elements.get(index).is_some_and(|value| !value.is_deleted()))
             || self
@@ -136,7 +139,9 @@ impl Vm {
         from: usize,
         length: usize,
     ) -> Vec<(Atom, usize, PropertyAttributes)> {
-        if length.saturating_sub(from) <= self.descriptors.len() / INDEX_PROBE_COST_RATIO {
+        if length.saturating_sub(from)
+            <= self.object_tables.descriptors.len() / INDEX_PROBE_COST_RATIO
+        {
             return (from..length)
                 .filter_map(|index| {
                     let (atom, attributes) = self.array_descriptor_entry(target, index)?;
@@ -144,13 +149,14 @@ impl Vm {
                 })
                 .collect();
         }
-        self.descriptors
+        self.object_tables
+            .descriptors
             .iter()
             .filter_map(|((object, key), attributes)| {
                 let PropertyKey::String(atom) = *key else {
                     return None;
                 };
-                if *object != target || atom == self.length_atom {
+                if *object != target || atom == self.atom_state.length_atom {
                     return None;
                 }
                 let index = super::object_static::array_index(self.atom_name(atom))? as usize;
@@ -160,24 +166,29 @@ impl Vm {
     }
 
     pub(super) fn array_present_indices(&self, target: Value) -> Vec<usize> {
-        let Some(elements) = self.heap.array_elements(target) else {
+        let Some(elements) = self.core.heap.array_elements(target) else {
             return Vec::new();
         };
-        let length = self.heap.sparse_length(target).unwrap_or(elements.len());
+        let length = self
+            .core
+            .heap
+            .sparse_length(target)
+            .unwrap_or(elements.len());
         let mut indices = (0..length)
             .filter(|index| {
                 elements
                     .get(*index)
                     .filter(|value| !value.is_deleted())
                     .or_else(|| {
-                        self.heap
+                        self.core
+                            .heap
                             .sparse_get(target, *index)
                             .filter(|value| !value.is_deleted())
                     })
                     .is_some()
             })
             .collect::<Vec<usize>>();
-        for (object, key) in self.descriptors.keys() {
+        for (object, key) in self.object_tables.descriptors.keys() {
             if *object == target
                 && let PropertyKey::String(atom) = *key
                 && let Some(index) = super::object_static::array_index(self.atom_name(atom))
@@ -223,7 +234,7 @@ impl Vm {
     /// atom proves that no string-keyed property for this index can exist.
     pub(super) fn lookup_array_index_atom(&self, index: usize) -> Option<Atom> {
         match u32::try_from(index) {
-            Ok(index) if index < u32::MAX => self.array_index_atoms.get(index),
+            Ok(index) if index < u32::MAX => self.atom_state.array_index_atoms.get(index),
             _ => self.lookup_atom(&index.to_string()),
         }
     }
@@ -233,7 +244,7 @@ impl Vm {
     pub fn index_key_atom(&mut self, index: usize) -> Atom {
         if let Ok(small) = u32::try_from(index)
             && small < u32::MAX
-            && let Some(atom) = self.array_index_atoms.get(small)
+            && let Some(atom) = self.atom_state.array_index_atoms.get(small)
         {
             return atom;
         }
@@ -247,18 +258,18 @@ impl Vm {
             .into_iter()
             .map(|index| self.index_key_atom(index))
             .collect::<Vec<_>>();
-        if self.heap.array(target).is_some()
+        if self.core.heap.array(target).is_some()
             && !self
                 .object_data(target)
                 .is_some_and(Object::is_arguments_object)
         {
-            atoms.push(self.length_atom);
+            atoms.push(self.atom_state.length_atom);
         }
         atoms
     }
 
     pub(super) fn array_is_integrity_level(&self, target: Value, freeze: bool) -> bool {
-        if !self.heap.array(target).is_some() {
+        if !self.core.heap.array(target).is_some() {
             return true;
         }
         if self
@@ -268,7 +279,7 @@ impl Vm {
             return true;
         }
         let length_attributes = self
-            .property_attributes(target, PropertyKey::string(self.length_atom))
+            .property_attributes(target, PropertyKey::string(self.atom_state.length_atom))
             .expect("array length has attributes");
         !length_attributes.configurable
             && (!freeze || !length_attributes.writable)
@@ -287,11 +298,13 @@ impl Vm {
 
     /// The element of `target` at `index`, held in its elements or its sparse part, if present.
     fn array_existing_element(&self, target: Value, index: usize) -> Option<Value> {
-        self.heap
+        self.core
+            .heap
             .array_elements(target)
             .and_then(|elements| elements.get(index).filter(|value| !value.is_deleted()))
             .or_else(|| {
-                self.heap
+                self.core
+                    .heap
                     .sparse_get(target, index)
                     .filter(|value| !value.is_deleted())
             })
@@ -326,8 +339,9 @@ impl Vm {
     /// Whether `index` lies past the length of `target` while its `length` is read-only, so that
     /// no new element can be added there.
     fn index_past_read_only_length(&self, target: Value, index: usize) -> bool {
-        let current_len = self.heap.array_elements(target).map_or(0, |elements| {
-            self.heap
+        let current_len = self.core.heap.array_elements(target).map_or(0, |elements| {
+            self.core
+                .heap
                 .sparse_length(target)
                 .unwrap_or(0)
                 .max(elements.len())
@@ -335,7 +349,7 @@ impl Vm {
         index >= current_len
             && self
                 .descriptors
-                .get(&(target, PropertyKey::string(self.length_atom)))
+                .get(&(target, PropertyKey::string(self.atom_state.length_atom)))
                 .is_some_and(|attributes| !attributes.writable)
     }
 
@@ -381,35 +395,41 @@ impl Vm {
     }
 
     pub(super) fn delete_array_index(&mut self, target: Value, index: usize) -> Value {
-        let present = self.heap.array_elements(target).is_some_and(|elements| {
-            elements
-                .get(index)
-                .filter(|value| !value.is_deleted())
-                .is_some()
-        }) || self.heap.sparse_get(target, index).is_some();
+        let present = self
+            .core
+            .heap
+            .array_elements(target)
+            .is_some_and(|elements| {
+                elements
+                    .get(index)
+                    .filter(|value| !value.is_deleted())
+                    .is_some()
+            })
+            || self.core.heap.sparse_get(target, index).is_some();
         let key = self.lookup_array_index_atom(index).map(PropertyKey::string);
-        let has_descriptor = key.is_some_and(|key| self.descriptors.contains_key(&(target, key)));
+        let has_descriptor =
+            key.is_some_and(|key| self.object_tables.descriptors.contains_key(&(target, key)));
         if !present && !has_descriptor {
             return Value::TRUE;
         }
         let attributes = key
-            .and_then(|key| self.descriptors.get(&(target, key)).copied())
+            .and_then(|key| self.object_tables.descriptors.get(&(target, key)).copied())
             .unwrap_or(DEFAULT_PROPERTY_ATTRIBUTES);
         if !attributes.configurable {
             return Value::FALSE;
         }
         self.unmap_argument_index(target, index);
         if present {
-            if let Some(elements) = self.heap.array_elements_mut(target)
+            if let Some(elements) = self.core.heap.array_elements_mut(target)
                 && index < elements.len()
             {
                 elements.make_mut().set(index, Value::DELETED);
             } else {
-                self.heap.sparse_set(target, index, Value::DELETED);
+                self.core.heap.sparse_set(target, index, Value::DELETED);
             }
         }
         if let Some(key) = key {
-            self.descriptors.remove(&(target, key));
+            self.object_tables.descriptors.remove(&(target, key));
         }
         Value::TRUE
     }

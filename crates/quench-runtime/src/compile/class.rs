@@ -989,7 +989,7 @@ impl Compiler<'_> {
         let generated_private_names = private_name_ids(&semantic.semantic);
         for span in generated_private_names.keys() {
             self.private_name_ids.insert(*span, backing_id);
-            self.private_names.private_name_labels.insert(*span, String::new());
+            self.names.private_name_labels.insert(*span, String::new());
         }
         let Statement::ClassDeclaration(class) = &parsed.program.body[0] else {
             self.reject(accessor.span, "auto-accessor lowering produced no class");

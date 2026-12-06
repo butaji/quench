@@ -118,13 +118,15 @@ impl Vm {
     /// `==` of two values that are neither nullish: the answer of operands of one type, as `===` gives it,
     /// and `None` where it would need coercion.
     fn loose_equal_of_non_nullish(&self, left: Value, right: Value) -> Option<bool> {
-        match (self.heap.get(left), self.heap.get(right)) {
+        match (self.core.heap.get(left), self.core.heap.get(right)) {
             // Operands of one type compare as `===` does.
-            _ if let (Some(l), Some(r)) = (self.heap.string(left), self.heap.string(right)) => {
+            _ if let (Some(l), Some(r)) =
+                (self.core.heap.string(left), self.core.heap.string(right)) =>
+            {
                 Some(l == r)
             }
             (Some(Cell::BigInt(left)), Some(Cell::BigInt(right))) => Some(left == right),
-            _ if self.heap.is_symbol(left) && self.heap.is_symbol(right) => Some(false),
+            _ if self.core.heap.is_symbol(left) && self.core.heap.is_symbol(right) => Some(false),
             // Two distinct Symbols, as a kind tag (`x.kind == Kind.A`) compares.
             _ if self.is_object_like(left) && self.is_object_like(right) => Some(false),
             _ => None,

@@ -316,8 +316,9 @@ pub use stage::{
 mod register_frame;
 #[allow(unused_imports)]
 pub use register_frame::{
-    Constant, Frame, Step, WasmRep, jump_if, load_this, logical_not, read_arguments_binding,
-    read_initialized_local, read_local, write_initialized_local, write_local,
+    Constant, EnvironmentFrame, Frame, Step, WasmFrame, WasmRep, jump_if, load_this, logical_not,
+    read_arguments_binding, read_initialized_local, read_local, write_initialized_local,
+    write_local,
 };
 
 #[path = "staged/miss_routes.rs"]

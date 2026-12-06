@@ -42,7 +42,8 @@ pub(super) fn wasm_jit_diagnostics(
 
 /// The program's imports, numbered as its Wasm functions, with their module and name.
 fn wasm_import_callout_names(vm: &Vm, program: ProgramId) -> Vec<(u32, u32, String, String)> {
-    vm.programs
+    vm.program_state
+        .programs
         .wasm_signatures(program)
         .map(|signatures| {
             signatures

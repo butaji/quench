@@ -28,8 +28,9 @@ impl Vm {
     /// The `undefined` a read past the end of `receiver` gives when `receiver` is an array of this
     /// realm's `Array.prototype` and no prototype on that chain holds an index; `None` otherwise.
     fn undefined_past_end(&self, receiver: Value) -> Option<Value> {
-        let of_array_proto = self.heap.array(receiver)?.proto() == self.array_proto;
-        (of_array_proto && self.chain_holds_no_index(self.array_proto)).then_some(Value::UNDEFINED)
+        let of_array_proto = self.core.heap.array(receiver)?.proto() == self.prototypes.array_proto;
+        (of_array_proto && self.chain_holds_no_index(self.prototypes.array_proto))
+            .then_some(Value::UNDEFINED)
     }
 
     /// `Array.prototype.lastIndexOf(searchElement, fromIndex)` over a dense array, searched with
@@ -55,7 +56,7 @@ impl Vm {
     /// nothing, so the backing is reversed and the receiver returned. Moving values within one
     /// array stores no new reference. The array is looked up once.
     pub fn plain_array_reverse(&mut self, receiver: Value, _args: &[Value]) -> Option<Value> {
-        let array = self.heap.array_store_mut(receiver, Value::UNDEFINED)?;
+        let array = self.core.heap.array_store_mut(receiver, Value::UNDEFINED)?;
         if !array.holds_ordinary_elements() {
             return None;
         }

@@ -19,7 +19,10 @@ impl Vm {
         (function, pc): (u32, u32),
         callee: u32,
     ) -> Option<super::compiled::DirectCallee> {
-        let views = self.programs.views_in_lane(self.active_program)?;
+        let views = self
+            .program_state
+            .programs
+            .views_in_lane(self.program_state.active_program)?;
         let view = views
             .get(function as usize)
             .and_then(super::program_store::derived_lane_view)?;

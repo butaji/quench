@@ -135,7 +135,7 @@ const fn math_slot(row: u8) -> usize {
 fn native_admitted(vm: &mut Vm, callee: Value, slot: usize, native: Native) -> bool {
     quench_runtime::staged::call_native::concrete_admit_identity(
         callee.to_bits(),
-        vm.lane_stack.resolved.native_identities.0[slot],
+        vm.lanes.lane_stack.resolved.native_identities.0[slot],
     ) || prove_native_identity(vm, callee, slot, native)
 }
 
@@ -146,7 +146,7 @@ fn native_admitted(vm: &mut Vm, callee: Value, slot: usize, native: Native) -> b
 fn prove_native_identity(vm: &mut Vm, callee: Value, slot: usize, native: Native) -> bool {
     let proved = callee_is_native(vm, callee, native);
     if proved {
-        vm.lane_stack.resolved.native_identities.0[slot] = callee.to_bits();
+        vm.lanes.lane_stack.resolved.native_identities.0[slot] = callee.to_bits();
     }
     proved
 }
@@ -192,7 +192,7 @@ script_handler! {
                 Some(Ok(value)) => Some(value),
                 Some(Err(error)) => {
                     note_allocation(vm);
-                    vm.lane_completion.raise(error);
+                    vm.lanes.lane_completion.raise(error);
                     resume!(cx, native_complete_in_lane(cx, ip, i, None))
                 }
                 None => None,
@@ -251,7 +251,10 @@ fn in_place_call<B: quench_runtime::staged::call_native::InPlaceBody<Concrete>>(
         result: i.a,
     };
     // A callee the slot does not hold yet is proved first, out of line, as `native_admitted` does.
-    let (callee, held) = (r.get(i.b), vm.lane_stack.resolved.native_identities.0[slot]);
+    let (callee, held) = (
+        r.get(i.b),
+        vm.lanes.lane_stack.resolved.native_identities.0[slot],
+    );
     let identity = if callee.to_bits() == held {
         held
     } else if prove_native_identity(vm, callee, slot, native) {
@@ -318,8 +321,9 @@ impl<const ROW: u8> quench_runtime::staged::call_native::InPlaceBody<Concrete>
         .then(|| vm.data_view_access_of(native, receiver, args))
         .flatten()
         {
-            if vm.execution_mode.compiles() {
-                vm.programs
+            if vm.lanes.execution_mode.compiles() {
+                vm.program_state
+                    .programs
                     .note_js_jit_dataview_float64(native == Native::DataViewSetFloat64);
             }
             return Some(value.to_bits());

@@ -50,7 +50,7 @@ fn admit(
         ..entry
     };
     let slot = (callee.to_bits() as usize) & (CACHE_ENTRIES - 1);
-    let cache = vm.frameless.cache_mut();
+    let cache = vm.lanes.frameless.cache_mut();
     cache[slot] = entry;
     Some(&cache[slot])
 }
@@ -63,11 +63,11 @@ fn admitted_function(
     dispatch: &JsStepDispatch,
     (owner, function, env): (quench_runtime::vm::ProgramId, u32, Value),
 ) -> Option<CallEntry> {
-    let &(admitted, admitted_env, entry) = vm.frameless.functions.get(function as usize)?;
+    let &(admitted, admitted_env, entry) = vm.lanes.frameless.functions.get(function as usize)?;
     if admitted != owner.raw()
         || owner != dispatch.program_id
         || entry.code == 0
-        || entry.epoch != vm.cache_epochs.gc
+        || entry.epoch != vm.program_state.cache_epochs.gc
     {
         return None;
     }
@@ -114,7 +114,7 @@ fn admit_function(
     }
     let body = program.function_get(function as usize)?;
     admit_callee(program, body, CalleeUse::Frameless).ok()?;
-    let epoch = vm.cache_epochs.gc;
+    let epoch = vm.program_state.cache_epochs.gc;
     let Some(code) = native_entry(vm, owner, function) else {
         refuse(vm, Refusal::CalleeNotEligible);
         return None;
@@ -139,7 +139,7 @@ fn function_entry(
     } else if body.strict {
         THIS_RECEIVER
     } else {
-        vm.realm.globals.to_bits()
+        vm.core.realm.globals.to_bits()
     };
     CallEntry {
         epoch,
@@ -162,7 +162,7 @@ fn remember_function(
     entry: CallEntry,
 ) {
     let index = function as usize;
-    let functions = &mut vm.frameless.functions;
+    let functions = &mut vm.lanes.frameless.functions;
     if functions.len() <= index {
         functions.resize(index + 1, (0, Value::UNDEFINED, CallEntry::default()));
     }

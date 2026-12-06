@@ -20,14 +20,14 @@ impl Vm {
             self.materialize_deferred_lane();
             return None;
         }
-        let Some(record) = self.heap.function(callee) else {
+        let Some(record) = self.core.heap.function(callee) else {
             return None;
         };
         let FunctionKind::Native(native) = record.kind else {
             return None;
         };
         if callee != new_target
-            || self.record_realm(record) != self.realm.globals
+            || self.record_realm(record) != self.core.realm.globals
             || !constructs_purely(native)
             || args.iter().any(|argument| self.is_object_like(*argument))
         {

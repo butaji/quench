@@ -26,7 +26,7 @@ impl Vm {
             object: view,
             buffer,
             length,
-        }) = self.heap.get(object)
+        }) = self.core.heap.get(object)
         else {
             return false;
         };
@@ -56,7 +56,7 @@ impl Vm {
         let width = view.kind.width();
         let encoded = Self::typed_array_element_bytes(view.kind, value);
         let element = &encoded[..width];
-        let Some(Cell::ArrayBuffer { bytes, .. }) = self.heap.get_mut(view.buffer) else {
+        let Some(Cell::ArrayBuffer { bytes, .. }) = self.core.heap.get_mut(view.buffer) else {
             return false;
         };
         let mut store = bytes.make_mut();
@@ -75,7 +75,7 @@ impl Vm {
             detached: false,
             shared: false,
             ..
-        }) = self.heap.get(view.buffer)
+        }) = self.core.heap.get(view.buffer)
         else {
             return false;
         };
@@ -141,7 +141,7 @@ impl Vm {
 
     /// The element kind, backing buffer and byte offset of the typed array `view`, `None` for any other value.
     fn copy_side(&self, view: Value) -> Option<CopySide> {
-        let Some(Cell::TypedArray { buffer, object, .. }) = self.heap.get(view) else {
+        let Some(Cell::TypedArray { buffer, object, .. }) = self.core.heap.get(view) else {
             return None;
         };
         Some(CopySide {
@@ -162,7 +162,8 @@ impl Vm {
         byte_length: usize,
     ) {
         if self.array_buffers_share_data_block(source_buffer, target_buffer) {
-            let Some(Cell::ArrayBuffer { bytes, .. }) = self.heap.get_mut(target_buffer) else {
+            let Some(Cell::ArrayBuffer { bytes, .. }) = self.core.heap.get_mut(target_buffer)
+            else {
                 unreachable!("typed copy backing buffer was validated");
             };
             // Set snapshots overlapping source bytes, unlike slice's forward copy.
@@ -180,11 +181,12 @@ impl Vm {
                     .copy_within(source_offset..source_offset + byte_length, target_offset);
             }
         } else {
-            let Some(Cell::ArrayBuffer { bytes, .. }) = self.heap.get(source_buffer) else {
+            let Some(Cell::ArrayBuffer { bytes, .. }) = self.core.heap.get(source_buffer) else {
                 unreachable!("typed copy source backing buffer was validated");
             };
             let source_bytes = bytes.read()[source_offset..source_offset + byte_length].to_vec();
-            let Some(Cell::ArrayBuffer { bytes, .. }) = self.heap.get_mut(target_buffer) else {
+            let Some(Cell::ArrayBuffer { bytes, .. }) = self.core.heap.get_mut(target_buffer)
+            else {
                 unreachable!("typed copy target backing buffer was validated");
             };
             bytes.make_mut()[target_offset..target_offset + byte_length]

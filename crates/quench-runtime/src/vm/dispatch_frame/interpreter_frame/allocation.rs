@@ -9,7 +9,7 @@ pub(super) fn make_allocation(
     frame: usize,
     allocation: Allocation,
 ) -> Option<Result<Value, JsError>> {
-    let program_id = vm.frames[frame].program;
+    let program_id = vm.call_stack.frames[frame].program;
     Some(match allocation {
         Allocation::Empty => Ok(vm.object()),
         Allocation::Array { length, numbers } => Ok(array_allocation(vm, length, numbers)),
@@ -68,11 +68,12 @@ fn object_literal_allocation(
     window: crate::bytecode::RegisterWindow,
 ) -> Value {
     let shape = vm.object_site_shape(program, site as usize);
-    let prototype = vm.object_proto;
+    let prototype = vm.prototypes.object_proto;
     let start = usize::from(window.base);
     let end = start + usize::from(window.count);
-    let properties = &vm.frames[frame].registers[start..end];
-    vm.heap
+    let properties = &vm.call_stack.frames[frame].registers[start..end];
+    vm.core
+        .heap
         .alloc_object_with_properties(prototype, shape, properties)
 }
 

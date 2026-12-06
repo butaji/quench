@@ -267,7 +267,7 @@ impl Vm {
                 .type_error(p, "iterator method did not return an object".into())
                 .into());
         }
-        let next_atom = self.runtime_atoms.next;
+        let next_atom = self.atom_state.runtime_atoms.next;
         let next_method = self.get_property(p, opened_iterator, next_atom)?;
         if !self.is_function(next_method) {
             return Err(self

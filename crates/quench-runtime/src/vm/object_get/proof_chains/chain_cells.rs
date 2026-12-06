@@ -13,8 +13,8 @@ impl Vm {
         prototype: Value,
         depth: u8,
     ) -> Option<crate::heap::ChainCell> {
-        let subjects = self.heap.chain_subjects(prototype, depth)?;
-        Some(self.heap.dependencies().chain_cell(&subjects))
+        let subjects = self.core.heap.chain_subjects(prototype, depth)?;
+        Some(self.core.heap.dependencies().chain_cell(&subjects))
     }
 
     /// `chain_cell` for a proof made without marking: every one of the `depth` links from
@@ -28,14 +28,14 @@ impl Vm {
             smallvec::SmallVec::<[u32; crate::heap::INHERITED_FIELD_CACHE_MAX_DEPTH]>::new();
         let mut link = prototype;
         for _ in 0..depth {
-            let object = self.heap.object(link)?;
+            let object = self.core.heap.object(link)?;
             if !object.was_used_as_prototype() {
                 return None;
             }
             subjects.push(object.watched_subject()?);
             link = object.proto();
         }
-        Some(self.heap.dependencies().chain_cell(&subjects))
+        Some(self.core.heap.dependencies().chain_cell(&subjects))
     }
 
     /// `chain_cell` of the whole chain from `prototype` to its end; `None` past `u8::MAX`
@@ -55,7 +55,7 @@ impl Vm {
         let mut depth = 0u8;
         let mut link = prototype;
         while !link.is_null() {
-            link = self.heap.object(link)?.proto();
+            link = self.core.heap.object(link)?.proto();
             depth = depth.checked_add(1)?;
         }
         Some(depth)
@@ -71,17 +71,23 @@ impl Vm {
     ) -> bool {
         let Some(subjects) = self
             .chain_depth(start)
-            .and_then(|depth| self.heap.chain_subjects(start, depth))
+            .and_then(|depth| self.core.heap.chain_subjects(start, depth))
         else {
             return false;
         };
-        self.heap.dependencies().hold_layouts(&subjects, dependency)
+        self.core
+            .heap
+            .dependencies()
+            .hold_layouts(&subjects, dependency)
     }
 
     /// Holds fact-table entry `entry` under `subjects`, whose change clears it.
     pub(in crate::vm) fn hold_fact(&self, entry: u32, subjects: &[u32]) {
-        if let Some(store) = self.symbol_load_proofs.store_handle() {
-            self.heap.dependencies().prove_fact(store, entry, subjects);
+        if let Some(store) = self.shape_proofs.symbol_load_proofs.store_handle() {
+            self.core
+                .heap
+                .dependencies()
+                .prove_fact(store, entry, subjects);
         }
     }
 }

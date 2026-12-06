@@ -352,7 +352,7 @@ fn a_callee_of_another_realm_is_not_inlinable() {
     let mut vm = quench_runtime::test_support::vm(TestHost::default());
     quench_runtime::test_support::execute(&mut vm, &program).unwrap();
     let atom = vm.lookup_atom("g").unwrap();
-    let callee = vm.own_property(vm.realm.globals, atom).unwrap();
+    let callee = vm.own_property(vm.core.realm.globals, atom).unwrap();
     let Some(quench_runtime::tier_surface::FunctionRecord {
         kind: quench_runtime::tier_surface::FunctionKind::User(_, function),
         ..
@@ -361,7 +361,11 @@ fn a_callee_of_another_realm_is_not_inlinable() {
         panic!("a script function")
     };
     let function = *function;
-    let residual = vm.programs.get(vm.active_program).unwrap();
+    let residual = vm
+        .program_state
+        .programs
+        .get(vm.program_state.active_program)
+        .unwrap();
     assert!(
         vm.same_realm_user_target(callee).is_some(),
         "the function belongs to the active realm"

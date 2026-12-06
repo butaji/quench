@@ -201,7 +201,7 @@ impl Vm {
 
     /// `trimStart`, `trimEnd` and `trim` of the receiver's text.
     fn string_trim(&mut self, native: Native, this: Value) -> Result<Value, JsError> {
-        let Some(receiver) = self.heap.string(this).cloned() else {
+        let Some(receiver) = self.core.heap.string(this).cloned() else {
             return Err(JsError("string method receiver is not a string".into()));
         };
         let from_start = native != Native::StringTrimEnd;
@@ -222,15 +222,15 @@ impl Vm {
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        let Some(receiver) = self.heap.string(this).cloned() else {
+        let Some(receiver) = self.core.heap.string(this).cloned() else {
             return Err(JsError("string method receiver is not a string".into()));
         };
         let count = self.repeat_count(p, args)?;
         if receiver.len() == 0 {
-            return Ok(if self.heap.is_string(this) {
+            return Ok(if self.core.heap.is_string(this) {
                 this
             } else {
-                self.heap.alloc_string(receiver)
+                self.core.heap.alloc_string(receiver)
             });
         }
         let Some(size) = receiver.len().checked_mul(count) else {
@@ -239,7 +239,7 @@ impl Vm {
         if size > wtf16::MAX_STRING_UNITS {
             return Err(self.range_error(p, "Invalid string length".into()));
         }
-        if count == 1 && self.heap.is_string(this) {
+        if count == 1 && self.core.heap.is_string(this) {
             return Ok(this);
         }
         Ok(self.repeat_units(receiver, count, size))
@@ -269,9 +269,9 @@ impl Vm {
         {
             let mut text = smallvec::SmallVec::<[u8; REPEAT_COPY_MAX_UNITS]>::from_elem(0, size);
             string_text::repeat_into(&mut text, bytes);
-            return self.heap.alloc_ascii_run(&text);
+            return self.core.heap.alloc_ascii_run(&text);
         }
-        self.heap.alloc_string(receiver.repeat(count))
+        self.core.heap.alloc_string(receiver.repeat(count))
     }
 
     /// `padStart` and `padEnd`: the receiver's text filled with the second argument up to the
@@ -283,7 +283,7 @@ impl Vm {
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        let Some(receiver) = self.heap.string(this).cloned() else {
+        let Some(receiver) = self.core.heap.string(this).cloned() else {
             return Err(JsError("string method receiver is not a string".into()));
         };
         let target = self.to_number(p, args.first().copied().unwrap_or(Value::UNDEFINED))?;
@@ -330,7 +330,7 @@ impl Vm {
         {
             let mut bytes = smallvec::SmallVec::<[u8; 32]>::from_elem(0, length);
             string_text::pad_into(&mut bytes, text, filler, at_end);
-            return Ok(self.heap.alloc_ascii_run(&bytes));
+            return Ok(self.core.heap.alloc_ascii_run(&bytes));
         }
         let mut units = vec![0u16; length];
         string_text::pad_into(

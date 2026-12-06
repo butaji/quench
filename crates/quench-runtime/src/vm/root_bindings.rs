@@ -28,7 +28,7 @@ impl Vm {
         if function != super::ROOT_FUNCTION_ID {
             return None;
         }
-        let code = self.programs.get(program)?;
+        let code = self.program_state.programs.get(program)?;
         if let Some(value) = self.root_global_lexical_value(&code, function, slot) {
             return Some(RootBinding::GlobalLexical(value));
         }

@@ -53,10 +53,10 @@ fn assert_raw_case(
     let (values, owners) = call_raw_factories(&mut vm, &program, kind);
     let handles = values
         .iter()
-        .map(|value| vm.heap.weak_handle(*value).unwrap())
+        .map(|value| vm.core.heap.weak_handle(*value).unwrap())
         .collect::<Vec<_>>();
-    let roots = vm.heap.root_count_for_test();
-    let calls = vm.active_call_roots.len();
+    let roots = vm.core.heap.root_count_for_test();
+    let calls = vm.call_stack.active_call_roots.len();
     let outcome = vm.string_raw(&program, &values);
     assert_eq!(outcome.is_ok(), !abrupt, "{kind}/{phase}/{abrupt}");
     let label = format!("{kind}/{phase}/{abrupt}");
@@ -72,7 +72,7 @@ fn assert_raw_case(
         }
     }
     for owner in owners {
-        vm.heap.release_root(owner);
+        vm.core.heap.release_root(owner);
     }
     assert_collected(&mut vm, &program, handles);
 }
@@ -100,16 +100,16 @@ fn call_raw_factories(
     let mut owners = Vec::new();
     for name in ["template", "first", "second"] {
         let atom = vm.intern_atom(name);
-        let factory = vm.own_property(vm.realm.globals, atom).unwrap();
+        let factory = vm.own_property(vm.core.realm.globals, atom).unwrap();
         let value = vm
             .call_value(program, factory, Value::UNDEFINED, &[])
             .unwrap();
         values.push(value);
-        owners.push(vm.heap.root(value));
+        owners.push(vm.core.heap.root(value));
     }
     if kind != "object" {
         for owner in owners.drain(..) {
-            vm.heap.release_root(owner);
+            vm.core.heap.release_root(owner);
         }
     }
     (values, owners)
@@ -124,19 +124,19 @@ fn assert_inputs_kept(
     calls: usize,
     label: &str,
 ) {
-    assert_eq!(vm.heap.root_count_for_test(), roots);
-    assert_eq!(vm.active_call_roots.len(), calls);
+    assert_eq!(vm.core.heap.root_count_for_test(), roots);
+    assert_eq!(vm.call_stack.active_call_roots.len(), calls);
     for (handle, value) in handles.iter().zip(values) {
-        assert_eq!(vm.heap.weak_value(*handle), Some(*value), "{label}");
+        assert_eq!(vm.core.heap.weak_value(*handle), Some(*value), "{label}");
     }
 }
 
 /// Checks the joined raw string after a collection.
 fn assert_raw_result(vm: &mut Vm, program: &quench_runtime::ResidualProgram, value: Value) {
-    let owner = vm.heap.root(value);
+    let owner = vm.core.heap.root(value);
     vm.collect_now(program);
     assert_eq!(vm.to_string(program, value).unwrap(), "aXbYc");
-    vm.heap.release_root(owner);
+    vm.core.heap.release_root(owner);
 }
 
 /// After a collection, the weak handles of the released inputs are dead.
@@ -147,6 +147,6 @@ fn assert_collected(
 ) {
     vm.collect_now(program);
     for handle in handles {
-        assert!(vm.heap.weak_value(handle).is_none());
+        assert!(vm.core.heap.weak_value(handle).is_none());
     }
 }

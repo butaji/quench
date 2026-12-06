@@ -9,10 +9,11 @@ impl Vm {
     pub fn global_field_hint_hit(&self, hint: FieldCache) -> Option<Value> {
         let receiver = self
             .heap
-            .object_record_by_id(self.realm.globals.direct_object_index()?);
+            .object_record_by_id(self.core.realm.globals.direct_object_index()?);
         // SAFETY: as for `own_field_entry_hit`; the hint is an own entry of the global object.
         unsafe {
-            self.heap
+            self.core
+                .heap
                 .global_field_hit(receiver, hint.receiver, hint.slot)
         }
     }
@@ -24,12 +25,16 @@ impl Vm {
     /// while the shapes it names do.
     #[inline(always)]
     pub fn record_field_entry_hit(&self, cache: FieldCache, object: Value) -> Option<Value> {
-        let receiver = self.heap.object_record_by_id(object.direct_object_index()?);
+        let receiver = self
+            .core
+            .heap
+            .object_record_by_id(object.direct_object_index()?);
         if cache.holder == NO_FIELD_HOLDER {
             let value = self.own_field_entry_hit(cache, receiver);
             #[cfg(feature = "profile-field-primitives")]
             if value.is_some() {
-                self.profile
+                self.core
+                    .profile
                     .field_primitives
                     .hit(crate::profile::field_primitives::Path::HintOwnRead);
             }
@@ -43,12 +48,14 @@ impl Vm {
             return None;
         }
         #[cfg(feature = "profile-field-primitives")]
-        self.profile
+        self.core
+            .profile
             .field_primitives
             .hit(crate::profile::field_primitives::Path::HintHolderRead);
         // SAFETY: as `cached_ordinary_holder_field_value`.
         Some(unsafe {
-            self.heap
+            self.core
+                .heap
                 .holder_property_get_flat(holder, cache.slot as usize)
         })
     }
@@ -82,12 +89,12 @@ impl Vm {
             return false;
         }
         #[cfg(feature = "profile-field-primitives")]
-        self.profile.field_primitives.hit(if LOGS {
+        self.core.profile.field_primitives.hit(if LOGS {
             crate::profile::field_primitives::Path::PrimaryStoreLogged
         } else {
             crate::profile::field_primitives::Path::PrimaryStoreNoLog
         });
-        self.profile.field_cache_hit(0, 0);
+        self.core.profile.field_cache_hit(0, 0);
         true
     }
 
@@ -107,13 +114,13 @@ impl Vm {
         {
             return true;
         }
-        let receiver = self.heap.object_record_by_id(record_id);
+        let receiver = self.core.heap.object_record_by_id(record_id);
         if cache.receiver != receiver.exact_shape() || cache.holder != NO_FIELD_HOLDER {
             return false;
         }
         // The barrier's one test for this store. Without `LOGS` a logged store is left to the
         // caller; with it, a logged store takes the barriered store below.
-        let logged = self.heap.object_store_logs(record_id, value);
+        let logged = self.core.heap.object_store_logs(record_id, value);
         if logged && !LOGS {
             return false;
         }
@@ -123,7 +130,7 @@ impl Vm {
         }
         // SAFETY: this exact own-data shape proves the slot outside dictionary storage.
         unsafe {
-            self.heap.record_property_set_flat::<LOGS>(
+            self.core.heap.record_property_set_flat::<LOGS>(
                 record_id,
                 usize::from(cache.slot),
                 value,
@@ -141,7 +148,7 @@ impl Vm {
         cache.holder == NO_FIELD_HOLDER
             && unsafe {
                 crate::staged::store::concrete_own_store(
-                    &mut self.heap,
+                    &mut self.core.heap,
                     record_id,
                     cache.receiver,
                     false,
@@ -164,13 +171,13 @@ impl Vm {
     ) -> bool {
         if plain_arena
             // SAFETY: the exact shape holds the slot; the record's values are a plain arena run; the barrier admitted the store.
-            && unsafe { self.heap.held_arena_store(record_id, cache.receiver, cache.slot, value) }
+            && unsafe { self.core.heap.held_arena_store(record_id, cache.receiver, cache.slot, value) }
         {
             return true;
         }
         // SAFETY: this exact own-data shape proves the slot outside dictionary storage; the barrier admitted the store.
         unsafe {
-            self.heap.record_property_set_unlogged(
+            self.core.heap.record_property_set_unlogged(
                 record_id,
                 usize::from(cache.slot),
                 value,
@@ -205,10 +212,11 @@ impl Vm {
             return false;
         }
         #[cfg(feature = "profile-field-primitives")]
-        self.profile
+        self.core
+            .profile
             .field_primitives
             .hit(crate::profile::field_primitives::Path::HintedPrimaryStore);
-        self.profile.field_cache_hit(0, 0);
+        self.core.profile.field_cache_hit(0, 0);
         true
     }
 
@@ -224,11 +232,12 @@ impl Vm {
         // SAFETY: a direct object Value names a live record; the hint's slot is one its shape covers.
         unsafe {
             if TRACKED {
-                self.heap
+                self.core
+                    .heap
                     .hinted_tracked_store(record_id, hint.receiver, hint.slot, value)
             } else {
                 crate::staged::store::concrete_own_store(
-                    &mut self.heap,
+                    &mut self.core.heap,
                     record_id,
                     hint.receiver,
                     true,
@@ -258,7 +267,7 @@ impl Vm {
         // SAFETY: a direct object Value names a live record; the hint's slot is one its shape covers.
         unsafe {
             crate::staged::store::concrete_narrow_store(
-                &mut self.heap,
+                &mut self.core.heap,
                 record_id,
                 hint.receiver,
                 hint.slot,
@@ -282,11 +291,12 @@ impl Vm {
         // SAFETY: a recorded own entry names a non-dictionary shape holding `slot`.
         cache.holder == NO_FIELD_HOLDER
             && unsafe {
-                self.heap
+                self.core
+                    .heap
                     .cell_property_set_exact(object, shape, slot, value, layout)
             }
             && {
-                self.profile.field_cache_hit(0, 0);
+                self.core.profile.field_cache_hit(0, 0);
                 true
             }
     }
@@ -310,7 +320,7 @@ impl Vm {
             return None;
         }
         let record_id = object.direct_object_index()?;
-        let receiver = self.heap.object_record_by_id(record_id);
+        let receiver = self.core.heap.object_record_by_id(record_id);
         let (index, shape) = (self.field_cache_index(site), receiver.exact_shape());
         let slot = self
             .inline_megamorphic_field_slot(index, shape)
@@ -318,14 +328,19 @@ impl Vm {
         // SAFETY: as for `primary_own_field_store_hit`: the entry was recorded for this exact
         // shape's own data slot.
         if !unsafe {
-            self.heap
-                .record_property_set_flat::<true>(record_id, usize::from(slot), value, layout)
+            self.core.heap.record_property_set_flat::<true>(
+                record_id,
+                usize::from(slot),
+                value,
+                layout,
+            )
         } {
             return None;
         }
-        self.profile.field_cache_hit(POLYMORPHIC_HIT_TIER, 0);
+        self.core.profile.field_cache_hit(POLYMORPHIC_HIT_TIER, 0);
         #[cfg(feature = "profile-field-primitives")]
-        self.profile
+        self.core
+            .profile
             .field_primitives
             .hit(crate::profile::field_primitives::Path::PolymorphicStore);
         Some(FieldCache::own(shape, slot))
@@ -357,10 +372,11 @@ impl Vm {
             return false;
         }
         #[cfg(feature = "profile-field-primitives")]
-        self.profile
+        self.core
+            .profile
             .field_primitives
             .hit(crate::profile::field_primitives::Path::HintedStore);
-        self.profile.field_cache_hit(POLYMORPHIC_HIT_TIER, 0);
+        self.core.profile.field_cache_hit(POLYMORPHIC_HIT_TIER, 0);
         true
     }
 }

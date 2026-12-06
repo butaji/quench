@@ -90,7 +90,7 @@ impl Vm {
         let environment = self
             .active_native_env()
             .ok_or_else(|| JsError::validation("missing Wasm host binding".into()))?;
-        match self.heap.get(environment) {
+        match self.core.heap.get(environment) {
             Some(Cell::WasmHostFunction { target, signature }) => {
                 Ok((wasm_host_invocation(target), signature.clone()))
             }
@@ -176,7 +176,7 @@ impl Vm {
         Ok(match values.as_slice() {
             [] => Value::UNDEFINED,
             [value] => *value,
-            _ => self.heap.alloc_array(crate::heap::ArrayObject::new(
+            _ => self.core.heap.alloc_array(crate::heap::ArrayObject::new(
                 Self::empty_object(Value::NULL),
                 values,
             )),

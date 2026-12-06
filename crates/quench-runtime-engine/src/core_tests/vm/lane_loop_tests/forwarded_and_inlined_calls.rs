@@ -33,8 +33,8 @@ fn an_allocating_loop_runs_natively_with_fused_array_literals() {
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
     vm.set_memory_policy(quench_runtime::MemoryPolicy::Throughput);
     vm.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
-    vm.programs.enable_js_jit_diagnostics();
-    vm.programs.enable_js_lane_methods();
+    vm.program_state.programs.enable_js_jit_diagnostics();
+    vm.program_state.programs.enable_js_lane_methods();
     vm.execute(&program).unwrap();
     let expected: u64 = (0..40u64).map(|i| 2 * i + 511 + 3).sum();
     assert_eq!(output.borrow().as_slice(), [expected.to_string()]);
@@ -79,7 +79,7 @@ fn a_loop_reads_a_megamorphic_layout_family_natively() {
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
     vm.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
-    vm.programs.enable_js_jit_diagnostics();
+    vm.program_state.programs.enable_js_jit_diagnostics();
     vm.execute(&program).unwrap();
     assert_eq!(
         output.borrow().as_slice(),
@@ -103,7 +103,6 @@ fn a_loop_reads_a_megamorphic_layout_family_natively() {
     );
 }
 
-
 /// The program source of `a_loop_inlines_a_method_of_a_receiver_held_outside_it`.
 const A_LOOP_INLINES_A_METHOD_OF_A_RECEIVER_HELD_OUTSIDE_IT_SOURCE: &str = r#"
       class P { constructor(x) { this.x = x; this.y = x + 1; } sum() { return this.x + this.y; } }
@@ -125,7 +124,7 @@ fn a_loop_inlines_a_method_of_a_receiver_held_outside_it() {
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
     vm.set_memory_policy(quench_runtime::MemoryPolicy::Throughput);
     vm.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
-    vm.programs.enable_js_jit_diagnostics();
+    vm.program_state.programs.enable_js_jit_diagnostics();
     vm.execute(&program).unwrap();
     assert_eq!(
         output.borrow().as_slice(),
@@ -167,7 +166,7 @@ fn a_loop_inlines_an_inherited_method_of_a_captured_receiver() {
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
     vm.set_memory_policy(quench_runtime::MemoryPolicy::Throughput);
     vm.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
-    vm.programs.enable_js_jit_diagnostics();
+    vm.program_state.programs.enable_js_jit_diagnostics();
     vm.execute(&program).unwrap();
     assert_eq!(output.borrow().as_slice(), ["200001"]);
     let views = vm
@@ -205,7 +204,7 @@ fn a_loop_leaves_into_a_claimed_callee_at_its_first_record() {
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
     vm.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
-    vm.programs.enable_js_lane_methods();
+    vm.program_state.programs.enable_js_lane_methods();
     vm.execute(&program).unwrap();
     assert_eq!(output.borrow().as_slice(), [(20000 * 10).to_string()]);
 }
@@ -229,8 +228,14 @@ fn a_lane_body_calls_in_place_natives_and_matches_the_interpreter() {
     let run = |mode, lane_methods| printed(source, "lane-body-natives.js", mode, lane_methods);
     let interpreted = run(quench_runtime::ExecutionMode::Interpreted, false);
     assert_eq!(interpreted.len(), 1);
-    assert_eq!(run(quench_runtime::ExecutionMode::Compiled, true), interpreted);
-    assert_eq!(run(quench_runtime::ExecutionMode::Compiled, false), interpreted);
+    assert_eq!(
+        run(quench_runtime::ExecutionMode::Compiled, true),
+        interpreted
+    );
+    assert_eq!(
+        run(quench_runtime::ExecutionMode::Compiled, false),
+        interpreted
+    );
 }
 
 /// A call of `Math.imul` a body compiled inline (`Lowering::native_call`) multiplies Numbers by
@@ -340,7 +345,7 @@ fn a_hot_loop_that_leaves_at_calls_specializes_its_function_before_the_entry_war
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
     vm.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
-    vm.programs.enable_js_lane_methods();
+    vm.program_state.programs.enable_js_lane_methods();
     vm.execute(&program).unwrap();
     assert_eq!(output.take(), interpreted);
     let views = vm

@@ -269,7 +269,7 @@ impl<'a, 'b> FunctionCompiler<'a, 'b> {
         // The register after the promoted locals holds `undefined` for plain-call receivers.
         let shared_undefined = promoted_local_slots.len() as Register;
         let local_register_count = shared_undefined + 1;
-        let private_name_references = owner.private_names.private_name_references;
+        let private_name_references = owner.private_name_references;
         Self {
             owner,
             locals,

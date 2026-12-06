@@ -174,7 +174,7 @@ impl Vm {
             },
         )?;
         let output = self.string_build_result(p, output.finish())?;
-        Ok(self.heap.alloc_string(output))
+        Ok(self.core.heap.alloc_string(output))
     }
 
     pub(in crate::vm) fn replacement_substitution(
@@ -266,7 +266,7 @@ impl Vm {
         let value = source.captures[capture - 1];
         if !value.is_undefined() {
             // RegExp replacement has already converted every capture.
-            let Some(value) = self.heap.string(value) else {
+            let Some(value) = self.core.heap.string(value) else {
                 unreachable!("replacement captures are strings or undefined");
             };
             output.append(value);
@@ -293,7 +293,7 @@ impl Vm {
             output.append_slice(source.template, cursor..cursor + 1);
             return Ok(cursor + 1);
         };
-        let name = self.heap.alloc_string(JsString::from_unit_run(
+        let name = self.core.heap.alloc_string(JsString::from_unit_run(
             units.slice(cursor + DOLLAR_PREFIX_UNITS..end),
         ));
         let value = self.get_index(p, source.groups, name)?;

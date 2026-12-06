@@ -59,18 +59,18 @@ fn check_receiver_proxy_write(
     vm.execute(program).unwrap();
     let operands = receiver_operands(&mut vm, program);
     let value = operands[2];
-    let weak = vm.heap.weak_handle(value).unwrap();
-    let roots = vm.heap.root_count_for_test();
-    let calls = vm.active_call_roots.len();
+    let weak = vm.core.heap.weak_handle(value).unwrap();
+    let roots = vm.core.heap.root_count_for_test();
+    let calls = vm.call_stack.active_call_roots.len();
     let result = receiver_write(&mut vm, program, symbol, operands);
     assert_receiver_write_outcome(&mut vm, phase, result);
     assert_eq!(
-        vm.heap.root_count_for_test(),
+        vm.core.heap.root_count_for_test(),
         roots,
         "{phase}, existing={existing}"
     );
     assert_eq!(
-        vm.active_call_roots.len(),
+        vm.call_stack.active_call_roots.len(),
         calls,
         "{phase}, existing={existing}"
     );
@@ -82,7 +82,7 @@ fn check_receiver_proxy_write(
     );
     vm.collect_now(program);
     assert!(
-        vm.heap.weak_value(weak).is_none(),
+        vm.core.heap.weak_value(weak).is_none(),
         "{phase}, existing={existing}"
     );
 }
@@ -118,7 +118,7 @@ fn assert_receiver_write_outcome(
             let marker = vm.intern_atom("marker");
             assert_eq!(
                 result.unwrap_err().thrown_value(),
-                vm.own_property(vm.realm.globals, marker)
+                vm.own_property(vm.core.realm.globals, marker)
             );
         }
     }
@@ -130,7 +130,7 @@ fn call_global_function(
     name: &str,
 ) -> Value {
     let atom = vm.intern_atom(name);
-    let function = vm.own_property(vm.realm.globals, atom).unwrap();
+    let function = vm.own_property(vm.core.realm.globals, atom).unwrap();
     vm.call_value(program, function, Value::UNDEFINED, &[])
         .unwrap()
 }
@@ -215,19 +215,19 @@ fn check_proxy_mutation_roots(
     let mut vm = Vm::new(TestHost::default().with_test262());
     vm.execute(program).unwrap();
     let target = call_global_function(&mut vm, program, "operand");
-    let target_handle = vm.heap.weak_handle(target).unwrap();
+    let target_handle = vm.core.heap.weak_handle(target).unwrap();
     let proto = mutation_prototype(&mut vm, program, prototype);
-    let proto_handle = vm.heap.weak_handle(proto);
-    let roots = vm.heap.root_count_for_test();
-    let calls = vm.active_call_roots.len();
+    let proto_handle = vm.core.heap.weak_handle(proto);
+    let roots = vm.core.heap.root_count_for_test();
+    let calls = vm.call_stack.active_call_roots.len();
     let result = run_proxy_mutation(&mut vm, program, (reflect, prototype), [target, proto]);
     assert_eq!(
         result.is_ok(),
         succeeds_on_trap_or_fallback(phase) || (reflect && phase == "reject"),
         "reflect={reflect} prototype={prototype} {phase}"
     );
-    assert_eq!(vm.heap.root_count_for_test(), roots);
-    assert_eq!(vm.active_call_roots.len(), calls);
+    assert_eq!(vm.core.heap.root_count_for_test(), roots);
+    assert_eq!(vm.call_stack.active_call_roots.len(), calls);
     match result {
         Ok(result) => assert_proxy_mutation_result(
             &mut vm,
@@ -308,12 +308,12 @@ fn assert_proxy_mutation_result(
         }
     );
     assert_eq!(
-        vm.heap.weak_value(target_handle),
+        vm.core.heap.weak_value(target_handle),
         Some(target),
         "reflect={reflect} prototype={prototype} {phase}"
     );
     if prototype {
-        assert_eq!(vm.heap.weak_value(proto_handle.unwrap()), Some(proto));
+        assert_eq!(vm.core.heap.weak_value(proto_handle.unwrap()), Some(proto));
         let rank = vm.intern_atom("rank");
         assert_eq!(vm.own_property(proto, rank), Some(Value::number(42.0)));
         if success {
@@ -351,10 +351,10 @@ fn assert_mutation_released(
     proto_handle: Option<quench_runtime::heap::WeakHandle>,
 ) {
     vm.collect_now(program);
-    assert!(vm.heap.weak_value(target_handle).is_none());
+    assert!(vm.core.heap.weak_value(target_handle).is_none());
     if let Some(proto_handle) = proto_handle {
         assert!(
-            vm.heap.weak_value(proto_handle).is_none(),
+            vm.core.heap.weak_value(proto_handle).is_none(),
             "reflect={reflect} prototype={prototype} {phase}"
         );
     }

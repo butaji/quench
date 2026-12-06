@@ -192,9 +192,14 @@ fn long_attribute_walks_earn_the_shape_a_lookup_index_with_the_same_answers() {
     let mut vm = Vm::new(TestHost::default());
     vm.execute(&program).unwrap();
     let name = vm.intern_atom("o");
-    let object = vm.own_property(vm.realm.globals, name).unwrap();
+    let object = vm.own_property(vm.core.realm.globals, name).unwrap();
     let shape = vm.object_data(object).unwrap().shape();
-    assert!(vm.shapes[shape as usize].lookup_index.get().is_none());
+    assert!(
+        vm.shape_state.shapes[shape as usize]
+            .lookup_index
+            .get()
+            .is_none()
+    );
     let walked = walk_probed_attributes(&mut vm, object, shape);
     assert_eq!(
         walked,

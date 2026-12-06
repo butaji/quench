@@ -20,7 +20,7 @@ impl Vm {
 
     /// The member environment of `value` when it is a lazy data property's accessor.
     pub(in crate::vm) fn lazy_member(&self, value: Value) -> Option<Value> {
-        match self.heap.function(value) {
+        match self.core.heap.function(value) {
             Some(FunctionRecord {
                 kind: FunctionKind::Native(Native::LazyDataProperty),
                 env,
@@ -31,16 +31,17 @@ impl Vm {
     }
 
     pub(super) fn member_slot(&self, member: Value, slot: MemberSlot) -> Value {
-        self.heap
+        self.core
+            .heap
             .environment_slot(member, slot as usize)
             .unwrap_or(Value::UNDEFINED)
     }
 
     /// A member's key as a property key: its string's atom, or the symbol itself.
     pub(super) fn lazy_member_key(&mut self, key: Value) -> Result<PropertyKey, JsError> {
-        match self.heap.get(key).cloned() {
+        match self.core.heap.get(key).cloned() {
             _ if let Some(atom) = self.string_key_atom(key) => Ok(PropertyKey::string(atom)),
-            _ if self.heap.is_symbol(key) => Ok(PropertyKey::symbol(key)),
+            _ if self.core.heap.is_symbol(key) => Ok(PropertyKey::symbol(key)),
             _ => Err(JsError(
                 "lazy data property key is a string or symbol".into(),
             )),
@@ -48,7 +49,8 @@ impl Vm {
     }
 
     pub(super) fn group_slot(&self, group: Value, slot: GroupSlot) -> Value {
-        self.heap
+        self.core
+            .heap
             .environment_slot(group, slot as usize)
             .unwrap_or(Value::UNDEFINED)
     }

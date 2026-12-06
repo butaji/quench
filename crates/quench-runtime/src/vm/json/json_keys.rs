@@ -30,8 +30,8 @@ impl Vm {
         names: &mut super::super::object_keys::EnumerableKeys<Atom>,
     ) -> Result<(), JsError> {
         let descriptor = self.object_get_own_property_descriptor(p, &[object, key])?;
-        if self.descriptor_flag(descriptor, self.runtime_atoms.enumerable)
-            && let Some(name) = self.heap.string(key).cloned()
+        if self.descriptor_flag(descriptor, self.atom_state.runtime_atoms.enumerable)
+            && let Some(name) = self.core.heap.string(key).cloned()
         {
             names.push(self.intern_js_atom(&name));
         }
@@ -61,7 +61,7 @@ impl Vm {
                         .array_elements(keys)
                         .map(|elements| elements.get(index).expect("rooted own-key projection"))
                         .expect("rooted own-key projection");
-                    if !vm.heap.is_string(key) {
+                    if !vm.core.heap.is_string(key) {
                         continue;
                     }
                     let current = vm.with_call_roots([key], |vm| {

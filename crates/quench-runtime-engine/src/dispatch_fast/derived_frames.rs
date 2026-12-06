@@ -69,11 +69,11 @@ fn super_construct_admitted(cx: *mut LaneContext, vm: &Vm, i: &LaneInstruction) 
     // SAFETY: the running lane's context.
     let (calls, constructs) = unsafe { ((*cx).script_calls, (*cx).script_constructs) };
     let returns = i.a & quench_runtime::bytecode::RETURN_REGISTER != 0;
-    !vm.lane_stack.has_frames()
+    !vm.lanes.lane_stack.has_frames()
         && quench_runtime::staged::call_construct::concrete_admits_construct(
             calls,
             constructs,
-            vm.construct_target.is_some(),
+            vm.lanes.construct_target.is_some(),
         )
         && (!returns || returning_call_admitted(cx))
 }
@@ -122,8 +122,8 @@ pub(crate) fn push_construction_frame(
 fn record_construct_call(cx: *mut LaneContext, ip: Ip, vm: &mut Vm, frame: usize) -> usize {
     // SAFETY: the call record lies in the running view.
     let call_pc = unsafe { record_pc(cx, ip) } as usize;
-    vm.frames[frame].pc = call_pc + 1;
-    vm.frames[frame].pc_is_resume = true;
+    vm.call_stack.frames[frame].pc = call_pc + 1;
+    vm.call_stack.frames[frame].pc_is_resume = true;
     call_pc
 }
 
@@ -194,7 +194,7 @@ fn fail_construction(
     if let Some(saved) = caller_program {
         leave_callee_program(cx, saved);
     }
-    vm.lane_completion.raise(error);
+    vm.lanes.lane_completion.raise(error);
 }
 
 /// The lane going on in the constructor's frame `push_construction_frame` pushed, above its
@@ -205,11 +205,11 @@ fn enter_pushed_constructor(cx: *mut LaneContext, call: PendingGeneralCall) -> I
     // SAFETY: the general loop's pending calls outlive the lane run.
     unsafe { &mut *(*cx).pending }.push(call);
     // The pushed frame's guard narrows the activations the thread admits.
-    vm.lane_stack.refresh_activation_limit();
+    vm.lanes.lane_stack.refresh_activation_limit();
     // SAFETY: the context's program is the callee's, which outlives the lane run.
     let code = unsafe { &*(*cx).code };
     if let Some(return_pc) = vm.js_tier_frame_entry(code, callee_frame) {
-        vm.frames[callee_frame].pc = return_pc;
+        vm.call_stack.frames[callee_frame].pc = return_pc;
     }
     enter_script_frame_in_lane(cx, callee_frame).into_loop()
 }
@@ -225,7 +225,10 @@ fn enter_callee_program(
     let executing = unsafe { &mut *(*cx).executing };
     let saved = quench_runtime::vm::dispatch_frame::SavedProgram {
         id: executing.id,
-        retained: std::mem::replace(&mut executing.retained, vm.programs.get(program)),
+        retained: std::mem::replace(
+            &mut executing.retained,
+            vm.program_state.programs.get(program),
+        ),
     };
     executing.id = program;
     enter_program_in_lane(cx, program);
@@ -256,7 +259,7 @@ script_handler! {
     #[inline(never)]
     pub(crate) fn bind_this_in_frame<>(cx, r, ip, i, view) {
         let vm = unsafe { vm(cx) };
-        if vm.lane_stack.has_frames() {
+        if vm.lanes.lane_stack.has_frames() {
             return exit(ip);
         }
         // SAFETY: the running lane's context.

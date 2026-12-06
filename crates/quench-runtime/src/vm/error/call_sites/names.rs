@@ -109,7 +109,7 @@ impl Vm {
         if self.proxy_parts(receiver).is_some() {
             return Ok(Some(JsString::from_str("Proxy")));
         }
-        if matches!(self.heap.function(receiver), Some(FunctionRecord { kind, .. }) if !matches!(kind, FunctionKind::Native(Native::FunctionBoundCall)))
+        if matches!(self.core.heap.function(receiver), Some(FunctionRecord { kind, .. }) if !matches!(kind, FunctionKind::Native(Native::FunctionBoundCall)))
             && let Some(name) = self.debug_function_name(receiver)
             && !name.units().is_empty()
         {

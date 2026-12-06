@@ -31,7 +31,7 @@ pub(super) fn fill_callee_window(
     i: &LaneInstruction,
     shape: ActivationShape,
 ) -> Registers {
-    let stack = &mut vm.lane_stack;
+    let stack = &mut vm.lanes.lane_stack;
     let window = stack.values.len();
     let count = usize::from(shape.registers);
     let arguments = ImmediateLayout::call_window_base(i.imm());

@@ -27,7 +27,10 @@ impl FunctionCompiler<'_, '_> {
             steps
         };
         let index = self.owner.sites.literal_templates.len() as u32;
-        self.owner.sites.literal_templates.push(steps.into_boxed_slice());
+        self.owner
+            .sites
+            .literal_templates
+            .push(steps.into_boxed_slice());
         let dst = self.reg();
         self.emit(Op::MakeLiteralTemplate, dst, 0, 0, index);
         Some(dst)

@@ -14,8 +14,8 @@ fn thrown_with_native_runs(source: &str, name: &str) -> (Option<quench_runtime::
         &mut vm,
         quench_runtime::ExecutionMode::Compiled,
     );
-    vm.programs.enable_js_jit_diagnostics();
-    vm.programs.disable_js_entry_specializations();
+    vm.program_state.programs.enable_js_jit_diagnostics();
+    vm.program_state.programs.disable_js_entry_specializations();
     let thrown = quench_runtime::test_support::execute(&mut vm, &program)
         .unwrap_err()
         .thrown_value();
@@ -83,9 +83,9 @@ fn compiled_run(
         &mut vm,
         quench_runtime::ExecutionMode::Compiled,
     );
-    vm.programs.enable_js_jit_diagnostics();
-    vm.programs.enable_js_lane_methods();
-    vm.programs.disable_js_entry_specializations();
+    vm.program_state.programs.enable_js_jit_diagnostics();
+    vm.program_state.programs.enable_js_lane_methods();
+    vm.program_state.programs.disable_js_entry_specializations();
     quench_runtime::test_support::execute(&mut vm, &program).unwrap();
     (vm, output)
 }

@@ -63,7 +63,7 @@ impl Vm {
     /// The shape table as the heap registers it (`Heap::track_slot_representations`).
     #[quench_macros::test_visible]
     pub(in crate::vm) fn shape_layouts(&self) -> Vec<(usize, Option<(u32, usize)>)> {
-        crate::vm::shape_record::shape_layouts(&self.shapes)
+        crate::vm::shape_record::shape_layouts(&self.shape_state.shapes)
     }
 
     /// The polymorphic sites, bucketed by how many entries each recorded.
@@ -75,7 +75,7 @@ impl Vm {
             holders: 0,
             overflowed: 0,
         };
-        for set in &self.megamorphic_fields {
+        for set in &self.field_state.megamorphic_fields {
             let entries: Vec<FieldCache> = match &set.overflow {
                 Some(overflow) => {
                     census.overflowed += 1;

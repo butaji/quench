@@ -40,14 +40,14 @@ fn dictionary_shapes_fall_back_after_deletion_and_prototype_use() {
             super::super::DictionaryTrigger::DeletionPattern,
             super::super::DictionaryTrigger::PrototypeUse,
         ] {
-            assert!(vm.profile.dictionary_transitions[trigger.index()] > 0);
+            assert!(vm.core.profile.dictionary_transitions[trigger.index()] > 0);
         }
     }
 }
 
 /// Dictionary-mode globals must not be entered into any monomorphic or megamorphic cache.
 fn assert_dictionary_shapes_uncached(vm: &mut Vm, mode: &str) {
-    let global = vm.realm.globals;
+    let global = vm.core.realm.globals;
     for name in ["inherited", "deleted"] {
         let atom = vm.intern_atom(name);
         let object = vm
@@ -55,24 +55,29 @@ fn assert_dictionary_shapes_uncached(vm: &mut Vm, mode: &str) {
             .expect("global binding exists");
         let shape = vm.object_data(object).expect("object value").shape();
         assert!(
-            vm.field_caches.iter().all(|cache| cache.receiver != shape),
+            vm.field_state
+                .field_caches
+                .iter()
+                .all(|cache| cache.receiver != shape),
             "{mode}: dictionary shape entered a monomorphic field cache for {name}"
         );
         assert!(
-            vm.megamorphic_fields
+            vm.field_state
+                .megamorphic_fields
                 .iter()
                 .all(|cache| cache.get(shape, NO_FIELD_HOLDER).is_none()),
             "{mode}: dictionary shape entered a megamorphic field cache for {name}"
         );
         assert!(
-            vm.method_caches
+            vm.field_state
+                .method_caches
                 .iter()
                 .flatten()
                 .all(|cache| cache.shape != shape),
             "{mode}: dictionary shape entered a monomorphic method cache for {name}"
         );
         assert!(
-            vm.megamorphic_methods.iter().all(|cache| {
+            vm.field_state.megamorphic_methods.iter().all(|cache| {
                 cache.entries[..usize::from(cache.len)]
                     .iter()
                     .all(|entry| entry.shape != shape)
@@ -84,7 +89,7 @@ fn assert_dictionary_shapes_uncached(vm: &mut Vm, mode: &str) {
 
 /// Each global went dictionary mode for the trigger that made it so.
 fn assert_dictionary_triggers(vm: &mut Vm, mode: &str) {
-    let global = vm.realm.globals;
+    let global = vm.core.realm.globals;
     for (name, trigger) in [
         ("inherited", super::super::DictionaryTrigger::PrototypeUse),
         ("deleted", super::super::DictionaryTrigger::DeletionPattern),
@@ -96,7 +101,7 @@ fn assert_dictionary_triggers(vm: &mut Vm, mode: &str) {
         let shape = vm.object_data(object).expect("object value").shape();
         assert!(vm.shape_is_dictionary(shape), "{mode}: {name}");
         assert_eq!(
-            vm.shapes[shape as usize].dictionary_trigger(),
+            vm.shape_state.shapes[shape as usize].dictionary_trigger(),
             Some(trigger),
             "{mode}: {name} trigger"
         );
@@ -105,7 +110,7 @@ fn assert_dictionary_triggers(vm: &mut Vm, mode: &str) {
 
 /// Dictionary shapes and their properties stay valid across a collection.
 fn assert_dictionary_survives_collection(vm: &mut Vm, mode: &str) {
-    let global = vm.realm.globals;
+    let global = vm.core.realm.globals;
     let atom = vm.intern_atom("inherited");
     let inherited = vm.own_property(global, atom).unwrap();
     let shape = vm.object_data(inherited).unwrap().shape();
@@ -136,9 +141,9 @@ fn deleting_the_last_added_property_returns_to_the_earlier_shape() {
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
     let program = Engine::specialize(source, "deletion-rollback.js").unwrap();
-    let shapes_before = vm.shapes.len();
+    let shapes_before = vm.shape_state.shapes.len();
     vm.execute(&program).unwrap();
-    let global = vm.realm.globals;
+    let global = vm.core.realm.globals;
     let shape_of = |vm: &mut Vm, name: &str| {
         let atom = vm.intern_atom(name);
         let object = vm
@@ -149,7 +154,7 @@ fn deleting_the_last_added_property_returns_to_the_earlier_shape() {
     // Each key is deleted while it is the last one added: the object is back on the shape
     // it started with, and no deletion forked a shape of its own.
     assert_eq!(shape_of(&mut vm, "stack"), shape_of(&mut vm, "base"));
-    let deletions = vm.shapes[shapes_before..]
+    let deletions = vm.shape_state.shapes[shapes_before..]
         .iter()
         .filter(|shape| {
             matches!(
@@ -165,13 +170,13 @@ fn deleting_the_last_added_property_returns_to_the_earlier_shape() {
 #[test]
 fn dictionary_shape_starts_when_property_slots_exceed_cache_encoding() {
     let mut vm = Vm::new(TestHost::default());
-    vm.shapes[0].storage_len = super::super::object::FIELD_CACHE_SLOT_CAPACITY as u32;
+    vm.shape_state.shapes[0].storage_len = super::super::object::FIELD_CACHE_SLOT_CAPACITY as u32;
     let atom = vm.intern_atom("overflow");
     let key = super::super::property_key::PropertyKey::string(atom);
     let shape = vm.transition_property_shape(0, key);
     assert!(vm.shape_is_dictionary(shape));
     assert_eq!(
-        vm.shapes[shape as usize].dictionary_trigger(),
+        vm.shape_state.shapes[shape as usize].dictionary_trigger(),
         Some(super::super::DictionaryTrigger::PropertyCount)
     );
     assert_eq!(
@@ -179,12 +184,13 @@ fn dictionary_shape_starts_when_property_slots_exceed_cache_encoding() {
         Some(super::super::object::FIELD_CACHE_SLOT_CAPACITY)
     );
     assert_eq!(
-        vm.shapes[shape as usize].storage_len(),
+        vm.shape_state.shapes[shape as usize].storage_len(),
         super::super::object::FIELD_CACHE_SLOT_CAPACITY + 1
     );
     #[cfg(feature = "profile-aggregate")]
     assert_eq!(
-        vm.profile.dictionary_transitions[super::super::DictionaryTrigger::PropertyCount.index()],
+        vm.core.profile.dictionary_transitions
+            [super::super::DictionaryTrigger::PropertyCount.index()],
         1
     );
 }

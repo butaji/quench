@@ -19,7 +19,7 @@ impl Vm {
         let Some(setter) = DateSetter::from_native(native) else {
             return Ok(None);
         };
-        let current = match self.heap.get(receiver) {
+        let current = match self.core.heap.get(receiver) {
             Some(Cell::Date { milliseconds, .. }) => *milliseconds,
             _ => {
                 return Err(

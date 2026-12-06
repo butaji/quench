@@ -114,7 +114,7 @@ fn append(
 /// running realm, and the chain is short of `SUPER_CHAIN_CLASSES`.
 fn chain_record(vm: &Vm, class: Value, classes: usize) -> Option<&FunctionRecord> {
     let record = vm.function_record(class)?;
-    (vm.record_realm(record) == vm.realm.globals && classes != SUPER_CHAIN_CLASSES)
+    (vm.record_realm(record) == vm.core.realm.globals && classes != SUPER_CHAIN_CLASSES)
         .then_some(record)
 }
 
@@ -139,7 +139,7 @@ fn running_class(
     let code = vm
         .programs
         .residual(*program)
-        .filter(|_| *program == vm.active_program)?;
+        .filter(|_| *program == vm.program_state.active_program)?;
     let body = code
         .function_get(*function as usize)
         .filter(|_| code.kind != quench_runtime::bytecode::ProgramKind::Wasm)?;
@@ -191,10 +191,12 @@ fn derived_chain_stores(
     ),
 ) -> Option<Value> {
     let parent = vm.object_data(class)?.proto();
-    if body.super_forwarding(&code.atoms, &code.constants) == Some(SuperForwarded::Passed) {
+    if body.super_forwarding(&code.atom_state.atoms, &code.constants)
+        == Some(SuperForwarded::Passed)
+    {
         return chain_stores(vm, parent, passed, stores, classes + 1);
     }
-    let initializer = body.super_initializer(&code.atoms, &code.constants)?;
+    let initializer = body.super_initializer(&code.atom_state.atoms, &code.constants)?;
     let arguments = SuperArguments {
         values: &initializer.arguments,
         program,
@@ -218,13 +220,18 @@ fn add_chain_stores(
     argument: &impl Fn(u16) -> Value,
     each: &mut dyn FnMut(&InitializerStore, Value),
 ) -> bool {
-    let running = vm.active_program;
+    let running = vm.program_state.active_program;
     let mut added = true;
     for (program, store) in stores {
-        if *program != vm.active_program {
+        if *program != vm.program_state.active_program {
             enter_program(vm, *program);
         }
-        let Some(code) = vm.programs.residual(*program).map(std::ptr::from_ref) else {
+        let Some(code) = vm
+            .program_state
+            .programs
+            .residual(*program)
+            .map(std::ptr::from_ref)
+        else {
             added = false;
             break;
         };
@@ -243,7 +250,7 @@ fn add_chain_stores(
             break;
         }
     }
-    if vm.active_program != running {
+    if vm.program_state.active_program != running {
         enter_program(vm, running);
     }
     added
@@ -257,10 +264,10 @@ fn enter_program(vm: &mut Vm, program: ProgramId) {
 /// Notes on `callee`'s plan, when the construction left one, the parent it holds with.
 fn plan_super_parent(vm: &mut Vm, callee: Value) {
     if let Some(index) = construct_plan_index(callee)
-        && vm.lane_stack.construct_plans[index].callee == callee
+        && vm.lanes.lane_stack.construct_plans[index].callee == callee
         && let Some(class) = vm.object_data(callee)
     {
-        vm.lane_stack.construct_plans[index].super_parent = class.proto();
+        vm.lanes.lane_stack.construct_plans[index].super_parent = class.proto();
     }
 }
 
@@ -287,7 +294,7 @@ pub(crate) fn super_construction(
     if !quench_runtime::staged::call_construct::concrete_admits_construct(
         unsafe { (*cx).script_calls },
         unsafe { (*cx).script_constructs },
-        vm.construct_target.is_some(),
+        vm.lanes.construct_target.is_some(),
     ) {
         return None;
     }

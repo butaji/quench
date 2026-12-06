@@ -10,10 +10,10 @@ impl Vm {
         allow_evaluation: bool,
     ) -> Result<(), JsError> {
         // Checked at the agent checkpoint: an empty queue has nothing to root or advance.
-        if !allow_evaluation || self.realm.promise.dynamic_import_jobs.is_empty() {
+        if !allow_evaluation || self.core.realm.promise.dynamic_import_jobs.is_empty() {
             return Ok(());
         }
-        let jobs = std::mem::take(&mut self.realm.promise.dynamic_import_jobs);
+        let jobs = std::mem::take(&mut self.core.realm.promise.dynamic_import_jobs);
         // Taking the batch transfers its roots out of the persistent queue.
         // Keep every waiter and requesting realm alive until its job
         // is settled or transferred back to a queue/module record.
@@ -90,7 +90,7 @@ impl Vm {
             .map(|record| record.outcome)
             .unwrap_or(ModuleOutcome::Pending(ModulePhase::Evaluating));
         if !self.settle_dynamic_import_waiter(p, job.promise, outcome)?
-            && let Some(record) = self.realm.promise.modules.get_mut(&job.cache_key)
+            && let Some(record) = self.core.realm.promise.modules.get_mut(&job.cache_key)
         {
             record.add_waiter(job.promise);
         }

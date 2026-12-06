@@ -86,13 +86,13 @@ fn eval_record(
     if !scope.record.is_null() {
         return Some(scope.record);
     }
-    let depth = vm.lane_stack.activation_count() - 1;
+    let depth = vm.lanes.lane_stack.activation_count() - 1;
     let callee = vm
         .lane_stack
         .top_frame()
         .and_then(|frame| frame.script())?
         .callee;
-    Some(vm.lane_stack.own_record(
+    Some(vm.lanes.lane_stack.own_record(
         depth,
         FrameRecord::for_eval(scope.program, scope.function, callee, this, env),
     ))
@@ -200,7 +200,7 @@ fn direct_eval_in_window(
     match result {
         Ok(value) => Some(value),
         Err(error) => {
-            vm.lane_completion.raise(error);
+            vm.lanes.lane_completion.raise(error);
             None
         }
     }
@@ -221,14 +221,14 @@ fn begin_direct_eval(
     receiver: Value,
 ) -> EvalEntry {
     let flags = (
-        std::mem::replace(&mut vm.direct_eval, true),
-        std::mem::replace(&mut vm.parameter_eval, parameter_eval),
+        std::mem::replace(&mut vm.program_state.direct_eval, true),
+        std::mem::replace(&mut vm.program_state.parameter_eval, parameter_eval),
     );
     // SAFETY: as `promote_window`.
     let previous_this =
         (!receiver.is_undefined()).then(|| unsafe { (*record).replace_this(receiver) });
-    vm.eval_callers.push(EvalCaller {
-        frames: vm.frames.len(),
+    vm.program_state.eval_callers.push(EvalCaller {
+        frames: vm.call_stack.frames.len(),
         record,
     });
     EvalEntry {
@@ -248,8 +248,11 @@ unsafe fn end_direct_eval(
     entry: EvalEntry,
     entries: *mut Value,
 ) {
-    vm.eval_callers.pop();
-    (vm.direct_eval, vm.parameter_eval) = entry.flags;
+    vm.program_state.eval_callers.pop();
+    (
+        vm.program_state.direct_eval,
+        vm.program_state.parameter_eval,
+    ) = entry.flags;
     // SAFETY: the caller's contract.
     unsafe { settle_eval_record(record, entry.previous_this, entries) };
 }

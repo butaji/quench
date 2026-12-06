@@ -21,15 +21,15 @@ impl Vm {
         p: &ResidualProgram,
         program_id: ProgramId,
     ) -> Result<Value, JsError> {
-        let class_initializer = self.direct_eval && self.in_class_initializer(p);
+        let class_initializer = self.program_state.direct_eval && self.in_class_initializer(p);
         let residual = self
             .programs
             .get(program_id)
             .ok_or_else(|| self.type_error(p, "dynamic program is unavailable".into()))?;
         let active_program = self.replace_active_program(program_id);
-        let direct_eval = std::mem::replace(&mut self.direct_eval, false);
+        let direct_eval = std::mem::replace(&mut self.program_state.direct_eval, false);
         if !direct_eval {
-            self.programs.mark_global_scope(program_id);
+            self.program_state.programs.mark_global_scope(program_id);
         }
         let root_scope = self.running_global_code();
         let strict = residual
@@ -46,12 +46,12 @@ impl Vm {
             class_initializer,
         };
         let previous_eval_var_program = std::mem::replace(
-            &mut self.direct_eval_var_program,
+            &mut self.program_state.direct_eval_var_program,
             caller_scope.then_some(program_id),
         );
         let result = self.run_eval_root(p, &residual, run);
-        self.direct_eval_var_program = previous_eval_var_program;
-        self.direct_eval = direct_eval;
+        self.program_state.direct_eval_var_program = previous_eval_var_program;
+        self.program_state.direct_eval = direct_eval;
         self.set_active_program(active_program);
         result
     }
@@ -61,9 +61,11 @@ impl Vm {
     /// do too.
     fn mark_sloppy_eval_scope(&mut self, program_id: ProgramId, root_scope: bool) {
         if root_scope {
-            self.programs.mark_global_variables(program_id);
+            self.program_state
+                .programs
+                .mark_global_variables(program_id);
         } else {
-            self.programs.mark_caller_scope(program_id);
+            self.program_state.programs.mark_caller_scope(program_id);
         }
     }
 
@@ -85,9 +87,9 @@ impl Vm {
         let parent = self.eval_root_parent(run)?;
         let this = if run.direct_eval {
             self.eval_caller()
-                .map_or(self.realm.globals, |caller| caller.this())
+                .map_or(self.core.realm.globals, |caller| caller.this())
         } else {
-            self.realm.globals
+            self.core.realm.globals
         };
         let callee = self.closure(residual, crate::vm::ROOT_FUNCTION_ID, parent)?;
         self.call_eval_closure(residual, callee, this, run.direct_eval)
@@ -131,7 +133,7 @@ impl Vm {
             if run.caller_scope {
                 continue;
             }
-            let globals = self.realm.globals;
+            let globals = self.core.realm.globals;
             let name = self.atom_name(atom).to_owned();
             self.check_global_eval_declaration(p, globals, &name, true)?;
         }
@@ -147,7 +149,7 @@ impl Vm {
     ) -> Result<(), JsError> {
         for &atom in vars {
             if run.caller_scope
-                && self.parameter_eval
+                && self.program_state.parameter_eval
                 && self
                     .eval_caller_function(p)
                     .is_some_and(|function| function.parameter_atoms.contains(&atom))
@@ -167,7 +169,7 @@ impl Vm {
             if run.caller_scope {
                 continue;
             }
-            let globals = self.realm.globals;
+            let globals = self.core.realm.globals;
             let name = self.atom_name(atom).to_owned();
             self.check_global_eval_declaration(p, globals, &name, false)?;
         }
@@ -177,7 +179,7 @@ impl Vm {
     /// Whether a sloppy eval's declaration of `atom` conflicts with a lexical binding: a global
     /// lexical declaration of its caller, or the direct eval's own binding of it.
     fn conflicts_with_lexical(&self, atom: Atom, run: EvalRun) -> bool {
-        (!run.caller_scope && self.realm.global_lexical_declarations.contains(&atom))
+        (!run.caller_scope && self.core.realm.global_lexical_declarations.contains(&atom))
             || (run.direct_eval
                 && self
                     .direct_eval_binding(atom)
@@ -190,7 +192,7 @@ impl Vm {
         p: &ResidualProgram,
         functions: &[Atom],
     ) -> Result<(), JsError> {
-        let globals = self.realm.globals;
+        let globals = self.core.realm.globals;
         for &atom in functions {
             let attributes = self.property_attributes(globals, PropertyKey::string(atom));
             if attributes.is_some_and(|attributes| attributes.configurable) {
@@ -211,7 +213,7 @@ impl Vm {
         functions: &[Atom],
         vars: &[Atom],
     ) -> Result<(), JsError> {
-        let globals = self.realm.globals;
+        let globals = self.core.realm.globals;
         for &atom in vars {
             if functions.contains(&atom) {
                 continue;
@@ -275,11 +277,11 @@ impl Vm {
     /// eval caller's.
     fn class_initializer_bindings(&self) -> Vec<(Atom, Value)> {
         vec![
-            (self.runtime_atoms.new_target, Value::UNDEFINED),
+            (self.atom_state.runtime_atoms.new_target, Value::UNDEFINED),
             (
-                self.runtime_atoms.lexical_this,
+                self.atom_state.runtime_atoms.lexical_this,
                 self.eval_caller()
-                    .map_or(self.realm.globals, |caller| caller.this()),
+                    .map_or(self.core.realm.globals, |caller| caller.this()),
             ),
         ]
     }

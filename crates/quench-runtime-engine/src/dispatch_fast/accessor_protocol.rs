@@ -74,7 +74,7 @@ impl AccessorCall {
         base: Value,
     ) -> Result<(Registers, Ip), Ip> {
         let vm = unsafe { vm(self.cx) };
-        if !vm.lane_stack.script_calls_allowed()
+        if !vm.lanes.lane_stack.script_calls_allowed()
             && matches!(
                 vm.function_record(getter),
                 Some(FunctionRecord {
@@ -406,7 +406,7 @@ impl AccessorCall {
     ) -> Option<Resumed> {
         let vm = unsafe { vm(self.cx) };
         let site = vm.field_cache_index(i.c);
-        if !met_setter(&vm.lane_stack, site) {
+        if !met_setter(&vm.lanes.lane_stack, site) {
             return None;
         }
         let setter = stored_setter(vm, object, i.imm(), site)?;

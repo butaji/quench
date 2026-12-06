@@ -4,21 +4,23 @@ use super::*;
 
 impl Vm {
     pub(in crate::vm) fn box_primitive_object(&mut self, value: Value) -> Result<Value, JsError> {
-        if !self.heap.is_string(value)
-            && !(self.heap.is_symbol(value)
-                || matches!(self.heap.get(value), Some(Cell::BigInt(_))))
+        if !self.core.heap.is_string(value)
+            && !(self.core.heap.is_symbol(value)
+                || matches!(self.core.heap.get(value), Some(Cell::BigInt(_))))
             && value.as_number().is_none()
             && value.as_bool().is_none()
         {
             return Ok(self.object());
         }
-        let prototype = self.primitive_prototype(value).unwrap_or(self.object_proto);
-        let object = self.heap.alloc_object(Self::empty_object(prototype));
+        let prototype = self
+            .primitive_prototype(value)
+            .unwrap_or(self.prototypes.object_proto);
+        let object = self.core.heap.alloc_object(Self::empty_object(prototype));
         // A String wrapper's index properties are its text's (`string_wrapper`).
         // Its length is read without the units: boxing a rope for a sloppy function's `this`
         // left it flat for its life (V8-v7 RegExp's harness check: 491 input variants, 1.6 MB).
-        if let Some(units) = self.heap.string(value).map(JsString::len) {
-            let length = self.length_atom;
+        if let Some(units) = self.core.heap.string(value).map(JsString::len) {
+            let length = self.atom_state.length_atom;
             self.set_property_with_attributes(
                 object,
                 length,
@@ -44,7 +46,7 @@ impl Vm {
         _p: &ResidualProgram,
         value: Value,
     ) -> Result<Value, JsError> {
-        let realm = self.active_native_env().unwrap_or(self.realm.globals);
+        let realm = self.active_native_env().unwrap_or(self.core.realm.globals);
         let prototype = self
             .realm
             .intrinsics
@@ -52,8 +54,8 @@ impl Vm {
             .get(&(realm, Native::BigInt))
             .copied()
             .or_else(|| self.primitive_prototype(value))
-            .unwrap_or(self.object_proto);
-        let object = self.heap.alloc_object(Self::empty_object(prototype));
+            .unwrap_or(self.prototypes.object_proto);
+        let object = self.core.heap.alloc_object(Self::empty_object(prototype));
         self.object_data_mut(object)
             .expect("bigint wrapper")
             .set_boxed_primitive(value);
@@ -71,7 +73,7 @@ impl Vm {
             .filter(|value| !value.is_undefined())
             .map(|value| self.to_string(program, value))
             .transpose()?;
-        HostContext::new(&mut *self.host).invoke(CapabilityId::Done, text.as_deref());
+        HostContext::new(&mut *self.core.host).invoke(CapabilityId::Done, text.as_deref());
         Ok(Value::UNDEFINED)
     }
 
@@ -81,7 +83,7 @@ impl Vm {
         native: Native,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        let function_realm = self.realm.globals;
+        let function_realm = self.core.realm.globals;
         let (parameters, source) = self.dynamic_function_text(program, args)?;
         let kind = dynamic_function_kind(native);
         #[cfg(feature = "native-execution")]
@@ -94,7 +96,7 @@ impl Vm {
             None => self.compile_dynamic_function(program, kind, &parameters, &source)?,
         };
         let origin = self.capture_eval_origin(program)?;
-        self.programs.set_origin(
+        self.program_state.programs.set_origin(
             program_id,
             super::super::program_store::CompilationOrigin::FunctionConstructor { caller: origin },
         );
@@ -211,7 +213,7 @@ impl Vm {
                 let text = crate::bytecode::SourceText::Shared(std::sync::Arc::from(
                     dynamic.text.as_str(),
                 ));
-                let specialized = self.specialized;
+                let specialized = self.core.specialized;
                 self.decode_cached_program(bytes, text, 0, source_name, specialized)
                     .ok()
             });
@@ -262,13 +264,14 @@ impl Vm {
         kept_key: &[&str; 2],
         program_id: super::super::program_store::ProgramId,
     ) {
-        if self.dynamic_functions_to_keep > 0
-            && let Some(compiled) = self.programs.get(program_id)
+        if self.program_state.dynamic_functions_to_keep > 0
+            && let Some(compiled) = self.program_state.programs.get(program_id)
             && let Some(bytes) = self.encode_cached_program(&compiled)
         {
-            self.host
+            self.core
+                .host
                 .keep_compiled_program(source_name, kept_key, &bytes);
-            self.dynamic_functions_to_keep -= 1;
+            self.program_state.dynamic_functions_to_keep -= 1;
         }
     }
 

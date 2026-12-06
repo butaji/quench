@@ -84,7 +84,7 @@ impl Vm {
         method: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        let (receiver, async_from_sync) = match self.heap.iterator(iterator) {
+        let (receiver, async_from_sync) = match self.core.heap.iterator(iterator) {
             Some(IteratorRecord {
                 source,
                 kind: IteratorKind::AsyncFromSync,
@@ -107,7 +107,7 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         self.with_call_roots(std::iter::once(this).chain(args.iter().copied()), |vm| {
-            let (source, kind, index) = match vm.heap.iterator(this) {
+            let (source, kind, index) = match vm.core.heap.iterator(this) {
                 Some(IteratorRecord {
                     source,
                     kind,
@@ -185,7 +185,7 @@ impl Vm {
         this: Value,
         source: Value,
     ) -> Result<Value, JsError> {
-        let next_method = match self.heap.iterator(this) {
+        let next_method = match self.core.heap.iterator(this) {
             Some(IteratorRecord { ext, .. }) if let Some(next_method) = ext.next_method => {
                 next_method
             }
@@ -223,7 +223,7 @@ impl Vm {
             if !kind.is_array_iterator()
                 && let Some(IteratorRecord {
                     index: low, ext, ..
-                }) = self.heap.iterator_mut(this)
+                }) = self.core.heap.iterator_mut(this)
             {
                 ext.store_position(low, next_position);
             }
@@ -239,7 +239,7 @@ impl Vm {
         this: Value,
         kind: IteratorKind,
     ) -> Result<Value, JsError> {
-        if let Some(IteratorRecord { done, source, .. }) = self.heap.iterator_mut(this) {
+        if let Some(IteratorRecord { done, source, .. }) = self.core.heap.iterator_mut(this) {
             *done = true;
             if kind.is_array_iterator() {
                 *source = Value::UNDEFINED;
@@ -259,7 +259,7 @@ impl Vm {
         let (input, _, _) = state;
         let result = self.regexp_exec_value(p, source, input)?;
         if result.is_null() {
-            if let Some(IteratorRecord { done, .. }) = self.heap.iterator_mut(this) {
+            if let Some(IteratorRecord { done, .. }) = self.core.heap.iterator_mut(this) {
                 *done = true;
             }
             return self.iterator_result(Value::UNDEFINED, true);
@@ -275,7 +275,7 @@ impl Vm {
         p: &ResidualProgram,
         this: Value,
     ) -> Result<(Value, bool, bool), JsError> {
-        match self.heap.iterator(this) {
+        match self.core.heap.iterator(this) {
             Some(IteratorRecord { ext, .. }) if let Some(helper) = &ext.helper => {
                 match helper.as_ref() {
                     IteratorHelper::RegExpStringMatchAll {
@@ -321,7 +321,7 @@ impl Vm {
                     true,
                 )?;
             }
-        } else if let Some(IteratorRecord { done, .. }) = self.heap.iterator_mut(this) {
+        } else if let Some(IteratorRecord { done, .. }) = self.core.heap.iterator_mut(this) {
             *done = true;
         }
         self.iterator_result(result, false)
@@ -337,7 +337,7 @@ impl Vm {
         if !self.proved_step_native(callee, StepNative::ArrayIteratorNext) {
             return None;
         }
-        let (source, kind, position) = match self.heap.iterator(iterator)? {
+        let (source, kind, position) = match self.core.heap.iterator(iterator)? {
             IteratorRecord { done: true, .. } => {
                 return self.iterator_result(Value::UNDEFINED, true).ok();
             }
@@ -354,7 +354,9 @@ impl Vm {
         let Some(element) = self.plain_array_element(source, position)? else {
             return self.exhaust_array_iterator(iterator);
         };
-        self.heap.store_iterator_position(iterator, position + 1);
+        self.core
+            .heap
+            .store_iterator_position(iterator, position + 1);
         let value = if kind == IteratorKind::ArrayKeys {
             Value::number(position as f64)
         } else {
@@ -367,10 +369,10 @@ impl Vm {
     /// where the array's descriptors, sparse storage, arguments mapping or a hole leave the step
     /// to the general path, and `Some(None)` past its elements.
     fn plain_array_element(&self, source: Value, position: usize) -> Option<Option<Value>> {
-        let array = self.heap.array(source)?;
+        let array = self.core.heap.array(source)?;
         if array.has_indexed_descriptors()
             || array.is_arguments_object()
-            || self.heap.sparse_length(source).is_some()
+            || self.core.heap.sparse_length(source).is_some()
         {
             return None;
         }
@@ -382,7 +384,7 @@ impl Vm {
 
     /// The done result of a plain array iterator whose position is past its elements.
     fn exhaust_array_iterator(&mut self, iterator: Value) -> Option<Value> {
-        if let Some(IteratorRecord { done, source, .. }) = self.heap.iterator_mut(iterator) {
+        if let Some(IteratorRecord { done, source, .. }) = self.core.heap.iterator_mut(iterator) {
             *done = true;
             *source = Value::UNDEFINED;
         }

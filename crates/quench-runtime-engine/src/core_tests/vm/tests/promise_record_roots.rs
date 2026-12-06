@@ -14,7 +14,7 @@ fn promise_owner_cycles(
 ) -> (Value, Vec<Value>) {
     vm.execute(program).unwrap();
     let name = vm.intern_atom("make");
-    let factory = vm.own_property(vm.realm.globals, name).unwrap();
+    let factory = vm.own_property(vm.core.realm.globals, name).unwrap();
     let values = vm
         .call_value(program, factory, Value::UNDEFINED, &[])
         .unwrap();
@@ -28,10 +28,10 @@ fn promise_owner_cycles(
     assert_eq!(promises.len(), 6);
     let owners: Vec<_> = promises
         .iter()
-        .chain(vm.realm.promise.finally_handler_callbacks.keys())
-        .chain(vm.realm.promise.aggregates.keys())
-        .chain(vm.realm.promise.aggregate_jobs.keys())
-        .chain(vm.realm.promise.reaction_capabilities.keys())
+        .chain(vm.core.realm.promise.finally_handler_callbacks.keys())
+        .chain(vm.core.realm.promise.aggregates.keys())
+        .chain(vm.core.realm.promise.aggregate_jobs.keys())
+        .chain(vm.core.realm.promise.reaction_capabilities.keys())
         .copied()
         .collect();
     (values, owners)
@@ -43,30 +43,30 @@ fn unreachable_promise_callback_and_aggregate_cycles_are_collected() {
     let program =
         Engine::specialize(PROMISE_OWNER_CYCLES_SOURCE, "promise-owner-cycles.js").unwrap();
     let (values, owners) = promise_owner_cycles(&mut vm, &program);
-    assert!(!vm.realm.promise.finally_handler_callbacks.is_empty());
-    assert!(!vm.realm.promise.aggregates.is_empty());
-    assert!(!vm.realm.promise.aggregate_jobs.is_empty());
-    assert!(!vm.realm.promise.reaction_capabilities.is_empty());
+    assert!(!vm.core.realm.promise.finally_handler_callbacks.is_empty());
+    assert!(!vm.core.realm.promise.aggregates.is_empty());
+    assert!(!vm.core.realm.promise.aggregate_jobs.is_empty());
+    assert!(!vm.core.realm.promise.reaction_capabilities.is_empty());
     let weak: Vec<_> = owners
         .iter()
-        .map(|owner| vm.heap.weak_handle(*owner).unwrap())
+        .map(|owner| vm.core.heap.weak_handle(*owner).unwrap())
         .collect();
-    let root = vm.heap.root(values);
+    let root = vm.core.heap.root(values);
     vm.collect_now(&program);
     assert!(
         weak.iter()
-            .all(|handle| vm.heap.weak_value(*handle).is_some())
+            .all(|handle| vm.core.heap.weak_value(*handle).is_some())
     );
-    assert!(vm.heap.release_root(root));
+    assert!(vm.core.heap.release_root(root));
     vm.collect_now(&program);
     assert!(
         weak.iter()
-            .all(|handle| vm.heap.weak_value(*handle).is_none())
+            .all(|handle| vm.core.heap.weak_value(*handle).is_none())
     );
-    assert!(vm.realm.promise.finally_handler_callbacks.is_empty());
-    assert!(vm.realm.promise.aggregates.is_empty());
-    assert!(vm.realm.promise.aggregate_jobs.is_empty());
-    assert!(vm.realm.promise.reaction_capabilities.is_empty());
+    assert!(vm.core.realm.promise.finally_handler_callbacks.is_empty());
+    assert!(vm.core.realm.promise.aggregates.is_empty());
+    assert!(vm.core.realm.promise.aggregate_jobs.is_empty());
+    assert!(vm.core.realm.promise.reaction_capabilities.is_empty());
 }
 
 #[test]
@@ -106,28 +106,28 @@ fn promise_record_edges_follow_promise_and_resolver_lifetime() {
         result,
     )
     .unwrap();
-    let promise_weak = vm.heap.weak_handle(promise).unwrap();
-    let result_weak = vm.heap.weak_handle(result).unwrap();
-    let promise_root = vm.heap.root(promise);
+    let promise_weak = vm.core.heap.weak_handle(promise).unwrap();
+    let result_weak = vm.core.heap.weak_handle(result).unwrap();
+    let promise_root = vm.core.heap.root(promise);
     vm.collect_now(&program);
 
-    assert!(vm.heap.is_live(promise));
-    assert!(vm.heap.is_live(result));
+    assert!(vm.core.heap.is_live(promise));
+    assert!(vm.core.heap.is_live(result));
     assert_eq!(
         vm.promise_record(promise).map(|record| record.result()),
         Some(result)
     );
     let (resolve, _) = vm.promise_resolving_functions(promise);
-    let resolver_root = vm.heap.root(resolve);
-    assert!(vm.heap.release_root(promise_root));
+    let resolver_root = vm.core.heap.root(resolve);
+    assert!(vm.core.heap.release_root(promise_root));
     vm.collect_now(&program);
-    assert_eq!(vm.heap.weak_value(promise_weak), Some(promise));
-    assert_eq!(vm.heap.weak_value(result_weak), Some(result));
-    assert!(vm.heap.release_root(resolver_root));
+    assert_eq!(vm.core.heap.weak_value(promise_weak), Some(promise));
+    assert_eq!(vm.core.heap.weak_value(result_weak), Some(result));
+    assert!(vm.core.heap.release_root(resolver_root));
     vm.collect_now(&program);
-    assert!(vm.heap.weak_value(promise_weak).is_none());
-    assert!(vm.heap.weak_value(result_weak).is_none());
-    assert!(!vm.heap.is_live(promise));
+    assert!(vm.core.heap.weak_value(promise_weak).is_none());
+    assert!(vm.core.heap.weak_value(result_weak).is_none());
+    assert!(!vm.core.heap.is_live(promise));
 }
 
 #[test]
@@ -156,19 +156,19 @@ fn internal_promise_then_handlers_survive_species_reentry_and_release_after_jobs
     ).unwrap();
     vm.execute(&program).unwrap();
     let name = vm.intern_atom("promise");
-    let promise = vm.own_property(vm.realm.globals, name).unwrap();
+    let promise = vm.own_property(vm.core.realm.globals, name).unwrap();
     let held = vm
         .heap
         .alloc(quench_runtime::heap::Cell::Error("handler state".into()));
-    let weak = vm.heap.weak_handle(held).unwrap();
+    let weak = vm.core.heap.weak_handle(held).unwrap();
     let handler = vm.native_with_env(Native::Print, held);
     vm.promise_then(&program, promise, handler, Value::UNDEFINED)
         .unwrap();
-    assert_eq!(vm.heap.weak_value(weak), Some(held));
-    assert!(vm.active_call_roots.is_empty());
+    assert_eq!(vm.core.heap.weak_value(weak), Some(held));
+    assert!(vm.call_stack.active_call_roots.is_empty());
     vm.drain_jobs(&program).unwrap();
     vm.collect_now(&program);
-    assert!(vm.heap.weak_value(weak).is_none());
+    assert!(vm.core.heap.weak_value(weak).is_none());
 }
 
 /// The receivers of `promise_finally_restores_roots_after_each_effect_completion`: each object
@@ -226,30 +226,30 @@ fn assert_finally_restores_roots(
     let mut vm = Vm::new(TestHost::default().with_test262());
     vm.execute(program).unwrap();
     let atom = vm.intern_atom("create");
-    let factory = vm.own_property(vm.realm.globals, atom).unwrap();
+    let factory = vm.own_property(vm.core.realm.globals, atom).unwrap();
     let receiver = vm
         .call_value(program, factory, Value::UNDEFINED, &[])
         .unwrap();
     let handler = if callable {
         let atom = vm.intern_atom("createHandler");
-        let factory = vm.own_property(vm.realm.globals, atom).unwrap();
+        let factory = vm.own_property(vm.core.realm.globals, atom).unwrap();
         vm.call_value(program, factory, Value::UNDEFINED, &[])
             .unwrap()
     } else {
         vm.object()
     };
-    let receiver_weak = vm.heap.weak_handle(receiver).unwrap();
-    let handler_weak = vm.heap.weak_handle(handler).unwrap();
-    let roots = vm.heap.root_count_for_test();
-    let incoming = vm.active_call_roots.len();
+    let receiver_weak = vm.core.heap.weak_handle(receiver).unwrap();
+    let handler_weak = vm.core.heap.weak_handle(handler).unwrap();
+    let roots = vm.core.heap.root_count_for_test();
+    let incoming = vm.call_stack.active_call_roots.len();
     let result = vm.call_native(program, Native::PromiseFinally, receiver, &[handler]);
     assert_eq!(result.is_err(), fails, "{source}");
     if !fails {
         assert_eq!(result.unwrap(), Value::number(42.0));
     }
-    assert_eq!(vm.heap.root_count_for_test(), roots, "{source}");
-    assert_eq!(vm.active_call_roots.len(), incoming, "{source}");
+    assert_eq!(vm.core.heap.root_count_for_test(), roots, "{source}");
+    assert_eq!(vm.call_stack.active_call_roots.len(), incoming, "{source}");
     vm.collect_now(program);
-    assert!(vm.heap.weak_value(receiver_weak).is_none(), "{source}");
-    assert!(vm.heap.weak_value(handler_weak).is_none(), "{source}");
+    assert!(vm.core.heap.weak_value(receiver_weak).is_none(), "{source}");
+    assert!(vm.core.heap.weak_value(handler_weak).is_none(), "{source}");
 }

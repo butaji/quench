@@ -159,7 +159,7 @@ pub(super) fn lane_regexp_argument_value(
     site: u32,
 ) -> Option<Value> {
     let vm = unsafe { vm(cx) };
-    if vm.lane_stack.has_frames() || !unsafe { (*cx).has_frame() } {
+    if vm.lanes.lane_stack.has_frames() || !unsafe { (*cx).has_frame() } {
         return None;
     }
     // SAFETY: the context's program outlives the lane run.
@@ -169,7 +169,7 @@ pub(super) fn lane_regexp_argument_value(
     match result {
         Ok(value) => Some(value),
         Err(error) => {
-            vm.lane_completion.raise(error);
+            vm.lanes.lane_completion.raise(error);
             None
         }
     }
@@ -182,12 +182,12 @@ pub(super) fn lane_regexp_argument_value(
 #[inline(never)]
 pub(super) fn closure_value_of_in_lane(cx: *mut LaneContext, id: u32) -> Option<Value> {
     let vm = unsafe { vm(cx) };
-    if vm.lane_stack.has_frames() {
+    if vm.lanes.lane_stack.has_frames() {
         return None;
     }
     // SAFETY: the context's program outlives the lane run.
     let (code, frame) = unsafe { (&*(*cx).code, (*cx).frame()) };
-    let function = vm.frames[frame].function;
+    let function = vm.call_stack.frames[frame].function;
     if function == quench_runtime::vm::ROOT_FUNCTION_ID
         || !code
             .function_get(function as usize)?
@@ -221,7 +221,7 @@ pub(super) fn closure_in_lane(
     function: u32,
     env: Value,
 ) -> Option<Value> {
-    if !vm.with_scope_entered
+    if !vm.call_stack.with_scope_entered
         && code
             .functions
             .get(function as usize)
@@ -248,8 +248,8 @@ pub(super) fn regexp_literal_value_in_lane(cx: *mut LaneContext, site: u32) -> O
     match result {
         Ok(value) => Some(value),
         Err(error) => {
-            if !vm.lane_stack.has_frames() {
-                vm.lane_completion.raise(error);
+            if !vm.lanes.lane_stack.has_frames() {
+                vm.lanes.lane_completion.raise(error);
             }
             None
         }
@@ -284,7 +284,7 @@ pub(super) fn object_literal_value_in_lane(
     let properties = unsafe {
         std::slice::from_raw_parts(r.0.add(usize::from(window.base)), usize::from(window.count))
     };
-    let value = vm.allocate_object_with_properties(vm.object_proto, shape, properties);
+    let value = vm.allocate_object_with_properties(vm.prototypes.object_proto, shape, properties);
     note_allocation(vm);
     value
 }
@@ -400,13 +400,13 @@ fn const_array_in_lane(
     array: WideInstruction,
 ) -> Option<()> {
     let start = array.constant_index();
-    let elements = vm.programs.const_array(
+    let elements = vm.program_state.programs.const_array(
         unsafe { (*cx).program },
         start,
         usize::from(array.element_count()),
     )?;
     let array_value = vm.allocate_array(quench_runtime::tier_surface::ArrayObject::new(
-        Vm::empty_object(vm.array_proto),
+        Vm::empty_object(vm.prototypes.array_proto),
         elements,
     ));
     r.set(array.result_register(), array_value);

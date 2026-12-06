@@ -5,7 +5,7 @@ use super::*;
 impl Vm {
     pub(super) fn is_native_function(&self, value: Value, expected: Native) -> bool {
         matches!(
-            self.heap.function(value),
+            self.core.heap.function(value),
             Some(FunctionRecord {
                 kind: FunctionKind::Native(native),
                 ..
@@ -19,19 +19,20 @@ impl Vm {
         native: Native,
         this: Value,
     ) -> Result<Value, JsError> {
-        match (native, self.heap.get(this)) {
-            (Native::RegExpSource, Some(Cell::RegExp { meta, .. })) => {
-                Ok(self.heap.alloc_string(escape_regexp_source(&meta.source)))
-            }
+        match (native, self.core.heap.get(this)) {
+            (Native::RegExpSource, Some(Cell::RegExp { meta, .. })) => Ok(self
+                .core
+                .heap
+                .alloc_string(escape_regexp_source(&meta.source))),
             (Native::RegExpSource, _)
                 if self
                     .realm
                     .intrinsics
                     .regexp_intrinsics
-                    .get(&self.realm.globals)
+                    .get(&self.core.realm.globals)
                     .is_some_and(|intrinsics| intrinsics.prototype == this) =>
             {
-                Ok(self.heap.alloc_string("(?:)".into()))
+                Ok(self.core.heap.alloc_string("(?:)".into()))
             }
             _ => Err(self.type_error(p, "RegExp accessor called on incompatible receiver".into())),
         }
@@ -43,13 +44,13 @@ impl Vm {
         native: Native,
         this: Value,
     ) -> Result<Value, JsError> {
-        let flags = match self.heap.get(this) {
+        let flags = match self.core.heap.get(this) {
             Some(Cell::RegExp { meta, .. }) => meta.flags,
             _ if self
                 .realm
                 .intrinsics
                 .regexp_intrinsics
-                .get(&self.realm.globals)
+                .get(&self.core.realm.globals)
                 .is_some_and(|intrinsics| intrinsics.prototype == this) =>
             {
                 return Ok(Value::UNDEFINED);
@@ -90,7 +91,7 @@ impl Vm {
                     flags.push(*flag);
                 }
             }
-            Ok(vm.heap.alloc_string(flags.into()))
+            Ok(vm.core.heap.alloc_string(flags.into()))
         })
     }
 
@@ -128,9 +129,9 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         let value = args.first().copied().unwrap_or(Value::UNDEFINED);
-        let Some(input) = self.heap.string(value) else {
+        let Some(input) = self.core.heap.string(value) else {
             return Err(self.type_error(program, "RegExp.escape requires a string value".into()));
         };
-        Ok(self.heap.alloc_string(escape_regexp_string(input)))
+        Ok(self.core.heap.alloc_string(escape_regexp_string(input)))
     }
 }

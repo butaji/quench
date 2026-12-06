@@ -52,7 +52,7 @@ fn assert_cmp_loop_runs_natively(
     let mut compiled = Vm::new(TestHost::writing_to(output.clone()));
     compiled.set_memory_policy(policy);
     compiled.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
-    compiled.programs.enable_js_jit_diagnostics();
+    compiled.program_state.programs.enable_js_jit_diagnostics();
     compiled.execute(program).unwrap();
     assert_eq!(output.borrow().as_slice(), ["-4498"], "{policy:?}");
     if !crate::compiled::loop_tier_compiles(policy) {
@@ -126,7 +126,7 @@ fn shared_osr_reports_pino_like_deferred_calls_per_site_with_gc_and_throw() {
     for site in &osr.sites {
         assert_deferred_callback_site(site, &program, function_id);
     }
-    compiled.programs.record_js_jit_lane_entry(
+    compiled.program_state.programs.record_js_jit_lane_entry(
         quench_runtime::vm::program_store::ProgramId::MAIN,
         function_id as u32,
     );
@@ -149,7 +149,7 @@ fn assert_throughput_matches_interpreter(
     let mut compiled = Vm::new(TestHost::writing_to(compiled_output.clone()).with_test262());
     compiled.set_memory_policy(quench_runtime::MemoryPolicy::Throughput);
     compiled.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
-    compiled.programs.enable_js_jit_diagnostics();
+    compiled.program_state.programs.enable_js_jit_diagnostics();
     compiled.execute(program).unwrap();
     assert_eq!(
         compiled_output.borrow().as_slice(),
@@ -386,7 +386,7 @@ fn shared_osr_exits_at_effectful_calls_with_live_state_written_back() {
     let compiled_output = Rc::new(RefCell::new(Vec::new()));
     let mut compiled = Vm::new(TestHost::writing_to(compiled_output.clone()));
     compiled.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
-    compiled.programs.enable_js_jit_diagnostics();
+    compiled.program_state.programs.enable_js_jit_diagnostics();
     compiled.execute(&program).unwrap();
     assert_eq!(
         compiled_output.borrow().as_slice(),

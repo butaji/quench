@@ -309,7 +309,7 @@ pub(super) fn local_frame<const OP: u16, const ACC: u8, const FLAG: u8>(
         };
     }
     let vm = unsafe { vm(cx) };
-    let frame = &mut vm.frames[unsafe { (*cx).frame() }];
+    let frame = &mut vm.call_stack.frames[unsafe { (*cx).frame() }];
     if !environment_free || frame.function == crate::dispatch_fast::ROOT_FUNCTION_ID {
         return LaneFrame::<ACC>::new(r, view);
     }

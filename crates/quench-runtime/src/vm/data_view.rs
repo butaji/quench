@@ -75,7 +75,7 @@ impl Vm {
     }
 
     pub(super) fn data_view_view(&self, object: Value) -> Option<(Value, usize, usize)> {
-        match self.heap.get(object) {
+        match self.core.heap.get(object) {
             Some(Cell::DataView {
                 buffer,
                 object,
@@ -86,7 +86,7 @@ impl Vm {
                 object.offset,
                 length
                     .get()
-                    .unwrap_or_else(|| match self.heap.get(*buffer) {
+                    .unwrap_or_else(|| match self.core.heap.get(*buffer) {
                         Some(Cell::ArrayBuffer { bytes, .. }) => {
                             bytes.len().saturating_sub(object.offset)
                         }

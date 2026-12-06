@@ -83,7 +83,7 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let module_type = module_type.unwrap_or("javascript");
         if phase != crate::bytecode::ModuleRequestPhase::Source {
-            if let Err(error) = self.host.validate_module_type(&module, module_type) {
+            if let Err(error) = self.core.host.validate_module_type(&module, module_type) {
                 return Err(self.module_load_error(p, error));
             }
         }
@@ -258,7 +258,8 @@ impl Vm {
                 Some(namespace) => namespace,
                 None => {
                     let namespace = self.deferred_module_namespace(req.p, &req.module)?;
-                    self.realm
+                    self.core
+                        .realm
                         .promise
                         .modules
                         .get_mut(&req.record_key)
@@ -280,7 +281,7 @@ impl Vm {
         req: ImportRequest<'a>,
     ) -> Result<Option<ImportRequest<'a>>, JsError> {
         if let Some(namespace) = self.root_module_namespace(req.p, &req.module)? {
-            self.realm.promise.modules.insert(
+            self.core.realm.promise.modules.insert(
                 req.record_key,
                 ModuleRecord::evaluating_root(namespace, req.promise),
             );
@@ -354,7 +355,11 @@ impl Vm {
         debug_assert!(linked);
         let evaluating = record.begin_evaluation();
         debug_assert!(evaluating);
-        self.realm.promise.modules.insert(cache_key.clone(), record);
+        self.core
+            .realm
+            .promise
+            .modules
+            .insert(cache_key.clone(), record);
         match self.evaluate_dynamic_module(p, module, module_type, phase) {
             Ok(namespace) => {
                 let waiters = self
@@ -405,14 +410,15 @@ impl Vm {
     ) {
         // Each import owns an instantiation attempt. Successful evaluation is
         // shared by the module record; link failures must produce fresh errors.
-        self.realm
+        self.core
+            .realm
             .promise
             .dynamic_import_jobs
             .push(DynamicImportJob {
                 cache_key,
                 module,
                 promise,
-                realm: self.realm.globals,
+                realm: self.core.realm.globals,
                 module_type: (module_type != JAVASCRIPT_MODULE_TYPE)
                     .then(|| module_type.to_owned()),
             });

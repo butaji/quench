@@ -22,7 +22,7 @@ fn optional_method_call_field_cache_observes_callable_replacement() {
         vm.execute(&program).unwrap();
         assert_eq!(output.borrow().as_slice(), ["1", "2"], "{mode}");
 
-        if vm.specialized {
+        if vm.core.specialized {
             let method = vm.intern_atom("method");
             assert!(
                 field_cache_entries(&vm, &program, method)
@@ -61,10 +61,11 @@ fn optional_method_cache_observes_callable_replacement_without_shape_change() {
         vm.execute(&program).unwrap();
         assert_eq!(output.borrow().as_slice(), ["1", "1", "2"], "{mode}");
 
-        if vm.specialized {
+        if vm.core.specialized {
             let method = vm.intern_atom("method");
             assert!(
-                vm.method_caches
+                vm.field_state
+                    .method_caches
                     .iter()
                     .flatten()
                     .any(|entry| entry.atom == method && entry.target.is_some()),
@@ -72,7 +73,7 @@ fn optional_method_cache_observes_callable_replacement_without_shape_change() {
             );
             #[cfg(feature = "profile-aggregate")]
             assert!(
-                vm.profile.method_cache_hits > 0,
+                vm.core.profile.method_cache_hits > 0,
                 "specialized method site should take its method-cache hit path"
             );
         }
@@ -147,20 +148,20 @@ fn optional_method_cache_executes_megamorphic_receiver_shapes() {
             "{mode}"
         );
 
-        if vm.specialized {
+        if vm.core.specialized {
             assert!(
-                vm.megamorphic_methods.is_empty(),
+                vm.field_state.megamorphic_methods.is_empty(),
                 "mutation should clear the megamorphic method cache"
             );
             let third_atom = vm.intern_atom("third");
-            let third = vm.own_property(vm.realm.globals, third_atom).unwrap();
+            let third = vm.own_property(vm.core.realm.globals, third_atom).unwrap();
             let third_shape = vm.object_data(third).unwrap().shape();
             let method_atom = vm.intern_atom("method");
             let target = vm
                 .call_target(vm.own_property(third, method_atom).unwrap())
                 .unwrap();
             assert!(
-                vm.method_caches[0]
+                vm.field_state.method_caches[0]
                     .iter()
                     .any(|entry| entry.shape == third_shape
                         && entry.atom == method_atom
@@ -169,7 +170,7 @@ fn optional_method_cache_executes_megamorphic_receiver_shapes() {
             );
             #[cfg(feature = "profile-aggregate")]
             assert!(
-                vm.profile.method_cache_tiers[2] > 0,
+                vm.core.profile.method_cache_tiers[2] > 0,
                 "calls should hit the megamorphic method-cache tier"
             );
         }

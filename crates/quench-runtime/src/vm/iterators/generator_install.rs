@@ -40,7 +40,7 @@ impl Vm {
         constructor: Value,
     ) -> Result<(), JsError> {
         self.set_builtin_value_named(prototype, "constructor", constructor)?;
-        let constructor_atom = self.runtime_atoms.constructor;
+        let constructor_atom = self.atom_state.runtime_atoms.constructor;
         self.set_property_attributes(
             prototype,
             PropertyKey::string(constructor_atom),
@@ -60,8 +60,12 @@ impl Vm {
         &mut self,
         prototype: Value,
     ) -> Result<(), JsError> {
-        if let Some(symbol) = self.well_known_symbols.get(WellKnownSymbol::ToStringTag) {
-            let tag = self.heap.alloc_string(JsString::from_str("Generator"));
+        if let Some(symbol) = self
+            .atom_state
+            .well_known_symbols
+            .get(WellKnownSymbol::ToStringTag)
+        {
+            let tag = self.core.heap.alloc_string(JsString::from_str("Generator"));
             self.set_symbol_property(prototype, symbol, tag)?;
             self.set_property_attributes(
                 prototype,
@@ -100,7 +104,7 @@ impl Vm {
                 "[Symbol.asyncDispose]",
             ),
         ] {
-            let Some(symbol) = self.well_known_symbols.named(symbol_name) else {
+            let Some(symbol) = self.atom_state.well_known_symbols.named(symbol_name) else {
                 continue;
             };
             let method = self.iterator_native(native, realm);
@@ -127,7 +131,7 @@ impl Vm {
             self.set_builtin_value_named(prototype, name, method)?;
         }
         self.set_builtin_value_named(prototype, "constructor", constructor)?;
-        let constructor_atom = self.runtime_atoms.constructor;
+        let constructor_atom = self.atom_state.runtime_atoms.constructor;
         self.set_property_attributes(
             prototype,
             PropertyKey::string(constructor_atom),

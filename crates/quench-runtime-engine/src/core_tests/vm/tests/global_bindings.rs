@@ -219,7 +219,8 @@ check(hot(readG), 12000, 'property after lexical declarations');
     let mut vm = Vm::new(TestHost::default());
     vm.execute(&program).unwrap();
     let held = |vm: &Vm| {
-        vm.programs
+        vm.program_state
+            .programs
             .views_in_lane(super::super::program_store::ProgramId::MAIN)
             .into_iter()
             .flatten()
@@ -278,7 +279,7 @@ fn global_lexical_name_reads_follow_their_binding() {
     )
     .unwrap();
     let name = vm.intern_atom("result");
-    let value = vm.own_property(vm.realm.globals, name).unwrap();
+    let value = vm.own_property(vm.core.realm.globals, name).unwrap();
     assert_eq!(
         vm.to_string(&first, value).unwrap(),
         "2014 ReferenceError 3"
@@ -295,9 +296,9 @@ fn global_declarations_survive_abrupt_script_evaluation() {
         .unwrap_err();
     assert_eq!(error.thrown_value(), Some(Value::number(1.0)));
     let atom = vm.lookup_atom("laterBinding").unwrap();
-    assert!(vm.realm.global_lexical_declarations.contains(&atom));
+    assert!(vm.core.realm.global_lexical_declarations.contains(&atom));
     assert_eq!(
-        vm.realm.global_lexical_bindings.get(&atom),
+        vm.core.realm.global_lexical_bindings.get(&atom),
         Some(&Value::DELETED)
     );
     // A later Script's store, since `resolve_name` resolves from a running activation.

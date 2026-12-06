@@ -27,20 +27,20 @@ impl Vm {
     /// and the interpreter collects at the instruction.
     #[inline(always)]
     pub fn collection_due(&self) -> bool {
-        self.heap.should_collect()
+        self.core.heap.should_collect()
     }
 
     /// The function record of `value`, a closure, native or bound function (`Heap::function`): a tier
     /// reads a callee's kind, environment and program through it.
     #[inline(always)]
     pub fn function_record(&self, value: Value) -> Option<&FunctionRecord> {
-        self.heap.function(value)
+        self.core.heap.function(value)
     }
 
     /// The heap as a tier reads it: queries only, no writer.
     #[inline(always)]
     pub fn heap_reads(&self) -> HeapReads<'_> {
-        HeapReads(&self.heap)
+        HeapReads(&self.core.heap)
     }
 }
 
@@ -50,13 +50,13 @@ impl Vm {
     /// collector then rescans it.
     #[inline(always)]
     pub fn write_barrier(&mut self, cell: Value) {
-        self.heap.remember_cell(cell)
+        self.core.heap.remember_cell(cell)
     }
 
     /// `Heap::environment_slot_ordinary`: slot `slot` of `environment`, through a shared slot's owner.
     #[inline(always)]
     pub fn environment_slot_ordinary(&self, environment: Value, slot: usize) -> Option<Value> {
-        self.heap.environment_slot_ordinary(environment, slot)
+        self.core.heap.environment_slot_ordinary(environment, slot)
     }
 
     /// `Heap::store_environment_slot_ordinary`: the store to slot `slot` of `environment`, through a shared slot's owner.
@@ -67,14 +67,15 @@ impl Vm {
         slot: usize,
         value: Value,
     ) -> bool {
-        self.heap
+        self.core
+            .heap
             .store_environment_slot_ordinary(environment, slot, value)
     }
 
     /// A new object of record `object` (`Heap::alloc_object`).
     #[inline(always)]
     pub fn allocate_object(&mut self, object: Object) -> Value {
-        self.heap.alloc_object(object)
+        self.core.heap.alloc_object(object)
     }
 
     /// A new object of `proto` and `shape` holding `values` (`Heap::alloc_object_with_properties`).
@@ -85,13 +86,15 @@ impl Vm {
         shape: u32,
         values: &[Value],
     ) -> Value {
-        self.heap.alloc_object_with_properties(proto, shape, values)
+        self.core
+            .heap
+            .alloc_object_with_properties(proto, shape, values)
     }
 
     /// A new heap string (`Heap::alloc_string`).
     #[inline(always)]
     pub fn allocate_string(&mut self, string: JsString) -> Value {
-        self.heap.alloc_string(string)
+        self.core.heap.alloc_string(string)
     }
 
     /// A new object of a construct plan's `header` and `prototype` holding the first `len` of `values`
@@ -104,89 +107,90 @@ impl Vm {
         values: &[Value; N],
         len: usize,
     ) -> Value {
-        self.heap
+        self.core
+            .heap
             .alloc_planned_object(header, prototype, values, len)
     }
 
     /// Holds the roots `code` folded into its machine code until the code is dropped (`Heap::hold_folded_roots`).
     #[inline(always)]
     pub fn hold_folded_roots(&mut self, code: &std::rc::Rc<dyn crate::folded_roots::RootedCode>) {
-        self.heap.hold_folded_roots(code)
+        self.core.heap.hold_folded_roots(code)
     }
 
     /// A new iterator of record `iterator` (`Heap::alloc_iterator`).
     #[inline(always)]
     pub fn allocate_iterator(&mut self, iterator: crate::heap::IteratorRecord) -> Value {
-        self.heap.alloc_iterator(iterator)
+        self.core.heap.alloc_iterator(iterator)
     }
 
     /// The record of the iterator `value`, for a library step that advances it (`Heap::iterator_mut`).
     #[inline(always)]
     pub fn iterator_mut(&mut self, value: Value) -> Option<&mut crate::heap::IteratorRecord> {
-        self.heap.iterator_mut(value)
+        self.core.heap.iterator_mut(value)
     }
 
     /// The cell of `value`, for a library layer (Intl, Temporal) that updates a cell kind it defines
     /// (`Heap::get_mut`). The tiers write through the named mutations above instead.
     #[inline(always)]
     pub fn library_cell_mut(&mut self, value: Value) -> Option<&mut Cell> {
-        self.heap.get_mut(value)
+        self.core.heap.get_mut(value)
     }
 
     /// A new string of `units` (`Heap::alloc_unit_run`).
     #[inline(always)]
     pub fn allocate_unit_run(&mut self, units: crate::vm::wtf16::Units<'_>) -> Value {
-        self.heap.alloc_unit_run(units)
+        self.core.heap.alloc_unit_run(units)
     }
 
     /// Charges a materialized text to the collector's pacing (`Heap::charge_materialized_text`).
     #[inline(always)]
     pub fn charge_materialized_text(&mut self) {
-        self.heap.charge_materialized_text()
+        self.core.heap.charge_materialized_text()
     }
 
     /// A new symbol (`Heap::alloc_symbol`).
     #[inline(always)]
     pub fn allocate_symbol(&mut self, symbol: crate::heap::SymbolData) -> Value {
-        self.heap.alloc_symbol(symbol)
+        self.core.heap.alloc_symbol(symbol)
     }
 
     /// A new cell (`Heap::alloc`).
     #[inline(always)]
     pub fn allocate_cell(&mut self, cell: Cell) -> Value {
-        self.heap.alloc(cell)
+        self.core.heap.alloc(cell)
     }
 
     /// A root that keeps `value` alive across a tier's collection point (`Heap::root`).
     #[inline(always)]
     pub fn hold_root(&mut self, value: Value) -> RootId {
-        self.heap.root(value)
+        self.core.heap.root(value)
     }
 
     /// Releases a root `hold_root` made (`Heap::release_root`).
     #[inline(always)]
     pub fn drop_root(&mut self, root: RootId) -> bool {
-        self.heap.release_root(root)
+        self.core.heap.release_root(root)
     }
 
     /// Adds `value` as the next property of `object`, which moves to `shape` (`Heap::property_add`).
     #[inline(always)]
     pub fn add_property(&mut self, object: Value, value: Value, shape: u32) {
-        self.heap.property_add(object, value, shape)
+        self.core.heap.property_add(object, value, shape)
     }
 
     /// Stores `value` in property `slot` of `object` (`Heap::property_set`): the store's representation
     /// and watch invalidation are the heap's.
     #[inline(always)]
     pub fn store_property_slot(&mut self, object: Value, slot: usize, value: Value) {
-        self.heap.property_set(object, slot, value)
+        self.core.heap.property_set(object, slot, value)
     }
 
     /// Marks `prototype` as some object's prototype (`Heap::mark_prototype`): its writes then invalidate
     /// the facts proved over it.
     #[inline(always)]
     pub fn mark_prototype(&mut self, prototype: Value) {
-        self.heap.mark_prototype(prototype)
+        self.core.heap.mark_prototype(prototype)
     }
 
     /// Admits the writes of `shape`'s `slot` as `writes` (`Heap::admit_slot_writes_as`), before a tier
@@ -199,7 +203,8 @@ impl Vm {
         writes: crate::typed_ir::Type,
         raw_double: bool,
     ) -> bool {
-        self.heap
+        self.core
+            .heap
             .admit_slot_writes_as(shape, slot, writes, raw_double)
     }
 
@@ -211,18 +216,20 @@ impl Vm {
         value: Value,
         stored: Value,
     ) -> Option<&mut ArrayObject> {
-        self.heap.record_array_store_mut_unlogged(value, stored)
+        self.core
+            .heap
+            .record_array_store_mut_unlogged(value, stored)
     }
 
     /// Slot `slot` of `environment`, for a store (`Heap::environment_slot_mut`).
     #[inline(always)]
     pub fn environment_slot_mut(&mut self, environment: Value, slot: usize) -> Option<&mut Value> {
-        self.heap.environment_slot_mut(environment, slot)
+        self.core.heap.environment_slot_mut(environment, slot)
     }
 
     /// The instance record of the Wasm instance cell `record`, which compiled code enters.
     pub fn wasm_instance_record_mut(&mut self, record: Value) -> Option<&mut InstanceRecord> {
-        match self.heap.get_mut(record) {
+        match self.core.heap.get_mut(record) {
             Some(Cell::WasmInstance(record)) => Some(record),
             _ => None,
         }
@@ -230,7 +237,7 @@ impl Vm {
 
     /// The area compiled Wasm code addresses for the binding `binding`: a global's bits or a table's words.
     pub fn wasm_binding_area(&mut self, binding: Value) -> Option<WasmBindingArea> {
-        match self.heap.get_mut(binding) {
+        match self.core.heap.get_mut(binding) {
             Some(Cell::WasmGlobal { bits, .. }) => Some(WasmBindingArea::Global(bits as *mut u64)),
             Some(Cell::WasmTable { elements, .. }) => {
                 Some(WasmBindingArea::Table(elements.words() as *const TableWords))
@@ -256,7 +263,7 @@ impl Vm {
         &mut self,
         base: Value,
     ) -> Option<(std::ptr::NonNull<Value>, usize, usize)> {
-        self.heap.array_storage_span(base)
+        self.core.heap.array_storage_span(base)
     }
     /// The raw double words of the array `base` (`Heap::array_double_span`), which a loop kernel
     /// reads and writes as f64 elements.
@@ -265,12 +272,12 @@ impl Vm {
         &mut self,
         base: Value,
     ) -> Option<(std::ptr::NonNull<u64>, usize, usize)> {
-        self.heap.array_double_span(base)
+        self.core.heap.array_double_span(base)
     }
     /// Widens the elements of the array `base` to tagged values (`Heap::widen_array_elements`).
     #[inline(always)]
     pub fn widen_array_elements(&mut self, base: Value) {
-        self.heap.widen_array_elements(base)
+        self.core.heap.widen_array_elements(base)
     }
     /// Proves the storage of the array `base` in `register` (`Heap::prove_array_storage`).
     #[inline(always)]
@@ -280,22 +287,22 @@ impl Vm {
         register: u16,
         base: Value,
     ) -> bool {
-        self.heap.prove_array_storage(proofs, register, base)
+        self.core.heap.prove_array_storage(proofs, register, base)
     }
     /// Moves the inline properties of `object` to its spilled storage (`Heap::spill_inline_properties`).
     #[inline(always)]
     pub fn spill_inline_properties(&mut self, object: Value) {
-        self.heap.spill_inline_properties(object)
+        self.core.heap.spill_inline_properties(object)
     }
     /// A new v128 cell (`Heap::alloc_v128`).
     #[inline(always)]
     pub fn allocate_v128(&mut self, bytes: [u8; crate::wasm::V128_BYTES]) -> Value {
-        self.heap.alloc_v128(bytes)
+        self.core.heap.alloc_v128(bytes)
     }
     /// A new array of record `object` (`Heap::alloc_array`).
     #[inline(always)]
     pub fn allocate_array(&mut self, object: ArrayObject) -> Value {
-        self.heap.alloc_array(object)
+        self.core.heap.alloc_array(object)
     }
     /// A new environment and its slots' storage (`Heap::alloc_environment`).
     #[inline(always)]
@@ -306,7 +313,9 @@ impl Vm {
         slots: crate::heap::EnvironmentSlots,
         scope: crate::heap::EnvironmentScopeRef,
     ) -> (Value, *const crate::heap::EnvironmentSlots) {
-        self.heap.alloc_environment(parent, function, slots, scope)
+        self.core
+            .heap
+            .alloc_environment(parent, function, slots, scope)
     }
     /// A new object of a construct plan's inline layout (`Heap::alloc_planned_inline`).
     #[inline(always)]
@@ -317,7 +326,8 @@ impl Vm {
         inline: [Value; crate::value_vec::INLINE_PROPERTY_COUNT],
         len: usize,
     ) -> Value {
-        self.heap
+        self.core
+            .heap
             .alloc_planned_inline(header, prototype, inline, len)
     }
     /// `allocate_planned_inline` where the nursery has room, else none (`Heap::alloc_planned_inline_quick`).
@@ -328,32 +338,34 @@ impl Vm {
         inline: [Value; crate::value_vec::INLINE_PROPERTY_COUNT],
         len: usize,
     ) -> Option<Value> {
-        self.heap.alloc_planned_inline_quick(header, inline, len)
+        self.core
+            .heap
+            .alloc_planned_inline_quick(header, inline, len)
     }
     /// The record of the environment `value`, for a store (`Heap::environment_mut`).
     #[inline(always)]
     pub fn environment_mut(&mut self, value: Value) -> Option<&mut EnvironmentRecord> {
-        self.heap.environment_mut(value)
+        self.core.heap.environment_mut(value)
     }
     /// The record of the object `value`, for a store (`Heap::object_mut`).
     #[inline(always)]
     pub fn object_mut(&mut self, value: Value) -> Option<&mut Object> {
-        self.heap.object_mut(value)
+        self.core.heap.object_mut(value)
     }
     /// The record of the object `value`, for a store of `stored` (`Heap::object_store_mut`).
     #[inline(always)]
     pub fn object_store_mut(&mut self, value: Value, stored: Value) -> Option<&mut Object> {
-        self.heap.object_store_mut(value, stored)
+        self.core.heap.object_store_mut(value, stored)
     }
     /// Charges `bytes` of payload growth to the collector's pacing (`Heap::charge_payload_growth`).
     #[inline(always)]
     pub fn charge_payload_growth(&mut self, bytes: usize) {
-        self.heap.charge_payload_growth(bytes)
+        self.core.heap.charge_payload_growth(bytes)
     }
     /// Whether array runs stay narrow (`Heap::set_narrow_runs`).
     #[inline(always)]
     pub fn set_narrow_runs(&mut self, narrow: bool) {
-        self.heap.set_narrow_runs(narrow)
+        self.core.heap.set_narrow_runs(narrow)
     }
     /// Visits every Wasm table's elements for a store (`Heap::for_each_wasm_table_mut`).
     #[inline(always)]
@@ -361,7 +373,7 @@ impl Vm {
         &mut self,
         visit: impl FnMut(&mut crate::heap::WasmTableElements),
     ) {
-        self.heap.for_each_wasm_table_mut(visit)
+        self.core.heap.for_each_wasm_table_mut(visit)
     }
 }
 
@@ -379,10 +391,10 @@ impl Vm {
     pub fn fact_watch(&mut self) -> (FactWatch<'_>, &crate::vm::program_store::ProgramStore) {
         (
             FactWatch {
-                heap: &mut self.heap,
-                readers: self.method_cache_atoms.readers(),
+                heap: &mut self.core.heap,
+                readers: self.field_state.method_cache_atoms.readers(),
             },
-            &self.programs,
+            &self.program_state.programs,
         )
     }
 }

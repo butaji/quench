@@ -70,7 +70,8 @@ fn shared_osr_array_alias_lifetimes_preserve_coercion_throw_and_collection() {
 /// The native region runs recorded for the function `function_id` of the main program.
 #[cfg(not(quench_profiled))]
 fn native_region_runs(vm: &Vm, function_id: usize) -> u64 {
-    vm.programs
+    vm.program_state
+        .programs
         .views_in_lane(super::super::program_store::ProgramId::MAIN)
         .unwrap()
         .get(function_id)
@@ -102,7 +103,7 @@ fn compiled_alias_outputs(
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()).with_test262());
     vm.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
-    vm.programs.enable_js_jit_diagnostics();
+    vm.program_state.programs.enable_js_jit_diagnostics();
     vm.execute(program).unwrap();
     assert_eq!(*output.borrow(), *expected.borrow());
     vm
@@ -111,9 +112,11 @@ fn compiled_alias_outputs(
 /// The `expandWords` function and the lifetime seed, after a collection.
 fn globals_after_collection(vm: &mut Vm) -> (Value, Value) {
     let function_atom = vm.intern_atom("expandWords");
-    let function = vm.own_property(vm.realm.globals, function_atom).unwrap();
+    let function = vm
+        .own_property(vm.core.realm.globals, function_atom)
+        .unwrap();
     let seed_atom = vm.intern_atom("lifetimeSeed");
-    let seed = vm.own_property(vm.realm.globals, seed_atom).unwrap();
+    let seed = vm.own_property(vm.core.realm.globals, seed_atom).unwrap();
     (function, seed)
 }
 
@@ -187,7 +190,7 @@ fn shared_osr_append_growth_refreshes_aliases_and_recovers_gc_debt() {
     assert!(before_runs > 0, "aliasing growth must execute natively");
     vm.collect_now(&program);
     let (function, seed) = growth_seed_values(&mut vm);
-    let epoch = vm.heap.collection_epoch();
+    let epoch = vm.core.heap.collection_epoch();
     let result = grow_past_collection_debt(&mut vm, &program, function, seed);
     let expected_sum: i32 = (4..6000)
         .map(|i| i * 3 + i + if i & 1 == 1 { 3 } else { 7 })
@@ -198,10 +201,10 @@ fn shared_osr_append_growth_refreshes_aliases_and_recovers_gc_debt() {
         "growth after debt must retain native reachability"
     );
     assert!(
-        vm.heap.collection_epoch() > epoch,
+        vm.core.heap.collection_epoch() > epoch,
         "growth debt must reach a rooted VM safepoint"
     );
-    let elements = vm.heap.record_array(seed).unwrap().elements();
+    let elements = vm.core.heap.record_array(seed).unwrap().elements();
     assert_eq!(elements.len(), 6000);
     assert_eq!(elements[0], Value::integer(5999 * 3));
     assert_eq!(elements[5999], Value::integer(6002));
@@ -216,7 +219,7 @@ fn run_interpreted_and_compiled(
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
     vm.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
-    vm.programs.enable_js_jit_diagnostics();
+    vm.program_state.programs.enable_js_jit_diagnostics();
     vm.execute(&program).unwrap();
     assert_eq!(*output.borrow(), *expected.borrow());
     (vm, expected)
@@ -224,9 +227,11 @@ fn run_interpreted_and_compiled(
 
 fn growth_seed_values(vm: &mut Vm) -> (Value, Value) {
     let function_atom = vm.intern_atom("growAliases");
-    let function = vm.own_property(vm.realm.globals, function_atom).unwrap();
+    let function = vm
+        .own_property(vm.core.realm.globals, function_atom)
+        .unwrap();
     let seed_atom = vm.intern_atom("growthSeed");
-    let seed = vm.own_property(vm.realm.globals, seed_atom).unwrap();
+    let seed = vm.own_property(vm.core.realm.globals, seed_atom).unwrap();
     (function, seed)
 }
 
@@ -236,7 +241,7 @@ fn grow_past_collection_debt(
     function: Value,
     seed: Value,
 ) -> Value {
-    vm.heap.make_collection_due_after_growth_for_test();
+    vm.core.heap.make_collection_due_after_growth_for_test();
     let result = vm
         .call_value(
             &program,
@@ -313,7 +318,7 @@ fn shared_osr_append_growth_preserves_key_effects_and_rejected_receivers() {
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()).with_test262());
     vm.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
-    vm.programs.enable_js_jit_diagnostics();
+    vm.program_state.programs.enable_js_jit_diagnostics();
     vm.execute(&program).unwrap();
     assert_eq!(*output.borrow(), *expected.borrow());
 }

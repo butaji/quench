@@ -44,7 +44,7 @@ impl Vm {
     pub fn private_field(&self, object: Value, brand: PrivateBrand) -> Option<Value> {
         let data = self.object_data(object)?;
         let slot = self.property_shape_slot(data.shape(), private_field_key(brand))?;
-        self.heap.property_get(data, slot)
+        self.core.heap.property_get(data, slot)
     }
 
     /// Whether `object` carries private name `brand`, a field or a method's or accessor's.
@@ -69,7 +69,7 @@ impl Vm {
         let Some(slot) = self.private_field_slot(object, brand) else {
             return false;
         };
-        self.heap.property_set(object, slot, value);
+        self.core.heap.property_set(object, slot, value);
         true
     }
 
@@ -100,7 +100,7 @@ impl Vm {
             return false;
         }
         let next = self.transition_data_property_shape(shape, key, PRIVATE_ATTRIBUTES);
-        self.heap.property_add(object, value, next);
+        self.core.heap.property_add(object, value, next);
         true
     }
 
@@ -120,12 +120,19 @@ impl Vm {
     ) -> Option<usize> {
         let shape = self.object_data(object)?.shape();
         // A site whose name belongs to a class evaluated once answers from the shape alone.
-        if self.private_classes.unique_name(atom)
-            && let Some(slot) = self.private_site_homes.unique_field_slot(site, shape)
+        if self.shape_proofs.private_classes.unique_name(atom)
+            && let Some(slot) = self
+                .shape_proofs
+                .private_site_homes
+                .unique_field_slot(site, shape)
         {
             return Some(slot);
         }
-        if let Some(slot) = self.private_site_homes.field_slot(site, scope.0, shape) {
+        if let Some(slot) = self
+            .shape_proofs
+            .private_site_homes
+            .field_slot(site, scope.0, shape)
+        {
             return Some(slot);
         }
         self.site_private_field_slot_miss(code, site, scope, object, shape, atom)
@@ -144,8 +151,9 @@ impl Vm {
         let brand = self.site_private_brand(code, site, environment, function, frame, atom)?;
         let slot = self.private_field_slot(object, brand)?;
         if self.private_shape_cacheable(shape) {
-            let unique = self.private_classes.register(atom, brand.home);
-            self.private_site_homes
+            let unique = self.shape_proofs.private_classes.register(atom, brand.home);
+            self.shape_proofs
+                .private_site_homes
                 .record_field_slot(site, brand.home, shape, slot, unique);
         }
         Some(slot)
@@ -162,7 +170,7 @@ impl Vm {
         atom: Atom,
     ) -> Option<Value> {
         let slot = self.site_private_field_slot(code, site, scope, object, atom)?;
-        self.heap.property_get(self.object_data(object)?, slot)
+        self.core.heap.property_get(self.object_data(object)?, slot)
     }
 
     /// Whether a site may record `shape` for a private slot: a shape no edit in place
@@ -175,7 +183,10 @@ impl Vm {
     /// under the home `environment` finds: a call memo's step (`MemoLeaf`), which holds while
     /// the memo's callee, and so its environment and home, does.
     pub fn site_private_field_entry(&self, site: usize, environment: Value) -> Option<FieldCache> {
-        let (shape, slot) = self.private_site_homes.field_entry(site, environment)?;
+        let (shape, slot) = self
+            .shape_proofs
+            .private_site_homes
+            .field_entry(site, environment)?;
         Some(FieldCache::own(shape, u16::try_from(slot).ok()?))
     }
 

@@ -27,7 +27,9 @@ pub(crate) fn to_plain_year_month(
         })
         .map_or(DEFAULT_REFERENCE_ISO_DAY, |(_, _, day)| day);
     Ok(vm.allocate_cell(Cell::TemporalPlainYearMonth {
-        object: Box::new(Vm::empty_object(vm.temporal_plain_year_month_proto)),
+        object: Box::new(Vm::empty_object(
+            vm.prototypes.temporal_plain_year_month_proto,
+        )),
         year,
         month,
         calendar: Box::new(calendar),
@@ -108,7 +110,7 @@ fn zoned_start_of_day(
         crate::temporal_zoned_date_time::timezone_start_of_day_epoch(date, &time_zone)
             .ok_or_else(|| vm.range_error(p, "Invalid ZonedDateTime".into()))?;
     let temporal_atom = vm.intern_atom("Temporal");
-    let temporal = vm.get_property(p, vm.realm.globals, temporal_atom)?;
+    let temporal = vm.get_property(p, vm.core.realm.globals, temporal_atom)?;
     let constructor_atom = vm.intern_atom("ZonedDateTime");
     let constructor = vm.get_property(p, temporal, constructor_atom)?;
     vm.make_temporal_zoned_date_time(

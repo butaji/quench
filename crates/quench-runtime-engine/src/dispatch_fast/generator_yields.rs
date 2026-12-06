@@ -144,8 +144,10 @@ fn suspend_job_root(
     } else {
         vm.suspend_job_window(job, pc, destination, value, 0);
     }
-    vm.lane_stack.pop_activation();
-    vm.lane_completion.set(LaneCompletion::Suspended(value));
+    vm.lanes.lane_stack.pop_activation();
+    vm.lanes
+        .lane_completion
+        .set(LaneCompletion::Suspended(value));
 }
 
 script_handler! {
@@ -171,9 +173,9 @@ impl Vm {
     /// (`queue_resumed`), with no other job queued and no host watching promises, awaiting a
     /// non-object or a fulfilled promise.
     fn settled_await(&self, job: JobRoot, source: Value) -> Option<Value> {
-        if self.queue_resumed != job.object
-            || !self.realm.jobs.is_empty()
-            || self.host.observes_promise_lifecycle()
+        if self.job_queue.queue_resumed != job.object
+            || !self.core.realm.jobs.is_empty()
+            || self.core.host.observes_promise_lifecycle()
         {
             return None;
         }
@@ -276,7 +278,7 @@ fn enqueue_settling_resume(
     ) {
         Ok(()) => resume_after_call_in_lane(&activation, memory, promise),
         Err(error) => {
-            vm.lane_completion.raise(error);
+            vm.lanes.lane_completion.raise(error);
             Resumed::Exit(exit(activation.call()))
         }
     }
@@ -330,8 +332,9 @@ fn resume_settling_frame(
 ) -> Box<quench_runtime::vm::Frame> {
     frame.pc = pc;
     frame.pc_is_resume = true;
-    let depth = vm.lane_stack.activation_count() - 1;
-    vm.lane_stack
+    let depth = vm.lanes.lane_stack.activation_count() - 1;
+    vm.lanes
+        .lane_stack
         .take_iterators(depth, &mut frame.active_iterators);
     debug_assert_ne!(frame.function, quench_runtime::vm::ROOT_FUNCTION_ID);
     frame
@@ -372,8 +375,12 @@ fn pushed_settling_frame(
     if script.environment {
         materialize_settling_environment(vm, code, activation, r, argc);
     }
-    let mut frame = vm.frames.pop().expect("the activation pushed a frame");
-    frame.with_objects = vm.with_stack.split_off(frame.with_base);
+    let mut frame = vm
+        .call_stack
+        .frames
+        .pop()
+        .expect("the activation pushed a frame");
+    frame.with_objects = vm.call_stack.with_stack.split_off(frame.with_base);
     frame
 }
 
@@ -429,7 +436,9 @@ pub(crate) fn activate_settling_environment(
     // The caller attaches the promise's root to the activation (`SidePayload::Settles`), and
     // releases it where the activation is refused.
     if entered.is_ok() {
-        vm.lane_stack.recomplete_top(Completion::SettlesPromise);
+        vm.lanes
+            .lane_stack
+            .recomplete_top(Completion::SettlesPromise);
     }
     entered
 }

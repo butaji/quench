@@ -34,10 +34,11 @@ impl Vm {
         match home {
             HandlerHome::Frame(frame) => self
                 .with_stack
-                .truncate(self.frames[frame].with_base + entered),
-            HandlerHome::Window(window) => {
-                self.lane_stack.unwind_with_objects(window.depth, entered)
-            }
+                .truncate(self.call_stack.frames[frame].with_base + entered),
+            HandlerHome::Window(window) => self
+                .lanes
+                .lane_stack
+                .unwind_with_objects(window.depth, entered),
         }
     }
 
@@ -59,7 +60,7 @@ impl Vm {
         };
         match slot {
             ThrownValueSlot::Local(local) if program.kind == crate::bytecode::ProgramKind::Wasm => {
-                self.frames[frame].locals[usize::from(local)] = value;
+                self.call_stack.frames[frame].locals[usize::from(local)] = value;
                 Ok(())
             }
             ThrownValueSlot::Local(local) => {
@@ -67,7 +68,7 @@ impl Vm {
             }
             // A promoted binding is a plain local, which no environment captures.
             ThrownValueSlot::Register(register) => {
-                self.frames[frame].registers[usize::from(register)] = value;
+                self.call_stack.frames[frame].registers[usize::from(register)] = value;
                 Ok(())
             }
         }
@@ -139,7 +140,8 @@ impl Vm {
         entries: *mut Value,
         environment: Value,
     ) -> Result<(), JsError> {
-        let Some(crate::heap::EnvironmentRecord { slots, .. }) = self.heap.environment(environment)
+        let Some(crate::heap::EnvironmentRecord { slots, .. }) =
+            self.core.heap.environment(environment)
         else {
             return Err(JsError("invalid handler binding".into()));
         };

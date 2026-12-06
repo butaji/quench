@@ -94,7 +94,8 @@ fn callback_target_in_lane(
         // resolves into before the caller reads it.
         let target = unsafe {
             &*std::ptr::from_ref(
-                vm.lane_stack
+                vm.lanes
+                    .lane_stack
                     .resolved
                     .script_targets
                     .entries
@@ -136,7 +137,7 @@ pub(crate) fn call_for_each_once_in_lane(
 ) -> Option<(Registers, Ip)> {
     let vm = unsafe { vm(cx) };
     // The callback's target is found through the admission word (`callback_target_in_lane`).
-    if vm.with_scope_entered || vm.own_array_length(receiver) != Some(1) {
+    if vm.call_stack.with_scope_entered || vm.own_array_length(receiver) != Some(1) {
         return None;
     }
     let element = lane_dense_element(vm, receiver, 0)?;
@@ -240,7 +241,7 @@ fn array_iteration_setup_in_lane(
     PreparedEntry,
 )> {
     let vm = unsafe { vm(cx) };
-    if !unsafe { (*cx).script_calls } || vm.with_scope_entered {
+    if !unsafe { (*cx).script_calls } || vm.call_stack.with_scope_entered {
         return None;
     }
     let length = array_object_in_lane(vm, receiver)?.elements().len();
@@ -410,7 +411,7 @@ pub(crate) fn body_array_iteration_in_lane(
     let start = unsafe {
         enter_array_step_in_lane::<false>(cx, &entry, &iteration, element, index, window)
     };
-    vm.lane_stack.steps.push(LaneArrayStep {
+    vm.lanes.lane_stack.steps.push(LaneArrayStep {
         iteration,
         element,
         index,

@@ -92,13 +92,13 @@ impl Vm {
         };
         let Some(Cell::ArrayBuffer {
             bytes, detached, ..
-        }) = self.heap.get(buffer)
+        }) = self.core.heap.get(buffer)
         else {
-            return Ok(f(&mut *self.host, &[]));
+            return Ok(f(&mut *self.core.host, &[]));
         };
         let read = bytes.read();
         Ok(f(
-            &mut *self.host,
+            &mut *self.core.host,
             if *detached {
                 &[]
             } else {
@@ -109,7 +109,7 @@ impl Vm {
 
     /// The buffer and byte range a buffer source covers; `None` for any other value.
     fn wasm_source_range(&self, source: Value) -> Option<(Value, std::ops::Range<usize>)> {
-        match self.heap.get(source) {
+        match self.core.heap.get(source) {
             Some(Cell::ArrayBuffer { shared: false, .. } | Cell::TypedArray { .. }) => {
                 self.embedding_buffer_range(source)
             }
@@ -137,7 +137,7 @@ impl Vm {
         source: Value,
         consumer: Native,
     ) -> Result<Value, JsError> {
-        let mode = self.execution_mode;
+        let mode = self.lanes.execution_mode;
         let compiled = self.with_wasm_source(p, source, consumer, |host, bytes| {
             (!bytes.is_empty()).then(|| host.compile_wasm(bytes, mode))
         })?;
@@ -151,8 +151,8 @@ impl Vm {
         };
         let module =
             compiled.map_err(|message| self.wasm_js_error(p, Native::WasmCompileError, message))?;
-        Ok(self.heap.alloc(Cell::WasmObject {
-            object: Box::new(Self::empty_object(self.wasm_js.module)),
+        Ok(self.core.heap.alloc(Cell::WasmObject {
+            object: Box::new(Self::empty_object(self.object_tables.wasm_js.module)),
             slot: WasmObjectSlot::Module(Box::new(module)),
         }))
     }
@@ -168,17 +168,21 @@ impl Vm {
         if let Some(Cell::WasmObject {
             slot: WasmObjectSlot::Module(module),
             ..
-        }) = self.heap.get(source)
+        }) = self.core.heap.get(source)
         {
             let module = (**module).clone();
             return self.wasm_instantiate(p, &module, imports);
         }
         let module_object = self.wasm_compile_module(p, source, Native::WebAssemblyInstantiate)?;
-        let module_root = self.heap.root(module_object);
+        let module_root = self.core.heap.root(module_object);
         let module = self.wasm_module_of(p, module_object)?;
         let instance = self.wasm_instantiate(p, &module, imports);
-        let module_object = self.heap.root_value(module_root).expect("rooted module");
-        self.heap.release_root(module_root);
+        let module_object = self
+            .core
+            .heap
+            .root_value(module_root)
+            .expect("rooted module");
+        self.core.heap.release_root(module_root);
         let instance = instance?;
         let result = self.object();
         self.set_named(p, result, "module", module_object)?;
@@ -191,7 +195,7 @@ impl Vm {
         p: &ResidualProgram,
         value: Value,
     ) -> Result<crate::WasmModule, JsError> {
-        match self.heap.get(value) {
+        match self.core.heap.get(value) {
             Some(Cell::WasmObject {
                 slot: WasmObjectSlot::Module(module),
                 ..
@@ -288,8 +292,8 @@ impl Vm {
         let exports = self.wasm_exports_object(p, &instance);
         self.release_root(instance.environment);
         let exports = exports?;
-        Ok(self.heap.alloc(Cell::WasmObject {
-            object: Box::new(Self::empty_object(self.wasm_js.instance)),
+        Ok(self.core.heap.alloc(Cell::WasmObject {
+            object: Box::new(Self::empty_object(self.object_tables.wasm_js.instance)),
             slot: WasmObjectSlot::Instance { exports },
         }))
     }

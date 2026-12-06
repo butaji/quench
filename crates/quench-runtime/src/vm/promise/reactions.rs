@@ -24,7 +24,7 @@ impl Vm {
         on_fulfilled: Value,
         on_rejected: Value,
     ) -> Option<Value> {
-        if self.host.observes_promise_lifecycle()
+        if self.core.host.observes_promise_lifecycle()
             || !self.is_promise(promise)
             || !self.promise_species_intrinsic(promise)
         {
@@ -50,7 +50,7 @@ impl Vm {
         receiver: Value,
         value: Value,
     ) -> Option<Value> {
-        if self.host.observes_promise_lifecycle()
+        if self.core.host.observes_promise_lifecycle()
             || receiver != self.intrinsic_promise_constructor()
         {
             return None;
@@ -76,7 +76,7 @@ impl Vm {
         if let Some(then) = self.memoized_resolution_then(value) {
             return Some(then);
         }
-        let then_atom = self.runtime_atoms.then;
+        let then_atom = self.atom_state.runtime_atoms.then;
         let then = self.plain_named_load(value, then_atom)?;
         self.remember_resolution_then(value, then);
         Some(then)
@@ -86,13 +86,13 @@ impl Vm {
     /// holds for it: one layout compare, its watch's flag and a cell's instead of the read.
     #[inline(always)]
     fn memoized_resolution_then(&self, value: Value) -> Option<Value> {
-        let memo = self.promise_then_memo.borrow();
+        let memo = self.shape_proofs.promise_then_memo.borrow();
         let memo = memo.as_ref()?;
-        let object = &self.heap.promise(value)?.object;
+        let object = &self.core.heap.promise(value)?.object;
         (object.layout_id() == memo.layout
             && memo.watch.is_published()
             && memo.cell.holds()
-            && memo.realm == self.realm.globals)
+            && memo.realm == self.core.realm.globals)
             .then_some(memo.then)
     }
 
@@ -103,8 +103,8 @@ impl Vm {
     #[cold]
     #[inline(never)]
     fn remember_resolution_then(&mut self, value: Value, then: Value) {
-        let key = PropertyKey::string(self.runtime_atoms.then);
-        let Some(record) = self.heap.promise(value) else {
+        let key = PropertyKey::string(self.atom_state.runtime_atoms.then);
+        let Some(record) = self.core.heap.promise(value) else {
             return;
         };
         let (layout, shape, prototype) = (
@@ -119,9 +119,9 @@ impl Vm {
         {
             return;
         }
-        self.heap.mark_prototype(prototype);
+        self.core.heap.mark_prototype(prototype);
         if let Some(memo) = self.inherited_then_memo(prototype, key, layout, then) {
-            self.promise_then_memo.replace(Some(memo));
+            self.shape_proofs.promise_then_memo.replace(Some(memo));
         }
     }
 
@@ -134,7 +134,7 @@ impl Vm {
         layout: u32,
         then: Value,
     ) -> Option<PromiseThenMemo> {
-        let holder = self.heap.object(prototype)?;
+        let holder = self.core.heap.object(prototype)?;
         if holder.has_side_descriptors()
             || holder.watched_subject().is_none()
             || self.property_shape_slot(holder.shape(), key).is_none()
@@ -147,7 +147,7 @@ impl Vm {
             layout,
             watch,
             cell,
-            realm: self.realm.globals,
+            realm: self.core.realm.globals,
             then,
         })
     }
@@ -164,13 +164,14 @@ impl Vm {
         value: Value,
         then: Value,
     ) -> bool {
-        debug_assert!(!self.host.observes_promise_lifecycle());
+        debug_assert!(!self.core.host.observes_promise_lifecycle());
         if self.is_function(then) {
-            let execution_context = self.host.capture_job_context(None);
-            self.realm
+            let execution_context = self.core.host.capture_job_context(None);
+            self.core
+                .realm
                 .jobs
                 .push_back(super::PendingJob::Thenable(ThenableJob {
-                    realm: self.realm.globals,
+                    realm: self.core.realm.globals,
                     then,
                     thenable: value,
                     promise,
@@ -189,7 +190,7 @@ impl Vm {
         original_rejected: bool,
     ) -> Value {
         let function = self.native_with_env(Native::PromiseFinallyHandler, Value::UNDEFINED);
-        self.realm.promise.finally_handler_callbacks.insert(
+        self.core.realm.promise.finally_handler_callbacks.insert(
             function,
             FinallyHandlerCallback {
                 handler,
@@ -203,13 +204,17 @@ impl Vm {
     fn finally_continuation_function(&mut self, original_rejected: bool, original: Value) -> Value {
         let function =
             self.native_with_env(Native::PromiseFinallyContinuationHandler, Value::UNDEFINED);
-        self.realm.promise.finally_continuation_callbacks.insert(
-            function,
-            FinallyContinuationCallback {
-                original_rejected,
-                original,
-            },
-        );
+        self.core
+            .realm
+            .promise
+            .finally_continuation_callbacks
+            .insert(
+                function,
+                FinallyContinuationCallback {
+                    original_rejected,
+                    original,
+                },
+            );
         function
     }
 
@@ -230,7 +235,7 @@ impl Vm {
         let original = args.first().copied().unwrap_or(Value::UNDEFINED);
         let cleanup = self.call_value(p, callback.handler, Value::UNDEFINED, &[])?;
         let promise = self.promise_resolve_for_constructor(p, callback.constructor, cleanup)?;
-        let then_atom = self.runtime_atoms.then;
+        let then_atom = self.atom_state.runtime_atoms.then;
         let then = self.get_property(p, promise, then_atom)?;
         if !self.is_function(then) {
             return Err(self.type_error(p, "Promise cleanup then is not callable".into()));
@@ -273,7 +278,7 @@ impl Vm {
                 self.type_error(p, "Promise.prototype.catch called on nullish value".into())
             );
         }
-        let then_atom = self.runtime_atoms.then;
+        let then_atom = self.atom_state.runtime_atoms.then;
         let then = self.get_property(p, receiver, then_atom)?;
         if !self.is_function(then) {
             return Err(self.type_error(p, "Promise.prototype.catch then is not callable".into()));
@@ -302,17 +307,17 @@ impl Vm {
         if !self.is_function(callback) {
             return Err(self.type_error(p, "Promise.try callback is not callable".into()));
         }
-        let callback_root = self.heap.root(callback);
+        let callback_root = self.core.heap.root(callback);
         let argument_roots = args
             .iter()
             .skip(1)
-            .map(|argument| self.heap.root(*argument))
+            .map(|argument| self.core.heap.root(*argument))
             .collect::<Vec<_>>();
         let outcome =
             self.settle_try_capability(p, constructor, callback, callback_root, &argument_roots);
-        self.heap.release_root(callback_root);
+        self.core.heap.release_root(callback_root);
         for root in argument_roots {
-            self.heap.release_root(root);
+            self.core.heap.release_root(root);
         }
         outcome
     }
@@ -328,20 +333,20 @@ impl Vm {
         argument_roots: &[RootId],
     ) -> Result<Value, JsError> {
         let (promise, resolve, reject) = self.new_promise_capability(p, constructor)?;
-        let promise_root = self.heap.root(promise);
-        let resolve_root = self.heap.root(resolve);
-        let reject_root = self.heap.root(reject);
-        let callback = self.heap.root_value(callback_root).unwrap_or(callback);
+        let promise_root = self.core.heap.root(promise);
+        let resolve_root = self.core.heap.root(resolve);
+        let reject_root = self.core.heap.root(reject);
+        let callback = self.core.heap.root_value(callback_root).unwrap_or(callback);
         let callback_args = argument_roots
             .iter()
-            .map(|root| self.heap.root_value(*root).unwrap_or(Value::UNDEFINED))
+            .map(|root| self.core.heap.root_value(*root).unwrap_or(Value::UNDEFINED))
             .collect::<Vec<_>>();
         let call_result = self.call_value(p, callback, Value::UNDEFINED, &callback_args);
         let settlement =
             self.settle_try_result(p, call_result, resolve, resolve_root, reject, reject_root);
-        self.heap.release_root(promise_root);
-        self.heap.release_root(resolve_root);
-        self.heap.release_root(reject_root);
+        self.core.heap.release_root(promise_root);
+        self.core.heap.release_root(resolve_root);
+        self.core.heap.release_root(reject_root);
         settlement?;
         Ok(promise)
     }
@@ -359,20 +364,20 @@ impl Vm {
     ) -> Result<Value, JsError> {
         match call_result {
             Ok(value) => {
-                let value_root = self.heap.root(value);
-                let resolve = self.heap.root_value(resolve_root).unwrap_or(resolve);
-                let value = self.heap.root_value(value_root).unwrap_or(value);
+                let value_root = self.core.heap.root(value);
+                let resolve = self.core.heap.root_value(resolve_root).unwrap_or(resolve);
+                let value = self.core.heap.root_value(value_root).unwrap_or(value);
                 let result = self.call_value(p, resolve, Value::UNDEFINED, &[value]);
-                self.heap.release_root(value_root);
+                self.core.heap.release_root(value_root);
                 result
             }
             Err(error) => {
                 let reason = error.thrown_value().unwrap_or(Value::UNDEFINED);
-                let reason_root = self.heap.root(reason);
-                let reject = self.heap.root_value(reject_root).unwrap_or(reject);
-                let reason = self.heap.root_value(reason_root).unwrap_or(reason);
+                let reason_root = self.core.heap.root(reason);
+                let reject = self.core.heap.root_value(reject_root).unwrap_or(reject);
+                let reason = self.core.heap.root_value(reason_root).unwrap_or(reason);
                 let result = self.call_value(p, reject, Value::UNDEFINED, &[reason]);
-                self.heap.release_root(reason_root);
+                self.core.heap.release_root(reason_root);
                 result
             }
         }
@@ -387,39 +392,39 @@ impl Vm {
         if !self.is_object_like(receiver) {
             return Err(self.type_error(p, "Promise.prototype.finally requires an object".into()));
         }
-        let receiver = self.heap.root(receiver);
+        let receiver = self.core.heap.root(receiver);
         let handler = self
             .heap
             .root(args.first().copied().unwrap_or(Value::UNDEFINED));
         let mut constructor_root = None;
         let mut then_root = None;
         let outcome = (|| {
-            let source = self.heap.root_value(receiver).unwrap();
+            let source = self.core.heap.root_value(receiver).unwrap();
             let constructor = self.promise_species_constructor(p, source)?;
-            constructor_root = Some(self.heap.root(constructor));
+            constructor_root = Some(self.core.heap.root(constructor));
             let then = self.finally_then(p, receiver)?;
-            then_root = Some(self.heap.root(then));
-            let handler_value = self.heap.root_value(handler).unwrap();
+            then_root = Some(self.core.heap.root(then));
+            let handler_value = self.core.heap.root_value(handler).unwrap();
             // Callbacks cannot escape before invocation. Register them only
             // after lookup succeeds, so a throwing getter retains no handler.
             let callbacks =
                 self.finally_callbacks(handler, handler_value, constructor_root.unwrap());
-            let source = self.heap.root_value(receiver).unwrap();
-            let then = self.heap.root_value(then_root.unwrap()).unwrap();
+            let source = self.core.heap.root_value(receiver).unwrap();
+            let then = self.core.heap.root_value(then_root.unwrap()).unwrap();
             self.call_value(p, then, source, &callbacks)
         })();
         for root in [constructor_root, then_root].into_iter().flatten() {
-            self.heap.release_root(root);
+            self.core.heap.release_root(root);
         }
-        self.heap.release_root(receiver);
-        self.heap.release_root(handler);
+        self.core.heap.release_root(receiver);
+        self.core.heap.release_root(handler);
         outcome
     }
 
     /// The `then` a `finally` call reads from its receiver, which must be callable.
     fn finally_then(&mut self, p: &ResidualProgram, receiver: RootId) -> Result<Value, JsError> {
-        let then_atom = self.runtime_atoms.then;
-        let source = self.heap.root_value(receiver).unwrap();
+        let then_atom = self.atom_state.runtime_atoms.then;
+        let source = self.core.heap.root_value(receiver).unwrap();
         let then = self.get_property(p, source, then_atom)?;
         if !self.is_function(then) {
             return Err(self.type_error(p, "Promise.prototype.finally then is not callable".into()));
@@ -439,8 +444,8 @@ impl Vm {
             return [handler_value, handler_value];
         }
         [false, true].map(|rejected| {
-            let handler = self.heap.root_value(handler).unwrap();
-            let constructor = self.heap.root_value(constructor).unwrap();
+            let handler = self.core.heap.root_value(handler).unwrap();
+            let constructor = self.core.heap.root_value(constructor).unwrap();
             self.finally_handler_function(handler, constructor, rejected)
         })
     }

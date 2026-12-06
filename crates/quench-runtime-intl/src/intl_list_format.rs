@@ -21,11 +21,13 @@ impl Vm {
     ) -> Result<(), JsError> {
         let constructor = self.native_with_realm(Native::IntlListFormat, global, global);
         let prototype = self.allocate_object(Self::empty_object(object_prototype));
-        self.realm
+        self.core
+            .realm
             .intrinsics
             .intl_list_format_constructors
             .insert(global, constructor);
-        self.realm
+        self.core
+            .realm
             .intrinsics
             .intl_list_format_prototypes
             .insert(global, prototype);
@@ -167,17 +169,17 @@ impl Vm {
         let mut values = Vec::with_capacity(parts.len());
         for part in parts {
             let object = self.allocate_object(Self::empty_object(
-                self.realm_object_prototype(self.realm.globals),
+                self.realm_object_prototype(self.core.realm.globals),
             ));
             self.set_intl_string_property(object, "type", part.kind)?;
-            let atom = self.runtime_atoms.value;
+            let atom = self.atom_state.runtime_atoms.value;
             let value = self.allocate_string(part.value);
             self.set_property(object, atom, value)?;
             values.push(object);
         }
         Ok(
             self.allocate_array(quench_runtime::library_surface::ArrayObject::new(
-                Self::empty_object(self.array_prototype_for_realm(self.realm.globals)),
+                Self::empty_object(self.array_prototype_for_realm(self.core.realm.globals)),
                 values,
             )),
         )

@@ -44,7 +44,11 @@ impl Vm {
             self.set_enumerable(prototype, name);
         }
         self.install_wasm_accessors(prototype, interface.getters)?;
-        if let Some(slot) = self.wasm_js.prototype_slot(interface.constructor) {
+        if let Some(slot) = self
+            .object_tables
+            .wasm_js
+            .prototype_slot(interface.constructor)
+        {
             *slot = prototype;
         }
         self.set_builtin_value_named(namespace, interface.name, constructor)
@@ -84,10 +88,10 @@ impl Vm {
 
     /// The namespace's `JSTag`: the tag of JavaScript exceptions, a non-writable, configurable value.
     fn install_wasm_js_tag(&mut self, namespace: Value) -> Result<(), JsError> {
-        let js_tag = self
-            .heap
-            .alloc(js_tag_cell(Box::new(Self::empty_object(self.wasm_js.tag))));
-        self.wasm_js.js_tag = js_tag;
+        let js_tag = self.heap.alloc(js_tag_cell(Box::new(Self::empty_object(
+            self.object_tables.wasm_js.tag,
+        ))));
+        self.object_tables.wasm_js.js_tag = js_tag;
         let atom = self.intern_atom("JSTag");
         self.set_property_with_attributes(
             namespace,
@@ -111,10 +115,13 @@ impl Vm {
         program: &ResidualProgram,
         namespace: Value,
     ) -> Result<(), JsError> {
-        let error_prototype =
-            self.realm.intrinsics.builtin_prototypes[&(self.realm.globals, Native::Error)];
+        let error_prototype = self.core.realm.intrinsics.builtin_prototypes
+            [&(self.core.realm.globals, Native::Error)];
         for &(name, native) in WASM_ERRORS {
-            let prototype = self.heap.alloc_object(Self::empty_object(error_prototype));
+            let prototype = self
+                .core
+                .heap
+                .alloc_object(Self::empty_object(error_prototype));
             self.install_error_class(program, native, name, prototype)?;
             let native_function = self.native_value(native);
             self.set_builtin_value_named(namespace, name, native_function)?;
@@ -145,7 +152,7 @@ impl Vm {
         native: Native,
         text: String,
     ) -> JsError {
-        let message = self.heap.alloc_string(JsString::from_str(&text));
+        let message = self.core.heap.alloc_string(JsString::from_str(&text));
         let object = self
             .construct_error_native(program, native, &[message])
             .unwrap_or(Value::UNDEFINED);

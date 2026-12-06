@@ -60,7 +60,7 @@ impl Vm {
             .realm
             .intrinsics
             .regexp_intrinsics
-            .get(&self.realm.globals)
+            .get(&self.core.realm.globals)
         {
             Some(state) => LegacyRegExpSnapshot(state.legacy.clone()),
             None => LegacyRegExpSnapshot(LegacyStatics::EMPTY),
@@ -72,7 +72,7 @@ impl Vm {
             .realm
             .intrinsics
             .regexp_intrinsics
-            .get_mut(&self.realm.globals)
+            .get_mut(&self.core.realm.globals)
         {
             state.legacy = snapshot.0;
         }
@@ -149,7 +149,7 @@ impl Vm {
             .ok_or_else(|| JsError("missing RegExp legacy property selector".into()))?
             as Atom;
         match self.regexp_legacy_text(selector) {
-            Some(value) => Ok(self.heap.alloc_string(value)),
+            Some(value) => Ok(self.core.heap.alloc_string(value)),
             None => Err(self.type_error(p, "RegExp legacy match state is unavailable".into())),
         }
     }
@@ -163,16 +163,16 @@ impl Vm {
         callee: Value,
         receiver: Value,
     ) -> Option<Value> {
-        let record = self.heap.function(callee)?;
+        let record = self.core.heap.function(callee)?;
         let env = record.env;
-        if self.record_realm(record) != self.realm.globals
+        if self.record_realm(record) != self.core.realm.globals
             || !self.same_value(receiver, self.regexp_intrinsic_constructor())
         {
             return None;
         }
         let selector = env.as_number()? as Atom;
         let text = self.regexp_legacy_text(selector)?;
-        Some(self.heap.alloc_string(text))
+        Some(self.core.heap.alloc_string(text))
     }
 
     /// The text the legacy static `selector` names, from the last match the realm made;
@@ -184,7 +184,7 @@ impl Vm {
             .realm
             .intrinsics
             .regexp_intrinsics
-            .get(&self.realm.globals)
+            .get(&self.core.realm.globals)
             .expect("active realm has RegExp intrinsics");
         if matches!(name, "input" | "$_") {
             state.legacy.input()
@@ -224,10 +224,11 @@ impl Vm {
     ) -> Result<Value, JsError> {
         self.require_regexp_constructor_receiver(p, receiver)?;
         let value = self.coerce_js_string(p, args.first().copied().unwrap_or(Value::UNDEFINED))?;
-        self.realm
+        self.core
+            .realm
             .intrinsics
             .regexp_intrinsics
-            .get_mut(&self.realm.globals)
+            .get_mut(&self.core.realm.globals)
             .expect("active realm has RegExp intrinsics")
             .legacy
             .input_override = Some(value);
@@ -246,7 +247,7 @@ impl Vm {
             .realm
             .intrinsics
             .regexp_intrinsics
-            .get(&self.realm.globals)
+            .get(&self.core.realm.globals)
             .map(|state| state.legacy.last.clone())
         else {
             return;
@@ -260,7 +261,7 @@ impl Vm {
             .realm
             .intrinsics
             .regexp_intrinsics
-            .get_mut(&self.realm.globals)
+            .get_mut(&self.core.realm.globals)
         {
             state.legacy.last = LegacyRegExpMatch::Matched { input, matched };
         }
@@ -272,7 +273,7 @@ impl Vm {
         &self,
         this: Value,
     ) -> Result<crate::heap::RegExpLegacyOwner, JsError> {
-        match self.heap.get(this) {
+        match self.core.heap.get(this) {
             Some(Cell::RegExp { meta, .. }) => Ok(meta.legacy_constructor),
             _ => Err(JsError("RegExp instance unavailable after match".into())),
         }
@@ -322,7 +323,7 @@ impl Vm {
             .realm
             .intrinsics
             .regexp_intrinsics
-            .get_mut(&self.realm.globals)
+            .get_mut(&self.core.realm.globals)
             .expect("active realm has RegExp intrinsics");
         // Constructors are objects, whose SameValue is identity.
         if owner.constructor() == state.constructor {

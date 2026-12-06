@@ -41,7 +41,7 @@ fn assert_array_like_elements(
     if phase == "invalid" {
         assert!(values[0].is_undefined());
     } else if property_keys {
-        assert!(vm.heap.is_symbol(values[0]));
+        assert!(vm.core.heap.is_symbol(values[0]));
     } else {
         let rank = vm.intern_atom("rank");
         assert_eq!(vm.own_property(values[0], rank), Some(Value::number(42.0)));
@@ -72,7 +72,7 @@ fn assert_array_like_outcome(
         let marker = vm.intern_atom("marker");
         assert_eq!(
             result.unwrap_err().thrown_value(),
-            vm.own_property(vm.realm.globals, marker)
+            vm.own_property(vm.core.realm.globals, marker)
         );
     }
 }
@@ -87,7 +87,7 @@ fn assert_array_like_reads(vm: &mut Vm, phase: &str, property_keys: bool) {
         0.0
     };
     assert_eq!(
-        vm.own_property(vm.realm.globals, reads),
+        vm.own_property(vm.core.realm.globals, reads),
         Some(Value::number(expected))
     );
 }
@@ -99,13 +99,13 @@ fn check_array_like_list_phase(compile: CompileFn, property_keys: bool, phase: &
     let program = compile(&source, "array-like-roots.js").unwrap();
     vm.execute(&program).unwrap();
     let make = vm.intern_atom("makeList");
-    let make = vm.own_property(vm.realm.globals, make).unwrap();
+    let make = vm.own_property(vm.core.realm.globals, make).unwrap();
     let list = vm
         .call_value(&program, make, Value::UNDEFINED, &[])
         .unwrap();
-    let weak = vm.heap.weak_handle(list).unwrap();
-    let roots = vm.heap.root_count_for_test();
-    let calls = vm.active_call_roots.len();
+    let weak = vm.core.heap.weak_handle(list).unwrap();
+    let roots = vm.core.heap.root_count_for_test();
+    let calls = vm.call_stack.active_call_roots.len();
     let kind = if property_keys {
         ArrayLikeElementKind::PropertyKey
     } else {
@@ -115,14 +115,18 @@ fn check_array_like_list_phase(compile: CompileFn, property_keys: bool, phase: &
     assert_array_like_outcome(&mut vm, &program, phase, property_keys, result);
     assert_array_like_reads(&mut vm, phase, property_keys);
     assert_eq!(
-        vm.heap.root_count_for_test(),
+        vm.core.heap.root_count_for_test(),
         roots,
         "{phase}/{property_keys}"
     );
-    assert_eq!(vm.active_call_roots.len(), calls, "{phase}/{property_keys}");
+    assert_eq!(
+        vm.call_stack.active_call_roots.len(),
+        calls,
+        "{phase}/{property_keys}"
+    );
     vm.collect_now(&program);
     assert!(
-        vm.heap.weak_value(weak).is_none(),
+        vm.core.heap.weak_value(weak).is_none(),
         "{phase}/{property_keys}"
     );
 }
@@ -224,13 +228,13 @@ fn assert_own_enumeration_outcome(
         let marker = vm.intern_atom("marker");
         assert_eq!(
             result.unwrap_err().thrown_value(),
-            vm.own_property(vm.realm.globals, marker)
+            vm.own_property(vm.core.realm.globals, marker)
         );
         return None;
     }
     let result = result.unwrap();
     assert_enumerated_entries(vm, program, kind, phase, result);
-    Some(vm.heap.weak_handle(result).unwrap())
+    Some(vm.core.heap.weak_handle(result).unwrap())
 }
 
 fn check_own_enumeration_phase(compile: CompileFn, kind: &str, phase: &str) {
@@ -239,21 +243,31 @@ fn check_own_enumeration_phase(compile: CompileFn, kind: &str, phase: &str) {
     let program = compile(&source, "enumeration-roots.js").unwrap();
     vm.execute(&program).unwrap();
     let make = vm.intern_atom("makeSource");
-    let make = vm.own_property(vm.realm.globals, make).unwrap();
+    let make = vm.own_property(vm.core.realm.globals, make).unwrap();
     let source = vm
         .call_value(&program, make, Value::UNDEFINED, &[])
         .unwrap();
-    let source_weak = vm.heap.weak_handle(source).unwrap();
-    let roots = vm.heap.root_count_for_test();
-    let calls = vm.active_call_roots.len();
+    let source_weak = vm.core.heap.weak_handle(source).unwrap();
+    let roots = vm.core.heap.root_count_for_test();
+    let calls = vm.call_stack.active_call_roots.len();
     let result = vm.enumerable_own_properties(&program, source, enumeration_projection(kind));
     let result_weak = assert_own_enumeration_outcome(&mut vm, &program, kind, phase, result);
-    assert_eq!(vm.heap.root_count_for_test(), roots, "{kind}/{phase}");
-    assert_eq!(vm.active_call_roots.len(), calls, "{kind}/{phase}");
+    assert_eq!(vm.core.heap.root_count_for_test(), roots, "{kind}/{phase}");
+    assert_eq!(
+        vm.call_stack.active_call_roots.len(),
+        calls,
+        "{kind}/{phase}"
+    );
     vm.collect_now(&program);
-    assert!(vm.heap.weak_value(source_weak).is_none(), "{kind}/{phase}");
+    assert!(
+        vm.core.heap.weak_value(source_weak).is_none(),
+        "{kind}/{phase}"
+    );
     if let Some(result_weak) = result_weak {
-        assert!(vm.heap.weak_value(result_weak).is_none(), "{kind}/{phase}");
+        assert!(
+            vm.core.heap.weak_value(result_weak).is_none(),
+            "{kind}/{phase}"
+        );
     }
 }
 
@@ -347,7 +361,7 @@ fn assert_for_in_key_snapshot(
         vec!["first", "later", "inherited"]
     };
     assert_eq!(names, expected);
-    vm.heap.weak_handle(result).unwrap()
+    vm.core.heap.weak_handle(result).unwrap()
 }
 
 fn assert_for_in_outcome(
@@ -380,31 +394,31 @@ fn check_for_in_phase(compile: CompileFn, query: bool, phase: &str) {
     let program = compile(&source, "for-in-native-roots.js").unwrap();
     vm.execute(&program).unwrap();
     let atom = vm.intern_atom("operand");
-    let factory = vm.own_property(vm.realm.globals, atom).unwrap();
+    let factory = vm.own_property(vm.core.realm.globals, atom).unwrap();
     let source = vm
         .call_value(&program, factory, Value::UNDEFINED, &[])
         .unwrap();
-    let source_handle = vm.heap.weak_handle(source).unwrap();
-    let key = vm.heap.alloc_string(for_in_key_name(phase).into());
-    let key_handle = vm.heap.weak_handle(key).unwrap();
+    let source_handle = vm.core.heap.weak_handle(source).unwrap();
+    let key = vm.core.heap.alloc_string(for_in_key_name(phase).into());
+    let key_handle = vm.core.heap.weak_handle(key).unwrap();
     // Snapshot collection has no key input to keep alive.
-    let key_root = (!query).then(|| vm.heap.root(key));
-    let roots = vm.heap.root_count_for_test();
-    let calls = vm.active_call_roots.len();
+    let key_root = (!query).then(|| vm.core.heap.root(key));
+    let roots = vm.core.heap.root_count_for_test();
+    let calls = vm.call_stack.active_call_roots.len();
     let result = for_in_result(&mut vm, &program, query, source, key);
     let succeeds = matches!(phase, "success" | "cycle" | "shadow" | "missing");
     assert_eq!(result.is_ok(), succeeds, "query={query} {phase}");
-    assert_eq!(vm.heap.root_count_for_test(), roots);
-    assert_eq!(vm.active_call_roots.len(), calls);
+    assert_eq!(vm.core.heap.root_count_for_test(), roots);
+    assert_eq!(vm.call_stack.active_call_roots.len(), calls);
     let result_handle = assert_for_in_outcome(&mut vm, &program, query, phase, result);
     if let Some(root) = key_root {
-        vm.heap.release_root(root);
+        vm.core.heap.release_root(root);
     }
     vm.collect_now(&program);
-    assert!(vm.heap.weak_value(source_handle).is_none());
-    assert!(vm.heap.weak_value(key_handle).is_none());
+    assert!(vm.core.heap.weak_value(source_handle).is_none());
+    assert!(vm.core.heap.weak_value(key_handle).is_none());
     if let Some(handle) = result_handle {
-        assert!(vm.heap.weak_value(handle).is_none());
+        assert!(vm.core.heap.weak_value(handle).is_none());
     }
 }
 

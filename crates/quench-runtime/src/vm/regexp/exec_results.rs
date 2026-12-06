@@ -12,7 +12,7 @@ impl Vm {
         &self,
         regexp: Value,
     ) -> Option<Rc<quench_regexp::Regex>> {
-        let Some(Cell::RegExp { meta, .. }) = self.heap.get(regexp) else {
+        let Some(Cell::RegExp { meta, .. }) = self.core.heap.get(regexp) else {
             return None;
         };
         let matcher = Self::regexp_matcher(meta).ok()?;
@@ -82,7 +82,7 @@ impl Vm {
         ),
         JsError,
     > {
-        match self.heap.get(this) {
+        match self.core.heap.get(this) {
             Some(Cell::RegExp { meta, .. }) => Ok((
                 Self::regexp_matcher(meta)?,
                 meta.flags,
@@ -240,7 +240,7 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         self.with_call_roots(std::iter::once(this).chain(args.iter().copied()), |vm| {
-            if !matches!(vm.heap.get(this), Some(Cell::RegExp { .. })) {
+            if !matches!(vm.core.heap.get(this), Some(Cell::RegExp { .. })) {
                 return Err(
                     vm.type_error(p, "RegExp method called on incompatible receiver".into())
                 );
@@ -271,7 +271,7 @@ impl Vm {
     ) -> Result<Value, JsError> {
         // The receiver's cell is read once: its flags say whether the result has indices,
         // and its legacy owner records the match.
-        let (has_indices, owner) = match self.heap.get(this) {
+        let (has_indices, owner) = match self.core.heap.get(this) {
             Some(Cell::RegExp { meta, .. }) => (
                 meta.flags.contains(RegExpFlags::HAS_INDICES),
                 meta.legacy_constructor,
@@ -284,7 +284,8 @@ impl Vm {
         let input_value = self.string_value_from(argument, &input);
         let (values, groups) = self.regexp_result_values(&matched, &named, &input, input_value)?;
         let index = Value::number(matched.range.start as f64);
-        let array = crate::heap::ArrayObject::new(Self::empty_object(self.array_proto), values);
+        let array =
+            crate::heap::ArrayObject::new(Self::empty_object(self.prototypes.array_proto), values);
         let result = self.alloc_exec_result(array, index, input_value, groups)?;
         if has_indices {
             let indices = self.regexp_indices_array(&matched, &named)?;
@@ -334,13 +335,13 @@ impl Vm {
         match self.regexp_result_layout() {
             // The recorded layout: the array is allocated with its properties, by the
             // same storage steps `initialize_regexp_result` takes on the published cell.
-            Some((shape, properties)) => Ok(self.heap.alloc_array_with_properties(
+            Some((shape, properties)) => Ok(self.core.heap.alloc_array_with_properties(
                 array,
                 shape,
                 &properties.values(index, input_value, groups),
             )),
             None => {
-                let result = self.heap.alloc_array(array);
+                let result = self.core.heap.alloc_array(array);
                 self.initialize_regexp_result(result, index, input_value, groups)?;
                 Ok(result)
             }
@@ -361,7 +362,7 @@ impl Vm {
         whole: Value,
     ) -> Result<(crate::heap::ArrayElements, Value), JsError> {
         let len = 1 + matched.captures.len();
-        let run = self.heap.young_elements(len);
+        let run = self.core.heap.young_elements(len);
         let element = |index: usize| self.group_value(matched, units, whole, index);
         // A young run where the nursery has one, as an array literal's: most results die
         // young. The result array record is made before any collection (`regexp_exec_result`).
@@ -395,10 +396,11 @@ impl Vm {
             } else {
                 match units {
                     super::super::wtf16::Units::Ascii(bytes) => {
-                        self.heap.alloc_ascii_run(&bytes[range])
+                        self.core.heap.alloc_ascii_run(&bytes[range])
                     }
                     super::super::wtf16::Units::Latin1(_) | super::super::wtf16::Units::Wide(_) => {
-                        self.heap
+                        self.core
+                            .heap
                             .alloc_string(JsString::from_unit_run(units.slice(range)))
                     }
                 }
@@ -414,11 +416,12 @@ impl Vm {
         if named.is_empty() {
             return Ok(Value::UNDEFINED);
         }
-        let groups = self.heap.alloc_object(Self::empty_object(Value::NULL));
+        let groups = self.core.heap.alloc_object(Self::empty_object(Value::NULL));
         for (name, range) in named {
             let atom = self.intern_atom(name);
             let value = range.as_ref().map_or(Value::UNDEFINED, |range| {
-                self.heap
+                self.core
+                    .heap
                     .alloc_string(JsString::from_unit_run(input.slice(range.clone())))
             });
             self.set_property(groups, atom, value)?;

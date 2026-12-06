@@ -37,9 +37,10 @@ impl Vm {
         let environment = self
             .root_value(instance.environment)
             .ok_or_else(|| JsError::validation("released Wasm instance".into()))?;
-        self.heap
+        self.core
+            .heap
             .environment_slot(environment, base + index as usize)
-            .filter(|value| matches!(self.heap.get(*value), Some(Cell::WasmTag { .. })))
+            .filter(|value| matches!(self.core.heap.get(*value), Some(Cell::WasmTag { .. })))
             .ok_or_else(|| JsError::validation("invalid Wasm tag binding".into()))
     }
 
@@ -61,7 +62,8 @@ impl Vm {
             + instance.module.memories.len()
             + instance.module.data.len()
             + index as usize;
-        self.heap
+        self.core
+            .heap
             .environment_slot(environment, slot)
             .ok_or_else(|| JsError::wasm_link("invalid Wasm table export binding"))
     }
@@ -89,7 +91,8 @@ impl Vm {
         let environment = self
             .root_value(instance.environment)
             .ok_or_else(|| JsError::wasm_link("invalid Wasm instance root"))?;
-        self.heap
+        self.core
+            .heap
             .environment_slot(environment, index as usize)
             .ok_or_else(|| JsError::wasm_link("invalid Wasm global binding"))
     }
@@ -149,10 +152,13 @@ impl Vm {
     /// already reported it.
     #[cfg(feature = "profile-aggregate")]
     fn report_wasm_entry_profile(&mut self, id: ProgramId) {
-        if !self.profile.report_dispatch_census_if_enabled(id.raw())
-            && let Some(code) = self.programs.get(id)
+        if !self
+            .core
+            .profile
+            .report_dispatch_census_if_enabled(id.raw())
+            && let Some(code) = self.program_state.programs.get(id)
         {
-            self.profile.report(&self.heap, id.raw(), &code);
+            self.core.profile.report(&self.core.heap, id.raw(), &code);
         }
     }
 

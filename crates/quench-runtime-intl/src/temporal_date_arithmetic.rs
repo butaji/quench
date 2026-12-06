@@ -89,7 +89,7 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let temporal_atom = self.intern_atom("Temporal");
         let plain_date_atom = self.intern_atom("PlainDate");
-        let temporal = self.get_property(p, self.realm.globals, temporal_atom)?;
+        let temporal = self.get_property(p, self.core.realm.globals, temporal_atom)?;
         self.get_property(p, temporal, plain_date_atom)
     }
 }

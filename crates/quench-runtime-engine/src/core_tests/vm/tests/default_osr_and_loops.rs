@@ -42,9 +42,9 @@ fn run_self_contained_regions(
     let mut vm = Vm::new(TestHost::default());
     vm.set_execution_mode(mode);
     #[cfg(not(quench_profiled))]
-    vm.programs.enable_js_jit_diagnostics();
+    vm.program_state.programs.enable_js_jit_diagnostics();
     vm.execute(program).unwrap();
-    let global = vm.realm.globals;
+    let global = vm.core.realm.globals;
     let answer = vm.intern_atom("answer");
     let effects = vm.intern_atom("effects");
     let expected = vm.intern_atom("expectedEffects");
@@ -111,7 +111,7 @@ fn native_countdown_keeps_dynamic_starts_and_exit_values_exact() {
         let mut vm = Vm::new(TestHost::writing_to(output.clone()));
         vm.set_execution_mode(mode);
         #[cfg(not(quench_profiled))]
-        vm.programs.enable_js_jit_diagnostics();
+        vm.program_state.programs.enable_js_jit_diagnostics();
         vm.execute(&program).unwrap();
         #[cfg(not(quench_profiled))]
         if mode == quench_runtime::ExecutionMode::Compiled {
@@ -186,12 +186,12 @@ fn default_osr_proves_the_whole_inlined_guest_call_depth() {
         vm.set_execution_mode(mode);
         vm.execute(&program).unwrap();
         drop(limit.borrow_mut().take());
-        let global = vm.realm.globals;
+        let global = vm.core.realm.globals;
         let answer = vm.intern_atom("answer");
         let calls = vm.intern_atom("calls");
         let error = vm
             .own_property(global, answer)
-            .and_then(|value| vm.heap.string(value))
+            .and_then(|value| vm.core.heap.string(value))
             .unwrap()
             .to_string();
         answers.push((error, vm.own_property(global, calls).unwrap()));
@@ -217,7 +217,7 @@ fn lane_bodies_join_unboxed_parameters_that_a_field_read_proves_objects() {
         let output = Rc::new(RefCell::new(Vec::new()));
         let mut vm = Vm::new(TestHost::writing_to(output.clone()));
         if tiers {
-            vm.programs.enable_js_lane_methods();
+            vm.program_state.programs.enable_js_lane_methods();
         }
         let program = Engine::specialize(source, "tagged-view-join.js").unwrap();
         vm.execute(&program).unwrap();
@@ -228,10 +228,13 @@ fn lane_bodies_join_unboxed_parameters_that_a_field_read_proves_objects() {
 
 /// An owner array holding one accessor descriptor whose setter is a native closure over the owner.
 fn accessor_descriptor_owner(vm: &mut Vm) -> (Value, Value, PropertyKey) {
-    let owner = vm.heap.alloc_array(quench_runtime::heap::ArrayObject::new(
-        Vm::empty_object(Value::NULL),
-        Vec::new(),
-    ));
+    let owner = vm
+        .core
+        .heap
+        .alloc_array(quench_runtime::heap::ArrayObject::new(
+            Vm::empty_object(Value::NULL),
+            Vec::new(),
+        ));
     let setter = vm.native_with_env(Native::Object, owner);
     let key = PropertyKey::string(vm.intern_atom("0"));
     vm.set_property_attributes(
@@ -252,32 +255,32 @@ fn fallback_descriptor_edges_follow_their_owner_lifetime() {
     let program = Engine::specialize("", "descriptor-owner.js").unwrap();
     let mut vm = Vm::new(TestHost::default());
     let (owner, setter, key) = accessor_descriptor_owner(&mut vm);
-    let owner_weak = vm.heap.weak_handle(owner).unwrap();
-    let setter_weak = vm.heap.weak_handle(setter).unwrap();
-    let root = vm.heap.root(owner);
+    let owner_weak = vm.core.heap.weak_handle(owner).unwrap();
+    let setter_weak = vm.core.heap.weak_handle(setter).unwrap();
+    let root = vm.core.heap.root(owner);
     vm.collect_now(&program);
-    assert_eq!(vm.heap.weak_value(owner_weak), Some(owner));
-    assert_eq!(vm.heap.weak_value(setter_weak), Some(setter));
-    assert!(vm.heap.release_root(root));
-    let map = vm.heap.alloc(Cell::WeakMap {
+    assert_eq!(vm.core.heap.weak_value(owner_weak), Some(owner));
+    assert_eq!(vm.core.heap.weak_value(setter_weak), Some(setter));
+    assert!(vm.core.heap.release_root(root));
+    let map = vm.core.heap.alloc(Cell::WeakMap {
         object: Box::new(Vm::empty_object(Value::NULL)),
         entries: Box::default(),
     });
     let map_key = vm.object();
-    if let Some(Cell::WeakMap { entries, .. }) = vm.heap.get_mut(map) {
+    if let Some(Cell::WeakMap { entries, .. }) = vm.core.heap.get_mut(map) {
         entries.insert((map_key, owner));
     }
-    let map_root = vm.heap.root(map);
-    let key_root = vm.heap.root(map_key);
+    let map_root = vm.core.heap.root(map);
+    let key_root = vm.core.heap.root(map_key);
     vm.collect_now(&program);
-    assert_eq!(vm.heap.weak_value(owner_weak), Some(owner));
-    assert_eq!(vm.heap.weak_value(setter_weak), Some(setter));
-    assert!(vm.heap.release_root(key_root));
+    assert_eq!(vm.core.heap.weak_value(owner_weak), Some(owner));
+    assert_eq!(vm.core.heap.weak_value(setter_weak), Some(setter));
+    assert!(vm.core.heap.release_root(key_root));
     vm.collect_now(&program);
-    assert!(vm.heap.weak_value(owner_weak).is_none());
-    assert!(vm.heap.weak_value(setter_weak).is_none());
-    assert!(!vm.descriptors.contains_key(&(owner, key)));
-    assert!(vm.heap.release_root(map_root));
+    assert!(vm.core.heap.weak_value(owner_weak).is_none());
+    assert!(vm.core.heap.weak_value(setter_weak).is_none());
+    assert!(!vm.object_tables.descriptors.contains_key(&(owner, key)));
+    assert!(vm.core.heap.release_root(map_root));
 }
 
 #[test]
@@ -318,7 +321,7 @@ fn hot_loop_keeps_branch_table_entries_as_jumps() {
     vm.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
     vm.execute(&program).unwrap();
     let name = vm.intern_atom("result");
-    let value = vm.own_property(vm.realm.globals, name).unwrap();
+    let value = vm.own_property(vm.core.realm.globals, name).unwrap();
     assert_eq!(vm.to_string(&program, value).unwrap(), "3500000");
 }
 
@@ -345,7 +348,7 @@ fn inlined_nested_field_uses_callee_register_coordinates() {
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
     vm.set_memory_policy(quench_runtime::MemoryPolicy::Throughput);
     vm.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
-    vm.programs.enable_js_jit_diagnostics();
+    vm.program_state.programs.enable_js_jit_diagnostics();
     vm.execute(&program).unwrap();
     assert_eq!(output.borrow().as_slice(), ["30000", "70", "true", "1"]);
 }

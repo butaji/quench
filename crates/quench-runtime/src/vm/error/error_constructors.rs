@@ -15,7 +15,9 @@ impl Vm {
             let prototype = if index == 0 {
                 error_prototype
             } else {
-                self.heap.alloc_object(Self::empty_object(error_prototype))
+                self.core
+                    .heap
+                    .alloc_object(Self::empty_object(error_prototype))
             };
             self.install_error_class(program, native, name, prototype)?;
         }
@@ -24,10 +26,13 @@ impl Vm {
         self.install_error_stack_api(program, error_constructor)?;
         self.set_builtin_named(program, error_constructor, "isError", Native::ErrorIsError)?;
         let realm_constructor = self.native_value(Native::RealmTypeError);
-        let realm_prototype = self.heap.alloc_object(Self::empty_object(error_prototype));
+        let realm_prototype = self
+            .core
+            .heap
+            .alloc_object(Self::empty_object(error_prototype));
         self.set_named(program, realm_constructor, "prototype", realm_prototype)?;
         self.set_named(program, realm_prototype, "constructor", realm_constructor)?;
-        let realm_name = self.heap.alloc_string(JsString::from_str("TypeError"));
+        let realm_name = self.core.heap.alloc_string(JsString::from_str("TypeError"));
         self.set_named(program, realm_prototype, "name", realm_name)?;
         Ok(())
     }
@@ -42,16 +47,17 @@ impl Vm {
         prototype: Value,
     ) -> Result<(), JsError> {
         let constructor = self.native_value(native);
-        self.realm
+        self.core
+            .realm
             .intrinsics
             .builtin_prototypes
-            .insert((self.realm.globals, native), prototype);
+            .insert((self.core.realm.globals, native), prototype);
         self.set_named_constant(program, constructor, "prototype", prototype)?;
         self.set_builtin_value_named(prototype, "constructor", constructor)?;
         self.set_builtin_function_name(constructor, name)?;
-        let name_value = self.heap.alloc_string(JsString::from_str(name));
+        let name_value = self.core.heap.alloc_string(JsString::from_str(name));
         self.set_builtin_value_named(prototype, "name", name_value)?;
-        let empty_message = self.heap.alloc_string(JsString::from_str(""));
+        let empty_message = self.core.heap.alloc_string(JsString::from_str(""));
         self.set_builtin_value_named(prototype, "message", empty_message)?;
         if native != Native::Error {
             let error_constructor = self.native_value(Native::Error);
@@ -103,13 +109,13 @@ impl Vm {
         native: Native,
         new_target: Value,
     ) -> Option<Value> {
-        match self.heap.function(new_target) {
+        match self.core.heap.function(new_target) {
             Some(
                 record @ FunctionRecord {
                     kind: FunctionKind::Native(target),
                     ..
                 },
-            ) if *target == native && self.record_realm(record) == self.realm.globals => None,
+            ) if *target == native && self.record_realm(record) == self.core.realm.globals => None,
             Some(FunctionRecord { kind, .. })
                 if !matches!(kind, FunctionKind::Native(Native::FunctionBoundCall)) =>
             {
@@ -127,10 +133,10 @@ impl Vm {
         prototype: Value,
         stack_target: Option<Value>,
     ) -> Result<Value, JsError> {
-        let stack_target = stack_target.map(|target| self.heap.root(target));
+        let stack_target = stack_target.map(|target| self.core.heap.root(target));
         let (message, options, suppressed) = self.error_constructor_arguments(native, args);
-        let object = self.heap.alloc_object(Object::error(prototype));
-        let root = self.heap.root(object);
+        let object = self.core.heap.alloc_object(Object::error(prototype));
+        let root = self.core.heap.root(object);
         let outcome = self.populate_constructed_error(
             program,
             root,
@@ -142,7 +148,7 @@ impl Vm {
             .flatten()
             .chain(suppressed.into_iter().flatten())
         {
-            self.heap.release_root(root);
+            self.core.heap.release_root(root);
         }
         outcome
     }
@@ -159,12 +165,14 @@ impl Vm {
                 args.get(SUPPRESSED_MESSAGE_ARGUMENT)
                     .copied()
                     .filter(|value| !value.is_undefined())
-                    .map(|value| self.heap.root(value)),
+                    .map(|value| self.core.heap.root(value)),
                 None,
                 Some([
-                    self.heap
+                    self.core
+                        .heap
                         .root(args.first().copied().unwrap_or(Value::UNDEFINED)),
-                    self.heap
+                    self.core
+                        .heap
                         .root(args.get(1).copied().unwrap_or(Value::UNDEFINED)),
                 ]),
             ),
@@ -172,11 +180,11 @@ impl Vm {
                 args.first()
                     .copied()
                     .filter(|value| !value.is_undefined())
-                    .map(|value| self.heap.root(value)),
+                    .map(|value| self.core.heap.root(value)),
                 args.get(ERROR_OPTIONS_ARGUMENT)
                     .copied()
                     .filter(|value| self.is_object_like(*value))
-                    .map(|value| self.heap.root(value)),
+                    .map(|value| self.core.heap.root(value)),
                 None,
             ),
         }
@@ -194,30 +202,30 @@ impl Vm {
         (|| {
             // Reserve the native stack accessor before message/cause fields,
             // then capture after their observable conversions have completed.
-            self.define_error_stack_property(program, self.heap.root_value(root).unwrap())?;
+            self.define_error_stack_property(program, self.core.heap.root_value(root).unwrap())?;
             if let Some(message) = message {
-                let value = self.heap.root_value(message).unwrap();
+                let value = self.core.heap.root_value(message).unwrap();
                 let message = self.coerce_js_string(program, value)?;
-                let message = self.heap.alloc_string(message);
-                let object = self.heap.root_value(root).unwrap();
+                let message = self.core.heap.alloc_string(message);
+                let object = self.core.heap.root_value(root).unwrap();
                 self.set_builtin_value_named(object, "message", message)?;
             }
             if let Some([error, suppressed]) = suppressed {
                 for (name, value) in [("error", error), ("suppressed", suppressed)] {
-                    let value = self.heap.root_value(value).unwrap();
-                    let object = self.heap.root_value(root).unwrap();
+                    let value = self.core.heap.root_value(value).unwrap();
+                    let object = self.core.heap.root_value(root).unwrap();
                     self.set_builtin_value_named(object, name, value)?;
                 }
             }
             if let Some(options) = options {
                 self.install_error_cause(program, root, options)?;
             }
-            let object = self.heap.root_value(root).unwrap();
+            let object = self.core.heap.root_value(root).unwrap();
             let stack_target = stack_target
-                .and_then(|root| self.heap.root_value(root))
+                .and_then(|root| self.core.heap.root_value(root))
                 .unwrap_or(Value::UNDEFINED);
             self.capture_constructed_error_stack(object, stack_target);
-            Ok(self.heap.root_value(root).unwrap())
+            Ok(self.core.heap.root_value(root).unwrap())
         })()
     }
 
@@ -228,12 +236,12 @@ impl Vm {
         options: RootId,
     ) -> Result<(), JsError> {
         let cause_atom = self.intern_atom("cause");
-        let cause_key = self.heap.alloc_string("cause".into());
-        let value = self.heap.root_value(options).unwrap();
+        let cause_key = self.core.heap.alloc_string("cause".into());
+        let value = self.core.heap.root_value(options).unwrap();
         if self.has_property(program, value, cause_key)? {
-            let options = self.heap.root_value(options).unwrap();
+            let options = self.core.heap.root_value(options).unwrap();
             let cause = self.get_property(program, options, cause_atom)?;
-            let object = self.heap.root_value(object).unwrap();
+            let object = self.core.heap.root_value(object).unwrap();
             self.set_builtin_value_named(object, "cause", cause)?;
         }
         Ok(())
@@ -268,13 +276,13 @@ impl Vm {
             .get(1)
             .copied()
             .filter(|value| !value.is_undefined())
-            .map(|value| self.heap.root(value));
+            .map(|value| self.core.heap.root(value));
         let options = args
             .get(AGGREGATE_OPTIONS_ARGUMENT)
             .copied()
             .filter(|value| self.is_object_like(*value))
-            .map(|value| self.heap.root(value));
-        (input, message, options, self.heap.root(new_target))
+            .map(|value| self.core.heap.root(value));
+        (input, message, options, self.core.heap.root(new_target))
     }
 
     /// Releases the roots of an AggregateError's arguments and of the objects it built.
@@ -296,10 +304,10 @@ impl Vm {
         .into_iter()
         .flatten()
         {
-            self.heap.release_root(root);
+            self.core.heap.release_root(root);
         }
         for value in roots.errors {
-            self.heap.release_root(value);
+            self.core.heap.release_root(value);
         }
     }
 
@@ -314,14 +322,14 @@ impl Vm {
         new_target: RootId,
         roots: &mut AggregateRoots,
     ) -> Result<Value, JsError> {
-        let target = self.heap.root_value(new_target).unwrap();
+        let target = self.core.heap.root_value(new_target).unwrap();
         let prototype = self
             .native_constructor_prototype(program, target, Native::AggregateError)?
             .ok_or_else(|| {
                 JsError::validation("AggregateError has no intrinsic prototype".into())
             })?;
-        let value = self.heap.alloc_object(Object::error(prototype));
-        let root = self.heap.root(value);
+        let value = self.core.heap.alloc_object(Object::error(prototype));
+        let root = self.core.heap.root(value);
         roots.object = Some(root);
         self.define_error_stack_property(program, value)?;
         if let Some(message) = message {
@@ -331,10 +339,10 @@ impl Vm {
             self.install_error_cause(program, root, options)?;
         }
         self.capture_aggregate_error_stack(root, new_target);
-        let input = self.heap.root_value(input).unwrap();
+        let input = self.core.heap.root_value(input).unwrap();
         roots.errors = self.iterable_to_rooted_list(program, input)?;
         let errors = self.aggregate_errors_array(&roots.errors);
-        let value = self.heap.root_value(root).unwrap();
+        let value = self.core.heap.root_value(root).unwrap();
         self.set_builtin_value_named(value, "errors", errors)?;
         Ok(value)
     }
@@ -346,18 +354,18 @@ impl Vm {
         root: RootId,
         message: RootId,
     ) -> Result<(), JsError> {
-        let message = self.heap.root_value(message).unwrap();
+        let message = self.core.heap.root_value(message).unwrap();
         let message = self.coerce_js_string(program, message)?;
-        let message = self.heap.alloc_string(message);
-        let value = self.heap.root_value(root).unwrap();
+        let message = self.core.heap.alloc_string(message);
+        let value = self.core.heap.root_value(root).unwrap();
         self.set_builtin_value_named(value, "message", message)
     }
 
     /// Captures the stack of the AggregateError `root`, whose stack skips the frames above
     /// `new_target` as the error constructor does.
     fn capture_aggregate_error_stack(&mut self, root: RootId, new_target: RootId) {
-        let value = self.heap.root_value(root).unwrap();
-        let target = self.heap.root_value(new_target).unwrap();
+        let value = self.core.heap.root_value(root).unwrap();
+        let target = self.core.heap.root_value(new_target).unwrap();
         let stack_target = self
             .error_constructor_stack_target(Native::AggregateError, target)
             .unwrap_or(Value::UNDEFINED);
@@ -366,10 +374,10 @@ impl Vm {
 
     /// The array an AggregateError's `errors` property holds: the rooted errors, in order.
     fn aggregate_errors_array(&mut self, errors_list: &[RootId]) -> Value {
-        let prototype = self.array_prototype_for_realm(self.realm.globals);
+        let prototype = self.array_prototype_for_realm(self.core.realm.globals);
         let errors = errors_list
             .iter()
-            .map(|value| self.heap.root_value(*value).unwrap())
+            .map(|value| self.core.heap.root_value(*value).unwrap())
             .collect();
         self.new_array_with_prototype(errors, prototype)
     }

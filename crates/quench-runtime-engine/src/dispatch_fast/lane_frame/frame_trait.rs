@@ -228,57 +228,11 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
         self.frame_vm_step(stage, operation, _result)
     }
 
-    #[inline(always)]
-    fn arguments_length(&mut self, _stage: &mut Concrete, slot: u16) -> Option<(u64, Boxing)> {
-        let (context, count) = self.arguments?;
-        // SAFETY: the running lane's context, live for the row's step.
-        Some((unsafe { count(context, slot) }?.to_bits(), Boxing::Value))
-    }
-
-    /// The kept value at `index` of a keeping activation's `arguments` binding in local `slot`: the
-    /// value after the running function's registers (`kept`), in range of the activation's count.
-    #[inline(always)]
-    fn argument(&mut self, _stage: &mut Concrete, slot: u16, index: u64) -> Option<(u64, Boxing)> {
-        self.frame_argument(_stage, slot, index)
-    }
-
-    /// The keeping activation's `arguments` binding in local `slot` (`kept_binding`): the marker a forwarding
-    /// read passes on, the object it makes at its last read, or a frame's binding as the Vm reads it.
-    #[inline(always)]
-    fn arguments_binding(&mut self, _stage: &mut Concrete, slot: u16) -> Option<(u64, Boxing)> {
-        self.frame_arguments_binding(_stage, slot)
-    }
-
     /// `value instanceof constructor` by the VM's proof of the constructor's chain, else the ordinary walk
     /// (`Decisions::instance`), which runs no guest code; `None` where only the full algorithm decides.
     #[inline(always)]
     fn instance_of(&mut self, _stage: &mut Concrete, value: u64, constructor: u64) -> Option<bool> {
         self.frame_instance_of(_stage, value, constructor)
-    }
-
-    /// The by-name read through the window's scope (`ScopeReads::name`): the destination and the call
-    /// receiver are written by the callout, which finds the binding the scope holds.
-    #[inline(always)]
-    fn scoped_name(
-        &mut self,
-        _stage: &mut Concrete,
-        destination: Register,
-        receiver: Option<Register>,
-        atom: u32,
-    ) -> Option<()> {
-        self.frame_scoped_name(_stage, destination, receiver, atom)
-    }
-
-    /// The store of `value` to the `with` object the window's scope holds the name in (`ScopeReads::store`).
-    #[inline(always)]
-    fn scoped_store(&mut self, _stage: &mut Concrete, atom: u32, value: u64) -> Option<()> {
-        self.frame_scoped_store(_stage, atom, value)
-    }
-
-    /// The store of `value` to local `slot` through the window's scope (`ScopeReads::local`).
-    #[inline(always)]
-    fn scoped_local_store(&mut self, _stage: &mut Concrete, slot: u16, value: u64) -> Option<()> {
-        self.frame_scoped_local_store(_stage, slot, value)
     }
 
     #[inline(always)]
@@ -311,22 +265,31 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
         store(context, depth, slot, Value::from_bits(value)).then_some(())
     }
 
+    /// The row of a raw return (`returns_raw_row`) holds the Wasm completion it hands its word to.
     #[inline(always)]
-    fn environment(&mut self, _stage: &mut Concrete) -> Option<(u64, Boxing)> {
-        self.frame_environment(_stage)
+    fn returns_raw(&self) -> bool {
+        self.wasm_return.is_some()
     }
 
+    /// A raw return's word completes the Wasm activation it returns from (`lane_complete_wasm_activation`),
+    /// the word is the returned value where no tag claims it. The resumption
+    /// is handed to `generated_row` (`LaneControl::Resumed`). A tag-claimed word, or no Wasm activation to
+    /// return to, leaves the row to its miss.
     #[inline(always)]
-    fn environment_write(
-        &mut self,
-        _stage: &mut Concrete,
-        slot: u16,
-        value: u64,
-        initialize: bool,
-    ) -> Option<()> {
-        self.frame_environment_write(_stage, slot, value, initialize)
+    fn return_raw(&mut self, stage: &mut Concrete, register: Register) -> Option<LaneControl> {
+        self.frame_return_raw(stage, register)
     }
 
+    /// A `Return` record's value completes its activation in the lane (`return_record_in_lane`) at the
+    /// record's leaf form; `None` for a record that is no `Return` of the family (`return_form`), or a
+    /// completion the lane's rules decline, which leaves the record to its miss.
+    #[inline(always)]
+    fn ret(&mut self, _stage: &mut Concrete, register: Register) -> Option<LaneControl> {
+        self.frame_ret(_stage, register)
+    }
+}
+
+impl<const ACC: u8> WasmFrame<Concrete> for LaneFrame<ACC> {
     /// A Wasm scalar read straight from the register file (never the carried accumulator, which
     /// stands for one operand only). An i32 or f32 is its encoded integer; a 64-bit payload is held
     /// in place where untagged; a raw f64 is its word.
@@ -367,29 +330,6 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
     fn raw_write(&mut self, _stage: &mut Concrete, register: Register, word: u64) -> Option<u64> {
         self.registers.set(register, Value::from_bits(word));
         Some(word)
-    }
-
-    /// The row of a raw return (`returns_raw_row`) holds the Wasm completion it hands its word to.
-    #[inline(always)]
-    fn returns_raw(&self) -> bool {
-        self.wasm_return.is_some()
-    }
-
-    /// A raw return's word completes the Wasm activation it returns from (`lane_complete_wasm_activation`),
-    /// the word is the returned value where no tag claims it. The resumption
-    /// is handed to `generated_row` (`LaneControl::Resumed`). A tag-claimed word, or no Wasm activation to
-    /// return to, leaves the row to its miss.
-    #[inline(always)]
-    fn return_raw(&mut self, stage: &mut Concrete, register: Register) -> Option<LaneControl> {
-        self.frame_return_raw(stage, register)
-    }
-
-    /// A `Return` record's value completes its activation in the lane (`return_record_in_lane`) at the
-    /// record's leaf form; `None` for a record that is no `Return` of the family (`return_form`), or a
-    /// completion the lane's rules decline, which leaves the record to its miss.
-    #[inline(always)]
-    fn ret(&mut self, _stage: &mut Concrete, register: Register) -> Option<LaneControl> {
-        self.frame_ret(_stage, register)
     }
 
     /// The VM's load of the global bound in `binding`, where the frame holds the rules (`globals`).
@@ -458,5 +398,69 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
     #[inline(always)]
     fn wasm_memory_page_bits(&mut self, _stage: &mut Concrete, register: Register) -> Option<u32> {
         self.frame_wasm_memory_page_bits(_stage, register)
+    }
+}
+
+impl<const ACC: u8> EnvironmentFrame<Concrete> for LaneFrame<ACC> {
+    #[inline(always)]
+    fn environment(&mut self, _stage: &mut Concrete) -> Option<(u64, Boxing)> {
+        self.frame_environment(_stage)
+    }
+
+    #[inline(always)]
+    fn environment_write(
+        &mut self,
+        _stage: &mut Concrete,
+        slot: u16,
+        value: u64,
+        initialize: bool,
+    ) -> Option<()> {
+        self.frame_environment_write(_stage, slot, value, initialize)
+    }
+
+    #[inline(always)]
+    fn arguments_length(&mut self, _stage: &mut Concrete, slot: u16) -> Option<(u64, Boxing)> {
+        let (context, count) = self.arguments?;
+        // SAFETY: the running lane's context, live for the row's step.
+        Some((unsafe { count(context, slot) }?.to_bits(), Boxing::Value))
+    }
+
+    /// The kept value at `index` of a keeping activation's `arguments` binding in local `slot`: the
+    /// value after the running function's registers (`kept`), in range of the activation's count.
+    #[inline(always)]
+    fn argument(&mut self, _stage: &mut Concrete, slot: u16, index: u64) -> Option<(u64, Boxing)> {
+        self.frame_argument(_stage, slot, index)
+    }
+
+    /// The keeping activation's `arguments` binding in local `slot` (`kept_binding`): the marker a forwarding
+    /// read passes on, the object it makes at its last read, or a frame's binding as the Vm reads it.
+    #[inline(always)]
+    fn arguments_binding(&mut self, _stage: &mut Concrete, slot: u16) -> Option<(u64, Boxing)> {
+        self.frame_arguments_binding(_stage, slot)
+    }
+
+    /// The by-name read through the window's scope (`ScopeReads::name`): the destination and the call
+    /// receiver are written by the callout, which finds the binding the scope holds.
+    #[inline(always)]
+    fn scoped_name(
+        &mut self,
+        _stage: &mut Concrete,
+        destination: Register,
+        receiver: Option<Register>,
+        atom: u32,
+    ) -> Option<()> {
+        self.frame_scoped_name(_stage, destination, receiver, atom)
+    }
+
+    /// The store of `value` to the `with` object the window's scope holds the name in (`ScopeReads::store`).
+    #[inline(always)]
+    fn scoped_store(&mut self, _stage: &mut Concrete, atom: u32, value: u64) -> Option<()> {
+        self.frame_scoped_store(_stage, atom, value)
+    }
+
+    /// The store of `value` to local `slot` through the window's scope (`ScopeReads::local`).
+    #[inline(always)]
+    fn scoped_local_store(&mut self, _stage: &mut Concrete, slot: u16, value: u64) -> Option<()> {
+        self.frame_scoped_local_store(_stage, slot, value)
     }
 }

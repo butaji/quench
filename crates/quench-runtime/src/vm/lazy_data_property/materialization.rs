@@ -53,7 +53,8 @@ impl Vm {
         holder: Value,
     ) -> Result<(), JsError> {
         let completes = |vm: &Self, group: Value| {
-            vm.heap
+            vm.core
+                .heap
                 .environment_slot(group, GroupSlot::CompletesKeys as usize)
                 == Some(Value::TRUE)
                 && vm.lazy_group_state(group) == GroupState::Pending
@@ -78,7 +79,7 @@ impl Vm {
         &mut self,
         p: &ResidualProgram,
     ) -> Result<(), JsError> {
-        let globals = self.realm.globals;
+        let globals = self.core.realm.globals;
         for atom in self.residual_name_loads() {
             let key = PropertyKey::string(atom);
             // A group whose initializer the host keeps from a run saved at rest stays pending.
@@ -94,7 +95,7 @@ impl Vm {
                         matches!(function.kind, FunctionKind::Native(Native::HostFunction))
                     })
                     .and_then(|function| self.host_operation_index(function.env))
-                    .is_none_or(|index| self.host.settles_at_rest(index as usize));
+                    .is_none_or(|index| self.core.host.settles_at_rest(index as usize));
                 if self.lazy_group_state(group) != GroupState::Pending || !settles {
                     break;
                 }
@@ -229,7 +230,7 @@ impl Vm {
     /// per pending lazy group, its names and initializer; per other accessor, its name, getter
     /// and setter. Only code that names one of them, or reaches the global object, runs them.
     pub(in crate::vm) fn unnamed_global_functions(&self) -> Vec<(Vec<String>, Vec<Value>)> {
-        let globals = self.realm.globals;
+        let globals = self.core.realm.globals;
         let named = self.residual_name_loads();
         let mut held: Vec<HeldGlobal> = Vec::new();
         for atom in self.own_named_keys(globals) {
@@ -253,7 +254,7 @@ impl Vm {
     /// Holds the unnamed global `atom` with the functions it stands for: its pending lazy
     /// group's initializer, or an accessor's getter and setter.
     fn hold_unnamed_global(&self, held: &mut Vec<HeldGlobal>, atom: Atom) {
-        let globals = self.realm.globals;
+        let globals = self.core.realm.globals;
         let key = PropertyKey::string(atom);
         let name = self.atom_name(atom).to_owned();
         if let Some(group) = self.lazy_data_group(globals, key) {
@@ -285,14 +286,15 @@ impl Vm {
         if self.lazy_group_state(group) != GroupState::Pending {
             return None;
         }
-        self.heap
+        self.core
+            .heap
             .environment_slot(group, GroupSlot::Initializer as usize)
     }
 
     /// The names the loaded programs' code reads, ascending.
     pub(super) fn residual_name_loads(&self) -> Vec<Atom> {
         let mut atoms = Vec::new();
-        for program in self.programs.residuals() {
+        for program in self.program_state.programs.residuals() {
             for index in 0..program.function_count() {
                 let Some(function) = program.function_get(index) else {
                     continue;

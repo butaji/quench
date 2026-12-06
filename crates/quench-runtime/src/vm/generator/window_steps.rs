@@ -11,7 +11,7 @@ impl Vm {
     /// (`CallPlan::suspended_registers`, `CallPlan::suspended_environment`).
     pub fn window_layout(&self, frame: &FrameRecord, code: &ResidualProgram) -> Option<bool> {
         let plan = code.function_get(frame.function as usize)?.call_plan(code);
-        (frame.program == self.active_program
+        (frame.program == self.program_state.active_program
             && (plan.suspended_registers || plan.suspended_environment))
             .then_some(plan.suspended_environment)
     }
@@ -59,7 +59,7 @@ impl Vm {
         self.push_host_frame(
             method,
             generator,
-            self.frames.len() + depth,
+            self.call_stack.frames.len() + depth,
             super::super::activation::NativeCallBoundary::Opaque,
         );
     }
@@ -74,7 +74,7 @@ impl Vm {
         (frame, resume_register): (*mut FrameRecord, Option<u16>),
         sent: Value,
     ) -> *mut FrameRecord {
-        let epoch = self.heap.collection_epoch();
+        let epoch = self.core.heap.collection_epoch();
         // SAFETY: the owner keeps the box, which nothing moves or drops until the run ends.
         let record = unsafe { &mut *frame };
         record.settle_registers(epoch);
@@ -138,8 +138,8 @@ impl Vm {
     /// delegation alternates between two.
     #[inline(always)]
     pub fn generator_record_mut(&mut self, generator: Value) -> Option<&mut GeneratorRecord> {
-        let (last, epoch, record) = self.lane_stack.last_generator[0];
-        if last == generator && epoch == self.heap.collection_epoch() {
+        let (last, epoch, record) = self.lanes.lane_stack.last_generator[0];
+        if last == generator && epoch == self.core.heap.collection_epoch() {
             // SAFETY: the record is boxed, never replaced, and freed only by a collection.
             return Some(unsafe { &mut *record });
         }
@@ -150,19 +150,19 @@ impl Vm {
     /// or looked up in the heap, made the last.
     #[inline(never)]
     fn looked_up_generator_record(&mut self, generator: Value) -> Option<&mut GeneratorRecord> {
-        let epoch = self.heap.collection_epoch();
-        let [last, previous] = self.lane_stack.last_generator;
+        let epoch = self.core.heap.collection_epoch();
+        let [last, previous] = self.lanes.lane_stack.last_generator;
         let record: *mut GeneratorRecord = if (previous.0, previous.1) == (generator, epoch) {
             previous.2
         } else {
-            match self.heap.iterator_mut(generator) {
+            match self.core.heap.iterator_mut(generator) {
                 Some(IteratorRecord { ext, .. }) => {
                     std::ptr::from_mut(ext.generator.as_deref_mut()?)
                 }
                 _ => return None,
             }
         };
-        self.lane_stack.last_generator = [(generator, epoch, record), last];
+        self.lanes.lane_stack.last_generator = [(generator, epoch, record), last];
         // SAFETY: just found in the live heap.
         Some(unsafe { &mut *record })
     }
@@ -176,10 +176,11 @@ impl Vm {
         if !frame.suspended_live_at(pc) {
             self.note_suspension_registers(frame, pc);
         }
-        self.lane_stack.take_with_objects(depth, frame);
-        self.lane_stack
+        self.lanes.lane_stack.take_with_objects(depth, frame);
+        self.lanes
+            .lane_stack
             .take_iterators(depth, &mut frame.active_iterators);
-        frame.suspend_at(pc, self.heap.collection_epoch());
+        frame.suspend_at(pc, self.core.heap.collection_epoch());
     }
 
     /// `suspension_registers` of `frame` at `pc`, kept on the record (`suspension_live`) for
@@ -225,11 +226,11 @@ impl Vm {
         with_objects: impl Iterator<Item = Value>,
     ) {
         frame.close_environment_window();
-        let mut frame = frame.into_frame(self.with_stack.len());
+        let mut frame = frame.into_frame(self.call_stack.with_stack.len());
         frame.with_objects.extend(with_objects);
         frame.active_iterators.extend(iterators);
         self.activate_frame(&mut frame);
-        self.frames.push(frame);
+        self.call_stack.frames.push(frame);
     }
 
     /// The `value` and `done` of `result` where it is an iterator result this realm made
@@ -237,8 +238,8 @@ impl Vm {
     /// delegate step's result, which no code has seen. `None` for any other object, whose
     /// fields `[[Get]]` reads.
     pub fn own_iterator_result_parts(&self, result: Value) -> Option<(Value, bool)> {
-        let (prototype, header) = self.iterator_result_header?;
-        let object = self.heap.object_record(result)?;
+        let (prototype, header) = self.shape_proofs.iterator_result_header?;
+        let object = self.core.heap.object_record(result)?;
         if object.shape() != header.shape() || object.proto() != prototype {
             return None;
         }
@@ -247,7 +248,8 @@ impl Vm {
             .property_get(object, crate::vm::iterators::ITERATOR_RESULT_VALUE_SLOT)?;
         Some((
             value,
-            self.heap
+            self.core
+                .heap
                 .property_get(object, crate::vm::iterators::ITERATOR_RESULT_DONE_SLOT)?
                 .as_bool()?,
         ))
@@ -270,4 +272,3 @@ impl Vm {
         }
     }
 }
-

@@ -64,9 +64,9 @@ fn check_proxy_invocation_roots(
     let proxy = call_global_function(&mut vm, program, "operand");
     let receiver = ranked_object(&mut vm, program, 46.0);
     let arg = ranked_object(&mut vm, program, 47.0);
-    let handles = [proxy, receiver, arg].map(|value| vm.heap.weak_handle(value).unwrap());
-    let roots = vm.heap.root_count_for_test();
-    let calls = vm.active_call_roots.len();
+    let handles = [proxy, receiver, arg].map(|value| vm.core.heap.weak_handle(value).unwrap());
+    let roots = vm.core.heap.root_count_for_test();
+    let calls = vm.call_stack.active_call_roots.len();
     let result = if construct {
         vm.proxy_construct(program, proxy, proxy, &[arg])
     } else {
@@ -77,8 +77,8 @@ fn check_proxy_invocation_roots(
         succeeds_on_trap_or_fallback(phase),
         "construct={construct} {phase}"
     );
-    assert_eq!(vm.heap.root_count_for_test(), roots);
-    assert_eq!(vm.active_call_roots.len(), calls);
+    assert_eq!(vm.core.heap.root_count_for_test(), roots);
+    assert_eq!(vm.call_stack.active_call_roots.len(), calls);
     let result_handle = invocation_outcome(
         &mut vm,
         program,
@@ -100,12 +100,12 @@ fn assert_invocation_released(
     vm.collect_now(program);
     for handle in handles {
         assert!(
-            vm.heap.weak_value(handle).is_none(),
+            vm.core.heap.weak_value(handle).is_none(),
             "construct={construct} {phase}"
         );
     }
     if let Some(handle) = result_handle {
-        assert!(vm.heap.weak_value(handle).is_none());
+        assert!(vm.core.heap.weak_value(handle).is_none());
     }
 }
 
@@ -140,11 +140,11 @@ fn assert_invocation_result(
     result: Value,
 ) -> quench_runtime::heap::WeakHandle {
     assert_eq!(
-        vm.heap.weak_value(handles[0]),
+        vm.core.heap.weak_value(handles[0]),
         Some(proxy),
         "construct={construct} {phase}"
     );
-    assert_eq!(vm.heap.weak_value(handles[2]), Some(arg));
+    assert_eq!(vm.core.heap.weak_value(handles[2]), Some(arg));
     let rank = vm.intern_atom("rank");
     assert_eq!(vm.own_property(result, rank), Some(Value::number(42.0)));
     assert_eq!(vm.own_property(arg, rank), Some(Value::number(47.0)));
@@ -160,7 +160,7 @@ fn assert_invocation_result(
             assert_eq!(vm.own_property(receiver, rank), Some(Value::number(46.0)));
         }
     }
-    vm.heap.weak_handle(result).unwrap()
+    vm.core.heap.weak_handle(result).unwrap()
 }
 
 fn assert_invocation_error(

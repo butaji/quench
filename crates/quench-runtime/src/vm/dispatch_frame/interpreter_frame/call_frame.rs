@@ -4,6 +4,8 @@ use super::*;
 
 impl crate::staged::GlobalFrame<Concrete> for InterpreterFrame<'_> {}
 
+impl crate::staged::EnvironmentFrame<Concrete> for InterpreterFrame<'_> {}
+
 impl crate::staged::CallFrame<Concrete> for InterpreterFrame<'_> {
     /// The call's general form, run by the VM on the running activation (`Vm::call_form_step`). Its
     /// completion is a result the frame defines (`Step::Value`, the row's edge follows), or the step

@@ -35,7 +35,7 @@ impl Vm {
     ) -> Result<(), JsError> {
         self.set_builtin_function_name(constructor, "Function")?;
         self.set_builtin_value_named(constructor, "length", Value::number(1.0))?;
-        let constructor_length = self.length_atom;
+        let constructor_length = self.atom_state.length_atom;
         self.set_property_attributes(
             constructor,
             PropertyKey::string(constructor_length),
@@ -60,11 +60,13 @@ impl Vm {
             },
             global,
         );
-        self.realm
+        self.core
+            .realm
             .intrinsics
             .builtin_prototypes
             .insert((global, Native::Function), prototype);
-        self.realm
+        self.core
+            .realm
             .intrinsics
             .function_constructors
             .insert((global, Native::Function), constructor);
@@ -88,7 +90,7 @@ impl Vm {
     ) -> Result<(), JsError> {
         self.set_builtin_value_named(prototype, "constructor", constructor)?;
         self.set_builtin_value_named(prototype, "length", Value::number(0.0))?;
-        let length = self.length_atom;
+        let length = self.atom_state.length_atom;
         self.set_property_attributes(
             prototype,
             PropertyKey::string(length),
@@ -115,7 +117,11 @@ impl Vm {
         global: Value,
         prototype: Value,
     ) -> Result<(), JsError> {
-        if let Some(symbol) = self.well_known_symbols.get(WellKnownSymbol::HasInstance) {
+        if let Some(symbol) = self
+            .atom_state
+            .well_known_symbols
+            .get(WellKnownSymbol::HasInstance)
+        {
             let method =
                 self.native_with_realm(Native::FunctionPrototypeHasInstance, global, global);
             self.set_builtin_function_name(method, "[Symbol.hasInstance]")?;

@@ -12,8 +12,9 @@ impl Vm {
         args: &[Value],
         context: CallContext,
     ) -> Result<Value, JsError> {
-        self.profile
-            .function(self.active_program.raw(), id as usize);
+        self.core
+            .profile
+            .function(self.program_state.active_program.raw(), id as usize);
         let function = &p.function(id as usize);
         let mut frame =
             self.generator_activation_frame(p, id, parent, this, args, context, function)?;
@@ -55,7 +56,7 @@ impl Vm {
         }
         self.initialize_frame_invocation(p, &mut frame, function, context, args);
         frame.function = id;
-        frame.program = self.active_program;
+        frame.program = self.program_state.active_program;
         frame.pc = 0;
         frame.pc_is_resume = true;
         frame.binding_site_pc = None;
@@ -63,7 +64,7 @@ impl Vm {
         frame.this = self.call_this_value(this, function.strict)?;
         self.initialize_activation_bindings(&mut frame, false, Value::UNDEFINED, true);
         frame.captured = false;
-        frame.with_base = self.with_stack.len();
+        frame.with_base = self.call_stack.with_stack.len();
         frame.reserve_suspension_window(function);
         // A generator's register file is filled whole, since its suspended registers are
         // scanned whole (`prepare_registers_for`), so a promoted parameter's register is
@@ -81,15 +82,19 @@ impl Vm {
         mut frame: Box<Frame>,
         function: &crate::bytecode::Function,
     ) -> Result<Box<Frame>, JsError> {
-        self.frames.push(frame);
+        self.call_stack.frames.push(frame);
         let result = self.run_frame_general_until::<true>(
             p,
-            self.frames.len() - 1,
+            self.call_stack.frames.len() - 1,
             Some(function.parameter_end_pc as usize),
             None,
             None,
         );
-        frame = self.frames.pop().expect("generator parameter frame exists");
+        frame = self
+            .call_stack
+            .frames
+            .pop()
+            .expect("generator parameter frame exists");
         match result {
             Ok(FrameOutcome::ParameterInitializationComplete) => {}
             Ok(_) => {
@@ -124,8 +129,8 @@ impl Vm {
             frame.locals[index] = args.get(index).copied().unwrap_or(Value::UNDEFINED);
         }
         if function.rest {
-            frame.locals[fixed] = self.heap.alloc_array(crate::heap::ArrayObject::new(
-                Self::empty_object(self.array_proto),
+            frame.locals[fixed] = self.core.heap.alloc_array(crate::heap::ArrayObject::new(
+                Self::empty_object(self.prototypes.array_proto),
                 args.get(fixed..).unwrap_or_default().to_vec(),
             ));
         }
@@ -142,8 +147,8 @@ impl Vm {
         context: CallContext,
     ) -> Result<(), JsError> {
         let mapped = function.arguments_are_mapped();
-        let arguments = self.heap.alloc_array(crate::heap::ArrayObject::new(
-            Self::empty_object(self.object_proto),
+        let arguments = self.core.heap.alloc_array(crate::heap::ArrayObject::new(
+            Self::empty_object(self.prototypes.object_proto),
             args.to_vec(),
         ));
         frame.locals[usize::from(slot)] = arguments;
@@ -168,7 +173,7 @@ impl Vm {
         frame: Box<Frame>,
         realm: Value,
     ) -> Result<Value, JsError> {
-        let generator = self.heap.alloc_iterator(IteratorRecord {
+        let generator = self.core.heap.alloc_iterator(IteratorRecord {
             object,
             source: Value::NULL,
             kind: if is_async {
@@ -180,7 +185,8 @@ impl Vm {
             done: false,
             ext: crate::heap::IteratorExt::default(),
         });
-        let Some(IteratorRecord { source, ext, .. }) = self.heap.iterator_mut(generator) else {
+        let Some(IteratorRecord { source, ext, .. }) = self.core.heap.iterator_mut(generator)
+        else {
             self.pool_frame(frame);
             return Err(JsError(
                 "generator allocation lost its iterator cell".into(),
@@ -205,7 +211,7 @@ impl Vm {
         let realm = function_object
             .map(|function| self.function_realm(p, function))
             .transpose()?
-            .unwrap_or(self.realm.globals);
+            .unwrap_or(self.core.realm.globals);
         let default_prototype = self.default_generator_prototype(function.is_async, realm);
         let prototype_atom = self.prototype_atom();
         // A generator function's own `prototype` is a non-configurable data property, read
@@ -238,9 +244,9 @@ impl Vm {
                 }
             })
             .unwrap_or(if is_async {
-                self.async_generator_proto
+                self.iteration_prototypes.async_generator_proto
             } else {
-                self.generator_proto
+                self.iteration_prototypes.generator_proto
             })
     }
 }

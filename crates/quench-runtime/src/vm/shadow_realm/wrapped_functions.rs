@@ -53,10 +53,10 @@ impl Vm {
             .unwrap_or(Value::UNDEFINED);
         let caller = self
             .own_property(env, caller_atom)
-            .unwrap_or(self.realm.globals);
+            .unwrap_or(self.core.realm.globals);
         let target_realm = self
             .own_property(env, target_realm_atom)
-            .unwrap_or(self.realm.globals);
+            .unwrap_or(self.core.realm.globals);
         (target, caller, target_realm)
     }
 
@@ -84,13 +84,13 @@ impl Vm {
         target: Value,
         caller: Value,
     ) -> Result<Value, JsError> {
-        let target_root = self.heap.root(target);
+        let target_root = self.core.heap.root(target);
         let name_atom = self.intern_atom("name");
         let (target_realm, name, length) = match self.shadow_callable_metadata(p, target, name_atom)
         {
             Ok(metadata) => metadata,
             Err(_) => {
-                self.heap.release_root(target_root);
+                self.core.heap.release_root(target_root);
                 return self.with_realm_type_error(
                     p,
                     caller,
@@ -99,10 +99,10 @@ impl Vm {
             }
         };
         let wrapper = self.shadow_wrapper_object(p, target, target_root, caller, target_realm)?;
-        let length_atom = self.length_atom;
+        let length_atom = self.atom_state.length_atom;
         self.set_function_metadata_value(wrapper, name_atom, name)?;
         self.set_function_metadata_value(wrapper, length_atom, length)?;
-        self.heap.release_root(target_root);
+        self.core.heap.release_root(target_root);
         Ok(wrapper)
     }
 
@@ -125,13 +125,13 @@ impl Vm {
         p: &ResidualProgram,
         target: Value,
     ) -> Result<Value, JsError> {
-        let length_key = self.heap.alloc_string(JsString::from_str("length"));
+        let length_key = self.core.heap.alloc_string(JsString::from_str("length"));
         let length_descriptor =
             self.object_get_own_property_descriptor(p, &[target, length_key])?;
         if length_descriptor.is_undefined() {
             return Ok(Value::number(0.0));
         }
-        let length_atom = self.length_atom;
+        let length_atom = self.atom_state.length_atom;
         let target_length = self.get_property(p, target, length_atom)?;
         Ok(match target_length.as_number() {
             Some(length) if length == f64::INFINITY => target_length,
@@ -148,10 +148,10 @@ impl Vm {
         name_atom: Atom,
     ) -> Result<Value, JsError> {
         let name = self.get_property(p, target, name_atom)?;
-        Ok(if self.heap.is_string(name) {
+        Ok(if self.core.heap.is_string(name) {
             name
         } else {
-            self.heap.alloc_string(JsString::from_str(""))
+            self.core.heap.alloc_string(JsString::from_str(""))
         })
     }
 
@@ -172,7 +172,7 @@ impl Vm {
         self.set_property(
             env,
             target_atom,
-            self.heap.root_value(target_root).unwrap_or(target),
+            self.core.heap.root_value(target_root).unwrap_or(target),
         )?;
         self.set_property(env, caller_atom, caller)?;
         self.set_property(env, target_realm_atom, target_realm)?;
@@ -255,7 +255,7 @@ impl Vm {
     ) -> JsError {
         let constructor_atom = self.intern_atom(name);
         let constructor = self.get_property(p, realm, constructor_atom);
-        let message_value = self.heap.alloc_string(JsString::from_str(message));
+        let message_value = self.core.heap.alloc_string(JsString::from_str(message));
         let error = match constructor {
             Ok(constructor) if self.is_constructable(constructor) => self
                 .construct_value_with_new_target(p, constructor, constructor, &[message_value])

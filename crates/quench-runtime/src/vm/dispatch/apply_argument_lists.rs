@@ -45,18 +45,22 @@ impl Vm {
         if list.is_null() || list.is_undefined() {
             return Some(ApplyValues::new());
         }
-        let object = self.heap.array(list)?;
-        if object.has_indexed_descriptors() || self.heap.sparse_length(list).is_some() {
+        let object = self.core.heap.array(list)?;
+        if object.has_indexed_descriptors() || self.core.heap.sparse_length(list).is_some() {
             return None;
         }
         let elements = object.elements();
         let length = if object.is_arguments_object() {
             let attributes =
-                self.property_attributes(list, PropertyKey::string(self.length_atom))?;
+                self.property_attributes(list, PropertyKey::string(self.atom_state.length_atom))?;
             if attributes.accessor {
                 return None;
             }
-            usize::try_from(self.own_property(list, self.length_atom)?.as_int()?).ok()?
+            usize::try_from(
+                self.own_property(list, self.atom_state.length_atom)?
+                    .as_int()?,
+            )
+            .ok()?
         } else {
             elements.len()
         };
@@ -80,8 +84,8 @@ impl Vm {
     /// hole below it. A mapped parameter's element holds the parameter's value, as its loads
     /// and stores keep it. `None` for any other list, whose reads may run guest code.
     pub fn dense_list_length(&self, list: Value) -> Option<usize> {
-        let array = self.heap.array(list)?;
-        if self.heap.sparse_length(list).is_some() {
+        let array = self.core.heap.array(list)?;
+        if self.core.heap.sparse_length(list).is_some() {
             return None;
         }
         let elements = array.elements();

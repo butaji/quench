@@ -10,7 +10,7 @@ fn evaluate(source: &str) -> (Vm, Value) {
     let mut vm = Vm::new(TestHost::default());
     vm.execute(&program).unwrap();
     let result = vm.intern_atom("result");
-    let value = vm.own_property(vm.realm.globals, result).unwrap();
+    let value = vm.own_property(vm.core.realm.globals, result).unwrap();
     (vm, value)
 }
 
@@ -28,7 +28,7 @@ fn zeroed_byte_vec_is_zero_filled_and_exactly_sized() {
 fn zeroed_buffers_charge_their_logical_length() {
     // Untouched pages stay unmapped, but the collector's pacing counts every byte.
     let (vm, _) = evaluate("[new Float64Array(1 << 17), new ArrayBuffer(1 << 20)]");
-    assert!(vm.heap.stats().5 >= (1 << 20) + (1 << 20));
+    assert!(vm.core.heap.stats().5 >= (1 << 20) + (1 << 20));
 }
 
 #[test]
@@ -37,9 +37,10 @@ fn strided_writes_stay_sparse_and_keep_their_elements() {
     let (vm, array) = evaluate(
         "(function () { const a = []; for (let i = 0; i < 3000; i++) a[i * 1000] = i; return a; })()",
     );
-    assert_eq!(vm.heap.sparse_length(array), Some(2_999_001));
+    assert_eq!(vm.core.heap.sparse_length(array), Some(2_999_001));
     assert!(
-        vm.heap
+        vm.core
+            .heap
             .array_elements(array)
             .is_none_or(|dense| dense.len() < 140_000)
     );
@@ -62,9 +63,9 @@ fn fill_over_a_sparse_tail_builds_dense_storage_at_once() {
     let (vm, array) = evaluate(
         "(function () { const a = [1, 2, 3]; a.length = 200000; a.fill(7, 1); return a; })()",
     );
-    assert_eq!(vm.heap.sparse_length(array), None);
+    assert_eq!(vm.core.heap.sparse_length(array), None);
     assert_eq!(
-        vm.heap.array_elements(array).map(|dense| dense.len()),
+        vm.core.heap.array_elements(array).map(|dense| dense.len()),
         Some(200_000)
     );
     let (_, sum) = evaluate(
@@ -156,7 +157,12 @@ fn arrays_with_named_properties_keep_both_their_properties_and_their_elements() 
     // results, an array given fields, one in dictionary storage, and copies of each.
     let source = named_property_array_source();
     let (vm, value) = evaluate(source);
-    let text = vm.heap.string(value).expect("a string result").to_string();
+    let text = vm
+        .core
+        .heap
+        .string(value)
+        .expect("a string result")
+        .to_string();
     let mut sum = 0;
     for i in 0..2000 {
         sum += i + 1 + if i % 3 == 0 { i } else { 0 };

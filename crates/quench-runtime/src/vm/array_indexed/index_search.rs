@@ -20,7 +20,7 @@ impl Vm {
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        let Some(Cell::TypedArray { buffer, .. }) = self.heap.get(this) else {
+        let Some(Cell::TypedArray { buffer, .. }) = self.core.heap.get(this) else {
             return Err(self.type_error(p, "typed array lastIndexOf receiver is invalid".into()));
         };
         if self.typed_array_out_of_bounds(this) || self.array_buffer_detached(*buffer) {
@@ -126,8 +126,8 @@ impl Vm {
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        let declined = self.declined_fast.take() == Some(Native::ArrayIndexOf);
-        let recorded = self.declined_resume.take();
+        let declined = self.job_queue.declined_fast.take() == Some(Native::ArrayIndexOf);
+        let recorded = self.job_queue.declined_resume.take();
         let resume = if declined {
             recorded
         } else {

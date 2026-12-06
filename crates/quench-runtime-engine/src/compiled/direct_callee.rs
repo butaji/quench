@@ -106,7 +106,7 @@ pub(crate) fn direct_callees_in_lane(
     program: &quench_runtime::bytecode::ResidualProgram,
     body: &quench_runtime::bytecode::Function,
 ) -> Vec<crate::compiled::DirectCandidates> {
-    let tail_calls = vm.host.proper_tail_calls() && body.strict;
+    let tail_calls = vm.core.host.proper_tail_calls() && body.strict;
     body.code
         .iter()
         .enumerate()
@@ -236,7 +236,7 @@ fn forwards_construction(vm: &Vm, through: Value, constructor: ScriptCallTarget)
 /// binding is `None`, so an arrow that never reads it calls as strict.
 fn this_binding_of(vm: &Vm, target: ScriptCallTarget) -> Option<(Option<Value>, bool)> {
     match target.this_binding {
-        ThisBinding::Sloppy => Some((Some(vm.realm.globals), false)),
+        ThisBinding::Sloppy => Some((Some(vm.core.realm.globals), false)),
         ThisBinding::Strict => Some((None, false)),
         ThisBinding::Lexical => Some((None, true)),
         _ => None,
@@ -245,7 +245,7 @@ fn this_binding_of(vm: &Vm, target: ScriptCallTarget) -> Option<(Option<Value>, 
 
 /// Whether the lane activates `target` in place for a call of `argc` arguments.
 fn activates_in_lane(vm: &Vm, target: ScriptCallTarget, argc: u16) -> bool {
-    target.admission.current(vm.lane_stack.admission)
+    target.admission.current(vm.lanes.lane_stack.admission)
         && target.entry.activates()
         && !target.view.is_null()
         && argc <= target.params

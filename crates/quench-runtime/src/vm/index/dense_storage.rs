@@ -12,7 +12,7 @@ impl Vm {
             return None;
         }
         crate::staged::elements::concrete_record_element(
-            self.heap.array_record_base()?,
+            self.core.heap.array_record_base()?,
             base,
             index,
         )
@@ -22,7 +22,7 @@ impl Vm {
     /// key or base. Index-named string keys reach the integer-keyed reads instead
     /// (`canonical_index_key`).
     pub fn keyed_array_length(&self, base: Value, key: Value) -> Option<Value> {
-        if self.lookup_string_atom(key)? != self.length_atom {
+        if self.lookup_string_atom(key)? != self.atom_state.length_atom {
             return None;
         }
         self.own_array_length(base).map(Value::length)
@@ -37,7 +37,7 @@ impl Vm {
         let Some(index) = key.as_int().and_then(|index| usize::try_from(index).ok()) else {
             return false;
         };
-        let Some(array) = self.heap.array_store_mut(object, value) else {
+        let Some(array) = self.core.heap.array_store_mut(object, value) else {
             return false;
         };
         if array.has_indexed_descriptors() || array.is_frozen() || array.arguments_map().is_some() {
@@ -51,7 +51,8 @@ impl Vm {
             return false;
         }
         #[cfg(feature = "profile-aggregate")]
-        self.profile
+        self.core
+            .profile
             .array_write_ownership(array.elements().owner_count() != 1);
         // A backing the array owns alone is written in place, which changes no backing (so
         // no array storage proof retires); a shared one is copied first.
@@ -59,7 +60,7 @@ impl Vm {
             mutable_array_elements(array.elements_mut()).set(index, value);
         }
         #[cfg(feature = "profile-aggregate")]
-        self.profile.index_set(0);
+        self.core.profile.index_set(0);
         true
     }
 
@@ -91,7 +92,7 @@ impl Vm {
         if index > i32::MAX as usize {
             return false;
         }
-        let Some(array) = self.heap.record_array(object) else {
+        let Some(array) = self.core.heap.record_array(object) else {
             return false;
         };
         if !array.holds_ordinary_elements()
@@ -106,7 +107,8 @@ impl Vm {
         if !self.chain_holds_no_index(proto) {
             return false;
         }
-        self.heap
+        self.core
+            .heap
             .record_array_store_mut_unlogged(object, value)
             .is_some_and(|array| array.replace_in_place(index, value))
     }
@@ -128,12 +130,12 @@ impl Vm {
         {
             return false;
         }
-        let replaced = self.heap.array_record_base().is_some_and(|records| {
+        let replaced = self.core.heap.array_record_base().is_some_and(|records| {
             crate::staged::element_rows::concrete_record_replace(records, object, index, value)
         });
         #[cfg(feature = "profile-aggregate")]
         if replaced {
-            self.profile.index_set(0);
+            self.core.profile.index_set(0);
         }
         replaced
     }
@@ -148,7 +150,7 @@ impl Vm {
         let Some(index) = key.as_int().and_then(|index| usize::try_from(index).ok()) else {
             return false;
         };
-        let adds = self.heap.record_array(object).is_some_and(|array| {
+        let adds = self.core.heap.record_array(object).is_some_and(|array| {
             let elements = array.elements();
             !array.has_indexed_descriptors()
                 && array.arguments_map().is_none()
@@ -161,7 +163,7 @@ impl Vm {
             .object_data(object)
             .is_some_and(|data| data.is_extensible() && !data.is_frozen())
             && self
-                .property_attributes(object, PropertyKey::string(self.length_atom))
+                .property_attributes(object, PropertyKey::string(self.atom_state.length_atom))
                 .is_none_or(|attributes| attributes.writable)
             && self.inherited_index_unclaimed(object, index);
         adds && self.store_validated_array_element(object, index, value)
@@ -175,21 +177,22 @@ impl Vm {
         index: usize,
         value: Value,
     ) {
-        let Some(array_object) = self.heap.array_store_mut(object, value) else {
+        let Some(array_object) = self.core.heap.array_store_mut(object, value) else {
             unreachable!("dense element replacement requires an array")
         };
         // Only a mapped arguments object mirrors its elements into parameter bindings.
         let mapped = array_object.arguments_map().is_some();
         let elements = array_object.elements_mut();
         #[cfg(feature = "profile-aggregate")]
-        self.profile
+        self.core
+            .profile
             .array_write_ownership(elements.owner_count() != 1);
         set_dense_element(elements, index, value);
         if mapped {
             self.sync_mapped_argument(object, index, value);
         }
         #[cfg(feature = "profile-aggregate")]
-        self.profile.index_set(0);
+        self.core.profile.index_set(0);
     }
 
     pub(super) fn array_index_uses_sparse_storage(
@@ -198,7 +201,7 @@ impl Vm {
         index: usize,
         dense_length: usize,
     ) -> bool {
-        self.heap.sparse_length(object).is_some()
+        self.core.heap.sparse_length(object).is_some()
             || index.saturating_sub(dense_length) > crate::heap::dense_write_gap_limit(index)
     }
 }

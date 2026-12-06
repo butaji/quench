@@ -219,7 +219,7 @@ impl Vm {
     }
 
     fn locale_in_current_realm(&mut self, locale: String) -> Result<Value, JsError> {
-        let prototype = self.realm.intrinsics.intl_locale_prototypes[&self.realm.globals];
+        let prototype = self.core.realm.intrinsics.intl_locale_prototypes[&self.core.realm.globals];
         self.new_intl_locale_object(prototype, locale)
     }
 

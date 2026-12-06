@@ -28,7 +28,7 @@ pub fn numeric_unary(op: u32) -> bool {
 impl Vm {
     pub fn typeof_value(&mut self, value: Value) -> Value {
         let mut stage = crate::staged::Concrete::new(std::ptr::null());
-        let names = self.typeof_names.as_ptr() as u64;
+        let names = self.atom_state.typeof_names.as_ptr() as u64;
         match crate::staged::value::immediate_typeof_string(&mut stage, value.to_bits(), names, ())
         {
             Some(name) => Value::from_bits(name),
@@ -73,18 +73,18 @@ impl Vm {
     /// constant spelling one (`Vm::materialize_constant`) is this value, so `===` between two
     /// of them is identity. `null` and objects share the object's.
     fn typeof_name(&self, kind: crate::ValueType) -> Value {
-        self.typeof_names[typeof_name_index(kind)]
+        self.atom_state.typeof_names[typeof_name_index(kind)]
     }
 
     /// Interns the eight `typeof` result strings of a fresh heap, in the order of `bytecode::TYPEOF_NAMES`.
     pub(super) fn intern_typeof_names(&mut self) {
-        self.typeof_names =
+        self.atom_state.typeof_names =
             crate::bytecode::TYPEOF_NAMES.map(|text| self.intern_dynamic_ascii(text));
     }
 
     /// The `typeof` name spelled by `text`, if it spells one (`Vm::typeof_name`).
     pub(super) fn typeof_constant(&self, text: &str) -> Option<Value> {
-        crate::bytecode::typeof_name_index(text).map(|index| self.typeof_names[index])
+        crate::bytecode::typeof_name_index(text).map(|index| self.atom_state.typeof_names[index])
     }
 
     #[expect(
@@ -105,7 +105,7 @@ impl Vm {
         } else {
             value
         };
-        if matches!(self.heap.get(primitive), Some(Cell::BigInt(_))) {
+        if matches!(self.core.heap.get(primitive), Some(Cell::BigInt(_))) {
             Ok(primitive)
         } else {
             Ok(Value::number(self.to_number(p, primitive)?))
@@ -126,9 +126,9 @@ impl Vm {
         } else {
             value
         };
-        match self.heap.get(primitive) {
+        match self.core.heap.get(primitive) {
             Some(Cell::BigInt(value)) => Ok(value.to_num()),
-            _ if let Some(value) = self.heap.string(primitive) => {
+            _ if let Some(value) = self.core.heap.string(primitive) => {
                 let Some(value) = crate::bigint::parse_string(value.host_string()) else {
                     let message = self.bigint_conversion_message(primitive);
                     return self
@@ -167,7 +167,7 @@ impl Vm {
         } else {
             value
         };
-        if self.heap.is_string(primitive) || self.heap.is_symbol(primitive) {
+        if self.core.heap.is_string(primitive) || self.core.heap.is_symbol(primitive) {
             return Ok(primitive);
         }
         // An array index's key, as a native's loop over a proxy or an array-like makes one per
@@ -181,16 +181,16 @@ impl Vm {
             return Ok(self.atom_string(atom));
         }
         let text = self.coerce_js_string(program, primitive)?;
-        Ok(self.heap.alloc_string(text))
+        Ok(self.core.heap.alloc_string(text))
     }
 
     /// The string value of `text`, which ToString produced from `argument`. ToString is the
     /// identity on strings, so a string argument is reused rather than copied into a new cell.
     pub(super) fn string_value_from(&mut self, argument: Value, text: &JsString) -> Value {
-        if self.heap.is_string(argument) {
+        if self.core.heap.is_string(argument) {
             argument
         } else {
-            self.heap.alloc_string(text.clone())
+            self.core.heap.alloc_string(text.clone())
         }
     }
 
@@ -204,7 +204,7 @@ impl Vm {
         } else {
             value
         };
-        if let Some(text) = self.heap.string(primitive) {
+        if let Some(text) = self.core.heap.string(primitive) {
             return Ok(text.clone());
         }
         match primitive.as_number() {
@@ -228,7 +228,8 @@ impl Vm {
     #[inline]
     pub fn primitive_to_number(&self, value: Value) -> Option<f64> {
         value.immediate_number().or_else(|| {
-            self.heap
+            self.core
+                .heap
                 .string(value)
                 .map(|text| text.read_units(super::number::string_to_number_units))
         })
@@ -246,9 +247,9 @@ impl Vm {
             let primitive = self.to_primitive(program, value, "number")?;
             return self.to_number(program, primitive);
         }
-        match self.heap.get(value) {
+        match self.core.heap.get(value) {
             Some(Cell::Date { milliseconds, .. }) => return Ok(*milliseconds),
-            _ if self.heap.is_symbol(value) => {
+            _ if self.core.heap.is_symbol(value) => {
                 return Err(
                     self.type_error(program, "Cannot convert a Symbol value to a number".into())
                 );
@@ -258,7 +259,7 @@ impl Vm {
             }
             _ => {}
         }
-        let function = self.get_property(program, value, self.runtime_atoms.value_of)?;
+        let function = self.get_property(program, value, self.atom_state.runtime_atoms.value_of)?;
         if !function.is_undefined() {
             let result = self.call_value(program, function, value, &[])?;
             return self.to_number(program, result);
@@ -272,14 +273,14 @@ impl Vm {
         program: &ResidualProgram,
         value: Value,
     ) -> Option<Result<String, JsError>> {
-        match self.heap.get(value) {
-            _ if self.heap.is_function_value(value) => {
+        match self.core.heap.get(value) {
+            _ if self.core.heap.is_function_value(value) => {
                 Some(Ok("function () { [native code] }".into()))
             }
-            _ if let Some(value) = self.heap.string(value) => Some(Ok(value.to_host_owned())),
+            _ if let Some(value) = self.core.heap.string(value) => Some(Ok(value.to_host_owned())),
             Some(Cell::Error(value)) => Some(Ok(value.clone())),
             Some(Cell::BigInt(value)) => Some(Ok(value.to_string())),
-            _ if self.heap.is_symbol(value) => Some(Err(
+            _ if self.core.heap.is_symbol(value) => Some(Err(
                 self.type_error(program, "Cannot convert a Symbol value to a string".into())
             )),
             Some(Cell::Date { milliseconds, .. }) => Some(Ok(milliseconds.to_string())),
@@ -303,15 +304,16 @@ impl Vm {
         if let Some(result) = self.heap_value_to_string(program, value) {
             return result;
         }
-        let function = self.get_property(program, value, self.runtime_atoms.to_string)?;
+        let function =
+            self.get_property(program, value, self.atom_state.runtime_atoms.to_string)?;
         if self.is_function(function) {
             let result = self.call_value(program, function, value, &[])?;
             return self.to_string(program, result);
         }
-        let function = self.get_property(program, value, self.runtime_atoms.value_of)?;
+        let function = self.get_property(program, value, self.atom_state.runtime_atoms.value_of)?;
         if self.is_function(function) {
             let result = self.call_value(program, function, value, &[])?;
-            if !result.is_heap() || self.heap.is_string(result) {
+            if !result.is_heap() || self.core.heap.is_string(result) {
                 return self.to_string(program, result);
             }
         }
@@ -332,7 +334,11 @@ impl Vm {
         if !self.is_object_like(value) {
             return Ok(value);
         }
-        if let Some(symbol) = self.well_known_symbols.get(WellKnownSymbol::ToPrimitive) {
+        if let Some(symbol) = self
+            .atom_state
+            .well_known_symbols
+            .get(WellKnownSymbol::ToPrimitive)
+        {
             let method = self.get_index(program, value, symbol)?;
             if !method.is_undefined() && !method.is_null() {
                 if !self.is_function(method) {
@@ -340,7 +346,7 @@ impl Vm {
                         self.type_error(program, "Symbol.toPrimitive is not callable".into())
                     );
                 }
-                let hint = self.heap.alloc_string(hint.into());
+                let hint = self.core.heap.alloc_string(hint.into());
                 let result = self.call_value(program, method, value, &[hint])?;
                 if !self.is_object_like(result) {
                     return Ok(result);
@@ -393,12 +399,12 @@ impl Vm {
     /// decides every falsy heap value, "", 0n and the IsHTMLDDA object.
     #[inline(never)]
     pub fn heap_cell_truthy(&self, v: Value) -> bool {
-        heap_cell_truthy_in(&self.heap, v)
+        heap_cell_truthy_in(&self.core.heap, v)
     }
 
     pub(super) fn is_html_dda(&self, value: Value) -> bool {
         matches!(
-            self.heap.function(value),
+            self.core.heap.function(value),
             Some(FunctionRecord {
                 kind: FunctionKind::Native(Native::IsHTMLDDA),
                 ..

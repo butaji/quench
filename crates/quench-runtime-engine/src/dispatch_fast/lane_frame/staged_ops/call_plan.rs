@@ -53,7 +53,7 @@ pub(super) fn getter_entry(
     let returns = unsafe { (*call.record).a } & quench_runtime::bytecode::RETURN_REGISTER != 0;
     if site.returns
         || returns
-        || vm.with_scope_entered
+        || vm.call_stack.with_scope_entered
         || !target.entry.activates()
         || target.forwards()
         || target.settles()

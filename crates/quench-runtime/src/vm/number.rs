@@ -111,7 +111,7 @@ impl Vm {
                 } else {
                     value
                 };
-                let number = match self.heap.get(primitive) {
+                let number = match self.core.heap.get(primitive) {
                     Some(Cell::BigInt(value)) => value.to_f64(),
                     _ => self.to_number(p, primitive)?,
                 };

@@ -23,7 +23,7 @@ impl Vm {
         if !self.plain_named_key(atom) {
             return None;
         }
-        self.plain_property_lookup(self.realm.globals, PropertyKey::string(atom))
+        self.plain_property_lookup(self.core.realm.globals, PropertyKey::string(atom))
     }
 
     /// Whether `atom` names a property that ordinary shapes alone decide: no private, index,
@@ -34,7 +34,7 @@ impl Vm {
             | AtomClass::ARRAY_INDEX
             | AtomClass::TYPED_ARRAY_INDEX
             | AtomClass::RESTRICTED_FUNCTION_PROPERTY;
-        atom != self.length_atom && !self.atom_class(atom).intersects(GENERAL_KEYS)
+        atom != self.atom_state.length_atom && !self.atom_class(atom).intersects(GENERAL_KEYS)
     }
 
     /// `[[Set]]` of a string key on its own receiver along a chain of extensible plain
@@ -94,13 +94,13 @@ impl Vm {
         if let Some(value) = self.plain_string_keyed_get(object, key) {
             return Some(value);
         }
-        if self.heap.string(key).is_some() {
+        if self.core.heap.string(key).is_some() {
             return None;
         }
-        match self.heap.symbol_data(key) {
+        match self.core.heap.symbol_data(key) {
             // A host-private symbol names only an own property, which the general path reads.
             Some(symbol) if symbol.kind != crate::heap::SymbolKind::HostPrivate => {
-                match self.heap.array(object) {
+                match self.core.heap.array(object) {
                     // No proof records an array's shape; the walk reads it as ordinary.
                     Some(_) => self.plain_property_get(object, PropertyKey::symbol(key)),
                     None => self.plain_proved_get(object, PropertyKey::symbol(key)),
@@ -115,7 +115,7 @@ impl Vm {
     /// arguments object's indices are exotic whatever its shape says.
     #[inline(always)]
     pub fn site_keyed_own_read(&self, site: usize, object: Value, key: Value) -> Option<Value> {
-        let data = self.heap.ordinary_object(object)?;
+        let data = self.core.heap.ordinary_object(object)?;
         let slot = self
             .symbol_load_proofs
             .site_own_slot(site, data.layout_id(), key)?;
@@ -123,7 +123,7 @@ impl Vm {
             return None;
         }
         // SAFETY: the entry copies a proof's own data slot of this shape.
-        Some(unsafe { self.heap.property_get_unchecked(data, slot as usize) })
+        Some(unsafe { self.core.heap.property_get_unchecked(data, slot as usize) })
     }
 
     /// Records at lane site `site` the own slot a proof gives `key`, a symbol or an array
@@ -138,12 +138,16 @@ impl Vm {
                 Some(atom) => PropertyKey::string(atom),
                 None => return,
             },
-            None if self.heap.is_symbol(key) => PropertyKey::symbol(key),
+            None if self.core.heap.is_symbol(key) => PropertyKey::symbol(key),
             None => return,
         };
-        if let Some(data) = self.heap.ordinary_object(object) {
-            self.symbol_load_proofs
-                .record_site_own_slot(site, data.layout_id(), key, property);
+        if let Some(data) = self.core.heap.ordinary_object(object) {
+            self.shape_proofs.symbol_load_proofs.record_site_own_slot(
+                site,
+                data.layout_id(),
+                key,
+                property,
+            );
         }
     }
 
@@ -189,7 +193,8 @@ impl Vm {
         match key {
             PropertyKey::Symbol(_) => true,
             PropertyKey::String(atom) => {
-                atom != self.length_atom && !self.atom_class(atom).contains(AtomClass::ARRAY_INDEX)
+                atom != self.atom_state.length_atom
+                    && !self.atom_class(atom).contains(AtomClass::ARRAY_INDEX)
             }
             PropertyKey::Private(..) => false,
         }
@@ -212,9 +217,11 @@ impl Vm {
                     _ => return ControlFlow::Break(None),
                 }
             }
-            return ControlFlow::Break(self.heap.property_get(data, slot).map(Some));
+            return ControlFlow::Break(self.core.heap.property_get(data, slot).map(Some));
         }
-        if data.has_side_descriptors() && self.descriptors.contains_key(&(current, key)) {
+        if data.has_side_descriptors()
+            && self.object_tables.descriptors.contains_key(&(current, key))
+        {
             return ControlFlow::Break(None);
         }
         let proto = data.proto();

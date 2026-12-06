@@ -327,7 +327,7 @@ fn heap_value(image: &AotImage, vm: &mut Vm, key: u32) -> Option<Value> {
         }
         HeapValueRecipe::Global(atom) => {
             let atom = vm.intern_atom(image.atoms.get(atom as usize)?);
-            let globals = vm.realm.globals;
+            let globals = vm.core.realm.globals;
             vm.own_property(globals, atom)
         }
         HeapValueRecipe::PrototypeOf(function) => prototype_of(vm, function),
@@ -343,7 +343,7 @@ fn heap_value(image: &AotImage, vm: &mut Vm, key: u32) -> Option<Value> {
 /// top-level function, recorded as `Vm::cached_functions` finds it): with several, no one closure
 /// is the function's, so the recipe resolves to none.
 fn closure_of(vm: &Vm, function: u32) -> Option<Value> {
-    let mut closures = vm.cached_functions(vm.active_program, function);
+    let mut closures = vm.cached_functions(vm.program_state.active_program, function);
     let closure = closures.next()?;
     closures.next().is_none().then_some(closure)
 }

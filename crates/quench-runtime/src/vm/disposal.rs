@@ -177,7 +177,9 @@ impl Vm {
         let realm = self
             .heap
             .function(new_target)
-            .map_or(self.realm.globals, |function| self.record_realm(function));
+            .map_or(self.core.realm.globals, |function| {
+                self.record_realm(function)
+            });
         let constructor_name = if native == Native::AsyncDisposableStack {
             "AsyncDisposableStack"
         } else {
@@ -191,7 +193,7 @@ impl Vm {
         }
         Ok(self
             .own_property(constructor, prototype_atom)
-            .unwrap_or(self.object_proto))
+            .unwrap_or(self.prototypes.object_proto))
     }
 
     /// A stack object holding `entries`, not disposed, marked async or sync.
@@ -201,10 +203,10 @@ impl Vm {
         entries: impl Into<crate::heap::ArrayElements>,
         async_stack: bool,
     ) -> Result<Value, JsError> {
-        let stack = self.heap.alloc_object(Self::empty_object(prototype));
-        let root = self.heap.root(stack);
-        let entries = self.heap.alloc_array(crate::heap::ArrayObject::new(
-            Self::empty_object(self.array_proto),
+        let stack = self.core.heap.alloc_object(Self::empty_object(prototype));
+        let root = self.core.heap.root(stack);
+        let entries = self.core.heap.alloc_array(crate::heap::ArrayObject::new(
+            Self::empty_object(self.prototypes.array_proto),
             entries,
         ));
         let entries_atom = self.intern_atom(ENTRIES);
@@ -213,7 +215,7 @@ impl Vm {
         self.set_property(stack, disposed_atom, Value::FALSE)?;
         let async_atom = self.intern_atom(ASYNC_STACK);
         self.set_property(stack, async_atom, Value::boolean(async_stack))?;
-        self.heap.release_root(root);
+        self.core.heap.release_root(root);
         Ok(stack)
     }
 
@@ -338,13 +340,13 @@ impl Vm {
     }
 
     fn require_stack(&mut self, p: &ResidualProgram, stack: Value) -> Result<(), JsError> {
-        if self.heap.object_record(stack).is_none() {
+        if self.core.heap.object_record(stack).is_none() {
             return Err(self.type_error(p, "DisposableStack receiver is invalid".into()));
         }
         let entries = self
             .lookup_atom(ENTRIES)
             .and_then(|atom| self.own_property(stack, atom))
-            .filter(|value| self.heap.array(*value).is_some());
+            .filter(|value| self.core.heap.array(*value).is_some());
         let async_marker = self
             .lookup_atom(ASYNC_STACK)
             .and_then(|atom| self.own_property(stack, atom));
@@ -402,7 +404,7 @@ impl Vm {
 
     /// The entry of a disposal resource object, `None` when it is not one.
     fn disposal_entry(&self, entry: Value) -> Option<DisposalEntry> {
-        let elements = self.heap.array_elements(entry)?;
+        let elements = self.core.heap.array_elements(entry)?;
         Some(DisposalEntry {
             callback: elements
                 .get(DISPOSAL_ENTRY_CALLBACK_SLOT)

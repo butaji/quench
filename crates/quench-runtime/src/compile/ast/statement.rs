@@ -268,9 +268,12 @@ impl FunctionCompiler<'_, '_> {
     /// Numbers alone (`DeclaredTypes::declared_local_elements`).
     fn declares_number_elements(&self, name: &str) -> bool {
         let numbers = crate::typed_ir::Languages::of(crate::ValueType::Number).bits();
-        self.declared_key
-            .and_then(|key| self.owner.script.declared_types.declared_local_elements(key, name))
-            == Some(numbers)
+        self.declared_key.and_then(|key| {
+            self.owner
+                .script
+                .declared_types
+                .declared_local_elements(key, name)
+        }) == Some(numbers)
     }
 
     pub(super) fn initializer_value(

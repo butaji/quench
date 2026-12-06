@@ -33,9 +33,9 @@ fn numeric_restart_keeps_original_arguments_and_parent_effects() {
         let mut vm = Vm::new(TestHost::default());
         vm.set_execution_mode(mode);
         #[cfg(not(quench_profiled))]
-        vm.programs.enable_js_jit_diagnostics();
+        vm.program_state.programs.enable_js_jit_diagnostics();
         vm.execute(&program).unwrap();
-        let global = vm.realm.globals;
+        let global = vm.core.realm.globals;
         let answer = vm.intern_atom("answer");
         let calls = vm.intern_atom("calls");
         answers.push((
@@ -71,7 +71,7 @@ fn a_deletion_keeps_a_shared_shape_until_vacated_slots_outnumber_properties() {
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
     let program = Engine::specialize(source, "deletion-shapes.js").unwrap();
     vm.execute(&program).unwrap();
-    let global = vm.realm.globals;
+    let global = vm.core.realm.globals;
     let shape_of = |vm: &mut Vm, name: &str| {
         let atom = vm.intern_atom(name);
         let object = vm
@@ -89,7 +89,7 @@ fn a_deletion_keeps_a_shared_shape_until_vacated_slots_outnumber_properties() {
     assert_eq!(first, second);
     // Two vacated slots and no property: the object's storage is all holes.
     assert_eq!(
-        vm.shapes[emptied as usize].dictionary_trigger(),
+        vm.shape_state.shapes[emptied as usize].dictionary_trigger(),
         Some(super::super::DictionaryTrigger::DeletionPattern)
     );
     assert_eq!(output.borrow().as_slice(), ["14 false a,c"]);

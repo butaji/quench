@@ -66,7 +66,7 @@ impl Vm {
         let program = self.embedding_program()?;
         let value = self.embedding_value(root)?;
         let atom = self.intern_atom(name);
-        if self.realm.global_lexical_declarations.contains(&atom) {
+        if self.core.realm.global_lexical_declarations.contains(&atom) {
             return self
                 .syntax_error_result(&program, "global lexical declaration already exists")
                 .map(drop);
@@ -97,7 +97,7 @@ impl Vm {
         let object = self.embedding_value(object)?;
         let program = self.embedding_program()?;
         if super::super::object_static::array_index(name).is_some() {
-            let key = self.heap.alloc_string(JsString::from_str(name));
+            let key = self.core.heap.alloc_string(JsString::from_str(name));
             return self.get_index(&program, object, key);
         }
         let atom = self.intern_atom(name);
@@ -116,7 +116,7 @@ impl Vm {
         let value = self.embedding_value(value)?;
         let program = self.embedding_program()?;
         if super::super::object_static::array_index(name).is_some() {
-            let key = self.heap.alloc_string(JsString::from_str(name));
+            let key = self.core.heap.alloc_string(JsString::from_str(name));
             return self.set_index_mode(&program, object, key, value, true);
         }
         let atom = self.intern_atom(name);
@@ -278,8 +278,8 @@ impl Vm {
         key: super::super::property_key::PropertyKey,
     ) -> bool {
         self.plain_named_key(atom)
-            && !self.descriptors.contains_key(&(object, key))
-            && self.heap.ordinary_object(object).is_some_and(|data| {
+            && !self.object_tables.descriptors.contains_key(&(object, key))
+            && self.core.heap.ordinary_object(object).is_some_and(|data| {
                 data.is_extensible()
                     && !data.is_module_namespace()
                     && data.deferred_module().is_none()

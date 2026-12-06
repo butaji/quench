@@ -29,7 +29,7 @@ impl Vm {
         let digits = fixed_digit_count(args.first().copied())?;
         let mut text = [0; FORMAT_BYTES];
         let length = fixed(number, digits, &mut text);
-        Some(self.heap.alloc_ascii_run(&text[..length]))
+        Some(self.core.heap.alloc_ascii_run(&text[..length]))
     }
 
     /// `Number.prototype.toString(radix)` of a Number receiver. Radix 10 or absent writes the
@@ -46,13 +46,13 @@ impl Vm {
         if radix == DECIMAL_RADIX {
             let mut text = SmallVec::<[u8; NUMBER_INLINE_LEN]>::new();
             crate::number_to_string::write(number, &mut text);
-            return Some(self.heap.alloc_ascii_run(&text));
+            return Some(self.core.heap.alloc_ascii_run(&text));
         }
         if !(MIN_RADIX..=MAX_RADIX).contains(&radix) || !number.is_finite() {
             return None;
         }
         Some(with_radix_text(number, radix as u32, |text| {
-            self.heap.alloc_ascii_run(text)
+            self.core.heap.alloc_ascii_run(text)
         }))
     }
 
@@ -64,7 +64,7 @@ impl Vm {
         if self.proxy_parts(target).is_some() {
             return None;
         }
-        Some(self.heap.ordinary_object(target)?.proto())
+        Some(self.core.heap.ordinary_object(target)?.proto())
     }
 }
 

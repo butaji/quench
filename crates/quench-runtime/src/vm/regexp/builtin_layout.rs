@@ -7,7 +7,7 @@ impl Vm {
         &mut self,
         receiver: Value,
     ) -> Option<(Rc<quench_regexp::Regex>, RegExpFlags)> {
-        let Some(Cell::RegExp { meta, .. }) = self.heap.get(receiver) else {
+        let Some(Cell::RegExp { meta, .. }) = self.core.heap.get(receiver) else {
             return None;
         };
         let flags = meta.flags;
@@ -27,7 +27,7 @@ impl Vm {
         if !global {
             self.regexp_last_index_value(receiver)?.1.as_number()?;
         }
-        let Some(Cell::RegExp { meta, .. }) = self.heap.get(receiver) else {
+        let Some(Cell::RegExp { meta, .. }) = self.core.heap.get(receiver) else {
             return None;
         };
         Some((Self::regexp_matcher(meta).ok()?, flags))
@@ -43,19 +43,23 @@ impl Vm {
         proto: Value,
         receiver_shape: u32,
     ) -> Option<Option<Value>> {
-        let layout = self.regexp_symbol_layouts.iter().find(|layout| {
-            layout.symbol == symbol
-                && layout.realm == realm
-                && layout.prototype_object == proto
-                && layout.receiver == receiver_shape
-        })?;
+        let layout = self
+            .string_state
+            .regexp_symbol_layouts
+            .iter()
+            .find(|layout| {
+                layout.symbol == symbol
+                    && layout.realm == realm
+                    && layout.prototype_object == proto
+                    && layout.receiver == receiver_shape
+            })?;
         let (slot, Some(prototype_data)) = (layout.slot as usize, self.object_data(proto)) else {
             return None;
         };
         if prototype_data.shape() != layout.prototype {
             return None;
         }
-        Some(self.heap.property_get(prototype_data, slot))
+        Some(self.core.heap.property_get(prototype_data, slot))
     }
 
     /// `GetMethod(receiver, symbol)` for a RegExp `receiver` whose shape and prototype's
@@ -66,12 +70,12 @@ impl Vm {
         receiver: Value,
         symbol: Value,
     ) -> Option<Value> {
-        if !matches!(self.heap.get(receiver), Some(Cell::RegExp { .. })) {
+        if !matches!(self.core.heap.get(receiver), Some(Cell::RegExp { .. })) {
             return None;
         }
         let receiver_data = self.object_data(receiver)?;
         let (proto, receiver_shape) = (receiver_data.proto(), receiver_data.shape());
-        let realm = self.realm.globals;
+        let realm = self.core.realm.globals;
         // A recorded proof names its realm's prototype, so a match needs no intrinsics lookup.
         if let Some(method) = self.recorded_symbol_method(symbol, realm, proto, receiver_shape) {
             return method;
@@ -94,7 +98,9 @@ impl Vm {
             (receiver_shape, prototype_shape),
             slot,
         );
-        self.heap.property_get(self.object_data(prototype)?, slot)
+        self.core
+            .heap
+            .property_get(self.object_data(prototype)?, slot)
     }
 
     /// Records that `symbol` at `slot` of `prototype` is the method of `realm`'s receivers of
@@ -109,10 +115,11 @@ impl Vm {
         slot: usize,
     ) {
         let (receiver_shape, prototype_shape) = shapes;
-        self.regexp_symbol_layouts
+        self.string_state
+            .regexp_symbol_layouts
             .retain(|layout| layout.realm != realm || layout.prototype == prototype_shape);
         remember_shape_proof(
-            &mut self.regexp_symbol_layouts,
+            &mut self.string_state.regexp_symbol_layouts,
             REGEXP_SYMBOL_LAYOUTS * REGEXP_RECEIVER_SHAPES,
             RegExpSymbolLayout {
                 realm,
@@ -163,15 +170,20 @@ impl Vm {
     ) -> Option<(Value, usize)> {
         let receiver_data = self.object_data(receiver)?;
         let (proto, receiver_shape) = (receiver_data.proto(), receiver_data.shape());
-        let realm = self.realm.globals;
+        let realm = self.core.realm.globals;
         // A recorded proof names its realm's prototype, so a match needs no intrinsics lookup.
         let proto_shape = self.object_data(proto).map(|data| data.shape());
-        if let Some(layout) = self.regexp_builtin_layouts.iter().find(|layout| {
-            layout.realm == realm
-                && layout.prototype_object == proto
-                && layout.receiver == receiver_shape
-                && Some(layout.prototype) == proto_shape
-        }) {
+        if let Some(layout) = self
+            .string_state
+            .regexp_builtin_layouts
+            .iter()
+            .find(|layout| {
+                layout.realm == realm
+                    && layout.prototype_object == proto
+                    && layout.receiver == receiver_shape
+                    && Some(layout.prototype) == proto_shape
+            })
+        {
             return Some((proto, layout.exec_slot as usize));
         }
         let prototype = self
@@ -205,10 +217,11 @@ impl Vm {
         exec_slot: usize,
     ) {
         let (receiver_shape, prototype_shape) = shapes;
-        self.regexp_builtin_layouts
+        self.string_state
+            .regexp_builtin_layouts
             .retain(|layout| layout.realm != realm || layout.prototype == prototype_shape);
         remember_shape_proof(
-            &mut self.regexp_builtin_layouts,
+            &mut self.string_state.regexp_builtin_layouts,
             REGEXP_RECEIVER_SHAPES,
             RegExpBuiltinLayout {
                 realm,
@@ -233,7 +246,7 @@ impl Vm {
             regexp_flags: flags_atom,
             regexp_flag_accessors,
             ..
-        } = self.runtime_atoms;
+        } = self.atom_state.runtime_atoms;
         if self
             .property_attributes(receiver, PropertyKey::string(exec))
             .is_some()
@@ -284,7 +297,7 @@ impl Vm {
         intrinsics: &RegExpIntrinsics,
         shape: u32,
     ) -> Option<usize> {
-        let exec = PropertyKey::string(self.runtime_atoms.regexp_exec);
+        let exec = PropertyKey::string(self.atom_state.runtime_atoms.regexp_exec);
         if self.property_shape_slot(shape, exec).is_some() {
             return None;
         }
@@ -312,7 +325,7 @@ impl Vm {
             .realm
             .intrinsics
             .regexp_intrinsics
-            .get(&self.realm.globals)?
+            .get(&self.core.realm.globals)?
             .result_template?;
         let shape = self.object_data(template.anchor)?.shape();
         Some((

@@ -18,7 +18,7 @@ pub(super) unsafe fn set_script_calls_in_lane(cx: *mut LaneContext, allowed: boo
     unsafe {
         (*cx).script_calls = allowed;
         (*cx).returns_script_frame = allowed && !(*cx).inline_calls;
-        vm(cx).lane_stack.set_script_calls(allowed);
+        vm(cx).lanes.lane_stack.set_script_calls(allowed);
     }
 }
 
@@ -40,7 +40,7 @@ pub(super) fn activate_unproven_in_lane<const ARGC: u16>(
         return None;
     }
     // A `with` scope refuses every cached target (`LaneStack::refuse_cached_calls`), and only an admitted one reaches here.
-    debug_assert!(!vm.with_scope_entered);
+    debug_assert!(!vm.call_stack.with_scope_entered);
     let returns = i.a & quench_runtime::bytecode::RETURN_REGISTER != 0;
     if returns && !returning_call_admitted(cx) {
         return Some(Resumed::Exit(exit(ip)));
@@ -114,9 +114,10 @@ fn enter_entry_body_in_lane(
     // A declined body may have made the plain activations records (entering emitted code spills them):
     // the push writes over the depth it left, and a first plain activation names the records' count
     // to the ones above (`PlainFrames::bound`).
-    if vm.lane_stack.plain.depth.get() == 0 {
-        vm.lane_stack
-            .refresh_plain_bound(vm.lane_stack.values.top().addr());
+    if vm.lanes.lane_stack.plain.depth.get() == 0 {
+        vm.lanes
+            .lane_stack
+            .refresh_plain_bound(vm.lanes.lane_stack.values.top().addr());
     }
     None
 }
@@ -162,7 +163,7 @@ pub(super) fn materialize_leaf_in_lane(cx: *mut LaneContext) {
     // belongs to the caller's live view.
     let (target, call) = unsafe { (&*leaf.target, &*leaf.call) };
     let form = leaf.form;
-    let stack: &mut LaneStack = &mut vm.lane_stack;
+    let stack: &mut LaneStack = &mut vm.lanes.lane_stack;
     // SAFETY: the leaf's window starts at the stack's length, within its capacity
     // (`script_call_leaf_prove_miss`).
     let window = unsafe { (*cx).registers.0 };
@@ -354,7 +355,7 @@ pub(super) fn receiver_this_in_lane(
     // and `null` bind the global object, and any other receiver is the host's to box.
     quench_runtime::staged::protocol::concrete_bind_this(
         receiver.to_bits(),
-        vm.realm.globals.to_bits(),
+        vm.core.realm.globals.to_bits(),
     )
     .map(Value::from_bits)
 }
@@ -375,8 +376,8 @@ pub(super) fn settling_body_suspends(cx: *mut LaneContext, target: &ScriptCallTa
 #[inline(always)]
 pub(super) fn step_atoms_of(vm: &Vm) -> call_iteration::StepAtoms {
     call_iteration::StepAtoms {
-        done: u64::from(vm.runtime_atoms.done),
-        value: u64::from(vm.runtime_atoms.value),
+        done: u64::from(vm.atom_state.runtime_atoms.done),
+        value: u64::from(vm.atom_state.runtime_atoms.value),
     }
 }
 
@@ -429,10 +430,10 @@ pub(super) fn name_resolution(cx: *mut LaneContext, atom: u32) -> NameResolution
             quench_runtime::bytecode::intrinsic_name_native(&code.atoms[atom as usize])
     {
         let slot = atom as usize;
-        if vm.intrinsic_natives.len() <= slot {
-            vm.intrinsic_natives.resize(slot + 1, None);
+        if vm.atom_state.intrinsic_natives.len() <= slot {
+            vm.atom_state.intrinsic_natives.resize(slot + 1, None);
         }
-        vm.intrinsic_natives[slot] = Some(native);
+        vm.atom_state.intrinsic_natives[slot] = Some(native);
         return NameResolution::Native;
     }
     // The running function decides the name's scope: a running leaf's is its materialized
@@ -442,7 +443,10 @@ pub(super) fn name_resolution(cx: *mut LaneContext, atom: u32) -> NameResolution
     let global = code
         .function_get(function as usize)
         .is_some_and(|function| function.names_resolve_statically(code))
-        && vm.programs.names_are_global(unsafe { (*cx).program })
+        && vm
+            .program_state
+            .programs
+            .names_are_global(unsafe { (*cx).program })
         && (!internal
             || quench_runtime::bytecode::INTERNAL_GLOBAL_BINDINGS.contains(&vm.atom_name(atom)));
     match (global, vm.atom_name(atom)) {
@@ -459,9 +463,10 @@ pub(super) fn name_resolution(cx: *mut LaneContext, atom: u32) -> NameResolution
 #[inline(always)]
 pub(crate) fn running_function_in_lane(cx: *mut LaneContext) -> u32 {
     let vm = unsafe { vm(cx) };
-    vm.lane_stack
+    vm.lanes
+        .lane_stack
         .innermost_function()
-        .unwrap_or_else(|| vm.frames[unsafe { (*cx).frame() }].function)
+        .unwrap_or_else(|| vm.call_stack.frames[unsafe { (*cx).frame() }].function)
 }
 
 /// The body of the function the lane runs, in the run's program.

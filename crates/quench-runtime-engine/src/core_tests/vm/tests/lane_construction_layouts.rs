@@ -11,18 +11,18 @@ fn declared_number_fields_seed_their_slot_type_at_the_first_add() {
     .unwrap();
     let mut vm = Vm::new(TestHost::default());
     // Tracking must be on before the first construction for its add to seed the slot.
-    vm.heap.track_slot_representations(&vm.shape_layouts());
+    vm.core.heap.track_slot_representations(&vm.shape_layouts());
     vm.execute(&program).unwrap();
     let global = |vm: &mut Vm, name: &str| {
         let atom = vm.intern_atom(name);
-        vm.own_property(vm.realm.globals, atom).unwrap()
+        vm.own_property(vm.core.realm.globals, atom).unwrap()
     };
     let v = global(&mut vm, "v");
     let x = vm.intern_atom("x");
-    let shape = vm.heap.object(v).unwrap().shape();
+    let shape = vm.core.heap.object(v).unwrap().shape();
     let slot = vm.shape_slot(shape, x).unwrap();
     assert_eq!(
-        vm.heap.slot_type(shape, slot),
+        vm.core.heap.slot_type(shape, slot),
         quench_runtime::typed_ir::Type::NUMBER
     );
 
@@ -36,7 +36,10 @@ fn declared_number_fields_seed_their_slot_type_at_the_first_add() {
     )
     .unwrap();
     assert_eq!(global(&mut vm, "ok"), Value::TRUE);
-    assert_eq!(vm.heap.slot_type(shape, slot), quench_runtime::typed_ir::Type::ANY);
+    assert_eq!(
+        vm.core.heap.slot_type(shape, slot),
+        quench_runtime::typed_ir::Type::ANY
+    );
 }
 
 #[test]
@@ -47,18 +50,18 @@ fn declared_null_fields_seed_their_slot_type_at_the_first_add() {
     )
     .unwrap();
     let mut vm = Vm::new(TestHost::default());
-    vm.heap.track_slot_representations(&vm.shape_layouts());
+    vm.core.heap.track_slot_representations(&vm.shape_layouts());
     vm.execute(&program).unwrap();
     let global = |vm: &mut Vm, name: &str| {
         let atom = vm.intern_atom(name);
-        vm.own_property(vm.realm.globals, atom).unwrap()
+        vm.own_property(vm.core.realm.globals, atom).unwrap()
     };
     let v = global(&mut vm, "v");
     let next = vm.intern_atom("next");
-    let shape = vm.heap.object(v).unwrap().shape();
+    let shape = vm.core.heap.object(v).unwrap().shape();
     let slot = vm.shape_slot(shape, next).unwrap();
     assert_eq!(
-        vm.heap.slot_type(shape, slot),
+        vm.core.heap.slot_type(shape, slot),
         quench_runtime::typed_ir::Type::language(quench_runtime::ValueType::Null)
     );
 
@@ -71,7 +74,10 @@ fn declared_null_fields_seed_their_slot_type_at_the_first_add() {
     )
     .unwrap();
     assert_eq!(global(&mut vm, "ok"), Value::TRUE);
-    assert_eq!(vm.heap.slot_type(shape, slot), quench_runtime::typed_ir::Type::ANY);
+    assert_eq!(
+        vm.core.heap.slot_type(shape, slot),
+        quench_runtime::typed_ir::Type::ANY
+    );
 }
 
 const DECLARED_LAYOUTS_SOURCE: &str = r#"
@@ -122,18 +128,21 @@ fn declared_class_layouts_allocate_receivers_without_showing_fields_early() {
 
 /// One run of the declared-layout program in `mode`: its output, and the layout each receiver
 /// is allocated with from birth.
-fn assert_declared_layouts_in_mode(program: &quench_runtime::ResidualProgram, mode: quench_runtime::ExecutionMode) {
+fn assert_declared_layouts_in_mode(
+    program: &quench_runtime::ResidualProgram,
+    mode: quench_runtime::ExecutionMode,
+) {
     let mut vm = Vm::new(TestHost::default());
     vm.set_execution_mode(mode);
     vm.execute(program).unwrap();
     let kept = vm.intern_atom("kept");
-    let kept = vm.own_property(vm.realm.globals, kept).unwrap();
+    let kept = vm.own_property(vm.core.realm.globals, kept).unwrap();
     let joined = vm.to_string(program, kept).unwrap();
     assert_eq!(&*joined, "x,y=1,0;x,y=50,49;a|false|true;x,y,z;a,b,c");
     let first = vm.intern_atom("first");
-    let first = vm.own_property(vm.realm.globals, first).unwrap();
+    let first = vm.own_property(vm.core.realm.globals, first).unwrap();
     let second = vm.intern_atom("second");
-    let second = vm.own_property(vm.realm.globals, second).unwrap();
+    let second = vm.own_property(vm.core.realm.globals, second).unwrap();
     let shape = |vm: &Vm, value| vm.object_data(value).map(|object| object.shape());
     assert!(shape(&vm, first).is_some());
     // One layout from birth.
@@ -297,7 +306,10 @@ fn assert_constant_field_values(program: &quench_runtime::ResidualProgram) {
     assert!(
         matches!(s, quench_runtime::bytecode::FieldConstant::String(atom) if &program.atoms[atom as usize] == "s")
     );
-    assert_eq!(values[0], quench_runtime::bytecode::FieldConstant::Number(1.0));
+    assert_eq!(
+        values[0],
+        quench_runtime::bytecode::FieldConstant::Number(1.0)
+    );
     assert_eq!(
         values[2..],
         [
@@ -322,7 +334,7 @@ fn assert_constant_fields_in_mode(
     vm.execute(program).unwrap();
     let global = |vm: &mut Vm, name: &str| {
         let atom = vm.intern_atom(name);
-        vm.own_property(vm.realm.globals, atom).unwrap()
+        vm.own_property(vm.core.realm.globals, atom).unwrap()
     };
     // One layout from birth.
     let first = global(&mut vm, "first");

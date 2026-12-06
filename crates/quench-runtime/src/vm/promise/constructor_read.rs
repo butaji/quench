@@ -15,7 +15,7 @@ impl Vm {
         if self.promise_species_proved(promise) {
             return true;
         }
-        let constructor_atom = self.runtime_atoms.constructor;
+        let constructor_atom = self.atom_state.runtime_atoms.constructor;
         let Some(observed) = self.plain_named_load(promise, constructor_atom) else {
             return false;
         };

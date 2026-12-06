@@ -99,7 +99,11 @@ impl Vm {
     }
 
     fn install_instant_to_string_tag(&mut self, prototype: Value) -> Result<(), JsError> {
-        let Some(symbol) = self.well_known_symbols.get(WellKnownSymbol::ToStringTag) else {
+        let Some(symbol) = self
+            .atom_state
+            .well_known_symbols
+            .get(WellKnownSymbol::ToStringTag)
+        else {
             return Ok(());
         };
         let tag = self.allocate_string("Temporal.Instant".into());

@@ -14,12 +14,12 @@ impl Vm {
         if !seen.insert(key.to_owned()) {
             return Ok(false);
         }
-        let Some(record) = self.realm.promise.modules.get(key) else {
+        let Some(record) = self.core.realm.promise.modules.get(key) else {
             return Ok(false);
         };
         let Some(program) = record
             .program
-            .and_then(|program| self.programs.get(program))
+            .and_then(|program| self.program_state.programs.get(program))
         else {
             return Ok(false);
         };
@@ -268,7 +268,7 @@ impl Vm {
         }
         let root = ModuleSource::text(p.source_name.clone(), "");
         let namespace = self.module_namespace(Vec::new())?;
-        self.realm.promise.modules.insert(
+        self.core.realm.promise.modules.insert(
             module_cache_key(&p.source_name, "javascript"),
             ModuleRecord::evaluating_main(namespace),
         );
@@ -294,7 +294,9 @@ impl Vm {
             &p.module_imports,
             &mut linking,
         )?;
-        self.programs.set_module_imports(ProgramId::MAIN, imports);
+        self.program_state
+            .programs
+            .set_module_imports(ProgramId::MAIN, imports);
         Ok(())
     }
 

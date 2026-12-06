@@ -3,7 +3,9 @@ use super::*;
 use crate::ValueType;
 use crate::bytecode::{Op, Register};
 use crate::staged::tests::ConcreteFrame;
-use crate::staged::{Concrete, Constant, Edge, Frame, GlobalFrame, NoPlans, PropertyFrame, Stage};
+use crate::staged::{
+    Concrete, Constant, Edge, EnvironmentFrame, Frame, GlobalFrame, NoPlans, PropertyFrame, Stage,
+};
 use crate::typed_ir::Type;
 use oxc_ast::ast::BinaryOperator;
 mod nullish_and_equality;
@@ -93,6 +95,8 @@ impl Frame<Concrete> for Probe {
 }
 
 impl GlobalFrame<Concrete> for Probe {}
+
+impl EnvironmentFrame<Concrete> for Probe {}
 
 impl crate::staged::CallFrame<Concrete> for Probe {}
 impl crate::staged::ElementFrame<Concrete> for Probe {}

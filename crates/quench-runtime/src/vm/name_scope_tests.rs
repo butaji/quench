@@ -36,7 +36,7 @@ scope();
 "#);
     let atom = vm.lookup_atom("gx").unwrap();
     assert!(
-        vm.scope_names.declared(atom),
+        vm.lanes.scope_names.declared(atom),
         "the dynamic declaration is recorded"
     );
 }
@@ -53,8 +53,12 @@ function scope() {
 }
 scope();
 "#);
-    assert!(!vm.scope_names.declared(vm.lookup_atom("gy").unwrap()));
-    assert!(vm.scope_names.declared(vm.lookup_atom("other").unwrap()));
+    assert!(!vm.lanes.scope_names.declared(vm.lookup_atom("gy").unwrap()));
+    assert!(
+        vm.lanes
+            .scope_names
+            .declared(vm.lookup_atom("other").unwrap())
+    );
 }
 
 #[test]
@@ -77,7 +81,7 @@ with (o) {
 }
 check(read(), 'G', 'after with');
 "#);
-    assert!(vm.with_scope_entered);
+    assert!(vm.call_stack.with_scope_entered);
 }
 
 #[test]

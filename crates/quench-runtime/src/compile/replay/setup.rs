@@ -136,7 +136,8 @@ pub(super) fn configure_sites<'p>(
         record: None,
     };
     compiler.replays.replay_target = Some((id, &replay.exits));
-    compiler.sites.name_shared_sites = super::super::NameSharedSites::Replay(&replay.name_shared_sites);
+    compiler.sites.name_shared_sites =
+        super::super::NameSharedSites::Replay(&replay.name_shared_sites);
 }
 
 /// The record of the replayed function, lowered and with its captures and rewrites applied.

@@ -15,7 +15,7 @@ fn typed_host_imports_lease_roots_restore_native_guards_and_release_signature_ow
             signature,
         )
         .unwrap();
-    let Some(FunctionRecord { env, .. }) = vm.heap.function(function) else {
+    let Some(FunctionRecord { env, .. }) = vm.core.heap.function(function) else {
         panic!()
     };
     let descriptor = *env;
@@ -26,8 +26,8 @@ fn typed_host_imports_lease_roots_restore_native_guards_and_release_signature_ow
     assert_eq!(vm.wasm_function(&instance, 0).unwrap(), function);
     assert!(vm.release_root(function_root));
     vm.collect_now(module.residual());
-    assert!(vm.heap.is_live(descriptor));
-    let payload = vm.heap.alloc_object(Vm::empty_object(Value::NULL));
+    assert!(vm.core.heap.is_live(descriptor));
+    let payload = vm.core.heap.alloc_object(Vm::empty_object(Value::NULL));
     let payload_root = vm.root(payload);
     let args = echo_args(payload, function);
     assert_every_export_echoes(&mut vm, &instance, &module, &args);
@@ -35,7 +35,7 @@ fn typed_host_imports_lease_roots_restore_native_guards_and_release_signature_ow
     assert!(vm.release_root(instance.environment));
     vm.collect_now(module.residual());
     for value in [payload, function, descriptor] {
-        assert!(!vm.heap.is_live(value));
+        assert!(!vm.core.heap.is_live(value));
     }
 }
 
@@ -131,7 +131,7 @@ fn assert_every_export_echoes(
     module: &quench_runtime::WasmModule,
     args: &[WasmValue; 6],
 ) {
-    let count = vm.heap.root_count_for_test();
+    let count = vm.core.heap.root_count_for_test();
     for function_index in (0..module.signatures.function_count() as u32)
         .filter(|&index| module.signatures.defined_index(index).is_some())
     {
@@ -143,7 +143,7 @@ fn assert_every_export_echoes(
             vm.invoke_wasm_values(instance, function_index, &wrong_family)
                 .is_err()
         );
-        assert_eq!(vm.heap.root_count_for_test(), count);
+        assert_eq!(vm.core.heap.root_count_for_test(), count);
         assert_expired_references_released(vm, count);
         assert_host_replies_rejected(vm, instance, function_index, args, count);
         vm.host_as::<EchoHost>().reply = Reply::Echo;
@@ -185,7 +185,7 @@ fn assert_null_references_rejected(
             vm.invoke_wasm_values(instance, function_index, &invalid)
                 .is_err()
         );
-        assert_eq!(vm.heap.root_count_for_test(), count);
+        assert_eq!(vm.core.heap.root_count_for_test(), count);
     }
 }
 
@@ -197,7 +197,7 @@ fn assert_expired_references_released(vm: &mut Vm, count: usize) {
         vm.root_value(vm.host_ref::<EchoHost>().expired_gc.unwrap())
             .is_none()
     );
-    assert_eq!(vm.heap.root_count_for_test(), count);
+    assert_eq!(vm.core.heap.root_count_for_test(), count);
 }
 
 /// Each reply that makes the host's answer wrong is rejected, and the VM state is restored.
@@ -220,10 +220,10 @@ fn assert_host_replies_rejected(
             vm.invoke_wasm_values(instance, function_index, args)
                 .is_err()
         );
-        assert_eq!(vm.heap.root_count_for_test(), count);
+        assert_eq!(vm.core.heap.root_count_for_test(), count);
         assert!(vm.host_frame_count() == 0);
-        assert!(vm.active_call_roots.is_empty());
-        assert_eq!(vm.active_program, ProgramId::MAIN);
+        assert!(vm.call_stack.active_call_roots.is_empty());
+        assert_eq!(vm.program_state.active_program, ProgramId::MAIN);
     }
 }
 
@@ -337,8 +337,11 @@ fn compiled_js_import_converts_inline_arguments_and_result() {
         Some(WasmValue::I32(71_113))
     );
     assert!(vm.host_frame_count() == 0);
-    assert!(vm.active_call_roots.is_empty());
-    assert_eq!(vm.active_program, quench_runtime::vm::ProgramId::MAIN);
+    assert!(vm.call_stack.active_call_roots.is_empty());
+    assert_eq!(
+        vm.program_state.active_program,
+        quench_runtime::vm::ProgramId::MAIN
+    );
 }
 
 #[test]
@@ -377,8 +380,11 @@ fn compiled_js_import_keeps_opaque_caller_boundary() {
         Some(WasmValue::I32(1))
     );
     assert!(vm.host_frame_count() == 0);
-    assert!(vm.active_call_roots.is_empty());
-    assert_eq!(vm.active_program, quench_runtime::vm::ProgramId::MAIN);
+    assert!(vm.call_stack.active_call_roots.is_empty());
+    assert_eq!(
+        vm.program_state.active_program,
+        quench_runtime::vm::ProgramId::MAIN
+    );
 }
 
 #[test]
@@ -417,8 +423,11 @@ fn compiled_js_import_preserves_strict_undefined_receiver() {
         Some(WasmValue::I32(1))
     );
     assert!(vm.host_frame_count() == 0);
-    assert!(vm.active_call_roots.is_empty());
-    assert_eq!(vm.active_program, quench_runtime::vm::ProgramId::MAIN);
+    assert!(vm.call_stack.active_call_roots.is_empty());
+    assert_eq!(
+        vm.program_state.active_program,
+        quench_runtime::vm::ProgramId::MAIN
+    );
 }
 
 #[test]
@@ -433,7 +442,7 @@ fn compiled_js_import_throw_after_collection_restores_roots_and_vm_state() {
     let owner = Engine::specialize("void 0", "compiled-js-import-throw-owner.js").unwrap();
     vm.execute(&owner).unwrap();
     let gc = vm.native_value(Native::CollectGarbage);
-    vm.set_builtin_value_named(vm.realm.globals, "gc", gc)
+    vm.set_builtin_value_named(vm.core.realm.globals, "gc", gc)
         .unwrap();
     let (target, marker) = throwing_gc_target(&mut vm);
     let imported = vm
@@ -447,19 +456,22 @@ fn compiled_js_import_throw_after_collection_restores_roots_and_vm_state() {
     let instance = vm
         .instantiate_wasm_module_with_imports(&module, &[imported_root])
         .unwrap();
-    let roots_before = vm.heap.root_count_for_test();
-    let realm_before = vm.realm.globals;
+    let roots_before = vm.core.heap.root_count_for_test();
+    let realm_before = vm.core.realm.globals;
 
     let error = vm.invoke_wasm(&instance, 1, &[]).unwrap_err();
 
     assert_eq!(error.thrown_value(), Some(marker));
-    assert_eq!(vm.heap.root_count_for_test(), roots_before);
+    assert_eq!(vm.core.heap.root_count_for_test(), roots_before);
     assert!(vm.host_frame_count() == 0);
-    assert!(vm.active_call_roots.is_empty());
-    assert_eq!(vm.active_program, quench_runtime::vm::ProgramId::MAIN);
-    assert_eq!(vm.realm.globals, realm_before);
-    assert!(vm.heap.is_live(target));
-    assert!(vm.heap.is_live(marker));
+    assert!(vm.call_stack.active_call_roots.is_empty());
+    assert_eq!(
+        vm.program_state.active_program,
+        quench_runtime::vm::ProgramId::MAIN
+    );
+    assert_eq!(vm.core.realm.globals, realm_before);
+    assert!(vm.core.heap.is_live(target));
+    assert!(vm.core.heap.is_live(marker));
 }
 
 /// An imported function that collects garbage and then throws its `marker` object, which it

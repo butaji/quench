@@ -39,7 +39,7 @@ fn construct_admitted(cx: *mut LaneContext, vm: &mut Vm, callee: Value, returns:
         && quench_runtime::staged::call_construct::concrete_admits_construct(
             unsafe { (*cx).script_calls },
             unsafe { (*cx).script_constructs },
-            vm.construct_target.is_some(),
+            vm.lanes.construct_target.is_some(),
         )
         && (!returns || returning_call_admitted(cx))
 }
@@ -60,14 +60,17 @@ fn construct_pushable(cx: *mut LaneContext, vm: &mut Vm, callee: Value) -> bool 
         ) => {
             // SAFETY: the context's program outlives the lane run.
             let code = unsafe { &*(*cx).code };
-            vm.record_realm(record) == vm.realm.globals
+            vm.record_realm(record) == vm.core.realm.globals
                 && if *program == unsafe { (*cx).program } {
                     code.function_get(*id as usize).is_some_and(admits)
                 } else {
-                    vm.programs.residual(*program).is_some_and(|callee_code| {
-                        vm.admits_in_lane(*program, callee_code)
-                            && callee_code.function_get(*id as usize).is_some_and(admits)
-                    })
+                    vm.program_state
+                        .programs
+                        .residual(*program)
+                        .is_some_and(|callee_code| {
+                            vm.admits_in_lane(*program, callee_code)
+                                && callee_code.function_get(*id as usize).is_some_and(admits)
+                        })
                 }
         }
         _ => false,

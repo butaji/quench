@@ -64,7 +64,7 @@ impl<'v> JsonRevivalBuilder<'v> {
     /// Releases the roots a parse that failed made.
     fn release_roots(&mut self) {
         for root in self.roots.drain(..) {
-            self.heap.vm.heap.release_root(root);
+            self.heap.vm.core.heap.release_root(root);
         }
     }
 
@@ -136,8 +136,8 @@ impl JsonBuilder for JsonRevivalBuilder<'_> {
     }
     /// A primitive, with the range of its source. A string's value is rooted for the walk.
     fn primitive(&mut self, value: Value, source: Range<usize>) -> Value {
-        if self.heap.vm.heap.string(value).is_some() {
-            let root = self.heap.vm.heap.root(value);
+        if self.heap.vm.core.heap.string(value).is_some() {
+            let root = self.heap.vm.core.heap.root(value);
             self.roots.push(root);
         }
         self.push_node(JsonNode::Primitive { value, source });

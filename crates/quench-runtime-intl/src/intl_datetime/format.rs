@@ -5,10 +5,11 @@ impl Vm {
     /// The `Intl.DateTimeFormat` constructor of the current realm, after the intrinsics are set up.
     fn date_time_constructor(&mut self, p: &ResidualProgram) -> Result<Value, JsError> {
         self.ensure_intl_intrinsics(p)?;
-        self.realm
+        self.core
+            .realm
             .intrinsics
             .intl_datetime_format_constructors
-            .get(&self.realm.globals)
+            .get(&self.core.realm.globals)
             .copied()
             .ok_or_else(|| JsError("Intl.DateTimeFormat intrinsic is not installed".into()))
     }
@@ -74,7 +75,11 @@ impl Vm {
         let Some(realm) = self.intl_datetime_format_receiver_realm(p, receiver)? else {
             return Err(self.type_error(p, "incompatible DateTimeFormat receiver".into()));
         };
-        let symbol = self.realm.intrinsics.intl_datetime_format_fallback_symbols[&realm];
+        let symbol = self
+            .core
+            .realm
+            .intrinsics
+            .intl_datetime_format_fallback_symbols[&realm];
         let fallback = self.get_index(p, receiver, symbol)?;
         if self.date_time_locale(fallback).is_some() {
             Ok(fallback)
@@ -118,7 +123,7 @@ impl Vm {
         let function = self.native_with_realm(
             Native::IntlDateTimeFormatFormat,
             Value::NULL,
-            self.realm.globals,
+            self.core.realm.globals,
         );
         let bound = self.bind_function(p, function, &[this])?;
         self.override_builtin_function_name(bound, "")?;
@@ -162,7 +167,11 @@ impl Vm {
                 vm.copy_formatter_slots(receiver, formatter)?;
                 formatter
             };
-            let symbol = vm.realm.intrinsics.intl_datetime_format_fallback_symbols[&realm];
+            let symbol = vm
+                .core
+                .realm
+                .intrinsics
+                .intl_datetime_format_fallback_symbols[&realm];
             vm.set_symbol_property(receiver, symbol, fallback)?;
             vm.set_property_attributes(
                 receiver,
@@ -208,7 +217,7 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let mut entries = Vec::with_capacity(parts.len());
         for (kind, value, source) in parts {
-            let entry = self.allocate_object(Self::empty_object(self.object_proto));
+            let entry = self.allocate_object(Self::empty_object(self.prototypes.object_proto));
             let kind = self.allocate_string(kind.into());
             let value = self.allocate_string(value.into());
             self.set_date_time_property(entry, "type", kind)?;
@@ -221,7 +230,7 @@ impl Vm {
         }
         Ok(
             self.allocate_array(quench_runtime::library_surface::ArrayObject::new(
-                Self::empty_object(self.array_proto),
+                Self::empty_object(self.prototypes.array_proto),
                 entries,
             )),
         )

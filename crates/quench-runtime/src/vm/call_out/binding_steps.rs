@@ -50,7 +50,7 @@ impl Vm {
                 .then_some(value)),
             CallOut::CloneEnv { plan } => {
                 let frame = self.owner_frame(owner).expect("a clone names its frame");
-                let body = p.function(self.frames[frame].function as usize);
+                let body = p.function(self.call_stack.frames[frame].function as usize);
                 let clones = &body.environment_clones;
                 let clone = clones
                     .get(plan as usize)
@@ -230,7 +230,7 @@ impl Vm {
         value: Value,
         strict: bool,
     ) -> Result<(), JsError> {
-        let globals = self.realm.globals;
+        let globals = self.core.realm.globals;
         let written = self.set_property_with_receiver(p, globals, atom, value, globals)?;
         if !written && strict {
             return Err(self.type_error(p, "cannot assign to read-only global binding".into()));
@@ -243,7 +243,7 @@ impl Vm {
     /// caller's frame innermost: the activations become frames first, as guest code would make them.
     pub(in crate::vm) fn own_frame(&mut self) -> usize {
         self.materialize_deferred_lane();
-        self.frames.len() - 1
+        self.call_stack.frames.len() - 1
     }
 
     /// `action` with `resume` as the activation's binding-site PC, restored after.

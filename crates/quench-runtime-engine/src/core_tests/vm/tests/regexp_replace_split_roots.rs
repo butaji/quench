@@ -105,20 +105,20 @@ fn split_case_values(
     program: &quench_runtime::ResidualProgram,
 ) -> (Value, Value, Value) {
     let factory = vm.intern_atom("receiver");
-    let factory = vm.own_property(vm.realm.globals, factory).unwrap();
+    let factory = vm.own_property(vm.core.realm.globals, factory).unwrap();
     let receiver = vm
         .call_value(program, factory, Value::UNDEFINED, &[])
         .unwrap();
-    let input = vm.heap.alloc_string("a,b,c".into());
-    let receiver_root = vm.heap.root(receiver);
-    let input_root = vm.heap.root(input);
+    let input = vm.core.heap.alloc_string("a,b,c".into());
+    let receiver_root = vm.core.heap.root(receiver);
+    let input_root = vm.core.heap.root(input);
     let factory = vm.intern_atom("limit");
-    let factory = vm.own_property(vm.realm.globals, factory).unwrap();
+    let factory = vm.own_property(vm.core.realm.globals, factory).unwrap();
     let limit = vm
         .call_value(program, factory, Value::UNDEFINED, &[])
         .unwrap();
-    vm.heap.release_root(receiver_root);
-    vm.heap.release_root(input_root);
+    vm.core.heap.release_root(receiver_root);
+    vm.core.heap.release_root(input_root);
     (receiver, input, limit)
 }
 
@@ -128,15 +128,19 @@ fn check_split_case(compile: CompileFn, phase: &str, abrupt: bool) {
     let program = compile(&source, "regexp-split-roots.js").unwrap();
     vm.execute(&program).unwrap();
     let (receiver, input, limit) = split_case_values(&mut vm, &program);
-    let handles = [receiver, input, limit].map(|v| vm.heap.weak_handle(v).unwrap());
-    let roots = vm.heap.root_count_for_test();
-    let calls = vm.active_call_roots.len();
+    let handles = [receiver, input, limit].map(|v| vm.core.heap.weak_handle(v).unwrap());
+    let roots = vm.core.heap.root_count_for_test();
+    let calls = vm.call_stack.active_call_roots.len();
     let outcome = vm.regexp_symbol_split(&program, receiver, &[input, limit]);
     assert_eq!(outcome.is_ok(), !abrupt, "{phase}/{abrupt}");
-    assert_eq!(vm.heap.root_count_for_test(), roots);
-    assert_eq!(vm.active_call_roots.len(), calls);
+    assert_eq!(vm.core.heap.root_count_for_test(), roots);
+    assert_eq!(vm.call_stack.active_call_roots.len(), calls);
     for (handle, value) in handles.iter().zip([receiver, input, limit]) {
-        assert_eq!(vm.heap.weak_value(*handle), Some(value), "{phase}/{abrupt}");
+        assert_eq!(
+            vm.core.heap.weak_value(*handle),
+            Some(value),
+            "{phase}/{abrupt}"
+        );
     }
     match outcome {
         Ok(array) => assert_split_array(&mut vm, &program, array, phase),
@@ -150,7 +154,10 @@ fn check_split_case(compile: CompileFn, phase: &str, abrupt: bool) {
     }
     vm.collect_now(&program);
     for handle in handles {
-        assert!(vm.heap.weak_value(handle).is_none(), "{phase}/{abrupt}");
+        assert!(
+            vm.core.heap.weak_value(handle).is_none(),
+            "{phase}/{abrupt}"
+        );
     }
 }
 
@@ -161,7 +168,7 @@ fn assert_split_array(
     array: Value,
     phase: &str,
 ) {
-    let array_root = vm.heap.root(array);
+    let array_root = vm.core.heap.root(array);
     vm.collect_now(program);
     for (index, expected) in [(0, "a"), (3, "b"), (6, "c")] {
         let value = vm
@@ -180,7 +187,7 @@ fn assert_split_array(
             "{phase}/{index}"
         );
     }
-    vm.heap.release_root(array_root);
+    vm.core.heap.release_root(array_root);
 }
 
 #[test]
@@ -216,15 +223,15 @@ fn replace_case_values(vm: &mut Vm, program: &quench_runtime::ResidualProgram) -
     let mut owners = Vec::new();
     for name in ["receiver", "input", "replacement"] {
         let atom = vm.intern_atom(name);
-        let factory = vm.own_property(vm.realm.globals, atom).unwrap();
+        let factory = vm.own_property(vm.core.realm.globals, atom).unwrap();
         let value = vm
             .call_value(program, factory, Value::UNDEFINED, &[])
             .unwrap();
         values.push(value);
-        owners.push(vm.heap.root(value));
+        owners.push(vm.core.heap.root(value));
     }
     for owner in owners {
-        vm.heap.release_root(owner);
+        vm.core.heap.release_root(owner);
     }
     values
 }
@@ -237,16 +244,16 @@ fn check_replace_case(compile: CompileFn, callable: bool, phase: &str, abrupt: b
     let values = replace_case_values(&mut vm, &program);
     let handles = values
         .iter()
-        .map(|v| vm.heap.weak_handle(*v).unwrap())
+        .map(|v| vm.core.heap.weak_handle(*v).unwrap())
         .collect::<Vec<_>>();
-    let roots = vm.heap.root_count_for_test();
-    let calls = vm.active_call_roots.len();
+    let roots = vm.core.heap.root_count_for_test();
+    let calls = vm.call_stack.active_call_roots.len();
     let outcome = vm.regexp_symbol_replace(&program, values[0], &values[1..]);
     assert_eq!(outcome.is_ok(), !abrupt, "{callable}/{phase}/{abrupt}");
-    assert_eq!(vm.heap.root_count_for_test(), roots);
-    assert_eq!(vm.active_call_roots.len(), calls);
+    assert_eq!(vm.core.heap.root_count_for_test(), roots);
+    assert_eq!(vm.call_stack.active_call_roots.len(), calls);
     for (handle, value) in handles.iter().zip(&values) {
-        assert_eq!(vm.heap.weak_value(*handle), Some(*value));
+        assert_eq!(vm.core.heap.weak_value(*handle), Some(*value));
     }
     match outcome {
         Ok(value) => assert_eq!(vm.to_string(&program, value).unwrap(), "X-a"),
@@ -260,6 +267,6 @@ fn check_replace_case(compile: CompileFn, callable: bool, phase: &str, abrupt: b
     }
     vm.collect_now(&program);
     for handle in handles {
-        assert!(vm.heap.weak_value(handle).is_none());
+        assert!(vm.core.heap.weak_value(handle).is_none());
     }
 }

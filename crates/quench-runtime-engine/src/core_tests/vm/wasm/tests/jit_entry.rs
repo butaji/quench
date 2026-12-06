@@ -29,18 +29,21 @@ fn javascript_and_wasm_jit_share_one_vm_and_backend() {
 
     let mut vm = Vm::new(quench_runtime::SystemHost);
 
-    vm.programs.compile_wasm_modules_at_first_entry();
+    vm.program_state
+        .programs
+        .compile_wasm_modules_at_first_entry();
     vm.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
     vm.execute(&script).unwrap();
     assert!(matches!(
-        vm.programs
+        vm.program_state
+            .programs
             .js_tier(super::super::super::program_store::ProgramId::MAIN, 1),
         Some(super::super::super::program_store::JsTierState::Compiled(_))
     ));
-    let js_mapped_bytes = vm.programs.jit_mapped_bytes();
+    let js_mapped_bytes = vm.program_state.programs.jit_mapped_bytes();
     assert!(js_mapped_bytes > 0);
     assert_eq!(vm.execute_wasm_i32(&wasm, &[]).unwrap(), Some(42));
-    assert!(vm.programs.jit_mapped_bytes() > js_mapped_bytes);
+    assert!(vm.program_state.programs.jit_mapped_bytes() > js_mapped_bytes);
 }
 
 #[test]
@@ -61,7 +64,9 @@ fn compiled_wasm_first_call_compiles_and_enters_its_root() {
     )
     .unwrap();
     let mut vm = Vm::new(quench_runtime::SystemHost);
-    vm.programs.compile_wasm_modules_at_first_entry();
+    vm.program_state
+        .programs
+        .compile_wasm_modules_at_first_entry();
     vm.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
 
     assert_eq!(vm.execute_wasm_i32(&function, &[]).unwrap(), Some(42));
@@ -257,14 +262,16 @@ fn memory_first_compile_bounds_instructions_in_flight_and_compiles_every_functio
     .unwrap();
     let mut vm = Vm::new(quench_runtime::SystemHost);
     vm.set_memory_policy(quench_runtime::MemoryPolicy::MemoryFirst);
-    vm.programs.compile_wasm_modules_at_first_entry();
+    vm.program_state
+        .programs
+        .compile_wasm_modules_at_first_entry();
     vm.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
     let instance = vm.instantiate_wasm_module(&module).unwrap();
     assert_mixed_results(&mut vm, &instance, FUNCTIONS, STEPS);
     let compiled = vm
         .programs
         .find_shared(&module.program)
-        .and_then(|program| vm.programs.compiled(program).flatten())
+        .and_then(|program| vm.program_state.programs.compiled(program).flatten())
         .expect("compiled program");
     assert!((0..FUNCTIONS).all(|function| compiled.native_entries(function) == Some(1)));
 }

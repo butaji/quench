@@ -12,12 +12,12 @@ impl Vm {
         brand: Brand,
         subject: &str,
     ) -> Result<(), JsError> {
-        let held = match self.heap.get(receiver) {
+        let held = match self.core.heap.get(receiver) {
             Some(Cell::WeakMap { .. }) => Brand::WeakMap,
             Some(Cell::WeakSet { .. }) => Brand::WeakSet,
             Some(Cell::Date { .. }) => Brand::Date,
-            _ if self.heap.is_map(receiver) => Brand::Map,
-            _ if self.heap.is_set(receiver) => Brand::Set,
+            _ if self.core.heap.is_map(receiver) => Brand::Map,
+            _ if self.core.heap.is_set(receiver) => Brand::Set,
             _ => return Err(self.incompatible_receiver(p, subject)),
         };
         if held == brand {

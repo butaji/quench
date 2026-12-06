@@ -35,16 +35,19 @@ impl Vm {
         if !Dev::ByteCensus.on() {
             return;
         }
-        let composition = self.heap.memory_composition();
+        let composition = self.core.heap.memory_composition();
         let bytes = [
             Some(self.bytecode_bytes()),
-            Some(self.heap.dependency_bytes() + self.method_cache_atoms.reader_bytes()),
-            Some(composition.used_bytes()),
-            Some(self.programs.jit_mapped_bytes()),
             Some(
-                self.shapes.capacity() * size_of::<super::Shape>()
-                    + self.field_caches.capacity_bytes()
-                    + self.method_caches.capacity_bytes(),
+                self.core.heap.dependency_bytes()
+                    + self.field_state.method_cache_atoms.reader_bytes(),
+            ),
+            Some(composition.used_bytes()),
+            Some(self.program_state.programs.jit_mapped_bytes()),
+            Some(
+                self.shape_state.shapes.capacity() * size_of::<super::Shape>()
+                    + self.field_state.field_caches.capacity_bytes()
+                    + self.field_state.method_caches.capacity_bytes(),
             ),
             cfg!(feature = "profile-memory").then_some(composition.profile_instrumentation_bytes),
         ];
@@ -61,7 +64,8 @@ impl Vm {
 
     /// The records and code of every function of every loaded program.
     fn bytecode_bytes(&self) -> usize {
-        self.programs
+        self.program_state
+            .programs
             .residuals()
             .flat_map(|program| program.functions.iter().filter_map(FunctionSlot::record))
             .map(|function| {

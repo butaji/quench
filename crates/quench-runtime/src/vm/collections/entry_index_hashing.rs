@@ -14,18 +14,22 @@ impl Vm {
     ) -> Option<Value> {
         match native {
             Native::MapGet => {
-                let entries = self.heap.map_entries(receiver)?;
+                let entries = self.core.heap.map_entries(receiver)?;
                 return Some(
                     self.collection_entry_index(entries, key, self.same_value_zero_hash(key))
                         .map_or(Value::UNDEFINED, |index| entries.value_at(index)),
                 );
             }
-            Native::MapHas => return Some(self.has_key(self.heap.map_entries(receiver)?, key)),
-            Native::SetHas => return Some(self.has_key(self.heap.set_entries(receiver)?, key)),
+            Native::MapHas => {
+                return Some(self.has_key(self.core.heap.map_entries(receiver)?, key));
+            }
+            Native::SetHas => {
+                return Some(self.has_key(self.core.heap.set_entries(receiver)?, key));
+            }
             _ => {}
         }
         // A value that cannot be held weakly was never added: identity alone decides.
-        match (native, self.heap.get(receiver)?) {
+        match (native, self.core.heap.get(receiver)?) {
             (Native::WeakMapGet, Cell::WeakMap { entries, .. }) => {
                 Some(entries.get(key).unwrap_or(Value::UNDEFINED))
             }
@@ -57,7 +61,7 @@ impl Vm {
     /// canonicalized, then hashed once; a probe that finds it adds nothing, and a miss
     /// appends the entry.
     pub(in crate::vm) fn set_add(&mut self, set: Value, value: Value) -> bool {
-        if !self.heap.is_set(set) {
+        if !self.core.heap.is_set(set) {
             return false;
         }
         let value = canonical_collection_key(value);
@@ -66,7 +70,7 @@ impl Vm {
             .set_entry_index_hashed(set, value, value_hash)
             .is_none()
         {
-            self.heap.grow_collection_payload(set, |storage| {
+            self.core.heap.grow_collection_payload(set, |storage| {
                 if let CollectionStorage::Set(entries) = storage {
                     entries.push(value, value_hash);
                 }
@@ -79,7 +83,7 @@ impl Vm {
     /// entry takes the value, or a new entry is appended. `false`, with nothing written,
     /// when `map` is no Map.
     pub fn map_set(&mut self, map: Value, args: &[Value]) -> bool {
-        let Some(entries) = self.heap.map_entries(map) else {
+        let Some(entries) = self.core.heap.map_entries(map) else {
             return false;
         };
         // Map.prototype.set stores -0 as +0 (`canonical_collection_key`).
@@ -88,12 +92,12 @@ impl Vm {
         let key_hash = self.same_value_zero_hash(key);
         if let Some(index) = self.collection_entry_index(entries, key, key_hash) {
             // An existing entry takes the value: the payload does not grow.
-            if let Some(entries) = self.heap.map_entries_mut(map) {
+            if let Some(entries) = self.core.heap.map_entries_mut(map) {
                 entries.set_value(index, value);
             }
             return true;
         }
-        self.heap.grow_collection_payload(map, |storage| {
+        self.core.heap.grow_collection_payload(map, |storage| {
             if let CollectionStorage::Map(entries) = storage {
                 entries.push((key, value), key_hash);
             }
@@ -115,7 +119,7 @@ impl Vm {
         key: Value,
         key_hash: u64,
     ) -> Option<usize> {
-        let Some(entries) = self.heap.map_entries(map) else {
+        let Some(entries) = self.core.heap.map_entries(map) else {
             return None;
         };
         self.collection_entry_index(entries, key, key_hash)
@@ -127,7 +131,7 @@ impl Vm {
         value: Value,
         key_hash: u64,
     ) -> Option<usize> {
-        let Some(entries) = self.heap.set_entries(set) else {
+        let Some(entries) = self.core.heap.set_entries(set) else {
             return None;
         };
         self.collection_entry_index(entries, value, key_hash)
@@ -156,6 +160,6 @@ impl Vm {
     /// The hash of `key` under which SameValueZero-equal keys agree (`staged::collections::key_hash`).
     #[inline(always)]
     pub(in crate::vm) fn same_value_zero_hash(&self, key: Value) -> u64 {
-        crate::staged::collections::key_hash(&self.heap, key)
+        crate::staged::collections::key_hash(&self.core.heap, key)
     }
 }

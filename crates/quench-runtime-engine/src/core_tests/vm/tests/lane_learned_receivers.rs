@@ -190,7 +190,7 @@ const LEARNED_RECEIVERS_EXPECTED: &str = concat!(
 fn assert_plain_learned_slots(vm: &mut Vm) {
     // The previous receiver, complete, is what the next one learns from.
     let plain = vm.intern_atom("Plain");
-    let plain = vm.own_property(vm.realm.globals, plain).unwrap();
+    let plain = vm.own_property(vm.core.realm.globals, plain).unwrap();
     assert_eq!(vm.learned_receiver_slots(plain), Some(6));
 }
 

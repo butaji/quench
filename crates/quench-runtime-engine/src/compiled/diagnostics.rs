@@ -129,7 +129,7 @@ pub(super) fn native_operation_fallback_kind(
     if !meaning_compiled::is_get_field(instruction) {
         return "other";
     }
-    if vm.frames[frame].function == 0 {
+    if vm.call_stack.frames[frame].function == 0 {
         return "root";
     }
     if field_result_unsupported(instruction) {
@@ -159,8 +159,11 @@ pub(super) fn branch_fallback_kind(
     else {
         return "branch-relation";
     };
-    let registers = &vm.frames[frame].registers;
-    let constants = vm.programs.constants(vm.frames[frame].program);
+    let registers = &vm.call_stack.frames[frame].registers;
+    let constants = vm
+        .program_state
+        .programs
+        .constants(vm.call_stack.frames[frame].program);
     let (Some(left), Some(right)) = (
         branch_operand(registers, constants, instruction.operand_b()),
         branch_operand(registers, constants, instruction.operand_c()),
@@ -258,15 +261,18 @@ pub(super) fn field_receiver(
     base: FieldBase,
 ) -> Result<Value, &'static str> {
     if base == FieldBase::THIS {
-        if !vm.frames[frame].fixed_this {
+        if !vm.call_stack.frames[frame].fixed_this {
             return Err("uninitialized-this");
         }
-        return Ok(vm.frames[frame].this);
+        return Ok(vm.call_stack.frames[frame].this);
     }
     let Some(register) = base.register_index() else {
         return Err("unsupported-base");
     };
-    let Some(value) = vm.frames[frame].registers.get(usize::from(register)) else {
+    let Some(value) = vm.call_stack.frames[frame]
+        .registers
+        .get(usize::from(register))
+    else {
         return Err("invalid-register");
     };
     Ok(*value)
@@ -289,7 +295,7 @@ pub(super) fn field_storage_fallback_kind(
         "inline-storage"
     } else if object.plain_storage_start().is_none() {
         "extras-storage"
-    } else if vm.active_program != vm.frames[frame].program {
+    } else if vm.program_state.active_program != vm.call_stack.frames[frame].program {
         "inactive-program"
     } else {
         cached_field_fallback_kind(vm, object, vm.field_cache_entry(cache_site))

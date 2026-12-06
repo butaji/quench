@@ -19,17 +19,17 @@ impl Vm {
         } else {
             self.array_create(p, args.len())?
         };
-        let root = self.heap.root(target);
+        let root = self.core.heap.root(target);
         let outcome = (|| {
             for (index, value) in args.iter().copied().enumerate() {
-                let target = self.heap.root_value(root).unwrap();
+                let target = self.core.heap.root_value(root).unwrap();
                 self.create_data_property_or_throw(p, target, index, value)?;
             }
-            let target = self.heap.root_value(root).unwrap();
+            let target = self.core.heap.root_value(root).unwrap();
             self.set_array_like_length(p, target, args.len())?;
             Ok(target)
         })();
-        self.heap.release_root(root);
+        self.core.heap.release_root(root);
         outcome
     }
 
@@ -48,14 +48,14 @@ impl Vm {
             Some(args.len()),
             ArrayFromTarget::TypedArray,
         )?;
-        let target_root = self.heap.root(target);
+        let target_root = self.core.heap.root(target);
         let outcome = (|| {
             for (index, value) in args.iter().copied().enumerate() {
                 self.typed_array_set(p, target, index, value)?;
             }
-            Ok(self.heap.root_value(target_root).unwrap())
+            Ok(self.core.heap.root_value(target_root).unwrap())
         })();
-        self.heap.release_root(target_root);
+        self.core.heap.release_root(target_root);
         outcome
     }
 
@@ -109,7 +109,10 @@ impl Vm {
         if let Some(array) = self.intact_array_from(constructor, source, mapfn, target_kind) {
             return Ok(array);
         }
-        let iterator_symbol = self.well_known_symbols.get(WellKnownSymbol::Iterator);
+        let iterator_symbol = self
+            .atom_state
+            .well_known_symbols
+            .get(WellKnownSymbol::Iterator);
         let iterator_method = iterator_symbol
             .map(|symbol| self.get_index(p, source, symbol))
             .transpose()?
@@ -182,10 +185,10 @@ impl Vm {
         if self.fill_intact_iterable(target, source, mapfn, intrinsic_target) {
             return Ok(target);
         }
-        let root = self.heap.root(target);
+        let root = self.core.heap.root(target);
         let outcome =
             self.array_from_iterator_fill(p, root, source, iterator_method, mapfn, map_this);
-        self.heap.release_root(root);
+        self.core.heap.release_root(root);
         outcome
     }
 
@@ -223,7 +226,7 @@ impl Vm {
         if !self.is_object_like(iterator) {
             return Err(self.type_error(p, "iterator method did not return an object".into()));
         }
-        let iterator_root = self.heap.root(iterator);
+        let iterator_root = self.core.heap.root(iterator);
         let mut next_root = None;
         let outcome = self.array_from_iterator_steps(
             p,
@@ -235,7 +238,7 @@ impl Vm {
             map_this,
         );
         for root in [Some(iterator_root), next_root].into_iter().flatten() {
-            self.heap.release_root(root);
+            self.core.heap.release_root(root);
         }
         outcome
     }
@@ -254,11 +257,11 @@ impl Vm {
         map_this: Value,
     ) -> Result<Value, JsError> {
         // GetIteratorFromMethod reads `next` once; every step calls that method.
-        let next = self.get_property(p, iterator, self.runtime_atoms.next)?;
-        let next = *next_root.insert(self.heap.root(next));
+        let next = self.get_property(p, iterator, self.atom_state.runtime_atoms.next)?;
+        let next = *next_root.insert(self.core.heap.root(next));
         let mut index = 0;
         loop {
-            let iterator = self.heap.root_value(iterator_root).unwrap_or(iterator);
+            let iterator = self.core.heap.root_value(iterator_root).unwrap_or(iterator);
             let Some(mut value) = self.rooted_iterator_step_value(p, iterator_root, next)? else {
                 break;
             };
@@ -267,13 +270,13 @@ impl Vm {
                     .call_value(p, mapfn, map_this, &[value, Value::number(index as f64)])
                     .map_err(|error| self.iterator_abrupt(p, iterator, error))?;
             }
-            let target = self.heap.root_value(root).unwrap();
+            let target = self.core.heap.root_value(root).unwrap();
             if let Err(error) = self.create_data_property_or_throw(p, target, index, value) {
                 return Err(self.iterator_abrupt(p, iterator, error));
             }
             index += 1;
         }
-        let target = self.heap.root_value(root).unwrap();
+        let target = self.core.heap.root_value(root).unwrap();
         self.set_array_like_length(p, target, index)
             .map(|()| target)
     }
@@ -291,10 +294,10 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let length = self.array_like_length(p, source)?;
         let target = self.array_from_target(p, constructor, Some(length), target_kind)?;
-        let root = self.heap.root(target);
+        let root = self.core.heap.root(target);
         let outcome =
             self.array_from_array_like_fill(p, root, source, length, mapfn, map_this, target_kind);
-        self.heap.release_root(root);
+        self.core.heap.release_root(root);
         outcome
     }
 
@@ -316,10 +319,10 @@ impl Vm {
                 let key = Value::number(index as f64);
                 value = self.call_value(p, mapfn, map_this, &[value, key])?;
             }
-            let target = self.heap.root_value(root).unwrap();
+            let target = self.core.heap.root_value(root).unwrap();
             self.array_from_store(p, target, index, value, target_kind)?;
         }
-        let target = self.heap.root_value(root).unwrap();
+        let target = self.core.heap.root_value(root).unwrap();
         if target_kind == ArrayFromTarget::Array {
             self.set_array_like_length(p, target, length)?;
         }
@@ -352,33 +355,33 @@ impl Vm {
         mapfn: Option<Value>,
         map_this: Value,
     ) -> Result<Value, JsError> {
-        let constructor = self.heap.root(constructor);
-        let mapfn = mapfn.map(|value| self.heap.root(value));
-        let map_this = mapfn.map(|_| self.heap.root(map_this));
+        let constructor = self.core.heap.root(constructor);
+        let mapfn = mapfn.map(|value| self.core.heap.root(value));
+        let map_this = mapfn.map(|_| self.core.heap.root(map_this));
         let mut values = Vec::new();
         let mut target = None;
         let outcome = (|| {
             values = self.rooted_iterator_list(p, source, iterator_method)?;
-            let constructor = self.heap.root_value(constructor).unwrap();
+            let constructor = self.core.heap.root_value(constructor).unwrap();
             let result = self.array_from_target(
                 p,
                 constructor,
                 Some(values.len()),
                 ArrayFromTarget::TypedArray,
             )?;
-            let target_root = self.heap.root(result);
+            let target_root = self.core.heap.root(result);
             target = Some(target_root);
             self.typed_array_store_mapped(p, target_root, &values, mapfn, map_this)?;
-            Ok(self.heap.root_value(target_root).unwrap())
+            Ok(self.core.heap.root_value(target_root).unwrap())
         })();
         for root in [Some(constructor), mapfn, map_this, target]
             .into_iter()
             .flatten()
         {
-            self.heap.release_root(root);
+            self.core.heap.release_root(root);
         }
         for value in values {
-            self.heap.release_root(value);
+            self.core.heap.release_root(value);
         }
         outcome
     }
@@ -394,15 +397,15 @@ impl Vm {
         map_this: Option<crate::heap::RootId>,
     ) -> Result<(), JsError> {
         for (index, value) in values.iter().enumerate() {
-            let value = self.heap.root_value(*value).unwrap();
+            let value = self.core.heap.root_value(*value).unwrap();
             let value = if let Some(mapfn) = mapfn {
-                let mapfn = self.heap.root_value(mapfn).unwrap();
-                let map_this = self.heap.root_value(map_this.unwrap()).unwrap();
+                let mapfn = self.core.heap.root_value(mapfn).unwrap();
+                let map_this = self.core.heap.root_value(map_this.unwrap()).unwrap();
                 self.call_value(p, mapfn, map_this, &[value, Value::number(index as f64)])?
             } else {
                 value
             };
-            let target = self.heap.root_value(target_root).unwrap();
+            let target = self.core.heap.root_value(target_root).unwrap();
             self.typed_array_set(p, target, index, value)?;
         }
         Ok(())

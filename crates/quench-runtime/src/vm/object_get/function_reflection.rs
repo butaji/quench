@@ -14,7 +14,7 @@ impl Vm {
         if !self
             .atom_class(atom)
             .contains(AtomClass::RESTRICTED_FUNCTION_PROPERTY)
-            || !self.heap.is_function_value(object)
+            || !self.core.heap.is_function_value(object)
             || self.own_property(object, atom).is_some()
             || self.function_caller_is_restricted(object)
         {

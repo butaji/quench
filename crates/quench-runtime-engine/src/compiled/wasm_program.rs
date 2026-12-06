@@ -54,7 +54,7 @@ impl Vm {
         unit: admission::CompiledUnit,
     ) -> Option<CompiledProgram> {
         let _ = unit;
-        let code = self.programs.get(program)?;
+        let code = self.program_state.programs.get(program)?;
         let compile_started = diagnostics_enabled.then(std::time::Instant::now);
         let compile_rejections =
             diagnostics_enabled.then(|| std::cell::RefCell::new(vec![None; code.functions.len()]));
@@ -229,7 +229,7 @@ impl Vm {
         pending: &mut Vec<usize>,
         diagnostics_enabled: bool,
     ) -> Option<()> {
-        let Some(baseline) = self.programs.compiled(program).flatten() else {
+        let Some(baseline) = self.program_state.programs.compiled(program).flatten() else {
             return Some(());
         };
         let count = code.functions.len();

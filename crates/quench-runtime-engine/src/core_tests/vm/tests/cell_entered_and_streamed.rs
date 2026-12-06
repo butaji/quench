@@ -2,7 +2,6 @@
 
 use super::*;
 
-
 const PREPARED_NATIVE_CALLBACKS_SOURCE: &str = r#"// A native's loop of callback calls (array iteration, sort comparators, collection forEach)
 // runs its callee as Node does: receivers, arguments, legacy reflection, re-entrancy, throws,
 // collections, mutation of the array and of the callee's binding, non-lane callees.
@@ -108,7 +107,7 @@ fn check_prepared_native_callbacks(source: &str) {
         .unwrap();
         vm.execute(&program).unwrap();
         let name = vm.intern_atom("result");
-        let value = vm.own_property(vm.realm.globals, name).unwrap();
+        let value = vm.own_property(vm.core.realm.globals, name).unwrap();
         assert_eq!(
             vm.to_string(&program, value).unwrap(),
             "object,true,3,true,object,true,3,true,object,true,3,true,true,3,true,3,true,3,10,11,12,number,number,number,object,object,object,10,true,21,true,32,true,n21,n22,n11,n22,n23,n12,n01,n22,n23,n12,n23,n24,n13,n02,t1,t2,stop2,m1,m2,m3,h0,h1,h2,g1,g2,g3,0.5.10.15.20.25.30.35.40.45,5.6.7,true,false,2,-1,2,1,12345,cmp,54321,12345,TypeError,2,4,6,p1,p2,p3,a1,a2,a3,RangeError,o1,o2,replaced,52,r321,1atruetrue,3ctruetrue,true,object,true,object,true,object,4498500,object,true,3,true,object,true,3,true,object,true,3,true,true,3,true,3,true,3,10,11,12,number,number,number,object,object,object,10,true,21,true,32,true,n21,n22,n11,n22,n23,n12,n01,n22,n23,n12,n23,n24,n13,n02,t1,t2,stop2,m1,m2,m3,h0,h1,h2,g1,g2,g3,0.5.10.15.20.25.30.35.40.45,5.6.7,true,false,2,-1,2,1,12345,cmp,54321,12345,TypeError,2,4,6,p1,p2,p3,a1,a2,a3,RangeError,o1,o2,replaced,52,r321,1atruetrue,3ctruetrue,true,object,true,object,true,object,4498500"

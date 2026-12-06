@@ -45,7 +45,9 @@ fn compiled_wasm_unrolled_loop_runs_every_trip_count() {
     // a multiple of the copies or not, takes the same values as the loop once.
     let module = unrolled_loop_module();
     let mut vm = Vm::new(quench_runtime::SystemHost);
-    vm.programs.compile_wasm_modules_at_first_entry();
+    vm.program_state
+        .programs
+        .compile_wasm_modules_at_first_entry();
     vm.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
     let instance = vm.instantiate_wasm_module(&module).unwrap();
     for trips in 0..13 {
@@ -189,7 +191,9 @@ fn fallback_caller_bodies() -> [quench_runtime::WasmFunctionBody<OperatorStream>
 
 fn assert_fallback_caller_entries_without_root(module: &quench_runtime::WasmModule) {
     let mut vm = Vm::new(quench_runtime::SystemHost);
-    vm.programs.compile_wasm_modules_at_first_entry();
+    vm.program_state
+        .programs
+        .compile_wasm_modules_at_first_entry();
     vm.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
     let instance = vm.instantiate_wasm_module(module).unwrap();
 
@@ -217,7 +221,10 @@ fn assert_fallback_caller_entries_without_root(module: &quench_runtime::WasmModu
 /// dispatcher.
 fn assert_fallback_caller_entries_under_root(module: &quench_runtime::WasmModule) {
     let mut root_vm = Vm::new(quench_runtime::SystemHost);
-    root_vm.programs.compile_wasm_modules_at_first_entry();
+    root_vm
+        .program_state
+        .programs
+        .compile_wasm_modules_at_first_entry();
     root_vm.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
     let root_instance = root_vm.instantiate_wasm_module(module).unwrap();
     let root_environment = root_vm.root_value(root_instance.environment).unwrap();

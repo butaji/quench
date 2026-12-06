@@ -13,9 +13,10 @@ impl Vm {
         target: Value,
         key: Value,
     ) -> Result<Option<(Value, PropertyAttributes)>, JsError> {
-        if let (Some(atom), Some(name)) =
-            (self.string_key_atom(key), self.heap.string(key).cloned())
-        {
+        if let (Some(atom), Some(name)) = (
+            self.string_key_atom(key),
+            self.core.heap.string(key).cloned(),
+        ) {
             // A lazy data property is an accessor whose getter is its member: only a property
             // found as one needs its group materialized and the lookup made again.
             let found = self.ordinary_own_string_property(p, target, &name, atom)?;
@@ -31,7 +32,7 @@ impl Vm {
             self.materialize_lazy_data_property(p, target, PropertyKey::string(atom))?;
             return self.ordinary_own_string_property(p, target, &name, atom);
         }
-        if self.heap.is_symbol(key) {
+        if self.core.heap.is_symbol(key) {
             self.materialize_lazy_data_property(p, target, PropertyKey::symbol(key))?;
         }
         self.ordinary_own_property(p, target, key)
@@ -45,7 +46,7 @@ impl Vm {
         target: Value,
         key: Value,
     ) -> Result<Option<(Value, PropertyAttributes)>, JsError> {
-        if self.heap.is_symbol(key) {
+        if self.core.heap.is_symbol(key) {
             let Some(value) = self.symbol_property(target, key) else {
                 return Ok(None);
             };
@@ -54,8 +55,10 @@ impl Vm {
                 .unwrap_or(DEFAULT_PROPERTY_ATTRIBUTES);
             return Ok(Some((value, attributes)));
         }
-        let (Some(atom), Some(key)) = (self.string_key_atom(key), self.heap.string(key).cloned())
-        else {
+        let (Some(atom), Some(key)) = (
+            self.string_key_atom(key),
+            self.core.heap.string(key).cloned(),
+        ) else {
             unreachable!("ToPropertyKey returns a string or symbol")
         };
         self.ordinary_own_string_property(p, target, &key, atom)
@@ -84,12 +87,12 @@ impl Vm {
 
     /// The own `length` of the array `target` for `atom`, with its attributes but no enumerability.
     fn array_length_own(&self, target: Value, atom: Atom) -> Option<(Value, PropertyAttributes)> {
-        if atom != self.length_atom {
+        if atom != self.atom_state.length_atom {
             return None;
         }
         let length = self.own_array_length(target)?;
         let length_attributes = self
-            .property_attributes(target, PropertyKey::string(self.length_atom))
+            .property_attributes(target, PropertyKey::string(self.atom_state.length_atom))
             .expect("array length has attributes");
         Some((
             Value::number(length as f64),
@@ -108,7 +111,7 @@ impl Vm {
         target: Value,
         key: &crate::vm::wtf16::JsString,
     ) -> Option<Option<(Value, PropertyAttributes)>> {
-        if !matches!(self.heap.get(target), Some(Cell::TypedArray { .. })) {
+        if !matches!(self.core.heap.get(target), Some(Cell::TypedArray { .. })) {
             return None;
         }
         match Self::typed_array_index_key(key.host_string()) {
@@ -148,7 +151,8 @@ impl Vm {
             .array_elements(target)
             .and_then(|elements| elements.get(index).filter(|value| !value.is_deleted()))
             .or_else(|| {
-                self.heap
+                self.core
+                    .heap
                     .sparse_get(target, index)
                     .filter(|value| !value.is_deleted())
             })
@@ -223,7 +227,7 @@ impl Vm {
         object: Value,
         key: Value,
     ) -> Option<Option<bool>> {
-        match self.heap.ordinary_object(object) {
+        match self.core.heap.ordinary_object(object) {
             Some(data) => {
                 if data.is_module_namespace() || data.deferred_module().is_some() {
                     return None;
@@ -234,7 +238,7 @@ impl Vm {
                 }
             }
             None => {
-                if matches!(self.heap.get(object), Some(Cell::Proxy { .. }))
+                if matches!(self.core.heap.get(object), Some(Cell::Proxy { .. }))
                     || !self.object_data(object).is_some_and(|data| {
                         !data.is_module_namespace() && data.deferred_module().is_none()
                     })
@@ -243,7 +247,7 @@ impl Vm {
                 }
             }
         }
-        let text = self.heap.string(key)?.clone();
+        let text = self.core.heap.string(key)?.clone();
         let atom = self.string_key_atom(key)?;
         let found = self
             .ordinary_own_string_property(p, object, &text, atom)
@@ -280,16 +284,17 @@ impl Vm {
         // A primitive's own properties are its wrapper's, as GetOwnProperty of ToObject sees
         // them: a string's indices and `length`.
         let target = self.box_object(target)?;
-        if matches!(self.heap.get(target), Some(Cell::Proxy { .. })) {
+        if matches!(self.core.heap.get(target), Some(Cell::Proxy { .. })) {
             let descriptor = self.object_get_own_property_descriptor(p, &[target, key])?;
-            return Ok((!descriptor.is_undefined())
-                .then(|| self.descriptor_flag(descriptor, self.runtime_atoms.enumerable)));
+            return Ok((!descriptor.is_undefined()).then(|| {
+                self.descriptor_flag(descriptor, self.atom_state.runtime_atoms.enumerable)
+            }));
         }
         // A deferred module namespace evaluates its module on first access.
-        let roots = [self.heap.root(target), self.heap.root(key)];
+        let roots = [self.core.heap.root(target), self.core.heap.root(key)];
         let found = self.ordinary_own_property(p, target, key);
         roots.into_iter().for_each(|root| {
-            self.heap.release_root(root);
+            self.core.heap.release_root(root);
         });
         Ok(found?.map(|(_, attributes)| attributes.enumerable))
     }

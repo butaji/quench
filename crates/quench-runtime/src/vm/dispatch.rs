@@ -148,9 +148,12 @@ impl Vm {
         start: usize,
         count: usize,
     ) -> Option<Value> {
-        let elements = self.programs.const_array(program, start, count)?;
-        let prototype = self.array_prototype_for_realm(self.realm.globals);
-        Some(self.heap.alloc_fresh_array(prototype, elements))
+        let elements = self
+            .program_state
+            .programs
+            .const_array(program, start, count)?;
+        let prototype = self.array_prototype_for_realm(self.core.realm.globals);
+        Some(self.core.heap.alloc_fresh_array(prototype, elements))
     }
 }
 

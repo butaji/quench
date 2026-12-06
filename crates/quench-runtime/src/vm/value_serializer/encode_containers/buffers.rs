@@ -75,7 +75,7 @@ impl Vm {
             return Err(self.uncloneable_with(program, hooks, buffer));
         }
         put_array_buffer_header(&output, resizable, immutable, length, max_byte_length);
-        if let Some(Cell::ArrayBuffer { bytes, .. }) = self.heap.get(buffer) {
+        if let Some(Cell::ArrayBuffer { bytes, .. }) = self.core.heap.get(buffer) {
             output.borrow_mut().extend_from_slice(&bytes.read());
         }
         Ok(())
@@ -90,7 +90,7 @@ impl Vm {
             resizable,
             immutable,
             ..
-        }) = self.heap.get(buffer)
+        }) = self.core.heap.get(buffer)
         else {
             unreachable!("dispatched as an ArrayBuffer");
         };
@@ -141,7 +141,7 @@ impl Vm {
         hooks: &mut D,
         view: Value,
     ) -> Result<(), JsError> {
-        let shape = match self.heap.get(view) {
+        let shape = match self.core.heap.get(view) {
             Some(Cell::TypedArray { .. }) => self.typed_array_shape(program, hooks, view)?,
             Some(Cell::DataView { .. }) => self.data_view_shape(program, hooks, view)?,
             _ => unreachable!("dispatched as a view"),
@@ -167,7 +167,7 @@ impl Vm {
     fn view_buffer_resizable(&self, buffer: Value) -> bool {
         self.array_buffer_resizable(buffer)
             && !matches!(
-                self.heap.get(buffer),
+                self.core.heap.get(buffer),
                 Some(Cell::ArrayBuffer { shared: true, .. })
             )
     }
@@ -184,7 +184,7 @@ impl Vm {
             object,
             buffer,
             length,
-        }) = self.heap.get(view)
+        }) = self.core.heap.get(view)
         else {
             unreachable!("dispatched as a view");
         };
@@ -220,7 +220,7 @@ impl Vm {
             object,
             buffer,
             length,
-        }) = self.heap.get(view)
+        }) = self.core.heap.get(view)
         else {
             unreachable!("dispatched as a view");
         };

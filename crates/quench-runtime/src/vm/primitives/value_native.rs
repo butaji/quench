@@ -20,11 +20,11 @@ impl Vm {
     }
 
     fn string_wrapper_value(&mut self, p: &ResidualProgram, this: Value) -> Result<Value, JsError> {
-        if self.heap.is_string(this) {
+        if self.core.heap.is_string(this) {
             Ok(this)
         } else {
             self.boxed_primitive_value(this)
-                .filter(|value| self.heap.is_string(*value))
+                .filter(|value| self.core.heap.is_string(*value))
                 .ok_or_else(|| {
                     self.type_error(p, "String method called on incompatible receiver".into())
                 })
@@ -67,6 +67,6 @@ impl Vm {
         } else {
             "false"
         };
-        Ok(self.heap.alloc_string(text.into()))
+        Ok(self.core.heap.alloc_string(text.into()))
     }
 }

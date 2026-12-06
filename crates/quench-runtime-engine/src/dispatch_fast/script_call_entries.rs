@@ -6,7 +6,7 @@ use super::*;
 impl Vm {
     /// The lane's `this` for frame `frame` (`LaneContext::this`).
     pub(crate) fn frame_lane_this(&self, frame: usize) -> Value {
-        let frame = &self.frames[frame];
+        let frame = &self.call_stack.frames[frame];
         if frame.fixed_this {
             frame.this
         } else {
@@ -21,14 +21,15 @@ impl Vm {
     /// replaces it, which no activation makes.
     #[inline(always)] // AUDIT(TOD-2539 #66) open work order (do it, then delete this comment; never delete it unfixed): Express the script_call_* misses as staged miss plans generated with generated_row!; this lookup should feed those plans.
     fn script_call_entry(&self, callee: Value) -> Option<*const ScriptCallTarget> {
-        self.script_call_index(callee)
-            .map(|index| &self.lane_stack.resolved.script_targets[index] as *const ScriptCallTarget)
+        self.script_call_index(callee).map(|index| {
+            &self.lanes.lane_stack.resolved.script_targets[index] as *const ScriptCallTarget
+        })
     }
 
     /// The index of `script_call_entry`'s entry in `LaneStack::resolved.script_targets`.
     #[inline(always)]
     fn script_call_index(&self, callee: Value) -> Option<usize> {
-        let set = self.lane_stack.resolved.script_targets.set(callee)?;
+        let set = self.lanes.lane_stack.resolved.script_targets.set(callee)?;
         // The set's two ways, tested in turn: an array iterator here compiled to an
         // out-of-line search on every call.
         let other = set | 1;
@@ -43,13 +44,14 @@ impl Vm {
     /// generation and the running program.
     #[inline(always)]
     fn script_call_holds(&self, index: usize, callee: Value) -> bool {
-        self.lane_stack
+        self.lanes
+            .lane_stack
             .resolved
             .script_targets
             .entries
             .get(index)
             .is_some_and(|cached| {
-                cached.callee == callee && cached.admission.admits(self.lane_stack.admission)
+                cached.callee == callee && cached.admission.admits(self.lanes.lane_stack.admission)
             })
     }
 
@@ -80,7 +82,8 @@ impl Vm {
         };
         // SAFETY: `script_call_holds` found the entry within the cache.
         Some(unsafe {
-            self.lane_stack
+            self.lanes
+                .lane_stack
                 .resolved
                 .script_targets
                 .entries
@@ -97,7 +100,7 @@ impl Vm {
         // The only entry creation a run with `script_calls` off could reach: refused here, so a
         // linked entry never reaches a handler while the lane admits no script calls
         // (`set_script_calls` sets `Admission::NO_SCRIPT_CALLS`, which `script_call_holds` tests).
-        if !self.lane_stack.script_calls_allowed() {
+        if !self.lanes.lane_stack.script_calls_allowed() {
             return None;
         }
         // Only a call-only closure (`Value::known_closure`) takes the known form.
@@ -114,20 +117,23 @@ impl Vm {
     /// `LaneStack::linked` finds them noted, as the interpreter's own link test costs.
     #[inline(always)]
     fn note_linked_callee(&self, link: &std::cell::Cell<u16>, index: usize) {
-        if !self.execution_mode.compiles() {
+        if !self.lanes.execution_mode.compiles() {
             return;
         }
         let address = std::ptr::from_ref(link).addr();
         // SAFETY: the caller resolved `index` within the cache.
         let callee = unsafe {
-            self.lane_stack
+            self.lanes
+                .lane_stack
                 .resolved
                 .script_targets
                 .entries
                 .get_unchecked(index)
         }
         .callee;
-        if self.lane_stack.linked[noted_slot(address, index as u32)].get() != (address, callee) {
+        if self.lanes.lane_stack.linked[noted_slot(address, index as u32)].get()
+            != (address, callee)
+        {
             self.note_linked_callee_slow(address, link, index);
         }
     }
@@ -135,7 +141,7 @@ impl Vm {
     #[cold]
     #[inline(never)]
     fn note_linked_callee_slow(&self, address: usize, link: &std::cell::Cell<u16>, index: usize) {
-        let current = &self.lane_stack.resolved.script_targets.entries[index];
+        let current = &self.lanes.lane_stack.resolved.script_targets.entries[index];
         // Where no tier runs, no region reads the record: the pair is marked only.
         if self.tier_may_run(crate::compiled::admission::Tier::ANY) {
             self.note_site_callee(
@@ -146,14 +152,15 @@ impl Vm {
                 },
             );
         }
-        self.lane_stack.linked[noted_slot(address, index as u32)].set((address, current.callee));
+        self.lanes.lane_stack.linked[noted_slot(address, index as u32)]
+            .set((address, current.callee));
     }
 
     /// `script_call_entry` of a callee of another program than the running one, whose
     /// targets `LaneStack::resolved.cross_targets` holds (`script_call_cross_miss`).
     #[inline(always)]
     fn cross_call_index(&self, callee: Value) -> Option<usize> {
-        let set = self.lane_stack.resolved.cross_targets.set(callee)?;
+        let set = self.lanes.lane_stack.resolved.cross_targets.set(callee)?;
         // The set's two ways, tested in turn, as `script_call_index` does.
         if self.cross_call_holds(set, callee) {
             Some(set)
@@ -166,13 +173,17 @@ impl Vm {
     /// generation, for a caller in another program than the callee's.
     #[inline(always)]
     fn cross_call_holds(&self, index: usize, callee: Value) -> bool {
-        self.lane_stack
+        self.lanes
+            .lane_stack
             .resolved
             .cross_targets
             .entries
             .get(index)
             .is_some_and(|cached| {
-                cached.callee == callee && cached.admission.admits_across(self.lane_stack.admission)
+                cached.callee == callee
+                    && cached
+                        .admission
+                        .admits_across(self.lanes.lane_stack.admission)
             })
     }
 
@@ -196,7 +207,8 @@ impl Vm {
         };
         // SAFETY: `cross_call_holds` found the entry within the cache.
         Some(unsafe {
-            self.lane_stack
+            self.lanes
+                .lane_stack
                 .resolved
                 .cross_targets
                 .entries
@@ -207,8 +219,9 @@ impl Vm {
     /// `cross_call_index`'s entry, in place.
     #[inline(always)]
     fn cross_call_entry(&self, callee: Value) -> Option<*const ScriptCallTarget> {
-        self.cross_call_index(callee)
-            .map(|index| &self.lane_stack.resolved.cross_targets[index] as *const ScriptCallTarget)
+        self.cross_call_index(callee).map(|index| {
+            &self.lanes.lane_stack.resolved.cross_targets[index] as *const ScriptCallTarget
+        })
     }
 
     /// Whether `callee` activates as `function` in place, in the active program, with an
@@ -223,7 +236,7 @@ impl Vm {
     ) -> bool {
         self.resolve_script_call_target(code, callee)
             .is_some_and(|target| {
-                target.program() == self.active_program
+                target.program() == self.program_state.active_program
             && target.function == function
             && target.entry.activates_registers_only()
             // An arrow that reads none of its maker's bindings has no receiver to bind.

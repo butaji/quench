@@ -2,8 +2,6 @@
 
 use super::*;
 
-
-
 /// The lane-ABI code the region specializer planned executes the loop correctly.
 #[test]
 fn a_loop_compiled_by_the_region_specializer_runs() {
@@ -15,9 +13,9 @@ fn a_loop_compiled_by_the_region_specializer_runs() {
         &mut vm,
         quench_runtime::ExecutionMode::Compiled,
     );
-    vm.programs.enable_js_jit_diagnostics();
-    vm.programs.enable_js_lane_methods();
-    vm.programs.disable_js_entry_specializations();
+    vm.program_state.programs.enable_js_jit_diagnostics();
+    vm.program_state.programs.enable_js_lane_methods();
+    vm.program_state.programs.disable_js_entry_specializations();
     let error = quench_runtime::test_support::execute(&mut vm, &program).unwrap_err();
     assert_eq!(
         error.thrown_value(),
@@ -52,9 +50,9 @@ fn a_remainder_loop_runs_through_the_lane_unit() {
         &mut vm,
         quench_runtime::ExecutionMode::Compiled,
     );
-    vm.programs.enable_js_jit_diagnostics();
-    vm.programs.enable_js_lane_methods();
-    vm.programs.disable_js_entry_specializations();
+    vm.program_state.programs.enable_js_jit_diagnostics();
+    vm.program_state.programs.enable_js_lane_methods();
+    vm.program_state.programs.disable_js_entry_specializations();
     quench_runtime::test_support::execute(&mut vm, &program).unwrap();
     assert_eq!(
         output.borrow().as_slice(),
@@ -98,9 +96,9 @@ fn an_append_growth_loop_runs_through_the_lane_unit() {
         &mut vm,
         quench_runtime::ExecutionMode::Compiled,
     );
-    vm.programs.enable_js_jit_diagnostics();
-    vm.programs.enable_js_lane_methods();
-    vm.programs.disable_js_entry_specializations();
+    vm.program_state.programs.enable_js_jit_diagnostics();
+    vm.program_state.programs.enable_js_lane_methods();
+    vm.program_state.programs.disable_js_entry_specializations();
     quench_runtime::test_support::execute(&mut vm, &program).unwrap();
     assert_eq!(*output.borrow(), *expected.borrow());
     assert!(
@@ -130,9 +128,9 @@ fn a_float_unary_loop_runs_through_the_lane_unit() {
         &mut vm,
         quench_runtime::ExecutionMode::Compiled,
     );
-    vm.programs.enable_js_jit_diagnostics();
-    vm.programs.enable_js_lane_methods();
-    vm.programs.disable_js_entry_specializations();
+    vm.program_state.programs.enable_js_jit_diagnostics();
+    vm.program_state.programs.enable_js_lane_methods();
+    vm.program_state.programs.disable_js_entry_specializations();
     quench_runtime::test_support::execute(&mut vm, &program).unwrap();
     assert_eq!(output.borrow().as_slice(), ["ok"]);
     assert!(
@@ -154,9 +152,9 @@ fn a_field_loop_compiled_by_the_region_specializer_runs() {
         &mut vm,
         quench_runtime::ExecutionMode::Compiled,
     );
-    vm.programs.enable_js_jit_diagnostics();
-    vm.programs.enable_js_lane_methods();
-    vm.programs.disable_js_entry_specializations();
+    vm.program_state.programs.enable_js_jit_diagnostics();
+    vm.program_state.programs.enable_js_lane_methods();
+    vm.program_state.programs.disable_js_entry_specializations();
     let error = quench_runtime::test_support::execute(&mut vm, &program).unwrap_err();
     assert_eq!(
         error.thrown_value(),
@@ -181,9 +179,9 @@ fn an_array_loop_compiled_by_the_region_specializer_runs() {
         &mut vm,
         quench_runtime::ExecutionMode::Compiled,
     );
-    vm.programs.enable_js_jit_diagnostics();
-    vm.programs.enable_js_lane_methods();
-    vm.programs.disable_js_entry_specializations();
+    vm.program_state.programs.enable_js_jit_diagnostics();
+    vm.program_state.programs.enable_js_lane_methods();
+    vm.program_state.programs.disable_js_entry_specializations();
     let error = quench_runtime::test_support::execute(&mut vm, &program).unwrap_err();
     assert_eq!(
         error.thrown_value(),
@@ -265,9 +263,9 @@ fn a_capture_loop_keeps_its_capture_value() {
         &mut vm,
         quench_runtime::ExecutionMode::Compiled,
     );
-    vm.programs.enable_js_jit_diagnostics();
-    vm.programs.enable_js_lane_methods();
-    vm.programs.disable_js_entry_specializations();
+    vm.program_state.programs.enable_js_jit_diagnostics();
+    vm.program_state.programs.enable_js_lane_methods();
+    vm.program_state.programs.disable_js_entry_specializations();
     let error = quench_runtime::test_support::execute(&mut vm, &program).unwrap_err();
     assert_eq!(
         error.thrown_value(),
@@ -342,9 +340,9 @@ fn a_field_store_loop_keeps_its_result() {
         let mut vm =
             quench_runtime::test_support::vm(quench_runtime::test_host::TestHost::default());
         quench_runtime::vm::engine_calls::EngineVm::set_execution_mode(&mut vm, mode);
-        vm.programs.enable_js_jit_diagnostics();
-        vm.programs.enable_js_lane_methods();
-        vm.programs.disable_js_entry_specializations();
+        vm.program_state.programs.enable_js_jit_diagnostics();
+        vm.program_state.programs.enable_js_lane_methods();
+        vm.program_state.programs.disable_js_entry_specializations();
         quench_runtime::test_support::execute(&mut vm, &program)
             .unwrap_err()
             .thrown_value()

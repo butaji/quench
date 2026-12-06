@@ -33,14 +33,14 @@ impl Vm {
         i: WideInstruction,
         pc: usize,
     ) -> Result<(), JsError> {
-        let frame = &mut *self.frames[f];
+        let frame = &mut *self.call_stack.frames[f];
         (frame.pc, frame.pc_is_resume) = (pc, true);
         let (context, this, stub) = (frame.context, frame.this, (frame.program, frame.function));
         let callee = context
             .callable()
             .ok_or_else(|| JsError::validation("a first-call stub runs without a callee".into()))?;
         let args = self.array_values(self.stub_arguments(f, i))?;
-        if self.heap.function(callee).is_some_and(|record| matches!(record.kind, FunctionKind::User(program, function) if (program, function) == stub)) {
+        if self.core.heap.function(callee).is_some_and(|record| matches!(record.kind, FunctionKind::User(program, function) if (program, function) == stub)) {
             if !context.is_constructor()
                 && let Some(value) = self.call_streamed_runs(p, stub, callee, this, &args)?
             {
@@ -48,7 +48,7 @@ impl Vm {
                 return Ok(());
             }
             let chunk = self.compile_first_chunk(p, stub)?;
-            if let Some(record) = self.heap.function_mut(callee) {
+            if let Some(record) = self.core.heap.function_mut(callee) {
                 record.kind = chunk;
             }
         }
@@ -86,11 +86,11 @@ impl Vm {
     /// the general loop the frame's own register file without the load's write (babel-wtb with
     /// stubbed arrows read a stale value there).
     fn stub_arguments(&self, f: usize, i: WideInstruction) -> Value {
-        self.frames[f]
+        self.call_stack.frames[f]
             .locals
             .first()
             .copied()
-            .filter(|value| self.heap.array_elements(*value).is_some())
+            .filter(|value| self.core.heap.array_elements(*value).is_some())
             .unwrap_or_else(|| self.read(f, i.register_b()))
     }
 
@@ -102,12 +102,13 @@ impl Vm {
         (program, function): (ProgramId, u32),
     ) -> Result<FunctionKind, JsError> {
         let live = |id: ProgramId, held: &Weak<ResidualProgram>| {
-            self.programs
+            self.program_state
+                .programs
                 .get(id)
                 .is_some_and(|now| held.upgrade().is_some_and(|held| Rc::ptr_eq(&now, &held)))
         };
         if let Some((stub, chunk, kind @ FunctionKind::User(id, _))) =
-            self.first_chunks.get(&(program, function))
+            self.atom_state.first_chunks.get(&(program, function))
             && live(program, stub)
             && live(*id, chunk)
         {
@@ -121,23 +122,26 @@ impl Vm {
     /// Records `kind` as the chunk of stub `function` of `program`.
     fn remember_first_chunk(&mut self, (program, function): (ProgramId, u32), kind: FunctionKind) {
         if let FunctionKind::User(id, _) = kind
-            && let (Some(stub), Some(chunk)) = (self.programs.get(program), self.programs.get(id))
+            && let (Some(stub), Some(chunk)) = (
+                self.program_state.programs.get(program),
+                self.program_state.programs.get(id),
+            )
         {
             // Dead entries are swept only when the table is full, and a sweep that frees under
             // a quarter of it grows it: each entry is swept a bounded number of times. A sweep
             // per insert cost each first call the whole table (2000 stubs: 20K Ir per call).
-            if self.first_chunks.len() == self.first_chunks.capacity() {
-                self.first_chunks.retain(|_, (stub, chunk, _)| {
+            if self.atom_state.first_chunks.len() == self.atom_state.first_chunks.capacity() {
+                self.atom_state.first_chunks.retain(|_, (stub, chunk, _)| {
                     stub.strong_count() > 0 && chunk.strong_count() > 0
                 });
-                let capacity = self.first_chunks.capacity();
-                if self.first_chunks.len() * FIRST_CHUNK_LOAD_DENOMINATOR
+                let capacity = self.atom_state.first_chunks.capacity();
+                if self.atom_state.first_chunks.len() * FIRST_CHUNK_LOAD_DENOMINATOR
                     > capacity * FIRST_CHUNK_LOAD_NUMERATOR
                 {
-                    self.first_chunks.reserve(capacity);
+                    self.atom_state.first_chunks.reserve(capacity);
                 }
             }
-            self.first_chunks.insert(
+            self.atom_state.first_chunks.insert(
                 (program, function),
                 (Rc::downgrade(&stub), Rc::downgrade(&chunk), kind),
             );
@@ -146,7 +150,8 @@ impl Vm {
 
     /// Forgets the chunks whose programs are gone, which a collection finds out.
     pub(super) fn prune_first_chunks(&mut self) {
-        self.first_chunks
+        self.atom_state
+            .first_chunks
             .retain(|_, (stub, chunk, _)| stub.strong_count() > 0 && chunk.strong_count() > 0);
     }
 
@@ -167,7 +172,9 @@ impl Vm {
         let Some(span) = p.functions[stub.1 as usize].header().source_span else {
             return Ok(None);
         };
-        if span.end - span.start < STREAMED_RUNS_MIN || self.streamed_stubs.contains(&stub) {
+        if span.end - span.start < STREAMED_RUNS_MIN
+            || self.atom_state.streamed_stubs.contains(&stub)
+        {
             return Ok(None);
         }
         let run = StreamRun::first(span.start);
@@ -195,7 +202,7 @@ impl Vm {
         kind: FunctionKind,
     ) -> Result<Option<Value>, JsError> {
         self.remember_first_chunk(stub, kind);
-        if let Some(record) = self.heap.function_mut(callee) {
+        if let Some(record) = self.core.heap.function_mut(callee) {
             record.kind = kind;
         }
         Ok(None)
@@ -208,8 +215,8 @@ impl Vm {
         stub: (ProgramId, u32),
         callee: Value,
     ) -> Result<(Value, Value, Value), JsError> {
-        self.streamed_stubs.insert(stub);
-        match self.heap.function(callee) {
+        self.atom_state.streamed_stubs.insert(stub);
+        match self.core.heap.function(callee) {
             Some(record) => Ok((self.record_realm(record), record.env, record.object.proto())),
             None => Err(JsError::validation(
                 "a first-call stub runs without its function".into(),
@@ -333,17 +340,19 @@ impl Vm {
         let chunk = self
             .store_dynamic_program(residual)
             .ok_or_else(|| self.type_error(p, "dynamic program store is full".into()))?;
-        self.programs.inherit_scope(chunk, program);
-        if let Some(caller) = self.programs.eval_origin(program) {
-            self.programs.set_origin(
+        self.program_state.programs.inherit_scope(chunk, program);
+        if let Some(caller) = self.program_state.programs.eval_origin(program) {
+            self.program_state.programs.set_origin(
                 chunk,
                 program_store::CompilationOrigin::Eval {
                     caller: Some(caller),
                 },
             );
         }
-        if let Some(name) = self.programs.script_or_module(program) {
-            self.programs.set_script_or_module(chunk, name);
+        if let Some(name) = self.program_state.programs.script_or_module(program) {
+            self.program_state
+                .programs
+                .set_script_or_module(chunk, name);
         }
         Ok(FunctionKind::User(chunk, target as u32))
     }

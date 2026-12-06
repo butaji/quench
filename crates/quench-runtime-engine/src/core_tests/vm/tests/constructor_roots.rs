@@ -47,31 +47,32 @@ fn assert_dynamic_constructor_prototype_roots(
     let program = compile(&format!("var prototype = {{rank:42}}; var target = new Proxy(function Target() {{}}, {{get(object, key, receiver) {{if (key === 'prototype') {{$262.gc(); {action}}} return Reflect.get(object, key, receiver);}}}});"), "dynamic-constructor-roots.js").unwrap();
     vm.execute(&program).unwrap();
     let target_atom = vm.intern_atom("target");
-    let target = vm.own_property(vm.realm.globals, target_atom).unwrap();
+    let target = vm.own_property(vm.core.realm.globals, target_atom).unwrap();
     let prototype_atom = vm.prototype_atom();
     let prototype = if intrinsic {
-        vm.realm.intrinsics.builtin_prototypes[&(vm.realm.globals, native)]
+        vm.core.realm.intrinsics.builtin_prototypes[&(vm.core.realm.globals, native)]
     } else {
-        vm.own_property(vm.realm.globals, prototype_atom).unwrap()
+        vm.own_property(vm.core.realm.globals, prototype_atom)
+            .unwrap()
     };
     let constructor = vm.native_value(native);
-    let argument = vm.heap.alloc_string("return 42".into());
-    let weak_argument = vm.heap.weak_handle(argument).unwrap();
-    let roots = vm.heap.root_count_for_test();
-    let calls = vm.active_call_roots.len();
+    let argument = vm.core.heap.alloc_string("return 42".into());
+    let weak_argument = vm.core.heap.weak_handle(argument).unwrap();
+    let roots = vm.core.heap.root_count_for_test();
+    let calls = vm.call_stack.active_call_roots.len();
     let result = vm.construct_value_with_new_target(&program, constructor, target, &[argument]);
     assert_eq!(result.is_err(), fails);
-    assert_eq!(vm.heap.root_count_for_test(), roots);
-    assert_eq!(vm.active_call_roots.len(), calls);
+    assert_eq!(vm.core.heap.root_count_for_test(), roots);
+    assert_eq!(vm.call_stack.active_call_roots.len(), calls);
     let weak_result = result.ok().map(|result| {
         assert!(vm.is_function(result));
         assert_eq!(vm.object_data(result).unwrap().proto(), prototype);
-        vm.heap.weak_handle(result).unwrap()
+        vm.core.heap.weak_handle(result).unwrap()
     });
     vm.collect_now(&program);
-    assert!(vm.heap.weak_value(weak_argument).is_none());
+    assert!(vm.core.heap.weak_value(weak_argument).is_none());
     if let Some(result) = weak_result {
-        assert!(vm.heap.weak_value(result).is_none());
+        assert!(vm.core.heap.weak_value(result).is_none());
     }
 }
 
@@ -119,17 +120,21 @@ fn assert_error_setup_scopes_release(compile: Compile, native: Native, setup: &s
     let program = compile(setup, "error-root-scope.js").unwrap();
     vm.execute(&program).unwrap();
     let message_atom = vm.intern_atom("message");
-    let message = vm.own_property(vm.realm.globals, message_atom).unwrap();
+    let message = vm
+        .own_property(vm.core.realm.globals, message_atom)
+        .unwrap();
     let options_atom = vm.intern_atom("options");
-    let options = vm.own_property(vm.realm.globals, options_atom).unwrap();
+    let options = vm
+        .own_property(vm.core.realm.globals, options_atom)
+        .unwrap();
     let args = if native == Native::SuppressedError {
         vec![Value::UNDEFINED, Value::UNDEFINED, message]
     } else {
         vec![message, options]
     };
     for with_new_target in [false, true] {
-        let roots = vm.heap.root_count_for_test();
-        let calls = vm.active_call_roots.len();
+        let roots = vm.core.heap.root_count_for_test();
+        let calls = vm.call_stack.active_call_roots.len();
         let result = if with_new_target {
             let new_target = vm.native_value(native);
             vm.construct_error_with_new_target(&program, native, &args, new_target)
@@ -140,12 +145,12 @@ fn assert_error_setup_scopes_release(compile: Compile, native: Native, setup: &s
             result.is_err(),
             fails && (native != Native::SuppressedError || !message.is_undefined())
         );
-        assert_eq!(vm.heap.root_count_for_test(), roots);
-        assert_eq!(vm.active_call_roots.len(), calls);
+        assert_eq!(vm.core.heap.root_count_for_test(), roots);
+        assert_eq!(vm.call_stack.active_call_roots.len(), calls);
         if let Ok(value) = result {
-            let handle = vm.heap.weak_handle(value).unwrap();
+            let handle = vm.core.heap.weak_handle(value).unwrap();
             vm.collect_now(&program);
-            assert!(vm.heap.weak_value(handle).is_none());
+            assert!(vm.core.heap.weak_value(handle).is_none());
         }
     }
 }
@@ -160,23 +165,23 @@ fn assert_construct_scope_releases(compile: Compile, fails: bool) {
     let program = compile(&format!("var constructor = new Proxy(function C(value) {{$262.gc(); this.answer = value.answer;}}, {{get(target, key, receiver) {{if (key === 'prototype') {{$262.gc(); {action}}} return Reflect.get(target, key, receiver);}}}});"), "construct-scope.js").unwrap();
     vm.execute(&program).unwrap();
     let atom = vm.intern_atom("constructor");
-    let constructor = vm.own_property(vm.realm.globals, atom).unwrap();
+    let constructor = vm.own_property(vm.core.realm.globals, atom).unwrap();
     let argument = vm.object();
     vm.set_named(&program, argument, "answer", Value::number(42.0))
         .unwrap();
-    let weak = vm.heap.weak_handle(argument).unwrap();
-    let roots = vm.heap.root_count_for_test();
-    let calls = vm.active_call_roots.len();
+    let weak = vm.core.heap.weak_handle(argument).unwrap();
+    let roots = vm.core.heap.root_count_for_test();
+    let calls = vm.call_stack.active_call_roots.len();
     let result = vm.construct_value(&program, constructor, &[argument]);
     assert_eq!(result.is_err(), fails);
-    assert_eq!(vm.heap.root_count_for_test(), roots);
-    assert_eq!(vm.active_call_roots.len(), calls);
+    assert_eq!(vm.core.heap.root_count_for_test(), roots);
+    assert_eq!(vm.call_stack.active_call_roots.len(), calls);
     if let Ok(result) = result {
         let atom = vm.intern_atom("answer");
         assert_eq!(vm.own_property(result, atom), Some(Value::number(42.0)));
     }
     vm.collect_now(&program);
-    assert!(vm.heap.weak_value(weak).is_none());
+    assert!(vm.core.heap.weak_value(weak).is_none());
 }
 
 #[test]
@@ -212,27 +217,29 @@ fn assert_error_new_target_roots_release(compile: Compile, native: Native, fails
     let mut vm = Vm::new(TestHost::default().with_test262());
     vm.execute(&program).unwrap();
     let target_atom = vm.intern_atom("target");
-    let target = vm.own_property(vm.realm.globals, target_atom).unwrap();
+    let target = vm.own_property(vm.core.realm.globals, target_atom).unwrap();
     let args = error_new_target_args(&mut vm, &program, native);
     let weak = args
         .iter()
-        .map(|value| vm.heap.weak_handle(*value).unwrap())
+        .map(|value| vm.core.heap.weak_handle(*value).unwrap())
         .collect::<Vec<_>>();
-    let roots = vm.heap.root_count_for_test();
-    let calls = vm.active_call_roots.len();
+    let roots = vm.core.heap.root_count_for_test();
+    let calls = vm.call_stack.active_call_roots.len();
     let constructor = vm.native_value(native);
     let result = vm.construct_value_with_new_target(&program, constructor, target, &args);
     assert_eq!(result.is_err(), fails);
-    assert_eq!(vm.heap.root_count_for_test(), roots);
-    assert_eq!(vm.active_call_roots.len(), calls);
-    let result = result.ok().map(|value| vm.heap.weak_handle(value).unwrap());
+    assert_eq!(vm.core.heap.root_count_for_test(), roots);
+    assert_eq!(vm.call_stack.active_call_roots.len(), calls);
+    let result = result
+        .ok()
+        .map(|value| vm.core.heap.weak_handle(value).unwrap());
     vm.collect_now(&program);
     assert!(
         weak.into_iter()
-            .all(|value| vm.heap.weak_value(value).is_none())
+            .all(|value| vm.core.heap.weak_value(value).is_none())
     );
     if let Some(value) = result {
-        assert!(vm.heap.weak_value(value).is_none());
+        assert!(vm.core.heap.weak_value(value).is_none());
     }
 }
 
@@ -242,7 +249,7 @@ fn error_new_target_args(
     native: Native,
 ) -> Vec<Value> {
     let coerce_atom = vm.intern_atom("coerce");
-    let coerce = vm.own_property(vm.realm.globals, coerce_atom).unwrap();
+    let coerce = vm.own_property(vm.core.realm.globals, coerce_atom).unwrap();
     let message = vm.object();
     vm.set_named(program, message, "toString", coerce).unwrap();
     let cause = vm.object();
@@ -288,9 +295,9 @@ fn assert_spread_or_aggregate_roots_release(
     let mut args = Vec::new();
     for name in ["source", "message", "options", "AggregateError"] {
         let atom = vm.intern_atom(name);
-        args.push(vm.own_property(vm.realm.globals, atom).unwrap());
+        args.push(vm.own_property(vm.core.realm.globals, atom).unwrap());
     }
-    let roots = vm.heap.root_count_for_test();
+    let roots = vm.core.heap.root_count_for_test();
     let result = if aggregate {
         vm.construct_aggregate_error(&program, &args[..3], args[3])
     } else {
@@ -306,11 +313,11 @@ fn assert_spread_or_aggregate_roots_release(
             spread_fails
         }
     );
-    assert_eq!(vm.heap.root_count_for_test(), roots);
+    assert_eq!(vm.core.heap.root_count_for_test(), roots);
     if let Ok(value) = result {
-        let handle = vm.heap.weak_handle(value).unwrap();
+        let handle = vm.core.heap.weak_handle(value).unwrap();
         vm.collect_now(&program);
-        assert!(vm.heap.weak_value(handle).is_none());
+        assert!(vm.core.heap.weak_value(handle).is_none());
     }
 }
 
@@ -342,28 +349,31 @@ fn assert_error_data_survives_collection(compile: Compile, kind: Native) {
     let mut vm = Vm::new(TestHost::default());
     let program = compile("", "error-data-roots.js").unwrap();
     vm.initialize(&program).unwrap();
-    let roots = vm.heap.root_count_for_test();
+    let roots = vm.core.heap.root_count_for_test();
     let error = vm.construct_error_native(&program, kind, &[]).unwrap();
     assert!(vm.error_is_error(error));
-    let root = vm.heap.root(error);
+    let root = vm.core.heap.root(error);
     assert!(matches!(
         vm.embedding_builtin_data(root),
         Ok(Some(quench_runtime::BuiltinData::Error))
     ));
-    let weak = vm.heap.weak_handle(error).unwrap();
+    let weak = vm.core.heap.weak_handle(error).unwrap();
     vm.collect_now(&program);
-    let error = vm.heap.root_value(root).unwrap();
+    let error = vm.core.heap.root_value(root).unwrap();
     assert!(vm.error_is_error(error));
     assert!(matches!(
         vm.embedding_builtin_data(root),
         Ok(Some(quench_runtime::BuiltinData::Error))
     ));
-    let clone = vm.heap.alloc_object(vm.object_data(error).unwrap().clone());
+    let clone = vm
+        .core
+        .heap
+        .alloc_object(vm.object_data(error).unwrap().clone());
     assert!(vm.error_is_error(clone));
-    vm.heap.release_root(root);
+    vm.core.heap.release_root(root);
     vm.collect_now(&program);
-    assert!(vm.heap.weak_value(weak).is_none());
-    assert_eq!(vm.heap.root_count_for_test(), roots);
+    assert!(vm.core.heap.weak_value(weak).is_none());
+    assert_eq!(vm.core.heap.root_count_for_test(), roots);
     let plain = vm.object();
     assert!(!vm.error_is_error(plain));
 }
@@ -393,19 +403,19 @@ fn assert_aggregate_reject_callbacks_restore(
     let program = compile(&setup, "aggregate-root-errors.js").unwrap();
     vm.execute(&program).unwrap();
     let atom = vm.intern_atom("Constructor");
-    let constructor = vm.own_property(vm.realm.globals, atom).unwrap();
+    let constructor = vm.own_property(vm.core.realm.globals, atom).unwrap();
     let atom = vm.intern_atom("create");
-    let factory = vm.own_property(vm.realm.globals, atom).unwrap();
+    let factory = vm.own_property(vm.core.realm.globals, atom).unwrap();
     let input = vm
         .call_value(&program, factory, Value::UNDEFINED, &[])
         .unwrap();
-    let roots = vm.heap.root_count_for_test();
-    let incoming = vm.active_call_roots.len();
+    let roots = vm.core.heap.root_count_for_test();
+    let incoming = vm.call_stack.active_call_roots.len();
     assert!(
         vm.promise_aggregate(&program, constructor, &[input], mode)
             .is_err(),
         "{setup}"
     );
-    assert_eq!(vm.heap.root_count_for_test(), roots, "{setup}");
-    assert_eq!(vm.active_call_roots.len(), incoming, "{setup}");
+    assert_eq!(vm.core.heap.root_count_for_test(), roots, "{setup}");
+    assert_eq!(vm.call_stack.active_call_roots.len(), incoming, "{setup}");
 }

@@ -106,10 +106,10 @@ pub(super) fn short_run_ends(bytes: &[u8]) -> (u64, u64) {
 
 impl<'v> JsonHeapBuilder<'v> {
     pub(super) fn new(vm: &'v mut Vm) -> Self {
-        let globals = vm.realm.globals;
+        let globals = vm.core.realm.globals;
         let object_prototype = vm.realm_object_prototype(globals);
-        let mut cache = vm.json_parse_cache.0.take().unwrap_or_default();
-        cache.prepare(vm.heap.collection_epoch(), object_prototype, || {
+        let mut cache = vm.field_state.json_parse_cache.0.take().unwrap_or_default();
+        cache.prepare(vm.core.heap.collection_epoch(), object_prototype, || {
             Vm::empty_object(object_prototype).shape()
         });
         Self {
@@ -264,7 +264,7 @@ impl<'v> JsonHeapBuilder<'v> {
         {
             return *value;
         }
-        let value = self.vm.heap.alloc_ascii_run(bytes);
+        let value = self.vm.core.heap.alloc_ascii_run(bytes);
         let start = cache.string_bytes.len() as u32;
         cache.string_bytes.extend_from_slice(bytes);
         let range = start..cache.string_bytes.len() as u32;
@@ -285,7 +285,7 @@ impl Drop for JsonHeapBuilder<'_> {
         let mut cache = unsafe { std::mem::ManuallyDrop::take(&mut self.cache) };
         cache.trim_keys();
         if cache.small() {
-            self.vm.json_parse_cache = JsonParseCache(Some(cache));
+            self.vm.field_state.json_parse_cache = JsonParseCache(Some(cache));
         }
     }
 }

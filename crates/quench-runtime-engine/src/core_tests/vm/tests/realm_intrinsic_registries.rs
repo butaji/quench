@@ -11,16 +11,22 @@ fn in_loop_callee_bindings_retire_only_when_the_realm_changes() {
     .unwrap();
     let mut vm = Vm::new(TestHost::default());
     vm.execute(&program).unwrap();
-    let original = vm.realm.globals;
+    let original = vm.core.realm.globals;
     let atom = vm.lookup_atom("kept").unwrap();
     let callee = vm.own_property(original, atom).unwrap();
     vm.in_loop_call_target(&program, callee).unwrap();
     vm.switch_realm_global(original);
-    assert!(vm.call_targets.iter().any(|entry| entry.callee == callee));
+    assert!(
+        vm.lanes
+            .call_targets
+            .iter()
+            .any(|entry| entry.callee == callee)
+    );
     let foreign = vm.create_realm_global(&program).unwrap();
     vm.switch_realm_global(foreign);
     assert!(
-        vm.call_targets
+        vm.lanes
+            .call_targets
             .iter()
             .all(|entry| entry.callee.is_undefined())
     );
@@ -31,11 +37,12 @@ fn in_loop_callee_bindings_retire_only_when_the_realm_changes() {
         Value::number(7.0)
     );
     assert_eq!(
-        vm.realm.globals, foreign,
+        vm.core.realm.globals, foreign,
         "cross-realm return restores its caller"
     );
     assert!(
-        vm.call_targets
+        vm.lanes
+            .call_targets
             .iter()
             .all(|entry| entry.callee.is_undefined())
     );
@@ -48,7 +55,7 @@ fn realm_lexical_state_follows_the_active_global_and_stays_rooted() {
     let mut vm = Vm::new(TestHost::default());
     let first_global = vm.object();
     let second_global = vm.object();
-    vm.realm.globals = first_global;
+    vm.core.realm.globals = first_global;
     let first_binding = vm.intern_atom("firstRealmBinding");
     declare_global_lexical(&mut vm, first_binding, 1.0);
 
@@ -59,8 +66,8 @@ fn realm_lexical_state_follows_the_active_global_and_stays_rooted() {
 
     let program = Engine::specialize("print(0);", "realm-switch.js").unwrap();
     vm.collect_now(&program);
-    assert!(vm.heap.is_live(first_global));
-    assert!(vm.heap.is_live(second_global));
+    assert!(vm.core.heap.is_live(first_global));
+    assert!(vm.core.heap.is_live(second_global));
 
     assert_eq!(vm.switch_realm_global(first_global), second_global);
     assert_global_lexical_bound(&vm, first_binding, 1.0);
@@ -72,22 +79,23 @@ fn realm_lexical_state_follows_the_active_global_and_stays_rooted() {
 
 /// Declares a lexical binding in the active realm's global scope with its initial value.
 fn declare_global_lexical(vm: &mut Vm, binding: quench_runtime::bytecode::Atom, value: f64) {
-    vm.realm.global_lexical_declarations.insert(binding);
-    vm.realm
+    vm.core.realm.global_lexical_declarations.insert(binding);
+    vm.core
+        .realm
         .global_lexical_bindings
         .insert(binding, Value::number(value));
 }
 
 fn assert_global_lexical_bound(vm: &Vm, binding: quench_runtime::bytecode::Atom, value: f64) {
-    assert!(vm.realm.global_lexical_declarations.contains(&binding));
+    assert!(vm.core.realm.global_lexical_declarations.contains(&binding));
     assert_eq!(
-        vm.realm.global_lexical_bindings.get(&binding),
+        vm.core.realm.global_lexical_bindings.get(&binding),
         Some(&Value::number(value))
     );
 }
 
 fn assert_global_lexical_absent(vm: &Vm, binding: quench_runtime::bytecode::Atom) {
-    assert!(!vm.realm.global_lexical_declarations.contains(&binding));
+    assert!(!vm.core.realm.global_lexical_declarations.contains(&binding));
 }
 
 /// The intrinsic objects one realm registers in the engine's realm registries.
@@ -125,7 +133,7 @@ impl RealmIntrinsicObjects {
     }
 
     fn register(self, vm: &mut Vm) {
-        let intrinsics = &mut vm.realm.intrinsics;
+        let intrinsics = &mut vm.core.realm.intrinsics;
         intrinsics
             .builtin_prototypes
             .insert((self.global, Native::TypeError), self.error_prototype);
@@ -148,7 +156,7 @@ impl RealmIntrinsicObjects {
     }
 
     fn assert_registered(self, vm: &Vm) {
-        let intrinsics = &vm.realm.intrinsics;
+        let intrinsics = &vm.core.realm.intrinsics;
         assert_eq!(
             intrinsics
                 .builtin_prototypes
@@ -188,7 +196,7 @@ fn realm_intrinsic_registries_keep_each_realm_rooted() {
     vm.collect_now(&program);
 
     for object in first.objects().into_iter().chain(second.objects()) {
-        assert!(vm.heap.is_live(object));
+        assert!(vm.core.heap.is_live(object));
     }
     first.assert_registered(&vm);
     second.assert_registered(&vm);
@@ -227,7 +235,7 @@ fn primitive_intrinsic_prototypes_survive_global_replacement_realms_and_collecti
     ] {
         let mut vm = Vm::new(TestHost::default());
         vm.execute(&program).unwrap();
-        let original = vm.realm.globals;
+        let original = vm.core.realm.globals;
         let other = vm.create_realm_global(&program).unwrap();
         vm.switch_realm_global(other);
         vm.eval_global_script_named(&program, setup, false, "foreign-primitive-intrinsics.js")

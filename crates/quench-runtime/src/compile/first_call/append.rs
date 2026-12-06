@@ -117,7 +117,7 @@ impl ParsedChunk<'_> {
     ) {
         compiler.script.declared_types = declared;
         compiler.type_names = self.admitted.type_names.clone();
-        compiler.private_names.prototype_unobservable = prototype_unobservable;
+        compiler.prototype_unobservable = prototype_unobservable;
         compiler.script.source_comments = self
             .parsed
             .program
@@ -346,7 +346,7 @@ impl<'a> Compiler<'a> {
             with_depth: 0,
             inherited_strict: false,
             prototype_unobservable: expression
-                && self.private_names.prototype_unobservable.contains(&node.span.start),
+                && self.prototype_unobservable.contains(&node.span.start),
         };
         self.compile_plain_function(node, context)
     }

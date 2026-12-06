@@ -8,10 +8,10 @@ impl Vm {
         temporal: Value,
     ) -> Result<(), JsError> {
         let constructor =
-            self.native_with_realm(Native::TemporalPlainDate, temporal, self.realm.globals);
+            self.native_with_realm(Native::TemporalPlainDate, temporal, self.core.realm.globals);
         self.set_builtin_function_name(constructor, "PlainDate")?;
         let prototype = self.object();
-        self.temporal_plain_date_proto = prototype;
+        self.prototypes.temporal_plain_date_proto = prototype;
         self.set_builtin_value_named(constructor, "prototype", prototype)?;
         let prototype_atom = self.prototype_atom();
         self.set_property_attributes(
@@ -109,7 +109,11 @@ impl Vm {
     }
 
     fn install_plain_date_to_string_tag(&mut self, prototype: Value) -> Result<(), JsError> {
-        if let Some(symbol) = self.well_known_symbols.get(WellKnownSymbol::ToStringTag) {
+        if let Some(symbol) = self
+            .atom_state
+            .well_known_symbols
+            .get(WellKnownSymbol::ToStringTag)
+        {
             let tag = self.allocate_string("Temporal.PlainDate".into());
             self.set_symbol_property(prototype, symbol, tag)?;
             self.set_property_attributes(

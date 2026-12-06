@@ -235,7 +235,7 @@ impl Compiler<'_> {
         let span = arrow.span.start..arrow.span.end;
         let plain = context.lexical_this_atom.is_none()
             && !context.class_initializer
-            && !self.name_scopes.invoked_functions.contains(&arrow.span.start)
+            && !self.names.invoked_functions.contains(&arrow.span.start)
             && !self
                 .private_name_ids
                 .keys()
@@ -328,7 +328,9 @@ impl Compiler<'_> {
             .map(Some)
             .into_iter()
             .chain([None]);
-        for marker in kinds.filter_map(|kind| self.name_scopes.capture_markers.get(&(kind, atom)).copied()) {
+        for marker in
+            kinds.filter_map(|kind| self.names.capture_markers.get(&(kind, atom)).copied())
+        {
             if let Some((depth, slot)) = scopes.find(marker) {
                 bindings.push((&self.atoms[marker as usize], depth as u16, slot));
             }
@@ -341,7 +343,7 @@ impl Compiler<'_> {
     fn nested_stub_place(&self, scopes: &capture_scope::ScopeChain, with_depth: u16) -> bool {
         self.first_call.nested_allowed
             && self.replays.replay_target.is_none()
-            && self.name_scopes.dynamic_binding_scopes == 0
+            && self.names.dynamic_binding_scopes == 0
             && with_depth == 0
             && (!self.replays.replayable_source || !scopes.levels().is_empty())
     }
@@ -357,7 +359,7 @@ impl Compiler<'_> {
         !function.r#async
             && !function.generator
             && !(context.expression && function.id.is_some())
-            && !self.name_scopes.invoked_functions.contains(&function.span.start)
+            && !self.names.invoked_functions.contains(&function.span.start)
             && !self
                 .private_name_ids
                 .keys()

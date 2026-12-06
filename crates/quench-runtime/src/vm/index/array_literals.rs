@@ -48,7 +48,7 @@ impl Vm {
             .own_array_length(array)
             .ok_or_else(|| JsError("array literal is not an array".into()))?;
         if count > 0 {
-            self.heap.sparse_set_length(array, length + count);
+            self.core.heap.sparse_set_length(array, length + count);
         }
         Ok(())
     }

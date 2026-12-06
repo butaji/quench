@@ -33,13 +33,13 @@ impl Vm {
         minimum_length: usize,
         for_writing: bool,
     ) -> Result<(), JsError> {
-        let Some(Cell::TypedArray { buffer, .. }) = self.heap.get(target) else {
+        let Some(Cell::TypedArray { buffer, .. }) = self.core.heap.get(target) else {
             return Err(
                 self.type_error(p, "typed array constructor returned invalid result".into())
             );
         };
         let immutable = matches!(
-            self.heap.get(*buffer),
+            self.core.heap.get(*buffer),
             Some(Cell::ArrayBuffer {
                 immutable: true,
                 ..
@@ -79,10 +79,10 @@ impl Vm {
         let source_root = self
             .heap
             .root(args.first().copied().unwrap_or(Value::UNDEFINED));
-        let source = self.heap.root_value(source_root).unwrap();
-        let buffer_source = matches!(self.heap.get(source), Some(Cell::ArrayBuffer { .. }));
+        let source = self.core.heap.root_value(source_root).unwrap();
+        let buffer_source = matches!(self.core.heap.get(source), Some(Cell::ArrayBuffer { .. }));
         let (offset, requested_length) = self.buffer_view_arguments(args, buffer_source);
-        let new_target_root = new_target.map(|value| self.heap.root(value));
+        let new_target_root = new_target.map(|value| self.core.heap.root(value));
         let mut roots = ConstructRoots {
             source_root,
             offset,
@@ -109,12 +109,12 @@ impl Vm {
         roots: &mut ConstructRoots,
     ) -> Result<Value, JsError> {
         let source_root = roots.source_root;
-        let source = self.heap.root_value(source_root).unwrap();
+        let source = self.core.heap.root_value(source_root).unwrap();
         if !self.is_object_like(source) {
             roots.initialization = Some(self.typed_array_initialization(p, source_root)?);
         }
         let prototype = self.constructed_prototype(p, kind, roots.new_target_root)?;
-        let prototype = self.heap.root(prototype);
+        let prototype = self.core.heap.root(prototype);
         roots.prototype_root = Some(prototype);
         if buffer_source {
             return self.construct_from_buffer(
@@ -148,7 +148,7 @@ impl Vm {
         let Some(root) = new_target_root else {
             return Ok(self.typed_array_proto(kind));
         };
-        let new_target = self.heap.root_value(root).unwrap();
+        let new_target = self.core.heap.root_value(root).unwrap();
         let native = kind.native();
         Ok(self
             .native_constructor_prototype(p, new_target, native)?
@@ -167,11 +167,11 @@ impl Vm {
             roots.new_target_root,
         ];
         for root in rooted.into_iter().flatten() {
-            self.heap.release_root(root);
+            self.core.heap.release_root(root);
         }
         if let Some(TypedArrayInitialization::List(values)) = roots.initialization {
             for value in values {
-                self.heap.release_root(value);
+                self.core.heap.release_root(value);
             }
         }
     }
@@ -210,7 +210,7 @@ impl Vm {
             source_copied,
             initialization,
         )?;
-        Ok(self.heap.root_value(target_root).unwrap())
+        Ok(self.core.heap.root_value(target_root).unwrap())
     }
 
     /// The bytes of a same-kind typed array source, copied straight into a new backing store
@@ -223,9 +223,9 @@ impl Vm {
         initialization: &Option<TypedArrayInitialization>,
     ) -> Option<Vec<u8>> {
         matches!(initialization, Some(TypedArrayInitialization::TypedArray(_)))
-            .then(|| self.heap.root_value(source_root).unwrap())
+            .then(|| self.core.heap.root_value(source_root).unwrap())
             .filter(|source| {
-                matches!(self.heap.get(*source), Some(Cell::TypedArray { object, .. }) if object.native.kind() == kind)
+                matches!(self.core.heap.get(*source), Some(Cell::TypedArray { object, .. }) if object.native.kind() == kind)
             })
             .and_then(|source| self.embedding_with_view_bytes(source, |bytes| bytes.get(..byte_length).map(<[u8]>::to_vec))?)
     }
@@ -245,17 +245,17 @@ impl Vm {
             Some(bytes) => self.fixed_array_buffer_from(bytes.into(), false),
             None => self.new_fixed_array_buffer(p, byte_length, false)?,
         };
-        let buffer_root = self.heap.root(buffer);
-        let typed_array = self.heap.alloc(Cell::TypedArray {
+        let buffer_root = self.core.heap.root(buffer);
+        let typed_array = self.core.heap.alloc(Cell::TypedArray {
             object: Box::new(crate::heap::BufferViewObject {
                 native: crate::heap::NativeView::typed(kind),
-                object: Self::empty_object(self.heap.root_value(prototype_root).unwrap()),
+                object: Self::empty_object(self.core.heap.root_value(prototype_root).unwrap()),
                 offset: 0,
             }),
-            buffer: self.heap.root_value(buffer_root).unwrap(),
+            buffer: self.core.heap.root_value(buffer_root).unwrap(),
             length: crate::heap::ViewLength::fixed(length),
         });
-        Ok((buffer_root, self.heap.root(typed_array)))
+        Ok((buffer_root, self.core.heap.root(typed_array)))
     }
 
     /// Fills the new view `target_root` with the source's elements: a typed source's unless its
@@ -274,8 +274,8 @@ impl Vm {
             Some(TypedArrayInitialization::TypedArray(_))
         ) {
             if !source_copied {
-                let source = self.heap.root_value(source_root).unwrap();
-                let target = self.heap.root_value(target_root).unwrap();
+                let source = self.core.heap.root_value(source_root).unwrap();
+                let target = self.core.heap.root_value(target_root).unwrap();
                 self.typed_array_copy_elements(p, source, target, 0, length)?;
             }
             return Ok(());
@@ -299,14 +299,14 @@ impl Vm {
                     unreachable!("typed sources use buffer copying")
                 }
                 TypedArrayInitialization::List(values) => {
-                    self.heap.root_value(values[index]).unwrap()
+                    self.core.heap.root_value(values[index]).unwrap()
                 }
                 TypedArrayInitialization::ArrayLike(_) => {
-                    let source = self.heap.root_value(source_root).unwrap();
+                    let source = self.core.heap.root_value(source_root).unwrap();
                     self.get_index(p, source, Value::number(index as f64))?
                 }
             };
-            let target = self.heap.root_value(target_root).unwrap();
+            let target = self.core.heap.root_value(target_root).unwrap();
             self.typed_array_set(p, target, index, value)?;
         }
         Ok(())
@@ -317,8 +317,8 @@ impl Vm {
         p: &ResidualProgram,
         source: RootId,
     ) -> Result<TypedArrayInitialization, JsError> {
-        let object = self.heap.root_value(source).unwrap();
-        if let Some(Cell::TypedArray { buffer, .. }) = self.heap.get(object) {
+        let object = self.core.heap.root_value(source).unwrap();
+        if let Some(Cell::TypedArray { buffer, .. }) = self.core.heap.get(object) {
             if self.typed_array_out_of_bounds(object) || self.array_buffer_detached(*buffer) {
                 return Err(self.type_error(p, "typed array source is not valid".into()));
             }
@@ -331,9 +331,9 @@ impl Vm {
         if let Some(values) = self.iterable_initialization(p, source, object)? {
             return Ok(values);
         }
-        let object = self.heap.root_value(source).unwrap();
+        let object = self.core.heap.root_value(source).unwrap();
         let length = self.array_like_length(p, object)?;
-        let object = self.heap.root_value(source).unwrap();
+        let object = self.core.heap.root_value(source).unwrap();
         self.prepare_array_like_reads(object, length);
         Ok(TypedArrayInitialization::ArrayLike(length))
     }
@@ -368,7 +368,11 @@ impl Vm {
         source: RootId,
         object: Value,
     ) -> Result<Option<TypedArrayInitialization>, JsError> {
-        let Some(symbol) = self.well_known_symbols.get(WellKnownSymbol::Iterator) else {
+        let Some(symbol) = self
+            .atom_state
+            .well_known_symbols
+            .get(WellKnownSymbol::Iterator)
+        else {
             return Ok(None);
         };
         let method = self.get_index(p, object, symbol)?;
@@ -378,7 +382,7 @@ impl Vm {
         if !self.is_function(method) {
             return Err(self.type_error(p, "iterator method is not callable".into()));
         }
-        let object = self.heap.root_value(source).unwrap();
+        let object = self.core.heap.root_value(source).unwrap();
         let values = self.rooted_iterator_list(p, object, method)?;
         Ok(Some(TypedArrayInitialization::List(values)))
     }

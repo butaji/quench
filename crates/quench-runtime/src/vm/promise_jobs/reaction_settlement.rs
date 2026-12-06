@@ -15,10 +15,11 @@ impl Vm {
         } else {
             reaction.on_rejected
         };
-        self.realm
+        self.core
+            .realm
             .jobs
             .push_back(super::super::PendingJob::Reaction(PromiseJob {
-                realm: self.realm.globals,
+                realm: self.core.realm.globals,
                 handler,
                 next: reaction.next,
                 rejected: state == PromiseState::Rejected,
@@ -77,8 +78,8 @@ impl Vm {
     }
 
     pub(in crate::vm) fn release_job_context(&mut self, context: HostExecutionContext) {
-        for root in self.host.release_job_context(context) {
-            self.heap.release_root(root);
+        for root in self.core.host.release_job_context(context) {
+            self.core.heap.release_root(root);
         }
     }
 
@@ -94,7 +95,7 @@ impl Vm {
             return Ok(());
         }
         // Only a species other than %Promise% leaves a capability (`promise_then`).
-        let capabilities = &mut self.realm.promise.reaction_capabilities;
+        let capabilities = &mut self.core.realm.promise.reaction_capabilities;
         let capability = if capabilities.is_empty() {
             None
         } else {
@@ -119,11 +120,11 @@ impl Vm {
     /// Whether `then` is this realm's own %Promise.prototype.then%.
     pub(in crate::vm) fn is_intrinsic_promise_then(&self, then: Value) -> bool {
         matches!(
-            self.heap.function(then),
+            self.core.heap.function(then),
             Some(record @ FunctionRecord {
                 kind: FunctionKind::Native(Native::PromiseThen),
                 ..
-            }) if self.record_realm(record) == self.realm.globals
+            }) if self.record_realm(record) == self.core.realm.globals
         )
     }
 }

@@ -34,7 +34,7 @@ impl Vm {
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        let Some(Cell::TypedArray { buffer, .. }) = self.heap.get(this) else {
+        let Some(Cell::TypedArray { buffer, .. }) = self.core.heap.get(this) else {
             return Err(self.type_error(p, "typed array callback receiver is invalid".into()));
         };
         if self.typed_array_out_of_bounds(this) || self.array_buffer_detached(*buffer) {
@@ -196,8 +196,9 @@ impl Vm {
         // native scope, so the two slots are a push and a truncate, and the result's per-step
         // update an indexed store, where the table cost an insert, a remove and a slot lookup
         // per update. Everything the loop's callbacks push above them they truncate again.
-        let roots = self.active_call_roots.len();
-        self.active_call_roots
+        let roots = self.call_stack.active_call_roots.len();
+        self.call_stack
+            .active_call_roots
             .extend_from_slice(&[iteration.receiver, iteration.result]);
         let mut filtered_value_roots = Vec::new();
         let outcome =
@@ -210,9 +211,9 @@ impl Vm {
                     &mut filtered_value_roots,
                 )
             });
-        self.active_call_roots.truncate(roots);
+        self.call_stack.active_call_roots.truncate(roots);
         for root in filtered_value_roots {
-            self.heap.release_root(root);
+            self.core.heap.release_root(root);
         }
         outcome
     }
@@ -289,14 +290,14 @@ impl Vm {
         let mapped = self.call_array_callback(p, prepared, iteration, value, key)?;
         if iteration.typed_filter() {
             if self.truthy(mapped) {
-                filtered_value_roots.push(self.heap.root(value));
+                filtered_value_roots.push(self.core.heap.root(value));
             }
             return Ok(None);
         }
         if let Some(done) = self.array_iteration_apply(p, iteration, index, value, mapped)? {
             return Ok(Some(done));
         }
-        self.active_call_roots[roots + 1] = iteration.result;
+        self.call_stack.active_call_roots[roots + 1] = iteration.result;
         Ok(None)
     }
 
@@ -308,12 +309,12 @@ impl Vm {
         kept: &[crate::heap::RootId],
     ) -> Result<Value, JsError> {
         let target = self.typed_array_species_create_for_writing(p, this, kept.len())?;
-        let target_root = self.heap.root(target);
+        let target_root = self.core.heap.root(target);
         let result = kept.iter().enumerate().try_for_each(|(index, value_root)| {
-            let value = self.heap.root_value(*value_root).unwrap();
+            let value = self.core.heap.root_value(*value_root).unwrap();
             self.typed_array_set(p, target, index, value).map(drop)
         });
-        self.heap.release_root(target_root);
+        self.core.heap.release_root(target_root);
         result.map(|()| target)
     }
 

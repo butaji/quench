@@ -9,7 +9,7 @@ impl Vm {
         module: &ModuleSource,
     ) -> Result<Option<Value>, JsError> {
         if !p.is_module()
-            || self.active_program != ProgramId::MAIN
+            || self.program_state.active_program != ProgramId::MAIN
             || !crate::module_identity::same_name(&module.name, &p.source_name)
         {
             return Ok(None);
@@ -132,7 +132,7 @@ impl Vm {
         let Some(source) = self.object_data(source).cloned() else {
             return Err(self.type_error(p, "evaluated module namespace is invalid".into()));
         };
-        if self.heap.copy_property_storage(&source, target)
+        if self.core.heap.copy_property_storage(&source, target)
             && let Some(target) = self.object_data_mut(target)
         {
             target.set_proto(source.proto());
@@ -193,7 +193,7 @@ impl Vm {
         let Some(namespace) = self.root_module_namespace(p, module)? else {
             return Ok(None);
         };
-        if let Some(record) = self.realm.promise.modules.get_mut(key) {
+        if let Some(record) = self.core.realm.promise.modules.get_mut(key) {
             record.cache_pending_namespace(namespace);
         }
         Ok(Some(namespace))
@@ -248,7 +248,8 @@ impl Vm {
             return Ok(namespace);
         }
         let namespace = self.module_namespace_from_static(exports)?;
-        self.realm
+        self.core
+            .realm
             .promise
             .modules
             .insert(key, ModuleRecord::materialized(namespace));
@@ -301,14 +302,21 @@ impl Vm {
         exports: Vec<(String, Value)>,
         namespace_tag: &str,
     ) -> Result<Value, JsError> {
-        let namespace = self.heap.alloc_object(Self::empty_object(Value::NULL));
+        let namespace = self.core.heap.alloc_object(Self::empty_object(Value::NULL));
         if let Some(object) = self.object_data_mut(namespace) {
             object.set_module_namespace();
         }
         self.mark_object_dictionary(namespace, DictionaryTrigger::ModuleNamespace);
         self.define_namespace_exports(namespace, exports)?;
-        if let Some(symbol) = self.well_known_symbols.get(WellKnownSymbol::ToStringTag) {
-            let module = self.heap.alloc_string(namespace_tag.to_string().into());
+        if let Some(symbol) = self
+            .atom_state
+            .well_known_symbols
+            .get(WellKnownSymbol::ToStringTag)
+        {
+            let module = self
+                .core
+                .heap
+                .alloc_string(namespace_tag.to_string().into());
             self.set_symbol_property(namespace, symbol, module)?;
             self.set_property_attributes(
                 namespace,
@@ -333,10 +341,15 @@ impl Vm {
         match constant {
             Constant::Number(value) => Value::number(value),
             Constant::WasmBits64(bits) => self.encode_bits64(bits),
-            Constant::WasmV128(bits) => self.heap.alloc_v128(bits),
-            Constant::String(value) => self.heap.alloc_string(JsString::from_shared_text(&value)),
-            Constant::StringUnits(value) => self.heap.alloc_string(JsString::from_units(&value)),
-            Constant::BigInt(value) => self.heap.alloc(Cell::bigint(*value)),
+            Constant::WasmV128(bits) => self.core.heap.alloc_v128(bits),
+            Constant::String(value) => self
+                .core
+                .heap
+                .alloc_string(JsString::from_shared_text(&value)),
+            Constant::StringUnits(value) => {
+                self.core.heap.alloc_string(JsString::from_units(&value))
+            }
+            Constant::BigInt(value) => self.core.heap.alloc(Cell::bigint(*value)),
             Constant::Boolean(true) => Value::TRUE,
             Constant::Boolean(false) => Value::FALSE,
             Constant::Null => Value::NULL,

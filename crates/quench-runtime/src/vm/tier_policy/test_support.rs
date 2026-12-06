@@ -33,7 +33,7 @@ impl crate::vm::Vm {
     /// A VM whose tier controllers read `rows`: a stress run needs no build of its own.
     pub(crate) fn with_tier_rows<T: crate::Host>(host: T, rows: TierRows) -> Self {
         let mut vm = Self::new(host);
-        vm.programs.hold_tiers(rows.table());
+        vm.program_state.programs.hold_tiers(rows.table());
         vm
     }
 }

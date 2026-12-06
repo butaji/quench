@@ -326,7 +326,8 @@ unsafe fn getter_activation(
 ) -> Resumed {
     let cx = context.cast::<LaneContext>();
     let (vm, target) = unsafe { (vm(cx), &*target) };
-    vm.programs
+    vm.program_state
+        .programs
         .record_js_jit_lane_entry(target.program(), target.function);
     if leaf_binds_this(target.entry.leaf_form())
         && let Some((registers, base)) = unsafe { leaf_getter(cx, r, ip, target, this) }
@@ -417,7 +418,7 @@ unsafe fn enter_getter_leaf(
     this: Value,
 ) -> (Registers, Ip) {
     unsafe {
-        let window = Registers(vm.lane_stack.values.top());
+        let window = Registers(vm.lanes.lane_stack.values.top());
         lane_enter_leaf(
             cx,
             AdmittedWindow::of(entry, std::ptr::null(), 0),

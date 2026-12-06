@@ -15,13 +15,17 @@ impl Vm {
         if cache.holder != NO_FIELD_HOLDER || cache.receiver == NO_FIELD_RECEIVER {
             return None;
         }
-        let storage_len = self.shapes.get(cache.receiver as usize)?.storage_len();
+        let storage_len = self
+            .shape_state
+            .shapes
+            .get(cache.receiver as usize)?
+            .storage_len();
         if usize::from(cache.slot) >= storage_len {
             return None;
         }
         let (ty, raw_double) = self.native_slot_rep(cache.receiver, None, cache.slot)?;
         let storage = receiver
-            .and_then(|receiver| self.heap.object_record(receiver))
+            .and_then(|receiver| self.core.heap.object_record(receiver))
             .filter(|object| object.exact_shape() == cache.receiver)
             .and_then(Object::plain_property_storage);
         Some(crate::vm::engine_types::NativeFieldLoad {
@@ -51,7 +55,7 @@ impl Vm {
         object: Value,
         atom: Atom,
     ) -> Option<crate::vm::engine_types::NativeFieldLoad> {
-        let shape = self.heap.object_record(object)?.shape();
+        let shape = self.core.heap.object_record(object)?.shape();
         let slot = u16::try_from(self.shape_slot(shape, atom)?).ok()?;
         self.native_field_entry(FieldCache {
             receiver: shape,
@@ -106,12 +110,12 @@ impl Vm {
             .inherited_field_indices
             .get(self.field_cache_index(site));
         while index != NO_INHERITED_FIELD {
-            let cache = self.heap.dependencies().inherited(index);
+            let cache = self.core.heap.dependencies().inherited(index);
             index = cache.next;
             if !cache.proved || cache.receiver == NO_FIELD_RECEIVER {
                 continue;
             }
-            let Some(holder) = self.heap.object_record(cache.proved_holder) else {
+            let Some(holder) = self.core.heap.object_record(cache.proved_holder) else {
                 continue;
             };
             let Some((slot, value)) = self.inherited_load_answer(cache, holder) else {
@@ -132,7 +136,7 @@ impl Vm {
     ) -> Option<(u16, Value)> {
         match cache.answer {
             InheritedFieldAnswer::Slot(slot) => {
-                match self.heap.property_get(holder, usize::from(slot)) {
+                match self.core.heap.property_get(holder, usize::from(slot)) {
                     Some(value) if !value.is_deleted() => Some((slot, value)),
                     _ => None,
                 }
@@ -175,7 +179,11 @@ impl Vm {
     ) -> Vec<crate::vm::engine_types::NativeFieldLoad> {
         let index = self.field_cache_index(site);
         // SAFETY: compiler-produced sites index exactly-sized cache vectors.
-        let table_index = unsafe { self.megamorphic_field_indices.get_unchecked(index) };
+        let table_index = unsafe {
+            self.field_state
+                .megamorphic_field_indices
+                .get_unchecked(index)
+        };
         if table_index == NO_MEGAMORPHIC_FIELD {
             let cache = self.field_cache_entry(site);
             return match cache.holder {
@@ -188,7 +196,11 @@ impl Vm {
             };
         }
         // SAFETY: every non-sentinel index was installed together with its table.
-        let set = unsafe { self.megamorphic_fields.get_unchecked(table_index as usize) };
+        let set = unsafe {
+            self.field_state
+                .megamorphic_fields
+                .get_unchecked(table_index as usize)
+        };
         // A site past its inline entries reads its hashed ones (`object_slots::field_load_groups`).
         let overflow = set.overflow.iter().flat_map(|entries| entries.values());
         let mut loads: Vec<_> = set
@@ -213,10 +225,10 @@ impl Vm {
         slot: u16,
     ) -> Option<crate::vm::engine_types::InheritedConstant> {
         let mut holders = Vec::new();
-        for prototype in self.heap.prototypes_of_shape(holder) {
+        for prototype in self.core.heap.prototypes_of_shape(holder) {
             let value = self
                 .heap
-                .property_get(self.heap.object(prototype)?, usize::from(slot))?;
+                .property_get(self.core.heap.object(prototype)?, usize::from(slot))?;
             if value.is_deleted() {
                 return None;
             }
@@ -274,8 +286,11 @@ impl Vm {
         slot: u16,
     ) -> Option<(crate::typed_ir::Type, bool)> {
         let owner = holder.unwrap_or(receiver);
-        let ty = self.heap.slot_type(owner, usize::from(slot));
-        let raw_double = self.heap.slot_holds_raw_doubles(owner, usize::from(slot));
+        let ty = self.core.heap.slot_type(owner, usize::from(slot));
+        let raw_double = self
+            .core
+            .heap
+            .slot_holds_raw_doubles(owner, usize::from(slot));
         let depended = ty != crate::typed_ir::Type::ANY && ty != crate::typed_ir::Type::NEVER;
         (!raw_double || (holder.is_none() && depended)).then_some((ty, raw_double))
     }
@@ -286,8 +301,11 @@ impl Vm {
     /// store could make them raw. A type within Number may still widen to raw doubles, so a
     /// reader depends on it (`SlotDependency`); any other type stays tagged.
     pub fn tagged_slot_type(&self, shape: u32, slot: u16) -> Option<crate::typed_ir::Type> {
-        let ty = self.heap.slot_type(shape, usize::from(slot));
-        (!self.heap.slot_holds_raw_doubles(shape, usize::from(slot))
+        let ty = self.core.heap.slot_type(shape, usize::from(slot));
+        (!self
+            .core
+            .heap
+            .slot_holds_raw_doubles(shape, usize::from(slot))
             && ty != crate::typed_ir::Type::NEVER)
             .then_some(ty)
     }

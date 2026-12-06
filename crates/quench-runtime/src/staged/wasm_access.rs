@@ -10,7 +10,7 @@
 use super::register_frame::WasmRep;
 use super::wasm_machine::{ConcreteBytes, ConcreteMemory};
 use super::wasm_memory::{self, Access};
-use super::{Concrete, DecodeContext, Fields, Frame, Operation, Step};
+use super::{Concrete, DecodeContext, Fields, Operation, Step, WasmFrame};
 use crate::WasmType;
 use crate::bytecode::{Class, Register};
 use crate::wasm::memory::{MemoryLoad, MemoryStore};
@@ -237,7 +237,7 @@ const fn index_representation(wide: bool) -> WasmRep {
 /// Run `operation` on `frame`: a load's value, or a store's value; `Unresolved` where the frame
 /// leaves it, including an out-of-bounds access, which the general step traps.
 #[inline(always)]
-pub(crate) fn step<F: Frame<Concrete>>(
+pub(crate) fn step<F: WasmFrame<Concrete>>(
     stage: &mut Concrete,
     frame: &mut F,
     operation: WasmAccessOperation,

@@ -17,7 +17,7 @@ impl Vm {
         if left == right {
             return true;
         }
-        let backing = |v| match self.heap.get(v) {
+        let backing = |v| match self.core.heap.get(v) {
             Some(Cell::ArrayBuffer {
                 bytes,
                 shared: true,
@@ -45,7 +45,7 @@ impl Vm {
             resizable,
             immutable,
             ..
-        }) = self.heap.get(this)
+        }) = self.core.heap.get(this)
         else {
             return Err(self.type_error(
                 p,
@@ -96,7 +96,7 @@ impl Vm {
         } else {
             self.array_buffer_zeroed_bytes(p, length)?.into()
         };
-        let buffer = self.heap.alloc(Cell::ArrayBuffer {
+        let buffer = self.core.heap.alloc(Cell::ArrayBuffer {
             object: Box::new(Self::empty_object(prototype)),
             bytes,
             shared,
@@ -162,9 +162,12 @@ impl Vm {
     ) -> Result<Value, JsError> {
         self.prototype_from_new_target(p, new_target, |vm, _, realm| {
             let (native, fallback) = if shared {
-                (Native::SharedArrayBuffer, vm.shared_array_buffer_proto)
+                (
+                    Native::SharedArrayBuffer,
+                    vm.prototypes.shared_array_buffer_proto,
+                )
             } else {
-                (Native::ArrayBuffer, vm.array_buffer_proto)
+                (Native::ArrayBuffer, vm.prototypes.array_buffer_proto)
             };
             Ok(vm
                 .realm
@@ -191,7 +194,7 @@ impl Vm {
         } else {
             Native::ArrayBuffer
         };
-        self.realm.intrinsics.builtin_prototypes[&(self.realm.globals, native)]
+        self.core.realm.intrinsics.builtin_prototypes[&(self.core.realm.globals, native)]
     }
 
     pub(super) fn new_fixed_array_buffer(
@@ -220,7 +223,7 @@ impl Vm {
     ) -> Value {
         let prototype = self.array_buffer_intrinsic_prototype(shared);
         let length = bytes.len();
-        self.heap.alloc(Cell::ArrayBuffer {
+        self.core.heap.alloc(Cell::ArrayBuffer {
             object: Box::new(Self::empty_object(prototype)),
             bytes,
             shared,

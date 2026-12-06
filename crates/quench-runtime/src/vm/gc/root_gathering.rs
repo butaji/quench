@@ -9,22 +9,22 @@ impl Vm {
         all_roots: bool,
         external_roots: Vec<Value>,
     ) {
-        self.programs.extend_roots(
+        self.program_state.programs.extend_roots(
             if rc { &mut *pins } else { &mut *roots },
             all_roots,
-            self.heap.promotion_age(),
+            self.core.heap.promotion_age(),
         );
-        self.heap.extend_folded_roots(roots);
-        roots.extend(self.wasm_js.roots());
-        roots.extend(self.native_roots.live().iter().copied());
-        roots.extend(self.typed_array_protos);
+        self.core.heap.extend_folded_roots(roots);
+        roots.extend(self.object_tables.wasm_js.roots());
+        roots.extend(self.call_stack.native_roots.live().iter().copied());
+        roots.extend(self.prototypes.typed_array_protos);
         self.append_prototype_roots(roots);
         self.append_global_lexical_roots(roots);
         self.append_builtin_constructor_roots(roots);
         self.append_intl_intrinsic_roots(roots);
-        roots.extend(self.natives.roots());
-        roots.extend(Some(self.main_realm).filter(|realm| !realm.is_null()));
-        let kept_atoms = self.heap.kept_atom_roots(all_roots);
+        roots.extend(self.core.natives.roots());
+        roots.extend(Some(self.core.main_realm).filter(|realm| !realm.is_null()));
+        let kept_atoms = self.core.heap.kept_atom_roots(all_roots);
         (if rc { &mut *pins } else { &mut *roots }).extend(kept_atoms);
         self.append_iterator_roots(roots);
         self.append_module_roots(roots);
@@ -38,51 +38,53 @@ impl Vm {
 
     fn append_prototype_roots(&self, roots: &mut Vec<Value>) {
         roots.extend([
-            self.realm.globals,
-            self.object_proto,
-            self.function_proto,
-            self.promise_proto,
-            self.promise_constructor,
-            self.array_proto,
-            self.array_buffer_proto,
-            self.shared_array_buffer_proto,
-            self.array_iterator_proto,
-            self.typed_array_proto,
-            self.data_view_proto,
-            self.map_proto,
-            self.set_proto,
-            self.shadow_realm_proto,
-            self.map_iterator_proto,
-            self.set_iterator_proto,
-            self.weak_map_proto,
-            self.weak_set_proto,
-            self.weak_ref_proto,
-            self.finalization_registry_proto,
-            self.iterator_proto,
-            self.string_iterator_proto,
-            self.regexp_string_iterator_proto,
-            self.generator_proto,
-            self.iterator_helper_proto,
-            self.wrap_for_valid_iterator_proto,
-            self.async_iterator_proto,
-            self.async_generator_proto,
-            self.async_from_sync_iterator_proto,
-            self.regexp_proto,
-            self.reused_iterator_result,
-            self.shared_entry_pair,
-            self.spare_await_state,
+            self.core.realm.globals,
+            self.prototypes.object_proto,
+            self.prototypes.function_proto,
+            self.prototypes.promise_proto,
+            self.prototypes.promise_constructor,
+            self.prototypes.array_proto,
+            self.prototypes.array_buffer_proto,
+            self.prototypes.shared_array_buffer_proto,
+            self.iteration_prototypes.array_iterator_proto,
+            self.prototypes.typed_array_proto,
+            self.prototypes.data_view_proto,
+            self.prototypes.map_proto,
+            self.prototypes.set_proto,
+            self.prototypes.shadow_realm_proto,
+            self.iteration_prototypes.map_iterator_proto,
+            self.iteration_prototypes.set_iterator_proto,
+            self.prototypes.weak_map_proto,
+            self.prototypes.weak_set_proto,
+            self.prototypes.weak_ref_proto,
+            self.prototypes.finalization_registry_proto,
+            self.iteration_prototypes.iterator_proto,
+            self.iteration_prototypes.string_iterator_proto,
+            self.iteration_prototypes.regexp_string_iterator_proto,
+            self.iteration_prototypes.generator_proto,
+            self.iteration_prototypes.iterator_helper_proto,
+            self.iteration_prototypes.wrap_for_valid_iterator_proto,
+            self.iteration_prototypes.async_iterator_proto,
+            self.iteration_prototypes.async_generator_proto,
+            self.iteration_prototypes.async_from_sync_iterator_proto,
+            self.prototypes.regexp_proto,
+            self.shape_proofs.reused_iterator_result,
+            self.shape_proofs.shared_entry_pair,
+            self.shape_proofs.spare_await_state,
         ]);
     }
 
     fn append_global_lexical_roots(&self, roots: &mut Vec<Value>) {
         // The active realm's top-level lexical bindings, then every inactive realm's.
-        roots.extend(self.realm.global_lexical_bindings.values().copied());
+        roots.extend(self.core.realm.global_lexical_bindings.values().copied());
         roots.extend(
-            self.realm
+            self.core
+                .realm
                 .global_lexical_states
                 .iter()
                 .chain(
-                    self.realm
+                    self.core
+                        .realm
                         .parked
                         .iter()
                         .map(|parked| (&parked.global, &parked.state)),
@@ -96,7 +98,8 @@ impl Vm {
     fn append_builtin_constructor_roots(&self, roots: &mut Vec<Value>) {
         push_pair_roots(
             roots,
-            self.realm
+            self.core
+                .realm
                 .intrinsics
                 .builtin_prototypes
                 .iter()
@@ -104,20 +107,24 @@ impl Vm {
         );
         push_pair_roots(
             roots,
-            self.realm
+            self.core
+                .realm
                 .intrinsics
                 .function_constructors
                 .iter()
                 .map(|((realm, _), constructor)| (realm, constructor)),
         );
-        push_pair_roots(roots, self.realm.intrinsics.promise_constructors.iter());
+        push_pair_roots(
+            roots,
+            self.core.realm.intrinsics.promise_constructors.iter(),
+        );
         self.append_error_intrinsic_roots(roots);
         self.append_regexp_intrinsic_roots(roots);
     }
 
     /// The roots of each realm's Error intrinsics.
     fn append_error_intrinsic_roots(&self, roots: &mut Vec<Value>) {
-        roots.extend(self.realm.intrinsics.error_intrinsics.iter().flat_map(
+        roots.extend(self.core.realm.intrinsics.error_intrinsics.iter().flat_map(
             |(realm, intrinsics)| {
                 [
                     *realm,
@@ -135,18 +142,23 @@ impl Vm {
 
     /// The roots of each realm's RegExp intrinsics.
     fn append_regexp_intrinsic_roots(&self, roots: &mut Vec<Value>) {
-        roots.extend(self.realm.intrinsics.regexp_intrinsics.iter().flat_map(
-            |(realm, intrinsics)| {
-                [*realm, intrinsics.constructor, intrinsics.prototype]
-                    .into_iter()
-                    .chain(intrinsics.result_template.map(|template| template.anchor))
-                    .chain(intrinsics.builtin_exec.get())
-            },
-        ));
+        roots.extend(
+            self.core
+                .realm
+                .intrinsics
+                .regexp_intrinsics
+                .iter()
+                .flat_map(|(realm, intrinsics)| {
+                    [*realm, intrinsics.constructor, intrinsics.prototype]
+                        .into_iter()
+                        .chain(intrinsics.result_template.map(|template| template.anchor))
+                        .chain(intrinsics.builtin_exec.get())
+                }),
+        );
     }
 
     fn append_intl_intrinsic_roots(&self, roots: &mut Vec<Value>) {
-        let intrinsics = &self.realm.intrinsics;
+        let intrinsics = &self.core.realm.intrinsics;
         for pairs in [
             &intrinsics.intl_number_format_constructors,
             &intrinsics.intl_number_format_prototypes,
@@ -174,62 +186,78 @@ impl Vm {
     }
 
     fn append_iterator_roots(&self, roots: &mut Vec<Value>) {
-        roots.extend(self.realm.intrinsics.iterator_prototypes.iter().flat_map(
-            |(realm, prototypes)| {
-                [
-                    *realm,
-                    prototypes.helper,
-                    prototypes.wrapper,
-                    prototypes.generator,
-                    prototypes.async_generator,
-                ]
-            },
-        ));
-        roots.extend(self.test262_agent.roots());
-        roots.extend(self.shared_async_waiters.iter().map(|w| w.promise));
+        roots.extend(
+            self.core
+                .realm
+                .intrinsics
+                .iterator_prototypes
+                .iter()
+                .flat_map(|(realm, prototypes)| {
+                    [
+                        *realm,
+                        prototypes.helper,
+                        prototypes.wrapper,
+                        prototypes.generator,
+                        prototypes.async_generator,
+                    ]
+                }),
+        );
+        roots.extend(self.core.test262_agent.roots());
+        roots.extend(
+            self.job_queue
+                .shared_async_waiters
+                .iter()
+                .map(|w| w.promise),
+        );
         self.host_frame_roots(roots);
     }
 
     fn append_module_roots(&self, roots: &mut Vec<Value>) {
         roots.extend(
-            self.realm.promise.rejection_notifications.iter().map(
-                |notification| match notification {
+            self.core
+                .realm
+                .promise
+                .rejection_notifications
+                .iter()
+                .map(|notification| match notification {
                     super::promise::RejectionNotification::Unhandled(promise)
                     | super::promise::RejectionNotification::Handled(promise) => *promise,
-                },
-            ),
+                }),
         );
         roots.extend(
-            self.realm
+            self.core
+                .realm
                 .promise
                 .modules
                 .values()
-                .chain(self.realm.promise.module_replacements.values())
+                .chain(self.core.realm.promise.module_replacements.values())
                 .flat_map(ModuleRecord::roots),
         );
-        roots.extend(self.realm.promise.module_sources.values().copied());
+        roots.extend(self.core.realm.promise.module_sources.values().copied());
         roots.extend(
-            self.realm
+            self.core
+                .realm
                 .promise
                 .dynamic_import_jobs
                 .iter()
                 .flat_map(super::module_graph::DynamicImportJob::roots),
         );
-        for job in &self.realm.jobs {
+        for job in &self.core.realm.jobs {
             job.push_roots(roots);
         }
     }
 
     fn append_context_roots(&self, roots: &mut Vec<Value>) {
-        roots.extend(self.realm.template_objects.values().copied());
+        roots.extend(self.core.realm.template_objects.values().copied());
         roots.extend(
-            self.realm
+            self.core
+                .realm
                 .intrinsics
                 .arguments_objects
                 .iter()
                 .flat_map(|((global, _), template)| [*global, template.anchor]),
         );
-        roots.extend(self.with_stack.iter().copied());
+        roots.extend(self.call_stack.with_stack.iter().copied());
     }
 
     fn append_lane_roots(&self, roots: &mut Vec<Value>) {
@@ -240,11 +268,14 @@ impl Vm {
         // record that is still occupied. A stale word naming a reused record keeps that record
         // one collection longer, which is safe; one naming a free record is dropped.
         let lane_start = roots.len();
-        self.lane_stack.extend_roots(&self.programs, roots);
-        self.lane_roots
+        self.lanes
+            .lane_stack
+            .extend_roots(&self.program_state.programs, roots);
+        self.lanes
+            .lane_roots
             .iter()
-            .for_each(|parked| parked.extend_roots(&self.programs, roots));
-        let heap = &self.heap;
+            .for_each(|parked| parked.extend_roots(&self.program_state.programs, roots));
+        let heap = &self.core.heap;
         let mut kept = lane_start;
         for index in lane_start..roots.len() {
             let value = roots[index];
@@ -257,12 +288,14 @@ impl Vm {
     }
 
     fn append_symbol_roots(&self, roots: &mut Vec<Value>) {
-        roots.extend(std::iter::once(self.instanceof_has_instance_holder));
-        roots.extend(self.active_call_roots.iter().copied());
-        roots.extend(self.prepared_roots.iter().copied());
-        roots.extend(self.symbol_registry.values().copied());
-        roots.extend(self.well_known_symbols.values());
-        roots.extend(self.typeof_names);
+        roots.extend(std::iter::once(
+            self.shape_proofs.instanceof_has_instance_holder,
+        ));
+        roots.extend(self.call_stack.active_call_roots.iter().copied());
+        roots.extend(self.call_stack.prepared_roots.iter().copied());
+        roots.extend(self.atom_state.symbol_registry.values().copied());
+        roots.extend(self.atom_state.well_known_symbols.values());
+        roots.extend(self.atom_state.typeof_names);
     }
 
     fn append_startup_roots(
@@ -285,7 +318,7 @@ impl Vm {
     }
 
     fn append_frame_roots(&self, roots: &mut Vec<Value>) {
-        for frame in &self.frames {
+        for frame in &self.call_stack.frames {
             // A missing map means the function uses a register form the liveness pass cannot
             // represent; keep the safe conservative scan for that activation.
             roots.extend([frame.env, frame.this]);
@@ -293,9 +326,13 @@ impl Vm {
             roots.extend(frame.original_arguments.iter().copied());
             roots.extend(frame.locals.iter().copied());
             roots.extend(frame.dynamic_bindings.iter().map(|(_, value)| *value));
-            match self.programs.residual(frame.program).and_then(|program| {
-                crate::compile::liveness::RegisterMasks::for_collection(program, frame.function)
-            }) {
+            match self
+                .program_state
+                .programs
+                .residual(frame.program)
+                .and_then(|program| {
+                    crate::compile::liveness::RegisterMasks::for_collection(program, frame.function)
+                }) {
                 // A frame parked inside a call (`pc_is_resume`) is scanned at the call itself, not
                 // the instruction after it: liveness before the call includes its callee and
                 // argument registers, so the frame keeps them alive while the callee or native

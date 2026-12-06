@@ -167,6 +167,6 @@ impl std::fmt::Debug for TierEvents {
 impl super::Vm {
     /// What the tiers did in this VM, counted whatever diagnostics are on.
     pub fn tier_events(&self) -> &TierEvents {
-        self.programs.tier_events()
+        self.program_state.programs.tier_events()
     }
 }

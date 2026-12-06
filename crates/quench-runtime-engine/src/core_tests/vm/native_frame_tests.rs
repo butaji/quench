@@ -3,10 +3,10 @@
 //! exceptions and leaves must match the lane's own run.
 use super::lane_activations::LaneActivations;
 use super::*;
-use crate::ext_traits::*;
-use quench_runtime::Engine;
 use crate::dispatch_fast::KIND_OFFSET;
+use crate::ext_traits::*;
 use quench_bjit::shared_words::KIND_NATIVE;
+use quench_runtime::Engine;
 use quench_runtime::staged::frame;
 use quench_runtime::test_host::TestHost;
 use quench_runtime::vm::engine_types::DirectCallee;
@@ -19,7 +19,7 @@ fn run(source: &str, native: bool) -> Vec<String> {
     vm.set_memory_policy(quench_runtime::MemoryPolicy::Throughput);
     vm.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
     if native {
-        vm.programs.enable_js_lane_methods();
+        vm.program_state.programs.enable_js_lane_methods();
     }
     let program = Engine::specialize(source, "native-frames.js").unwrap();
     vm.execute(&program).unwrap();

@@ -143,7 +143,7 @@ impl FunctionCompiler<'_, '_> {
     /// The closures that may die with their iteration (`IterationClosureFinder`): in strict code
     /// alone, where no legacy `caller` hands one out.
     pub(super) fn iteration_call_only(&self) -> Option<&FxHashSet<u32>> {
-        self.strict.then_some(&self.owner.private_names.prototype_unobservable)
+        self.strict.then_some(&self.owner.prototype_unobservable)
     }
 
     pub(super) fn close_iterator(&mut self, iterator: Register) -> Register {

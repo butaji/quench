@@ -92,7 +92,8 @@ impl LaneStack {
 /// Whether the running activation is a generator over its record's register file.
 #[inline(always)]
 pub(crate) fn running_generator(vm: &Vm) -> bool {
-    vm.lane_stack
+    vm.lanes
+        .lane_stack
         .top_frame()
         .and_then(|frame| frame.script())
         .is_some_and(|script| script.completion.is_generator())
@@ -181,7 +182,7 @@ pub(crate) fn start_called_generator(
     let vm = unsafe { vm(cx) };
     let returns = i.a & quench_runtime::bytecode::RETURN_REGISTER != 0;
     if !unsafe { (*cx).script_calls }
-        || vm.with_scope_entered
+        || vm.call_stack.with_scope_entered
         || returns && !returning_call_admitted(cx)
     {
         return None;
@@ -235,8 +236,8 @@ pub(crate) fn resume_generator_in_lane(
     let (record, suspended) = resumable_generator_frame(vm, generator)?;
     let frame = suspended.0;
     let depth = quench_runtime::staged::call_iteration::concrete_admit_resume(
-        vm.lane_stack.activation_count(),
-        vm.lane_stack.activation_limit.get(),
+        vm.lanes.lane_stack.activation_count(),
+        vm.lanes.lane_stack.activation_limit.get(),
     )?;
     // SAFETY: the record keeps the frame boxed, and the reference ends with the statement.
     let plan = *unsafe { record_window_plan(vm, code, frame) }?;
@@ -320,11 +321,11 @@ fn resumable_generator_frame(
     vm: &mut Vm,
     generator: Value,
 ) -> Option<(*mut GeneratorRecord, (*mut FrameRecord, Option<u16>))> {
-    let (realm, active) = (vm.realm.globals, vm.active_program);
+    let (realm, active) = (vm.core.realm.globals, vm.program_state.active_program);
     let record = vm.generator_record_mut(generator)?;
     let suspended = record.suspended_frame()?;
     // SAFETY: the record keeps the frame boxed.
-    let resumable = record.realm == realm && unsafe { (*suspended.0).program } == active;
+    let resumable = record.core.realm == realm && unsafe { (*suspended.0).program } == active;
     resumable.then_some((std::ptr::from_mut(record), suspended))
 }
 
@@ -371,15 +372,16 @@ fn push_generator_window(
     // SAFETY: the caller's limit check leaves room for the activation, and the frame's loops and
     // scope chain resume as the new activation's (`LaneStack::iterators`, `LaneStack::with_objects`).
     unsafe {
-        vm.lane_stack.push_generator_activation(activation);
+        vm.lanes.lane_stack.push_generator_activation(activation);
         // A sided completion's payload rides in its side record, which goes on with the push:
         // a walk of the stack (`record_window_owner` below) reads a side for each sided record.
         if !matches!(payload, super::lane_frames::SidePayload::None) {
-            vm.lane_stack.attach_payload(payload);
+            vm.lanes.lane_stack.attach_payload(payload);
         }
-        vm.lane_stack
+        vm.lanes
+            .lane_stack
             .restore_iterators(depth, &mut (*frame).active_iterators);
-        vm.lane_stack.restore_with_objects(depth, &mut *frame);
+        vm.lanes.lane_stack.restore_with_objects(depth, &mut *frame);
         // Only an environment window holds an `arguments` object that rides it.
         if environment {
             vm.record_window_owner(&*(*cx).code, depth);

@@ -7,7 +7,7 @@ impl Vm {
     /// meet an accessor or a read-only property, or a prototype whose lookup is not its shape's.
     pub(super) fn chain_intercepts_set(&self, mut prototype: Value, key: PropertyKey) -> bool {
         while !prototype.is_null() {
-            let Some(data) = self.heap.object_record(prototype) else {
+            let Some(data) = self.core.heap.object_record(prototype) else {
                 return true;
             };
             if data.has_side_descriptors() {
@@ -58,7 +58,7 @@ impl Vm {
                 return None;
             }
             if attributes.writable {
-                self.heap.property_set(object, slot, value);
+                self.core.heap.property_set(object, slot, value);
             }
             return Some(attributes.writable);
         }
@@ -72,14 +72,21 @@ impl Vm {
     /// accessor or read-only property on the chain (`symbol_write_proofs`); `None` where the
     /// prototype guard cannot be made.
     fn prove_symbol_add(&mut self, object: Value, proto: Value, key: Value) -> Option<()> {
-        if self.symbol_write_proofs.proof_cell(proto, key).is_some() {
+        if self
+            .shape_proofs
+            .symbol_write_proofs
+            .proof_cell(proto, key)
+            .is_some()
+        {
             return Some(());
         }
         let guard = self.add_prototype_guard(object, PropertyKey::symbol(key))?;
         // Marking a link that was no prototype yet changes no layout, so the guard holds
         // under the cell made after it.
         if let Some(cell) = self.chain_cell(proto, guard.depth) {
-            self.symbol_write_proofs.record(proto, key, cell);
+            self.shape_proofs
+                .symbol_write_proofs
+                .record(proto, key, cell);
         }
         Some(())
     }
@@ -92,7 +99,7 @@ impl Vm {
         key: Value,
         value: Value,
     ) -> bool {
-        matches!(self.heap.symbol_data(key), Some(symbol) if symbol.kind != crate::heap::SymbolKind::HostPrivate)
+        matches!(self.core.heap.symbol_data(key), Some(symbol) if symbol.kind != crate::heap::SymbolKind::HostPrivate)
             && self.set_plain_symbol_property(object, key, value) == Some(true)
     }
 
@@ -113,7 +120,7 @@ impl Vm {
                 .slot_attributes(data, slot)
                 .is_some_and(|attributes| !attributes.accessor && attributes.writable);
             if writable {
-                self.heap.property_set(object, slot, value);
+                self.core.heap.property_set(object, slot, value);
             }
             return writable;
         }
@@ -136,18 +143,22 @@ impl Vm {
         value: Value,
     ) -> bool {
         use super::super::symbol_write_proof::SymbolWriteStep;
-        let Some(data) = self.heap.ordinary_object(object) else {
+        let Some(data) = self.core.heap.ordinary_object(object) else {
             return false;
         };
         if !data.is_extensible() {
             return false;
         }
-        match self.symbol_write_proofs.site_step(site, data.shape(), key) {
+        match self
+            .shape_proofs
+            .symbol_write_proofs
+            .site_step(site, data.shape(), key)
+        {
             Some(SymbolWriteStep::Replace(slot)) => {
-                self.heap.property_set(object, slot as usize, value)
+                self.core.heap.property_set(object, slot as usize, value)
             }
             Some(SymbolWriteStep::Add { prototype, target }) if data.proto() == prototype => {
-                self.heap.property_add(object, value, target);
+                self.core.heap.property_add(object, value, target);
             }
             _ => return false,
         }
@@ -164,14 +175,15 @@ impl Vm {
         key: Value,
         value: Value,
     ) -> bool {
-        let before = self.heap.ordinary_object(object).map(Object::shape);
+        let before = self.core.heap.ordinary_object(object).map(Object::shape);
         if !self.try_plain_symbol_set(object, key, value) {
             return false;
         }
         if let Some(before) = before
             && let Some((step, cell)) = self.symbol_write_step(object, before, key)
         {
-            self.symbol_write_proofs
+            self.shape_proofs
+                .symbol_write_proofs
                 .record_site_step(site, before, key, cell, step);
         }
         true
@@ -191,7 +203,7 @@ impl Vm {
         crate::heap::ChainCell,
     )> {
         use super::super::symbol_write_proof::SymbolWriteStep;
-        let data = self.heap.ordinary_object(object)?;
+        let data = self.core.heap.ordinary_object(object)?;
         let (after, prototype) = (data.shape(), data.proto());
         if !data.is_extensible()
             || self.shape_is_dictionary(before)
@@ -200,7 +212,10 @@ impl Vm {
             return None;
         }
         if after != before {
-            let cell = self.symbol_write_proofs.proof_cell(prototype, key)?;
+            let cell = self
+                .shape_proofs
+                .symbol_write_proofs
+                .proof_cell(prototype, key)?;
             return Some((
                 SymbolWriteStep::Add {
                     prototype,
@@ -257,10 +272,10 @@ impl Vm {
         value: Value,
         receiver: Value,
     ) -> Result<bool, JsError> {
-        let target_root = self.heap.root(target);
-        let key_root = self.heap.root(key);
-        let value_root = self.heap.root(value);
-        let receiver_root = self.heap.root(receiver);
+        let target_root = self.core.heap.root(target);
+        let key_root = self.core.heap.root(key);
+        let value_root = self.core.heap.root(value);
+        let receiver_root = self.core.heap.root(receiver);
         let outcome = (|| {
             if let Some(result) =
                 self.set_symbol_on_chain(p, target, key, key_root, value_root, receiver_root)?
@@ -278,7 +293,7 @@ impl Vm {
             )
         })();
         for root in [target_root, key_root, value_root, receiver_root] {
-            self.heap.release_root(root);
+            self.core.heap.release_root(root);
         }
         outcome
     }
@@ -293,7 +308,7 @@ impl Vm {
         value: Value,
         receiver: Value,
     ) -> Result<bool, JsError> {
-        if matches!(self.heap.get(target), Some(Cell::Proxy { .. })) {
+        if matches!(self.core.heap.get(target), Some(Cell::Proxy { .. })) {
             return Ok(false);
         }
         let own = self.ordinary_own_property(p, target, key)?;
@@ -310,7 +325,7 @@ impl Vm {
             }
         }
         if !self.is_object_like(receiver)
-            || matches!(self.heap.get(receiver), Some(Cell::Proxy { .. }))
+            || matches!(self.core.heap.get(receiver), Some(Cell::Proxy { .. }))
         {
             return Ok(false);
         }
@@ -384,9 +399,9 @@ impl Vm {
         value_root: crate::heap::RootId,
         receiver_root: crate::heap::RootId,
     ) -> Result<bool, JsError> {
-        let receiver = self.heap.root_value(receiver_root).unwrap();
-        let key = PropertyKey::symbol(self.heap.root_value(key_root).unwrap());
-        let value = self.heap.root_value(value_root).unwrap();
+        let receiver = self.core.heap.root_value(receiver_root).unwrap();
+        let key = PropertyKey::symbol(self.core.heap.root_value(key_root).unwrap());
+        let value = self.core.heap.root_value(value_root).unwrap();
         self.proxy_set(p, target, handler, receiver, key, value)
     }
 
@@ -405,8 +420,8 @@ impl Vm {
         self.call_value(
             p,
             setter,
-            self.heap.root_value(receiver_root).unwrap(),
-            &[self.heap.root_value(value_root).unwrap()],
+            self.core.heap.root_value(receiver_root).unwrap(),
+            &[self.core.heap.root_value(value_root).unwrap()],
         )?;
         Ok(true)
     }
@@ -427,12 +442,12 @@ impl Vm {
         if !self.is_object_like(receiver) {
             return Ok(false);
         }
-        if matches!(self.heap.get(receiver), Some(Cell::Proxy { .. })) {
+        if matches!(self.core.heap.get(receiver), Some(Cell::Proxy { .. })) {
             return self.set_receiver_proxy_data_property(
                 p,
-                self.heap.root_value(receiver_root).unwrap(),
-                PropertyKey::symbol(self.heap.root_value(key_root).unwrap()),
-                self.heap.root_value(value_root).unwrap(),
+                self.core.heap.root_value(receiver_root).unwrap(),
+                PropertyKey::symbol(self.core.heap.root_value(key_root).unwrap()),
+                self.core.heap.root_value(value_root).unwrap(),
             );
         }
         if let Some(attributes) = self.property_attributes(receiver, PropertyKey::symbol(key)) {

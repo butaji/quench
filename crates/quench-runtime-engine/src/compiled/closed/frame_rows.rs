@@ -150,27 +150,6 @@ impl<H: Homes> staged::Frame<Emit<'_, '_>> for ClosedFrame<'_, H> {
             _ => self.plans.host,
         }
     }
-    fn environment_copy(
-        &mut self,
-        stage: &mut Emit<'_, '_>,
-        slot: u16,
-        source: Register,
-    ) -> Option<()> {
-        // A slot every store fills with a value the build holds whole keeps no word: nothing to read or write.
-        if let Some(SlotAt::Known) = self.plans.slot {
-            return Some(());
-        }
-        if self.plans.slot.is_some() {
-            let value = self.word(stage, source);
-            return self.slot_write(stage, value);
-        }
-        if !self.plans.environment {
-            return None;
-        }
-        self.homes
-            .local_store(stage.builder, slot, source)
-            .map(|_| ())
-    }
     /// A capture is its environment slot (`ClosedPlans::slot`); a root binding is no closed function's.
     fn capture_slot(
         &mut self,
@@ -230,5 +209,29 @@ impl<H: Homes> staged::Frame<Emit<'_, '_>> for ClosedFrame<'_, H> {
             return None;
         }
         self.homes.local_store(stage.builder, slot, source)
+    }
+}
+
+impl<H: Homes> staged::EnvironmentFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
+    fn environment_copy(
+        &mut self,
+        stage: &mut Emit<'_, '_>,
+        slot: u16,
+        source: Register,
+    ) -> Option<()> {
+        // A slot every store fills with a value the build holds whole keeps no word: nothing to read or write.
+        if let Some(SlotAt::Known) = self.plans.slot {
+            return Some(());
+        }
+        if self.plans.slot.is_some() {
+            let value = self.word(stage, source);
+            return self.slot_write(stage, value);
+        }
+        if !self.plans.environment {
+            return None;
+        }
+        self.homes
+            .local_store(stage.builder, slot, source)
+            .map(|_| ())
     }
 }

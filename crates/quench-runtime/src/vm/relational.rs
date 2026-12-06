@@ -18,15 +18,17 @@ impl Vm {
             left,
             right,
             |vm, left, right| {
-                if let (Some(left), Some(right)) = (vm.heap.string(left), vm.heap.string(right)) {
+                if let (Some(left), Some(right)) =
+                    (vm.core.heap.string(left), vm.core.heap.string(right))
+                {
                     return Ok(operator.matches(left.order(&right)));
                 }
-                if let Some(ordering) = compare_bigint_string(&vm.heap, left, right) {
+                if let Some(ordering) = compare_bigint_string(&vm.core.heap, left, right) {
                     return Ok(ordering.is_some_and(|ordering| operator.matches(ordering)));
                 }
                 let left = vm.to_numeric(p, left)?;
                 let right = vm.to_numeric(p, right)?;
-                if let Some(ordering) = compare_bigint_values(&vm.heap, left, right) {
+                if let Some(ordering) = compare_bigint_values(&vm.core.heap, left, right) {
                     return Ok(ordering.is_some_and(|ordering| operator.matches(ordering)));
                 }
                 let (Some(left), Some(right)) = (left.as_number(), right.as_number()) else {
@@ -53,7 +55,7 @@ impl Vm {
         // long sparse ranges. Keep descriptors and exotic prototype chains on the general
         // path so accessors, proxies and inherited indexed properties retain their behavior.
         if let Some(index) = self.array_index_key(key)
-            && self.heap.array(object).is_some()
+            && self.core.heap.array(object).is_some()
         {
             let index = index as usize;
             if self.own_element_present(object, index) {
@@ -80,8 +82,10 @@ impl Vm {
         let _stack = self.enter_stack()?;
         self.with_call_roots([object, key], |vm| {
             if vm.is_host_private_symbol(key) {
-                return Ok(!matches!(vm.heap.get(object), Some(Cell::Proxy { .. }))
-                    && vm.symbol_property(object, key).is_some());
+                return Ok(
+                    !matches!(vm.core.heap.get(object), Some(Cell::Proxy { .. }))
+                        && vm.symbol_property(object, key).is_some(),
+                );
             }
             if let Some((target, handler)) = vm.proxy_parts(object) {
                 return vm.has_property_through_proxy(p, target, handler, key);
@@ -127,10 +131,10 @@ impl Vm {
     /// The presence of `key` in the typed array `object` when `key` is a canonical numeric
     /// string: an index within the length is present. `None` for any other key.
     fn typed_array_key_presence(&mut self, object: Value, key: Value) -> Option<bool> {
-        if !matches!(self.heap.get(object), Some(Cell::TypedArray { .. })) {
+        if !matches!(self.core.heap.get(object), Some(Cell::TypedArray { .. })) {
             return None;
         }
-        let name = self.heap.string(key).cloned()?;
+        let name = self.core.heap.string(key).cloned()?;
         match Self::typed_array_index_key(name.host_string()) {
             super::object_descriptors::TypedArrayIndexKey::Index(index) => Some(
                 self.typed_array_length(object)
@@ -150,9 +154,9 @@ impl Vm {
         key: Value,
         key_atom: Option<crate::bytecode::Atom>,
     ) -> Result<bool, JsError> {
-        let current_root = self.heap.root(object);
+        let current_root = self.core.heap.root(object);
         let result = self.has_property_chain(p, current_root, key, key_atom);
-        self.heap.release_root(current_root);
+        self.core.heap.release_root(current_root);
         result
     }
 
@@ -173,7 +177,7 @@ impl Vm {
                 return Ok(present);
             }
             let next = self.object_get_prototype_of(p, current)?;
-            self.heap.update_root(current_root, next);
+            self.core.heap.update_root(current_root, next);
             if next.is_null() {
                 return Ok(false);
             }
@@ -189,7 +193,7 @@ impl Vm {
         key: Value,
         key_atom: Option<crate::bytecode::Atom>,
     ) -> Result<Option<bool>, JsError> {
-        if matches!(self.heap.get(current), Some(Cell::Proxy { .. })) {
+        if matches!(self.core.heap.get(current), Some(Cell::Proxy { .. })) {
             return self.has_property_key(p, current, key).map(Some);
         }
         if let Some(atom) = key_atom
@@ -230,7 +234,11 @@ impl Vm {
         if self
             .atom_class(atom)
             .contains(super::object::AtomClass::ARRAY_INDEX)
-            || self.heap.ordinary_object(object)?.is_arguments_object()
+            || self
+                .core
+                .heap
+                .ordinary_object(object)?
+                .is_arguments_object()
         {
             return None;
         }
@@ -255,7 +263,11 @@ impl Vm {
                     vm.type_error(p, "right-hand side of 'instanceof' is not an object".into())
                 );
             }
-            if let Some(has_instance) = vm.well_known_symbols.get(WellKnownSymbol::HasInstance) {
+            if let Some(has_instance) = vm
+                .atom_state
+                .well_known_symbols
+                .get(WellKnownSymbol::HasInstance)
+            {
                 let method = vm.get_index(p, constructor, has_instance)?;
                 if !method.is_undefined() && !method.is_null() {
                     if !vm.is_function(method) {
@@ -278,10 +290,10 @@ impl Vm {
     /// `[[GetPrototypeOf]]` reads without running guest code.
     #[inline(always)]
     pub(super) fn ordinary_link_holder(&self, value: Value) -> Option<&crate::heap::Object> {
-        if matches!(self.heap.get(value), Some(Cell::Proxy { .. })) {
+        if matches!(self.core.heap.get(value), Some(Cell::Proxy { .. })) {
             return None;
         }
-        self.heap.object(value)
+        self.core.heap.object(value)
     }
 
     /// `key in object` for a string key `plain_named_key` admits, along a chain of ordinary
@@ -290,10 +302,10 @@ impl Vm {
     /// leaves any other case (a key a side-table descriptor holds, a namespace, a proxy, an
     /// exotic object, a primitive operand) to the general path.
     pub fn plain_in(&mut self, op: u32, key: Value, object: Value) -> Option<bool> {
-        if op != oxc_ast::ast::BinaryOperator::In as u32 || !self.heap.is_string(key) {
+        if op != oxc_ast::ast::BinaryOperator::In as u32 || !self.core.heap.is_string(key) {
             return None;
         }
-        self.heap.ordinary_object(object)?;
+        self.core.heap.ordinary_object(object)?;
         let atom = self.string_key_atom(key)?;
         if !self.plain_named_key(atom) {
             return None;
@@ -314,14 +326,19 @@ impl Vm {
     fn plain_in_chain(&self, object: Value, property: PropertyKey) -> Option<bool> {
         let mut current = object;
         loop {
-            let data = self.heap.ordinary_object(current)?;
+            let data = self.core.heap.ordinary_object(current)?;
             if data.is_module_namespace() || data.deferred_module().is_some() {
                 return None;
             }
             if self.property_shape_slot(data.shape(), property).is_some() {
                 return Some(true);
             }
-            if data.has_side_descriptors() && self.descriptors.contains_key(&(current, property)) {
+            if data.has_side_descriptors()
+                && self
+                    .object_tables
+                    .descriptors
+                    .contains_key(&(current, property))
+            {
                 return None;
             }
             current = data.proto();
@@ -337,9 +354,9 @@ impl Vm {
     #[inline]
     pub(super) fn proved_has(&mut self, object: Value, key: PropertyKey) -> Option<bool> {
         use super::symbol_load_proof::SymbolLoadAnswer;
-        let data = self.heap.ordinary_object(object)?;
+        let data = self.core.heap.ordinary_object(object)?;
         let (layout, side) = (data.layout_id(), data.has_side_descriptors());
-        match self.symbol_load_proofs.answer(layout, key) {
+        match self.shape_proofs.symbol_load_proofs.answer(layout, key) {
             Some(SymbolLoadAnswer::Own(_)) => Some(true),
             Some(SymbolLoadAnswer::Absent) if !side => Some(false),
             Some(SymbolLoadAnswer::Inherited { .. } | SymbolLoadAnswer::Getter { .. }) if !side => {

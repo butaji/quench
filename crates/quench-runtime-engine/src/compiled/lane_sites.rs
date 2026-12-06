@@ -246,7 +246,10 @@ impl Vm {
         program
             .function_get(function as usize)
             .is_some_and(|body| body.names_resolve_statically(program))
-            && self.programs.names_are_global(self.active_program)
+            && self
+                .program_state
+                .programs
+                .names_are_global(self.program_state.active_program)
             && (!self
                 .atom_class(atom)
                 .contains(quench_runtime::vm::object::AtomClass::INTERNAL)

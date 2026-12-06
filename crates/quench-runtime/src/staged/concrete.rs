@@ -56,7 +56,7 @@ impl Concrete {
     #[cfg(not(stencil_build))]
     #[inline(always)]
     pub fn storing_in(vm: &crate::vm::Vm) -> Self {
-        Self::storing(&raw const vm.heap)
+        Self::storing(&raw const vm.core.heap)
     }
 
     /// The stage of stores into `heap`'s objects.

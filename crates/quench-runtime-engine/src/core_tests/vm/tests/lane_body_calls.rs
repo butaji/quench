@@ -35,13 +35,13 @@ fn lane_body_returns_ssa_values_from_a_vm_owned_frame() {
     ] {
         let mut vm = Vm::new(TestHost::default());
         vm.set_execution_mode(mode);
-        vm.programs.enable_js_lane_methods();
+        vm.program_state.programs.enable_js_lane_methods();
         #[cfg(not(quench_profiled))]
-        vm.programs.enable_js_jit_diagnostics();
+        vm.program_state.programs.enable_js_jit_diagnostics();
         vm.execute(&program).unwrap();
         let answer = vm.intern_atom("answer");
         assert_eq!(
-            vm.own_property(vm.realm.globals, answer),
+            vm.own_property(vm.core.realm.globals, answer),
             Some(Value::integer(20480))
         );
         #[cfg(not(quench_profiled))]
@@ -258,12 +258,12 @@ fn run_method_sites_mode(
     mode: quench_runtime::ExecutionMode,
 ) -> Option<f64> {
     let mut vm = Vm::new(TestHost::default());
-    vm.programs.enable_js_lane_methods();
+    vm.program_state.programs.enable_js_lane_methods();
     #[cfg(not(quench_profiled))]
-    vm.programs.enable_js_jit_diagnostics();
+    vm.program_state.programs.enable_js_jit_diagnostics();
     vm.set_execution_mode(mode);
     vm.execute(program).unwrap();
-    let global = vm.realm.globals;
+    let global = vm.core.realm.globals;
     let atom = vm.intern_atom("answer");
     let answer = vm.own_property(global, atom).and_then(Value::as_number);
     if mode == quench_runtime::ExecutionMode::Compiled

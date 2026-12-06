@@ -88,25 +88,23 @@ fn proxy_read_setup(
     let args = call_operands(vm, program);
     let handles = args
         .iter()
-        .map(|value| vm.heap.weak_handle(*value).unwrap())
+        .map(|value| vm.core.heap.weak_handle(*value).unwrap())
         .collect::<Vec<_>>();
     let atom = vm.intern_atom("entry");
-    let property = if symbol {
-        PropertyKey::symbol(
-            vm.heap
-                .alloc_symbol(quench_runtime::heap::SymbolData::public(Some(
-                    "entry".into(),
-                ))),
-        )
-    } else {
-        PropertyKey::string(atom)
-    };
+    let property =
+        if symbol {
+            PropertyKey::symbol(vm.core.heap.alloc_symbol(
+                quench_runtime::heap::SymbolData::public(Some("entry".into())),
+            ))
+        } else {
+            PropertyKey::string(atom)
+        };
     let key = if symbol {
         property.symbol_value().unwrap()
     } else {
-        vm.heap.alloc_string("entry".into())
+        vm.core.heap.alloc_string("entry".into())
     };
-    let key_handle = vm.heap.weak_handle(key).unwrap();
+    let key_handle = vm.core.heap.weak_handle(key).unwrap();
     (args, handles, property, key, key_handle)
 }
 
@@ -148,8 +146,8 @@ fn proxy_read_check(
     key: Value,
     property: PropertyKey,
 ) -> Option<quench_runtime::heap::WeakHandle> {
-    let roots = vm.heap.root_count_for_test();
-    let calls = vm.active_call_roots.len();
+    let roots = vm.core.heap.root_count_for_test();
+    let calls = vm.call_stack.active_call_roots.len();
     let handler = if phase == "revoked" {
         Value::NULL
     } else {
@@ -164,8 +162,8 @@ fn proxy_read_check(
         ),
         "symbol={symbol} {phase}"
     );
-    assert_eq!(vm.heap.root_count_for_test(), roots);
-    assert_eq!(vm.active_call_roots.len(), calls);
+    assert_eq!(vm.core.heap.root_count_for_test(), roots);
+    assert_eq!(vm.call_stack.active_call_roots.len(), calls);
     proxy_read_outcome(vm, program, phase, symbol, args[2], key, result)
 }
 
@@ -184,9 +182,9 @@ fn proxy_read_outcome(
         }
         Ok(result) if phase == "result-symbol" => {
             assert!(
-                matches!(vm.heap.symbol_data(result),Some(quench_runtime::heap::SymbolData { description: Some(name), .. }) if name.as_ref()=="answer")
+                matches!(vm.core.heap.symbol_data(result),Some(quench_runtime::heap::SymbolData { description: Some(name), .. }) if name.as_ref()=="answer")
             );
-            Some(vm.heap.weak_handle(result).unwrap())
+            Some(vm.core.heap.weak_handle(result).unwrap())
         }
         Ok(result) => {
             assert_eq!(
@@ -221,12 +219,12 @@ fn proxy_read_success(
     if symbol {
         assert_eq!(returned_key, key);
         assert!(
-            matches!(vm.heap.symbol_data(returned_key), Some(quench_runtime::heap::SymbolData { description: Some(name), .. }) if name.as_ref() == "entry")
+            matches!(vm.core.heap.symbol_data(returned_key), Some(quench_runtime::heap::SymbolData { description: Some(name), .. }) if name.as_ref() == "entry")
         );
     } else {
         assert_eq!(vm.to_string(program, returned_key).unwrap(), "entry");
     }
-    Some(vm.heap.weak_handle(result).unwrap())
+    Some(vm.core.heap.weak_handle(result).unwrap())
 }
 
 fn proxy_read_error(
@@ -263,14 +261,14 @@ fn proxy_read_finish(
     vm.collect_now(program);
     for handle in handles {
         assert!(
-            vm.heap.weak_value(handle).is_none(),
+            vm.core.heap.weak_value(handle).is_none(),
             "symbol={symbol} {phase}"
         );
     }
     // A raw handle names a record id, which a string allocated after the collection may
     // reuse: the key is gone when its record no longer holds it.
     assert!(
-        vm.heap.weak_value(key_handle).is_none()
+        vm.core.heap.weak_value(key_handle).is_none()
             || vm
                 .heap
                 .string(key)
@@ -278,6 +276,6 @@ fn proxy_read_finish(
         "symbol={symbol} {phase}"
     );
     if let Some(handle) = result_handle {
-        assert!(vm.heap.weak_value(handle).is_none());
+        assert!(vm.core.heap.weak_value(handle).is_none());
     }
 }

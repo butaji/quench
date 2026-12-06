@@ -96,7 +96,7 @@ impl Vm {
     /// A plain array that holds no own element at `index` and that no prototype claims: the store
     /// is OrdinarySet's to answer.
     fn is_unclaimed_array_index(&self, object: Value, index: usize) -> bool {
-        self.heap.array(object).is_some()
+        self.core.heap.array(object).is_some()
             && !self.has_own_array_index(object, index)
             && !self.inherited_index_unclaimed(object, index)
     }
@@ -111,7 +111,7 @@ impl Vm {
         value: Value,
         strict: bool,
     ) -> Result<bool, JsError> {
-        let Some(array_object) = self.heap.array(object) else {
+        let Some(array_object) = self.core.heap.array(object) else {
             return Ok(false);
         };
         let existing = self.element_present(object, array_object.elements(), index);
@@ -128,7 +128,7 @@ impl Vm {
                 .own_array_length(object)
                 .is_some_and(|length| index >= length)
             && self
-                .property_attributes(object, PropertyKey::string(self.length_atom))
+                .property_attributes(object, PropertyKey::string(self.atom_state.length_atom))
                 .is_some_and(|attributes| !attributes.writable)
         {
             return if strict {
@@ -143,7 +143,7 @@ impl Vm {
     /// The element store of an array past its refusals: a new own index that no prototype
     /// claims, or the replacement of a present dense element.
     fn store_plain_array_element(&mut self, object: Value, index: usize, value: Value) -> bool {
-        if self.heap.array(object).is_some()
+        if self.core.heap.array(object).is_some()
             && !self.has_own_array_index(object, index)
             && self.set_array_element(object, index, value)
         {
@@ -190,12 +190,12 @@ impl Vm {
         value: Value,
         strict: bool,
     ) -> Result<(), JsError> {
-        let key = if self.heap.is_string(key) || self.heap.is_symbol(key) {
+        let key = if self.core.heap.is_string(key) || self.core.heap.is_symbol(key) {
             key
         } else {
             self.to_property_key(p, key)?
         };
-        if self.heap.is_symbol(key) {
+        if self.core.heap.is_symbol(key) {
             return self.set_symbol_key(p, object, key, value, strict);
         }
         self.set_string_key(p, object, key, value, strict)
@@ -228,12 +228,12 @@ impl Vm {
         strict: bool,
     ) -> Result<(), JsError> {
         let key = self.coerce_js_string(p, key_value)?;
-        if self.heap.array(object).is_some() && self.prototype_chain_contains_proxy(object) {
+        if self.core.heap.array(object).is_some() && self.prototype_chain_contains_proxy(object) {
             let atom = self.intern_js_atom(&key);
             return self.set_property_with_program(p, object, atom, value);
         }
         if let Some(index) = super::super::object_static::array_index(key.host_string())
-            && self.heap.array(object).is_some()
+            && self.core.heap.array(object).is_some()
             && self.set_array_index_string_key(p, object, index as usize, &key, value, strict)?
         {
             return Ok(());
@@ -326,7 +326,7 @@ impl Vm {
         if self.store_present_element(object, index, value) {
             return true;
         }
-        let Some(data) = self.heap.array(object) else {
+        let Some(data) = self.core.heap.array(object) else {
             return false;
         };
         if data.has_indexed_descriptors() || data.is_frozen() {
@@ -347,7 +347,7 @@ impl Vm {
     /// where the element is absent or the array's descriptors or integrity govern the store.
     #[inline(always)]
     pub fn store_present_element(&mut self, object: Value, index: usize, value: Value) -> bool {
-        let Some(data) = self.heap.array(object) else {
+        let Some(data) = self.core.heap.array(object) else {
             return false;
         };
         if data.has_indexed_descriptors() || data.is_frozen() {
@@ -385,17 +385,18 @@ impl Vm {
         index: usize,
         value: Value,
     ) -> bool {
-        let Some(array_object) = self.heap.array(object) else {
+        let Some(array_object) = self.core.heap.array(object) else {
             return false;
         };
         let dense_len = array_object.elements().len();
         if index < dense_len {
-            let Some(array_object) = self.heap.array_store_mut(object, value) else {
+            let Some(array_object) = self.core.heap.array_store_mut(object, value) else {
                 unreachable!()
             };
             let elements = array_object.elements_mut();
             #[cfg(feature = "profile-aggregate")]
-            self.profile
+            self.core
+                .profile
                 .array_write_ownership(elements.owner_count() != 1);
             set_dense_element(elements, index, value);
             self.sync_mapped_argument(object, index, value);
@@ -417,14 +418,15 @@ impl Vm {
     ) {
         let sparse = self.array_index_uses_sparse_storage(object, index, dense_len);
         if sparse {
-            self.heap.sparse_set(object, index, value);
+            self.core.heap.sparse_set(object, index, value);
         } else {
             #[cfg(feature = "profile-aggregate")]
-            if let Some(array_object) = self.heap.array(object) {
-                self.profile
+            if let Some(array_object) = self.core.heap.array(object) {
+                self.core
+                    .profile
                     .array_write_ownership(array_object.elements().owner_count() != 1);
             }
-            self.heap.grow_array_elements(object, |elements| {
+            self.core.heap.grow_array_elements(object, |elements| {
                 elements.resize(index + 1, Value::DELETED);
                 elements.set(index, value);
             });
@@ -436,7 +438,7 @@ impl Vm {
         object: Value,
         index: usize,
     ) -> Result<(), JsError> {
-        let Some(array_object) = self.heap.array(object) else {
+        let Some(array_object) = self.core.heap.array(object) else {
             return Err(JsError("array receiver is not array".into()));
         };
         let existing = self.element_present(object, array_object.elements(), index);

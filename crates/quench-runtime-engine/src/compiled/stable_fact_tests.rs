@@ -5,10 +5,6 @@ use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 
-
-
-
-
 /// Stable facts change while compiled bodies hold them: a prototype's value, written by a
 /// callee in the middle of a hot loop that read it as a constant, and a method name a cache
 /// first names after a loop stored that name directly. Each mode computes the same values.
@@ -36,10 +32,10 @@ fn stable_facts_changed_mid_run_leave_compiled_bodies_with_exact_results() {
         let mut vm =
             quench_runtime::test_support::vm(quench_runtime::test_host::TestHost::default());
         vm.set_execution_mode(mode);
-        vm.programs.enable_js_lane_methods();
+        vm.program_state.programs.enable_js_lane_methods();
         quench_runtime::test_support::execute(&mut vm, &program).unwrap();
         let answer = vm.intern_atom("answer");
-        let value = vm.own_property(vm.realm.globals, answer).unwrap();
+        let value = vm.own_property(vm.core.realm.globals, answer).unwrap();
         answers.push(vm.heap_reads().string(value).unwrap().to_string());
     }
     assert_eq!(
@@ -47,7 +43,6 @@ fn stable_facts_changed_mid_run_leave_compiled_bodies_with_exact_results() {
         "interpreted and compiled runs agree"
     );
 }
-
 
 /// The first Script of `global_bindings_changed_under_compiled_bodies_read_as_the_interpreter_reads`.
 const GLOBAL_FACTS_FIRST: &str = r#"
@@ -108,14 +103,14 @@ fn global_bindings_changed_under_compiled_bodies_read_as_the_interpreter_reads()
         let mut vm =
             quench_runtime::test_support::vm(quench_runtime::test_host::TestHost::default());
         vm.set_execution_mode(mode);
-        vm.programs.enable_js_lane_methods();
+        vm.program_state.programs.enable_js_lane_methods();
         quench_runtime::test_support::execute(&mut vm, &program).unwrap();
         for (index, source) in GLOBAL_FACTS_LATER.iter().enumerate() {
             vm.eval_script_source(&program, source, &format!("global-facts-{index}.js"))
                 .unwrap();
         }
         let answer = vm.intern_atom("answer");
-        let value = vm.own_property(vm.realm.globals, answer).unwrap();
+        let value = vm.own_property(vm.core.realm.globals, answer).unwrap();
         assert_eq!(
             vm.heap_reads().string(value).unwrap().to_string(),
             "45243007,120000,6000,30000",
@@ -123,4 +118,3 @@ fn global_bindings_changed_under_compiled_bodies_read_as_the_interpreter_reads()
         );
     }
 }
-

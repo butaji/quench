@@ -144,17 +144,17 @@ fn check_presence_case(program: &ResidualProgram, case: PresenceCase) {
     if symbol {
         define_presence_entry(&mut vm, program, raw, key, phase);
     }
-    let handles = [proxy, key].map(|value| vm.heap.weak_handle(value).unwrap());
-    let roots = vm.heap.root_count_for_test();
-    let calls = vm.active_call_roots.len();
+    let handles = [proxy, key].map(|value| vm.core.heap.weak_handle(value).unwrap());
+    let roots = vm.core.heap.root_count_for_test();
+    let calls = vm.call_stack.active_call_roots.len();
     let result = vm.call_reflect_native(program, case.native(), &[proxy, key]);
     assert_eq!(
         result.is_ok(),
         matches!(phase, "success" | "skip-validation" | "fallback"),
         "remove={remove} symbol={symbol} {phase}"
     );
-    assert_eq!(vm.heap.root_count_for_test(), roots);
-    assert_eq!(vm.active_call_roots.len(), calls);
+    assert_eq!(vm.core.heap.root_count_for_test(), roots);
+    assert_eq!(vm.call_stack.active_call_roots.len(), calls);
     match result {
         Ok(result) => assert_presence_ok(&vm, case, result, [proxy, key], handles),
         Err(error) => assert_presence_error(&mut vm, program, phase, &error),
@@ -162,7 +162,7 @@ fn check_presence_case(program: &ResidualProgram, case: PresenceCase) {
     vm.collect_now(program);
     for handle in handles {
         assert!(
-            vm.heap.weak_value(handle).is_none(),
+            vm.core.heap.weak_value(handle).is_none(),
             "remove={remove} symbol={symbol} {phase}"
         );
     }
@@ -170,11 +170,12 @@ fn check_presence_case(program: &ResidualProgram, case: PresenceCase) {
 
 fn presence_operands(vm: &mut Vm, program: &ResidualProgram) -> (Value, Value) {
     let atom = vm.intern_atom("operands");
-    let factory = vm.own_property(vm.realm.globals, atom).unwrap();
+    let factory = vm.own_property(vm.core.realm.globals, atom).unwrap();
     let values = vm
         .call_value(program, factory, Value::UNDEFINED, &[])
         .unwrap();
-    vm.heap
+    vm.core
+        .heap
         .array_elements(values)
         .map(|elements| (elements[0], elements[1]))
         .expect("operands")
@@ -182,17 +183,18 @@ fn presence_operands(vm: &mut Vm, program: &ResidualProgram) -> (Value, Value) {
 
 fn presence_key(vm: &mut Vm, program: &ResidualProgram, case: PresenceCase) -> Value {
     if case.symbol {
-        vm.heap
+        vm.core
+            .heap
             .alloc_symbol(quench_runtime::heap::SymbolData::public(Some(
                 "entry".into(),
             )))
     } else if case.phase == "coercion" {
         let atom = vm.intern_atom("keyOperand");
-        let factory = vm.own_property(vm.realm.globals, atom).unwrap();
+        let factory = vm.own_property(vm.core.realm.globals, atom).unwrap();
         vm.call_value(program, factory, Value::UNDEFINED, &[])
             .unwrap()
     } else {
-        vm.heap.alloc_string("entry".into())
+        vm.core.heap.alloc_string("entry".into())
     }
 }
 
@@ -240,15 +242,16 @@ fn assert_presence_ok(
     };
     assert_eq!(result, Vm::integrity_bool(expected));
     assert_eq!(
-        vm.heap.weak_value(handles[0]),
+        vm.core.heap.weak_value(handles[0]),
         Some(proxy),
         "remove={remove} symbol={symbol} {phase}"
     );
-    assert_eq!(vm.heap.weak_value(handles[1]), Some(key));
+    assert_eq!(vm.core.heap.weak_value(handles[1]), Some(key));
     assert!(if symbol {
-        matches!(vm.heap.symbol_data(key),Some(quench_runtime::heap::SymbolData { description: Some(name), .. }) if name.as_ref()=="entry")
+        matches!(vm.core.heap.symbol_data(key),Some(quench_runtime::heap::SymbolData { description: Some(name), .. }) if name.as_ref()=="entry")
     } else {
-        vm.heap
+        vm.core
+            .heap
             .string(key)
             .is_some_and(|name| name.host_string() == "entry")
     });

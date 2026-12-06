@@ -14,7 +14,7 @@ impl Vm {
     ) -> Option<Value> {
         let receiver = self.shape_property_lookup(object, atom)?;
         let function_receiver =
-            object.direct_object_index().is_none() && self.heap.function(object).is_some();
+            object.direct_object_index().is_none() && self.core.heap.function(object).is_some();
         if let Some((hit, _, proof)) =
             self.cached_inherited_field_value(site, receiver, function_receiver)
         {
@@ -44,7 +44,7 @@ impl Vm {
         atom: Atom,
     ) -> Option<(FieldCache, usize, Value)> {
         if let Some(slot) = own
-            && let Some(value) = self.heap.property_get(receiver, slot)
+            && let Some(value) = self.core.heap.property_get(receiver, slot)
         {
             let entry = FieldCache {
                 receiver: receiver.shape(),
@@ -92,7 +92,8 @@ impl Vm {
         if let Some(proof) = proof {
             self.prove_inherited_chain(proof);
         }
-        self.profile
+        self.core
+            .profile
             .field_cache_hit(usize::from(hit.tier), hit.depth);
         hit.value
     }
@@ -119,10 +120,10 @@ impl Vm {
         // direct array (whose elements and virtual length the caller's shape lookup excludes),
         // every own name `function_links_answer` admits of a function, and every own name of
         // a collection, date, regexp, promise or iterator (`ordinary_builtin_object`).
-        self.heap.ordinary_object(object).is_some()
-            || self.heap.array(object).is_some()
-            || self.heap.function(object).is_some() && self.function_links_answer(atom)
-            || self.heap.ordinary_builtin_object(object).is_some()
+        self.core.heap.ordinary_object(object).is_some()
+            || self.core.heap.array(object).is_some()
+            || self.core.heap.function(object).is_some() && self.function_links_answer(atom)
+            || self.core.heap.ordinary_builtin_object(object).is_some()
     }
 
     /// Whether `object`'s own `atom`, at `slot` of `receiver`'s shape where it has one, is an

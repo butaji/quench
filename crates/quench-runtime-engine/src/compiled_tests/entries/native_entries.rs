@@ -34,16 +34,16 @@ fn native_object_table_binding_tracks_heap_lifetime() {
     let mut vm = semantic_vm(source);
     let original = vm.heap_reads().object_record_base().unwrap() as usize;
     let probe = vm.lookup_atom("tableProbe").unwrap();
-    let program = vm.programs.get(ProgramId::MAIN).unwrap();
+    let program = vm.program_state.programs.get(ProgramId::MAIN).unwrap();
     assert_binding(&mut vm, original);
     // A normal semantic store may allocate/widen property storage; neither
     // it nor a full collection replaces the record-table reservation.
-    vm.set_property(vm.realm.globals, probe, Value::number(1.5))
+    vm.set_property(vm.core.realm.globals, probe, Value::number(1.5))
         .unwrap();
     vm.collect_now(&program);
     assert_binding(&mut vm, original);
     assert_eq!(
-        vm.own_property(vm.realm.globals, probe),
+        vm.own_property(vm.core.realm.globals, probe),
         Some(Value::number(1.5))
     );
 
@@ -79,7 +79,11 @@ fn native_activation_owns_metadata_without_retaining_it_between_entries() {
         false,
         true,
         |first, first_vm| {
-            let first_program = first_vm.programs.get(ProgramId::MAIN).unwrap();
+            let first_program = first_vm
+                .program_state
+                .programs
+                .get(ProgramId::MAIN)
+                .unwrap();
             JsStepDispatch::with(
                 &mut second_vm,
                 ProgramId::MAIN,
@@ -88,7 +92,11 @@ fn native_activation_owns_metadata_without_retaining_it_between_entries() {
                 false,
                 true,
                 |second, second_vm| {
-                    let second_program = second_vm.programs.get(ProgramId::MAIN).unwrap();
+                    let second_program = second_vm
+                        .program_state
+                        .programs
+                        .get(ProgramId::MAIN)
+                        .unwrap();
                     assert_eq!(first.program_id, second.program_id);
                     assert!(!Rc::ptr_eq(&first_program, &second_program));
                     assert_eq!(first.residual, Rc::as_ptr(&first_program) as usize);
@@ -116,16 +124,17 @@ fn native_only_rejects_unlinked_roots_before_guest_effects() {
     let error = quench_runtime::test_support::execute(&mut vm, &program).unwrap_err();
     assert!(error.to_string().contains("native guest code required"));
     let atom = vm.lookup_atom("effect").unwrap();
-    assert_eq!(vm.own_property(vm.realm.globals, atom), None);
+    assert_eq!(vm.own_property(vm.core.realm.globals, atom), None);
 }
 
 #[test]
 fn static_semantic_entry_executes_one_store_and_returns_to_native_control() {
     let mut vm = semantic_vm("globalThis.x = 1; globalThis.y = 2;");
     let (pc, instruction) = semantic_instruction(&vm, Op::SetField);
-    vm.frames[0].registers[usize::from(instruction.register_b())] = vm.realm.globals;
+    vm.call_stack.frames[0].registers[usize::from(instruction.register_b())] =
+        vm.core.realm.globals;
     let value = Value::number(1.0);
-    vm.frames[0].registers[usize::from(instruction.register_a())] = value;
+    vm.call_stack.frames[0].registers[usize::from(instruction.register_a())] = value;
     let (status, next, outcome) = invoke_semantic(
         &mut vm,
         pc,
@@ -135,11 +144,11 @@ fn static_semantic_entry_executes_one_store_and_returns_to_native_control() {
     assert_eq!(next, (pc + 1) as u64);
     assert!(outcome.is_none());
     assert_eq!(
-        vm.own_property(vm.realm.globals, instruction.atom_index()),
+        vm.own_property(vm.core.realm.globals, instruction.atom_index()),
         Some(value)
     );
     let y = vm.lookup_atom("y").unwrap();
-    assert_eq!(vm.own_property(vm.realm.globals, y), None);
+    assert_eq!(vm.own_property(vm.core.realm.globals, y), None);
 }
 
 #[test]

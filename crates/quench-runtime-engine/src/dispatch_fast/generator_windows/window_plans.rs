@@ -86,7 +86,7 @@ pub(crate) fn cached_window_plan(
 ) -> Option<(WindowPlan, bool)> {
     let key = (
         vm.heap_reads().collection_epoch(),
-        vm.programs.context_epoch(),
+        vm.program_state.programs.context_epoch(),
         frame.env,
         frame.captured,
     );
@@ -113,7 +113,7 @@ pub(crate) unsafe fn record_window_plan<'a>(
     let record = unsafe { &mut *frame };
     let key = (
         vm.heap_reads().collection_epoch(),
-        vm.programs.context_epoch(),
+        vm.program_state.programs.context_epoch(),
         record.env,
         record.captured,
     );
@@ -131,10 +131,10 @@ fn shared_window_plan(
     frame: &FrameRecord,
     key: PlanKey,
 ) -> Option<WindowPlan> {
-    let shared = (vm.active_program, frame.function);
+    let shared = (vm.program_state.active_program, frame.function);
     let slot = frame.function as usize % SHARED_PLANS;
-    if frame.program == vm.active_program
-        && let Some((.., plan)) = vm.lane_stack.last_window_plan[slot]
+    if frame.program == vm.program_state.active_program
+        && let Some((.., plan)) = vm.lanes.lane_stack.last_window_plan[slot]
             .filter(|(program, function, plan)| (*program, *function) == shared && plan.holds(key))
     {
         return Some(plan);
@@ -142,7 +142,7 @@ fn shared_window_plan(
     let environment = vm.window_layout(frame, code)?;
     let plan = window_plan(vm, code, frame, environment)?;
     if !frame.captured {
-        vm.lane_stack.last_window_plan[slot] = Some((shared.0, shared.1, plan));
+        vm.lanes.lane_stack.last_window_plan[slot] = Some((shared.0, shared.1, plan));
     }
     Some(plan)
 }

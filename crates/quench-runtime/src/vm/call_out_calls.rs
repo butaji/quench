@@ -61,7 +61,7 @@ impl Vm {
         list: &[Value],
     ) -> Result<Value, JsError> {
         let callee = callee.expect("a super construction names its callee");
-        if self.lane_deferred.is_some() {
+        if self.lanes.lane_deferred.is_some() {
             self.materialize_deferred_lane();
         }
         let args = match passing {
@@ -113,17 +113,18 @@ impl Vm {
         let frame = match site.owner {
             VarOwner::Frame(frame) => frame,
             _ => {
-                if self.lane_deferred.is_some() {
+                if self.lanes.lane_deferred.is_some() {
                     self.materialize_deferred_lane();
                 }
-                self.frames
+                self.call_stack
+                    .frames
                     .len()
                     .checked_sub(1)
                     .ok_or_else(|| JsError("a rest spread runs in no activation".into()))?
             }
         };
         let function = p.function(site.function as usize);
-        let frame = &self.frames[frame];
+        let frame = &self.call_stack.frames[frame];
         if frame.function != site.function || !function.rest_view() {
             return Err(JsError(
                 "a rest spread runs outside its rest view's activation".into(),
@@ -168,7 +169,7 @@ impl Vm {
         if get {
             self.get_index(p, held, key)
         } else {
-            self.get_property(p, held, self.length_atom)
+            self.get_property(p, held, self.atom_state.length_atom)
         }
     }
 
@@ -182,7 +183,7 @@ impl Vm {
             .first()
             .copied()
             .expect("an applied super construction names its array register");
-        if self.heap.array(array).is_none() {
+        if self.core.heap.array(array).is_none() {
             return Err(JsError("constructor arguments are not an array".into()));
         }
         self.call_argument_list(p, array, false)

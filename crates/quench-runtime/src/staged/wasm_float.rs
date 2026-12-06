@@ -141,7 +141,7 @@ mod operation {
     use super::*;
     use crate::bytecode::{ImmediateLayout, Op, Register, WideInstruction};
     use crate::staged::machine::MachineStage;
-    use crate::staged::register_frame::{Frame, Step, WasmRep, wasm_operand, wasm_result};
+    use crate::staged::register_frame::{Step, WasmFrame, WasmRep, wasm_operand, wasm_result};
     use crate::staged::wasm_concrete::ConcreteWasm;
     use crate::staged::wasm_operation::WasmOperation;
     use crate::staged::{Concrete, Operation};
@@ -252,7 +252,7 @@ mod operation {
 
     /// `Binary`: the operands in their representation, `float_binary`'s word (a comparison's flag).
     #[inline(always)]
-    fn computed_binary<F: Frame<Concrete>>(
+    fn computed_binary<F: WasmFrame<Concrete>>(
         stage: &mut Concrete,
         frame: &mut F,
         operation: WasmFloatOperation,
@@ -282,7 +282,7 @@ mod operation {
 
     /// `Unary`: the machine's float operator on its source.
     #[inline(always)]
-    fn computed_unary<F: Frame<Concrete>>(
+    fn computed_unary<F: WasmFrame<Concrete>>(
         stage: &mut Concrete,
         frame: &mut F,
         operation: WasmFloatOperation,
@@ -308,7 +308,7 @@ mod operation {
 
     /// `Convert`: the scalar conversion, a trap leaves at the miss edge.
     #[inline(always)]
-    fn computed_convert<F: Frame<Concrete>>(
+    fn computed_convert<F: WasmFrame<Concrete>>(
         stage: &mut Concrete,
         frame: &mut F,
         operation: WasmFloatOperation,
@@ -328,7 +328,7 @@ mod operation {
 
     /// `Select`: the condition's word chooses between the tagged values, copied as they are.
     #[inline(always)]
-    fn computed_select<F: Frame<Concrete>>(
+    fn computed_select<F: WasmFrame<Concrete>>(
         stage: &mut Concrete,
         frame: &mut F,
         operation: WasmFloatOperation,
@@ -356,7 +356,7 @@ mod operation {
     /// written in each operand's `WasmRep`. An operand the frame does not hold so, and a trap, leave
     /// at the miss edge (`Step::Unresolved`), where the general path decides.
     #[inline(always)]
-    pub(crate) fn step<F: Frame<Concrete>>(
+    pub(crate) fn step<F: WasmFrame<Concrete>>(
         stage: &mut Concrete,
         frame: &mut F,
         operation: WasmFloatOperation,

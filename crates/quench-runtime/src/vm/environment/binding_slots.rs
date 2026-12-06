@@ -57,7 +57,7 @@ impl Vm {
         caller: &dyn CallerView,
         atom: Atom,
     ) -> Option<usize> {
-        let program = self.programs.get(caller.program())?;
+        let program = self.program_state.programs.get(caller.program())?;
         let metadata = program.function_get(caller.function() as usize)?;
         // Local storage also reserves slots for source names whose actual
         // binding lives in a catch scope or an enclosing environment.
@@ -71,7 +71,7 @@ impl Vm {
         &self,
         reference: Value,
     ) -> Option<(Value, u16, crate::bytecode::LexicalBindingKind)> {
-        match self.heap.get(reference)? {
+        match self.core.heap.get(reference)? {
             Cell::BindingReference {
                 environment,
                 slot,
@@ -161,14 +161,14 @@ impl Vm {
         caller: &dyn CallerView,
         atom: Atom,
     ) -> bool {
-        let Some(program) = self.programs.get(caller.program()) else {
+        let Some(program) = self.program_state.programs.get(caller.program()) else {
             return false;
         };
         let Some(metadata) = program.function_get(caller.function() as usize) else {
             return false;
         };
         metadata.declares_environment_atom(atom)
-            && (!self.parameter_eval
+            && (!self.program_state.parameter_eval
                 || caller.function() == super::super::ROOT_FUNCTION_ID
                 || metadata.parameter_atoms.contains(&atom))
     }
@@ -184,7 +184,7 @@ impl Vm {
             crate::heap::EnvironmentSlotState::Owned(value) => value,
             // A shared slot names its owner, which holds the slot itself.
             crate::heap::EnvironmentSlotState::Shared(owner) => {
-                self.heap.environment_slot(owner, usize::from(slot))?
+                self.core.heap.environment_slot(owner, usize::from(slot))?
             }
         };
         (!value.is_deleted()).then_some(value)

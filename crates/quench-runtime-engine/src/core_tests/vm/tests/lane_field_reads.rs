@@ -339,11 +339,11 @@ fn lane_field_reads_speculate_on_slot_representations_like_the_interpreter() {
         quench_runtime::ExecutionMode::Compiled,
     ] {
         let mut vm = Vm::new(TestHost::default());
-        vm.programs.enable_js_lane_methods();
+        vm.program_state.programs.enable_js_lane_methods();
         vm.set_execution_mode(mode);
         vm.execute(&program).unwrap();
-        assert_eq!(vm.heap.unrepresented_slots(), 0);
-        let global = vm.realm.globals;
+        assert_eq!(vm.core.heap.unrepresented_slots(), 0);
+        let global = vm.core.realm.globals;
         let atom = vm.intern_atom("answer");
         answers.push(vm.own_property(global, atom).and_then(Value::as_number));
     }

@@ -15,16 +15,16 @@ fn single_reads_count_no_pair(
     first: Value,
 ) {
     let cache = site.first.1;
-    for second_step in [None, Some((vm.length_atom, cache))] {
+    for second_step in [None, Some((vm.atom_state.length_atom, cache))] {
         site.second = second_step;
-        vm.profile.field_primitives = Default::default();
+        vm.core.profile.field_primitives = Default::default();
         let _ = nested_own_field_hit(vm, program, site, first);
         for path in [
             Path::NestedOwnPairAttempt,
             Path::NestedOwnPairFirstHit,
             Path::NestedOwnPairHit,
         ] {
-            assert_eq!(vm.profile.field_primitives.count(path), 0);
+            assert_eq!(vm.core.profile.field_primitives.count(path), 0);
         }
     }
 }
@@ -84,7 +84,7 @@ fn assert_pair_census(
         (first, Value::integer(0), None, [1, 1, 0]),
     ] {
         vm.store_property_slot(first, field.slot as usize, intermediate);
-        vm.profile.field_primitives = Default::default();
+        vm.core.profile.field_primitives = Default::default();
         assert_eq!(nested_own_field_hit(vm, program, site, receiver), expected);
         assert_eq!(
             memo.run(MEMO_NESTED, &*vm, ReadArguments::NONE, receiver),
@@ -92,7 +92,7 @@ fn assert_pair_census(
         );
         for paths in PAIR_PATHS {
             assert_eq!(
-                paths.map(|path| vm.profile.field_primitives.count(path)),
+                paths.map(|path| vm.core.profile.field_primitives.count(path)),
                 counts
             );
         }
@@ -113,7 +113,7 @@ fn pair_census_distinguishes_first_and_second_rejection() {
     vm.execute(&program).unwrap();
     let (atom, cache) = census_read_of(&mut vm, &program);
     let global = |name| {
-        vm.own_property(vm.realm.globals, vm.lookup_atom(name).unwrap())
+        vm.own_property(vm.core.realm.globals, vm.lookup_atom(name).unwrap())
             .unwrap()
     };
     let (first, second) = (global("first"), global("second"));

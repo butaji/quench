@@ -17,7 +17,8 @@ impl Vm {
         let constructor = self.native_with_realm(Native::IntlSegmenter, global, global);
         self.set_builtin_function_name(constructor, "Segmenter")?;
         let prototype = self.allocate_object(Self::empty_object(object_prototype));
-        self.realm
+        self.core
+            .realm
             .intrinsics
             .intl_segmenter_prototypes
             .insert(global, prototype);
@@ -51,14 +52,16 @@ impl Vm {
         object_prototype: Value,
     ) -> Result<Value, JsError> {
         let segments_prototype = self.allocate_object(Self::empty_object(object_prototype));
-        self.realm
+        self.core
+            .realm
             .intrinsics
             .intl_segments_prototypes
             .insert(global, segments_prototype);
         let iterator_prototype =
-            self.realm.intrinsics.builtin_prototypes[&(global, Native::Iterator)];
+            self.core.realm.intrinsics.builtin_prototypes[&(global, Native::Iterator)];
         let iterator_prototype = self.allocate_object(Self::empty_object(iterator_prototype));
-        self.realm
+        self.core
+            .realm
             .intrinsics
             .intl_segment_iterator_prototypes
             .insert(global, iterator_prototype);
@@ -69,7 +72,7 @@ impl Vm {
         let iterator =
             self.native_with_realm(Native::IntlSegmenterSegmentsIterator, global, global);
         self.set_builtin_function_name(iterator, "[Symbol.iterator]")?;
-        let symbol_iterator = self.well_known_symbols[WellKnownSymbol::Iterator];
+        let symbol_iterator = self.atom_state.well_known_symbols[WellKnownSymbol::Iterator];
         self.set_symbol_property(segments_prototype, symbol_iterator, iterator)?;
         Ok(segments_prototype)
     }
@@ -104,7 +107,7 @@ impl Vm {
         granularity: &str,
     ) -> Result<Value, JsError> {
         let result = self.allocate_object(Self::empty_object(
-            self.realm_object_prototype(self.realm.globals),
+            self.realm_object_prototype(self.core.realm.globals),
         ));
         self.set_intl_string_property(result, "locale", locale)?;
         self.set_intl_string_property(result, "granularity", granularity)?;
@@ -180,7 +183,8 @@ impl Vm {
                 .collect();
             let boundaries = vm.new_array(boundaries);
             let input = vm.allocate_string(input);
-            let prototype = vm.realm.intrinsics.intl_segments_prototypes[&vm.realm.globals];
+            let prototype =
+                vm.core.realm.intrinsics.intl_segments_prototypes[&vm.core.realm.globals];
             let object = vm.allocate_object(Self::empty_object(prototype));
             let data = vm.new_array(vec![segmenter, input, boundaries]);
             vm.set_hidden_value(object, SEGMENTS_DATA_SLOT, data)?;
@@ -200,8 +204,8 @@ impl Vm {
             .ok_or_else(|| self.type_error(p, "incompatible Segments receiver".into()))?;
         self.with_call_roots([this, data].into_iter().chain(args.iter().copied()), |vm| {
             if native == Native::IntlSegmenterSegmentsIterator {
-                let prototype =
-                    vm.realm.intrinsics.intl_segment_iterator_prototypes[&vm.realm.globals];
+                let prototype = vm.core.realm.intrinsics.intl_segment_iterator_prototypes
+                    [&vm.core.realm.globals];
                 return Ok(vm.allocate_iterator(IteratorRecord {
                     object: Self::empty_object(prototype),
                     source: data,
@@ -278,7 +282,7 @@ impl Vm {
             == Some("word");
         let word_like = text.host_string().chars().any(char::is_alphanumeric);
         let object = self.allocate_object(Self::empty_object(
-            self.realm_object_prototype(self.realm.globals),
+            self.realm_object_prototype(self.core.realm.globals),
         ));
         let text = self.allocate_string(text);
         self.set_named(p, object, "segment", text)?;

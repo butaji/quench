@@ -26,13 +26,13 @@ impl Vm {
         owner: VarOwner,
         atom: Atom,
     ) -> Option<VarOwner> {
-        let program_id = self.direct_eval_var_program?;
+        let program_id = self.program_state.direct_eval_var_program?;
         let frame = self.owner_frame(owner)?;
-        let eval = self.frames.get(frame)?;
+        let eval = self.call_stack.frames.get(frame)?;
         if eval.program != program_id || eval.function != super::super::ROOT_FUNCTION_ID {
             return None;
         }
-        let program = self.programs.get(program_id)?;
+        let program = self.program_state.programs.get(program_id)?;
         if !program
             .function(super::super::ROOT_FUNCTION_ID as usize)
             .global_var_atoms()
@@ -102,8 +102,8 @@ impl Vm {
         slot: usize,
     ) -> Option<Value> {
         let frame = self.owner_frame(owner)?;
-        let eval = self.frames.get(frame)?;
-        let program = self.programs.get(eval.program)?;
+        let eval = self.call_stack.frames.get(frame)?;
+        let program = self.program_state.programs.get(eval.program)?;
         let atom = *program
             .function_get(eval.function as usize)?
             .local_atoms
@@ -124,9 +124,12 @@ impl Vm {
                     (self.owner_capture_env(caller, depth)?, slot)
                 }
             };
-            return self.heap.environment_slot(environment, usize::from(slot));
+            return self
+                .core
+                .heap
+                .environment_slot(environment, usize::from(slot));
         }
-        (!self.parameter_eval)
+        (!self.program_state.parameter_eval)
             .then(|| self.owner_binding_value(caller, atom))
             .flatten()
             .or_else(|| self.dynamic_binding(self.owner_view(caller), atom))
@@ -154,7 +157,7 @@ impl Vm {
             .heap
             .environment_slot_owner(environment, usize::from(slot))
             .ok_or_else(|| JsError("invalid named reference slot".into()))?;
-        Ok(self.heap.alloc(Cell::BindingReference {
+        Ok(self.core.heap.alloc(Cell::BindingReference {
             environment,
             slot,
             kind: binding.kind,
@@ -180,7 +183,7 @@ impl Vm {
         let Some(owner) = self.direct_eval_variable_caller(running, atom) else {
             return false;
         };
-        let slot = (!self.parameter_eval)
+        let slot = (!self.program_state.parameter_eval)
             .then(|| self.activation_binding_slot(self.owner_view(owner), atom))
             .flatten();
         if let Some(slot) = slot {

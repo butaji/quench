@@ -24,7 +24,6 @@ pub use wasm_frame::WasmFrame;
 mod environment_frame;
 pub use environment_frame::EnvironmentFrame;
 
-
 /// A register frame: each register's word and the static fact the stage keeps about it. A
 /// stage with no register facts uses `()`.
 pub trait Frame<S: Stage> {
@@ -259,7 +258,6 @@ pub trait Frame<S: Stage> {
     fn return_raw(&mut self, _stage: &mut S, _register: Register) -> Option<Self::Control> {
         None
     }
-
 
     /// The running activation's bound `this`, as a word and the fact the frame keeps of it; `None`
     /// where the frame holds none (an unbound `this`, or a frame that does not hold it), which leaves

@@ -109,8 +109,8 @@ impl Vm {
             .template_layouts_cell(&layouts)
             .map(std::cell::Cell::new);
         let roots = self.root_template_objects(template, &layouts, &captured);
-        let id = ObjectTemplateId::try_from(self.object_templates.len()).ok()?;
-        self.object_templates.push(ObjectTemplate {
+        let id = ObjectTemplateId::try_from(self.shape_state.object_templates.len()).ok()?;
+        self.shape_state.object_templates.push(ObjectTemplate {
             nodes: nodes.into_boxed_slice(),
             layouts: layouts.into_boxed_slice(),
             probes: captured.into_boxed_slice(),
@@ -135,7 +135,7 @@ impl Vm {
         let captured = self.capture_template_probes(probes, &mut layouts)?;
         // Watched prototypes retire their cells on any change to their layout.
         for layout in &layouts {
-            self.heap.mark_prototype(layout.object);
+            self.core.heap.mark_prototype(layout.object);
         }
         Some((layouts, captured))
     }
@@ -150,7 +150,7 @@ impl Vm {
         let mut slots = Vec::with_capacity(parameters.len());
         for &key in parameters {
             let key = self.template_probe_key(key)?;
-            let data = self.heap.object(template)?;
+            let data = self.core.heap.object(template)?;
             let shape = data.shape();
             let slot = self.property_shape_slot(shape, key)?;
             if self.shape_may_have_accessors(shape) && self.slot_attributes(data, slot)?.accessor {
@@ -184,7 +184,7 @@ impl Vm {
                     {
                         return None;
                     }
-                    self.heap.property_get(data, slot)?
+                    self.core.heap.property_get(data, slot)?
                 }
                 None => Value::DELETED,
             };
@@ -220,14 +220,14 @@ impl Vm {
         id: ObjectTemplateId,
         arguments: &[Value],
     ) -> Option<Value> {
-        let template = self.object_templates.get(id as usize)?;
+        let template = self.shape_state.object_templates.get(id as usize)?;
         if template.parameters.len() != arguments.len() || !self.template_reads_hold(template) {
             return None;
         }
         let root = template.nodes.len().checked_sub(1)?;
         let mut copies: SmallVec<[Value; INLINE_COPIES]> = SmallVec::new();
         let mut values: SmallVec<[Value; INLINE_SLOTS]> = SmallVec::new();
-        for index in 0..self.object_templates[id as usize].nodes.len() {
+        for index in 0..self.shape_state.object_templates[id as usize].nodes.len() {
             let copy = self.copy_template_node(id, index, root, arguments, &copies, &mut values)?;
             copies.push(copy);
         }
@@ -244,20 +244,20 @@ impl Vm {
         copies: &[Value],
         values: &mut SmallVec<[Value; INLINE_SLOTS]>,
     ) -> Option<Value> {
-        let node = &self.object_templates[id as usize].nodes[index];
+        let node = &self.shape_state.object_templates[id as usize].nodes[index];
         if node.array {
             let prototype = node.prototype;
             return Some(self.new_array_with_prototype(Vec::new(), prototype));
         }
         // A captured object's shape is its own: its id is renumbered with the others.
-        let (prototype, shape) = (node.prototype, self.heap.object(node.source)?.shape());
+        let (prototype, shape) = (node.prototype, self.core.heap.object(node.source)?.shape());
         values.clear();
         values.extend_from_slice(&node.values);
         for &(slot, child) in &node.fresh {
             values[slot as usize] = copies[child as usize];
         }
         if index == root {
-            for (&slot, &argument) in self.object_templates[id as usize]
+            for (&slot, &argument) in self.shape_state.object_templates[id as usize]
                 .parameters
                 .iter()
                 .zip(arguments)
@@ -293,7 +293,7 @@ impl Vm {
                     .and_then(crate::heap::Object::watched_subject)
             })
             .collect::<Option<SmallVec<[u32; INLINE_COPIES]>>>()?;
-        Some(self.heap.dependencies().subjects_cell(&subjects))
+        Some(self.core.heap.dependencies().subjects_cell(&subjects))
     }
 
     fn template_reads_hold(&self, template: &ObjectTemplate) -> bool {
@@ -322,7 +322,7 @@ impl Vm {
                     return true;
                 };
                 self.template_layout_object(probe.holder)
-                    .and_then(|object| self.heap.property_get(object, slot as usize))
+                    .and_then(|object| self.core.heap.property_get(object, slot as usize))
                     == Some(probe.value)
             })
     }
@@ -342,12 +342,15 @@ impl Vm {
         if let Some(&(_, paired, index)) = seen.iter().find(|(source, ..)| *source == template) {
             return (paired == witness).then_some(index);
         }
-        let (object, other) = (self.heap.object(template)?, self.heap.object(witness)?);
+        let (object, other) = (
+            self.core.heap.object(template)?,
+            self.core.heap.object(witness)?,
+        );
         if !self.template_pair_is_plain(template, witness, object, other) {
             return None;
         }
         let array = object.is_array();
-        let len = self.shapes[object.exact_shape() as usize].storage_len();
+        let len = self.shape_state.shapes[object.exact_shape() as usize].storage_len();
         if array && !self.template_arrays_empty(template, witness, len) {
             return None;
         }
@@ -399,13 +402,16 @@ impl Vm {
         nodes: &mut Vec<TemplateNode>,
         seen: &mut Vec<(Value, Value, u32)>,
     ) -> Option<(Vec<Value>, Vec<(u32, u32)>)> {
-        let (object, other) = (self.heap.object(template)?, self.heap.object(witness)?);
+        let (object, other) = (
+            self.core.heap.object(template)?,
+            self.core.heap.object(witness)?,
+        );
         let mut values = Vec::with_capacity(len);
         let mut fresh = Vec::new();
         for slot in 0..len {
             let (value, paired) = (
-                self.heap.property_get(object, slot)?,
-                self.heap.property_get(other, slot)?,
+                self.core.heap.property_get(object, slot)?,
+                self.core.heap.property_get(other, slot)?,
             );
             let parameter = parameters
                 .iter()
@@ -461,9 +467,9 @@ impl Vm {
 
     /// The ordinary object part of `value`: a function's own, else the object's.
     fn template_layout_object(&self, value: Value) -> Option<&crate::heap::Object> {
-        match self.heap.function(value) {
+        match self.core.heap.function(value) {
             Some(function) => Some(&function.object),
-            None => self.heap.object(value),
+            None => self.core.heap.object(value),
         }
     }
 
@@ -473,7 +479,7 @@ impl Vm {
         let is_record =
             value.direct_object_index().is_some() || value.direct_array_index().is_some();
         is_record
-            && self.heap.object(value).is_some_and(|object| {
+            && self.core.heap.object(value).is_some_and(|object| {
                 object.is_extensible()
                     && !object.was_used_as_prototype()
                     && !object.has_side_descriptors()
@@ -482,7 +488,8 @@ impl Vm {
     }
 
     fn empty_array(&self, value: Value) -> bool {
-        self.heap
+        self.core
+            .heap
             .array_elements(value)
             .is_some_and(|elements| elements.is_empty())
             && self
@@ -495,6 +502,9 @@ impl Vm {
         if let Some(atom) = self.string_key_atom(key) {
             return Some(PropertyKey::string(atom));
         }
-        self.heap.is_symbol(key).then_some(PropertyKey::symbol(key))
+        self.core
+            .heap
+            .is_symbol(key)
+            .then_some(PropertyKey::symbol(key))
     }
 }

@@ -15,12 +15,12 @@ impl Vm {
         {
             return Err(self.type_error(p, "sort comparator is not callable".into()));
         }
-        let Some(Cell::TypedArray { buffer, .. }) = self.heap.get(this) else {
+        let Some(Cell::TypedArray { buffer, .. }) = self.core.heap.get(this) else {
             return Err(self.type_error(p, "typed array receiver is invalid".into()));
         };
         let buffer = *buffer;
         let immutable = matches!(
-            self.heap.get(buffer),
+            self.core.heap.get(buffer),
             Some(Cell::ArrayBuffer {
                 immutable: true,
                 ..
@@ -30,17 +30,17 @@ impl Vm {
             return Err(self.type_error(p, "typed array receiver is invalid".into()));
         }
 
-        let source = self.heap.root(this);
-        let comparator = comparator.map(|value| self.heap.root(value));
+        let source = self.core.heap.root(this);
+        let comparator = comparator.map(|value| self.core.heap.root(value));
         let mut values = Vec::new();
         let outcome = self.sort_typed_array_outcome(p, source, comparator, &mut values);
         for value in values {
-            self.heap.release_root(value);
+            self.core.heap.release_root(value);
         }
         if let Some(root) = comparator {
-            self.heap.release_root(root);
+            self.core.heap.release_root(root);
         }
-        self.heap.release_root(source);
+        self.core.heap.release_root(source);
         outcome
     }
 
@@ -52,22 +52,22 @@ impl Vm {
         comparator: Option<RootId>,
         values: &mut Vec<RootId>,
     ) -> Result<Value, JsError> {
-        let this = self.heap.root_value(source).unwrap();
+        let this = self.core.heap.root_value(source).unwrap();
         let length = self.typed_array_length(this).unwrap_or_default();
         for index in 0..length {
-            let this = self.heap.root_value(source).unwrap();
+            let this = self.core.heap.root_value(source).unwrap();
             let value = self
                 .typed_array_get(this, index)
                 .unwrap_or(Value::UNDEFINED);
-            values.push(self.heap.root(value));
+            values.push(self.core.heap.root(value));
         }
         self.typed_array_sort_values(p, values, comparator)?;
         for (index, value) in values.iter().enumerate() {
-            let this = self.heap.root_value(source).unwrap();
-            let value = self.heap.root_value(*value).unwrap();
+            let this = self.core.heap.root_value(source).unwrap();
+            let value = self.core.heap.root_value(*value).unwrap();
             self.typed_array_set(p, this, index, value)?;
         }
-        Ok(self.heap.root_value(source).unwrap())
+        Ok(self.core.heap.root_value(source).unwrap())
     }
 
     pub(super) fn typed_array_sort_values(
@@ -78,16 +78,16 @@ impl Vm {
     ) -> Result<(), JsError> {
         let Some(comparator) = comparator else {
             return super::super::sort::try_stable_sort_by(values, |left, right| {
-                let left = self.heap.root_value(*left).unwrap();
-                let right = self.heap.root_value(*right).unwrap();
+                let left = self.core.heap.root_value(*left).unwrap();
+                let right = self.core.heap.root_value(*right).unwrap();
                 Ok(self.typed_array_sort_compare(left, right))
             });
         };
-        let comparator = self.heap.root_value(comparator).unwrap();
+        let comparator = self.core.heap.root_value(comparator).unwrap();
         self.with_prepared_callback(comparator, Value::UNDEFINED, |vm, prepared| {
             super::super::sort::try_stable_sort_by(values, |left, right| {
-                let left = vm.heap.root_value(*left).unwrap();
-                let right = vm.heap.root_value(*right).unwrap();
+                let left = vm.core.heap.root_value(*left).unwrap();
+                let right = vm.core.heap.root_value(*right).unwrap();
                 vm.compare_sort_callback(p, prepared, left, right)
             })
         })
@@ -96,7 +96,7 @@ impl Vm {
     pub(super) fn typed_array_sort_compare(&self, left: Value, right: Value) -> std::cmp::Ordering {
         use std::cmp::Ordering;
         if let (Some(Cell::BigInt(left)), Some(Cell::BigInt(right))) =
-            (self.heap.get(left), self.heap.get(right))
+            (self.core.heap.get(left), self.core.heap.get(right))
         {
             return left.cmp(right);
         }

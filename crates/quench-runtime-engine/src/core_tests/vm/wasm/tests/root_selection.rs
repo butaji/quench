@@ -112,7 +112,7 @@ fn compiled_wasm_root_only_rejects_an_invalid_selected_function() {
         .find_shared(&function.module.program)
         .expect("registered Wasm program");
     assert!(!vm.install_compiled_root_only_for_test(program, Value::NULL, 1));
-    assert!(vm.programs.compiled(program).is_none());
+    assert!(vm.program_state.programs.compiled(program).is_none());
 }
 
 #[test]
@@ -123,7 +123,10 @@ fn compiled_wasm_root_first_promotes_a_hot_fallback_callee() {
     let (root_first_vm, program) = run_root_first_hot_fallback(&module, expected);
     assert_root_first_initial_artifact(&root_first_vm, program);
     assert!(matches!(
-        root_first_vm.programs.wasm_tier_state(program, 1),
+        root_first_vm
+            .program_state
+            .programs
+            .wasm_tier_state(program, 1),
         Some(
             quench_runtime::vm::program_store::WasmTierState::Attempted
                 | quench_runtime::vm::program_store::WasmTierState::Compiled(_)
@@ -249,7 +252,10 @@ fn compiled_wasm_root_first_does_not_promote_when_root_admission_fails() {
         })
         .unwrap();
     assert_eq!(result, Some(expected));
-    assert!(matches!(vm.programs.compiled(program), Some(None)));
-    assert!(vm.programs.wasm_tier(program, 1).is_none());
-    assert!(vm.programs.wasm_tier(program, 2).is_none());
+    assert!(matches!(
+        vm.program_state.programs.compiled(program),
+        Some(None)
+    ));
+    assert!(vm.program_state.programs.wasm_tier(program, 1).is_none());
+    assert!(vm.program_state.programs.wasm_tier(program, 2).is_none());
 }

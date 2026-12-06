@@ -139,7 +139,7 @@ pub(in super::super) unsafe extern "C" fn gc_admits(
 ) -> u64 {
     let vm = unsafe { machine(context) };
     let program = unsafe { (*context).head.program };
-    let Some(signatures) = vm.programs.wasm_signatures_shared(program) else {
+    let Some(signatures) = vm.program_state.programs.wasm_signatures_shared(program) else {
         return 0;
     };
     let target = ReferenceTarget::validated(target as u32);

@@ -88,7 +88,7 @@ impl Vm {
         source: Value,
         position: usize,
     ) -> Option<(IteratorItem, usize)> {
-        let text = self.heap.string(source)?;
+        let text = self.core.heap.string(source)?;
         let units = text.units();
         if position >= units.len() {
             return None;
@@ -106,7 +106,7 @@ impl Vm {
                 crate::staged::strings::code_point_at(units, position)? > BMP_LAST_CODE_POINT,
             );
         let run = super::wtf16::JsString::from_unit_run(units.slice(position..after));
-        Some(((self.heap.alloc_string(run), None), after))
+        Some(((self.core.heap.alloc_string(run), None), after))
     }
 
     /// The value of `item`: an entry pair is a new array of its two values, or, during a step
@@ -116,14 +116,17 @@ impl Vm {
         let Some(second) = second else {
             return value;
         };
-        if self.share_entry_pair
+        if self.shape_proofs.share_entry_pair
             && let Some(pair) = self.shared_entry_pair_of(value, second)
         {
             return pair;
         }
         let pair = [value, second];
-        self.heap
-            .alloc_literal_array(self.array_proto, ENTRY_PAIR_LENGTH, |index| pair[index])
+        self.core.heap.alloc_literal_array(
+            self.prototypes.array_proto,
+            ENTRY_PAIR_LENGTH,
+            |index| pair[index],
+        )
     }
 
     /// `shared_entry_pair` holding `key` and `value`, for a for-of step whose value goes only to
@@ -133,18 +136,18 @@ impl Vm {
     /// this checks is still the one a pattern would get, so no code can keep or see it, and the
     /// next such step may rewrite it. `None` where iteration of the pair is not intact.
     fn shared_entry_pair_of(&mut self, key: Value, value: Value) -> Option<Value> {
-        let pair = self.shared_entry_pair;
+        let pair = self.shape_proofs.shared_entry_pair;
         if pair.is_undefined() {
             let values = [key, value];
-            let pair =
-                self.heap
-                    .alloc_literal_array(self.array_proto, ENTRY_PAIR_LENGTH, |index| {
-                        values[index]
-                    });
+            let pair = self.core.heap.alloc_literal_array(
+                self.prototypes.array_proto,
+                ENTRY_PAIR_LENGTH,
+                |index| values[index],
+            );
             if !self.array_iteration_intact(pair) {
                 return None;
             }
-            self.shared_entry_pair = pair;
+            self.shape_proofs.shared_entry_pair = pair;
             return Some(pair);
         }
         // The pair keeps the shape, prototype and length it was made with, as nothing else
@@ -152,7 +155,7 @@ impl Vm {
         if !(self
             .heap
             .array(pair)
-            .is_some_and(|array| array.proto() == self.array_proto)
+            .is_some_and(|array| array.proto() == self.prototypes.array_proto)
             && self.fuse_intact(crate::code_dependencies::IntactFuse::ArrayIterator)
             && self.fuse_intact(crate::code_dependencies::IntactFuse::ArrayIteratorNext))
         {
@@ -160,7 +163,7 @@ impl Vm {
         }
         for (index, element) in [key, value].into_iter().enumerate() {
             // The store passes the write barrier for each value it writes.
-            let array = self.heap.array_store_mut(pair, element)?;
+            let array = self.core.heap.array_store_mut(pair, element)?;
             array.elements_mut().make_mut().set(index, element);
         }
         Some(pair)
@@ -180,10 +183,10 @@ impl Vm {
         kind: IteratorKind,
         position: usize,
     ) -> Option<Option<Value>> {
-        let array = self.heap.array(source)?;
+        let array = self.core.heap.array(source)?;
         if array.has_indexed_descriptors()
             || array.is_arguments_object()
-            || self.heap.sparse_length(source).is_some()
+            || self.core.heap.sparse_length(source).is_some()
         {
             return None;
         }
@@ -193,7 +196,9 @@ impl Vm {
         };
         let key = Value::number(position as f64);
         if kind == IteratorKind::ArrayKeys {
-            self.heap.store_iterator_position(iterator, position + 1);
+            self.core
+                .heap
+                .store_iterator_position(iterator, position + 1);
             return Some(Some(key));
         }
         self.array_entry_item(iterator, source, position, key, element)
@@ -201,7 +206,7 @@ impl Vm {
 
     /// Marks the array iterator `iterator` done, past its array's end.
     fn finish_array_iterator(&mut self, iterator: Value) {
-        if let Some(IteratorRecord { done, source, .. }) = self.heap.iterator_mut(iterator) {
+        if let Some(IteratorRecord { done, source, .. }) = self.core.heap.iterator_mut(iterator) {
             *done = true;
             *source = Value::UNDEFINED;
         }
@@ -221,7 +226,9 @@ impl Vm {
         } else {
             element
         };
-        self.heap.store_iterator_position(iterator, position + 1);
+        self.core
+            .heap
+            .store_iterator_position(iterator, position + 1);
         Some(Some(self.iterator_item_value((key, Some(element)))))
     }
 
@@ -231,7 +238,7 @@ impl Vm {
     pub fn step_collection_value(&mut self, iterator: Value) -> Option<Value> {
         let (kind, source, position) = self.live_iterator_position(iterator)?;
         let (item, after) = self.collection_iterator_item(kind, source, position)?;
-        self.heap.store_iterator_position(iterator, after);
+        self.core.heap.store_iterator_position(iterator, after);
         Some(self.iterator_item_value(item))
     }
 
@@ -244,11 +251,11 @@ impl Vm {
             return self.step_array_entry(iterator, source, kind, position);
         }
         if let Some((item, after)) = self.collection_iterator_item(kind, source, position) {
-            self.heap.store_iterator_position(iterator, after);
+            self.core.heap.store_iterator_position(iterator, after);
             return Some(Some(self.iterator_item_value(item)));
         }
         // Nothing is left: the iterator is done, as the native's step leaves it.
-        if let Some(IteratorRecord { done, .. }) = self.heap.iterator_mut(iterator) {
+        if let Some(IteratorRecord { done, .. }) = self.core.heap.iterator_mut(iterator) {
             *done = true;
         }
         Some(None)
@@ -258,7 +265,7 @@ impl Vm {
     /// iterator or any other value.
     #[inline(always)]
     fn live_iterator_position(&self, iterator: Value) -> Option<(IteratorKind, Value, usize)> {
-        match self.heap.iterator(iterator)? {
+        match self.core.heap.iterator(iterator)? {
             IteratorRecord {
                 source,
                 kind,

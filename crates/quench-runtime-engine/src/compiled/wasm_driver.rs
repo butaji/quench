@@ -6,7 +6,9 @@ use super::*;
 impl Vm {
     /// Whether the runtime compiles Wasm modules whole at their first entry.
     pub(crate) fn wasm_compile_at_first_entry(&self) -> bool {
-        self.programs.wasm_modules_compile_at_first_entry()
+        self.program_state
+            .programs
+            .wasm_modules_compile_at_first_entry()
     }
 
     /// The unit of a Wasm program's module compile at `root` (`UnitKind::WasmModule`); `None` where
@@ -17,7 +19,7 @@ impl Vm {
         root: Option<usize>,
         root_only: bool,
     ) -> Option<admission::CompiledUnit> {
-        let code = self.programs.get(program)?;
+        let code = self.program_state.programs.get(program)?;
         let facts = admission::UnitFacts {
             wasm_program: code.kind == quench_runtime::bytecode::ProgramKind::Wasm,
             root_ok: !(root_only && root.is_none()),
@@ -37,7 +39,9 @@ impl Vm {
         #[cfg(feature = "jit")]
         {
             let _ = unit;
-            self.programs.compile_wasm_modules_at_first_entry();
+            self.program_state
+                .programs
+                .compile_wasm_modules_at_first_entry();
         }
         #[cfg(not(feature = "jit"))]
         let _ = unit;
@@ -128,7 +132,9 @@ impl Vm {
         else {
             return false;
         };
-        self.programs.set_compiled(program, Some(compiled));
+        self.program_state
+            .programs
+            .set_compiled(program, Some(compiled));
         true
     }
 
@@ -148,7 +154,9 @@ impl Vm {
         else {
             return false;
         };
-        self.programs.set_compiled(program, Some(compiled));
+        self.program_state
+            .programs
+            .set_compiled(program, Some(compiled));
         true
     }
 
@@ -175,7 +183,9 @@ impl Vm {
         else {
             return false;
         };
-        self.programs.set_compiled(program, Some(compiled));
+        self.program_state
+            .programs
+            .set_compiled(program, Some(compiled));
         true
     }
 
@@ -187,11 +197,15 @@ impl Vm {
         // call (`runs_beside_activations`), a frame not on it. An interpreted run derives
         // them again.
         if !self.deferred_activations_run(program)
-            && !self.frames.iter().any(|frame| frame.program == program)
+            && !self
+                .call_stack
+                .frames
+                .iter()
+                .any(|frame| frame.program == program)
         {
-            self.programs.release_lane_views(program);
+            self.program_state.programs.release_lane_views(program);
             // Their records' addresses name private-name sites' entries (`PrivateSiteHomes`).
-            self.private_site_homes.clear();
+            self.shape_proofs.private_site_homes.clear();
         }
         let started = jit_diagnostics_enabled().then(std::time::Instant::now);
         let compiled = jit_root_override()
@@ -200,12 +214,16 @@ impl Vm {
             .and_then(|unit| self.compile_program(program, env, unit))
             .map(Rc::new);
         if let Some(started) = started {
-            let bytecodes: usize = self.programs.residual(program).map_or(0, |code| {
-                (0..code.functions.len())
-                    .filter_map(|index| code.function_get(index))
-                    .map(|function| function.code.len())
-                    .sum()
-            });
+            let bytecodes: usize =
+                self.program_state
+                    .programs
+                    .residual(program)
+                    .map_or(0, |code| {
+                        (0..code.functions.len())
+                            .filter_map(|index| code.function_get(index))
+                            .map(|function| function.code.len())
+                            .sum()
+                    });
             eprintln!(
                 "QUENCH_WASM_JIT_STATS {{\"program\":{},\"module_escalated\":true,\"compiled\":{},\"bytecodes\":{},\"compile_ns\":{}}}",
                 program.raw(),
@@ -214,7 +232,7 @@ impl Vm {
                 started.elapsed().as_nanos(),
             );
         }
-        self.programs.set_compiled(program, compiled);
+        self.program_state.programs.set_compiled(program, compiled);
     }
 
     /// Makes the root compile of function `id` of Wasm module `program` and installs it; whether
@@ -234,7 +252,11 @@ impl Vm {
                     )
                 })
                 .map(Rc::new);
-            tier.is_some_and(|tier| self.programs.install_wasm_tier(program, id, tier))
+            tier.is_some_and(|tier| {
+                self.program_state
+                    .programs
+                    .install_wasm_tier(program, id, tier)
+            })
         }
         #[cfg(not(feature = "jit"))]
         {
@@ -341,7 +363,7 @@ impl Vm {
             head,
             interrupt_owner: std::ptr::null(),
             instance: std::ptr::null(),
-            native_roots: &mut *self.native_roots,
+            native_roots: &mut *self.call_stack.native_roots,
             memory_grow: wasm_memory_stage::memory_grow_callout as *const () as usize,
             wasm_gc_records: self
                 .heap_reads()
@@ -365,10 +387,10 @@ impl Vm {
             reference_callouts_ptr,
             emscripten_memcpy_fast_path_hits_ptr,
         ) = pointers;
-        let poll = self.execution_interrupt.poll_page();
+        let poll = self.lanes.execution_interrupt.poll_page();
         CallContextFields {
             stack_limit: stack_pointer.saturating_sub(COMPILED_STACK_BUDGET),
-            interrupt: self.execution_interrupt.attention_flag(),
+            interrupt: self.lanes.execution_interrupt.attention_flag(),
             vm: (self as *mut Self).cast(),
             env,
             callout: import_callout as Callout as usize,
@@ -398,7 +420,10 @@ impl Vm {
                 Kind::I64 => Some(self.encode_bits64(out)),
                 Kind::Reference => Some(Value::from_bits(out)),
             },
-            None => self.programs.constant(program, VOID_RESULT_CONSTANT),
+            None => self
+                .program_state
+                .programs
+                .constant(program, VOID_RESULT_CONSTANT),
         }
     }
 }

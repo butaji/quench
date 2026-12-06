@@ -29,7 +29,7 @@ impl Vm {
         let id = self.register_wasm_program(module)?;
         // A host-driven sequence of instantiations need not enter dispatch.
         // Collect only before constructing the new, not-yet-rooted bindings.
-        if self.heap.should_collect() {
+        if self.core.heap.should_collect() {
             self.collect_now(module.residual());
         }
         // The rooted environment precedes initializer evaluation so ref.func
@@ -100,8 +100,8 @@ impl Vm {
             },
             crate::WasmBinding::Element(_) => Value::UNDEFINED,
             crate::WasmBinding::Tag(index) => linked.tags[index].unwrap_or_else(|| {
-                let object = Box::new(Self::empty_object(self.wasm_js.tag));
-                self.heap.alloc(Cell::WasmTag {
+                let object = Box::new(Self::empty_object(self.object_tables.wasm_js.tag));
+                self.core.heap.alloc(Cell::WasmTag {
                     object,
                     declarations: module.signatures.declarations.clone(),
                     ty: module.tags[index].ty,
@@ -116,7 +116,7 @@ impl Vm {
     /// The read-only buffer of the data segment `index` of `module`.
     fn alloc_wasm_data_segment(&mut self, module: &crate::WasmModule, index: usize) -> Value {
         let segment = &module.data[index];
-        self.heap.alloc(Cell::ArrayBuffer {
+        self.core.heap.alloc(Cell::ArrayBuffer {
             object: Box::new(Self::empty_object(Value::NULL)),
             bytes: segment.bytes.clone().into(),
             shared: false,
@@ -129,7 +129,8 @@ impl Vm {
 
     /// The environment of a new instance of program `id`, whose slots hold `values`.
     fn alloc_wasm_instance_environment(&mut self, id: ProgramId, values: Vec<Value>) -> Value {
-        self.heap
+        self.core
+            .heap
             .alloc_environment(
                 Value::NULL,
                 0,
@@ -195,7 +196,7 @@ impl Vm {
                 .environment_slot(environment, table_base + index)
                 .unwrap();
             let target = self.wasm_element_target(initial);
-            let Some(Cell::WasmTable { elements, .. }) = self.heap.get_mut(table) else {
+            let Some(Cell::WasmTable { elements, .. }) = self.core.heap.get_mut(table) else {
                 unreachable!("allocated table")
             };
             elements.fill(0..elements.len(), initial, target);
@@ -218,7 +219,7 @@ impl Vm {
             }
             let slot = element_base + index;
             if let crate::WasmElementMode::Active { table, offset } = &segment.mode {
-                let elements = self.heap.environment_slot(environment, slot).unwrap();
+                let elements = self.core.heap.environment_slot(environment, slot).unwrap();
                 let table = self
                     .heap
                     .environment_slot(environment, table_base + *table as usize)
@@ -226,7 +227,11 @@ impl Vm {
                 let offset = self.wasm_initializer_offset(module, offset, environment)?;
                 self.wasm_table_init(table, elements, offset, 0, segment.items.len() as u64)?;
             }
-            *self.heap.environment_slot_mut(environment, slot).unwrap() = Value::UNDEFINED;
+            *self
+                .core
+                .heap
+                .environment_slot_mut(environment, slot)
+                .unwrap() = Value::UNDEFINED;
         }
         Ok(())
     }
@@ -281,13 +286,17 @@ impl Vm {
                 module.signatures.declarations.clone(),
                 global.mutable,
             );
-            *self.heap.environment_slot_mut(environment, index).unwrap() = binding;
+            *self
+                .core
+                .heap
+                .environment_slot_mut(environment, index)
+                .unwrap() = binding;
         }
         Ok(())
     }
 
     pub(crate) fn create_wasm_host_reference(&mut self) -> crate::RootId {
-        let value = self.heap.alloc_object(Self::empty_object(Value::NULL));
+        let value = self.core.heap.alloc_object(Self::empty_object(Value::NULL));
         self.root(value)
     }
 
@@ -297,10 +306,10 @@ impl Vm {
         module: &crate::WasmModule,
     ) -> Result<ProgramId, JsError> {
         let program = &module.program;
-        if self.programs.len() == 0 {
+        if self.program_state.programs.len() == 0 {
             self.initialize_shared(program, super::super::builtins::RealmScope::Core)?;
         }
-        let found = self.programs.find_shared(program);
+        let found = self.program_state.programs.find_shared(program);
         let fresh = found.is_none();
         let id = if let Some(id) = found {
             id
@@ -313,7 +322,11 @@ impl Vm {
             self.materialize_program_constants(id, program);
             id
         };
-        if !self.programs.attach_wasm_signatures(id, &module.signatures) {
+        if !self
+            .program_state
+            .programs
+            .attach_wasm_signatures(id, &module.signatures)
+        {
             return Err(JsError::validation(
                 "invalid or conflicting Wasm signature authority".into(),
             ));

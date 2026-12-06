@@ -242,7 +242,7 @@ impl Vm {
             .realm
             .intrinsics
             .intl_duration_format_constructors
-            .get(&self.realm.globals)
+            .get(&self.core.realm.globals)
             .copied()
             .ok_or_else(|| JsError("Intl.DurationFormat intrinsic is not installed".into()))?;
         let formatter = self.intl_duration_format_construct(p, args, constructor)?;

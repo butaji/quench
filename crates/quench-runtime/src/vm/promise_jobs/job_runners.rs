@@ -6,8 +6,8 @@ impl Vm {
     /// Ends an unobserved job in the context the queue's next unobserved jobs share
     /// (`Host::end_unobserved_job`), releasing what the host returns.
     pub(in crate::vm) fn end_unobserved_job(&mut self) {
-        for root in self.host.end_unobserved_job() {
-            self.heap.release_root(root);
+        for root in self.core.host.end_unobserved_job() {
+            self.core.heap.release_root(root);
         }
     }
 
@@ -21,15 +21,15 @@ impl Vm {
         // The host's hooks run in the queue's program, which an earlier await's job, or this
         // job's own, may have left (`Vm::run_job_queue`).
         self.restore_queue_program();
-        let previous = self.host.enter_job_context(context);
-        let chainable = std::mem::replace(&mut self.chainable_job, false);
+        let previous = self.core.host.enter_job_context(context);
+        let chainable = std::mem::replace(&mut self.job_queue.chainable_job, false);
         let outcome = self
             .promise_job_boundary(Some(context), true)
             .and_then(|()| body(self));
-        self.chainable_job = chainable;
+        self.job_queue.chainable_job = chainable;
         self.restore_queue_program();
         let after = self.promise_job_boundary(Some(context), false);
-        self.host.restore_job_context(previous);
+        self.core.host.restore_job_context(previous);
         self.release_job_context(context);
         outcome.and(after)
     }
@@ -54,7 +54,7 @@ impl Vm {
         self.run_promise_job(thenable.realm, thenable.execution_context.get(), |vm| {
             if vm.is_intrinsic_promise_then(thenable.then)
                 && vm.is_promise(thenable.thenable)
-                && (vm.realm.promise.reaction_capabilities.is_empty()
+                && (vm.core.realm.promise.reaction_capabilities.is_empty()
                     || !vm
                         .realm
                         .promise

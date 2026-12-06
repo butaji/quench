@@ -110,11 +110,12 @@ fn introspection_source(operation: &str, phase: &str) -> String {
 
 fn call_operands(vm: &mut Vm, program: &quench_runtime::ResidualProgram) -> Vec<Value> {
     let atom = vm.intern_atom("operands");
-    let factory = vm.own_property(vm.realm.globals, atom).unwrap();
+    let factory = vm.own_property(vm.core.realm.globals, atom).unwrap();
     let operands = vm
         .call_value(program, factory, Value::UNDEFINED, &[])
         .unwrap();
-    vm.heap
+    vm.core
+        .heap
         .array_elements(operands)
         .map(|elements| elements.to_vec())
         .expect("operands")
@@ -130,18 +131,18 @@ fn check_introspection_roots(
     let args = call_operands(&mut vm, program);
     let handles = args
         .iter()
-        .map(|value| vm.heap.weak_handle(*value).unwrap())
+        .map(|value| vm.core.heap.weak_handle(*value).unwrap())
         .collect::<Vec<_>>();
-    let roots = vm.heap.root_count_for_test();
-    let calls = vm.active_call_roots.len();
+    let roots = vm.core.heap.root_count_for_test();
+    let calls = vm.call_stack.active_call_roots.len();
     let result = introspection_result(&mut vm, program, operation, &args);
     let succeeds = matches!(
         phase,
         "success" | "fallback" | "revoke-fallback" | "sealed" | "hide-absent" | "hide-present"
     );
     assert_eq!(result.is_ok(), succeeds, "{operation} {phase}");
-    assert_eq!(vm.heap.root_count_for_test(), roots);
-    assert_eq!(vm.active_call_roots.len(), calls);
+    assert_eq!(vm.core.heap.root_count_for_test(), roots);
+    assert_eq!(vm.call_stack.active_call_roots.len(), calls);
     let result_handle = match result {
         Ok(result) => assert_introspection_result(&mut vm, operation, phase, result),
         Err(error) => {
@@ -151,10 +152,13 @@ fn check_introspection_roots(
     };
     vm.collect_now(program);
     for handle in handles {
-        assert!(vm.heap.weak_value(handle).is_none(), "{operation} {phase}");
+        assert!(
+            vm.core.heap.weak_value(handle).is_none(),
+            "{operation} {phase}"
+        );
     }
     if let Some(handle) = result_handle {
-        assert!(vm.heap.weak_value(handle).is_none());
+        assert!(vm.core.heap.weak_value(handle).is_none());
     }
 }
 
@@ -185,7 +189,7 @@ fn assert_introspection_result(
         None
     } else {
         assert_introspection_rank(vm, operation, phase, result);
-        Some(vm.heap.weak_handle(result).unwrap())
+        Some(vm.core.heap.weak_handle(result).unwrap())
     }
 }
 

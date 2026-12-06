@@ -12,29 +12,32 @@ fn async_continuation_lifetime_follows_reachable_callbacks_and_jobs() {
         ).unwrap();
         vm.execute(&program).unwrap();
         let name = vm.intern_atom("make");
-        let factory = vm.own_property(vm.realm.globals, name).unwrap();
+        let factory = vm.own_property(vm.core.realm.globals, name).unwrap();
         let values = vm
             .call_value(&program, factory, Value::UNDEFINED, &[])
             .unwrap();
         let held_atom = vm.intern_atom("held");
         let held = vm.own_property(values, held_atom).unwrap();
-        let held_weak = vm.heap.weak_handle(held).unwrap();
+        let held_weak = vm.core.heap.weak_handle(held).unwrap();
         assert_eq!(pending_await_continuations(&mut vm), 1);
-        let root = vm.heap.root(values);
+        let root = vm.core.heap.root(values);
         vm.collect_now(&program);
-        assert_eq!(vm.heap.weak_value(held_weak), Some(held));
+        assert_eq!(vm.core.heap.weak_value(held_weak), Some(held));
         if queued {
             resolve_gate(&mut vm, &program, values);
-            assert!(!vm.realm.jobs.is_empty());
+            assert!(!vm.core.realm.jobs.is_empty());
         }
-        assert!(vm.heap.release_root(root));
+        assert!(vm.core.heap.release_root(root));
         vm.collect_now(&program);
         if queued {
-            assert_eq!(vm.heap.weak_value(held_weak), Some(held));
+            assert_eq!(vm.core.heap.weak_value(held_weak), Some(held));
             vm.drain_jobs(&program).unwrap();
             vm.collect_now(&program);
         }
-        assert!(vm.heap.weak_value(held_weak).is_none(), "queued={queued}");
+        assert!(
+            vm.core.heap.weak_value(held_weak).is_none(),
+            "queued={queued}"
+        );
         assert_eq!(pending_await_continuations(&mut vm), 0, "queued={queued}");
     }
 }
@@ -51,10 +54,10 @@ fn resolve_gate(vm: &mut Vm, program: &quench_runtime::ResidualProgram, values: 
 
 /// Allocates an await state that suspends a continuation over `live`, `held`, `original` and `scope`.
 fn suspended_await_state(vm: &mut Vm, live: Value) -> (Value, Value, Value, Value) {
-    let held = vm.heap.alloc(quench_runtime::heap::Cell::Error(
+    let held = vm.core.heap.alloc(quench_runtime::heap::Cell::Error(
         "suspended binding".into(),
     ));
-    let original = vm.heap.alloc(quench_runtime::heap::Cell::Error(
+    let original = vm.core.heap.alloc(quench_runtime::heap::Cell::Error(
         "suspended argument".into(),
     ));
     let scope = vm
@@ -94,13 +97,13 @@ fn await_state_traces_its_continuation_until_a_reaction_takes_it() {
     vm.initialize(&program).unwrap();
     let live = empty_environment(&mut vm);
     let (state, held, original, scope) = suspended_await_state(&mut vm, live);
-    let root = vm.heap.root(state);
+    let root = vm.core.heap.root(state);
     vm.collect_now(&program);
-    assert!(vm.heap.is_live(live));
-    assert!(vm.heap.is_live(held));
-    assert!(vm.heap.is_live(original));
-    assert!(vm.heap.is_live(scope));
-    let take = |vm: &mut Vm| match vm.heap.await_state_mut(state) {
+    assert!(vm.core.heap.is_live(live));
+    assert!(vm.core.heap.is_live(held));
+    assert!(vm.core.heap.is_live(original));
+    assert!(vm.core.heap.is_live(scope));
+    let take = |vm: &mut Vm| match vm.core.heap.await_state_mut(state) {
         Some(state) => state.take_function_continuation(),
         _ => panic!("await state"),
     };
@@ -110,12 +113,12 @@ fn await_state_traces_its_continuation_until_a_reaction_takes_it() {
     );
     assert!(take(&mut vm).is_none());
     vm.collect_now(&program);
-    assert!(!vm.heap.is_live(live));
-    assert!(!vm.heap.is_live(held));
-    assert!(!vm.heap.is_live(original));
-    assert!(!vm.heap.is_live(scope));
-    assert!(vm.heap.is_live(state));
-    assert!(vm.heap.release_root(root));
+    assert!(!vm.core.heap.is_live(live));
+    assert!(!vm.core.heap.is_live(held));
+    assert!(!vm.core.heap.is_live(original));
+    assert!(!vm.core.heap.is_live(scope));
+    assert!(vm.core.heap.is_live(state));
+    assert!(vm.core.heap.release_root(root));
 }
 
 /// An environment record with no slots, no scope bindings and no parent.
@@ -173,7 +176,7 @@ fn suspended_async_activations_keep_their_live_values_across_collections() {
     for age in PromotionAge::ALL {
         let output = Rc::new(RefCell::new(Vec::new()));
         let mut vm = Vm::new(TestHost::writing_to(output.clone()).with_test262());
-        vm.heap.set_promotion_age_for_test(age);
+        vm.core.heap.set_promotion_age_for_test(age);
         let program = Engine::specialize(source, "suspended-live-values.js").unwrap();
         vm.execute(&program).unwrap();
         vm.drain_jobs(&program).unwrap();
@@ -257,7 +260,7 @@ fn suspended_owner_value(
     if generator {
         generator_owner_value(vm, objects, continuation)
     } else {
-        vm.heap.alloc(super::super::Cell::AwaitState(Box::new(
+        vm.core.heap.alloc(super::super::Cell::AwaitState(Box::new(
             quench_runtime::heap::AwaitState::arm(
                 quench_runtime::heap::AwaitKind::function(continuation),
                 Value::UNDEFINED,
@@ -272,7 +275,8 @@ fn generator_owner_value(vm: &mut Vm, objects: &OwnerObjects, continuation: Cont
     use super::super::activation::{
         AsyncGeneratorOperation, AsyncGeneratorRequest, GeneratorRecord,
     };
-    vm.heap
+    vm.core
+        .heap
         .alloc_iterator(quench_runtime::heap::IteratorRecord {
             object: Vm::empty_object(Value::NULL),
             source: Value::NULL,
@@ -310,15 +314,15 @@ fn suspend_owner(
         objects.promise,
     );
     let value = suspended_owner_value(vm, objects, generator, continuation);
-    vm.heap.root(value)
+    vm.core.heap.root(value)
 }
 
 /// Takes the suspended continuation back out of its await state or generator record.
 fn take_owner_continuation(vm: &mut Vm, value: Value) -> Continuation {
-    if let Some(state) = vm.heap.await_state_mut(value) {
+    if let Some(state) = vm.core.heap.await_state_mut(value) {
         state.take_function_continuation().unwrap()
     } else {
-        match vm.heap.iterator_mut(value) {
+        match vm.core.heap.iterator_mut(value) {
             Some(quench_runtime::heap::IteratorRecord { ext, .. }) => ext
                 .generator
                 .as_mut()
@@ -361,30 +365,30 @@ fn check_suspended_owner_roots(completion: fn(Value) -> Completion, generator: b
     let owned = owned_values(&objects, generator);
     let handles = owned
         .iter()
-        .map(|v| vm.heap.weak_handle(*v).unwrap())
+        .map(|v| vm.core.heap.weak_handle(*v).unwrap())
         .collect::<Vec<_>>();
-    let roots = vm.heap.root_count_for_test();
+    let roots = vm.core.heap.root_count_for_test();
     let owner = suspend_owner(&mut vm, &objects, generator, completion);
     vm.collect_now(&program);
     for (handle, value) in handles.iter().zip(&owned) {
         assert_eq!(
-            vm.heap.weak_value(*handle),
+            vm.core.heap.weak_value(*handle),
             Some(*value),
             "generator={generator} completion={:?}",
             completion(objects.completion_value)
         );
     }
-    let value = vm.heap.root_value(owner).unwrap();
+    let value = vm.core.heap.root_value(owner).unwrap();
     let resumed = take_owner_continuation(&mut vm, value);
     assert_eq!(resumed.completion, completion(objects.completion_value));
     assert_eq!(resumed.promise, objects.promise);
     let binding = vm.intern_atom("binding");
     assert_resumed_owner_frame(resumed, binding, &objects);
-    vm.heap.release_root(owner);
-    assert_eq!(vm.heap.root_count_for_test(), roots);
+    vm.core.heap.release_root(owner);
+    assert_eq!(vm.core.heap.root_count_for_test(), roots);
     vm.collect_now(&program);
     for handle in handles {
-        assert!(vm.heap.weak_value(handle).is_none());
+        assert!(vm.core.heap.weak_value(handle).is_none());
     }
 }
 

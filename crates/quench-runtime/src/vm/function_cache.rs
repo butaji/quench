@@ -7,11 +7,12 @@ impl Vm {
         program: ProgramId,
         id: u32,
     ) -> impl DoubleEndedIterator<Item = Value> + '_ {
-        self.function_values
+        self.object_tables
+            .function_values
             .get(&(program, id))
             .into_iter()
             .flatten()
-            .filter_map(|handle| self.heap.weak_value(*handle))
+            .filter_map(|handle| self.core.heap.weak_value(*handle))
     }
 
     #[quench_macros::test_visible]
@@ -22,7 +23,7 @@ impl Vm {
         environment: Value,
     ) -> impl DoubleEndedIterator<Item = Value> + '_ {
         self.cached_functions(program, id).filter(move |function| {
-            matches!(self.heap.function(*function), Some(FunctionRecord { env, .. }) if *env == environment)
+            matches!(self.core.heap.function(*function), Some(FunctionRecord { env, .. }) if *env == environment)
         })
     }
 
@@ -50,11 +51,13 @@ impl Vm {
     }
 
     fn record_closure_handle(&mut self, program: ProgramId, function: u32, value: Value) {
-        if self.heap.function(value).is_none() {
+        if self.core.heap.function(value).is_none() {
             return;
         }
-        if let Some(handle) = self.heap.weak_handle(value) {
-            self.function_values.record((program, function), [handle]);
+        if let Some(handle) = self.core.heap.weak_handle(value) {
+            self.object_tables
+                .function_values
+                .record((program, function), [handle]);
         }
     }
 
@@ -62,8 +65,8 @@ impl Vm {
     /// collection frees only young cells, so it visits only the entries that hold one.
     #[quench_macros::test_visible]
     pub(super) fn prune_function_values(&mut self, full: bool) {
-        let heap = &self.heap;
-        let FunctionValues { entries, young } = &mut self.function_values;
+        let heap = &self.core.heap;
+        let FunctionValues { entries, young } = &mut self.object_tables.function_values;
         let live = |entry: &mut Handles| {
             entry.retain(|handle| heap.weak_value(*handle).is_some());
             !entry.is_empty()
@@ -194,14 +197,15 @@ impl Vm {
     /// The hoisted function `id` of module instance `program`, if its instance made one that is
     /// still live.
     pub(super) fn module_function(&self, program: ProgramId, id: u32) -> Option<Value> {
-        self.module_functions
+        self.object_tables
+            .module_functions
             .get(program, id)
-            .and_then(|handle| self.heap.weak_value(handle))
+            .and_then(|handle| self.core.heap.weak_value(handle))
     }
 
     /// Whether module instance `program` made hoisted function `id` at instantiation.
     pub fn is_module_function(&self, program: ProgramId, id: u32) -> bool {
-        self.module_functions.contains(program, id)
+        self.object_tables.module_functions.contains(program, id)
     }
 
     /// Whether the make-closure row of function `id` in frame `frame` is a module's hoisted
@@ -213,8 +217,8 @@ impl Vm {
         id: u32,
     ) -> bool {
         p.is_module()
-            && self.frames[frame].function == crate::vm::ROOT_FUNCTION_ID
-            && self.is_module_function(self.frames[frame].program, id)
+            && self.call_stack.frames[frame].function == crate::vm::ROOT_FUNCTION_ID
+            && self.is_module_function(self.call_stack.frames[frame].program, id)
     }
 
     /// Records `function`, the hoisted function `id` that module instance `program` made.
@@ -223,13 +227,14 @@ impl Vm {
             .heap
             .weak_handle(function)
             .expect("new closure is live");
-        self.module_functions.set(program, id, handle);
+        self.object_tables.module_functions.set(program, id, handle);
     }
 
     /// Drops the module functions' handles a collection freed, before their slots are reused.
     pub(super) fn prune_module_functions(&mut self) {
-        let heap = &self.heap;
-        self.module_functions
+        let heap = &self.core.heap;
+        self.object_tables
+            .module_functions
             .retain(|handle| heap.weak_value(handle).is_some());
     }
 }

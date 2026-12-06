@@ -6,12 +6,12 @@ impl Vm {
     /// A fresh array of the active realm holding `length` holes: `MakeArray`'s result.
     /// Its holes are defined next (`define_literal_element`), so no young run holds them.
     pub fn hole_array(&mut self, length: usize) -> Value {
-        let prototype = self.array_prototype_for_realm(self.realm.globals);
+        let prototype = self.array_prototype_for_realm(self.core.realm.globals);
         // `new Array(n)` starts double where backings take the kind (`double_elements`): a
         // numeric program then stores and loads raw doubles. Holes read `undefined` still,
         // and a value that is no Number widens the backing once (`make_mut`).
         let elements = crate::heap::ArrayElements::double_holes(length);
-        self.heap.alloc_fresh_array(prototype, elements)
+        self.core.heap.alloc_fresh_array(prototype, elements)
     }
 
     /// `MakeArray`'s result (`Allocation::Array`): `hole_array`, or, for an empty literal whose
@@ -22,16 +22,19 @@ impl Vm {
         if !numbers || length != 0 {
             return self.hole_array(length);
         }
-        let prototype = self.array_prototype_for_realm(self.realm.globals);
-        self.heap
+        let prototype = self.array_prototype_for_realm(self.core.realm.globals);
+        self.core
+            .heap
             .alloc_fresh_array(prototype, crate::heap::ArrayElements::double_with_room())
     }
 
     /// An array literal of `length` elements, each the value `element` gives for its index:
     /// `hole_array` with each hole's definition (`define_literal_element`) made at once.
     pub fn literal_array(&mut self, length: usize, element: impl FnMut(usize) -> Value) -> Value {
-        let prototype = self.array_prototype_for_realm(self.realm.globals);
-        self.heap.alloc_literal_array(prototype, length, element)
+        let prototype = self.array_prototype_for_realm(self.core.realm.globals);
+        self.core
+            .heap
+            .alloc_literal_array(prototype, length, element)
     }
 
     #[inline(always)]
@@ -43,13 +46,17 @@ impl Vm {
         second: Value,
     ) -> Value {
         let shape = self.object_site_shape(program, site);
-        self.heap
-            .alloc_object_pair(self.object_proto, shape, first, second)
+        self.core
+            .heap
+            .alloc_object_pair(self.prototypes.object_proto, shape, first, second)
     }
     #[inline(always)]
     pub fn object_site_shape(&mut self, program: &ResidualProgram, site: usize) -> u32 {
-        if self.specialized && program.specialized {
-            let shape = self.object_shapes.get(self.object_cache_index(site));
+        if self.core.specialized && program.specialized {
+            let shape = self
+                .shape_state
+                .object_shapes
+                .get(self.object_cache_index(site));
             if shape != NO_OBJECT_SHAPE {
                 return shape;
             }
@@ -66,7 +73,7 @@ impl Vm {
         frame: usize,
         template: usize,
     ) -> Result<Value, JsError> {
-        let program_id = self.frames[frame].program;
+        let program_id = self.call_stack.frames[frame].program;
         let steps = &program.literal_templates[template];
         let mut values: Vec<Value> = Vec::new();
         for step in steps.iter().copied() {
@@ -102,8 +109,8 @@ impl Vm {
     /// which it takes off the stack.
     fn template_array_step(&mut self, values: &mut Vec<Value>, count: usize) -> Value {
         let elements = values.split_off(values.len() - count);
-        self.heap.alloc_array(crate::heap::ArrayObject::new(
-            Self::empty_object(self.array_prototype_for_realm(self.realm.globals)),
+        self.core.heap.alloc_array(crate::heap::ArrayObject::new(
+            Self::empty_object(self.array_prototype_for_realm(self.core.realm.globals)),
             elements,
         ))
     }
@@ -119,9 +126,11 @@ impl Vm {
         let shape = self.object_site_shape(program, site);
         let count = program.object_sites[site].atoms.len();
         let start = values.len() - count;
-        let object =
-            self.heap
-                .alloc_object_with_properties(self.object_proto, shape, &values[start..]);
+        let object = self.core.heap.alloc_object_with_properties(
+            self.prototypes.object_proto,
+            shape,
+            &values[start..],
+        );
         values.truncate(start);
         object
     }
@@ -131,9 +140,9 @@ impl Vm {
     #[inline(never)]
     fn derive_object_site_shape(&mut self, program: &ResidualProgram, site: usize) -> u32 {
         let shape = self.literal_shape(&program.object_sites[site].atoms);
-        if self.specialized && program.specialized {
+        if self.core.specialized && program.specialized {
             let cache_site = self.object_cache_index(site);
-            self.object_shapes.set(cache_site, shape);
+            self.shape_state.object_shapes.set(cache_site, shape);
         }
         shape
     }
@@ -150,7 +159,7 @@ impl Vm {
     /// `length` (`Function.prototype`'s answers then).
     pub fn plain_function_length(&self, value: Value) -> Option<Value> {
         if !matches!(
-            self.heap.function(value),
+            self.core.heap.function(value),
             Some(FunctionRecord {
                 kind: FunctionKind::User(..),
                 ..
@@ -160,18 +169,21 @@ impl Vm {
         }
         let object = self.object_data(value)?;
         if object.has_side_descriptors()
-            || self.shapes[object.shape() as usize].facts.slot_getters()
+            || self.shape_state.shapes[object.shape() as usize]
+                .facts
+                .slot_getters()
         {
             return None;
         }
-        let slot = self.shape_slot(object.shape(), self.length_atom)?;
-        self.heap
+        let slot = self.shape_slot(object.shape(), self.atom_state.length_atom)?;
+        self.core
+            .heap
             .property_get(object, slot)
             .filter(|value| !self.is_accessor_pair(object.shape(), *value))
     }
 
     pub fn own_property(&self, object: Value, atom: Atom) -> Option<Value> {
-        if atom == self.length_atom
+        if atom == self.atom_state.length_atom
             && let Some(length) = self.own_array_length(object)
         {
             return Some(Value::length(length));
@@ -190,7 +202,7 @@ impl Vm {
         atom: Atom,
         slot: Option<usize>,
     ) -> Option<Value> {
-        if atom == self.length_atom
+        if atom == self.atom_state.length_atom
             && let Some(length) = self.own_array_length(object)
         {
             return Some(Value::length(length));
@@ -200,7 +212,7 @@ impl Vm {
     }
     /// The target and handler of a Proxy, copied out so callers need not clone its cell.
     pub fn proxy_parts(&self, value: Value) -> Option<(Value, Value)> {
-        match self.heap.get(value)? {
+        match self.core.heap.get(value)? {
             Cell::Proxy {
                 target, handler, ..
             } => Some((*target, *handler)),
@@ -208,16 +220,16 @@ impl Vm {
         }
     }
     pub fn object_data(&self, value: Value) -> Option<&Object> {
-        self.heap.object(value)
+        self.core.heap.object(value)
     }
     #[quench_macros::test_visible]
     pub(in crate::vm) fn object_data_mut(&mut self, value: Value) -> Option<&mut Object> {
-        self.heap.object_mut(value)
+        self.core.heap.object_mut(value)
     }
     #[inline]
     pub fn is_object_like(&self, value: Value) -> bool {
-        self.heap.object(value).is_some()
-            || matches!(self.heap.get(value), Some(Cell::Error(_)))
+        self.core.heap.object(value).is_some()
+            || matches!(self.core.heap.get(value), Some(Cell::Error(_)))
             || self.is_wasm_gc_object(value)
     }
     #[inline(always)]
@@ -250,12 +262,13 @@ impl Vm {
     /// into an accessor or hide, so reading it needs no lookup.
     #[inline(always)]
     pub fn array_length_field(&self, object: Value, atom: Atom) -> Option<Value> {
-        if atom != self.length_atom {
+        if atom != self.atom_state.length_atom {
             return None;
         }
         // The staged row answers a direct array without extras; any other (an arguments object,
         // sparse elements, a length past int32) is `own_array_length`'s.
-        self.heap
+        self.core
+            .heap
             .array_record_base()
             .and_then(|records| crate::staged::elements::concrete_array_length(records, object))
             .or_else(|| self.own_array_length(object).map(Value::length))
@@ -286,7 +299,7 @@ impl Vm {
     #[inline(always)]
     pub fn string_length_value(&self, object: Value) -> Option<Value> {
         // The row inline, the other forms out of line, so the hit is a straight line.
-        if let Some(length) = self.heap.string_record_base().and_then(|records| {
+        if let Some(length) = self.core.heap.string_record_base().and_then(|records| {
             crate::staged::string_length::concrete_string_length(records, object)
         }) {
             return Some(length);
@@ -296,7 +309,8 @@ impl Vm {
 
     #[inline(never)]
     fn string_length_general(&self, object: Value) -> Option<Value> {
-        self.heap
+        self.core
+            .heap
             .string(object)
             .map(|text| Value::length(text.len()))
     }
@@ -306,8 +320,8 @@ impl Vm {
     #[inline(always)]
     pub fn length_value(&self, object: Value) -> Option<Value> {
         let (arrays, strings) = (
-            self.heap.array_record_base()?,
-            self.heap.string_record_base()?,
+            self.core.heap.array_record_base()?,
+            self.core.heap.string_record_base()?,
         );
         crate::staged::string_length::concrete_length_of(arrays, strings, object)
     }

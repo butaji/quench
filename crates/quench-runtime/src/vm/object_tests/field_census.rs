@@ -24,10 +24,10 @@ fn field_primitive_census_keeps_warmed_lane_reads() {
     vm.execute(&program).unwrap();
     let result = vm.lookup_atom("result").unwrap();
     assert_eq!(
-        vm.own_property(vm.realm.globals, result),
+        vm.own_property(vm.core.realm.globals, result),
         Some(Value::integer(ITERATIONS * FIELD_VALUE))
     );
-    assert!(vm.profile.field_primitives.count(Path::HintOwnRead) > 0);
+    assert!(vm.core.profile.field_primitives.count(Path::HintOwnRead) > 0);
 }
 
 #[test]
@@ -83,7 +83,9 @@ fn numeric_field_pointer_keeps_the_reference_store_barrier_intact() {
     vm.set_memory_policy(crate::MemoryPolicy::Throughput);
     vm.execute(&program).unwrap();
     let receiver_atom = vm.intern_atom("receiver");
-    let receiver = vm.own_property(vm.realm.globals, receiver_atom).unwrap();
+    let receiver = vm
+        .own_property(vm.core.realm.globals, receiver_atom)
+        .unwrap();
     vm.collect_now(&program);
     let (shape, slot) = install_int32_slot_cache(&mut vm, receiver, atom, site);
     widen_slot_to_number(&mut vm, &program, receiver, (atom, site), (shape, slot));
@@ -93,7 +95,7 @@ fn numeric_field_pointer_keeps_the_reference_store_barrier_intact() {
 
 /// Records the receiver's `value` slot as the site's cache and proves that slot is `INT32`.
 fn install_int32_slot_cache(vm: &mut Vm, receiver: Value, atom: u32, site: u16) -> (u32, usize) {
-    let shape = vm.heap.object(receiver).unwrap().shape();
+    let shape = vm.core.heap.object(receiver).unwrap().shape();
     let slot = vm.shape_slot(shape, atom).unwrap();
     vm.record_field_cache(
         vm.field_cache_index(site),
@@ -104,8 +106,11 @@ fn install_int32_slot_cache(vm: &mut Vm, receiver: Value, atom: u32, site: u16) 
             holder_id: NO_FIELD_HOLDER_LAYOUT,
         },
     );
-    vm.heap.track_slot_representations(&vm.shape_layouts());
-    assert_eq!(vm.heap.slot_type(shape, slot), crate::typed_ir::Type::INT32);
+    vm.core.heap.track_slot_representations(&vm.shape_layouts());
+    assert_eq!(
+        vm.core.heap.slot_type(shape, slot),
+        crate::typed_ir::Type::INT32
+    );
     (shape, slot)
 }
 
@@ -133,12 +138,13 @@ fn widen_slot_to_number(
         "widening declines before exposing a raw writer to an active native caller"
     );
     assert_eq!(
-        vm.heap.slot_type(shape, slot),
+        vm.core.heap.slot_type(shape, slot),
         crate::typed_ir::Type::NUMBER
     );
     assert_eq!(
-        vm.heap
-            .property_get(vm.heap.object(receiver).unwrap(), slot),
+        vm.core
+            .heap
+            .property_get(vm.core.heap.object(receiver).unwrap(), slot),
         Some(Value::integer(1))
     );
 }
@@ -166,7 +172,7 @@ fn write_numbers_through_pointer(
         }
         assert_eq!(unsafe { pointer.read() }.to_bits(), value.to_bits());
     }
-    assert_eq!(vm.heap.unrepresented_slots(), 0);
+    assert_eq!(vm.core.heap.unrepresented_slots(), 0);
 }
 
 /// A reference store through the slot still logs its owner and keeps the collector's child live.
@@ -187,7 +193,7 @@ fn check_reference_barrier(
     // SAFETY: the same exact own-data shape still proves this initialized slot.
     assert!(
         !unsafe {
-            vm.heap.record_property_set_flat::<false>(
+            vm.core.heap.record_property_set_flat::<false>(
                 record,
                 slot,
                 child,
@@ -209,7 +215,7 @@ fn check_logged_reference_store(
 ) {
     let record = receiver.direct_object_index().unwrap();
     assert!(unsafe {
-        vm.heap.record_property_set_flat::<true>(
+        vm.core.heap.record_property_set_flat::<true>(
             record,
             slot,
             child,
@@ -217,10 +223,11 @@ fn check_logged_reference_store(
         )
     });
     vm.collect_slow(program, false);
-    assert!(vm.heap.is_live(child));
+    assert!(vm.core.heap.is_live(child));
     assert_eq!(
-        vm.heap
-            .property_get(vm.heap.object(receiver).unwrap(), slot),
+        vm.core
+            .heap
+            .property_get(vm.core.heap.object(receiver).unwrap(), slot),
         Some(child)
     );
 }
@@ -246,7 +253,7 @@ fn cached_field_reads_follow_in_place_writes() {
         vm.execute(&program).unwrap();
         assert_eq!(output.borrow().as_slice(), ["1", "1", "2"], "{mode}");
 
-        if vm.specialized {
+        if vm.core.specialized {
             let value = vm.intern_atom("value");
             assert!(
                 field_cache_entries(&vm, &program, value)
@@ -277,7 +284,8 @@ fn field_cache_invalidation_resets_every_written_site() {
         }
     };
     let all_empty = |vm: &Vm| {
-        vm.field_caches
+        vm.field_state
+            .field_caches
             .iter()
             .all(|cache| cache.receiver == EMPTY_CACHE.receiver)
             && vm
@@ -292,24 +300,24 @@ fn field_cache_invalidation_resets_every_written_site() {
         }
         assert!(!all_empty(&vm));
         assert_eq!(
-            vm.field_cache_writes.is_none(),
+            vm.field_state.field_cache_writes.is_none(),
             written.len() > SITES / super::super::FIELD_CACHE_SPARSE_RESET_SHARE
         );
         vm.invalidate_field_caches();
         assert!(all_empty(&vm), "{} written sites reset", written.len());
-        assert_eq!(vm.field_cache_writes.as_deref(), Some(&[][..]));
+        assert_eq!(vm.field_state.field_cache_writes.as_deref(), Some(&[][..]));
     }
 }
 
 /// A VM whose field caches all start empty and whose write log is armed.
 fn cleared_field_cache_vm() -> Vm {
     let mut vm = Vm::new(TestHost::default());
-    vm.field_caches = CacheSiteTable::with_empty(SITES);
+    vm.field_state.field_caches = CacheSiteTable::with_empty(SITES);
     vm.refresh_active_field_entries();
-    vm.megamorphic_field_indices = CacheSiteTable::with_empty(SITES);
-    vm.field_add_indices = CacheSiteTable::with_empty(SITES);
-    vm.inherited_field_indices = CacheSiteTable::with_empty(SITES);
-    vm.accessor_field_indices = CacheSiteTable::with_empty(SITES);
-    vm.field_cache_writes = Some(Vec::new());
+    vm.field_state.megamorphic_field_indices = CacheSiteTable::with_empty(SITES);
+    vm.field_state.field_add_indices = CacheSiteTable::with_empty(SITES);
+    vm.field_state.inherited_field_indices = CacheSiteTable::with_empty(SITES);
+    vm.field_state.accessor_field_indices = CacheSiteTable::with_empty(SITES);
+    vm.field_state.field_cache_writes = Some(Vec::new());
     vm
 }

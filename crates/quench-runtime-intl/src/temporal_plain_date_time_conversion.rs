@@ -446,7 +446,7 @@ fn construct(
     time: [i32; TIME_FIELD_COUNT],
 ) -> Result<Value, JsError> {
     let temporal_atom = vm.intern_atom("Temporal");
-    let temporal = vm.get_property(p, vm.realm.globals, temporal_atom)?;
+    let temporal = vm.get_property(p, vm.core.realm.globals, temporal_atom)?;
     let constructor_atom = vm.intern_atom("PlainDateTime");
     let constructor = vm.get_property(p, temporal, constructor_atom)?;
     let mut args = [Value::UNDEFINED; PLAIN_DATE_TIME_ARGUMENT_COUNT];

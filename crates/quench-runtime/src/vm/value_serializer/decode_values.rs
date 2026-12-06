@@ -48,12 +48,12 @@ impl Vm {
             .and_then(|()| self.wire_read_value(program, &mut deserializer, &mut hooks));
         // The result stays reachable from its own root until the deserializer releases.
         let result = result.map(|value| {
-            let root = self.heap.root(value);
+            let root = self.core.heap.root(value);
             (value, root)
         });
         self.release_wire_deserializer(&mut deserializer);
         result.map(|(value, root)| {
-            self.heap.release_root(root);
+            self.core.heap.release_root(root);
             value
         })
     }
@@ -87,7 +87,7 @@ impl Vm {
     ) -> Read<Value> {
         let _stack = self.enter_stack()?;
         let value = self.wire_read_internal(program, deserializer, hooks)?;
-        let view_follows = matches!(self.heap.get(value), Some(Cell::ArrayBuffer { .. }))
+        let view_follows = matches!(self.core.heap.get(value), Some(Cell::ArrayBuffer { .. }))
             && deserializer.input.borrow().peek_tag() == Some(tag::ARRAY_BUFFER_VIEW);
         if view_follows {
             deserializer.input.borrow_mut().read_tag();
@@ -102,7 +102,7 @@ impl Vm {
         id: u32,
         value: Value,
     ) -> RootId {
-        let root = self.heap.root(value);
+        let root = self.core.heap.root(value);
         deserializer.roots.push(root);
         let index = id as usize;
         if deserializer.objects.len() <= index {
@@ -149,7 +149,7 @@ impl Vm {
             tag::OBJECT_REFERENCE => {
                 let id = valid(deserializer.input.borrow_mut().read_uint32())? as usize;
                 let root = valid(deserializer.objects.get(id).copied().flatten())?;
-                Ok(self.heap.root_value(root).unwrap())
+                Ok(self.core.heap.root_value(root).unwrap())
             }
             tag::BEGIN_JS_OBJECT
             | tag::BEGIN_SPARSE_JS_ARRAY
@@ -256,8 +256,11 @@ impl Vm {
                 continue;
             }
             let element = self.wire_read(program, deserializer, hooks)?;
-            let key = self.heap.alloc_string(index.to_string().as_str().into());
-            let array = self.heap.root_value(root).unwrap();
+            let key = self
+                .core
+                .heap
+                .alloc_string(index.to_string().as_str().into());
+            let array = self.core.heap.root_value(root).unwrap();
             if !self.define_own_property_record(
                 program,
                 array,
@@ -270,7 +273,7 @@ impl Vm {
         let count =
             self.wire_read_properties(program, deserializer, hooks, root, tag::END_DENSE_JS_ARRAY)?;
         self.wire_read_array_trailer(deserializer, count, length)?;
-        Ok(self.heap.root_value(root).unwrap())
+        Ok(self.core.heap.root_value(root).unwrap())
     }
 
     /// `DATE`, the primitive wrappers and `REGEXP`: the record's payload, then the object.
@@ -286,7 +289,7 @@ impl Vm {
                 let milliseconds = valid(deserializer.input.borrow_mut().read_double())?;
                 let id = Self::wire_reserve_id(deserializer);
                 let prototype = self.intrinsic_builtin_prototype(Native::Date);
-                let date = self.heap.alloc(Cell::Date {
+                let date = self.core.heap.alloc(Cell::Date {
                     milliseconds,
                     object: Box::new(Self::empty_object(prototype)),
                 });
@@ -321,7 +324,7 @@ impl Vm {
             tag::BIGINT_OBJECT => self.wire_read_bigint(deserializer)?,
             _ => {
                 let text = self.wire_read_tagged_string(program, deserializer, hooks)?;
-                self.heap.alloc_string(text)
+                self.core.heap.alloc_string(text)
             }
         };
         let wrapper = self.box_primitive_object(inner)?;
@@ -351,7 +354,7 @@ impl Vm {
             .map(|(flag, _)| *flag)
             .collect();
         flags.sort_unstable();
-        let intrinsics = &self.realm.intrinsics.regexp_intrinsics[&self.realm.globals];
+        let intrinsics = &self.core.realm.intrinsics.regexp_intrinsics[&self.core.realm.globals];
         let (prototype, constructor) = (intrinsics.prototype, intrinsics.constructor);
         let regexp = self.regexp_from_source(
             prototype,
@@ -420,7 +423,7 @@ impl Vm {
         let id = Self::wire_reserve_id(deserializer);
         let transfer = valid(deserializer.input.borrow_mut().read_uint32())?;
         let root = valid(deserializer.transfers.get(&transfer).copied())?;
-        let buffer = self.heap.root_value(root).unwrap();
+        let buffer = self.core.heap.root_value(root).unwrap();
         self.wire_add_object(deserializer, id, buffer);
         Ok(buffer)
     }
@@ -436,7 +439,7 @@ impl Vm {
         let clone_id = valid(deserializer.input.borrow_mut().read_uint32())?;
         let buffer = hooks.shared_array_buffer(self, program, clone_id)?;
         if !matches!(
-            self.heap.get(buffer),
+            self.core.heap.get(buffer),
             Some(Cell::ArrayBuffer { shared: true, .. })
         ) {
             return Err(ReadFailure::Invalid);

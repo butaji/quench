@@ -122,8 +122,8 @@ impl Vm {
             left,
             right,
             |vm, left, right| {
-                if matches!(vm.heap.get(left), Some(Cell::BigInt(_)))
-                    || matches!(vm.heap.get(right), Some(Cell::BigInt(_)))
+                if matches!(vm.core.heap.get(left), Some(Cell::BigInt(_)))
+                    || matches!(vm.core.heap.get(right), Some(Cell::BigInt(_)))
                 {
                     vm.binary_bigint(p, op, left, right)
                 } else {
@@ -144,7 +144,7 @@ impl Vm {
         self.record_binary_value_path(op, left, right, crate::profile::BinaryValuePath::Fallback);
         // ToPrimitive of a string is the string itself and concatenation never
         // collects, so string + string needs neither coercion nor extra roots.
-        if self.heap.is_string(left) && self.heap.is_string(right) {
+        if self.core.heap.is_string(left) && self.core.heap.is_string(right) {
             return self.concatenate(p, left, right);
         }
         return self.with_coerced_operands(
@@ -155,8 +155,8 @@ impl Vm {
             |vm, left, right| {
                 if !vm.is_string(left)
                     && !vm.is_string(right)
-                    && (matches!(vm.heap.get(left), Some(Cell::BigInt(_)))
-                        || matches!(vm.heap.get(right), Some(Cell::BigInt(_))))
+                    && (matches!(vm.core.heap.get(left), Some(Cell::BigInt(_)))
+                        || matches!(vm.core.heap.get(right), Some(Cell::BigInt(_))))
                 {
                     vm.binary_bigint(p, op, left, right)
                 } else {

@@ -97,7 +97,7 @@ impl Vm {
             let bits = self.wasm_stored_bits(field, value);
             stored.put(layout, position, field, bits);
         }
-        Ok(self.heap.alloc_wasm_gc(crate::heap::WasmGcRecord::new(
+        Ok(self.core.heap.alloc_wasm_gc(crate::heap::WasmGcRecord::new(
             declarations.clone(),
             index,
             stored,
@@ -149,7 +149,7 @@ impl Vm {
             return Ok(target.reference_type().unwrap().is_nullable());
         }
         Ok(
-            matches!(self.heap.wasm_gc(reference), Some(record) if record.fields().descriptor() == Some(descriptor)),
+            matches!(self.core.heap.wasm_gc(reference), Some(record) if record.fields().descriptor() == Some(descriptor)),
         )
     }
 
@@ -176,7 +176,7 @@ impl Vm {
                 "invalid Wasm described struct reference".into(),
             ));
         }
-        match self.heap.wasm_gc(reference) {
+        match self.core.heap.wasm_gc(reference) {
             Some(record) if let Some(descriptor) = record.fields().descriptor() => Ok(descriptor),
             _ => Err(JsError::validation("Wasm struct has no descriptor".into())),
         }
@@ -257,7 +257,7 @@ impl Vm {
             initialization,
             &mut stored,
         )?;
-        Ok(self.heap.alloc_wasm_gc(crate::heap::WasmGcRecord::new(
+        Ok(self.core.heap.alloc_wasm_gc(crate::heap::WasmGcRecord::new(
             declarations.clone(),
             index,
             stored,
@@ -340,7 +340,7 @@ impl Vm {
         let bytes = if source == Value::UNDEFINED {
             None
         } else {
-            let Some(Cell::ArrayBuffer { bytes, .. }) = self.heap.get(source) else {
+            let Some(Cell::ArrayBuffer { bytes, .. }) = self.core.heap.get(source) else {
                 return Err(JsError::validation(
                     "invalid Wasm data segment binding".into(),
                 ));
@@ -369,7 +369,7 @@ impl Vm {
         let length = if source == Value::UNDEFINED {
             0
         } else {
-            let Some(Cell::WasmElements(values)) = self.heap.get(source) else {
+            let Some(Cell::WasmElements(values)) = self.core.heap.get(source) else {
                 return Err(JsError::validation(
                     "invalid Wasm element segment binding".into(),
                 ));
@@ -392,7 +392,7 @@ impl Vm {
                 self.encode_wasm_value(value)
             }
             ArraySegmentValues::Elements { source, range } => {
-                let Some(Cell::WasmElements(values)) = self.heap.get(*source) else {
+                let Some(Cell::WasmElements(values)) = self.core.heap.get(*source) else {
                     unreachable!("nonempty available element segment")
                 };
                 values[range.start + index]
@@ -448,7 +448,7 @@ impl Vm {
         for (index, destination) in output.enumerate() {
             let value = self.wasm_array_segment_value(&source, index);
             let bits = self.wasm_stored_bits(element, value);
-            let Some(record) = self.heap.wasm_gc_mut(reference) else {
+            let Some(record) = self.core.heap.wasm_gc_mut(reference) else {
                 unreachable!("validated live array")
             };
             let Some((layout, fields)) = record.split_mut() else {
@@ -469,7 +469,7 @@ impl Vm {
                 crate::WasmTrap::NullArrayReference,
             ));
         }
-        let Some(record) = self.heap.wasm_gc(reference) else {
+        let Some(record) = self.core.heap.wasm_gc(reference) else {
             return Err(JsError::validation("invalid Wasm array reference".into()));
         };
         let invalid = || JsError::validation("invalid Wasm array reference".into());

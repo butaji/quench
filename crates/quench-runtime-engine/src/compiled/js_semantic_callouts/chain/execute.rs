@@ -15,7 +15,7 @@ pub(super) fn execute_instruction<const SINGLE_OPERATION: bool>(
     frame_function: u32,
 ) -> Result<Result<StepResult, JsError>, JsError> {
     let is_call = meaning_compiled::is_ordinary_call(instruction);
-    if !(is_call && site.vm.programs.js_jit_diagnostics_enabled()) {
+    if !(is_call && site.vm.program_state.programs.js_jit_diagnostics_enabled()) {
         return Ok(run_instruction::<SINGLE_OPERATION>(
             site,
             operation,
@@ -30,7 +30,7 @@ pub(super) fn execute_instruction<const SINGLE_OPERATION: bool>(
     let (step, pushed) =
         run_instruction::<SINGLE_OPERATION>(site, operation, instruction, next, is_call)?;
     let outcome = call_outcome(&step, pushed);
-    site.vm.programs.record_js_jit_call_site(
+    site.vm.program_state.programs.record_js_jit_call_site(
         site.dispatch.program_id,
         frame_function,
         pc,
@@ -44,7 +44,7 @@ pub(super) fn execute_instruction<const SINGLE_OPERATION: bool>(
 
 /// The user function a call in the frame calls directly (its program and function), if it is one.
 fn direct_call_target(site: &Site<'_>, instruction: WideInstruction) -> Option<(u32, u32)> {
-    site.vm.frames[site.dispatch.frame]
+    site.vm.call_stack.frames[site.dispatch.frame]
         .registers
         .get(usize::from(instruction.register_b()))
         .copied()
@@ -67,7 +67,7 @@ fn call_sample_start(
         .programs
         .should_sample_js_jit_call_site(
             site.dispatch.program_id,
-            site.vm.frames[site.dispatch.frame].function,
+            site.vm.call_stack.frames[site.dispatch.frame].function,
             pc,
             instruction.op(),
         )
@@ -124,7 +124,7 @@ fn write_capture(
     instruction: WideInstruction,
     value: quench_runtime::Value,
 ) -> Result<(), JsError> {
-    let destination = site.vm.frames[site.dispatch.frame]
+    let destination = site.vm.call_stack.frames[site.dispatch.frame]
         .registers
         .get_mut(usize::from(instruction.result_register()))
         .ok_or_else(|| {

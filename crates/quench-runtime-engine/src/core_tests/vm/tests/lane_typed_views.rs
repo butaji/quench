@@ -27,10 +27,10 @@ globalThis.answer = h;
         quench_runtime::ExecutionMode::Compiled,
     ] {
         let mut vm = Vm::new(TestHost::default());
-        vm.programs.enable_js_lane_methods();
+        vm.program_state.programs.enable_js_lane_methods();
         vm.set_execution_mode(mode);
         vm.execute(&program).unwrap();
-        let global = vm.realm.globals;
+        let global = vm.core.realm.globals;
         let atom = vm.intern_atom("answer");
         answers.push(vm.own_property(global, atom).and_then(Value::as_number));
     }
@@ -59,10 +59,10 @@ var str=o.join(","), hh=0; for (var c=0;c<str.length;c++) hh=(hh*31+str.charCode
         quench_runtime::ExecutionMode::Compiled,
     ] {
         let mut vm = Vm::new(TestHost::default());
-        vm.programs.enable_js_lane_methods();
+        vm.program_state.programs.enable_js_lane_methods();
         vm.set_execution_mode(mode);
         vm.execute(&program).unwrap();
-        let global = vm.realm.globals;
+        let global = vm.core.realm.globals;
         let atom = vm.intern_atom("answer");
         answers.push(vm.own_property(global, atom).and_then(Value::as_number));
     }
@@ -90,15 +90,13 @@ var str=o.join(","), hh=0; for (var c=0;c<str.length;c++) hh=(hh*31+str.charCode
         quench_runtime::ExecutionMode::Compiled,
     ] {
         let mut vm = Vm::new(TestHost::default());
-        vm.programs.enable_js_lane_methods();
+        vm.program_state.programs.enable_js_lane_methods();
         vm.set_execution_mode(mode);
         vm.execute(&program).unwrap();
-        let global = vm.realm.globals;
+        let global = vm.core.realm.globals;
         let atom = vm.intern_atom("answer");
         answers.push(vm.own_property(global, atom).and_then(Value::as_number));
     }
     // Node's answer for the same program.
     assert_eq!(answers, [Some(3838761092.0); 2]);
 }
-
-

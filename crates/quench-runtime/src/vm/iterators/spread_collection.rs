@@ -26,11 +26,11 @@ impl Vm {
             let roots = vm.iterable_to_rooted_list(p, source)?;
             let values = roots
                 .iter()
-                .map(|root| vm.heap.root_value(*root).unwrap())
+                .map(|root| vm.core.heap.root_value(*root).unwrap())
                 .collect::<Vec<_>>();
             let outcome = vm.append_array_literal_elements(p, array, values);
             for root in roots {
-                vm.heap.release_root(root);
+                vm.core.heap.release_root(root);
             }
             outcome
         })
@@ -62,7 +62,7 @@ impl Vm {
         if let Some(values) = self.intact_iteration_values(source) {
             return Ok(values
                 .into_iter()
-                .map(|value| self.heap.root(value))
+                .map(|value| self.core.heap.root(value))
                 .collect());
         }
         let iterator = self.get_iterator(p, source)?;
@@ -86,7 +86,7 @@ impl Vm {
     ) -> Option<Vec<Value>> {
         match kind {
             IterationSource::Array => {
-                let length = self.heap.array(source)?.elements().len();
+                let length = self.core.heap.array(source)?.elements().len();
                 self.present_dense_elements(source, 0..length)
                     .map(|values| values.into_owned())
             }
@@ -119,7 +119,8 @@ impl Vm {
 
     /// The live entries of a Map that iterates intact (`IterationSource::Map`).
     pub(in crate::vm) fn intact_map_pairs(&self, source: Value) -> Option<Vec<[Value; 2]>> {
-        self.heap
+        self.core
+            .heap
             .map_entries(source)
             .map(|entries| entries.iter().map(|(key, value)| [key, value]).collect())
     }
@@ -133,7 +134,7 @@ impl Vm {
         if self.array_iteration_intact(source) {
             return Some(IterationSource::Array);
         }
-        if self.heap.is_string(source) {
+        if self.core.heap.is_string(source) {
             return (self.fuse_intact(IntactFuse::StringIterator)
                 && self.fuse_intact(IntactFuse::StringIteratorNext))
             .then_some(IterationSource::String);
@@ -142,14 +143,14 @@ impl Vm {
         // or another realm's (a script loaded as its own realm makes its collections there),
         // whose intrinsic the fuse at that prototype proves. The iterators every realm makes
         // share one prototype, the realm's `next` fuse.
-        let (kind, holder, iterator, next) = match self.heap.object(source) {
-            Some(object) if self.heap.is_set(source) && !object.has_side_descriptors() => (
+        let (kind, holder, iterator, next) = match self.core.heap.object(source) {
+            Some(object) if self.core.heap.is_set(source) && !object.has_side_descriptors() => (
                 IterationSource::Set,
                 object.proto(),
                 IntactFuse::SetIterator,
                 IntactFuse::SetIteratorNext,
             ),
-            Some(object) if self.heap.is_map(source) && !object.has_side_descriptors() => (
+            Some(object) if self.core.heap.is_map(source) && !object.has_side_descriptors() => (
                 IterationSource::Map,
                 object.proto(),
                 IntactFuse::MapIterator,
@@ -158,7 +159,7 @@ impl Vm {
             _ => return None,
         };
         self.collection_shape_intact(source)?;
-        (self.heap.object(holder).is_some()
+        (self.core.heap.object(holder).is_some()
             && self.fuse_intact_at(iterator, holder)
             && self.fuse_intact(next))
         .then_some(kind)
@@ -168,13 +169,13 @@ impl Vm {
     /// shape as the one checked when it is not a dictionary (`collection_iteration_shape`).
     fn collection_shape_intact(&mut self, source: Value) -> Option<()> {
         let shape = self.object_data(source)?.shape();
-        if self.collection_iteration_shape != Some(shape) {
+        if self.shape_proofs.collection_iteration_shape != Some(shape) {
             let symbol = self.iterator_symbol_key()?;
             if self.property_shape_slot(shape, symbol).is_some() {
                 return None;
             }
             if !self.shape_is_dictionary(shape) {
-                self.collection_iteration_shape = Some(shape);
+                self.shape_proofs.collection_iteration_shape = Some(shape);
             }
         }
         Some(())
@@ -188,9 +189,9 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let valid = match kind {
             IteratorKind::MapKeys | IteratorKind::MapValues | IteratorKind::MapEntries => {
-                self.heap.is_map(source)
+                self.core.heap.is_map(source)
             }
-            IteratorKind::SetValues | IteratorKind::SetEntries => self.heap.is_set(source),
+            IteratorKind::SetValues | IteratorKind::SetEntries => self.core.heap.is_set(source),
             _ => false,
         };
         if !valid {
@@ -198,9 +199,11 @@ impl Vm {
         }
         match kind {
             IteratorKind::MapKeys | IteratorKind::MapValues | IteratorKind::MapEntries => {
-                Ok(self.map_iterator_proto)
+                Ok(self.iteration_prototypes.map_iterator_proto)
             }
-            IteratorKind::SetValues | IteratorKind::SetEntries => Ok(self.set_iterator_proto),
+            IteratorKind::SetValues | IteratorKind::SetEntries => {
+                Ok(self.iteration_prototypes.set_iterator_proto)
+            }
             _ => Err(JsError("collection iterator kind is invalid".into())),
         }
     }
@@ -211,7 +214,7 @@ impl Vm {
         kind: IteratorKind,
     ) -> Result<Value, JsError> {
         let prototype = self.collection_iterator_prototype(source, kind)?;
-        let iterator = self.heap.alloc_iterator(IteratorRecord {
+        let iterator = self.core.heap.alloc_iterator(IteratorRecord {
             object: Self::empty_object(prototype),
             source,
             kind,
@@ -219,9 +222,9 @@ impl Vm {
             done: false,
             ext: crate::heap::IteratorExt::default(),
         });
-        let registered = if let Some(entries) = self.heap.map_entries_mut(source) {
+        let registered = if let Some(entries) = self.core.heap.map_entries_mut(source) {
             entries.register_iterator(iterator)
-        } else if let Some(entries) = self.heap.set_entries_mut(source) {
+        } else if let Some(entries) = self.core.heap.set_entries_mut(source) {
             entries.register_iterator(iterator)
         } else {
             0
@@ -230,7 +233,9 @@ impl Vm {
         // clears; pruning at each doubling bounds the registry by twice its running iterators
         // at an amortized constant cost per registration.
         if registered >= ITERATOR_REGISTRY_PRUNE_START && registered.is_power_of_two() {
-            self.heap.move_collection_iterators(source, |slot| slot);
+            self.core
+                .heap
+                .move_collection_iterators(source, |slot| slot);
         }
         Ok(iterator)
     }

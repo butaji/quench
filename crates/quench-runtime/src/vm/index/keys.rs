@@ -7,7 +7,7 @@ impl Vm {
     /// integer-keyed element reads answer `base["0"]` as they answer `base[0]`.
     #[inline(always)]
     pub fn canonical_index_key(&self, key: Value) -> Value {
-        let Some(text) = self.heap.string(key) else {
+        let Some(text) = self.core.heap.string(key) else {
             return key;
         };
         if !may_name_index(text) {
@@ -22,7 +22,11 @@ impl Vm {
         if let Some(index) = key.as_int() {
             return u32::try_from(index).ok();
         }
-        let key = self.heap.string(key).filter(|text| may_name_index(text))?;
+        let key = self
+            .core
+            .heap
+            .string(key)
+            .filter(|text| may_name_index(text))?;
         super::object_static::array_index(key.host_string())
     }
 }

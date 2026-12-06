@@ -108,7 +108,7 @@ type Entry = unsafe extern "C" fn(*mut CallContext, u64, u64, *const u64, *mut u
 
 /// The constant at `at` in `program`, as the 64-bit bits the stitched rows read.
 fn stitched_constant(vm: &Vm, program: quench_runtime::vm::ProgramId, at: usize) -> Option<u64> {
-    let value = vm.programs.constant(program, at)?;
+    let value = vm.program_state.programs.constant(program, at)?;
     Some(
         vm.decode_bits64(value)
             .unwrap_or(u64::from(value.wasm_bits32())),
@@ -128,7 +128,7 @@ fn stitched(vm: &Vm, module: &quench_runtime::WasmModule, index: usize) -> (Code
     // A module without globals binds its memory at slot 0.
     let memory_slot = (!module.memories.is_empty()).then_some(module.globals.len() as u32);
     let program = module_program(vm, module);
-    let code = vm.programs.get(program).expect("its program");
+    let code = vm.program_state.programs.get(program).expect("its program");
     let constant = |at: usize| stitched_constant(vm, program, at);
     let function = code.function(index);
     let params = function.params as usize;
@@ -166,7 +166,8 @@ fn stitched(vm: &Vm, module: &quench_runtime::WasmModule, index: usize) -> (Code
 
 /// The program of an instantiated `module`, which must be shared by the VM.
 fn module_program(vm: &Vm, module: &quench_runtime::WasmModule) -> quench_runtime::vm::ProgramId {
-    vm.programs
+    vm.program_state
+        .programs
         .find_shared(&module.program)
         .expect("an instantiated module")
 }

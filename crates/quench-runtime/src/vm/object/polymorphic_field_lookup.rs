@@ -17,21 +17,24 @@ impl Vm {
         debug_assert!(hint.holder == NO_FIELD_HOLDER);
         // Any record receiver, an array's too: entries name only shape slots, which an
         // array's length and elements are not.
-        let receiver = self.heap.record_object_value(object)?;
+        let receiver = self.core.heap.record_object_value(object)?;
         // Exact shapes: a match proves a layout outside dictionary storage, so each hit
         // reads its slot flat (`Object::exact_shape`).
         // The hint is a layout id (`form_hint`); the entries record exact shapes.
         if hint.receiver == receiver.hint_shape() {
             // SAFETY: as for `cached_field_hit`; the hint is one of the site's own entries.
             let value = unsafe {
-                self.heap
+                self.core
+                    .heap
                     .property_get_flat(receiver, usize::from(hint.slot))
             };
-            self.profile.field_cache_hit(POLYMORPHIC_HIT_TIER, 0);
+            self.core.profile.field_cache_hit(POLYMORPHIC_HIT_TIER, 0);
             return Some((value, PolymorphicHit::Hint));
         }
         let (value, hit, depth) = self.polymorphic_entry_read::<HASHED>(site, receiver)?;
-        self.profile.field_cache_hit(POLYMORPHIC_HIT_TIER, depth);
+        self.core
+            .profile
+            .field_cache_hit(POLYMORPHIC_HIT_TIER, depth);
         Some((value, hit))
     }
 
@@ -47,11 +50,19 @@ impl Vm {
         let index = self.field_cache_index(site);
         // SAFETY: compiler-produced sites index exactly-sized cache vectors;
         // every non-sentinel index was installed together with its table.
-        let table_index = unsafe { self.megamorphic_field_indices.get_unchecked(index) };
+        let table_index = unsafe {
+            self.field_state
+                .megamorphic_field_indices
+                .get_unchecked(index)
+        };
         if table_index == NO_MEGAMORPHIC_FIELD {
             return None;
         }
-        let set = unsafe { self.megamorphic_fields.get_unchecked(table_index as usize) };
+        let set = unsafe {
+            self.field_state
+                .megamorphic_fields
+                .get_unchecked(table_index as usize)
+        };
         if set.overflow.is_some() {
             return if HASHED {
                 self.hashed_polymorphic_entry_read(set, receiver)
@@ -76,7 +87,8 @@ impl Vm {
         {
             // SAFETY: as for `cached_field_hit`.
             let value = unsafe {
-                self.heap
+                self.core
+                    .heap
                     .property_get_flat(receiver, usize::from(entry.slot))
             };
             return Some((
@@ -85,12 +97,13 @@ impl Vm {
                 0,
             ));
         }
-        let holder = self.heap.record_prototype(receiver)?;
+        let holder = self.core.heap.record_prototype(receiver)?;
         let entry = set.get(shape, holder.exact_shape())?;
         debug_assert!(cached_holder_matches(holder, entry.holder));
         // SAFETY: as for the inline holder entries below.
         let value = unsafe {
-            self.heap
+            self.core
+                .heap
                 .holder_property_get_flat(holder, usize::from(entry.slot))
         };
         Some((value, PolymorphicHit::Holder(entry), 1))
@@ -111,7 +124,8 @@ impl Vm {
             if entry.holder == NO_FIELD_HOLDER {
                 // SAFETY: as for `cached_field_hit`.
                 let value = unsafe {
-                    self.heap
+                    self.core
+                        .heap
                         .property_get_flat(receiver, usize::from(entry.slot))
                 };
                 return Some((
@@ -121,14 +135,15 @@ impl Vm {
                 ));
             }
             // A prototype outside the records takes the slow path.
-            let holder = self.heap.record_prototype(receiver)?;
+            let holder = self.core.heap.record_prototype(receiver)?;
             if !cached_holder_matches(holder, entry.holder) {
                 continue;
             }
             // SAFETY: both immutable shapes and the property slot were recorded together
             // after confirming an immediate-prototype data property.
             let value = unsafe {
-                self.heap
+                self.core
+                    .heap
                     .holder_property_get_flat(holder, usize::from(entry.slot))
             };
             return Some((value, PolymorphicHit::Holder(*entry), 1));
@@ -145,14 +160,15 @@ impl Vm {
         atom: Atom,
         site: u16,
     ) -> Option<Value> {
-        self.profile.field_cache(false);
+        self.core.profile.field_cache(false);
         self.field_miss_data_value(object, atom, self.field_cache_index(site))
     }
 
     /// Whether the site's shapes moved to megamorphic entries, inline or hashed:
     /// `polymorphic_field_hit` then sees every entry the site has recorded.  // AUDIT(TOD-2542 #51) open work order (do it, then delete this comment; never delete it unfixed): derive this from the FieldSite enum's Poly variant instead of probing the sentinel tables.
     pub fn field_site_polymorphic(&self, site: u16) -> bool {
-        self.megamorphic_field_indices
+        self.field_state
+            .megamorphic_field_indices
             .get(self.field_cache_index(site))
             != NO_MEGAMORPHIC_FIELD
     }
@@ -176,11 +192,19 @@ impl Vm {
     pub(super) fn inline_megamorphic_field_slot(&self, site: usize, receiver: u32) -> Option<u16> {
         // SAFETY: compiler-produced sites index exactly-sized cache vectors;
         // every non-sentinel index was installed together with its table.
-        let table_index = unsafe { self.megamorphic_field_indices.get_unchecked(site) };
+        let table_index = unsafe {
+            self.field_state
+                .megamorphic_field_indices
+                .get_unchecked(site)
+        };
         if table_index == NO_MEGAMORPHIC_FIELD {
             return None;
         }
-        let set = unsafe { self.megamorphic_fields.get_unchecked(table_index as usize) };
+        let set = unsafe {
+            self.field_state
+                .megamorphic_fields
+                .get_unchecked(table_index as usize)
+        };
         if set.overflow.is_some() {
             return None;
         }
@@ -203,11 +227,19 @@ impl Vm {
         receiver: u32,
     ) -> Option<u16> {
         // SAFETY: as for `inline_megamorphic_field_slot`.
-        let table_index = unsafe { self.megamorphic_field_indices.get_unchecked(site) };
+        let table_index = unsafe {
+            self.field_state
+                .megamorphic_field_indices
+                .get_unchecked(site)
+        };
         if table_index == NO_MEGAMORPHIC_FIELD {
             return None;
         }
-        let set = unsafe { self.megamorphic_fields.get_unchecked(table_index as usize) };
+        let set = unsafe {
+            self.field_state
+                .megamorphic_fields
+                .get_unchecked(table_index as usize)
+        };
         set.overflow.as_ref()?;
         set.get(receiver, NO_FIELD_HOLDER).map(|entry| entry.slot)
     }
@@ -226,14 +258,15 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let index = self.field_cache_index(site);
         if let Some(receiver) =
-            heap_reference.and_then(|reference| self.heap.record_object(reference))
+            heap_reference.and_then(|reference| self.core.heap.record_object(reference))
         {
             if let Some(hit) = self.cached_holder_field_value(index, receiver, atom) {
-                self.profile
+                self.core
+                    .profile
                     .field_cache_hit(usize::from(hit.tier), hit.depth);
                 return Ok(hit.value);
             }
-            self.profile.field_cache(false);
+            self.core.profile.field_cache(false);
             return self.get_field_miss(p, object, atom, index);
         }
         self.get_field_uncached(p, object, atom, site, heap_reference)
@@ -251,14 +284,15 @@ impl Vm {
         heap_reference: Option<HeapReference>,
     ) -> Result<Value, JsError> {
         if let Some(receiver) =
-            heap_reference.and_then(|reference| self.heap.record_object(reference))
+            heap_reference.and_then(|reference| self.core.heap.record_object(reference))
         {
             if let Some(hit) = self.receiver_cache_hit(p, atom, site, receiver) {
-                self.profile
+                self.core
+                    .profile
                     .field_cache_hit(usize::from(hit.tier), hit.depth);
                 return Ok(hit.value);
             }
-            self.profile.field_cache(false);
+            self.core.profile.field_cache(false);
             return self.get_field_miss(p, object, atom, self.field_cache_index(site));
         }
         self.get_non_record_field_uncached(p, object, atom, site, heap_reference)
@@ -274,12 +308,15 @@ impl Vm {
         site: u16,
         heap_reference: Option<HeapReference>,
     ) -> Result<Value, JsError> {
-        if heap_reference.is_none() && object.as_number().is_some() && self.number_proto.is_heap() {
+        if heap_reference.is_none()
+            && object.as_number().is_some()
+            && self.prototypes.number_proto.is_heap()
+        {
             let lookup = self.number_field_lookup(p, atom, site);
             return self.finish_field_cache_read(p, object, atom, lookup);
         }
         let legacy_cell = match heap_reference {
-            Some(HeapReference::LegacySlot(index)) => self.heap.get_legacy(index),
+            Some(HeapReference::LegacySlot(index)) => self.core.heap.get_legacy(index),
             Some(reference) => {
                 match self.reference_field_lookup(p, object, atom, site, reference) {
                     Some(lookup) => return self.finish_field_cache_read(p, object, atom, lookup),
@@ -322,7 +359,7 @@ impl Vm {
     ) -> FieldCacheRead {
         match legacy_cell {
             Some(Cell::Proxy { .. }) => FieldCacheRead::Proxy,
-            Some(cell) if self.specialized && p.specialized => {
+            Some(cell) if self.core.specialized && p.specialized => {
                 self.object_field_cache_read(cell, atom, site)
             }
             Some(_) | None => FieldCacheRead::Generic,
@@ -338,7 +375,7 @@ impl Vm {
         site: u16,
         receiver: &Object,
     ) -> Option<FieldCacheHit> {
-        if !(self.specialized && p.specialized && !receiver.is_module_namespace()) {
+        if !(self.core.specialized && p.specialized && !receiver.is_module_namespace()) {
             return None;
         }
         let index = self.field_cache_index(site);
@@ -348,13 +385,13 @@ impl Vm {
 
     /// The field cache's answer for a read of `atom` from a number, through `Number.prototype`.
     fn number_field_lookup(&self, p: &ResidualProgram, atom: Atom, site: u16) -> FieldCacheRead {
-        if !(self.specialized && p.specialized) {
+        if !(self.core.specialized && p.specialized) {
             return FieldCacheRead::Generic;
         }
-        match self.primitive_field_cache_read(self.number_proto, atom, site) {
+        match self.primitive_field_cache_read(self.prototypes.number_proto, atom, site) {
             Some(Some(hit)) => FieldCacheRead::Hit(hit),
             Some(None) => FieldCacheRead::StringMiss {
-                prototype: self.number_proto,
+                prototype: self.prototypes.number_proto,
                 site: self.field_cache_index(site),
             },
             None => FieldCacheRead::Generic,
@@ -372,7 +409,7 @@ impl Vm {
         site: u16,
         reference: HeapReference,
     ) -> Option<FieldCacheRead> {
-        let specialized = self.specialized && p.specialized;
+        let specialized = self.core.specialized && p.specialized;
         match reference {
             HeapReference::FunctionRecord(_)
             | HeapReference::IteratorRecord(_)
@@ -385,7 +422,7 @@ impl Vm {
                 match self.string_field_cache_read(atom, site) {
                     Some(Some(hit)) => FieldCacheRead::Hit(hit),
                     Some(None) => FieldCacheRead::StringMiss {
-                        prototype: self.string_proto,
+                        prototype: self.prototypes.string_proto,
                         site: self.field_cache_index(site),
                     },
                     None => FieldCacheRead::StringGeneric,
@@ -412,15 +449,16 @@ impl Vm {
             FieldCacheRead::Proxy | FieldCacheRead::Generic => self.get_property(p, object, atom),
             FieldCacheRead::StringGeneric => self.get_property(p, object, atom),
             FieldCacheRead::Miss(site) => {
-                self.profile.field_cache(false);
+                self.core.profile.field_cache(false);
                 self.get_field_miss(p, object, atom, site)
             }
             FieldCacheRead::StringMiss { prototype, site } => {
-                self.profile.field_cache(false);
+                self.core.profile.field_cache(false);
                 self.get_string_field_miss(p, object, prototype, atom, site)
             }
             FieldCacheRead::Hit(hit) => {
-                self.profile
+                self.core
+                    .profile
                     .field_cache_hit(usize::from(hit.tier), hit.depth);
                 Ok(hit.value)
             }

@@ -68,7 +68,7 @@ impl Vm {
                 // `StoreName` does, its resolution reads it.
                 let store = global_store_flag(*instruction)?;
                 let function = unit_function(unit, function, pc);
-                (self.names_resolve_globally(program, self.active_program, function)
+                (self.names_resolve_globally(program, self.program_state.active_program, function)
                     && !self
                         .atom_class(instruction.atom_index())
                         .contains(quench_runtime::vm::object::AtomClass::INTERNAL))

@@ -55,27 +55,27 @@ impl Vm {
     ) -> Result<Value, JsError> {
         // The dense body of `with` (`plain_array_with`) first, unless the in-place attempt declined it.
         if native == Native::ArrayWith
-            && self.declined_fast.take() != Some(Native::ArrayWith)
+            && self.job_queue.declined_fast.take() != Some(Native::ArrayWith)
             && let Some(with) = self.plain_array_with(this, args)
         {
             return Ok(with);
         }
         let source = self.box_object_or_type_error(p, this)?;
-        let source = self.heap.root(source);
+        let source = self.core.heap.root(source);
         let arguments = self.root_copy_arguments(native, args);
         let mut target = None;
         let outcome = (|| {
-            let source_value = self.heap.root_value(source).unwrap();
+            let source_value = self.core.heap.root_value(source).unwrap();
             let length = self.array_like_length(p, source_value)?;
             let (plan, result_length) = self.copy_plan(p, native, &arguments, length)?;
             if result_length > MAX_ARRAY_LENGTH {
                 return Err(self.range_error(p, "invalid array length".into()));
             }
             let result = self.new_array(Vec::with_capacity(result_length));
-            let result_root = self.heap.root(result);
+            let result_root = self.core.heap.root(result);
             target = Some(result_root);
             self.fill_copy_target(p, source, &plan, length, result_root, result_length)?;
-            Ok(self.heap.root_value(result_root).unwrap())
+            Ok(self.core.heap.root_value(result_root).unwrap())
         })();
         self.release_copy_roots(target, arguments, source);
         outcome
@@ -92,7 +92,7 @@ impl Vm {
         };
         used_arguments
             .iter()
-            .map(|value| self.heap.root(*value))
+            .map(|value| self.core.heap.root(*value))
             .collect()
     }
 
@@ -124,7 +124,7 @@ impl Vm {
         }
         let index = arguments
             .first()
-            .map(|root| self.heap.root_value(*root).unwrap())
+            .map(|root| self.core.heap.root_value(*root).unwrap())
             .unwrap_or(Value::UNDEFINED);
         let number = self.to_number(p, index)?;
         let index = if number.is_nan() { 0.0 } else { number.trunc() };
@@ -157,7 +157,7 @@ impl Vm {
             .first()
             .copied()
             .map(|root| {
-                let value = self.heap.root_value(root).unwrap();
+                let value = self.core.heap.root_value(root).unwrap();
                 self.to_relative_index(p, value, length)
             })
             .transpose()?
@@ -193,7 +193,7 @@ impl Vm {
             None if arguments.is_empty() => 0,
             None => remaining,
             Some(root) => {
-                let value = self.heap.root_value(root).unwrap();
+                let value = self.core.heap.root_value(root).unwrap();
                 let number = self.to_number(p, value)?;
                 if number.is_nan() || number <= 0.0 {
                     0
@@ -220,14 +220,14 @@ impl Vm {
         for index in 0..result_length {
             let value = match plan.element(index, length) {
                 ArrayCopyElement::Source(index) => {
-                    let source = self.heap.root_value(source).unwrap();
+                    let source = self.core.heap.root_value(source).unwrap();
                     self.get_index(p, source, Value::number(index as f64))?
                 }
                 ArrayCopyElement::Inserted(root) => root
-                    .map(|root| self.heap.root_value(root).unwrap())
+                    .map(|root| self.core.heap.root_value(root).unwrap())
                     .unwrap_or(Value::UNDEFINED),
             };
-            let result = self.heap.root_value(result_root).unwrap();
+            let result = self.core.heap.root_value(result_root).unwrap();
             if self
                 .heap
                 .grow_array_elements(result, |elements| elements.push(value))
@@ -247,12 +247,12 @@ impl Vm {
         source: RootId,
     ) {
         if let Some(target) = target {
-            self.heap.release_root(target);
+            self.core.heap.release_root(target);
         }
         for argument in arguments {
-            self.heap.release_root(argument);
+            self.core.heap.release_root(argument);
         }
-        self.heap.release_root(source);
+        self.core.heap.release_root(source);
     }
 }
 

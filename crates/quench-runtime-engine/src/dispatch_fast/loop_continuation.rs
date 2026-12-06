@@ -11,11 +11,11 @@ impl Vm {
     #[inline(never)]
     fn unprove_view_entries(&mut self, view: &LaneView) {
         let view = std::ptr::from_ref(view);
-        self.lane_stack.unprove_view_entries(view);
-        for parked in &mut self.lane_roots {
+        self.lanes.lane_stack.unprove_view_entries(view);
+        for parked in &mut self.lanes.lane_roots {
             parked.stack.unprove_view_entries(view);
         }
-        for spare in &mut self.spare_lane_stacks {
+        for spare in &mut self.lanes.spare_lane_stacks {
             spare.unprove_view_entries(view);
         }
     }

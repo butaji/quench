@@ -17,7 +17,7 @@ fn script_construct_admitted_in_lane(cx: *mut LaneContext, vm: &Vm) -> bool {
     quench_runtime::staged::call_construct::concrete_admits_construct(
         unsafe { (*cx).script_calls },
         unsafe { (*cx).script_constructs },
-        vm.construct_target.is_some(),
+        vm.lanes.construct_target.is_some(),
     )
 }
 

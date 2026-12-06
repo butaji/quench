@@ -42,7 +42,7 @@ impl Vm {
         temporal: Value,
     ) -> Result<(), JsError> {
         let constructor =
-            self.native_with_realm(Native::TemporalInstant, temporal, self.realm.globals);
+            self.native_with_realm(Native::TemporalInstant, temporal, self.core.realm.globals);
         self.set_builtin_function_name(constructor, "Instant")?;
         let prototype = self.object();
         self.set_builtin_value_named(constructor, "prototype", prototype)?;
@@ -72,7 +72,7 @@ impl Vm {
         let prototype = if self.is_object_like(prototype) {
             prototype
         } else {
-            self.object_proto
+            self.prototypes.object_proto
         };
         Ok(self.allocate_cell(Cell::TemporalInstant {
             object: Box::new(Self::empty_object(prototype)),
@@ -314,7 +314,7 @@ impl Vm {
         let prototype = if self.is_object_like(prototype) {
             prototype
         } else {
-            self.object_proto
+            self.prototypes.object_proto
         };
         Ok(self.allocate_cell(Cell::TemporalInstant {
             object: Box::new(Self::empty_object(prototype)),
@@ -343,7 +343,7 @@ impl Vm {
         p: &ResidualProgram,
     ) -> Result<Value, JsError> {
         let temporal_atom = self.intern_atom("Temporal");
-        let temporal = self.get_property(p, self.realm.globals, temporal_atom)?;
+        let temporal = self.get_property(p, self.core.realm.globals, temporal_atom)?;
         let instant_atom = self.intern_atom("Instant");
         self.get_property(p, temporal, instant_atom)
     }

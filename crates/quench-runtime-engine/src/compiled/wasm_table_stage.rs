@@ -68,7 +68,7 @@ pub(super) unsafe extern "C" fn compiled_table_accepts(
         .heap_reads()
         .environment_slot(context.env, table as usize);
     let reference = binding.and_then(|table| vm.wasm_table_get(table, index).ok());
-    let pool = vm.programs.wasm_signatures(context.program);
+    let pool = vm.program_state.programs.wasm_signatures(context.program);
     let accepted = reference.zip(pool).and_then(|(reference, pool)| {
         vm.wasm_callable_matches(reference, pool, expected as u32, false)
     });

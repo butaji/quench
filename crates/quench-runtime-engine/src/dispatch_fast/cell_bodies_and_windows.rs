@@ -119,7 +119,7 @@ fn admit_cell_window(
         return Some(window);
     }
     // SAFETY: the window starts at the stack's top, which the fill moved.
-    unsafe { vm(cx).lane_stack.values.set_top(window.0) };
+    unsafe { vm(cx).lanes.lane_stack.values.set_top(window.0) };
     None
 }
 
@@ -210,7 +210,7 @@ pub(super) fn cell_body_ended_in_lane(
         // SAFETY: the window held the callee's registers; the completed call leaves the stack as it found it.
         unsafe {
             (*cx).callee_warming = false;
-            vm(cx).lane_stack.values.set_top(window.0);
+            vm(cx).lanes.lane_stack.values.set_top(window.0);
         }
         record_end_in_lane(cx, own, method, exit);
         note_body_end_in_lane(cx, own, exit, |_| {});
@@ -232,7 +232,7 @@ pub(super) fn fill_window_in_lane(
     argc: u16,
 ) -> Registers {
     let count = usize::from(target.registers);
-    let stack: &mut LaneStack = &mut vm.lane_stack;
+    let stack: &mut LaneStack = &mut vm.lanes.lane_stack;
     // SAFETY: capacity holds the window's admitted room (`ScriptCallTarget::room`); the
     // registers live at entry are written before the length covers them, and no activation's
     // window moves. A register past `fill` is written before any instruction reads it, and
@@ -314,7 +314,8 @@ pub(super) fn enter_window_of_in_lane<
     let completion = window_completion::<SETTLES>(constructs, cross, skipped.is_some());
     push_script_activation(cx, vm, r, ip, target, callee_registers, record, completion);
     if let Some(skipped) = skipped {
-        vm.lane_stack
+        vm.lanes
+            .lane_stack
             .attach_payload(SidePayload::Forwarder(skipped));
     }
     let start =
@@ -367,7 +368,7 @@ fn push_script_activation(
             record: std::ptr::null_mut(),
         }),
     );
-    let stack = &mut vm.lane_stack;
+    let stack = &mut vm.lanes.lane_stack;
     // SAFETY: the capacity check above leaves room for the activation.
     unsafe { stack.push_activation(activation, callee_registers.0) };
 }
@@ -399,7 +400,8 @@ fn enter_script_context<const COUNTED: bool>(
     // A proved plain call (`PLAIN_LINK`) skips this per-call count (`COUNTED`); under the tier's
     // diagnostics `enter_plain_window` counts it instead.
     if COUNTED {
-        vm.programs
+        vm.program_state
+            .programs
             .record_js_jit_lane_entry(target.program(), target.function);
     }
     if constructs {
@@ -458,7 +460,9 @@ pub(super) fn push_callback_in_lane(
     };
     let vm = unsafe { vm(cx) };
     // Given its completion where it is, a header's side record or the record (no spill).
-    vm.lane_stack.recomplete_top(Completion::ReturnsToNative);
+    vm.lanes
+        .lane_stack
+        .recomplete_top(Completion::ReturnsToNative);
     Some(start)
 }
 

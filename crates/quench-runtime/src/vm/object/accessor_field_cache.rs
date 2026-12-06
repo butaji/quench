@@ -66,7 +66,7 @@ impl Vm {
     ) {
         let (receiver_shape, receiver_layout, prototype) = receiver;
         let (holder, slot, depth) = holder;
-        let Some(holder_object) = self.heap.ordinary_object(holder) else {
+        let Some(holder_object) = self.core.heap.ordinary_object(holder) else {
             return;
         };
         if slot >= FIELD_CACHE_SLOT_CAPACITY
@@ -150,7 +150,7 @@ impl Vm {
         let mut link = prototype;
         let mut depth = 0u8;
         loop {
-            let data = self.heap.ordinary_object(link)?;
+            let data = self.core.heap.ordinary_object(link)?;
             if data.is_arguments_object() || self.shape_property_lookup(link, atom).is_none() {
                 return None;
             }
@@ -188,7 +188,7 @@ impl Vm {
             holder.direct_object_index().map_or(0, |id| id + 1)
         };
         let prototype = receiver.proto();
-        let Some(subjects) = self.heap.chain_subjects(prototype, hops) else {
+        let Some(subjects) = self.core.heap.chain_subjects(prototype, hops) else {
             return;
         };
         if let Some(entry) = self
@@ -214,7 +214,7 @@ impl Vm {
         let holder_object = if hops == 0 {
             receiver
         } else {
-            self.heap.object_record(holder)?
+            self.core.heap.object_record(holder)?
         };
         let (key32, slot32) = (key.key32()?, u32::try_from(slot).ok()?);
         if self.shape_is_dictionary(receiver.shape())
@@ -240,7 +240,7 @@ impl Vm {
         use super::super::symbol_load_proof::{KIND_GETTER, KIND_GETTER_PAIR};
         let key32 = key.key32()?;
         let layout = receiver.layout_id();
-        let word = self.symbol_load_proofs.word(layout, key32)?;
+        let word = self.shape_proofs.symbol_load_proofs.word(layout, key32)?;
         let kind = word.kind();
         if !(KIND_GETTER..=KIND_GETTER_PAIR).contains(&kind) || receiver.has_side_descriptors() {
             return None;
@@ -248,8 +248,8 @@ impl Vm {
         let holder = if word.hops() == 0 {
             receiver
         } else {
-            match self.symbol_load_proofs.holder(layout, key32) {
-                Some(id) if id != 0 => self.heap.object_record_by_id(id - 1),
+            match self.shape_proofs.symbol_load_proofs.holder(layout, key32) {
+                Some(id) if id != 0 => self.core.heap.object_record_by_id(id - 1),
                 _ => self.proof_holder(receiver, word.hops())?,
             }
         };
@@ -269,7 +269,7 @@ impl Vm {
         use super::super::symbol_load_proof::{KIND_GETTER_PAIR, KIND_GETTER_SLOT};
         // SAFETY: the fact names `slot` of the holder's shape: the layout fixes an own holder's,
         // and the subjects that hold the entry an inherited one's.
-        let stored = || unsafe { self.heap.property_get_shaped(holder, slot) };
+        let stored = || unsafe { self.core.heap.property_get_shaped(holder, slot) };
         Some(match kind {
             KIND_GETTER_SLOT => {
                 if setter {
@@ -278,7 +278,7 @@ impl Vm {
                     Some(stored()?)
                 }
             }
-            KIND_GETTER_PAIR => match self.heap.get(stored()?) {
+            KIND_GETTER_PAIR => match self.core.heap.get(stored()?) {
                 Some(Cell::AccessorPair { setter: found, .. }) if setter => {
                     Some(*found).filter(|found| !found.is_undefined())
                 }
@@ -313,14 +313,14 @@ impl Vm {
     /// Records `entry` among the site's accessor entries: one for its receiver shape is
     /// replaced, and a full site drops its oldest.
     fn record_accessor_entry(&mut self, site: usize, entry: AccessorFieldCache) {
-        let head = self.accessor_field_indices.get(site);
+        let head = self.field_state.accessor_field_indices.get(site);
         if let Some(slot) = record_mru_entry(
-            &mut self.accessor_fields,
+            &mut self.field_state.accessor_fields,
             head,
             ACCESSOR_FIELD_CACHE_WAYS,
             entry,
         ) {
-            self.accessor_field_indices.set(site, slot);
+            self.field_state.accessor_field_indices.set(site, slot);
             self.note_field_cache_write(site);
         }
     }
@@ -337,7 +337,7 @@ impl Vm {
     /// The native of `getter` where `pure_native_value` answers it: a function's native is
     /// fixed for its life, so a proof that names the getter may keep its native instead.
     pub(in crate::vm) fn pure_native_getter(&self, getter: Value) -> Option<Native> {
-        match self.heap.function(getter) {
+        match self.core.heap.function(getter) {
             Some(FunctionRecord {
                 kind: FunctionKind::Native(native),
                 ..

@@ -58,7 +58,7 @@ impl Vm {
     /// whose slot names it until a collection (`ConcatMemo`); `None` for any other value.
     #[inline(always)]
     fn concat_key(&self, operand: Value) -> Option<u64> {
-        (operand.as_int().is_some() || self.heap.is_string(operand)).then(|| operand.to_bits())
+        (operand.as_int().is_some() || self.core.heap.is_string(operand)).then(|| operand.to_bits())
     }
 
     /// The string of the atom `left + right` of a string and an integer spelled when it last
@@ -71,11 +71,11 @@ impl Vm {
             return None;
         }
         let (left, right) = (self.concat_key(left)?, self.concat_key(right)?);
-        let (l, r, atom) = self.concat_memo.0[ConcatMemo::index(left, right)];
+        let (l, r, atom) = self.string_state.concat_memo.0[ConcatMemo::index(left, right)];
         if l != left || r != right {
             return None;
         }
-        self.heap.atom_string(atom, false)
+        self.core.heap.atom_string(atom, false)
     }
 
     /// Records that `left + right` made the atom string `result` (`memoized_concat`).
@@ -84,11 +84,11 @@ impl Vm {
             return;
         }
         // Only an atom result is kept: a fresh text (`"id" + n` counting up) skips the keys.
-        let Some(atom) = self.heap.string_atom(result) else {
+        let Some(atom) = self.core.heap.string_atom(result) else {
             return;
         };
         if let (Some(l), Some(r)) = (self.concat_key(left), self.concat_key(right)) {
-            self.concat_memo.0[ConcatMemo::index(l, r)] = (l, r, atom);
+            self.string_state.concat_memo.0[ConcatMemo::index(l, r)] = (l, r, atom);
         }
     }
 
@@ -106,7 +106,7 @@ impl Vm {
         {
             return None;
         }
-        match self.heap.string(operand) {
+        match self.core.heap.string(operand) {
             Some(text) => match text.existing_flat()?.view() {
                 super::wtf16::Units::Ascii(text) => bytes.try_extend(text)?,
                 super::wtf16::Units::Latin1(_) | super::wtf16::Units::Wide(_) => return None,
@@ -147,12 +147,12 @@ impl Vm {
         let atom = self.find_atom(wtf16::table_hash(hash), |atom| {
             self.atom_units_equal_str(atom, text)
         });
-        if let Some(string) = atom.and_then(|atom| self.heap.atom_string(atom, false)) {
+        if let Some(string) = atom.and_then(|atom| self.core.heap.atom_string(atom, false)) {
             self.memoize_concat(left, right, string);
             return Some(string);
         }
-        let string = self.heap.alloc_string(inline);
-        atom.inspect(|atom| self.heap.record_string_atom(string, *atom));
+        let string = self.core.heap.alloc_string(inline);
+        atom.inspect(|atom| self.core.heap.record_string_atom(string, *atom));
         self.memoize_concat(left, right, string);
         Some(string)
     }
@@ -160,7 +160,8 @@ impl Vm {
     /// Join two string values directly; primitive string identity is not observable.
     #[quench_macros::test_visible]
     pub(super) fn intern_dynamic_concat(&mut self, left: Value, right: Value) -> Option<Value> {
-        let (Some(left), Some(right)) = (self.heap.string(left), self.heap.string(right)) else {
+        let (Some(left), Some(right)) = (self.core.heap.string(left), self.core.heap.string(right))
+        else {
             return None;
         };
         #[cfg(feature = "profile-aggregate")]
@@ -168,26 +169,26 @@ impl Vm {
         let text = left.concat(right);
         #[cfg(feature = "profile-aggregate")]
         {
-            self.profile.string_concat_shapes(
+            self.core.profile.string_concat_shapes(
                 operand_shapes.0,
                 operand_shapes.1,
                 text.profile_shape() != ROPE_PROFILE_SHAPE,
             );
-            self.profile.string_concat_size(text.len());
-            self.profile.concat_cache(false);
+            self.core.profile.string_concat_size(text.len());
+            self.core.profile.concat_cache(false);
         }
-        Some(self.heap.alloc_string(text))
+        Some(self.core.heap.alloc_string(text))
     }
 
     /// The atom of the string `key`, interned as `intern_js_atom` does, found once per string
     /// record and then read from it (`Heap::string_atom`). `None` when `key` is not a string.
     pub fn string_key_atom(&mut self, key: Value) -> Option<Atom> {
-        if let Some(atom) = self.heap.string_atom(key) {
+        if let Some(atom) = self.core.heap.string_atom(key) {
             return Some(atom);
         }
-        let name = self.heap.string(key)?.clone();
+        let name = self.core.heap.string(key)?.clone();
         let atom = self.intern_js_atom(&name);
-        self.heap.record_string_atom(key, atom);
+        self.core.heap.record_string_atom(key, atom);
         Some(atom)
     }
 
@@ -196,7 +197,7 @@ impl Vm {
     #[inline(always)]
     pub fn converts_to_string_purely(&self, value: Value) -> bool {
         let immediate = value.as_bool().is_some() || value.is_null() || value.is_undefined();
-        immediate || value.as_number().is_some() || self.heap.is_string(value)
+        immediate || value.as_number().is_some() || self.core.heap.is_string(value)
     }
 
     /// `UNARY_TO_STRING_PRIMITIVE` (or, for a `+` chain's operand, `UNARY_ADD_OPERAND_STRING`:
@@ -217,7 +218,7 @@ impl Vm {
             value
         };
         let text = self.coerce_js_string(p, value)?;
-        Ok(self.heap.alloc_string(text))
+        Ok(self.core.heap.alloc_string(text))
     }
 
     /// `StringConcat` of two or three parts, at most one a Number and the rest flat ASCII
@@ -256,7 +257,7 @@ impl Vm {
             let value = part(self, index);
             match value.direct_string_index() {
                 Some(record_id) => {
-                    known += self.heap.existing_ascii_len(value)?;
+                    known += self.core.heap.existing_ascii_len(value)?;
                     ids[texts] = record_id;
                     texts += 1;
                 }
@@ -282,7 +283,7 @@ impl Vm {
                 .map(|template| crate::heap::SmallParts::templated(template, value)),
             _ => None,
         })?;
-        self.heap.alloc_small_string(small)
+        self.core.heap.alloc_small_string(small)
     }
 
     /// The string of parts over `count` parts, in order: each text by its string id, the Number
@@ -297,7 +298,7 @@ impl Vm {
             };
             debug_assert!(pushed, "at most `MAX_PARTS` parts, one a Number");
         }
-        self.heap.alloc_parts_string(record)
+        self.core.heap.alloc_parts_string(record)
     }
 
     /// `StringConcat` of `count` parts that `part` reads by position, each read when it is
@@ -313,7 +314,7 @@ impl Vm {
             return Ok(string);
         }
         if let Some(text) = self.ascii_string_concat(count, &part) {
-            return Ok(self.heap.alloc_string(text));
+            return Ok(self.core.heap.alloc_string(text));
         }
         self.converted_string_concat(p, count, part)
     }
@@ -341,7 +342,7 @@ impl Vm {
     fn pure_values_concat(&mut self, p: &ResidualProgram, values: &[Value]) -> Option<Value> {
         let part = |_: &Self, index: usize| values[index];
         if let Some(text) = self.ascii_string_concat(values.len(), part) {
-            return Some(self.heap.alloc_string(text));
+            return Some(self.core.heap.alloc_string(text));
         }
         if !values
             .iter()
@@ -372,7 +373,7 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let start = usize::from(window.base);
         self.string_concat(p, usize::from(window.count), |vm, part| {
-            vm.frames[f].registers[start + part]
+            vm.call_stack.frames[f].registers[start + part]
         })
     }
 
@@ -389,6 +390,6 @@ impl Vm {
             texts.push(self.coerce_js_string(p, value)?);
         }
         let text = self.string_build_result(p, JsString::concat_all(&texts))?;
-        Ok(self.heap.alloc_string(text))
+        Ok(self.core.heap.alloc_string(text))
     }
 }

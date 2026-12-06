@@ -49,7 +49,7 @@ impl Vm {
         let registry = self.native_value(Native::FinalizationRegistry);
         self.set_builtin_function_name(registry, "FinalizationRegistry")?;
         let prototype = self.object();
-        self.finalization_registry_proto = prototype;
+        self.prototypes.finalization_registry_proto = prototype;
         self.set_builtin_value_named(registry, "prototype", prototype)?;
         self.seal_prototype_slot(registry);
         self.set_builtin_value_named(prototype, "constructor", registry)?;
@@ -68,7 +68,10 @@ impl Vm {
         object_prototype: Value,
     ) -> Result<(), JsError> {
         let constructor = self.native_with_realm(Native::FinalizationRegistry, global, global);
-        let prototype = self.heap.alloc_object(Self::empty_object(object_prototype));
+        let prototype = self
+            .core
+            .heap
+            .alloc_object(Self::empty_object(object_prototype));
         self.set_builtin_function_name(constructor, "FinalizationRegistry")?;
         self.set_builtin_value_named(constructor, "prototype", prototype)?;
         self.set_builtin_value_named(prototype, "constructor", constructor)?;
@@ -113,8 +116,8 @@ impl Vm {
         new_target: Value,
     ) -> Result<Value, JsError> {
         let callback = args.first().copied().unwrap_or(Value::UNDEFINED);
-        if !self.heap.is_function_value(callback)
-            && !matches!(self.heap.get(callback), Some(Cell::Proxy { .. }))
+        if !self.core.heap.is_function_value(callback)
+            && !matches!(self.core.heap.get(callback), Some(Cell::Proxy { .. }))
         {
             return Err(self.type_error(p, "FinalizationRegistry callback is not callable".into()));
         }
@@ -126,17 +129,19 @@ impl Vm {
             let realm = self
                 .heap
                 .function(new_target)
-                .map_or(self.realm.globals, |function| self.record_realm(function));
+                .map_or(self.core.realm.globals, |function| {
+                    self.record_realm(function)
+                });
             let constructor_atom = self.intern_atom("FinalizationRegistry");
             let realm_constructor = self.get_property(p, realm, constructor_atom)?;
             let realm_prototype = self.get_property(p, realm_constructor, prototype_atom)?;
             if self.object_data(realm_prototype).is_some() {
                 realm_prototype
             } else {
-                self.finalization_registry_proto
+                self.prototypes.finalization_registry_proto
             }
         };
-        Ok(self.heap.alloc(Cell::FinalizationRegistry {
+        Ok(self.core.heap.alloc(Cell::FinalizationRegistry {
             object: Box::new(Self::empty_object(prototype)),
             callback,
             entries: Box::new(FinalizationEntries::default()),
@@ -181,7 +186,7 @@ impl Vm {
             ));
         }
         let token = self.register_token_handle(p, args)?;
-        let Some(Cell::FinalizationRegistry { entries, .. }) = self.heap.get_mut(this) else {
+        let Some(Cell::FinalizationRegistry { entries, .. }) = self.core.heap.get_mut(this) else {
             return Err(self.type_error(p, "invalid FinalizationRegistry receiver".into()));
         };
         entries.push(FinalizationEntry {
@@ -206,7 +211,8 @@ impl Vm {
             return Ok(None);
         };
         let value = self.weak_key(p, value)?;
-        self.heap
+        self.core
+            .heap
             .weak_handle(value)
             .ok_or_else(|| JsError("FinalizationRegistry unregister token is not live".into()))
             .map(Some)
@@ -221,10 +227,10 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         let token = self.weak_key(p, args.first().copied().unwrap_or(Value::UNDEFINED))?;
-        let Some(token) = self.heap.weak_handle(token) else {
+        let Some(token) = self.core.heap.weak_handle(token) else {
             return Ok(Value::FALSE);
         };
-        let Some(Cell::FinalizationRegistry { entries, .. }) = self.heap.get_mut(this) else {
+        let Some(Cell::FinalizationRegistry { entries, .. }) = self.core.heap.get_mut(this) else {
             return Err(self.type_error(p, "invalid FinalizationRegistry receiver".into()));
         };
         let before = entries.len();

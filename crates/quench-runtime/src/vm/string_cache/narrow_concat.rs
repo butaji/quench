@@ -111,7 +111,7 @@ impl Vm {
         if value.is_undefined() {
             return Some((UNDEFINED_TEXT.len(), false));
         }
-        match self.heap.flat_text(value)? {
+        match self.core.heap.flat_text(value)? {
             crate::heap::FlatText::Record(super::super::wtf16::Units::Ascii(bytes)) => {
                 Some((bytes.len(), false))
             }
@@ -142,7 +142,7 @@ impl Vm {
         if value.is_undefined() {
             return put_text(out, at, UNDEFINED_TEXT);
         }
-        match self.heap.flat_text(value) {
+        match self.core.heap.flat_text(value) {
             Some(crate::heap::FlatText::Record(
                 super::super::wtf16::Units::Ascii(bytes)
                 | super::super::wtf16::Units::Latin1(bytes),

@@ -24,7 +24,7 @@ impl Vm {
             shared: false,
             resizable,
             ..
-        }) = self.heap.get_mut(value)
+        }) = self.core.heap.get_mut(value)
         else {
             return Err(self.type_error(&program, "Expected an ArrayBuffer".into()));
         };
@@ -44,7 +44,7 @@ impl Vm {
     /// The address of an ArrayBuffer's storage, its accounting adjusted for any growth. A resizable
     /// buffer's address is its current bytes, which may move; any other is pinned.
     fn array_buffer_address(&mut self, value: Value, resizable: bool) -> usize {
-        let Some(Cell::ArrayBuffer { bytes, .. }) = self.heap.get_mut(value) else {
+        let Some(Cell::ArrayBuffer { bytes, .. }) = self.core.heap.get_mut(value) else {
             unreachable!("validated ArrayBuffer");
         };
         let before = bytes.capacity();
@@ -54,7 +54,7 @@ impl Vm {
             bytes.pin_address()
         };
         let after = bytes.capacity();
-        self.heap.adjust_external_bytes(before, after);
+        self.core.heap.adjust_external_bytes(before, after);
         address
     }
 
@@ -65,7 +65,7 @@ impl Vm {
         value: Value,
     ) -> Option<(crate::BuiltinBrand, Value, usize, usize, usize)> {
         use crate::BuiltinBrand as B;
-        Some(match self.heap.get(value) {
+        Some(match self.core.heap.get(value) {
             Some(Cell::ArrayBuffer { shared, .. }) => {
                 let kind = if *shared {
                     B::SharedArrayBuffer
@@ -86,7 +86,7 @@ impl Vm {
                 (kind, buffer, offset, length * width, length)
             }
             Some(Cell::DataView { .. }) => {
-                let Some(Cell::DataView { object, buffer, .. }) = self.heap.get(value) else {
+                let Some(Cell::DataView { object, buffer, .. }) = self.core.heap.get(value) else {
                     unreachable!("matched DataView");
                 };
                 let (buffer, offset) = (*buffer, object.offset);
@@ -99,7 +99,7 @@ impl Vm {
 
     /// The address of an attached, non-empty ArrayBuffer's storage, or null for any other buffer.
     fn storage_base_pointer(&mut self, buffer: Value) -> *mut u8 {
-        match self.heap.get_mut(buffer) {
+        match self.core.heap.get_mut(buffer) {
             Some(Cell::ArrayBuffer {
                 bytes,
                 detached: false,
@@ -122,7 +122,7 @@ impl Vm {
         // A naked pointer cannot carry the synchronized shared store's guard.
         // Reject this host boundary explicitly rather than copy or expose bytes
         // while other runtimes may access them concurrently.
-        if matches!(self.heap.get(buffer),Some(Cell::ArrayBuffer{bytes,shared:true,..}) if bytes.shared_backing().is_some())
+        if matches!(self.core.heap.get(buffer),Some(Cell::ArrayBuffer{bytes,shared:true,..}) if bytes.shared_backing().is_some())
         {
             return Err(self.type_error(program,"Raw pointer access to synchronized shared backing requires a native lifetime protocol".into()));
         }
@@ -172,7 +172,7 @@ impl Vm {
             buffer,
             length,
             ..
-        }) = self.heap.get(view)
+        }) = self.core.heap.get(view)
         else {
             return 0;
         };
@@ -193,17 +193,17 @@ impl Vm {
     pub(crate) fn embedding_uint8_array_from(&mut self, bytes: Vec<u8>) -> Result<Value, JsError> {
         let length = bytes.len();
         let buffer = self.fixed_array_buffer_from(bytes.into(), false);
-        let buffer_root = self.heap.root(buffer);
-        let view = self.heap.alloc(Cell::TypedArray {
+        let buffer_root = self.core.heap.root(buffer);
+        let view = self.core.heap.alloc(Cell::TypedArray {
             object: Box::new(crate::heap::BufferViewObject {
                 native: crate::heap::NativeView::typed(TypedArrayKind::Uint8),
                 object: Self::empty_object(self.typed_array_proto(TypedArrayKind::Uint8)),
                 offset: 0,
             }),
-            buffer: self.heap.root_value(buffer_root).unwrap(),
+            buffer: self.core.heap.root_value(buffer_root).unwrap(),
             length: crate::heap::ViewLength::fixed(length),
         });
-        self.heap.release_root(buffer_root);
+        self.core.heap.release_root(buffer_root);
         Ok(view)
     }
 
@@ -215,7 +215,7 @@ impl Vm {
     pub(crate) fn embedding_bytes_prefix(&self, value: Value, maximum: usize) -> Option<Vec<u8>> {
         if let Some(Cell::ArrayBuffer {
             bytes, detached, ..
-        }) = self.heap.get(value)
+        }) = self.core.heap.get(value)
         {
             let length = bytes.len().min(maximum);
             return Some(if *detached {
@@ -232,7 +232,7 @@ impl Vm {
         &self,
         value: Value,
     ) -> Option<(Value, std::ops::Range<usize>)> {
-        let (buffer, offset, byte_length) = match self.heap.get(value)? {
+        let (buffer, offset, byte_length) = match self.core.heap.get(value)? {
             Cell::ArrayBuffer { bytes, .. } => (value, 0, bytes.len()),
             Cell::TypedArray { object, buffer, .. } => (
                 *buffer,
@@ -260,7 +260,7 @@ impl Vm {
         let (buffer, range) = self.embedding_buffer_range(value)?;
         let Cell::ArrayBuffer {
             bytes, detached, ..
-        } = self.heap.get(buffer)?
+        } = self.core.heap.get(buffer)?
         else {
             return None;
         };
@@ -284,7 +284,7 @@ impl Vm {
             detached: false,
             immutable: false,
             ..
-        } = self.heap.buffer_bytes_mut(buffer)?
+        } = self.core.heap.buffer_bytes_mut(buffer)?
         else {
             return None;
         };
@@ -307,7 +307,7 @@ impl Vm {
         value: Value,
         f: impl FnOnce(&[u8]) -> T,
     ) -> Option<T> {
-        if matches!(self.heap.get(value)?, Cell::ArrayBuffer { .. }) {
+        if matches!(self.core.heap.get(value)?, Cell::ArrayBuffer { .. }) {
             return None;
         }
         self.embedding_with_buffer_bytes(value, f)
@@ -322,13 +322,13 @@ impl Vm {
         output: Value,
         f: impl FnOnce(&[u8], &mut [u8]) -> T,
     ) -> Option<T> {
-        if matches!(self.heap.get(input)?, Cell::ArrayBuffer { .. }) {
+        if matches!(self.core.heap.get(input)?, Cell::ArrayBuffer { .. }) {
             return None;
         }
         let (buffer, range) = self.embedding_buffer_range(input)?;
         let Cell::ArrayBuffer {
             bytes, detached, ..
-        } = self.heap.get(buffer)?
+        } = self.core.heap.get(buffer)?
         else {
             return None;
         };

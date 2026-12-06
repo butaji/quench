@@ -70,7 +70,7 @@ impl Vm {
     /// own property does.
     pub(super) fn remove_lazy_data_property(&mut self, holder: Value, key: PropertyKey) {
         if let Some((_, slot)) = self.object_property_slot(holder, key) {
-            self.heap.property_set(holder, slot, Value::DELETED);
+            self.core.heap.property_set(holder, slot, Value::DELETED);
             self.delete_shape_property(holder, key);
         }
     }
@@ -90,7 +90,7 @@ impl Vm {
             getter: None,
             setter: None,
         };
-        if self.heap.array(holder).is_some()
+        if self.core.heap.array(holder).is_some()
             && let PropertyKey::String(atom) = key
             && let Some(index) = super::super::object_static::array_index(self.atom_name(atom))
         {

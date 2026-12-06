@@ -20,14 +20,15 @@ pub(super) const STRING_INDEX_ATTRIBUTES: PropertyAttributes = PropertyAttribute
 impl Vm {
     /// The string a String wrapper `object` boxes.
     pub(super) fn string_wrapper_primitive(&self, object: Value) -> Option<Value> {
-        let primitive = self.heap.ordinary_object(object)?.boxed_primitive()?;
-        self.heap.is_string(primitive).then_some(primitive)
+        let primitive = self.core.heap.ordinary_object(object)?.boxed_primitive()?;
+        self.core.heap.is_string(primitive).then_some(primitive)
     }
 
     /// The length of the text of String wrapper `object`.
     pub(super) fn string_wrapper_length(&self, object: Value) -> Option<usize> {
         Some(
-            self.heap
+            self.core
+                .heap
                 .string(self.string_wrapper_primitive(object)?)?
                 .len(),
         )

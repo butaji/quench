@@ -108,24 +108,24 @@ fn serialized_elements_preserve_foreign_capture_ownership_and_reject_unregistere
     let second = vm.instantiate_wasm_module(&module).unwrap();
     let first_env = vm.root_value(first.environment).unwrap();
     let second_env = vm.root_value(second.environment).unwrap();
-    let first_table = vm.heap.environment_slot(first_env, 1).unwrap();
-    let second_table = vm.heap.environment_slot(second_env, 1).unwrap();
-    let passive = vm.heap.environment_slot(first_env, 3).unwrap();
+    let first_table = vm.core.heap.environment_slot(first_env, 1).unwrap();
+    let second_table = vm.core.heap.environment_slot(second_env, 1).unwrap();
+    let passive = vm.core.heap.environment_slot(first_env, 3).unwrap();
     assert_eq!(
-        vm.heap.environment_slot(first_env, 2),
+        vm.core.heap.environment_slot(first_env, 2),
         Some(Value::UNDEFINED)
     );
     assert_eq!(
-        vm.heap.environment_slot(first_env, 4),
+        vm.core.heap.environment_slot(first_env, 4),
         Some(Value::UNDEFINED)
     );
     let function = vm.wasm_table_get(first_table, 0).unwrap();
     assert_eq!(vm.wasm_table_get(first_table, 1).unwrap(), function);
     assert!(
-        matches!(vm.heap.get(passive), Some(Cell::WasmElements(values)) if values.as_slice() == [function])
+        matches!(vm.core.heap.get(passive), Some(Cell::WasmElements(values)) if values.as_slice() == [function])
     );
     vm.wasm_table_init(second_table, passive, 1, 0, 1).unwrap();
-    let binding = vm.heap.environment_slot(first_env, 0).unwrap();
+    let binding = vm.core.heap.environment_slot(first_env, 0).unwrap();
     vm.wasm_global_store(binding, Value::integer(23)).unwrap();
     assert_eq!(
         vm.invoke_wasm(&second, 1, &[WasmValue::I64(0)]).unwrap(),
@@ -137,21 +137,21 @@ fn serialized_elements_preserve_foreign_capture_ownership_and_reject_unregistere
     );
     assert!(vm.release_root(first.environment));
     vm.collect_now(module.residual());
-    assert!(vm.heap.is_live(first_env));
+    assert!(vm.core.heap.is_live(first_env));
     assert_eq!(
         vm.invoke_wasm(&second, 1, &[WasmValue::I64(1)]).unwrap(),
         Some(WasmValue::I32(23))
     );
     vm.invoke_wasm(&second, 2, &[]).unwrap();
     assert_eq!(
-        vm.heap.environment_slot(second_env, 3),
+        vm.core.heap.environment_slot(second_env, 3),
         Some(Value::UNDEFINED)
     );
     vm.wasm_table_fill(second_table, 1, Value::NULL, 1).unwrap();
     vm.collect_now(module.residual());
-    assert!(!vm.heap.is_live(first_env));
-    assert!(!vm.heap.is_live(passive));
-    assert!(!vm.heap.is_live(function));
+    assert!(!vm.core.heap.is_live(first_env));
+    assert!(!vm.core.heap.is_live(passive));
+    assert!(!vm.core.heap.is_live(function));
     // A different program interns these types in a different order. A
     // foreign closure keeps its own environment, and types compare by shape.
     let foreign = Engine::lower_wasm_module_definition(
@@ -212,11 +212,11 @@ fn serialized_elements_preserve_foreign_capture_ownership_and_reject_unregistere
     );
     assert!(vm.release_root(foreign_instance.environment));
     vm.collect_now(module.residual());
-    assert!(vm.heap.is_live(foreign_env));
+    assert!(vm.core.heap.is_live(foreign_env));
     vm.wasm_table_fill(second_table, 1, Value::NULL, 1).unwrap();
     vm.collect_now(module.residual());
-    assert!(!vm.heap.is_live(foreign_env));
-    assert!(!vm.heap.is_live(foreign_function));
+    assert!(!vm.core.heap.is_live(foreign_env));
+    assert!(!vm.core.heap.is_live(foreign_function));
     let mut invalid = (*module.program).clone();
     let function = &mut invalid.functions[1];
     let target = function
@@ -278,5 +278,5 @@ fn serialized_elements_preserve_foreign_capture_ownership_and_reject_unregistere
     }
     assert!(vm.release_root(second.environment));
     vm.collect_now(module.residual());
-    assert!(!vm.heap.is_live(second_env));
+    assert!(!vm.core.heap.is_live(second_env));
 }

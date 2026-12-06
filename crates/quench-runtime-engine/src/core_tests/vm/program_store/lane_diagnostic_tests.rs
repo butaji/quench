@@ -18,7 +18,7 @@ fn plain_lane_calls_remain_visible_after_numeric_tier_rejection() {
     .unwrap();
     let mut vm = quench_runtime::vm::Vm::new(quench_runtime::test_host::TestHost::default());
     vm.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
-    vm.programs.enable_js_jit_diagnostics();
+    vm.program_state.programs.enable_js_jit_diagnostics();
     vm.execute(&program).unwrap();
     let counters = vm
         .programs

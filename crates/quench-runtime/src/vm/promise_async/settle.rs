@@ -130,7 +130,7 @@ impl Vm {
         owner: StopOwner,
         result: Result<super::FrameOutcome, JsError>,
     ) -> Stop {
-        let mut frame = self.frames.pop().expect("resumed frame exists");
+        let mut frame = self.call_stack.frames.pop().expect("resumed frame exists");
         self.deactivate_frame(&mut frame, &result);
         self.settle_stop(p, owner, Some(frame), result)
     }
@@ -322,7 +322,7 @@ impl Vm {
         }
         let reason = error
             .thrown_value()
-            .unwrap_or_else(|| self.heap.alloc(Cell::Error(error.into_message())));
+            .unwrap_or_else(|| self.core.heap.alloc(Cell::Error(error.into_message())));
         self.promise_settle(p, resume.promise, PromiseState::Rejected, reason)?;
         self.keep_finished_await_state(resume);
         Ok(())

@@ -4,7 +4,7 @@ use super::*;
 
 impl Vm {
     pub fn closure(&mut self, p: &ResidualProgram, id: u32, env: Value) -> Result<Value, JsError> {
-        self.closure_in_realm(p, id, env, self.realm.globals)
+        self.closure_in_realm(p, id, env, self.core.realm.globals)
     }
 
     /// The recorded template a lane closure of the active program's function `id` is made
@@ -12,10 +12,10 @@ impl Vm {
     /// (`Value::known_closure`), whose function has none.
     #[inline(always)]
     pub fn closure_template_in_lane(&self, id: u32) -> Option<ClosureTemplate> {
-        if self.with_scope_entered {
+        if self.call_stack.with_scope_entered {
             return None;
         }
-        self.recorded_closure_template(id, self.realm.globals)
+        self.recorded_closure_template(id, self.core.realm.globals)
             .filter(|template| !template.call_only)
     }
 
@@ -39,7 +39,7 @@ impl Vm {
                 _ => {
                     let env = self.outer_environment(parent, maker);
                     let index = closure_template_index(template.program, template.function);
-                    if let Some(slot) = self.closure_templates[index].as_mut() {
+                    if let Some(slot) = self.shape_proofs.closure_templates[index].as_mut() {
                         slot.outer_environment = Some((parent, env));
                     }
                     env
@@ -54,9 +54,13 @@ impl Vm {
     #[cold]
     pub(super) fn outer_environment(&mut self, parent: Value, maker: u32) -> Value {
         let slots = crate::heap::EnvironmentSlots::from_values(std::iter::once(Value::DELETED));
-        let scope = crate::heap::EnvironmentScopeRef::of_program(self.active_program.raw());
-        let (environment, storage) = self.heap.alloc_environment(parent, maker, slots, scope);
-        if let Some(crate::heap::EnvironmentRecord { function: owner, slots: parent_slots, .. }) = self.heap.environment(parent)
+        let scope =
+            crate::heap::EnvironmentScopeRef::of_program(self.program_state.active_program.raw());
+        let (environment, storage) = self
+            .core
+            .heap
+            .alloc_environment(parent, maker, slots, scope);
+        if let Some(crate::heap::EnvironmentRecord { function: owner, slots: parent_slots, .. }) = self.core.heap.environment(parent)
             && *owner != u32::MAX
             && *owner != super::super::ROOT_FUNCTION_ID
             && let Some(parent_storage) = parent_slots.dense_storage()
@@ -69,7 +73,7 @@ impl Vm {
                 crate::heap::EnvironmentSlots::link(
                     own,
                     parent_storage,
-                    self.heap.collection_epoch(),
+                    self.core.heap.collection_epoch(),
                 )
             };
         }
@@ -79,7 +83,7 @@ impl Vm {
     /// Forgets the outer environments the templates hold (`ClosureTemplate::outer_environment`):
     /// at a collection, which they do not root.
     pub(in crate::vm) fn forget_outer_environments(&mut self) {
-        if let Some(templates) = self.closure_templates.filled_mut() {
+        if let Some(templates) = self.shape_proofs.closure_templates.filled_mut() {
             for template in templates.iter_mut().flatten() {
                 template.outer_environment = None;
             }
@@ -93,9 +97,11 @@ impl Vm {
         id: u32,
         realm: Value,
     ) -> Option<ClosureTemplate> {
-        self.closure_templates[closure_template_index(self.active_program, id)].filter(|template| {
+        self.shape_proofs.closure_templates
+            [closure_template_index(self.program_state.active_program, id)]
+        .filter(|template| {
             template.function == id
-                && template.program == self.active_program
+                && template.program == self.program_state.active_program
                 && template.realm == realm
         })
     }
@@ -142,7 +148,7 @@ impl Vm {
         // start; any other fills that slot once it exists.
         let claimed = template
             .prototype
-            .and_then(|_| self.heap.claim_function_record());
+            .and_then(|_| self.core.heap.claim_function_record());
         let (prototype, unfilled) = self.alloc_closure_prototype(template.prototype, claimed);
         let named = [template.length, template.name];
         let object = self.closure_header_object(&template, named, prototype);
@@ -156,13 +162,18 @@ impl Vm {
         );
         let function = match claimed {
             Some(function) => {
-                self.heap.fill_claimed_function_record(function, record);
+                self.core
+                    .heap
+                    .fill_claimed_function_record(function, record);
                 function
             }
-            None => self.heap.alloc_function_under_flagged_prototype(record),
+            None => self
+                .core
+                .heap
+                .alloc_function_under_flagged_prototype(record),
         };
         if unfilled && let Some(prototype) = prototype {
-            self.heap.fill_new_object_slot(prototype, 0, function);
+            self.core.heap.fill_new_object_slot(prototype, 0, function);
         }
         function
     }
@@ -178,13 +189,15 @@ impl Vm {
             return (None, false);
         };
         match claimed.and_then(|function| {
-            self.heap
+            self.core
+                .heap
                 .alloc_object_under_flagged_prototype_with_first(header, function)
         }) {
             Some(prototype) => (Some(prototype), false),
             None => (
                 Some(
-                    self.heap
+                    self.core
+                        .heap
                         .alloc_unfilled_object_under_flagged_prototype(header),
                 ),
                 true,
@@ -214,7 +227,8 @@ impl Vm {
                 Value::UNDEFINED,
             ];
             let len = FINISHED_CLOSURE_NAMED_SLOTS + usize::from(prototype.is_some());
-            self.heap
+            self.core
+                .heap
                 .finished_run_object(template.run_header, &values, len)
         };
         object.unwrap_or_else(|| {
@@ -243,20 +257,25 @@ impl Vm {
         }
         // No `with` was ever entered, so no closure captures a `with` object
         // (`Vm::with_scope_entered`): a recorded closure needs none of the scope work below.
-        if !self.with_scope_entered
+        if !self.call_stack.with_scope_entered
             && let Some(template) = self.recorded_closure_template(id, realm)
         {
             let function = self.closure_of_template(template, env);
             if let Some(slot) = p.functions.get(id as usize)
                 && self.records_closure(p, &slot.header(), id)
             {
-                self.record_closure(self.active_program, id, function);
+                self.record_closure(self.program_state.active_program, id, function);
             }
             return Ok(function);
         }
-        let chain = self.frames.last().map_or_else(Vec::new, |frame| {
-            self.with_stack[frame.with_base.min(self.with_stack.len())..].to_vec()
-        });
+        let chain = self
+            .call_stack
+            .frames
+            .last()
+            .map_or_else(Vec::new, |frame| {
+                self.call_stack.with_stack[frame.with_base.min(self.call_stack.with_stack.len())..]
+                    .to_vec()
+            });
         self.closure_over_scope(p, id, env, realm, &chain)
     }
 

@@ -56,7 +56,7 @@ impl Vm {
         caller: &dyn CallerView,
         atom: Atom,
     ) -> Option<crate::bytecode::EvalBinding> {
-        let program = self.programs.get(caller.program())?;
+        let program = self.program_state.programs.get(caller.program())?;
         let metadata = program.function_get(caller.function() as usize)?;
         if let Some(binding) = caller
             .binding_site()
@@ -89,7 +89,7 @@ impl Vm {
             function,
             scope,
             ..
-        }) = self.heap.environment(environment)
+        }) = self.core.heap.environment(environment)
         {
             match self.record_scope_name(scope.program(), *function, scope.binding_site_pc(), atom)
             {
@@ -113,7 +113,8 @@ impl Vm {
         atom: Atom,
     ) -> ScopeName {
         let Some(program) = program.and_then(|id| {
-            self.programs
+            self.program_state
+                .programs
                 .get(super::super::program_store::ProgramId::from_raw(id))
         }) else {
             return ScopeName::Unbound;
@@ -146,8 +147,8 @@ impl Vm {
     ) -> Result<Value, JsError> {
         // Only the global object can bind the name, and owns it: no scope to walk (`names_resolve_to_global_object`).
         let global = strict && self.names_resolve_to_global_object(p, owner, atom);
-        if global && self.own_property(self.realm.globals, atom).is_some() {
-            return Ok(self.realm.globals);
+        if global && self.own_property(self.core.realm.globals, atom).is_some() {
+            return Ok(self.core.realm.globals);
         }
         if strict && !self.has_name_binding(p, owner, atom)? {
             return Ok(UNRESOLVABLE_NAME_REFERENCE);
@@ -169,7 +170,7 @@ impl Vm {
         }
         let caller = self.owner_view(owner);
         let scoped = self.dynamic_binding(caller, atom).is_some()
-            || self.realm.global_lexical_declarations.contains(&atom)
+            || self.core.realm.global_lexical_declarations.contains(&atom)
             || self.function_environment_binding(p, caller.function(), atom)
             || self.name_binding(caller, atom).is_some()
             || self
@@ -205,10 +206,10 @@ impl Vm {
         if let Some(binding) = self.name_binding(self.owner_view(owner), atom) {
             return self.eval_binding_reference(owner, binding);
         }
-        if self.realm.global_lexical_declarations.contains(&atom) {
+        if self.core.realm.global_lexical_declarations.contains(&atom) {
             return Ok(GLOBAL_LEXICAL_NAME_REFERENCE);
         }
-        Ok(self.realm.globals)
+        Ok(self.core.realm.globals)
     }
 
     /// The value an intrinsic name (`bytecode::intrinsic_name_native`, or the RegExp

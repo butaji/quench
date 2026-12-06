@@ -50,18 +50,18 @@ impl Vm {
     /// Loose equality of a BigInt with a string or a number, comparing mathematical values; `None` for
     /// any other pair.
     fn bigint_loose_equality(&self, a: Value, b: Value) -> Option<bool> {
-        let (a_string, b_string) = (self.heap.is_string(a), self.heap.is_string(b));
+        let (a_string, b_string) = (self.core.heap.is_string(a), self.core.heap.is_string(b));
         if a_string != b_string {
             let (string, other) = if a_string { (a, b) } else { (b, a) };
-            if let Some(Cell::BigInt(bigint)) = self.heap.get(other) {
-                let text = self.heap.string(string).expect("a string operand");
+            if let Some(Cell::BigInt(bigint)) = self.core.heap.get(other) {
+                let text = self.core.heap.string(string).expect("a string operand");
                 return Some(
                     crate::bigint::parse_string(text.host_string())
                         .is_some_and(|value| crate::bigint::JsBigInt::from(&value) == *bigint),
                 );
             }
         }
-        match (self.heap.get(a), self.heap.get(b)) {
+        match (self.core.heap.get(a), self.core.heap.get(b)) {
             (Some(Cell::BigInt(a)), Some(Cell::BigInt(b))) => Some(a == b),
             (Some(Cell::BigInt(bigint)), _) if b.as_number().is_some() => Some(
                 crate::bigint::number_as_bigint(b.as_number().unwrap())

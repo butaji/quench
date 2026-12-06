@@ -16,7 +16,7 @@ impl Vm {
                 .object_data(object)
                 .ok_or_else(|| JsError("property write on non-object".into()))?;
             let slot = self.property_shape_slot(data.shape(), key);
-            let old = slot.and_then(|slot| self.heap.property_get(data, slot));
+            let old = slot.and_then(|slot| self.core.heap.property_get(data, slot));
             (slot, old)
         };
         self.check_property_key_write(object, key, old.is_some())?;
@@ -51,7 +51,7 @@ impl Vm {
             .shape();
         self.check_property_key_write(object, key, false)?;
         let next_shape = self.transition_data_property_shape(shape, key, attributes);
-        self.heap.property_add(object, value, next_shape);
+        self.core.heap.property_add(object, value, next_shape);
         self.invalidate_method_caches_for_add(object, key);
         Ok(())
     }
@@ -78,12 +78,12 @@ impl Vm {
         self.check_property_key_write(object, key, false)?;
         let (next_shape, recorded) = self.accessor_add_transition(shape, key, attributes);
         let value = self.slot_accessor_value(attributes, recorded);
-        self.heap.property_add(object, value, next_shape);
+        self.core.heap.property_add(object, value, next_shape);
         // A getter and setter pair is held by the shape's accessor table, not by the slot, so
         // the add's store passes no barrier for it: the owner is logged as a descriptor
         // transition logs it, or a minor collection frees the young functions.
         if recorded.table_accessors() {
-            self.heap.write_barrier(object);
+            self.core.heap.write_barrier(object);
         }
         self.invalidate_method_caches_for_add(object, key);
         self.invalidate_method_caches_for_key(key);
@@ -98,10 +98,10 @@ impl Vm {
         key: PropertyKey,
         attributes: PropertyAttributes,
     ) -> (u32, ShapeAttributes) {
-        let slot = u32::try_from(self.shapes[shape as usize].storage_len())
+        let slot = u32::try_from(self.shape_state.shapes[shape as usize].storage_len())
             .expect("object property index exceeds u32");
         let added = self.transition_data_property_shape(shape, key, DEFAULT_DATA_ATTRIBUTES);
-        let recorded = ShapeAttributes::record(attributes, &mut self.shape_accessors);
+        let recorded = ShapeAttributes::record(attributes, &mut self.shape_state.shape_accessors);
         let next_shape = self.append_cached_shape_transition(
             added,
             ShapeTransition::Descriptor {

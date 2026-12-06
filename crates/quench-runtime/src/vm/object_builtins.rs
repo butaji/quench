@@ -26,16 +26,16 @@ impl Vm {
             &mut definitions,
         );
         for (_, descriptor) in definitions {
-            descriptor.release(&mut self.heap);
+            descriptor.release(&mut self.core.heap);
         }
         for key in keys {
-            self.heap.release_root(key);
+            self.core.heap.release_root(key);
         }
         for root in [Some(target), Some(input), descriptors_root]
             .into_iter()
             .flatten()
         {
-            self.heap.release_root(root);
+            self.core.heap.release_root(root);
         }
         outcome
     }
@@ -56,22 +56,22 @@ impl Vm {
             super::property_definition::RootedPropertyDescriptor,
         )>,
     ) -> Result<Value, JsError> {
-        if !self.is_object_like(self.heap.root_value(target).unwrap()) {
+        if !self.is_object_like(self.core.heap.root_value(target).unwrap()) {
             return Err(self.type_error(p, "defineProperties target is not an object".into()));
         }
-        let descriptors = self.heap.root_value(input).unwrap();
+        let descriptors = self.core.heap.root_value(input).unwrap();
         let descriptors = self.box_object_or_type_error(p, descriptors)?;
-        let descriptors = self.heap.root(descriptors);
+        let descriptors = self.core.heap.root(descriptors);
         *descriptors_root = Some(descriptors);
-        let object = self.heap.root_value(descriptors).unwrap();
+        let object = self.core.heap.root_value(descriptors).unwrap();
         *keys = self
             .object_own_key_values(p, object)?
             .into_iter()
-            .map(|key| self.heap.root(key))
+            .map(|key| self.core.heap.root(key))
             .collect();
         self.collect_enumerable_definitions(p, descriptors, keys, definitions)?;
         self.define_collected_properties(p, target, definitions)?;
-        Ok(self.heap.root_value(target).unwrap())
+        Ok(self.core.heap.root_value(target).unwrap())
     }
 
     /// Reads the descriptor of each of `keys` on the object rooted `descriptors` that is enumerable,
@@ -87,21 +87,24 @@ impl Vm {
         )>,
     ) -> Result<(), JsError> {
         for &key in keys {
-            let object = self.heap.root_value(descriptors).unwrap();
-            let property = self.heap.root_value(key).unwrap();
+            let object = self.core.heap.root_value(descriptors).unwrap();
+            let property = self.core.heap.root_value(key).unwrap();
             let current = self.object_get_own_property_descriptor(p, &[object, property])?;
             if current.is_undefined()
-                || !self.descriptor_flag(current, self.runtime_atoms.enumerable)
+                || !self.descriptor_flag(current, self.atom_state.runtime_atoms.enumerable)
             {
                 continue;
             }
-            let object = self.heap.root_value(descriptors).unwrap();
-            let property = self.heap.root_value(key).unwrap();
+            let object = self.core.heap.root_value(descriptors).unwrap();
+            let property = self.core.heap.root_value(key).unwrap();
             let view = self.get_index(p, object, property)?;
             let record = self.to_property_descriptor(p, view)?;
             definitions.push((
                 key,
-                super::property_definition::RootedPropertyDescriptor::new(&mut self.heap, record),
+                super::property_definition::RootedPropertyDescriptor::new(
+                    &mut self.core.heap,
+                    record,
+                ),
             ));
         }
         Ok(())
@@ -118,9 +121,14 @@ impl Vm {
         )],
     ) -> Result<(), JsError> {
         for (key, descriptor) in definitions {
-            let object = self.heap.root_value(target).unwrap();
-            let property = self.heap.root_value(*key).unwrap();
-            self.define_property_or_throw(p, object, property, descriptor.resolve(&self.heap))?;
+            let object = self.core.heap.root_value(target).unwrap();
+            let property = self.core.heap.root_value(*key).unwrap();
+            self.define_property_or_throw(
+                p,
+                object,
+                property,
+                descriptor.resolve(&self.core.heap),
+            )?;
         }
         Ok(())
     }
@@ -143,9 +151,14 @@ impl Vm {
         let throw_type_error = self.throw_type_error_for_current_realm();
         for name in ["caller", "arguments"] {
             let atom = self.intern_atom(name);
-            self.set_named(program, self.function_proto, name, Value::UNDEFINED)?;
+            self.set_named(
+                program,
+                self.prototypes.function_proto,
+                name,
+                Value::UNDEFINED,
+            )?;
             self.set_property_attributes(
-                self.function_proto,
+                self.prototypes.function_proto,
                 property_key::PropertyKey::string(atom),
                 PropertyAttributes {
                     writable: false,
@@ -163,7 +176,7 @@ impl Vm {
     pub(super) fn install_object(&mut self, program: &ResidualProgram) -> Result<(), JsError> {
         let object = self.native_value(Native::Object);
         self.set_builtin_function_name(object, "Object")?;
-        self.set_named(program, object, "prototype", self.object_proto)?;
+        self.set_named(program, object, "prototype", self.prototypes.object_proto)?;
         let prototype = self.prototype_atom();
         self.set_property_attributes(
             object,
@@ -177,14 +190,23 @@ impl Vm {
                 setter: None,
             },
         );
-        self.set_builtin_named(program, self.object_proto, "constructor", Native::Object)?;
-        self.install_native_rows(program, self.function_proto, Holder::FunctionPrototype)?;
+        self.set_builtin_named(
+            program,
+            self.prototypes.object_proto,
+            "constructor",
+            Native::Object,
+        )?;
+        self.install_native_rows(
+            program,
+            self.prototypes.function_proto,
+            Holder::FunctionPrototype,
+        )?;
         self.install_restricted_function_properties(program)?;
         let proxy = self.native_value(Native::Proxy);
         self.set_builtin_function_name(proxy, "Proxy")?;
         self.install_native_rows(program, proxy, Holder::ProxyConstructor)?;
         self.global(program, "Proxy", proxy)?;
-        self.install_object_prototype_methods(program, self.object_proto, None)?;
+        self.install_object_prototype_methods(program, self.prototypes.object_proto, None)?;
         self.install_native_rows(program, object, Holder::ObjectConstructor)?;
         self.global(program, "Object", object)
     }

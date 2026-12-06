@@ -109,9 +109,11 @@ fn plain_data_equality_proves_only_plain_data() {
     let mut vm = Vm::new(TestHost::default());
     vm.execute(&program).unwrap();
     let rows_atom = vm.intern_atom("rows");
-    let rows = vm.plain_named_get(vm.realm.globals, rows_atom).unwrap();
     let rows = vm
-        .present_dense_elements(rows, 0..vm.heap.array(rows).unwrap().elements().len())
+        .plain_named_get(vm.core.realm.globals, rows_atom)
+        .unwrap();
+    let rows = vm
+        .present_dense_elements(rows, 0..vm.core.heap.array(rows).unwrap().elements().len())
         .unwrap()
         .to_vec();
     for (index, row) in rows.into_iter().enumerate() {
@@ -188,7 +190,8 @@ const AN_OWN_CONSTANT_HINT_ANSWERS_FOR_ITS_OBJECT_UNTIL_THE_OBJECT_IS_WRITTEN_SO
 
 fn global_value(vm: &mut Vm, name: &str) -> Value {
     let atom = vm.intern_atom(name);
-    vm.own_property(vm.realm.globals, atom).expect("a global")
+    vm.own_property(vm.core.realm.globals, atom)
+        .expect("a global")
 }
 
 #[test]

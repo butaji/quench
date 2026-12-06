@@ -16,7 +16,7 @@ impl Vm {
     /// The creation realm of a function record: its override, else the main realm.
     #[inline(always)]
     pub fn record_realm(&self, record: &FunctionRecord) -> Value {
-        record.realm_override().unwrap_or(self.main_realm)
+        record.realm_override().unwrap_or(self.core.main_realm)
     }
 
     /// `record` as a function created in `realm`: only a realm other than the main one (and an
@@ -26,8 +26,10 @@ impl Vm {
         mut record: FunctionRecord,
         realm: Value,
     ) -> FunctionRecord {
-        if realm != self.main_realm {
-            self.heap.set_function_realm_override(&mut record, realm);
+        if realm != self.core.main_realm {
+            self.core
+                .heap
+                .set_function_realm_override(&mut record, realm);
         }
         record
     }
@@ -39,7 +41,7 @@ impl Vm {
         realm: Value,
     ) -> Value {
         let record = self.in_realm_record(record, realm);
-        self.heap.alloc_function(record)
+        self.core.heap.alloc_function(record)
     }
 
     pub fn function_realm(
@@ -48,7 +50,10 @@ impl Vm {
         function: Value,
     ) -> Result<Value, JsError> {
         // Only the fields that decide the realm are copied out; the cell itself stays put.
-        let origin = match (self.heap.function(function), self.heap.get(function)) {
+        let origin = match (
+            self.core.heap.function(function),
+            self.core.heap.get(function),
+        ) {
             (
                 Some(FunctionRecord {
                     kind: FunctionKind::Native(Native::FunctionBoundCall),
@@ -64,7 +69,7 @@ impl Vm {
         };
         match origin {
             Origin::Bound(env) => {
-                let target_atom = self.runtime_atoms.bound_target;
+                let target_atom = self.atom_state.runtime_atoms.bound_target;
                 let target = self
                     .own_property(env, target_atom)
                     .unwrap_or(Value::UNDEFINED);
@@ -73,69 +78,76 @@ impl Vm {
             Origin::Own(realm) => Ok(realm),
             Origin::Revoked => Err(self.type_error(p, "cannot access a revoked proxy".into())),
             Origin::Proxied(target) => self.function_realm(p, target),
-            Origin::Current => Ok(self.realm.globals),
+            Origin::Current => Ok(self.core.realm.globals),
         }
     }
 
     /// Notes that the active program's root starts another run (its root closure is made); from
     /// its second, `root_slot_written_once` answers for no slot.
     pub(in crate::vm) fn note_root_run(&self) {
-        self.programs.note_root_run(self.active_program);
+        self.program_state
+            .programs
+            .note_root_run(self.program_state.active_program);
     }
 
     /// Whether root `slot` of `program` is written once while the root has run at most once
     /// (`ProgramStore::root_slot_written_once`): a read that found it initialized may keep the
     /// value for every later read.
     pub fn root_slot_written_once(&self, program: ProgramId, slot: u16) -> bool {
-        self.programs.root_slot_written_once(program, slot)
+        self.program_state
+            .programs
+            .root_slot_written_once(program, slot)
     }
 
     /// `realm`'s `Object.prototype`: the VM field for the active realm, which follows it
     /// (`REALM_FOLLOWING_PROTOTYPES`), and the intrinsics table for any other.
     #[inline]
     pub fn realm_object_prototype(&self, realm: Value) -> Value {
-        if realm == self.realm.globals {
-            return self.object_proto;
+        if realm == self.core.realm.globals {
+            return self.prototypes.object_proto;
         }
-        self.realm
+        self.core
+            .realm
             .intrinsics
             .builtin_prototypes
             .get(&(realm, Native::Object))
             .copied()
-            .unwrap_or(self.object_proto)
+            .unwrap_or(self.prototypes.object_proto)
     }
 
     /// `realm`'s `Function.prototype`, read as `realm_object_prototype` reads its object one.
     pub(in crate::vm) fn realm_function_prototype(&self, realm: Value) -> Value {
-        if realm == self.realm.globals {
-            return self.function_proto;
+        if realm == self.core.realm.globals {
+            return self.prototypes.function_proto;
         }
-        self.realm
+        self.core
+            .realm
             .intrinsics
             .builtin_prototypes
             .get(&(realm, Native::Function))
             .copied()
-            .unwrap_or(self.function_proto)
+            .unwrap_or(self.prototypes.function_proto)
     }
 
     /// `realm`'s `Array.prototype`. The active realm's is the field that follows it
     /// (`Vm::realm_prototype_field`), read without the table.
     #[inline(always)]
     pub fn array_prototype_for_realm(&self, realm: Value) -> Value {
-        if realm == self.realm.globals {
-            return self.array_proto;
+        if realm == self.core.realm.globals {
+            return self.prototypes.array_proto;
         }
         self.array_prototype_in_table(realm)
     }
 
     #[inline(never)]
     pub(super) fn array_prototype_in_table(&self, realm: Value) -> Value {
-        self.realm
+        self.core
+            .realm
             .intrinsics
             .builtin_prototypes
             .get(&(realm, Native::Array))
             .copied()
-            .unwrap_or(self.array_proto)
+            .unwrap_or(self.prototypes.array_proto)
     }
 
     /// The default prototype a constructor named `name` gives in `realm` by reading that realm's

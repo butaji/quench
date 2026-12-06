@@ -191,11 +191,11 @@ impl Vm {
         iterable: Value,
     ) -> Result<Value, JsError> {
         let iterator = self.get_iterator(p, iterable)?;
-        let iterator_root = self.heap.root(iterator);
-        let next = match self.get_property(p, iterator, self.runtime_atoms.next) {
-            Ok(next) => self.heap.root(next),
+        let iterator_root = self.core.heap.root(iterator);
+        let next = match self.get_property(p, iterator, self.atom_state.runtime_atoms.next) {
+            Ok(next) => self.core.heap.root(next),
             Err(error) => {
-                self.heap.release_root(iterator_root);
+                self.core.heap.release_root(iterator_root);
                 return Err(error);
             }
         };
@@ -213,8 +213,8 @@ impl Vm {
                 return Err(error);
             }
         })();
-        self.heap.release_root(next);
-        self.heap.release_root(iterator_root);
+        self.core.heap.release_root(next);
+        self.core.heap.release_root(iterator_root);
         outcome
     }
 
@@ -260,9 +260,9 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let prototype = self.prototype_from_new_target(p, new_target, |vm, p, realm| {
             let (name, intrinsic) = if native == Native::Map {
-                ("Map", vm.map_proto)
+                ("Map", vm.prototypes.map_proto)
             } else {
-                ("Set", vm.set_proto)
+                ("Set", vm.prototypes.set_proto)
             };
             vm.realm_constructor_prototype(p, realm, name, Some(intrinsic))
         })?;

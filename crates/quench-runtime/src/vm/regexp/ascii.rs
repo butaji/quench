@@ -113,12 +113,15 @@ impl Vm {
         program: ProgramId,
         site_index: usize,
     ) -> Option<Value> {
-        let meta = self.programs.regexp_literal_meta(program, site_index)?;
+        let meta = self
+            .program_state
+            .programs
+            .regexp_literal_meta(program, site_index)?;
         let intrinsics = self
             .realm
             .intrinsics
             .regexp_intrinsics
-            .get(&self.realm.globals)?;
+            .get(&self.core.realm.globals)?;
         if meta.legacy_constructor.constructor() != intrinsics.constructor {
             return None;
         }

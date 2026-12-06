@@ -9,16 +9,16 @@ impl Vm {
         values: Vec<Value>,
     ) -> Result<Value, JsError> {
         let Some(keys) = keys else {
-            return Ok(self.heap.alloc_array(crate::heap::ArrayObject::new(
-                Self::empty_object(self.array_proto),
+            return Ok(self.core.heap.alloc_array(crate::heap::ArrayObject::new(
+                Self::empty_object(self.prototypes.array_proto),
                 values,
             )));
         };
-        let result = self.heap.alloc_object(Self::empty_object(Value::NULL));
+        let result = self.core.heap.alloc_object(Self::empty_object(Value::NULL));
         for (key, value) in keys.into_iter().zip(values) {
-            let key = if let Some(name) = self.heap.string(key).cloned() {
+            let key = if let Some(name) = self.core.heap.string(key).cloned() {
                 PropertyKey::string(self.intern_js_atom(&name))
-            } else if self.heap.is_symbol(key) {
+            } else if self.core.heap.is_symbol(key) {
                 PropertyKey::symbol(key)
             } else {
                 continue;
@@ -34,22 +34,25 @@ impl Vm {
         p: &ResidualProgram,
         errors: Vec<Value>,
     ) -> Result<Value, JsError> {
-        let array_prototype = self.array_prototype_for_realm(self.realm.globals);
-        let errors = self.heap.alloc_array(crate::heap::ArrayObject::new(
+        let array_prototype = self.array_prototype_for_realm(self.core.realm.globals);
+        let errors = self.core.heap.alloc_array(crate::heap::ArrayObject::new(
             Self::empty_object(array_prototype),
             errors,
         ));
-        let errors = self.heap.root(errors);
+        let errors = self.core.heap.root(errors);
         let result = (|| {
-            let message = self.heap.alloc_string("All promises were rejected".into());
+            let message = self
+                .core
+                .heap
+                .alloc_string("All promises were rejected".into());
             let error = self.construct_error_native(p, Native::AggregateError, &[message])?;
             self.with_call_roots([error], |vm| {
-                let errors = vm.heap.root_value(errors).unwrap_or(Value::UNDEFINED);
+                let errors = vm.core.heap.root_value(errors).unwrap_or(Value::UNDEFINED);
                 vm.set_builtin_value_named(error, "errors", errors)?;
                 Ok(error)
             })
         })();
-        self.heap.release_root(errors);
+        self.core.heap.release_root(errors);
         result
     }
 
@@ -63,10 +66,10 @@ impl Vm {
         constructor: Value,
         value: Value,
     ) -> Result<Value, JsError> {
-        let intrinsic = self.heap.function(resolve).is_some_and(|function| {
+        let intrinsic = self.core.heap.function(resolve).is_some_and(|function| {
             matches!(function.kind, FunctionKind::Native(Native::PromiseResolve))
                 && function.env.is_null()
-                && self.record_realm(function) == self.realm.globals
+                && self.record_realm(function) == self.core.realm.globals
         });
         if intrinsic {
             return self.promise_resolve_for_constructor(p, constructor, value);
@@ -87,7 +90,7 @@ impl Vm {
     ) -> Result<(), JsError> {
         if self.is_intrinsic_promise_then(then)
             && self.is_promise(input)
-            && !self.host.observes_promise_lifecycle()
+            && !self.core.host.observes_promise_lifecycle()
             && self.promise_species_intrinsic(input)
         {
             self.perform_promise_then(p, input, fulfilled, rejected, Value::UNDEFINED);
@@ -104,29 +107,29 @@ impl Vm {
         index: usize,
         input: Value,
     ) -> Result<(), JsError> {
-        let input_root = self.heap.root(input);
-        let aggregate_root = self.heap.root(aggregate);
+        let input_root = self.core.heap.root(input);
+        let aggregate_root = self.core.heap.root(aggregate);
         let mut then_root = None;
         let outcome = (|| {
-            let then_atom = self.runtime_atoms.then;
+            let then_atom = self.atom_state.runtime_atoms.then;
             let then =
-                self.get_property(p, self.heap.root_value(input_root).unwrap(), then_atom)?;
+                self.get_property(p, self.core.heap.root_value(input_root).unwrap(), then_atom)?;
             if !self.is_function(then) {
                 return Err(
                     self.type_error(p, "Promise resolve result has no callable then".into())
                 );
             }
-            then_root = Some(self.heap.root(then));
-            let aggregate = self.heap.root_value(aggregate_root).unwrap();
+            then_root = Some(self.core.heap.root(then));
+            let aggregate = self.core.heap.root_value(aggregate_root).unwrap();
             let (fulfilled, rejected) = self.aggregate_input_handlers(aggregate, index)?;
-            let then = self.heap.root_value(then_root.unwrap()).unwrap();
-            let input = self.heap.root_value(input_root).unwrap();
+            let then = self.core.heap.root_value(then_root.unwrap()).unwrap();
+            let input = self.core.heap.root_value(input_root).unwrap();
             self.aggregate_then(p, input, then, fulfilled, rejected)
         })();
-        self.heap.release_root(input_root);
-        self.heap.release_root(aggregate_root);
+        self.core.heap.release_root(input_root);
+        self.core.heap.release_root(aggregate_root);
         if let Some(root) = then_root {
-            self.heap.release_root(root);
+            self.core.heap.release_root(root);
         }
         outcome
     }
@@ -169,7 +172,8 @@ impl Vm {
         rejected: bool,
     ) -> Value {
         let function = self.native_with_env(Native::PromiseAggregateJob, aggregate);
-        self.realm
+        self.core
+            .realm
             .promise
             .aggregate_jobs
             .insert(function, AggregateJob { index, rejected });

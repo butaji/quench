@@ -121,7 +121,7 @@ fn frame_is_direct(cx: *mut LaneContext, vm: &Vm, instruction: WideInstruction) 
     // SAFETY: the running lane's context.
     let leaf_called = !unsafe { (*cx).leaf.call }.is_null();
     let binds = instruction.op().binds_this() || instruction.writes_current_this();
-    vm.lane_stack.activations().is_empty() && !leaf_called && !binds
+    vm.lanes.lane_stack.activations().is_empty() && !leaf_called && !binds
 }
 
 /// The arm of the operation `operation` the direct run takes, over the running frame `frame`: whether it completed.
@@ -183,7 +183,7 @@ fn binary(
     };
     // A record naming a numeric local target writes the local, else its result register.
     match instruction.numeric_local_target() {
-        Some(local) => vm.frames[frame].locals[local as usize] = value,
+        Some(local) => vm.call_stack.frames[frame].locals[local as usize] = value,
         None => vm.write(frame, instruction.result_register(), value),
     }
     true

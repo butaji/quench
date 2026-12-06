@@ -108,7 +108,11 @@ impl Vm {
         let Some(view) = keep_ascii_text(&mut source.text, shared.ascii) else {
             return;
         };
-        if self.heap.share_string_storage(shared.value, view.clone()) {
+        if self
+            .core
+            .heap
+            .share_string_storage(shared.value, view.clone())
+        {
             key.into_iter()
                 .map(|key| &mut key.source)
                 .chain(cached)
@@ -156,7 +160,7 @@ impl Vm {
     /// made the caller: its sites may meet more than one home, so the names it sees are shared
     /// (`PrivateClasses::share`).
     fn eval_private_names(&mut self, p: &ResidualProgram) -> Vec<(String, String)> {
-        let private_names = if self.direct_eval {
+        let private_names = if self.program_state.direct_eval {
             self.direct_eval_private_names(p)
                 .map_or_else(Vec::new, |(_, names)| names)
         } else {
@@ -185,7 +189,7 @@ impl Vm {
         } else {
             Vec::new()
         };
-        let key = match text.filter(|_| self.direct_eval) {
+        let key = match text.filter(|_| self.program_state.direct_eval) {
             Some(source) => Some(DirectEvalKey {
                 source: source.clone(),
                 strict,
@@ -219,13 +223,13 @@ impl Vm {
     /// global lexical declarations (when it may declare globals) and the bindings a `var`
     /// would conflict with. Indirect eval has none.
     pub(super) fn annex_b_forbidden_names(&self, caller_has_global_variables: bool) -> Vec<String> {
-        if !self.direct_eval {
+        if !self.program_state.direct_eval {
             return Vec::new();
         }
         (0..crate::compile::AtomPrefix::len(self) as Atom)
             .filter(|atom| {
                 (caller_has_global_variables
-                    && self.realm.global_lexical_declarations.contains(atom))
+                    && self.core.realm.global_lexical_declarations.contains(atom))
                     || self
                         .direct_eval_binding(*atom)
                         .is_some_and(|binding| binding.conflicts_with_var())

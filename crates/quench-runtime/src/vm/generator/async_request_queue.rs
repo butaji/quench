@@ -11,7 +11,7 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         if !matches!(
-            self.heap.iterator(receiver),
+            self.core.heap.iterator(receiver),
             Some(IteratorRecord {
                 kind: IteratorKind::AsyncGenerator,
                 ext,
@@ -30,7 +30,7 @@ impl Vm {
             );
             let reason = error
                 .thrown_value()
-                .unwrap_or_else(|| self.heap.alloc(Cell::Error(error.into_message())));
+                .unwrap_or_else(|| self.core.heap.alloc(Cell::Error(error.into_message())));
             let promise = self.with_call_roots([reason], |vm| vm.promise_object())?;
             self.promise_settle(p, promise, PromiseState::Rejected, reason)?;
             return Ok(promise);
@@ -51,7 +51,7 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let reason = error
             .thrown_value()
-            .unwrap_or_else(|| self.heap.alloc(Cell::Error(error.into_message())));
+            .unwrap_or_else(|| self.core.heap.alloc(Cell::Error(error.into_message())));
         let continuation = match self.generator_record_mut(generator) {
             Some(record) => record.resume(),
             None => None,
@@ -248,7 +248,7 @@ impl Vm {
             self.fail_async_generator(p, generator, promise, error)?;
             return Ok(promise);
         }
-        if self.programs.get(program).is_none() {
+        if self.program_state.programs.get(program).is_none() {
             let error = JsError("async generator continuation program is unavailable".into());
             self.fail_async_generator(p, generator, promise, error)?;
             return Ok(promise);
@@ -342,7 +342,7 @@ impl Vm {
         }
         let reason = error
             .thrown_value()
-            .unwrap_or_else(|| self.heap.alloc(Cell::Error(error.into_message())));
+            .unwrap_or_else(|| self.core.heap.alloc(Cell::Error(error.into_message())));
         self.promise_settle(p, promise, PromiseState::Rejected, reason)
     }
 }

@@ -44,7 +44,7 @@ impl Vm {
         let value = if is_async {
             self.atomic_wait_async_promise(p, view, index, timeout)?
         } else {
-            self.heap.alloc_string(state.into())
+            self.core.heap.alloc_string(state.into())
         };
         let result = self.object();
         self.set_named(
@@ -95,7 +95,7 @@ impl Vm {
         } else {
             let value = self.to_bigint(p, argument)?;
             let normalized = self.normalize_atomic_bigint(value);
-            Ok(self.heap.alloc(Cell::bigint(normalized)))
+            Ok(self.core.heap.alloc(Cell::bigint(normalized)))
         }
     }
 
@@ -137,7 +137,7 @@ impl Vm {
         equal: bool,
         timeout: Option<f64>,
     ) -> Result<(), JsError> {
-        if equal && !self.host.can_block() {
+        if equal && !self.core.host.can_block() {
             return Err(self.type_error(p, "Atomics.wait cannot block in this agent".into()));
         }
         if equal && timeout.is_none_or(|value| !value.is_finite()) {
@@ -157,20 +157,20 @@ impl Vm {
         timeout: Option<f64>,
         state: &str,
     ) -> Result<Value, JsError> {
-        if !self.test262_agent.active_callback {
+        if !self.core.test262_agent.active_callback {
             self.atomic_wait_main_agent_checks(p, equal, timeout)?;
-            return Ok(self.heap.alloc_string(state.into()));
+            return Ok(self.core.heap.alloc_string(state.into()));
         }
         if !equal
             || timeout.is_some_and(|value| value.is_finite() && value <= AGENT_YIELD_TIMEOUT_MS)
         {
-            return Ok(self.heap.alloc_string(state.into()));
+            return Ok(self.core.heap.alloc_string(state.into()));
         }
         let buffer = self.typed_array_buffer(view).unwrap_or(Value::UNDEFINED);
-        let id = self.test262_agent.next_waiter;
-        self.test262_agent.next_waiter += 1;
+        let id = self.core.test262_agent.next_waiter;
+        self.core.test262_agent.next_waiter += 1;
         let deadline = Self::atomic_wait_deadline(timeout);
-        self.test262_agent.waiters.push(AgentWaiter {
+        self.core.test262_agent.waiters.push(AgentWaiter {
             id,
             buffer,
             index,
@@ -181,8 +181,8 @@ impl Vm {
             woken: false,
             async_promise: None,
         });
-        self.test262_agent.current_waiter = Some(id);
-        Ok(self.heap.alloc_string("ok".into()))
+        self.core.test262_agent.current_waiter = Some(id);
+        Ok(self.core.heap.alloc_string("ok".into()))
     }
 
     /// The promise of an `Atomics.waitAsync` that waits: already settled as "timed-out" for a
@@ -196,13 +196,13 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let promise = self.promise_object()?;
         if timeout.is_some_and(|value| value.is_finite() && value <= AGENT_YIELD_TIMEOUT_MS) {
-            let timeout_result = self.heap.alloc_string("timed-out".into());
+            let timeout_result = self.core.heap.alloc_string("timed-out".into());
             self.promise_settle(p, promise, PromiseState::Fulfilled, timeout_result)?;
         } else {
             let buffer = self.typed_array_buffer(view).unwrap_or(Value::UNDEFINED);
             let deadline = Self::atomic_wait_deadline(timeout);
-            self.test262_agent.waiters.push(AgentWaiter {
-                id: self.test262_agent.next_waiter,
+            self.core.test262_agent.waiters.push(AgentWaiter {
+                id: self.core.test262_agent.next_waiter,
                 buffer,
                 index,
                 report: None,
@@ -212,7 +212,7 @@ impl Vm {
                 woken: false,
                 async_promise: Some(promise),
             });
-            self.test262_agent.next_waiter += 1;
+            self.core.test262_agent.next_waiter += 1;
         }
         Ok(promise)
     }
@@ -274,7 +274,7 @@ impl Vm {
     ) -> Result<usize, JsError> {
         let mut woken = 0;
         let mut promises = Vec::new();
-        for waiter in &mut self.test262_agent.waiters {
+        for waiter in &mut self.core.test262_agent.waiters {
             if woken < limit && waiter.index == index && waiter.buffer == buffer && !waiter.woken {
                 woken += 1;
                 waiter.woken = true;
@@ -284,7 +284,7 @@ impl Vm {
                 }
             }
         }
-        let ok = self.heap.alloc_string("ok".into());
+        let ok = self.core.heap.alloc_string("ok".into());
         for promise in promises {
             self.promise_settle(p, promise, PromiseState::Fulfilled, ok)?;
         }
@@ -292,7 +292,7 @@ impl Vm {
     }
 
     pub(super) fn agent_spin_escape(&mut self) -> bool {
-        self.test262_agent.spin_count = self.test262_agent.spin_count.saturating_add(1);
-        self.test262_agent.spin_count > AGENT_SPIN_LIMIT
+        self.core.test262_agent.spin_count = self.core.test262_agent.spin_count.saturating_add(1);
+        self.core.test262_agent.spin_count > AGENT_SPIN_LIMIT
     }
 }

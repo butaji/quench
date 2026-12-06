@@ -4,7 +4,7 @@ use super::*;
 
 impl Vm {
     pub(super) fn array_buffer_byte_length(&self, buffer: Value) -> usize {
-        match self.heap.get(buffer) {
+        match self.core.heap.get(buffer) {
             Some(Cell::ArrayBuffer {
                 bytes,
                 detached: false,
@@ -17,14 +17,14 @@ impl Vm {
     /// The kind of the typed array `object`, which picks a site's kind variant
     /// (`typed_element_quick`).
     pub fn typed_array_kind_of(&self, object: Value) -> Option<TypedArrayKind> {
-        match self.heap.get(object) {
+        match self.core.heap.get(object) {
             Some(Cell::TypedArray { object, .. }) => Some(object.native.kind()),
             _ => None,
         }
     }
 
     pub(in crate::vm) fn typed_array_length(&self, object: Value) -> Option<usize> {
-        let (buffer, offset, length, kind) = match self.heap.get(object) {
+        let (buffer, offset, length, kind) = match self.core.heap.get(object) {
             Some(Cell::TypedArray {
                 buffer,
                 object,
@@ -32,7 +32,7 @@ impl Vm {
             }) => (*buffer, object.offset, *length, object.native.kind()),
             _ => return None,
         };
-        Some(match self.heap.get(buffer) {
+        Some(match self.core.heap.get(buffer) {
             Some(Cell::ArrayBuffer {
                 bytes,
                 detached: false,
@@ -45,11 +45,11 @@ impl Vm {
     }
 
     pub(in crate::vm) fn typed_array_length_is_variable(&self, object: Value) -> bool {
-        let Some(Cell::TypedArray { buffer, length, .. }) = self.heap.get(object) else {
+        let Some(Cell::TypedArray { buffer, length, .. }) = self.core.heap.get(object) else {
             return false;
         };
         matches!(
-            self.heap.get(*buffer),
+            self.core.heap.get(*buffer),
             Some(Cell::ArrayBuffer {
                 shared,
                 resizable: true,
@@ -64,11 +64,11 @@ impl Vm {
             object,
             length,
             ..
-        }) = self.heap.get(object)
+        }) = self.core.heap.get(object)
         else {
             return false;
         };
-        match self.heap.get(*buffer) {
+        match self.core.heap.get(*buffer) {
             Some(Cell::ArrayBuffer {
                 bytes,
                 detached: false,
@@ -81,25 +81,25 @@ impl Vm {
     }
 
     pub(in crate::vm) fn typed_array_shared(&self, object: Value) -> Option<bool> {
-        let buffer = match self.heap.get(object) {
+        let buffer = match self.core.heap.get(object) {
             Some(Cell::TypedArray { buffer, .. }) => *buffer,
             _ => return None,
         };
-        match self.heap.get(buffer) {
+        match self.core.heap.get(buffer) {
             Some(Cell::ArrayBuffer { shared, .. }) => Some(*shared),
             _ => None,
         }
     }
 
     pub fn typed_array_kind(&self, object: Value) -> Option<TypedArrayKind> {
-        match self.heap.get(object) {
+        match self.core.heap.get(object) {
             Some(Cell::TypedArray { object, .. }) => Some(object.native.kind()),
             _ => None,
         }
     }
 
     pub(in crate::vm) fn typed_array_byte_offset(&self, object: Value) -> Option<usize> {
-        let offset = match self.heap.get(object) {
+        let offset = match self.core.heap.get(object) {
             Some(Cell::TypedArray { object, .. }) => object.offset,
             _ => return None,
         };
@@ -126,7 +126,7 @@ impl Vm {
             bytes,
             detached: false,
             ..
-        }) = self.heap.get(view.buffer)
+        }) = self.core.heap.get(view.buffer)
         else {
             return None;
         };
@@ -145,7 +145,7 @@ impl Vm {
     }
 
     pub(super) fn typed_array_view(&self, object: Value) -> Option<TypedArrayView> {
-        match self.heap.get(object) {
+        match self.core.heap.get(object) {
             Some(Cell::TypedArray {
                 object,
                 buffer,

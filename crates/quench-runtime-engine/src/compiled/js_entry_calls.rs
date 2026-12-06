@@ -33,23 +33,32 @@ impl Vm {
         }
         let function = program.function_get(entry.function as usize)?;
         #[cfg(test)]
-        if !self.programs.js_entry_specializations_enabled() {
+        if !self
+            .program_state
+            .programs
+            .js_entry_specializations_enabled()
+        {
             return None;
         }
         let tier = self.claimed_tier(program, entry)?;
         let params = usize::from(function.params);
         let arguments = entry.parameters.get(..params)?;
         let numeric = arguments.iter().all(|value| value.as_number().is_some());
-        self.programs
-            .record_js_jit_entry(entry.program, entry.function, numeric, function.params);
+        self.program_state.programs.record_js_jit_entry(
+            entry.program,
+            entry.function,
+            numeric,
+            function.params,
+        );
         let compiled = self.compiled_for_entry(entry, numeric, unit, tier)?;
         if compiled.params() != params {
             return None;
         }
-        self.programs
+        self.program_state
+            .programs
             .record_js_jit_native_entry(entry.program, entry.function);
         let poll_page = self.compiled_poll_page();
-        let value = compiled.call(arguments, &self.execution_interrupt, poll_page)?;
+        let value = compiled.call(arguments, &self.lanes.execution_interrupt, poll_page)?;
         let (last_pc, terminal) = final_return(function)?;
         Some((last_pc, terminal.register_a(), value))
     }
@@ -66,7 +75,10 @@ impl Vm {
             self.observe_unclaimed(program, entry);
             return None;
         }
-        let tier = self.programs.js_tier(entry.program, entry.function);
+        let tier = self
+            .program_state
+            .programs
+            .js_tier(entry.program, entry.function);
         if matches!(
             tier.as_ref(),
             Some(JsTierState::Unsupported | JsTierState::Rejected { .. })
@@ -79,7 +91,7 @@ impl Vm {
 
     /// Notes an entry of a function no entry path claims, for the diagnostics.
     fn observe_unclaimed(&mut self, program: &ResidualProgram, entry: &TierEntry) {
-        self.programs.observe_unclaimed_entry(
+        self.program_state.programs.observe_unclaimed_entry(
             program,
             entry.program,
             entry.function,
@@ -101,7 +113,7 @@ impl Vm {
             Some(JsTierState::Unsupported | JsTierState::Rejected { .. }) => None,
             Some(JsTierState::Hot { .. } | JsTierState::PromotionPending) | None => {
                 let _ = (
-                    self.programs.note_js_function_entry(
+                    self.program_state.programs.note_js_function_entry(
                         entry.program,
                         entry.function,
                         numeric,
@@ -124,7 +136,7 @@ impl Vm {
         installed: Option<&CompiledJsFunction>,
         rejection: Option<&'static str>,
     ) {
-        self.programs.record_js_jit_compile(
+        self.program_state.programs.record_js_jit_compile(
             program_id,
             function_id,
             u64::try_from(started.elapsed().as_nanos()).unwrap_or(u64::MAX),
@@ -149,12 +161,15 @@ impl Vm {
     ) -> Option<Value> {
         if returns
             || !self.tier_may_run(crate::compiled::admission::Tier::ANY)
-            || program_id != self.active_program
+            || program_id != self.program_state.active_program
             || program.kind == quench_runtime::bytecode::ProgramKind::Wasm
         {
             return None;
         }
-        let (programs, interrupt) = (&mut self.programs, &self.execution_interrupt);
+        let (programs, interrupt) = (
+            &mut self.program_state.programs,
+            &self.lanes.execution_interrupt,
+        );
         let function = program.function_get(function_id as usize)?;
         let diagnostics = programs.js_jit_diagnostics_enabled();
         let native_result = {
@@ -184,7 +199,9 @@ impl Vm {
         id: ProgramId,
         function: u32,
     ) -> Option<DirectTierEntry> {
-        let JsTierState::Compiled(compiled) = self.programs.js_tier_ref(id, function)? else {
+        let JsTierState::Compiled(compiled) =
+            self.program_state.programs.js_tier_ref(id, function)?
+        else {
             return None;
         };
         let body = program.function_get(function as usize)?;
@@ -209,11 +226,14 @@ impl Vm {
         parameters: &[Value],
     ) -> Option<(usize, quench_runtime::bytecode::Register, Value)> {
         let compiled = entry.compiled.upgrade()?;
-        let value = direct_call(&compiled, parameters, &self.execution_interrupt)?;
+        let value = direct_call(&compiled, parameters, &self.lanes.execution_interrupt)?;
         let (program, function) = entry.function;
-        self.programs
+        self.program_state
+            .programs
             .record_js_jit_entry(program, function, true, entry.params);
-        self.programs.record_js_jit_native_entry(program, function);
+        self.program_state
+            .programs
+            .record_js_jit_native_entry(program, function);
         Some((entry.return_pc, entry.return_register, value))
     }
 }
@@ -224,7 +244,7 @@ impl Vm {
     /// mode and memory policy rather than at every lane entry.
     #[inline]
     pub(crate) fn tiers_run_in_lanes(&mut self) -> bool {
-        match self.lane_tiers_run {
+        match self.lanes.lane_tiers_run {
             Some(run) => run,
             None => *self
                 .lane_tiers_run
@@ -238,7 +258,7 @@ impl Vm {
     #[inline]
     pub(crate) fn tier_may_run(&self, tiers: &[crate::compiled::admission::Tier]) -> bool {
         !cfg!(quench_profiled)
-            && self.execution_mode.compiles()
+            && self.lanes.execution_mode.compiles()
             && tier_policy::tier_may_run(self.memory_policy(), tiers)
     }
 

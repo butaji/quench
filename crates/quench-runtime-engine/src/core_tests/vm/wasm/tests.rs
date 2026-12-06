@@ -85,7 +85,9 @@ fn i32_result_signature() -> quench_runtime::WasmSignature {
 /// A VM in compiled mode with `module` instantiated.
 fn compiled_instance(module: &quench_runtime::WasmModule) -> (Vm, quench_runtime::WasmInstance) {
     let mut vm = Vm::new(quench_runtime::SystemHost);
-    vm.programs.compile_wasm_modules_at_first_entry();
+    vm.program_state
+        .programs
+        .compile_wasm_modules_at_first_entry();
     vm.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
     let instance = vm.instantiate_wasm_module(module).unwrap();
     (vm, instance)
@@ -170,7 +172,7 @@ fn walk_list_at_safepoints(
         .expect("registered Wasm program");
     vm.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
     // Selective mode: no eager artifact.
-    vm.programs.set_compiled(program, None);
+    vm.program_state.programs.set_compiled(program, None);
     vm.invoke_wasm(&instance, 0, &[quench_runtime::WasmValue::I32(nodes)])
         .unwrap()
 }
