@@ -752,7 +752,7 @@ impl Emitter<'_, '_> {
                 "an integer field store of {value:?} held as no binary64"
             ));
         };
-        let (int32, exact) = code::exact_int32(self.b, number);
+        let (int32, exact) = quench_runtime::staged::value::exact_int32(code::scalar_machine(self.b), number);
         self.restart_unless(|b, held, restart| code::branch(b, exact, held, restart));
         Ok(int32)
     }
