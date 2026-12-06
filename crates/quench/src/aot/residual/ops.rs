@@ -1084,6 +1084,7 @@ fn field(
             Val::Int(IntRange::bounds(0, IntRange::FULL.max).unwrap_or(IntRange::FULL))
         }
         (Val::Console, Some("log")) => Val::Log,
+        (Val::Log, Some("bind")) => Val::LogBind,
         // A method of `Number.prototype` read from a Number (no program writes the intrinsic prototype).
         (base, Some(name)) if base.rank().is_some() && number_method(name).is_some() => {
             number_method(name).map_or(Val::Unset, |index| Val::NumberMethod(index as u8))
@@ -1644,6 +1645,7 @@ fn typeof_name(kind: &Val) -> Option<&'static str> {
         | Val::Pop(_)
         | Val::Join(_)
         | Val::Log
+        | Val::LogBind
         | Val::MathFunction(_)
         | Val::Builtin(_)
         | Val::NumberMethod(_)
@@ -1776,6 +1778,8 @@ pub(super) fn call(
             }
             Ok(Val::Undefined)
         }
+        // A bound argument past `this` would prefix every line the bound function prints.
+        Val::LogBind if arguments.len() <= 1 => Ok(Val::Log),
         callee @ (Val::Closure(function) | Val::Bound(function)) => {
             let function = cx.bodies.callee(cx.function, pc, function);
             super::overwritten::observe(cx, pc, state, instruction, function);

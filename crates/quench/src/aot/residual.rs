@@ -232,3 +232,18 @@ pub(crate) fn run(entry: &Path, arguments: &[String]) -> Option<i32> {
 
 #[cfg(test)]
 mod tests;
+
+/// A residual function's symbol: its index, and where symbols are kept (`QUENCH_KEEP_SYMBOLS`) its
+/// JavaScript name too, so a profile or a size breakdown names the source function.
+fn symbol_name(module: &lower::Module<'_>, index: u32) -> String {
+    let symbol = format!("quench_residual_function_{index}");
+    if !quench_runtime::vm::switches::keep_symbols() {
+        return symbol;
+    }
+    let function = module.program.function(module.analysis.bodies.origin(index));
+    let atom = function.name.or(function.inferred_name);
+    match atom.and_then(|atom| module.program.atoms.get(atom as usize)) {
+        Some(name) => format!("{symbol}_{name}"),
+        None => symbol,
+    }
+}
