@@ -109,6 +109,8 @@ impl Vm {
             )
     }
 
+    /// Runs at garbage collection, never per operation.
+    #[cold]
     #[quench_macros::test_visible]
     pub(super) fn retain_live_method_caches(&mut self) {
         #[cfg(feature = "profile-aggregate")]
@@ -143,6 +145,8 @@ impl Vm {
         }
     }
 
+    /// Runs on a cache miss only: a hit reads the recorded ways without recording.
+    #[cold]
     #[quench_macros::test_visible]
     pub(super) fn record_method_cache(&mut self, site: usize, cache: MethodCache) {
         self.method_cache_atoms.name(cache.atom);
