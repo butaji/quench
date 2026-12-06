@@ -1,6 +1,7 @@
 //! Part of the OSR loop analysis (split out of `osr_loop.rs`).
 
 use super::*;
+use quench_runtime::bitset::BitSet;
 
 #[path = "admission/helpers.rs"]
 mod helpers;
@@ -390,16 +391,17 @@ fn stencil_only_region(
     Ok(leaves.is_some())
 }
 
-/// The region offsets a jump lands on.
-pub(crate) fn block_starts(
-    instructions: &[WideInstruction],
-    header: u32,
-) -> std::collections::BTreeSet<usize> {
-    instructions
+/// The region offsets a jump lands on; a jump out of the region lands on none of them.
+pub(crate) fn block_starts(instructions: &[WideInstruction], header: u32) -> BitSet {
+    let mut starts = BitSet::new(instructions.len());
+    for instruction in instructions
         .iter()
         .filter(|instruction| instruction.op().control_flow_layout().jumps())
-        .map(|instruction| (instruction.jump_target() as usize).wrapping_sub(header as usize))
-        .collect()
+    {
+        let offset = (instruction.jump_target() as usize).wrapping_sub(header as usize);
+        starts.checked_insert(offset);
+    }
+    starts
 }
 
 /// Whether an access of `register` is reached by a definition that makes it no array: `None`
@@ -410,7 +412,7 @@ pub(crate) fn block_starts(
 pub(crate) fn redefinition(
     instructions: &[WideInstruction],
     register: Register,
-    block_starts: &std::collections::BTreeSet<usize>,
+    block_starts: &BitSet,
 ) -> Option<Option<usize>> {
     let definitions: Vec<usize> = instructions
         .iter()
@@ -422,7 +424,7 @@ pub(crate) fn redefinition(
         return None;
     }
     let reaching = reaching_definitions(instructions, register, &definitions, block_starts);
-    Some(reaching.into_iter().find(|offset| {
+    Some(reaching.iter().find(|offset| {
         let instruction = instructions[*offset];
         !instruction.op().carries_boxed_value()
     }))
