@@ -35,7 +35,6 @@ use quench_runtime::bytecode::{
     Operand, OperandKind, Register, WideInstruction,
 };
 use quench_runtime::compile::liveness::RegisterSet;
-use quench_runtime::staged::{DecodeContext, Operation};
 use quench_runtime::value::Value;
 use quench_runtime::vm::operations::{NumberArithmetic, NumberBitwise, NumberUnary};
 

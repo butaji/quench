@@ -1256,7 +1256,7 @@ pub(super) fn observe_identity(
     (instruction, compare_jump): (WideInstruction, bool),
     facts: &mut Facts,
 ) -> Result<(), String> {
-    if !compare_jump && !quench_runtime::staged::meaning_residual::is_binary_opcode(instruction) {
+    if !compare_jump && !quench_runtime::staged::meaning_facts::is_binary_instruction(instruction) {
         return Ok(());
     }
     for operand in [instruction.operand_b(), instruction.operand_c()] {

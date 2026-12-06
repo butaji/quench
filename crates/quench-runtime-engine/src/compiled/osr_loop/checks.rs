@@ -38,7 +38,7 @@ pub(crate) fn split_stored_captures(
         .iter()
         .filter(|instruction| {
             quench_runtime::staged::meaning_facts::is_store_capture_operation(
-                Operation::<(), ()>::decode(**instruction, DecodeContext::EMPTY).as_ref(),
+                crate::compiled::decoded(**instruction).as_ref(),
             ) && instruction.capture_depth() == 0
         })
         .map(|instruction| instruction.capture_slot())

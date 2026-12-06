@@ -122,7 +122,9 @@ fn slot_row(known: Known, instruction: WideInstruction, access: Access) -> Optio
 /// The row of an access of a global lexical binding's word at its address: a load reads it, leaving where it is in its dead zone, and a store
 /// writes it where it is initialized. Any other access is the VM's.
 fn lexical_row(instruction: WideInstruction, slot: LexicalSlot) -> Option<Decoded> {
-    let row = if named_load(instruction) || reads_global_lexical(instruction) {
+    let row = if quench_runtime::staged::meaning_facts::is_load_name(instruction)
+        || reads_global_lexical(instruction)
+    {
         Decoded {
             also: receiver(instruction),
             ..Decoded::heap(
@@ -163,16 +165,10 @@ fn reads_global_lexical(instruction: WideInstruction) -> bool {
     quench_runtime::staged::global_lexical_access(instruction).is_some_and(|access| !access.store)
 }
 
-/// Whether `instruction` is a by-name read, `LoadName` or a call's `LoadNameCall`: the decode names both
-/// (`Operation::decode_load_name`), whose proof decides nothing about which opcode it is.
-fn named_load(instruction: WideInstruction) -> bool {
-    quench_runtime::staged::Operation::<(), ()>::decode_load_name(instruction, ()).is_some()
-}
-
-/// Whether `instruction` loads a global name's value: a by-name read (`named_load`), or a `typeof` read
-/// of a global name (`GlobalTypeof`).
+/// Whether `instruction` loads a global name's value: a by-name read (`LoadName`, or a call's `LoadNameCall`),
+/// or a `typeof` read of a global name (`GlobalTypeof`).
 fn loads_global(instruction: WideInstruction) -> bool {
-    named_load(instruction)
+    quench_runtime::staged::meaning_facts::is_load_name(instruction)
         || quench_runtime::staged::meaning_facts::is_global_typeof_operation(
             crate::compiled::decoded(instruction).as_ref(),
         )

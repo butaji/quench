@@ -41,13 +41,16 @@ pub(super) fn debt_exempt(file: &str) -> bool {
 /// Files of `staged/` that name opcodes in code but decode none: no `match` over a record's opcode
 /// (`.op()`) and no opcode or class arm (`Op::X =>`, `Class::X |`). A row decodes its records where it names their opcodes;
 /// a table-only file that names opcodes without decoding them is a tier's opcode knowledge moved
-/// into `staged/`, and counts as debt like any tier file. `wasm_emit/` is the Wasm compiler, which
-/// emits opcodes as `compile/` does.
+/// into `staged/`, and counts as debt like any tier file. `wasm_emit/` (the Wasm compiler) and
+/// `emit.rs` (the records a tier's lowering emits) emit opcodes as `compile/` does.
 pub(super) fn undecoding_staged_files(root: &Path) -> Vec<String> {
     files_under(root, "staged")
         .into_iter()
         .filter(|file| {
-            file.ends_with(".rs") && !is_test_file(file) && !file.starts_with("staged/wasm_emit/")
+            file.ends_with(".rs")
+                && !is_test_file(file)
+                && !file.starts_with("staged/wasm_emit/")
+                && file != "staged/emit.rs"
         })
         .filter(|file| {
             let source = std::fs::read_to_string(root.join(file)).unwrap();

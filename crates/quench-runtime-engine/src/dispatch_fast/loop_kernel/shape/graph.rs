@@ -262,7 +262,7 @@ impl<'a> Graph<'a> {
         }
         // The staged row decides an instruction's meaning where it has one; the arms below are
         // the operations the staged decoder does not express yet (`LoadConst`, `Binary`, `Nop`, ...).
-        let value = match facts::file_step(staged_operation(instruction)) {
+        let value = match facts::file_step(crate::compiled::decoded(instruction)) {
             FileStep::Copy { source } => file.get(usize::from(source)).copied(),
             FileStep::Capture => Some(Sym::Capture(instruction.imm())),
             FileStep::Field => self.field(instruction),
@@ -329,7 +329,7 @@ impl<'a> Graph<'a> {
                 self.select_step(file, step, path)?;
                 return self.join(&mut paths[k + 1], (path, share));
             }
-            if facts::is_element_write_operation(staged_operation(instruction).as_ref()) {
+            if facts::is_element_write_operation(crate::compiled::decoded(instruction).as_ref()) {
                 trace_unmodeled(instruction);
                 return None;
             }
@@ -388,7 +388,7 @@ impl<'a> Graph<'a> {
             trace_unmodeled(instruction);
             return None;
         }
-        if facts::is_jump_operation(staged_operation(instruction).as_ref()) {
+        if facts::is_jump_operation(crate::compiled::decoded(instruction).as_ref()) {
             return self.join(&mut paths[target], (path, share));
         }
         if !facts::is_compare_jump(instruction) {
@@ -424,7 +424,7 @@ impl<'a> Graph<'a> {
     /// constant: an increment, or an add or subtract of a constant into its own operand.
     fn stepped(instruction: WideInstruction, file: &[Sym]) -> Option<(u16, f64)> {
         let _ = file;
-        match facts::file_step(staged_operation(instruction)) {
+        match facts::file_step(crate::compiled::decoded(instruction)) {
             FileStep::Increment { source, decrement } => (source == instruction.result_register())
                 .then_some((source, if decrement { -1.0 } else { 1.0 })),
             _ => None,

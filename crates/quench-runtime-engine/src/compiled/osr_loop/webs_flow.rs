@@ -204,13 +204,13 @@ pub(crate) fn object_read_is_dynamic(
 /// Whether `instruction` is a register move, by its staged row.
 pub(crate) fn is_move_row(instruction: WideInstruction) -> bool {
     facts::is_move_operation(
-        Operation::<(), ()>::decode(instruction, DecodeContext::EMPTY).as_ref(),
+        crate::compiled::decoded(instruction).as_ref(),
     )
 }
 
 /// Whether `instruction` jumps on its register's truthiness, by its staged row.
 pub(crate) fn is_truthiness_row(instruction: WideInstruction) -> bool {
-    facts::jump_if_parts(Operation::<(), ()>::decode(instruction, DecodeContext::EMPTY).as_ref())
+    facts::jump_if_parts(crate::compiled::decoded(instruction).as_ref())
         .is_some()
 }
 

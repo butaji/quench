@@ -60,10 +60,9 @@ fn meaning_row(
     None
 }
 
-/// The row of an instruction the staged operation it denotes names (`Operation::decode`): the moves, jumps and Number
+/// The row of an instruction the staged operation it denotes names (`decoded`): the moves, jumps and Number
 /// operations of the loop's own kinds. `None` where the operation is none of them (the caller goes on).
 fn staged_row(numbers: Numbers, instruction: WideInstruction) -> Option<Option<Decoded>> {
-    use quench_runtime::staged::Operation;
     use quench_runtime::staged::meaning_facts::{is_move_operation, is_to_numeric_operation};
     let copy = || {
         Decoded::number(
@@ -75,8 +74,8 @@ fn staged_row(numbers: Numbers, instruction: WideInstruction) -> Option<Option<D
         )
     };
     let plain = instruction.result_flags() == 0;
-    // The moves and jumps by the staged operation the instruction denotes (`Operation::decode`).
-    let op = Operation::<(), ()>::decode(instruction, quench_runtime::staged::DecodeContext::EMPTY);
+    // The moves and jumps by the staged operation the instruction denotes (`decoded`).
+    let op = crate::compiled::decoded(instruction);
     if is_move_operation(op.as_ref()) {
         Some(plain.then(copy))
     // A Number operand is its own numeric value: the loop's entry guards and its own rows prove

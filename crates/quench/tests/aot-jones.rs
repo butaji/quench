@@ -250,6 +250,18 @@ fn bytes_suffix_print_what_node_prints() {
 }
 
 /// Compiles `tests/fixtures/residual/{name}.js` as a residual program and checks that it prints `printed`.
+/// The V8-v7 runner's printer, `console.log.bind(console)`, called detached: it prints as `console.log` does.
+#[test]
+fn bound_log_print_what_node_prints() {
+    residual_prints("bound_log", "Score: 42\nok 2\n");
+}
+
+/// A guarded `--this.t` reads the field its comparison bounded: the count stays at or above 0 and keys a growing array.
+#[test]
+fn this_field_clamp_print_what_node_prints() {
+    residual_prints("this_field_clamp", "3 5 7\n");
+}
+
 fn residual_prints(name: &str, printed: &str) {
     let directory = directory(name);
     let entry = format!(

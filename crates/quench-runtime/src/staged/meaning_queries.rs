@@ -113,10 +113,6 @@ pub const fn accesses_local_slot(op: Op) -> bool {
 pub const fn stores_local_slot(op: Op) -> bool {
     op.traits().has(Traits::STORES_LOCAL_SLOT)
 }
-/// Stores an environment slot (`StoreEnvLocal`).
-pub const fn stores_environment_slot(op: Op) -> bool {
-    matches!(op, Op::StoreEnvLocal)
-}
 /// Loads or stores an environment slot (`LoadEnvLocal`, `StoreEnvLocal`).
 pub const fn addresses_environment_slot(op: Op) -> bool {
     op.traits().has(Traits::ENV_LOCAL_ACCESS)

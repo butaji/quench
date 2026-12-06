@@ -5,11 +5,6 @@ use super::meaning::{Meaning, means};
 use super::{Operation, Suspension};
 use crate::bytecode::{Register, WideInstruction};
 
-/// Whether `instruction` denotes a comparison jump (`CompareJump`, `JumpBinaryFalse`).
-pub fn is_compare_jump(instruction: WideInstruction) -> bool {
-    means(instruction, Meaning::CompareJump)
-}
-
 /// The global name access `instruction` makes: `Some(true)` for a store of a global name (`GlobalWrite` that does not
 /// initialize), `Some(false)` for a read of one for `typeof` (`GlobalTypeof`), `None` for any other record. A strict
 /// code's reference stores where it defines no register.
@@ -59,29 +54,9 @@ pub fn string_case_constants(instruction: WideInstruction) -> Option<std::ops::R
         .map(|end| start..end)
 }
 
-/// Whether `instruction` is a Number constant load (`LoadConst`), by its meaning.
-pub fn is_load_const_instruction(instruction: WideInstruction) -> bool {
-    means(instruction, Meaning::LoadConst)
-}
-
-/// Whether `instruction` is a register copy (`Move`), by its meaning.
-pub fn is_move_instruction(instruction: WideInstruction) -> bool {
-    means(instruction, Meaning::Move)
-}
-
-/// Whether `instruction` is a Number increment or decrement (`IncDec`), by its meaning.
-pub fn is_inc_dec_instruction(instruction: WideInstruction) -> bool {
-    means(instruction, Meaning::IncDec)
-}
-
 /// Whether `instruction` is a binary operator (`Binary`), by its meaning.
 pub fn is_binary_instruction(instruction: WideInstruction) -> bool {
     means(instruction, Meaning::Binary)
-}
-
-/// The raw `Unary` meaning of `instruction`.
-pub fn denotes_unary(instruction: WideInstruction) -> bool {
-    means(instruction, Meaning::Unary)
 }
 
 /// The raw `NumericArithmetic` meaning of `instruction`.

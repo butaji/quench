@@ -141,7 +141,7 @@ fn never_number_scalar(
             if !register_in(definitions(instruction, &[]), usize::from(register)) {
                 continue;
             }
-            let non_number = facts::is_load_const_instruction(instruction)
+            let non_number = quench_runtime::staged::meaning_residual::is_load_const_opcode(instruction)
                 && instruction.result_flags() == 0
                 && constants
                     .get(instruction.constant_index())
@@ -321,10 +321,7 @@ fn kernel_header(
 ) -> Option<usize> {
     let jump = decoded[backedge];
     if !facts::is_jump_operation(
-        quench_runtime::staged::Operation::<(), ()>::decode(
-            jump,
-            quench_runtime::staged::DecodeContext::EMPTY,
-        )
+        crate::compiled::decoded(jump)
         .as_ref(),
     ) {
         return None;

@@ -12,8 +12,9 @@ use quench_layers::engine::closed::Absence;
 use quench_runtime::bytecode::{
     ImmediateRole, Operand, OperandKind, Register, Traits, WideInstruction,
 };
+use quench_runtime::staged::meaning_facts::is_binary_instruction;
 use quench_runtime::staged::meaning_residual::{
-    is_argument_get_opcode, is_arguments_length_opcode, is_binary_opcode, is_get_field_opcode,
+    is_argument_get_opcode, is_arguments_length_opcode, is_get_field_opcode,
     is_get_index_opcode, is_inc_dec_opcode, is_load_const_opcode, is_load_this_opcode,
     is_move_opcode, is_unary_opcode,
 };
@@ -612,7 +613,7 @@ pub(super) fn value(
         )?,
         _ if is_inc_dec_opcode(instruction) => inc_dec(state, instruction)?,
         // The specialized numeric rows (`NumericAdd`, `NumericMultiply`) are `Binary` of their operator.
-        _ if is_binary_opcode(instruction) => binary(cx, pc, instruction, state)?,
+        _ if is_binary_instruction(instruction) => binary(cx, pc, instruction, state)?,
         _ if quench_runtime::staged::meaning::is_numeric_add(instruction)
             || quench_runtime::staged::meaning::is_numeric_multiply(instruction) =>
         {
@@ -1083,6 +1084,7 @@ fn field(
             Val::Int(IntRange::bounds(0, IntRange::FULL.max).unwrap_or(IntRange::FULL))
         }
         (Val::Console, Some("log")) => Val::Log,
+        (Val::Log, Some("bind")) => Val::LogBind,
         // A method of `Number.prototype` read from a Number (no program writes the intrinsic prototype).
         (base, Some(name)) if base.rank().is_some() && number_method(name).is_some() => {
             number_method(name).map_or(Val::Unset, |index| Val::NumberMethod(index as u8))
@@ -1643,6 +1645,7 @@ fn typeof_name(kind: &Val) -> Option<&'static str> {
         | Val::Pop(_)
         | Val::Join(_)
         | Val::Log
+        | Val::LogBind
         | Val::MathFunction(_)
         | Val::Builtin(_)
         | Val::NumberMethod(_)
@@ -1775,6 +1778,8 @@ pub(super) fn call(
             }
             Ok(Val::Undefined)
         }
+        // A bound argument past `this` would prefix every line the bound function prints.
+        Val::LogBind if arguments.len() <= 1 => Ok(Val::Log),
         callee @ (Val::Closure(function) | Val::Bound(function)) => {
             let function = cx.bodies.callee(cx.function, pc, function);
             super::overwritten::observe(cx, pc, state, instruction, function);

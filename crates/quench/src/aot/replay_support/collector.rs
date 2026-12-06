@@ -49,10 +49,10 @@ const LEAST_HEAP_BYTES: usize = 1 << 26;
 /// The least bytes of pages taken between two collections.
 const LEAST_BUDGET: usize = 1 << 20;
 /// The heap's peak over the bytes the last collection found live. Marking reads every live word once per collection,
-/// so each doubling of the budget halves its share of the run: the bound is resident memory, half a generational
-/// engine's peak (splay: Bun 177 MB against ~26 MB live, a ratio of 6.8). At 3 splay's image runs 20-22K in 78 MB;
-/// at 2, 16-17K in 52 MB; at 5, 24-25K in 129 MB, past the bound.
-const PEAK_OVER_LIVE: usize = 3;
+/// so each doubling of the budget halves its share of the run: the bound is resident memory, below the least peak of a
+/// generational engine (splay: Bun 173-182 MB against ~26 MB live, a ratio of 6.8). At 3 splay's image runs 20-22K in
+/// 78 MB, below Bun's 23-25K; at 4, 22.7-24.8K in 104 MB; at 5, 23.8-28.2K in 130 MB.
+const PEAK_OVER_LIVE: usize = 5;
 /// Words of a mark-stack entry: an object's start and its bytes.
 const ENTRY_WORDS: usize = 2;
 /// Words of the mark bitmap that cover one page.

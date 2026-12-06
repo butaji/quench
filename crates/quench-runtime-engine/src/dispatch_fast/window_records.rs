@@ -101,7 +101,7 @@ fn scoped_store_handler(function: &Function, op: Op, own: usize, scoped: bool) -
     // A function that resolves names at run time may store to a `with` object's binding instead of the
     // local: its environment store takes the scope first (the general step).
     let environment = !op.captures_environment() && function.local_slot_uses_environment(own);
-    if scoped && quench_runtime::staged::stores_environment_slot(op) {
+    if scoped && quench_runtime::staged::writes_environment_slot(op) {
         return Some(if environment {
             super::lane_frame::scoped_local_row::<{ super::lane_frame::FLAG_SCOPE_ENVIRONMENT }>()
         } else {

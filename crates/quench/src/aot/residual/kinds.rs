@@ -97,6 +97,9 @@ pub(super) enum Val {
     Date,
     Console,
     Log,
+    /// `console.log`'s own `bind`: what it returns given at most a `this` calls as `console.log` does, since Node's
+    /// console methods are bound to their console already (`ops::call`).
+    LogBind,
     Argv,
     /// An element of `process.argv`: its bytes, or `undefined` past its end.
     Argument,
@@ -503,6 +506,7 @@ impl Val {
                 | Self::Substr
                 | Self::Console
                 | Self::Log
+                | Self::LogBind
                 | Self::Argv
                 | Self::Push(_)
                 | Self::Pop(_)
@@ -544,6 +548,7 @@ impl Val {
             | Self::Failure
             | Self::Console
             | Self::Log
+            | Self::LogBind
             | Self::Argv
             | Self::Closures(_, false) => Some(true),
             Self::Text(text) => Some(!text.get().is_empty()),
@@ -1019,6 +1024,7 @@ pub(super) fn called(
             .ok()
             .map(|targets| super::union::callees(&targets)),
         Val::Log
+        | Val::LogBind
         | Val::Push(_)
         | Val::Pop(_)
         | Val::Join(_)
@@ -1162,8 +1168,8 @@ pub(super) fn unbound(atom: u32) -> bool {
 /// Whether `instruction` reads a name no binding holds outside `typeof`: it raises that name's ReferenceError, and
 /// nothing runs past it.
 pub(super) fn raises_unbound(instruction: WideInstruction) -> bool {
-    // The throwing name reads are the rows that decode under a proof of the name (`Operation::decode_load_name`).
-    quench_runtime::staged::Operation::<(), ()>::decode_load_name(instruction, ()).is_some()
+    // The throwing name reads are the rows that decode under a proof of the name (`is_load_name`).
+    quench_runtime::staged::meaning_facts::is_load_name(instruction)
         && unbound(instruction.atom_index())
 }
 
@@ -2538,6 +2544,7 @@ pub(super) fn present(kind: &Val) -> bool {
             | Val::Math
             | Val::Console
             | Val::Log
+            | Val::LogBind
     )
 }
 
