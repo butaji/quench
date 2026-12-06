@@ -1167,33 +1167,7 @@ pub(super) fn analyze(
     STATE_LIMIT.with(|limit| {
         limit.set(instructions as u64 * quench_runtime::vm::tier_policy::RESIDUAL_STATE_VALUES_PER_INSTRUCTION)
     });
-    // The names the program reads that the residual does not hold (`ops::host_name`): the engine's realm, asked once
-    // at this edge, proves which of them no binding holds.
-    let mut read: Vec<u32> = (0..program.function_count())
-        .flat_map(|index| program.function(index).instructions().collect::<Vec<_>>())
-        .filter(|instruction| instruction.op().loads_name())
-        .map(|instruction| instruction.atom_index())
-        .filter(|atom| {
-            program
-                .atoms
-                .get(*atom as usize)
-                .is_some_and(|name| super::ops::host_name(name).is_none())
-        })
-        .collect();
-    read.sort_unstable();
-    read.dedup();
-    let names: Vec<&str> = read
-        .iter()
-        .filter_map(|atom| program.atoms.get(*atom as usize).map(|name| name.as_ref()))
-        .collect();
-    let unbound = super::unbound(&names);
-    let atoms: Vec<u32> = read
-        .iter()
-        .zip(&names)
-        .filter(|(_, name)| unbound.iter().any(|free| free == *name))
-        .map(|(atom, _)| *atom)
-        .collect();
-    UNBOUND.with(|cell| *cell.borrow_mut() = atoms);
+    UNBOUND.with(|cell| *cell.borrow_mut() = super::unbound_atoms(program));
     // A call site whose arguments clash with the callee's other calls gets a copy of the callee, and the program is
     // solved again: each round adds copies, so it ends within `MOST_COPIES`.
     let mut clones: Vec<super::bodies::Specialized> = Vec::new();
@@ -1219,7 +1193,8 @@ pub(super) fn analyze(
         Some(bodies) => super::folded::analysis(program, first, bodies),
         None => first,
     };
-    let solved = unfolded(program, solved);
+    let mut solved = unfolded(program, solved);
+    super::loop_version::summarize_all((program, &solved.bodies), &mut solved.functions, &solved.facts);
     // The joins past the solve (the emitter's) stop at thresholds again.
     LATE_WIDENING.with(|cell| cell.set(false));
     Ok(solved)
@@ -1333,7 +1308,6 @@ pub(super) fn analyze_bodies(
             refused(&functions)?;
             super::stdin_lines::confined(program, &bodies, &functions, &facts)?;
             super::regions::mark_regions(&bodies, &mut functions, &facts);
-            super::loop_version::summarize_all((program, &bodies), &mut functions, &facts);
             let tagged = super::union::tagged(&functions, &facts);
             let closure_tags = closure_tags(&functions, &facts)?;
             return Ok(Analysis {
