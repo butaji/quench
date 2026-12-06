@@ -43,8 +43,9 @@ pub enum Region {
     /// The dispatch's record-reservation bases: set when a native run is entered, and a
     /// reservation never moves while the run executes.
     RecordBases,
-    /// A sealed record's field word (`sealed::read`, `sealed::write`): its region is its byte offset
-    /// in the record, so a field of one word never aliases a field of another, whatever the record.
+    /// A sealed record's field word (`sealed::read`, `sealed::write`): its region is the property
+    /// the word holds where the access names one (`Access::property`), else its byte offset in the
+    /// record, so a field of one word never aliases a field of another, whatever the record.
     Fields,
 }
 
@@ -62,6 +63,17 @@ pub enum Mutability {
 pub struct Access {
     pub region: Region,
     pub mutability: Mutability,
+    /// The property atom a field word holds (`Region::Fields`): a sealed object's class is fixed at
+    /// its allocation and holds one property per word, so words of two properties never alias.
+    pub property: Option<u32>,
+}
+
+impl Access {
+    /// This access, of the word that holds `property` (`Access::property`).
+    #[inline(always)]
+    pub const fn holding(self, property: Option<u32>) -> Access {
+        Access { property, ..self }
+    }
 }
 
 impl Region {
@@ -92,6 +104,7 @@ impl Region {
         Access {
             region: self,
             mutability: Mutability::Mutable,
+            property: None,
         }
     }
 
@@ -100,6 +113,7 @@ impl Region {
         Access {
             region: self,
             mutability: Mutability::Readonly,
+            property: None,
         }
     }
 }
