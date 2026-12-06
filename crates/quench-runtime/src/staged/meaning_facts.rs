@@ -290,3 +290,31 @@ pub fn returned_register<W, P>(operation: Option<&Operation<W, P>>) -> Option<Re
         _ => None,
     }
 }
+
+/// Whether the decoded `operation` reads, writes or initializes a checked local slot (`LoadLocalChecked`,
+/// `StoreLocalChecked`, `InitializeLocal`): the rows a frame runs only over its own locals.
+pub fn is_checked_local_operation<W, P>(operation: &Operation<W, P>) -> bool {
+    matches!(
+        operation,
+        Operation::LoadLocalChecked { .. }
+            | Operation::StoreLocalChecked { .. }
+            | Operation::InitializeLocal { .. }
+    )
+}
+
+/// Whether the decoded `operation` loads a constant into a register (`LoadConst`).
+pub fn is_constant_load_operation<W, P>(operation: &Operation<W, P>) -> bool {
+    matches!(operation, Operation::LoadConst { .. })
+}
+
+/// Whether the decoded `operation` is a register row run on the frame: a register move, a plain local access or a jump.
+pub fn is_register_row_operation<W, P>(operation: &Operation<W, P>) -> bool {
+    matches!(
+        operation,
+        Operation::Move { .. }
+            | Operation::LoadLocalPlain { .. }
+            | Operation::StoreLocalPlain { .. }
+            | Operation::Jump
+            | Operation::JumpIf { .. }
+    )
+}
