@@ -251,6 +251,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
 
     /// Whether the block at `block_index` may give its pages back: no id of it is in use, and a
     /// record was written in it since its pages were last returned.
+    #[inline]
     pub(super) fn returnable(&self, block_index: usize) -> bool {
         self.dirty.contains(block_index) && !self.blocks[block_index].in_use()
     }

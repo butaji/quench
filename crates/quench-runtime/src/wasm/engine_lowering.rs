@@ -6,6 +6,7 @@ impl Engine {
     /// Lower a decoded i32 function after the frontend validates its module.
     /// `locals` counts non-parameter i32 locals. No binary parser or second
     /// instruction representation is introduced at this boundary.
+    #[inline]
     pub fn lower_wasm_i32_function<'a>(
         name: &str,
         params: u16,

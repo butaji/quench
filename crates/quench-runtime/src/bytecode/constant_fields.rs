@@ -121,11 +121,13 @@ impl RegisterRoots {
     }
 
     /// Keeps `masks`, which a derivation of `entry_live` solved, for the first mask ask.
+    #[inline]
     pub(crate) fn keep_solved(&self, masks: crate::compile::liveness::RegisterMasks) {
         *self.solved.borrow_mut() = Some(masks);
     }
 
     /// The masks kept by `keep_solved` or `with_solved`, taken: a later call finds none.
+    #[inline]
     pub(crate) fn take_solved(&self) -> Option<crate::compile::liveness::RegisterMasks> {
         self.solved.take()
     }
@@ -134,15 +136,18 @@ impl RegisterRoots {
     pub(crate) const ALL_LIVE_AT_ENTRY: u16 = u16::MAX;
 
     /// `entry_live`, derived by `derive` on its first ask.
+    #[inline]
     pub(crate) fn entry_live_with(&self, derive: impl FnOnce() -> u16) -> u16 {
         *self.entry_live.get_or_init(derive)
     }
 
+    #[inline]
     pub(crate) fn covered(&self) -> bool {
         self.covered
     }
 
     /// `entry_live` where it is derived already (by the lowering or a first ask), else `None`.
+    #[inline]
     pub fn entry_live_known(&self) -> Option<u16> {
         self.entry_live.get().copied()
     }

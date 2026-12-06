@@ -162,6 +162,7 @@ pub(super) struct Utf8Byte(u8);
 
 impl Utf8Byte {
     /// The bytes of `text` as UTF-8 units.
+    #[inline]
     pub(super) fn of(text: &str) -> &[Self] {
         // SAFETY: `Utf8Byte` is a transparent `u8`.
         unsafe { std::slice::from_raw_parts(text.as_ptr().cast::<Self>(), text.len()) }
@@ -235,6 +236,7 @@ pub(super) struct Latin1(u8);
 
 impl Latin1 {
     /// The units of `bytes`, which are a Latin-1 source's.
+    #[inline]
     pub(super) fn of(bytes: &[u8]) -> &[Self] {
         // SAFETY: `Latin1` is a transparent `u8`.
         unsafe { std::slice::from_raw_parts(bytes.as_ptr().cast::<Self>(), bytes.len()) }
@@ -297,6 +299,7 @@ pub(super) enum JsonStringUnits<'a> {
 }
 
 impl JsonStringUnits<'_> {
+    #[inline]
     pub(super) fn units(&self) -> Units<'_> {
         match self {
             Self::Run(units) => *units,

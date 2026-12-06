@@ -357,6 +357,7 @@ impl Traits {
     pub const fn has(self, other: Self) -> bool {
         self.0 & other.0 != 0 || self.1 & other.1 != 0
     }
+    #[inline]
     pub const fn union(self, other: Self) -> Self {
         Self(self.0 | other.0, self.1 | other.1)
     }

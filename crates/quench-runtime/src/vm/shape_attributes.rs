@@ -329,6 +329,7 @@ impl DictionaryTrigger {
     pub(crate) const COUNT: usize = 4;
 
     #[cfg(feature = "profile-aggregate")]
+    #[inline]
     pub(crate) const fn index(self) -> usize {
         self as usize
     }

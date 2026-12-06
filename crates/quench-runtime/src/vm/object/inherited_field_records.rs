@@ -184,6 +184,7 @@ impl Vm {
     /// ones (`caller`, `arguments`), the names exotic receivers answer outside their shape,
     /// the native-info names (`Vm::reads_function_info`) and `prototype`, whose slot may hold
     /// a constructor's prototype before it is made.
+    #[inline]
     pub(super) fn function_links_answer(&self, atom: Atom) -> bool {
         !self
             .atom_class(atom)

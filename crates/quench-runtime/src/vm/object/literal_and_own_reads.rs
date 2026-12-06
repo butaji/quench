@@ -5,6 +5,7 @@ use super::*;
 impl Vm {
     /// A fresh array of the active realm holding `length` holes: `MakeArray`'s result.
     /// Its holes are defined next (`define_literal_element`), so no young run holds them.
+    #[inline]
     pub fn hole_array(&mut self, length: usize) -> Value {
         let prototype = self.array_prototype_for_realm(self.realm.globals);
         // `new Array(n)` starts double where backings take the kind (`double_elements`): a
@@ -18,6 +19,7 @@ impl Vm {
     /// binding a TypeScript annotation declares an array of Numbers (`numbers`), an array whose
     /// backing starts double (`ArrayElements::double_with_room`): its Numbers append unboxed
     /// from the first, with no int32 backing to convert later.
+    #[inline]
     pub fn make_array(&mut self, length: usize, numbers: bool) -> Value {
         if !numbers || length != 0 {
             return self.hole_array(length);
@@ -29,6 +31,7 @@ impl Vm {
 
     /// An array literal of `length` elements, each the value `element` gives for its index:
     /// `hole_array` with each hole's definition (`define_literal_element`) made at once.
+    #[inline]
     pub fn literal_array(&mut self, length: usize, element: impl FnMut(usize) -> Value) -> Value {
         let prototype = self.array_prototype_for_realm(self.realm.globals);
         self.heap.alloc_literal_array(prototype, length, element)
@@ -199,6 +202,7 @@ impl Vm {
         self.slot_data_value(object, slot?)
     }
     /// The target and handler of a Proxy, copied out so callers need not clone its cell.
+    #[inline]
     pub fn proxy_parts(&self, value: Value) -> Option<(Value, Value)> {
         match self.heap.get(value)? {
             Cell::Proxy {
@@ -207,6 +211,7 @@ impl Vm {
             _ => None,
         }
     }
+    #[inline]
     pub fn object_data(&self, value: Value) -> Option<&Object> {
         self.heap.object(value)
     }

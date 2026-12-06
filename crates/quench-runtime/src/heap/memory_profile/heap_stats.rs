@@ -4,6 +4,7 @@
 use super::*;
 
 impl Heap {
+    #[inline]
     pub(crate) fn collection_count(&self) -> u64 {
         self.collections
     }
@@ -34,6 +35,7 @@ impl Heap {
         counts
     }
 
+    #[inline]
     pub(crate) fn memory_profile(&self) -> &MemoryProfile {
         &self.memory_profile
     }
@@ -192,6 +194,7 @@ impl Heap {
         bytes
     }
 
+    #[inline]
     pub(crate) fn array_element_stats(&self) -> (usize, usize) {
         let mut total = (0, 0);
         self.array_records.for_each_live(|_, array| {

@@ -319,6 +319,7 @@ impl Vm {
     }
 
     /// Whether the site has recorded a cached property add (`try_cached_field_add`).
+    #[inline]
     pub fn field_site_adds(&self, site: u16) -> bool {
         self.field.add_indices.get(self.field_cache_index(site)) != NO_FIELD_ADD_SET
     }

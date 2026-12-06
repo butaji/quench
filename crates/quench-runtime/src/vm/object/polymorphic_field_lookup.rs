@@ -139,6 +139,7 @@ impl Vm {
     /// A read after `cached_field_hit` missed, up to the point where it would run guest code:
     /// that probe tried the site's own, megamorphic and holder entries, so the data lookup of
     /// `get_field_miss` alone. `None` leaves the read to `get_property`.
+    #[inline]
     pub fn probed_field_miss_value(
         &mut self,
         object: Value,

@@ -54,16 +54,19 @@ impl Lowering<'_> {
         }
     }
 
+    #[inline]
     pub(super) fn load_i32(&mut self, result: Register, value: i32) -> Result<(), Diagnostic> {
         self.load_scalar(result, WasmValue::I32(value))
     }
 
+    #[inline]
     pub(super) fn append_constant(&mut self, value: Constant) -> Result<u32, Diagnostic> {
         self.constants
             .intern(self.settled_constants, value)
             .ok_or_else(|| Diagnostic::unsupported(self.name, "too many Wasm constants"))
     }
 
+    #[inline]
     pub(super) fn scalar_constant(&mut self, value: WasmValue) -> Result<u32, Diagnostic> {
         self.append_constant(value.constant().ok_or_else(|| {
             Diagnostic::unsupported(
@@ -73,6 +76,7 @@ impl Lowering<'_> {
         })?)
     }
 
+    #[inline]
     pub(super) fn load_scalar(
         &mut self,
         result: Register,

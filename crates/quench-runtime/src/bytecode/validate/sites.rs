@@ -3,6 +3,7 @@
 use super::*;
 
 impl ResidualProgram {
+    #[inline]
     pub(super) fn validate_sites(&self, source_end: Option<usize>) -> Result<(), String> {
         self.validate_method_sites()?;
         self.validate_field_sites(source_end)?;

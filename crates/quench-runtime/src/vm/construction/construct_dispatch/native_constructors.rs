@@ -132,6 +132,7 @@ fn wasm_constructor_native(native: Native) -> bool {
 }
 
 /// Whether a native function is a constructor, by the domain it belongs to.
+#[inline]
 pub(super) fn native_is_constructor(native: Native) -> bool {
     core_constructor_native(native)
         || buffer_constructor_native(native)

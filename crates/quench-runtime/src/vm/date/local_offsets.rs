@@ -3,12 +3,14 @@
 use super::*;
 
 /// The local fields of `milliseconds`, in the host's zone (`date_fields::date_parts_local`).
+#[inline]
 pub(super) fn date_parts_local(milliseconds: f64) -> Option<DateParts> {
     date_fields::date_parts_local(milliseconds, |timestamp| {
         date_offset_seconds(local_offset_cached(timestamp).unwrap_or_else(local_offset_now))
     })
 }
 
+#[inline]
 pub(super) fn date_utc(milliseconds: f64) -> Option<DateTime<Utc>> {
     milliseconds
         .is_finite()
@@ -33,6 +35,7 @@ pub fn date_local(milliseconds: f64) -> Option<DateTime<FixedOffset>> {
 
 /// `local_offset_at` through the span of timestamps it was last found constant over
 /// (`local_zone::cached_offset`).
+#[inline]
 pub(super) fn local_offset_cached(timestamp: i64) -> Option<i32> {
     local_zone::cached_offset(timestamp, local_offset_at)
 }
@@ -66,6 +69,7 @@ pub(super) fn local_offset_now() -> i32 {
 }
 
 #[cfg(feature = "tzdb")]
+#[inline]
 pub(super) fn local_timezone_abbreviation(milliseconds: f64) -> Option<String> {
     let timestamp = milliseconds.trunc() as i64;
     let zone = local_timezone()?;
@@ -78,6 +82,7 @@ pub(super) fn local_timezone_abbreviation(milliseconds: f64) -> Option<String> {
 /// Without the time zone database, the C library names no zone (`chrono::Local` has no
 /// abbreviation), so `Date.prototype.toString` omits the parenthesized name.
 #[cfg(not(feature = "tzdb"))]
+#[inline]
 pub(super) fn local_timezone_abbreviation(milliseconds: f64) -> Option<String> {
     let _ = milliseconds;
     None

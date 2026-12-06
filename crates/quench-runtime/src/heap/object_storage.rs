@@ -139,6 +139,7 @@ impl Heap {
     }
 
     /// Joins named properties across every live object-bearing record and legacy cell.
+    #[inline]
     pub(super) fn join_live_slot_values(&mut self) {
         if !self.properties.tracks() {
             return;
@@ -155,12 +156,14 @@ impl Heap {
     /// owners and the direct owners with their range offsets. After a full sweep every occupied
     /// slot holds a surviving cell and every record a surviving record, so the walk lists exactly
     /// what the sweep would have listed had it known.
+    #[inline]
     pub(super) fn list_property_owners(&self) -> (Vec<u64>, Vec<(usize, Value)>) {
         (self.slot_property_owners(), self.direct_property_owners())
     }
 
     /// Whether the vector of `object`, the property owner `owner`, takes a narrow run when compacted:
     /// a plain object's, while narrow runs are on (`compact_property_arena`).
+    #[inline]
     pub(super) fn compacts_narrow(narrow_runs: bool, owner: Value, object: &Object) -> bool {
         narrow_runs
             && owner.direct_object_index().is_some()

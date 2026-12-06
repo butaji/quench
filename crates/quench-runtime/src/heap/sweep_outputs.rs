@@ -7,6 +7,7 @@ pub(crate) struct Slot {
 }
 
 impl Slot {
+    #[inline]
     pub(super) fn is_live(&self) -> bool {
         self.cell.is_some()
     }
@@ -27,6 +28,7 @@ pub(super) struct ParallelSweepSlab<'slots> {
 unsafe impl Send for ParallelSweepSlab<'_> {}
 
 impl<'slots> ParallelSweepSlab<'slots> {
+    #[inline]
     pub(super) fn new(base: usize, slots: &'slots mut [Slot]) -> Self {
         Self {
             base,

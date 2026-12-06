@@ -32,6 +32,7 @@ impl EnvironmentSlot {
         Self(value)
     }
 
+    #[inline]
     pub(crate) fn shared(owner: Value) -> Self {
         Self(Value::shared_environment_slot(owner))
     }
@@ -45,6 +46,7 @@ impl EnvironmentSlot {
     }
 
     /// The owned value, for writing in place.
+    #[inline]
     pub(crate) fn owned_mut(&mut self) -> Option<&mut Value> {
         self.0
             .shared_environment_owner()

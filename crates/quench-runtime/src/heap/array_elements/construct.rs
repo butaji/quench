@@ -11,6 +11,7 @@ impl ArrayElements {
         }
     }
 
+    #[inline]
     pub(crate) fn from_slice(values: &[Value]) -> Self {
         if values.is_empty() {
             return Self::new();
@@ -19,6 +20,7 @@ impl ArrayElements {
     }
 
     /// A backing of `values`, `others` of which are not int32s.
+    #[inline]
     pub(super) fn copied(values: &[Value], others: u32) -> Self {
         let elements = Self::allocate(values.len(), values.len());
         // SAFETY: the new allocation holds `values.len()` slots after the header.

@@ -15,6 +15,7 @@ pub enum Passed<'a, W> {
 
 impl<W> Passed<'_, W> {
     /// How many arguments are passed.
+    #[inline]
     pub(crate) fn count(&self) -> usize {
         match self {
             Self::Window { count, .. } => usize::from(*count),

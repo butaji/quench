@@ -112,6 +112,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
     }
 
     /// The block and in-block word index of the occupancy word starting at `base`.
+    #[inline]
     pub(super) fn word_position(base: RecordId) -> (usize, usize) {
         let (block_index, record_index) = Self::split_id(base);
         (block_index, record_index / OCCUPANCY_WORD_BITS)

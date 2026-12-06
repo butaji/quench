@@ -51,10 +51,12 @@ impl Effect {
     pub(super) const THROWS: Self = Self(1 << 2);
     pub(super) const CONTROL: Self = Self(1 << 3);
 
+    #[inline]
     pub(crate) const fn union(self, other: Self) -> Self {
         Self(self.0 | other.0)
     }
 
+    #[inline]
     pub(crate) const fn contains(self, other: Self) -> bool {
         self.0 & other.0 == other.0
     }
@@ -91,6 +93,7 @@ pub enum InitialRegister {
 }
 
 impl InitialRegister {
+    #[inline]
     pub fn value(self) -> crate::Value {
         match self {
             Self::Undefined => crate::Value::UNDEFINED,

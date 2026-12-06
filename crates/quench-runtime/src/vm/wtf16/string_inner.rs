@@ -33,6 +33,7 @@ impl JsStringInner {
     }
 
     /// The host text of decoded text whose units are not made yet (`decoded`).
+    #[inline]
     pub(super) fn unflattened_host(&self) -> Option<&str> {
         if self.flat.get().is_some() {
             return None;
@@ -53,6 +54,7 @@ impl JsStringInner {
     }
 
     /// The halves of a string that is still a rope.
+    #[inline]
     pub(super) fn halves(&self) -> Option<(Rc<Self>, Rc<Self>)> {
         // SAFETY: a shared read; the slot is written only while no reference into it is live
         // (`release_halves` and `host`'s first write below).
@@ -75,6 +77,7 @@ impl JsStringInner {
     }
 
     /// A flat `Wide` string's host text, if `host` has made it.
+    #[inline]
     pub(super) fn cached_host(&self) -> Option<&str> {
         self.existing_host().map(|host| &**host)
     }
@@ -100,6 +103,7 @@ impl JsStringInner {
     }
 
     /// A flat `Wide` string's host text, if made.
+    #[inline]
     pub(super) fn existing_host(&self) -> Option<&Rc<str>> {
         // SAFETY: as `host`: a made `Host` is never replaced.
         match unsafe { (*self.aside.get()).as_deref() } {

@@ -123,6 +123,7 @@ impl Lowering<'_> {
     }
 
     /// Every array operator other than element access: segments, values, and length.
+    #[inline]
     pub(super) fn array_operator(&mut self, operator: &Operator<'_>) -> Result<bool, Diagnostic> {
         Ok(self.array_segment_operator(operator)? || self.array_value_operator(operator)?)
     }

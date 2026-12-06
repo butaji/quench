@@ -208,6 +208,7 @@ impl StoreArm {
     }
 
     /// This arm guarded by the layout id `shape` names (`layout`), where it stores a tagged word.
+    #[inline]
     pub fn as_layout(self) -> Self {
         Self {
             layout: !self.raw_double,

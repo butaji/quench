@@ -21,6 +21,7 @@ impl InlineObjectHeader {
     /// No receiver's header: an unplanned entry's, which no construction reads.
     pub(crate) const EMPTY: Self = Self { layout: 0 };
 
+    #[inline]
     pub fn of(proto: Value, shape: u32) -> Self {
         Self::of_storage(proto, ValueVec::inline_property_storage(shape))
     }
@@ -28,6 +29,7 @@ impl InlineObjectHeader {
     /// The header words of an object with prototype `proto` whose `shape`'s values live in an
     /// arena run (`Object::from_run_header`), as `Object::with_property_storage` sets them
     /// apart from the run's position.
+    #[inline]
     pub fn of_run(proto: Value, shape: u32) -> Self {
         Self::of_storage(proto, ValueVec::from_parts(0, shape))
     }

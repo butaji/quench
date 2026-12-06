@@ -12,6 +12,7 @@ pub(crate) struct Window {
 }
 
 impl Window {
+    #[inline]
     pub(crate) fn new(bytes: crate::KeptBytes, start: usize, len: usize) -> SnapshotResult<Self> {
         let total = (*bytes).as_ref().len();
         if start.checked_add(len).is_none_or(|end| end > total) {
@@ -29,11 +30,13 @@ impl AsRef<[u8]> for Window {
 
 impl<'a> Reader<'a> {
     /// The reader's position in its bytes.
+    #[inline]
     pub(crate) fn position(&self) -> usize {
         self.cursor
     }
 
     /// Moves past `len` bytes another reader decodes (a program's encoding).
+    #[inline]
     pub(crate) fn skip(&mut self, len: usize) -> SnapshotResult<()> {
         self.take(len).map(drop)
     }

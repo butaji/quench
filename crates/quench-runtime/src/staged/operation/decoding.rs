@@ -72,6 +72,7 @@ impl<W, P> Operation<W, P> {
 
     /// The register an element access indexes (`ElementRead`, `ElementWrite`), if this is one: a frame local's base
     /// (`ElementReadOperand`) is no register.
+    #[inline]
     pub fn element_base(&self) -> Option<Register> {
         match self {
             Self::ElementRead { base, .. } | Self::ElementWrite { base, .. } => Some(*base),
@@ -110,6 +111,7 @@ impl<W, P> Operation<W, P> {
     /// `decode_completed` of the literal operations (`decode_literal_with`) under the tier's `proof`, with the
     /// superinstruction parts `parts` of `decode_literal_with`: the operation and the flags its record completes
     /// the frame by.
+    #[inline]
     pub fn decode_literal_completed_with(
         instruction: WideInstruction,
         parts: Option<[WideInstruction; 4]>,

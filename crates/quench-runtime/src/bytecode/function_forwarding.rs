@@ -172,6 +172,7 @@ impl Function {
     /// Whether the body can be a forwarding constructor at all: a derived constructor with no
     /// handlers, no `arguments` binding, no instance initializer, and neither async nor a
     /// generator.
+    #[inline]
     pub(super) fn may_forward_super(&self) -> bool {
         self.derived_constructor
             && self.handlers.is_empty()

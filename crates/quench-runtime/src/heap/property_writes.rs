@@ -5,6 +5,7 @@ use super::*;
 impl Heap {
     /// Lets promotion and compaction narrow plain objects' property runs: a run whose code
     /// only the interpreter executes (`ExecutionMode::Interpreted`).
+    #[inline]
     pub fn set_narrow_runs(&mut self, narrow: bool) {
         self.narrow_runs = narrow;
     }

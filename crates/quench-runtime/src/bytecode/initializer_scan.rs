@@ -22,21 +22,25 @@ pub(super) struct ScanCursor<'a> {
 
 impl<'a> ScanCursor<'a> {
     /// The `N` records from `pc` on, when that many remain.
+    #[inline]
     pub(super) fn window<const N: usize>(self) -> Option<&'a [WideInstruction; N]> {
         self.instructions.get(self.pc..)?.first_chunk::<N>()
     }
 
     /// The record index `offset` past `pc`, as a jump target.
+    #[inline]
     pub(super) fn target(self, offset: usize) -> u32 {
         (self.pc + offset) as u32
     }
 
     /// The register `register` names when it is a parameter.
+    #[inline]
     pub(super) fn parameter(self, register: Register) -> Option<Register> {
         (register < self.params).then_some(register)
     }
 
     /// The number a primitive `LoadConst` loads.
+    #[inline]
     pub(super) fn number(self, load: &WideInstruction) -> Option<f64> {
         match self.constants.get(load.constant_index()) {
             Some(Constant::Number(number)) if load.op() == Op::LoadConst => Some(*number),
@@ -56,6 +60,7 @@ pub(super) const CONDITIONAL_STORE_OFFSET: usize = 4;
 
 impl InitializerScan {
     /// One initializer step at `cursor`: the records it consumed, or `None` where none matches.
+    #[inline]
     pub(super) fn step(&mut self, cursor: ScanCursor<'_>) -> Option<usize> {
         self.defaulted_parameter(cursor)
             .or_else(|| self.conditional_store(cursor))
@@ -65,6 +70,7 @@ impl InitializerScan {
 
     /// Whether every defaulted parameter is read by one of the stores: a store the model
     /// leaves out, when none reads its fallback, is not an initializer.
+    #[inline]
     pub(super) fn defaults_are_read(&self) -> bool {
         self.fallbacks.iter().enumerate().all(|(p, fallback)| {
             fallback.is_none()
@@ -76,6 +82,7 @@ impl InitializerScan {
     }
 
     /// Whether an initializer store already writes parameter `p`.
+    #[inline]
     pub(super) fn stores_parameter(&self, p: Register) -> bool {
         self.stores
             .iter()
@@ -145,6 +152,7 @@ impl InitializerScan {
     }
 
     /// The temporary writes `Temporaries::consume` takes at `cursor`.
+    #[inline]
     pub(super) fn temporary_writes(&mut self, cursor: ScanCursor<'_>) -> Option<usize> {
         self.temporaries.consume(
             cursor.instructions,
@@ -174,6 +182,7 @@ pub(super) fn conditional_jump_shaped(
 }
 
 /// Whether `load` loads the `undefined` constant.
+#[inline]
 pub(super) fn loads_undefined_constant(load: &WideInstruction, constants: &[Constant]) -> bool {
     load.op() == Op::LoadConst
         && matches!(

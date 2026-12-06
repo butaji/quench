@@ -9,6 +9,7 @@ use super::*;
 // HAND-WRITTEN [dispatches per opcode or row]
 // Why: tests the numeric denotation of the opcode itself, deciding which rows keep a raw double result.
 // Delete by: a numeric result fact on the staged row (staged/meaning.rs) should replace the denotation test at the call sites.
+#[inline]
 pub const fn number_operator(op: Op) -> bool {
     matches!(
         op.js_denotation(),
@@ -18,18 +19,21 @@ pub const fn number_operator(op: Op) -> bool {
 
 /// Whether `op` is a conditional jump whose row answers its control edge from a comparison of
 /// two operands (`Operation::CompareJump`): a jump the lane runs as its generated row.
+#[inline]
 pub const fn compare_jump(op: Op) -> bool {
     matches!(op, Op::JumpBinaryFalse)
 }
 
 /// Whether `op` is a Wasm i32 conditional jump or fused add-and-jump (`Operation::WasmJump`): a
 /// jump the lane runs as its generated row.
+#[inline]
 pub const fn wasm_i32_jump(op: Op) -> bool {
     matches!(op.staged(), Some(Decoder::WasmJump))
 }
 
 /// Whether `op` is a Wasm branch table (`Operation::BranchTable`): a jump the lane runs as its
 /// generated row, whose edge is the entry its index picks (`Edge::Entry`).
+#[inline]
 pub const fn wasm_branch_table(op: Op) -> bool {
     matches!(op, Op::WasmBranchTable)
 }
@@ -78,6 +82,7 @@ pub(crate) const fn wasm_record_check(op: Op) -> WasmRecordCheck {
 
 /// Whether `op` builds a defaulted Wasm array (`array.new_default`), whose element type must be
 /// defaultable.
+#[inline]
 pub(crate) const fn wasm_array_new_defaulted(op: Op) -> bool {
     matches!(
         wasm_gc::GcStep::of(op),
@@ -89,6 +94,7 @@ pub(crate) const fn wasm_array_new_defaulted(op: Op) -> bool {
 
 /// Whether `op` builds a fixed-length Wasm array (`array.new_fixed`), whose elements are a
 /// register window of the function.
+#[inline]
 pub(crate) const fn wasm_array_new_fixed(op: Op) -> bool {
     matches!(
         wasm_gc::GcStep::of(op),
@@ -100,6 +106,7 @@ pub(crate) const fn wasm_array_new_fixed(op: Op) -> bool {
 
 /// Whether `instruction` makes a constant array (`Allocation::ConstArray`), which a superinstruction
 /// fuses at its head.
+#[inline]
 pub(crate) fn makes_const_array(instruction: WideInstruction) -> bool {
     matches!(
         Allocation::decode(instruction, &[]),
@@ -109,6 +116,7 @@ pub(crate) fn makes_const_array(instruction: WideInstruction) -> bool {
 
 /// Whether `instruction` makes an object of two fields (`Allocation::ObjectPair`), which a
 /// superinstruction fuses at its tail.
+#[inline]
 pub(crate) fn makes_object_pair(instruction: WideInstruction) -> bool {
     matches!(
         Allocation::decode(instruction, &[]),
@@ -117,12 +125,14 @@ pub(crate) fn makes_object_pair(instruction: WideInstruction) -> bool {
 }
 
 /// Whether `op` is a generic binary operation (`Binary`), the record a fused pair is built from.
+#[inline]
 pub const fn binary(op: Op) -> bool {
     matches!(op, Op::Binary)
 }
 
 /// Whether `op` is a conditional jump on a truthy or falsy value (`JumpTrue`, `JumpFalse`) or on a
 /// comparison (`JumpBinaryFalse`): the guards a function's census counts.
+#[inline]
 pub(crate) const fn conditional_jump(op: Op) -> bool {
     op.traits().has(Traits::CONDITIONAL_JUMP)
 }
@@ -136,6 +146,7 @@ pub(crate) const fn jump_target_test(op: Op) -> bool {
 
 /// Whether `op` reads a variable's value into a register (a plain local or a capture read), the prefix
 /// a back edge's target run may begin with (`FUSED_TARGET_PREFIX_ROWS`).
+#[inline]
 pub(crate) const fn reads_variable(op: Op) -> bool {
     op.traits().has(Traits::READS_VARIABLE)
 }

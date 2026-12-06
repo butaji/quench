@@ -4,6 +4,7 @@ use super::*;
 impl ProgramReplay {
     /// What a program's first-call chunks read of its replay, which its kept form records
     /// (`bytecode::binary`): whether its stubs include arrows, and the next name-shared site.
+    #[inline]
     pub(crate) fn chunk_state(&self) -> (bool, u16) {
         (self.direct_stubs, self.chunk_name_sites.next.get())
     }
@@ -69,6 +70,7 @@ impl ProgramReplay {
     }
 
     /// The ids of the functions a replay can compile.
+    #[inline]
     pub(crate) fn replayable(&self) -> impl Iterator<Item = u32> + '_ {
         self.functions.keys()
     }

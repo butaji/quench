@@ -15,6 +15,7 @@ pub struct MethodSite {
 impl MethodSite {
     /// A site whose receiver is its own register (no receiver path): `atom` read through `cache`,
     /// with `argument_count` arguments from `argument_start` of the call's window.
+    #[inline]
     pub const fn plain(atom: Atom, cache: u16, argument_start: u32, argument_count: u16) -> Self {
         Self {
             atom,
@@ -73,6 +74,7 @@ pub struct Superinstruction {
 }
 
 impl Superinstruction {
+    #[inline]
     pub(crate) fn new(code: [Instr; 4]) -> Self {
         assert!(
             code.iter().all(|part| !part.is_wide()),
@@ -143,6 +145,7 @@ impl FieldSite {
     pub(crate) const NO_SOURCE: u32 = u32::MAX;
 
     /// `offset` as a `sources` word.
+    #[inline]
     pub(crate) const fn source_word(offset: Option<u32>) -> u32 {
         match offset {
             Some(offset) if offset != Self::NO_SOURCE => offset,
@@ -150,17 +153,20 @@ impl FieldSite {
         }
     }
 
+    #[inline]
     pub(crate) fn source_offsets(self) -> [Option<u32>; 3] {
         self.sources
             .map(|word| (word != Self::NO_SOURCE).then_some(word))
     }
 
+    #[inline]
     pub(crate) fn source(self, part: FieldPart) -> Option<u32> {
         self.source_offsets()[part as usize]
     }
 
     /// The part whose read comes last (the second field's where it has one): the read whose
     /// getter a call from the site's record makes (`Vm::resolve_field`).
+    #[inline]
     pub(crate) fn last_read_part(self) -> FieldPart {
         if self.second.is_some() {
             FieldPart::Second

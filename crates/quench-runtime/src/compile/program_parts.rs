@@ -27,6 +27,7 @@ impl Compiler<'_> {
     /// Rejects `program`'s early errors, and reserves a slot for each source function and the
     /// root, once: grown by doubling, the slots of a large script stood up to twice its
     /// functions beside its tree.
+    #[inline]
     pub(super) fn reserve_early_errors(&mut self, program: &Program<'_>) {
         let (functions, errors) = early::program_early_errors(program, self.root_strict);
         self.functions.reserve_exact(functions + 1);

@@ -32,9 +32,13 @@ pub(crate) struct CompactAtoms {
 
 #[rustfmt::skip]
 impl BinaryWriter {
+    #[inline]
     pub(crate) fn new() -> Self { Self::with_atoms(AtomEncoding::Program) }
+    #[inline]
     pub(crate) fn with_atoms(atoms: AtomEncoding) -> Self { Self { bytes: Vec::new(), atoms, packed: false, unlowered: false } }
+    #[inline]
     pub(crate) fn leb(&mut self, mut value: u32) { while value >= u32::from(PACKED_CONTINUATION) { self.bytes.push(value as u8 | PACKED_CONTINUATION); value >>= PACKED_PAYLOAD_BITS; } self.bytes.push(value as u8); }
+    #[inline]
     pub(crate) fn atom(&mut self, atom: u32) {
         let encoded = self.encoded_atom(atom);
         self.u32(encoded);
@@ -55,8 +59,11 @@ impl BinaryWriter {
             }
         }
     }
+    #[inline]
     pub(crate) fn option_atom(&mut self, atom: Option<u32>) { match atom { Some(atom) => self.atom(atom), None => self.u32(u32::MAX) } }
+    #[inline]
     pub(crate) fn atom_pair(&mut self, value: (u32, u16)) { self.atom(value.0); self.u16(value.1); }
+    #[inline]
     pub(crate) fn optional_atom_pair(&mut self, value: Option<(u32, u16)>) { self.u8(value.is_some() as u8); if let Some(value) = value { self.atom_pair(value); } }
     /// An instruction, whose immediate is an atom when it names one.
     #[inline]
@@ -86,10 +93,13 @@ impl BinaryWriter {
         }
         self.bytes.extend_from_slice(&record[..at]);
     }
+    #[inline]
     pub(crate) fn u8(&mut self, value: u8) { self.bytes.push(value); }
+    #[inline]
     pub(crate) fn bool(&mut self, value: bool) { self.u8(u8::from(value)); }
     /// A source position table as it is coded in memory, and its final entry: decoding copies
     /// the bytes instead of coding each entry again (`BinaryReader::source_positions`).
+    #[inline]
     pub(crate) fn source_positions(&mut self, table: &crate::bytecode::SourcePositions) {
         let (bytes, last) = table.encoded();
         self.u32(bytes.len() as u32);
@@ -99,11 +109,18 @@ impl BinaryWriter {
             None => self.u8(0),
         }
     }
+    #[inline]
     pub(crate) fn u16(&mut self, value: u16) { if self.packed { self.leb(u32::from(value)) } else { self.bytes.extend_from_slice(&value.to_le_bytes()) } }
+    #[inline]
     pub(crate) fn u32(&mut self, value: u32) { if self.packed { self.leb(value) } else { self.bytes.extend_from_slice(&value.to_le_bytes()) } }
+    #[inline]
     pub(crate) fn u64(&mut self, value: u64) { self.bytes.extend_from_slice(&value.to_le_bytes()); }
+    #[inline]
     pub(crate) fn string(&mut self, value: &str) { self.u32(value.len() as u32); self.bytes.extend_from_slice(value.as_bytes()); }
+    #[inline]
     pub(crate) fn strings(&mut self, values: &AtomTable) { self.u32(values.len() as u32); for value in values.iter() { self.string(value); } }
+    #[inline]
     pub(crate) fn u16s(&mut self, values: &[u16]) { self.u32(values.len() as u32); for value in values { self.u16(*value); } }
+    #[inline]
     pub(crate) fn option_u32(&mut self, value: Option<u32>) { self.u32(value.unwrap_or(u32::MAX)); }
 }
