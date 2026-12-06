@@ -246,7 +246,9 @@ impl Fold {
     /// The value after `count` steps of a constant fold from `entry` with the int32 `x`.
     fn value_after(&self, entry: i32, x: i32, count: usize) -> Option<i32> {
         Some(match (self.op, self.left) {
-            (NumberArithmetic::Add, _) => int_math::int_add(entry, int_math::int_multiply(x, count as i32)),
+            (NumberArithmetic::Add, _) => {
+                int_math::int_add(entry, int_math::int_multiply(x, count as i32))
+            }
             (NumberArithmetic::Subtract, true) => {
                 int_math::int_subtract(entry, int_math::int_multiply(x, count as i32))
             }

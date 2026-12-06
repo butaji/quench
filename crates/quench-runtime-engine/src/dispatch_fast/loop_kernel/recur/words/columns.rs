@@ -153,8 +153,12 @@ fn arith_column(op: NumberArithmetic, out: &mut [i32], a: Lane, b: Lane) {
     match op {
         // The ranges proved every sum, difference and product an int32: no word wraps.
         NumberArithmetic::Add => map_lanes(out, a, b, quench_runtime::staged::int_math::int_add),
-        NumberArithmetic::Subtract => map_lanes(out, a, b, quench_runtime::staged::int_math::int_subtract),
-        NumberArithmetic::Multiply => map_lanes(out, a, b, quench_runtime::staged::int_math::int_multiply),
+        NumberArithmetic::Subtract => {
+            map_lanes(out, a, b, quench_runtime::staged::int_math::int_subtract)
+        }
+        NumberArithmetic::Multiply => {
+            map_lanes(out, a, b, quench_runtime::staged::int_math::int_multiply)
+        }
         NumberArithmetic::Divide => unreachable!("no word node divides"),
     }
 }
