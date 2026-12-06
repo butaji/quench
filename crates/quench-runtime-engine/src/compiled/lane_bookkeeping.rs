@@ -44,7 +44,7 @@ impl Vm {
     fn instruction_field_sites(
         program: &ResidualProgram,
         instruction: &WideInstruction,
-    ) -> Vec<(u16, bool)> {
+    ) -> quench_runtime::staged::FieldCacheSites {
         quench_runtime::staged::Operation::<u64, ()>::field_cache_sites(
             *instruction,
             &program.field_sites,

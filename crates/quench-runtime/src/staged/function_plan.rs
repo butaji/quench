@@ -67,7 +67,10 @@ fn plan_op(instructions: &[WideInstruction], pc: usize, context: DecodeContext<'
 }
 
 impl FunctionPlan {
-    /// The plan of a function's `instructions`, decoding operands through `context`.
+    /// The plan of a function's `instructions`, decoding operands through `context`. Built once
+    /// per function version, when the version is first planned: its one allocation (a table with
+    /// an entry per PC) is off the per-operation path, which reads the stored plan.
+    #[cold]
     pub(crate) fn of(instructions: &[WideInstruction], context: DecodeContext<'_>) -> Self {
         Self {
             ops: (0..instructions.len())

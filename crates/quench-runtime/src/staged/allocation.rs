@@ -59,16 +59,16 @@ fn literal_elements(make: WideInstruction, following: &[WideInstruction]) -> Opt
     let defines = following
         .get(..length)
         .filter(|defines| !defines.is_empty())?;
-    let ordered = defines.iter().enumerate().all(|(index, define)| {
-        define.op().is_define_array_element()
+    let mut ordered = true;
+    let elements = RegisterList::collect(length, |index| {
+        let define = defines[index];
+        ordered &= define.op().is_define_array_element()
             && define.register_b() == array
             && define.register_a() != array
-            && define.imm() as usize == index
-    });
-    if !ordered {
-        return None;
-    }
-    RegisterList::collect(length, |index| defines[index].register_a())
+            && define.imm() as usize == index;
+        define.register_a()
+    })?;
+    ordered.then_some(elements)
 }
 
 /// The empty allocations both JIT tiers make inline from a space's cursor and captured template.

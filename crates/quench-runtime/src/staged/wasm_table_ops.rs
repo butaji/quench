@@ -69,7 +69,9 @@ impl TableOp {
 
     /// The operation of `tag`, as `tag` names it.
     pub fn from_tag(tag: u64) -> Option<Self> {
-        Self::ALL.into_iter().find(|op| op.tag() == tag)
+        usize::try_from(tag)
+            .ok()
+            .and_then(|index| Self::ALL.get(index).copied())
     }
 
     /// The registers of the bindings the operation names, first then second: a table, a

@@ -87,9 +87,7 @@ fn named_table<T: Clone>(
 }
 
 /// The constant a load writes as it is: `null`, `undefined` or a boolean, which hold no heap reference.
-fn immediate(
-    value: quench_runtime::value::Value,
-) -> Option<quench_runtime::value::Value> {
+fn immediate(value: quench_runtime::value::Value) -> Option<quench_runtime::value::Value> {
     (value.is_null() || value.is_undefined() || value.as_bool().is_some()).then_some(value)
 }
 

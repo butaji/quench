@@ -90,8 +90,9 @@ impl Emitter<'_> {
                 .then(|| {
                     self.callee
                         .values
-                        .get(&usize::from(operand.payload()))
+                        .get(usize::from(operand.payload()))
                         .copied()
+                        .flatten()
                 })
                 .flatten()
                 .filter(|value| value.is_null() || value.is_undefined())
@@ -122,7 +123,7 @@ impl Emitter<'_> {
     fn value_row(&self, renamed: WideInstruction) -> Option<Decoded> {
         let (destination, index) =
             quench_runtime::staged::Operation::<(), ()>::decode_constant_load(renamed)?;
-        let value = *self.callee.values.get(&index)?;
+        let value = self.callee.values.get(index).copied().flatten()?;
         (renamed.result_flags() == 0).then(|| {
             Decoded::number(
                 Kind::Move,

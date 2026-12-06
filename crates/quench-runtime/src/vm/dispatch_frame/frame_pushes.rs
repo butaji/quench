@@ -219,6 +219,10 @@ impl Vm {
         call_guard
     }
 
+    /// Cold: allocates a frame only when the frame pool is empty, which happens once per
+    /// deepest stack reached; later activations reuse pooled frames.
+    #[cold]
+    #[inline(never)]
     pub(in crate::vm) fn empty_frame(&self) -> Box<Frame> {
         Box::new(Frame::empty(self.active_program, self.with_stack.len()))
     }

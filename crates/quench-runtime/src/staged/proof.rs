@@ -282,11 +282,8 @@ impl HeldShapes {
         ShapeFact(())
     }
     /// The held shapes, leaving none.
-    pub fn take(&mut self) -> Box<[u32]> {
+    pub fn take(&mut self) -> crate::bitset::BitSet {
         std::mem::take(&mut self.0)
-            .iter()
-            .map(|shape| shape as u32)
-            .collect()
     }
 }
 
@@ -306,8 +303,8 @@ impl HeldLayouts {
         ShapeFact(())
     }
     /// The held layouts, leaving none.
-    pub fn take(&mut self) -> Box<[crate::heap::GlobalLayoutFact]> {
-        std::mem::take(&mut self.0).into_iter().collect()
+    pub fn take(&mut self) -> std::collections::BTreeSet<crate::heap::GlobalLayoutFact> {
+        std::mem::take(&mut self.0)
     }
 }
 

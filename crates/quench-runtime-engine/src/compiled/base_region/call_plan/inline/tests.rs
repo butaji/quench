@@ -70,8 +70,6 @@ fn sum() -> Vec<WideInstruction> {
     )]
 }
 
-static NO_VALUES: std::collections::BTreeMap<usize, Value> = std::collections::BTreeMap::new();
-
 fn no_numbers(_: usize) -> Option<f64> {
     None
 }
@@ -93,7 +91,7 @@ fn callee<'f>(
         registers: 4,
         homes,
         numbers: &no_numbers,
-        values: &NO_VALUES,
+        values: &[],
         live,
         stable: None,
         captures: (0, 0),

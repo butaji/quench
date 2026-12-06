@@ -5,6 +5,12 @@
 
 use super::{Arguments, NumericFrame, NumericStage, Operation, Protocol, Register, Step};
 use crate::bytecode::Operand;
+#[cfg(not(stencil_build))]
+use smallvec::SmallVec;
+
+/// Argument values a call-out's list holds inline on the stack before it spills to the heap.
+#[cfg(not(stencil_build))]
+const CALL_OUT_INLINE_ARGUMENTS: usize = 8;
 
 #[path = "callout/lowering.rs"]
 mod lowering;
@@ -25,7 +31,7 @@ pub struct Operands {
 pub struct OperandValues<V> {
     pub(crate) fixed: [Option<V>; 2],
     #[cfg(not(stencil_build))]
-    pub(crate) list: Vec<V>,
+    pub(crate) list: SmallVec<[V; CALL_OUT_INLINE_ARGUMENTS]>,
 }
 
 impl Operands {
@@ -62,12 +68,15 @@ impl Operands {
         mut read: impl FnMut(Operand) -> V,
     ) -> OperandValues<V> {
         let fixed = self.fixed.map(|operand| operand.map(&mut read));
-        let list = self.list.map_or_else(Vec::new, |list| {
-            list.registers(records)
-                .map(Operand::register)
-                .map(&mut read)
-                .collect()
-        });
+        let mut list = SmallVec::new();
+        if let Some(arguments) = self.list {
+            list.extend(
+                arguments
+                    .registers(records)
+                    .map(Operand::register)
+                    .map(&mut read),
+            );
+        }
         OperandValues { fixed, list }
     }
 }

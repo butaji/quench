@@ -31,25 +31,20 @@ fn jump_to(target: u32) -> WideInstruction {
 }
 
 #[test]
-fn a_jump_leaves_to_its_target_and_a_table_to_its_entries_targets() {
-    let target = |entry: usize| jump_to(100 + entry as u32);
+fn a_jump_leaves_to_its_target_and_a_table_to_its_entries_positions() {
     let jump = jump_to(9);
-    assert_eq!(Flow::Jump.leave(3, jump, target), Leave::Jump(9));
+    assert_eq!(Flow::Jump.leave(3, jump), Leave::Jump(9));
     let table = WideInstruction::new(Op::WasmBranchTable, 1, 0, 0, 2);
-    assert_eq!(
-        Flow::Table.leave(4, table, target),
-        Leave::Table(vec![105, 106, 107])
-    );
+    assert_eq!(Flow::Table.leave(4, table), Leave::Table(5..=7));
 }
 
 #[test]
 fn the_other_flows_leave_where_their_meaning_says() {
-    let none = |_: usize| jump_to(0);
     let instruction = jump_to(0);
-    assert_eq!(Flow::Select.leave(0, instruction, none), Leave::Next);
-    assert_eq!(Flow::Return.leave(0, instruction, none), Leave::Return);
+    assert_eq!(Flow::Select.leave(0, instruction), Leave::Next);
+    assert_eq!(Flow::Return.leave(0, instruction), Leave::Return);
     assert_eq!(
-        Flow::Unreachable.leave(0, instruction, none),
+        Flow::Unreachable.leave(0, instruction),
         Leave::Trap(WasmTrap::Unreachable)
     );
 }

@@ -270,3 +270,31 @@ fn an_immediate_store_into_a_marked_record_logs_under_counts_and_passes_without(
         );
     }
 }
+
+#[test]
+fn a_store_plan_derives_which_words_its_arms_store_once() {
+    let raw = StoreArm {
+        raw_double: true,
+        ..plain_arm(1, 0)
+    };
+    let mixed: &'static [StoreArm] = Box::leak(Box::new([raw, plain_arm(2, 1)]));
+    assert_eq!(
+        StorePlan::of(mixed, StoreJoin::Host),
+        StorePlan::Own {
+            arms: mixed,
+            join: StoreJoin::Host,
+            raw_double: true,
+            tagged: true,
+        }
+    );
+    let only_raw: &'static [StoreArm] = Box::leak(Box::new([raw]));
+    assert_eq!(
+        StorePlan::of(only_raw, StoreJoin::Add),
+        StorePlan::Own {
+            arms: only_raw,
+            join: StoreJoin::Add,
+            raw_double: true,
+            tagged: false,
+        }
+    );
+}

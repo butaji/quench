@@ -902,29 +902,24 @@ impl Operation<u64, ()> {
     pub fn field_cache_sites(
         instruction: WideInstruction,
         field_sites: &[crate::bytecode::FieldSite],
-    ) -> Vec<(u16, bool)> {
+    ) -> FieldCacheSites {
+        let mut sites = FieldCacheSites::new();
         if Self::is_field_read(instruction) {
-            return match instruction.field_lookup() {
-                Some(FieldLookup::Atom { cache_site, .. }) => vec![(cache_site, true)],
+            match instruction.field_lookup() {
+                Some(FieldLookup::Atom { cache_site, .. }) => sites.push((cache_site, true)),
                 Some(FieldLookup::Site(index)) => {
-                    field_sites.get(index).map_or_else(Vec::new, |site| {
-                        let reads = [Some(site.first), site.second]
-                            .into_iter()
-                            .flatten()
-                            .map(|(_, cache)| (cache, true));
-                        reads
-                            .chain(site.sink.map(|(_, cache)| (cache, false)))
-                            .collect()
-                    })
+                    if let Some(site) = field_sites.get(index) {
+                        let reads = [Some(site.first), site.second].into_iter().flatten();
+                        sites.extend(reads.map(|(_, cache)| (cache, true)));
+                        sites.extend(site.sink.map(|(_, cache)| (cache, false)));
+                    }
                 }
-                None => Vec::new(),
-            };
+                None => {}
+            }
+        } else if Self::is_field_store(instruction) {
+            sites.push((instruction.cache_site_index(), false));
         }
-        if Self::is_field_store(instruction) {
-            vec![(instruction.cache_site_index(), false)]
-        } else {
-            Vec::new()
-        }
+        sites
     }
 
     /// Whether a unit holds `instruction` by its own rewrite or an exit rather than by renaming
@@ -933,6 +928,13 @@ impl Operation<u64, ()> {
         instruction.op().is_unit_rewritten()
     }
 }
+
+/// The most cache sites one instruction names: a nested lookup's first and second reads and its sink.
+#[cfg(not(stencil_build))]
+const MAX_FIELD_CACHE_SITES: usize = 3;
+/// The field cache sites of one instruction, each with whether it is read (`true`) or stored through.
+#[cfg(not(stencil_build))]
+pub type FieldCacheSites = smallvec::SmallVec<[(u16, bool); MAX_FIELD_CACHE_SITES]>;
 
 // Queries the runtime's profile and VM ask of the rows.
 #[cfg(not(stencil_build))]

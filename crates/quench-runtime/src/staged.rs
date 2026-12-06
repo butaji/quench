@@ -96,6 +96,8 @@ mod operation;
 pub mod protocol_owned;
 pub(crate) mod protocol_wasm;
 mod spread;
+#[cfg(not(stencil_build))]
+pub use operation::FieldCacheSites;
 pub use operation::{CheckedLocal, Operation};
 pub mod c_twins;
 pub use c_twins::{CKernel, CTwin};
@@ -400,12 +402,14 @@ mod wasm_simd_tests;
 #[cfg(test)]
 mod wasm_tests;
 
+/// The exclusive bound on the selector tags `op_has_row` tries for a Wasm operator's step.
+const STEP_TAG_SCAN_LIMIT: u32 = 1024;
+
 /// Whether the staged layer gives `op` its meaning: a staged decoder of the catalog, a Wasm step
 /// (`wasm_step::Step`), or nothing to derive (`NO_STEP`: `Nop`, and the never-dispatched `Wide`).
 /// The coverage guard (`tests/staged_guards/coverage.rs`) counts every other opcode as debt.
-/// The wasm step tags `op_has_row` scans for a row an operator's wasm step is keyed by.
-const STEP_TAG_SCAN_LIMIT: u32 = 1024;
-
+/// Only the coverage guard calls this, once per opcode: it is off every execution path.
+#[cold]
 pub fn op_has_row(op: crate::bytecode::Op) -> bool {
     op.staged().is_some()
         || op.traits().has(crate::bytecode::Traits::NO_STEP)

@@ -96,6 +96,19 @@ pub(crate) use quench_runtime::vm::engine_types::ArrayUse;
 
 pub(crate) use quench_runtime::vm::engine_types::LoopRegion;
 
+/// A flat table of `len` empty slots, which an analysis fills by index.
+pub(crate) fn empty_table<V>(len: usize) -> Vec<Option<V>> {
+    std::iter::repeat_with(|| None).take(len).collect()
+}
+
+/// The `(index, value)` entries of a flat table, in index order.
+pub(crate) fn table_entries<V>(table: &[Option<V>]) -> impl Iterator<Item = (usize, &V)> {
+    table
+        .iter()
+        .enumerate()
+        .filter_map(|(index, slot)| Some((index, slot.as_ref()?)))
+}
+
 #[quench_macros::ext(LoopRegionOps1)]
 impl LoopRegion {
     /// The function's full decoded code, which a loop unit keeps so its PCs stay the
@@ -105,27 +118,28 @@ impl LoopRegion {
     }
     /// The Number constant the region reads at pool index `index`.
     pub(crate) fn number_constant(&self, index: usize) -> Option<f64> {
-        self.constants.get(&index).copied()
+        self.constants.get(index).copied().flatten()
     }
     /// The registers the region treats as Numbers.
     pub(crate) fn number_registers(&self) -> &[Register] {
         &self.numbers
     }
-    /// The cached field reads, by offset from the header: the lane specializer's field
+    /// The cached field reads, as `(offset from the header, field index)`: the lane specializer's field
     /// sites, mapped from the observation's descriptors.
-    pub(crate) fn field_reads(&self) -> &std::collections::BTreeMap<u32, usize> {
-        &self.field_reads
+    pub(crate) fn field_reads(&self) -> impl Iterator<Item = (u32, usize)> + '_ {
+        table_entries(&self.field_reads).map(|(offset, index)| (offset as u32, *index))
     }
 
     /// Whether native code reads the heap itself, through the entry's heap views
     /// (`LoopEntry::push_native_heap`): a dynamic field read or a dynamic array.
     pub(crate) fn reads_heap_natively(&self) -> bool {
-        !self.dynamic_field_reads.is_empty() || !self.dynamic_arrays.is_empty()
+        self.dynamic_field_reads.iter().any(Option::is_some) || !self.dynamic_arrays.is_empty()
     }
 
     pub(crate) fn is_dynamic_field(&self, index: usize) -> bool {
         self.dynamic_field_reads
-            .values()
+            .iter()
+            .flatten()
             .any(|field| *field == index)
     }
 
@@ -152,7 +166,7 @@ impl LoopRegion {
     }
 
     pub(crate) fn writes_fields(&self) -> bool {
-        !self.field_store_sites.is_empty() || !self.dynamic_field_stores.is_empty()
+        !self.field_store_sites.is_empty() || self.dynamic_field_stores.iter().any(Option::is_some)
     }
 
     /// The write contract checked by typed verification and admitted before pointer exposure.
@@ -415,7 +429,7 @@ impl LoopRegion {
 
     /// The cache sites of the stores whose receiver the region redefines.
     pub(crate) fn dynamic_store_sites(&self) -> impl Iterator<Item = u16> + '_ {
-        self.dynamic_field_stores.values().map(|&(_, site)| site)
+        self.dynamic_field_stores.iter().flatten().map(|&(_, site)| site)
     }
 
     pub(crate) fn entry_registers(&self) -> impl Iterator<Item = Register> + '_ {

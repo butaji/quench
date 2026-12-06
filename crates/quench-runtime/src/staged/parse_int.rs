@@ -3,6 +3,9 @@
 //! text of ASCII whitespace, one optional sign and ASCII digits running to the text's end, when that value fits an int32
 //! and is no negative zero. Any other text answers `None`, and the caller runs the full conversion.
 
+#[cfg(not(stencil_build))]
+use smallvec::SmallVec;
+
 use super::Stage;
 use super::code_units::code_unit;
 
@@ -250,12 +253,17 @@ pub(crate) fn decimal_int32_at(wide: bool, units: u64, length: u64) -> Option<i3
     ok.then_some(value as i32)
 }
 
+/// The code units a text copies into its inline buffer, which spills to the heap only past them.
+#[cfg(not(stencil_build))]
+const INLINE_UNITS: usize = 32;
+
 /// The int32 `parseInt(text)` (radix 10) answers for the code units of `text`: the row on
 /// `Concrete` over a copy of them, for text not already flat.
 #[cfg(not(stencil_build))]
 pub(crate) fn decimal_int32(units: impl Iterator<Item = u16>) -> Option<i32> {
-    let units: Vec<u16> = units.collect();
-    decimal_int32_at(true, units.as_ptr() as u64, units.len() as u64)
+    let mut copy: SmallVec<[u16; INLINE_UNITS]> = SmallVec::new();
+    copy.extend(units);
+    decimal_int32_at(true, copy.as_ptr() as u64, copy.len() as u64)
 }
 
 #[cfg(test)]

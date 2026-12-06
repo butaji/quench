@@ -67,8 +67,9 @@ pub struct PrivateClasses {
     /// The homes a class's one evaluation made, by value: a home of a class evaluated again
     /// is removed, so an address a freed home's took again never names a class wrongly.
     homes: FxHashMap<Value, u32>,
-    /// The class id each registered name belongs to, or `SHARED_NAME`.
-    owners: FxHashMap<Atom, u32>,
+    /// The class id each registered name belongs to, or `SHARED_NAME`, by atom: `None` for a
+    /// name no class has registered.
+    owners: Vec<Option<u32>>,
     /// The atoms whose names belong to a class evaluated once (`owners`): the one bit a
     /// site's shape-alone answer reads.
     unique: BitSet,
@@ -81,6 +82,15 @@ crate::snapshot::snap_struct!(PrivateClasses {
     owners,
     unique
 });
+
+/// The owner slot of private name `name`, grown to cover it.
+fn owner_slot(owners: &mut Vec<Option<u32>>, name: Atom) -> &mut Option<u32> {
+    let index = name as usize;
+    if owners.len() <= index {
+        owners.resize(index + 1, None);
+    }
+    &mut owners[index]
+}
 
 impl PrivateClasses {
     /// Records an evaluation of the class whose constructor is `class`, which made the homes
@@ -114,7 +124,7 @@ impl PrivateClasses {
                     .into_iter()
                     .flatten()
                 {
-                    self.owners.insert(name, SHARED_NAME);
+                    *owner_slot(&mut self.owners, name) = Some(SHARED_NAME);
                     self.unique.remove(name as usize);
                 }
                 homes.for_each(|home| {
@@ -134,20 +144,20 @@ impl PrivateClasses {
         let Some(Some(names)) = self.classes.get_mut(class as usize) else {
             return false;
         };
-        match self.owners.entry(name) {
-            std::collections::hash_map::Entry::Vacant(entry) => {
-                entry.insert(class);
+        let owner = owner_slot(&mut self.owners, name);
+        match *owner {
+            None => {
+                *owner = Some(class);
                 names.push(name);
                 self.unique.insert_growing(name as usize);
                 true
             }
-            std::collections::hash_map::Entry::Occupied(mut entry) => {
-                let owner = *entry.get();
-                if owner != class && owner != SHARED_NAME {
-                    entry.insert(SHARED_NAME);
+            Some(current) => {
+                if current != class && current != SHARED_NAME {
+                    *owner = Some(SHARED_NAME);
                     self.unique.remove(name as usize);
                 }
-                owner == class
+                current == class
             }
         }
     }
@@ -155,11 +165,8 @@ impl PrivateClasses {
     /// Shares private name `name` for good: eval code that can name it is shared by every
     /// caller of its direct-eval key, whatever home each one's evaluation found.
     fn share(&mut self, name: Atom) {
-        if self
-            .owners
-            .insert(name, SHARED_NAME)
-            .is_some_and(|owner| owner != SHARED_NAME)
-        {
+        let previous = owner_slot(&mut self.owners, name).replace(SHARED_NAME);
+        if previous.is_some_and(|owner| owner != SHARED_NAME) {
             self.unique.remove(name as usize);
         }
     }

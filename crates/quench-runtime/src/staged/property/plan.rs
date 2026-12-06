@@ -230,9 +230,13 @@ pub enum StoreJoin {
 pub enum StorePlan<'a> {
     /// The first of `arms` whose exact shape the receiver has stores in place where the
     /// value, the barrier and the storage admit it; every other store runs through `join`.
+    /// `raw_double` and `tagged` say whether some arm stores a binary64 word, and whether some
+    /// arm stores a tagged word; `StorePlan::of` derives both from `arms` once.
     Own {
         arms: &'a [StoreArm],
         join: StoreJoin,
+        raw_double: bool,
+        tagged: bool,
     },
     /// A receiver whose layout id is `id` (a site's layout hint, `Object::hint_shape`) stores
     /// at `slot` in place: one compare of the record's own word proves its shape, form and
@@ -274,7 +278,18 @@ impl<'a> StorePlan<'a> {
     /// no arm.
     pub fn of(arms: &'a [StoreArm], join: StoreJoin) -> Self {
         match (arms.is_empty(), join) {
-            (false, join) => Self::Own { arms, join },
+            (false, join) => {
+                let (raw_double, tagged) =
+                    arms.iter().fold((false, false), |(raw, tagged), arm| {
+                        (raw || arm.raw_double, tagged || !arm.raw_double)
+                    });
+                Self::Own {
+                    arms,
+                    join,
+                    raw_double,
+                    tagged,
+                }
+            }
             (true, StoreJoin::Host) => Self::Host,
             (true, StoreJoin::Bound) => Self::Bound,
             (true, StoreJoin::Add) => Self::Add,

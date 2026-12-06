@@ -113,32 +113,32 @@ pub struct LoopRegion {
     /// through another's value follows it (`intern_field`).
     pub fields: Vec<FieldUse>,
     /// The field each `GetField` of the region reads, by offset from the header.
-    pub field_reads: std::collections::BTreeMap<u32, usize>,
+    pub field_reads: Vec<Option<usize>>,
     /// Reads whose direct register receiver is redefined in this loop. These use a
     /// side-effect-free field-cache callout at the instruction instead of an entry snapshot.
-    pub dynamic_field_reads: std::collections::BTreeMap<u32, usize>,
+    pub dynamic_field_reads: Vec<Option<usize>>,
     /// The array registers the region defines: each access reads the array its register
     /// holds then, from the array's record, and only a present
     /// element below the backing's length, which no prototype answers, stays native.
     pub dynamic_arrays: std::collections::BTreeSet<Register>,
     /// Existing own-data Number slots stored by the region, by offset from its header.
-    pub field_stores: std::collections::BTreeMap<u32, usize>,
+    pub field_stores: Vec<Option<usize>>,
     /// Own-data stores whose receiver the region redefines, by offset from its header: each
     /// stores through the VM's cached store (`OSR_FIELD_STORE`), so every read of the same
     /// name in the region reads the receiver's current slot (`dynamic_field_reads`).
-    pub dynamic_field_stores: std::collections::BTreeMap<u32, (crate::bytecode::Atom, u16)>,
+    pub dynamic_field_stores: Vec<Option<(crate::bytecode::Atom, u16)>>,
     /// Receivers and cache sites whose flat slots are guarded before native entry.
     pub field_store_sites: Vec<FieldStore>,
     /// The registers that hold a field's value at every read (`held_registers`), with the
     /// path they hold and that field's index.
     pub held: std::collections::BTreeMap<Register, (FieldPath, usize)>,
     /// Nullish equality branches against `null` or `undefined` that read an unchanged
-    /// tagged register directly from the activation's rooted register file.
-    pub identity_branches: std::collections::BTreeMap<u32, IdentityBranch>,
+    /// tagged register directly from the activation's rooted register file, by offset from the header.
+    pub identity_branches: Vec<Option<IdentityBranch>>,
     /// The region's instructions, from the header.
     pub instructions: Vec<WideInstruction>,
     /// The Number constants the region reads, by constant index.
-    pub constants: std::collections::BTreeMap<usize, f64>,
+    pub constants: Vec<Option<f64>>,
     /// The function's live registers before each instruction (`compile::liveness`), when
     /// liveness covers it; for an inlining region, by its own PCs (`Inlining`). A plain
     /// region shares its function's masks (`ResidualProgram::shared_register_root_masks`).

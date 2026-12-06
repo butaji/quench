@@ -35,6 +35,7 @@ impl Vm {
     }
 
     /// Records a rejected native execution and builds the error for guest code at `pc` that native tiers may not run.
+    /// Cold: the message is formatted only on this refusal path.
     #[cold]
     #[inline(never)]
     pub(super) fn native_execution_rejected(

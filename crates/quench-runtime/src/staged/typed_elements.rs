@@ -52,7 +52,7 @@ pub struct NativeKind {
 impl NativeKind {
     /// `kind` as a native kind; `None` for Float16 and the BigInt kinds, which stay on the general path.
     pub fn new(kind: TypedArrayKind) -> Option<Self> {
-        ELEMENTS.into_iter().find(|native| native.kind == kind)
+        native_kind_index(kind).map(native_kind_at)
     }
 
     /// The type of an element read of this kind: an integer element's range (an int32 type for
@@ -165,13 +165,25 @@ const ELEMENTS: [NativeKind; NATIVE_KINDS] = [
     },
 ];
 
+/// The position of each kind among `ELEMENTS`, by the kind's discriminant; `None` for the kinds
+/// without a native element.
+const NATIVE_INDEX_OF_KIND: [Option<u32>; TypedArrayKind::COUNT] = native_index_table();
+
+/// `NATIVE_INDEX_OF_KIND`, derived from `ELEMENTS` at compile time.
+const fn native_index_table() -> [Option<u32>; TypedArrayKind::COUNT] {
+    let mut table = [None; TypedArrayKind::COUNT];
+    let mut index = 0;
+    while index < NATIVE_KINDS {
+        table[ELEMENTS[index].kind as usize] = Some(index as u32);
+        index += 1;
+    }
+    table
+}
+
 /// The position of `kind` among the native kinds: the index a typed element record keeps in its
 /// immediate, which `native_kind_at` reads back (`None` for Float16 and the BigInt kinds).
 pub fn native_kind_index(kind: TypedArrayKind) -> Option<u32> {
-    ELEMENTS
-        .iter()
-        .position(|native| native.kind == kind)
-        .map(|index| index as u32)
+    NATIVE_INDEX_OF_KIND[kind as usize]
 }
 
 /// The native kind at `index` (`native_kind_index`).

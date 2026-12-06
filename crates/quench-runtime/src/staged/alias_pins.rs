@@ -101,8 +101,10 @@ fn sample_contexts<'a>(
     ]
 }
 
-/// The names of the pinned aliases, in order, and every way one fails its pin.
+/// The names of the pinned aliases, in order, and every way one fails its pin. Only the coverage
+/// guard calls this, once per test run: it is off every execution path.
 #[doc(hidden)]
+#[cold]
 // HAND-WRITTEN [Operation BranchTable; Operation WasmAccess; Operation WasmFloat; Operation WasmState; Operation WasmVector; dispatches per opcode or row]
 // Why: maps each wasm operation to its alias check by hand, deciding which operations each alias pins.
 // Delete by: the staged rows for the wasm operations should carry their alias pins, so this table of matches becomes a row query.
@@ -124,19 +126,19 @@ pub fn crate_alias_failures() -> (Vec<&'static str>, Vec<String>) {
     };
     let mut failures = Vec::new();
     for &(name, alias, is) in &ALIASES {
-        let ops: Vec<Op> = (0..Op::COUNT)
+        let (count, first) = (0..Op::COUNT)
             .map(|index| Op::from_index(index).unwrap())
             .filter(|&op| alias(op))
-            .collect();
-        match ops.as_slice() {
+            .fold((0, None), |(n, first), op| (n + 1, first.or(Some(op))));
+        match (count, first) {
             // The GC constructions are their step's (`GcStep::of`), which the aliases read: one opcode each.
-            [_] if name.starts_with("wasm_array_new") => {}
-            [op] if decodes(*op, is) => {}
-            [op] => failures.push(format!(
+            (1, Some(_)) if name.starts_with("wasm_array_new") => {}
+            (1, Some(op)) if decodes(op, is) => {}
+            (1, Some(op)) => failures.push(format!(
                 "{name}: {} does not decode to the documented operation",
-                Op::NAMES[*op as usize]
+                Op::NAMES[op as usize]
             )),
-            _ => failures.push(format!("{name}: true for {} opcodes, not one", ops.len())),
+            _ => failures.push(format!("{name}: true for {count} opcodes, not one")),
         }
     }
     (ALIASES.iter().map(|(name, ..)| *name).collect(), failures)

@@ -17,8 +17,8 @@ pub enum HostRow {
     PlainText { bound: u8, plain: u32 },
 }
 
-/// Admits `HostRow::PlainText`: every argument word past the first `bound` is a direct string
-/// reference (the one encoding of a string), else leaves at `miss`.
+/// Admits `HostRow::PlainText`: every argument word is a direct string reference (the one
+/// encoding of a string), else leaves at `miss`.
 #[inline(always)]
 pub fn admit_plain_text<S: Stage>(
     stage: &mut S,

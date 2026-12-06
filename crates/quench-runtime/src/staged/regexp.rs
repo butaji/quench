@@ -6,6 +6,10 @@
 //! keeps it. Any projection that has the shared machine traits instantiates it
 //! (`emit_search`).
 use super::machine::{Binary, Lane, MachineAccess, MachineFlow, MachineVariables, Relation, Unary};
+use quench_bjit::regexp::{
+    RESUME_CHOICE, RESUME_GREEDY, RESUME_GREEDY_BACK, RESUME_LAZY, RESUME_LAZY_BACK,
+    RESUME_LOOK_FAIL,
+};
 use quench_regexp::backtrack::matcher::{
     Admission, admits, ascii_units_are_words, assertion_holds, takes_unit, word_assertion_given,
 };
@@ -13,12 +17,17 @@ use quench_regexp::backtrack::native::{
     NATIVE_FAIL, NATIVE_FRAME_WORDS, NATIVE_OVERFLOW, NativePlan, NativeRestarts,
 };
 use quench_regexp::backtrack::{Inst, UnitTest};
+use smallvec::SmallVec;
+use tables::PcTables;
 
 mod look;
 mod machine;
 mod repeats;
 mod stage;
+mod tables;
 
+/// The jump-table targets and resume blocks kept inline on the stack; a larger program spills.
+const INLINE_RESUMES: usize = 8;
 const WORD: i32 = std::mem::size_of::<usize>() as i32;
 const FRAME_BYTES: i64 = (NATIVE_FRAME_WORDS * std::mem::size_of::<usize>()) as i64;
 /// Frame ids below `FIRST_RESUME` are the frames the backtrack block handles itself.

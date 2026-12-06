@@ -44,10 +44,9 @@ pub(super) fn set_field<S: Stage, F: PropertyFrame<S>>(
     }
     let fact = frame.value_fact(value);
     let (raw, tagged) = match frame.plans().store_plan(site) {
-        Some(StorePlan::Own { arms, .. }) => (
-            arms.iter().any(|arm| arm.raw_double),
-            arms.iter().any(|arm| !arm.raw_double),
-        ),
+        Some(StorePlan::Own {
+            raw_double, tagged, ..
+        }) => (raw_double, tagged),
         Some(StorePlan::Entry) if frame.entry_slot_raw() => (true, false),
         _ => (false, true),
     };
@@ -199,7 +198,7 @@ fn store_planned<S: Stage, F: PropertyFrame<S>>(
 ) -> Option<S::Word> {
     match plan {
         StorePlan::Entry => entry_store(stage, frame, ctx, stored),
-        StorePlan::Own { arms, join } => arms_store(stage, frame, ctx, (arms, join), stored),
+        StorePlan::Own { arms, join, .. } => arms_store(stage, frame, ctx, (arms, join), stored),
         StorePlan::Layout { id, slot, join } => {
             layout_store_answer(stage, frame, ctx, (id, slot, join), stored)
         }
