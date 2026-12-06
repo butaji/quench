@@ -114,7 +114,7 @@ fn capture(instruction: WideInstruction) -> (u16, u16) {
 /// (`Facts::boxed`): every one on a store's way, and on a read's where it boxes (`heap::read_boxes`).
 fn boxes_alike(facts: &Facts, bodies: &Bodies, functions: &[Option<FunctionKinds>]) -> bool {
     let mut rebuilt = facts.clone();
-    rebuilt.boxed.fill(false);
+    rebuilt.boxed = quench_runtime::bitset::BitSet::new(facts.boxed.len());
     for (function, kinds) in functions.iter().enumerate() {
         let Some(kinds) = kinds else {
             continue;

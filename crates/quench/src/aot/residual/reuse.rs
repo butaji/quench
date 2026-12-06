@@ -19,6 +19,7 @@
 //!   shared record (`Facts::is_boxed`): a closure's maker and a record are learned one function at a time.
 //!
 //! The facts a solve writes are joins, so a lookup that skips them rejoins nothing the heap does not hold already.
+use quench_runtime::bitset::BitSet;
 use super::heap::Facts;
 use super::kinds::{Argc, Call, FunctionKinds, Val};
 
@@ -153,7 +154,7 @@ impl Reuse {
             self.bump_arrays(&seen.arrays, &now.arrays);
             self.bump_arrays(&seen.grown, &now.grown);
             bump_each(&mut self.parents, &seen.parents, &now.parents);
-            bump_each(&mut self.boxed, &seen.boxed, &now.boxed);
+            bump_bits(&mut self.boxed, &seen.boxed, &now.boxed);
             self.settled += u64::from(seen.settled != now.settled);
             self.late += u64::from(was_late != late);
             self.shared += u64::from(shared_changed(&mut seen, &mut now));
@@ -361,7 +362,7 @@ fn shared_changed(seen: &mut Facts, now: &mut Facts) -> bool {
     seen.arrays.clear();
     seen.grown.clear();
     seen.parents.clear();
-    seen.boxed.clear();
+    seen.boxed = Default::default();
     seen.settled = now.settled;
     let env = std::mem::take(&mut now.env);
     let classes = std::mem::take(&mut now.classes);
@@ -381,6 +382,20 @@ fn epoch_of(epochs: &[u64], at: u32) -> u64 {
 }
 
 /// Raises the epoch of each entry that differs between `old` and `new`, one past either's end included.
+/// `bump_each` over two bitsets: a member, a bit or the set's length differing at an index changes its epoch.
+fn bump_bits(epochs: &mut Vec<u64>, old: &BitSet, new: &BitSet) {
+    let len = old.len().max(new.len());
+    if epochs.len() < len {
+        epochs.resize(len, 0);
+    }
+    let at_index = |set: &BitSet, at: usize| (at < set.len()).then(|| set.contains(at));
+    for (at, epoch) in epochs.iter_mut().enumerate().take(len) {
+        if at_index(old, at) != at_index(new, at) {
+            *epoch += 1;
+        }
+    }
+}
+
 fn bump_each<T: PartialEq>(epochs: &mut Vec<u64>, old: &[T], new: &[T]) {
     let len = old.len().max(new.len());
     if epochs.len() < len {
