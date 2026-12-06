@@ -120,6 +120,7 @@ impl Heap {
     }
 
     /// A Symbol's data.
+    #[quench_macros::test_visible]
     #[inline(always)]
     pub(crate) fn symbol_data(&self, value: Value) -> Option<&SymbolData> {
         let record_id = value.direct_symbol_index()?;

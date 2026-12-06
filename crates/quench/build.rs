@@ -19,6 +19,8 @@ use std::{
 
 #[path = "../link_layout.rs"]
 mod link_layout;
+#[path = "build/unwind_tables.rs"]
+mod unwind_tables;
 
 /// The Node-API functions `process.dlopen`ed addons import from the executable.
 const NODE_API_DYNAMIC_LIST: &str = "link/node-api.dynamic-list";
@@ -262,6 +264,7 @@ const REPLAY_SUPPORT: &str = "src/aot/replay_support.rs";
 /// alone, so an image links it with the C library and nothing else, in the time a link takes.
 fn build_replay_support() {
     println!("cargo:rerun-if-changed={REPLAY_SUPPORT}");
+    println!("cargo:rerun-if-changed=build/unwind_tables.rs");
     println!("cargo:rerun-if-changed=src/aot/replay_support");
     println!("cargo:rerun-if-changed=src/aot/residual/unwind.rs");
     println!("cargo:rerun-if-changed=src/modules/color_depth.rs");
@@ -275,6 +278,7 @@ fn build_replay_support() {
         status.success(),
         "the strict image support failed to compile"
     );
+    unwind_tables::drop_unwind_tables(&out.join("replay_support.o"));
 }
 
 /// The `rustc` run that compiles the support object to `out/replay_support.o` for this target.
@@ -343,6 +347,10 @@ fn support_relocation_model() -> &'static str {
 /// Its RELRO segment is dropped (no dynamic relocation remains for it to protect), which pads
 /// the file to a page boundary where RELRO would pad it past the code, and its build id note
 /// is left out: 30.1 -> 27.1 KB with the static support (x86_64, 2026-12-02).
+/// Its data follows its code in the file within a cache line rather than at the next page (the
+/// common page size gold pads the file to): the data's pages still map apart from the code's, at
+/// addresses congruent with their offsets, so only the file's padding goes (splay 35.6 -> 33.7 KB
+/// before the section table is dropped, x86_64, 2026-12-05).
 /// `aot::strict` passes the same.
 fn strict_link_options() -> &'static [&'static str] {
     if bare_target() {
@@ -353,6 +361,7 @@ fn strict_link_options() -> &'static [&'static str] {
             "-nostdlib",
             "-Wl,-z,norelro",
             "-Wl,--build-id=none",
+            "-Wl,-z,common-page-size=64",
         ]
     } else {
         &["-Wl,--gc-sections", "-no-pie"]

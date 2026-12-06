@@ -56,9 +56,7 @@ pub(crate) fn optimizes_quick_body(
             length,
             loop_work: caller.loop_work(),
             entries,
-            region_runs: caller.region_runs(),
             ir,
-            recursive: false,
         },
     )
 }
@@ -78,9 +76,7 @@ pub(crate) fn promotes_base_body(
             length,
             loop_work: caller.loop_work(),
             entries,
-            region_runs: caller.region_runs(),
             ir,
-            recursive: false,
         },
     )
 }

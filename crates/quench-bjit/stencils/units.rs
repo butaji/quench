@@ -17,7 +17,6 @@ pub(crate) struct Unpacked {
     pub(crate) negative: bool,
     pub(crate) exponent: i32,
     pub(crate) significand: u64,
-    pub(crate) infinite_or_nan: bool,
 }
 
 #[inline(always)]
@@ -27,7 +26,6 @@ pub(crate) fn unpack(bits: u64) -> Unpacked {
         negative: bits >> (u64::BITS - 1) != 0,
         exponent: biased as i32 - EXPONENT_BIAS,
         significand: (bits & (IMPLICIT_BIT - 1)) | IMPLICIT_BIT,
-        infinite_or_nan: biased == EXPONENT_MASK,
     }
 }
 

@@ -16,6 +16,7 @@ use tables::*;
 const REGEXP_STITCH_DIVISOR: u32 = 32;
 
 /// The thresholds every tier controller reads.
+#[quench_macros::test_visible]
 pub struct Tiers {
     pub loops: Loops,
     pub lane_body: LaneBody,
@@ -45,16 +46,6 @@ pub(crate) const TIER0_RUNS: u8 = 4;
 /// which its lane view derives from the unlowered record (`ResidualProgram::tier0_blocked`).
 pub(crate) const TIER0_BLOCKED_RUNS: u8 = 16;
 
-/// Whether a hot loop plans a lane body of its own (`dispatch_fast::loop_body`). Off until a
-/// loop body is measured against the region or interpreter it replaces, as function bodies are
-/// (P7: a tier runs only where it is cheaper): weighed by plan and compile cost alone, loop
-/// bodies lost on every row measured. JS3 default, 5 iterations, with -> without: regexp-octane
-/// 57.8 -> 132, crypto 119 -> 201, delta-blue 37.8 -> 61.1, Box2D 12.4 -> 22.0, navier-stokes
-/// 249 -> 365, hash-map 30.8 -> 39.4, richards 47.9 -> 44.3; V8-v7 default/no-JIT CPU: earley
-/// 1.76 -> 1.21, regexp 1.56 -> 1.08, raytrace 1.43 -> 1.19, crypto 1.10 -> 0.85, deltablue
-/// 1.12 -> 0.96, richards 1.09 -> 1.04.
-pub const LOOP_BODIES: bool = false;
-
 /// Stitch-inlining: the callee rows the b-jit stitcher splices in place of a direct-cell call row
 /// (`base_region::inline_plan`).
 pub struct Stitch {
@@ -72,11 +63,6 @@ pub struct Stitch {
     pub max_depth: usize,
 }
 
-/// The rounds the residual compiler unfolds calls in (`aot::residual::bodies::Bodies::unfolded`). Each round solves
-/// the program again over the bodies the last one spliced, so a call a callee made unfolds too (`queue`'s
-/// `checkPriorityAdd`). Bounded: a site's code grows by at most one callee bound per round.
-pub const RESIDUAL_UNFOLD_ROUNDS: usize = 2;
-
 /// The rounds a residual whole-program solve (`aot::residual::kinds`) runs past the last one that reached a new
 /// function before its integer joins stop only at the constants the program compares with, not at every constant
 /// (delayed widening with thresholds: Blanchet et al., "A static analyzer for large safety-critical software", PLDI
@@ -84,6 +70,48 @@ pub const RESIDUAL_UNFOLD_ROUNDS: usize = 2;
 /// every function: navier-stokes' stock program took 141 rounds and 4.4 s. Two rounds already keep richards' fields
 /// bounded into their literals; four leave a margin.
 pub const RESIDUAL_THRESHOLD_ROUNDS: usize = 4;
+
+/// The Ir-equivalent of one indirect-branch miss, in milli-Ir: the wall time a miss costs at the rate the core
+/// retires Ir. Calibrated on x86_64 (4 cores, Linux 6.18, `taskset -c 2`, 2026-12-05) with p4_poly_dispatch, whose
+/// four-class site rotates its receivers: 100 iterations of 500K calls took 42 ms with compares (21.5 Ir a call,
+/// 25.6 Ir/ns) and 72 ms through the table (20.5 Ir a call, one callgrind indirect miss a call), so a miss costs
+/// 0.6 ns, 15.4 Ir.
+pub const INDIRECT_MISS_MILLI_IR: u64 = 15_400;
+
+/// How a residual method call on a union of classes reaches its method (`aot::residual::union_emit::dispatch`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ResidualDispatch {
+    /// The class word compared with each class but the last, one direct call per arm.
+    Compares,
+    /// One load from a table of the methods by the class word and one indirect call.
+    Table,
+}
+
+impl ResidualDispatch {
+    /// The expected cost of one call through this dispatch on a union of `classes` classes calling `functions`
+    /// distinct methods, in milli-Ir, receivers spread evenly. A compare and its branch are 2 Ir, and the arm of the
+    /// i-th class (from 0) is reached after `min(i + 1, classes - 1)` of them; a history predictor learns the chain
+    /// (p4's compares miss 89 times in 2M calls). The table is its address and entry loads, 2 Ir, plus an indirect
+    /// miss (`INDIRECT_MISS_MILLI_IR`) each time the target changes, `(functions - 1) / functions` of the calls.
+    pub fn cost(self, classes: u64, functions: u64) -> u64 {
+        match self {
+            Self::Compares => {
+                let reached: u64 = (0..classes).map(|i| (i + 1).min(classes.saturating_sub(1))).sum();
+                2_000 * reached / classes.max(1)
+            }
+            Self::Table => 2_000 + INDIRECT_MISS_MILLI_IR * functions.saturating_sub(1) / functions.max(1),
+        }
+    }
+
+    /// The cheaper dispatch for a union of `classes` classes calling `functions` distinct methods (pick = argmin cost):
+    /// compares while the chain costs less than the table's misses, which on the calibrated miss is up to 15 classes.
+    pub fn pick(classes: u64, functions: u64) -> Self {
+        [Self::Compares, Self::Table]
+            .into_iter()
+            .min_by_key(|dispatch| dispatch.cost(classes, functions))
+            .unwrap_or(Self::Compares)
+    }
+}
 
 /// Parts per thousand, the unit of a prior's share.
 pub const PER_MILLE: u64 = 1000;
@@ -153,6 +181,10 @@ pub struct Loops {
 
 /// The frameless lane-body tier (`LaneView::tier_lane`).
 pub struct LaneBody {
+    /// The entries a function makes before a body it dropped specializes again, and the executions a site's
+    /// record is credited with at planning (`SiteEvidence::of`): enough that its call sites have linked their
+    /// targets, which the body inlines, and that only a function called repeatedly pays for compiling one.
+    pub warmup_entries: u16,
     /// The entries a function makes before its lane body specializes (`LaneBody::warmup`). Its
     /// whole-function body (`Vm::base_body_work`) is stitched from stencils in microseconds, with
     /// no register allocator or code generator thread to pay for: a few entries show a function's
@@ -201,6 +233,7 @@ pub struct LaneBody {
 }
 
 /// The per-function JavaScript tier: the numeric optimizing tier.
+#[quench_macros::test_visible]
 pub(crate) struct JsFunction {
     /// Prespecified looks for the Number-entry profile. Critical counts are the exact
     /// one-sided Binomial( n, 0.80 ) cutoffs at alpha = 0.05 / 4 per look. A union bound caps
@@ -210,6 +243,7 @@ pub(crate) struct JsFunction {
 }
 
 /// The Wasm function and module tiers.
+#[quench_macros::test_visible]
 pub struct Wasm {
     /// Promote a Wasm function only after repeated interpreter entries, or the loop work of as
     /// many (`backedges_per_entry`). Wasm signatures and bytecode are fixed, so this is a
@@ -252,9 +286,6 @@ pub struct Speculation {
     /// The standard-normal deviate of the posterior's lower 5% quantile: the Beta's quantile is
     /// taken as mean minus this many standard deviations (conservative for a skewed Beta).
     pub lower_quantile_z: f64,
-    /// The executions a site's record is credited with at planning, before its misses: the
-    /// floor its function's warm-up and loops ran it, as the site keeps no counter of its own.
-    pub planned_executions: u32,
 }
 
 /// A guarded read is a load and a compare; the probe is the VM cache's hit path; an exit costs
@@ -265,7 +296,6 @@ pub const SPECULATION: Speculation = Speculation {
     probe_read_ns: 6,
     guard_exit_ns: 200,
     lower_quantile_z: 1.645,
-    planned_executions: 400,
 };
 /// The trips a loop is assumed to take, in weighing the call sites it holds (`lane_unit`'s
 /// inlining plan), before a native run of it has measured its mean: enough that a site in a loop
@@ -284,6 +314,7 @@ pub enum TierRows {
 
 impl TierRows {
     /// The rows a process starts with: the floor under a `tier-stress` build, the measured otherwise.
+    #[quench_macros::test_visible]
     pub(crate) const PROCESS: Self = if cfg!(feature = "tier-stress") {
         Self::Floor
     } else {
@@ -459,8 +490,6 @@ pub const LOOP_BODY_REOPTIMIZE: u16 = 16;
 /// The share of a loop body's runs, in percent, that may leave inside the loop for it to stay.
 pub const LOOP_BODY_KEEP_SHARE: u64 = 10;
 
-/// The backedges between looks for a loop body's compiling code.
-pub const LOOP_BODY_POLL: u16 = 16;
 
 /// The widest backoff after declined entries: `2^16 - 1` entries pass untried between attempts.
 pub const MAX_ENTRY_BACKOFF: u32 = 16;
@@ -472,18 +501,6 @@ pub const KERNEL_MIN_TRIP: u64 = 16;
 pub const KERNEL_SHORT_DECLINES: u32 = 64;
 
 // Lane bodies: compile admission (compiled/lane_compile, lane_region, lane_unit)
-/// A replanned body inlines with this fraction of the budget whose compile failed.
-pub const REPLAN_BUDGET_DIVISOR: usize = 2;
-
-/// The IR size above which a lane body's registers are allocated in one pass. The backtracking
-/// allocator's scratch memory grows with the function, and a body this large (JetStream-scale
-/// units of 23k-28k IR instructions) set the process's peak resident size while its code
-/// compiled: V8-v7 raytrace peaked at 40.0 MB with it and 33.0 MB without, richards and
-/// deltablue, whose largest bodies are 17k, keep it and the speed it buys (2026-11-11, lane
-/// mode, 5 interleaved runs). Smaller bodies keep backtracking: single-pass for all lost 20-30%
-/// on richards and deltablue.
-pub const LANE_BACKTRACKING_MAX_INSTS: usize = 20_000;
-
 /// The executable memory a lane body may take, a resource limit: the code and compile time a
 /// hot loop's inlined call graph (Richards' ~900 instructions) costs. A larger body is planned
 /// again with less inlined (`Vm::compile_lane_method`).
@@ -508,10 +525,6 @@ mod test_support;
 pub use test_support::*;
 #[cfg(test)]
 mod tests;
-
-/// The call depth a recursion is followed to: `lane_facts::recursion_cycle` weighs a cycle through
-/// more functions than this as straight-line code.
-pub const RECURSION_DEPTH: usize = 4;
 
 /// The machine bytes an inlined instruction of a lane body costs at most, with its guards and
 /// exits: what a unit's instruction budget (`lane_unit::MAX_UNIT_INLINED_INSTRUCTIONS`) is

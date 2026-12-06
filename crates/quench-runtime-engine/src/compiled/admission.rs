@@ -6,7 +6,6 @@ mod refusals;
 pub(crate) use refusals::*;
 
 use super::lane_unit::CalleeBinding;
-use super::tier_model::Pick;
 use crate::dispatch_fast::lane_body_stats::{Miss, miss};
 #[allow(unused_imports)]
 use crate::ext_traits::*;
@@ -18,24 +17,10 @@ use quench_runtime::vm::Vm;
 /// this enum through `From`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Refusal {
-    /// The compile does not repay its entries (`tier_model::Pick::Interpreter`, `PlanNotAmortized`).
+    /// The compile does not repay its entries (`PlanNotAmortized`).
     NotAmortized,
     /// The callee may not run inline (`CalleeUse::Inlined`) or frameless (`CalleeUse::Frameless`).
     CalleeNotEligible,
-    /// The unit does not plan from the function's body (`lane_unit::with_trips`).
-    NoUnit,
-    /// The unit's call bindings are not the ones the plan keeps.
-    InvalidBindings,
-    /// An inlined frame of the unit is not admitted.
-    FrameNotAdmitted,
-    /// The unit has no instruction at the entry header.
-    NoEntry,
-    /// The compiles left for the site, or the compile bound, are spent.
-    CompileBound,
-    /// The lowering produced no native code.
-    NothingNative,
-    /// The compiled body's dependencies would not subscribe.
-    Dependencies,
     // OSR region refusals (`osr_loop::RegionRejection`, converted by `From`).
     RegionTooLarge,
     UnsupportedInstruction(u16),
@@ -51,22 +36,15 @@ pub(crate) enum Refusal {
 /// The counter slots of the refusals, in `Refusal::NAMES` order.
 const SLOT_NOT_AMORTIZED: usize = 0;
 const SLOT_CALLEE_NOT_ELIGIBLE: usize = 1;
-const SLOT_NO_UNIT: usize = 2;
-const SLOT_INVALID_BINDINGS: usize = 3;
-const SLOT_FRAME_NOT_ADMITTED: usize = 4;
-const SLOT_NO_ENTRY: usize = 5;
-const SLOT_COMPILE_BOUND: usize = 6;
-const SLOT_NOTHING_NATIVE: usize = 7;
-const SLOT_DEPENDENCIES: usize = 8;
-const SLOT_REGION_TOO_LARGE: usize = 9;
-const SLOT_UNSUPPORTED_INSTRUCTION: usize = 10;
-const SLOT_REGISTER_LIMIT: usize = 11;
-const SLOT_CAPTURE_LIMIT: usize = 12;
-const SLOT_ARRAY_LIMIT: usize = 13;
-const SLOT_FIELD_LIMIT: usize = 14;
-const SLOT_FIELD_STORE_LIMIT: usize = 15;
-const SLOT_FIELD_MUTATION: usize = 16;
-const SLOT_ARRAY_REDEFINED: usize = 17;
+const SLOT_REGION_TOO_LARGE: usize = 2;
+const SLOT_UNSUPPORTED_INSTRUCTION: usize = 3;
+const SLOT_REGISTER_LIMIT: usize = 4;
+const SLOT_CAPTURE_LIMIT: usize = 5;
+const SLOT_ARRAY_LIMIT: usize = 6;
+const SLOT_FIELD_LIMIT: usize = 7;
+const SLOT_FIELD_STORE_LIMIT: usize = 8;
+const SLOT_FIELD_MUTATION: usize = 9;
+const SLOT_ARRAY_REDEFINED: usize = 10;
 /// The kinds of unit whose tier gate `may_compile` decides.
 #[derive(Clone, Copy)]
 pub(crate) enum UnitKind {
@@ -91,15 +69,6 @@ pub(crate) enum UnitKind {
     /// A Wasm program's module compile at a root (`Vm::wasm_module_unit`): the program is Wasm, and a
     /// root-only compile names its root.
     WasmModule,
-    /// A lane body's plan from an entry, before planning (phase A): the compile bound, the pick the entries
-    /// price, the looped iterations' payment. Its unit is the proof every later lane gate needs.
-    LanePlan,
-    /// A lane body's entry gate during planning (phase B, inside the plan): the plan's unit, the amortization
-    /// of its entry, and the callers that want it anyway.
-    LaneEntry(CompiledUnit),
-    /// A lane body's install gate after planning (phase B, before the plan binds its callees): the plan's
-    /// unit, the callers of regions, the observed and looped entries, and the amortization of its entry.
-    LaneInstall(CompiledUnit),
     /// A JavaScript function claimed by a tier at an entry: the Cranelift tiers, or lane bodies on the
     /// stencil tier, for a function that is not Wasm.
     Claim,
@@ -124,25 +93,6 @@ pub(crate) struct UnitFacts {
     pub(crate) wasm_program: bool,
     /// A root-only compile names its root (`WasmModule`).
     pub(crate) root_ok: bool,
-    /// Lane phase A: the compile bound leaves room for a compile from this entry (`compiles_left_in_lane`).
-    pub(crate) compiles_left: bool,
-    /// Lane phase A: the pick the entries price (`pays_compile`), where the entries were observed and the
-    /// body is not optimizing.
-    pub(crate) pick: Option<Pick>,
-    /// The caller is a loop region, which calls the body from native code (`LaneView::called_by_regions`).
-    pub(crate) called_by_regions: bool,
-    /// Lane phase A: the looped iterations pay for the body at its planned size (`loop_model::body_taken`).
-    pub(crate) looped_taken: bool,
-    /// The compile is from the function's own entry, not a loop's (`entry.is_none()`).
-    pub(crate) entry_none: bool,
-    /// The function calls itself back through other functions (`recursive`).
-    pub(crate) recursive: bool,
-    /// Lane phase B: the entry counts were not observed (`observed.is_none()`).
-    pub(crate) observed_none: bool,
-    /// Lane phase B: no looped iterations were observed (`looped.is_none()`).
-    pub(crate) looped_none: bool,
-    /// The body's entry amortizes its work (`lane_facts::amortizes_entry`), or the gate does not ask.
-    pub(crate) amortizes_entry: bool,
     /// A lane body may run on the stencil tier here: lane methods are enabled and b-jit runs (`UnitKind::Claim`).
     pub(crate) base_lane_allowed: bool,
 }
@@ -162,9 +112,6 @@ fn may_compile(kind: UnitKind) -> bool {
         UnitKind::WasmEager
         | UnitKind::Entry
         | UnitKind::WasmModule
-        | UnitKind::LanePlan
-        | UnitKind::LaneEntry(_)
-        | UnitKind::LaneInstall(_)
         | UnitKind::Claim => unreachable!("facts decide these kinds, in `specialize`"),
     }
 }
@@ -202,10 +149,6 @@ pub(crate) enum Decision<T> {
     Compile(T),
     Short,
     Declined,
-    /// The body does not repay its compile yet (`LaneBodyOutcome::Unpaid`).
-    Unpaid,
-    /// The stencil tier serves the body (`LaneBodyOutcome::Base`).
-    Base,
 }
 
 impl<T> Decision<T> {
@@ -250,12 +193,6 @@ fn code_ceiling(kind: UnitKind) -> usize {
     }
 }
 
-/// A unit minted for a test, through `specialize` (an AOT unit of the root, which no mode gates).
-#[cfg(test)]
-pub(crate) fn test_unit() -> CompiledUnit {
-    ahead_unit(0).expect("an AOT unit always compiles")
-}
-
 /// The one specializer entry: whether the request's unit may compile, under the process's JIT
 /// mode and memory policy. Every compile entry obtains its unit here.
 pub(crate) fn specialize(request: UnitRequest) -> Decision<CompiledUnit> {
@@ -275,45 +212,6 @@ pub(crate) fn specialize(request: UnitRequest) -> Decision<CompiledUnit> {
         UnitKind::Claim => facts.base_lane_allowed && !facts.wasm_program,
         UnitKind::Entry => false,
         UnitKind::WasmModule => facts.wasm_program && facts.root_ok,
-        // Phase A: the compile bound, then the pick, then the looped iterations.
-        UnitKind::LanePlan => {
-            if !facts.compiles_left {
-                return Decision::Declined;
-            }
-            match facts.pick {
-                Some(Pick::Interpreter) if !facts.called_by_regions => {
-                    record(Refusal::NotAmortized);
-                    return Decision::Unpaid;
-                }
-                Some(Pick::Base) => return Decision::Base,
-                _ => {}
-            }
-            facts.looped_taken
-        }
-        // Phase B, during planning: the entry gate.
-        UnitKind::LaneEntry(_) => {
-            if facts.entry_none
-                && !facts.called_by_bodies
-                && !facts.recursive
-                && !facts.amortizes_entry
-            {
-                return Decision::Short;
-            }
-            true
-        }
-        // Phase B, after planning: the install gate.
-        UnitKind::LaneInstall(_) => {
-            if facts.entry_none
-                && !facts.called_by_regions
-                && facts.observed_none
-                && facts.looped_none
-                && !facts.recursive
-                && !facts.amortizes_entry
-            {
-                return Decision::Short;
-            }
-            true
-        }
         UnitKind::Body
         | UnitKind::Region(_)
         | UnitKind::Ahead(_)

@@ -4,27 +4,6 @@ use super::*;
 
 
 
-/// An observation that records nothing: no loads, captures, entries or kinds.
-fn empty_observation() -> Observation<'static> {
-    Observation {
-        native_field_loads: &[],
-        store_loads: &[],
-        number_arrays: &[],
-        abandoned: &[],
-        int_entries: &[],
-        typed_captures: &[],
-        int_captures: &[],
-        typed_kinds: &[],
-        typed_rows: &[],
-        entry_types: &[],
-        string_entries: &[],
-        operand_kinds: &[],
-        entry_bounds: true,
-        frame_captures: &[],
-        construct_plans: None,
-    }
-}
-
 /// The lane-ABI code the region specializer planned executes the loop correctly.
 #[test]
 fn a_loop_compiled_by_the_region_specializer_runs() {

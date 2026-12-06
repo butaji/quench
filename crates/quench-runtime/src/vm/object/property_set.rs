@@ -36,6 +36,7 @@ impl Vm {
     /// write authority used by `Reflect.set` and `super` references: lookup is
     /// performed on `target`, while a writable data property is created or
     /// updated on `receiver`.
+    #[quench_macros::test_visible]
     pub(in crate::vm) fn set_property_with_receiver(
         &mut self,
         p: &ResidualProgram,
@@ -533,6 +534,7 @@ impl Vm {
         ))
     }
 
+    #[quench_macros::test_visible]
     pub(in crate::vm) fn set_shape_property(
         &mut self,
         object: Value,
@@ -565,6 +567,7 @@ impl Vm {
         self.create_shape_data_property(object, key, value, DEFAULT_DATA_ATTRIBUTES)
     }
 
+    #[quench_macros::test_visible]
     pub(in crate::vm) fn create_shape_data_property(
         &mut self,
         object: Value,
@@ -591,6 +594,7 @@ impl Vm {
     /// `set_property_attributes` would: the default data add, then the descriptor transition
     /// of its slot, without looking the just-added slot up again or writing it twice.
     /// Re-exports (`__createBinding`, `__export`) define these by the thousand.
+    #[quench_macros::test_visible]
     pub(in crate::vm) fn create_shape_accessor_property(
         &mut self,
         object: Value,

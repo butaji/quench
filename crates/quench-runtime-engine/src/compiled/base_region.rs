@@ -225,17 +225,11 @@ pub(crate) enum Event {
     BodyCompile,
     /// Of those, the ones its recurrence started (`LaneView::recurrent`), not a warm-up count.
     BodyRecurrent,
-    /// A body plan built its IR (`Lowered::of`), whatever the attempt came to.
-    BodyPlanned,
-    /// What an attempt came to (`LaneBodyOutcome`): published, still compiling, refused for
-    /// its cost (unpaid), for its length (short), declined, outrun by a lifecycle edge (stale),
+    /// What an attempt came to (`LaneBodyOutcome`): published, too short to amortize, declined,
     /// deferred, or handed to a b-jit body (base).
     BodyPublished,
-    BodyCompiling,
-    BodyUnpaid,
     BodyShort,
     BodyDeclined,
-    BodyStale,
     BodyDeferred,
     BodyBase,
 }
@@ -377,13 +371,9 @@ fn report_events() {
         compiled,
         bodies,
         recurrent,
-        planned,
         published,
-        compiling,
-        unpaid,
         short,
         body_declined,
-        stale,
         deferred,
         base,
     ] = std::array::from_fn::<u64, EVENT_COUNT, _>(|i| {
@@ -394,7 +384,7 @@ fn report_events() {
         inlined_sites()
     );
     eprintln!(
-        "lane-body-attempts started={bodies} recurrent={recurrent} planned={planned} published={published} compiling={compiling} unpaid={unpaid} short={short} declined={body_declined} stale={stale} deferred={deferred} base={base}"
+        "lane-body-attempts started={bodies} recurrent={recurrent} published={published} short={short} declined={body_declined} deferred={deferred} base={base}"
     );
 }
 

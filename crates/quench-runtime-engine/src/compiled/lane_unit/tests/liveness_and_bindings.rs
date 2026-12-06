@@ -2,37 +2,7 @@
 
 use super::*;
 
-/// Bodies whose call is not restartable, and the recovery each must take.
-const BINDING_PREFIX_CASES: [(&str, CallRecovery); 4] = [
-    (
-        "this.state=1;return this.next+1;",
-        CallRecovery::Materialize,
-    ),
-    ("let x=0;while(x<4)x++;return x;", CallRecovery::RestartCall),
-    (
-        "let x=0;while(x<4)x++;this.state=x;return this.next+1;",
-        CallRecovery::Materialize,
-    ),
-    (
-        "this.next.value=1;return this.other+1;",
-        CallRecovery::Materialize,
-    ),
-];
 
-
-
-fn binding_prefix_caller(program: &quench_runtime::ResidualProgram) -> usize {
-    let caller = program
-        .functions
-        .iter()
-        .position(|body| {
-            body.header()
-                .name
-                .is_some_and(|name| &program.atoms[name as usize] == "run")
-        })
-        .unwrap();
-    caller
-}
 
 #[test]
 fn remapped_liveness_covers_synthesized_reads_without_loading_callee_registers_at_entry() {
@@ -139,27 +109,3 @@ fn assert_uncovered_widths_decline(
     );
 }
 
-
-/// The call targets of a call site: the leaf at the caller's call, nothing anywhere else.
-fn call_targets(
-    program: &quench_runtime::ResidualProgram,
-    caller: u32,
-    leaf: u32,
-    function: u32,
-    pc: u32,
-) -> Vec<CallTarget> {
-    if function == caller
-        && program
-            .function(caller as usize)
-            .instructions()
-            .nth(pc as usize)
-            .is_some_and(|call| call.op().is_call())
-    {
-        vec![CallTarget {
-            function: leaf,
-            callee: CalleeBinding::Identity(Value::integer(0)),
-        }]
-    } else {
-        Vec::new()
-    }
-}

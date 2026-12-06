@@ -224,29 +224,10 @@ impl AccessorCall {
             return Err(exit(ip));
         };
         let Some((trap, handler, arguments)) = get_trap_call(vm, base, atom) else {
-            #[cfg(feature = "profile-lane-exits")]
-            if let Some((target, handler)) = vm.proxy_parts(base) {
-                let trap = vm.plain_property_lookup(
-                    handler,
-                    quench_runtime::vm::PropertyKey::string(vm.runtime_atoms.get),
-                );
-                quench_runtime::vm::lane_exits::record_detail(format!(
-                    "get trap decline trap={} unconstrained={} name={}",
-                    match trap {
-                        None => "unanswered",
-                        Some(None) => "absent",
-                        Some(Some(_)) => "found",
-                    },
-                    vm.shape_leaves_atom_unconstrained(target, atom),
-                    vm.atom_name(atom)
-                ));
-            }
             return self.read_forwarded(r, ip, base, atom);
         };
         materialize_running_leaf_in_lane(self.cx);
         let Some(target) = self.trap_target(trap) else {
-            #[cfg(feature = "profile-lane-exits")]
-            quench_runtime::vm::lane_exits::record_detail("get trap decline target".into());
             return Err(exit(ip));
         };
         let activated = self.activate_trap(r, ip, target, handler, &arguments)?;

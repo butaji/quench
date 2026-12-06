@@ -15,6 +15,7 @@ impl Vm {
         self.create_list_from_array_like(p, list, ArrayLikeElementKind::Any)
     }
 
+    #[quench_macros::test_visible]
     pub(in crate::vm) fn create_list_from_array_like(
         &mut self,
         p: &ResidualProgram,

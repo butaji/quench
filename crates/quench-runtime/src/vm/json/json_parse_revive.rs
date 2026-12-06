@@ -74,6 +74,7 @@ impl Vm {
         Ok(if is_raw { Value::TRUE } else { Value::FALSE })
     }
 
+    #[quench_macros::test_visible]
     pub(in crate::vm) fn json_parse(
         &mut self,
         p: &ResidualProgram,

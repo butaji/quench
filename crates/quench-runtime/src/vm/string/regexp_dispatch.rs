@@ -21,6 +21,7 @@ impl Vm {
     /// String.prototype.split: the in-place body (`split_in_place`) first, which takes a flat
     /// string at a flat string separator with no limit; any other call runs the general steps
     /// (the protocol lookups, ToUint32 of the limit, `staged::string_split::runs`).
+    #[quench_macros::test_visible]
     pub(in crate::vm) fn string_split_native(
         &mut self,
         p: &ResidualProgram,
@@ -96,6 +97,7 @@ impl Vm {
         .map(Some)
     }
 
+    #[quench_macros::test_visible]
     pub(in crate::vm) fn string_match_or_search_native(
         &mut self,
         p: &ResidualProgram,
@@ -128,6 +130,7 @@ impl Vm {
         })
     }
 
+    #[quench_macros::test_visible]
     pub(in crate::vm) fn string_match_all_native(
         &mut self,
         p: &ResidualProgram,
@@ -194,6 +197,7 @@ impl Vm {
     /// String.prototype.replace and replaceAll: the in-place string-pattern body
     /// (`replace_string_pattern`) first, which borrows the operands; a pattern that is not a flat
     /// string, a function replacement or a rope takes the general steps below.
+    #[quench_macros::test_visible]
     pub(in crate::vm) fn string_replace_native(
         &mut self,
         p: &ResidualProgram,

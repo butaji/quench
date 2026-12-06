@@ -210,6 +210,7 @@ impl AtomSequence {
     }
 
     /// The number of names after the base.
+    #[quench_macros::test_visible]
     pub(crate) fn appended_len(&self) -> usize {
         // SAFETY: `appended` is borrowed only within this sequence's methods, none of which
         // re-enters another, so no mutable borrow is live here.

@@ -14,6 +14,7 @@ struct WasmLinkedImports {
 }
 
 impl Vm {
+    #[quench_macros::test_visible]
     pub(crate) fn instantiate_wasm_module_with_imports(
         &mut self,
         module: &crate::WasmModule,
@@ -283,6 +284,7 @@ impl Vm {
         self.root(value)
     }
 
+    #[quench_macros::test_visible]
     pub(super) fn register_wasm_program(
         &mut self,
         module: &crate::WasmModule,

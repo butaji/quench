@@ -246,6 +246,7 @@ impl Vm {
         }
     }
 
+    #[quench_macros::test_visible]
     pub(in crate::vm) fn error_stack_setter(
         &mut self,
         _program: &ResidualProgram,

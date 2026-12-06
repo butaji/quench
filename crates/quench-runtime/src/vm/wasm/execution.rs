@@ -3,6 +3,7 @@
 use super::*;
 
 impl Vm {
+    #[quench_macros::test_visible]
     pub(crate) fn wasm_function(
         &mut self,
         instance: &crate::WasmInstance,
@@ -18,6 +19,7 @@ impl Vm {
         result
     }
 
+    #[quench_macros::test_visible]
     pub(crate) fn wasm_tag(
         &self,
         instance: &crate::WasmInstance,
@@ -41,6 +43,7 @@ impl Vm {
             .ok_or_else(|| JsError::validation("invalid Wasm tag binding".into()))
     }
 
+    #[quench_macros::test_visible]
     pub(crate) fn wasm_table(
         &self,
         instance: &crate::WasmInstance,
@@ -72,6 +75,7 @@ impl Vm {
         self.wasm_global_read(self.wasm_global_binding(instance, index)?)
     }
 
+    #[quench_macros::test_visible]
     pub(crate) fn wasm_global_binding(
         &self,
         instance: &crate::WasmInstance,
@@ -101,6 +105,7 @@ impl Vm {
         Ok(())
     }
 
+    #[quench_macros::test_visible]
     pub(super) fn execute_wasm_in_environment(
         &mut self,
         function: &crate::WasmFunction,

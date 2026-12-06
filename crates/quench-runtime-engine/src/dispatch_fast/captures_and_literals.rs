@@ -105,24 +105,6 @@ pub(super) fn read_capture_value<const PLAIN: bool>(
     }
 }
 
-/// The direct write of `value` to the running function's own capture `slot` through its dense
-/// slots, where they admit every store (`CAPTURE_STORES`) and the slot holds an initialized
-/// binding: whether it wrote.
-#[inline(always)]
-pub(super) fn store_own_capture(cx: *mut LaneContext, slot: u16, value: Value) -> bool {
-    capture_stores(unsafe { (*cx).registers }.capture())
-        // SAFETY: the running function's dense capture slots, which admit this write
-        // (`CAPTURE_STORES`); no collection runs in the lane.
-        .and_then(|slots| unsafe {
-            quench_runtime::tier_surface::EnvironmentSlots::write_storage(
-                slots,
-                usize::from(slot),
-                value,
-            )
-        })
-        .is_some()
-}
-
 /// The running lane activation's dense capture slots, the view a lane body's reads take
 /// (`EnvironmentSlots::native_storage_view`), and whether they admit every direct store
 /// (`capture_stores`): a frame run finds them as its first store does (`store_to_capture`).

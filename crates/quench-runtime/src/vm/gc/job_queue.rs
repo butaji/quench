@@ -3,6 +3,7 @@
 use super::*;
 
 impl Vm {
+    #[quench_macros::test_visible]
     pub(crate) fn drain_jobs(&mut self, program: &ResidualProgram) -> Result<Value, JsError> {
         self.check_execution_interrupt()?;
         loop {

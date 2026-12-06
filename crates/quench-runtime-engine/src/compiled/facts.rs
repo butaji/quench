@@ -42,39 +42,21 @@ pub(crate) struct Facts {
     reached: quench_runtime::dataflow::BitSet,
     /// Join of the entry's backedge inputs, without the unknown external input.
     backedge: smallvec::SmallVec<[Type; INLINE_ANALYSIS_ITEMS]>,
-    contracts: Vec<Contract>,
-    /// The element reads observed to hold Numbers (sorted PCs): each defines a Number the
-    /// lowering proves at the read.
-    observed: Vec<ObservedRead>,
     /// The length relations at each row, parallel to its types (empty where the run tracks none).
     length_of: Vec<Option<Register>>,
     below: Vec<Option<Register>>,
     under: Vec<Option<Register>>,
     atmost: Vec<Option<Register>>,
     twice: Vec<Option<Register>>,
-    /// The replays `before` runs from each block leader, keyed by leader PC.
-    replays: std::cell::RefCell<std::collections::BTreeMap<usize, Replay>>,
-}
-
-/// The transfer `Facts::before` replays from one block leader, kept so each instruction runs once.
-struct Replay {
-    /// The states before each PC from the leader through `next`, `registers` types apiece.
-    rows: Vec<Type>,
-    /// The PC the replay has reached: the state before it is the last row.
-    next: usize,
-    /// The instruction that leaves the function's native code, which ends the replay.
-    leaves: Option<usize>,
 }
 
 impl Facts {
     /// A run over `blocks` PCs of `registers` registers.
-    fn new(blocks: usize, registers: usize, seeds: run::Seeds<'_>) -> Self {
+    fn new(blocks: usize, registers: usize) -> Self {
         Self {
             offsets: vec![None; blocks],
             registers,
             reached: quench_runtime::dataflow::BitSet::with_capacity(blocks),
-            contracts: seeds.contracts.to_vec(),
-            observed: seeds.observed.0.to_vec(),
             ..Self::default()
         }
     }
@@ -110,32 +92,6 @@ impl Facts {
 
 
 
-
-    #[cfg(test)]
-    fn merge(&mut self, pc: usize, incoming: &[Type]) -> bool {
-        self.replays.get_mut().clear();
-        let Some(slot) = self.offsets.get(pc) else {
-            return false;
-        };
-        let Some(offset) = *slot else {
-            self.store_row(pc, incoming, [&[], &[], &[], &[], &[]]);
-            let start = self.types.len() - incoming.len();
-            hold_contracts(&self.contracts, pc, &mut self.types[start..]);
-            return true;
-        };
-        let start = offset.get() - 1;
-        let mut changed = join_types(
-            &mut self.types[start..start + self.registers],
-            incoming,
-            false,
-        );
-        changed |= hold_contracts(
-            &self.contracts,
-            pc,
-            &mut self.types[start..start + self.registers],
-        );
-        changed
-    }
 
     /// Stores the row of the block led by `pc`, which has none: its types and the relations the
     /// run keeps (empty where it tracks none).

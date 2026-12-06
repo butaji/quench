@@ -13,6 +13,7 @@ struct FlattenFrame {
 }
 
 impl Vm {
+    #[quench_macros::test_visible]
     pub(super) fn array_flatten_native(
         &mut self,
         p: &ResidualProgram,

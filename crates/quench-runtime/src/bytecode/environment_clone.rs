@@ -175,6 +175,7 @@ impl<'a> Resets<'a> {
     }
 
     /// Ascending.
+    #[quench_macros::test_visible]
     pub(crate) fn iter(self) -> impl Iterator<Item = u16> + Clone + 'a {
         self.owned
             .iter()

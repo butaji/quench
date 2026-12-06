@@ -45,6 +45,7 @@ impl ArrayCopyPlan<'_> {
 }
 
 impl Vm {
+    #[quench_macros::test_visible]
     pub(super) fn array_copy_native(
         &mut self,
         p: &ResidualProgram,

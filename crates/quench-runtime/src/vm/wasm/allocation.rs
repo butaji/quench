@@ -4,6 +4,7 @@ use super::*;
 
 impl Vm {
     /// A new zeroed memory of type `ty`, which is also its `WebAssembly.Memory` object.
+    #[quench_macros::test_visible]
     pub(in crate::vm) fn alloc_wasm_memory(
         &mut self,
         ty: wasmparser::MemoryType,

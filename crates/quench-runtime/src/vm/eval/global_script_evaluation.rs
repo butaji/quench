@@ -106,6 +106,7 @@ impl Vm {
         self.eval_global_script_named(p, source, strict, &source_name)
     }
 
+    #[quench_macros::test_visible]
     pub(in crate::vm) fn eval_global_script_named(
         &mut self,
         p: &ResidualProgram,

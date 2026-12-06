@@ -3,6 +3,7 @@
 use super::*;
 
 impl Vm {
+    #[quench_macros::test_visible]
     pub(in crate::vm) fn integrity_bool(value: bool) -> Value {
         if value { Value::TRUE } else { Value::FALSE }
     }

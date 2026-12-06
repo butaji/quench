@@ -279,8 +279,10 @@ pub use array_proofs::{
 };
 mod cell;
 mod dependencies;
+#[quench_macros::test_visible]
+pub(crate) use dependencies::ChainCell;
 pub(crate) use dependencies::{
-    ChainCell, Dependencies, FactStore, IndexFreeChainProof, InternedChains, NO_PROVED_LAYOUT,
+    Dependencies, FactStore, IndexFreeChainProof, InternedChains, NO_PROVED_LAYOUT,
     ProofKind,
 };
 pub use dependencies::{
@@ -379,6 +381,7 @@ const SPARSE_ENTRY_SLOTS: usize = size_of::<(usize, Value)>() / size_of::<Value>
 fn dense_storage_fits(present: usize, length: usize) -> bool {
     present.saturating_mul(SPARSE_ENTRY_SLOTS) >= length
 }
+#[quench_macros::test_visible]
 pub(crate) use pacing::PromotionAge;
 pub use pacing::{MemoryPolicy, memory_mix_has};
 /// The prototypes `Heap::mark_prototype` remembers: an ordinary object's and an array's,
@@ -391,7 +394,8 @@ fn payload_unit() -> usize {
 }
 /// The fewest allocations after which a collection is full on a small heap: the first
 /// collection runs after the young minimum, and is full once the allocation cap has passed.
-#[cfg(test)]
+#[quench_macros::test_visible]
+#[cfg(any(test, feature = "test-support"))]
 pub(crate) fn full_collection_allocation_bound(policy: MemoryPolicy) -> usize {
     let pacing = policy.pacing();
     pacing.minimum_young.max(pacing.minimum_allocation_cap)
@@ -881,7 +885,7 @@ pub struct Heap {
     parallel_mark_forced: bool,
     /// The promotion age tests run minor collections at, over the policy's
     /// (`Heap::promotion_age`).
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     promotion_age_for_test: Option<PromotionAge>,
 }
 
@@ -1118,7 +1122,7 @@ impl Heap {
     /// (`GenerationalPacing::promotion_age`). It may change between collections: every minor
     /// collection frees or promotes the aged survivors it finds.
     pub(crate) fn promotion_age(&self) -> PromotionAge {
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         if let Some(age) = self.promotion_age_for_test {
             return age;
         }
@@ -1128,13 +1132,15 @@ impl Heap {
         }
         self.pacing_state.promotion_age(&self.pacing())
     }
-    #[cfg(test)]
+    #[quench_macros::test_visible]
+    #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn set_promotion_age_for_test(&mut self, age: PromotionAge) {
         self.promotion_age_for_test = Some(age);
     }
     /// Keep the complete allocation census available to ownership tests.
     /// Explicit collection remains available; only threshold collection stops.
-    #[cfg(test)]
+    #[quench_macros::test_visible]
+    #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn retain_allocations_for_test(&mut self) {
         self.collect_at.set(usize::MAX);
     }
@@ -1150,7 +1156,8 @@ impl Heap {
         self.alloc_environment(parent, function, slots, scope).0
     }
 
-    #[cfg(test)]
+    #[quench_macros::test_visible]
+    #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn environment_count_for_test(&self) -> usize {
         self.environment_records.live_count()
     }
@@ -1160,7 +1167,8 @@ impl Heap {
         self.slots.iter().filter(|slot| slot.cell.is_some()).count()
     }
 
-    #[cfg(test)]
+    #[quench_macros::test_visible]
+    #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn root_count_for_test(&self) -> usize {
         self.roots.values().count()
     }
@@ -1228,7 +1236,8 @@ impl Heap {
     }
 
     /// Every live await state, in its record or in a slot.
-    #[cfg(test)]
+    #[quench_macros::test_visible]
+    #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn for_each_await_state(&mut self, mut visit: impl FnMut(&AwaitState)) {
         self.await_records.for_each_live(|_, state| visit(state));
         self.for_each_cell(|cell| {
@@ -1366,6 +1375,7 @@ impl Heap {
     }
 
     /// The proofs that rely on prototypes' layouts (`dependencies`).
+    #[quench_macros::test_visible]
     #[inline(always)]
     pub(crate) fn dependencies(&self) -> &dependencies::Dependencies {
         &self.dependencies
@@ -1906,6 +1916,7 @@ impl Heap {
         function.object.set_function_realm_override(realm);
     }
 
+    #[quench_macros::test_visible]
     pub(crate) fn alloc_function(&mut self, function: FunctionRecord) -> Value {
         self.mark_prototype(function.object.proto());
         self.insert_function_record(function)
@@ -2427,6 +2438,7 @@ impl Heap {
     fn tracks_young_cells(&self) -> bool {
         true
     }
+    #[quench_macros::test_visible]
     pub(crate) fn is_old(&self, value: Value) -> bool {
         match value.heap_reference() {
             Some(HeapReference::LegacySlot(index)) => {
@@ -2437,12 +2449,14 @@ impl Heap {
         }
     }
     /// Make a collection due at the next safepoint.
-    #[cfg(test)]
+    #[quench_macros::test_visible]
+    #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn make_collection_due_for_test(&mut self) {
         self.collect_at.set(self.allocated);
     }
     /// Leave room until the next charged payload growth, for native recovery tests.
-    #[cfg(all(test, not(quench_profiled)))]
+    #[quench_macros::test_visible]
+    #[cfg(all(any(test, feature = "test-support"), not(quench_profiled)))]
     pub(crate) fn make_collection_due_after_growth_for_test(&mut self) {
         self.collect_at.set(self.allocated.saturating_add(1));
         self.uncharged_payload_bytes = 0;
@@ -2469,7 +2483,7 @@ impl Heap {
     pub(crate) fn release_root_scope_keeping(&mut self, height: usize, keep: &[RootId]) {
         self.roots.release_scope_keeping(height, keep);
     }
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn collect(&mut self, roots: impl IntoIterator<Item = Value>) -> Vec<(Value, Value)> {
         self.collect_with_object_roots(roots, |_, _, _, _, _| {}, None, None, true)
     }

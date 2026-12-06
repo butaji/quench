@@ -15,6 +15,7 @@ enum ArrayFromTarget {
 mod default_sort;
 
 impl Vm {
+    #[quench_macros::test_visible]
     pub(super) fn array_modern_native(
         &mut self,
         p: &ResidualProgram,
@@ -42,6 +43,7 @@ impl Vm {
         }
     }
 
+    #[quench_macros::test_visible]
     pub(super) fn array_values(&self, this: Value) -> Result<Vec<Value>, JsError> {
         Ok(self.array_value_list(this)?.collect())
     }

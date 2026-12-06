@@ -8,6 +8,7 @@ use std::cell::Cell;
 /// A program's count of inline-cache sites, and how many it may grow to when chunks are
 /// appended: the field caches the VM lays out for the program cover the whole range, so a
 /// chunk's sites need no table that moves.
+#[quench_macros::test_visible]
 #[derive(Clone, Debug, Default)]
 pub(crate) struct SiteCount {
     used: Cell<u16>,
@@ -15,6 +16,7 @@ pub(crate) struct SiteCount {
 }
 
 impl SiteCount {
+    #[quench_macros::test_visible]
     pub(crate) fn get(&self) -> u16 {
         self.used.get()
     }

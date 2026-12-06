@@ -20,13 +20,11 @@ impl Op {
     }
 
     /// A by-name operation, the set the frame-entry diagnostics list.
-    #[cfg_attr(not(feature = "profile-lane-exits"), allow(dead_code))]
     pub(crate) const fn is_name_operation(self) -> bool {
         self.traits().has(Traits::NAME_OPERATION)
     }
 
     /// A record that makes a closure.
-    #[cfg_attr(not(feature = "profile-lane-exits"), allow(dead_code))]
     pub(crate) const fn makes_closure(self) -> bool {
         self.traits().has(Traits::MAKES_CLOSURE)
     }
@@ -187,6 +185,7 @@ impl Op {
     }
 
     /// A frame local access that capture layout can move into the environment.
+    #[quench_macros::test_visible]
     pub(crate) const fn is_relocatable_local_access(self) -> bool {
         self.traits().has(Traits::RELOCATABLE_LOCAL)
     }

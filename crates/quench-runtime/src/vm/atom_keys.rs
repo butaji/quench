@@ -46,6 +46,7 @@ impl Vm {
         self.insert_dynamic_atom(JsString::from_unit_run(units), hash)
     }
 
+    #[quench_macros::test_visible]
     pub(super) fn intern_js_atom(&mut self, name: &JsString) -> Atom {
         let units = name.units();
         let hash = Self::atom_hash_units(units);
@@ -94,6 +95,7 @@ impl Vm {
         }
     }
 
+    #[quench_macros::test_visible]
     pub(super) fn atom_value(&self, atom: Atom) -> JsString {
         let index = atom as usize;
         if index < self.atom_text.len() {

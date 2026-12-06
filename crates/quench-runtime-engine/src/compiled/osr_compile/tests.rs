@@ -1,4 +1,3 @@
-use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 #[path = "tests/lane_unit_loops.rs"]

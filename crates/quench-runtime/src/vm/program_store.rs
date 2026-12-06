@@ -21,8 +21,10 @@ mod root_constants;
 mod snapshot;
 mod tier_census;
 mod wasm_tier;
+#[quench_macros::test_visible]
 pub(super) use wasm_tier::WasmTierState;
 
+#[quench_macros::test_visible]
 #[derive(Default)]
 struct JsJitCounters {
     source_name: Option<Box<str>>,
@@ -782,6 +784,7 @@ struct OwnedScript {
     instances: Vec<(WeakHandle, ProgramId)>,
 }
 
+#[quench_macros::test_visible]
 pub struct ProgramStore {
     /// Weak native-call proofs: the published bodies that call callees, whose publications root those callees.
     native_call_bindings: std::cell::RefCell<Vec<lane_publication::NativeCallBinding>>,
@@ -988,21 +991,6 @@ fn numeric_promotion_decision(tiers: &Tiers, numeric: u8, observations: u8) -> O
     Some(numeric >= minimum)
 }
 
-/// The label the `profile-lane-exits` function census gives `function` of `entry`'s program.
-#[cfg(feature = "profile-lane-exits")]
-fn census_label(entry: &ProgramEntry, function: u32) -> String {
-    let code = &entry.residual;
-    let body = code.function_get(function as usize);
-    format!(
-        "{} f{function} {} @{:?}",
-        code.source_name,
-        body.and_then(|body| body.name)
-            .map(|atom| code.atoms[atom as usize].to_string())
-            .unwrap_or_default(),
-        body.and_then(|body| body.source_span)
-            .map(|span| span.start),
-    )
-}
 
 /// Count one view-less run of a function; true once its deferred runs are complete.
 fn deferred_run_completes(runs: &std::cell::Cell<u8>) -> bool {
@@ -1132,18 +1120,6 @@ fn store_lane_view<'s>(
             &live,
             &entry.residual.field_sites,
         );
-        #[cfg(feature = "profile-lane-exits")]
-        {
-            let (start, end) = view.record_range();
-            super::lane_exits::register_view(
-                start,
-                end,
-                census_label(entry, function),
-                code.instructions()
-                    .map(|instruction| instruction.op())
-                    .collect(),
-            );
-        }
         entry.views_in_lane.store(view)
     })
     .as_ptr()
@@ -1197,47 +1173,6 @@ impl LaneViews {
     }
 }
 
-// Profiled builds deliberately disable JS function tiers (`Vm::tier_may_run`).
-#[cfg(all(test, not(quench_profiled)))]
-mod lane_diagnostic_tests {
-    use crate::ext_traits::*;
-    #[test]
-    fn plain_lane_calls_remain_visible_after_numeric_tier_rejection() {
-        let program = crate::Engine::compile(crate::ExecutionRequest::script(
-            r#"
-                function label(value) { return value + '!'; }
-                function drive(count) {
-                    let result;
-                    for (let index = 0; index < count; index++) result = label(index);
-                    return result;
-                }
-                for (let round = 0; round < 4; round++) {
-                    if (drive(2000) !== '1999!') throw Error('lane call result');
-                }
-            "#,
-            "lane-diagnostic-entries.js",
-        ))
-        .unwrap();
-        let mut vm = crate::vm::Vm::new(crate::test_host::TestHost::default());
-        vm.set_execution_mode(crate::ExecutionMode::Compiled);
-        vm.programs.enable_js_jit_diagnostics();
-        vm.execute(&program).unwrap();
-        let counters = vm
-            .programs
-            .js_jit_diagnostics
-            .as_ref()
-            .unwrap()
-            .values()
-            .find(|counters| counters.function_name.as_deref() == Some("label"))
-            .expect("the called function must have diagnostic counters");
-        assert!(
-            counters.lane_entries > 1000,
-            "hot plain calls must stay visible after tier rejection: {} tier entries, {} lane entries",
-            counters.entries,
-            counters.lane_entries
-        );
-    }
-}
 
 #[cfg(test)]
 mod jit_code_cache_tests;

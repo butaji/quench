@@ -4,6 +4,7 @@ mod diagnostics;
 mod table;
 #[allow(unused_imports)]
 pub use atoms::{AtomBits, MethodCacheAtoms};
+#[quench_macros::test_visible]
 pub(super) use table::MethodCacheTable;
 
 /// Entries of a call site's inline method cache, most recent first; a site that sees more
@@ -33,6 +34,7 @@ impl Vm {
         self.method_cache_atoms.contains(atom)
     }
 
+    #[quench_macros::test_visible]
     pub(super) fn invalidate_method_caches_for_atom(&mut self, atom: Atom) {
         #[cfg(feature = "profile-aggregate")]
         self.snapshot_method_caches_for_atom(atom, 1);
@@ -103,6 +105,7 @@ impl Vm {
             )
     }
 
+    #[quench_macros::test_visible]
     pub(super) fn retain_live_method_caches(&mut self) {
         #[cfg(feature = "profile-aggregate")]
         let before = self.method_cache_entry_count();

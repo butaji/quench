@@ -53,16 +53,6 @@ pub(crate) fn loop_compile_in_lane(
     site: &LoopSite,
     region: &crate::compiled::LoopRegion,
     tier: &mut LoopTier,
-    number_arrays: &[(
-        quench_runtime::bytecode::Register,
-        quench_runtime::typed_ir::Type,
-    )],
-    int_entries: &[(
-        quench_runtime::bytecode::Register,
-        quench_runtime::typed_ir::IntRange,
-    )],
-    typed_captures: &[u16],
-    int_captures: &[u16],
 ) {
     if !cfg!(feature = "jit") {
         return; // no run-time compile without the JIT: the loop stays on its image body or the lane
@@ -114,21 +104,6 @@ pub(crate) fn loop_compile_in_lane(
         .chain(field_bases)
         .filter(|register| machine.heap_reads().is_string(r.get(*register)))
         .collect();
-    // The kind each loop array holds at entry: a typed array's accesses then keep one arm
-    // (`ElementViews::Typed`), where a region of mixed kinds would walk every kind per access.
-    let typed_kinds: Vec<(
-        quench_runtime::bytecode::Register,
-        quench_runtime::tier_surface::TypedArrayKind,
-    )> = region
-        .arrays
-        .iter()
-        .filter(|array| array.field.is_none())
-        .filter_map(|array| {
-            machine
-                .typed_array_kind(r.get(array.register))
-                .map(|kind| (array.register, kind))
-        })
-        .collect();
     let operand_kinds = machine.region_operand_kinds(
         machine.active_program,
         function,
@@ -137,40 +112,13 @@ pub(crate) fn loop_compile_in_lane(
     let typed_rows: Vec<_> = (region.header as usize..=region.backedge as usize)
         .map(|pc| own.and_then(|view| crate::dispatch_fast::typed_element_kind(view, pc)))
         .collect();
-    let frame_captures: Vec<(usize, usize)> = region
-        .inlining
-        .as_deref()
-        .map(|inlining| {
-            inlining
-                .frames
-                .iter()
-                .map(|frame| machine.callee_capture_slots(frame.callee))
-                .collect()
-        })
-        .unwrap_or_default();
-    // A construction site's plan, where the region may keep its receiver as its field values.
-    let construct_plans = |function: u32, pc: u32| {
-        super::unit_targets_in_lane(cx, function, pc)
-            .first()
-            .and_then(|target| target.identity())
-            .and_then(|callee| super::scalar_construct_plan(unsafe { vm(cx) }, callee))
-    };
     let observation = crate::compiled::Observation {
         native_field_loads: &native_field_loads,
         store_loads: &store_loads,
-        number_arrays,
-        abandoned: &tier.abandoned,
-        int_entries,
-        typed_captures,
-        int_captures,
-        typed_kinds: &typed_kinds,
         typed_rows: &typed_rows,
         entry_types: &types,
         string_entries: &strings,
         operand_kinds: &operand_kinds,
-        entry_bounds: !tier.unbounded,
-        frame_captures: &frame_captures,
-        construct_plans: Some(&construct_plans),
     };
     let policy = machine.heap_reads().memory_policy();
     // A BaseJIT region inlines the calls its sites recorded.
@@ -218,7 +166,6 @@ pub(crate) fn loop_compile_in_lane(
                     None
                 } else {
                     Some(crate::compiled::OsrOnline {
-                        atoms: unsafe { vm(cx) }.method_cache_atoms.bits().clone(),
                         constants: unsafe { vm(cx) }
                             .programs
                             .constants(unsafe { vm(cx) }.active_program)

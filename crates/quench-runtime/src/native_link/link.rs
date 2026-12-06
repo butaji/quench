@@ -70,7 +70,7 @@ impl NativeSupport {
     /// build it was lowered for, so a library rebuilt from a changed tree would link an executable
     /// that refuses its own images.
     pub fn check_build(&self) -> Result<(), String> {
-        unsafe extern "Rust" {
+        crate::vm::layer_hooks::engine_hooks! {
             safe fn quench_engine_build_id() -> u64;
         }
         const _: crate::vm::engine_types::EngineBuildIdHook = quench_engine_build_id;

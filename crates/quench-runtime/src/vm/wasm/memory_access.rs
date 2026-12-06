@@ -3,6 +3,7 @@
 use super::*;
 
 impl Vm {
+    #[quench_macros::test_visible]
     pub(crate) fn wasm_memory(
         &self,
         instance: &crate::WasmInstance,
@@ -91,6 +92,7 @@ impl Vm {
         self.wasm_index_operand(value, self.wasm_memory_index_type(memory)?)
     }
 
+    #[quench_macros::test_visible]
     pub(in crate::vm) fn wasm_memory_mut(
         &self,
         memory: Value,

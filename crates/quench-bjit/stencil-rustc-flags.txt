@@ -18,6 +18,9 @@
 -C lto=off
 -Z cross-crate-inline-threshold=always
 -C debuginfo=0
+# Panic locations carry no file, line or column: a row has no call, so none reaches its object, but the unoptimized IR
+# its key is made of (`ir_key`) holds them, and a line shift in a staged file would move the key of every shard.
+-Z location-detail=none
 -C debug-assertions=off
 -C overflow-checks=off
 -C force-frame-pointers=no

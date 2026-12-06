@@ -176,6 +176,7 @@ impl Vm {
         outcome
     }
 
+    #[quench_macros::test_visible]
     pub(super) fn object_is_extensible(
         &mut self,
         p: &ResidualProgram,
@@ -257,6 +258,7 @@ impl Vm {
         Ok(Self::integrity_bool(result))
     }
 
+    #[quench_macros::test_visible]
     pub(super) fn object_set_integrity(
         &mut self,
         p: &ResidualProgram,
@@ -314,6 +316,7 @@ impl Vm {
         });
     }
 
+    #[quench_macros::test_visible]
     pub(super) fn object_is_integrity_level(
         &mut self,
         p: &ResidualProgram,

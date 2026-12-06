@@ -105,7 +105,7 @@ impl LaneView {
         if awaits_look(body) {
             return true;
         }
-        let (outcome, entries, recompiles, stuck, looks) =
+        let (outcome, entries, recompiles, stuck) =
             match std::mem::replace(body, LaneBody::Declined) {
                 // A looping caller's trips ask for the attempt at once: its entries may not advance (a single call).
                 LaneBody::Unspecialized {
@@ -143,12 +143,10 @@ impl LaneView {
                             looped: None,
                             called: self.called_by_bodies(),
                             caller: self,
-                            arrays: &[],
                         }),
                         entries,
                         recompiles,
                         stuck,
-                        0,
                     )
                 }
                 LaneBody::Unspecialized {
@@ -171,14 +169,12 @@ impl LaneView {
                     pending,
                     recompiles,
                     stuck,
-                    looks,
                     ..
                 } => (
-                    work(crate::compiled::LaneBodyWork::Poll(pending, self)),
+                    work(crate::compiled::LaneBodyWork::Poll(pending)),
                     0,
                     recompiles,
                     stuck,
-                    looks.saturating_add(1),
                 ),
                 settled => {
                     *body = settled;
@@ -192,7 +188,6 @@ impl LaneView {
             entries,
             recompiles,
             stuck,
-            looks,
         );
         // A state change moves the epoch; a body still warming (its entries counted) does not, so a refused loop backs off.
         if !matches!(body, LaneBody::Unspecialized { .. }) {
@@ -238,7 +233,6 @@ impl LaneView {
                     0,
                     recompiles,
                     stuck,
-                    0,
                 );
                 // Priced as a quick body only where the mode can compile the optimizing one: under `--no-jit` an image
                 // body is the last body, and a due respecialization would only retire it to the interpreter.
@@ -263,39 +257,12 @@ impl LaneView {
         entries: u32,
         recompiles: u8,
         stuck: LaneLeaves,
-        looks: u8,
     ) -> LaneBody {
         count_body_outcome(&outcome);
         match outcome {
-            crate::compiled::LaneBodyOutcome::Compiling(pending) => {
-                self.tier().history.set(LaneBodyHistory {
-                    shrinks: crate::compiled::pending_lane_ref(&*pending).shrinks(),
-                    ..self.tier().history.get()
-                });
-                let wait = 1u16
-                    .checked_shl(u32::from(looks))
-                    .map_or(u16::MAX, |entries| entries - 1)
-                    .min(self.tiers.lane_body.compile_poll_interval);
-                LaneBody::Compiling {
-                    pending,
-                    wait: std::cell::Cell::new(wait),
-                    looks,
-                    recompiles,
-                    stuck,
-                }
-            }
             crate::compiled::LaneBodyOutcome::Published(published) => {
                 self.respecialize_callers();
                 self.specialized(entry, published, tier, recompiles, stuck)
-            }
-            // A compile a collection or a changed fact outran is a body a lifecycle edge dropped.
-            crate::compiled::LaneBodyOutcome::Stale => {
-                self.note_dropped_compile();
-                LaneBody::Unspecialized {
-                    entries: 0,
-                    recompiles,
-                    stuck,
-                }
             }
             crate::compiled::LaneBodyOutcome::Deferred => LaneBody::Unspecialized {
                 entries: entries.saturating_add(1),
@@ -308,10 +275,6 @@ impl LaneView {
                 recompiles,
                 stuck,
             },
-            // Its entries decide when it looks again (`attempts_at`), no hot loop's skip.
-            crate::compiled::LaneBodyOutcome::Unpaid => {
-                self.unpaid_body(entries, recompiles, stuck)
-            }
             crate::compiled::LaneBodyOutcome::Short => {
                 self.tier().history.set(LaneBodyHistory {
                     short: true,
@@ -329,27 +292,6 @@ impl LaneView {
                     .set(crate::dispatch_fast::lane_body_stats::take_decline());
                 LaneBody::Declined
             }
-        }
-    }
-
-    /// The body an unpaid compile leaves (`LaneBodyOutcome::Unpaid`).
-    fn unpaid_body(&self, entries: u32, recompiles: u8, stuck: LaneLeaves) -> LaneBody {
-        self.tier().history.set(LaneBodyHistory {
-            unpaid: true,
-            ..self.tier().history.get()
-        });
-        let next = entries.saturating_add(1);
-        // The attempts double with each warm-up; past the last one the counter can
-        // name, the model has priced every entry this function can give and refused.
-        // The lane would keep running it through its records for nothing, slower than
-        // the general interpreter, so decline it there (`release_from_tier`).
-        if self.last_attempt(next) {
-            return LaneBody::Declined;
-        }
-        LaneBody::Unspecialized {
-            entries: next,
-            recompiles,
-            stuck,
         }
     }
 
@@ -395,11 +337,8 @@ fn count_body_outcome(outcome: &crate::compiled::LaneBodyOutcome) {
     };
     count(match outcome {
         O::Published(_) => Event::BodyPublished,
-        O::Compiling(_) => Event::BodyCompiling,
-        O::Unpaid => Event::BodyUnpaid,
         O::Short => Event::BodyShort,
         O::Declined => Event::BodyDeclined,
-        O::Stale => Event::BodyStale,
         O::Deferred => Event::BodyDeferred,
         O::Base => Event::BodyBase,
     });

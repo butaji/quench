@@ -20,7 +20,6 @@ tzdb = ["quench-runtime/tzdb"]
 wasm = ["quench-runtime/wasm"]
 native-execution = ["quench-runtime/native-execution"]
 profile-field-primitives = ["quench-runtime/profile-field-primitives"]
-profile-lane-exits = ["quench-runtime/profile-lane-exits"]
 profile-native-ops = ["quench-runtime/profile-native-ops"]
 profile-aggregate = ["quench-runtime/profile-aggregate"]
 profile-trace = ["quench-runtime/profile-trace"]
@@ -29,8 +28,6 @@ profile-gc-time = ["quench-runtime/profile-gc-time"]
 aot = ["quench-runtime/aot"]
 profile-allocator = ["quench-runtime/profile-allocator"]
 reference = ["quench-runtime/reference"]
-bench-primitives = ["quench-runtime/bench-primitives"]
-bench-alloc-routes = ["bench-primitives", "quench-runtime/bench-alloc-routes"]
 verify-replay = ["quench-runtime/verify-replay"]
 tier-stress = ["quench-runtime/tier-stress"]
 
@@ -59,7 +56,7 @@ workspace = true
 
 [dev-dependencies]
 # The intl layer's exported entry points, which the core names and a test binary must link.
-quench-runtime-intl = { path = "../quench-runtime-intl" }
+quench-runtime-intl = { path = "../quench-runtime-intl", features = ["test-support"] }
 # The stencil tables `quench_bjit::rustc` reads (QUENCH_STENCILS_*), which a test binary must link.
 quench-stencils = { path = "../quench-stencils" }
 quench-tier-corpus = { path = "../quench-tier-corpus" }

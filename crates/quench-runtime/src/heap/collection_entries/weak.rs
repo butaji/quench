@@ -6,6 +6,7 @@
 use super::{CollectionEntry, Value};
 use rustc_hash::FxHashMap;
 
+#[quench_macros::test_visible]
 #[derive(Clone, Debug)]
 pub(crate) struct WeakEntries<T> {
     entries: Vec<T>,
@@ -51,6 +52,7 @@ impl<T: CollectionEntry> WeakEntries<T> {
     }
 
     /// Adds `entry` when its key is absent, or replaces the entry holding its key.
+    #[quench_macros::test_visible]
     pub(crate) fn insert(&mut self, entry: T) {
         match self.find(entry.key()) {
             Some(index) => self.entries[index] = entry,

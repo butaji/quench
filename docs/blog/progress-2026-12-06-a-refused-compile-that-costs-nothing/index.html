@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Progress, 6 December 2026: a refused compile stops costing memory, 7,300 lines of dead engine code go, and purity debt falls to 349 · Quench blog</title>
+<meta name="description" content="Daily progress on Quench, the TypeScript, JavaScript and WebAssembly VM in Rust. The whole-program compiler now declines a program in linear time and memory, the engine crate refuses dead code (about 7,300 lines deleted), every tuning knob must have a reader and a writer, and the purity debt fell from 388 to 349. No new benchmark run was published." />
+<meta name="robots" content="index, follow, max-image-preview:large" />
+<meta name="theme-color" content="#EF5102" />
+<link rel="canonical" href="https://quench.run/blog/progress-2026-12-06-a-refused-compile-that-costs-nothing/" />
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23111716'/%3E%3Ctext x='8' y='46' font-family='Arial,sans-serif' font-weight='700' font-size='44' fill='%23EDEDED'%3EQ%3C/text%3E%3Ccircle cx='50' cy='42' r='6' fill='%23EF5102'/%3E%3C/svg%3E" />
+<link rel="alternate" type="application/atom+xml" title="Quench blog" href="https://quench.run/blog/feed.xml" />
+<meta property="og:site_name" content="Quench" />
+<meta property="og:url" content="https://quench.run/blog/progress-2026-12-06-a-refused-compile-that-costs-nothing/" />
+<meta property="og:title" content="Progress, 6 December 2026: a refused compile stops costing memory, 7,300 lines of dead engine code go, and purity debt falls to 349 · Quench blog" />
+<meta property="og:description" content="Daily progress on Quench, the TypeScript, JavaScript and WebAssembly VM in Rust. The whole-program compiler now declines a program in linear time and memory, the engine crate refuses dead code (about 7,300 lines deleted), every tuning knob must have a reader and a writer, and the purity debt fell from 388 to 349. No new benchmark run was published." />
+<meta property="og:image" content="https://quench.run/og.png" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta property="og:type" content="article" />
+<meta property="article:published_time" content="2026-12-06" />
+<link rel="preload" href="/assets/fonts/inter.woff2" as="font" type="font/woff2" crossorigin="" />
+<link rel="stylesheet" href="/blog/blog.css" />
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "BlogPosting", "headline": "Progress, 6 December 2026: a refused compile stops costing memory, 7,300 lines of dead engine code go, and purity debt falls to 349", "description": "Daily progress on Quench, the TypeScript, JavaScript and WebAssembly VM in Rust. The whole-program compiler now declines a program in linear time and memory, the engine crate refuses dead code (about 7,300 lines deleted), every tuning knob must have a reader and a writer, and the purity debt fell from 388 to 349. No new benchmark run was published.", "datePublished": "2026-12-06", "dateModified": "2026-12-06", "url": "https://quench.run/blog/progress-2026-12-06-a-refused-compile-that-costs-nothing/", "image": "https://quench.run/og.png", "author": {"@type": "Organization", "name": "Quench", "url": "https://quench.run"}, "publisher": {"@type": "Organization", "name": "Quench", "url": "https://quench.run"}, "mainEntityOfPage": "https://quench.run/blog/progress-2026-12-06-a-refused-compile-that-costs-nothing/", "keywords": "JavaScript AOT compiler, whole program analysis, compile time, dead code elimination Rust, JIT tiering, TypeScript runtime in Rust, Quench progress"}</script>
+</head>
+<body>
+<div class="wrap">
+<header class="topbar">
+<a class="brand" href="/" aria-label="Quench home">Quench<span>.</span></a>
+<nav class="badges" aria-label="Links">
+<a class="badge" href="/blog/"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h10.5L20 7.5V21H5V3zm2 2v14h11V8.5h-3.5V5H7zm2 6h7v1.6H9V11zm0 3.2h7v1.6H9v-1.6zM9 7.8h3.5v1.6H9V7.8z"/></svg>Blog</a>
+<a class="badge" href="https://github.com/butaji/quench" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0024 12c0-6.63-5.37-12-12-12z"/></svg>GitHub</a>
+</nav>
+</header>
+<main>
+<article>
+<header class="frame hero">
+<div class="tile orange side"><div class="stripes"></div><div class="vt"><span>DAILY PROGRESS</span><span>6 DEC 2026</span></div></div>
+<div class="tile title">
+<p class="mono meta"><a href="/blog/">blog</a> / <time datetime="2026-12-06">6 December 2026</time> · 3 min read · progress</p>
+<h1>Progress, 6 December 2026: a refused compile stops costing memory, 7,300 lines of dead engine code go, and purity debt falls to 349</h1>
+<p class="lead">Daily progress on Quench, the TypeScript, JavaScript and WebAssembly VM in Rust. The whole-program compiler now declines a program in linear time and memory, the engine crate refuses dead code (about 7,300 lines deleted), every tuning knob must have a reader and a writer, and the purity debt fell from 388 to 349. No new benchmark run was published.</p>
+</div>
+<div class="tile metal" aria-hidden="true"></div>
+</header>
+<div class="frame"><div class="tile prose">
+<p>Eleventh daily post, covering 5 December 12:54 UTC to 6 December 12:52 UTC: 76 commits reached the main line. No new benchmark-board run was published today, so this post has no new score or memory ratios; the latest ones are in <a href="/blog/progress-2026-12-05-all-eight-v8-benchmarks-measured/">yesterday's post</a>. The numbers below come from the repository's own shrink-only gate files.</p>
+<h2 id="a-refused-compile-must-cost-nothing">A refused compile must cost nothing</h2>
+<p>Yesterday's breakdown ranked one cause first: when the whole-program compiler refuses a benchmark, default mode should fall back without paying for the attempt. On earley-boyer the attempt held the analysis of the whole module in dense per-instruction tables, twice, cloned the program's state every round, and copied union lists into every slot. In the 4 December board run, that is why earley-boyer with the JIT on used 8.19 times the memory of the better of Node and Bun.</p>
+<p>The analysis now declines in <b>linear time and memory</b>. Around it, the solve stopped redoing work: a function's solve is reused unless a class or array literal it read changed, each instruction's record is decoded once, callees are discovered within a round and spliced in one solve, and loops are summarized once on the settled result. The images it produces are byte-identical.</p>
+<p>The second half of that cause, making the fallback tier faster than the interpreter, is still open. A new benchmark-board run will show where default mode now stands on the five refused benchmarks.</p>
+<h2 id="code-nobody-runs-is-a-build-error">Code nobody runs is a build error</h2>
+<p>The engine crate now denies dead code. With warnings as errors, a field nobody reads, a variant nobody builds or a function nobody calls fails the build. Deleting what it reported exposed more, about <b>7,300 lines</b> in all: decision variants that were never built, fact fields that were never read, and whole files.</p>
+<p>A second guard covers the knobs. One table, derived from the source, lists every environment knob (134), tier-policy constant (65) and sealed fact type (8), and the build fails if any has no reader, or a constant or fact has no writer. A hand-written class count for choosing between compare chains and a method table became a cost pick: the cheaper of two measured costs, with the indirect-branch miss priced in instructions.</p>
+<h2 id="pure-aot-images-got-cheaper">Pure AOT images got cheaper</h2>
+<p>The four benchmarks that compile to pure residual images (richards, navier-stokes, deltablue and splay) are pinned in a gate file with each image's instructions per run, which may only fall. Today deltablue went from 967,555 to 940,223, splay from 1,653,152 to 1,582,616 and navier-stokes from 13.70 to 13.05 million; richards held at 404,768. Most of it came from the collector: a quarter of the live bytes as the budget between collections, one narrow table per class, cells found by reciprocal multiply instead of division, and an all-zero heap record.</p>
+<h2 id="purity-debt">Purity debt</h2>
+<p>The count of places where a tier decides what an opcode means outside its staged row fell from <b>388 to 349</b>: register kinds, row execution, element access and the residual compiler's last hand-written opcode meanings are now queries on the staged operation.</p>
+<h2 id="next">Next</h2>
+<p>Publish a benchmark-board run on the current build. Make the fallback tier faster than the interpreter. Clear the named refusals in crypto, raytrace, earley-boyer and regexp.</p>
+<p>Quench is open source under the MIT license: <a href="https://github.com/butaji/quench">github.com/butaji/quench</a>.</p>
+</div></div>
+</article>
+<nav class="frame cols-2" aria-label="More posts"><a class="tile navt" href="/blog/progress-2026-12-05-all-eight-v8-benchmarks-measured/"><span class="mono">← earlier · 5 December 2026</span><b>Progress, 5 December 2026: all eight V8 v7 benchmarks measured against Node and Bun, and four compile to pure AOT images</b></a><a class="tile navt right" href="/blog/"><span class="mono">that is the latest →</span><b>All posts</b></a></nav>
+<section class="frame cols-3 cta-frame" aria-label="Get involved">
+<div class="tile orange"><h2>Try it</h2><p>Quench builds from source with Cargo and runs TypeScript, JavaScript and WebAssembly.</p><a class="btn" href="/#start">Build and run</a></div>
+<div class="tile"><h2>Work on it</h2><p>Interpreter, JIT, AOT, GC, Node APIs. Every claim on this blog has a measurement you can rerun.</p><a class="btn" href="/#contribute">Where to start</a></div>
+<div class="tile"><h2>Follow it</h2><p>New posts land here as the engine moves. Star the repository or subscribe to the feed.</p><a class="btn" href="https://github.com/butaji/quench" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0024 12c0-6.63-5.37-12-12-12z"/></svg>Star on GitHub</a> <a class="btn ghost" href="/blog/feed.xml"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4a16 16 0 0116 16h-3A13 13 0 004 7V4zm0 6a10 10 0 0110 10h-3a7 7 0 00-7-7v-3zm2.2 6.6a2.2 2.2 0 110 4.4 2.2 2.2 0 010-4.4z"/></svg>Feed</a></div>
+</section>
+</main>
+<footer class="foot">Quench · MIT licensed · <a href="/">home</a> · <a href="/blog/">blog</a> · <a href="/blog/feed.xml">feed</a> · <a href="https://github.com/butaji/quench">github.com/butaji/quench</a></footer>
+</div>
+</body>
+</html>

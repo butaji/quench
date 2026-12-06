@@ -24,6 +24,7 @@ struct ProtocolMatch {
 }
 
 impl Vm {
+    #[quench_macros::test_visible]
     pub(in crate::vm) fn regexp_symbol_replace(
         &mut self,
         p: &ResidualProgram,

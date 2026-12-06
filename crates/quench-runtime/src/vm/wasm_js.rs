@@ -374,6 +374,7 @@ impl Vm {
     /// The one Exported Function wrapping Wasm callable `function` (a Wasm closure or a
     /// host function), made on first request. Its name is the callable's index in the module
     /// exporting it when known.
+    #[quench_macros::test_visible]
     pub(super) fn wasm_js_function(
         &mut self,
         function: Value,

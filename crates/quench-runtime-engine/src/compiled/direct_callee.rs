@@ -46,19 +46,6 @@ pub(crate) fn header_closure(
     (target.env, target.capture)
 }
 
-/// The environment a running native frame's captures resolve in: its descriptor's, or where it entered another closure
-/// (a linked header of a rebound site), its window's, which the link wrote (`header_closure`).
-pub(crate) fn frame_env(frame: quench_runtime::vm::engine_types::ActivationView) -> Value {
-    // SAFETY: a frame names the caller-owned callee, whose descriptor outlives the run; a header's window is linked.
-    let callee = unsafe { &*frame.callee };
-    match frame.kind {
-        quench_runtime::vm::engine_types::ActivationKind::Script(script)
-            if script.callee != callee.callee || callee.bound.read.get() =>
-        unsafe { *(frame.window as *const Value).sub(quench_runtime::staged::frame::CONTEXT_ENV) },
-        _ => callee.target.env,
-    }
-}
-
 /// Rebinds the running region's direct calls at `ip` (`LaneContext::region_calls`) to `target`, another closure of the
 /// function they call (`DirectCallee::bound`): the guard of a closure made per call of the caller misses once, not on
 /// every call. Only a closure the lane would call the same way rebinds: the same cell, receiver binding, window and

@@ -4,13 +4,13 @@
 //! next write, and one to an array's length with any instruction that may change it.
 
 use super::super::meaning_compiled::is_numeric_binary;
-use super::run::{Model, Point, TypedAccess};
+use super::run::Model;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 use quench_runtime::bytecode::{FieldLookup, Operand, Register, ResidualProgram, WideInstruction};
 use quench_runtime::compile::liveness::RegisterSet;
 use quench_runtime::staged::Operation;
-use quench_runtime::typed_ir::{IntRange, Type};
+use quench_runtime::typed_ir::IntRange;
 use quench_runtime::vm::operations::{NumberArithmetic, NumberBitwise, NumberRelation};
 
 #[derive(Clone, Default)]
@@ -407,7 +407,6 @@ impl Relations {
         instruction: WideInstruction,
         written: &dyn Fn(WideInstruction) -> super::Writes,
         lookup: &dyn Fn(Operand) -> Option<IntRange>,
-        numeric_store: bool,
     ) {
         if quench_runtime::staged::meaning_facts::is_move_operation(
             Operation::<u64, ()>::of(instruction).as_ref(),
@@ -421,7 +420,7 @@ impl Relations {
                 self.kill(register);
             }
         }
-        if model.disturbs_lengths(pc, instruction, numeric_store) {
+        if model.disturbs_lengths(pc, instruction) {
             self.clear();
         }
         self.relate_read(model.program, instruction);
@@ -432,32 +431,16 @@ impl Relations {
 }
 
 impl Model<'_> {
-    /// Whether a hoisted typed view at `pc` is quiet: its `length` is quiet, and its store is quiet when
-    /// `numeric_store` holds.
-    fn typed_access_quiet(&self, pc: usize, numeric_store: bool) -> bool {
-        match (self.typed)(pc) {
-            Some(TypedAccess::Length) => true,
-            Some(TypedAccess::Store) => numeric_store,
-            Some(TypedAccess::DenseStore) => true,
-            None => false,
-        }
-    }
-
     /// Whether `instruction` may change an array's length or run guest code that can: all but
     /// numeric steps, moves, jumps and reads of a hoisted view, whose misses leave.
-    /// `numeric_store`: the store at `pc`, where it is one, takes a Number value (`Relations::step`).
     pub(crate) fn disturbs_lengths(
         &self,
         pc: usize,
         instruction: WideInstruction,
-        numeric_store: bool,
     ) -> bool {
         use quench_runtime::staged::Operation as Staged;
         let decoded = crate::compiled::decoded(instruction);
         let completed = crate::compiled::decoded_completed(instruction);
-        // A hoisted typed view's `length` is its array's own, which no guest code changes, and its
-        // Number store changes no length nor runs one: neither leaves the body for the VM.
-        let typed = self.typed_access_quiet(pc, numeric_store);
         let quiet =
             matches!(
                 decoded,
@@ -477,8 +460,7 @@ impl Model<'_> {
                     completed,
                     Some(Staged::ElementRead { .. } | Staged::ElementReadOperand { .. })
                 ) && (self.dense)(pc))
-                || plain_field_read(instruction)
-                || typed;
+                || plain_field_read(instruction);
         !quiet || self.generic.contains(&pc)
     }
 }
@@ -491,27 +473,3 @@ fn plain_field_read(instruction: WideInstruction) -> bool {
 
 #[path = "lengths/index.rs"]
 mod index;
-
-impl Point {
-    /// Whether `instruction` is an element store whose value the point holds a Number of: a store that
-    /// runs no guest code, where its view is typed (`Model::typed`).
-    // HAND-WRITTEN [Operation ElementWrite]
-    // Why: matches an ElementWrite row by hand to check that its stored value is a number.
-    // Delete by: an edge fact minted at the element write proves the number type, replacing this row match.
-    pub(crate) fn numeric_store(&self, instruction: WideInstruction) -> bool {
-        quench_runtime::staged::meaning_facts::element_write_value(
-            Operation::<u64, ()>::of(instruction).as_ref(),
-        )
-        .is_some_and(|value| {
-            self.types
-                .get(usize::from(value))
-                .is_some_and(|ty| ty.is_subtype(Type::NUMBER))
-        })
-    }
-}
-
-
-
-
-
-

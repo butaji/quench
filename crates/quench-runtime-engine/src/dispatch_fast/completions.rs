@@ -238,19 +238,6 @@ pub(crate) fn lane_return_header<const INTO_BODY: bool>(
     ))
 }
 
-/// `call_return::step_activation_return_of` into a running lane body's call (`body_call_helper`): a returning
-/// call's register takes the result too, since the body completes its own activation with
-/// it next (`LaneExit::Returned`).
-#[inline(always)]
-pub(crate) fn return_to_body_in_lane(
-    cx: *mut LaneContext,
-    value: Value,
-) -> Option<(Registers, Ip)> {
-    let window = Registers(unsafe { vm(cx) }.lane_stack.plain.registers.get());
-    lane_return_header::<true>(cx, window, value)
-        .or_else(|| return_from_in_lane::<false, true, false, false>(cx, value))
-}
-
 /// `complete_plain_activation_in_lane` of an activation of another program than its caller's
 /// (`Completion::Cross`), which enters the caller's program first, for the returns past the
 /// common one (`return_general_in_lane`, `return_value_general_in_lane`), so the common return

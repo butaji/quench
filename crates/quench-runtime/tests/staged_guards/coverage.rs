@@ -778,10 +778,7 @@ fn derivation_debt() -> std::collections::BTreeMap<(String, String), usize> {
             continue;
         }
         let source = std::fs::read_to_string(root.join(&file)).unwrap();
-        // Any inline test module closes the production code; its fixtures name opcodes freely.
-        let code = source.split("\n#[cfg(test)]\nmod ").next().unwrap();
-        let code = code.split("#[cfg(test)]\nmod ").next().unwrap();
-        count_decisions(code, &file, &words, &mut debt);
+        count_decisions(production_code(&source), &file, &words, &mut debt);
     }
     count_staged_opcode_lists(&root, &words, &mut debt);
     // Opcodes with no staged row: a JS opcode the catalog gives no staged decoder, a Wasm opcode
@@ -801,6 +798,23 @@ fn derivation_debt() -> std::collections::BTreeMap<(String, String), usize> {
         }
     }
     debt
+}
+
+/// `source` up to its first inline test module (`#[cfg(test)] mod name {`), whose fixtures name
+/// opcodes freely. A test module declared out of line (`mod tests;`) closes nothing: the code after
+/// it is production code.
+fn production_code(source: &str) -> &str {
+    let mut at = 0;
+    while let Some(found) = source[at..].find("#[cfg(test)]\nmod ") {
+        let start = at + found;
+        let rest = &source[start + "#[cfg(test)]\nmod ".len()..];
+        let name_end = rest.find(|c: char| !(c.is_alphanumeric() || c == '_')).unwrap_or(rest.len());
+        if rest[name_end..].starts_with(" {") {
+            return &source[..start];
+        }
+        at = start + 1;
+    }
+    source
 }
 
 /// `Op::X` and `Class::X` count per file and name (`op:X`, `Class:X`), so a tier file that names an

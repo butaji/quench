@@ -832,13 +832,23 @@ fn optional_element(
     let Some(values) = through else {
         let address = staged::sealed::element(stage, array, index);
         let word = staged::sealed::read_element(stage, address, element);
+        let word = held_as_absent(stage, word, absent);
         let absent = absent.materialize(stage.builder);
         return stage.select(present, word, absent);
     };
     element_or_absent(stage, present, absent, |stage| {
         let address = staged::sealed::element(stage, values, index);
-        staged::sealed::read_element(stage, address, element)
+        let word = staged::sealed::read_element(stage, address, element);
+        held_as_absent(stage, word, absent)
     })
+}
+/// An element `word` in the type of the hole `absent` it meets: an int32 element read as int32-or-absent is its
+/// sign-extended word (`closed_code::ABSENT_INT32`'s encoding); any other element already has the hole's type.
+fn held_as_absent(stage: &mut Emit<'_, '_>, word: ir::Value, absent: Absent) -> ir::Value {
+    match (stage.builder.func.dfg.value_type(word), absent.ty()) {
+        (ir::types::I32, ir::types::I64) => stage.builder.ins().sextend(ir::types::I64, word),
+        _ => word,
+    }
 }
 /// The word a planned read takes where `present` holds, else `absent`: one branch on `present`, the element loaded
 /// on its own block and the hole built on another, the two words meeting at a parameter of the join.
@@ -1176,7 +1186,7 @@ pub fn number(
     homes: &mut impl Homes,
     operation: NumberOperation,
 ) -> Result<ir::Value, Residue> {
-    let miss = builder.create_block();
+    let (miss, since) = miss_block(builder);
     let mut stage = Emit {
         builder: &mut *builder,
         property_values: None,
@@ -1196,7 +1206,7 @@ pub fn number(
     );
     let residue = frame.residue;
     match step {
-        staged::Step::Value(word) if !residue && !has_predecessor(builder, miss) => Ok(word),
+        staged::Step::Value(word) if !residue && !has_predecessor(builder, (miss, since)) => Ok(word),
         _ => Err(Residue),
     }
 }
@@ -1278,21 +1288,17 @@ pub fn step(
     if !admitted {
         return Ok(None);
     }
-    let miss = builder.create_block();
+    let (miss, since) = miss_block(builder);
     let decoded = match instruction.op().staged() {
         // A literal decodes under its allocation's proof, whose miss is the frame's.
         Some(Decoder::Literal) => staged::Operation::<ir::Value, EmitProof>::decode_literal(
             instruction,
-            EmitProof::Allocation { miss },
+            EmitProof::Allocation,
         ),
         // A name read decodes under its binding's proof: a name the caller proved unbound (`ClosedPlans::unbound`).
         Some(Decoder::Proved) => staged::Operation::<ir::Value, EmitProof>::decode_load_name(
             instruction,
-            EmitProof::GlobalRead {
-                miss: None,
-                binding: staged::GlobalBinding::Unbound,
-                slot: None,
-            },
+            EmitProof::GlobalRead,
         ),
         _ => staged::Operation::<ir::Value, EmitProof>::decode(instruction, context),
     };
@@ -1320,7 +1326,7 @@ pub fn step(
         context,
     };
     let step = staged::step(&mut stage, &mut frame, operation);
-    if frame.residue || has_predecessor(builder, miss) {
+    if frame.residue || has_predecessor(builder, (miss, since)) {
         return Err(Residue);
     }
     if let Some(site) = frame.called {
@@ -1395,18 +1401,20 @@ fn zero_test(dfg: &ir::DataFlowGraph, condition: ir::Value) -> Option<ir::Value>
     matches!(dfg.insts[constant], ir::InstructionData::UnaryImm { opcode: ir::Opcode::Iconst, imm } if imm.bits() == 0).then_some(word)
 }
 
-/// Whether any instruction jumps to `block`.
-fn has_predecessor(builder: &FunctionBuilder<'_>, block: ir::Block) -> bool {
-    builder.func.layout.blocks().any(|from| {
-        builder.func.layout.block_insts(from).any(|inst| {
-            builder.func.dfg.insts[inst]
-                .branch_destination(
-                    &builder.func.dfg.jump_tables,
-                    &builder.func.dfg.exception_tables,
-                )
+/// A block for a row's miss, and the count of instructions before it: only one emitted since can jump to it.
+fn miss_block(builder: &mut FunctionBuilder<'_>) -> (ir::Block, usize) {
+    (builder.create_block(), builder.func.dfg.num_insts())
+}
+
+/// Whether an instruction emitted since the miss `block` was made jumps to it (`miss_block`).
+fn has_predecessor(builder: &FunctionBuilder<'_>, (block, since): (ir::Block, usize)) -> bool {
+    let func = &builder.func;
+    (since..func.dfg.num_insts()).map(<ir::Inst as cranelift_codegen::entity::EntityRef>::new).any(|inst| {
+        func.layout.inst_block(inst).is_some()
+            && func.dfg.insts[inst]
+                .branch_destination(&func.dfg.jump_tables, &func.dfg.exception_tables)
                 .iter()
-                .any(|call| call.block(&builder.func.dfg.value_lists) == block)
-        })
+                .any(|call| call.block(&func.dfg.value_lists) == block)
     })
 }
 

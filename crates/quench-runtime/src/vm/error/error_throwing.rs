@@ -3,6 +3,7 @@
 use super::*;
 
 impl Vm {
+    #[quench_macros::test_visible]
     pub(in crate::vm) fn error_is_error(&self, value: Value) -> bool {
         self.heap
             .object_record(value)
@@ -65,6 +66,7 @@ impl Vm {
         Ok((name, message))
     }
 
+    #[quench_macros::test_visible]
     pub(crate) fn format_error(&mut self, program: &ResidualProgram, error: &JsError) -> String {
         let Some(value) = error.thrown_value() else {
             return error.to_string();
@@ -179,6 +181,7 @@ impl Vm {
         }
     }
 
+    #[quench_macros::test_visible]
     pub(in crate::vm) fn stack_exhaustion_error(&mut self) -> JsError {
         // Exhaustion must not invoke guest accessors or constructors.
         let prototype =

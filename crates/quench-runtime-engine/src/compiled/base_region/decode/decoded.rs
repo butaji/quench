@@ -127,10 +127,6 @@ pub(crate) struct Decoded {
     /// The observed type of the own slot a field store writes, where its site proves one own load
     /// (`NativeFieldLoad::ty`).
     pub(crate) slot: Option<quench_runtime::typed_ir::Type>,
-    /// The exact shape whose slot `slot` is the type of, for a field store: an ungated store row
-    /// writes only into a receiver of this shape (`plan::site_holes`, hole 4), as the site's live
-    /// cache entry may name another shape, whose slot type nothing proved.
-    pub(crate) slot_shape: Option<u32>,
     /// A site read's or store's one own flat entry (`decode::fields::ic_hole`: the exact shape, and the
     /// slot's byte offset above 32 bits), whose inline-cache row runs first and falls to the site row
     /// on a miss (`plan::ic_plan`).
@@ -211,7 +207,6 @@ impl Decoded {
             add: None,
             name: None,
             slot: None,
-            slot_shape: None,
             ic: None,
             declined: None,
             holder: None,

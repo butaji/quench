@@ -288,8 +288,13 @@ impl Vm {
         value: Value,
         w: &mut JsonWriter,
     ) -> JsonStep {
+        // Maps, Sets and iterators are ordinary objects to IsArray, records of their own families.
+        let ordinary = self.heap.object_record(value).is_some()
+            || self.heap.promise(value).is_some()
+            || self.heap.collection(value).is_some()
+            || self.heap.iterator(value).is_some();
         let is_array =
-            if self.heap.object_record(value).is_some() || self.heap.promise(value).is_some() {
+            if ordinary {
                 false
             } else if let Some(array) = self.heap.array(value) {
                 // An arguments object is an ordinary object to IsArray, so it serializes as one.

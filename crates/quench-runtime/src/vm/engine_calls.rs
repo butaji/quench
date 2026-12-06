@@ -11,7 +11,7 @@ use super::engine_types::*;
 use super::*;
 use cranelift_codegen::ir;
 
-unsafe extern "Rust" {
+crate::vm::layer_hooks::engine_hooks! {
     safe fn quench_engine_vm_nested_lane_run(
         this: &mut Vm,
         innermost: [Value; 2],
@@ -259,10 +259,6 @@ unsafe extern "Rust" {
         direct: &[DirectCallee],
         live: &dyn Fn(Value) -> bool,
     ) -> bool;
-    safe fn quench_engine_fn_lane_miss_report(
-        events: &crate::vm::tier_events::TierEvents,
-    ) -> String;
-    safe fn quench_engine_fn_lane_unlowered_report() -> String;
     safe fn quench_engine_fn_census() -> (u64, u64, u64);
     safe fn quench_engine_fn_jit_wasm_selective_enabled() -> bool;
     safe fn quench_engine_fn_candidate_rejection_reason(
@@ -851,22 +847,6 @@ pub fn names_dead_callee(
 }
 
 #[inline(always)]
-// HAND-WRITTEN [lane handler]
-// Why: formats the lane miss report from tier events by hand, choosing text per tier outcome
-// Delete by: tier_model should own this report text, with the tier outcome carried by the event rather than matched here
-pub fn lane_miss_report(events: &crate::vm::tier_events::TierEvents) -> String {
-    quench_engine_fn_lane_miss_report(events)
-}
-
-#[inline(always)]
-// HAND-WRITTEN [lane handler]
-// Why: returns a fixed unlowered-lane report string by hand for the lane handler
-// Delete by: derive the report from the staged row's unlowered set at publish, not a hand-written string
-pub fn lane_unlowered_report() -> String {
-    quench_engine_fn_lane_unlowered_report()
-}
-
-#[inline(always)]
 pub fn census() -> (u64, u64, u64) {
     quench_engine_fn_census()
 }
@@ -1146,10 +1126,6 @@ pub mod signatures {
     pub type quench_engine_fn_names_dead_callee =
         fn(&[InlinedCall], &[DirectCallee], &dyn Fn(Value) -> bool) -> bool;
     #[allow(non_camel_case_types)]
-    pub type quench_engine_fn_lane_miss_report = fn(&crate::vm::tier_events::TierEvents) -> String;
-    #[allow(non_camel_case_types)]
-    pub type quench_engine_fn_lane_unlowered_report = fn() -> String;
-    #[allow(non_camel_case_types)]
     pub type quench_engine_fn_census = fn() -> (u64, u64, u64);
     #[allow(non_camel_case_types)]
     pub type quench_engine_fn_jit_wasm_selective_enabled = fn() -> bool;
@@ -1264,9 +1240,6 @@ pub mod signatures {
     const _: signatures::quench_engine_fn_retire_running_lane_context =
         quench_engine_fn_retire_running_lane_context;
     const _: signatures::quench_engine_fn_names_dead_callee = quench_engine_fn_names_dead_callee;
-    const _: signatures::quench_engine_fn_lane_miss_report = quench_engine_fn_lane_miss_report;
-    const _: signatures::quench_engine_fn_lane_unlowered_report =
-        quench_engine_fn_lane_unlowered_report;
     const _: signatures::quench_engine_fn_census = quench_engine_fn_census;
     const _: signatures::quench_engine_fn_jit_wasm_selective_enabled =
         quench_engine_fn_jit_wasm_selective_enabled;

@@ -70,7 +70,7 @@ impl Vm {
                     .get(slot)
                     .is_some_and(|atom| function.declares_global_immutable(*atom))
             {
-                return Err(self.type_error(p, "assignment to constant binding".into()));
+                return Err(self.type_error(p, "Assignment to constant variable.".into()));
             }
             *self
                 .owner_binding_mut(p, owner, slot)

@@ -335,37 +335,10 @@ pub(crate) unsafe fn vm<'a>(cx: *mut LaneContext) -> &'a mut Vm {
     unsafe { &mut *(*cx).vm }
 }
 
-/// Sample the identity and body a script call site targets. Diagnostic builds use this to
-/// determine whether a per-site target memo is worth implementing; production builds compile
-/// every call to this helper away.
-#[cfg(feature = "profile-lane-exits")]
-#[inline(always)]
-pub(super) fn profile_script_call_target(
-    cx: *mut LaneContext,
-    ip: Ip,
-    callee: Value,
-    target: &ScriptCallTarget,
-) {
-    let vm = unsafe { vm(cx) };
-    let caller = vm.lane_stack.top_frame().map_or_else(
-        || vm.frames[unsafe { (*cx).frame() }].function,
-        |activation| activation.function(),
-    );
-    let pc = unsafe { record_pc(cx, ip) } as u32;
-    quench_runtime::vm::lane_exits::call_target(
-        unsafe { (*cx).program.raw() },
-        caller,
-        pc,
-        callee,
-        target.function,
-    );
-}
 
 /// The handler of the record at `ip`.
 #[inline(always)]
 pub(super) fn handler(ip: Ip) -> Handler {
-    #[cfg(feature = "profile-lane-exits")]
-    quench_runtime::vm::lane_exits::count_record(ip.addr(), std::mem::size_of::<LaneInstruction>());
     // SAFETY: a view is only run by the VM type whose handlers built it, and
     // every reachable record is initialized.
     unsafe { std::mem::transmute::<*const (), Handler>((*ip).handler) }

@@ -37,6 +37,7 @@ impl Vm {
     /// `native` called with `this` and `args`, rooting both for the native's run: the entry
     /// for callers whose arguments nothing else holds (the embedding API, host callbacks,
     /// natives calling natives, tests).
+    #[quench_macros::test_visible]
     #[inline(always)]
     pub(in crate::vm) fn call_native(
         &mut self,

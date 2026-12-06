@@ -3,6 +3,7 @@
 use super::*;
 
 impl Vm {
+    #[quench_macros::test_visible]
     pub(in crate::vm) fn is_constructable(&self, value: Value) -> bool {
         let Some(FunctionRecord { kind, env, .. }) = self.heap.function(value) else {
             return matches!(

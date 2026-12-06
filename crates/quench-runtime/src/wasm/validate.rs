@@ -14,6 +14,7 @@ pub(super) fn check_instance_declarations(
     tags: &[WasmTag],
 ) -> Result<(), Diagnostic> {
     check_table_and_memory_declarations(name, types, memories, tables)?;
+    check_tag_types(name, types, tags)?;
     if globals
         .len()
         .checked_add(memories.len())
@@ -28,6 +29,19 @@ pub(super) fn check_instance_declarations(
             name,
             "too many Wasm instance bindings",
         ));
+    }
+    Ok(())
+}
+
+/// Each tag's type: a function type of the module that returns nothing (exception handling's
+/// tag types), checked here for a module given as declarations rather than decoded.
+fn check_tag_types(name: &str, types: &WasmTypes, tags: &[WasmTag]) -> Result<(), Diagnostic> {
+    for tag in tags {
+        let index = usize::try_from(tag.ty)
+            .map_err(|_| Diagnostic::unsupported(name, "unknown Wasm tag type"))?;
+        if !types.function(name, index)?.results().is_empty() {
+            return Err(Diagnostic::unsupported(name, "a Wasm tag type has results"));
+        }
     }
     Ok(())
 }

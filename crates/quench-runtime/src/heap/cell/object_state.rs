@@ -185,6 +185,7 @@ impl Object {
         self.note_global_layout_change();
         self.renumber_shape(shape);
     }
+    #[quench_macros::test_visible]
     #[inline]
     pub(crate) fn is_extensible(&self) -> bool {
         self.properties().is_extensible()
@@ -217,6 +218,7 @@ impl Object {
     pub(super) fn mark_element_fact(&mut self, bit: u8) {
         self.extras_mut().element_facts.0 |= bit;
     }
+    #[quench_macros::test_visible]
     pub(crate) fn set_extensible(&mut self, value: bool) {
         let mut properties = ValueVec::from_parts(self.meta() & VALUE_VEC_INTEGRITY_BITS, 0);
         properties.set_extensible(value);
@@ -352,6 +354,7 @@ impl Object {
         object.set_aux(object.aux() | crate::value_vec::EXOTIC_ACCESS);
         object
     }
+    #[quench_macros::test_visible]
     pub(crate) fn set_module_namespace(&mut self) {
         self.extras_mut().rare_mut().brand = ObjectBrand::ModuleNamespace;
         self.set_aux(self.aux() | crate::value_vec::EXOTIC_ACCESS);
@@ -361,6 +364,7 @@ impl Object {
             .and_then(ObjectExtras::rare)
             .map_or(&[], |rare| &rare.module_bindings)
     }
+    #[quench_macros::test_visible]
     pub(crate) fn set_module_bindings(&mut self, bindings: Vec<(Atom, ProgramId, u16)>) {
         self.extras_mut().rare_mut().module_bindings = bindings;
     }

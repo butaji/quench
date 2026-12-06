@@ -68,7 +68,7 @@ pub struct FrameRecord {
     fixed_this: bool,
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 thread_local! {
     /// The frames made on this thread from a suspension or a lane activation (`note_frame_made`):
     /// a lane resume or run that stays in the lane makes none.
@@ -77,13 +77,14 @@ thread_local! {
 
 /// How many frames resuming (`FrameRecord::into_frame`) or materializing a lane activation
 /// (`Vm::push_script_frame_with_registers`) made on this thread.
-#[cfg(test)]
+#[quench_macros::test_visible]
+#[cfg(any(test, feature = "test-support"))]
 pub(in crate::vm) fn frames_made() -> usize {
     FRAMES_MADE.get()
 }
 
 /// Counts a frame made from a suspension or a lane activation.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 pub(in crate::vm) fn note_frame_made() {
     FRAMES_MADE.set(FRAMES_MADE.get() + 1);
 }
@@ -367,8 +368,9 @@ impl FrameRecord {
 
     /// The suspended frame, ready to push: it continues after its suspending instruction,
     /// every register holds a value, and the state a run derives for itself starts anew.
+    #[quench_macros::test_visible]
     pub(in crate::vm) fn into_frame(mut self: Box<Self>, with_base: usize) -> Box<Frame> {
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         note_frame_made();
         self.settle_registers(u64::MAX);
         self.into_buffers(with_base)

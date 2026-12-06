@@ -22,7 +22,6 @@ intl = ["dep:quench-runtime-intl", "quench-runtime/intl", "quench-runtime-engine
 tzdb = ["quench-runtime/tzdb", "quench-runtime-engine/tzdb"]
 wasm = ["quench-runtime/wasm", "quench-runtime-engine/wasm"]
 profile-field-primitives = ["quench-runtime/profile-field-primitives", "quench-runtime-engine/profile-field-primitives"]
-profile-lane-exits = ["quench-runtime/profile-lane-exits", "quench-runtime-engine/profile-lane-exits"]
 profile-native-ops = ["quench-runtime/profile-native-ops", "quench-runtime-engine/profile-native-ops"]
 profile-aggregate = ["quench-runtime/profile-aggregate", "quench-runtime-engine/profile-aggregate"]
 profile-trace = ["quench-runtime/profile-trace", "quench-runtime-engine/profile-trace"]
@@ -31,8 +30,6 @@ profile-gc-time = ["quench-runtime/profile-gc-time", "quench-runtime-engine/prof
 aot = ["quench-runtime/aot", "quench-runtime-engine/aot"]
 profile-allocator = ["quench-runtime/profile-allocator", "quench-runtime-engine/profile-allocator"]
 reference = ["quench-runtime/reference", "quench-runtime-engine/reference"]
-bench-primitives = ["quench-runtime/bench-primitives", "quench-runtime-engine/bench-primitives"]
-bench-alloc-routes = ["quench-runtime/bench-alloc-routes", "quench-runtime-engine/bench-alloc-routes"]
 verify-replay = ["quench-runtime/verify-replay", "quench-runtime-engine/verify-replay"]
 tier-stress = ["quench-runtime/tier-stress", "quench-runtime-engine/tier-stress"]
 

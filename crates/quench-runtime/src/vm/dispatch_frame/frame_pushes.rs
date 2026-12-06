@@ -4,6 +4,7 @@ use super::*;
 
 impl Vm {
     /// A code cursor for `function`, with its lane view where the lane runs.
+    #[quench_macros::test_visible]
     pub(in crate::vm) fn general_cursor(
         &self,
         program_id: ProgramId,
@@ -107,16 +108,6 @@ impl Vm {
         args: &[Value],
         context: CallContext,
     ) -> Result<FrameOutcome, JsError> {
-        #[cfg(feature = "profile-lane-exits")]
-        if let Some(caller) = self.frames.last() {
-            super::super::lane_exits::call_target(
-                self.active_program.raw(),
-                caller.function,
-                caller.pc as u32,
-                context.callee().unwrap_or(Value::UNDEFINED),
-                id,
-            );
-        }
         self.run_user_frame(p, id, parent, this, args, context, false)
     }
 
@@ -413,7 +404,7 @@ impl Vm {
         passed: &[Value],
         registers: &[Value],
     ) {
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         super::super::activation::note_frame_made();
         // The receiver is already coerced and the body binds no `arguments` object, so
         // activation cannot fail; the registers below replace what it placed in them.
@@ -444,7 +435,7 @@ impl Vm {
         if id == super::super::ROOT_FUNCTION_ID || !function.plain_activation(p) {
             return None;
         }
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         super::super::activation::note_frame_made();
         self.promote_tier0_if_due(p, id);
         self.profile

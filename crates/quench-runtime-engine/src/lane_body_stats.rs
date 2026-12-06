@@ -97,7 +97,7 @@ impl LaneBodyStats {
 
 /// Why a lane body's call or construction helper answered `LANE_CALL_MISSED`, which leaves the
 /// body at the call: one variant per refusal site in `body_call_helper`, `body_construct_helper` and
-/// `body_native_call_in_lane`, named `site:reason` in the diagnostics report (`miss_report`).
+/// `body_native_call_in_lane`, named `site:reason` (`MISS_NAMES`).
 pub(crate) use quench_runtime::vm::engine_types::{MISS_NAMES, Miss};
 
 /// Counts a miss for `reason` in the VM's tier events and answers the helper's miss.
@@ -106,39 +106,6 @@ pub(crate) fn miss(vm: &quench_runtime::vm::Vm, reason: Miss) -> u64 {
     vm.programs.tier_events().record_miss(reason);
     decline(MISS_NAMES[reason as usize]);
     crate::compiled::LANE_CALL_MISSED
-}
-
-/// The report line of the misses, `QUENCH_LANE_MISSES {...}`, most frequent first.
-pub(crate) fn miss_report(events: &quench_runtime::vm::tier_events::TierEvents) -> String {
-    let mut counts: Vec<_> = MISS_NAMES
-        .iter()
-        .zip(events.miss_counts())
-        .filter(|(_, count)| *count != 0)
-        .collect();
-    counts.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
-    let fields = counts
-        .iter()
-        .map(|(name, count)| format!("\"{name}\":{count}"))
-        .collect::<Vec<_>>()
-        .join(",");
-    format!("QUENCH_LANE_MISSES {{{fields}}}")
-}
-
-/// Instructions a body compile left to the lane (`QUENCH_LANE_UNLOWERED`), by opcode.
-static UNLOWERED: std::sync::Mutex<Vec<(String, u64)>> = std::sync::Mutex::new(Vec::new());
-
-pub(crate) fn unlowered_report() -> String {
-    let mut counts = UNLOWERED
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .clone();
-    counts.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
-    let fields = counts
-        .iter()
-        .map(|(name, count)| format!("\"{name}\":{count}"))
-        .collect::<Vec<_>>()
-        .join(",");
-    format!("QUENCH_LANE_UNLOWERED {{{fields}}}")
 }
 
 thread_local! { static DECLINE: std::cell::Cell<&'static str> = const { std::cell::Cell::new("") }; }

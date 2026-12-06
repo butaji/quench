@@ -184,6 +184,7 @@ impl Vm {
             .unwrap_or(0)
     }
 
+    #[quench_macros::test_visible]
     pub(crate) fn embedding_uint8_array(&mut self, bytes: &[u8]) -> Result<Value, JsError> {
         self.embedding_uint8_array_from(bytes.to_vec())
     }
@@ -206,6 +207,7 @@ impl Vm {
         Ok(view)
     }
 
+    #[quench_macros::test_visible]
     pub(crate) fn embedding_view_bytes(&self, value: Value) -> Option<Vec<u8>> {
         self.embedding_view_bytes_prefix(value, usize::MAX)
     }

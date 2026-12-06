@@ -3,7 +3,8 @@
 use super::*;
 
 impl Vm {
-    #[cfg(test)]
+    #[quench_macros::test_visible]
+    #[cfg(any(test, feature = "test-support"))]
     pub(in crate::vm) fn call_native_guarded(
         &mut self,
         p: &ResidualProgram,
@@ -27,8 +28,6 @@ impl Vm {
         args: &[Value],
         callee: Value,
     ) -> Result<Value, JsError> {
-        #[cfg(feature = "profile-lane-exits")]
-        self.record_native_call(native, callee, this, args);
         self.as_native_activation(native, callee, |vm| {
             vm.call_native_arguments_held(p, native, this, args)
         })
@@ -45,8 +44,6 @@ impl Vm {
         args: &[Value],
         callee: Value,
     ) -> Result<Value, JsError> {
-        #[cfg(feature = "profile-lane-exits")]
-        self.record_native_call(native, callee, this, args);
         let limit = self.lane_stack.native_stack;
         self.native_activation_within(native, callee, Some(limit), |vm| {
             vm.call_native(p, native, this, args)
@@ -65,8 +62,6 @@ impl Vm {
         args: &[Value],
         callee: Value,
     ) -> Result<Value, JsError> {
-        #[cfg(feature = "profile-lane-exits")]
-        self.record_native_call(native, callee, this, args);
         let limit = self.lane_stack.native_stack;
         self.native_activation_within(native, callee, Some(limit), |vm| {
             vm.call_native_arguments_held(p, native, this, args)
@@ -187,6 +182,7 @@ impl Vm {
         result
     }
 
+    #[quench_macros::test_visible]
     pub(in crate::vm) fn native_with_env(&mut self, kind: Native, env: Value) -> Value {
         self.native_with_realm(kind, env, self.realm.globals)
     }

@@ -273,7 +273,7 @@ impl Facts {
     }
 
     /// Makes each environment of `scopes` a shared record.
-    fn box_scopes(&mut self, scopes: &[u32]) {
+    pub(super) fn box_scopes(&mut self, scopes: &[u32]) {
         for scope in scopes {
             if let Some(boxed) = self.boxed.get_mut(*scope as usize) {
                 *boxed = true;
@@ -281,18 +281,26 @@ impl Facts {
         }
     }
 
+    /// Whether `function`'s environment is a record its closures share, noted as a read of the solve under way.
+    pub(super) fn is_boxed(&self, function: u32) -> bool {
+        super::reuse::note(|reads| reads.boxed(function));
+        self.boxed.get(function as usize) == Some(&true)
+    }
+
+    /// The function that made `function`'s closures, where known, noted as a read of the solve under way.
+    pub(super) fn parent(&self, function: u32) -> Option<u32> {
+        super::reuse::note(|reads| reads.parent(function));
+        self.parents.get(function as usize).copied().flatten()
+    }
+
     /// Whether `function` allocates its environment record at its entry (boxed, and not the entry's static one).
     pub(super) fn records(&self, function: u32) -> bool {
-        function != self.entry && self.boxed.get(function as usize) == Some(&true)
+        function != self.entry && self.is_boxed(function)
     }
 
     /// Whether a closure of `function` holds its maker's environment record (`Val::Bound`): its maker records one.
     pub(super) fn bound(&self, function: u32) -> bool {
-        self.parents
-            .get(function as usize)
-            .copied()
-            .flatten()
-            .is_some_and(|maker| self.records(maker))
+        self.parent(function).is_some_and(|maker| self.records(maker))
     }
 
     /// Joins `value` into the values the array literal at `site` grows by.
@@ -305,13 +313,14 @@ impl Facts {
 
     /// The kind of every value the array literal at `site` grows by, where a `push` grows it.
     pub(super) fn grown(&self, site: (u32, u32)) -> Option<&Val> {
+        super::reuse::note(|reads| reads.array(site));
         self.grown
             .iter()
             .find(|(at, _)| *at == site)
             .map(|(_, kind)| kind)
     }
 
-    /// Sets the kind of every value the growing array at `site` holds (`array_links::link_arrays`).
+    /// Sets the kind of every value the growing array at `site` holds (`union::link_arrays`).
     pub(super) fn set_grown(&mut self, site: (u32, u32), kind: &Val) {
         if let Some((_, value)) = self.grown.iter_mut().find(|(at, _)| *at == site) {
             *value = kind.clone();
@@ -320,6 +329,7 @@ impl Facts {
 
     /// The kind of every value of the array literal at `site`: those a push grows it by, or its elements joined.
     pub(super) fn values(&self, site: (u32, u32)) -> Val {
+        super::reuse::note(|reads| reads.array(site));
         match self.grown(site) {
             Some(kind) => kind.clone(),
             None => self.arrays.iter().find(|(at, _)| *at == site).map_or(
@@ -336,21 +346,32 @@ impl Facts {
 
     /// The kind of element `index` of the array literal built at `site`.
     pub(super) fn element(&self, site: (u32, u32), index: usize) -> Option<&Val> {
+        super::reuse::note(|reads| reads.array(site));
         self.arrays.iter().find(|(at, _)| *at == site)?.1.get(index)
     }
 
-    /// The index and kind of field `atom` of `class`.
+    /// The index and kind of field `atom` of `class`: a read of that field, or of the layout where it has none.
     pub(super) fn field(&self, class: u32, atom: u32) -> Option<(usize, &Val)> {
-        self.classes
+        let found = self
+            .classes
             .get(class as usize)?
             .iter()
             .enumerate()
             .find(|(_, (field, _))| *field == atom)
-            .map(|(at, (_, kind))| (at, kind))
+            .map(|(at, (_, kind))| (at, kind));
+        super::reuse::note(|reads| reads.class((class, found.map_or(super::reuse::LAYOUT, |(at, _)| at as u32 + 1))));
+        found
+    }
+
+    /// Whether every store is joined (`settled`): a read the solve under way notes (`reuse::Reads::settled`).
+    pub(super) fn settled(&self) -> bool {
+        super::reuse::note(|reads| reads.settled = true);
+        self.settled
     }
 
     /// The bytes of an object of `class`.
     pub(super) fn size(&self, class: u32) -> usize {
+        super::reuse::note(|reads| reads.class((class, super::reuse::LAYOUT)));
         self.classes.get(class as usize).map_or(0, Vec::len).max(1) * FIELD_BYTES
     }
 }
@@ -369,13 +390,13 @@ pub(super) fn share_prototypes(facts: &mut Facts, origins: impl Iterator<Item = 
 /// out, the last the one whose environment holds the slot; empty where a maker is not known yet.
 pub(super) fn scopes(facts: &Facts, function: u32, depth: u16) -> Vec<u32> {
     let mut scopes = Vec::new();
-    let mut frame = facts.parents.get(function as usize).copied().flatten();
+    let mut frame = facts.parent(function);
     for _ in 0..=depth {
         let Some(at) = frame else {
             return Vec::new();
         };
         scopes.push(at);
-        frame = facts.parents.get(at as usize).copied().flatten();
+        frame = facts.parent(at);
     }
     scopes
 }
@@ -418,17 +439,11 @@ pub(super) fn capture(
     let Some(frame) = scopes.last() else {
         return Ok(Val::Unset);
     };
-    let value = cx
-        .facts
-        .env
-        .get(*frame as usize)
-        .and_then(|locals| locals.get(usize::from(instruction.capture_slot())))
-        .cloned()
-        .unwrap_or(Val::Unset);
+    let value = captured(cx.facts, *frame, instruction);
     if matches!(value, Val::Method(_) | Val::Top) {
         return Err(format!("a capture of {value:?}"));
     }
-    if !value.whole() && value != Val::Unset {
+    if read_boxes(&value) {
         facts.box_scopes(&scopes);
     }
     // What this activation last read or wrote there, where no call since may have changed it.
@@ -443,6 +458,22 @@ pub(super) fn capture(
         *slot = value.clone();
     }
     Ok(value)
+}
+
+/// What the environment `frame` holds in the slot the capture of `instruction` names, joined over every store to it.
+pub(super) fn captured(facts: &Facts, frame: u32, instruction: WideInstruction) -> Val {
+    facts
+        .env
+        .get(frame as usize)
+        .and_then(|locals| locals.get(usize::from(instruction.capture_slot())))
+        .cloned()
+        .unwrap_or(Val::Unset)
+}
+
+/// Whether a capture read of `value` makes each environment on its way a shared record: it is a value, and not one
+/// the build holds whole.
+pub(super) fn read_boxes(value: &Val) -> bool {
+    !value.whole() && *value != Val::Unset
 }
 
 /// Joins a capture store's value into the slot of the environment `depth` frames out, which every environment
@@ -835,7 +866,7 @@ pub(super) fn store_field(
             facts.store_field(class, instruction.atom_index(), &value)
         }
         Val::Union(classes, _) => {
-            super::union::store_field(facts, &classes, instruction.atom_index(), &value)
+            super::union::store_field(facts, &classes.get(), instruction.atom_index(), &value)
         }
         Val::Prototype(class) if matches!(value, Val::Closure(_) | Val::Unset) => {
             facts.store_method(facts.prototype(class), instruction.atom_index(), &value)
@@ -890,7 +921,7 @@ pub(super) fn load_field(cx: &Context<'_>, base: &Val, atom: u32) -> Result<Val,
                 Some((_, kind)) => kind.clone(),
                 // A non-null object's field no store writes, once every store is joined, and that `Object.prototype`
                 // does not hold: absent, so `undefined` (no load; a maybe-null object's read keeps its fault).
-                None if cx.facts.settled
+                None if cx.facts.settled()
                     && matches!(base, Val::Object(_))
                     && cx.program.atoms.get(atom as usize).is_some_and(|name| {
                         !quench_runtime::vm::native_rows::object_prototype_has(name)
@@ -902,7 +933,7 @@ pub(super) fn load_field(cx: &Context<'_>, base: &Val, atom: u32) -> Result<Val,
             })
         }
         Val::Union(classes, _) => {
-            super::union::load_field(cx.facts, classes, atom, cx.program.atoms.get(atom as usize))
+            super::union::load_field(cx.facts, &classes.get(), atom, cx.program.atoms.get(atom as usize))
                 .map_err(|reason| {
                     format!(
                         "{reason} {:?} {classes:?}",
@@ -914,7 +945,7 @@ pub(super) fn load_field(cx: &Context<'_>, base: &Val, atom: u32) -> Result<Val,
         // member's length holds for another's, so it is not a `Length`).
         Val::Arrays(sites) => match cx.program.atoms.get(atom as usize) {
             Some("length") => {
-                super::union::union_site(cx.facts, sites)?;
+                super::union::union_site(cx.facts, &sites.get())?;
                 Ok(Val::Int(
                     IntRange::bounds(0, IntRange::FULL.max).unwrap_or(IntRange::FULL),
                 ))
@@ -986,7 +1017,7 @@ pub(super) fn store_element(
     }
     let (site, shared) = match register(state, instruction.register_b())? {
         Val::Array(function, pc) => ((function, pc), false),
-        Val::Arrays(sites) => (super::union::union_site(facts, &sites)?, true),
+        Val::Arrays(sites) => (super::union::union_site(facts, &sites.get())?, true),
         // A base no round has solved yet stores nothing so far.
         Val::Unset => return Ok(()),
         other => return Err(format!("an element store into {other:?}")),
@@ -1141,17 +1172,15 @@ impl Facts {
     }
 }
 
-/// Records each array literal whose identity the binary operator (or the branch on one) `instruction` reads
-/// (`Facts::compared`).
+/// Records each array literal whose identity the binary operator (or the branch on one, `compare_jump`) `instruction`
+/// reads (`Facts::compared`).
 pub(super) fn observe_identity(
     cx: &super::kinds::Context<'_>,
     state: &[Val],
-    instruction: WideInstruction,
+    (instruction, compare_jump): (WideInstruction, bool),
     facts: &mut Facts,
 ) -> Result<(), String> {
-    if !quench_runtime::staged::meaning_residual::is_binary_opcode(instruction)
-        && !quench_runtime::staged::meaning::is_jump_binary_false(instruction)
-    {
+    if !compare_jump && !quench_runtime::staged::meaning_residual::is_binary_opcode(instruction) {
         return Ok(());
     }
     for operand in [instruction.operand_b(), instruction.operand_c()] {
@@ -1164,8 +1193,8 @@ pub(super) fn observe_identity(
     Ok(())
 }
 
-/// The equalities a comparison of pointers keeps: an object's identity, or null.
-pub(super) fn pointer_comparison(operator: u32, left: &Val, right: &Val) -> Result<u8, String> {
+/// The rank of the equalities a comparison of pointers keeps (an object's identity, or null); `None` for another.
+pub(super) fn pointer_rank(operator: u32, left: &Val, right: &Val) -> Option<u8> {
     let equality = [
         B::StrictEquality,
         B::StrictInequality,
@@ -1190,9 +1219,7 @@ pub(super) fn pointer_comparison(operator: u32, left: &Val, right: &Val) -> Resu
         && (absent_set(left) || absent_set(right))
         && maybe_absent(left)
         && maybe_absent(right);
-    (equality && word(left) && word(right) && !blurred)
-        .then_some(super::kinds::RANK_POINTER)
-        .ok_or_else(|| format!("comparison operator {operator} of {left:?} and {right:?}"))
+    (equality && word(left) && word(right) && !blurred).then_some(super::kinds::RANK_POINTER)
 }
 
 /// `state` as the successor of `instruction` sees it, `taken` the branch where a comparison

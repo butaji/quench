@@ -33,11 +33,13 @@ pub struct PreparedScript {
 
 /// A logical host Script with one source identity and separate execution caches
 /// in each realm. The handle owns code, not guest objects or realm globals.
+#[quench_macros::test_visible]
 #[derive(Clone)]
 pub struct CompiledScript {
     pub(crate) state: std::rc::Rc<CompiledScriptState>,
 }
 
+#[quench_macros::test_visible]
 pub(crate) struct CompiledScriptState {
     pub(crate) program: std::rc::Rc<crate::ResidualProgram>,
     pub(crate) source: crate::vm::ProgramId,
@@ -435,6 +437,7 @@ impl<'a> NativeContext<'a> {
     /// The core string representation's maximum UTF-16 code-unit count.
     pub const MAX_STRING_CODE_UNITS: usize = crate::vm::wtf16::MAX_STRING_UNITS;
 
+    #[quench_macros::test_visible]
     pub(crate) fn new(vm: &'a mut Vm) -> Self {
         Self::with_new_target(vm, None)
     }
@@ -476,6 +479,3 @@ impl<H: crate::Host> Runtime<H> {
     }
 }
 
-#[cfg(test)]
-#[path = "api_native_tests.rs"]
-mod tests;

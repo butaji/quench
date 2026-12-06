@@ -353,18 +353,6 @@ pub(super) fn proved_row(handler: *const ()) -> Option<Handler> {
     None
 }
 
-/// The proved element read row (`proved_row` of `ELEMENT_READ`), which the primitive bench counts.
-#[cfg(test)]
-pub(crate) fn proved_element_read_row() -> *const () {
-    generated_row!(ELEMENT_READ, ACC_NONE, FLAG_SET) as Handler as *const ()
-}
-
-/// The proved element write row (`proved_row` of `ELEMENT_WRITE`), which the primitive bench counts.
-#[cfg(test)]
-pub(crate) fn proved_element_write_row() -> *const () {
-    generated_row!(ELEMENT_WRITE, ACC_NONE, FLAG_SET) as Handler as *const ()
-}
-
 /// The span of the array a proved element row (`proved_row`) reads or stores through the proof of its
 /// base register's slot (`ArrayStorageProofs::read_span`, `write_span`), proving the array first where
 /// the slot holds another. `None` where the array takes the row's own check instead.

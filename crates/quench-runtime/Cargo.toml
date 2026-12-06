@@ -11,10 +11,6 @@ description = "JavaScript and WebAssembly execution runtime for Quench"
 doctest = false
 name = "quench_runtime"
 
-[[bench]]
-name = "number_primitives"
-required-features = ["bench-primitives"]
-
 [features]
 default = ["jit", "native-execution", "source", "intl", "tzdb", "wasm"]
 # The front end: parsing and compiling JS/TS source (`Engine::specialize*`). A static image's support
@@ -42,13 +38,7 @@ profile-memory = []
 profile-native-ops = ["native-execution"]
 profile-allocator = []
 profile-gc-time = []
-# Counts, by opcode, the instructions the lane leaves to the general loop; reported at exit.
-profile-lane-exits = []
 reference = []
-# Test-only measurements of shared primitives; workflow and evidence: Linear TOD-9.
-bench-primitives = []
-# Opt-in allocator routing for direct backing-growth measurements only.
-bench-alloc-routes = ["bench-primitives"]
 # Recompiles each replayable function after its program loads and logs any difference
 # (`QUENCH_TRACE=replay=<path>`); verification builds only.
 verify-replay = []
@@ -127,11 +117,6 @@ phf = { version = "0.14", features = ["macros"] }
 quench-tier-corpus = { path = "../quench-tier-corpus" }
 # Links the layer crates into the integration tests and examples (`extern crate quench_layers`).
 quench-layers = { path = "../quench-layers" }
-# The library tests mount the engine's sources (`src/lib.rs`): the stencil tables `quench_bjit::rustc`
-# reads, which the test binary must link, and the decoder the static Ir predictor's tests use
-# (`compiled/object_slots/emit/ir_predict_tests.rs`), as quench-runtime-engine's dev-dependencies.
-quench-stencils = { path = "../quench-stencils" }
-iced-x86 = { version = "1.22", default-features = false, features = ["std", "decoder", "instr_info"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

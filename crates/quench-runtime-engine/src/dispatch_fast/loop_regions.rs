@@ -25,21 +25,7 @@ pub(super) fn loop_run_in_lane(
         if !tier.may_run(site.tiers, unsafe { vm(cx) }.heap_reads().memory_policy()) {
             return site.declined(RegionDecline::NoCompile);
         }
-        let number_arrays = loop_tier::number_arrays(unsafe { vm(cx) }, r, region);
-        let int_entries = loop_tier::int_entries(r, region);
-        let typed_captures = loop_tier::typed_capture_slots(cx);
-        let int_captures = loop_tier::int_capture_slots(cx);
-        loop_compile_in_lane(
-            cx,
-            r,
-            site,
-            region,
-            &mut tier,
-            &number_arrays,
-            &int_entries,
-            &typed_captures,
-            &int_captures,
-        );
+        loop_compile_in_lane(cx, r, site, region, &mut tier);
         if !tier.is_published() {
             site.count_decline(RegionDecline::Compiling);
             return LoopContinuation::Compiling;
@@ -50,21 +36,7 @@ pub(super) fn loop_run_in_lane(
     if tier.promotion_due()
         && tier.may_run(site.tiers, unsafe { vm(cx) }.heap_reads().memory_policy())
     {
-        let number_arrays = loop_tier::number_arrays(unsafe { vm(cx) }, r, region);
-        let int_entries = loop_tier::int_entries(r, region);
-        let typed_captures = loop_tier::typed_capture_slots(cx);
-        let int_captures = loop_tier::int_capture_slots(cx);
-        loop_compile_in_lane(
-            cx,
-            r,
-            site,
-            region,
-            &mut tier,
-            &number_arrays,
-            &int_entries,
-            &typed_captures,
-            &int_captures,
-        );
+        loop_compile_in_lane(cx, r, site, region, &mut tier);
         if !tier.is_published() {
             return LoopContinuation::Compiling;
         }

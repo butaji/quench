@@ -100,12 +100,6 @@ pub(crate) enum Heap {
     CharCodeAt,
     /// `parseInt` of the flat string at hole 1 in radix 10 (`PARSE_INT_ROW`).
     ParseInt,
-    /// An empty ordinary object (`Allocation::Empty`), or a zero-length array, made inline from the object or array
-    /// space's cursor and the captured template (`JsStepDispatch::empty_*`): the destination (hole 0) takes the
-    /// direct reference of the new record. Planned as the fast arm of the instruction's helper step
-    /// (`base_region::steps::allocation_arm`); its exit 0 is that helper step.
-    EmptyObject,
-    EmptyArray,
     /// Stores the value operand (hole 1) into the own data field the site's cache entry (hole 2) names
     /// of the object register whose frame offset is hole 0, where the store gate admits it.
     SiteStore,
@@ -352,8 +346,6 @@ impl Heap {
             Heap::This
                 | Heap::LoadLocal(_)
                 | Heap::Word
-                | Heap::EmptyObject
-                | Heap::EmptyArray
                 | Heap::CharCodeAt
                 | Heap::ParseInt
         )

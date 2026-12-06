@@ -4,6 +4,7 @@ use super::builtins;
 use super::kinds::{
     Argc, Bound, Context, INT32, Intrinsic, Piece, RANK_INT32, Val, constant, operand, register,
 };
+use super::integral;
 use super::reals;
 use super::trails::{self, LeTable};
 use oxc_ast::ast::{BinaryOperator as B, UnaryOperator as U};
@@ -15,7 +16,7 @@ use quench_runtime::staged::meaning_residual::{
     is_move_opcode, is_unary_opcode,
 };
 use quench_runtime::staged::{
-    Allocation, Domain, NegativeZero, NumberOperation, Overflow, numeric,
+    Allocation, Domain, NegativeZero, NumberOperation, Operation, Overflow, numeric,
 };
 use quench_runtime::tier_surface::Native;
 use quench_runtime::typed_ir::IntRange;
@@ -50,6 +51,9 @@ pub(super) fn number(
             operation,
             ..
         } => {
+            if let Some(identity) = reals::unit_factor((operation, destination), [left, right], [kinds.0, kinds.1], constants) {
+                return Some(identity);
+            }
             let integral = |domain, overflow, zero| NumberOperation::Arithmetic {
                 destination,
                 left,
@@ -124,34 +128,39 @@ pub(super) fn number(
     }
 }
 
-/// The Number a `/` of an int32 range by a nonzero constant is, as the interval it lies in (`Val::Real`): division by a
-/// constant is monotone and binary64 rounding is too, so the rounded endpoints bound every quotient. A divisor of
-/// nonzero divisor's sign decides whether `-0` is a quotient (`negative_zero`).
+/// The Number a `/` of an integer range by an integer range of one sign (no 0) is, as the interval it lies in
+/// (`Val::Real`), or by a nonzero constant: for a divisor of one sign, `x / y` is monotone in `x` and, at each end of `x`, in `y`, and binary64
+/// rounding is monotone too, so the rounded quotients of the four corners bound every quotient. A constant divisor is
+/// the range of its one value, and so is a divisor whose kind is one integer (a global the program sets once). `-0`
+/// is the quotient of 0 by a negative divisor, and of no other integer (`negative_zero`).
 fn quotient(
     operation: NumberArithmetic,
-    (left, _): (&Val, &Val),
+    (left, right): (&Val, &Val),
     constants: [Option<f64>; 2],
 ) -> Option<Val> {
     if operation != NumberArithmetic::Divide {
         return None;
     }
     let dividend = range(left, constants[0])?;
-    let divisor = constants[1].filter(|divisor| divisor.is_finite() && *divisor != 0.0)?;
-    let (low, high) = (dividend.min as f64 / divisor, dividend.max as f64 / divisor);
-    // `-0` is the quotient of 0 by a negative divisor, and of no other integer; a positive divisor's endpoints are `+0`.
-    let negative_zero = divisor < 0.0 && dividend.min <= 0 && dividend.max >= 0;
-    let zero = |value: f64| {
-        if value == 0.0 && !negative_zero {
-            0.0
-        } else {
-            value
-        }
+    let (low, high) = match constants[1] {
+        Some(divisor) => (divisor, divisor),
+        None => right.range().map(|divisor| (divisor.min as f64, divisor.max as f64))?,
     };
-    Some(Val::real(
-        super::kinds::total_min(zero(low), zero(high)),
-        super::kinds::total_max(zero(low), zero(high)),
-        negative_zero,
-    ))
+    if !(low.is_finite() && high.is_finite() && (low > 0.0 || high < 0.0)) {
+        return None;
+    }
+    let corners = [
+        dividend.min as f64 / low,
+        dividend.min as f64 / high,
+        dividend.max as f64 / low,
+        dividend.max as f64 / high,
+    ];
+    let negative_zero = high < 0.0 && dividend.min <= 0 && dividend.max >= 0;
+    // A corner's 0 is `+0` unless a negative divisor makes `-0` a quotient (`0 / -y`, the corner then `-0` already).
+    let zero = |value: f64| if value == 0.0 && !negative_zero { 0.0 } else { value };
+    let low = corners.iter().map(|corner| zero(*corner)).fold(f64::INFINITY, super::kinds::total_min);
+    let high = corners.iter().map(|corner| zero(*corner)).fold(f64::NEG_INFINITY, super::kinds::total_max);
+    Some(Val::real(low, high, negative_zero))
 }
 
 /// The integers an integer `+`, `-` or `*` of two kinds may be (`typed_ir::IntRange`'s own arithmetic), where `operand`
@@ -171,16 +180,15 @@ fn integer_range(
     }
 }
 
-/// The Number an integer `+`, `-` or `*` of integer operands (int32s or `Integer`s) is, as an `Integer`: `None` unless
-/// the exact result stays within `IntRange::EXACT`, where binary64 holds every integer exactly and the operation
-/// (`decoded`, binary64) computes it exactly.
+/// The Number an integer `+`, `-` or `*` of integer operands (int32s or `Integer`s) is, as an `Integer`: binary64
+/// rounds it to an integer or overflows to an infinity (`integral::arithmetic`). `None` where it may be NaN.
 fn exact_integer(
     operation: NumberArithmetic,
-    kinds: (&Val, &Val),
+    (left, right): (&Val, &Val),
     constants: [Option<f64>; 2],
 ) -> Option<Val> {
-    let range = integer_range(operation, kinds, constants, integer_operand)?;
-    IntRange::EXACT.contains(range).then_some(Val::Integer(range))
+    let (a, b) = (integer_operand(left, constants[0])?, integer_operand(right, constants[1])?);
+    integral::arithmetic(operation, a, b).map(Val::Integer)
 }
 
 /// The integers an operand may be where an `Integer` counts: its constant where it is a whole one, else its kind's
@@ -313,30 +321,27 @@ pub(super) fn absence(instruction: WideInstruction, operands: [&Val; 2]) -> Abse
     }
 }
 
+/// The rank a comparison by `operator` reads `left` and `right` at (`compared_rank`), or why it reads them at none.
 pub(super) fn comparison(operator: u32, left: &Val, right: &Val) -> Result<u8, String> {
+    compared_rank(operator, left, right)
+        .ok_or_else(|| format!("comparison operator {operator} of {left:?} and {right:?}"))
+}
+
+/// The rank a comparison by `operator` reads `left` and `right` at: their numeric kinds' wider, or an address's
+/// (`heap::pointer_rank`); `None` where it compares them as neither.
+pub(super) fn compared_rank(operator: u32, left: &Val, right: &Val) -> Option<u8> {
     if *left == Val::Unset || *right == Val::Unset {
-        return Ok(0);
+        return Some(0);
     }
     if null_relation(operator, left, right) {
         let (left, right) = numeric_pair(operator, left, right);
-        return left
-            .rank()
-            .zip(right.rank())
-            .map(|(a, b)| a.max(b))
-            .ok_or_else(|| format!("a comparison of {left:?} and {right:?}"));
+        return left.rank().zip(right.rank()).map(|(a, b)| a.max(b));
     }
-    if left.is_pointer() || right.is_pointer() {
-        return super::heap::pointer_comparison(operator, left, right);
-    }
-    if *left == Val::Undefined || *right == Val::Undefined {
-        return super::heap::pointer_comparison(operator, left, right);
+    if left.is_pointer() || right.is_pointer() || *left == Val::Undefined || *right == Val::Undefined {
+        return super::heap::pointer_rank(operator, left, right);
     }
     let (left, right) = &numeric_pair(operator, left, right);
-    let rank = left
-        .rank()
-        .zip(right.rank())
-        .map(|(a, b)| a.max(b))
-        .ok_or_else(|| format!("a comparison of {left:?} and {right:?}"))?;
+    let rank = left.rank().zip(right.rank()).map(|(a, b)| a.max(b))?;
     let known = [
         B::LessThan,
         B::LessEqualThan,
@@ -347,11 +352,7 @@ pub(super) fn comparison(operator: u32, left: &Val, right: &Val) -> Result<u8, S
         B::Equality,
         B::Inequality,
     ];
-    known
-        .iter()
-        .any(|op| *op as u32 == operator)
-        .then_some(rank)
-        .ok_or_else(|| format!("comparison operator {operator}"))
+    known.iter().any(|op| *op as u32 == operator).then_some(rank)
 }
 
 /// The kind binary operator `operator` reads an operand of kind `kind` as: a Date's time value, a Number, where the
@@ -446,7 +447,7 @@ pub(super) fn constant_number(cx: &Context<'_>, operand: Operand) -> Option<f64>
 // Delete by: a residual emit projection per row, through the emit driver in compiled/emit_machine, should replace this match.
 pub(super) fn value(
     cx: &Context<'_>,
-    pc: usize,
+    (pc, performed): (usize, Option<&Operation<u64, ()>>),
     instruction: WideInstruction,
     state: &[Val],
     rels: &LeTable,
@@ -458,11 +459,12 @@ pub(super) fn value(
         return local(cx, state, instruction);
     }
     // ToNumeric of a number (a postfix update's old value) is the number, its kind kept.
-    if let Some(NumberOperation::ToNumeric { source, .. }) =
-        quench_runtime::staged::Operation::<u64, ()>::number_of(instruction)
-    {
+    if let Some(source) = quench_runtime::staged::meaning_facts::to_numeric_source(performed) {
         return match register(state, source)? {
             kind if kind.rank().is_some() => Ok(kind),
+            // A Number-or-`undefined` with no `null` is held as its binary64, `undefined` as NaN: ToNumeric of it is
+            // that Number, the same word.
+            Val::NumberOptional(false) => Ok(Val::Number),
             Val::Unset => Ok(Val::Unset),
             other => Err(format!("ToNumeric of {other:?}")),
         };
@@ -619,7 +621,7 @@ fn local(cx: &Context<'_>, state: &[Val], instruction: WideInstruction) -> Resul
     let slot = usize::from(quench_runtime::staged::window_slot(instruction.imm()));
     // A shared record's slot holds what any store wrote, its closures' too: the join of every store to it.
     if instruction.op().traits().has(Traits::ENV_LOCAL_LOAD)
-        && cx.facts.boxed.get(cx.function as usize) == Some(&true)
+        && cx.facts.is_boxed(cx.function)
     {
         return Ok(cx
             .facts
@@ -850,7 +852,7 @@ fn field(cx: &Context<'_>, instruction: WideInstruction, state: &[Val]) -> Resul
         // A closure's prototype: its own, or the class's whose prototype replaced it (`heap::Facts::prototype`).
         (Val::Closure(class), Some("prototype")) => Val::Prototype(cx.facts.prototype(class)),
         // A text the build holds: its length in UTF-16 code units, Static.
-        (Val::Text(text), Some("length")) => Val::Int(IntRange::singleton(text.encode_utf16().count() as i64)),
+        (Val::Text(text), Some("length")) => Val::Int(IntRange::singleton(text.get().encode_utf16().count() as i64)),
         // A closure's own field: the kind its stores joined (`heap::Facts::statics`); else `call` of
         // `Function.prototype`, which no program writes; else a method the program stored on `Object.prototype`
         // (the next link of `Function.prototype`'s chain); nothing before any store.
@@ -936,7 +938,7 @@ fn element(
     // A `Below` index proves the read in bounds only of its own array (`bounded`); of any other it is the int32 it is.
     let key = super::kinds::index_kind(operand(cx, state, instruction.operand_c())?);
     if let Val::Arrays(sites) = &base {
-        return union_element(cx, sites, key);
+        return union_element(cx, &sites.get(), key);
     }
     // An index the relations bound below the literal's length reads one of its values, as a `Below` index does.
     let array = instruction.register_b();
@@ -1122,10 +1124,10 @@ fn narrow_int32(
         return Some(state);
     };
     let gap = i64::from(strict);
-    let low_range =
-        IntRange::bounds(i64::MIN, above.max - gap).and_then(|bound| below.intersect(bound))?;
-    let high_range =
-        IntRange::bounds(below.min + gap, i64::MAX).and_then(|bound| above.intersect(bound))?;
+    let low_range = IntRange::bounds(i64::MIN, integral::below(above.max, gap))
+        .and_then(|bound| below.intersect(bound))?;
+    let high_range = IntRange::bounds(integral::above(below.min, gap), i64::MAX)
+        .and_then(|bound| above.intersect(bound))?;
     let length = match operand(cx, &state, high) {
         Ok(Val::Length(bound)) if strict => Some(bound),
         _ => None,
@@ -1286,25 +1288,23 @@ pub(super) fn inc_dec(state: &[Val], instruction: WideInstruction) -> Result<Val
                 }
             } {
                 Some(stepped) if stepped.fits_int32() => Val::Int(stepped),
-                stepped => integer_step(stepped),
+                _ => integer_step(kind.range().unwrap_or(IntRange::FULL), decrement),
             },
-            (Val::Integer(range), Some(decrement)) => {
-                integer_step(if decrement { range.subtract(one) } else { range.add(one) })
-            }
-            (Val::Number | Val::Real(..), Some(_)) => Val::Number,
+            (Val::Integer(range), Some(decrement)) => integer_step(range, decrement),
+            // A Number-or-`undefined` with no `null` steps as its binary64: `undefined`'s NaN steps to NaN, as
+            // ToNumeric(undefined) + 1 is.
+            (Val::Number | Val::Real(..) | Val::NumberOptional(false), Some(_)) => Val::Number,
             (Val::Unset, _) => Val::Unset,
             (other, _) => return Err(format!("an update of {other:?}")),
         },
     )
 }
 
-/// An update's integer result past int32, as an `Integer`: a binary64 step of an integer within `IntRange::EXACT` rounds
-/// to an integer within it (2^53 + 1 is 2^53), so the range is the stepped one clamped there, and a counter's range
-/// settles at its end instead of leaving the integers.
-fn integer_step(stepped: Option<IntRange>) -> Val {
-    stepped
-        .and_then(|range| range.intersect(IntRange::EXACT))
-        .map_or(Val::Number, Val::Integer)
+/// An update's integer result past int32, as an `Integer`: a binary64 step of an `Integer` rounds to one
+/// (`integral::arithmetic`), so a counter's range settles where rounding stops it instead of leaving the integers.
+fn integer_step(range: IntRange, decrement: bool) -> Val {
+    let operation = if decrement { NumberArithmetic::Subtract } else { NumberArithmetic::Add };
+    integral::arithmetic(operation, range, IntRange::singleton(1)).map_or(Val::Number, Val::Integer)
 }
 
 fn unary(operator: u32, operand: Val) -> Result<Val, String> {
@@ -1415,7 +1415,7 @@ fn binary(
     }
     let (left, right) = numeric_pair(operator, &left, &right);
     // A comparison of words `comparison` reads (numbers, or addresses and `undefined`) is a Boolean.
-    if comparison(operator, &left, &right).is_ok() {
+    if compared_rank(operator, &left, &right).is_some() {
         return Ok(Val::Boolean);
     }
     if left.rank().is_some() && right.rank().is_some() {
@@ -1441,8 +1441,8 @@ fn binary(
 /// The parts `value`, the `+` at `pc`'s operand `side` (0 left, 1 right), adds to its string.
 fn pieces_of(pc: usize, side: u8, value: Val) -> Result<Vec<Piece>, String> {
     Ok(match value {
-        Val::Text(text) => vec![Piece::Text(text)],
-        Val::Concat(pieces) => pieces.to_vec(),
+        Val::Text(text) => vec![Piece::Text(text.get())],
+        Val::Concat(pieces) => pieces.get().to_vec(),
         Val::Undefined => vec![Piece::Text("undefined".into())],
         Val::Int(_)
         | Val::Number
@@ -1517,7 +1517,7 @@ pub(super) fn call(
         // One of a closure set: each function's call, the join of what they return.
         Val::Closures(functions, false) => {
             let mut returns = Val::Unset;
-            for function in functions.iter().copied() {
+            for function in functions.get().iter().copied() {
                 let this = if reads_this(cx, function) {
                     register(state, instruction.register_c())?
                 } else {
@@ -1603,7 +1603,7 @@ pub(super) fn call(
                     _ => None,
                 };
                 let unit = index
-                    .and_then(|index| text.encode_utf16().nth(index))
+                    .and_then(|index| text.get().encode_utf16().nth(index))
                     .ok_or_else(|| format!("charCodeAt of {text:?} at {:?}", arguments.first()))?;
                 Ok(Val::Int(IntRange::singleton(i32::from(unit))))
             }

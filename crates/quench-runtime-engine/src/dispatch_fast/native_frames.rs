@@ -290,15 +290,6 @@ fn in_innermost_frame_of(cx: *mut LaneContext, helper: impl FnOnce() -> u64) -> 
     status
 }
 
-/// The environment a running body's captures resolve in when it runs as a native callee: its
-/// closure's, which no lane activation holds; `None` in the activation's own.
-pub(crate) fn innermost_callee_env(cx: *mut LaneContext) -> Option<Value> {
-    unsafe { vm(cx) }
-        .lane_stack
-        .top_native()
-        .map(crate::compiled::direct_callee::frame_env)
-}
-
 /// Continues the lane in the innermost native frame a run left inside: the frames become
 /// the lane's own activations (their prefix no longer names a callee, and a skipped
 /// forwarding constructor rides in its side record, `SidePayload::Forwarder`), and the context becomes the

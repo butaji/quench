@@ -40,6 +40,7 @@ impl MethodCacheTable {
     }
 
     /// A table of `len` sites, none recorded.
+    #[quench_macros::test_visible]
     pub(in crate::vm) fn with_empty(len: usize) -> Self {
         Self {
             slots: CacheSiteTable::with_empty(len),
@@ -131,7 +132,7 @@ impl MethodCacheTable {
 
     /// Every recorded site's ways, in no particular order (sites emptied by a reclaimed program
     /// read as empty ways).
-    #[cfg(any(test, feature = "profile-aggregate"))]
+    #[cfg(any(test, feature = "test-support", feature = "profile-aggregate"))]
     pub(in crate::vm) fn recorded(&self) -> impl Iterator<Item = &MethodWays> {
         self.entries.iter()
     }
@@ -198,7 +199,8 @@ impl MethodCacheTable {
     }
 
     /// Every recorded site's ways.
-    #[cfg(test)]
+    #[quench_macros::test_visible]
+    #[cfg(any(test, feature = "test-support"))]
     pub(in crate::vm) fn iter(&self) -> impl Iterator<Item = &MethodWays> {
         self.recorded()
     }

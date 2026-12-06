@@ -32,6 +32,7 @@ impl Vm {
         Some((brand, payload))
     }
 
+    #[quench_macros::test_visible]
     pub(crate) fn embedding_host_weak_root(&mut self, target: RootId) -> Result<RootId, JsError> {
         let value = self.embedding_value(target)?;
         let target = self
@@ -51,6 +52,7 @@ impl Vm {
         self.heap.collection_epoch()
     }
 
+    #[quench_macros::test_visible]
     pub(crate) fn embedding_host_weak_value(&self, reference: RootId) -> Option<Value> {
         self.heap.weak_reference_value(reference)
     }
@@ -336,6 +338,7 @@ impl Vm {
         }
     }
 
+    #[quench_macros::test_visible]
     pub(crate) fn embedding_builtin_data(
         &self,
         root: RootId,

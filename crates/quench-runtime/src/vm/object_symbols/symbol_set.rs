@@ -201,6 +201,7 @@ impl Vm {
         true
     }
 
+    #[quench_macros::test_visible]
     pub(in crate::vm) fn set_symbol_property_with_receiver(
         &mut self,
         p: &ResidualProgram,

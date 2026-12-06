@@ -139,6 +139,7 @@ impl Vm {
         }))
     }
 
+    #[quench_macros::test_visible]
     pub(super) fn call_finalization_registry_native(
         &mut self,
         p: &ResidualProgram,

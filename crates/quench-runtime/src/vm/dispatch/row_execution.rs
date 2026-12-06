@@ -81,8 +81,6 @@ impl Vm {
     /// Whether the staged row `operation` may run on frame `f`: the checked local rows need the
     /// frame's slots to be its own (`Function::has_plain_locals`); every other row is admitted.
     #[inline(always)]
-    // HAND-WRITTEN [Operation InitializeLocal; Operation LoadLocalChecked; Operation StoreLocalChecked; dispatches per opcode or row]
-    // Why: matches the LoadLocalChecked, StoreLocalChecked and InitializeLocal operations to decide if locals are plain.
     // Delete by: a plain-locals edge fact minted at publish replaces this per-operation check.
     pub(in crate::vm) fn row_admitted(
         &self,
@@ -90,16 +88,12 @@ impl Vm {
         f: usize,
         operation: crate::staged::Operation<u64, ()>,
     ) -> bool {
-        match operation {
-            crate::staged::Operation::LoadLocalChecked { .. }
-            | crate::staged::Operation::StoreLocalChecked { .. }
-            | crate::staged::Operation::InitializeLocal { .. } => {
-                let function = self.frames[f].function;
-                p.function(function as usize)
-                    .has_plain_locals(function == super::super::ROOT_FUNCTION_ID)
-            }
-            _ => true,
+        if !crate::staged::meaning_facts::is_checked_local_operation(&operation) {
+            return true;
         }
+        let function = self.frames[f].function;
+        p.function(function as usize)
+            .has_plain_locals(function == super::super::ROOT_FUNCTION_ID)
     }
 
     /// `i` decoded under `context` and run as its staged row (`run_row`). The fast prelude already
@@ -516,7 +510,7 @@ impl Vm {
             ..crate::staged::DecodeContext::EMPTY
         };
         match crate::staged::Operation::<u64, ()>::decode(i, context) {
-            Some(operation @ crate::staged::Operation::LoadConst { .. }) => {
+            Some(operation) if crate::staged::meaning_facts::is_constant_load_operation(&operation) => {
                 match self.run_row(p, f, i, pc, allow_inline_calls, operation) {
                     RowRun::Done(_) => Ok(StepResult::Continue),
                     RowRun::Stop(stop) => stop,
@@ -541,8 +535,8 @@ impl Vm {
     /// The record is decoded once, and that operation is the row run. A jump on a heap value's truthiness is the
     /// VM's, which runs no guest code. A local slot the decode declines (`Operation::of` is `None`) is a Wasm step,
     /// as the general step always took it.
-    // HAND-WRITTEN [Operation Jump; Operation JumpIf; Operation LoadLocalPlain; Operation Move; Operation StoreLocalPlain; dispatches per opcode or row]
-    // Why: matches the Move, LoadLocalPlain, StoreLocalPlain, Jump and JumpIf operations to pick register rows by hand.
+    // HAND-WRITTEN [Operation Jump; Operation JumpIf; dispatches per opcode or row]
+    // Why: the register-row query admits Move, LoadLocalPlain, StoreLocalPlain, Jump and JumpIf; the jump decode is by hand.
     // Delete by: a register-row query on the staged row (staged/register_frame.rs) should admit these rows, not an opcode match.
     pub(super) fn register_row_step(
         &mut self,
@@ -552,13 +546,8 @@ impl Vm {
         pc: &mut usize,
         allow_inline_calls: bool,
     ) -> Result<StepResult, JsError> {
-        let Some(
-            operation @ (crate::staged::Operation::Move { .. }
-            | crate::staged::Operation::LoadLocalPlain { .. }
-            | crate::staged::Operation::StoreLocalPlain { .. }
-            | crate::staged::Operation::Jump
-            | crate::staged::Operation::JumpIf { .. }),
-        ) = crate::staged::Operation::<u64, ()>::of(i)
+        let Some(operation) = crate::staged::Operation::<u64, ()>::of(i)
+            .filter(crate::staged::meaning_facts::is_register_row_operation)
         else {
             #[cfg(feature = "wasm")]
             {

@@ -295,14 +295,6 @@ impl Vm {
             .map(|value| value as u32)
     }
 
-    /// The declared name of host function `function`, for diagnostics.
-    #[cfg(feature = "profile-lane-exits")]
-    pub(super) fn host_function_name(&self, function: Value) -> Option<&'static str> {
-        let index = self.host_operation_index(self.heap.function(function)?.env)?;
-        self.host
-            .function_descriptor(index as usize)
-            .map(|binding| binding.name)
-    }
 
     /// The host operations the heap's host functions run, ascending, each with the plain
     /// operation its row may forward a call to (`run_host_function`); and, apart, per set of

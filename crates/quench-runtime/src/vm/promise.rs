@@ -93,6 +93,7 @@ pub(super) const fn native_length_definition(kind: Native) -> Option<f64> {
     }
 }
 
+#[quench_macros::test_visible]
 pub(super) use crate::heap::{PromiseReaction, PromiseRecord, PromiseRejectionState, PromiseState};
 
 #[derive(Clone, Copy, Debug)]
@@ -124,6 +125,7 @@ pub(super) struct ThenableJob {
     pub(super) execution_context: crate::heap::StoredHostContext,
 }
 
+#[quench_macros::test_visible]
 #[derive(Clone, Copy, Debug)]
 pub(super) struct FinallyHandlerCallback {
     pub(super) handler: Value,
@@ -137,6 +139,7 @@ pub(super) struct FinallyContinuationCallback {
     pub(super) original: Value,
 }
 
+#[quench_macros::test_visible]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum AggregateMode {
     All,
@@ -161,6 +164,7 @@ impl AggregateMode {
     }
 }
 
+#[quench_macros::test_visible]
 #[derive(Clone, Debug)]
 pub(super) struct AggregateRecord {
     pub(super) mode: AggregateMode,
@@ -173,6 +177,7 @@ pub(super) struct AggregateRecord {
     pub(super) keys: Option<Vec<Value>>,
 }
 
+#[quench_macros::test_visible]
 #[derive(Clone, Copy, Debug)]
 /// A combinator element function's place in its aggregate. The aggregate itself is the
 /// function's environment, which keeps it alive exactly as long as the function.
@@ -181,6 +186,7 @@ pub(super) struct AggregateJob {
     pub(super) rejected: bool,
 }
 
+#[quench_macros::test_visible]
 #[derive(Default)]
 pub struct PromiseRuntime {
     pub(super) rejection_notifications: VecDeque<RejectionNotification>,

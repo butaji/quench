@@ -109,6 +109,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
             .map(|(state, leader)| (state.is_some() && *leader).then(|| b.create_block()))
             .collect();
         let copies = super::loop_copy::build(b, &blocks, super::loop_version::plan(module, kinds));
+        let loops = super::loop_access::loops(&code);
         Ok(Self {
             module,
             data,
@@ -121,6 +122,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
             vars: Variables::new(
                 module.pointer,
                 module.analysis.facts.grown.iter().map(|(site, _)| *site).collect(),
+                loops,
             ),
             fields,
             call_unkilled: false,
@@ -185,7 +187,9 @@ impl<'a, 'f> Emitter<'a, 'f> {
     }
 
     pub(super) fn state(&self, pc: usize) -> Result<Vec<Val>, String> {
-        Ok(self.kinds.state_at(pc).ok_or("an unreached instruction")?)
+        self.kinds.states[pc]
+            .clone()
+            .ok_or_else(|| "an unreached instruction".into())
     }
 
     /// What `kinds` reads beside an instruction of this function.
@@ -210,7 +214,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
         kinds::transfer(
             &self.context(),
             pc,
-            self.code[pc],
+            (self.code[pc], Operation::<u64, ()>::of(self.code[pc].split_return().0).as_ref()),
             &mut state,
             &self.kinds.relations[pc],
             &mut scratch,
@@ -232,6 +236,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
     // Delete by: the emit projection of the staged row, through the emit driver (compiled/emit_machine), should choose the path.
     pub(super) fn instruction(&mut self, pc: usize) -> Result<(), String> {
         self.at = pc;
+        self.vars.at = pc;
         self.vars.steps = self.step_reads(pc);
         let state = self.state(pc)?;
         let (instruction, returning) = self.code[pc].split_return();
@@ -315,6 +320,9 @@ impl<'a, 'f> Emitter<'a, 'f> {
         let block = self.edge_block(from, to);
         self.convert(after, to)?;
         self.exit_steps(from, to)?;
+        if self.vars.enters_loop(from, to) {
+            self.load_headers(to);
+        }
         if let Some(block) = block {
             code::jump(self.b, block, &[]);
         }
@@ -324,9 +332,18 @@ impl<'a, 'f> Emitter<'a, 'f> {
     /// Writes the registers and locals of `after` as the kinds the instruction at `to` holds them (`enter` without the
     /// jump), so a conditional at `to` may be emitted in place.
     pub(super) fn convert(&mut self, after: &[Val], to: usize) -> Result<(), String> {
-        let target = self.kinds.state_at(to).ok_or_else(|| {
-            format!("a jump to the unreached instruction {to} of function {}", self.index)
-        })?;
+        let target = self
+            .kinds
+            .states
+            .get(to)
+            .cloned()
+            .flatten()
+            .ok_or_else(|| {
+                format!(
+                    "a jump to the unreached instruction {to} of function {}",
+                    self.index
+                )
+            })?;
         // The frame's registers and locals; the analysis's own entries past them (`heap::capture_home`) hold no word.
         let frame = self.registers
             + usize::from(
@@ -402,7 +419,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
         // A function that shares its locals keeps them in its record, where its local rows read them (`slot_plan`).
         if let Some(quench_runtime::bytecode::ThrownValueSlot::Local(local)) = handler.slot {
             let facts = &self.module.analysis.facts;
-            if facts.boxed.get(self.index as usize) == Some(&true) {
+            if facts.is_boxed(self.index) {
                 let kind = facts
                     .env
                     .get(self.index as usize)
@@ -643,9 +660,16 @@ impl<'a, 'f> Emitter<'a, 'f> {
 
     /// `reload_headers` for the instruction at `pc`: a handler's block reloads where its throwing calls may have grown.
     pub(super) fn reload_headers_at(&mut self, pc: usize) {
+        if self.vars.looped(pc) {
+            self.load_headers(pc);
+        }
+    }
+
+    /// Defines the header variables of the growing arrays the instruction at `pc` finds in registers.
+    fn load_headers(&mut self, pc: usize) {
         let kinds = self.kinds;
         if let Some(Some(state)) = kinds.states.get(pc) {
-            super::register_emit::reload_headers(self.b, &mut self.vars, &state.to_vec());
+            super::register_emit::reload_headers(self.b, &mut self.vars, state);
         }
     }
 
@@ -891,7 +915,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
     /// The answer of the comparison a jump at `pc` makes, where its operands' kinds decide it (`ops::decided_comparison`).
     fn decided_comparison(&self, pc: usize, instruction: WideInstruction) -> Option<bool> {
         let cx = self.context();
-        let state = &self.kinds.state_at(pc)?;
+        let state = self.kinds.states.get(pc)?.as_ref()?;
         let left = kinds::operand(&cx, state, instruction.operand_b()).ok()?;
         let right = kinds::operand(&cx, state, instruction.operand_c()).ok()?;
         ops::decided_comparison(instruction.binary_operator_field(), &left, &right)
@@ -915,7 +939,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
         };
         left != Val::Unset
             && right != Val::Unset
-            && ops::comparison(instruction.binary_operator(), &left, &right).is_ok()
+            && ops::compared_rank(instruction.binary_operator(), &left, &right).is_some()
     }
 
     /// The plan of a `+` whose value is a concatenation the build holds as Static pieces (`Val::Concat`): each
@@ -1147,9 +1171,10 @@ impl<'a, 'f> Emitter<'a, 'f> {
                 else {
                     return Err("a bound closure of no record".into());
                 };
+                let function = self.module.analysis.bodies.callee(self.index, pc, function);
                 self.call_method(state, function, Some(record), receiver, window)
             }
-            Val::Closures(functions, false) => self.call_closures(state, instruction, &functions),
+            Val::Closures(functions, false) => self.call_closures(state, instruction, &functions.get()),
             // `f.call(receiver, ...)`: `f`'s call, its first argument `this` and the rest its arguments.
             Val::Invoke(function) if window.count > 0 => {
                 let function = self.module.analysis.bodies.callee(self.index, pc, function);

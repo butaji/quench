@@ -43,22 +43,6 @@ pub(crate) struct Model<'a> {
     /// Whether the element access at a PC reads or writes a hoisted view, whose miss leaves the
     /// body (`Lowering::hoisted_access`).
     pub(crate) dense: &'a dyn Fn(usize) -> bool,
-    /// What the access at a PC does through a hoisted typed view (`Lowering::typed_access`), where it is
-    /// one that runs no guest code and changes no array's length (`TypedAccess`).
-    pub(crate) typed: &'a dyn Fn(usize) -> Option<TypedAccess>,
-}
-
-/// An instruction on a hoisted typed view whose effect on lengths is known (`Model::typed`).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum TypedAccess {
-    /// A `length` read of a register's typed array, which the view answers natively.
-    Length,
-    /// An element store through a typed or double view: it changes no length, and runs guest
-    /// code only where its value is no Number (`Relations::step`).
-    Store,
-    /// An element store through a writable dense view: it replaces a present element in place or
-    /// leaves at its miss (`write_row`'s held view), so it changes no length and runs no guest code.
-    DenseStore,
 }
 
 /// What a run assumes beyond the program text.
@@ -571,7 +555,7 @@ pub(crate) fn analyze_text(text: &Text<'_>, initial: &[Type], seeds: Seeds<'_>) 
         heads,
     };
     let rows = quench_runtime::dataflow::solve(&mut flow);
-    let mut facts = Facts::new(length, initial.len(), seeds);
+    let mut facts = Facts::new(length, initial.len());
     facts.reached = flow.reached;
     facts.backedge = flow.backedge;
     for (row, pc) in rows.into_iter().zip(flow.heads) {

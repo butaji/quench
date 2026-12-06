@@ -18,7 +18,7 @@ impl Vm {
         match step {
             ValueStep::ResolveName { atom, strict } => self
                 .at_binding_site(site.owner, site.resume, |vm| {
-                    vm.resolve_name(p, atom, strict)
+                    vm.resolve_name(p, site.owner, atom, strict)
                 })
                 .map(Some),
             ValueStep::DeleteName { atom } => self

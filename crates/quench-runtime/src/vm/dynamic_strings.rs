@@ -16,6 +16,7 @@ impl Vm {
         self.insert_dynamic_string(JsString::from_str(text), hash)
     }
 
+    #[quench_macros::test_visible]
     pub(super) fn intern_dynamic_value(&mut self, text: JsString) -> Value {
         let hash = text.units().text_hash();
         if let Some(value) = self.dynamic_string(hash)

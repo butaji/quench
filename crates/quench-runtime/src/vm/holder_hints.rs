@@ -147,6 +147,7 @@ impl Vm {
     /// What the own-constant hint `index` answers for a read of `atom` from the direct object
     /// `object`: the value the hint recorded, for the hinted object itself while nothing has
     /// written its values or changed its layout. `None` for any other receiver or name.
+    #[quench_macros::test_visible]
     #[inline(always)]
     #[cfg_attr(not(test), allow(dead_code))]
     pub(super) fn own_constant_hint_hit(
@@ -173,6 +174,7 @@ impl Vm {
     /// a new one below `limit`. The object is marked (`Heap::mark_own_constant`), so a write to
     /// any of its values or a change of its layout retires the watch and clears the mark; a
     /// site whose hint retired should not make one again (the object is written after all).
+    #[quench_macros::test_visible]
     #[cfg_attr(not(test), allow(dead_code))]
     pub(super) fn hold_own_constant_hint(
         &mut self,
@@ -283,6 +285,7 @@ impl Vm {
     }
 
     /// Whether own-constant hint `index` is held and its watch still published.
+    #[quench_macros::test_visible]
     #[cfg_attr(not(test), allow(dead_code))]
     pub(super) fn own_constant_hint_live(&self, index: u16) -> bool {
         self.holder_hints

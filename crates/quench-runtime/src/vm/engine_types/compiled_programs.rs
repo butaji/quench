@@ -369,7 +369,7 @@ fn same_artifact_direct_hit_total(stats: &WasmJitDiagnostics) -> u64 {
 
 pub type DropCodeMemoryHook = fn(&mut CodeMemory);
 
-unsafe extern "Rust" {
+crate::vm::layer_hooks::engine_hooks! {
     safe fn quench_engine_drop_code_memory(memory: &mut CodeMemory);
 }
 const _: DropCodeMemoryHook = quench_engine_drop_code_memory;

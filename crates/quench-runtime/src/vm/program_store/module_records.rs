@@ -128,6 +128,7 @@ impl ProgramStore {
         self.entry(id).is_some_and(|entry| entry.module)
     }
 
+    #[quench_macros::test_visible]
     pub(crate) fn set_module_environment(&mut self, id: ProgramId, environment: Value) {
         if let Some(entry) = self.entry_mut(id)
             && entry.module
@@ -248,6 +249,7 @@ impl ProgramStore {
     }
 
     /// Sets program `id`'s materialized constants, with room for `headroom` more.
+    #[quench_macros::test_visible]
     pub(crate) fn set_constants(&mut self, id: ProgramId, constants: Vec<Value>, headroom: usize) {
         if let Some(entry) = self.entry_mut(id) {
             entry.const_arrays.clear();

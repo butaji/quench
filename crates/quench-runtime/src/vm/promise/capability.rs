@@ -111,6 +111,7 @@ impl Vm {
         Ok(promise)
     }
 
+    #[quench_macros::test_visible]
     pub(in crate::vm) fn promise_resolving_functions(&mut self, promise: Value) -> (Value, Value) {
         let state = self.heap.alloc(Cell::PromiseResolvingState {
             promise,

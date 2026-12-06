@@ -718,7 +718,6 @@ dod-dense-hash crates/quench-runtime/src/heap/environment_trace.rs 1
 dod-dense-hash crates/quench-runtime/src/shared_backing.rs 1
 dod-dense-hash crates/quench-runtime/src/value_vec.rs 3
 dod-dense-hash crates/quench-runtime/src/vm.rs 9
-dod-dense-hash crates/quench-runtime/src/vm/lane_exits.rs 3
 dod-dense-hash crates/quench-runtime/src/vm/program_store.rs 5
 dod-dense-hash crates/quench-runtime/src/vm/module_graph.rs 1
 dod-dense-hash crates/quench-runtime/src/vm/value_serializer.rs 1
@@ -1910,7 +1909,6 @@ function-lines crates/quench-runtime/src/vm/eval.rs::strip_v8_optimization_intri
 function-lines crates/quench-runtime/src/vm/gc.rs::rebuild_shape 53
 function-lines crates/quench-runtime/src/vm/jit_backend/select.rs::arm 50
 function-lines crates/quench-runtime/src/vm/jit_backend/select.rs::convert 49
-function-lines crates/quench-runtime/src/vm/lane_exits.rs::report 67
 function-lines crates/quench-runtime/src/vm/name_atom_memo/primitive_bench.rs::query_pair 65
 function-lines crates/quench-runtime/src/vm/object_tests.rs::field_cache_entries 49
 function-lines crates/quench-runtime/src/vm/object_tests/accessor_and_closure_slots.rs::getter_only_accessors_keep_their_getters_in_slots_and_share_shapes 42
@@ -2969,8 +2967,6 @@ magic crates/quench-runtime/src/vm/gc.rs::OwnedRootFilter::bit 1
 magic crates/quench-runtime/src/vm/jit_backend/select.rs::arm 2
 magic crates/quench-runtime/src/vm/json.rs::JsonParser<'a,'b,T,B>::hex_escape 1
 magic crates/quench-runtime/src/vm/json/heap_builder.rs::short_run_ends 1
-magic crates/quench-runtime/src/vm/lane_exits.rs::call_target 1
-magic crates/quench-runtime/src/vm/lane_exits.rs::report 2
 magic crates/quench-runtime/src/vm/number.rs::format_scientific_exponential 5
 magic crates/quench-runtime/src/vm/object.rs::FieldCacheSet::with_pair 1
 magic crates/quench-runtime/src/vm/object_static.rs::array_index 1

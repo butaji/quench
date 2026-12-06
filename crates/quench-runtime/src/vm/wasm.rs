@@ -14,6 +14,7 @@ pub(super) type WasmResults =
     smallvec::SmallVec<[crate::WasmValue; crate::wasm::SCALAR_RETURN_ARITY]>;
 
 impl Vm {
+    #[quench_macros::test_visible]
     pub(crate) fn execute_wasm_i32(
         &mut self,
         function: &crate::WasmI32Function,
@@ -46,6 +47,7 @@ impl Vm {
         })
     }
 
+    #[quench_macros::test_visible]
     pub(crate) fn execute_wasm(
         &mut self,
         function: &crate::WasmFunction,
@@ -104,6 +106,7 @@ impl Vm {
         result
     }
 
+    #[quench_macros::test_visible]
     pub(crate) fn instantiate_wasm(
         &mut self,
         function: &crate::WasmFunction,
@@ -149,6 +152,7 @@ impl Vm {
             .transpose()
     }
 
+    #[quench_macros::test_visible]
     pub(crate) fn invoke_wasm_values(
         &mut self,
         instance: &crate::WasmInstance,
@@ -167,5 +171,3 @@ impl Vm {
     }
 }
 
-#[cfg(test)]
-mod tests;

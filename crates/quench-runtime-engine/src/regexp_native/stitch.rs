@@ -119,7 +119,6 @@ struct Planned {
 #[derive(Clone, Copy)]
 enum Target {
     Pc(u32),
-    Backtrack,
     Restart,
 }
 
@@ -705,7 +704,6 @@ fn place_rows(
 ) -> Option<(Vec<u8>, Vec<usize>)> {
     let index_of = |target: Target| match target {
         Target::Pc(pc) => 1 + pc as usize,
-        Target::Backtrack => rows.backtrack,
         Target::Restart => rows.restart_row,
     };
     let placed: Vec<Row> = rows

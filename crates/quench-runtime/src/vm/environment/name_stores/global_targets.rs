@@ -163,7 +163,7 @@ impl Vm {
         if p.function(self.frames[frame_index].function as usize)
             .declares_global_immutable(atom)
         {
-            return Err(self.type_error(p, "assignment to constant binding".into()));
+            return Err(self.type_error(p, "Assignment to constant variable.".into()));
         }
         if mirrors_global_var
             && !self.set_property_with_receiver(

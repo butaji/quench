@@ -1236,5 +1236,3 @@ fn source_instruction_survives(old_pc: usize, old_code: &[Instr], map: &[usize])
     old_code[old_pc].op() != NOP || map[old_pc] != map[old_pc + 1]
 }
 
-#[cfg(test)]
-mod tests;

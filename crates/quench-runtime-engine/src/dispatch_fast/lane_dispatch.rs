@@ -10,19 +10,6 @@ use crate::ext_traits::*;
 #[inline(always)]
 pub(crate) fn dispatch_in_lane(cx: *mut LaneContext, mut ip: Ip) -> Ip {
     loop {
-        #[cfg(feature = "profile-lane-exits")]
-        {
-            // The record's opcode from its packed instruction: the census needs the mix, and
-            // the lane record keeps only the handler.
-            let function = running_function_in_lane(cx);
-            let code = unsafe { &*(*cx).code };
-            let pc = unsafe { record_pc(cx, ip) as usize };
-            if let Some(body) = code.function_get(function as usize)
-                && let Some(packed) = body.code.get(pc)
-            {
-                quench_runtime::vm::lane_exits::dispatch(body.widened(*packed).op());
-            }
-        }
         // SAFETY: handlers have returned, so no other access is live.
         let (view, registers, acc) = unsafe {
             let acc = std::mem::replace(&mut (*cx).resumed_acc, Slot::of(Value::UNDEFINED));

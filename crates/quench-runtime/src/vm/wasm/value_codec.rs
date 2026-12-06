@@ -19,6 +19,7 @@ impl Vm {
         }
     }
 
+    #[quench_macros::test_visible]
     pub(crate) fn wasm_external_conversion(
         &mut self,
         conversion: crate::wasm::reference::ExternalConversion,
@@ -45,6 +46,7 @@ impl Vm {
         }
     }
 
+    #[quench_macros::test_visible]
     pub(crate) fn wasm_external_value(&self, value: Value) -> Value {
         if let Some(Cell::WasmExtern(payload)) = self.heap.get(value) {
             return *payload;
@@ -74,6 +76,7 @@ impl Vm {
         self.encode_wasm_value(value)
     }
 
+    #[quench_macros::test_visible]
     pub(super) fn decode_wasm_results(
         &self,
         function: &crate::WasmFunction,

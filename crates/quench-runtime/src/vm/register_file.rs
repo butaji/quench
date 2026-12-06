@@ -37,6 +37,7 @@ impl RegisterFile {
         Self { words }
     }
 
+    #[quench_macros::test_visible]
     pub(in crate::vm) fn from_registers(registers: &[Value]) -> Self {
         let mut file = Self::new();
         file.words.extend_from_slice(registers);
@@ -127,7 +128,7 @@ impl std::fmt::Debug for RegisterFile {
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 impl<const N: usize> PartialEq<[Value; N]> for RegisterFile {
     fn eq(&self, other: &[Value; N]) -> bool {
         **self == *other

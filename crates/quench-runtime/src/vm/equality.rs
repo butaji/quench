@@ -1,6 +1,7 @@
 use super::*;
 
 impl Vm {
+    #[quench_macros::test_visible]
     pub(super) fn equal(
         &mut self,
         p: &ResidualProgram,

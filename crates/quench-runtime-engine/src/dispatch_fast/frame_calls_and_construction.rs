@@ -276,8 +276,6 @@ pub(super) fn call_keeping_activation_in_lane(
     if !target.forwards() {
         return Err(None);
     }
-    #[cfg(feature = "profile-lane-exits")]
-    profile_script_call_target(cx, ip, callee, &target);
     let receiver = r.get(i.c);
     let Some(this) = call_this_in_lane(vm, &target, receiver) else {
         return Err(Some(exit(ip)));

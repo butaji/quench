@@ -13,7 +13,6 @@
 // Staged rows mark their branch closures `#[inline]`, so the interpreter's stage runs them
 // in place: a closure is one instantiation per crate, which another unit only calls.
 #![feature(stmt_expr_attributes)]
-#![cfg_attr(all(test, feature = "bench-primitives"), feature(test))]
 
 #[doc(hidden)]
 pub mod execution_interrupt;
@@ -111,10 +110,6 @@ mod number_format;
 /// Ryu instead (faster, and a crate the image cannot link): its tests check the two agree.
 #[cfg_attr(not(test), allow(dead_code))]
 mod number_shortest;
-#[cfg(all(test, feature = "bench-primitives"))]
-#[path = "../benches/support/number_inputs.rs"]
-#[doc(hidden)]
-pub mod number_inputs;
 #[doc(hidden)]
 pub mod profile;
 pub mod trace;
@@ -249,19 +244,15 @@ pub use native_image::NativeImageSupport;
 
 pub mod native_link;
 
-// Library tests run with the layer crates compiled in as modules: a layer crate names this crate
-// `quench_runtime` and its own root `crate`, so both resolve here (`quench-layers` links the
-// layer crates into every other build).
+// Library tests run with the intl layer compiled in as a module, which defines the entries the
+// core links (`layer_hooks`): the layer names this crate `quench_runtime` and its own root
+// `crate`, so both resolve here (`quench-layers` links the layer crates into every other build).
+// The engine layer is not mounted: the core's tests that run programs live in its `core_tests`.
 #[cfg(test)]
 extern crate self as quench_runtime;
-// The layers' modules are public here as in their own crates, so their preludes re-export them.
+// The layer's modules are public here as in its own crate, so its prelude re-exports them.
 #[cfg(test)]
 #[path = "../../quench-runtime-intl/src/lib.rs"]
 pub mod intl_layer;
 #[cfg(test)]
 pub use intl_layer::*;
-#[cfg(test)]
-#[path = "../../quench-runtime-engine/src/lib.rs"]
-pub mod engine_layer;
-#[cfg(test)]
-pub use engine_layer::*;

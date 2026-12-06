@@ -619,6 +619,7 @@ impl ArrayElements {
         range.map(move |index| self.read(index))
     }
 
+    #[quench_macros::test_visible]
     pub(crate) fn to_vec(&self) -> Vec<Value> {
         self.iter().collect()
     }
@@ -766,6 +767,7 @@ impl ArrayElements {
     }
 
     /// Whether every value is an int32 (so none is a hole, and none a heap reference).
+    #[quench_macros::test_visible]
     #[inline]
     pub(crate) fn holds_only_int32(&self) -> bool {
         // A double backing's count is of holes (`DOUBLE_LEN`).
@@ -895,7 +897,7 @@ impl ArrayElements {
         return true;
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     /// `UniqueElements::set` through the first value a unique backing gave
     /// (`unique_values`): the count of other values in its header keeps the write.
     ///
@@ -1224,7 +1226,7 @@ impl Drop for ArrayElements {
 
 /// Tests read wide backings as slices; the runtime reads through `get`, `iter` and
 /// `values_cow`, which also read narrow ones.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 impl std::ops::Deref for ArrayElements {
     type Target = [Value];
 

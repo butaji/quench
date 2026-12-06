@@ -185,6 +185,7 @@ impl Vm {
         Some(self.shape_slot(data.shape(), atom).is_some())
     }
 
+    #[quench_macros::test_visible]
     pub(super) fn instanceof(
         &mut self,
         p: &ResidualProgram,

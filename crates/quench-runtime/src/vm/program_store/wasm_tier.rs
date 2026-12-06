@@ -2,6 +2,7 @@ use std::rc::Rc;
 
 /// A Wasm function's selective tier: counting entries toward its one compile attempt, the
 /// attempt claimed, or its artifact. Retiring the artifact leaves it `Attempted`.
+#[quench_macros::test_visible]
 #[derive(Clone)]
 pub(in crate::vm) enum WasmTierState {
     Counting(u8),

@@ -72,6 +72,7 @@ impl Vm {
         })
     }
 
+    #[quench_macros::test_visible]
     pub(in crate::vm) fn regexp_flags_native(
         &mut self,
         p: &ResidualProgram,
@@ -93,6 +94,7 @@ impl Vm {
         })
     }
 
+    #[quench_macros::test_visible]
     pub(in crate::vm) fn regexp_to_string_native(
         &mut self,
         p: &ResidualProgram,

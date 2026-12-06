@@ -4,24 +4,30 @@
 //! that calls the support object's edge rows where a value crosses the edge, and it links
 //! with that support object alone (`strict::link_object`). A program outside the forms the
 //! analysis keeps falls back to the engine image, and the report names why.
-/// The growing arrays a union holds, linked into groups of one representation.
-mod array_links;
 mod bodies;
 mod unroll;
 mod capture_slots;
 mod collects;
+mod constant_copies;
 #[path = "residual/emit.rs"]
 mod emit;
 mod field_cache;
 #[path = "residual/heap.rs"]
 mod heap;
+/// The shared contents analysis values hold, in a per-thread arena.
+mod held;
 #[path = "residual/call_emit.rs"]
 mod call_emit;
 #[path = "residual/heap_emit.rs"]
 mod heap_emit;
 #[path = "residual/host.rs"]
 mod host;
+mod folded;
+mod refine;
+mod splice;
 mod inline;
+/// The ranges of `Val::Integer`: integral binary64s, both infinities among them.
+mod integral;
 #[path = "residual/kinds.rs"]
 mod kinds;
 #[path = "residual/loop_access.rs"]
@@ -44,18 +50,12 @@ mod builtins;
 mod ops;
 /// Access-path identity of field reads: the holder a bound keeps across reads of one path.
 mod paths;
-/// What a solve keeps per instruction: its worklist and the states its successors receive.
-mod points;
 mod reals;
-/// The refusals a build names: the first for a run, every one for a compile.
-mod refusals;
 mod regions;
 mod reuse;
 #[path = "residual/print.rs"]
 mod print;
 mod register_emit;
-/// A function's register values at one instruction, in chunks the instructions that agree on them share.
-mod state;
 mod stdin_lines;
 mod trails;
 mod union;
@@ -70,18 +70,15 @@ pub(super) const BARE: bool = cfg!(all(
     any(target_arch = "x86_64", target_arch = "aarch64")
 ));
 
-/// Compiles the script `entry`, whose path the program sees as `process.argv[1]`, to a
-/// residual image at `output`: whether it did; `report` names why not. `stdin_alone` is the
-/// build-time run's proof that it waited with standard input its sole pending source
-/// (`strict::Outcome::Waits`), which a program that reads standard input's lines needs.
+/// Links the residual object `built` to a residual image at `output`: whether it did; `report`
+/// names why not.
 pub(super) fn compile(
-    entry: &Path,
+    built: Built,
     output: &Path,
     work: &Path,
-    stdin_alone: bool,
     report: &mut Value,
 ) -> Result<bool, String> {
-    match program_object(entry, stdin_alone) {
+    match built {
         Ok((object, provenance)) => {
             super::strict::link_object(&object, output, work)?;
             report["residual"] = json!({"status": "image",
@@ -99,14 +96,20 @@ pub(super) fn compile(
     }
 }
 
-fn program_object(entry: &Path, stdin_alone: bool) -> Result<(Vec<u8>, emit::Provenance), String> {
+/// The residual object of a program with its provenance, or why the residual declines (`program_object`).
+/// A program's script `entry` is the path it sees as `process.argv[1]`; `stdin_alone` is the build-time run's
+/// proof that it waited with standard input its sole pending source (`strict::Outcome::Waits`), which a program
+/// that reads standard input's lines needs.
+pub(super) type Built = Result<(Vec<u8>, emit::Provenance), String>;
+
+pub(super) fn program_object(entry: &Path, stdin_alone: bool) -> Built {
     if !BARE {
         return Err("no bare support object on this target".into());
     }
     let path = std::fs::canonicalize(entry).map_err(|error| error.to_string())?;
     kinds::lowered(
         || specialized(entry),
-        (stdin_alone, refusals::Census::Every),
+        stdin_alone,
         |program, analysis| {
             lower::object(
                 program,
@@ -118,10 +121,38 @@ fn program_object(entry: &Path, stdin_alone: bool) -> Result<(Vec<u8>, emit::Pro
     )
 }
 
+/// The atoms of the names the program reads that the residual does not hold (`ops::host_name`) and no binding holds:
+/// the engine's realm, asked once at this edge, proves which.
+fn unbound_atoms(program: &quench_runtime::ResidualProgram) -> Vec<u32> {
+    let mut read: Vec<u32> = (0..program.function_count())
+        .flat_map(|index| program.function(index).instructions().collect::<Vec<_>>())
+        .filter(|instruction| instruction.op().loads_name())
+        .map(|instruction| instruction.atom_index())
+        .filter(|atom| {
+            program
+                .atoms
+                .get(*atom as usize)
+                .is_some_and(|name| ops::host_name(name).is_none())
+        })
+        .collect();
+    read.sort_unstable();
+    read.dedup();
+    let names: Vec<&str> = read
+        .iter()
+        .filter_map(|atom| program.atoms.get(*atom as usize).map(|name| name.as_ref()))
+        .collect();
+    let unbound = unbound(&names);
+    read
+        .iter()
+        .zip(&names)
+        .filter(|(_, name)| unbound.iter().any(|free| free == *name))
+        .map(|(atom, _)| *atom)
+        .collect()
+}
+
 /// The names among `names` that no binding of the engine's realm holds: the edge proves it once, at the build, by
 /// reading each in a fresh realm of the host the engine runs a script in, where the read raises a ReferenceError.
 /// A residual program never writes a global (a global write is outside its forms), so the fact holds for its run.
-/// One probe program reads `PROBE_NAMES` names and answers which raised as the bits of an int32.
 fn unbound(names: &[&str]) -> Vec<String> {
     if names.is_empty() {
         return Vec::new();
@@ -131,37 +162,16 @@ fn unbound(names: &[&str]) -> Vec<String> {
     };
     let mut runtime = quench_runtime::Runtime::new(host);
     names
-        .chunks(PROBE_NAMES)
-        .flat_map(|chunk| {
-            let raised = probe_unbound(&mut runtime, chunk);
-            chunk.iter().enumerate().filter(move |(bit, _)| raised & (1 << bit) != 0).map(|(_, name)| (*name).to_owned())
-        })
-        .collect()
-}
-
-/// The names one probe reads: the bits of a non-negative int32.
-const PROBE_NAMES: usize = 31;
-
-/// The bits of the names of `chunk` whose read raises a ReferenceError in `runtime`'s realm. The probe is a block of
-/// the script's own scope, so each read resolves as the program's top level would; it throws its answer, held in a
-/// binding named apart from every name it reads.
-fn probe_unbound(runtime: &mut quench_runtime::Runtime<crate::NodeHost>, chunk: &[&str]) -> u32 {
-    let mut answer = String::from("raised");
-    while chunk.contains(&answer.as_str()) {
-        answer.push('_');
-    }
-    let reads: String = chunk
         .iter()
-        .enumerate()
-        .map(|(bit, name)| format!("try {{ {name}; }} catch (error) {{ if (error instanceof ReferenceError) {answer} |= {}; }}\n", 1u32 << bit))
-        .collect();
-    let probe = format!("{{ let {answer} = 0;\n{reads}throw {answer}; }}");
-    quench_runtime::Engine::specialize(&probe, "unbound")
-        .ok()
-        .and_then(|program| runtime.execute(&program).err())
-        .and_then(|thrown| thrown.thrown_value())
-        .and_then(quench_runtime::Value::as_number)
-        .map_or(0, |raised| raised as u32)
+        .filter(|name| {
+            let probe = format!(
+                "try {{ {name}; }} catch (error) {{ if (error instanceof ReferenceError) throw 0; }}"
+            );
+            quench_runtime::Engine::specialize(&probe, "unbound")
+                .is_ok_and(|program| runtime.execute(&program).is_err())
+        })
+        .map(|name| (*name).to_owned())
+        .collect()
 }
 
 /// The program of the script `entry`: an ES module as one, any other wrapped as a CommonJS module is

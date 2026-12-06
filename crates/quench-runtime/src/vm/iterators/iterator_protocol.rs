@@ -59,6 +59,7 @@ impl Vm {
             .then_some(Value::UNDEFINED)
     }
 
+    #[quench_macros::test_visible]
     pub(in crate::vm) fn iterator_close(
         &mut self,
         p: &ResidualProgram,
@@ -190,6 +191,7 @@ impl Vm {
         }))
     }
 
+    #[quench_macros::test_visible]
     pub(in crate::vm) fn iterator_from(
         &mut self,
         p: &ResidualProgram,

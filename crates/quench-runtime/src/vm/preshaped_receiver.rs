@@ -361,7 +361,8 @@ impl Vm {
     }
 
     /// The count `new_target`'s receivers were learned to reach, while its entry holds.
-    #[cfg(test)]
+    #[quench_macros::test_visible]
+    #[cfg(any(test, feature = "test-support"))]
     pub(super) fn learned_receiver_slots(&self, new_target: Value) -> Option<u8> {
         let entry = &self.learned_receivers[LearnedReceiver::index(new_target)];
         (entry.new_target == new_target).then_some(entry.slots)

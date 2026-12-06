@@ -41,6 +41,7 @@ impl Vm {
         Ok(None)
     }
 
+    #[quench_macros::test_visible]
     pub(in crate::vm) fn typed_array_set(
         &mut self,
         p: &ResidualProgram,

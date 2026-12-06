@@ -424,11 +424,6 @@ impl ProgramStore {
             return;
         };
         self.report_lane_bodies();
-        eprintln!(
-            "{}",
-            crate::vm::engine_calls::lane_miss_report(&self.tier_events)
-        );
-        eprintln!("{}", crate::vm::engine_calls::lane_unlowered_report());
         let mut records: Vec<_> = diagnostics.iter().collect();
         records.sort_unstable_by_key(|(key, _)| **key);
         let stderr = io::stderr();

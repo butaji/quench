@@ -3,6 +3,7 @@
 use super::*;
 
 impl Vm {
+    #[quench_macros::test_visible]
     pub(in crate::vm) fn promise_aggregate(
         &mut self,
         p: &ResidualProgram,

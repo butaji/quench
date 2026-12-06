@@ -54,12 +54,6 @@ pub const MAX_REGION_FIELDS: usize = 16;
 
 pub const MAX_REGION_FIELD_STORES: usize = 16;
 
-/// A lane region carries each inlined callee's full body and its guards, so a loop
-/// that inlines two calls may legitimately exceed one function's code budget. The code
-/// is published once per hot loop and retires with its site, so the larger per-site
-/// bound stays bounded by the lane plan's own admission.
-pub const REGION_CODE_BUDGET: usize = 2 * JS_COMPILED_MAX_CODE_BYTES;
-
 // Compiled code budgets (compiled.rs): roots, threaded copies, unrolling, Wasm in flight, lane entry
 pub const MAX_JIT_ROOT_FUNCTIONS: usize = 128;
 
@@ -158,11 +152,6 @@ pub(crate) const WASM_MODULE_MIN_COVERAGE: usize = 500;
 pub(crate) const WASM_MODULE_WEIGHED_FUNCTIONS: usize = 64;
 
 // Native graph, regexp and JS region compile budgets (native_graph, regexp_native, js_compiled)
-// Bounds the working CFG, not the source function. Large unpartitioned native
-// graphs exhausted 14 GiB on a 50 KiB input; callers may choose any nonzero budget.
-pub(crate) const DEFAULT_REGION_INSTRUCTION_BUDGET: std::num::NonZeroUsize =
-    std::num::NonZeroUsize::new(1024).unwrap();
-
 /// The largest native search, in bytes of machine code.
 pub const REGEXP_NATIVE_MAX_CODE_BYTES: usize = 256 * 1024;
 
@@ -172,3 +161,17 @@ pub const JS_COMPILED_MAX_INSTRUCTIONS: usize = 256;
 pub const JS_COMPILED_MAX_REGISTERS: usize = 256;
 
 pub const JS_COMPILED_MAX_CODE_BYTES: usize = 64 * 1024;
+
+/// The analysis work a residual compile may spend per bytecode instruction of the program before it declines
+/// (`aot::residual::kinds::analyze`): a unit is one value of a state the solve visits. A declined compile runs the
+/// engine, so the budget's only purpose is that a refusal costs time and memory linear in the program. Measured on
+/// the V8-v7 programs (Dec 5 2026), the costliest accepted analysis spends 15.7K per instruction (deltablue); this
+/// is twice that. earley-boyer spent 96.6K before declining, at 628 MB peak.
+pub const RESIDUAL_WORK_PER_INSTRUCTION: u64 = 32 * 1024;
+
+/// The state values one function's residual solve may hold, per bytecode instruction of the program: its states
+/// keep a value per slot per pc, so a function with many slots and many pcs (a module body declaring hundreds of
+/// bindings) holds their product, quadratic in the program. Past this the compile declines before it allocates
+/// them. Measured on the V8-v7 programs (Dec 5 2026), the whole program's states hold 2.5 to 54 values per
+/// instruction; earley-boyer's module body alone held 472 (967 slots at 6,848 pcs, 212 MB).
+pub const RESIDUAL_STATE_VALUES_PER_INSTRUCTION: u64 = 128;

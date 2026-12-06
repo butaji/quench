@@ -153,9 +153,6 @@ pub(crate) enum Declined {
     Window,
     /// The cell's facts do not describe the callee (not yet published, or another function's).
     Facts,
-    /// A returning call: its callee's activation under a host that makes proper tail calls must not
-    /// grow the stack, which only the helper row's own admission (`returning_call_admitted`) knows.
-    Returning,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -247,7 +244,6 @@ pub(crate) fn helper_address(helpers: LaneHelpers, helper: LaneHelper) -> Option
     match helpers {
         LaneHelpers::Process(table) => Some(HelperPlace::Address(table[helper as usize].addr())),
         LaneHelpers::Ahead => Some(HelperPlace::Symbol(helper)),
-        _ => None,
     }
 }
 

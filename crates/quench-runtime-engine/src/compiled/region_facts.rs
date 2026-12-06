@@ -14,9 +14,7 @@ pub(crate) mod builtin_calls;
 pub(crate) mod data_view_calls;
 #[path = "region_facts/native_calls.rs"]
 pub(crate) mod native_calls;
-pub(crate) use native_calls::{
-    IN_PLACE_CALL, LOOKUPS, inlines_in_loop, inlines_in_loop_call, native_method_call,
-};
+pub(crate) use native_calls::{inlines_in_loop, inlines_in_loop_call, native_method_call};
 pub(crate) use quench_runtime::vm::engine_types::{ElementViews, StableFacts, TypeSummary};
 
 #[quench_macros::ext(ElementViewsOps1)]

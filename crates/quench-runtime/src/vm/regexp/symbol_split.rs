@@ -98,6 +98,7 @@ struct SplitWalk {
 }
 
 impl Vm {
+    #[quench_macros::test_visible]
     pub(in crate::vm) fn regexp_symbol_split(
         &mut self,
         p: &ResidualProgram,

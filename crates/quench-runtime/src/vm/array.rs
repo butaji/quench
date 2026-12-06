@@ -35,6 +35,7 @@ impl Vm {
         Ok(crate::staged::typed_elements::element_at(integer, length))
     }
 
+    #[quench_macros::test_visible]
     pub(super) fn array_value_at(&self, array: Value, index: usize) -> Value {
         let value = self.heap.array_elements(array).and_then(|elements| {
             elements
@@ -98,6 +99,7 @@ impl Vm {
     /// The elements `range` of an array whose indices there are present own data elements:
     /// it holds no indexed descriptors, sparse storage or arguments mapping, and no hole in
     /// `range`. HasProperty and Get of each such index read the element and observe nothing.
+    #[quench_macros::test_visible]
     pub(super) fn present_dense_elements(
         &self,
         this: Value,

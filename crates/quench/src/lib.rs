@@ -3,8 +3,6 @@
 //! The host boundary owns Node policy and API behavior. JavaScript semantics
 //! and execution belong to the shared runtime.
 
-#![cfg_attr(all(test, feature = "bench-primitives"), feature(test))]
-
 mod allocator_policy;
 #[cfg(feature = "native-execution")]
 pub mod aot;

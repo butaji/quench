@@ -21,14 +21,6 @@ pub(super) fn read_number_operands<const OP: u32>(
     }
 }
 
-/// The index a proved element record (`specialize_proved_arrays`) reads at: a non-negative
-/// integer key, as `Vm::direct_dense_element` takes one.
-#[cfg(all(test, feature = "bench-primitives"))]
-#[inline(always)]
-pub(crate) fn proof_index(key: Value) -> Option<usize> {
-    usize::try_from(key.as_int()?).ok()
-}
-
 /// The value of `left operator right` where it runs no guest code (the pure part of a returning
 /// `Binary`, which the lane frame answers a row's `Binary` or `Equality` call-out with).
 ///

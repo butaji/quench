@@ -163,6 +163,3 @@ fn holder_chain_survives_middle_shape(heap: &mut Heap, holder: Value, middle: Va
     assert!(!code.is_published(), "a link's death retires the code");
 }
 
-/// The CLIF instructions of the scalar entry's hot blocks, a loose bound on a call's cost.
-const HOT_INSTRUCTIONS: usize = 80;
-

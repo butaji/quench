@@ -55,6 +55,7 @@ impl Vm {
         self.evaluate_embedding_prepared_script(&prepared)
     }
 
+    #[quench_macros::test_visible]
     pub(crate) fn evaluate_embedding_compiled_script(
         &mut self,
         script: &crate::CompiledScript,

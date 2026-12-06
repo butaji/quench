@@ -21,6 +21,7 @@ mod register_allocation;
 mod scope_stack;
 mod settling_analysis;
 mod statement;
+#[quench_macros::test_visible]
 mod static_constants;
 mod super_ops;
 mod try_statement;

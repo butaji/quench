@@ -4,6 +4,7 @@ use super::*;
 
 impl Vm {
     /// A frame from the pool, or a fresh one; its fields are set by activation.
+    #[quench_macros::test_visible]
     pub(in crate::vm) fn pooled_frame(&mut self) -> Box<Frame> {
         self.frame_pool.pop().unwrap_or_else(|| self.empty_frame())
     }
@@ -224,6 +225,7 @@ impl Vm {
     /// Empties a finished frame's appendable buffers and drops its callee for reuse, bounding
     /// what the buffers retain. Every activation sets legacy argument reflection and
     /// `fixed_this` itself.
+    #[quench_macros::test_visible]
     #[inline]
     pub(in crate::vm) fn recycle_frame(frame: &mut Frame) {
         frame.context = CallContext::Internal;
