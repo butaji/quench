@@ -1937,15 +1937,17 @@ fn solve(
         super::stdin_lines::unrouted(function, code, &states)
             .map_err(|reason| format!("{reason} (function {index})"))?;
     }
-    let state_unions = states
-        .iter()
-        .flatten()
-        .flatten()
-        .filter_map(|kind| match kind {
-            Val::Arrays(sites) => Some(sites.get()),
-            _ => None,
-        })
-        .collect();
+    let state_unions = super::union::last_distinct(
+        states
+            .iter()
+            .flatten()
+            .flatten()
+            .filter_map(|kind| match kind {
+                Val::Arrays(sites) => Some(sites.get()),
+                _ => None,
+            })
+            .collect(),
+    );
     Ok(FunctionKinds {
         params: params.to_vec(),
         this: current.this.clone(),
