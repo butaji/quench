@@ -78,11 +78,11 @@ impl Vm {
         smallvec::SmallVec<[Value; WASM_INLINE_ARGUMENTS]>,
         Option<WasmType>,
     )> {
-        let call = match self.lane_stack.wasm_export {
+        let call = match self.lane_stack.callees.wasm_export {
             Some(call) if call.callee == callee => call,
             _ => {
                 let call = self.resolve_wasm_export_call(callee)?;
-                self.lane_stack.wasm_export = Some(call);
+                self.lane_stack.callees.wasm_export = Some(call);
                 call
             }
         };

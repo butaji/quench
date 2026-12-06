@@ -212,7 +212,7 @@ impl Vm {
     /// `bound_function_parts` as the three words the environment holds: the target, the bound
     /// `this` and the list of bound arguments (`undefined` for none), which `bind` made and no
     /// script can reach, so its elements never change. A call site may keep the words for a
-    /// bound function it calls again (`LaneStack::bound_call`).
+    /// bound function it calls again (`LaneStack::callees.bound_call`).
     pub fn bound_function_words(&self, env: Value) -> Option<(Value, Value, Value)> {
         let data = self.object_data(env)?;
         let shape = data.shape();

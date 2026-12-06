@@ -27,22 +27,26 @@ fn moved_shape_lookup_index_matches_the_derived_index() {
         let Some(index) = vm.shapes[shape].lookup_index.get() else {
             continue;
         };
-        let derived = super::derive_shape_lookup_index(&vm.shapes, shape as u32);
-        // A moved index keeps deleted entries vacant until compaction; its live entries,
-        // in order, are the derived ones.
-        assert!(
-            index.live_entries().eq(derived.live_entries()),
-            "shape {shape} entries"
-        );
-        let storage = vm.shapes[shape].storage_len() as u32;
-        assert!(
-            (0..storage)
-                .all(|slot| index.stored_attributes(slot) == derived.stored_attributes(slot)),
-            "shape {shape} attributes"
-        );
+        assert_matches_derived(&vm, shape, index);
         compared += 1;
     }
     assert!(compared > 0, "the wide object's shapes keep an index");
+}
+
+/// `index`, the moved lookup index of `shape`, answers as the index derived from its chain.
+fn assert_matches_derived(vm: &Vm, shape: usize, index: &ShapeLookupIndex) {
+    let derived = super::derive_shape_lookup_index(&vm.shapes, shape as u32);
+    // A moved index keeps deleted entries vacant until compaction; its live entries,
+    // in order, are the derived ones.
+    assert!(
+        index.live_entries().eq(derived.live_entries()),
+        "shape {shape} entries"
+    );
+    let storage = vm.shapes[shape].storage_len() as u32;
+    assert!(
+        (0..storage).all(|slot| index.stored_attributes(slot) == derived.stored_attributes(slot)),
+        "shape {shape} attributes"
+    );
 }
 
 #[test]

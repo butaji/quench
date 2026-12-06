@@ -424,6 +424,21 @@ impl Vm {
             return Err(JsError::validation("missing Wasm exception tag".into()));
         }
         let tag = read(&*self, window.base + ExceptionInput::Tag as u16);
+        self.wasm_exception_payload_from_window(tag, window, read)
+    }
+
+    /// The exception with `tag` whose payload the window's registers after its tag hold. A Wasm
+    /// exception is built only when one is thrown, which is rare, so its payload list is copied
+    /// off the hot path.
+    #[cold]
+    #[inline(never)]
+    fn wasm_exception_payload_from_window(
+        &mut self,
+        tag: Value,
+        window: crate::bytecode::RegisterWindow,
+        read: impl Fn(&Self, u16) -> Value,
+    ) -> Result<Value, JsError> {
+        use crate::wasm::tag::ExceptionInput;
         let payload: Vec<Value> = (ExceptionInput::Payload as u16..window.count)
             .map(|offset| read(&*self, window.base + offset))
             .collect();

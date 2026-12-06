@@ -20,8 +20,8 @@ use quench_runtime::ResidualProgram;
 use quench_runtime::bytecode::{
     ControlFlowLayout, FieldLookup, Function, ModuleImportName, WideInstruction,
 };
-use quench_runtime::staged::meaning;
 use quench_runtime::staged::Operation;
+use quench_runtime::staged::meaning;
 use quench_runtime::typed_ir::IntRange;
 
 /// The exports of Node's built-in modules the residual gives a meaning (`Val::Export`): module, then export.
@@ -57,7 +57,10 @@ pub(super) fn begin(stdin_alone: bool) {
 pub(super) fn link(program: &ResidualProgram, entry: u32, facts: &mut super::heap::Facts) {
     let locals = &program.function(entry as usize).local_atoms;
     for binding in program.module_imports() {
-        let module = binding.source.strip_prefix(BUILTIN_SCHEME).unwrap_or(&binding.source);
+        let module = binding
+            .source
+            .strip_prefix(BUILTIN_SCHEME)
+            .unwrap_or(&binding.source);
         let named = |atom: &u32| program.atoms.get(*atom as usize) == Some(binding.local.as_str());
         if let Some(slot) = locals.iter().position(named) {
             facts.store_env(entry, slot, &export(module, &binding.imported));
@@ -72,7 +75,10 @@ fn export(module: &str, imported: &ModuleImportName) -> Val {
         return Val::Top;
     };
     let exported = crate::host::shared_vm::builtin_export_names(module).contains(name);
-    match EXPORTS.iter().position(|row| *row == (module, name.as_str())) {
+    match EXPORTS
+        .iter()
+        .position(|row| *row == (module, name.as_str()))
+    {
         Some(at) if exported => Val::Export(at as u8),
         _ => Val::Top,
     }
@@ -93,11 +99,13 @@ pub(super) fn unrouted(
     states: &[Option<Vec<Val>>],
 ) -> Result<(), String> {
     let reached = |pc: usize| states.get(pc).is_some_and(Option::is_some);
-    for handler in function.handlers.iter().filter(|h| h.return_target.is_some()) {
+    for handler in function
+        .handlers
+        .iter()
+        .filter(|h| h.return_target.is_some())
+    {
         let range = handler.start as usize..handler.end as usize;
-        let returns = range
-            .filter(|pc| reached(*pc))
-            .any(|pc| returns(code[pc]));
+        let returns = range.filter(|pc| reached(*pc)).any(|pc| returns(code[pc]));
         if reached(handler.target as usize) || returns {
             return Err("a finally that runs".into());
         }
@@ -181,7 +189,9 @@ pub(super) fn confined(
     facts: &super::heap::Facts,
 ) -> Result<(), String> {
     let throwing = functions.iter().enumerate().find(|(index, kinds)| {
-        kinds.as_ref().is_some_and(|kinds| kinds.throws != Val::Unset)
+        kinds
+            .as_ref()
+            .is_some_and(|kinds| kinds.throws != Val::Unset)
             && program.function(bodies.origin(*index as u32)).is_async
     });
     if let Some((index, _)) = throwing {
@@ -215,7 +225,9 @@ pub(super) fn admitted(
         let callee = state.get(usize::from(instruction.register_b()));
         let closure = matches!(callee, Some(Val::Closure(f) | Val::Bound(f)) if *f == function);
         if cx.function != cx.facts.entry || !closure || !last(cx.bodies.code(cx.function), pc) {
-            return Err(format!("a call of async function {function} other than the module body's last"));
+            return Err(format!(
+                "a call of async function {function} other than the module body's last"
+            ));
         }
     }
     Ok(())
@@ -240,7 +252,10 @@ pub(super) fn field(base: &Val, name: Option<&str>) -> Result<Option<Val>, Strin
         (Val::LineIterator, Some("next")) => Val::LineNext,
         (Val::LineStep, Some("done")) => Val::Boolean,
         (Val::LineStep, Some("value")) => Val::Line,
-        (Val::Line, Some("length")) => Val::Length(super::kinds::Bound { site: LINE_SITE, holder: super::kinds::UNHELD }),
+        (Val::Line, Some("length")) => Val::Length(super::kinds::Bound {
+            site: LINE_SITE,
+            holder: super::kinds::UNHELD,
+        }),
         (Val::Line, Some("charCodeAt")) => Val::CharCodeAt,
         (base @ (Val::Stdin | Val::Lines | Val::Line | Val::Export(_)), name) => {
             return Err(format!("the field {name:?} of {base:?}"));
@@ -273,15 +288,23 @@ pub(super) fn call(cx: &Context<'_>, callee: &Val, arguments: &[Val]) -> Result<
 /// `crlfDelay`, where it has one, is `Infinity` (a `\r\n` across reads is one line ending, as the input row reads
 /// it; a finite delay pairs them as Node does wherever the second read comes within it).
 fn interface(cx: &Context<'_>, class: u32) -> Result<Val, String> {
-    let fields = cx.facts.classes.get(class as usize).map_or(&[][..], Vec::as_slice);
+    let fields = cx
+        .facts
+        .classes
+        .get(class as usize)
+        .map_or(&[][..], Vec::as_slice);
     let infinite = |at: u8| super::ops::FROZEN_NUMBERS[usize::from(at)].1 == f64::INFINITY;
+    let keys = cx.facts.keys;
     let mut input = false;
     for (atom, kind) in fields {
-        match (cx.program.atoms.get(*atom as usize), kind) {
-            (Some("input"), Val::Stdin) => input = true,
-            (Some("crlfDelay"), Val::Frozen(at)) if infinite(*at) => {}
-            (_, Val::Unset) => {}
-            (name, kind) => return Err(format!("createInterface with {name:?} of {kind:?}")),
+        match kind {
+            Val::Stdin if keys.input == Some(*atom) => input = true,
+            Val::Frozen(at) if keys.crlf_delay == Some(*atom) && infinite(*at) => {}
+            Val::Unset => {}
+            kind => {
+                let name = cx.program.atoms.get(*atom as usize);
+                return Err(format!("createInterface with {name:?} of {kind:?}"));
+            }
         }
     }
     match input || !cx.facts.settled {
@@ -315,7 +338,12 @@ impl Emitter<'_, '_> {
     }
 
     /// `charCodeAt` of the line in `receiver` at the index in `index`, which a comparison proved below its length.
-    pub(super) fn line_unit(&mut self, state: &[Val], receiver: u16, index: u16) -> Result<Held, String> {
+    pub(super) fn line_unit(
+        &mut self,
+        state: &[Val],
+        receiver: u16,
+        index: u16,
+    ) -> Result<Held, String> {
         let (Held::Bytes(units, _), Held::Number(index, kinds::RANK_INT32)) = (
             self.read(usize::from(receiver), &Val::Line),
             self.read(usize::from(index), &kinds::register(state, index)?),
@@ -357,7 +385,8 @@ impl Emitter<'_, '_> {
 
 /// The frame slot of a named field read's base: its register, or the local past the `registers`; `None` for `this`.
 pub(super) fn base_slot(instruction: WideInstruction, registers: usize) -> Option<usize> {
-    let Some(FieldLookup::Atom { base, .. }) = super::heap::field_lookup_if_role(instruction) else {
+    let Some(FieldLookup::Atom { base, .. }) = super::heap::field_lookup_if_role(instruction)
+    else {
         return None;
     };
     base.register_index()

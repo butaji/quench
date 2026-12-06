@@ -327,7 +327,7 @@ unsafe fn decode_body_site(
 fn known_callee(vm: &Vm, link: &std::cell::Cell<u16>, function: FunctionId) -> Option<Value> {
     let entry = vm
         .lane_stack
-        .script_targets
+        .resolved.script_targets
         .entries
         .get(usize::from(link.get()))?;
     (entry.function == u32::from(function) && entry.program() == vm.active_program)

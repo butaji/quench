@@ -11,7 +11,7 @@ impl LaneStack {
         target: ScriptCallTarget,
         policy: quench_runtime::MemoryPolicy,
     ) {
-        self.script_targets
+        self.resolved.script_targets
             .remember(target, script_call_targets(policy));
     }
 
@@ -21,7 +21,7 @@ impl LaneStack {
         target: ScriptCallTarget,
         policy: quench_runtime::MemoryPolicy,
     ) {
-        self.cross_targets
+        self.resolved.cross_targets
             .remember(target, script_call_targets(policy));
     }
 
@@ -35,9 +35,9 @@ impl LaneStack {
         cross: bool,
     ) -> Option<ScriptCallTarget> {
         let targets = if cross {
-            &self.cross_function_targets
+            &self.resolved.cross_function_targets
         } else {
-            &self.function_targets
+            &self.resolved.function_targets
         };
         let known = targets[function as usize & (FUNCTION_TARGETS - 1)];
         // A target made under other diagnostics (`Admission::DIAGNOSED`) is admitted by no link
@@ -59,10 +59,10 @@ impl LaneStack {
     ) {
         let index = target.function as usize & (FUNCTION_TARGETS - 1);
         if cross {
-            self.cross_function_targets[index] = target;
+            self.resolved.cross_function_targets[index] = target;
             self.remember_cross_target(target, policy);
         } else {
-            self.function_targets[index] = target;
+            self.resolved.function_targets[index] = target;
             self.remember_script_target(target, policy);
         }
     }
@@ -307,7 +307,7 @@ impl LaneStack {
     /// entry cell just published a body: a proved call of it would skip the body.
     pub(crate) fn unprove_view_entries(&mut self, view: *const LaneView) {
         for entry in self
-            .script_targets
+            .resolved.script_targets
             .entries
             .iter_mut()
             .filter(|entry| std::ptr::eq(entry.view, view))

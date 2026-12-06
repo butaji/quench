@@ -150,7 +150,6 @@ impl JsStepDispatch {
         self.bind_run_storage(vm);
         self.reset_region_run();
         self.refresh_object_bases(vm);
-        vm.frameless.bind(self);
         self.field_entries = vm.program_field_entries(self.program_id).unwrap_or(0);
         self.stores_specialized = usize::from(vm.specialized && program_specialized);
     }

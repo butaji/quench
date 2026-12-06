@@ -297,6 +297,7 @@ impl Vm {
             bound_target: self.intern_atom(BOUND_TARGET_KEY),
             bound_this: self.intern_atom(BOUND_THIS_KEY),
             bound_args: self.intern_atom(BOUND_ARGS_KEY),
+            copy_within: self.intern_atom("copyWithin"),
             proxy_traps: proxy::PROXY_TRAP_NAMES.map(|name| self.intern_atom(name)),
         }
     }

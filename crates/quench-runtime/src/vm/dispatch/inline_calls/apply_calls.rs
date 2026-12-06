@@ -1,6 +1,7 @@
 //! Vm dispatch: inline applies (`f.call`, `f.apply`, `Reflect.apply`, bound calls) and their targets.
 
 use super::*;
+use crate::vm::dispatch::ApplyValues;
 
 /// The list of `Reflect.apply(target, this, list)`, the window's third argument.
 const REFLECT_APPLY_LIST_INDEX: usize = 2;
@@ -9,8 +10,8 @@ const REFLECT_APPLY_LIST_INDEX: usize = 2;
 /// kept `arguments`), or built for the call (a bound function's list, a dense array's values).
 enum ApplyList {
     Borrowed(*const [Value]),
-    Bound(smallvec::SmallVec<[Value; 8]>),
-    Dense(Vec<Value>),
+    Bound(ApplyValues),
+    Dense(ApplyValues),
 }
 
 impl ApplyList {

@@ -62,6 +62,8 @@ pub struct RuntimeAtoms {
     pub bound_target: Atom,
     pub bound_this: Atom,
     pub bound_args: Atom,
+    /// The method an Emscripten `memcpy` import's view is copied with (`copy_shape`).
+    pub copy_within: Atom,
     /// The names of a Proxy handler's traps (`proxy::ProxyTrap`).
     pub proxy_traps: [Atom; proxy::PROXY_TRAP_COUNT],
 }

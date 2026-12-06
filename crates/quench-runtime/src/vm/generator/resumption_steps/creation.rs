@@ -151,7 +151,10 @@ impl Vm {
         if function.arguments_alias_parameters()
             && let Some(object) = self.object_data_mut(arguments)
         {
-            object.set_arguments_map(crate::vm::arguments::mapped_argument_count(function, args.len()));
+            object.set_arguments_map(crate::vm::arguments::mapped_argument_count(
+                function,
+                args.len(),
+            ));
         }
         Ok(())
     }

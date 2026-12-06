@@ -171,11 +171,11 @@ fn enter_import_return(
 /// derived (`js_import_plan`) and cached.
 #[inline(always)]
 pub(super) fn js_import_of(vm: &mut Vm, wrapper: Value) -> Option<JsImportPlan> {
-    match vm.lane_stack.js_import {
+    match vm.lane_stack.callees.js_import {
         Some(plan) if plan.wrapper == wrapper => Some(plan),
         _ => {
             let plan = js_import_plan(vm, wrapper)?;
-            vm.lane_stack.js_import = Some(plan);
+            vm.lane_stack.callees.js_import = Some(plan);
             Some(plan)
         }
     }

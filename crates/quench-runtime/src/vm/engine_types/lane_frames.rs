@@ -37,6 +37,18 @@ pub struct PlainFrames {
     pub bound: std::cell::Cell<usize>,
 }
 
+impl Default for PlainFrames {
+    /// A lane with no plain activation: depth 0, the main program, no registers and no bound.
+    fn default() -> Self {
+        Self {
+            depth: std::cell::Cell::new(0),
+            registers: std::cell::Cell::new(std::ptr::null_mut()),
+            program: std::cell::Cell::new(ProgramId::MAIN),
+            bound: std::cell::Cell::new(0),
+        }
+    }
+}
+
 /// A walk from environment `env`, `DELETED` for none, `depth` layers out to the dense slots
 /// `slots`. An environment's chain is fixed and its storage stays put while no collection
 /// runs, so the walk holds while the running activation's environment is `env`; a re-entry
@@ -186,7 +198,7 @@ impl LaneStack {
     pub fn advance_generation(&mut self) {
         self.generation = self.generation.wrapping_add(1);
         // An in-place native row's admitted callee names a target of the generation retired here.
-        self.native_identities.forget();
+        self.resolved.native_identities.forget();
         if self.generation == NO_SCRIPT_GENERATION {
             // A wrapped number could name entries of a generation long past.
             self.clear_script_targets();

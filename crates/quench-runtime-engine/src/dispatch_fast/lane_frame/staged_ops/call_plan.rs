@@ -78,8 +78,8 @@ pub(super) fn relink_callee<'a>(
     stack: &'a LaneStack,
     callee: Value,
 ) -> Option<&'a ScriptCallTarget> {
-    let entries = &stack.script_targets.entries;
-    let set = stack.script_targets.set(callee)?;
+    let entries = &stack.resolved.script_targets.entries;
+    let set = stack.resolved.script_targets.set(callee)?;
     let (way, entry) = [set, set | 1].into_iter().find_map(|way| {
         entries
             .get(way)
@@ -154,7 +154,7 @@ pub(super) fn cached_target<'a>(
     stack: &'a LaneStack,
     callee: Value,
 ) -> Option<&'a ScriptCallTarget> {
-    let entries = &stack.script_targets.entries;
+    let entries = &stack.resolved.script_targets.entries;
     // SAFETY: the call record the row runs.
     let index = usize::from(unsafe { (*call.record).call_link.get() }) & (entries.len() - 1);
     // SAFETY: the cache's length is a power of two (`SCRIPT_CALL_TARGETS_INITIAL`), so the masked

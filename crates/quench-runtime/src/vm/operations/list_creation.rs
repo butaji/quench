@@ -33,7 +33,7 @@ impl Vm {
                     .iter()
                     .all(|value| self.heap.is_string(*value) || self.heap.is_symbol(*value)))
         {
-            return Ok(values);
+            return Ok(values.into_vec());
         }
         let object = self.heap.root(list);
         let mut elements = Vec::new();

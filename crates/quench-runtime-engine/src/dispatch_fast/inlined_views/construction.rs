@@ -255,10 +255,10 @@ pub(super) fn install(
     let (vm, program) = unsafe { (super::vm(cx), (*cx).program) };
     let stack = &mut vm.lane_stack;
     for target in stack
-        .script_targets
+        .resolved.script_targets
         .entries
         .iter_mut()
-        .chain(stack.function_targets.iter_mut())
+        .chain(stack.resolved.function_targets.iter_mut())
     {
         if target.function == function
             && target.program() == program

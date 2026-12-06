@@ -22,12 +22,14 @@
 //! makes, so only that pass reads it, and every read of a body or of a leaf
 //! it copies comes from the frontend's source again.
 
+mod built_leaves;
 mod callees;
 mod form_stream;
 mod leaves;
 mod operators;
 mod sinks;
 
+use built_leaves::BuiltLeaves;
 pub(super) use callees::Bindings;
 use callees::Callees;
 use operators::{
@@ -237,10 +239,17 @@ enum LeafKind {
 /// One inlining round's leaves, by defined index: which functions are leaves, decided for
 /// the whole module, and the forms built so far. A module that lowers its functions on
 /// their first calls keeps the kinds and builds the form of a leaf its lowering copies
-/// (`LeafPlan::built_leaf`), so its life holds a byte per function, not every leaf's form.
+/// (`LeafPlan::built_leaf`), so its life holds a slot per function, not every leaf's form.
 struct Round {
     kinds: Box<[LeafKind]>,
-    built: std::cell::RefCell<rustc_hash::FxHashMap<u32, std::rc::Rc<Leaf>>>,
+    built: std::cell::RefCell<BuiltLeaves>,
+}
+
+impl Round {
+    fn new(kinds: Box<[LeafKind]>) -> Self {
+        let built = std::cell::RefCell::new(BuiltLeaves::new(kinds.len()));
+        Self { kinds, built }
+    }
 }
 
 /// A module's inlining: the leaves of each round. A body that is not a leaf
@@ -299,10 +308,7 @@ impl<'m, 'a, I: Operators<'a>> LeafPlan<'m, 'a, I> {
             }
             std::rc::Rc::get_mut(&mut plan.rounds)
                 .expect("a plan being made shares no rounds")
-                .push(Round {
-                    kinds,
-                    built: Default::default(),
-                });
+                .push(Round::new(kinds));
         }
         Ok(plan)
     }
@@ -315,10 +321,7 @@ impl<'m, 'a, I: Operators<'a>> LeafPlan<'m, 'a, I> {
             rounds: std::rc::Rc::new(
                 self.rounds
                     .iter()
-                    .map(|round| Round {
-                        kinds: round.kinds.clone(),
-                        built: Default::default(),
-                    })
+                    .map(|round| Round::new(round.kinds.clone()))
                     .collect(),
             ),
             budget: self.budget,

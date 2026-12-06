@@ -51,7 +51,7 @@ script_handler! {
         // proved in a row (`plain_call_activation`), runs the leaf's records as this call does.
         {
             let (index, resolved) = (link_index(i.call_link.get()), std::ptr::from_ref(target));
-            let entry = &mut vm.lane_stack.script_targets.entries[index];
+            let entry = &mut vm.lane_stack.resolved.script_targets.entries[index];
             debug_assert!(std::ptr::eq(entry, resolved), "the link names the entry it resolved");
             entry.admission.0 &= !Admission::UNPROVEN;
             debug_assert!(entry.admission == vm.lane_stack.admission, "an admitted entry's word is the lane's");

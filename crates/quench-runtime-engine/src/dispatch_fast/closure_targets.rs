@@ -71,7 +71,7 @@ impl Vm {
     #[cold]
     #[inline(never)]
     pub(crate) fn relink_closure(&mut self, callee: Value, linked: usize) -> Option<usize> {
-        let entry = *self.lane_stack.script_targets.entries.get(linked)?;
+        let entry = *self.lane_stack.resolved.script_targets.entries.get(linked)?;
         if !entry.admission.admits(self.lane_stack.admission) {
             return None;
         }
@@ -82,7 +82,7 @@ impl Vm {
         if let Some(target) = self.sibling_closure_target(&entry, callee, env) {
             // The site's entry turns to the closure in hand in place: a site meeting each
             // fresh closure of one function in turn keeps one entry, with no set displaced.
-            self.lane_stack.script_targets.entries[linked] = target;
+            self.lane_stack.resolved.script_targets.entries[linked] = target;
             return Some(linked);
         }
         let known = self.lane_stack.function_target(program, function, false)?;
@@ -101,7 +101,7 @@ impl Vm {
     #[inline(never)]
     pub(crate) fn relink_known_closure(&mut self, callee: Value, linked: usize) -> Option<usize> {
         let (function, env) = callee.as_known_closure()?;
-        let entry = self.lane_stack.script_targets.entries.get(linked)?;
+        let entry = self.lane_stack.resolved.script_targets.entries.get(linked)?;
         if !entry.admission.admits(self.lane_stack.admission)
             || entry.function != function
             || !entry.this_binding.binds_receiver()
@@ -126,7 +126,7 @@ impl Vm {
             }
             storage.map_addr(|address| address | stores)
         };
-        let entry = &mut self.lane_stack.script_targets.entries[linked];
+        let entry = &mut self.lane_stack.resolved.script_targets.entries[linked];
         entry.callee = callee;
         entry.env = env;
         entry.capture = capture;

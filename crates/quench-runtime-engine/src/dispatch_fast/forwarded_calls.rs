@@ -27,7 +27,7 @@ pub(super) fn note_forwarded_in_lane(
     }
 }
 
-/// Remembers `callee` for `function_call_miss`'s bound fast paths (`LaneStack::bound_call`)
+/// Remembers `callee` for `function_call_miss`'s bound fast paths (`LaneStack::callees.bound_call`)
 /// when it is a bound function of a user function: its words, with an empty list of bound
 /// arguments kept as `undefined`, so the window alone is what such a call passes.
 #[inline(never)]
@@ -59,7 +59,7 @@ pub(super) fn remember_bound_call_in_lane(vm: &mut Vm, callee: Value) {
             ..
         })
     ) {
-        vm.lane_stack.bound_call = Some((callee, target, this, list));
+        vm.lane_stack.callees.bound_call = Some((callee, target, this, list));
     }
 }
 
@@ -102,7 +102,7 @@ pub(super) fn bound_arguments_call_in_lane(
     }
 }
 
-/// The callee, receiver and passed values of a bound call the lane last made (`LaneStack::bound_call`):
+/// The callee, receiver and passed values of a bound call the lane last made (`LaneStack::callees.bound_call`):
 /// its target, a user function, and its receiver as remembered, and the passed values filled once,
 /// the bound list's elements then the window, with no walk of its parts.
 fn remembered_bound_call_in_lane(
@@ -115,7 +115,7 @@ fn remembered_bound_call_in_lane(
     Value,
     smallvec::SmallVec<[Value; FRAME_CALL_INLINE_ARGUMENTS]>,
 )> {
-    match vm.lane_stack.bound_call {
+    match vm.lane_stack.callees.bound_call {
         Some((bound, target, this, list)) if bound == r.get(i.b) && !list.is_undefined() => {
             vm.heap_reads().array_elements(list).map(|elements| {
                 let bound = elements.as_slice();
@@ -219,7 +219,7 @@ pub(super) fn forwarded_target_in_lane<'a>(
         // SAFETY: `script_call_holds` found the entry within the cache, which nothing
         // resolves into before the caller reads it; read in place, not copied.
         let target = unsafe {
-            &*std::ptr::from_ref(vm.lane_stack.script_targets.entries.get_unchecked(link))
+            &*std::ptr::from_ref(vm.lane_stack.resolved.script_targets.entries.get_unchecked(link))
         };
         if admits_activation_in_lane(target) {
             return Some(target);

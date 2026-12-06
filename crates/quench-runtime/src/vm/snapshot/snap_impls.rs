@@ -142,6 +142,7 @@ crate::snapshot::snap_struct!(RuntimeAtoms {
     bound_target,
     bound_this,
     bound_args,
+    copy_within,
     proxy_traps,
 });
 crate::snapshot::snap_struct!(RealmIntrinsics {

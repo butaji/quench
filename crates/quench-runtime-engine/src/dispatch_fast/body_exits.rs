@@ -280,7 +280,7 @@ pub(super) fn body_resume_at_in_lane(
 }
 
 /// Whether activating `target` leaves the running program. A target from
-/// `LaneStack::script_targets` never does: `Vm::script_call_holds` admitted it for the VM's
+/// `LaneStack::resolved.script_targets` never does: `Vm::script_call_holds` admitted it for the VM's
 /// active program, which is the lane's (`enter_program_in_lane` sets both), so the fast call
 /// forms take that fact as proven (`MAY_CROSS` false) and only the general activation asks.
 #[inline(always)]

@@ -474,7 +474,7 @@ mod tests {
 }
 
 /// An exported Wasm function's call as `Vm::wasm_export_frame_call` admits it, for the
-/// wrapper `callee` (`LaneStack::wasm_export`).
+/// wrapper `callee` (`LaneStack::callees.wasm_export`).
 #[derive(Clone, Copy)]
 pub(super) struct WasmExportCall {
     callee: Value,

@@ -35,7 +35,8 @@ pub(super) struct Inspector {
     pub(super) circular: Vec<RootId>,
     pub(super) indentation: usize,
     pub(super) current_depth: usize,
-    pub(super) budget: std::collections::HashMap<usize, usize>,
+    /// The output charged at each indentation level (`indentation / ENTRY_INDENTATION`).
+    pub(super) budget: Vec<usize>,
 }
 
 /// A container's formatter: what `formatRaw` writes before the object's own keys.
@@ -69,7 +70,7 @@ pub(crate) fn inspect_value(
         circular: Vec::new(),
         indentation: 0,
         current_depth: 0,
-        budget: std::collections::HashMap::new(),
+        budget: Vec::new(),
     };
     inspector.format_value(c, value, 0, false)
 }
@@ -369,9 +370,12 @@ impl Inspector {
     /// Charges a formatted value's length to the budget of its indentation; past
     /// `OUTPUT_BUDGET`, the containers still to come are cut to their names.
     fn charge_output(&mut self, result: &str) {
-        let budget = self.budget.entry(self.indentation).or_default();
-        *budget += js_length(result);
-        if *budget > OUTPUT_BUDGET {
+        let level = self.indentation / ENTRY_INDENTATION;
+        if level >= self.budget.len() {
+            self.budget.resize(level + 1, 0);
+        }
+        self.budget[level] += js_length(result);
+        if self.budget[level] > OUTPUT_BUDGET {
             self.options.depth = Some(-1.0);
         }
     }

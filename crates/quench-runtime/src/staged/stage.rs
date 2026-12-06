@@ -428,19 +428,19 @@ pub trait Stage: crate::projection::Sealed {
         super::spans::case_by_rows(self, target, source, length, upper);
     }
 
-    /// Whether the ASCII case map (upper or lower) changes any of the `length` bytes at `source`:
-    /// a span primitive (`spans`).
+    /// The index of the first of the `length` bytes at `source` that the ASCII case map (upper or
+    /// lower) changes, or `length` where it changes none: a span primitive (`spans`).
     #[inline(always)]
-    fn case_changes_span(
+    fn case_first_change_span(
         &mut self,
         source: Self::Word,
         length: Self::Word,
         upper: bool,
-    ) -> Self::Cond
+    ) -> Self::Word
     where
         Self: Sized,
     {
-        super::spans::case_changes_by_rows(self, source, length, upper)
+        super::spans::case_first_change_by_rows(self, source, length, upper)
     }
 
     /// Whether `target`, an encoded prototype link (`ProtoLink::bits`), lies on the prototype chain

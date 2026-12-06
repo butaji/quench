@@ -2,6 +2,12 @@
 
 use super::*;
 
+/// The values an apply list keeps: a short list fits inline, as a frame call's window does.
+const APPLY_INLINE_VALUES: usize = 8;
+
+/// The list an `apply` copies out of its array-like argument (`dense_apply_arguments`).
+pub(in crate::vm) type ApplyValues = smallvec::SmallVec<[Value; APPLY_INLINE_VALUES]>;
+
 impl Vm {
     /// `CallForwardingArguments` whose argument is the caller's unmaterialized `arguments`:
     /// the intrinsic `apply` of an in-loop user function is pushed with the kept values;
@@ -35,9 +41,9 @@ impl Vm {
     /// plain array without holes, or an arguments object whose data `length` covers a
     /// hole-free prefix, neither carrying indexed descriptors or sparse elements. `None`
     /// leaves the list to the generic algorithm, whose reads may run guest code.
-    pub(in crate::vm) fn dense_apply_arguments(&self, list: Value) -> Option<Vec<Value>> {
+    pub(in crate::vm) fn dense_apply_arguments(&self, list: Value) -> Option<ApplyValues> {
         if list.is_null() || list.is_undefined() {
-            return Some(Vec::new());
+            return Some(ApplyValues::new());
         }
         let object = self.heap.array(list)?;
         if object.has_indexed_descriptors() || self.heap.sparse_length(list).is_some() {
@@ -54,10 +60,18 @@ impl Vm {
         } else {
             elements.len()
         };
-        if length > elements.len() || elements.range(0..length).any(|value| value.is_deleted()) {
+        if length > elements.len() {
             return None;
         }
-        Some(elements.range(0..length).collect())
+        // One pass copies the prefix and refuses a hole on the way, not a check and then a copy.
+        let mut values = ApplyValues::new();
+        for value in elements.range(0..length) {
+            if value.is_deleted() {
+                return None;
+            }
+            values.push(value);
+        }
+        Some(values)
     }
 
     /// The length of `list` where CreateListFromArrayLike reads its first elements as they

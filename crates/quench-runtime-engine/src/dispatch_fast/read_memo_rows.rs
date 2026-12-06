@@ -2,7 +2,7 @@
 
 use super::*;
 
-/// Slots of the read memo table (`LaneStack::read_memos`): it bounds the table's memory, and a
+/// Slots of the read memo table (`LaneStack::resolved.read_memos`): it bounds the table's memory, and a
 /// table that fills starts again empty, so the sites that read since make their memos again.
 pub(super) const READ_MEMOS: usize = 4096;
 

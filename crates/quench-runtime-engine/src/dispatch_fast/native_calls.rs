@@ -135,7 +135,7 @@ const fn math_slot(row: u8) -> usize {
 fn native_admitted(vm: &mut Vm, callee: Value, slot: usize, native: Native) -> bool {
     quench_runtime::staged::call_native::concrete_admit_identity(
         callee.to_bits(),
-        vm.lane_stack.native_identities.0[slot],
+        vm.lane_stack.resolved.native_identities.0[slot],
     ) || prove_native_identity(vm, callee, slot, native)
 }
 
@@ -146,7 +146,7 @@ fn native_admitted(vm: &mut Vm, callee: Value, slot: usize, native: Native) -> b
 fn prove_native_identity(vm: &mut Vm, callee: Value, slot: usize, native: Native) -> bool {
     let proved = callee_is_native(vm, callee, native);
     if proved {
-        vm.lane_stack.native_identities.0[slot] = callee.to_bits();
+        vm.lane_stack.resolved.native_identities.0[slot] = callee.to_bits();
     }
     proved
 }
@@ -251,7 +251,7 @@ fn in_place_call<B: quench_runtime::staged::call_native::InPlaceBody<Concrete>>(
         result: i.a,
     };
     // A callee the slot does not hold yet is proved first, out of line, as `native_admitted` does.
-    let (callee, held) = (r.get(i.b), vm.lane_stack.native_identities.0[slot]);
+    let (callee, held) = (r.get(i.b), vm.lane_stack.resolved.native_identities.0[slot]);
     let identity = if callee.to_bits() == held {
         held
     } else if prove_native_identity(vm, callee, slot, native) {

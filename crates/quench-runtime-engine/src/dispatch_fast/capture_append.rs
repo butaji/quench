@@ -248,7 +248,7 @@ print(JSON.stringify(out));
     /// The append target the ordinary calls of `vm`'s run resolved.
     fn append_target(vm: &Vm) -> ScriptCallTarget {
         vm.lane_stack
-            .script_targets
+            .resolved.script_targets
             .entries
             .iter()
             .find(|target| target.entry == CallEntry::AppendsCapture)
@@ -288,7 +288,7 @@ print(JSON.stringify(out));
             );
             assert!(
                 vm.lane_stack
-                    .read_memos
+                    .resolved.read_memos
                     .iter()
                     .all(|memo| memo.callee != target.callee),
                 "a mutating call must never populate the pure read memo"

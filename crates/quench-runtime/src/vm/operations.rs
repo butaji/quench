@@ -497,16 +497,23 @@ impl Vm {
         match native {
             Native::String => {
                 let argument = self.string_constructor_argument(args);
-                let text = if let Some(description) = self.heap.symbol_data(argument) {
-                    JsString::from(format!("Symbol({})", description.as_deref().unwrap_or("")))
-                } else {
-                    self.coerce_js_string(p, argument)?
+                let text = match self.heap.symbol_data(argument) {
+                    Some(symbol) => symbol_descriptive_text(symbol.as_deref()),
+                    None => self.coerce_js_string(p, argument)?,
                 };
                 Ok(self.heap.alloc_string(text))
             }
             _ => self.call_routed_native(p, native, this, args),
         }
     }
+}
+
+/// `String(symbol)`: the symbol's description written as `Symbol(description)`. A symbol passed to
+/// the `String` constructor is rare, so its text is built off the hot path.
+#[cold]
+#[inline(never)]
+fn symbol_descriptive_text(description: Option<&str>) -> JsString {
+    JsString::from(format!("Symbol({})", description.unwrap_or("")))
 }
 
 /// `Number ** Number` (`Math.pow`), the value `staged::math::power` computes.
@@ -637,7 +644,10 @@ impl Vm {
 
 impl Vm {
     /// Write `console`'s arguments to the host's stream, separated by spaces: Node's console
-    /// prints all of them rather than only the first.
+    /// prints all of them rather than only the first. Console output is I/O bound: the host write
+    /// and the text it sends cost more than any allocation of the text here.
+    #[cold]
+    #[inline(never)]
     fn console_write(
         &mut self,
         p: &ResidualProgram,

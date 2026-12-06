@@ -224,7 +224,7 @@ pub(super) fn note_read_in_lane(
 ) {
     let stack = unsafe { &vm(cx).lane_stack };
     // SAFETY: `site` is a call record of the running view.
-    if site_read_memo(&stack.read_memos, unsafe { &*site })
+    if site_read_memo(&stack.resolved.read_memos, unsafe { &*site })
         .is_none_or(|held| held.admission.generation() != stack.generation)
     {
         memoize_read_in_lane(cx, site, target, arguments, this);
@@ -245,7 +245,7 @@ pub(super) unsafe fn memo_read_in_lane<const SHAPE: u8>(
 ) -> Option<Value> {
     let vm: &Vm = unsafe { vm(cx) };
     let callee = r.get(i.b);
-    let held = site_read_memo(&vm.lane_stack.read_memos, i)?;
+    let held = site_read_memo(&vm.lane_stack.resolved.read_memos, i)?;
     if held.callee != callee
         // A pending construction refuses every memo (`LaneStack::set_refused`).
         || held.admission != vm.lane_stack.admission

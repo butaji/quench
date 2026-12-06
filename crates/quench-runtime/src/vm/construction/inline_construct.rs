@@ -1,6 +1,7 @@
 //! Function construction: inline construct.
 
 use super::*;
+use crate::vm::dispatch::ApplyValues;
 
 impl Vm {
     /// A function's own data `prototype`, read without the generic [[Get]]. Functions are
@@ -80,7 +81,7 @@ impl Vm {
     /// dense array's elements, as CreateListFromArrayLike reads them (`dense_apply_arguments`).
     /// `None` leaves the construction to `construct_super_value`, which reads them in full and
     /// rejects a non-array as the general step does.
-    pub fn dense_super_arguments(&self, array: Value) -> Option<Vec<Value>> {
+    pub fn dense_super_arguments(&self, array: Value) -> Option<ApplyValues> {
         self.heap.array(array)?;
         self.dense_apply_arguments(array)
     }

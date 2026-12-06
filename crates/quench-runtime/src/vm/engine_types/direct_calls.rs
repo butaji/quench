@@ -192,7 +192,7 @@ pub struct CallCode {
     pub invalidation: Invalidation,
 }
 
-/// A call record's operand: its immediate, and the slot of `LaneStack::read_memos` its read
+/// A call record's operand: its immediate, and the slot of `LaneStack::resolved.read_memos` its read
 /// memo was made in (`memoize_read_in_lane`), `NO_READ_MEMO` before its first. The slot is the
 /// site's alone until the table refills (`READ_MEMOS`), so which sites keep a memo does not
 /// depend on where their records lie.

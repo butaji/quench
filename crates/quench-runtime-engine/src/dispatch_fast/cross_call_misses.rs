@@ -3,7 +3,7 @@
 use super::*;
 
 script_handler! {
-    /// A JavaScript `Call` of another program's frameless callee (`LaneStack::cross_targets`):
+    /// A JavaScript `Call` of another program's frameless callee (`LaneStack::resolved.cross_targets`):
     /// its activation runs in the callee's program, which its return leaves
     /// (`Completion::Cross`). A site whose callee is no such target calls `script_call_prove_miss`
     /// again.
@@ -88,7 +88,7 @@ script_handler! {
         }
         // SAFETY: `cross_call_holds` found the entry within the cache; nothing below resolves a
         // target or collects.
-        let target = unsafe { &*std::ptr::from_ref(vm.lane_stack.cross_targets.entries.get_unchecked(index)) };
+        let target = unsafe { &*std::ptr::from_ref(vm.lane_stack.resolved.cross_targets.entries.get_unchecked(index)) };
         debug_assert!(target.entry == CallEntry::Activates && quench_runtime::staged::call::concrete_fits(u64::from(target.params), u64::from(ARGC)));
         // The stack's room is the one test that stays per call: it is the push's depth check.
         if !activation_room_in_lane(vm, target) {

@@ -62,7 +62,7 @@ script_handler! {
         // The proof (`Admission::UNPROVEN`): the entry, which the link names, now admits the row's calls
         // from every site whose arguments it takes.
         let (index, resolved) = (link_index(i.call_link.get()), std::ptr::from_ref(target));
-        let entry = &mut vm.lane_stack.script_targets.entries[index];
+        let entry = &mut vm.lane_stack.resolved.script_targets.entries[index];
         debug_assert!(std::ptr::eq(entry, resolved), "the link names the entry it resolved");
         // An entry proved already is a site meeting another callee than its link named (a polymorphic
         // `this.task.run(p)`): the link now names this one, and the call activates in place, not

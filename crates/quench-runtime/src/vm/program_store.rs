@@ -46,7 +46,8 @@ struct JsJitCounters {
     native_entries: u64,
     field_cache_probes: u64,
     field_cache_hits: u64,
-    field_cache_sites: FxHashMap<u16, (u64, u64)>,
+    /// Probes and hits by cache site number; a site's entry is made by its first probe.
+    field_cache_sites: Vec<(u64, u64)>,
     field_store_cache_probes: u64,
     field_store_cache_hits: u64,
     field_return_candidate_entries: u64,
@@ -362,7 +363,7 @@ impl JsEntryStep {
 enum JitTierManager {
     #[default]
     Empty,
-    JavaScript(FxHashMap<u32, JsTierState>),
+    JavaScript(Vec<Option<JsTierState>>),
     Wasm(WasmTiers),
 }
 
@@ -370,10 +371,10 @@ enum JitTierManager {
 /// module-wide lifecycle that ends selective tiering.
 #[derive(Default)]
 struct WasmTiers {
-    functions: FxHashMap<u32, WasmTierState>,
+    functions: Vec<Option<WasmTierState>>,
     /// The root whose selective artifact holds each function one holds: a function's own,
     /// else the first installed. A call finds its code without visiting every artifact.
-    holders: FxHashMap<u32, u32>,
+    holders: Vec<Option<u32>>,
     module: WasmModuleTier,
 }
 
@@ -381,10 +382,10 @@ impl WasmTiers {
     /// Keeps `root`'s selective artifact, the holder of each function it holds that none held.
     fn install(&mut self, root: u32, compiled: Rc<crate::vm::engine_types::CompiledProgram>) {
         for function in compiled.held_functions() {
-            self.holders.entry(function as u32).or_insert(root);
+            grown_slot(&mut self.holders, function).get_or_insert(root);
         }
-        self.holders.insert(root, root);
-        *self.functions.entry(root).or_default() = WasmTierState::Compiled(compiled);
+        *grown_slot(&mut self.holders, root as usize) = Some(root);
+        *grown_slot(&mut self.functions, root as usize) = Some(WasmTierState::Compiled(compiled));
     }
 }
 
@@ -456,26 +457,27 @@ impl JitTierManager {
 
     fn js(&self, function: u32) -> Option<&JsTierState> {
         match self {
-            Self::JavaScript(functions) => functions.get(&function),
+            Self::JavaScript(functions) => functions.get(function as usize)?.as_ref(),
             Self::Empty | Self::Wasm(_) => None,
         }
     }
 
     fn js_mut(&mut self, function: u32) -> Option<&mut JsTierState> {
         match self {
-            Self::JavaScript(functions) => functions.get_mut(&function),
+            Self::JavaScript(functions) => functions.get_mut(function as usize)?.as_mut(),
             Self::Empty | Self::Wasm(_) => None,
         }
     }
 
     fn js_insert(&mut self, function: u32, state: JsTierState) -> bool {
         if matches!(self, Self::Empty) {
-            *self = Self::JavaScript(FxHashMap::default());
+            *self = Self::JavaScript(Vec::new());
         }
         match self {
             Self::JavaScript(functions) => {
-                if let std::collections::hash_map::Entry::Vacant(slot) = functions.entry(function) {
-                    slot.insert(state);
+                let slot = grown_slot(functions, function as usize);
+                if slot.is_none() {
+                    *slot = Some(state);
                     true
                 } else {
                     false
@@ -490,14 +492,12 @@ impl JitTierManager {
             Self::JavaScript(functions) => Some(functions),
             Self::Empty | Self::Wasm(_) => None,
         };
-        functions
-            .into_iter()
-            .flat_map(|functions| functions.values())
+        functions.into_iter().flatten().flatten()
     }
 
     fn wasm(&self, function: u32) -> Option<&WasmTierState> {
         match self {
-            Self::Wasm(tiers) => tiers.functions.get(&function),
+            Self::Wasm(tiers) => tiers.functions.get(function as usize)?.as_ref(),
             Self::Empty | Self::JavaScript(_) => None,
         }
     }
@@ -507,7 +507,9 @@ impl JitTierManager {
             *self = Self::Wasm(WasmTiers::default());
         }
         match self {
-            Self::Wasm(tiers) => Some(tiers.functions.entry(function).or_default()),
+            Self::Wasm(tiers) => {
+                Some(grown_slot(&mut tiers.functions, function as usize).get_or_insert_with(WasmTierState::default))
+            }
             Self::Empty | Self::JavaScript(_) => None,
         }
     }
@@ -515,10 +517,8 @@ impl JitTierManager {
     /// The selective artifact holding `function` (`WasmTiers::holders`).
     fn wasm_holding(&self, function: u32) -> Option<&Rc<crate::vm::engine_types::CompiledProgram>> {
         let Self::Wasm(tiers) = self else { return None };
-        tiers
-            .functions
-            .get(tiers.holders.get(&function)?)?
-            .compiled()
+        let root = tiers.holders.get(function as usize)?.as_ref()?;
+        tiers.functions.get(*root as usize)?.as_ref()?.compiled()
     }
 
     fn wasm_values(&self) -> impl Iterator<Item = &WasmTierState> {
@@ -526,9 +526,7 @@ impl JitTierManager {
             Self::Wasm(tiers) => Some(&tiers.functions),
             Self::Empty | Self::JavaScript(_) => None,
         };
-        functions
-            .into_iter()
-            .flat_map(|functions| functions.values())
+        functions.into_iter().flatten().flatten()
     }
 
     fn wasm_tiers_mut(&mut self) -> Option<&mut WasmTiers> {
@@ -608,7 +606,8 @@ impl JitTierManager {
         tiers.holders.clear();
         let retired = tiers
             .functions
-            .values_mut()
+            .iter_mut()
+            .flatten()
             .filter_map(WasmTierState::take_compiled)
             .fold((0, 0), |(count, bytes), compiled| {
                 (count + 1, bytes + compiled.mapped_bytes())
@@ -650,15 +649,15 @@ struct ProgramEntry {
     const_arrays: FxHashMap<u32, crate::heap::ArrayElements>,
     /// The source texts `Function.prototype.toString` made, by function: few functions are
     /// printed, so the table holds those alone, not a slot for each function and its room.
-    function_sources: FxHashMap<u32, Value>,
+    function_sources: Vec<Option<Value>>,
     /// Each RegExp literal site's record, shared by every object it evaluates to.
     regexp_literals: Vec<Option<Rc<crate::heap::RegExpMeta>>>,
     /// The one object each receiver-only literal site evaluates to while it cannot escape
     /// (`RegExpLiteralSite::receiver`, `Vm::regexp_literal_receiver`).
-    regexp_receivers: FxHashMap<u32, Value>,
+    regexp_receivers: Vec<Option<Value>>,
     /// The one object each callee-argument literal site shares while it cannot escape
     /// (`Vm::regexp_literal_argument_of`).
-    regexp_arguments: FxHashMap<u32, RegExpArgumentShare>,
+    regexp_arguments: Vec<Option<RegExpArgumentShare>>,
     module_environment: Option<Value>,
     import_meta: Option<Value>,
     module_imports: Vec<(u16, ModuleImport)>,
@@ -675,8 +674,9 @@ struct ProgramEntry {
     views_in_lane: LaneViews,
     /// Per Wasm function a collection found on the stack: the live registers holding raw
     /// words at each pc (`raw_webs::raw_live`), `None` for a function with no raw op.
-    raw_masks:
-        std::cell::RefCell<FxHashMap<u32, Option<Rc<crate::compile::liveness::RegisterMasks>>>>,
+    raw_masks: std::cell::RefCell<
+        Vec<Option<Option<Rc<crate::compile::liveness::RegisterMasks>>>>,
+    >,
     /// Per function: what the JavaScript tier found at its entries (`js_entry_facts`).
     js_entry_facts: JsEntryFactsTable,
     /// Per function: the runs it has made without its lane view (`entry_lane_view`,
@@ -820,7 +820,8 @@ pub struct ProgramStore {
     /// per evaluation (its eval origin is not shared), so a later eval of the same text makes a
     /// new program over the latest one's code (`eval_cache.rs`).
     strict_direct_eval_code: FxHashMap<super::eval::eval_source::DirectEvalKey, ProgramId>,
-    owned_scripts: FxHashMap<ProgramId, OwnedScript>,
+    /// Indexed by the source program's `ProgramId`, like `programs`.
+    owned_scripts: Vec<Option<OwnedScript>>,
     /// Completed reclamation passes; see `reclaim_unreferenced`.
     reclaim_passes: u64,
     /// Reclaimable programs inserted since the last reclamation pass.
@@ -892,7 +893,7 @@ impl Default for ProgramStore {
             global_eval_programs: FxHashMap::default(),
             direct_eval_programs: FxHashMap::default(),
             strict_direct_eval_code: FxHashMap::default(),
-            owned_scripts: FxHashMap::default(),
+            owned_scripts: Vec::new(),
             reclaim_passes: 0,
             unchecked_reclaimable: 0,
             settled_reclaimable_bytes: 0,
@@ -1243,6 +1244,15 @@ pub(super) fn zeroed_counts(len: usize) -> Vec<std::cell::Cell<u8>> {
             zeros.capacity(),
         )
     }
+}
+
+/// The slot `index` of a dense table, which grows to hold it. A table keyed by a program's own
+/// function, site or program index is as long as the largest index it has recorded.
+fn grown_slot<T: Default>(table: &mut Vec<T>, index: usize) -> &mut T {
+    if table.len() <= index {
+        table.resize_with(index + 1, T::default);
+    }
+    &mut table[index]
 }
 
 /// The tiers of a Wasm entry made where no compile is (`wasm_activation::offer_entry`): the lane's.

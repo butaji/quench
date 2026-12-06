@@ -27,7 +27,7 @@ impl<'m, 'a, I: Operators<'a>> LeafPlan<'m, 'a, I> {
     /// The form of `callee`, a leaf of `round`, built again from its source when this plan
     /// has not built it: the same form the module's plan decided it was a leaf by.
     fn built_leaf(&self, round: usize, callee: usize) -> std::rc::Rc<Leaf> {
-        if let Some(leaf) = self.rounds[round].built.borrow().get(&(callee as u32)) {
+        if let Some(leaf) = self.rounds[round].built.borrow().get(callee) {
             return leaf.clone();
         }
         let leaf = self
@@ -42,7 +42,7 @@ impl<'m, 'a, I: Operators<'a>> LeafPlan<'m, 'a, I> {
         if built.len() >= BUILT_LEAVES {
             built.clear();
         }
-        built.insert(callee as u32, leaf.clone());
+        built.insert(callee, leaf.clone());
         leaf
     }
 }
