@@ -218,9 +218,9 @@ pub(super) fn grow(end: usize) -> usize {
     unsafe { syscall(call::BRK, end, 0, 0, 0) as usize }
 }
 
-/// `SIGPIPE`, `SIG_IGN` and the size of the kernel's signal set.
+/// `SIGPIPE` and the size of the kernel's signal set.
 const SIGPIPE: usize = 13;
-const SIG_IGN: usize = 1;
+use super::SIG_IGN;
 const SIGNAL_SET_BYTES: usize = 8;
 
 /// The kernel's `struct sigaction`.
@@ -378,25 +378,63 @@ unsafe fn value_of(text: *const u8, name: &[u8]) -> Option<&'static [u8]> {
 }
 
 /// The memory routines the compiler may call, which the C library provides elsewhere; the
-/// crate builds without builtins, so these loops stay loops. A copy moves a word a step, then
-/// the bytes past the last whole word: a byte a step cost a string's copy five instructions a byte.
-/// Front to back, each word read before its write, so a copy to a lower address may overlap.
+/// crate builds without builtins, so these loops stay loops. A short copy is two overlapping
+/// moves of the widest unit that fits twice, a long one a word a step then its last 16 bytes:
+/// every read of a source byte comes before any write that could reach it, so a copy to a lower
+/// address may overlap (`memmove`).
 #[unsafe(no_mangle)]
 unsafe extern "C" fn memcpy(to: *mut u8, from: *const u8, length: usize) -> *mut u8 {
-    const WORD: usize = core::mem::size_of::<usize>();
-    let words = length / WORD * WORD;
-    let mut at = 0;
-    while at < words {
-        // SAFETY: the caller's contract; a word's bytes lie below `length`.
-        unsafe { to.add(at).cast::<usize>().write_unaligned(from.add(at).cast::<usize>().read_unaligned()) };
-        at += WORD;
-    }
-    while at < length {
-        // SAFETY: the caller's contract.
-        unsafe { *to.add(at) = *from.add(at) };
-        at += 1;
+    use core::mem::size_of;
+    const HALF: usize = size_of::<u16>();
+    const SINGLE: usize = size_of::<u32>();
+    const DOUBLE: usize = size_of::<u64>();
+    const WIDE: usize = size_of::<u128>();
+    // SAFETY: the caller's contract; each arm moves bytes below `length` only.
+    unsafe {
+        match length {
+            0 => {}
+            1 => *to = *from,
+            HALF..SINGLE => copy_ends::<u16>(to, from, length),
+            SINGLE..DOUBLE => copy_ends::<u32>(to, from, length),
+            DOUBLE..WIDE => copy_ends::<u64>(to, from, length),
+            _ => copy_long(to, from, length),
+        }
     }
     to
+}
+
+/// Copies `length` bytes, at least one `T` and at most two, as the `T` that starts them and the `T` that ends them,
+/// both read before either is written.
+///
+/// # Safety
+/// `memcpy`'s contract, with `length` within `size_of::<T>()..=2 * size_of::<T>()`.
+unsafe fn copy_ends<T: Copy>(to: *mut u8, from: *const u8, length: usize) {
+    let end = length - core::mem::size_of::<T>();
+    // SAFETY: the caller's contract.
+    unsafe {
+        let (head, tail) = (from.cast::<T>().read_unaligned(), from.add(end).cast::<T>().read_unaligned());
+        to.cast::<T>().write_unaligned(head);
+        to.add(end).cast::<T>().write_unaligned(tail);
+    }
+}
+
+/// Copies `length` bytes, at least 16: a word a step up to the last 16 bytes, which are read first and written last.
+///
+/// # Safety
+/// `memcpy`'s contract, with `length` at least `size_of::<u128>()`.
+unsafe fn copy_long(to: *mut u8, from: *const u8, length: usize) {
+    const WORD: usize = core::mem::size_of::<u64>();
+    let end = length - core::mem::size_of::<u128>();
+    // SAFETY: the caller's contract; a word read below `end` lies below `length`.
+    unsafe {
+        let tail = from.add(end).cast::<u128>().read_unaligned();
+        let mut at = 0;
+        while at < end {
+            to.add(at).cast::<u64>().write_unaligned(from.add(at).cast::<u64>().read_unaligned());
+            at += WORD;
+        }
+        to.add(end).cast::<u128>().write_unaligned(tail);
+    }
 }
 
 /// A copy whose ranges may overlap: back to front where the target lies past the source.

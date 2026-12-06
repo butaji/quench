@@ -24,7 +24,7 @@ const MODULE_ROOTS: &[&str] = &["mod", "lib", "main"];
 /// The attributes that gate the item after them to test builds.
 const TEST_GATES: &[&str] = &["#[cfg(test)]", "#[cfg(all(test"];
 const ATTRIBUTE: &str = "#[";
-const COMMENT: &str = "//";
+const LINE_COMMENT: &str = "//";
 
 /// The files the `#[cfg(test)] mod name;` declarations of the scanned files name.
 static DECLARED: OnceLock<BTreeSet<PathBuf>> = OnceLock::new();
@@ -88,7 +88,7 @@ fn gated_modules(source: &str) -> Vec<&str> {
         } else {
             line
         };
-        if !gated || item.is_empty() || item.starts_with(COMMENT) || item.starts_with(ATTRIBUTE) {
+        if !gated || item.is_empty() || item.starts_with(LINE_COMMENT) || item.starts_with(ATTRIBUTE) {
             continue;
         }
         found.extend(module_name(item));

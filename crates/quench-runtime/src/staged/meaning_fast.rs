@@ -5,7 +5,7 @@
 use super::protocol_literals::LiteralStep;
 use super::protocol_owned::OwnedVarStep;
 use super::protocol_values::ValueStep;
-use super::{Comparison, DecodeContext, NumberOperation, Operation, Protocol};
+use super::{Comparison, DecodeContext, Operation, Protocol};
 use crate::bytecode::{Atom, FieldBase, FieldLookup, Operand, Register, Traits, WideInstruction};
 
 /// The staged operation of `instruction`, with no constants or sites resolved (`Operation::decode`).
@@ -277,13 +277,6 @@ pub fn load_capture_row<W, P>(
         depth,
         slot,
         root,
-    }
-}
-
-impl<W, P> From<NumberOperation> for Operation<W, P> {
-    /// The Number row of `operation`, as a lane's Number step runs it (`step_number`).
-    fn from(operation: NumberOperation) -> Self {
-        Self::Number(operation)
     }
 }
 

@@ -171,7 +171,7 @@ pub(super) fn install_clocks(
     )?;
     let bigint = context.host_function_named(
         crate::host::shared_vm::operation!("processHrtimeBigint"),
-        "bigint",
+        "hrtimeBigInt",
     )?;
     install(context, hrtime, "bigint", bigint)?;
     install(context, process, "hrtime", hrtime)?;

@@ -131,7 +131,9 @@ pub(super) fn specialize_register_operands(records: &mut [LaneInstruction]) {
                     )
                 });
         if let Some(row) = row {
-            record.handler = row as *const ();
+            record.handler = lane_frame::int_pair_row::<{ quench_runtime::staged::NUMERIC_ADD_ROW }>(row as *const ())
+                .or_else(|| lane_frame::int_pair_row::<{ quench_runtime::staged::NUMERIC_MULTIPLY_ROW }>(row as *const ()))
+                .unwrap_or(row) as *const ();
         }
     }
 }

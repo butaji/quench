@@ -169,7 +169,7 @@ pub(crate) fn guarded_layout(image: &AotImage, vm: &mut Vm, key: u32) -> Option<
 
 /// The holder guard of recipe `recipe` at `slot` (`GuardAccess::Holder`): the shape the object its
 /// `prototype` names has now, where that shape holds its one field's name at `slot` as a plain
-/// data field of tagged words; `None` otherwise, so the guard resolves to `NO_SHAPE`.
+/// data field of tagged words; `None` otherwise, so the guard resolves to `UNBUILT_SHAPE`.
 fn holder_shape(
     image: &AotImage,
     vm: &mut Vm,

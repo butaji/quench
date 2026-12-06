@@ -429,4 +429,4 @@ fn quench_engine_drop_code_memory(memory: &mut CodeMemory) {
     }
     heap().free(memory.block, memory.length);
 }
-const _: quench_runtime::vm::engine_types::DropCodeMemoryHook = quench_engine_drop_code_memory;
+const _: quench_runtime::vm::layer_hooks::signatures::drop_code_memory = quench_engine_drop_code_memory;

@@ -215,7 +215,7 @@ fn calls((head, latch): (usize, usize), code: &[WideInstruction]) -> bool {
 
 /// Whether the counter's test reads `register` from a load the head runs before it (`counter`).
 fn loaded_by_head(code: &[WideInstruction], (head, test): (usize, usize), register: u16) -> bool {
-    (head..test).any(|pc| code[pc].result_register() == register)
+    (head..test).any(|pc| code[pc].defined_register() == Some(register))
 }
 
 /// Whether the span `head..=latch` is entered only at its head: no instruction outside it jumps into it past the head,
@@ -343,7 +343,7 @@ fn in_order((head, latch): (usize, usize), test: usize, code: &[WideInstruction]
 /// the loads (`Counter::reload`).
 fn head_loads_held(cx: &Context<'_>, code: &[WideInstruction], (head, test, latch): (usize, usize, usize)) -> bool {
     let loads = &code[head..test];
-    let loaded: Vec<usize> = loads.iter().map(|load| usize::from(load.result_register())).collect();
+    let loaded: Vec<usize> = loads.iter().filter_map(|load| load.defined_register()).map(usize::from).collect();
     (test..=latch).all(|pc| {
         loads.iter().any(|load| same_load(*load, code[pc]))
             || super::trails::named_writes(cx, code[pc]).iter().all(|written| !loaded.contains(written))

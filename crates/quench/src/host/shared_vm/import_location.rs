@@ -21,7 +21,7 @@ pub(crate) enum Specifier {
     Bare,
 }
 
-const FILE_SCHEME: &str = "file:";
+pub(crate) const FILE_SCHEME: &str = "file:";
 
 impl Specifier {
     pub(crate) fn classify(specifier: &str) -> Self {

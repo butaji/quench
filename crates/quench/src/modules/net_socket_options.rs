@@ -1,7 +1,7 @@
 //! Socket option requests and their cached Node-visible transitions.
 use quench_runtime::{NativeArithmetic, NativeContext, RootId, RootedError};
 
-pub(crate) const MILLISECONDS_PER_SECOND: f64 = 1000.0;
+pub(crate) use quench_runtime::units::MILLISECONDS_PER_SECOND;
 pub(super) const SIGNED_INTEGER_MASK: f64 = -1.0;
 const FIELDS: [(&str, &str); 5] = [
     ("noDelay", "kSetNoDelay"),

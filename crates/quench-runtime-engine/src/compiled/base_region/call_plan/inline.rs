@@ -338,20 +338,21 @@ impl Emitter<'_> {
     /// identity fixes (`Heap::CalleeCapture`). A slot past the run is the interpreter's.
     fn capture_row(&self, instruction: WideInstruction) -> Option<Decoded> {
         let (values, len) = self.callee.captures;
-        let slot = usize::from(instruction.capture_slot());
         let capture = quench_runtime::staged::meaning_facts::is_load_capture_operation(
             crate::compiled::decoded_completed(instruction).as_ref(),
         );
-        (capture && instruction.capture_depth() == 0 && values != 0 && slot < len).then(|| {
-            Decoded {
-                hole: (values + slot * std::mem::size_of::<Value>()) as u64,
-                ..Decoded::heap(
-                    Heap::CalleeCapture,
-                    Some(instruction.result_register()),
-                    None,
-                    None,
-                )
-            }
+        if !capture {
+            return None;
+        }
+        let slot = usize::from(instruction.capture_slot());
+        (instruction.capture_depth() == 0 && values != 0 && slot < len).then(|| Decoded {
+            hole: (values + slot * std::mem::size_of::<Value>()) as u64,
+            ..Decoded::heap(
+                Heap::CalleeCapture,
+                Some(instruction.result_register()),
+                None,
+                None,
+            )
         })
     }
 

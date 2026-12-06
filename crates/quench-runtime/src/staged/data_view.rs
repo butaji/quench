@@ -20,7 +20,6 @@ const WORD_BYTES: usize = 4;
 /// Bytes in a 64-bit element.
 const DOUBLE_WORD_BYTES: usize = 8;
 /// Bits in a byte.
-const BYTE_BITS: u32 = 8;
 /// Bits in an int32 word.
 const INT32_BITS: u32 = 32;
 /// The largest index an int32 word can hold non-negative: a negative int32 is a larger unsigned word.
@@ -128,8 +127,8 @@ fn swap_bytes<S: Stage>(stage: &mut S, word: S::Word, width: usize) -> S::Word {
     match width {
         HALF_WORD_BYTES => {
             let low = stage.and_imm(word, BYTE_MASK);
-            let up = stage.mul_imm(low, 1u64 << BYTE_BITS);
-            let high = stage.shr_imm(word, BYTE_BITS);
+            let up = stage.mul_imm(low, 1u64 << u8::BITS);
+            let high = stage.shr_imm(word, u8::BITS);
             stage.or(up, high)
         }
         WORD_BYTES => {
@@ -138,8 +137,8 @@ fn swap_bytes<S: Stage>(stage: &mut S, word: S::Word, width: usize) -> S::Word {
             let byte2 = stage.and_imm(word, THIRD_BYTE_MASK);
             let byte3 = stage.shr_imm(word, TOP_BYTE_SHIFT);
             let a = stage.mul_imm(byte0, 1u64 << TOP_BYTE_SHIFT);
-            let b = stage.mul_imm(byte1, 1u64 << BYTE_BITS);
-            let c = stage.shr_imm(byte2, BYTE_BITS);
+            let b = stage.mul_imm(byte1, 1u64 << u8::BITS);
+            let c = stage.shr_imm(byte2, u8::BITS);
             let ab = stage.or(a, b);
             let cd = stage.or(c, byte3);
             stage.or(ab, cd)
@@ -151,7 +150,7 @@ fn swap_bytes<S: Stage>(stage: &mut S, word: S::Word, width: usize) -> S::Word {
 /// The int32 word of `unsigned`, a `width`-byte value zero-extended, sign-extended from its top bit where the element is signed.
 #[inline(always)]
 fn sign_extend<S: Stage>(stage: &mut S, unsigned: S::Word, width: usize) -> S::Word {
-    let shift = INT32_BITS - BYTE_BITS * width as u32;
+    let shift = INT32_BITS - u8::BITS * width as u32;
     let up = stage.mul_imm(unsigned, 1u64 << shift);
     stage.sar32_imm(up, shift)
 }

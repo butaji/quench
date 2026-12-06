@@ -23,9 +23,9 @@ use std::{
 use crate::{build::NODE, config::Config, cparity, process, step::Verdict, tiers::INTERPRETER};
 
 /// The violations, one `program higher>lower` per line, sorted.
-pub const LIST: &str = "crates/quench-tier-corpus/tier_order.txt";
+pub use quench_tier_corpus::ledgers::TIER_ORDER as LIST;
 const EXTRA_CORPUS: &str = "QUENCH_TIER_ORDER_CORPUS";
-const VALGRIND: &str = "valgrind";
+use crate::no_jit_ir::VALGRIND;
 /// The JIT tiers patch the code they emit (call links, stubs): valgrind must see each write, or it runs
 /// a stale translation and the program crashes partway with a total that counts only that part.
 const CALLGRIND: [&str; 4] = [
@@ -34,8 +34,7 @@ const CALLGRIND: [&str; 4] = [
     "--smc-check=all",
     "--callgrind-out-file=/dev/null",
 ];
-/// The line callgrind ends its report with, before the total.
-const COLLECTED: &str = "Collected : ";
+use crate::no_jit_ir::COLLECTED;
 /// Cold runs, every compile on the running thread.
 const ENVIRONMENT: [(&str, &str); 3] = [
     ("QUENCH_COMPILE_CACHE", ""),
@@ -55,8 +54,7 @@ const ORDER: [(&str, &str); 3] = [
     ("u-jit", "b-jit"),
     ("default", "b-jit"),
 ];
-/// The share of the lower count under which the higher one is the same count (about 0.3%).
-const SAME_COUNT_DIVISOR: u64 = 333;
+use crate::no_jit_ir::SAME_COUNT_DIVISOR;
 const HEADER: &str = "# Programs a higher tier runs in more instructions than the tier under it (quench-gate step `tier-order`).\n\
 # One `program higher>lower` per line. The list may only shrink; quench-lint --census counts it.\n";
 

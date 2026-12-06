@@ -75,6 +75,7 @@ fn kept_group(group: &[(u64, Case)], cases: &mut Vec<Case>) -> Option<Bucket> {
 impl StringCaseFilter {
     fn new(
         heap: quench_runtime::vm::tier_queries::HeapReads<'_>,
+        start: u32,
         values: &[Value],
     ) -> Option<Self> {
         let Candidates {
@@ -93,6 +94,7 @@ impl StringCaseFilter {
             place(&mut buckets, kept_group(group, &mut kept)?)?;
         }
         Some(Self {
+            start,
             short_lengths,
             max_length,
             buckets,
@@ -115,8 +117,8 @@ pub(crate) fn specialize(
     for (pc, instruction) in decoded.iter().enumerate() {
         let Some(filter) =
             quench_runtime::staged::meaning_facts::string_case_constants(*instruction)
-                .and_then(|range| constants.get(range))
-                .and_then(|cases| StringCaseFilter::new(heap, cases))
+                .and_then(|range| Some((range.start as u32, constants.get(range)?)))
+                .and_then(|(start, cases)| StringCaseFilter::new(heap, start, cases))
         else {
             continue;
         };

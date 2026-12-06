@@ -31,18 +31,7 @@ fn test_vm() -> Vm {
     vm
 }
 
-fn function_named(program: &quench_runtime::bytecode::ResidualProgram, name: &str) -> usize {
-    program
-        .functions
-        .iter()
-        .position(|function| {
-            function
-                .header()
-                .name
-                .is_some_and(|atom| &program.atoms[atom as usize] == name)
-        })
-        .expect("receiver-departure loop function")
-}
+use quench_runtime::test_support::function_named;
 
 fn sum_and_objects(vm: &mut Vm) -> (Value, Value, Value) {
     let globals = vm.realm.globals;

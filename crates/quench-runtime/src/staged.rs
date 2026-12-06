@@ -22,6 +22,8 @@ use crate::typed_ir::Type;
 
 mod concrete;
 pub mod numeric;
+#[cfg(not(stencil_build))]
+mod row_queries;
 pub mod proof;
 mod word_ops;
 pub use proof::{

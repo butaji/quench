@@ -50,13 +50,7 @@ impl Vm {
         };
         // An arrow's `this` is its own closure's environment's, like `capture`.
         let (this_binding, lexical_this) = match known.this_binding {
-            ThisBinding::Lexical | ThisBinding::CallerReceiver => {
-                match self.captured_lexical_this(env) {
-                    Some(this) if this.is_deleted() => return None,
-                    Some(this) => (ThisBinding::Lexical, this),
-                    None => (ThisBinding::CallerReceiver, Value::UNDEFINED),
-                }
-            }
+            ThisBinding::Lexical | ThisBinding::CallerReceiver => self.arrow_this(env)?,
             // A sloppy function's plain `this`, the global object, is its function's.
             binding => (binding, known.lexical_this),
         };
@@ -67,6 +61,17 @@ impl Vm {
             this_binding,
             lexical_this,
             ..known
+        })
+    }
+
+    /// An arrow's `this` binding and value, read from its closure's environment `env`: `None`
+    /// where the captured `this` was deleted.
+    #[inline(always)]
+    fn arrow_this(&self, env: Value) -> Option<(ThisBinding, Value)> {
+        Some(match self.captured_lexical_this(env) {
+            Some(this) if this.is_deleted() => return None,
+            Some(this) => (ThisBinding::Lexical, this),
+            None => (ThisBinding::CallerReceiver, Value::UNDEFINED),
         })
     }
 
@@ -161,11 +166,7 @@ impl Vm {
         // `closure_target` does, with every other fact kept.
         // An arrow that reads none of its maker's implicit bindings keeps the entry's.
         if entry.forms & TARGET_READS_IMPLICIT != 0 {
-            (target.this_binding, target.lexical_this) = match self.captured_lexical_this(env) {
-                Some(this) if this.is_deleted() => return None,
-                Some(this) => (ThisBinding::Lexical, this),
-                None => (ThisBinding::CallerReceiver, Value::UNDEFINED),
-            };
+            (target.this_binding, target.lexical_this) = self.arrow_this(env)?;
         }
         Some(target)
     }

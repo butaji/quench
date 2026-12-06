@@ -72,6 +72,10 @@ pub trait NumericFrame<S: Stage>:
         operand: Operand,
         miss: S::Miss,
     ) -> Option<super::NumberOf<S>>;
+    /// Notes that an arithmetic of `left` and `right` left int32 (`number_arithmetic`'s binary64 path),
+    /// where the frame keeps operand feedback for its record; a frame that keeps none notes nothing.
+    #[inline(always)]
+    fn note_beyond_int32(&mut self, _stage: &mut S, _left: Operand, _right: Operand) {}
     /// The int32 `operand` holds where the frame already proved it one, read with no test; `None`
     /// where it did not (a frame that keeps no facts never has).
     #[inline(always)]
@@ -1466,6 +1470,7 @@ fn number_arithmetic<S: NumericStage, F: NumericFrame<S>>(
     };
     let Some((fact, (left_int, left_test), (right_int, right_test))) = int_operands else {
         let result = float_operation(stage, frame, (left, right), operation)?;
+        frame.note_beyond_int32(stage, left, right);
         let fact = frame.number_fact();
         frame.write(stage, destination, result, fact);
         return Some(result);
@@ -1490,6 +1495,7 @@ fn number_arithmetic<S: NumericStage, F: NumericFrame<S>>(
         #[inline(always)]
         |stage| {
             let number = float_operation(stage, frame, (left, right), operation)?;
+            frame.note_beyond_int32(stage, left, right);
             Some(stage.box_number(super::Float64::of_row(number)))
         },
     )?;

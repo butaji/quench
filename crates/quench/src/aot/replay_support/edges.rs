@@ -4,6 +4,14 @@
 //! symbol; the link keeps the rows it names and drops the rest.
 use super::number_text::{DECIMAL_BASE, FRACTION_BITS, FRACTION_MASK, INFINITE_EXPONENT};
 use super::readline_rules;
+
+/// The text a message or a string is built in (`quench_text_*`).
+#[path = "text.rs"]
+mod text;
+use text::text_append;
+pub(super) use text::{
+    TEXT, quench_text_begin, quench_text_bytes, quench_text_end, quench_text_integer, text_string,
+};
 /// The line feed and carriage return as bytes (`readline_rules::line_ending` over bytes).
 const BYTE_LINE_FEED: u8 = b'\n';
 const BYTE_CARRIAGE_RETURN: u8 = b'\r';
@@ -58,8 +66,6 @@ pub unsafe extern "C" fn quench_argument(
     bytes.as_ptr()
 }
 
-/// The standard input's descriptor.
-const STANDARD_INPUT: i32 = 0;
 
 /// Reads up to `capacity` bytes of standard input into `buffer` with one `read` call: the byte count,
 /// 0 at end of input, negative on error. The program scans the bytes for line endings (`readline_rules`).
@@ -69,7 +75,7 @@ const STANDARD_INPUT: i32 = 0;
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn quench_input_read(buffer: *mut u8, capacity: usize) -> isize {
     // SAFETY: the caller's contract.
-    unsafe { super::system::read(STANDARD_INPUT, buffer, capacity) }
+    unsafe { super::system::read(super::STANDARD_INPUT, buffer, capacity) }
 }
 
 /// The first line ending in the `length` bytes at `buffer` from index `from` (`readline_rules`): the
@@ -180,91 +186,6 @@ pub(super) fn integer_digits(value: i64, put_digits: impl FnOnce(&[u8])) {
     put_digits(digits.get(at..).unwrap_or_default());
 }
 
-/// The text an error's message is built in (`quench_text_*`): arena bytes, its length and capacity, moved to a
-/// larger block as it fills. The collector reads its block's word as a root.
-pub(super) static mut TEXT: (*mut u8, usize, usize) = (core::ptr::null_mut(), 0, 0);
-/// The capacity of a message's first block.
-const TEXT_FIRST_BYTES: usize = 64;
-
-/// Starts an error's message.
-#[unsafe(no_mangle)]
-pub extern "C" fn quench_text_begin() {
-    // SAFETY: the run's one thread owns the text.
-    unsafe { TEXT = (core::ptr::null_mut(), 0, 0) };
-}
-
-/// Appends `bytes` to the message.
-fn text_append(bytes: &[u8]) {
-    // SAFETY: the run's one thread owns the text; a full block is copied to one with room first.
-    unsafe {
-        let (mut at, length, mut capacity) = TEXT;
-        if length + bytes.len() > capacity {
-            capacity = (2 * capacity)
-                .max(length + bytes.len())
-                .max(TEXT_FIRST_BYTES);
-            let (grown, _) = super::arena::grow_unzeroed(capacity, false);
-            if length > 0 {
-                core::ptr::copy_nonoverlapping(at, grown, length);
-            }
-            at = grown;
-        }
-        core::ptr::copy_nonoverlapping(bytes.as_ptr(), at.add(length), bytes.len());
-        TEXT = (at, length + bytes.len(), capacity);
-    }
-}
-
-/// Appends the `length` bytes at `text` to the message, `undefined` for null.
-///
-/// # Safety
-/// A non-null `text` must address `length` readable bytes.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn quench_text_bytes(text: *const u8, length: usize) {
-    // SAFETY: the caller's contract.
-    text_append(if text.is_null() {
-        b"undefined"
-    } else {
-        unsafe { core::slice::from_raw_parts(text, length) }
-    });
-}
-
-/// Appends the decimal digits of the integer `value` to the message.
-#[unsafe(no_mangle)]
-pub extern "C" fn quench_text_integer(value: i64) {
-    integer_digits(value, text_append);
-}
-
-/// Ends the message: its bytes (null for an empty one), their length written to `length`.
-///
-/// # Safety
-/// `length` must be writable.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn quench_text_end(length: *mut usize) -> *const u8 {
-    // SAFETY: the run's one thread owns the text; the caller's contract.
-    unsafe {
-        let (at, written, _) = TEXT;
-        *length = written;
-        at
-    }
-}
-
-/// Bytes of a string's length word, before its bytes (`closed_code::STRING_LENGTH_BYTES`).
-const STRING_LENGTH_BYTES: usize = 8;
-
-/// Ends the text as a string value: an arena copy of its length word then its bytes (`kinds::Val::Str`).
-pub(super) extern "C" fn text_string() -> *const u8 {
-    // SAFETY: the run's one thread owns the text, whose `written` bytes are at `at`; the copy has room for them past
-    // its length word.
-    unsafe {
-        let (at, written, _) = TEXT;
-        let string = super::arena::bytes_allocate(STRING_LENGTH_BYTES + written);
-        string.cast::<usize>().write_unaligned(written);
-        if written > 0 {
-            core::ptr::copy_nonoverlapping(at, string.add(STRING_LENGTH_BYTES), written);
-        }
-        string
-    }
-}
-
 /// The time value `new Date()` holds: the time now in whole milliseconds since the epoch.
 #[unsafe(no_mangle)]
 pub extern "C" fn quench_time_value() -> f64 {
@@ -294,11 +215,18 @@ const ABOVE_LEADING: u32 = u64::BITS - 1 - FRACTION_BITS;
 pub extern "C" fn quench_number_remainder(left: f64, right: f64) -> f64 {
     let (bits, divisor) = (left.to_bits(), right.to_bits());
     let magnitude = |bits: u64| bits << 1;
-    if magnitude(divisor) == 0 || right.is_nan() || (bits >> FRACTION_BITS) & INFINITE_EXPONENT == INFINITE_EXPONENT {
+    if magnitude(divisor) == 0
+        || right.is_nan()
+        || (bits >> FRACTION_BITS) & INFINITE_EXPONENT == INFINITE_EXPONENT
+    {
         return (left * right) / (left * right);
     }
     if magnitude(bits) <= magnitude(divisor) {
-        return if magnitude(bits) == magnitude(divisor) { 0.0 * left } else { left };
+        return if magnitude(bits) == magnitude(divisor) {
+            0.0 * left
+        } else {
+            left
+        };
     }
     let (mut dividend, mut exponent) = significand(bits);
     let (divisor, divisor_exponent) = significand(divisor);
@@ -389,7 +317,11 @@ pub(super) unsafe extern "C" fn number_precision(
 ///
 /// # Safety
 /// `length` must be writable.
-pub(super) unsafe extern "C" fn number_radix(value: f64, radix: i32, length: *mut usize) -> *const u8 {
+pub(super) unsafe extern "C" fn number_radix(
+    value: f64,
+    radix: i32,
+    length: *mut usize,
+) -> *const u8 {
     if radix == super::number_radix::DECIMAL_RADIX || !value.is_finite() {
         let mut text = [0u8; super::number_format::FORMAT_BYTES];
         let written = to_string(value, &mut text);
@@ -397,7 +329,9 @@ pub(super) unsafe extern "C" fn number_radix(value: f64, radix: i32, length: *mu
         return unsafe { arena_text(&text, written, length) };
     }
     // SAFETY: the caller's contract.
-    super::number_radix::with_radix_text(value, radix as u32, |text| unsafe { arena_text(text, text.len(), length) })
+    super::number_radix::with_radix_text(value, radix as u32, |text| unsafe {
+        arena_text(text, text.len(), length)
+    })
 }
 
 /// `Number::toString(value)` (ECMA-262 6.1.6.1.20) in `text`: its byte count, the shortest digits laid out by the
@@ -420,7 +354,11 @@ fn to_string(value: f64, text: &mut [u8; super::number_format::FORMAT_BYTES]) ->
             if value < 0.0 {
                 put(b"-");
             }
-            super::number_shortest::lay_out(digits.get(..count).unwrap_or_default(), point, &mut put);
+            super::number_shortest::lay_out(
+                digits.get(..count).unwrap_or_default(),
+                point,
+                &mut put,
+            );
             return at;
         }
     };

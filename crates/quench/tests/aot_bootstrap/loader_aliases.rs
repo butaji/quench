@@ -23,7 +23,7 @@ fn compile_command_preserves_scoped_loader_aliases_and_resolve_only_metadata() {
         compile_report_first_entry(&entry, &sdk, &binary, &report);
         fs::remove_dir_all(&sources).unwrap();
         let native = run_native_binary(&binary, &directory);
-        assert_loader_native_matches(&native, &oracle);
+        assert_native_matches(&native, &oracle);
         let report: serde_json::Value = serde_json::from_slice(&fs::read(report).unwrap()).unwrap();
         assert_reduced_payload(&report, &binary);
         eprintln!(
@@ -66,13 +66,3 @@ fn loader_alias_source(extension: &str, sources: &std::path::PathBuf) -> String 
     }
 }
 
-fn assert_loader_native_matches(native: &std::process::Output, oracle: &std::process::Output) {
-    assert_eq!(
-        native.status.code(),
-        oracle.status.code(),
-        "{}",
-        String::from_utf8_lossy(&native.stderr)
-    );
-    assert_eq!(native.stdout, oracle.stdout);
-    assert_eq!(native.stderr, oracle.stderr);
-}

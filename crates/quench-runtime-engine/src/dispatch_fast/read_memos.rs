@@ -454,14 +454,22 @@ pub(super) fn operation_in_place(
 
 /// The protocol miss body of a returning constant-right `Binary` of operator `operator` (a
 /// `BinaryOperator`'s value) at leaf form `LEAF` (`protocol_misses::returns`): `returning_operator_miss`
-/// of that operator; `None` for a value no arithmetic operator has.
+/// of an arithmetic operator, `returning_relation_miss` of a relational one; `None` for any other value.
 pub(super) const fn returning_operator_miss_of<const LEAF: u8>(operator: u8) -> Option<Handler> {
     macro_rules! pick {
         ($op:expr) => {
             returning_operator_miss::<{ $op }, true, LEAF> as Handler
         };
     }
-    arithmetic_operators!(operator as u32, pick)
+    macro_rules! relation {
+        ($op:expr) => {
+            returning_relation_miss::<{ $op }, LEAF> as Handler
+        };
+    }
+    match arithmetic_operators!(operator as u32, pick) {
+        Some(handler) => Some(handler),
+        None => relation_operators!(operator as u32, relation),
+    }
 }
 
 /// The kind a returning `GetField` takes on its first run (`row_returning_field_first`),
