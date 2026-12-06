@@ -5,6 +5,9 @@
 //! - `hot-scan`: a linear search (`find`, `position`, `any`, `all`, ...) per operation;
 //! - `hot-alloc`: a heap allocation (`Vec`, `Box`, `String`, `format!`, `collect`, ...).
 //!
+//! A function marked `#[cold]` declares itself off the hot path (an error, a first creation, a
+//! pool miss) and is not counted: the attribute is the claim a reviewer checks.
+//!
 //! The counts join the shrink-only measures in `oversized.txt`: a new use fails, an old one
 //! may only go away.
 
@@ -60,6 +63,11 @@ const CONSTRUCTORS: &[&str] = &["new", "with_capacity", "from"];
 
 pub fn is_hot(file: &str) -> bool {
     HOT_MODULES.iter().any(|module| file.contains(module))
+}
+
+/// Whether a function declares itself off the hot path.
+pub fn is_cold(attrs: &[syn::Attribute]) -> bool {
+    attrs.iter().any(|attr| attr.path().is_ident("cold"))
 }
 
 /// Records, by `hot-<rule> subject`, how often a hot function breaks each rule.
@@ -132,6 +140,14 @@ mod tests {
         let mut costs = Costs::default();
         costs.visit_block(&body);
         assert_eq!(costs.scan, 1);
+    }
+
+    #[test]
+    fn cold_functions_are_off_the_hot_path() {
+        let cold: syn::ItemFn = syn::parse_quote!(#[cold] fn fail() {});
+        let warm: syn::ItemFn = syn::parse_quote!(#[inline] fn run() {});
+        assert!(is_cold(&cold.attrs));
+        assert!(!is_cold(&warm.attrs));
     }
 
     #[test]
