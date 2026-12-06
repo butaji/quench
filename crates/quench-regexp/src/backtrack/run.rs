@@ -22,15 +22,10 @@ impl Program {
     ) -> usize {
         let taken = match (test, text.bytes()) {
             (UnitTest::Set(set), Some(bytes)) => {
-                // Every set a run scans is a `UnitRepeat`'s (its own, a class run's or an
-                // anchored run's), which `Program::compile` gave a byte table.
-                let table = self.sets[set as usize].bytes.as_deref();
-                debug_assert!(table.is_some());
-                // SAFETY: as above, a scanned set has its table.
-                let table = unsafe { table.unwrap_unchecked() };
+                let table = &self.sets[set as usize].table;
                 bytes[from..to]
                     .iter()
-                    .position(|unit| !table[usize::from(*unit)])
+                    .position(|unit| !table.contains(*unit))
             }
             (UnitTest::Exact(expected), Some(bytes)) => bytes[from..to]
                 .iter()
@@ -51,13 +46,10 @@ impl Program {
     ) -> usize {
         let kept = match (test, text.bytes()) {
             (UnitTest::Set(set), Some(bytes)) => {
-                let table = self.sets[set as usize].bytes.as_deref();
-                debug_assert!(table.is_some());
-                // SAFETY: a scanned set has its table (`Program::compile`).
-                let table = unsafe { table.unwrap_unchecked() };
+                let table = &self.sets[set as usize].table;
                 bytes[to..from]
                     .iter()
-                    .rposition(|unit| !table[usize::from(*unit)])
+                    .rposition(|unit| !table.contains(*unit))
             }
             (UnitTest::Exact(expected), Some(bytes)) => bytes[to..from]
                 .iter()

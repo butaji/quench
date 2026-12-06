@@ -3,6 +3,23 @@
 
 use super::*;
 
+/// The knob names a Rust code line reads or writes as a whole string literal (`"QUENCH_X"`), as the
+/// name of a build-script `rustc-env=` output, or as a `process.env.` read in embedded JavaScript. A name
+/// inside a longer string is a label the program prints (`"QUENCH_FACT_STATS {..}"`), not a variable it reads.
+fn rust_knob_names(line: &str) -> Vec<(String, usize)> {
+    let bytes = line.as_bytes();
+    knob_names(line)
+        .into_iter()
+        .filter(|(name, end)| {
+            let start = end - name.len();
+            let quoted = start > 0 && bytes[start - 1] == b'"' && bytes.get(*end) == Some(&b'"');
+            quoted
+                || line[..start].ends_with("rustc-env=")
+                || line[..start].ends_with("process.env.")
+        })
+        .collect()
+}
+
 /// The `const NAME: &str = "QUENCH_*"` aliases of the Rust sources: per file, each identifier's knob, and
 /// across the tree each identifier's knob, or `None` where two files name different knobs for it.
 struct Aliases<'a> {
@@ -23,7 +40,8 @@ impl<'a> Aliases<'a> {
                     .split_once("const ")
                     .and_then(|(_, rest)| rest.split_once(':'))
                     .map(|(ident, _)| ident.trim().to_owned());
-                if let (Some(ident), Some((knob, _))) = (ident, knob_names(line).into_iter().next())
+                if let (Some(ident), Some((knob, _))) =
+                    (ident, rust_knob_names(line).into_iter().next())
                 {
                     aliases
                         .per_file
@@ -51,7 +69,10 @@ fn rust_line_knobs(
     local: Option<&BTreeMap<String, String>>,
     global: &BTreeMap<String, Option<String>>,
 ) -> BTreeSet<String> {
-    let mut names: BTreeSet<String> = knob_names(line).into_iter().map(|(knob, _)| knob).collect();
+    let mut names: BTreeSet<String> = rust_knob_names(line)
+        .into_iter()
+        .map(|(knob, _)| knob)
+        .collect();
     for (ident, knob) in global {
         let resolved = local.and_then(|own| own.get(ident)).or(knob.as_ref());
         if let Some(knob) = resolved.filter(|_| !word_positions(line, ident).is_empty()) {
@@ -95,7 +116,7 @@ fn rust_knob_universe(sources: &[Source]) -> BTreeSet<String> {
     let mut universe = BTreeSet::new();
     for source in sources.iter().filter(|source| source.rust) {
         for line in code_lines(source) {
-            universe.extend(knob_names(line).into_iter().map(|(knob, _)| knob));
+            universe.extend(rust_knob_names(line).into_iter().map(|(knob, _)| knob));
         }
     }
     universe

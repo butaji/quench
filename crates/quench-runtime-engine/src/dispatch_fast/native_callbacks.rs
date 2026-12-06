@@ -83,6 +83,9 @@ impl Vm {
         crosses: bool,
         start: Ip,
     ) -> Result<Value, JsError> {
+        // `start_native_callback` returned the run by value: the lane names its pending calls
+        // where the run lives now, for as long as the run's activations dispatch.
+        run.point_lane_at_run(cx);
         unsafe { (*cx).memory = MemoryView::script(cx) };
         let exit = dispatch_in_lane(cx, start);
         match self.lane.completion.take_native_returned() {

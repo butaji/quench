@@ -6,7 +6,8 @@
 //! it; the residual program proves no line outlives its step.
 use super::{arena::OUT_OF_MEMORY, readline_rules, utf8::Utf8};
 
-use super::edges::STANDARD_INPUT;
+/// The standard input's descriptor.
+const STANDARD_INPUT: i32 = 0;
 /// The bytes one `read` asks for: a pipe's whole buffer.
 const READ_BYTES: usize = 1 << 16;
 /// The units a chunk decodes to beyond one per byte: a sequence the last chunk cut, which this
@@ -18,7 +19,8 @@ const MOST_UNITS: usize = 1 << 31;
 const LEAST_UNITS: usize = READ_BYTES * 2;
 /// The factor a refused reservation shrinks by.
 const HALVED: usize = 2;
-use super::line_units::{CARRIAGE_RETURN, LINE_FEED};
+const LINE_FEED: u16 = b'\n' as u16;
+const CARRIAGE_RETURN: u16 = b'\r' as u16;
 
 /// A step's line: its units' address and count; a null address once the input has ended.
 #[repr(C)]

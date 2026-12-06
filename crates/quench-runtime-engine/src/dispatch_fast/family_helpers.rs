@@ -12,7 +12,7 @@ use crate::compiled::LANE_CALL_COMPLETED;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 use quench_runtime::bytecode::{Atom, FieldBase, FieldLookup, Operand};
-use quench_runtime::staged::{DecodeContext, Operation};
+use quench_runtime::staged::{DecodeContext, DirectAdmission, Operation};
 use quench_runtime::vm::field_cache::FieldCacheProbe;
 
 /// The staged operation the packed helper runs directly, decoded from `instruction`, where it has a direct arm.
@@ -44,46 +44,16 @@ pub(crate) fn admits(
     let Some(operation) = direct_operation(instruction) else {
         return false;
     };
-    operation_admitted(operation, instruction, site, fields)
-}
-
-/// The admission of the staged operation `operation` decoded from `instruction`, by the site's feedback `site`
-/// and the cache sites `fields` filled (`admits`).
-fn operation_admitted(
-    operation: Operation<(), ()>,
-    instruction: WideInstruction,
-    site: Option<OperandKinds>,
-    fields: Option<&dyn Fn(u16) -> bool>,
-) -> bool {
-    match operation {
-        // HAND-WRITTEN [Operation Binary]
-        // Why: matches the Binary operation to admit only sites whose operand class is not Any, instead of asking the row.
-        // Delete by: a reads query on the staged row answers operand admission, with the site class fact minted at publish.
-        Operation::Binary { .. } => site.is_some_and(|site| site.class() != OperandClass::Any),
-        // HAND-WRITTEN [Operation ElementRead; Operation ElementWrite]
-        // Why: matches element read and write operations to admit them by a site check of its own.
-        // Delete by: the element row's own admission query on the staged row (staged/effects.rs) replaces this match.
-        Operation::ElementRead { .. } | Operation::ElementWrite { .. } => {
-            site.is_some_and(OperandKinds::element_admitted)
+    match operation.direct_admission(instruction) {
+        Some(DirectAdmission::OperandClass) => {
+            site.is_some_and(|site| site.class() != OperandClass::Any)
         }
-        // HAND-WRITTEN [Operation GetField]
-        // Why: matches the GetField atom lookup to test its cache site against the filled set, instead of asking the row.
-        // Delete by: a cache fill query on the staged row (staged/ic.rs) answers whether the site is filled, and this arm goes.
-        Operation::GetField {
-            lookup: FieldLookup::Atom { cache_site, .. },
-            ..
-        } => fields.is_none_or(|filled| filled(cache_site)),
-        // HAND-WRITTEN [Operation SetField]
-        // Why: matches SetField to test its instruction cache site against the filled set, instead of asking the row.
-        // Delete by: a cache fill query on the staged row (staged/ic.rs) answers this, the same as for GetField, and this arm goes.
-        Operation::SetField { .. } => {
-            fields.is_none_or(|filled| filled(instruction.cache_site_index()))
+        Some(DirectAdmission::ElementKinds) => site.is_some_and(OperandKinds::element_admitted),
+        Some(DirectAdmission::FieldCache(cache_site)) => {
+            fields.is_none_or(|filled| filled(cache_site))
         }
-        // HAND-WRITTEN [Operation LogicalNot; Operation TypeofIndex]
-        // Why: names LogicalNot and TypeofIndex to admit them unconditionally, a per-operation decision.
-        // Delete by: a pure unary query on the staged row (staged/effects.rs) decides admission instead of naming them.
-        Operation::LogicalNot { .. } | Operation::TypeofIndex { .. } => true,
-        _ => false,
+        Some(DirectAdmission::Always) => true,
+        None => false,
     }
 }
 

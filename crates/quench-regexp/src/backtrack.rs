@@ -333,7 +333,7 @@ impl Program {
             class_run,
             restart_skip,
             inner_literal,
-            sets: scanned_sets(std::mem::take(&mut compiler.sets), &compiler.instructions),
+            sets: std::mem::take(&mut compiler.sets).into_boxed_slice(),
             anchored_run: anchored_run_of(&compiler.instructions, capture_count),
             native: NativeSlot::default(),
             instructions: compiler.instructions.into_boxed_slice(),

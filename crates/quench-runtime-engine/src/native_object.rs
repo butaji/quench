@@ -3,15 +3,17 @@
 
 #[allow(unused_imports)]
 use crate::ext_traits::*;
+mod fold;
 mod leaves;
 pub(crate) mod module;
+mod parallel;
 use module::define_code;
 pub use module::{
     NativeCode, NativeJsModule, NativeReloc, lower_native_js_module, lower_native_js_module_for,
 };
 
 use cranelift_codegen::ir;
-use cranelift_module::{DataDescription, Linkage, Module, ModuleReloc};
+use cranelift_module::{DataDescription, Linkage, Module};
 use cranelift_object::{ObjectBuilder, ObjectModule};
 
 /// Cranelift Module's function namespace. Indices refer to declaration order,
@@ -119,10 +121,12 @@ pub fn emit_native_module_with_sites(
     .map_err(|error| error.to_string())?;
     let mut module = ObjectModule::new(builder);
     leaves::inline_leaves(&mut functions, &*isa)?;
-    let symbols = declare_native_functions(&mut module, &functions)?;
+    let representatives = fold::fold(&mut functions);
+    let symbols = declare_native_functions(&mut module, &functions, &representatives)?;
     let data_symbols = declare_native_data(&mut module, &data)?;
+    let declared = (&symbols[..], &representatives[..]);
     let code_sites =
-        define_native_bodies(&mut module, &*isa, &symbols, data_symbols.len(), functions)?;
+        define_native_bodies(&mut module, &*isa, functions, declared, data_symbols.len())?;
     record_code_sites(&mut data, sites, &code_sites);
     let data_ids = data_symbols.clone();
     for (id, item) in data_symbols.into_iter().zip(data) {
@@ -131,41 +135,75 @@ pub fn emit_native_module_with_sites(
     module.finish().emit().map_err(|error| error.to_string())
 }
 
-/// Defines the bodies of `functions` in order: coded ones are defined as they are, and each
-/// compiled one's site table is kept under its function index.
+/// The site table of one defined function, by its declaration index.
+type DefinedSites = (u32, quench_runtime::vm::jit_backend::code_sites::CodeSites);
+
+/// Defines each function of `functions` in declaration order: code as it is, and the IR definitions compiled on
+/// workers (`parallel`), but a definition that folds into an earlier one (`fold`). The defined functions' site
+/// tables, by declaration index.
 fn define_native_bodies(
     module: &mut ObjectModule,
     isa: &dyn cranelift_codegen::isa::TargetIsa,
-    symbols: &[cranelift_module::FuncId],
-    data_count: usize,
     functions: Vec<NativeFunction>,
-) -> Result<Vec<(u32, quench_runtime::vm::jit_backend::code_sites::CodeSites)>, String> {
+    (symbols, representatives): (&[cranelift_module::FuncId], &[usize]),
+    data_count: usize,
+) -> Result<Vec<DefinedSites>, String> {
+    let (codes, definitions) = partition_bodies(functions, (symbols, representatives), data_count)?;
+    let mut compiled = parallel::compile_all(isa, definitions)?
+        .into_iter()
+        .peekable();
     let mut code_sites = Vec::new();
-    for (index, definition) in functions.into_iter().enumerate() {
-        let definition = match definition {
-            NativeFunction::Code(code) => {
-                define_code(module, symbols[index], code)?;
-                continue;
-            }
-            other => other,
-        };
-        let NativeFunction::Definition { name, function } = definition else {
-            continue;
-        };
-        check_native_references(&name, &function, symbols.len(), data_count)?;
-        let defined = define_native_function(module, isa, symbols[index], &name, function)?;
-        code_sites.push((index as u32, defined));
+    for (index, code) in codes {
+        while let Some((at, body)) = compiled.next_if(|(at, _)| *at < index) {
+            code_sites.push(define_compiled(module, symbols[at], at, body)?);
+        }
+        define_code(module, symbols[index], code)?;
+    }
+    for (at, body) in compiled {
+        code_sites.push(define_compiled(module, symbols[at], at, body)?);
     }
     Ok(code_sites)
 }
 
+/// The bodies `define_native_bodies` defines: the coded functions by declaration index, and the checked IR
+/// definitions that fold into no earlier one, each with its symbol.
+fn partition_bodies(
+    functions: Vec<NativeFunction>,
+    (symbols, representatives): (&[cranelift_module::FuncId], &[usize]),
+    data_count: usize,
+) -> Result<(Vec<(usize, NativeCode)>, Vec<parallel::Definition>), String> {
+    let mut codes = Vec::new();
+    let mut definitions = Vec::new();
+    for (index, definition) in functions.into_iter().enumerate() {
+        match definition {
+            NativeFunction::Code(code) => codes.push((index, code)),
+            NativeFunction::Definition { .. } if representatives[index] != index => {}
+            NativeFunction::Definition { name, function } => {
+                check_native_references(&name, &function, symbols.len(), data_count)?;
+                definitions.push((index, name, symbols[index], function));
+            }
+            NativeFunction::Import { .. } => {}
+        }
+    }
+    Ok((codes, definitions))
+}
+
+/// Defines one compiled function's bytes under its symbol: its declaration index with its site table.
+fn define_compiled(
+    module: &mut ObjectModule,
+    id: cranelift_module::FuncId,
+    index: usize,
+    body: parallel::Compiled,
+) -> Result<DefinedSites, String> {
+    module
+        .define_function_bytes(id, body.alignment, &body.bytes, &body.relocations)
+        .map_err(|error| format!("{}: {error}", body.name))?;
+    Ok((index as u32, body.sites))
+}
+
 /// Fills the data record `sites` names, where one is given, with the site table of the defined functions,
 /// which an image's unwinder reads.
-fn record_code_sites(
-    data: &mut [NativeData],
-    sites: Option<usize>,
-    code_sites: &[(u32, quench_runtime::vm::jit_backend::code_sites::CodeSites)],
-) {
+fn record_code_sites(data: &mut [NativeData], sites: Option<usize>, code_sites: &[DefinedSites]) {
     if let Some(record) = sites.and_then(|at| data.get_mut(at)) {
         let (bytes, addresses) =
             quench_runtime::vm::jit_backend::code_sites::site_table(code_sites);
@@ -181,28 +219,41 @@ fn record_code_sites(
 fn declare_native_functions(
     module: &mut ObjectModule,
     functions: &[NativeFunction],
+    representatives: &[usize],
 ) -> Result<Vec<cranelift_module::FuncId>, String> {
     let mut symbols = Vec::with_capacity(functions.len());
-    for function in functions {
-        let (name, signature, linkage) = match function {
-            NativeFunction::Definition { name, function } => {
-                (name, &function.signature, Linkage::Export)
-            }
-            NativeFunction::Code(code) => (&code.name, &code.signature, Linkage::Export),
-            NativeFunction::Import { name, signature } => (name, signature, Linkage::Import),
-        };
+    for (index, function) in functions.iter().enumerate() {
+        let folded = representatives[index] != index;
+        let (name, signature, linkage) = declaration(function, folded);
         // Duplicate declarations would make declaration indices cease to name
         // their own symbols, so reject them even when signatures match.
         if module.get_name(name).is_some() {
             return Err(format!("duplicate native symbol: {name}"));
         }
-        symbols.push(
-            module
-                .declare_function(name, linkage, signature)
-                .map_err(|error| error.to_string())?,
-        );
+        let declared = module
+            .declare_function(name, linkage, signature)
+            .map_err(|error| error.to_string())?;
+        symbols.push(match folded {
+            false => declared,
+            true => symbols[representatives[index]],
+        });
     }
     Ok(symbols)
+}
+
+/// The name, signature and linkage `function` is declared with. A `folded` definition is its representative's
+/// symbol (`fold`); its own name stays declared, unreferenced, so each later index still names its own symbol.
+fn declaration(function: &NativeFunction, folded: bool) -> (&String, &ir::Signature, Linkage) {
+    match function {
+        NativeFunction::Definition { name, function } if folded => {
+            (name, &function.signature, Linkage::Import)
+        }
+        NativeFunction::Definition { name, function } => {
+            (name, &function.signature, Linkage::Export)
+        }
+        NativeFunction::Code(code) => (&code.name, &code.signature, Linkage::Export),
+        NativeFunction::Import { name, signature } => (name, signature, Linkage::Import),
+    }
 }
 
 /// Declares every data record in order, after checking its alignment and name.
@@ -328,36 +379,6 @@ fn check_call_target(
         }
     }
     Ok(())
-}
-
-/// Compiles and defines one function's body under its declared symbol.
-fn define_native_function(
-    module: &mut ObjectModule,
-    isa: &dyn cranelift_codegen::isa::TargetIsa,
-    id: cranelift_module::FuncId,
-    name: &str,
-    function: ir::Function,
-) -> Result<quench_runtime::vm::jit_backend::code_sites::CodeSites, String> {
-    quench_runtime::vm::jit_backend::compile_function(function, isa, None, |code, function| {
-        let relocations = code
-            .buffer
-            .relocs()
-            .iter()
-            .map(|relocation| ModuleReloc::from_mach_reloc(relocation, function, id))
-            .collect::<Vec<_>>();
-        let sites = quench_runtime::vm::jit_backend::code_sites::CodeSites::of(code);
-        Ok(module
-            .define_function_bytes(
-                id,
-                u64::from(code.buffer.min_alignment),
-                code.code_buffer(),
-                &relocations,
-            )
-            .map(|_| sites))
-    })
-    .map_err(|error| format!("{name}: {}", error.reason()))?
-    .map_err(|error| format!("{name}: {error}"))?
-    .ok_or_else(|| format!("{name}: a catching call site whose handler or frame is unknown"))
 }
 
 /// Defines one data record: its bytes, its alignment and its function and data addresses, which

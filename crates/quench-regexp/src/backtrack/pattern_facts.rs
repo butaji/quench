@@ -218,30 +218,6 @@ pub(super) fn nullable(expr: &Expr) -> bool {
     }
 }
 
-/// `sets` with a byte table for each set a unit repeat scans (`Program::run_end`).
-pub(super) fn scanned_sets(mut sets: Vec<MatchSet>, instructions: &[Inst]) -> Box<[MatchSet]> {
-    for instruction in instructions {
-        if let Inst::UnitRepeat {
-            test: UnitTest::Set(set),
-            ..
-        }
-        | Inst::UnitRepeatBack {
-            test: UnitTest::Set(set),
-            ..
-        } = *instruction
-        {
-            let set = &mut sets[set as usize];
-            let ascii = set.table;
-            set.bytes.get_or_insert_with(|| {
-                Box::new(std::array::from_fn(|unit| {
-                    unit < ASCII_UNITS as usize && ascii.contains(unit as u8)
-                }))
-            });
-        }
-    }
-    sets.into_boxed_slice()
-}
-
 /// The entry a search starts at past its literal prefix: the prefix's length when it is unanchored,
 /// non-empty and its first instructions are all units.
 pub(super) fn prefix_entry(

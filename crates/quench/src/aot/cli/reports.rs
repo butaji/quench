@@ -99,6 +99,8 @@ pub(super) fn support_report_text(
             // features), which that build left fresh: this cargo run only reports it. A static image's
             // support leaves out the JIT and the bundled sources, a build of its own.
             let mut cargo = support_build_command(options, support, graph, &workspace);
+            // One support build at a time across sessions: concurrent builds exhaust memory.
+            let _lock = build_lock(&workspace)?;
             String::from_utf8(quench_runtime::native_link::checked_output(
                 &mut cargo,
                 "native execution support build",
@@ -106,6 +108,22 @@ pub(super) fn support_report_text(
             .map_err(|error| error.to_string())?
         }
     })
+}
+
+/// The build lock, `build.lock` in the support build's target directory. Held (exclusive) for the
+/// length of one cargo build, so builds into the same target directory run one at a time.
+fn build_lock(workspace: &Path) -> Result<fs::File, String> {
+    let path = build_target_dir(workspace).join("build.lock");
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|error| format!("{}: {error}", parent.display()))?;
+    }
+    let file = fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&path)
+        .map_err(|error| format!("{}: {error}", path.display()))?;
+    file.lock().map_err(|error| format!("{}: {error}", path.display()))?;
+    Ok(file)
 }
 
 pub(super) fn absolute_output(path: &Path) -> Result<PathBuf, String> {

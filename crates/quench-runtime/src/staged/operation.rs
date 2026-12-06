@@ -219,6 +219,19 @@ mod field_decoding;
 #[path = "operation/value_decoding.rs"]
 mod value_decoding;
 
+/// The site fact a direct run of the packed step helper needs (`Operation::direct_admission`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DirectAdmission {
+    /// A binary operator: its operands are of a seen kind (the site's operand class is not `Any`).
+    OperandClass,
+    /// An element access: its site met a dense or typed element.
+    ElementKinds,
+    /// A field access through this cache site: the site is filled.
+    FieldCache(u16),
+    /// A pure unary query: always.
+    Always,
+}
+
 /// A checked access of a local binding as its staged row makes it (`Operation::checked_local`): the
 /// steps of `LoadLocalChecked`, `StoreLocalChecked` and `InitializeLocal` a tier's fast row over the
 /// slot follows, with the row's own miss (the deleted marker) leaving to the interpreter's step.

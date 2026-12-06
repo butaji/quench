@@ -137,16 +137,7 @@ impl Vm {
             return Err(JsError("invalid environment clone".into()));
         };
         let (parent, function) = (record.parent, record.function);
-        let scope_ref = crate::heap::EnvironmentScopeRef::new(crate::heap::EnvironmentScope {
-            program: record.scope.program(),
-            root_eval_scope: record.scope.root_eval_scope(),
-            binding_site_pc: record.scope.binding_site_pc(),
-            dynamic_bindings: owner.map_or_else(
-                || crate::heap::EnvironmentBindings::Owned(Vec::new()),
-                crate::heap::EnvironmentBindings::Shared,
-            ),
-            with_objects: record.scope.with_objects().into(),
-        });
+        let scope_ref = iteration_scope(&record.scope, owner);
         Ok(self
             .heap
             .alloc_environment(parent, function, slots, scope_ref)
@@ -257,4 +248,44 @@ impl Vm {
         frame.initialized_registers = frame.initialized_registers.min(frame.registers.len());
         frame.dynamic_bindings.shrink_to(RETAINED_FRAME_VALUES);
     }
+}
+
+/// The scope of an iteration copy of the environment whose scope is `source`, sharing the dynamic
+/// bindings of `owner` (owning none when `None`). A scope that names only its program stays the
+/// one word it was, with nothing built.
+fn iteration_scope(
+    source: &crate::heap::EnvironmentScopeRef,
+    owner: Option<Value>,
+) -> crate::heap::EnvironmentScopeRef {
+    if let (None, Some(program)) = (owner, source.program())
+        && names_only_program(source)
+    {
+        return crate::heap::EnvironmentScopeRef::of_program(program);
+    }
+    general_iteration_scope(source, owner)
+}
+
+/// Whether `scope` holds nothing but its program and dynamic bindings: no root eval scope, no
+/// binding site and no `with` object.
+fn names_only_program(scope: &crate::heap::EnvironmentScopeRef) -> bool {
+    !scope.root_eval_scope() && scope.binding_site_pc().is_none() && scope.with_objects().is_empty()
+}
+
+/// `iteration_scope` of a scope that carries more than its program: cold, since only a loop under
+/// a `with`, a direct eval's scope or an activation holding dynamic bindings makes one.
+#[cold]
+fn general_iteration_scope(
+    source: &crate::heap::EnvironmentScopeRef,
+    owner: Option<Value>,
+) -> crate::heap::EnvironmentScopeRef {
+    crate::heap::EnvironmentScopeRef::new(crate::heap::EnvironmentScope {
+        program: source.program(),
+        root_eval_scope: source.root_eval_scope(),
+        binding_site_pc: source.binding_site_pc(),
+        dynamic_bindings: owner.map_or_else(
+            || crate::heap::EnvironmentBindings::Owned(Vec::new()),
+            crate::heap::EnvironmentBindings::Shared,
+        ),
+        with_objects: source.with_objects().into(),
+    })
 }

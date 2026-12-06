@@ -162,7 +162,7 @@ pub fn number(
     homes: &mut impl Homes,
     operation: NumberOperation,
 ) -> Result<ir::Value, Residue> {
-    let miss = builder.create_block();
+    let (miss, since) = miss_block(builder);
     let mut stage = Emit {
         builder: &mut *builder,
         property_values: None,
@@ -182,7 +182,9 @@ pub fn number(
     );
     let residue = frame.residue;
     match step {
-        staged::Step::Value(word) if !residue && !has_predecessor(builder, miss) => Ok(word),
+        staged::Step::Value(word) if !residue && !has_predecessor(builder, (miss, since)) => {
+            Ok(word)
+        }
         _ => Err(Residue),
     }
 }

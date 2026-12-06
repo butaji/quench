@@ -5,7 +5,7 @@
 //! checked copy runs.
 use super::emit::{Emitter, Held};
 use super::heap;
-use super::kinds::{Val, RANK_INT32};
+use super::kinds::{RANK_INT32, Val};
 use super::loop_access::Bound;
 use quench_layers::engine::closed_code::{self as code, ir, ir::types};
 

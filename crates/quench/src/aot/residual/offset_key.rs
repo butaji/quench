@@ -4,7 +4,6 @@
 use super::emit::Emitter;
 use super::kinds::{self, Val};
 use quench_runtime::bytecode::{Operand, WideInstruction};
-use quench_runtime::staged::numeric::ArithmeticOperation;
 use quench_runtime::staged::{NumberOperation, Operation};
 use quench_runtime::vm::operations::NumberArithmetic;
 
@@ -34,13 +33,15 @@ impl Emitter<'_, '_> {
 
     /// `instruction`, which defines `key`, as a register plus an int32 constant: the register and the constant.
     fn sum_of(&self, state: &[Val], instruction: WideInstruction, key: u16) -> Option<(u16, i32)> {
-        let Some(NumberOperation::Arithmetic(ArithmeticOperation {
-            destination,
-            left,
-            right,
-            operation,
-            ..
-        })) = Operation::<u64, ()>::number_of(instruction)
+        let Some(NumberOperation::Arithmetic(
+            quench_runtime::staged::numeric::ArithmeticOperation {
+                destination,
+                left,
+                right,
+                operation,
+                ..
+            },
+        )) = Operation::<u64, ()>::number_of(instruction)
         else {
             return None;
         };

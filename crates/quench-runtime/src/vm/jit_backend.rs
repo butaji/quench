@@ -15,7 +15,7 @@ pub mod relocatable_code;
 #[quench_macros::test_visible]
 #[cfg(feature = "jit")]
 mod select;
-mod site_table;
+pub mod site_layout;
 mod worker;
 pub use isa::{IsaBaseline, NativeTarget};
 pub mod builder;

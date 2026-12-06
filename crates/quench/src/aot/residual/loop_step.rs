@@ -4,13 +4,13 @@
 //! through reads its value the same way (`step_reads`), so the fast copy never advances it: its increments define values
 //! no read takes, and the optimizer drops them. The guard runs before the fast copy, so these values dominate it.
 use super::emit::{Emitter, Held};
-use super::kinds::{Val, RANK_INT32};
+use super::kinds::{RANK_INT32, Val};
 use super::loop_access::Access;
 use super::loop_forms::{self, Form, Forms};
 use super::loop_version::Version;
-use super::lower::Key;
 use super::object_emit::place;
 use super::register_emit;
+use super::lower::Key;
 use quench_layers::engine::closed::{ClosedPlans, ElementAt, StepAt};
 use quench_layers::engine::closed_code::{self as code, ir};
 use quench_runtime::staged::sealed::FIELD_BYTES;
@@ -65,11 +65,7 @@ impl Emitter<'_, '_> {
             counter,
             ..Steps::default()
         };
-        for access in version
-            .accesses
-            .iter()
-            .filter(|access| stepped(access, counter))
-        {
+        for access in version.accesses.iter().filter(|access| stepped(access, counter)) {
             let Some(cd) = counter_delta(&version, access.pc, counter) else {
                 continue;
             };
@@ -97,14 +93,12 @@ impl Emitter<'_, '_> {
     fn steppable(&self, version: &Version, slot: u16) -> bool {
         let span = version.head..=version.latch;
         let int_at = |pc: usize| {
-            self.kinds
-                .states
-                .get(pc)
-                .and_then(Option::as_ref)
-                .and_then(|state| state.get(usize::from(slot)))
+            self.kinds.states.get(pc).and_then(Option::as_ref).and_then(|state| state.get(usize::from(slot)))
                 .is_some_and(|kind| matches!(kind, Val::Int(_)))
         };
-        let own_form = |forms: Option<&Forms>| matches!(forms.and_then(|forms| loop_forms::form_of(forms, slot)), Some(Form { head, .. }) if head == slot);
+        let own_form = |forms: Option<&Forms>| {
+            matches!(forms.and_then(|forms| loop_forms::form_of(forms, slot)), Some(Form { head, .. }) if head == slot)
+        };
         span.clone().all(|pc| {
             if self.kinds.states[pc].is_none() {
                 return true;
@@ -113,11 +107,7 @@ impl Emitter<'_, '_> {
             let after = before.map(|forms| self.transfer_at(pc, forms));
             int_at(pc) && own_form(before) && own_form(after.as_ref())
         }) && span.clone().all(|pc| {
-            self.exit_targets(pc).into_iter().all(|to| {
-                span.contains(&to)
-                    || self.kinds.states.get(to).and_then(Option::as_ref).is_none()
-                    || int_at(to)
-            })
+            self.exit_targets(pc).into_iter().all(|to| span.contains(&to) || self.kinds.states.get(to).and_then(Option::as_ref).is_none() || int_at(to))
         })
     }
 
@@ -142,18 +132,13 @@ impl Emitter<'_, '_> {
         };
         let copy = &self.copies[active];
         let span = copy.version.head..=copy.version.latch;
-        let (Some(steps), true) = (
-            copy.steps.clone(),
-            span.contains(&from) && !span.contains(&to),
-        ) else {
+        let (Some(steps), true) = (copy.steps.clone(), span.contains(&from) && !span.contains(&to)) else {
             return Ok(());
         };
         if steps.bases.is_empty() {
             return Ok(());
         }
-        let before = forms_at(&copy.version, from)
-            .ok_or("an exit of no form")?
-            .clone();
+        let before = forms_at(&copy.version, from).ok_or("an exit of no form")?.clone();
         let after = self.transfer_at(from, &before);
         let cd = match loop_forms::form_of(&after, steps.counter) {
             Some(Form { head, delta }) if head == steps.counter => delta,
@@ -171,16 +156,8 @@ impl Emitter<'_, '_> {
             if head != slot {
                 return Err("an exit of no stepped form of its own".into());
             }
-            let value = register_emit::counter_offset(
-                self.b,
-                &mut self.vars,
-                steps.counter,
-                rel,
-                delta - cd,
-            );
-            let var = self
-                .vars
-                .get(self.b, Key::Numeric(usize::from(slot), RANK_INT32));
+            let value = register_emit::counter_offset(self.b, &mut self.vars, steps.counter, rel, delta - cd);
+            let var = self.vars.get(self.b, Key::Numeric(usize::from(slot), RANK_INT32));
             self.b.def_var(var, value);
         }
         Ok(())
@@ -188,9 +165,7 @@ impl Emitter<'_, '_> {
 
     /// The counter's entry value, an int64.
     fn counter_entry(&mut self, counter: u16, entry: &[Val]) -> Result<ir::Value, String> {
-        let kind = entry
-            .get(usize::from(counter))
-            .ok_or("a loop counter past the frame")?;
+        let kind = entry.get(usize::from(counter)).ok_or("a loop counter past the frame")?;
         match self.read(usize::from(counter), kind) {
             Held::Number(value, RANK_INT32) => Ok(code::sign_extended(self.b, value)),
             _ => Err(format!("a loop counter of {kind:?} at its entry")),
@@ -224,9 +199,7 @@ impl Emitter<'_, '_> {
     fn elements_at_entry(&mut self, slot: u16, entry: &[Val]) -> Option<ir::Value> {
         let kind = entry.get(usize::from(slot))?;
         let literal = match kind {
-            Val::Array(function, pc) => {
-                self.module.analysis.facts.grown((*function, *pc)).is_none()
-            }
+            Val::Array(function, pc) => self.module.analysis.facts.grown((*function, *pc)).is_none(),
             _ => false,
         };
         if literal {
@@ -235,8 +208,7 @@ impl Emitter<'_, '_> {
                 _ => None,
             };
         }
-        matches!(kind, Val::Array(..) | Val::Arrays(_))
-            .then(|| self.grown_values(usize::from(slot)))
+        matches!(kind, Val::Array(..) | Val::Arrays(_)).then(|| self.grown_values(usize::from(slot)))
     }
 
     /// The registers the fast copy reads at their stepped values before the instruction at `pc`.
@@ -279,11 +251,7 @@ impl Emitter<'_, '_> {
     }
 
     /// The plan of an element read at `at` of an array literal of `site`, when the fast copy steps it.
-    pub(super) fn stepped_plan(
-        &self,
-        at: usize,
-        site: (u32, u32),
-    ) -> Result<Option<ClosedPlans>, String> {
+    pub(super) fn stepped_plan(&self, at: usize, site: (u32, u32)) -> Result<Option<ClosedPlans>, String> {
         let Some(step) = self.step_at(at) else {
             return Ok(None);
         };

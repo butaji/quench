@@ -98,7 +98,7 @@ pub(crate) mod protocol_wasm;
 mod spread;
 #[cfg(not(stencil_build))]
 pub use operation::FieldCacheSites;
-pub use operation::{CheckedLocal, Operation};
+pub use operation::{CheckedLocal, DirectAdmission, Operation};
 pub mod c_twins;
 pub use c_twins::{CKernel, CTwin};
 pub use operation::kind as op_kind;

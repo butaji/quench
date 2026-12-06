@@ -59,7 +59,7 @@ pub unsafe extern "C" fn quench_argument(
 }
 
 /// The standard input's descriptor.
-pub(crate) const STANDARD_INPUT: i32 = 0;
+const STANDARD_INPUT: i32 = 0;
 
 /// Reads up to `capacity` bytes of standard input into `buffer` with one `read` call: the byte count,
 /// 0 at end of input, negative on error. The program scans the bytes for line endings (`readline_rules`).
@@ -199,10 +199,10 @@ fn text_append(bytes: &[u8]) {
     unsafe {
         let (mut at, length, mut capacity) = TEXT;
         if length + bytes.len() > capacity {
-            capacity = (super::arena::ARENA_GROWTH_FACTOR * capacity)
+            capacity = (2 * capacity)
                 .max(length + bytes.len())
                 .max(TEXT_FIRST_BYTES);
-            let grown = super::arena::grow_allocate(capacity, false);
+            let (grown, _) = super::arena::grow_unzeroed(capacity, false);
             if length > 0 {
                 core::ptr::copy_nonoverlapping(at, grown, length);
             }
@@ -344,11 +344,7 @@ fn to_string(value: f64, text: &mut [u8; super::number_format::FORMAT_BYTES]) ->
             if value < 0.0 {
                 put(b"-");
             }
-            super::number_shortest::lay_out(
-                digits.get(..count).unwrap_or_default(),
-                point,
-                &mut put,
-            );
+            super::number_shortest::lay_out(digits.get(..count).unwrap_or_default(), point, &mut put);
             return at;
         }
     };
