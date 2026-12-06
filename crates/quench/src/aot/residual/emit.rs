@@ -413,7 +413,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
         // A function that shares its locals keeps them in its record, where its local rows read them (`slot_plan`).
         if let Some(quench_runtime::bytecode::ThrownValueSlot::Local(local)) = handler.slot {
             let facts = &self.module.analysis.facts;
-            if facts.boxed.get(self.index as usize) == Some(&true) {
+            if facts.is_boxed(self.index) {
                 let kind = facts
                     .env
                     .get(self.index as usize)
