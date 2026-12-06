@@ -111,7 +111,8 @@ impl Table {
         })
     }
 
-    /// The index of the call site whose return address is `pc` in the function whose code holds it, with the span.
+    /// The index of the call site whose return address is `pc` in the function whose code holds it, with the span: a
+    /// span's sites are in order of their return addresses (`code_sites::function_sites`).
     fn site(&self, pc: usize) -> Option<(Option<usize>, &Span)> {
         let (at, span) = self.span(pc)?;
         let start = at
@@ -122,8 +123,8 @@ impl Table {
         let found = self
             .sites
             .get(start..span.end as usize)?
-            .iter()
-            .position(|site| site.ret == offset);
+            .binary_search_by_key(&offset, |site| site.ret)
+            .ok();
         Some((found.map(|index| start + index), span))
     }
 

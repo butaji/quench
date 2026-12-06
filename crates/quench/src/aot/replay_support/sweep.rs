@@ -84,22 +84,6 @@ impl Heap {
         }
     }
 
-    /// Puts `pages` pages from `first` in the pool: their count.
-    ///
-    /// # Safety
-    /// The pages are heap pages no live object holds; the run's one thread owns the heap.
-    unsafe fn pool_pages(&mut self, first: usize, pages: usize) -> usize {
-        unsafe {
-            for page in first..first + pages {
-                let start = self.base + (page << PAGE_SHIFT);
-                *self.kinds.add(page) = PAGE_POOLED;
-                *(start as *mut usize) = self.pool;
-                self.pool = start;
-            }
-            pages
-        }
-    }
-
     /// Sweeps a page of `class`: each run of dead cells onto the free list as one entry (its first two words: the next
     /// entry and the run's end), or the whole page pooled where none lives (its marks all clear); then clears its
     /// marks. A stretch of a mark word's span with no mark is passed whole, so the work is the marks' words and the

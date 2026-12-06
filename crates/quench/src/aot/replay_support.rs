@@ -62,6 +62,10 @@ mod utf8;
 #[path = "replay_support/number_text.rs"]
 mod number_text;
 
+/// The words of a grown array's record (one definition with the build's).
+#[path = "residual/grown_layout.rs"]
+#[allow(dead_code)]
+mod grown_layout;
 /// The words of the site table the build writes (one definition with the build's).
 #[path = "../../../quench-runtime/src/vm/jit_backend/site_layout.rs"]
 mod site_layout;

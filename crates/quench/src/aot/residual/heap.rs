@@ -116,14 +116,7 @@ pub(super) struct Facts {
     pub(super) settled: bool,
 }
 
-/// The word of a grown array's record that holds its length, an int32.
-pub(super) const GROWN_LENGTH: usize = 0;
-/// The word that holds the address of its values.
-pub(super) const GROWN_VALUES: usize = 1;
-/// The word that holds its values' capacity.
-pub(super) const GROWN_CAPACITY: usize = 2;
-/// The words of its record: its length, its values' address, their capacity.
-pub(super) const GROWN_WORDS: usize = 3;
+pub(super) use super::grown_layout::{GROWN_CAPACITY, GROWN_LENGTH, GROWN_VALUES, GROWN_WORDS};
 /// The values a grown array's record holds past its words from its construction, its first capacity: a growing
 /// array's values move out only past them (`arena::quench_array_push`), as the C analogue's first block holds four.
 pub(super) const INLINE_VALUES: usize = 4;

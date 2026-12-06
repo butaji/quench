@@ -4,16 +4,14 @@
 //! object lives in the collected heap (`collector`), which frees it once nothing reaches it, so the peak is the live
 //! objects', as in C that frees each one.
 
+use super::grown_layout::{GROWN_CAPACITY, GROWN_VALUES};
+
 /// The bytes the break grows by at least, so a run of small objects grows it once per chunk.
 const CHUNK_BYTES: usize = 1 << 16;
 /// The alignment of every object: its fields are 8-byte words.
 const ALIGNMENT: usize = 8;
 /// The factor a full growing array's room, or a full text's, grows by: twice its capacity.
 pub(super) const GROWTH_FACTOR: usize = 2;
-/// The words of a growing array's record after its length (`residual::heap::GROWN_*`): the address of its values,
-/// then their capacity.
-const RECORD_VALUES: usize = 1;
-const RECORD_CAPACITY: usize = 2;
 
 /// The exit status of a run the system gives no more memory: Node's on a failed allocation,
 /// which aborts (128 + SIGABRT).
@@ -176,7 +174,7 @@ const FIRST_CAPACITY: usize = 4;
 /// one thread owns the arena.
 unsafe fn move_values(array: *mut usize, room: usize) -> *mut u64 {
     unsafe {
-        let (length, values) = (*array, *array.add(RECORD_VALUES) as *mut u64);
+        let (length, values) = (*array, *array.add(GROWN_VALUES) as *mut u64);
         let (moved, unwritten) = grow_unzeroed(room * core::mem::size_of::<u64>(), true);
         let moved = moved as *mut u64;
         // Word by word: the support object links no `memcpy`.
@@ -188,8 +186,8 @@ unsafe fn move_values(array: *mut usize, room: usize) -> *mut u64 {
         for at in length..unwritten / core::mem::size_of::<u64>() {
             *moved.add(at) = 0;
         }
-        *array.add(RECORD_VALUES) = moved as usize;
-        *array.add(RECORD_CAPACITY) = room;
+        *array.add(GROWN_VALUES) = moved as usize;
+        *array.add(GROWN_CAPACITY) = room;
         moved
     }
 }
@@ -202,11 +200,11 @@ unsafe fn move_values(array: *mut usize, room: usize) -> *mut u64 {
 pub extern "C" fn quench_array_push(array: *mut usize, value: u64) -> u32 {
     // SAFETY: as `move_values`'s; the run's one thread owns the arena.
     unsafe {
-        let (length, capacity) = (*array, *array.add(RECORD_CAPACITY));
+        let (length, capacity) = (*array, *array.add(GROWN_CAPACITY));
         let values = if length == capacity {
             move_values(array, (capacity * GROWTH_FACTOR).max(FIRST_CAPACITY))
         } else {
-            *array.add(RECORD_VALUES) as *mut u64
+            *array.add(GROWN_VALUES) as *mut u64
         };
         *values.add(length) = value;
         *array = length + 1;
@@ -226,7 +224,7 @@ pub extern "C" fn quench_array_pop(array: *mut usize, absent: u64) -> u64 {
             return absent;
         }
         *array = length - 1;
-        let slot = (*array.add(RECORD_VALUES) as *mut u64).add(length - 1);
+        let slot = (*array.add(GROWN_VALUES) as *mut u64).add(length - 1);
         let value = *slot;
         // A popped value stays alive only while the array's caller holds it.
         *slot = 0;
@@ -248,7 +246,7 @@ pub extern "C" fn quench_array_reserve(array: *mut usize, key: u64, absent: u64)
     let key = key as usize;
     // SAFETY: as `move_values`'s; the run's one thread owns the arena.
     unsafe {
-        let (length, capacity) = (*array, *array.add(RECORD_CAPACITY));
+        let (length, capacity) = (*array, *array.add(GROWN_CAPACITY));
         if key < length {
             return;
         }
@@ -258,7 +256,7 @@ pub extern "C" fn quench_array_reserve(array: *mut usize, key: u64, absent: u64)
                 (key + 1).max(capacity * GROWTH_FACTOR).max(FIRST_CAPACITY),
             )
         } else {
-            *array.add(RECORD_VALUES) as *mut u64
+            *array.add(GROWN_VALUES) as *mut u64
         };
         for at in length..=key {
             *values.add(at) = absent;

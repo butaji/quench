@@ -60,6 +60,8 @@ const PAGE_MARK_WORDS: usize = PAGE_BYTES / WORD_BYTES / BITMAP_WORD_BITS;
 
 /// The cells of a page: how many, and which one holds an address.
 mod cells;
+/// The pool's runs of free pages.
+mod pool;
 /// The sweep: free runs and the pool rebuilt from the marks.
 mod sweep;
 pub(super) use cells::class_bytes;
@@ -310,37 +312,7 @@ impl Heap {
         collects
     }
 
-    /// A page: from the pool, or the heap's top.
-    ///
-    /// # Safety
-    /// The run's one thread owns the heap.
-    unsafe fn take_page(&mut self) -> usize {
-        unsafe {
-            self.spent += PAGE_BYTES as isize;
-            if self.pool != 0 {
-                let page = self.pool;
-                self.pool = *(page as *const usize);
-                *(page as *mut usize) = 0;
-                return page;
-            }
-            self.take_span(1)
-        }
-    }
-
-    /// `pages` fresh pages at the heap's top.
-    ///
-    /// # Safety
-    /// The run's one thread owns the heap.
-    unsafe fn take_span(&mut self, pages: usize) -> usize {
-        let start = self.top;
-        if self.limit - start < pages << PAGE_SHIFT {
-            super::system::exit(super::arena::OUT_OF_MEMORY);
-        }
-        self.top = start + (pages << PAGE_SHIFT);
-        start
-    }
-
-    /// A large object of `bytes`: a span of whole pages at the heap's top.
+    /// A large object of `bytes`: a span of whole pages, from the pool where a run holds it, else at the heap's top.
     ///
     /// # Safety
     /// The run's one thread owns the heap.
@@ -356,7 +328,10 @@ impl Heap {
                 self.collect_where(collects);
             }
             self.spent += (pages << PAGE_SHIFT) as isize;
-            let start = self.take_span(pages);
+            let start = match self.take_pooled_span(pages) {
+                0 => self.take_span(pages),
+                pooled => pooled,
+            };
             let first = self.page_index(start);
             *self.kinds.add(first) = if scanned {
                 PAGE_LARGE

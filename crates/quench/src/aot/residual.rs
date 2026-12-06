@@ -18,6 +18,8 @@ mod enumerate;
 mod field_cache;
 mod folded;
 mod fresh_this;
+#[path = "residual/grown_layout.rs"]
+mod grown_layout;
 #[path = "residual/heap.rs"]
 mod heap;
 #[path = "residual/heap_emit.rs"]
