@@ -55,17 +55,26 @@ impl Heap {
                 properties.note_slot_value(shape, slot, value);
             }
         }
-        data.note_value_write(slot);
         let vector = data.properties();
+        if properties.has_widened() || vector.is_narrow() {
+            self.settle_widened();
+            return self.store_noted(object, slot, value);
+        }
+        data.note_value_write(slot);
         if !vector.has_inline_property_storage() {
             properties.set(vector, slot, value);
         } else if !data.store_inline_narrow(slot, value) {
-            self.property_set(object, slot, value);
+            self.widen_inline_property(object, slot, value);
         }
     }
 
     pub fn property_set(&mut self, object: Value, slot: usize, value: Value) {
         self.note_value_slot(object, slot, value);
+        self.store_noted(object, slot, value);
+    }
+
+    /// `property_set`'s store, past the slot's value note and the widened runs' settling.
+    fn store_noted(&mut self, object: Value, slot: usize, value: Value) {
         let vector = {
             let data = self
                 .object_store_mut(object, value)

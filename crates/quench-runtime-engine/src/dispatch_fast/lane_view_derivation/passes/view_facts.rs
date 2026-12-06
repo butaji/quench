@@ -23,17 +23,12 @@ pub(super) fn reads_through_this(
                         .is_none_or(|site| site.base == quench_runtime::bytecode::FieldBase::THIS),
                     None => false,
                 }
-            || [instruction.a(), instruction.b(), instruction.c()]
-                .into_iter()
-                .any(|word| {
-                    let operand = Operand(word);
-                    operand.kind() == Some(quench_runtime::bytecode::OperandKind::Field)
-                        && sites
-                            .get(usize::from(operand.payload()))
-                            .is_none_or(|site| {
-                                site.base == quench_runtime::bytecode::FieldBase::THIS
-                            })
-                })
+            || instruction.operands().any(|operand| {
+                operand.kind() == Some(quench_runtime::bytecode::OperandKind::Field)
+                    && sites
+                        .get(usize::from(operand.payload()))
+                        .is_none_or(|site| site.base == quench_runtime::bytecode::FieldBase::THIS)
+            })
     })
 }
 

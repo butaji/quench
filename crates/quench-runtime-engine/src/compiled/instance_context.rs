@@ -406,6 +406,10 @@ mod tests {
         assert_eq!(copy.address(), &*copy as *const InstanceContext as usize);
         assert_ne!(copy.address(), record.address());
         assert_eq!(copy.globals, copy.global_area.as_ptr());
+        assert_eq!(
+            (copy.memory, copy.memory_length),
+            (record.memory, record.memory_length)
+        );
     }
 
     #[test]

@@ -6,7 +6,8 @@
 use quench_runtime::bitset::BitSet;
 use quench_runtime::bytecode::unfold::{constant_array, constant_load};
 use quench_runtime::bytecode::{
-    for_each_instruction_successor, Constant, Register, ResidualProgram, WideInstruction,
+    Constant, FieldLookup, ImmediateRole, Register, ResidualProgram, WideInstruction,
+    for_each_instruction_successor,
 };
 use quench_runtime::staged::meaning_residual::{
     is_call_opcode, is_get_field_opcode, is_load_const_opcode, reads_register,
@@ -50,12 +51,12 @@ fn fold(
     let [receiver, method, separator] =
         <[WideInstruction; PRELUDE]>::try_from(code.get(start..pc)?).ok()?;
     let call = *code.get(pc)?;
-    let named = program
-        .atoms
-        .get(method.atom_index() as usize)
+    let named = method_atom(method, receiver)
+        .and_then(|atom| program.atoms.get(atom as usize))
         .is_some_and(|name| name == SPLIT);
     if !shaped([receiver, method, separator], call)
         || !named
+        || entered_within(code, start + 1..=pc)
         || !dead_after(code, pc, method.result_register())
     {
         return None;
@@ -87,10 +88,45 @@ fn shaped(
         && is_load_const_opcode(receiver)
         && is_get_field_opcode(method)
         && is_load_const_opcode(separator)
-        && method.register_b() == receiver.result_register()
+        && plain_result(call)
         && call.register_b() == method.result_register()
         && call.register_c() == receiver.result_register()
         && (window.base, window.count) == (separator.result_register(), SEPARATOR_ONLY)
+}
+
+/// The atom `method` reads off the register `receiver` loads; `None` for a read through any other base.
+fn method_atom(method: WideInstruction, receiver: WideInstruction) -> Option<u32> {
+    match method.op().immediate_role() {
+        ImmediateRole::FieldLookup => match method.field_lookup()? {
+            FieldLookup::Atom { atom, base, .. }
+                if base.register_index() == Some(receiver.result_register()) =>
+            {
+                Some(atom)
+            }
+            _ => None,
+        },
+        ImmediateRole::AtomIndex => {
+            (method.register_b() == receiver.result_register()).then(|| method.atom_index())
+        }
+        _ => None,
+    }
+}
+
+/// Whether `call` writes its result to a register alone: a call that also returns it or sets `this` with it carries
+/// flags in its result field that the array load would drop.
+fn plain_result(call: WideInstruction) -> bool {
+    call.a() == call.result_register()
+}
+
+/// Whether a jump lands on a pc of `run`: the fold rewrites the run as one straight sequence.
+fn entered_within(code: &[WideInstruction], run: core::ops::RangeInclusive<usize>) -> bool {
+    code.iter().enumerate().any(|(at, instruction)| {
+        let mut lands = false;
+        for_each_instruction_successor(at, *instruction, |target| {
+            lands |= target != at + 1 && run.contains(&target);
+        });
+        lands
+    })
 }
 
 /// The String constant `load` loads.

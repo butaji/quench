@@ -160,6 +160,11 @@ impl Clone for InstanceRecord {
         copy.table = self.table;
         copy.compiled = self.compiled;
         copy.abi = self.abi;
+        // The bodies `abi` describes address the memory directly: the copy keeps the memory they were compiled for.
+        copy.memory = self.memory;
+        copy.memory_length = self.memory_length;
+        copy.memory_base = self.memory_base;
+        (copy.guard_start, copy.guard_end) = (self.guard_start, self.guard_end);
         copy.retained.clone_from(&self.retained);
         Self(copy)
     }

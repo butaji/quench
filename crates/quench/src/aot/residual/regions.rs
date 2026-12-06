@@ -1,7 +1,7 @@
 //! Which residual functions own the objects they allocate (`mark_regions`): a function whose objects none
 //! outlives its return marks the arena at entry and releases back to the mark at each return
 //! (`replay_support::arena`), or keeps an object it builds once in its frame (`Emitter::allocate`).
-use super::heap::{written_object, Facts};
+use super::heap::{Facts, written_object};
 use super::kinds::{FunctionKinds, Val};
 use quench_runtime::bytecode::{ImmediateRole, Traits, WideInstruction};
 
@@ -134,7 +134,13 @@ fn pushing(
                 match state.get(usize::from(instruction.register_b())) {
                     // A push's values and a Number method's text are arena memory that outlives the call.
                     Some(Val::Push(_) | Val::Join(_) | Val::NumberMethod(_)) => push = true,
-                    Some(Val::Closure(function) | Val::Bound(function)) => callees.push(*function),
+                    Some(
+                        Val::Closure(function)
+                        | Val::Bound(function)
+                        | Val::Invoke(function)
+                        | Val::Apply(function),
+                    ) => callees.push(*function),
+                    Some(Val::Closures(functions, _)) => callees.extend_from_slice(functions.get()),
                     // A union's method calls its receiver's class's closure, each a callee
                     // (`union::targets`); a receiver the build cannot name may call anything.
                     Some(Val::Method(atom)) => {

@@ -2,7 +2,7 @@
 //! code, with nothing between that may write a field or call, read one value, so a bound proved of the first holds of
 //! the second. The path is the fact; the holder of every read of it is the register of its first read in the run.
 use super::kinds::Context;
-use quench_runtime::bytecode::{ControlFlowLayout, FieldLookup, WideInstruction};
+use quench_runtime::bytecode::{ControlFlowLayout, FieldBase, FieldLookup, WideInstruction};
 use quench_runtime::staged::meaning_residual::{
     is_binary_opcode, is_get_field_opcode, is_get_index_opcode, is_inc_dec_opcode,
     is_load_const_opcode, is_load_this_opcode, is_move_opcode, is_unary_opcode,
@@ -46,14 +46,16 @@ fn continues(instruction: WideInstruction) -> bool {
     )
 }
 
-/// The field a read takes by name from a base register (or `this`): its atom and base.
+/// The field a read takes by name from a base register (`None` for `this`): its atom and base. A read through
+/// any other base (a frame local, a nested lookup) names no path.
 fn field_read(instruction: WideInstruction) -> Option<(u32, Option<u16>)> {
     if !is_get_field_opcode(instruction) {
         return None;
     }
     match instruction.field_lookup()? {
-        FieldLookup::Atom { atom, base, .. } => Some((atom, base.register_index())),
-        _ => None,
+        FieldLookup::Atom { atom, base, .. } if base == FieldBase::THIS => Some((atom, None)),
+        FieldLookup::Atom { atom, base, .. } => Some((atom, Some(base.register_index()?))),
+        FieldLookup::Site(_) => None,
     }
 }
 

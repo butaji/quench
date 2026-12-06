@@ -24,7 +24,7 @@ use super::kinds::{Argc, Call, FunctionKinds, Val};
 
 /// One function's last solve: the parameters and `this` it read, the calls it saw, and the epochs of what it read.
 struct Solved {
-    entry: (Vec<Val>, Val, Argc),
+    entry: (Vec<Val>, Val, Argc, bool),
     calls: Vec<Call>,
     signatures: Vec<(u32, u64)>,
     shared: u64,
@@ -205,8 +205,12 @@ impl Reuse {
             && solved.settled.is_none_or(|epoch| epoch == self.settled)
             && solved.late.is_none_or(|epoch| epoch == self.late);
         (fresh
-            && (&solved.entry.0, &solved.entry.1, &solved.entry.2)
-                == (&current.params, &current.this, &current.argc))
+            && (
+                &solved.entry.0,
+                &solved.entry.1,
+                &solved.entry.2,
+                solved.entry.3,
+            ) == (&current.params, &current.this, &current.argc, current.plain))
             .then_some(solved.calls.as_slice())
     }
 
@@ -274,7 +278,12 @@ impl Reuse {
         callees.sort_unstable();
         callees.dedup();
         self.solved[function] = Some(Solved {
-            entry: (output.params.clone(), output.this.clone(), output.argc),
+            entry: (
+                output.params.clone(),
+                output.this.clone(),
+                output.argc,
+                output.plain,
+            ),
             calls,
             signatures: stamped(callees, |at| self.signature(at)),
             shared: self.shared,

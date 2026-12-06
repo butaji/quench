@@ -1,7 +1,7 @@
 #!/bin/bash
 # Push gate for v2-merged (R-cq, R-cu): every check a push needs, run in order, with nothing cut off.
 # Builds take turns through one lock (/tmp/quench-build.lock), so concurrent agent builds cannot OOM each other.
-# Exits non-zero on the first failure: a build error, a staged_guards run without "test result: ok", any
+# Exits non-zero on the first failure: a build error, a quench-lint violation, a staged_guards run without "test result: ok", any
 # ir-gate failure or RISE line, or a V8 v7 fixture that does not print "ok N" in every mode.
 # Usage: tools/push-gate.sh [--engine-lib]   (--engine-lib also builds and runs the engine lib test, one process per test)
 set -u
@@ -14,6 +14,9 @@ flock "$LOCK" cargo build --profile experiment -p quench -j3 > "$LOG/build.log" 
 # Compiler warnings fail; a build script's own notes (`warning: crate@version: ...`, such as a stencil shard
 # compiled again after the kernel killed it) are cargo replaying its output, not a diagnostic of the code.
 grep -E "^(warning|error)" "$LOG/build.log" | grep -vE "^warning: [a-z0-9_-]+@[0-9.]+: " && fail "quench build warnings"
+
+flock "$LOCK" cargo build --release -p quench-lint -j3 > "$LOG/lint-build.log" 2>&1 || { cat "$LOG/lint-build.log"; fail "quench-lint build"; }
+target/release/quench-lint > "$LOG/lint.log" 2>&1 || { cat "$LOG/lint.log"; fail "quench-lint (after a split, quench-lint --update)"; }
 
 flock "$LOCK" cargo test --profile test-cycle -j3 -p quench-runtime --test staged_guards > "$LOG/guards.log" 2>&1
 grep -q "test result: ok" "$LOG/guards.log" || { cat "$LOG/guards.log"; fail "staged_guards"; }

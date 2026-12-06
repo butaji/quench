@@ -6,8 +6,8 @@
 use crate::bitset::BitSet;
 
 use super::{
-    ControlEdge, Function, ImmediateRole, InstructionField, Operand, OperandKind, Superinstruction,
-    Traits, WideInstruction,
+    ControlEdge, Function, ImmediateRole, InstructionField, OperandKind, Superinstruction, Traits,
+    WideInstruction,
 };
 
 /// How one instruction member touches a local slot.
@@ -325,12 +325,9 @@ fn accesses(
     uninitialized_at_entry: &BitSet,
     mut access: impl FnMut(usize, Access),
 ) {
-    for &field in InstructionField::ALL {
-        if instruction.op().field_layout(field).holds_operand() {
-            let operand = Operand(instruction.field_value(field));
-            if operand.kind() == Some(OperandKind::Local) {
-                access(usize::from(operand.payload()), Access::Read);
-            }
+    for operand in instruction.operands() {
+        if operand.kind() == Some(OperandKind::Local) {
+            access(usize::from(operand.payload()), Access::Read);
         }
     }
     // A field read fused onto a local (`rewrite::LocalField`) reads that local first.

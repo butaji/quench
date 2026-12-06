@@ -18,6 +18,14 @@ impl WideInstruction {
             _ => false,
         }
     }
+    /// The fields its layout encodes as tagged operands (`FieldLayout::holds_operand`); any other
+    /// field's word is not an `Operand`, whatever its high bits read as.
+    pub fn operands(self) -> impl Iterator<Item = Operand> {
+        InstructionField::ALL
+            .iter()
+            .filter(move |field| self.op().field_layout(**field).holds_operand())
+            .map(move |field| Operand(self.field_value(*field)))
+    }
     /// The frame-local slots this instruction reads or writes: its local-slot immediate, a
     /// fused numeric store target, and local operands. Every frame-local access names its
     /// slot one of these ways.
@@ -25,15 +33,10 @@ impl WideInstruction {
         let immediate = (self.op().immediate_role() == ImmediateRole::LocalSlot)
             .then(|| u16::try_from(self.local_slot()).ok())
             .flatten();
-        let operands = InstructionField::ALL
-            .iter()
-            .copied()
-            .filter_map(move |field| {
-                let operand = Operand(self.field_value(field));
-                (self.op().field_layout(field).holds_operand()
-                    && operand.kind() == Some(super::super::OperandKind::Local))
-                .then(|| operand.payload())
-            });
+        let operands = self
+            .operands()
+            .filter(|operand| operand.kind() == Some(super::super::OperandKind::Local))
+            .map(Operand::payload);
         immediate
             .into_iter()
             .chain(self.numeric_local_target())
