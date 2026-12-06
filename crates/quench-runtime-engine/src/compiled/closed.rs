@@ -1463,6 +1463,12 @@ pub fn wide_unit(
     staged::code_units::wide_unit(&mut stage(builder), units, index)
 }
 
+/// The binary64 of the wide unit at the int32 `index` of the `count` units at `units`, NaN outside them
+/// (`staged::code_units::unit_or_nan`).
+pub fn unit_or_nan(builder: &mut FunctionBuilder<'_>, units: ir::Value, index: ir::Value, count: i64) -> ir::Value {
+    staged::code_units::unit_or_nan(&mut stage(builder), units, index, count)
+}
+
 /// The element at `place` past `address` (`staged::sealed::read_element`).
 pub fn element_read(
     builder: &mut FunctionBuilder<'_>,

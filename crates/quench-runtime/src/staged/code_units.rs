@@ -2,11 +2,11 @@
 //! builtins (`builtins::char_code_at`, `char_at_ascii`) and the b-jit's string rows (`heap_rows`) both run.
 
 use super::Stage;
-use super::machine::{Lane, MachineScalar, Unary};
+use super::machine::{Lane, MachineScalar, Relation, Unary};
 use super::region::Region;
 
 /// Bytes in a wide (16-bit) code unit.
-pub(crate) const WIDE_UNIT_BYTES: u64 = 2;
+pub const WIDE_UNIT_BYTES: u64 = 2;
 
 /// The code unit at `index` of the flat string whose units start at `units`: two bytes a unit where `wide`, else one
 /// byte (a narrow string's unit, zero-extended). The caller proves `index` inside the string.
@@ -37,4 +37,23 @@ pub fn wide_unit<S: Stage + MachineScalar<Word = <S as Stage>::Word>>(
     let index = stage.raw_unary(Unary::ZeroExtend(Lane::I64), index);
     let unit = code_unit(stage, true, units, index);
     stage.raw_unary(Unary::Narrow(Lane::I32), unit)
+}
+
+/// The binary64 of the wide unit at the int32 `index` of the `count` units at `units`, NaN where `index` lies outside
+/// them (`String.prototype.charCodeAt` where no fact proves the index inside): the read takes unit 0 there, so it stays
+/// inside the units.
+#[inline(always)]
+pub fn unit_or_nan<S: Stage + MachineScalar<Word = <S as Stage>::Word>>(
+    stage: &mut S,
+    units: <S as Stage>::Word,
+    index: <S as Stage>::Word,
+    count: i64,
+) -> <S as Stage>::Word {
+    let inside = stage.raw_compare_imm(Relation::UnsignedLess, index, count);
+    let first = stage.raw_const(Lane::I32, 0);
+    let read = stage.raw_select(inside, index, first);
+    let unit = wide_unit(stage, units, read);
+    let number = stage.raw_unary(Unary::FromSigned(Lane::F64), unit);
+    let nan = stage.raw_const(Lane::F64, f64::NAN.to_bits() as i64);
+    stage.raw_select(inside, number, nan)
 }

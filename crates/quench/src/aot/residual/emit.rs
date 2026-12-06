@@ -1212,7 +1212,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
                     code::constant(self.b, types::I32, i64::from(unit.min)),
                     RANK_INT32,
                 )),
-                kind => Err(format!("a charCodeAt of {kind:?}")),
+                kind => self.text_unit(state, receiver, window, kind),
             },
             // `String(value)`: the value captured as its text's one part (`ops::call`).
             Val::Constructor(kinds::Intrinsic::String) => {

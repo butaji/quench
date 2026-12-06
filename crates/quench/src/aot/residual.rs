@@ -57,6 +57,7 @@ mod reuse;
 mod print;
 mod register_emit;
 mod stdin_lines;
+mod text_units;
 mod trails;
 mod union;
 mod union_emit;

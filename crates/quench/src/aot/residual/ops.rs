@@ -966,6 +966,29 @@ fn field(cx: &Context<'_>, pc: usize, instruction: WideInstruction, state: &[Val
     })
 }
 
+/// `charCodeAt` of the Static `text` at an index of kind `index` (`None`: 0): the unit there, Static, at an index the
+/// build holds; at an int32 index within the text, an int32 among its units; at any other int32 one, a Number (NaN
+/// past either end).
+fn text_unit(text: &str, index: Option<&Val>) -> Result<Val, String> {
+    let units: Vec<u16> = text.encode_utf16().collect();
+    let range = match index {
+        None => IntRange::singleton(0),
+        Some(kind) if kind.rank() == Some(RANK_INT32) => kind.range().unwrap_or(IntRange::FULL),
+        Some(kind) => return Err(format!("charCodeAt of {text:?} at {kind:?}")),
+    };
+    let within = usize::try_from(range.min).ok().zip(usize::try_from(range.max).ok()).filter(|(_, max)| *max < units.len());
+    Ok(match within {
+        Some((min, max)) => {
+            let held = &units[min..=max];
+            let (low, high) = (held.iter().min(), held.iter().max());
+            low.zip(high)
+                .and_then(|(low, high)| IntRange::bounds(i64::from(*low), i64::from(*high)))
+                .map_or(Val::Number, Val::Int)
+        }
+        None => Val::Number,
+    })
+}
+
 /// A field read's `value`, a `Length` holding to the frame slot its base came from (`holder`).
 fn held(cx: &Context<'_>, pc: usize, instruction: WideInstruction, value: Val) -> Val {
     let base = match instruction.field_lookup() {
@@ -1670,19 +1693,7 @@ pub(super) fn call(
             arguments.first(),
         ) {
             (Val::Unset, _) | (_, Some(Val::Unset)) => Ok(Val::Unset),
-            (Val::Text(text), index) => {
-                let index = match index {
-                    None => Some(0),
-                    Some(Val::Int(range)) if range.min == range.max => {
-                        usize::try_from(range.min).ok()
-                    }
-                    _ => None,
-                };
-                let unit = index
-                    .and_then(|index| text.get().encode_utf16().nth(index))
-                    .ok_or_else(|| format!("charCodeAt of {text:?} at {:?}", arguments.first()))?;
-                Ok(Val::Int(IntRange::singleton(i32::from(unit))))
-            }
+            (Val::Text(text), index) => text_unit(&text.get(), index),
             // A line's unit at an index a comparison proved below its length (`stdin_lines::LINE_SITE`).
             (Val::Line, Some(Val::Below(bound, _)))
                 if *bound == (Bound { site: super::stdin_lines::LINE_SITE, holder: holder(cx, pc, instruction.register_c()) }) =>
