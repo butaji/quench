@@ -844,7 +844,7 @@ impl Emitter<'_, '_> {
             return Err("an element store into no array".into());
         };
         let key = kinds::register(state, instruction.register_c())?;
-        // The 64-bit key: an int32 sign-extended, an `Integer` (a binary64 integer) converted exactly.
+        // The 64-bit key: an int32 sign-extended, an `Integer` (a binary64 integer) converted, saturated past `i64`.
         let key = match (self.read(usize::from(instruction.register_c()), &key), &key) {
             (Held::Number(key, RANK_INT32), _) => code::sign_extended(self.b, key),
             (Held::Number(key, super::kinds::RANK_NUMBER), Val::Integer(_)) => code::integer_key(self.b, key),

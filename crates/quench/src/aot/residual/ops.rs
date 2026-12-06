@@ -4,6 +4,7 @@ use super::builtins;
 use super::kinds::{
     Argc, Bound, Context, INT32, Intrinsic, Piece, RANK_INT32, Val, constant, operand, register,
 };
+use super::integral;
 use super::reals;
 use super::trails::{self, LeTable};
 use oxc_ast::ast::{BinaryOperator as B, UnaryOperator as U};
@@ -179,16 +180,15 @@ fn integer_range(
     }
 }
 
-/// The Number an integer `+`, `-` or `*` of integer operands (int32s or `Integer`s) is, as an `Integer`: `None` unless
-/// the exact result stays within `IntRange::EXACT`, where binary64 holds every integer exactly and the operation
-/// (`decoded`, binary64) computes it exactly.
+/// The Number an integer `+`, `-` or `*` of integer operands (int32s or `Integer`s) is, as an `Integer`: binary64
+/// rounds it to an integer or overflows to an infinity (`integral::arithmetic`). `None` where it may be NaN.
 fn exact_integer(
     operation: NumberArithmetic,
-    kinds: (&Val, &Val),
+    (left, right): (&Val, &Val),
     constants: [Option<f64>; 2],
 ) -> Option<Val> {
-    let range = integer_range(operation, kinds, constants, integer_operand)?;
-    IntRange::EXACT.contains(range).then_some(Val::Integer(range))
+    let (a, b) = (integer_operand(left, constants[0])?, integer_operand(right, constants[1])?);
+    integral::arithmetic(operation, a, b).map(Val::Integer)
 }
 
 /// The integers an operand may be where an `Integer` counts: its constant where it is a whole one, else its kind's
@@ -1124,10 +1124,10 @@ fn narrow_int32(
         return Some(state);
     };
     let gap = i64::from(strict);
-    let low_range =
-        IntRange::bounds(i64::MIN, above.max - gap).and_then(|bound| below.intersect(bound))?;
-    let high_range =
-        IntRange::bounds(below.min + gap, i64::MAX).and_then(|bound| above.intersect(bound))?;
+    let low_range = IntRange::bounds(i64::MIN, integral::below(above.max, gap))
+        .and_then(|bound| below.intersect(bound))?;
+    let high_range = IntRange::bounds(integral::above(below.min, gap), i64::MAX)
+        .and_then(|bound| above.intersect(bound))?;
     let length = match operand(cx, &state, high) {
         Ok(Val::Length(bound)) if strict => Some(bound),
         _ => None,
@@ -1288,11 +1288,9 @@ pub(super) fn inc_dec(state: &[Val], instruction: WideInstruction) -> Result<Val
                 }
             } {
                 Some(stepped) if stepped.fits_int32() => Val::Int(stepped),
-                stepped => integer_step(stepped),
+                _ => integer_step(kind.range().unwrap_or(IntRange::FULL), decrement),
             },
-            (Val::Integer(range), Some(decrement)) => {
-                integer_step(if decrement { range.subtract(one) } else { range.add(one) })
-            }
+            (Val::Integer(range), Some(decrement)) => integer_step(range, decrement),
             // A Number-or-`undefined` with no `null` steps as its binary64: `undefined`'s NaN steps to NaN, as
             // ToNumeric(undefined) + 1 is.
             (Val::Number | Val::Real(..) | Val::NumberOptional(false), Some(_)) => Val::Number,
@@ -1302,13 +1300,11 @@ pub(super) fn inc_dec(state: &[Val], instruction: WideInstruction) -> Result<Val
     )
 }
 
-/// An update's integer result past int32, as an `Integer`: a binary64 step of an integer within `IntRange::EXACT` rounds
-/// to an integer within it (2^53 + 1 is 2^53), so the range is the stepped one clamped there, and a counter's range
-/// settles at its end instead of leaving the integers.
-fn integer_step(stepped: Option<IntRange>) -> Val {
-    stepped
-        .and_then(|range| range.intersect(IntRange::EXACT))
-        .map_or(Val::Number, Val::Integer)
+/// An update's integer result past int32, as an `Integer`: a binary64 step of an `Integer` rounds to one
+/// (`integral::arithmetic`), so a counter's range settles where rounding stops it instead of leaving the integers.
+fn integer_step(range: IntRange, decrement: bool) -> Val {
+    let operation = if decrement { NumberArithmetic::Subtract } else { NumberArithmetic::Add };
+    integral::arithmetic(operation, range, IntRange::singleton(1)).map_or(Val::Number, Val::Integer)
 }
 
 fn unary(operator: u32, operand: Val) -> Result<Val, String> {

@@ -26,6 +26,8 @@ mod folded;
 mod refine;
 mod splice;
 mod inline;
+/// The ranges of `Val::Integer`: integral binary64s, both infinities among them.
+mod integral;
 #[path = "residual/kinds.rs"]
 mod kinds;
 #[path = "residual/loop_access.rs"]
