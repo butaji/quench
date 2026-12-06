@@ -467,7 +467,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
 
     /// The receiver of a row whose plan divides no objects: a trusted `this`'s direct record, else the
     /// property stage's own receiver (`property::receiver`).
-    #[inline]
+    #[inline(always)]
     fn undivided_receiver(
         &mut self,
         stage: &mut Concrete,

@@ -52,7 +52,7 @@ pub(super) fn activate_unproven_in_lane<const ARGC: u16>(
 
 /// The activation an admitted unproven call makes (`activate_unproven_in_lane`): an entry cell's body's where it
 /// runs, else the window filled and the activation pushed (`enter_window_of_in_lane`).
-#[inline]
+#[inline(always)]
 fn enter_admitted_in_lane(
     cx: *mut LaneContext,
     vm: &mut Vm,

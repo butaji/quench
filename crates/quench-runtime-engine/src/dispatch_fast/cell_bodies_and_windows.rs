@@ -361,7 +361,7 @@ fn window_completion<const SETTLES: bool>(
 
 /// Pushes the activation of `target`'s call from `ip` over `callee_registers`, its `record`
 /// completing as `completion` (`enter_window_of_in_lane`).
-#[inline]
+#[inline(always)]
 #[allow(clippy::too_many_arguments)]
 fn push_script_activation(
     cx: *mut LaneContext,
