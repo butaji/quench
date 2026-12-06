@@ -42,7 +42,7 @@ impl Vm {
         string: Value,
         index: usize,
     ) -> Option<Value> {
-        let text = self.heap.string(string).or_else(|| {
+        let text = self.core.heap.string(string).or_else(|| {
             self.core
                 .heap
                 .string(self.string_wrapper_primitive(string)?)

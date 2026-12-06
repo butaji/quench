@@ -53,17 +53,28 @@ impl Vm {
             }
             Ok(StepResult::ResumeFrames(recovered)) => self.adopt_recovered_calls(s, recovered),
             Ok(StepResult::TailCall) => self.adopt_tail_call(s),
-            Ok(StepResult::Suspend(Suspended::Await { value, destination })) => {
-                self.suspend_await(s, value, destination)
-            }
-            Ok(StepResult::Suspend(suspended @ Suspended::Yield { .. })) => {
-                debug_assert!(s.pending_calls.is_empty());
-                self.park_frame(s);
-                Ok(Flow::Done(FrameOutcome::Suspend(suspended, None)))
-            }
+            Ok(StepResult::Suspend(suspended)) => self.suspend_step(s, suspended),
             Err(error) => self
                 .unwind_loop_at(s, instruction_pc as u32, error)
                 .map(|()| Flow::Proceed),
+        }
+    }
+
+    /// A suspension point of the active frame: an `await` suspends into an in-place caller or
+    /// ends the loop (`suspend_await`); a `yield` ends the loop.
+    #[inline]
+    fn suspend_step(
+        &mut self,
+        s: &mut GeneralLoop<'_>,
+        suspended: Suspended,
+    ) -> Result<Flow, JsError> {
+        match suspended {
+            Suspended::Await { value, destination } => self.suspend_await(s, value, destination),
+            yielded @ Suspended::Yield { .. } => {
+                debug_assert!(s.pending_calls.is_empty());
+                self.park_frame(s);
+                Ok(Flow::Done(FrameOutcome::Suspend(yielded, None)))
+            }
         }
     }
 
@@ -100,13 +111,14 @@ impl Vm {
     /// timed.
     #[inline]
     fn note_interpreted_completion(&mut self, frame: usize) {
-        let completed = &mut self.frames[frame];
+        let completed = &mut self.call_stack.frames[frame];
         let Some(started) = completed.js_jit_interpreter_started.take() else {
             return;
         };
         let (program, function) = (completed.program, completed.function);
         let elapsed_ns = u64::try_from(started.elapsed().as_nanos()).unwrap_or(u64::MAX);
-        self.programs
+        self.program_state
+            .programs
             .record_js_jit_interpreter_completion(program, function, elapsed_ns);
     }
 
@@ -134,16 +146,17 @@ impl Vm {
         &mut self,
         s: &GeneralLoop<'_>,
         pending: &mut PendingGeneralCall,
-        mut value: Value,
+        value: Value,
         yielded: &mut Option<MaterializedStop>,
     ) -> (Value, Option<(u32, JsError)>, Option<Value>) {
         debug_assert_eq!(s.frame, pending.caller + 1);
-        let completed_frame = self.frames.pop().unwrap();
+        let completed_frame = self.call_stack.frames.pop().unwrap();
         // JavaScript in-loop pushes exclude the script root. Wasm calls
         // share this return path and may enter defined function zero.
         debug_assert!(
             completed_frame.function != crate::vm::ROOT_FUNCTION_ID
                 || self
+                    .program_state
                     .programs
                     .wasm_function_signature(completed_frame.program, completed_frame.function)
                     .is_some()
@@ -152,6 +165,22 @@ impl Vm {
         // which its frame holds as it retires (`complete_user_frame` reads the same).
         let derived_this = matches!(pending.completion, CallCompletion::DerivedConstructor)
             .then_some(completed_frame.this);
+        let (value, request_error) =
+            self.retire_completed_frame(s, pending, completed_frame, value, yielded);
+        (value, request_error, derived_this)
+    }
+
+    /// Retires the completed callee frame by its completion: an async request settles its
+    /// promise, any other frame retires as `retire_returned_frame` says. The call's value, and
+    /// the error the request's settlement raised.
+    fn retire_completed_frame(
+        &mut self,
+        s: &GeneralLoop<'_>,
+        pending: &mut PendingGeneralCall,
+        completed_frame: Box<Frame>,
+        mut value: Value,
+        yielded: &mut Option<MaterializedStop>,
+    ) -> (Value, Option<(u32, JsError)>) {
         let mut request_error = None;
         match pending.completion.take_async_request() {
             Some(root) => {
@@ -175,13 +204,17 @@ impl Vm {
                     .0;
             }
         }
-        (value, request_error, derived_this)
+        (value, request_error)
     }
 
     /// Makes `pending`'s caller the active frame, its program executing again where the
     /// callee belonged to another.
     #[inline]
-    fn return_to_caller_frame(&mut self, s: &mut GeneralLoop<'_>, pending: &mut PendingGeneralCall) {
+    fn return_to_caller_frame(
+        &mut self,
+        s: &mut GeneralLoop<'_>,
+        pending: &mut PendingGeneralCall,
+    ) {
         s.frame = pending.caller;
         if let Some(saved) = pending.caller_program.take() {
             s.executing = ExecutingProgram {
@@ -191,15 +224,19 @@ impl Vm {
             s.adopt_executing();
             self.set_active_program(s.executing.id);
         }
-        self.active_registers = self.frames[s.frame].registers.as_mut_ptr();
+        self.call_stack.active_registers = self.call_stack.frames[s.frame].registers.as_mut_ptr();
     }
 
     /// Resumes the caller's code at its PC, with the cursor it kept or one derived anew.
     #[inline]
-    fn resume_caller_code(&mut self, s: &mut GeneralLoop<'_>, caller_cursor: Option<GeneralCodeCursor>) {
-        s.pc = self.frames[s.frame].pc;
+    fn resume_caller_code(
+        &mut self,
+        s: &mut GeneralLoop<'_>,
+        caller_cursor: Option<GeneralCodeCursor>,
+    ) {
+        s.pc = self.call_stack.frames[s.frame].pc;
         s.cursor = caller_cursor.unwrap_or_else(|| self.frame_cursor(s));
-        s.published_pc = &mut self.frames[s.frame].pc;
+        s.published_pc = &mut self.call_stack.frames[s.frame].pc;
     }
 
     /// The value a returned call yields in its caller, and the error its settlement raised
@@ -212,8 +249,8 @@ impl Vm {
         request_error: Option<(u32, JsError)>,
         derived_this: Option<Value>,
     ) -> (Value, Option<(u32, JsError)>) {
-        let mut settle_error = request_error
-            .or_else(|| self.trap_result_error(s.residual(), pending, s.frame, value));
+        let mut settle_error =
+            request_error.or_else(|| self.trap_result_error(s.residual(), pending, s.frame, value));
         let mut value =
             self.completed_call_value(&pending.completion, s.frame, pending.destination, value);
         if let Some(this) = derived_this {
@@ -256,12 +293,19 @@ impl Vm {
         if let Some(step) = pending.completion.take_array_step() {
             let finished = self.finish_array_step(s.residual(), *step, value);
             settle_into(finished, &mut value, call_pc, &mut settle_error);
-            self.active_registers = self.frames[s.frame].registers.as_mut_ptr();
-            if self.active_program != s.executing.id {
-                self.set_active_program(s.executing.id);
-            }
+            self.restore_caller_context(s);
         }
         (value, settle_error)
+    }
+
+    /// Makes the caller's register file and program active again after a native's path ran
+    /// from its frame.
+    #[inline]
+    fn restore_caller_context(&mut self, s: &GeneralLoop<'_>) {
+        self.call_stack.active_registers = self.call_stack.frames[s.frame].registers.as_mut_ptr();
+        if self.program_state.active_program != s.executing.id {
+            self.set_active_program(s.executing.id);
+        }
     }
 
     /// Runs the callee `call` pushed as the active frame until it returns, setting the
@@ -273,7 +317,7 @@ impl Vm {
         mut call: PendingGeneralCall,
     ) -> Result<Flow, JsError> {
         // A callee of another program became active; the loop runs it until it returns.
-        let callee_program = self.frames[s.frame + 1].program;
+        let callee_program = self.call_stack.frames[s.frame + 1].program;
         call.caller_program = self.set_aside_caller_program(s, callee_program)?;
         s.pending_calls.push(call);
         s.frame += 1;
@@ -295,6 +339,7 @@ impl Vm {
             return Ok(None);
         }
         let retained = self
+            .program_state
             .programs
             .get(callee_program)
             .ok_or_else(Self::missing_callee_program)?;
@@ -314,9 +359,9 @@ impl Vm {
         recovered: Box<RecoveredCalls>,
     ) -> Result<Flow, JsError> {
         s.pending_calls.extend(recovered.calls);
-        s.frame = self.frames.len() - 1;
+        s.frame = self.call_stack.frames.len() - 1;
         // Static inline bindings admit only this program's plain functions.
-        debug_assert_eq!(self.frames[s.frame].program, s.executing.id);
+        debug_assert_eq!(self.call_stack.frames[s.frame].program, s.executing.id);
         self.enter_frame_code(s);
         if let Some((call_pc, error)) = recovered.failure {
             self.unwind_loop_at(s, call_pc, error)?;
@@ -327,11 +372,12 @@ impl Vm {
     /// Adopts the frame a tail call replaced the active one with, and its program.
     #[inline]
     fn adopt_tail_call(&mut self, s: &mut GeneralLoop<'_>) -> Result<Flow, JsError> {
-        let replacement_program = self.frames[s.frame].program;
+        let replacement_program = self.call_stack.frames[s.frame].program;
         if replacement_program != s.executing.id {
             self.set_active_program(replacement_program);
             s.executing.retained = Some(
-                self.programs
+                self.program_state
+                    .programs
                     .get(replacement_program)
                     .ok_or_else(Self::missing_tail_call_program)?,
             );
@@ -381,10 +427,11 @@ impl Vm {
     ) -> Result<Flow, JsError> {
         self.park_frame(s);
         let mut suspended = self
+            .call_stack
             .frames
             .pop()
             .expect("the awaiting frame is the innermost");
-        suspended.with_objects = self.with_stack.split_off(suspended.with_base);
+        suspended.with_objects = self.call_stack.with_stack.split_off(suspended.with_base);
         let promise = self
             .release_settled_call_root(pending.completion.take_promise().expect("a settling call"));
         let continuation = self.suspend_activation(

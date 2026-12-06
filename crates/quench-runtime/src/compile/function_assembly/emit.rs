@@ -1,7 +1,8 @@
 //! Emitting a compiled function: opening its compiler, its prologue and its body.
 use super::*;
 
-/// Opens the function's compiler over its laid-out frame and binds its own name.
+/// Opens the function's compiler over its laid-out frame, binds its own name and sets what its code
+/// compiles under (`configure_function`).
 pub(in crate::compile) fn open_function<'c, 'a>(
     owner: &'c mut Compiler<'a>,
     source: &FunctionSource<'_, '_, '_>,
@@ -32,12 +33,13 @@ pub(in crate::compile) fn open_function<'c, 'a>(
     if let Some((name, binding)) = plan.names.binding {
         function.push_function_name_binding(name, binding);
     }
+    configure_function(&mut function, source, plan);
     function
 }
 
 /// Sets what the function's code compiles under: its home object, its key, how `super()` binds
 /// `this`, its strictness, its completion value, its literal singletons and its `arguments` alias.
-pub(in crate::compile) fn configure_function(
+fn configure_function(
     function: &mut FunctionCompiler<'_, '_>,
     source: &FunctionSource<'_, '_, '_>,
     plan: &FunctionPlan,

@@ -68,10 +68,10 @@ impl Vm {
             .heap
             .alloc_object(Self::empty_object(self.iteration_prototypes.iterator_proto));
         self.iteration_prototypes.async_iterator_proto = self.object();
-        self.iteration_prototypes.async_generator_proto = self.heap.alloc_object(
+        self.iteration_prototypes.async_generator_proto = self.core.heap.alloc_object(
             Self::empty_object(self.iteration_prototypes.async_iterator_proto),
         );
-        self.iteration_prototypes.async_from_sync_iterator_proto = self.heap.alloc_object(
+        self.iteration_prototypes.async_from_sync_iterator_proto = self.core.heap.alloc_object(
             Self::empty_object(self.iteration_prototypes.async_iterator_proto),
         );
         Ok(())

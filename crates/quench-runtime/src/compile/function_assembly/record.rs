@@ -77,6 +77,19 @@ fn function_identity_record(
     }
 }
 
+/// The atoms of the names the formals bind, in order (`Function::parameter_atoms`).
+fn bound_parameter_atoms(
+    function: &mut FunctionCompiler<'_, '_>,
+    defaults: Option<&FormalParameters<'_>>,
+) -> Vec<Atom> {
+    defaults.map_or_else(Vec::new, |formal| {
+        FunctionCompiler::parameter_bound_names(formal)
+            .iter()
+            .map(|name| function.owner.atom(name))
+            .collect()
+    })
+}
+
 /// The record's parameters over `identity`: their count, the function's `length`, where they end,
 /// their bound names and declared types, and whether a rest list of its own collects the rest.
 fn parameter_record(
@@ -88,12 +101,7 @@ fn parameter_record(
     identity: BcFunction,
 ) -> BcFunction {
     let options = source.options;
-    let parameter_atoms = options.defaults.map_or_else(Vec::new, |formal| {
-        FunctionCompiler::parameter_bound_names(formal)
-            .iter()
-            .map(|name| function.owner.atom(name))
-            .collect()
-    });
+    let parameter_atoms = bound_parameter_atoms(function, options.defaults);
     BcFunction {
         params: params as u16,
         length: options.defaults.map_or_else(

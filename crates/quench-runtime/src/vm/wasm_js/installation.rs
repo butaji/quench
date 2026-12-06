@@ -88,9 +88,12 @@ impl Vm {
 
     /// The namespace's `JSTag`: the tag of JavaScript exceptions, a non-writable, configurable value.
     fn install_wasm_js_tag(&mut self, namespace: Value) -> Result<(), JsError> {
-        let js_tag = self.heap.alloc(js_tag_cell(Box::new(Self::empty_object(
-            self.object_tables.wasm_js.tag,
-        ))));
+        let js_tag = self
+            .core
+            .heap
+            .alloc(js_tag_cell(Box::new(Self::empty_object(
+                self.object_tables.wasm_js.tag,
+            ))));
         self.object_tables.wasm_js.js_tag = js_tag;
         let atom = self.intern_atom("JSTag");
         self.set_property_with_attributes(

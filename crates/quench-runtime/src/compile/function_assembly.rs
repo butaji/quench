@@ -5,7 +5,7 @@ use super::*;
 mod emit;
 #[path = "function_assembly/record.rs"]
 mod record;
-pub(super) use emit::{configure_function, emit_function_body, emit_prologue, open_function};
+pub(super) use emit::{emit_function_body, emit_prologue, open_function};
 pub(super) use record::function_record;
 
 /// What `Compiler::compile_function` compiles: a function's syntax, its options and where it sits.

@@ -1587,7 +1587,7 @@ impl<'a> Compiler<'a> {
             return;
         };
         let (entry, call) = self
-            .replay_calls
+            .replays.replay_calls
             .remove(&id)
             .expect("an early-finished function has a replay call");
         let layout = self.early_capture_layout(id, &function, exit);
@@ -1732,7 +1732,7 @@ impl<'a> Compiler<'a> {
             self.source_type,
         );
         let mut allocator = self
-            .lazy_arenas
+            .lazy.lazy_arenas
             .pop()
             .unwrap_or_else(|| lazy_bodies::arena(&text));
         let id = self.compile_parsed_again(&allocator, &text, offset, function, context);
@@ -1836,7 +1836,7 @@ impl<'a> Compiler<'a> {
     /// run when the stream's own run is that function's whole body (`stream_run`).
     fn stream_body(&mut self, start: u32, body: Span, strict: bool) {
         let one_run = self
-            .stream_run
+            .lazy.stream_run
             .is_some_and(|run| run.start == start && run.from.is_none());
         if one_run && let Some(run) = self.lazy.stream_run {
             run.found.set(Some((
@@ -2540,7 +2540,7 @@ impl<'a> Compiler<'a> {
 
     fn constant(&mut self, value: Constant) -> u32 {
         if let Some(index) = self
-            .constant_index
+            .sites.constant_index
             .get(ConstantKey::from(&value), &self.constants)
         {
             // A replay finds every constant; one at its cursor was added here at load.
@@ -2580,7 +2580,7 @@ impl<'a> Compiler<'a> {
             let index = self.constants.len() as u32;
             // A replay's index already holds every constant, so it is only read.
             if self
-                .constant_index
+                .sites.constant_index
                 .get(ConstantKey::from(&value), &self.constants)
                 .is_none()
             {
@@ -2926,26 +2926,24 @@ impl<'a> Compiler<'a> {
         if let Some(id) = self.skip_replayed_child() {
             return id;
         }
-        let id = self.functions.reserve();
         let source = FunctionSource {
             name,
             body,
             expression_body,
             parent,
-            id,
+            id: self.functions.reserve(),
             options: &options,
         };
         let (layout, plan) = self.plan_function(&source, params, streamed.is_some());
         let binds_dynamically = plan.parameters.direct_eval.binds_dynamically();
         let mut function = function_assembly::open_function(self, &source, layout, &plan, scopes);
-        function_assembly::configure_function(&mut function, &source, &plan);
         let parameter_end_pc = function_assembly::emit_prologue(&mut function, &source, &plan);
         function_assembly::emit_function_body(&mut function, &source, &plan, streamed);
         let result = function_assembly::function_record(function, &source, plan, parameter_end_pc);
-        self.functions.set(id, result);
+        self.functions.set(source.id, result);
         self.names.dynamic_binding_scopes -= u32::from(binds_dynamically);
-        self.record_function_exit(id);
-        id
+        self.record_function_exit(source.id);
+        source.id
     }
 
     /// Makes the anonymous function definition `id` with `name`, when it has none of its own

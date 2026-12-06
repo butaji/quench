@@ -119,7 +119,7 @@ impl FunctionCompiler<'_, '_> {
         let cache = self.owner.cache_site();
         let site = self.owner.sites.method_sites.len() as u32;
         self.owner
-            .method_sites
+            .sites.method_sites
             .push((method_atom, cache, vec![completion], None));
         let result = self.reg();
         self.emit(Op::CallMethod, result, stack, 0, site);
@@ -183,7 +183,7 @@ impl FunctionCompiler<'_, '_> {
         let cache = self.owner.cache_site();
         let site = self.owner.sites.method_sites.len() as u32;
         self.owner
-            .method_sites
+            .sites.method_sites
             .push((method_atom, cache, Vec::new(), None));
         let result = self.reg();
         self.emit(Op::CallMethod, result, stack, 0, site);
@@ -204,7 +204,7 @@ impl FunctionCompiler<'_, '_> {
         let cache = self.owner.cache_site();
         let site = self.owner.sites.method_sites.len() as u32;
         self.owner
-            .method_sites
+            .sites.method_sites
             .push((atom, cache, vec![value], None));
         let result = self.reg();
         self.emit(Op::CallMethod, result, stack, 0, site);

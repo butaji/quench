@@ -151,12 +151,12 @@ fn plan_first_calls(
 /// functions lie in the program.
 fn shift_chunk_positions(compiler: &mut Compiler<'_>, delta: u32) {
     compiler.lazy.streamed = compiler
-        .streamed
+        .lazy.streamed
         .iter()
         .map(|start| start + delta)
         .collect();
     compiler.lazy.stream_candidates = compiler
-        .stream_candidates
+        .lazy.stream_candidates
         .iter()
         .map(|start| start + delta)
         .collect();

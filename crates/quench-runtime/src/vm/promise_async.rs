@@ -142,9 +142,11 @@ impl Vm {
         let continuation =
             Continuation::suspend(frame, Completion::Await(Value::UNDEFINED), None, promise);
         let kind = AwaitKind::function(continuation);
-        let state =
-            self.heap
-                .alloc_await_state(AwaitState::arm(kind, self.core.realm.globals, promise));
+        let state = self.core.heap.alloc_await_state(AwaitState::arm(
+            kind,
+            self.core.realm.globals,
+            promise,
+        ));
         // A due collection runs first, where none of the body is on the stack (`resume_await`).
         self.with_call_roots([state], |vm| {
             vm.maybe_collect(p);

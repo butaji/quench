@@ -175,12 +175,16 @@ fn derive_lane_view<'a>(vm: &mut Vm, program: ProgramId, function: u32) -> &'a L
     if !vm.core.runs_lane {
         unreachable!("a host that runs no lane has no lane frame");
     }
-    let image = vm.programs.residual(program).is_some_and(|code| {
-        vm.program_state
-            .programs
-            .ahead_images(program, code)
-            .is_some()
-    });
+    let image = vm
+        .program_state
+        .programs
+        .residual(program)
+        .is_some_and(|code| {
+            vm.program_state
+                .programs
+                .ahead_images(program, code)
+                .is_some()
+        });
     let Some(view_in_lane) = vm.program_state.programs.view_in_lane(
         program,
         function,
