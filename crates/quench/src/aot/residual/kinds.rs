@@ -1546,6 +1546,21 @@ pub(super) fn unhomed(function: &quench_runtime::bytecode::Function) -> Vec<u16>
         .collect()
 }
 
+/// Whether an argument that `before` held and `after` passes could take a copy of the callee: it joins the parameter to
+/// no kind, where both are kinds, or it is a closure other than the one the callee's other calls pass (a Static input:
+/// Futamura's residual is one per closure, so a class a maker builds from it is that closure's own), or an object of a
+/// class that replaces a prototype where the parameter joins other values (a copy per class keeps each replacement one
+/// class's). `this` is an input as the arguments are.
+fn differs(facts: &super::heap::Facts, joined: &Val, before: Option<&Val>, after: Option<&Val>) -> bool {
+    match (before, after) {
+        (Some(Val::Closure(a)), Some(Val::Closure(b))) => a != b,
+        (Some(_), Some(Val::Object(class))) if facts.prototype_objects.contains(class) => *joined != Val::Object(*class),
+        (None | Some(Val::Unset | Val::Top), _) | (_, None | Some(Val::Unset | Val::Top)) => false,
+        // A join the old analysis left at `Top` (an array union is that join, of several sites) splits the callee.
+        _ => matches!(joined, Val::Top | Val::Arrays(_)),
+    }
+}
+
 /// Joins `call`'s arguments and `this` into its callee's: whether they changed.
 fn enter(
     functions: &mut [Option<FunctionKinds>],
@@ -1568,20 +1583,11 @@ fn enter(
             if exact { param.hull(argument) } else { param.join(argument) }
         })
         .collect();
-    // An argument that joins the parameter to no kind, where both are kinds, or a closure other than the one the
-    // callee's other calls pass (a Static input: Futamura's residual is one per closure, so a class a maker builds
-    // from it is that closure's own): the site could take a copy. `this` is an input as the arguments are.
-    let differs = |joined: &Val, before: Option<&Val>, after: Option<&Val>| match (before, after) {
-        (Some(Val::Closure(a)), Some(Val::Closure(b))) => a != b,
-        (None | Some(Val::Unset | Val::Top), _) | (_, None | Some(Val::Unset | Val::Top)) => false,
-        // A join the old analysis left at `Top` (an array union is that join, of several sites) splits the callee.
-        _ => matches!(joined, Val::Top | Val::Arrays(_)),
-    };
     let clashes = params
         .iter()
         .enumerate()
-        .any(|(at, joined)| differs(joined, known.params.get(at), arguments.get(at)))
-        || differs(&known.this.join(&this), Some(&known.this), Some(&this));
+        .any(|(at, joined)| differs(facts, joined, known.params.get(at), arguments.get(at)))
+        || differs(facts, &known.this.join(&this), Some(&known.this), Some(&this));
     if let (true, Some((caller, pc))) = (clashes, site) {
         let split = super::bodies::Specialized { caller, pc, callee, group: (caller, pc), argc: None };
         if copyable((program, bodies, facts), caller, callee) && !splits.contains(&split) {
@@ -1685,7 +1691,7 @@ fn group_sites(
     for (callee, arguments, this, site) in calls {
         let Some((caller, pc)) = *site else { continue };
         let reads = bodies.reads_arguments(*callee);
-        let maker = makes_clashed_class(bodies, facts, *callee);
+        let maker = makes_clashed_class(bodies, facts, *callee) || facts.replaces_prototypes(*callee);
         let needed = maker || clashing(*callee) || (reads && varies(*callee));
         if !needed || !copyable((program, bodies, facts), caller, *callee) {
             continue;

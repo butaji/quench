@@ -164,6 +164,13 @@ fn absent_fields_print_what_node_prints() {
     residual_prints("absent_fields", "222 2\n");
 }
 
+/// Prototypes made by `new Base()` and then given their own `initialize`: a construction reads the copy's own method,
+/// not the one `Base.prototype` holds.
+#[test]
+fn extended_prototypes_print_what_node_prints() {
+    residual_prints("extended_prototypes", "32\n");
+}
+
 /// Compiles `tests/fixtures/residual/{name}.js` as a residual program and checks that it prints `printed`.
 fn residual_prints(name: &str, printed: &str) {
     let directory = directory(name);

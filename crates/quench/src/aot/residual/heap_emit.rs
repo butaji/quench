@@ -607,6 +607,7 @@ impl Emitter<'_, '_> {
             (None, None) => {
                 (value.is_pointer() && field.is_pointer())
                     || (value == Val::Undefined && field.holds_undefined())
+                    || (one_closure(&value) && matches!(field, Val::Closures(..)))
                     || (matches!(value, Val::Boolean | Val::Bool(_)) && field == Val::Boolean)
                     || (value.string() && field == Val::Str)
             }
@@ -634,7 +635,7 @@ impl Emitter<'_, '_> {
         }
         let value = kinds::register(state, instruction.register_a())?;
         let int32 = value.held_rank() == Some(kinds::RANK_INT32);
-        if !super::emit::absent(&value) && !(value.string() && value != Val::Str) && !int32 {
+        if !super::emit::absent(&value) && !(value.string() && value != Val::Str) && !int32 && !one_closure(&value) {
             return Ok(None);
         }
         let Some(field) = self.converted_field(state, instruction, int32)? else {
@@ -657,6 +658,14 @@ impl Emitter<'_, '_> {
             Val::Str => {
                 let held = self.read(slot, value);
                 Some((super::print::string(self, held, value)?, Rep::Word))
+            }
+            // One closure in a field of a closure set is the set's word for it (`Emitter::conform`).
+            Val::Closures(..) if one_closure(value) => {
+                let held = self.read(slot, value);
+                let Held::Pointer(word) = self.conform(held, value, field)? else {
+                    return Err(format!("{value:?} held as no closure set word"));
+                };
+                Some((word, Rep::Word))
             }
             _ if *value == Val::Undefined && field.holds_undefined() => {
                 let word = super::register_emit::UNDEFINED_WORD;
@@ -882,3 +891,7 @@ fn slot_widen(stored: Option<u8>, slot: Option<u8>, kind: &Val) -> Result<bool, 
     })
 }
 
+/// Whether `value` is one closure, plain or bound, which a field of a closure set holds as its tagged word.
+fn one_closure(value: &Val) -> bool {
+    matches!(value, Val::Closure(_) | Val::Bound(_))
+}
