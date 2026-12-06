@@ -218,8 +218,7 @@ fn packed_words(
 /// declaration index whose binding no row reads, a call-out the VM makes in place (`LaneHelper::VmStep`)
 /// that writes at most one register.
 fn calls_out(instruction: WideInstruction) -> bool {
-    let call = crate::compiled::decoded(instruction)
-    .and_then(|row| row.call_out());
+    let call = crate::compiled::decoded(instruction).and_then(|row| row.call_out());
     instruction.result_flags() == 0
         && matches!(
             call,
@@ -299,7 +298,9 @@ pub(crate) fn decode_step(
     known: Known,
     (helpers, polls): (LaneHelpers, bool),
 ) -> Decoded {
-    if quench_runtime::staged::meaning_facts::is_nop_operation(crate::compiled::decoded(instruction).as_ref()) {
+    if quench_runtime::staged::meaning_facts::is_nop_operation(
+        crate::compiled::decoded(instruction).as_ref(),
+    ) {
         Decoded::number(Kind::Jump, None, None, None, Some(pc + 1))
     } else {
         lowered_row(pc, instruction, known, (helpers, polls))

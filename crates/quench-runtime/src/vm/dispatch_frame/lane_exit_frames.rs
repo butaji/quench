@@ -305,8 +305,8 @@ impl Vm {
         instruction: Option<WideInstruction>,
         pc: usize,
     ) -> Option<FrameOutcome> {
-        let instruction = instruction
-            .filter(|instruction| crate::staged::meaning::is_await(*instruction))?;
+        let instruction =
+            instruction.filter(|instruction| crate::staged::meaning::is_await(*instruction))?;
         self.await_value_in_lane(
             p,
             frame,

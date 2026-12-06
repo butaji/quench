@@ -64,8 +64,15 @@ pub(super) fn store_past_length<H: Homes>(
 
 /// The 64-bit word an element at `place` holds for `word`: every element takes a word at its index (`sealed::element`),
 /// an int32 sign-extended, a binary64 its bits, a boolean its byte widened.
-fn element_word(builder: &mut FunctionBuilder<'_>, place: staged::sealed::Place, word: ir::Value) -> ir::Value {
-    debug_assert_eq!(place.offset, 0, "a growing array's element is the word its key indexes");
+fn element_word(
+    builder: &mut FunctionBuilder<'_>,
+    place: staged::sealed::Place,
+    word: ir::Value,
+) -> ir::Value {
+    debug_assert_eq!(
+        place.offset, 0,
+        "a growing array's element is the word its key indexes"
+    );
     let wide = ir::types::I64;
     match place.held {
         staged::sealed::Held::Word => word,

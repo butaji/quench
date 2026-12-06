@@ -429,31 +429,40 @@ fn loop_invariant_header_load_moves_to_the_preheader() {
 
 /// `for (i = 0; i < *p; i++) *q = i`, the bound read from region 1 and the store tagged region `stored`.
 fn bounded_loop(isa: &OwnedTargetIsa, stored: u32) -> ir::Function {
-    build(isa, CallConv::SystemV, &[types::I64, types::I64], &[], |b, p| {
-        let [bound, store] = [1, stored].map(|user_id| {
-            let region = b.func.dfg.alias_regions.insert(AliasRegionData {
-                user_id,
-                description: "region".into(),
+    build(
+        isa,
+        CallConv::SystemV,
+        &[types::I64, types::I64],
+        &[],
+        |b, p| {
+            let [bound, store] = [1, stored].map(|user_id| {
+                let region = b.func.dfg.alias_regions.insert(AliasRegionData {
+                    user_id,
+                    description: "region".into(),
+                });
+                MemFlagsData::new()
+                    .with_notrap()
+                    .with_aligned()
+                    .with_alias_region(Some(region))
             });
-            MemFlagsData::new().with_notrap().with_aligned().with_alias_region(Some(region))
-        });
-        let (header, body, exit) = (b.create_block(), b.create_block(), b.create_block());
-        let counter = b.append_block_param(header, types::I64);
-        let zero = b.ins().iconst(types::I64, 0);
-        b.ins().jump(header, &[zero.into()]);
-        b.switch_to_block(header);
-        let length = b.ins().load(types::I64, bound, p[0], 0);
-        let more = b.ins().icmp(IntCC::SignedLessThan, counter, length);
-        b.ins().brif(more, body, &[], exit, &[]);
-        b.switch_to_block(body);
-        b.ins().store(store, counter, p[1], 0);
-        let one = b.ins().iconst(types::I64, 1);
-        let next = b.ins().iadd(counter, one);
-        b.ins().jump(header, &[next.into()]);
-        b.switch_to_block(exit);
-        b.ins().return_(&[]);
-        b.seal_all_blocks();
-    })
+            let (header, body, exit) = (b.create_block(), b.create_block(), b.create_block());
+            let counter = b.append_block_param(header, types::I64);
+            let zero = b.ins().iconst(types::I64, 0);
+            b.ins().jump(header, &[zero.into()]);
+            b.switch_to_block(header);
+            let length = b.ins().load(types::I64, bound, p[0], 0);
+            let more = b.ins().icmp(IntCC::SignedLessThan, counter, length);
+            b.ins().brif(more, body, &[], exit, &[]);
+            b.switch_to_block(body);
+            b.ins().store(store, counter, p[1], 0);
+            let one = b.ins().iconst(types::I64, 1);
+            let next = b.ins().iadd(counter, one);
+            b.ins().jump(header, &[next.into()]);
+            b.switch_to_block(exit);
+            b.ins().return_(&[]);
+            b.seal_all_blocks();
+        },
+    )
 }
 
 /// Whether the block holding the loop's comparison loads.

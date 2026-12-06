@@ -3,9 +3,9 @@
 
 use super::debt_files::{DEBT_FILES, debt_exempt, undecoding_staged_files, under_debt_file};
 use super::decisions::count_decisions;
-use super::stencil_rows::staged_wrappers;
 use super::opcode_lists::count_staged_opcode_lists;
 use super::scan::{is_test_file, production_code, relative_name, src_root};
+use super::stencil_rows::staged_wrappers;
 use super::vocabulary::vocabulary;
 use super::*;
 use quench_runtime::bytecode::Op;
@@ -24,7 +24,12 @@ fn derivation_debt() -> DebtMap {
         }
         let source = std::fs::read_to_string(root.join(&file)).unwrap();
         let family = module_family(&root, &file);
-        count_decisions((production_code(&source), &family), &file, &words, &mut debt);
+        count_decisions(
+            (production_code(&source), &family),
+            &file,
+            &words,
+            &mut debt,
+        );
     }
     count_staged_opcode_lists(&root, &words, &mut debt);
     unstaged_opcode_debt(&mut debt);
@@ -45,7 +50,11 @@ fn module_family(root: &Path, file: &str) -> Vec<String> {
     }
     let mut pending = vec![path.with_extension("")];
     while let Some(directory) = pending.pop() {
-        for entry in std::fs::read_dir(&directory).into_iter().flatten().map(Result::unwrap) {
+        for entry in std::fs::read_dir(&directory)
+            .into_iter()
+            .flatten()
+            .map(Result::unwrap)
+        {
             let entry = entry.path();
             if entry.is_dir() {
                 pending.push(entry);
@@ -57,7 +66,9 @@ fn module_family(root: &Path, file: &str) -> Vec<String> {
     members
         .iter()
         .filter(|member| {
-            member.extension().is_some_and(|extension| extension == "rs")
+            member
+                .extension()
+                .is_some_and(|extension| extension == "rs")
                 && !is_test_file(&relative_name(root, member))
         })
         .flat_map(|member| module_wrappers(member))

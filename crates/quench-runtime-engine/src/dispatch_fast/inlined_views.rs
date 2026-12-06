@@ -214,18 +214,17 @@ script_handler! {
     /// run next.
     /// Any other call leaves at the call (`leave_inlined`), before any of its effects.
     pub(crate) fn inlined_call_marker<>(cx, r, ip, i, view) {
-        let receiver = r.get((i.imm() >> 16) as u16);
-        if r.get(i.a).to_bits() != i.mode
-            || !quench_runtime::staged::value::is_direct_object(&mut quench_runtime::staged::Concrete::new(std::ptr::null()), receiver.to_bits())
-        {
+        use quench_runtime::staged::inlined_call::{InlinedCallWords, InlinedFrame, step_inlined_call_of};
+        let count = |shift: u32| u16::from((i.imm() >> shift) as u8);
+        let words = InlinedCallWords {
+            callee: r.get(i.a).to_bits(),
+            receiver: r.get((i.imm() >> RECEIVER_SHIFT) as u16).to_bits(),
+            arguments: r.0.wrapping_add(usize::from(i.b)) as u64,
+            window: r.0.wrapping_add(usize::from(i.c)) as u64,
+        };
+        let frame = InlinedFrame { identity: i.mode, passed: count(0), fill: count(FILL_SHIFT) };
+        if step_inlined_call_of(&mut quench_runtime::staged::Concrete::new(std::ptr::null()), words, frame, ()).is_none() {
             sibling!(leave_inlined as Handler, r, ip, view)
-        }
-        let (passed, fill) = ((i.imm() & 0xff) as u16, ((i.imm() >> 8) & 0xff) as u16);
-        for k in 0..passed {
-            r.set(i.c + k, r.get(i.b + k));
-        }
-        for k in passed..fill {
-            r.set(i.c + k, Value::UNDEFINED);
         }
         next!(cx, r, following(ip), view)
     }

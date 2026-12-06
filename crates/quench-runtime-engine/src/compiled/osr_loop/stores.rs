@@ -14,9 +14,8 @@ pub(super) fn admitted_store(instruction: WideInstruction) -> bool {
 /// Whether `instruction` stores to a binding, by its staged row (a capture store, or a global write that does not
 /// initialize), or is a strict global reference.
 pub(super) fn stores_binding(instruction: WideInstruction) -> bool {
-    facts::is_binding_store_operation(
-        crate::compiled::decoded(instruction).as_ref(),
-    ) || quench_runtime::staged::strict_reference_step(instruction)
+    facts::is_binding_store_operation(crate::compiled::decoded(instruction).as_ref())
+        || quench_runtime::staged::strict_reference_step(instruction)
 }
 
 /// A binding's store passes its value (`admit_stored`); a strict code's reference to a global (`ResolveName` then
