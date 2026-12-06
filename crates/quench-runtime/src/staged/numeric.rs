@@ -173,7 +173,7 @@ pub fn step_of<const KIND: u8, S: NumericStage, F: NumericFrame<S>>(
     let step = binary_step::<KIND, S, F>(stage, frame, operation);
     match (general, step) {
         #[cfg(not(stencil_build))]
-        (Some(operation), Step::Unresolved) => match general_binary(&operation) {
+        (Some(operation), Step::Unresolved) => match general_binary(operation) {
             Some((call, destination)) => super::callout::calling(stage, frame, call, destination),
             None => Step::Unresolved,
         },
@@ -258,7 +258,7 @@ fn unary_step<const KIND: u8, S: NumericStage, F: NumericFrame<S>>(
 #[cfg(not(stencil_build))]
 #[cold]
 #[inline(never)]
-fn general_binary(operation: &NumberOperation) -> Option<(super::CallOut, Option<Register>)> {
+fn general_binary(operation: NumberOperation) -> Option<(super::CallOut, Option<Register>)> {
     let (destination, left, right, operator) = binary_parts(operation)?;
     Some((
         super::CallOut::Binary {
@@ -274,8 +274,8 @@ fn general_binary(operation: &NumberOperation) -> Option<(super::CallOut, Option
 #[cfg(not(stencil_build))]
 #[cold]
 #[inline(never)]
-fn binary_parts(operation: &NumberOperation) -> Option<(Register, Operand, Operand, u32)> {
-    Some(match *operation {
+fn binary_parts(operation: NumberOperation) -> Option<(Register, Operand, Operand, u32)> {
+    Some(match operation {
         NumberOperation::Arithmetic(ArithmeticOperation {
             destination,
             left,
