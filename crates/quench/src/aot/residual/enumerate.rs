@@ -21,11 +21,13 @@ use quench_runtime::staged::meaning_residual::{
 use std::cell::RefCell;
 
 /// A `for-in` the solve proved enumerates the keys of one literal's class: the function and pc of its `ForInStart`,
-/// the class, and the keys in order.
+/// the program site the unrolled block keeps of it and the register of its object, the class, and the keys in order.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Enumeration {
     pub(super) function: u32,
     pub(super) pc: u32,
+    pub(super) site: ProgramPc,
+    pub(super) object: Register,
     pub(super) class: u32,
     pub(super) atoms: Vec<u32>,
 }
@@ -49,7 +51,7 @@ pub(super) fn request(
     instruction: WideInstruction,
 ) -> Result<Val, String> {
     let object = super::kinds::register(state, instruction.register_b())?;
-    if let Some(enumeration) = enumeration(cx, pc, &object) {
+    if let Some(enumeration) = enumeration(cx, pc, &object, instruction.register_b()) {
         REQUESTED.with(|requested| requested.borrow_mut().push(enumeration));
     }
     Err(format!("a for-in over {object:?}"))
@@ -57,7 +59,12 @@ pub(super) fn request(
 
 /// The enumeration of a `for-in` at `pc` over `object`: an object of a literal's class that holds the literal's
 /// keys alone, none an array index, beside an `Object.prototype` the program stored nothing on.
-fn enumeration(cx: &Context<'_>, pc: usize, object: &Val) -> Option<Enumeration> {
+fn enumeration(
+    cx: &Context<'_>,
+    pc: usize,
+    object: &Val,
+    register: Register,
+) -> Option<Enumeration> {
     let Val::Object(class) = object else {
         return None;
     };
@@ -82,6 +89,8 @@ fn enumeration(cx: &Context<'_>, pc: usize, object: &Val) -> Option<Enumeration>
     (!indexed && !prototype && within).then(|| Enumeration {
         function: cx.function,
         pc: pc as u32,
+        site: cx.bodies.sites(cx.function)[pc],
+        object: register,
         class: *class,
         atoms,
     })
@@ -124,6 +133,38 @@ fn apart(pc: usize, instruction: WideInstruction, object: Register) -> bool {
     let held =
         reads_register(instruction, object) || instruction.written_registers().any(|r| r == object);
     straight && !held && !makes_call(instruction)
+}
+
+/// The enumerations a retry over more copies keeps (`kinds::analyze`): those whose `for-in` and literal are in
+/// functions that keep their index (`Bodies::settled`). A literal's class counts past every function in the order of
+/// its function, so such an enumeration's class moves by the functions added (`renumbered`). One in a closure a copy
+/// makes, or over its literal, is proved again.
+pub(super) fn carried(bodies: &super::bodies::Bodies, enumerations: &[Enumeration]) -> Vec<Enumeration> {
+    let own = |function: u32| (function as usize) < bodies.settled();
+    enumerations
+        .iter()
+        .filter(|e| own(e.function) && bodies.literal_site(e.class).is_some_and(|(f, _)| own(f)))
+        .cloned()
+        .collect()
+}
+
+/// `carried` with each class counted past `to` functions rather than `from` (`bodies::Bodies::literal_class`).
+pub(super) fn renumbered(carried: &mut [Enumeration], (from, to): (usize, usize)) {
+    for enumeration in carried {
+        enumeration.class = (enumeration.class as usize - from + to) as u32;
+    }
+}
+
+/// Whether the solve over the unrolled bodies holds each `carried` enumeration's object an object of its class alone
+/// where its block begins (the first instruction that keeps the `for-in`'s site): a copy's literal of the same keys,
+/// or any other value, that reaches the `for-in` there makes the unroll unproven, and the retry proves it again.
+pub(super) fn unrolled_as_proved(analysis: &super::kinds::Analysis, carried: &[Enumeration]) -> bool {
+    carried.iter().all(|e| {
+        let at = analysis.bodies.sites(e.function).iter().position(|site| *site == e.site);
+        let kinds = analysis.functions.get(e.function as usize).and_then(Option::as_ref);
+        let state = at.and_then(|pc| kinds?.states.get(pc)?.as_ref());
+        state.and_then(|state| state.get(usize::from(e.object))) == Some(&Val::Object(e.class))
+    })
 }
 
 /// Whether `class` holds the fields `atoms` alone (a store elsewhere adds none).

@@ -24,20 +24,13 @@ pub fn narrow(builder: &mut FunctionBuilder<'_>, number: ir::Value) -> ir::Value
     builder.ins().fcvt_to_sint_sat(ir::types::I32, number)
 }
 
-/// A binary64's int32 truncation, and whether that int32 holds it exactly: its IEEE bits again, so neither a value past
-/// int32 nor `-0` (whose bits differ from `+0`'s) passes. A field that holds integers as int32s checks a store by it.
-pub fn exact_int32(builder: &mut FunctionBuilder<'_>, number: ir::Value) -> (ir::Value, ir::Value) {
-    let int32 = narrow(builder, number);
-    let back = widen(builder, int32);
-    let (bits, back_bits) = (number_bits(builder, number), number_bits(builder, back));
-    (
-        int32,
-        builder.ins().icmp(
-            cranelift_codegen::ir::condcodes::IntCC::Equal,
-            bits,
-            back_bits,
-        ),
-    )
+/// `builder` as the scalar machine the staged rows are written over (`staged::machine`), so a
+/// code generator outside the engine runs a staged row (`staged::value::exact_int32`) rather
+/// than a copy of it.
+pub fn scalar_machine<'a, 'b>(
+    builder: &'a mut FunctionBuilder<'b>,
+) -> &'a mut impl quench_runtime::staged::machine::MachineScalar<Word = ir::Value> {
+    crate::compiled::emit_machine::raw(builder)
 }
 
 /// Whether a binary64 that holds an int32 or NaN for an absent value (`undefined`, `null`) holds the int32: the

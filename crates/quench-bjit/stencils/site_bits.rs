@@ -18,6 +18,15 @@ pub const ADD_LINK_AT: u32 = ADD_SLOT_BITS;
 pub const ADD_LINK_BITS: u32 = 28;
 pub const ADD_OBJECT_AT: u32 = ADD_LINK_AT + ADD_LINK_BITS;
 pub const ADD_OBJECT_BITS: u32 = u64::BITS - ADD_OBJECT_AT;
+/// The shape edge an add or naming row's holes carry: the before-shape below `ADD_AFTER_AT` of
+/// hole 0 and the after-shape above it, and the slot in the low `ADD_SLOT_BITS` of hole 2.
+pub const fn site_edge(shapes: u64, site: u64) -> [u64; 3] {
+    [
+        shapes & ((1 << ADD_AFTER_AT) - 1),
+        shapes >> ADD_AFTER_AT,
+        site & ((1 << ADD_SLOT_BITS) - 1),
+    ]
+}
 /// Bits below the prototype link in a folded read's hole 1, which carries the receiver's exact shape beneath it.
 pub const HELD_LINK_AT: u32 = WORD_HALF;
 /// Bits below the object register's frame offset in a site field read's hole 0, which carries

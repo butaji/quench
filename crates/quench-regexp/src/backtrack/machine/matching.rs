@@ -105,3 +105,17 @@ pub fn unit_repeat<M: Machine>(
     }
     Step::Continue(at.then_at(end))
 }
+
+/// `Inst::Look`: a lookaround whose body ends at `end`, run as the machine runs bodies
+/// (`Machine::lookaround`: the interpreter nests it, native code marks the stack so a backtrack
+/// to the mark is the body's failure).
+#[inline(always)]
+pub fn look<M: Machine>(machine: &mut M, look: (bool, u32), at: At<M>) -> Next<M> {
+    machine.lookaround(look, at)
+}
+
+/// `Inst::LookSucceed`: the lookaround's body matched (`Machine::look_succeed`).
+#[inline(always)]
+pub fn look_succeed<M: Machine>(machine: &mut M, at: At<M>) -> Next<M> {
+    machine.look_succeed(at)
+}

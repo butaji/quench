@@ -40,6 +40,8 @@ const STAGED_REGEXP_ROWS: &[&str] = &[
     "m::backreference",
     "m::class_widths",
     "m::resume",
+    "m::look",
+    "m::look_succeed",
 ];
 
 /// Whether a stencil function reaches its opcode's staged step (`Staged`), or is a hand-written

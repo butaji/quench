@@ -33,7 +33,7 @@ pub use backward::{
 pub use captures::{capture_close, capture_open, reset_captures};
 pub use interface::Machine;
 pub use loops::{empty_check, loop_head, loop_init, loop_iterate, loop_tail};
-pub use matching::{assertion, dispatch, guarded_split, split, unit, unit_repeat};
+pub use matching::{assertion, dispatch, guarded_split, look, look_succeed, split, unit, unit_repeat};
 pub use resume::{give_back, resume, take_more, Resumed};
 pub use step::step;
 
