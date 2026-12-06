@@ -23,6 +23,7 @@ mod heap_emit;
 #[path = "residual/host.rs"]
 mod host;
 mod folded;
+mod refine;
 mod splice;
 mod inline;
 #[path = "residual/kinds.rs"]

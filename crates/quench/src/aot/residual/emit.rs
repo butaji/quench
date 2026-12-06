@@ -926,7 +926,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
         };
         left != Val::Unset
             && right != Val::Unset
-            && ops::comparison(instruction.binary_operator(), &left, &right).is_ok()
+            && ops::compared_rank(instruction.binary_operator(), &left, &right).is_some()
     }
 
     /// The plan of a `+` whose value is a concatenation the build holds as Static pieces (`Val::Concat`): each

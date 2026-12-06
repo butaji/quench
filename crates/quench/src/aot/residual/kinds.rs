@@ -1075,7 +1075,7 @@ fn tag_order(
 }
 
 /// The most specialized copies of callees (`bodies::Specialized`) a program takes.
-const MOST_COPIES: usize = 16;
+pub(super) const MOST_COPIES: usize = 16;
 
 /// The most passes over the program's functions before the analysis gives up.
 const MOST_ROUNDS: usize = 64;
@@ -1149,7 +1149,7 @@ fn set_thresholds(program: &ResidualProgram) {
 
 /// The kinds of `program`, or why it is not residual: solved over its own instructions, then again
 /// over them with every call of a small leaf closure the first solution names unfolded
-/// (`bodies::Bodies::unfolded`), where that solution holds. `stdin_alone` is the build-time proof
+/// (`splice::unfolded`), where that solution holds. `stdin_alone` is the build-time proof
 /// that standard input is the program's sole pending source (`stdin_lines`). `aligned` reorders the fields of
 /// unions' classes so they share places (`union::align_fields`).
 pub(super) fn analyze(
@@ -1187,29 +1187,11 @@ pub(super) fn analyze(
             }
         }
     };
-    let first = with_constant_copies(program, &clones, first);
-    // Capture reads of bindings that hold one constant fold to the constant, and the program is solved again.
-    let solved = match super::bodies::Bodies::folded(program, &first) {
-        Some(bodies) => super::folded::analysis(program, first, bodies),
-        None => first,
-    };
-    let mut solved = unfolded(program, solved);
+    let mut solved = super::refine::refined(program, &clones, first);
     super::loop_version::summarize_all((program, &solved.bodies), &mut solved.functions, &solved.facts);
     // The joins past the solve (the emitter's) stop at thresholds again.
     LATE_WIDENING.with(|cell| cell.set(false));
     Ok(solved)
-}
-
-/// `first` solved again with the copies its sites that pass constants take (`constant_copies`), beside `clones`;
-/// `first` itself where no site takes one, the copies pass `MOST_COPIES`, or the program with them does not solve.
-fn with_constant_copies(program: &mut ResidualProgram, clones: &[super::bodies::Specialized], first: Analysis) -> Analysis {
-    let splits = super::constant_copies::splits(program, &first);
-    let all: Vec<_> = clones.iter().chain(&splits).copied().collect();
-    if splits.is_empty() || super::bodies::copies_of(&all).len() > MOST_COPIES || exhausted() {
-        return first;
-    }
-    let bodies = super::bodies::Bodies::of(program, &all).unrolled(program);
-    analyze_bodies(program, bodies, &mut Vec::new()).unwrap_or(first)
 }
 
 /// `lower` of the analysis of the program `specialized` makes. Where the lowering declines a union whose classes keep
@@ -1232,15 +1214,6 @@ pub(super) fn lowered<T>(
         }
         built => built,
     }
-}
-
-/// `solved`, with its calls unfolded (`Bodies::unfolded`) and the spliced bodies solved again; `solved` where no call
-/// unfolds or the spliced bodies do not solve.
-fn unfolded(program: &ResidualProgram, solved: Analysis) -> Analysis {
-    let Some(bodies) = super::bodies::Bodies::unfolded(program, &solved) else {
-        return solved;
-    };
-    analyze_bodies(program, bodies, &mut Vec::new()).unwrap_or(solved)
 }
 
 /// Unsets the parameters and `this` of each function but the entry that no call of the round targets: a call that a
@@ -1338,7 +1311,7 @@ fn spend(values: usize) -> Result<(), String> {
 }
 
 /// Whether the analysis has spent its work budget (`spend`).
-fn exhausted() -> bool {
+pub(super) fn exhausted() -> bool {
     WORK_LEFT.with(std::cell::Cell::get) == 0
 }
 
@@ -1933,7 +1906,7 @@ fn propagate(
     (pc, instruction): (usize, WideInstruction),
     (state, rels): (&[Val], &LeTable),
 ) -> Result<(), String> {
-    let mut targets = Vec::new();
+    let mut targets = smallvec::SmallVec::<[usize; 2]>::new();
     quench_runtime::bytecode::for_each_instruction_successor(pc, instruction, |next| {
         targets.push(next)
     });

@@ -550,7 +550,9 @@ impl Vm {
         let binding = self.load_local_binding(p, owner, usize::from(slot), None)?;
         match owner {
             VarOwner::Frame(frame) => self.read_arguments_binding(p, frame, binding, key),
-            _ if binding == Value::UNMATERIALIZED_ARGUMENTS => {
+            // A window's `arguments` local holds an object only once it was made: an unmade one (the marker, or
+            // a slot a frameless entry left unbound) is read through the frame, as before this read was in the window.
+            _ if binding == Value::UNMATERIALIZED_ARGUMENTS || !binding.is_heap() => {
                 let frame = self.own_frame();
                 self.owner_arguments_read(p, VarOwner::Frame(frame), slot, key)
             }
