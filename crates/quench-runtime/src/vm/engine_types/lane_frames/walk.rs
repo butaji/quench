@@ -26,7 +26,7 @@ pub struct Walk<'a> {
 impl Iterator for Walk<'_> {
     type Item = (ActivationView, Walked);
 
-    #[inline]
+    #[inline(always)]
     fn next(&mut self) -> Option<(ActivationView, Walked)> {
         loop {
             if self.headers != 0 {
@@ -65,7 +65,7 @@ impl Walk<'_> {
     }
 
     /// The next plain header's frame, below the window the walk is at.
-    #[inline]
+    #[inline(always)]
     fn next_header(&mut self) -> (ActivationView, Walked) {
         self.headers -= 1;
         let (window, program) = (self.window, self.program);

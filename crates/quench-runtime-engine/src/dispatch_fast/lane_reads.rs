@@ -110,16 +110,27 @@ impl Reads {
         }
     }
 
-    /// The capture `slot`, `depth` scopes out, or the root's projected binding where `root`.
+    /// The capture `slot`, `depth` scopes out, or the root's projected binding where `root`:
+    /// an environment's linked chain answers inline (`linked_capture`), so the common outer read
+    /// makes no call; anything else is the lane's walk (`capture_slot_read`).
     #[inline(always)]
     pub(crate) fn capture(&self, depth: u16, slot: u16, root: bool) -> Option<Value> {
         let CaptureReads { context, read } = self.captures?;
+        if !root && depth != 0 {
+            let cx = context.cast::<LaneContext>();
+            let env = unsafe { (*cx).registers }.env();
+            if !env.is_deleted()
+                && let Some(value) = linked_capture(unsafe { vm(cx) }, env, depth, slot)
+            {
+                return Some(value);
+            }
+        }
         read(context, depth, slot, root)
     }
 }
 
-/// The capture `slot` past the running function's own scope, by the lane's own lookups, which run
-/// no guest code: a frame run's remembered walk, an activation's walk memo (`LaneContext::outer`)
+/// The capture `slot` past the running function's own scope that no linked chain answered
+/// (`Reads::capture`), by the lane's own lookups, which run no guest code: a frame run's remembered walk, an activation's walk memo (`LaneContext::outer`)
 /// or a new walk it then remembers; with `root`, the root environment's projected binding
 /// (`projected_capture`). A read at the function's own scope is the walk handler's, which
 /// also finds the function's dense slots (`LaneContext::capture`).
@@ -135,9 +146,6 @@ fn capture_slot_read(cx: *mut LaneContext, depth: u16, slot: u16, root: bool) ->
     if env.is_deleted() {
         let frame = &vm.frames[unsafe { (*cx).frame() }];
         return vm.remembered_capture(frame.env, frame.captured, depth, slot);
-    }
-    if let Some(value) = linked_capture(vm, env, depth, slot) {
-        return Some(value);
     }
     let memo = unsafe { (*cx).walks.outer };
     let slots = if memo.env == env && memo.depth == depth {
