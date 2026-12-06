@@ -5294,8 +5294,7 @@ script_handler! {
         let Some(holds) = steady else {
             sibling!(row_jump!(OP, BACKWARD, { FLAG }, { quench_runtime::staged::NO_LINK }, { quench_runtime::staged::NO_LINK }, { quench_runtime::staged::NO_LINK }), r, ip, view)
         };
-        let negate = matches!(Operation::<u64, ()>::decode_generic(quench_runtime::staged::Fields::wide(LaneFields::<OP>(i))),
-            Some(Operation::CompareJump { negate: true, .. }));
+        let negate = Operation::<u64, ()>::decode_generic(quench_runtime::staged::Fields::wide(LaneFields::<OP>(i))).is_some_and(|row| row.jumps_when_false());
         if holds != negate {
             resume!(cx, crate::dispatch_fast::take_jump(cx, r, ip, BACKWARD, view, None))
         }
@@ -5496,8 +5495,7 @@ sharded_handler! { view_handler, row_jump_shards, row_jump_handler, [OP];
             let Some(holds) = unsafe { vm(cx) }.record_instanceof(r.get(i.b & payload), r.get(i.c & payload)) else {
                 sibling!(plain_compare_jump::<BACKWARD>(slot_operator(INSTANCEOF_SLOT)), r, ip, view)
             };
-            let negate = matches!(Operation::<u64, ()>::decode_generic(quench_runtime::staged::Fields::wide(LaneFields::<OP>(i))),
-                Some(Operation::CompareJump { negate: true, .. }));
+            let negate = Operation::<u64, ()>::decode_generic(quench_runtime::staged::Fields::wide(LaneFields::<OP>(i))).is_some_and(|row| row.jumps_when_false());
             if holds != negate {
                 resume!(cx, crate::dispatch_fast::take_jump(cx, r, ip, BACKWARD, view, None))
             }
@@ -6385,7 +6383,7 @@ script_handler! {
             frame.reads = frame.reads.with_immediate(Value::integer(i.mode as u32 as i32));
         }
         frame.operands_int = true;
-        match quench_runtime::staged::step_number(&mut stage, &mut frame, Operation::Number(number)) {
+        match quench_runtime::staged::step_number(&mut stage, &mut frame, number.into()) {
             Step::Value(value) => next!(cx, r, following(ip), Carried { acc: Slot::of(Value::from_bits(value)), ..view }),
             Step::Control(_) | Step::Unresolved => sibling!(full, r, ip, view),
         }
@@ -6462,7 +6460,7 @@ script_handler! {
         // An int32 or proven form completes int32s only.
         let notes = const { FORM == OPERANDS_REGISTERS || FORM == OPERANDS_REGISTER_CONSTANT || FORM == OPERANDS_ANY };
         let operands = if notes { crate::dispatch_fast::operand_feedback::row_operands(cx, r, i) } else { (Value::integer(0), Value::integer(0)) };
-        match quench_runtime::staged::step_number(&mut stage, &mut frame, Operation::Number(number)) {
+        match quench_runtime::staged::step_number(&mut stage, &mut frame, number.into()) {
             Step::Value(value) => {
                 if notes {
                     // A relation's result is a Boolean, which only its operands' tags decide.

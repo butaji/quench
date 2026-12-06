@@ -412,8 +412,7 @@ view_handler! {
         } else if notes { crate::dispatch_fast::operand_feedback::row_operands(cx, r, i) } else { (Value::integer(0), Value::integer(0)) };
         // Number arithmetic notes on its binary64 path itself (`note_beyond_int32`), so its int32 result
         // tests nothing after the step; any other arithmetic row notes the pair its step completed.
-        let arithmetic = matches!(operation, Operation::Number(quench_runtime::staged::NumberOperation::Arithmetic {
-            domain: quench_runtime::staged::Domain::Float64, .. }));
+        let arithmetic = operation.is_float_arithmetic();
         if notes { frame.feedback = Some((cx, ip)); }
         let step = row_step!(LaneFields::<OP, FLAG>::OPCODE, &mut stage, &mut frame, operation);
         if notes && !arithmetic && let Step::Value(value) = step {
