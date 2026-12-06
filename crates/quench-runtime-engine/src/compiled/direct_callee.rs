@@ -254,7 +254,7 @@ pub(crate) fn direct_callee_in_lane(
     target: ScriptCallTarget,
 ) -> Option<crate::compiled::DirectCallee> {
     let (sloppy, lexical) = direct_this_binding(vm, target)?;
-    if !lane_activates(vm, target, argc) {
+    if !activates_in_place(vm, target, argc) {
         return None;
     }
     // SAFETY: a resolved target's view outlives its program.
@@ -296,7 +296,7 @@ fn direct_this_binding(vm: &Vm, target: ScriptCallTarget) -> Option<(Option<Valu
 
 /// Whether the lane activates `target` in place for `argc` arguments: its admission is current, its entry activates,
 /// it has a view and takes the arguments.
-fn lane_activates(vm: &Vm, target: ScriptCallTarget, argc: u16) -> bool {
+fn activates_in_place(vm: &Vm, target: ScriptCallTarget, argc: u16) -> bool {
     target.admission.current(vm.lane_stack.admission)
         && target.entry.activates()
         && !target.view.is_null()

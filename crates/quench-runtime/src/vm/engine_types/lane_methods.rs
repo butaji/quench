@@ -163,7 +163,7 @@ pub enum LaneBody {
         recompiles: u8,
         stuck: LaneLeaves,
     },
-    /// The body its prologue record enters directly (`body_entry_in_lane`); `tier_prologue` is
+    /// The body its prologue record enters directly (the body entry row (`PrologueFrame::body_entry`)); `tier_prologue` is
     /// the handler that record had, which it takes back when the body retires. Its
     /// publication may retire at a lifecycle edge (`ProgramStore::retire_dead_native_calls`),
     /// which the next entry settles (`LaneView::settle_retired_body`).
@@ -258,7 +258,7 @@ pub enum LaneLeaves {
     Scattered,
 }
 
-/// The frames a stack capture reads beside a lane's activations (`Vm::lane_stack_sites`).
+/// The frames a stack capture reads beside a lane's activations (`Vm::stack_sites_in_lane`).
 pub struct LaneSites {
     /// The source pc of the lane's root frame, the innermost VM frame: its call of the outermost
     /// activation, or the deferred call where no activation is (`Vm::resume_caller_frame`,

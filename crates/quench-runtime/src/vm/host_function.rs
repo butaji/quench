@@ -295,7 +295,6 @@ impl Vm {
             .map(|value| value as u32)
     }
 
-
     /// The host operations the heap's host functions run, ascending, each with the plain
     /// operation its row may forward a call to (`run_host_function`); and, apart, per set of
     /// globals no loaded program names, those only the global object holds for them, which run

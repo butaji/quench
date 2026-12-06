@@ -478,9 +478,6 @@ pub(super) fn constant_number(cx: &Context<'_>, operand: Operand) -> Option<f64>
 }
 
 /// The value `instruction` at `pc` defines in its result register.
-// HAND-WRITTEN [dispatches per opcode or row]
-// Why: matches each value opcode by hand to pick its residual form, deciding the value meaning here.
-// Delete by: a residual emit projection per row, through the emit driver in compiled/emit_machine, should replace this match.
 pub(super) fn value(
     cx: &Context<'_>,
     (pc, performed): (usize, Option<&Operation<u64, ()>>),
@@ -687,9 +684,6 @@ fn local(cx: &Context<'_>, state: &[Val], instruction: WideInstruction) -> Resul
 
 /// The value of a read of the host: a global name, a field of a host object, or an element of
 /// `process.argv`.
-// HAND-WRITTEN [dispatches per opcode or row]
-// Why: matches LoadName, GetField, LoadCapture and GetIndex by hand to route host reads in the residual.
-// Delete by: each staged row should answer its own host read; a reads query on the staged row in staged/effects.rs replaces the match.
 fn host_value(
     cx: &Context<'_>,
     pc: usize,
@@ -1177,9 +1171,6 @@ pub(super) fn masked(range: IntRange) -> Result<u32, String> {
 /// operand narrowed by the interval the relation leaves it (`reals::narrow`), and each int32 operand narrowed by the
 /// relation that holds on that branch (`narrow_int32`). `None` where that relation holds for no value of an int32
 /// side: the branch is never taken, so the state does not reach its successor.
-// HAND-WRITTEN [op JumpBinaryFalse]
-// Why: matches the JumpBinaryFalse comparison operator by hand to bound the int32 ranges on each branch.
-// Delete by: an edge fact minted at publish for the compare bounds, or a staged compare row query, replaces this operator match.
 pub(super) fn bounded<'s>(
     cx: &Context<'_>,
     state: &'s [Val],

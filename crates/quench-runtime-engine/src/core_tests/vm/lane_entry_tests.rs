@@ -1,8 +1,8 @@
 use super::*;
 use crate::ext_traits::*;
+use crate::test_oracle::{Expect, Tier, assert_tier_agrees};
 use quench_runtime::Engine;
 use quench_runtime::test_host::TestHost;
-use crate::test_oracle::{Expect, Tier, assert_tier_agrees};
 use quench_runtime::vm::tier_events::Event;
 
 /// Cache sites of a program wide enough to outgrow the field cache table's first mapping.

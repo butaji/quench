@@ -20,7 +20,6 @@ pub(crate) struct JsJitArtifact {
 use crate::compiled::tier_policy::{JS_COMPILED_MAX_INSTRUCTIONS, JS_COMPILED_MAX_REGISTERS};
 const MAX_PARAMETERS: usize = 8;
 
-
 pub(crate) fn candidate_rejection_reason(
     program: &ResidualProgram,
     function_id: u32,

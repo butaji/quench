@@ -1,5 +1,5 @@
-use quench_runtime::bytecode::Op;
 use crate::ext_traits::*;
+use quench_runtime::bytecode::Op;
 
 fn check(source: &str, promoted: bool) {
     for generic in [false, true] {

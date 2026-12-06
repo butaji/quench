@@ -23,9 +23,9 @@
 //! Warming, GeneralCompileDue is Compiling, Compiled is UJit, Rejected is Retired, Unsupported
 //! is Declined. BaseJIT regions are BJit.
 use super::engine_types::EntryCell;
-use crate::vm::engine_types::PublishedLaneMethod;
 use super::program_store::JsTierState;
-use crate::jit_mode::{tiers_allowed, Tier};
+use crate::jit_mode::{Tier, tiers_allowed};
+use crate::vm::engine_types::PublishedLaneMethod;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TierState {
@@ -55,7 +55,7 @@ use TierState::*;
 
 /// Every legal transition, as data: `(from, event, to)`.
 const TRANSITIONS: &[(TierState, TierEvent, TierState)] = &[
-    (Interpreter, Warm, Warming),  // AUDIT(TOD-2542 #45) open work order (do it, then delete this comment; never delete it unfixed): make this the one table for JS, lane, loop and Wasm tiers; fix its doc to name only real states; drop JsTierState.
+    (Interpreter, Warm, Warming), // AUDIT(TOD-2542 #45) open work order (do it, then delete this comment; never delete it unfixed): make this the one table for JS, lane, loop and Wasm tiers; fix its doc to name only real states; drop JsTierState.
     (Warming, Compile, Compiling),
     (Compiling, Publish(Tier::Base), BJit),
     (Compiling, Publish(Tier::Ahead), UJit),

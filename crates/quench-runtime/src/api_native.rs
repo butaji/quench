@@ -1,25 +1,33 @@
 use crate::vm::engine_calls::EngineVm;
-use {super::Runtime, crate::{Host, JsError, RootId, RootedError, Value, vm::Vm}};
+use {
+    super::Runtime,
+    crate::{Host, JsError, RootId, RootedError, Value, vm::Vm},
+};
 
-#[path = "api_native/scope_roots.rs"]
-mod scope_roots;
-#[path = "api_native/value_conversion.rs"]
-mod value_conversion;
 #[path = "api_native/buffers_and_views.rs"]
 mod buffers_and_views;
-#[path = "api_native/property_access.rs"]
-mod property_access;
-#[path = "api_native/promises_and_microtasks.rs"]
-mod promises_and_microtasks;
-#[path = "api_native/scripts_and_modules.rs"]
-mod scripts_and_modules;
-#[path = "api_native/structured_clone.rs"]
-mod structured_clone;
+#[path = "api_collection.rs"]
+mod collection;
 #[path = "api_native/host_callbacks.rs"]
 mod host_callbacks;
 #[path = "api_native/lazy_properties.rs"]
 mod lazy_properties;
-#[path = "api_collection.rs"] mod collection; pub use collection::CollectionContext; #[path = "api_native_values.rs"] mod values; pub use values::Detach;
+#[path = "api_native/promises_and_microtasks.rs"]
+mod promises_and_microtasks;
+#[path = "api_native/property_access.rs"]
+mod property_access;
+#[path = "api_native/scope_roots.rs"]
+mod scope_roots;
+#[path = "api_native/scripts_and_modules.rs"]
+mod scripts_and_modules;
+#[path = "api_native/structured_clone.rs"]
+mod structured_clone;
+#[path = "api_native/value_conversion.rs"]
+mod value_conversion;
+pub use collection::CollectionContext;
+#[path = "api_native_values.rs"]
+mod values;
+pub use values::Detach;
 
 /// Immutable host Script code compiled for one runtime state. It retains no
 /// guest objects; each evaluation creates fresh runtime metadata and functions
@@ -55,7 +63,11 @@ pub trait SerializerDelegate {
         output: &crate::WireOutput,
         object: RootId,
     ) -> Result<Option<RootId>, RootedError>;
-    fn shared_array_buffer_id(&mut self, context: &mut NativeContext<'_>, buffer: RootId) -> Result<u32, RootedError>;
+    fn shared_array_buffer_id(
+        &mut self,
+        context: &mut NativeContext<'_>,
+        buffer: RootId,
+    ) -> Result<u32, RootedError>;
     /// The exception for a value that cannot be cloned, already thrown.
     fn data_clone_error(&mut self, context: &mut NativeContext<'_>, message: &str) -> RootedError;
 }
@@ -67,21 +79,34 @@ pub trait DeserializerDelegate {
         context: &mut NativeContext<'_>,
         input: &crate::SharedWireInput,
     ) -> Result<crate::HostObjectRead<RootId>, RootedError>;
-    fn shared_array_buffer(&mut self, context: &mut NativeContext<'_>, id: u32) -> Result<RootId, RootedError>;
+    fn shared_array_buffer(
+        &mut self,
+        context: &mut NativeContext<'_>,
+        id: u32,
+    ) -> Result<RootId, RootedError>;
 }
 
 /// Embedder delegates seen as the serializer's internal hooks: each call runs in a
 /// native scope over the VM.
 struct Scripted<'d, D: ?Sized>(&'d mut D);
 
-fn hook_value(context: &mut NativeContext<'_>, result: Result<RootId, RootedError>) -> Result<Value, JsError> {
+fn hook_value(
+    context: &mut NativeContext<'_>,
+    result: Result<RootId, RootedError>,
+) -> Result<Value, JsError> {
     result
         .map(|root| context.vm.root_value(root).unwrap_or(Value::UNDEFINED))
         .map_err(|error| error.error)
 }
 
 impl<D: SerializerDelegate + ?Sized> crate::vm::WriteHooks for Scripted<'_, D> {
-    fn write_host_object(&mut self, vm: &mut Vm, _: &crate::ResidualProgram, output: &crate::WireOutput, object: Value) -> Result<Option<Value>, JsError> {
+    fn write_host_object(
+        &mut self,
+        vm: &mut Vm,
+        _: &crate::ResidualProgram,
+        output: &crate::WireOutput,
+        object: Value,
+    ) -> Result<Option<Value>, JsError> {
         let mut context = NativeContext::new(vm);
         let object = context.scoped_value(object);
         match self.0.write_host_object(&mut context, output, object) {
@@ -91,13 +116,25 @@ impl<D: SerializerDelegate + ?Sized> crate::vm::WriteHooks for Scripted<'_, D> {
         }
     }
 
-    fn shared_array_buffer_id(&mut self, vm: &mut Vm, _: &crate::ResidualProgram, buffer: Value) -> Result<u32, JsError> {
+    fn shared_array_buffer_id(
+        &mut self,
+        vm: &mut Vm,
+        _: &crate::ResidualProgram,
+        buffer: Value,
+    ) -> Result<u32, JsError> {
         let mut context = NativeContext::new(vm);
         let buffer = context.scoped_value(buffer);
-        self.0.shared_array_buffer_id(&mut context, buffer).map_err(|error| error.error)
+        self.0
+            .shared_array_buffer_id(&mut context, buffer)
+            .map_err(|error| error.error)
     }
 
-    fn data_clone_error(&mut self, vm: &mut Vm, _: &crate::ResidualProgram, message: &str) -> JsError {
+    fn data_clone_error(
+        &mut self,
+        vm: &mut Vm,
+        _: &crate::ResidualProgram,
+        message: &str,
+    ) -> JsError {
         let mut context = NativeContext::new(vm);
         self.0.data_clone_error(&mut context, message).error
     }
@@ -112,13 +149,20 @@ impl<D: DeserializerDelegate + ?Sized> crate::vm::ReadHooks for Scripted<'_, D> 
     ) -> Result<crate::HostObjectRead<Value>, JsError> {
         let mut context = NativeContext::new(vm);
         match self.0.read_host_object(&mut context, input) {
-            Ok(crate::HostObjectRead::Object(object)) => hook_value(&mut context, Ok(object)).map(crate::HostObjectRead::Object),
+            Ok(crate::HostObjectRead::Object(object)) => {
+                hook_value(&mut context, Ok(object)).map(crate::HostObjectRead::Object)
+            }
             Ok(crate::HostObjectRead::NextValue) => Ok(crate::HostObjectRead::NextValue),
             Err(error) => Err(error.error),
         }
     }
 
-    fn shared_array_buffer(&mut self, vm: &mut Vm, _: &crate::ResidualProgram, id: u32) -> Result<Value, JsError> {
+    fn shared_array_buffer(
+        &mut self,
+        vm: &mut Vm,
+        _: &crate::ResidualProgram,
+        id: u32,
+    ) -> Result<Value, JsError> {
         let mut context = NativeContext::new(vm);
         let result = self.0.shared_array_buffer(&mut context, id);
         hook_value(&mut context, result)
@@ -143,7 +187,10 @@ pub enum ModuleAcceptArguments {
     Namespace,
     /// `accept([specifiers], callback)`: an array of `length` with the namespace at each
     /// updated specifier's index and `undefined` elsewhere.
-    NamespaceArray { length: usize, updated_indices: Vec<usize> },
+    NamespaceArray {
+        length: usize,
+        updated_indices: Vec<usize>,
+    },
 }
 
 /// A module accept callback and the namespace shape it expects.
@@ -300,12 +347,22 @@ pub struct DescriptorFields<T = RootId> {
 
 impl<T> Default for DescriptorFields<T> {
     fn default() -> Self {
-        Self { value: None, writable: None, get: None, set: None, enumerable: None, configurable: None }
+        Self {
+            value: None,
+            writable: None,
+            get: None,
+            set: None,
+            enumerable: None,
+            configurable: None,
+        }
     }
 }
 
 impl<T> DescriptorFields<T> {
-    fn try_map_values<U, E>(self, mut map: impl FnMut(T) -> Result<U, E>) -> Result<DescriptorFields<U>, E> {
+    fn try_map_values<U, E>(
+        self,
+        mut map: impl FnMut(T) -> Result<U, E>,
+    ) -> Result<DescriptorFields<U>, E> {
         Ok(DescriptorFields {
             value: self.value.map(&mut map).transpose()?,
             writable: self.writable,
@@ -433,7 +490,6 @@ pub struct RootScopeMark {
 }
 
 impl<'a> NativeContext<'a> {
-
     /// The core string representation's maximum UTF-16 code-unit count.
     pub const MAX_STRING_CODE_UNITS: usize = crate::vm::wtf16::MAX_STRING_UNITS;
 
@@ -441,7 +497,6 @@ impl<'a> NativeContext<'a> {
     pub(crate) fn new(vm: &'a mut Vm) -> Self {
         Self::with_new_target(vm, None)
     }
-
 }
 
 /// The largest root list a finished native call returns for reuse; a call that scoped more
@@ -478,4 +533,3 @@ impl<H: crate::Host> Runtime<H> {
         }
     }
 }
-

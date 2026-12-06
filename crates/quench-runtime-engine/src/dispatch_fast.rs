@@ -179,7 +179,6 @@ use quench_runtime::staged::compare::{IN_OPERATOR, INSTANCEOF_OPERATOR};
 use quench_runtime::tier_surface::InlineObjectHeader;
 use quench_runtime::value_vec::INLINE_PROPERTY_COUNT;
 use quench_runtime::vm::dispatch_frame::PendingGeneralCall;
-use quench_runtime::vm::iterators::InPlaceStep;
 use quench_runtime::vm::tier_events::Event;
 #[cfg(feature = "jit")]
 use quench_runtime::wasm::float::F64UnaryOperator;
@@ -856,7 +855,6 @@ impl LaneView {
             .count()
     }
 
-
     /// The record a frameless activation starts at: the first, or the tier prologue.
     #[inline(always)]
     fn start(&self) -> Ip {
@@ -864,8 +862,8 @@ impl LaneView {
     }
 
     /// Starts the function's frameless activations at the tier prologue, which enters the
-    /// JavaScript tier with its `params` parameters (`tier_prologue_in_lane`). Its fields: `imm`
-    /// the function, `a` its parameter count, `b` whether it binds `this` (`body_entry_in_lane`).
+    /// JavaScript tier with its `params` parameters (the tier prologue row (`PrologueFrame::tier_prologue`)). Its fields: `imm`
+    /// the function, `a` its parameter count, `b` whether it binds `this` (the body entry row (`PrologueFrame::body_entry`)).
     fn claim_for_tier(&self, handler: Handler, function: u32, params: u16, binds_this: bool) {
         let prologue = self.prologue.get();
         // SAFETY: the lane runs on the view's thread, and nothing reads the prologue while
@@ -888,7 +886,7 @@ impl LaneView {
     /// (a hot loop may start its compile before any call resolves it, `loop_retire_in_lane`)
     /// and nothing claimed it yet. A specialized body's prologue already enters it, and any
     /// other body (declined, retired, or serving native callers only) runs its function in
-    /// the lane; claiming again would take the prologue back to `tier_prologue_in_lane`.
+    /// the lane; claiming again would take the prologue back to the tier prologue row (`PrologueFrame::tier_prologue`).
     fn tier_unclaimed_in_lane(&self) -> bool {
         self.warming() && self.start.get() != self.prologue.get().cast_const()
     }
@@ -1944,7 +1942,12 @@ impl LaneStack {
     /// # Safety
     /// As `push_step_header`; `depth` is the plain stack's depth.
     #[inline(always)]
-    unsafe fn push_plain_header(&mut self, header: &CallbackHeader, window: *mut Value, depth: usize) {
+    unsafe fn push_plain_header(
+        &mut self,
+        header: &CallbackHeader,
+        window: *mut Value,
+        depth: usize,
+    ) {
         if depth == 0 {
             self.refresh_plain_bound(window.addr());
         }
@@ -2673,7 +2676,7 @@ pub(crate) mod protocol_misses;
 use protocol_misses::*;
 pub(crate) mod derived_frames;
 pub(crate) mod local_fields;
-use local_fields::{local_field_handler, local_field_miss};
+use local_fields::local_field_handler;
 pub(crate) mod window_bodies;
 pub(crate) use window_bodies::{BodyLocals, LocalsOf, body_locals};
 pub(crate) mod lane_reads;
@@ -2692,138 +2695,82 @@ pub(crate) mod mapped_windows;
 pub(crate) mod string_case_filter;
 
 lane_handler! {
-    /// An instruction whose general step only continues or throws (`Op::steps_in_lane`),
-    /// run in place by that step when the lane runs the frame's own code: the frame's
-    /// registers are the lane's, and its PC is published as the general loop publishes it.
-    /// A throw is stashed in `Vm::lane_raised` for the general path to raise at this
-    /// instruction. Within a frameless activation, which has no frame, the general path runs
-    /// it.
+    /// An instruction whose general step only continues or throws (`Op::steps_in_lane`): its
+    /// staged row on `Concrete` (`general_step`).
     #[inline(never)]
     fn general_step_in_lane<>(cx, r, ip, i, view) {
-        let vm = unsafe { vm(cx) };
-        // A running leaf has no activation, and the frame is its caller's: it becomes the
-        // activation its call would have pushed, whose step runs beside the activations.
-        materialize_running_leaf_in_lane(cx);
-        if vm.lane_stack.has_frames() {
-            resume!(cx, step_beside_activations_in_lane(cx, r, ip));
-        }
-        // SAFETY: the context's program outlives the lane run, and `ip` is a record of the
-        // active view, which is the running frame's.
-        let (code, frame, pc) = unsafe {
-            (&*(*cx).code, (*cx).frame(), record_pc(cx, ip) as usize)
-        };
-        let function = code.function(vm.frames[frame].function as usize);
-        let instruction = function.widened(function.code[pc]);
-        // A return op itself (a raw return such as `WasmReturn64`) completes the frame, which the general path does.
-        if instruction.op().traits().has(quench_runtime::bytecode::Traits::RETURN_FAMILY) {
-            return exit(ip);
-        }
-        let returns = instruction.result_flags() & quench_runtime::bytecode::RETURN_REGISTER != 0;
-        vm.frames[frame].pc = pc;
-        vm.frames[frame].pc_is_resume = false;
-        let mut next = pc + 1;
-        match vm.step(code, frame, instruction, &mut next, false) {
-            Ok(StepResult::Continue) if !returns => {}
-            // A record that returns its result (`RETURN_REGISTER`, a returning `a == b`): its value
-            // completes the activation as a returning row's does, with no exit from the lane.
-            Ok(StepResult::Return(value)) if returns => {
-                if instruction.op().traits().has(Traits::MAY_ALLOCATE) {
-                    note_allocation(vm);
-                }
-                resume!(cx, return_value_general_in_lane(cx, ip, value));
+        let _ = i;
+        resume!(cx, general_step(cx, r, ip, view))
+    }
+}
+
+/// The record at `ip` run by its staged row on `Concrete` (`Vm::step`) in the frame's own run
+/// (`frame_record`), or beside frameless activations; a throw is stashed in `Vm::lane_raised`
+/// for the general path to raise at it. A cache miss its own row does not answer continues here.
+#[inline(never)]
+fn general_step(cx: *mut LaneContext, r: Registers, ip: Ip, view: Carried) -> Resumed {
+    let vm = unsafe { vm(cx) };
+    // A running leaf becomes the activation its call would have pushed.
+    materialize_running_leaf_in_lane(cx);
+    if vm.lane_stack.has_frames() {
+        return step_beside_activations_in_lane(cx, r, ip);
+    }
+    let (code, frame, pc, instruction) = frame_record(cx, ip);
+    // A return op itself (a raw return such as `WasmReturn64`) completes the frame, which the general path does.
+    if instruction.op().traits().has(quench_runtime::bytecode::Traits::RETURN_FAMILY) {
+        return Resumed::Exit(exit(ip));
+    }
+    let returns = instruction.result_flags() & quench_runtime::bytecode::RETURN_REGISTER != 0;
+    let mut next = pc + 1;
+    match vm.step(code, frame, instruction, &mut next, false) {
+        Ok(StepResult::Continue) if !returns => {}
+        // A record that returns its result (`RETURN_REGISTER`, a returning `a == b`): its value
+        // completes the activation as a returning row's does, with no exit from the lane.
+        Ok(StepResult::Return(value)) if returns => {
+            if instruction.op().traits().has(Traits::MAY_ALLOCATE) {
+                note_allocation(vm);
             }
-            Ok(other) => unreachable!("an in-place step only continues: {:?} gave {}", instruction.op(), match other { StepResult::Return(_) => "Return", _ => "another result" }),
-            Err(error) => {
-                vm.lane_completion.raise(error);
-                return exit(ip);
-            }
+            return return_value_general_in_lane(cx, ip, value);
         }
-        // A step that may allocate or call guest code can make a collection due. An opcode without
-        // `Traits::MAY_ALLOCATE` allocates nothing, so no collection can have become due by it.
-        if instruction.op().traits().has(Traits::MAY_ALLOCATE) {
-            note_allocation(vm);
+        Ok(_) => unreachable!("an in-place step only continues: {:?}", instruction.op()),
+        Err(error) => {
+            vm.lane_completion.raise(error);
+            return Resumed::Exit(exit(ip));
         }
-        // SAFETY: the step continues at a record of the running frame's view.
-        let target = unsafe { (*cx).base.add(next) };
-        if next > pc { next!(cx, r, target, Carried { memory: memory_after_step(cx, view.memory), ..Carried::stepped(cx, view, r, instruction) }) } else { exit(target) }
     }
+    stepped_on(cx, r, view, instruction, pc, next)
 }
 
-script_handler! {
-    /// A `Binary` row its words leave (an operator past the Number rows: `instanceof`, `in`, `**`, a
-    /// string comparison): the lane's pure operation (`binary_values`) answers it in place, which
-    /// runs no guest code, before the general step; the step beside activations would make them
-    /// frames, and every return into them would leave the lane again.
-    #[inline(never)]
-    fn binary_miss_in_lane<>(cx, r, ip, i, view) {
-        let (Some(left), Some(right)) = (operand_value_in_lane(cx, r, i.b), operand_value_in_lane(cx, r, i.c)) else {
-            sibling!(general_step_in_lane, r, ip, Carried::script_in(cx, view))
-        };
-        // SAFETY: the record is an arithmetic record of the running view.
-        unsafe { note_operands(cx, ip, left, right) };
-        if let Some(value) = unsafe { binary_values(cx, i.imm(), left, right) } {
-            note_allocation(unsafe { vm(cx) });
-            r.set(i.a, value);
-            next!(cx, r, following(ip), Carried { acc: Slot::of(value), ..Carried::script_in(cx, view) })
-        }
-        sibling!(general_step_in_lane, r, ip, Carried::script_in(cx, view))
-    }
+/// The running frame's record at `ip`: the program, the frame, its PC, published as the general
+/// loop publishes it (the frame's registers are the lane's), and the instruction.
+fn frame_record(cx: *mut LaneContext, ip: Ip) -> (&'static ResidualProgram, usize, usize, WideInstruction) {
+    let vm = unsafe { vm(cx) };
+    // SAFETY: the context's program outlives the lane run, and `ip` is a record of the
+    // active view, which is the running frame's.
+    let (code, frame, pc) = unsafe { (&*(*cx).code, (*cx).frame(), record_pc(cx, ip) as usize) };
+    let function = code.function(vm.frames[frame].function as usize);
+    vm.frames[frame].pc = pc;
+    vm.frames[frame].pc_is_resume = false;
+    (code, frame, pc, function.widened(function.code[pc]))
 }
 
-script_handler! {
-    /// `binary_miss_in_lane` of a record whose operator is `OPERATOR`, a constant of the instance: where
-    /// its operator row's Number form refused an operand pair (a string's `+`, a Boolean among Numbers),
-    /// the pure operation (`binary_values`) folds to that operator's arms, with no generic row decoding
-    /// the record and stepping the Number arms again first. What it leaves takes the general step.
-    #[inline(never)]
-    pub(crate) fn binary_operator_miss<OPERATOR: u8>(cx, r, ip, i, view) {
-        debug_assert_eq!(i.imm(), u32::from(OPERATOR), "an operator row's record names its operator");
-        let (Some(left), Some(right)) = (operand_value_in_lane(cx, r, i.b), operand_value_in_lane(cx, r, i.c)) else {
-            sibling!(general_step_in_lane, r, ip, Carried::script_in(cx, view))
-        };
-        // SAFETY: the record is an arithmetic record of the running view.
-        unsafe { note_operands(cx, ip, left, right) };
-        if let Some(value) = unsafe { binary_values(cx, u32::from(OPERATOR), left, right) } {
-            note_allocation(unsafe { vm(cx) });
-            r.set(i.a, value);
-            next!(cx, r, following(ip), Carried { acc: Slot::of(value), ..Carried::script_in(cx, view) })
-        }
-        sibling!(general_step_in_lane, r, ip, Carried::script_in(cx, view))
+/// The lane's continuation past a record its general step ran at `pc` and continued at `next`.
+/// A step that may allocate or call guest code can make a collection due. An opcode without
+/// `Traits::MAY_ALLOCATE` allocates nothing, so no collection can have become due by it.
+fn stepped_on(
+    cx: *mut LaneContext,
+    r: Registers,
+    view: Carried,
+    instruction: WideInstruction,
+    pc: usize,
+    next: usize,
+) -> Resumed {
+    if instruction.op().traits().has(Traits::MAY_ALLOCATE) {
+        note_allocation(unsafe { vm(cx) });
     }
-}
-
-script_handler! {
-    /// A plain `Binary` of `===` (`!==` where `NEGATE`): equal words are one value but a NaN, and two
-    /// unequal int32 words two Numbers; any other pair is the strict equality's pure answer
-    /// (`binary_values`), else the general step. No generic row decodes the operator first.
-    #[inline(never)]
-    pub(crate) fn strict_equality_row<NEGATE: bool>(cx, r, ip, i, view) {
-        let operator = if NEGATE { oxc_ast::ast::BinaryOperator::StrictInequality } else { oxc_ast::ast::BinaryOperator::StrictEquality } as u32;
-        let (Some(left), Some(right)) = (operand_value_in_lane(cx, r, i.b), operand_value_in_lane(cx, r, i.c)) else {
-            sibling!(general_step_in_lane, r, ip, Carried::script_in(cx, view))
-        };
-        let equal = if left.to_bits() == right.to_bits() {
-            (!left.as_number().is_some_and(f64::is_nan)).then_some(true)
-        } else if left.as_int().is_some() && right.as_int().is_some() {
-            Some(false)
-        } else if !left.is_heap() && !right.is_heap() && !left.is_internal_marker() && !right.is_internal_marker() {
-            // Two unequal words outside the heap (`v === undefined` of a Number, `x === null` of a
-            // Boolean): only two Numbers may still be equal (an int32 and its double, `0` and `-0`);
-            // any other pair differs in type or value, so no heap cell need decide it.
-            Some(left.as_number().zip(right.as_number()).is_some_and(|(left, right)| left == right))
-        } else {
-            None
-        };
-        let value = match equal {
-            Some(equal) => Value::boolean(equal != NEGATE),
-            None => match unsafe { binary_values(cx, operator, left, right) } {
-                Some(value) => value,
-                None => sibling!(general_step_in_lane, r, ip, Carried::script_in(cx, view)),
-            },
-        };
-        r.set(i.a, value);
-        next!(cx, r, following(ip), Carried { acc: Slot::of(value), ..Carried::script_in(cx, view) })
-    }
+    // SAFETY: the step continues at a record of the running frame's view.
+    let target = unsafe { (*cx).base.add(next) };
+    if next > pc { Resumed::At(r, target, Carried { memory: memory_after_step(cx, view.memory), ..Carried::stepped(cx, view, r, instruction) }) } else { Resumed::Exit(exit(target)) }
 }
 
 /// Where an operation made in place (`made_in_place`) ran, as its raise needs to know.
@@ -2838,144 +2785,19 @@ enum InPlaceMade {
 }
 
 script_handler! {
-    /// A present dense array element; any other read takes the general path.
-    fn get_index_miss<>(cx, r, ip, i, view) {
-        let (Some(base), Some(key)) =
-            (operand_value_in_lane(cx, r, i.b), operand_value_in_lane(cx, r, i.c))
-        else {
-            return exit(ip);
-        };
-        let vm = unsafe { vm(cx) };
-        let key = vm.canonical_index_key(key);
-        // A register-operand read (the element row's form) that found a typed element switches to
-        // the typed row of its kind (`row_typed_element`), so the next read makes no protocol miss.
-        let registers = i.a <= quench_runtime::bytecode::REGISTER_MASK
-            && i.b <= quench_runtime::bytecode::REGISTER_MASK
-            && i.c <= quench_runtime::bytecode::REGISTER_MASK;
-        let Some(value) = vm
-            .dense_array_element(base, key)
-            // An array's hole (`new Array(n)` read where nothing was written): the typed and string
-            // probes below only decline an array, so it is asked before them.
-            .or_else(|| vm.array_hole_element(base, key))
-            // A BigInt kind's element has no typed row, so its record misses here each read: asked first.
-            .or_else(|| allocated_element_in_lane(vm, base, key, Vm::bigint_typed_element))
-            .or_else(|| if registers { row_typed_element(ip, vm, base, key) } else { vm.plain_typed_element(base, key) })
-            .or_else(|| allocated_element_in_lane(vm, base, key, Vm::string_element))
-            .or_else(|| vm.absent_array_element(base, key))
-            .or_else(|| vm.plain_keyed_get(base, key))
-            .or_else(|| vm.keyed_array_length(base, key))
-        else {
-            return exit(ip);
-        };
-        r.set(i.a, value);
-        next!(cx, r, following(ip), view)
-    }
-}
-
-script_handler! {
-    /// The element row's read past its in-place arms (a hole, a string or symbol key, a typed or
-    /// string element): the VM's read at the site (`row_index_read`), else the getter's
-    /// activation (`row_index_getter_miss`). Apart, so the row's fast path makes no call.
-    #[inline(never)]
-    fn row_index_read_miss<>(cx, r, ip, i, view) {
-        let Some(value) = row_index_read(cx.cast(), ip, r.get(i.b), r.get(i.c)) else {
-            sibling!(row_index_getter_miss, r, ip, Carried::script_in(cx, view))
-        };
-        r.set(i.a, value);
-        next!(cx, r, following(ip), Carried::script_in(cx, view))
-    }
-}
-
-script_handler! {
-    /// The element row's refused read (`row_index_read` found nothing): an index getter's
-    /// activation (`index_getter_activation_in_lane`), else the general path. Apart, since the
-    /// activation's result is a stack temporary of the handler that makes it.
-    #[inline(never)]
-    fn row_index_getter_miss<>(cx, r, ip, i, view) {
-        let (base, key) = (r.get(i.b), r.get(i.c));
-        match AccessorCall::of(cx).keyed_get_trap(r, ip, base, key) {
-            Some(Ok((registers, base))) => next!(cx, registers, base, Carried::script_in(cx, view)),
-            Some(Err(next)) => return next,
-            None => {}
-        }
-        let vm = unsafe { vm(cx) };
-        if vm.lane_stack.has_frames() && vm.proved_symbol_getter(base, key).is_none() {
-            resume!(cx, get_index_beside_activations_in_lane(cx, ip, i, base, key));
-        }
-        match index_getter_activation_in_lane(cx, r, ip, base, key) {
-            Ok((registers, base)) => next!(cx, registers, base, Carried::script_in(cx, view)),
-            Err(next) => next,
-        }
-    }
-}
-
-script_handler! {
-    /// `delete base[key]` by the staged row: a string key on an ordinary object runs no guest
-    /// code (`delete_value_in_lane`); any other deletion takes the general path.
-    #[inline(never)]
-    fn delete_miss<>(cx, r, ip, i, view) {
-        if !lane_frame::staged_delete(cx, r, [i.a, i.b, i.c], i.imm() != 0) {
-            return exit(ip);
-        }
-        next!(cx, r, following(ip), Carried::script_in(cx, view))
-    }
-}
-
-script_handler! {
-    /// Replacing a present dense element; any other write takes the general path.
-    /// An array whose object is a record runs here, saving no registers; any other object
-    /// takes `set_index_slot_miss`.
-    fn set_index_miss<>(cx, r, ip, i, view) {
-        let (object, key) = (r.get(i.b), r.get(i.c));
-        if !(unsafe { vm(cx) }).try_replace_record_element(object, key, r.get(i.a)) {
-            sibling!(set_index_slot_miss, r, ip, Carried::script_in(cx, view))
-        }
-        next!(cx, r, following(ip), Carried::script_in(cx, view))
-    }
-}
-
-script_handler! {
-    /// `set_index_miss` past a record array, appending to a dense array at its length,
-    /// filling one of its holes, a Number stored into a typed array
-    /// (`Vm::typed_array_set_number`), or a plain symbol-, string- or integer-keyed write. A
-    /// symbol write repeats the step its site recorded for the receiver's shape first
-    /// (`Vm::site_symbol_set`).
-    #[inline(never)]
-    fn set_index_slot_miss<>(cx, r, ip, i, view) {
-        let vm = unsafe { vm(cx) };
-        if !vm.lane_stack.has_frames() {
-            return exit(ip);
-        }
-        resume!(cx, row_set_index_activation(cx, r, ip, i));
-    }
-}
-
-script_handler! {
     /// `lane_load_capture` before the running function's slots are known: the walk from
     /// the frame's cache, or from the activation's environment, which keeps them.
     #[inline(never)]
     fn load_capture_walk_miss<>(cx, r, ip, i, view) {
-        let imm = i.imm();
-        let depth = ImmediateLayout::capture_depth(imm);
-        let slot = ImmediateLayout::capture_slot(imm);
-        // The root reads' fast paths (a global var's hint, a global lexical's index, a root
-        // binding slot read in place) are gone: every read takes the walk, which answers the same
-        // value through `read_capture_value`. Their record requickening went with them.
-        let value = read_capture_value::<true>(cx, depth, slot);
-        if let Some(value) = value {
-            r.set(i.a, value);
-            // A walk that settled on a root binding requickens the record to its root row (`FLAG_ROOT`),
-            // which reads the binding through the same reads this walk takes.
-            if capture_settles_on_root(cx, depth) {
-                requicken(ip, generated_row!(quench_runtime::staged::LOAD_CAPTURE_ROW, ACC_NONE, FLAG_ROOT) as Handler);
-            }
-            next!(cx, r, following(ip), view)
+        let depth = ImmediateLayout::capture_depth(i.imm());
+        // A walk that settles on a root binding requickens the record to its root row (`FLAG_ROOT`),
+        // which reads the binding through the same reads the walk takes.
+        if read_capture_value::<true>(cx, depth, ImmediateLayout::capture_slot(i.imm())).is_some()
+            && capture_settles_on_root(cx, depth)
+        {
+            requicken(ip, generated_row!(quench_runtime::staged::LOAD_CAPTURE_ROW, ACC_NONE, FLAG_ROOT) as Handler);
         }
-        // A capture of a root environment's global var or lexical: the staged row's root read.
-        if !lane_frame::staged_load_capture(cx, r, view, i.a, (depth, slot), true) {
-            return exit(ip);
-        }
-        next!(cx, r, following(ip), view)
+        resume!(cx, general_step(cx, r, ip, view))
     }
 }
 
@@ -3006,20 +2828,17 @@ script_handler! {
             if let Some(index) = vm.probe_own_constant(ip.addr(), i.imm(), object, value, NO_CALL_LINK) {
                 set_record_hint(ip, OWN_CONSTANT_HINT, index);
                 requicken(ip, generated_row!(FIELD_LEAF_READ, ACC_NONE, OWN_CONSTANT_REGISTER));
-                r.set(i.a, value);
-                next!(cx, r, following(ip), Carried::script_in(cx, view))
+                resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
             }
             if first {
-                r.set(i.a, value);
-                next!(cx, r, following(ip), Carried::script_in(cx, view))
+                resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
             }
         }
         // The hit proved the entry an own one of the receiver's shape.
         let hint = vm.form_hint(vm.field_cache_entry(i.c), object);
         set_field_hint(ip, hint);
         requicken(ip, own_formed_handler::<THIS>(Some(hint.receiver)));
-        r.set(i.a, value);
-        next!(cx, r, following(ip), Carried::script_in(cx, view))
+        resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
     }
 }
 
@@ -3045,7 +2864,7 @@ const FIELD_LEAF_READ: u16 = {
 /// The site facts of a keyed access of a typed array's element, one per native kind
 /// (`typed_elements::native_kind_at`; `requicken_typed`): the row proves the array's view for
 /// the kind its site fixes (`LaneFrame::kept_view`) and reads or stores the element inline with
-/// no dispatch on the kind; a miss takes the host path (`row_index_read_miss`, `row_index_write`),
+/// no dispatch on the kind; a miss takes the host path (the general step, `row_index_write`),
 /// which records the kind again.
 const TYPED_KIND_SITES: [u8; quench_runtime::staged::typed_elements::NATIVE_KINDS] = {
     const FORMS: [usize; quench_runtime::staged::typed_elements::NATIVE_KINDS] =
@@ -3193,7 +3012,7 @@ pub(crate) const NESTED_INLINE_INLINE: u8 = own_site(false, NESTED_PAIR_BASE + 3
 /// The site facts of the general read (`FieldPlan::Host`): the record names no plan the row
 /// runs, so its hit is the VM's cached read of the atom through the site's cache
 /// (`general_field_read`, the value `lane_get_field` made), of `this` and of a register. Its miss
-/// is `row_get_field_general`, the general read's activation path.
+/// is `general_step_in_lane`, the general read's activation path.
 pub(crate) const GENERAL_THIS: u8 = own_site(true, OWN_FORMS.len() + 18);
 pub(crate) const GENERAL_REGISTER: u8 = own_site(false, OWN_FORMS.len() + 18);
 
@@ -3301,7 +3120,7 @@ script_handler! {
         if unsafe { vm(cx) }.field_site_hashed(i.c) {
             requicken(ip, generated_row!(FIELD_LEAF_READ, ACC_NONE, HASHED_SITE));
         }
-        sibling!(generated_row!(FIELD_LEAF_READ, ACC_NONE, HASHED_SITE), r, ip, Carried::script_in(cx, view))
+        resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
     }
 }
 
@@ -3320,66 +3139,23 @@ script_handler! {
             sibling!(generated_row!(FIELD_LEAF_READ, ACC_NONE, HOLDER_SITE), r, ip, Carried::script_in(cx, view))
         };
         set_prototype_hint(ip, |owned| vm.hold_holder_hint(owned, i.imm(), object, value, NO_CALL_LINK));
-        r.set(i.a, value);
-        next!(cx, r, following(ip), Carried::script_in(cx, view))
-    }
-}
-
-script_handler! {
-    /// `GetField` of a string primitive, which `String.prototype` answers through the
-    /// site's cache (`Vm::string_prototype_field_hit`), a method read as `s.substring`, or
-    /// its chain's data walk for an absent name, at a site `Vm::string_field_site_cacheable`
-    /// admits. A miss moves the record on as `row_get_field_miss` decides.
-    fn get_field_string_miss<>(cx, r, ip, i, view) {
-        let vm = unsafe { vm(cx) };
-        // The site checks (`Vm::string_field_site_cacheable`) ran when the handler was
-        // installed, so a hit reads the site's `String.prototype` entry directly; any other
-        // read is `Vm::cached_string_field_hit`'s, whose miss records the site's entry.
-        let Some(value) = (unsafe { single_field_base_in_lane(cx, r, i.b) })
-            .filter(|object| vm.heap_reads().is_string(*object))
-            .and_then(|object| {
-                vm.string_prototype_field_hit(i.c)
-                    .or_else(|| vm.cached_string_field_hit(unsafe { &*(*cx).code }, object, i.imm(), i.c))
-            })
-        else {
-            sibling!(row_get_field_miss, r, ip, Carried::script_in(cx, view))
-        };
-        r.set(i.a, value);
-        next!(cx, r, following(ip), Carried::script_in(cx, view))
-    }
-}
-
-script_handler! {
-    /// The generated number read (`generated_row` at `NUMBER_SITE`) past its hint: the site's `Number.prototype`
-    /// entry (`Vm::number_prototype_field_hit`), whose answer becomes the hint. Any other read
-    /// takes `row_get_field_miss`, which decides the record's tier.
-    #[inline(never)]
-    fn row_get_field_number_refresh<>(cx, r, ip, i, view) {
-        let vm = unsafe { vm(cx) };
-        let base = r.get(i.b);
-        let Some(value) = base.as_number().is_some().then(|| vm.number_prototype_field_hit(i.c)).flatten() else {
-            sibling!(row_get_field_miss, r, ip, Carried::script_in(cx, view))
-        };
-        set_prototype_hint(ip, |owned| vm.hold_number_hint(owned, i.imm(), value, NO_CALL_LINK));
-        r.set(i.a, value);
-        next!(cx, r, following(ip), Carried::script_in(cx, view))
+        resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
     }
 }
 
 script_handler! {
     /// The generated string read (`generated_row` at `STRING_SITE`) past its hint: the site's `String.prototype` entry
     /// (`Vm::string_prototype_field_hit`), whose answer becomes the hint. Any other read
-    /// takes `get_field_string_miss`.
+    /// takes the general step.
     #[inline(never)]
     fn row_get_field_string_refresh<>(cx, r, ip, i, view) {
         let vm = unsafe { vm(cx) };
         let base = r.get(i.b);
         let Some(value) = vm.heap_reads().is_string(base).then(|| vm.string_prototype_field_hit(i.c)).flatten() else {
-            sibling!(get_field_string_miss, r, ip, Carried::script_in(cx, view))
+            resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
         };
         set_prototype_hint(ip, |owned| vm.hold_string_hint(owned, i.imm(), value, NO_CALL_LINK));
-        r.set(i.a, value);
-        next!(cx, r, following(ip), Carried::script_in(cx, view))
+        resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
     }
 }
 
@@ -3392,7 +3168,8 @@ script_handler! {
     fn refuse_own_constant_row<>(cx, r, ip, i, view) {
         let _ = i;
         unsafe { vm(cx) }.refuse_own_constant(ip.addr());
-        sibling!(row_get_field_miss, r, ip, Carried::script_in(cx, view))
+        requicken(ip, own_formed_handler::<false>(None));
+        resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
     }
 }
 
@@ -3410,8 +3187,7 @@ script_handler! {
             sibling!(generated_row!(FIELD_LEAF_READ, ACC_NONE, HOLDER_SITE), r, ip, Carried::script_in(cx, view))
         };
         set_prototype_hint(ip, |owned| vm.hold_holder_hint(owned, i.imm(), base, value, NO_CALL_LINK));
-        r.set(i.a, value);
-        next!(cx, r, following(ip), Carried::script_in(cx, view))
+        resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
     }
 }
 
@@ -3425,7 +3201,7 @@ script_handler! {
             if let Some(handler) = local_field_handler(cx, i) {
                 requicken(ip, handler);
             }
-            sibling!(row_get_field_general, r, ip, Carried::script_in(cx, view))
+            resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
         }
         let vm = unsafe { vm(cx) };
         if vm.is_private_name(i.imm()) && i.b != quench_runtime::bytecode::FieldBase::NESTED {
@@ -3435,7 +3211,7 @@ script_handler! {
                 generated_row!(FIELD_LEAF_READ, ACC_NONE, PRIVATE_FIELD_REGISTER),
                 protocol_handler::<{ quench_runtime::bytecode::FIELD_READ as u16 }, ACC_NONE, { protocol_family::PRIVATE | protocol_misses::private::GET_PRIVATE_FIELD as u16 }>());
             requicken(ip, private);
-            sibling!(private, r, ip, Carried::script_in(cx, view))
+            resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
         }
         // `name` reads take the own-field handlers: an own hit needs the receiver's exact shape
         // to hold `name` as a data slot the general read recorded, which a function's unprepared
@@ -3454,14 +3230,14 @@ script_handler! {
                 general_handler(i.b)
             };
             requicken(ip, handler);
-            sibling!(handler, r, ip, Carried::script_in(cx, view))
+            resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
         }
         // The generated own read of the form of no particular hint, which binds the lane's
         // object records on its first miss where they are not yet bound.
         let (this, register) = (own_formed_handler::<true>(None), own_formed_handler::<false>(None));
         let own = single_base_handler(i.b, this, register, row_get_field_miss);
         requicken(ip, own);
-        sibling!(own, r, ip, Carried::script_in(cx, view))
+        resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
     }
 }
 
@@ -3470,52 +3246,29 @@ script_handler! {
     /// form the row does not read (`Vm::array_length_value`), then a string primitive's length
     /// (`Vm::string_length`), whose site takes the string row. Any other receiver `length_read`
     /// answers (an arguments object's or a user function's own `length`, a typed view's geometry)
-    /// takes the host read row (`TYPED_LENGTH_SITE`); the rest reads `row_length_plain`.
+    /// takes the host read row (`TYPED_LENGTH_SITE`), a plain object's own `length` the own-field row;
+    /// the general step reads it.
     #[inline(never)]
     fn row_length_other<>(cx, r, ip, i, view) {
         let vm = unsafe { vm(cx) };
         let receiver = r.get(i.b);
-        if let Some(length) = vm.array_length_value(receiver) {
-            r.set(i.a, length);
-            next!(cx, r, following(ip), Carried::script_in(cx, view))
+        if vm.array_length_value(receiver).is_none() {
+            if vm.string_length(receiver).is_some() {
+                // A site that reads a string's length mostly reads strings, as a scan over one does.
+                requicken(ip, generated_row!(FIELD_LEAF_READ, ACC_NONE, STRING_LENGTH_SITE));
+            } else if length_read(vm, receiver).is_some() {
+                // A site that reads such a `length` mostly reads these receivers, as a loop over a typed array does.
+                requicken(ip, generated_row!(FIELD_LEAF_READ, ACC_NONE, TYPED_LENGTH_SITE));
+            } else if vm.primary_own_field_hit(unsafe { &*(*cx).code }, receiver, i.c).is_some()
+                && quench_runtime::bytecode::FieldBase(i.b).register_index().is_some()
+                && i.b != quench_runtime::bytecode::FieldBase::NESTED
+            {
+                // A plain object's own `length` data slot (`{ length: n }`): a site that read one
+                // mostly reads such objects, so it takes the own-field handler.
+                requicken(ip, own_formed_handler::<false>(None));
+            }
         }
-        if let Some(length) = vm.string_length(receiver) {
-            // A site that reads a string's length mostly reads strings, as a scan over one does.
-            requicken(ip, generated_row!(FIELD_LEAF_READ, ACC_NONE, STRING_LENGTH_SITE));
-            r.set(i.a, Value::length(length));
-            next!(cx, r, following(ip), Carried::script_in(cx, view))
-        }
-        if let Some(length) = length_read(vm, receiver) {
-            // A site that reads such a `length` mostly reads these receivers, as a loop over a typed array does.
-            requicken(ip, generated_row!(FIELD_LEAF_READ, ACC_NONE, TYPED_LENGTH_SITE));
-            r.set(i.a, length);
-            next!(cx, r, following(ip), Carried::script_in(cx, view))
-        }
-        sibling!(row_length_plain, r, ip, Carried::script_in(cx, view))
-    }
-}
-
-script_handler! {
-    /// `row_length_other`'s last read: a plain object's own `length` data slot (`{ length: n }`), as
-    /// the site's primary entry recorded it; a miss takes the general read, which prepares function
-    /// info.
-    #[inline(never)]
-    fn row_length_plain<>(cx, r, ip, i, view) {
-        let vm = unsafe { vm(cx) };
-        let receiver = r.get(i.b);
-        // SAFETY: the context's program outlives the lane run.
-        let code = unsafe { &*(*cx).code };
-        let Some(value) = vm.primary_own_field_hit(code, receiver, i.c) else {
-            sibling!(row_get_field_general, r, ip, Carried::script_in(cx, view))
-        };
-        // A site that read a plain object's own `length` mostly reads such objects: it takes the
-        // own-field handler, whose misses still reach the general read.
-        if quench_runtime::bytecode::FieldBase(i.b).register_index().is_some() && i.b != quench_runtime::bytecode::FieldBase::NESTED {
-            let own = own_formed_handler::<false>(None);
-            requicken(ip, own);
-        }
-        r.set(i.a, value);
-        next!(cx, r, following(ip), Carried::script_in(cx, view))
+        resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
     }
 }
 
@@ -3535,7 +3288,7 @@ script_handler! {
         });
         if let Some(handler) = local_field_handler(cx, i) {
             requicken(ip, handler);
-            sibling!(row_get_field_general, r, ip, Carried::script(cx))
+            resume!(cx, general_step(cx, r, ip, Carried::script(cx)))
         }
         let geometry_base = base.is_some_and(|base| geometry_read_in_lane(unsafe { vm(cx) }, base, i.imm()).is_some());
         let handler: Option<Handler> = match field_site_tier_in_lane(unsafe { vm(cx) }, code, i) {
@@ -3653,64 +3406,52 @@ script_handler! {
         if let Some(handler) = handler {
             requicken(ip, handler);
         }
-        sibling!(row_get_field_general, r, ip, Carried::script_in(cx, view))
+        resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
     }
 }
 
 pub(crate) use quench_runtime::vm::engine_types::FieldSiteTier;
 
 script_handler! {
-    /// A nested `GetField` whose steps hit their entries without guest code
-    /// (`lane_nested_value`); any other read takes the general row (`row_get_field_general`). A miss
-    /// retires a formed instance to `NESTED_SITE`, and a hit re-chooses the instance from the hops read
-    /// (`requicken_nested`).
-    fn get_field_nested_miss<>(cx, r, ip, i, view) {
-        requicken(ip, generated_row!(FIELD_LEAF_READ, ACC_NONE, NESTED_SITE));
-        let Some(value) = (unsafe { lane_nested_value(cx, r, ip, i) }) else {
-            sibling!(row_get_field_general, r, ip, Carried::script_in(cx, view))
+    /// The miss arm of a `GetField` of a local slot's row (`local_field_handler`): the cached read of
+    /// the site's tier of the plain local, which binds the record's own-field hint at the primary
+    /// own entry so the row reads it next time. Any other read goes through `row_get_field_miss`,
+    /// which may move the record to a fitting handler and makes the general read.
+    pub(crate) fn local_field_miss<>(cx, r, ip, i, view) {
+        // SAFETY: the context's program outlives the lane run.
+        let code = unsafe { &*(*cx).code };
+        let tier = field_site_tier_in_lane(unsafe { vm(cx) }, code, i);
+        let object = quench_runtime::bytecode::FieldBase(i.b).local_index().and_then(|slot| plain_local_operand(cx, slot));
+        let value = object.and_then(|object| match tier {
+            FieldSiteTier::Own => returning_field_hit::<RETURNING_FIELD_OWN>(unsafe { vm(cx) }, code, object, i.c),
+            FieldSiteTier::Holder => returning_field_hit::<RETURNING_FIELD_HOLDER>(unsafe { vm(cx) }, code, object, i.c),
+            FieldSiteTier::Inherited => returning_field_hit::<RETURNING_FIELD_INHERITED>(unsafe { vm(cx) }, code, object, i.c),
+            FieldSiteTier::Nested | FieldSiteTier::General | FieldSiteTier::Getter | FieldSiteTier::Polymorphic => None,
+        });
+        let Some(value) = value else {
+            sibling!(row_get_field_miss, r, ip, Carried::script(cx))
         };
-        unsafe { requicken_nested(cx, r, ip, i) };
+        // An own hit binds the row's hint, which reads it from now on: this read is the row's.
+        if let (FieldSiteTier::Own, Some(object)) = (tier, object) {
+            local_fields::bind_local_field_hint(cx, ip, object, i.c);
+            resume!(cx, general_step(cx, r, ip, Carried::script(cx)))
+        }
         r.set(i.a, value);
-        next!(cx, r, following(ip), Carried::script_in(cx, view))
+        next!(cx, r, following(ip), Carried::script(cx))
     }
 }
 
 script_handler! {
-    /// The general read's miss (`GENERAL_THIS`, `GENERAL_REGISTER`, and the nested or local base):
-    /// the general read the row's host read did not answer, which repeats the side-effect-free
-    /// lookup, then the activation path of a getter or a proxy.
-    #[inline(never)]
-    fn row_get_field_general<>(cx, r, ip, i, view) {
-        // A method read whose receivers find it at different prototype depths (an override in
-        // one class, the base's in another) stays here: the site's primary holder entry and its
-        // proved inherited entry first, neither of which walks the chain.
-        let quick = quench_runtime::bytecode::FieldBase(i.b).register_index().and_then(|register| {
-            let vm = unsafe { vm(cx) };
-            // SAFETY: the context's program outlives the lane run.
-            let code = unsafe { &*(*cx).code };
-            let object = r.get(register);
-            vm.specialized_operations_enabled(code).then_some(())?;
-            vm.primary_record_holder_field_hit(code, object, i.c).or_else(|| vm.proved_inherited_field_hit(code, object, i.c))
-        });
-        let Some(value) = quick.or_else(|| unsafe { field_value_in_lane(cx, r, i) }) else {
-            if let Some(base) = field_read_beside_activations_in_lane(cx, r, i) {
-                // A proxy's trap runs as an activation beside the others (`AccessorCall::read_get_trap`);
-                // the in-place general read would call it across the native boundary.
-                if unsafe { vm(cx) }.proxy_parts(base).is_some() {
-                    match getter_activation_in_lane(cx, r, ip, i) {
-                        Ok((registers, base)) => next!(cx, registers, base, Carried::script_in(cx, view)),
-                        // A native getter that raised is not called again: the general path raises it.
-                        Err(next) if (unsafe { vm(cx) }).lane_completion.is_raised() => return next,
-                        Err(_) => {}
-                    }
-                }
-                sibling!(row_get_field_beside_activations, unsafe { (*cx).registers }, ip, Carried::script_in(cx, view))
-            }
-            return match getter_activation_in_lane(cx, r, ip, i) {
-                Ok((registers, base)) => next!(cx, registers, base, Carried::script_in(cx, view)),
-                Err(next) => next,
-            };
+    /// A nested `GetField` whose steps hit their entries without guest code
+    /// (`nested_value_in_lane`); any other read takes the general row (`general_step_in_lane`). A miss
+    /// retires a formed instance to `NESTED_SITE`, and a hit re-chooses the instance from the hops read
+    /// (`requicken_nested`).
+    fn get_field_nested_miss<>(cx, r, ip, i, view) {
+        requicken(ip, generated_row!(FIELD_LEAF_READ, ACC_NONE, NESTED_SITE));
+        let Some(value) = (unsafe { nested_value_in_lane(cx, r, ip, i) }) else {
+            resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
         };
+        unsafe { requicken_nested(cx, r, ip, i) };
         r.set(i.a, value);
         next!(cx, r, following(ip), Carried::script_in(cx, view))
     }
@@ -3739,31 +3480,8 @@ script_handler! {
             Ok((registers, base)) => next!(cx, registers, base, Carried::script_in(cx, view)),
             // A native getter that raised is not called again: the general path raises it.
             Err(next) if (unsafe { vm(cx) }).lane_completion.is_raised() => next,
-            Err(_) => sibling!(row_get_field_general, unsafe { (*cx).registers }, ip, Carried::script_in(cx, view)),
+            Err(_) => resume!(cx, general_step(cx, unsafe { (*cx).registers }, ip, Carried::script_in(cx, view))),
         }
-    }
-}
-
-script_handler! {
-    /// `lane_get_field` past its caches within a frameless activation
-    /// (`field_read_beside_activations_in_lane`): the general read made in place
-    /// (`unwound_in_place`), so an uncached getter or a proxy makes the activations frames
-    /// only when it runs, instead of leaving the lane, which makes them all frames, and a
-    /// throw (`undefined.x`) is unwound in the lane.
-    #[inline(never)]
-    fn row_get_field_beside_activations<>(cx, r, ip, i, view) {
-        let Some(base) = field_read_beside_activations_in_lane(cx, r, i) else {
-            return exit(ip);
-        };
-        let (atom, site) = (i.imm(), i.c);
-        let value = match unwound_in_place(cx, ip, |vm, code| vm.get_field_cached(code, base, atom, site)) {
-            Ok(value) => value,
-            Err(next) => return next,
-        };
-        // Guest code the read ran made the activations frames, whose registers these are.
-        let r = unsafe { (*cx).registers };
-        r.set(i.a, value);
-        next!(cx, r, following(ip), Carried::script_in(cx, view))
     }
 }
 
@@ -3786,11 +3504,11 @@ script_handler! {
             unsafe { this_in_lane(cx, r) },
             code.field_sites.get(i.imm() as usize).and_then(|site| site.sink),
         ) else {
-            return exit(ip);
+            resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)));
         };
         let vm = unsafe { vm(cx) };
         if !vm.cached_field_write_hit(code, this, sink.0, value, sink.1) {
-            return exit(ip);
+            resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)));
         }
         // Adding a property can allocate.
         note_allocation(vm);
@@ -3804,191 +3522,6 @@ enum PrivateRead {
     Value(Value),
     /// A private accessor's getter, called with the object.
     Getter(Value, Value),
-}
-
-script_handler! {
-    /// `DefineField` (`Vm::define_field_cached`), as the general step defines it. A Proxy
-    /// receiver's define runs its trap, which a frameless activation leaves to the general path.
-    #[inline(never)]
-    fn define_field_miss<>(cx, r, ip, i, view) {
-        let vm = unsafe { vm(cx) };
-        let object = r.get(i.b);
-        // An object record, which is never a proxy, takes its site's proved define inline.
-        if vm.proved_field_define_hit(object, i.imm(), r.get(i.a), i.c) {
-            // Adding a property can allocate.
-            note_allocation(vm);
-            next!(cx, r, following(ip), Carried::script_in(cx, view))
-        }
-        if vm.lane_stack.has_frames() && vm.proxy_parts(object).is_some() {
-            return exit(ip);
-        }
-        // SAFETY: the context's program outlives the lane run.
-        let code = unsafe { &*(*cx).code };
-        let function = running_function_in_lane(cx);
-        if let Err(error) = vm.define_field_cached(code, object, i.imm(), r.get(i.a), i.c, function) {
-            return raise_in_lane(cx, ip, error, |vm, code| vm.define_field_cached(code, object, i.imm(), r.get(i.a), i.c, function));
-        }
-        // Adding a property can allocate.
-        note_allocation(vm);
-        next!(cx, r, following(ip), Carried::script_in(cx, view))
-    }
-}
-
-script_handler! {
-    /// `DefinePrivateField` (`Vm::initialize_private_field`) of the object in `b` under the home
-    /// in `c`, which runs no guest code.
-    #[inline(never)]
-    fn define_private_field_miss<>(cx, r, ip, i, view) {
-        let vm = unsafe { vm(cx) };
-        let (object, home) = (r.get(i.b), r.get(i.c));
-        // The site's last add from this shape under this home (`PrivateSiteHomes::define_shape`).
-        if let Some(data) = vm.object_data(object)
-            && let Some(next) = vm.private_site_homes.define_shape(ip.addr(), home, data.shape())
-            && vm.private_element_addable(data)
-        {
-            vm.add_property(object, r.get(i.a), next);
-            note_allocation(vm);
-            next!(cx, r, following(ip), Carried::script_in(cx, view))
-        }
-        // SAFETY: the context's program outlives the lane run.
-        let code = unsafe { &*(*cx).code };
-        let before = vm.object_data(object).map(|data| data.shape());
-        if let Err(error) = vm.initialize_private_field(code, object, home, i.imm(), r.get(i.a)) {
-            return raise_in_lane(cx, ip, error, |vm, code| vm.initialize_private_field(code, object, home, i.imm(), r.get(i.a)));
-        }
-        if let (Some(before), Some(after)) = (before, vm.object_data(object).map(|data| data.shape()))
-            && vm.private_shape_cacheable(before)
-            && vm.private_shape_cacheable(after)
-        {
-            vm.private_site_homes.record_define(ip.addr(), home, before, after);
-        }
-        // Adding a private element can allocate.
-        note_allocation(vm);
-        next!(cx, r, following(ip), Carried::script_in(cx, view))
-    }
-}
-
-script_handler! {
-    /// `MarkPrivateName` (`Vm::mark_private_name`) of the object in `b` under the home in `c`,
-    /// which runs no guest code: a constructor's private methods, branded in place where a
-    /// general step would materialize the activations it runs beside.
-    #[inline(never)]
-    fn mark_private_name_miss<>(cx, r, ip, i, view) {
-        let vm = unsafe { vm(cx) };
-        let (object, home) = (r.get(i.b), r.get(i.c));
-        // The site's last brand from this shape under this home (`PrivateSiteHomes::define_shape`);
-        // the shape lacks the brand, so the object is not branded yet.
-        if object != home
-            && let Some(data) = vm.object_data(object)
-            && let Some(next) = vm.private_site_homes.define_shape(ip.addr(), home, data.shape())
-            && vm.private_element_addable(data)
-        {
-            vm.add_property(object, Value::UNDEFINED, next);
-            note_allocation(vm);
-            next!(cx, r, following(ip), Carried::script_in(cx, view))
-        }
-        // SAFETY: the context's program outlives the lane run.
-        let code = unsafe { &*(*cx).code };
-        let before = vm.object_data(object).map(|data| data.shape());
-        if let Err(error) = vm.mark_private_name(code, object, home, i.imm()) {
-            return raise_in_lane(cx, ip, error, |vm, code| vm.mark_private_name(code, object, home, i.imm()));
-        }
-        if object != home
-            && let (Some(before), Some(after)) = (before, vm.object_data(object).map(|data| data.shape()))
-            && before != after
-            && vm.private_shape_cacheable(before)
-            && vm.private_shape_cacheable(after)
-        {
-            vm.private_site_homes.record_define(ip.addr(), home, before, after);
-        }
-        // Adding a private element can allocate.
-        note_allocation(vm);
-        next!(cx, r, following(ip), Carried::script_in(cx, view))
-    }
-}
-
-script_handler! {
-    /// `DefinePropertyRecord`, whose computed key's conversion or a proxy's define may run
-    /// guest code. An out-of-domain mode leaves the instruction to the general path before it
-    /// has any effect.
-    #[inline(never)]
-    fn define_property_record_miss<>(cx, r, ip, i, view) {
-        if let Err(next) = define_property_record_in_place_in_lane(cx, ip, i) {
-            return next;
-        }
-        // Guest code the definition ran made the activations frames, whose registers these are.
-        let r = unsafe { (*cx).registers };
-        next!(cx, r, following(ip), Carried::script_in(cx, view))
-    }
-}
-
-script_handler! {
-    /// `CheckPrivate` of an object holding the private field under the name's brand at this
-    /// record (`private_brand_in_lane`), which proves the check; any other check takes
-    /// `general_step_in_lane`.
-    #[inline(never)]
-    fn check_private_miss<>(cx, r, ip, i, view) {
-        // SAFETY: the context's program outlives the lane run.
-        let code = unsafe { &*(*cx).code };
-        let present = lane_frame::LaneFrame::<ACC_NONE>::private_slot(cx, ip.addr(), code, r.get(i.a), i.imm()).is_some();
-        if !present {
-            sibling!(general_step_in_lane, r, ip, Carried::script_in(cx, view))
-        }
-        next!(cx, r, following(ip), Carried::script_in(cx, view))
-    }
-}
-
-script_handler! {
-    /// `CopyDataProperties` (an object spread or rest) that a plain copy answers
-    /// (`Vm::copy_plain_data_properties`), which runs no guest code and cannot throw, so it
-    /// runs beside activations; any other copy takes `general_step_in_lane`.
-    #[inline(never)]
-    fn copy_data_properties_miss<>(cx, r, ip, i, view) {
-        let vm = unsafe { vm(cx) };
-        if !vm.copy_plain_data_properties(r.get(i.a), r.get(i.b), r.get(i.c)) {
-            sibling!(general_step_in_lane, r, ip, Carried::script_in(cx, view))
-        }
-        // The copy can allocate property storage.
-        note_allocation(vm);
-        next!(cx, r, following(ip), Carried::script_in(cx, view))
-    }
-}
-
-script_handler! {
-    /// `PrivateIn` (`#x in object`) of an object with its own data (`Vm::object_data`): whether
-    /// it carries the name's brand at this record (`private_brand_in_lane`), a field's or a
-    /// method's. Any other operand, which may raise, takes `general_step_in_lane`.
-    #[inline(never)]
-    fn private_in_miss<>(cx, r, ip, i, view) {
-        // SAFETY: the context's program outlives the lane run.
-        let code = unsafe { &*(*cx).code };
-        let object = r.get(i.b);
-        let atom = i.imm();
-        // A site whose name belongs to a class evaluated once answers a shape it saw carry the
-        // name from the shape alone (`PrivateSiteHomes::unique_carrier`).
-        let known = {
-            let vm = unsafe { vm(cx) };
-            vm.private_classes.unique_name(atom)
-                && vm.object_data(object).is_some_and(|data| vm.private_site_homes.unique_carrier(ip.addr(), data.shape()))
-        };
-        let carries = if known { Some(true) } else { private_brand_in_lane(cx, ip, code, atom).and_then(|brand| {
-            let vm = unsafe { vm(cx) };
-            let shape = vm.object_data(object)?.shape();
-            let carries = vm.has_private_name(object, brand);
-            if carries && vm.private_shape_cacheable(shape) && vm.private_classes.register(atom, brand.home) {
-                match vm.private_field_slot(object, brand) {
-                    Some(slot) => vm.private_site_homes.record_field_slot(ip.addr(), brand.home, shape, slot, true),
-                    None => vm.private_site_homes.record_brand_shape(ip.addr(), brand.home, shape),
-                }
-            }
-            Some(carries)
-        }) };
-        let Some(carries) = carries else {
-            sibling!(general_step_in_lane, r, ip, Carried::script_in(cx, view))
-        };
-        r.set(i.a, Value::boolean(carries));
-        next!(cx, r, following(ip), Carried::script_in(cx, view))
-    }
 }
 
 script_handler! {
@@ -4024,7 +3557,7 @@ script_handler! {
                     }
                 }
             }
-            if let Some(slot) = lane_private_field_slot(cx, ip, code, object, i.imm()) {
+            if let Some(slot) = private_field_slot_in_lane(cx, ip, code, object, i.imm()) {
                 let vm = unsafe { vm(cx) };
                 let data = vm.object_data(object)?;
                 hint_private_field(vm, ip, i.imm(), data.shape(), slot);
@@ -4061,28 +3594,8 @@ script_handler! {
                 Ok((registers, base)) => next!(cx, registers, base, Carried::script_in(cx, view)),
                 Err(next) => next,
             },
-            None => sibling!(row_get_field_general, r, ip, Carried::script_in(cx, view)),
+            None => resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view))),
         }
-    }
-}
-
-script_handler! {
-    /// A store's general write past the generated row (`GENERAL_SITE`, `POLY_SITE`, `ADD_SITE`):
-    /// the activation path of `SetField` and its strict form, on the receiver register.
-    #[inline(never)]
-    fn row_set_object_field_miss<>(cx, r, ip, i, view) {
-        resume!(cx, row_set_field_miss_path(cx, r, ip, r.get(i.b), i))
-    }
-}
-
-script_handler! {
-    /// `row_set_object_field_miss` for `SetThisField` and `SetThisFieldStrict`, on `this`.
-    #[inline(never)]
-    fn row_set_this_field_miss<>(cx, r, ip, i, view) {
-        let Some(this) = (unsafe { this_in_lane(cx, r) }) else {
-            return exit(ip);
-        };
-        resume!(cx, row_set_field_miss_path(cx, r, ip, this, i))
     }
 }
 
@@ -4115,10 +3628,7 @@ script_handler! {
         if let Some(handler) = handler {
             requicken(ip, handler);
         }
-        if THIS {
-            sibling!(row_set_this_field_miss, r, ip, Carried::script_in(cx, view))
-        }
-        sibling!(row_set_object_field_miss, r, ip, Carried::script_in(cx, view))
+        resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
     }
 }
 
@@ -5029,7 +4539,7 @@ impl Vm {
     /// where it uses them rather than holding a copy in registers. The cache is boxed, so
     /// the entry stays put; it holds this target until the next resolution or collection
     /// replaces it, which no activation makes.
-    #[inline(always)]  // AUDIT(TOD-2539 #66) open work order (do it, then delete this comment; never delete it unfixed): Express the script_call_* misses as staged miss plans generated with generated_row!; this lookup should feed those plans.
+    #[inline(always)] // AUDIT(TOD-2539 #66) open work order (do it, then delete this comment; never delete it unfixed): Express the script_call_* misses as staged miss plans generated with generated_row!; this lookup should feed those plans.
     fn script_call_entry(&self, callee: Value) -> Option<*const ScriptCallTarget> {
         self.script_call_index(callee)
             .map(|index| &self.lane_stack.script_targets[index] as *const ScriptCallTarget)
@@ -5276,7 +4786,7 @@ impl Vm {
             code
         };
         // The JavaScript tier enters a frameless activation at its prologue as it enters a
-        // frame (`tier_prologue_in_lane`), so a function it may claim is cached like any other.
+        // frame (the tier prologue row (`PrologueFrame::tier_prologue`)), so a function it may claim is cached like any other.
         if function == quench_runtime::vm::ROOT_FUNCTION_ID {
             return None;
         }
@@ -6105,150 +5615,6 @@ script_handler! {
     }
 }
 
-script_handler! {
-    /// An iteration step (`iteration_step_in_lane`) of this realm's array iterator `next` over a
-    /// plain array (`Vm::step_present_array_value`): the step in place, with a result object
-    /// only the step's `done` and `value` reads observe (`Vm::reused_iterator_result`). Any
-    /// other step is the call it is.
-    fn iterator_step_miss<>(cx, r, ip, i, view) {
-        let vm = unsafe { vm(cx) };
-        let (method, iterator) = (r.get(i.b), r.get(i.c));
-        match vm.iteration_step(iterator, method) {
-            quench_runtime::vm::iterators::IterationStep::Generator if unsafe { (*cx).script_calls } => {
-                sibling!(generator_step_miss::<0>, r, ip, Carried::script_in(cx, view))
-            }
-            quench_runtime::vm::iterators::IterationStep::Call => sibling!(script_call_prove_miss::<ANY_ARGC, false>, r, ip, Carried::script_in(cx, view)),
-            _ => {}
-        }
-        let Some(result) = array_iteration_result_in_lane(vm, iterator) else {
-            sibling!(native_call_miss, r, ip, Carried::script_in(cx, view))
-        };
-        r.set(i.a, result);
-        next!(cx, r, following(ip), Carried::script_in(cx, view))
-    }
-}
-
-script_handler! {
-    /// An iteration step (`iteration_step_in_lane`) of this realm's generator `next` of a
-    /// generator that is not running: the generator resumes as an activation over its record
-    /// (`resume_generator_step_in_lane`), or, where its function has no window, as the native
-    /// `next` runs it (`Vm::generator_iteration_step`), with a result only the step's `done`
-    /// and `value` reads observe.
-    /// `READS` names a for-of step whose `done` and `value` reads the generator's yields make
-    /// (`Completion::StepReads`, the `ForOfTest` form `STEP_READS_EMITTED` or
-    /// `STEP_READS_THREADED`), else `0`.
-    #[inline(never)]
-    fn generator_step_miss<READS: u8>(cx, r, ip, i, view) {
-        let (method, iterator) = (r.get(i.b), r.get(i.c));
-        let completion = match READS {
-            STEP_READS_EMITTED => Completion::StepReads(ForOfTest::Emitted),
-            STEP_READS_THREADED => Completion::StepReads(ForOfTest::Threaded),
-            _ => Completion::Steps,
-        };
-        if let Some((registers, start)) = resume_generator_step_in_lane(cx, r, ip, i, method, iterator, completion) {
-            next!(cx, registers, start, Carried::script_in(cx, view))
-        }
-        let value = call_from_frame_in_lane(cx, ip, |vm, code| vm.generator_iteration_step(code, method, iterator));
-        resume!(cx, native_complete_in_lane(cx, ip, i, value))
-    }
-}
-
-script_handler! {
-    /// `iterator_step_miss` of a for-of step (`lane_for_of_step`) over a plain array or a
-    /// String, Map or Set iterator (`Vm::step_in_place`): the
-    /// step's `done` and `value` go to the registers its reads of `done` and `value` write,
-    /// and the step goes on where they would, into the body or out of the loop. The result
-    /// object only those reads observe is not written. Any other step runs as
-    /// `iterator_step_miss` and the records after it.
-    fn iterator_step_reads_miss<THREADED: bool>(cx, r, ip, i, view) {
-        let form = if THREADED { ForOfTest::Threaded } else { ForOfTest::Emitted };
-        let vm = unsafe { vm(cx) };
-        let (method, iterator) = (r.get(i.b), r.get(i.c));
-        // SAFETY: the view checked the step's records (`for_of_step_in_lane`).
-        let (done_read, value_read) = unsafe { (&*ip.add(FOR_OF_DONE_READ), &*ip.add(form.value_read())) };
-        let reads_step = call_iteration::concrete_reads_step(done_read.imm(), value_read.imm(), step_atoms_of(vm));
-        let reads = call_iteration::StepReads { done: done_read.a, value: value_read.a, flag: None };
-        let script_calls = unsafe { (*cx).script_calls };
-        if !reads_step {
-            if script_calls && vm.steps_as_generator(iterator, method) {
-                sibling!(generator_step_miss::<0>, r, ip, Carried::script_in(cx, view))
-            }
-            sibling!(iterator_step_miss, r, ip, Carried::script_in(cx, view))
-        }
-        let step = match vm.step_in_place(iterator, method) {
-            InPlaceStep::Element(step) => step,
-            InPlaceStep::Item(step) => {
-                note_allocation(vm);
-                step
-            }
-            // A generator's step resumes it over its record, as `iterator_step_miss` makes it.
-            InPlaceStep::Generator if script_calls && THREADED => {
-                sibling!(generator_step_miss::<STEP_READS_THREADED>, r, ip, Carried::script_in(cx, view))
-            }
-            InPlaceStep::Generator if script_calls => {
-                sibling!(generator_step_miss::<STEP_READS_EMITTED>, r, ip, Carried::script_in(cx, view))
-            }
-            _ => sibling!(iterator_step_miss, r, ip, Carried::script_in(cx, view)),
-        };
-        match step {
-            Some(value) => {
-                call_iteration::concrete_step_yielded(r.0, reads, value);
-                // SAFETY: the step's records end at its `value` read, never the view's last.
-                next!(cx, r, unsafe { ip.add(form.records()) }, Carried::script_in(cx, view))
-            }
-            None => {
-                call_iteration::concrete_step_finished(r.0, reads);
-                // The exit runs as its own record, a `Jump` or the threaded test of the `done`
-                // just written, which the generated row runs as its own record.
-                // makes that move before landing past it.
-                next!(cx, r, unsafe { ip.add(form.exit()) }, Carried::script_in(cx, view))
-            }
-        }
-    }
-}
-
-script_handler! {
-    /// `iterator_step_miss` of a destructuring step (`binding_step_in_lane`) over a plain array
-    /// or a String, Map or Set iterator: the step's `done` goes to the register its `done`
-    /// read writes and the pattern's done flag the next record moves it to, its `value` to
-    /// the register its `value` read writes, and the step goes on past them. The result
-    /// object only those reads observe is not written. Any other step runs as
-    /// `iterator_step_miss` and the records after it.
-    fn iterator_step_binding_miss<>(cx, r, ip, i, view) {
-        let vm = unsafe { vm(cx) };
-        let (method, iterator) = (r.get(i.b), r.get(i.c));
-        // SAFETY: the view checked the step's records (`binding_step_in_lane`).
-        let (done_read, flag, value_read) =
-            unsafe { (&*ip.add(BINDING_DONE_READ), &*ip.add(BINDING_DONE_MOVE), &*ip.add(BINDING_VALUE_READ)) };
-        let reads_step = call_iteration::concrete_reads_step(done_read.imm(), value_read.imm(), step_atoms_of(vm));
-        let reads = call_iteration::StepReads { done: done_read.a, value: value_read.a, flag: Some(flag.a) };
-        if !reads_step {
-            sibling!(iterator_step_miss, r, ip, Carried::script_in(cx, view))
-        }
-        let step = match vm.step_in_place(iterator, method) {
-            InPlaceStep::Element(step) => step,
-            InPlaceStep::Item(step) => {
-                note_allocation(vm);
-                step
-            }
-            InPlaceStep::Generator | InPlaceStep::Call => sibling!(iterator_step_miss, r, ip, Carried::script_in(cx, view)),
-        };
-        match step {
-            Some(value) => {
-                call_iteration::concrete_step_yielded(r.0, reads, value);
-                // SAFETY: the step's records end at its `value` read, never the view's last.
-                next!(cx, r, unsafe { ip.add(BINDING_VALUE_READ + 1) }, Carried::script_in(cx, view))
-            }
-            None => {
-                call_iteration::concrete_step_finished(r.0, reads);
-                // The threaded test of the `done` just written leaves the step.
-                next!(cx, r, unsafe { ip.add(BINDING_DONE_TEST) }, Carried::script_in(cx, view))
-            }
-        }
-    }
-}
-
-use quench_runtime::staged::call_iteration;
 
 script_handler! {
     /// A JavaScript `Call` of another program's frameless callee (`LaneStack::cross_targets`):
@@ -6453,7 +5819,7 @@ script_handler! {
                 if code.function_get(running_function_in_lane(cx) as usize).is_some_and(|body| body.call_plan(code).holds_window_scope()) {
                     let scoped = name_row::<FLAG_SCOPE>(load);
                     requicken(ip, scoped);
-                    sibling!(scoped, r, ip, Carried::script_in(cx, view))
+                    resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
                 }
                 // Any other name's scope is a runtime fact, which the general path's read settles
                 // (`name_probe_miss`).
@@ -6461,14 +5827,14 @@ script_handler! {
                     // The probe is the row's miss at `FLAG_PROBE` (`name_probe`), which settles the record after.
                     let probing = name_row::<{ lane_frame::FLAG_PROBE }>(load);
                     requicken(ip, probing);
-                    sibling!(probing, r, ip, Carried::script_in(cx, view))
+                    resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
                 }
                 requicken(ip, exit_lane);
                 return exit(ip);
             }
         };
         requicken(ip, bound);
-        sibling!(bound, r, ip, Carried::script_in(cx, view))
+        resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
     }
 }
 
@@ -6498,10 +5864,10 @@ script_handler! {
         if code.function_get(function as usize).is_some_and(|body| body.call_plan(code).holds_window_scope()) {
             let scoped = lane_frame::scoped_store_row();
             requicken(ip, scoped);
-            sibling!(scoped, r, ip, Carried::script(cx))
+            resume!(cx, general_step(cx, r, ip, Carried::script(cx)))
         }
         requicken(ip, exit_lane);
-        exit(ip)
+        resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
     }
 }
 
@@ -6518,13 +5884,13 @@ script_handler! {
         // general path.
         if !vm.global_name_hintable(atom) {
             requicken(ip, exit_lane);
-            return exit(ip);
+            resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
         }
         let Some(hint) = vm
             .own_data_field_hint::<true>(globals, atom)
             .filter(|hint| vm.hinted_own_field_store_hit(*hint, globals, atom, r.get(i.a)))
         else {
-            return exit(ip);
+            resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
         };
         set_field_hint(ip, hint);
         next!(cx, r, following(ip), Carried::script_in(cx, view))
@@ -6549,10 +5915,10 @@ script_handler! {
         // until some scope does (`Vm::note_dynamic_scope_name`).
         if SCOPED && vm.scope_names.declared(atom) {
             requicken(ip, exit_lane);
-            return exit(ip);
+            resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
         }
-        let value = match vm.global_name_read(code, atom, i.c) {
-            quench_runtime::vm::field_cache::GlobalNameRead::Value(value, hint) => {
+        match vm.global_name_read(code, atom, i.c) {
+            quench_runtime::vm::field_cache::GlobalNameRead::Value(_, hint) => {
                 if let Some(hint) = hint {
                     set_field_hint(ip, hint);
                 } else if !SCOPED
@@ -6570,16 +5936,11 @@ script_handler! {
                     };
                     requicken(ip, name_row::<FLAG_NAME_LEXICAL>(load));
                 }
-                value
             }
-            quench_runtime::vm::field_cache::GlobalNameRead::Uninitialized => return exit(ip),
+            quench_runtime::vm::field_cache::GlobalNameRead::Uninitialized => {}
             quench_runtime::vm::field_cache::GlobalNameRead::Miss => sibling!(global_name_read_miss::<KIND>, r, ip, Carried::script_in(cx, view)),
-        };
-        r.set(i.a, value);
-        if KIND == LOAD_NAME_CALL {
-            r.set(i.b, Value::UNDEFINED);
         }
-        next!(cx, r, following(ip), Carried::script_in(cx, view))
+        resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
     }
 }
 
@@ -6596,7 +5957,7 @@ script_handler! {
         let globals = vm.realm.globals;
         if let Some(getter) = vm.cached_field_getter(globals, atom, vm.field_cache_index(i.c)) {
             if !unsafe { (*cx).script_calls } {
-                return exit(ip);
+                resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)));
             }
             // A binding of the global object's environment calls with an `undefined`
             // receiver.
@@ -6614,20 +5975,11 @@ script_handler! {
         // on. Only a present one: that read answers an absent key as `[[Get]]` does,
         // where the binding raises. A global object no cache records (a dictionary
         // shape) still answers a present data property through its shape walk. An
-        // absent name is `undefined` to `typeof` and raises on the general path
-        // otherwise.
-        let value = match vm.plain_global_lookup(atom) {
-            Some(Some(value)) => vm
-                .field_miss_data_value(globals, atom, vm.field_cache_index(i.c))
-                .unwrap_or(value),
-            Some(None) if KIND == LOAD_NAME_TYPEOF => Value::UNDEFINED,
-            _ => return exit(ip),
-        };
-        r.set(i.a, value);
-        if KIND == LOAD_NAME_CALL {
-            r.set(i.b, Value::UNDEFINED);
+        // absent name is `undefined` to `typeof` and raises in the general step.
+        if let Some(Some(_)) = vm.plain_global_lookup(atom) {
+            vm.field_miss_data_value(globals, atom, vm.field_cache_index(i.c));
         }
-        next!(cx, r, following(ip), Carried::script_in(cx, view))
+        resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
     }
 }
 
@@ -6842,24 +6194,6 @@ script_handler! {
     }
 }
 
-script_handler! {
-    /// A spread call (`CallArray`), whose window holds the argument array the spread built:
-    /// the callee's activation with its elements, as an applied call's
-    /// (`list_activation_in_lane`); any other call takes the general path.
-    #[inline(never)]
-    fn call_array_miss<>(cx, r, ip, i, view) {
-        let list = r.get(ImmediateLayout::call_window_base(i.imm()));
-        let Some(length) = (unsafe { vm(cx) }).dense_list_length(list) else {
-            return exit(ip);
-        };
-        match list_activation_in_lane(cx, r, ip, i, r.get(i.b), r.get(i.c), list, Some(length)) {
-            Some(Ok((registers, base))) => next!(cx, registers, base, Carried::script_in(cx, view)),
-            Some(Err(next)) => next,
-            None => exit(ip),
-        }
-    }
-}
-
 /// Values an applied frame call copies out without allocating their list.
 const FRAME_CALL_INLINE_ARGUMENTS: usize = 8;
 
@@ -6921,7 +6255,7 @@ use lane_roots::LaneRoot;
 use lane_roots::LaneStart;
 pub(crate) mod async_requests;
 pub(crate) mod generator_windows;
-use generator_windows::{generator_returned_in_lane, resume_generator_step_in_lane};
+use generator_windows::generator_returned_in_lane;
 pub(crate) mod array_steps;
 pub(crate) mod name_probe;
 pub(crate) mod raised_windows;
@@ -6931,8 +6265,8 @@ pub(crate) mod value_steps;
 #[cfg_attr(not(feature = "jit"), allow(unreachable_code, unused_variables))]
 pub(crate) mod vm_steps;
 pub(crate) use vm_steps::{
-    body_general_step, body_string_concat, lane_allocate_step,
-    lane_body_step_packed, owner_step, vm_operation_step,
+    allocate_step_in_lane, body_general_step, body_step_packed_in_lane, body_string_concat,
+    owner_step, vm_operation_step,
 };
 pub(crate) mod handler_edges;
 use array_steps::*;
@@ -7313,31 +6647,6 @@ script_handler! {
 
 use quench_runtime::bytecode::FORWARDED_APPLY_ARGUMENTS;
 
-script_handler! {
-    /// The tier prologue a frameless activation of a function the tier may claim starts at
-    /// (`LaneView::claim_for_tier`): the activation continues where the tier's native run
-    /// completes it (`Vm::js_tier_activation_entry`), else at its first record; claiming never
-    /// changes how a function is called.
-    #[inline(never)]
-    fn tier_prologue_in_lane<>(cx, r, ip, i, view) {
-        // The staged row answers the same continuation (`EntryHost::tier`); this is its miss body.
-        let resumed = tier_prologue_resumed(cx, r, view, i.imm(), usize::from(i.a));
-        resume!(cx, resumed)
-    }
-}
-
-script_handler! {
-    /// The prologue record of a function whose lane body specialized (`LaneView::specialize_lane_body`):
-    /// it runs the body on the activation's registers and continues where the body left, testing
-    /// nothing the specialization proved (`body_inlined_activation_in_lane`).
-    #[inline(never)]
-    fn body_entry_in_lane<>(cx, r, ip, i, view) {
-        // The staged row answers the same continuation (`EntryHost::body`); this is its miss body.
-        let resumed = body_calls::enter_published_body(cx, ip, r, view, i.imm(), i.b != 0);
-        resume!(cx, resumed)
-    }
-}
-
 #[quench_macros::ext(DispatchFastVm5)]
 impl Vm {
     /// The dense capture slots of `callee`'s environment (`EnvironmentSlots::native_dense_view`),
@@ -7408,11 +6717,11 @@ lane_handler! {
     /// A Wasm view's return: the Wasm activation's completion first, which a Wasm callee
     /// returns to far more often than to a script caller; any other takes
     /// `return_general_in_lane`'s order.
-    // HAND-WRITTEN [lane handler]
-    // Why: resumes a finished wasm activation on return by hand, before handing the return to the general path.
-    // Delete by: a return-row query on the staged row (staged/call_return.rs) with a lane protocol step should own the resume.
     fn lane_return_wasm<>(cx, r, ip, i, view) {
-        if let Some(resumed) = lane_complete_wasm_activation(cx, r.get(i.a)) {
+        let lane = &mut LaneReturn { cx, ip: std::ptr::null() };
+        if let Some(resumed) =
+            quench_runtime::staged::wasm_activation::step_wasm_return_of(lane, r.get(i.a))
+        {
             resume!(cx, resumed)
         }
         sibling!(return_general_in_lane, r, ip, view)
@@ -7429,8 +6738,7 @@ return_handler! {
         if let Some(resumed) = complete_plain_activation_in_lane::<LEAF>(cx, value) {
             resume!(cx, resumed)
         }
-        r.set(i.a, value);
-        sibling!(return_general_in_lane, r, following(ip), view)
+        resume!(cx, general_step(cx, r, ip, view))
     }
 }
 
@@ -7448,10 +6756,10 @@ lane_handler! {
         if let Some(resumed) = lane_complete_wasm_activation(cx, value) {
             resume!(cx, resumed)
         }
-        if let Some(resumed) = complete_cross_activation_in_lane(cx, value) {
+        if let Some(resumed) = quench_runtime::staged::call_return::step_cross_return_of(&mut completions::LaneChain { cx }, value) {
             resume!(cx, resumed)
         }
-        if let Some(resumed) = complete_returning_chain_in_lane(cx, value) {
+        if let Some(resumed) = quench_runtime::staged::call_return::step_returning_chain_of(&mut completions::LaneChain { cx }, value) {
             resume!(cx, resumed)
         }
         sibling!(return_other_in_lane, r, ip, view)
@@ -7579,7 +6887,7 @@ const RETURNING_FIELD_HOLDER: u8 = 7;
 /// `RETURNING_FIELD_OWN` at a site with an inherited entry (`Vm::inherited_field_hit`).
 const RETURNING_FIELD_INHERITED: u8 = 8;
 /// `RETURNING_FIELD` of a nested site whose steps hit primary own entries
-/// (`lane_nested_value`).
+/// (`nested_value_in_lane`).
 const RETURNING_FIELD_NESTED: u8 = 9;
 /// A returning `MakeObjectLiteral` (`return { ... }`): the literal the `MakeObjectLiteral` row
 /// makes, returned from the frame.
@@ -8145,7 +7453,7 @@ script_handler! {
                     Some(value)
                 }
                 RETURNING_FIELD_NESTED => {
-                    let Some(value) = lane_nested_value(cx, r, ip, i) else {
+                    let Some(value) = nested_value_in_lane(cx, r, ip, i) else {
                         sibling!(returning_miss::<RETURNING_FIELD, LEAF>, r, ip, Carried::script_in(cx, view))
                     };
                     Some(value)
@@ -8215,7 +7523,7 @@ script_handler! {
     /// takes the general step.
     fn returning_relation_miss<OP: u32, LEAF: u8>(cx, r, ip, i, view) {
         let Some(holds) = vm_steps::comparison_decision(unsafe { vm(cx) }, OP, r.get(i.b), i.constant()) else {
-            sibling!(general_step_in_lane, r, ip, Carried::script_in(cx, view))
+            resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
         };
         lane_return_value!(cx, ip, if holds { Value::TRUE } else { Value::FALSE }, LEAF)
     }
@@ -8248,7 +7556,7 @@ script_handler! {
         // SAFETY: the context's program outlives the lane run.
         let handler = returning_field_first_kind::<LEAF>(unsafe { vm(cx) }, unsafe { &*(*cx).code }, i);
         requicken(ip, handler);
-        sibling!(handler, r, ip, Carried::script_in(cx, view))
+        resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
     }
 }
 
@@ -8296,7 +7604,7 @@ script_handler! {
         if let Some(handler) = handler {
             requicken(ip, handler);
         }
-        sibling!(returning_miss::<RETURNING_FIELD, LEAF>, r, ip, Carried::script_in(cx, view))
+        resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
     }
 }
 
@@ -8492,13 +7800,6 @@ impl LaneTable {
 const FOR_OF_REQUIRE_RESULT: usize = 1;
 const FOR_OF_DONE_READ: usize = 2;
 const FOR_OF_DONE_TEST: usize = 3;
-
-/// How a for-of step's records test its `done` read (`for_of_step_in_lane`). As `for_of` emits
-/// it, a `JumpFalse` into the body jumps over the `Jump` that leaves the loop; the rewrite
-/// that threads a jump over a jump makes them one `JumpTrue` that leaves it.
-/// `generator_step_miss`'s `READS` for a for-of step of each `ForOfTest` form.
-const STEP_READS_EMITTED: u8 = 1;
-const STEP_READS_THREADED: u8 = 2;
 
 use quench_runtime::vm::engine_types::ForOfTest;
 
@@ -9706,7 +9007,7 @@ pub(crate) mod instruction_set_tests;
 pub(crate) mod on_demand_metadata;
 #[cfg(test)]
 pub(crate) mod update_fusion_tests;
-use on_demand_metadata::{lane_completes_return, record_late_call};
+use on_demand_metadata::{completes_return_in_lane, record_late_call};
 
 #[cfg(test)]
 pub(crate) mod numeric_pair_tests;

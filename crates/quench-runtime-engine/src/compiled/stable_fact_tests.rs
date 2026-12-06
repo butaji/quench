@@ -5,10 +5,6 @@ use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 
-
-
-
-
 /// Stable facts change while compiled bodies hold them: a prototype's value, written by a
 /// callee in the middle of a hot loop that read it as a constant, and a method name a cache
 /// first names after a loop stored that name directly. Each mode computes the same values.
@@ -47,7 +43,6 @@ fn stable_facts_changed_mid_run_leave_compiled_bodies_with_exact_results() {
         "interpreted and compiled runs agree"
     );
 }
-
 
 /// The first Script of `global_bindings_changed_under_compiled_bodies_read_as_the_interpreter_reads`.
 const GLOBAL_FACTS_FIRST: &str = r#"
@@ -123,4 +118,3 @@ fn global_bindings_changed_under_compiled_bodies_read_as_the_interpreter_reads()
         );
     }
 }
-

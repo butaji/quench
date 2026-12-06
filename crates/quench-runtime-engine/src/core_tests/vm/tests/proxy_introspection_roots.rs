@@ -283,10 +283,9 @@ fn proxy_read_setup(
         .collect::<Vec<_>>();
     let atom = vm.intern_atom("entry");
     let property = if symbol {
-        super::super::property_key::PropertyKey::symbol(
-            vm.heap
-                .alloc_symbol(quench_runtime::heap::SymbolData::public(Some("entry".into()))),
-        )
+        super::super::property_key::PropertyKey::symbol(vm.heap.alloc_symbol(
+            quench_runtime::heap::SymbolData::public(Some("entry".into())),
+        ))
     } else {
         super::super::property_key::PropertyKey::string(atom)
     };

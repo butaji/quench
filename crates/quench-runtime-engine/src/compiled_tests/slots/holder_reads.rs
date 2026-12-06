@@ -5,7 +5,6 @@ use super::*;
 // SAFETY: this function performs integer address arithmetic only and
 // never dereferences the synthetic arena or returned address.
 
-
 #[test]
 fn nullable_slot_observations_keep_checks_across_execution_tiers() {
     quench_runtime::test_support::on_compile_stack(|| {
@@ -37,7 +36,6 @@ fn nullable_slot_observations_keep_checks_across_execution_tiers() {
         }
     });
 }
-
 
 #[test]
 fn activation_admits_only_authoritative_this_and_dense_function_captures() {

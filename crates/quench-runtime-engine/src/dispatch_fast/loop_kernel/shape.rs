@@ -53,7 +53,7 @@ impl Stride {
     }
 }
 
-#[derive(Clone, Copy, Debug)]  // AUDIT(TOD-2539 #49) open work order (do it, then delete this comment; never delete it unfixed): Replace NodeOp, SymOp and WordOp with one number-op type derived from staged BinaryClass; delete their converters.
+#[derive(Clone, Copy, Debug)] // AUDIT(TOD-2539 #49) open work order (do it, then delete this comment; never delete it unfixed): Replace NodeOp, SymOp and WordOp with one number-op type derived from staged BinaryClass; delete their converters.
 pub(crate) enum NodeOp {
     Arith(NumberArithmetic),
     Bits(NumberBitwise),
@@ -192,7 +192,7 @@ enum Sym {
 }
 
 /// A symbolic pass's operation, before lowering.
-#[derive(Clone, Copy, Debug, PartialEq)]  // AUDIT(TOD-2539 #49) open work order (do it, then delete this comment; never delete it unfixed): Replace SymOp with the one number-op type derived from staged BinaryClass; delete its converter to and from NodeOp.
+#[derive(Clone, Copy, Debug, PartialEq)] // AUDIT(TOD-2539 #49) open work order (do it, then delete this comment; never delete it unfixed): Replace SymOp with the one number-op type derived from staged BinaryClass; delete its converter to and from NodeOp.
 enum SymOp {
     Arith(NumberArithmetic),
     Bits(NumberBitwise),
@@ -258,9 +258,6 @@ fn staged_operation(
 }
 
 /// Whether `instruction` writes a numeric local besides its result, which no kernel models.
-// HAND-WRITTEN [Operation ElementWrite]
-// Why: checks the ElementWrite operation to decide whether an instruction writes a local register.
-// Delete by: a writes query on the staged row (staged/effects.rs) should answer, with no opcode match here.
 fn writes_local(instruction: WideInstruction) -> bool {
     let stores = quench_runtime::staged::meaning_facts::is_element_write_operation(
         staged_operation(instruction).as_ref(),

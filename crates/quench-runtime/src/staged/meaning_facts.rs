@@ -2,6 +2,8 @@
 //! The instruction queries read `meaning::means`, the operation queries test a decoded `Operation` the
 //! tier already holds, so the semantics own every variant the facts tier looks at.
 
+pub use super::meaning_instructions::*;
+pub use super::meaning_parts::*;
 use super::meaning::{Meaning, means};
 use super::protocol_classes::ClassStep;
 use super::{NumberOperation, Operation, Passing, Protocol};
@@ -387,5 +389,110 @@ pub fn is_frame_row_operation<W, P>(operation: &Operation<W, P>) -> bool {
                 kind: crate::staged::Suspension::Await | crate::staged::Suspension::Yield { .. },
                 ..
             }
+    )
+}
+
+/// Whether the decoded `operation` is a named field store a loop region admits: every `SetField` but a strict
+/// one to `this`.
+pub fn is_admitted_store_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
+    matches!(
+        operation,
+        Some(Operation::SetField { base, strict, .. }) if !(*strict && base.is_none())
+    )
+}
+
+/// Whether the decoded `operation` is a by-name read with no receiver (`LoadName`).
+pub fn is_bare_load_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
+    matches!(operation, Some(Operation::LoadName { receiver: None, .. }))
+}
+
+/// Whether the decoded `operation` stores a binding: a capture store, or a global write that does not initialize.
+pub fn is_binding_store_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
+    matches!(
+        operation,
+        Some(
+            Operation::StoreCapture { .. }
+                | Operation::GlobalWrite {
+                    initialize: false,
+                    ..
+                }
+        )
+    )
+}
+
+/// Whether the decoded `operation` reads or writes a capture (`LoadCapture`, `StoreCapture`).
+pub fn is_capture_access_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
+    matches!(
+        operation,
+        Some(Operation::LoadCapture { .. } | Operation::StoreCapture { .. })
+    )
+}
+
+/// Whether the decoded `operation` is a closure literal (`Protocol::Literal` of `LiteralStep::Closure`).
+pub fn is_closure_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
+    matches!(
+        operation,
+        Some(Operation::Protocol {
+            step: Protocol::Literal(super::protocol_literals::LiteralStep::Closure { .. }),
+            ..
+        })
+    )
+}
+
+/// Whether the decoded `operation` defines a property record of a literal (`LiteralStep::DefinePropertyRecord`).
+pub fn is_define_property_record_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
+    matches!(
+        operation,
+        Some(Operation::Protocol {
+            step: Protocol::Literal(
+                super::protocol_literals::LiteralStep::DefinePropertyRecord { .. }
+            ),
+            ..
+        })
+    )
+}
+
+/// Whether the decoded `operation` reads an element of a register base (`ElementRead`).
+pub fn is_element_read_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
+    matches!(operation, Some(Operation::ElementRead { .. }))
+}
+
+/// Whether the decoded `operation` reads a global name's `typeof` (`GlobalTypeof`).
+pub fn is_global_typeof_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
+    matches!(operation, Some(Operation::GlobalTypeof { .. }))
+}
+
+/// Whether the decoded `operation` does nothing (`Nop`).
+pub fn is_nop_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
+    matches!(operation, Some(Operation::Nop))
+}
+
+/// Whether the decoded `operation` is a by-name read of a call's receiver (`LoadName` with a receiver).
+pub fn is_receiver_load_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
+    matches!(
+        operation,
+        Some(Operation::LoadName {
+            receiver: Some(_),
+            ..
+        })
+    )
+}
+
+/// Whether the decoded `operation` returns (`Return`).
+pub fn is_return_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
+    returned_register(operation).is_some()
+}
+
+/// Whether the decoded `operation` is a checked local row, admitted only on a frame whose slots are its own
+/// plain locals (`LoadLocalChecked`, `StoreLocalChecked`, `InitializeLocal`).
+#[inline(always)]
+pub fn needs_plain_locals<W, P>(operation: Option<&Operation<W, P>>) -> bool {
+    matches!(
+        operation,
+        Some(
+            Operation::LoadLocalChecked { .. }
+                | Operation::StoreLocalChecked { .. }
+                | Operation::InitializeLocal { .. }
+        )
     )
 }

@@ -25,9 +25,6 @@ pub(super) fn specialize_returning_binaries(
 
 /// Whether `instruction` is a plain `Binary` of an arithmetic operator (`arithmetic_operators!`), which
 /// `specialize_plain_operators` gives its operator's row.
-// HAND-WRITTEN [Meaning Binary]
-// Why: checks the Binary meaning and the arithmetic operator to admit a binary row by hand.
-// Delete by: a staged row query for arithmetic operators replaces this check; the operator is a parameter of its row.
 pub(super) fn arithmetic_binary(instruction: WideInstruction) -> bool {
     macro_rules! pick {
         ($op:expr) => {
@@ -113,11 +110,6 @@ fn specialize_operator_record(
     if let Some(handler) = arithmetic_row(acc, form, instruction.binary_operator()) {
         record.handler = handler as *const ();
         specialize_proven_operator(pc, instruction, record, (form, acc), kinds, speculating);
-    } else if instruction.binary_operator() == oxc_ast::ast::BinaryOperator::StrictEquality as u32 {
-        record.handler = strict_equality_row::<false> as Handler as *const ();
-    } else if instruction.binary_operator() == oxc_ast::ast::BinaryOperator::StrictInequality as u32
-    {
-        record.handler = strict_equality_row::<true> as Handler as *const ();
     }
 }
 
@@ -341,7 +333,7 @@ pub(super) fn proved_row(handler: *const ()) -> Option<Handler> {
     if plain_row::<ELEMENT_READ>(handler) {
         return Some(generated_row!(ELEMENT_READ, ACC_NONE, FLAG_SET));
     }
-    // A store keeps its generic record (`set_index_miss`) until a proof names it: the keyed store
+    // A store keeps its generic record (the general step on a miss) until a proof names it: the keyed store
     // has no row of its own in the lane, so this is the one place a store's row is installed.
     if handler
         == protocol_row!(ELEMENT_WRITE, ACC_NONE, {

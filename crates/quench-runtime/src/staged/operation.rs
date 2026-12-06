@@ -104,7 +104,7 @@ pub enum Operation<W, P> {
     /// decodes to it; a stencil row builds it. Leaves at the miss edge where the add declines.
     #[allow(dead_code)] // no opcode decodes to it: a stencil row builds it
     AddSite {
-        records: W,  // AUDIT(TOD-2545 #58) open work order (do it, then delete this comment; never delete it unfixed): delete this allow and every other dead_code allow in this file, then cargo check quench-runtime and keep only the allows the compiler still flags.
+        records: W, // AUDIT(TOD-2545 #58) open work order (do it, then delete this comment; never delete it unfixed): delete this allow and every other dead_code allow in this file, then cargo check quench-runtime and keep only the allows the compiler still flags.
         object: W,
         edge: add::Edge<W>,
         link: Option<W>,
@@ -372,9 +372,6 @@ pub enum Operation<W, P> {
         destination: Register,
         value: Register,
     },
-    // HAND-WRITTEN [list Nop]
-    // Why: declares the Nop variant by hand for records a rewrite empties, so the row kind itself carries the no-op fact.
-    // Delete by: a reads/writes query on the staged row (staged/effects.rs) reports an empty record, so no Nop variant is needed.
     /// Continue: a record a rewrite emptied (`Op::Nop`), which reads and writes nothing.
     Nop,
     /// The value `base.name` reads through `lookup`'s plan (`property::read_with`); the tier
@@ -719,23 +716,6 @@ impl<W, P> Operation<W, P> {
         }
     }
 
-    /// What a site must show for the packed step helper to run this operation directly (`direct_helper`): the
-    /// row's own admission, which the planner checks against the site's feedback. `None` where the row has no
-    /// direct run to admit (an operation with no direct arm, or a field read by a site lookup).
-    pub fn direct_admission(&self, instruction: WideInstruction) -> Option<DirectAdmission> {
-        match self {
-            Self::Binary { .. } => Some(DirectAdmission::OperandClass),
-            Self::ElementRead { .. } | Self::ElementWrite { .. } => Some(DirectAdmission::ElementKinds),
-            Self::GetField {
-                lookup: FieldLookup::Atom { cache_site, .. },
-                ..
-            } => Some(DirectAdmission::FieldCache(*cache_site)),
-            Self::SetField { .. } => Some(DirectAdmission::FieldCache(instruction.cache_site_index())),
-            Self::LogicalNot { .. } | Self::TypeofIndex { .. } => Some(DirectAdmission::Always),
-            _ => None,
-        }
-    }
-
     /// The Wasm i32 jumps of `decode` (`Decoder::WasmJump`), from any record's wide fields
     /// (`Fields::wide`).
     #[inline(always)]
@@ -810,11 +790,8 @@ impl<W, P> Operation<W, P> {
     /// for a tier that holds its constants in a table of its own (the b-jit's Numbers): the
     /// same decode, with the constant left for the tier to look up.
     #[inline(always)]
-    // HAND-WRITTEN [list LoadConst; dispatches per opcode or row]
-    // Why: matches the LoadConst opcode by hand to read its register and constant index, deciding the row here.
-    // Delete by: decode the row with Operation decode from the instruction (staged/decode.rs), not an opcode test in this helper.
     pub fn decode_constant_load(instruction: WideInstruction) -> Option<(Register, usize)> {
-        (instruction.op() == Op::LoadConst)
+        super::loads_constant(instruction.op())
             .then(|| (instruction.result_register(), instruction.constant_index()))
     }
 
@@ -872,9 +849,6 @@ impl<W, P> Operation<W, P> {
     /// The register moves and control transfers of `decode`, from any record a tier holds
     /// (`Fields`): the one flow decoder, the bytecode's and the lane's alike.
     #[inline(always)]
-    // HAND-WRITTEN [list LoadConst; list Nop; dispatches per opcode or row]
-    // Why: a per-opcode match that maps Move, LoadConst, jumps and others to their rows by hand.
-    // Delete by: the opcode-to-row table in staged/decode.rs should own this match; route through Operation decode instead.
     pub fn decode_flow<F: Fields>(instruction: F, context: DecodeContext<'_>) -> Option<Self> {
         Some(match instruction.op() {
             Op::Await | Op::Yield | Op::YieldStar => {
@@ -931,16 +905,10 @@ impl<W, P> Operation<W, P> {
         record
     }
 
-    // HAND-WRITTEN [list Nop]
-    // Why: builds the Nop record by hand and asserts that it decodes back to the Nop row.
-    // Delete by: an emit projection of the staged Nop row replaces this builder and its decode assertion.
     /// The record the `Op::Nop` arm of `decode_flow` reads as `Nop`: a marker a rewrite leaves or a
     /// slot a residual clears.
     #[cfg(not(stencil_build))]
     #[inline(always)]
-    // HAND-WRITTEN [list Nop]
-    // Why: repeats the Nop tag for the same record builder, so the record shape is fixed here, not by the row.
-    // Delete by: one staged row encoder in staged/decode.rs replaces this record build; this duplicate tag goes with it.
     pub fn encode_nop() -> WideInstruction {
         let record = WideInstruction::new(Op::Nop, 0, 0, 0, 0);
         debug_assert!(matches!(
@@ -954,11 +922,8 @@ impl<W, P> Operation<W, P> {
     /// except `super(...)`, whose arguments the VM gathers (`spread`). Inlined: a call row decodes
     /// its record on every run, which its constant opcode folds only once the decode is in place.
     #[inline(always)]
-    // HAND-WRITTEN [list Construct]
-    // Why: matches Construct with super calls by hand to route them to the spread path before any call row is built.
-    // Delete by: a staged call row query (staged/call.rs) should own the super-call split, not this branch.
     pub fn decode_call(instruction: WideInstruction, context: DecodeContext<'_>) -> Option<Self> {
-        if instruction.op() == Op::Construct && instruction.is_super_construct() {
+        if super::constructs(instruction.op()) && instruction.is_super_construct() {
             return spread::decode(instruction);
         }
         Some(Self::Call(CallOperation::Site(Invocation::of(
@@ -971,9 +936,6 @@ impl<W, P> Operation<W, P> {
     /// receiver and arguments from `c` as `imm` lays them out.
     #[cfg(not(stencil_build))]
     #[inline(always)]
-    // HAND-WRITTEN [list Call]
-    // Why: builds the plain Call record by hand and asserts that it decodes as a call site.
-    // Delete by: an emit projection of the staged Call row replaces this hand-built record and its assertion.
     pub fn encode_call(a: Register, b: u16, c: u16, imm: u32) -> WideInstruction {
         let record = WideInstruction::new(Op::Call, a, b, c, imm);
         debug_assert!(matches!(
@@ -986,9 +948,6 @@ impl<W, P> Operation<W, P> {
     /// The construction record `decode_call` reads, over the operands of an original construction.
     #[cfg(not(stencil_build))]
     #[inline(always)]
-    // HAND-WRITTEN [list Construct; dispatches per opcode or row]
-    // Why: builds the Construct record by hand and asserts that it decodes as a call or super call.
-    // Delete by: an emit projection of the staged Construct row, through staged/call.rs, replaces this builder.
     pub fn encode_construct(a: Register, b: u16, c: u16, imm: u32) -> WideInstruction {
         let record = WideInstruction::new(Op::Construct, a, b, c, imm);
         debug_assert!(matches!(
@@ -1001,18 +960,12 @@ impl<W, P> Operation<W, P> {
     /// Whether an opcode index is the plain call `encode_call` writes: the stop the inliner takes
     /// over once the call site is hot.
     #[inline(always)]
-    // HAND-WRITTEN [list Call]
-    // Why: tests a raw opcode index against the plain Call opcode to choose the inliner stop point.
-    // Delete by: a row query on the staged call row (staged/call.rs) answers the hot stop, so this raw test goes.
     pub const fn is_call_index(opcode: u16) -> bool {
-        opcode == Op::Call as u16
+        opcode == super::CALL_ROW
     }
 
     /// The property operations of `decode`: a plain named read, a named store and `delete`.
     #[inline(always)]
-    // HAND-WRITTEN [list GetField; dispatches per opcode or row]
-    // Why: per-opcode match that picks the GetField, Delete and field-store rows by hand.
-    // Delete by: decode the row with Operation decode; a property row query in staged/property.rs should own the field-store family.
     pub fn decode_property(instruction: WideInstruction) -> Option<Self> {
         match instruction.op() {
             Op::GetField => Self::decode_get_field(instruction),
@@ -1057,9 +1010,6 @@ impl<W, P> Operation<W, P> {
     /// the decode leaves to the frame, as it leaves any such read.
     #[cfg(not(stencil_build))]
     #[inline(always)]
-    // HAND-WRITTEN [list GetField]
-    // Why: builds the GetField record by hand and checks its result register against the decoded lookup.
-    // Delete by: an emit projection of the staged GetField row replaces this builder and its destination check.
     pub fn encode_get_field(a: Register, b: u16, c: u16, imm: u32) -> WideInstruction {
         let record = WideInstruction::new(Op::GetField, a, b, c, imm);
         debug_assert!(
@@ -1075,9 +1025,6 @@ impl<W, P> Operation<W, P> {
     /// object in `b`, through the lookup in `c` and atom `imm`.
     #[cfg(not(stencil_build))]
     #[inline(always)]
-    // HAND-WRITTEN [list SetField]
-    // Why: builds the SetField record by hand and checks the store with its own helper.
-    // Delete by: an emit projection of the staged SetField row replaces this builder; the store check moves into the row.
     pub fn encode_set_field(a: Register, b: u16, c: u16, imm: u32) -> WideInstruction {
         let record = WideInstruction::new(Op::SetField, a, b, c, imm);
         debug_assert!(Self::stores_field(record, a));
@@ -1103,9 +1050,6 @@ impl<W, P> Operation<W, P> {
 
     /// The value-level operations of `decode`.
     #[inline(always)]
-    // HAND-WRITTEN [dispatches per opcode or row]
-    // Why: per-opcode match that maps LoadThis, LoadCallee and coercion opcodes to value rows by hand.
-    // Delete by: decode the row with Operation decode; the value rows in staged/decode.rs should own this opcode map.
     pub fn decode_value(instruction: WideInstruction) -> Option<Self> {
         Some(match instruction.op() {
             Op::LoadThis => Self::LoadThis {
@@ -1251,9 +1195,6 @@ impl<W, P> Operation<W, P> {
 
     /// The local-slot operations of `decode`.
     #[inline(always)]
-    // HAND-WRITTEN [dispatches per opcode or row]
-    // Why: per-opcode match mapping plain and checked local loads and stores to their rows by hand.
-    // Delete by: a slot and register query on the staged row (staged/effects.rs) replaces this opcode match.
     pub fn decode_local(instruction: WideInstruction) -> Option<Self> {
         Some(match instruction.op() {
             Op::LoadLocalPlain => Self::LoadLocalPlain {
@@ -1284,19 +1225,6 @@ impl<W, P> Operation<W, P> {
     }
 }
 
-/// The site fact a direct run of the packed step helper needs (`Operation::direct_admission`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum DirectAdmission {
-    /// A binary operator: its operands are of a seen kind (the site's operand class is not `Any`).
-    OperandClass,
-    /// An element access: its site met a dense or typed element.
-    ElementKinds,
-    /// A field access through this cache site: the site is filled.
-    FieldCache(u16),
-    /// A pure unary query: always.
-    Always,
-}
-
 /// A checked access of a local binding as its staged row makes it (`Operation::checked_local`): the
 /// steps of `LoadLocalChecked`, `StoreLocalChecked` and `InitializeLocal` a tier's fast row over the
 /// slot follows, with the row's own miss (the deleted marker) leaving to the interpreter's step.
@@ -1318,8 +1246,19 @@ impl<W, P> Operation<W, P> {
     pub fn initialized(self, initialized: Option<crate::bytecode::InitializedSlot>) -> Self {
         let holds = |slot: u16| initialized.is_some_and(|fact| fact.index() == slot);
         match self {
-            Self::LoadLocalChecked { destination, slot, .. } if holds(slot) => Self::LoadLocalPlain { destination, slot },
-            Self::StoreLocalChecked { source, slot, result, .. } if holds(slot) => Self::StoreLocalPlain { source, slot, result },
+            Self::LoadLocalChecked {
+                destination, slot, ..
+            } if holds(slot) => Self::LoadLocalPlain { destination, slot },
+            Self::StoreLocalChecked {
+                source,
+                slot,
+                result,
+                ..
+            } if holds(slot) => Self::StoreLocalPlain {
+                source,
+                slot,
+                result,
+            },
             other => other,
         }
     }
@@ -1330,9 +1269,13 @@ impl<W, P> Operation<W, P> {
     pub fn checked_local(&self) -> Option<CheckedLocal> {
         match self {
             Self::LoadLocalChecked { numeric: false, .. } => Some(CheckedLocal::Read),
-            Self::StoreLocalChecked { result: None, initializing, .. } => {
-                Some(CheckedLocal::Write { initializing: *initializing })
-            }
+            Self::StoreLocalChecked {
+                result: None,
+                initializing,
+                ..
+            } => Some(CheckedLocal::Write {
+                initializing: *initializing,
+            }),
             Self::InitializeLocal { .. } => Some(CheckedLocal::Open),
             _ => None,
         }
@@ -1429,9 +1372,6 @@ impl Operation<u64, ()> {
     /// The lane's own rows (`Decoder::Lane`): a string-case index over the constants the record names, and an
     /// `await` the lane's frame suspends.
     #[inline(always)]
-    // HAND-WRITTEN [dispatches per opcode or row]
-    // Why: per-opcode match choosing the string case, tier prologue and body entry rows by hand.
-    // Delete by: the lane rows in staged/decode.rs should decode these; route through Operation decode, not this match.
     pub fn decode_lane(instruction: WideInstruction) -> Option<Self> {
         Some(match instruction.op() {
             Op::StringCaseIndex => Self::StringCaseIndex {
@@ -1452,21 +1392,9 @@ impl Operation<u64, ()> {
         })
     }
 
-    #[cfg_attr(not(test), allow(dead_code))]
-    /// Whether `instruction` is the named store `SetField` itself (not a store to `this`).
-    // HAND-WRITTEN [list SetField]
-    // Why: tests the raw SetField opcode to decide whether a record stores a named field.
-    // Delete by: a row query on the staged SetField row (staged/property.rs) answers this, not an opcode comparison.
-    pub(crate) fn is_set_field(instruction: WideInstruction) -> bool {
-        instruction.op() == Op::SetField
-    }
-
     /// Whether `instruction` does nothing: a marker that defines and writes nothing.
-    // HAND-WRITTEN [list Nop]
-    // Why: tests the raw Nop opcode to decide whether a record does nothing.
-    // Delete by: a reads/writes query on the staged row (staged/effects.rs) answers emptiness; this opcode test goes.
     pub fn is_nop(instruction: WideInstruction) -> bool {
-        instruction.op() == Op::Nop
+        super::does_nothing(instruction.op())
     }
 
     /// Whether `instruction` is a Number binary operation (`NumericBinary`): its operator is the
@@ -1483,11 +1411,8 @@ impl Operation<u64, ()> {
 
     /// Whether `instruction` is a call through its callee register (`Call`, including the eval
     /// forms that decode to no operation), which an inlined unit plans and admits as a call.
-    // HAND-WRITTEN [list Call]
-    // Why: tests the raw Call opcode to decide whether a record is a plain call.
-    // Delete by: a row query on the staged call row (staged/call.rs) answers this instead of an opcode comparison.
     pub fn is_plain_call(instruction: WideInstruction) -> bool {
-        instruction.op() == Op::Call
+        super::calls(instruction.op())
     }
 
     /// Whether `instruction` is an ordinary call through its callee register, with a window or a
@@ -1497,11 +1422,8 @@ impl Operation<u64, ()> {
     }
 
     /// Whether `instruction` constructs (`Construct`), with its callee and arguments in registers.
-    // HAND-WRITTEN [list Construct]
-    // Why: tests the raw Construct opcode to decide whether a record builds an object.
-    // Delete by: a row query on the staged Construct row (staged/call.rs) answers this; the opcode comparison goes.
     pub(crate) fn is_construction(instruction: WideInstruction) -> bool {
-        instruction.op() == Op::Construct
+        super::constructs(instruction.op())
     }
 
     /// Whether `instruction` throws: its decoded operation is `Throw`, which leaves at the miss edge.
@@ -1534,11 +1456,8 @@ impl Operation<u64, ()> {
     }
 
     /// Whether `instruction` is a named field read (`GetField`), whatever its result flags.
-    // HAND-WRITTEN [list GetField]
-    // Why: tests the raw GetField opcode to decide whether a record is a named read.
-    // Delete by: a reads query on the staged GetField row (staged/effects.rs) replaces this opcode comparison.
     pub fn is_field_read(instruction: WideInstruction) -> bool {
-        instruction.op() == Op::GetField
+        super::reads_named_field(instruction.op())
     }
 
     /// Whether `instruction` is a named field store (`SetField`, `SetThisField`, or a store of a

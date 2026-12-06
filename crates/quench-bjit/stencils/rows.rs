@@ -196,6 +196,11 @@ macro_rules! row_entry {
     };
 }
 
+/// Exit row `exit_here`: leaves through EXIT0 with every register as it came, so the exit stub writes the live
+/// pinned registers back: the lowering of an instruction whose operation only the interpreter runs.
+#[cfg(fixed_rows)]
+row_entry!(exit_here, s, { go!(HOLE_EXIT0, s) });
+
 macro_rules! number_row {
     ($name:ident, $k:expr, $d:expr, $a:expr, $b:expr, $spec:expr) => {
         row_entry!($name, s, {
@@ -229,7 +234,7 @@ macro_rules! heap_row {
 macro_rules! supernode_row {
     ($name:ident, $first:ty, $second:ty) => {
         row_entry!($name, s, {
-            match supernode_rows::run::<$first, $second>(s) {
+            match supernode_rows::fuse::<$first, $second>(s) {
                 Out::Next(s) => go!(HOLE_NEXT, s),
                 Out::Taken(s) => go!(HOLE_TAKEN, s),
                 Out::Exit(s) => {

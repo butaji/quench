@@ -366,7 +366,7 @@ impl Vm {
     }
 
     /// An iterator result `{ value, done }` whose object no code but the step that reads it
-    /// back observes (a `Call` the lane recognises as an iteration step, `iterator_step_miss`):
+    /// back observes (a `Call` the lane recognises as an iteration step, the general step):
     /// one object, rewritten by each such step, in place of a fresh one per step.
     pub fn reused_iterator_result(&mut self, value: Value, done: bool) -> Value {
         let result = self.reused_iterator_result;

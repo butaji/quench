@@ -5,9 +5,6 @@ use super::*;
 #[path = "loop_induction/rotated_countdown.rs"]
 mod rotated_countdown;
 
-
-
-
 fn assert_polls_stay_separate(native: &ir::Function, header: ir::Block, owners: &[ir::Value]) {
     let polls: Vec<_> = native
         .layout

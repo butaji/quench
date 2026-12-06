@@ -34,7 +34,6 @@ fn a_return_inside_a_regions_loop_leaves_at_its_return() {
     );
 }
 
-
 /// An inlined callee's loop executes through the lane unit when it lowers.
 #[test]
 fn an_inlined_call_loop_runs_through_the_lane_unit() {

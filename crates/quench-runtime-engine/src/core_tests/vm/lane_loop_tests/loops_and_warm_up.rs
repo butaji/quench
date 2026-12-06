@@ -37,7 +37,10 @@ fn a_loop_function_that_has_run_long_compiles_under_the_measured_model() {
     vm.set_memory_policy(quench_runtime::MemoryPolicy::Throughput);
     vm.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
     vm.programs.enable_js_lane_methods();
-    quench_runtime::jit_mode::with_mode(quench_runtime::JitMode::UltraOnly, || vm.execute(&program)).unwrap();
+    quench_runtime::jit_mode::with_mode(quench_runtime::JitMode::UltraOnly, || {
+        vm.execute(&program)
+    })
+    .unwrap();
     assert!(
         vm.tier_events()
             .count(quench_runtime::vm::tier_events::Event::Published)

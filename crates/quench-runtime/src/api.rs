@@ -1,5 +1,5 @@
-use crate::vm::engine_calls::EngineVm;
 use crate::vm::Vm;
+use crate::vm::engine_calls::EngineVm;
 use crate::{Diagnostic, Engine, Host, JsError, ResidualProgram, RootId, Value};
 
 #[path = "api_embedding.rs"]
@@ -15,10 +15,12 @@ mod snapshots;
 mod wasm;
 pub(crate) use native::CompiledScriptState;
 pub use native::{
-    CollectionContext, BufferStorage, Detach, BuiltinBrand, DescriptorFields, ValueType, BuiltinData, CollectionPreview, PromiseSnapshot, HostCallback, HostFunction, HostFunctionDescriptor, HostFunctionId, HostWeakRoot, IntactBuiltin, PreparedScript, NativeArithmetic,
-    CompiledScript, NativeContext, RootScopeMark, RootedIterator, ErrorSourcePosition, SourceStackFrame, SynchronousModule,
-    ModuleAcceptArguments, ModuleAcceptCallback,
-    DeserializerDelegate, SerializerDelegate,
+    BufferStorage, BuiltinBrand, BuiltinData, CollectionContext, CollectionPreview, CompiledScript,
+    DescriptorFields, DeserializerDelegate, Detach, ErrorSourcePosition, HostCallback,
+    HostFunction, HostFunctionDescriptor, HostFunctionId, HostWeakRoot, IntactBuiltin,
+    ModuleAcceptArguments, ModuleAcceptCallback, NativeArithmetic, NativeContext, PreparedScript,
+    PromiseSnapshot, RootScopeMark, RootedIterator, SerializerDelegate, SourceStackFrame,
+    SynchronousModule, ValueType,
 };
 
 /// The syntax context used when compiling source. Script and Module use
@@ -94,30 +96,60 @@ pub struct Runtime<H: Host> {
 }
 
 impl<H: Host> Runtime<H> {
-    pub fn new(host: H) -> Self { Self { vm: Vm::new(host), host: std::marker::PhantomData } }
+    pub fn new(host: H) -> Self {
+        Self {
+            vm: Vm::new(host),
+            host: std::marker::PhantomData,
+        }
+    }
     /// A runtime that runs only code its image archived: it installs no JIT or source routes.
-    pub fn new_static(host: H) -> Self { Self { vm: Vm::new_static(host), host: std::marker::PhantomData } }
+    pub fn new_static(host: H) -> Self {
+        Self {
+            vm: Vm::new_static(host),
+            host: std::marker::PhantomData,
+        }
+    }
     /// A static runtime that installs only the intrinsic families `builtins` names: an image
     /// whose program reaches none of a family's intrinsics keeps its realm objects, install
     /// time and (through the table's `None` entries) its installer code out.
     pub fn new_static_with_builtins(host: H, builtins: &'static crate::BuiltinTable) -> Self {
-        Self { vm: Vm::new_static_with_builtins(host, builtins), host: std::marker::PhantomData }
+        Self {
+            vm: Vm::new_static_with_builtins(host, builtins),
+            host: std::marker::PhantomData,
+        }
     }
     /// A runtime only ever restored from one saved at rest (`restore_native_at_rest` of a
     /// `snapshot_at_rest`): it never installs its host.
-    pub fn new_at_rest(host: H) -> Self { Self { vm: Vm::new_at_rest(host), host: std::marker::PhantomData } }
+    pub fn new_at_rest(host: H) -> Self {
+        Self {
+            vm: Vm::new_at_rest(host),
+            host: std::marker::PhantomData,
+        }
+    }
     /// A runtime only ever restored from its startup snapshot (`execute_native_from_snapshot`):
     /// it never installs its host, compiles source or runs the JIT, so a binary that makes
     /// only such runtimes links none of them.
-    pub fn new_restored(host: H) -> Self { Self { vm: Vm::new_restored(host), host: std::marker::PhantomData } }
+    pub fn new_restored(host: H) -> Self {
+        Self {
+            vm: Vm::new_restored(host),
+            host: std::marker::PhantomData,
+        }
+    }
     /// What this runtime's tiers did, counted whatever diagnostics are on.
-    pub fn tier_events(&self) -> &crate::TierEvents { self.vm.tier_events() }
+    pub fn tier_events(&self) -> &crate::TierEvents {
+        self.vm.tier_events()
+    }
 
     /// Takes `images` (compiled ahead from this runtime's program) as its functions' first bodies.
-    pub fn load_ahead_images(&mut self, images: crate::AheadImages) { self.vm.load_ahead_images(images); }
+    pub fn load_ahead_images(&mut self, images: crate::AheadImages) {
+        self.vm.load_ahead_images(images);
+    }
     /// Choose how JavaScript and Wasm functions execute; see [`ExecutionMode`].
     pub fn set_execution_mode(&mut self, mode: crate::ExecutionMode) {
-        self.vm.set_execution_mode(mode); if mode == crate::ExecutionMode::Compiled { self.vm.enable_lane_methods(); }
+        self.vm.set_execution_mode(mode);
+        if mode == crate::ExecutionMode::Compiled {
+            self.vm.enable_lane_methods();
+        }
     }
 
     /// Compile each Wasm module whole at its first call under [`crate::ExecutionMode::Compiled`],
@@ -196,7 +228,9 @@ impl<H: Host> Runtime<H> {
     }
 
     fn execute_value(&mut self, program: &ResidualProgram) -> Result<Value, JsError> {
-        program.validate_unless_proven().map_err(JsError::validation)?;
+        program
+            .validate_unless_proven()
+            .map_err(JsError::validation)?;
         self.vm.execute(program)
     }
 
@@ -208,13 +242,23 @@ impl<H: Host> Runtime<H> {
     /// Stage thread-local native artifacts without moving code ownership into
     /// the host. Missing keys defer to Host::kept_native_program; errors do not.
     #[cfg(feature = "native-execution")]
-    pub fn set_native_program_resolver(&mut self, resolver: impl Fn(&str, &[&str]) -> Result<Option<crate::NativeJsProgram>, crate::NativeSourceError> + 'static) {
+    pub fn set_native_program_resolver(
+        &mut self,
+        resolver: impl Fn(
+            &str,
+            &[&str],
+        ) -> Result<Option<crate::NativeJsProgram>, crate::NativeSourceError>
+        + 'static,
+    ) {
         self.vm.set_native_program_resolver(resolver);
     }
 
     /// Adopt an already type-erased resolver without allocating another wrapper.
     #[cfg(feature = "native-execution")]
-    pub fn set_native_program_resolver_boxed(&mut self, resolver: Box<crate::NativeProgramResolver>) {
+    pub fn set_native_program_resolver_boxed(
+        &mut self,
+        resolver: Box<crate::NativeProgramResolver>,
+    ) {
         self.vm.set_native_program_resolver_boxed(resolver);
     }
 
@@ -228,7 +272,10 @@ impl<H: Host> Runtime<H> {
     /// Run a native entry while leaving jobs queued for the host event loop's
     /// checkpoints, just as `execute_deferred_jobs` does for a residual entry.
     #[cfg(feature = "native-execution")]
-    pub fn execute_native_deferred_jobs(&mut self, program: &crate::NativeJsProgram) -> Result<(), JsError> {
+    pub fn execute_native_deferred_jobs(
+        &mut self,
+        program: &crate::NativeJsProgram,
+    ) -> Result<(), JsError> {
         self.vm.execute_native_program(program, false).map(drop)
     }
 
@@ -241,23 +288,37 @@ impl<H: Host> Runtime<H> {
         program: &crate::NativeJsProgram,
         read_host: impl FnOnce(&mut H, &mut crate::SnapshotReader<'_, '_>) -> Result<(), String>,
     ) -> Result<(), JsError> {
-        self.vm.restore_native_snapshot(snapshot, program, |host, reader| read_host(crate::host::host_as::<H>(host), reader))?;
+        self.vm
+            .restore_native_snapshot(snapshot, program, |host, reader| {
+                read_host(crate::host::host_as::<H>(host), reader)
+            })?;
         self.vm.execute_restored(program.residual()).map(drop)
     }
 
     /// Run precompiled global Scripts before a native entry in the same realm.
     #[cfg(feature = "native-execution")]
-    pub fn execute_native_after_scripts(&mut self, scripts: &[crate::NativeJsProgram], program: &crate::NativeJsProgram) -> Result<(), JsError> {
-        self.vm.execute_native_after_scripts(scripts, program).map(drop)
+    pub fn execute_native_after_scripts(
+        &mut self,
+        scripts: &[crate::NativeJsProgram],
+        program: &crate::NativeJsProgram,
+    ) -> Result<(), JsError> {
+        self.vm
+            .execute_native_after_scripts(scripts, program)
+            .map(drop)
     }
 
     /// Admit a precompiled dependency graph before global harness Scripts and
     /// the entry run. Native code stays owned by this runtime's module records.
     #[cfg(feature = "native-execution")]
     pub fn execute_native_module_graph(
-        &mut self, scripts: &[crate::NativeJsProgram], modules: &[crate::NativeJsProgram], program: &crate::NativeJsProgram,
+        &mut self,
+        scripts: &[crate::NativeJsProgram],
+        modules: &[crate::NativeJsProgram],
+        program: &crate::NativeJsProgram,
     ) -> Result<(), JsError> {
-        self.vm.execute_native_module_graph(scripts, modules, program).map(drop)
+        self.vm
+            .execute_native_module_graph(scripts, modules, program)
+            .map(drop)
     }
 
     /// Evaluate each `(source, name)` as a global Script of the entry's realm,
@@ -268,7 +329,9 @@ impl<H: Host> Runtime<H> {
         scripts: &[(&str, &str)],
         program: &ResidualProgram,
     ) -> Result<(), JsError> {
-        program.validate_unless_proven().map_err(JsError::validation)?;
+        program
+            .validate_unless_proven()
+            .map_err(JsError::validation)?;
         self.vm.execute_after_scripts(scripts, program).map(drop)
     }
 
@@ -284,8 +347,10 @@ impl<H: Host> Runtime<H> {
         request: ExecutionRequest<'_>,
     ) -> Result<ResidualProgram, Vec<Diagnostic>> {
         if !crate::DYNAMIC_EXECUTION_ENABLED {
-            return Err(vec![Diagnostic::unsupported(request.name,
-                "native guest code required: entry source compilation is unavailable")]);
+            return Err(vec![Diagnostic::unsupported(
+                request.name,
+                "native guest code required: entry source compilation is unavailable",
+            )]);
         }
         let goal = match request.kind {
             SourceKind::Script => "script",
@@ -302,14 +367,18 @@ impl<H: Host> Runtime<H> {
         let program = Engine::compile(request)?;
         if program.validate().is_ok() {
             let bytes = program.encode_trusted();
-            self.vm.host.keep_compiled_program(&program.source_name, &parts, &bytes);
+            self.vm
+                .host
+                .keep_compiled_program(&program.source_name, &parts, &bytes);
             program.validated.establish();
         }
         Ok(program)
     }
 
     pub fn execute_deferred_jobs(&mut self, program: &ResidualProgram) -> Result<(), JsError> {
-        program.validate_unless_proven().map_err(JsError::validation)?;
+        program
+            .validate_unless_proven()
+            .map_err(JsError::validation)?;
         self.vm.execute_deferred_jobs(program).map(drop)
     }
 
@@ -325,7 +394,9 @@ impl<H: Host> Runtime<H> {
 
     /// Drain VM jobs at a host-selected checkpoint, including module jobs.
     pub fn run_host_jobs(&mut self, program: &ResidualProgram) -> Result<(), JsError> {
-        program.validate_unless_proven().map_err(JsError::validation)?;
+        program
+            .validate_unless_proven()
+            .map_err(JsError::validation)?;
         self.vm.drain_host_jobs(program).map(drop)
     }
 
@@ -355,7 +426,9 @@ impl<H: Host> Runtime<H> {
 
     /// Finish profiling and execution reporting after deferred host work.
     pub fn finish_deferred_execution(&mut self, program: &ResidualProgram) -> Result<(), JsError> {
-        program.validate_unless_proven().map_err(JsError::validation)?;
+        program
+            .validate_unless_proven()
+            .map_err(JsError::validation)?;
         self.vm.finish_deferred_execution(program);
         Ok(())
     }
@@ -371,7 +444,6 @@ impl<H: Host> Runtime<H> {
         let value = self.execute_value(program)?;
         Ok(self.root(value))
     }
-
 }
 
 #[derive(Debug)]
@@ -379,7 +451,6 @@ pub enum RuntimeError {
     Diagnostics(Vec<Diagnostic>),
     Execution(JsError),
 }
-
 
 #[cfg(test)]
 #[path = "api_promise_tests.rs"]
@@ -390,7 +461,14 @@ mod promise_tests;
 /// excerpts discount. `None` past the compiler's position range.
 pub fn wrapper_origin(prefix: &str) -> Option<(u32, u32)> {
     let lines = u32::try_from(prefix.bytes().filter(|byte| *byte == b'\n').count()).ok()?;
-    let columns =
-        u32::try_from(prefix.rsplit('\n').next().unwrap_or("").encode_utf16().count()).ok()?;
+    let columns = u32::try_from(
+        prefix
+            .rsplit('\n')
+            .next()
+            .unwrap_or("")
+            .encode_utf16()
+            .count(),
+    )
+    .ok()?;
     Some((lines, columns))
 }

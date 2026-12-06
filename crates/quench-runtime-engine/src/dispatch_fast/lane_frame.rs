@@ -1254,6 +1254,25 @@ impl quench_runtime::staged::property::PlanSource for LanePlans {
 impl<const ACC: u8> LaneFrame<ACC> {
     /// A frame for an operation that reads no `this`.
     #[inline(always)]
+    /// The frame of an instance-state row (`Decoder::WasmState`): it reads and writes the VM's
+    /// globals and the running instance's slots through the lane context.
+    pub(crate) fn instance_state(
+        cx: *mut LaneContext,
+        registers: Registers,
+        view: Carried,
+    ) -> Self {
+        let globals = WasmGlobals {
+            context: cx.cast(),
+            load: super::wasm_instance::wasm_global_load,
+            store: super::wasm_instance::wasm_global_store,
+            instance_slot: super::wasm_instance::wasm_instance_slot,
+        };
+        Self {
+            globals: Some(globals),
+            ..Self::new(registers, view)
+        }
+    }
+
     pub(crate) fn new(registers: Registers, view: Carried) -> Self {
         Self {
             registers,
@@ -1314,7 +1333,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
     fn hosted(registers: Registers, view: Carried, cx: *mut LaneContext) -> Self {
         let host = LaneHost {
             cx: cx.cast(),
-            allocate: lane_allocation,
+            allocate: allocation_in_lane,
             define: define_element_in_lane,
             delete: delete_value_in_lane,
             read_name: name_value_in_lane,
@@ -1530,24 +1549,6 @@ impl<const ACC: u8> LaneFrame<ACC> {
         vm.heap_reads().property_get(vm.object_data(object)?, slot)
     }
 
-    /// The store of private field `atom` of `object` at the record address `site`, under its
-    /// brand there (`private_slot`). `false` leaves the store, a private accessor's or method's
-    /// included, to the general path.
-    #[inline(never)]
-    pub(crate) fn private_store(
-        cx: *mut LaneContext,
-        site: usize,
-        code: &ResidualProgram,
-        object: Value,
-        atom: quench_runtime::bytecode::Atom,
-        value: Value,
-    ) -> bool {
-        let Some(slot) = Self::private_slot(cx, site, code, object, atom) else {
-            return false;
-        };
-        (unsafe { vm(cx) }).store_property_slot(object, slot, value);
-        true
-    }
 }
 
 /// The operands and operator of a binary call-out the lane's pure binary answers: a `Binary`, or an
@@ -3216,7 +3217,7 @@ impl<const ACC: u8> quench_runtime::staged::ElementFrame<Concrete> for LaneFrame
     }
 
     /// The typed view of `base` for the element kind the site observed (`TYPED_KIND_SITES`): the view
-    /// proof's loads, which leave to the host path (`row_index_read_miss`, `row_index_write`) where
+    /// proof's loads, which leave to the host path (the general step, `row_index_write`) where
     /// they fail. A row with no typed site keeps no view, as before.
     #[inline(always)]
     fn kept_view(
@@ -3740,7 +3741,7 @@ fn row_frame_of<const OP: u16, const ACC: u8, const FLAG: u8>(
         // A JavaScript view carries its context (`script_handler!`), so no thread-local load.
         let script = view.memory.bytes.cast::<LaneContext>();
         let heap: *const Vm = unsafe { vm(script) };
-        // A read's host path is its miss sibling (`row_index_read_miss`): a call inside the row
+        // A read's host path is its miss sibling (the general step): a call inside the row
         // would cost its fast path a stack frame.
         let reads = const {
             matches!(
@@ -4098,17 +4099,7 @@ fn row_frame_of<const OP: u16, const ACC: u8, const FLAG: u8>(
             Some(quench_runtime::bytecode::Decoder::WasmState)
         )
     } {
-        // An instance-state row reads and writes the VM's globals through the lane context.
-        let globals = WasmGlobals {
-            context: cx.cast(),
-            load: super::wasm_instance::wasm_global_load,
-            store: super::wasm_instance::wasm_global_store,
-            instance_slot: super::wasm_instance::wasm_instance_slot,
-        };
-        return LaneFrame::<ACC> {
-            globals: Some(globals),
-            ..LaneFrame::<ACC>::new(r, view)
-        };
+        return LaneFrame::<ACC>::instance_state(cx, r, view);
     }
     if const {
         matches!(
@@ -4192,15 +4183,6 @@ pub(crate) const fn row_miss<const FLAG: u8>(op: Op) -> Handler {
     // A numeric local target's result is the general step's to complete (`Vm::run_row_completed`).
     if local_result_site(op as u16, FLAG) {
         return general_step_in_lane;
-    }
-    // A `Binary` the row leaves tries the lane's pure operation before the general step.
-    if quench_runtime::staged::computes_binary(op)
-        && matches!(
-            quench_runtime::staged::miss(op),
-            quench_runtime::staged::Miss::General
-        )
-    {
-        return super::binary_miss_in_lane;
     }
     match quench_runtime::staged::miss(op) {
         quench_runtime::staged::Miss::WalkScopes => super::load_capture_walk_miss,
@@ -4521,33 +4503,18 @@ macro_rules! target_test {
         let fields = LaneFields::<$test, { FLAG_UNREAD }>($test_i);
         let held: Option<u64> = $held;
         let decoded = match ($comparison, row_decode!($test, { FLAG_UNREAD }, fields)) {
-            (
-                Some(comparison),
-                // HAND-WRITTEN [Operation CompareJump]
-                // Why: rewrites a CompareJump row's left operand to a constant zero when a value is held, instead of the decode deciding it.
-                // Delete by: the held operand becomes an edge fact minted at publish, so the CompareJump row decodes with it and needs no rewrite.
-                Some(Operation::CompareJump {
-                    left,
-                    right,
-                    negate,
-                    ..
-                }),
-            ) => {
-                let left = if held.is_some() {
-                    Operand::constant(0).unwrap_or(left)
-                } else {
-                    left
-                };
-                // HAND-WRITTEN [Operation CompareJump]
-                // Why: rebuilds the CompareJump row with the folded left operand, instead of letting the row decode carry it.
-                // Delete by: decode the row once from the instruction with Operation decode and carry the held constant as a staged fact.
-                Some(Operation::CompareJump {
-                    comparison,
-                    left,
-                    right,
-                    negate,
-                })
-            }
+            // A held value reads as the constant zero for the left operand of the comparison.
+            (Some(comparison), decoded) => quench_runtime::staged::meaning_fast::compare_jump_with(
+                decoded,
+                |_, left, right| {
+                    let left = if held.is_some() {
+                        Operand::constant(0).unwrap_or(left)
+                    } else {
+                        left
+                    };
+                    (comparison, left, right)
+                },
+            ),
             (_, decoded) => decoded,
         };
         let Some(operation) = decoded else {
@@ -5137,7 +5104,11 @@ const fn notes_compare_operands(op: u16, flag: u8) -> bool {
 /// The operand pair of comparison jump instance `FLAG`'s record (`row_operands`), its constant from
 /// the record's `mode` where the instance fixes a register and a constant (`compare_operands`).
 #[inline(always)]
-fn compare_jump_operands<const FLAG: u8>(cx: *mut LaneContext, r: Registers, i: &LaneInstruction) -> (Value, Value) {
+fn compare_jump_operands<const FLAG: u8>(
+    cx: *mut LaneContext,
+    r: Registers,
+    i: &LaneInstruction,
+) -> (Value, Value) {
     let unread = Value::integer(0);
     let payload = quench_runtime::bytecode::Operand::PAYLOAD_MASK;
     // A formed instance's left operand is a register (`compare_jump_row`), read without the kind decode.
@@ -5193,16 +5164,19 @@ pub(crate) fn proven_compare_jump(
 
 /// The `FORMED_COMPARISONS` entry and the operands of the plain comparison jump `record` (`COMPARE_JUMP_ROW`, its
 /// handler checked by the caller), where its operator is one of those and its record decodes to that comparison.
-// HAND-WRITTEN [Operation CompareJump]
-// Why: decodes a plain comparison-jump record and checks its comparison against the operator field by hand
-// Delete by: a decode or reads query on the staged compare row (staged/effects.rs) should answer whether the record matches
 fn formed_compare_of(record: &LaneInstruction) -> Option<(usize, Operand, Operand)> {
     let operator = u32::from(record.a);
     let entry = FORMED_COMPARISONS
         .iter()
         .position(|&formed| formed == operator)?;
-    let decodes_so = matches!(Operation::<u64, ()>::decode_generic(quench_runtime::staged::Fields::wide(LaneFields::<{ quench_runtime::staged::COMPARE_JUMP_ROW }>(record))),
-        Some(Operation::CompareJump { comparison, .. }) if comparison == quench_runtime::staged::Comparison::of_operator(operator));
+    let decodes_so =
+        quench_runtime::staged::meaning_fast::is_compare_jump_of(
+            Operation::<u64, ()>::decode_generic(quench_runtime::staged::Fields::wide(
+                LaneFields::<{ quench_runtime::staged::COMPARE_JUMP_ROW }>(record),
+            ))
+            .as_ref(),
+            operator,
+        );
     decodes_so.then_some((entry, Operand(record.b), Operand(record.c)))
 }
 
@@ -5451,9 +5425,6 @@ sharded_handler! { view_handler, row_jump_shards, row_jump_handler, [OP];
     /// view fixes per record) is a safepoint. `TEST` (not `NO_LINK`) is a backward jump's `FUSED_TARGET`
     /// target run: its target's `PREFIX` row (or none), then the `COPY` row (or none), then the test `TEST`,
     /// run in this record (`target_run`). Any other `TEST` takes the jump as it always does.
-    // HAND-WRITTEN [Operation CompareJump; dispatches per opcode or row]
-    // Why: chooses the comparison-jump and backward-jump handling by hand from record flags and fused row kinds
-    // Delete by: route each jump through its staged row and let tier_model pick the loop tier instead of matching these flags
     pub(crate) fn row_jump<OP: u16, BACKWARD: bool, FLAG: u8, PREFIX: u16, COPY: u16, TEST: u16>(cx, r, ip, i, view) {
         let cx: *mut LaneContext = row_context::<OP>(cx);
         // A loop site's backward jump (`FLAG_LOOP`) warming up takes its jump here, with the fuel
@@ -5476,8 +5447,10 @@ sharded_handler! { view_handler, row_jump_shards, row_jump_handler, [OP];
             // The operator is the record's field A (`binary_operator_field`); the instance is taken only
             // where that operator names the comparison the record decodes to.
             let operator = u32::from(i.a);
-            let decodes_so = matches!(Operation::<u64, ()>::decode_generic(quench_runtime::staged::Fields::wide(LaneFields::<OP>(i))),
-                Some(Operation::CompareJump { comparison, .. }) if comparison == quench_runtime::staged::Comparison::of_operator(operator));
+            let decodes_so = quench_runtime::staged::meaning_fast::is_compare_jump_of(
+                Operation::<u64, ()>::decode_generic(quench_runtime::staged::Fields::wide(LaneFields::<OP>(i))).as_ref(),
+                operator,
+            );
             // A register-constant form's constant is a static fact of the record: it moves into the
             // record's `mode` (zero on an unfused record), which the formed instance reads it from.
             let right = Operand(i.c);
@@ -5529,31 +5502,30 @@ sharded_handler! { view_handler, row_jump_shards, row_jump_handler, [OP];
         let fields = LaneFields::<OP>(i);
         // A loop's exit decodes by its names row (`ForInNext`), any other jump by the flow decoder.
         let decoded = if let Some((strict, negated, null)) = const { nullish_flag(FLAG) } {
-            match Operation::decode_generic(quench_runtime::staged::Fields::wide(fields)) {
-                Some(Operation::CompareJump { left, right, negate, .. }) => {
-                    let payload = quench_runtime::bytecode::Operand::PAYLOAD_MASK;
-                    let expected = if null { quench_runtime::ValueType::Null } else { quench_runtime::ValueType::Undefined };
-                    Some(Operation::CompareJump {
-                        comparison: quench_runtime::staged::Comparison::Nullish { expected, strict, negated },
-                        left: quench_runtime::bytecode::Operand(left.0 & payload), right, negate,
-                    })
-                }
-                other => other,
-            }
+            let payload = quench_runtime::bytecode::Operand::PAYLOAD_MASK;
+            let expected = if null { quench_runtime::ValueType::Null } else { quench_runtime::ValueType::Undefined };
+            quench_runtime::staged::meaning_fast::compare_jump_with(
+                Operation::decode_generic(quench_runtime::staged::Fields::wide(fields)),
+                |_, left, right| (
+                    quench_runtime::staged::Comparison::Nullish { expected, strict, negated },
+                    quench_runtime::bytecode::Operand(left.0 & payload),
+                    right,
+                ),
+            )
         } else if let Some((expected, negated)) = const { boolean_flag(FLAG) } {
-            match Operation::decode_generic(quench_runtime::staged::Fields::wide(fields)) {
-                Some(Operation::CompareJump { left, right, negate, .. }) => {
-                    let payload = quench_runtime::bytecode::Operand::PAYLOAD_MASK;
-                    Some(Operation::CompareJump {
-                        comparison: quench_runtime::staged::Comparison::Boolean { expected, negated },
-                        left: quench_runtime::bytecode::Operand(left.0 & payload), right, negate,
-                    })
-                }
-                other => other,
-            }
+            let payload = quench_runtime::bytecode::Operand::PAYLOAD_MASK;
+            quench_runtime::staged::meaning_fast::compare_jump_with(
+                Operation::decode_generic(quench_runtime::staged::Fields::wide(fields)),
+                |_, left, right| (
+                    quench_runtime::staged::Comparison::Boolean { expected, negated },
+                    quench_runtime::bytecode::Operand(left.0 & payload),
+                    right,
+                ),
+            )
         } else if const { compare_flag(FLAG).is_some() } {
-            match Operation::decode_generic(quench_runtime::staged::Fields::wide(fields)) {
-                Some(Operation::CompareJump { left, right, negate, .. }) => {
+            quench_runtime::staged::meaning_fast::compare_jump_with(
+                Operation::decode_generic(quench_runtime::staged::Fields::wide(fields)),
+                |_, left, right| {
                     // The instance's operand form: the tags it fixes, so the operand reads test none.
                     const CONSTANT_TAG: u16 = (quench_runtime::bytecode::OperandKind::Constant as u16) << 14;
                     let payload = quench_runtime::bytecode::Operand::PAYLOAD_MASK;
@@ -5562,13 +5534,9 @@ sharded_handler! { view_handler, row_jump_shards, row_jump_handler, [OP];
                         Some(true) => (quench_runtime::bytecode::Operand(left.0 & payload), quench_runtime::bytecode::Operand((right.0 & payload) | CONSTANT_TAG)),
                         None => (left, right),
                     };
-                    Some(Operation::CompareJump {
-                        comparison: quench_runtime::staged::Comparison::of_operator(const { match compare_flag(FLAG) { Some(operator) => operator, None => 0 } }),
-                        left, right, negate,
-                    })
-                }
-                other => other,
-            }
+                    (quench_runtime::staged::Comparison::of_operator(const { match compare_flag(FLAG) { Some(operator) => operator, None => 0 } }), left, right)
+                },
+            )
         } else if const { matches!(LaneFields::<OP>::OPCODE.staged(), Some(quench_runtime::bytecode::Decoder::Names)) } {
             Operation::decode_names(quench_runtime::staged::Fields::wide(fields))
         } else if const { matches!(LaneFields::<OP>::OPCODE.staged(), Some(quench_runtime::bytecode::Decoder::Generic)) } {
@@ -5635,7 +5603,7 @@ view_handler! {
         }
         if const { crate::dispatch_fast::general_site(FLAG) } {
             // The general read the host path did not answer: its activation path, as `lane_get_field` made it.
-            sibling!(crate::dispatch_fast::row_get_field_general, r, ip, Carried::script_in(script, view))
+            sibling!(general_step_in_lane, r, ip, Carried::script_in(script, view))
         }
         if const { crate::dispatch_fast::sink_site(FLAG) } {
             // The general read and store, which repeats the side-effect-free reads.
@@ -5648,7 +5616,7 @@ view_handler! {
                 sibling!(crate::dispatch_fast::row_polymorphic_miss, r, ip, Carried::script_in(script, view))
             }
             if const { FLAG == crate::dispatch_fast::HASHED_SITE } {
-                sibling!(crate::dispatch_fast::row_get_field_general, r, ip, Carried::script_in(script, view))
+                sibling!(general_step_in_lane, r, ip, Carried::script_in(script, view))
             }
             sibling!(crate::dispatch_fast::row_get_field_miss, r, ip, Carried::script_in(script, view))
         }
@@ -5662,7 +5630,7 @@ view_handler! {
         }
         if const { crate::dispatch_fast::cached_field_site(FLAG) } {
             // A read the cache does not answer: the general read, which runs the getter.
-            sibling!(crate::dispatch_fast::row_get_field_general, r, ip, Carried::script_in(script, view))
+            sibling!(general_step_in_lane, r, ip, Carried::script_in(script, view))
         }
         if const { crate::dispatch_fast::held_site(FLAG) && !crate::dispatch_fast::held_other_site(FLAG) } {
             // A direct object's miss; the read of any other receiver's object part.
@@ -5675,7 +5643,7 @@ view_handler! {
             sibling!(row_get_field_string_refresh, r, ip, Carried::script_in(script, view))
         }
         if const { FLAG == crate::dispatch_fast::NUMBER_SITE } {
-            sibling!(crate::dispatch_fast::row_get_field_number_refresh, r, ip, Carried::script_in(script, view))
+            sibling!(general_step_in_lane, r, ip, Carried::script_in(script, view))
         }
         if const { crate::dispatch_fast::nested_site(FLAG) } {
             // A nested read whose hops the record does not hold (or whose steps miss): the hand
@@ -5697,7 +5665,7 @@ view_handler! {
         }
         if const { FLAG == crate::dispatch_fast::GEOMETRY_SITE } {
             // A name the view's geometry does not answer (a shadowed or ordinary one): the general read.
-            sibling!(crate::dispatch_fast::row_get_field_general, r, ip, Carried::script_in(script, view))
+            sibling!(general_step_in_lane, r, ip, Carried::script_in(script, view))
         }
         if const { crate::dispatch_fast::cell_own_site(FLAG) } {
             // The record moves on as the site's tier decides, which rebinds the hint.
@@ -5809,13 +5777,13 @@ pub(crate) mod protocol_family {
     const FAMILY_MASK: u16 = 0xff00;
     const PARAMETER_MASK: u16 = 0xff;
 
-    /// Keyed reads and writes, deletes and named reads past their rows (`element_miss_of`).
+    /// Keyed reads and writes, deletes and named reads past their rows (the general step).
     pub(crate) const ELEMENT: u16 = 1 << 8;
-    /// Private names and defined fields (`private_miss_of`).
+    /// Private names and defined fields (the general step).
     pub(crate) const PRIVATE: u16 = 2 << 8;
     /// Script calls (`script_call_miss_of`).
     pub(crate) const SCRIPT_CALL: u16 = 3 << 8;
-    /// Iterator and generator steps (`iteration_miss_of`).
+    /// Iterator and generator steps (the general step).
     pub(crate) const ITERATION: u16 = 4 << 8;
     /// Native, applied, spread and array calls (`native_call_miss_of`).
     pub(crate) const NATIVE_CALL: u16 = 5 << 8;
@@ -5831,10 +5799,6 @@ pub(crate) mod protocol_family {
     pub(crate) const FRAME_CALL: u16 = 10 << 8;
     /// Leaf, Math and builtin native calls (`leaf_call_miss_of`).
     pub(crate) const LEAF_CALL: u16 = 11 << 8;
-    /// Vector regions (`vector_miss_of`).
-    pub(crate) const VECTOR: u16 = 12 << 8;
-    /// Generator resumes and suspensions (`generator_miss_of`).
-    pub(crate) const GENERATOR: u16 = 13 << 8;
     /// The family of `miss`.
     pub(crate) const fn of(miss: u16) -> u16 {
         miss & FAMILY_MASK
@@ -5851,10 +5815,7 @@ pub(crate) mod protocol_family {
 pub(crate) const fn protocol_miss(miss: u16) -> Handler {
     use protocol_family as F;
     match F::of(miss) {
-        F::ELEMENT => super::element_miss_of(F::parameters(miss)),
-        F::PRIVATE => super::private_miss_of(F::parameters(miss)),
         F::SCRIPT_CALL => super::script_call_miss_of(F::parameters(miss)),
-        F::ITERATION => super::iteration_miss_of(F::parameters(miss)),
         F::NATIVE_CALL => super::native_call_miss_of(F::parameters(miss)),
         F::LOOP => super::loop_miss_of(F::parameters(miss)),
         F::CONSTRUCT => super::construct_miss_of(F::parameters(miss)),
@@ -5863,15 +5824,13 @@ pub(crate) const fn protocol_miss(miss: u16) -> Handler {
     }
 }
 
-/// The families of `protocol_miss` past its first eight arms, which it hands on unchanged.
+/// The families of `protocol_miss` past its first arms, which it hands on unchanged.
 const fn later_protocol_miss(miss: u16) -> Handler {
     use protocol_family as F;
     match F::of(miss) {
         F::RETURN => super::return_miss_of(F::parameters(miss)),
         F::FRAME_CALL => super::frame_call_miss_of(F::parameters(miss)),
         F::LEAF_CALL => super::leaf_call_miss_of(F::parameters(miss)),
-        F::VECTOR => super::vector_miss_of(F::parameters(miss)),
-        F::GENERATOR => super::generator_miss_of(F::parameters(miss)),
         _ => general_step_in_lane,
     }
 }
@@ -6401,7 +6360,7 @@ script_handler! {
             frame.reads = frame.reads.with_immediate(Value::integer(i.mode as u32 as i32));
         }
         frame.operands_int = true;
-        match quench_runtime::staged::step_number(&mut stage, &mut frame, number.into()) {
+        match quench_runtime::staged::step_of::<{ quench_runtime::staged::op_kind::NUMBER }, _, _>(&mut stage, &mut frame, number.into()) {
             Step::Value(value) => next!(cx, r, following(ip), Carried { acc: Slot::of(Value::from_bits(value)), ..view }),
             Step::Control(_) | Step::Unresolved => sibling!(full, r, ip, view),
         }
@@ -6478,7 +6437,7 @@ script_handler! {
         // An int32 or proven form completes int32s only.
         let notes = const { FORM == OPERANDS_REGISTERS || FORM == OPERANDS_REGISTER_CONSTANT || FORM == OPERANDS_ANY };
         let operands = if notes { crate::dispatch_fast::operand_feedback::row_operands(cx, r, i) } else { (Value::integer(0), Value::integer(0)) };
-        match quench_runtime::staged::step_number(&mut stage, &mut frame, number.into()) {
+        match quench_runtime::staged::step_of::<{ quench_runtime::staged::op_kind::NUMBER }, _, _>(&mut stage, &mut frame, number.into()) {
             Step::Value(value) => {
                 if notes {
                     // A relation's result is a Boolean, which only its operands' tags decide.
@@ -6503,8 +6462,8 @@ script_handler! {
                 } else if const { FORM == OPERANDS_INT32 } {
                     operator_row::<OP, ACC, OPERATOR, OPERANDS_ANY> as Handler
                 } else {
-                    // The Number form's operand pair is no Number pair: the operator's own pure operation.
-                    crate::dispatch_fast::binary_operator_miss::<OPERATOR> as Handler
+                    // The Number form's operand pair is no Number pair: the general step's row.
+                    general_step_in_lane as Handler
                 };
                 requicken(ip, widened);
                 sibling!(widened, r, ip, view)
@@ -6582,10 +6541,7 @@ fn jump_row_backward<const OP: u16>(handler: *const ()) -> bool {
 /// `LaneHost::allocate`, a constant function pointer in the inlined frame a row builds, so the
 /// call inlines and each handler keeps only its allocation's arm.
 #[inline(always)]
-// HAND-WRITTEN [lane handler]
-// Why: matches every Allocation arm by hand and calls the lane's own allocator for each kind
-// Delete by: the Allocate row's Emit projection through the emit driver should own each allocation, replacing this per-arm match
-pub(crate) unsafe fn lane_allocation(
+pub(crate) unsafe fn allocation_in_lane(
     cx: *mut (),
     r: Registers,
     allocation: Allocation,
@@ -6605,7 +6561,7 @@ pub(crate) unsafe fn lane_allocation(
         Allocation::RegExp {
             site,
             callee: Some(callee),
-        } => lane_regexp_argument_value(cx, r.get(callee), site),
+        } => regexp_argument_value_in_lane(cx, r.get(callee), site),
         Allocation::ConstArray { constant, count } => {
             const_array_value_in_lane(cx, constant, count)
         }
@@ -6964,35 +6920,6 @@ fn concat_value_in_lane(
     )?;
     note_allocation(vm);
     Some(value)
-}
-
-/// `delete base[key]` into `destination` by the staged operation, in the lane context `cx`'s own
-/// run; false, writing nothing, where the general path must make it.
-#[inline(always)]
-pub(crate) fn staged_delete(
-    cx: *mut LaneContext,
-    r: Registers,
-    [destination, base, key]: [u16; 3],
-    strict: bool,
-) -> bool {
-    let mut stage = Concrete::new(std::ptr::null());
-    let mut frame = LaneFrame::<ACC_NONE>::hosted(r, Carried::script(cx), cx);
-    matches!(
-        quench_runtime::staged::step_of::<{ quench_runtime::staged::op_kind::DELETE }, _, _>(
-            &mut stage,
-            &mut frame,
-            // HAND-WRITTEN [Operation Delete]
-            // Why: builds the Delete row by hand to run the delete step over this frame, instead of decoding it from the instruction.
-            // Delete by: decode the row with Operation decode from the instruction instead of building it, as staged/operation.rs defines it.
-            Operation::Delete {
-                destination,
-                base,
-                key,
-                strict
-            }
-        ),
-        Step::Value(_)
-    )
 }
 
 // The fusion handlers and their install passes (`fuse_rows`, `fuse_chains`), in their own module.

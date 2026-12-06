@@ -229,10 +229,12 @@ fn wasm_program_signatures_share_module_authority_and_reject_rebinding() {
         quench_runtime::wasm::WasmSignatures::with_imports(
             "conflicting",
             &[],
-            [quench_runtime::WasmCallableType::Embedded(quench_runtime::WasmSignature {
-                params: vec![],
-                results: vec![],
-            })],
+            [quench_runtime::WasmCallableType::Embedded(
+                quench_runtime::WasmSignature {
+                    params: vec![],
+                    results: vec![],
+                },
+            )],
             &quench_runtime::WasmTypes::default(),
         )
         .unwrap(),

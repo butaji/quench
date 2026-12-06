@@ -154,7 +154,9 @@ fn identity_importer(signature: WasmSignature) -> quench_runtime::WasmModule {
     .unwrap()
 }
 
-fn identity_corrupt_program(importer: &quench_runtime::WasmModule) -> quench_runtime::ResidualProgram {
+fn identity_corrupt_program(
+    importer: &quench_runtime::WasmModule,
+) -> quench_runtime::ResidualProgram {
     let mut corrupt = (*importer.program).clone();
     let reference = corrupt.functions[0]
         .code

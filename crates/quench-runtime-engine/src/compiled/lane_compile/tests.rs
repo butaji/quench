@@ -162,4 +162,3 @@ fn holder_chain_survives_middle_shape(heap: &mut Heap, holder: Value, middle: Va
     heap.dependencies_mut().release(subject);
     assert!(!code.is_published(), "a link's death retires the code");
 }
-

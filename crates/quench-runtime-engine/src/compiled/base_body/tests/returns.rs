@@ -1,10 +1,10 @@
 //! Returning instructions and call forms: a body completes the activation as the interpreter does.
 
 use super::{assert_bodies_never_leave, ran_whole_in_a_region, run_both};
-use crate::test_oracle::{Expect, Tier, assert_tier_agrees_after};
-use quench_runtime::vm::tier_events::Event;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
+use crate::test_oracle::{Expect, Tier, assert_tier_agrees_after};
+use quench_runtime::vm::tier_events::Event;
 
 /// An instruction that carries the return flag (`return a + b`, `-x`, `o.p`, `typeof v`, `a < b`,
 /// `f(x)`) is its row followed by the completion with its result: the body never leaves, and the
@@ -60,7 +60,11 @@ fn a_returning_instruction_that_misses_completes_in_the_interpreter() {
         .map(|event| missed.events.count(event))
         .iter()
         .sum::<u64>();
-    assert!(left > 0, "no compiled run left at a miss: {:?}", missed.events);
+    assert!(
+        left > 0,
+        "no compiled run left at a miss: {:?}",
+        missed.events
+    );
 }
 
 /// The call forms beyond the plain call (a method call, a call through `this`, a spread, an applied

@@ -100,5 +100,3 @@ var str=o.join(","), hh=0; for (var c=0;c<str.length;c++) hh=(hh*31+str.charCode
     // Node's answer for the same program.
     assert_eq!(answers, [Some(3838761092.0); 2]);
 }
-
-

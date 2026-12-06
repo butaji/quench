@@ -50,6 +50,25 @@ pub(crate) const fn swaps_env(form: LeafForm) -> bool {
     form == CONTEXT_LEAF || form == CAPTURE_LEAF
 }
 
+/// The leaf form of a decoded operation whose record needs no operand facts: a register move, jump, return,
+/// increment or nop (`PLAIN_LEAF`), a `this` read (`CONTEXT_LEAF`), a capture access (`CAPTURE_LEAF`). `None` for
+/// a field store or read, whose form its operands decide, and for every other operation.
+pub fn fixed_leaf_form<W, P>(operation: &super::Operation<W, P>) -> Option<LeafForm> {
+    use super::{NumberOperation, Operation};
+    match operation {
+        Operation::Move { .. }
+        | Operation::Jump
+        | Operation::JumpIf { .. }
+        | Operation::Return { .. }
+        | Operation::Nop
+        | Operation::Number(NumberOperation::IncDec { .. })
+        | Operation::IncDecLocal { .. } => Some(PLAIN_LEAF),
+        Operation::LoadThis { .. } => Some(CONTEXT_LEAF),
+        Operation::LoadCapture { .. } | Operation::StoreCapture { .. } => Some(CAPTURE_LEAF),
+        _ => None,
+    }
+}
+
 /// The leaf record's words (the lane context's `LeafCall`, `#[repr(C)]`, which asserts these):
 /// the caller's call record (0 while no leaf runs), registers and records, the target the call
 /// resolved, the values it passed (u16) and its form (u8). The record's other words (the

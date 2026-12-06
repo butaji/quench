@@ -104,7 +104,6 @@ pub(super) fn park_async_caller_in_lane(vm: &mut Vm, cx: *mut LaneContext, call_
     beside
 }
 
-
 /// `frame_call_in_lane`'s call of `callee`, resolved to the in-loop `target`, with receiver
 /// `this` and the call window's values past its first `skip` (a forwarded call's own
 /// arguments, `Vm::forwarded_call`): entered directly when the JavaScript tier promoted it,
@@ -401,7 +400,7 @@ pub(super) fn return_script_frame_in_lane(
         // A derived constructor's construction completes here only where it throws nothing
         // (`Vm::derived_construct_completes`); its errors are raised at the call on the general path.
         let returns_here = pending.last().is_some_and(|call| {
-            lane_completes_return(cx, call, frame, retired)
+            completes_return_in_lane(cx, call, frame, retired)
                 && (!matches!(call.completion, CallCompletion::DerivedConstructor)
                     || vm.derived_construct_completes(value, vm.frames[frame].this))
         });

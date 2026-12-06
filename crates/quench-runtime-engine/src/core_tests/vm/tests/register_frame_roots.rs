@@ -31,9 +31,9 @@ fn unrepresentable_register_maps_keep_the_conservative_frame_roots() {
     let live = vm
         .heap
         .alloc(quench_runtime::heap::Cell::Error("live register".into()));
-    let original = vm
-        .heap
-        .alloc(quench_runtime::heap::Cell::Error("original argument".into()));
+    let original = vm.heap.alloc(quench_runtime::heap::Cell::Error(
+        "original argument".into(),
+    ));
     let mut registers =
         super::super::register_file::RegisterFile::from_registers(&[Value::UNDEFINED; 65]);
     registers[64] = live;
@@ -84,7 +84,11 @@ fn untaken_closure_branch_does_not_allocate_environments() {
     fn environments(
         body: &str,
         make: bool,
-        compile: fn(&str, &str) -> Result<quench_runtime::ResidualProgram, Vec<quench_runtime::Diagnostic>>,
+        compile: fn(
+            &str,
+            &str,
+        )
+            -> Result<quench_runtime::ResidualProgram, Vec<quench_runtime::Diagnostic>>,
     ) -> usize {
         let source = format!(
             "function maybe(make) {{ var value = 1; {body} return value; }} \
@@ -207,7 +211,7 @@ fn wasm_retirement_invalidates_register_reuse_after_shrinking() {
 }
 
 /// A function the tier claims stays a frameless lane target: its activations start at the
-/// tier prologue (`tier_prologue_in_lane`), which enters the compiled body and completes the
+/// tier prologue (the tier prologue row (`PrologueFrame::tier_prologue`)), which enters the compiled body and completes the
 /// activation at its `Return`.
 #[test]
 #[cfg(not(quench_profiled))]

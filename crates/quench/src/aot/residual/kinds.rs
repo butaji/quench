@@ -1706,9 +1706,6 @@ fn group_sites(
 
 /// The function a CommonJS wrapper's program makes and returns as its module body
 /// (`host::shared_vm::commonjs::WRAPPER_PREFIX`).
-// HAND-WRITTEN [dispatches per opcode or row]
-// Why: matches the MakeClosure, LoadConst and Return opcodes to check a program is one module body.
-// Delete by: a module-body fact minted at publish (an edge fact) replaces this shape check.
 fn module_body(program: &ResidualProgram) -> Result<u32, String> {
     // An ES module's body is the program's own function.
     if program.kind == quench_runtime::bytecode::ProgramKind::Module {
@@ -2113,9 +2110,6 @@ pub(super) fn is_int32(number: f64) -> bool {
 
 /// Applies `instruction` at `pc` to `state`: the value it returns from the function, or `None`
 /// where control goes on.
-// HAND-WRITTEN [op JumpBinaryFalse; dispatches per opcode or row]
-// Why: dispatches per opcode to move residual state across the Call, Construct, Jump and other rows.
-// Delete by: a transfer query on the staged row (staged/effects.rs) should drive the state, and the per-kind arms go.
 pub(super) fn transfer(
     cx: &Context<'_>,
     pc: usize,

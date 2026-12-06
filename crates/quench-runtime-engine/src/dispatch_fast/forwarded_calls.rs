@@ -393,7 +393,6 @@ pub(super) fn passed_frame_call_in_lane(
     push_frame_call_in_lane(cx, r, ip, i, target, callee, receiver, passed)
 }
 
-
 /// The native call `native_call_miss` makes in place (`native_value_in_lane`), completed in its
 /// result register or as its caller's return (`native_complete_in_lane`).
 #[inline(always)]

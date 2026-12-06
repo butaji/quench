@@ -123,7 +123,7 @@ impl AwaitState {
     }
 
     /// The frame of a running activation, read in place: what `take_running` would give a
-    /// materialization (`Vm::lane_stack_sites`).
+    /// materialization (`Vm::stack_sites_in_lane`).
     pub fn running_frame(&self) -> Option<&FrameRecord> {
         match self {
             Self::Running { continuation, .. } => Some(&continuation.frame),

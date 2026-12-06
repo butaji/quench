@@ -171,14 +171,16 @@ fn iterator_close_retains_forwarded_wrappers_and_restores_scopes() {
                 let iterator = match wrapper {
                     "raw" => source,
                     "protocol" => vm.iterator_from(&program, &[source]).unwrap(),
-                    _ => vm.heap.alloc_iterator(quench_runtime::heap::IteratorRecord {
-                        object: Vm::empty_object(vm.async_from_sync_iterator_proto),
-                        source,
-                        kind: super::super::IteratorKind::AsyncFromSync,
-                        index: 0,
-                        done: false,
-                        ext: quench_runtime::heap::IteratorExt::default(),
-                    }),
+                    _ => vm
+                        .heap
+                        .alloc_iterator(quench_runtime::heap::IteratorRecord {
+                            object: Vm::empty_object(vm.async_from_sync_iterator_proto),
+                            source,
+                            kind: super::super::IteratorKind::AsyncFromSync,
+                            index: 0,
+                            done: false,
+                            ext: quench_runtime::heap::IteratorExt::default(),
+                        }),
                 };
                 let handles = [source, iterator].map(|v| vm.heap.weak_handle(v).unwrap());
                 let roots = vm.heap.root_count_for_test();

@@ -123,7 +123,10 @@ fn host_initialization_scopes_objects_and_validates_exceptions_before_guest_exec
     }
     host.state::<RefCell<InitializerState>>().borrow_mut().mode = Initialization::Trap;
     let error = runtime.execute(&program).unwrap_err();
-    assert_eq!(error.wasm_trap(), Some(quench_runtime::WasmTrap::Unreachable));
+    assert_eq!(
+        error.wasm_trap(),
+        Some(quench_runtime::WasmTrap::Unreachable)
+    );
     host.state::<RefCell<InitializerState>>().borrow_mut().mode =
         Initialization::Unrooted(other.rooted_value(foreign).unwrap());
     let error = runtime.execute(&program).unwrap_err();
@@ -376,7 +379,11 @@ fn native_module_graph_shares_cycles_live_bindings_await_and_namespace_identity(
                     .find(|(candidate, source, _)| {
                         candidate == name
                             && parts
-                                == ["unspecialized", quench_runtime::STATIC_MODULE_GOAL, source.as_str()]
+                                == [
+                                    "unspecialized",
+                                    quench_runtime::STATIC_MODULE_GOAL,
+                                    source.as_str(),
+                                ]
                     })
                     .map(|(_, _, native)| native.clone()))
             });

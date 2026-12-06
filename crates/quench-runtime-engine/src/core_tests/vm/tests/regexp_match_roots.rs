@@ -212,23 +212,25 @@ fn regexp_iterator_advance_roots_fresh_exec_result_and_restores_scopes() {
 
 /// A RegExp string iterator over `matcher` and `input`, global and unicode.
 fn match_all_iterator(vm: &mut Vm, matcher: Value, input: Value) -> Value {
-    let iterator = vm.heap.alloc_iterator(quench_runtime::heap::IteratorRecord {
-        object: Vm::empty_object(vm.regexp_string_iterator_proto),
-        source: matcher,
-        kind: super::super::IteratorKind::RegExpStringMatchAll,
-        index: 0,
-        done: false,
-        ext: quench_runtime::heap::IteratorExt {
-            helper: Some(Box::new(
-                quench_runtime::heap::IteratorHelper::RegExpStringMatchAll {
-                    input,
-                    global: true,
-                    unicode: true,
-                },
-            )),
-            ..Default::default()
-        },
-    });
+    let iterator = vm
+        .heap
+        .alloc_iterator(quench_runtime::heap::IteratorRecord {
+            object: Vm::empty_object(vm.regexp_string_iterator_proto),
+            source: matcher,
+            kind: super::super::IteratorKind::RegExpStringMatchAll,
+            index: 0,
+            done: false,
+            ext: quench_runtime::heap::IteratorExt {
+                helper: Some(Box::new(
+                    quench_runtime::heap::IteratorHelper::RegExpStringMatchAll {
+                        input,
+                        global: true,
+                        unicode: true,
+                    },
+                )),
+                ..Default::default()
+            },
+        });
     iterator
 }
 

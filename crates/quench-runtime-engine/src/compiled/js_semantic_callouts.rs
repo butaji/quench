@@ -73,9 +73,6 @@ pub(super) unsafe fn js_semantic_callout<const SINGLE_OPERATION: bool, const OPC
 /// `js_semantic_callout`'s body, with the operation its opcode resolved (`None` for the dynamic entry).
 #[cfg(feature = "native-execution")]
 #[inline(never)]
-// HAND-WRITTEN [Operation LoadCapture; Operation SetField]
-// Why: resolves the LoadCapture and SetField operations by hand inside the callout before running the native code.
-// Delete by: the callout should run the staged decode of its row, with the operation supplied by the row rather than matched here.
 pub unsafe fn js_semantic_callout_with<const SINGLE_OPERATION: bool>(
     operation: Option<StaticJsOperation>,
     context: *mut CallContext,
@@ -227,9 +224,8 @@ pub unsafe fn js_semantic_callout_with<const SINGLE_OPERATION: bool>(
 
         // merge: HEAD's js field store is a named store through a register receiver (`base: Some`).
         if !SINGLE_OPERATION
-            && matches!(
-                quench_runtime::staged::Operation::<u64, ()>::of(instruction),
-                Some(quench_runtime::staged::Operation::SetField { base: Some(_), .. })
+            && quench_runtime::staged::meaning_facts::is_register_set_field_operation(
+                quench_runtime::staged::Operation::<u64, ()>::of(instruction).as_ref(),
             )
             && instruction.result_flags() == 0
             && !instruction.returns_from_frame()
@@ -300,9 +296,8 @@ pub unsafe fn js_semantic_callout_with<const SINGLE_OPERATION: bool>(
                     current_instruction.op(),
                 );
             let call_sample_started = sample_call.then(std::time::Instant::now);
-            let capture = if matches!(
-                quench_runtime::staged::Operation::<u64, ()>::of(current_instruction),
-                Some(quench_runtime::staged::Operation::LoadCapture { .. })
+            let capture = if quench_runtime::staged::meaning_facts::is_load_capture_operation(
+                quench_runtime::staged::Operation::<u64, ()>::of(current_instruction).as_ref(),
             ) {
                 vm.cached_direct_capture(
                     dispatch.frame,

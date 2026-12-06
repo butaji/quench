@@ -138,7 +138,7 @@ unsafe fn store_any_number(kind: TypedArrayKind, target: *mut u8, value: Value) 
 }
 
 /// How many views `TypedViewCache` holds, a power of two: a view's slot index picks its entry.
-const TYPED_VIEW_ENTRIES: usize = 64;  // AUDIT(TOD-2538 #32) open work order (do it, then delete this comment; never delete it unfixed): replace this 64-entry direct map and VIEW_EPOCH with view facts stored in the typed-array cell, updated by buffer detach and resize.
+const TYPED_VIEW_ENTRIES: usize = 64; // AUDIT(TOD-2538 #32) open work order (do it, then delete this comment; never delete it unfixed): replace this 64-entry direct map and VIEW_EPOCH with view facts stored in the typed-array cell, updated by buffer detach and resize.
 
 /// The element addresses of recently accessed typed array views, by view: what a lane
 /// element access reads after one compare of the view and one of the epoch, where the general

@@ -325,4 +325,3 @@ struct WasmJsImport<'a> {
     current_memory: Value,
     memcpy_fast_path_hits: *mut u64,
 }
-
