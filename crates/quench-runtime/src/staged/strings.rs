@@ -38,8 +38,7 @@ const SURROGATE_PAYLOAD_MASK: u64 = 0x3FF;
 const SUPPLEMENTARY_BASE: u64 = 0x10000;
 /// The unit a lone surrogate becomes (`toWellFormed`).
 const REPLACEMENT_UNIT: u64 = 0xFFFD;
-/// The bytes of a wide unit (a narrow unit is one byte).
-const WIDE_UNIT_BYTES: u64 = 2;
+use super::code_units::WIDE_UNIT_BYTES;
 /// The shift of a pair's high unit in the packed word `push_code_point_units` reads.
 const HIGH_UNIT_SHIFT: u64 = 16;
 /// The top bit of a word: a relative index's sign (`relative_index_row`), and the mark a lone

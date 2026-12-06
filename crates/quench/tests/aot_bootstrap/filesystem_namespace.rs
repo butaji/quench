@@ -51,7 +51,7 @@ fn compile_command_freezes_fs_namespace_directory_and_glob_policies() {
         compile_report_first_entry(&entry, &sdk, &binary, &report);
         fs::remove_dir_all(&sources).unwrap();
         assert_fs_native_matches(&binary, &data, &directory, &oracle, extension);
-        assert_fs_report(report, &binary);
+        assert_report(report, &binary);
         eprintln!(
             "Filesystem directory/glob policies ({extension}) matched Node in interpreter, JIT and source-deleted native image: {}",
             binary.display()
@@ -143,8 +143,3 @@ fn assert_fs_native_matches(
     assert_eq!(actual.stderr, oracle.stderr);
 }
 
-fn assert_fs_report(report: std::path::PathBuf, binary: &std::path::PathBuf) {
-    use std::fs;
-    let report: serde_json::Value = serde_json::from_slice(&fs::read(report).unwrap()).unwrap();
-    assert_reduced_payload(&report, &binary);
-}

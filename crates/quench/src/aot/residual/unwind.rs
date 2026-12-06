@@ -6,6 +6,9 @@
 
 use super::site_layout::{FRAME_BITS, FRAMED, HEADER_BYTES, NO_HANDLER, SITE_BYTES, SPAN_BYTES};
 
+/// The exit status of a process an uncaught throw ends.
+pub(crate) const UNCAUGHT_STATUS: i32 = 1;
+
 /// The bytes of a root slot, the unit of a site's root bitmap, as an address step.
 pub(crate) const ROOT_SLOT_BYTES: usize = super::site_layout::ROOT_SLOT_BYTES as usize;
 

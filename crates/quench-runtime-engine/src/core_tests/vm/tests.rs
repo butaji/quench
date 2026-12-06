@@ -131,19 +131,7 @@ fn main_osr(vm: &Vm, function: usize) -> quench_runtime::vm::engine_types::OsrDi
 }
 
 #[cfg(not(quench_profiled))]
-/// The index of the function named `name` in `program`.
-pub(in crate::core_tests::vm) fn function_named(program: &quench_runtime::ResidualProgram, name: &str) -> usize {
-    program
-        .functions
-        .iter()
-        .position(|function| {
-            function
-                .header()
-                .name
-                .is_some_and(|atom| &program.atoms[atom as usize] == name)
-        })
-        .unwrap()
-}
+pub(in crate::core_tests::vm) use quench_runtime::test_support::function_named;
 
 fn global_text(source: &str, name: &str) -> String {
     global_text_under(quench_runtime::MemoryPolicy::default(), source, name)

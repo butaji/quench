@@ -8,7 +8,7 @@ mod index_search;
 
 /// The index a search answers when no element matches: `indexOf`, `lastIndexOf`, and a
 /// `findIndex` or `findLastIndex` whose callback passes none.
-const NOT_FOUND: f64 = -1.0;
+pub(crate) const NOT_FOUND: f64 = -1.0;
 
 /// What an array callback method's loop carries from one element to the next past its
 /// setup (the receiver made an object, its length read once, the callback tested and the

@@ -8,8 +8,8 @@ pub(super) fn single_mode(
     ops: &[String],
     rows: &BTreeMap<String, Row>,
 ) -> Verdict {
-    let flag = if mode == DEFAULT {
-        DEFAULT.to_owned()
+    let flag = if mode == DEFAULT_MODE {
+        DEFAULT_MODE.to_owned()
     } else {
         format!("--{mode}")
     };
@@ -48,7 +48,7 @@ pub(super) fn other_mode(
 ) -> Option<Verdict> {
     match mode {
         TIERS | "no-jit" => None,
-        "b-jit" | "u-jit" | DEFAULT => Some(single_mode(config, mode, ops, rows)),
+        "b-jit" | "u-jit" | DEFAULT_MODE => Some(single_mode(config, mode, ops, rows)),
         other => Some(Err(format!(
             "{MODE_VARIABLE}={other}: expected tiers (the default), no-jit, b-jit, default or u-jit"
         ))),

@@ -47,7 +47,7 @@ fn measure_modes(
     let (baseline, optimized) = if tiered {
         (
             measure(config, "--b-jit", ops)?,
-            measure(config, DEFAULT, ops)?,
+            measure(config, DEFAULT_MODE, ops)?,
         )
     } else {
         (Vec::new(), Vec::new())

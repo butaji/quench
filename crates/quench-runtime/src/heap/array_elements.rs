@@ -185,9 +185,7 @@ fn decode_double(word: u64) -> Value {
     }
 }
 
-/// The block step of the allocator backings come from (`quench_alloc`'s size classes): a
-/// narrow copy saves memory only where it fills a smaller block.
-const GRANULE_BYTES: usize = 16;
+use quench_alloc::GRANULE_BYTES;
 
 /// The shortest backing whose front removal moves its header instead of its values: V8
 /// moves the values of short arrays too, where the copy costs less than the bookkeeping.

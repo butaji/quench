@@ -37,7 +37,7 @@ const ATTENTION_NAMESPACE: u32 = NARROW_WORDS_NAMESPACE + 1;
 
 /// The id a guarded shape resolves to where the VM builds none: no record's shape word holds it
 /// (a shape id is below `ic::SYMBOLIC_SHAPE`, and dictionary storage only adds the top bit).
-pub(crate) const NO_SHAPE: u32 = u32::MAX;
+pub(crate) const UNBUILT_SHAPE: u32 = u32::MAX;
 
 /// The attribute bits of a `ShapeRecipe` field, as `DataAttributes` reads them.
 pub(crate) const ATTRIBUTE_WRITABLE: u8 = 1 << 0;
@@ -76,7 +76,7 @@ pub(crate) enum Symbol {
     HeapValue(u32),
     /// Class D: shape number `key` of `AotImage::shapes`.
     Shape(u32),
-    /// The shape of a field read's guard, keyed by its recipe and slot (`guard_key`): `NO_SHAPE`
+    /// The shape of a field read's guard, keyed by its recipe and slot (`guard_key`): `UNBUILT_SHAPE`
     /// where the VM builds none, or where the slot's words are not tagged (`guarded_shape`).
     GuardShape(u32),
     /// The prototype link of the holder a prototype method read guards by holder guard key `key`
@@ -302,7 +302,7 @@ pub(crate) fn resolve_recipe(symbol: Symbol, image: &AotImage, vm: &mut Vm) -> O
         Symbol::HeapValue(key) => Some(heap_value(image, vm, key)?.to_bits()),
         Symbol::Shape(key) => Some(u64::from(shape(image, vm, key)?)),
         Symbol::GuardShape(key) => Some(u64::from(
-            guarded_shape(image, vm, key).map_or(NO_SHAPE, |(shape, _, _)| shape),
+            guarded_shape(image, vm, key).map_or(UNBUILT_SHAPE, |(shape, _, _)| shape),
         )),
         Symbol::HolderLink(key) => {
             Some(holder_constant(image, vm, key).map_or(NO_LINK, |(_, link, _)| u64::from(link)))

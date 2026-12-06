@@ -15,6 +15,10 @@ mod frames;
 /// Standard input's lines (`residual::stdin_lines`), which the edge row `quench_input_line` returns.
 #[path = "../replay_support/input.rs"]
 mod input;
+#[path = "../../../../quench-runtime/src/line_terminators.rs"]
+mod line_terminators;
+/// Standard input's descriptor, which the support's input reads.
+use libc::STDIN_FILENO as STANDARD_INPUT;
 #[path = "../../../../quench-runtime/src/number_radix.rs"]
 mod number_radix;
 #[path = "../../../../quench-runtime/src/number_format.rs"]
@@ -225,12 +229,9 @@ fn uncaught(error: usize) -> ! {
     // SAFETY: writing the line to standard error, then ending the process.
     unsafe {
         quench_put(libc::STDERR_FILENO, line.as_ptr(), line.len());
-        libc::_exit(UNCAUGHT_STATUS)
+        libc::_exit(unwind::UNCAUGHT_STATUS)
     }
 }
-
-/// The status of a run an uncaught error ends.
-const UNCAUGHT_STATUS: i32 = 1;
 
 /// The implicit null check of a residual program run in this process (the support object's
 /// `null_fault`): a fault on the first page is a null object's field read, which throws the

@@ -45,7 +45,6 @@ pub(crate) struct SourceRoutes {
     pub(crate) append_first_call_chunk:
         fn(&ResidualProgram, u32, &dyn AtomPrefix) -> Option<ChunkDelta>,
     pub(crate) recompile: fn(&ResidualProgram, u32) -> Result<super::replay::Recompiled, String>,
-    pub(crate) eval_has_tagged_template: fn(&str) -> bool,
     pub(crate) eval_single_regexp_literal: fn(&str) -> Option<EvalRegExpLiteral>,
     pub(crate) class_eval_references_arguments: fn(&str) -> bool,
     pub(crate) analyze_static_module: fn(&str, &str, bool) -> StaticModuleAnalysis,
@@ -82,7 +81,6 @@ pub fn enable() {
         first_call_chunk: Engine::specialize_first_call_chunk_source,
         append_first_call_chunk: Engine::append_first_call_chunk_source,
         recompile: super::replay::recompile_source,
-        eval_has_tagged_template: Engine::eval_has_tagged_template_source,
         eval_single_regexp_literal: Engine::eval_single_regexp_literal_source,
         class_eval_references_arguments: Engine::class_eval_references_arguments_source,
         analyze_static_module: Engine::analyze_static_module_source,

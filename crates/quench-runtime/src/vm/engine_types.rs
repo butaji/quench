@@ -37,7 +37,7 @@ use crate::wasm::integer::I32BinaryOperator;
 use crate::wasm::simd::SimdKernel;
 use quench_bjit::call_record::CallRecord;
 use quench_bjit::call_record::LANE_BODY_NOT_ENTERED;
-use quench_bjit::shared_words::KIND_NATIVE;
+use crate::staged::frame::KIND_NATIVE;
 use smallvec::SmallVec;
 use std::cell::{RefCell, UnsafeCell};
 use std::ops::{Deref, DerefMut};
