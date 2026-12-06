@@ -425,6 +425,26 @@ impl Vm {
         value: Value,
         destination: Register,
     ) -> Result<Flow, JsError> {
+        let (promise, enqueued) = self.suspend_awaiting_frame(s, &mut pending, value, destination);
+        self.return_to_caller_frame(s, &mut pending);
+        self.resume_caller_code(s, pending.caller_cursor);
+        drop(pending.call_guard);
+        match enqueued {
+            Ok(()) => self.write(s.frame, pending.destination, promise),
+            Err(error) => self.unwind_loop_at(s, pending.call_pc, error)?,
+        }
+        Ok(Flow::Next)
+    }
+
+    /// Makes the awaiting frame the continuation the reaction to its call's promise resumes:
+    /// the promise, and whether that resumption was enqueued.
+    fn suspend_awaiting_frame(
+        &mut self,
+        s: &GeneralLoop<'_>,
+        pending: &mut PendingGeneralCall,
+        value: Value,
+        destination: Register,
+    ) -> (Value, Result<(), JsError>) {
         self.park_frame(s);
         let mut suspended = self
             .call_stack
@@ -446,13 +466,6 @@ impl Vm {
             promise,
             value,
         );
-        self.return_to_caller_frame(s, &mut pending);
-        self.resume_caller_code(s, pending.caller_cursor);
-        drop(pending.call_guard);
-        match enqueued {
-            Ok(()) => self.write(s.frame, pending.destination, promise),
-            Err(error) => self.unwind_loop_at(s, pending.call_pc, error)?,
-        }
-        Ok(Flow::Next)
+        (promise, enqueued)
     }
 }

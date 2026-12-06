@@ -112,7 +112,6 @@ impl<'a> GeneralLoop<'a> {
 impl Vm {
     /// The program a general loop starts executing, the error a lane exit raises at its record,
     /// and the step a linked native body already made at the entry frame.
-    #[allow(clippy::type_complexity)]
     pub(super) fn resumed_program(
         &self,
         frame: usize,
@@ -343,14 +342,16 @@ impl Vm {
             self.raise_at_record(s, error)?;
             return Ok(Flow::Next);
         }
-        Ok(self.lane_await_stop(s).map_or(Flow::Proceed, Flow::Done))
+        Ok(self
+            .await_stop_after_lane(s)
+            .map_or(Flow::Proceed, Flow::Done))
     }
 
     /// A run that stopped at the `await` of the loop's own frame, whose `Await` step would end
     /// the loop with it, suspends it here where the awaited value's conversion observes
     /// nothing (`stop_awaits_in_lane`).
     #[inline]
-    fn lane_await_stop(&mut self, s: &GeneralLoop<'_>) -> Option<FrameOutcome> {
+    fn await_stop_after_lane(&mut self, s: &GeneralLoop<'_>) -> Option<FrameOutcome> {
         if !s.pending_calls.is_empty() {
             return None;
         }
