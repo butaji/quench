@@ -138,8 +138,17 @@ impl Function {
     /// and function names, which are the global object's; none of a strict eval's, whose
     /// declarations are all its own (`ResidualProgram::root_variables_are_local`).
     pub(crate) fn global_declaration_slots(&self, eval: bool) -> impl Iterator<Item = u16> + '_ {
-        // A set, once: a bundle's thousands of locals against its declarations was quadratic.
-        let declared: rustc_hash::FxHashSet<Atom> = self
+        // A set over the local names' atom ids, built once: a bundle's thousands of locals
+        // against its declarations was quadratic. Only a local's own atom is ever probed, so
+        // a declared atom past the largest local atom is not needed.
+        let bound = self
+            .local_atoms
+            .iter()
+            .map(|atom| *atom as usize + 1)
+            .max()
+            .unwrap_or(0);
+        let mut declared = crate::bitset::BitSet::new(bound);
+        let declared_atoms = self
             .global_declarations_or_none()
             .filter(|_| !(eval && self.strict))
             .into_iter()
@@ -153,12 +162,14 @@ impl Function {
                     .chain(&declarations.annex_b_var)
                     .chain(immutable)
                     .copied()
-            })
-            .collect();
+            });
+        for atom in declared_atoms {
+            declared.checked_insert(atom as usize);
+        }
         self.local_atoms
             .iter()
             .enumerate()
-            .filter(move |(_, atom)| declared.contains(*atom))
+            .filter(move |(_, atom)| declared.contains(**atom as usize))
             .filter_map(|(slot, _)| u16::try_from(slot).ok())
     }
 

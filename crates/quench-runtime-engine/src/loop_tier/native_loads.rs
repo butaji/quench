@@ -24,8 +24,8 @@ pub(crate) fn native_field_loads(
         .map(|(index, field)| {
             if available && region.inlining.is_none() && region.is_dynamic_field(index) {
                 let hint = own
-                    .zip(reads.get(&index))
-                    .and_then(|(view, pc)| view.own_field_hint(*pc));
+                    .zip(reads.get(index).copied().flatten())
+                    .and_then(|(view, pc)| view.own_field_hint(pc));
                 machine
                     .native_field_load_descriptors(field.cache_site)
                     .into_iter()

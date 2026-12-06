@@ -31,8 +31,25 @@ pub(super) fn selected_handler(
     // A generated row reads its record's `a` as its result register (`LaneFields::wide`);
     // a record whose `a` carries result flags (a numeric local target) runs the general
     // step, which decodes them, so no row tests for them.
-    let row = handler_in_lane(backward_jump, acc, op as usize);
-    selected.map(|chosen| adjusted_selection(instruction, op, acc, row, chosen))
+    selected.map(|chosen| adjusted_selection(instruction, op, acc, chosen))
+}
+
+/// The handler one selection group chose for a record: the opcode's installed row as it is,
+/// or a handler specialized to the record's facts.
+#[cfg(feature = "jit")]
+#[derive(Clone, Copy)]
+enum Pick {
+    Row(LaneHandler),
+    Specialized(LaneHandler),
+}
+
+#[cfg(feature = "jit")]
+impl Pick {
+    fn lane(self) -> LaneHandler {
+        match self {
+            Pick::Row(handler) | Pick::Specialized(handler) => handler,
+        }
+    }
 }
 
 /// The record's selected handler, adjusted for its result register or property (`scan_record`).
@@ -41,8 +58,7 @@ fn adjusted_selection(
     instruction: WideInstruction,
     op: quench_runtime::bytecode::Op,
     acc: u8,
-    row: Option<LaneHandler>,
-    chosen: LaneHandler,
+    chosen: Pick,
 ) -> LaneHandler {
     // A row reads `a` as a register, so it cannot carry a numeric local target's flags:
     // such a record steps, whichever row its opcode and accumulator chose (a specialised
@@ -50,8 +66,8 @@ fn adjusted_selection(
     // result to the slot itself. A return alone is no such flag: the handlers chosen for
     // it (`returning_kind`, the call rows, a returning field site) read it, and a plain
     // row's record with it steps (`generic`), so a call or `return x | 0` stays in the lane.
-    let generic = numeric_local_target(instruction, op)
-        && row.is_some_and(|row| row.handler as *const () == chosen.handler as *const ());
+    let generic = numeric_local_target(instruction, op) && matches!(chosen, Pick::Row(_));
+    let chosen = chosen.lane();
     if let Some(handler) = generic
         .then(|| local_result_row(instruction, acc))
         .flatten()
@@ -106,7 +122,7 @@ struct Selection<'a, 'live> {
 
 /// One group of the record's handler selection: its branches in order, then the next group.
 #[cfg(feature = "jit")]
-fn selected_group_1(sel: Selection<'_, '_>) -> Option<LaneHandler> {
+fn selected_group_1(sel: Selection<'_, '_>) -> Option<Pick> {
     let Selection {
         binds_memory,
         instruction,
@@ -116,15 +132,16 @@ fn selected_group_1(sel: Selection<'_, '_>) -> Option<LaneHandler> {
         ..
     } = sel;
     if binds_memory {
-        Some(LaneHandler {
+        Some(Pick::Specialized(LaneHandler {
             handler: lane_instance_binding_memory as Handler,
             produces: false,
-        })
+        }))
     } else if quench_runtime::staged::wasm_f64_unary(op)
         && F64UnaryOperator::from_tag(instruction.imm()) == Some(F64UnaryOperator::SquareRoot)
     {
         handler_in_lane(backward_jump, acc, op as usize)
             .and_then(|_| LaneHandler::producer(f64_sqrt_row(acc)))
+            .map(Pick::Specialized)
     } else {
         selected_group_2(sel)
     }
@@ -164,7 +181,7 @@ fn f64_sqrt_row(acc: u8) -> Handler {
 
 /// One group of the record's handler selection: its branches in order, then the next group.
 #[cfg(feature = "jit")]
-fn selected_group_2(sel: Selection<'_, '_>) -> Option<LaneHandler> {
+fn selected_group_2(sel: Selection<'_, '_>) -> Option<Pick> {
     let Scan {
         function,
         kept_arguments,
@@ -186,10 +203,12 @@ fn selected_group_2(sel: Selection<'_, '_>) -> Option<LaneHandler> {
     {
         // The count of the function's kept arguments: its row with that fact (`row_near`).
         let row = handler_in_lane(backward_jump, acc, op as usize);
-        row.map(|row| LaneHandler {
-            handler: row_near::<ARGUMENTS_COUNT>(row.handler as *const ()).unwrap_or(row.handler),
-            ..row
-        })
+        row.map(
+            |row| match row_near::<ARGUMENTS_COUNT>(row.handler as *const ()) {
+                Some(handler) => Pick::Specialized(LaneHandler { handler, ..row }),
+                None => Pick::Row(row),
+            },
+        )
     } else if quench_runtime::staged::local_read_family(op)
         && function.arguments_slot == u16::try_from(instruction.local_slot()).ok()
         && let Some(kept) = *kept_arguments.get_or_init(|| function.kept_arguments())
@@ -207,7 +226,7 @@ fn selected_group_2(sel: Selection<'_, '_>) -> Option<LaneHandler> {
 fn kept_local_read_row(
     sel: Selection<'_, '_>,
     kept: quench_runtime::bytecode::KeptArguments,
-) -> Option<LaneHandler> {
+) -> Option<Pick> {
     let Scan { decoded, .. } = sel.scan;
     let Selection {
         pc,
@@ -224,13 +243,13 @@ fn kept_local_read_row(
     let object = kept == quench_runtime::bytecode::KeptArguments::Passes && !forwards;
     handler_in_lane(backward_jump, acc, op as usize).and_then(|row| {
         lane_frame::kept_row(row.handler as *const (), object)
-            .map(|handler| LaneHandler { handler, ..row })
+            .map(|handler| Pick::Specialized(LaneHandler { handler, ..row }))
     })
 }
 
 /// One group of the record's handler selection: its branches in order, then the next group.
 #[cfg(feature = "jit")]
-fn selected_group_3(sel: Selection<'_, '_>) -> Option<LaneHandler> {
+fn selected_group_3(sel: Selection<'_, '_>) -> Option<Pick> {
     let Scan { decoded, .. } = sel.scan;
     let Selection {
         pc,
@@ -239,15 +258,15 @@ fn selected_group_3(sel: Selection<'_, '_>) -> Option<LaneHandler> {
         ..
     } = sel;
     if quench_runtime::staged::calls(op) && iteration_step_in_lane(decoded, pc) {
-        Some(LaneHandler {
+        Some(Pick::Specialized(LaneHandler {
             handler: iteration_step_row(decoded, pc),
             produces: false,
-        })
+        }))
     } else if spreads_rest_view(instruction) {
-        Some(LaneHandler {
+        Some(Pick::Specialized(LaneHandler {
             handler: call_rest_miss as Handler,
             produces: false,
-        })
+        }))
     } else {
         selected_group_4(sel)
     }
@@ -282,7 +301,7 @@ fn iteration_step_row(decoded: &[WideInstruction], pc: usize) -> Handler {
 
 /// One group of the record's handler selection: its branches in order, then the next group.
 #[cfg(feature = "jit")]
-fn selected_group_4(sel: Selection<'_, '_>) -> Option<LaneHandler> {
+fn selected_group_4(sel: Selection<'_, '_>) -> Option<Pick> {
     let Scan {
         function,
         resolves_names,
@@ -298,10 +317,10 @@ fn selected_group_4(sel: Selection<'_, '_>) -> Option<LaneHandler> {
     {
         // A slot an environment, a mapped `arguments` or the self binding holds keeps its hand
         // handler; `specialize_frame_locals` then gives it the handler of its binding facts.
-        Some(LaneHandler {
+        Some(Pick::Specialized(LaneHandler {
             handler: lane_frame::checked_local_hand(op) as Handler,
             produces: false,
-        })
+        }))
     } else {
         selected_group_5(sel)
     }
@@ -309,31 +328,31 @@ fn selected_group_4(sel: Selection<'_, '_>) -> Option<LaneHandler> {
 
 /// One group of the record's handler selection: its branches in order, then the next group.
 #[cfg(feature = "jit")]
-fn selected_group_5(sel: Selection<'_, '_>) -> Option<LaneHandler> {
+fn selected_group_5(sel: Selection<'_, '_>) -> Option<Pick> {
     let Scan { wasm, .. } = sel.scan;
     let Selection {
         instruction, op, ..
     } = sel;
     if quench_runtime::staged::reads_named_field(op) && sinks_field_in_lane(instruction) {
-        Some(LaneHandler {
+        Some(Pick::Specialized(LaneHandler {
             handler: generated_row!(FIELD_LEAF_READ, ACC_NONE, SINK_SITE) as Handler,
             produces: false,
-        })
+        }))
     } else if op.immediate_layout() == ImmediateLayout::ConstructCountAndFlags
         && ImmediateLayout::super_construct(instruction.imm())
     {
         // `super(...)`: the parent pushed in place in the frame the lane runs (`derived_frames`).
-        Some(LaneHandler {
+        Some(Pick::Specialized(LaneHandler {
             handler: derived_frames::super_construct_in_frame as Handler,
             produces: false,
-        })
+        }))
     } else if let Some(kind) = returning_kind(instruction) {
-        Some(LaneHandler {
+        Some(Pick::Specialized(LaneHandler {
             handler: returning_handler(kind),
             produces: false,
-        })
+        }))
     } else if let Some(handler) = wasm.then(|| wasm_lane_handler(instruction)).flatten() {
-        handler
+        handler.map(Pick::Specialized)
     } else {
         selected_group_6(sel)
     }
@@ -341,12 +360,12 @@ fn selected_group_5(sel: Selection<'_, '_>) -> Option<LaneHandler> {
 
 /// One group of the record's handler selection: its branches in order, then the next group.
 #[cfg(feature = "jit")]
-fn selected_group_6(sel: Selection<'_, '_>) -> Option<LaneHandler> {
+fn selected_group_6(sel: Selection<'_, '_>) -> Option<Pick> {
     let Selection {
         op,
         acc,
         backward_jump,
         ..
     } = sel;
-    handler_in_lane(backward_jump, acc, op as usize)
+    handler_in_lane(backward_jump, acc, op as usize).map(Pick::Row)
 }

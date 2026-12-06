@@ -230,7 +230,7 @@ pub fn performed(
 /// An instruction that runs another function's body: a call of any form, a method call, or a construction. A
 /// compiled unit that holds one may cross into another body where it does not inline it.
 pub fn enters_body(instruction: WideInstruction) -> bool {
-    [Meaning::Call, Meaning::MethodCall, Meaning::Construct]
-        .into_iter()
-        .any(|meaning| means(instruction, meaning))
+    means(instruction, Meaning::Call)
+        || means(instruction, Meaning::MethodCall)
+        || means(instruction, Meaning::Construct)
 }
