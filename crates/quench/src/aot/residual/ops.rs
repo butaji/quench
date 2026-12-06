@@ -316,30 +316,27 @@ pub(super) fn absence(instruction: WideInstruction, operands: [&Val; 2]) -> Abse
     }
 }
 
+/// The rank a comparison by `operator` reads `left` and `right` at (`compared_rank`), or why it reads them at none.
 pub(super) fn comparison(operator: u32, left: &Val, right: &Val) -> Result<u8, String> {
+    compared_rank(operator, left, right)
+        .ok_or_else(|| format!("comparison operator {operator} of {left:?} and {right:?}"))
+}
+
+/// The rank a comparison by `operator` reads `left` and `right` at: their numeric kinds' wider, or an address's
+/// (`heap::pointer_rank`); `None` where it compares them as neither.
+pub(super) fn compared_rank(operator: u32, left: &Val, right: &Val) -> Option<u8> {
     if *left == Val::Unset || *right == Val::Unset {
-        return Ok(0);
+        return Some(0);
     }
     if null_relation(operator, left, right) {
         let (left, right) = numeric_pair(operator, left, right);
-        return left
-            .rank()
-            .zip(right.rank())
-            .map(|(a, b)| a.max(b))
-            .ok_or_else(|| format!("a comparison of {left:?} and {right:?}"));
+        return left.rank().zip(right.rank()).map(|(a, b)| a.max(b));
     }
-    if left.is_pointer() || right.is_pointer() {
-        return super::heap::pointer_comparison(operator, left, right);
-    }
-    if *left == Val::Undefined || *right == Val::Undefined {
-        return super::heap::pointer_comparison(operator, left, right);
+    if left.is_pointer() || right.is_pointer() || *left == Val::Undefined || *right == Val::Undefined {
+        return super::heap::pointer_rank(operator, left, right);
     }
     let (left, right) = &numeric_pair(operator, left, right);
-    let rank = left
-        .rank()
-        .zip(right.rank())
-        .map(|(a, b)| a.max(b))
-        .ok_or_else(|| format!("a comparison of {left:?} and {right:?}"))?;
+    let rank = left.rank().zip(right.rank()).map(|(a, b)| a.max(b))?;
     let known = [
         B::LessThan,
         B::LessEqualThan,
@@ -350,11 +347,7 @@ pub(super) fn comparison(operator: u32, left: &Val, right: &Val) -> Result<u8, S
         B::Equality,
         B::Inequality,
     ];
-    known
-        .iter()
-        .any(|op| *op as u32 == operator)
-        .then_some(rank)
-        .ok_or_else(|| format!("comparison operator {operator}"))
+    known.iter().any(|op| *op as u32 == operator).then_some(rank)
 }
 
 /// The kind binary operator `operator` reads an operand of kind `kind` as: a Date's time value, a Number, where the
@@ -617,7 +610,7 @@ fn local(cx: &Context<'_>, state: &[Val], instruction: WideInstruction) -> Resul
     let slot = usize::from(quench_runtime::staged::window_slot(instruction.imm()));
     // A shared record's slot holds what any store wrote, its closures' too: the join of every store to it.
     if instruction.op().traits().has(Traits::ENV_LOCAL_LOAD)
-        && cx.facts.boxed.get(cx.function as usize) == Some(&true)
+        && cx.facts.is_boxed(cx.function)
     {
         return Ok(cx
             .facts
@@ -1407,7 +1400,7 @@ fn binary(
     }
     let (left, right) = numeric_pair(operator, &left, &right);
     // A comparison of words `comparison` reads (numbers, or addresses and `undefined`) is a Boolean.
-    if comparison(operator, &left, &right).is_ok() {
+    if compared_rank(operator, &left, &right).is_some() {
         return Ok(Val::Boolean);
     }
     if left.rank().is_some() && right.rank().is_some() {

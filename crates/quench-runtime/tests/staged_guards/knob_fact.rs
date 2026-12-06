@@ -189,6 +189,22 @@ fn knob_names(line: &str) -> Vec<(String, usize)> {
     found
 }
 
+/// The knob names a Rust code line reads or writes as a whole string literal (`"QUENCH_X"`), as the
+/// name of a build-script `rustc-env=` output, or as a `process.env.` read in embedded JavaScript. A name inside a longer string is a label the
+/// program prints (`"QUENCH_FACT_STATS {..}"`), not a variable it reads.
+fn rust_knob_names(line: &str) -> Vec<(String, usize)> {
+    let bytes = line.as_bytes();
+    knob_names(line)
+        .into_iter()
+        .filter(|(name, end)| {
+            let start = end - name.len();
+            let quoted = start > 0 && bytes[start - 1] == b'"' && bytes.get(*end) == Some(&b'"');
+            // A read in embedded JavaScript (`process.env.NAME`) is a reader too.
+            quoted || line[..start].ends_with("rustc-env=") || line[..start].ends_with("process.env.")
+        })
+        .collect()
+}
+
 /// Whether a Rust line defines a `const` alias of a knob name.
 fn is_knob_alias(line: &str) -> bool {
     line.contains("const ") && line.contains("&str = \"QUENCH_")
@@ -278,7 +294,7 @@ fn env_items(sources: &[Source]) -> Vec<Item> {
                 .split_once("const ")
                 .and_then(|(_, rest)| rest.split_once(':'))
                 .map(|(ident, _)| ident.trim().to_owned());
-            if let (Some(ident), Some((knob, _))) = (ident, knob_names(line).into_iter().next()) {
+            if let (Some(ident), Some((knob, _))) = (ident, rust_knob_names(line).into_iter().next()) {
                 per_file
                     .entry(source.path.as_str())
                     .or_default()
@@ -299,7 +315,7 @@ fn env_items(sources: &[Source]) -> Vec<Item> {
                     continue;
                 }
                 let mut names: BTreeSet<String> =
-                    knob_names(line).into_iter().map(|(knob, _)| knob).collect();
+                    rust_knob_names(line).into_iter().map(|(knob, _)| knob).collect();
                 for (ident, knob) in &global {
                     let resolved = local.and_then(|own| own.get(ident)).or(knob.as_ref());
                     if let Some(knob) = resolved.filter(|_| !word_positions(line, ident).is_empty())
@@ -333,7 +349,7 @@ fn env_items(sources: &[Source]) -> Vec<Item> {
     let mut universe: BTreeSet<String> = BTreeSet::new();
     for source in sources.iter().filter(|source| source.rust) {
         for line in code_lines(source) {
-            universe.extend(knob_names(line).into_iter().map(|(knob, _)| knob));
+            universe.extend(rust_knob_names(line).into_iter().map(|(knob, _)| knob));
         }
     }
     universe

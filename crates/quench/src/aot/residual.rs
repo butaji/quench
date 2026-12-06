@@ -22,6 +22,9 @@ mod call_emit;
 mod heap_emit;
 #[path = "residual/host.rs"]
 mod host;
+mod folded;
+mod refine;
+mod splice;
 mod inline;
 #[path = "residual/kinds.rs"]
 mod kinds;
@@ -114,6 +117,35 @@ pub(super) fn program_object(entry: &Path, stdin_alone: bool) -> Built {
             )
         },
     )
+}
+
+/// The atoms of the names the program reads that the residual does not hold (`ops::host_name`) and no binding holds:
+/// the engine's realm, asked once at this edge, proves which.
+fn unbound_atoms(program: &quench_runtime::ResidualProgram) -> Vec<u32> {
+    let mut read: Vec<u32> = (0..program.function_count())
+        .flat_map(|index| program.function(index).instructions().collect::<Vec<_>>())
+        .filter(|instruction| instruction.op().loads_name())
+        .map(|instruction| instruction.atom_index())
+        .filter(|atom| {
+            program
+                .atoms
+                .get(*atom as usize)
+                .is_some_and(|name| ops::host_name(name).is_none())
+        })
+        .collect();
+    read.sort_unstable();
+    read.dedup();
+    let names: Vec<&str> = read
+        .iter()
+        .filter_map(|atom| program.atoms.get(*atom as usize).map(|name| name.as_ref()))
+        .collect();
+    let unbound = unbound(&names);
+    read
+        .iter()
+        .zip(&names)
+        .filter(|(_, name)| unbound.iter().any(|free| free == *name))
+        .map(|(atom, _)| *atom)
+        .collect()
 }
 
 /// The names among `names` that no binding of the engine's realm holds: the edge proves it once, at the build, by

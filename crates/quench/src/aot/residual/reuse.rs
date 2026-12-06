@@ -14,7 +14,9 @@
 //!   the functions reading that field read; the elements and pushed values of each array literal, by site, for the same reason; the
 //!   settled flag, which only a read of an absent field asks; and late widening, which only a join that widens asks;
 //! - its own environment, which its locals read where its closures share it, and the slot of each environment out
-//!   from it that one of its captures reads (`heap::scopes`).
+//!   from it that one of its captures reads (`heap::scopes`);
+//! - the maker of each function whose maker it read (`Facts::parent`), and whether each environment it asked of is a
+//!   shared record (`Facts::is_boxed`): a closure's maker and a record are learned one function at a time.
 //!
 //! The facts a solve writes are joins, so a lookup that skips them rejoins nothing the heap does not hold already.
 use super::heap::Facts;
@@ -29,6 +31,8 @@ struct Solved {
     env: Vec<(Slot, u64)>,
     classes: Vec<(ClassPart, u64)>,
     arrays: Vec<((u32, u32), u64)>,
+    parents: Vec<(u32, u64)>,
+    boxed: Vec<(u32, u64)>,
     /// The epochs of the settled flag and of late widening, where the solve read them.
     settled: Option<u64>,
     late: Option<u64>,
@@ -44,6 +48,8 @@ pub(super) const LAYOUT: u32 = 0;
 pub(super) struct Reads {
     classes: Vec<ClassPart>,
     arrays: Vec<(u32, u32)>,
+    parents: Vec<u32>,
+    boxed: Vec<u32>,
     pub(super) settled: bool,
     pub(super) widened: bool,
 }
@@ -58,6 +64,18 @@ impl Reads {
     pub(super) fn array(&mut self, site: (u32, u32)) {
         if !self.arrays.contains(&site) {
             self.arrays.push(site);
+        }
+    }
+
+    pub(super) fn parent(&mut self, function: u32) {
+        if !self.parents.contains(&function) {
+            self.parents.push(function);
+        }
+    }
+
+    pub(super) fn boxed(&mut self, function: u32) {
+        if !self.boxed.contains(&function) {
+            self.boxed.push(function);
         }
     }
 }
@@ -91,6 +109,9 @@ pub(super) struct Reuse {
     /// Each class's epochs by part (`ClassPart`).
     classes: Vec<Vec<u64>>,
     arrays: Vec<((u32, u32), u64)>,
+    /// Each function's epochs of its maker and of whether its environment is a shared record.
+    parents: Vec<u64>,
+    boxed: Vec<u64>,
     settled: u64,
     late: u64,
     seen: Option<(Facts, bool)>,
@@ -121,29 +142,17 @@ impl Reuse {
                 let old = seen.env.get(at).map_or(&[][..], Vec::as_slice);
                 if old != locals.as_slice() {
                     self.env[at] += 1;
-                    bump_slots(&mut self.slots[at], old, locals);
+                    bump_each(&mut self.slots[at], old, locals);
                 }
             }
             bump_classes(&mut self.classes, &seen.classes, &now.classes);
             self.bump_arrays(&seen.arrays, &now.arrays);
             self.bump_arrays(&seen.grown, &now.grown);
+            bump_each(&mut self.parents, &seen.parents, &now.parents);
+            bump_each(&mut self.boxed, &seen.boxed, &now.boxed);
             self.settled += u64::from(seen.settled != now.settled);
             self.late += u64::from(was_late != late);
-            // Every fact but the environments, classes, arrays, pushed values and the settled flag: compared with
-            // those taken out, then the new ones put back.
-            seen.env.clear();
-            seen.classes.clear();
-            seen.arrays.clear();
-            seen.grown.clear();
-            seen.settled = now.settled;
-            let env = std::mem::take(&mut now.env);
-            let classes = std::mem::take(&mut now.classes);
-            let arrays = std::mem::take(&mut now.arrays);
-            let grown = std::mem::take(&mut now.grown);
-            if seen != now {
-                self.shared += 1;
-            }
-            (now.env, now.classes, now.arrays, now.grown) = (env, classes, arrays, grown);
+            self.shared += u64::from(shared_changed(&mut seen, &mut now));
         }
         self.seen = Some((now, late));
     }
@@ -169,6 +178,8 @@ impl Reuse {
             && solved.env.iter().all(|(slot, epoch)| self.epoch(*slot) == *epoch)
             && solved.classes.iter().all(|(part, epoch)| self.class_epoch(*part) == *epoch)
             && solved.arrays.iter().all(|(site, epoch)| self.array_epoch(*site) == *epoch)
+            && solved.parents.iter().all(|(at, epoch)| epoch_of(&self.parents, *at) == *epoch)
+            && solved.boxed.iter().all(|(at, epoch)| epoch_of(&self.boxed, *at) == *epoch)
             && solved.settled.is_none_or(|epoch| epoch == self.settled)
             && solved.late.is_none_or(|epoch| epoch == self.late);
         (fresh && (&solved.entry.0, &solved.entry.1, &solved.entry.2) == (&current.params, &current.this, &current.argc)).then_some(solved.calls.as_slice())
@@ -220,26 +231,28 @@ impl Reuse {
         if self.solved.len() <= function {
             self.solved.resize_with(function + 1, || None);
         }
-        let env = read_slots(facts, function as u32, captures)
-            .into_iter()
-            .map(|slot| (slot, self.epoch(slot)))
-            .collect();
         let mut callees: Vec<u32> = calls.iter().map(|call| call.0).collect();
         callees.sort_unstable();
         callees.dedup();
-        let signatures = callees.into_iter().map(|at| (at, self.signature(at))).collect();
         self.solved[function] = Some(Solved {
             entry: (output.params.clone(), output.this.clone(), output.argc),
             calls,
-            signatures,
+            signatures: stamped(callees, |at| self.signature(at)),
             shared: self.shared,
-            env,
-            classes: reads.classes.into_iter().map(|part| (part, self.class_epoch(part))).collect(),
-            arrays: reads.arrays.into_iter().map(|site| (site, self.array_epoch(site))).collect(),
+            env: stamped(read_slots(facts, function as u32, captures), |slot| self.epoch(slot)),
+            classes: stamped(reads.classes, |part| self.class_epoch(part)),
+            arrays: stamped(reads.arrays, |site| self.array_epoch(site)),
+            parents: stamped(reads.parents, |at| epoch_of(&self.parents, at)),
+            boxed: stamped(reads.boxed, |at| epoch_of(&self.boxed, at)),
             settled: reads.settled.then_some(self.settled),
             late: reads.widened.then_some(self.late),
         });
     }
+}
+
+/// Each of `keys` with its epoch now.
+fn stamped<K: Copy>(keys: Vec<K>, epoch: impl Fn(K) -> u64) -> Vec<(K, u64)> {
+    keys.into_iter().map(|key| (key, epoch(key))).collect()
 }
 
 /// The environments a solve of `function` reads: its own, whole, and for each of its `captures` the slot of the
@@ -282,8 +295,36 @@ fn bump_classes(epochs: &mut Vec<Vec<u64>>, old: &[Vec<(u32, Val)>], new: &[Vec<
     }
 }
 
-/// Raises the epoch of each slot whose value differs between `old` and `new`, a slot past either's end included.
-fn bump_slots(epochs: &mut Vec<u64>, old: &[Val], new: &[Val]) {
+/// Whether the facts kept whole (`shared`) changed from `seen` to `now`: every fact but the environments, classes,
+/// arrays, pushed values, makers, records and the settled flag, compared with those taken out of `seen` and set aside
+/// in `now`, then put back.
+fn shared_changed(seen: &mut Facts, now: &mut Facts) -> bool {
+    seen.env.clear();
+    seen.classes.clear();
+    seen.arrays.clear();
+    seen.grown.clear();
+    seen.parents.clear();
+    seen.boxed.clear();
+    seen.settled = now.settled;
+    let env = std::mem::take(&mut now.env);
+    let classes = std::mem::take(&mut now.classes);
+    let arrays = std::mem::take(&mut now.arrays);
+    let grown = std::mem::take(&mut now.grown);
+    let parents = std::mem::take(&mut now.parents);
+    let boxed = std::mem::take(&mut now.boxed);
+    let changed = seen != now;
+    (now.env, now.classes, now.arrays, now.grown) = (env, classes, arrays, grown);
+    (now.parents, now.boxed) = (parents, boxed);
+    changed
+}
+
+/// The epoch at `at` of `epochs`, one per function.
+fn epoch_of(epochs: &[u64], at: u32) -> u64 {
+    epochs.get(at as usize).copied().unwrap_or(0)
+}
+
+/// Raises the epoch of each entry that differs between `old` and `new`, one past either's end included.
+fn bump_each<T: PartialEq>(epochs: &mut Vec<u64>, old: &[T], new: &[T]) {
     let len = old.len().max(new.len());
     if epochs.len() < len {
         epochs.resize(len, 0);

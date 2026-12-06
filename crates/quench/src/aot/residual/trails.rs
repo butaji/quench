@@ -23,6 +23,19 @@ pub(super) struct Le {
     c: i32,
 }
 
+impl LeTable {
+    /// The rows with each register renamed to its `column`; `None` where a row names a register `column` drops. The
+    /// renaming keeps the registers' order, so the rows stay sorted.
+    pub(super) fn renamed(&self, column: &[Option<u16>]) -> Option<Self> {
+        let renamed = |register: u16| *column.get(usize::from(register))?;
+        self.0
+            .iter()
+            .map(|row| Some(Le { x: renamed(row.x)?, y: renamed(row.y)?, c: row.c }))
+            .collect::<Option<Vec<_>>>()
+            .map(Self)
+    }
+}
+
 /// A table of facts a point holds: the lattice its arms join in (`join`), and how a loop's head widens it (`widen`).
 pub(super) trait FactTable: Sized {
     /// The facts both arms hold.
@@ -78,6 +91,16 @@ impl LeTable {
             Ok(at) => self.0[at].c = self.0[at].c.min(c),
             Err(at) => self.0.insert(at, Le { x, y, c }),
         }
+    }
+
+    /// Whether `other` holds each row of `self` with a `c` no larger: both sorted by `(x, y)`, walked once.
+    fn covered_by(&self, other: &Self) -> bool {
+        let mut others = other.0.iter();
+        self.0.iter().all(|row| {
+            others
+                .find(|candidate| (candidate.x, candidate.y) >= (row.x, row.y))
+                .is_some_and(|candidate| (candidate.x, candidate.y) == (row.x, row.y) && candidate.c <= row.c)
+        })
     }
 
     /// Whether no row holds.
@@ -181,20 +204,26 @@ pub(super) fn local_register(cx: &Context<'_>, instruction: WideInstruction) -> 
     cx.registers + usize::from(quench_runtime::staged::window_slot(instruction.imm()))
 }
 
-/// The registers `instruction` may write: those whose value changed from `before` to `after`, and those it names.
+/// The registers a row of `rels` names that `instruction` writes, ascending: those whose value it changed between
+/// `before` and `after`, and those it names as written (`named_writes`). A register no row names is left out, its
+/// step or end being no change to the rows.
 fn written(
     cx: &Context<'_>,
     instruction: WideInstruction,
-    before: &[Val],
-    after: &[Val],
-) -> Vec<usize> {
-    let mut written: Vec<usize> = (0..after.len())
-        .filter(|&at| before[at] != after[at])
-        .collect();
-    written.extend(named_writes(cx, instruction));
-    written.sort_unstable();
-    written.dedup();
-    written
+    (before, after): (&[Val], &[Val]),
+    rels: &LeTable,
+) -> Vec<u16> {
+    let named = named_writes(cx, instruction);
+    let mut rowed = quench_runtime::bitset::BitSet::new(after.len());
+    for row in &rels.0 {
+        rowed.insert_growing(usize::from(row.x));
+        rowed.insert_growing(usize::from(row.y));
+    }
+    rowed
+        .iter()
+        .filter(|at| before.get(*at) != after.get(*at) || named.contains(at))
+        .map(|at| at as u16)
+        .collect()
 }
 
 /// The registers `instruction` names as written: its results, its numeric local target, and the local slot it stores
@@ -251,10 +280,7 @@ pub(super) fn settle(
         rels.0.clear();
         return;
     }
-    for register in written(cx, instruction, before, after) {
-        let Ok(register) = u16::try_from(register) else {
-            continue;
-        };
+    for register in written(cx, instruction, (before, after), rels) {
         match self_step(cx, pc, instruction, usize::from(register)) {
             Some(step) => rels.step(register, step),
             None => rels.forget(register),
@@ -417,24 +443,31 @@ impl Heads {
 
     /// The rows the edge `pc -> next` brings to `next`, whose rows so far are `previous` (none on the first arrival): a
     /// forward edge into a loop head adds the head's entry rows (`candidates`); a back edge widens the head's rows, which
-    /// the body must re-derive.
+    /// the body must re-derive. `None` where the rows are `previous`'s, unchanged.
     pub(super) fn arriving(
         &self,
         rels: &LeTable,
         state: &[Val],
         (pc, next): (usize, usize),
         previous: Option<&LeTable>,
-    ) -> LeTable {
-        let mut arriving = rels.clone();
-        if next > pc {
-            if let Some(indexed) = self.of_head(next) {
+    ) -> Option<LeTable> {
+        let head = if next > pc { self.of_head(next) } else { None };
+        let arriving = match head {
+            Some(indexed) => {
+                let mut arriving = rels.clone();
                 candidates(indexed, state, &mut arriving);
+                std::borrow::Cow::Owned(arriving)
             }
-        }
-        match previous {
-            Some(previous) if next <= pc => previous.join(&arriving).widen(previous),
-            Some(previous) => previous.join(&arriving),
-            None => arriving,
-        }
+            None => std::borrow::Cow::Borrowed(rels),
+        };
+        let table = match previous {
+            // The join (and a back edge's widening) keeps each row `previous` holds where the arriving one bounds it
+            // no looser: it is `previous`, unchanged.
+            Some(previous) if previous.covered_by(&arriving) => None,
+            Some(previous) if next <= pc => Some(previous.join(&arriving).widen(previous)),
+            Some(previous) => Some(previous.join(&arriving)),
+            None => Some(arriving.into_owned()),
+        };
+        table.filter(|table| Some(table) != previous)
     }
 }

@@ -80,9 +80,7 @@ impl Types {
             receiver_classes: BTreeMap::new(),
             param_classes: BTreeMap::new(),
         };
-        static PASS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-        let pass = PASS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        for (fid, flow) in flows.iter().enumerate() {
+        for flow in flows.iter() {
             for &(key, fact) in &flow.writes {
                 if matches!(
                     key,
@@ -94,15 +92,6 @@ impl Types {
                         | Key::Element(_)
                 ) {
                     let class = types.classes.entry(key).or_insert(Class::Never);
-                    if std::env::var_os("QUENCH_CLASS_DEBUG").is_some()
-                        && *class != Class::Many
-                        && class.join(fact.class) == Class::Many
-                    {
-                        eprintln!(
-                            "CLASSDBG pass {pass} f{fid} {key:?} {:?} <- {fact:?}",
-                            *class
-                        );
-                    }
                     *class = class.join(fact.class);
                 }
                 let joined = match key {
