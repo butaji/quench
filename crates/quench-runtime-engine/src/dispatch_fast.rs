@@ -2790,12 +2790,16 @@ script_handler! {
     #[inline(never)]
     fn load_capture_walk_miss<>(cx, r, ip, i, view) {
         let depth = ImmediateLayout::capture_depth(i.imm());
-        // A walk that settles on a root binding requickens the record to its root row (`FLAG_ROOT`),
-        // which reads the binding through the same reads the walk takes.
-        if read_capture_value::<true>(cx, depth, ImmediateLayout::capture_slot(i.imm())).is_some()
-            && capture_settles_on_root(cx, depth)
-        {
-            requicken(ip, generated_row!(quench_runtime::staged::LOAD_CAPTURE_ROW, ACC_NONE, FLAG_ROOT) as Handler);
+        // The walk's value is the read's: the lane continues with it, as a frameless activation
+        // reads its captures without becoming a frame (`general_step` would materialize it).
+        if let Some(value) = read_capture_value::<true>(cx, depth, ImmediateLayout::capture_slot(i.imm())) {
+            r.set(i.a, value);
+            // A walk that settles on a root binding requickens the record to its root row
+            // (`FLAG_ROOT`), which reads the binding through the same reads the walk takes.
+            if capture_settles_on_root(cx, depth) {
+                requicken(ip, generated_row!(quench_runtime::staged::LOAD_CAPTURE_ROW, ACC_NONE, FLAG_ROOT) as Handler);
+            }
+            next!(cx, r, following(ip), view)
         }
         resume!(cx, general_step(cx, r, ip, view))
     }
@@ -3405,6 +3409,14 @@ script_handler! {
         };
         if let Some(handler) = handler {
             requicken(ip, handler);
+        }
+        // A read the caches answer continues in the lane; only a read they do not answer takes
+        // the general step, which makes the activations beside the frame frames.
+        if i.a & quench_runtime::bytecode::RETURN_REGISTER == 0 {
+            if let Some(value) = unsafe { field_value_in_lane(cx, r, i) } {
+                r.set(i.a, value);
+                next!(cx, r, following(ip), Carried::script_in(cx, view))
+            }
         }
         resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
     }
@@ -6738,7 +6750,9 @@ return_handler! {
         if let Some(resumed) = complete_plain_activation_in_lane::<LEAF>(cx, value) {
             resume!(cx, resumed)
         }
-        resume!(cx, general_step(cx, r, ip, view))
+        // Any other completion is the `Return` record's, of the constant written to its register.
+        r.set(i.a, value);
+        sibling!(return_general_in_lane, r, ip, view)
     }
 }
 
