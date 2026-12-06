@@ -57,9 +57,9 @@ pub(crate) fn left_lane(resume: Ip) -> bool {
 /// register, which the record after a producer may read instead of the register.
 pub(super) fn left_at(cx: *mut LaneContext, resume: Ip, acc: Value) -> u64 {
     unsafe {
-        (*cx).callee_resume = resume;
-        (*cx).callee_entry = resume;
-        (*cx).callee_acc = acc;
+        (*cx).callee.callee_resume = resume;
+        (*cx).callee.callee_entry = resume;
+        (*cx).callee.callee_acc = acc;
     }
     LANE_CALL_LEFT
 }
@@ -280,7 +280,7 @@ fn declined_callee_miss(cx: *mut LaneContext, target: &ScriptCallTarget) -> Opti
 
 /// Whether the running body's caller has a body of its own (`body_site`), which planned the call already (`bind_callees`).
 fn calling_body_in_lane(cx: *mut LaneContext) -> bool {
-    unsafe { (*cx).body_site }
+    unsafe { (*cx).callee.body_site }
         .and_then(|(_, function, _, _)| unsafe { &*(*cx).views }.get(function as usize))
         .and_then(quench_runtime::vm::program_store::derived_lane_view)
         .is_some_and(|caller| caller.body_view_in_lane().is_some())

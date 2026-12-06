@@ -7,8 +7,9 @@ fn count_compilation(tier: &mut LoopTier, site: &LoopSite) {
     tier.compilations += 1;
     crate::compiled::base_region::count(crate::compiled::base_region::Event::Compiled);
     if site.diagnostics {
-        site.compile_attempts
-            .set(site.compile_attempts.get().saturating_add(1));
+        site.counters
+            .compile_attempts
+            .set(site.counters.compile_attempts.get().saturating_add(1));
     }
 }
 /// The type each of the region's entry registers holds in the running activation's registers `r`, by

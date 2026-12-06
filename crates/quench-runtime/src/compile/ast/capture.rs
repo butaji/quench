@@ -179,7 +179,7 @@ impl FunctionCompiler<'_, '_> {
             .map(Some)
             .into_iter()
             .chain([None])
-            .filter_map(|kind| self.owner.capture_markers.get(&(kind, source)).copied())
+            .filter_map(|kind| self.owner.name_scopes.capture_markers.get(&(kind, source)).copied())
         {
             layer.insert(marker, None);
         }

@@ -1,7 +1,7 @@
 //! The Wasm loads and stores of a function's memory as staged rows (`Decoder::WasmMemory`).
-//! The direct ops address the function's memory the frame holds (`Frame::direct_memory`). The
+//! The direct ops address the function's memory the frame holds (`WasmFrame::direct_memory`). The
 //! generic ops (`WasmMemoryAddress`, `WasmMemoryLoad`, `WasmMemoryStore`) name their memory by
-//! register, which the frame resolves (`Frame::wasm_memory`). The access is the memory rule of
+//! register, which the frame resolves (`WasmFrame::wasm_memory`). The access is the memory rule of
 //! `staged::wasm_memory` (`load`, `store`) over the bytes it addresses: the bounds check and the
 //! bytes an access moves are the rule's. An access past the memory's end, a value the frame does
 //! not hold in its word's representation, or a vector access leaves the row to its miss, which

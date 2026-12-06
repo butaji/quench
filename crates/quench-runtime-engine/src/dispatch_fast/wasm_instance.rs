@@ -16,7 +16,7 @@ lane_handler! {
     // Delete by: a staged row for the memory binding, with its view carried by the row, replaces this handler body.
     pub(crate) fn lane_instance_binding_memory<>(cx, r, ip, i, view) {
         let env = instance_env_in_lane(cx);
-        let (known, storage) = unsafe { (*cx).instance_slots };
+        let (known, storage) = unsafe { (*cx).walks.instance_slots };
         let slot = i.imm();
         // SAFETY: `storage` is the dense storage of `known`, found this run, which no
         // collection has run since (`after_nested_collection_in_lane` drops it).
@@ -67,7 +67,7 @@ pub(crate) unsafe fn wasm_global_store(context: *mut (), binding: Value, value: 
 pub(crate) unsafe fn wasm_instance_slot(context: *mut (), slot: u32) -> Option<Value> {
     let cx = context.cast::<LaneContext>();
     let env = instance_env_in_lane(cx);
-    let (known, storage) = unsafe { (*cx).instance_slots };
+    let (known, storage) = unsafe { (*cx).walks.instance_slots };
     // SAFETY: `storage` is the dense storage of `known`, found this run, which no collection has run
     // since (`after_nested_collection_in_lane` drops it).
     let cached = if known == env && slot <= u32::from(u16::MAX) {
@@ -115,7 +115,7 @@ fn lane_instance_slot_miss(cx: *mut LaneContext, env: Value, slot: u32) -> Optio
         vm.heap_reads().environment(env)
         && let Some(storage) = slots.dense_storage()
     {
-        unsafe { (*cx).instance_slots = (env, storage) };
+        unsafe { (*cx).walks.instance_slots = (env, storage) };
     }
     binding_get(&mut InstanceBindings { vm, env }, slot).map(Value::from_bits)
 }

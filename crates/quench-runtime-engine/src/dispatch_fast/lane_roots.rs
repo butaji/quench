@@ -181,24 +181,56 @@ impl Vm {
     /// The context of a lane run that starts as `start` says; its other state starts empty.
     #[inline(always)]
     pub(crate) fn context_for_start(&mut self, start: LaneStart<'_>) -> LaneContext {
-        let LaneStart {
+        self.bind_start_registers(&start);
+        let (program, code) = (start.program, start.code);
+        let (views, constants) = self.programs.lane_tables(program);
+        LaneContext {
+            binding: self.lane_binding(),
+            views: std::ptr::from_ref(views),
+            constants: std::ptr::from_ref(constants),
+            inline_calls: start.inline_calls
+                && code.kind == quench_runtime::bytecode::ProgramKind::Wasm,
+            script_calls: start.script_calls,
+            script_constructs: start.script_constructs,
+            tiers_run: self.tiers_run_in_lanes(),
+            ahead_rebinds: self.programs.ahead_images(program, code).is_some(),
+            // `script_calls` starts on only where `inline_calls` is.
+            returns_script_frame: false,
+            instance: Value::DELETED,
+            walks: NO_LANE_WALKS,
+            wasm_table: NO_WASM_RUN_TABLE,
+            backedges_left: self
+                .credits_backedges_in_lane(code, program)
+                .then_some(self.programs.tiers().wasm.backedges_per_entry),
+            fuel: start_fuel(start.floor),
+            floor: start.floor,
+            memory: MemoryView::NONE,
+            resolved: (Value::UNDEFINED, MemoryView::NONE),
+            resumed_acc: Slot::of(Value::UNDEFINED),
+            callee: NO_CALLEE_LEAVE,
+            callee_warming: false,
+            leaf: NO_LEAF_CALL,
+            proofs: quench_runtime::tier_surface::ArrayStorageProofs::new(),
+            region_payload: 0,
+            region_calls: 0,
+            vm: self,
             code,
             program,
-            root,
-            registers,
-            base,
-            this,
-            pending,
-            executing,
-            inline_calls,
-            script_calls,
-            script_constructs,
-            floor,
-        } = start;
-        // The root's receiver is its window's context word (`Registers::this`); its environment
-        // and captures are the window's to write where it has its own (a frame's run has none).
-        // A run's start is where the lane resumes an activation it did not bind: its `this` is checked here (`note_lane_this`).
-        crate::dispatch_fast::note_lane_this(self, this, || match root {
+            root: start.root,
+            registers: start.registers,
+            base: start.base,
+            pending: start.pending,
+            executing: start.executing,
+        }
+    }
+
+    /// The root's receiver is its window's context word (`Registers::this`); its environment
+    /// and captures are the window's to write where it has its own (a frame's run has none).
+    /// A run's start is where the lane resumes an activation it did not bind: its `this` is
+    /// checked here (`note_lane_this`).
+    fn bind_start_registers(&mut self, start: &LaneStart<'_>) {
+        let (root, program) = (start.root, start.program);
+        crate::dispatch_fast::note_lane_this(self, start.this, || match root {
             LaneRoot::Frame(frame) => self
                 .programs
                 .views_in_lane(program)
@@ -207,72 +239,20 @@ impl Vm {
                 .is_none_or(|view| view.this_rows),
             LaneRoot::Job(_) => true,
         });
-        registers.set_this(this);
-        registers.set_env(Value::DELETED);
-        registers.set_capture(std::ptr::null());
-        let tiers_run = self.tiers_run_in_lanes();
-        let ahead_rebinds = self.programs.ahead_images(program, code).is_some();
-        let (views, constants) = self.programs.lane_tables(program);
-        let (views, constants) = (std::ptr::from_ref(views), std::ptr::from_ref(constants));
-        LaneContext {
-            binding: LaneBinding {
-                object_base: self
-                    .heap_reads()
-                    .object_record_base()
-                    .unwrap_or(std::ptr::null()),
-                resume: resume_lane_binding,
-                retire: retire_lane_binding,
-            },
-            vm: self,
-            code,
-            program,
-            root,
-            registers,
-            base,
-            pending,
-            executing,
-            views,
-            constants,
-            inline_calls: inline_calls && code.kind == quench_runtime::bytecode::ProgramKind::Wasm,
-            script_calls,
-            script_constructs,
-            tiers_run,
-            ahead_rebinds,
-            // `script_calls` starts on only where `inline_calls` is.
-            returns_script_frame: false,
-            instance: Value::DELETED,
-            instance_slots: (Value::DELETED, std::ptr::null()),
-            indirect: IndirectSlot::NONE,
-            instance_address: (Value::DELETED.to_bits(), ProgramId::default(), 0),
-            signatures: (ProgramId::default(), None),
-            backedges_left: self
-                .credits_backedges_in_lane(code, program)
-                .then_some(self.programs.tiers().wasm.backedges_per_entry),
-            floor,
-            // SAFETY: the VM holds its interrupt state for the whole run.
-            fuel: if unsafe { &*floor }.load(std::sync::atomic::Ordering::Relaxed)
-                == COLLECTION_DUE_FLOOR
-            {
-                0
-            } else {
-                LANE_FUEL_BATCH
-            },
-            memory: MemoryView::NONE,
-            resolved: (Value::UNDEFINED, MemoryView::NONE),
-            resumed_acc: Slot::of(Value::UNDEFINED),
-            callee_resume: std::ptr::null(),
-            callee_entry: std::ptr::null(),
-            callee_acc: Value::UNDEFINED,
-            body_site: None,
-            late_settled: std::ptr::null(),
-            callee_warming: false,
-            leaf: NO_LEAF_CALL,
-            outer: NO_OUTER_WALK,
-            root_walk: NO_OUTER_WALK,
-            frame_storage: NO_FRAME_STORAGE,
-            proofs: quench_runtime::tier_surface::ArrayStorageProofs::new(),
-            region_payload: 0,
-            region_calls: 0,
+        start.registers.set_this(start.this);
+        start.registers.set_env(Value::DELETED);
+        start.registers.set_capture(std::ptr::null());
+    }
+
+    /// The binding a lane run resumes and retires with, at the heap's current object base.
+    fn lane_binding(&self) -> LaneBinding {
+        LaneBinding {
+            object_base: self
+                .heap_reads()
+                .object_record_base()
+                .unwrap_or(std::ptr::null()),
+            resume: resume_lane_binding,
+            retire: retire_lane_binding,
         }
     }
 
@@ -401,5 +381,16 @@ impl Vm {
             return Err(resume);
         };
         Ok(self.drive_job_window(code, job, window, resume, pending))
+    }
+}
+
+/// The fuel a run starts with: none while a collection is due, so its first backward jump
+/// reaches the safepoint, else a full batch.
+fn start_fuel(floor: *const std::sync::atomic::AtomicUsize) -> u32 {
+    // SAFETY: the VM holds its interrupt state for the whole run.
+    if unsafe { &*floor }.load(std::sync::atomic::Ordering::Relaxed) == COLLECTION_DUE_FLOOR {
+        0
+    } else {
+        LANE_FUEL_BATCH
     }
 }

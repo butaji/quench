@@ -50,7 +50,7 @@ impl Compiler<'_> {
             self.note_nested_stub(id, captures);
             return id;
         }
-        self.lazy_compiled
+        self.lazy.lazy_compiled
             .extend(method.value.body.as_ref().map(|body| body.span.start));
         let Some(span) = span else {
             return self.reject_released_method(method, place);
@@ -62,7 +62,7 @@ impl Compiler<'_> {
             .unwrap_or_else(|| super::arena(&text));
         let id = self.compile_reparsed_method(method, place, span, &text, offset, &allocator);
         super::release_after(&mut allocator);
-        self.lazy_arenas.push(allocator);
+        self.lazy.lazy_arenas.push(allocator);
         id
     }
 

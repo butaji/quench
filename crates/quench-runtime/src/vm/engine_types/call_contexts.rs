@@ -142,27 +142,10 @@ pub struct LaneContext {
     /// (`ActivationKind::WasmEntry`), or `DELETED` where the frame's environment is the
     /// instance's (`instance_env_in_lane`).
     pub instance: Value,
-    /// The last outer capture walk an activation read through (`Reads::of_captures`).
-    /// One walk measured better than one per depth parity on closure-heavy code.
-    pub outer: OuterWalk,
-    /// The last walk a root binding read took (`lane_root_slots`): from the running
-    /// activation's environment word, or its frame's, out to the root environment's slots.
-    pub root_walk: OuterWalk,
-    /// The storage of the environment a frame run's captured locals live in, once a local
-    /// access found it (`frame_storage_in_lane`).
-    pub frame_storage: FrameStorage,
-    /// The instance environment the run's Wasm bindings last read and its dense slot storage
-    /// (`wasm_instance_slot`), found this run as `frame_storage` is.
-    pub instance_slots: (Value, *const usize),
-    /// The row of the last indirect target the lane made (`IndirectSlot`), which the reference
-    /// call right after it reads its callee from.
-    pub indirect: IndirectSlot,
-    /// The running instance's record address, cached for the environment (its bits) and program
-    /// it was found for (`wasm_calls::running_instance_address`); 0 where the environment has no record.
-    pub instance_address: (u64, ProgramId, usize),
-    /// The running program's Wasm signature pool, shared with the program, for the program it is
-    /// held for (`lane_signatures`): an indirect target reads its expected canonical from it.
-    pub signatures: (ProgramId, Option<std::rc::Rc<crate::wasm::WasmSignatures>>),
+    /// Where this run found the environment storage its reads go through (`LaneWalks`).
+    pub walks: LaneWalks,
+    /// The Wasm table and signature state this run found (`WasmRunTable`).
+    pub wasm_table: WasmRunTable,
     /// Backward jumps left before the running Wasm function is credited with an
     /// interpreter entry's worth of loop work (`TIERS.wasm.backedges_per_entry`), or `None`
     /// when this run's code earns none (`Vm::credits_backedges_in_lane`). A crediting run keeps
@@ -172,21 +155,8 @@ pub struct LaneContext {
     /// The accumulator the lane loop dispatches its next record with: the one a safepoint
     /// jump carried to its target (`safepoint_at`), else none.
     pub resumed_acc: Slot<Value>,
-    /// The record a lane body's native call left the lane to continue at, one of the callee's
-    /// records in the activation it made (`body_call_helper`), and the accumulator that record reads.
-    pub callee_resume: Ip,
-    /// The record the lane driver enters the callee at, where a lane body's call leaves to the driver: the
-    /// activation's own entry (`view.start()`, its tier prologue, for a plain call), which an interpreted
-    /// call continues at. A loop region's leave continues at `callee_resume` instead.
-    pub callee_entry: Ip,
-    pub callee_acc: Value,
-    /// The call a lane body's helper decoded last (`BodyCall::at`): its program, function, record and
-    /// form, which the run's code fixes, so a loop's repeated call or construction decodes
-    /// its instruction once per run.
-    pub body_site: Option<(*const ResidualProgram, u32, u64, crate::staged::Invocation)>,
-    /// The call record whose caller's late calls last counted past the threshold
-    /// (`lane_note_late_call`), which counts nothing more for it in this run.
-    pub late_settled: Ip,
+    /// Where a lane body's call left the lane and how it continues (`CalleeLeave`).
+    pub callee: CalleeLeave,
     /// What this run proved about the storage of the arrays its loops index
     /// (`ArrayStorageProofs`), which the proved element records read
     /// (`specialize_proved_arrays`). The heap retires them at any change that could falsify
@@ -213,6 +183,58 @@ pub struct LaneContext {
     /// The `CallCode` of the native loop region running on this activation, zero for none: a call its
     /// direct row missed rebinds the row's record there (`rebind_region_call`).
     pub region_calls: usize,
+}
+
+/// Where a lane run found the environment storage its reads go through, each found once
+/// per run and reused while it holds.
+#[repr(C)]
+pub struct LaneWalks {
+    /// The last outer capture walk an activation read through (`Reads::of_captures`).
+    /// One walk measured better than one per depth parity on closure-heavy code.
+    pub outer: OuterWalk,
+    /// The last walk a root binding read took (`lane_root_slots`): from the running
+    /// activation's environment word, or its frame's, out to the root environment's slots.
+    pub root_walk: OuterWalk,
+    /// The storage of the environment a frame run's captured locals live in, once a local
+    /// access found it (`frame_storage_in_lane`).
+    pub frame_storage: FrameStorage,
+    /// The instance environment the run's Wasm bindings last read and its dense slot storage
+    /// (`wasm_instance_slot`), found this run as `frame_storage` is.
+    pub instance_slots: (Value, *const usize),
+}
+
+/// The Wasm table and signature state a lane run found for its running instance.
+#[repr(C)]
+pub struct WasmRunTable {
+    /// The row of the last indirect target the lane made (`IndirectSlot`), which the reference
+    /// call right after it reads its callee from.
+    pub indirect: IndirectSlot,
+    /// The running instance's record address, cached for the environment (its bits) and program
+    /// it was found for (`wasm_calls::running_instance_address`); 0 where the environment has no record.
+    pub instance_address: (u64, ProgramId, usize),
+    /// The running program's Wasm signature pool, shared with the program, for the program it is
+    /// held for (`lane_signatures`): an indirect target reads its expected canonical from it.
+    pub signatures: (ProgramId, Option<std::rc::Rc<crate::wasm::WasmSignatures>>),
+}
+
+/// Where a lane body's call left the lane, and the record and accumulator it continues with.
+#[repr(C)]
+pub struct CalleeLeave {
+    /// The record a lane body's native call left the lane to continue at, one of the callee's
+    /// records in the activation it made (`body_call_helper`), and the accumulator that record reads.
+    pub callee_resume: Ip,
+    /// The record the lane driver enters the callee at, where a lane body's call leaves to the driver: the
+    /// activation's own entry (`view.start()`, its tier prologue, for a plain call), which an interpreted
+    /// call continues at. A loop region's leave continues at `callee_resume` instead.
+    pub callee_entry: Ip,
+    pub callee_acc: Value,
+    /// The call a lane body's helper decoded last (`BodyCall::at`): its program, function, record and
+    /// form, which the run's code fixes, so a loop's repeated call or construction decodes
+    /// its instruction once per run.
+    pub body_site: Option<(*const ResidualProgram, u32, u64, crate::staged::Invocation)>,
+    /// The call record whose caller's late calls last counted past the threshold
+    /// (`lane_note_late_call`), which counts nothing more for it in this run.
+    pub late_settled: Ip,
 }
 
 impl CallerView for WindowScope {

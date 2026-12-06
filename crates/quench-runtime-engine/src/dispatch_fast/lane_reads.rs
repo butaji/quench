@@ -126,7 +126,7 @@ fn capture_slot_read(cx: *mut LaneContext, depth: u16, slot: u16, root: bool) ->
         let frame = &vm.frames[unsafe { (*cx).frame() }];
         return vm.remembered_capture(frame.env, frame.captured, depth, slot);
     }
-    let memo = unsafe { (*cx).outer };
+    let memo = unsafe { (*cx).walks.outer };
     let slots = if memo.env == env && memo.depth == depth {
         memo.slots
     } else {
@@ -138,6 +138,6 @@ fn capture_slot_read(cx: *mut LaneContext, depth: u16, slot: u16, root: bool) ->
     let value = unsafe { &*slots }
         .dense()
         .and_then(|dense| dense.dense_plain(usize::from(slot)))?;
-    unsafe { (*cx).outer = OuterWalk { env, depth, slots } };
+    unsafe { (*cx).walks.outer = OuterWalk { env, depth, slots } };
     Some(value)
 }

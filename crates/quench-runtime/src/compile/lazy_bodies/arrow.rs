@@ -30,10 +30,10 @@ impl Compiler<'_> {
             return id;
         }
         if let ArrowFunctionBody::FunctionBody(body) = &arrow.body {
-            self.lazy_compiled.push(body.span.start);
+            self.lazy.lazy_compiled.push(body.span.start);
         }
         let snippet = &self.text[arrow.span.start as usize..arrow.span.end as usize];
-        let wrapper = replay::arrow_wrapper(context.inherited_strict || self.module_goal);
+        let wrapper = replay::arrow_wrapper(context.inherited_strict || self.script.module_goal);
         let (text, offset) = text_alone(
             (self.leading_doc(arrow.span.start), snippet),
             wrapper,
@@ -46,7 +46,7 @@ impl Compiler<'_> {
             .unwrap_or_else(|| super::arena(&text));
         let id = self.compile_reparsed_arrow(arrow, context, &text, offset, &allocator);
         super::release_after(&mut allocator);
-        self.lazy_arenas.push(allocator);
+        self.lazy.lazy_arenas.push(allocator);
         id
     }
 

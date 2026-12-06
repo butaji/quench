@@ -14,14 +14,14 @@ fn signatures_in_lane(cx: *mut LaneContext) -> Option<*const quench_runtime::was
     // the program changes, and no step in a lane target's check changes the program.
     unsafe {
         let program = (*cx).program;
-        if let (cached, Some(pool)) = &(*cx).signatures {
+        if let (cached, Some(pool)) = &(*cx).wasm_table.signatures {
             if *cached == program {
                 return Some(std::rc::Rc::as_ptr(pool));
             }
         }
         let pool = vm(cx).programs.wasm_signatures_shared(program)?;
         let pointer = std::rc::Rc::as_ptr(&pool);
-        (*cx).signatures = (program, Some(pool));
+        (*cx).wasm_table.signatures = (program, Some(pool));
         Some(pointer)
     }
 }
@@ -44,7 +44,7 @@ fn indirect_target_in_lane(
         .ok()?;
     // SAFETY: the context outlives the lane run.
     unsafe {
-        (*cx).indirect = IndirectSlot {
+        (*cx).wasm_table.indirect = IndirectSlot {
             next,
             register: i.result_register(),
             reference: value.to_bits(),

@@ -37,6 +37,30 @@ pub(super) const NO_OUTER_WALK: OuterWalk = OuterWalk {
     slots: std::ptr::null(),
 };
 
+/// A run's walks before any read found its storage.
+pub(super) const NO_LANE_WALKS: LaneWalks = LaneWalks {
+    outer: NO_OUTER_WALK,
+    root_walk: NO_OUTER_WALK,
+    frame_storage: NO_FRAME_STORAGE,
+    instance_slots: (Value::DELETED, std::ptr::null()),
+};
+
+/// A run's Wasm table state before any indirect call or signature read.
+pub(super) const NO_WASM_RUN_TABLE: WasmRunTable = WasmRunTable {
+    indirect: IndirectSlot::NONE,
+    instance_address: (Value::DELETED.to_bits(), ProgramId::MAIN, 0),
+    signatures: (ProgramId::MAIN, None),
+};
+
+/// A run whose lane bodies have made no call yet.
+pub(super) const NO_CALLEE_LEAVE: CalleeLeave = CalleeLeave {
+    callee_resume: std::ptr::null(),
+    callee_entry: std::ptr::null(),
+    callee_acc: Value::UNDEFINED,
+    body_site: None,
+    late_settled: std::ptr::null(),
+};
+
 /// The tag of a `LaneContext::capture` whose every dense slot a store may write directly:
 /// its environment admits every direct store (`Vm::admits_every_direct_store`) and is in the
 /// remembered set already, so a write needs no barrier until the next collection, which

@@ -104,18 +104,18 @@ fn configure_compiler(
     parsing: &mut Parsing<'_>,
     eval_context: Option<EvalContext>,
 ) {
-    compiler.data_literal = parsing.data_literal;
-    compiler.declared_types = std::mem::take(&mut parsing.declared_types);
+    compiler.sites.data_literal = parsing.data_literal;
+    compiler.script.declared_types = std::mem::take(&mut parsing.declared_types);
     compiler.type_names = parsing.type_names.take();
     compiler.eval_context = eval_context;
-    compiler.provided_text = request.provided_text.clone();
+    compiler.script.provided_text = request.provided_text.clone();
     compiler.source_type = request.source_type;
-    compiler.replayable_source = request.expected_shape.replayable(
+    compiler.replays.replayable_source = request.expected_shape.replayable(
         request.private_name_overrides,
         request.annex_b_forbidden_names,
     );
     plan_first_calls(compiler, request, parsing);
-    compiler.capture_script_completion = request.capture_script_completion;
+    compiler.script.capture_script_completion = request.capture_script_completion;
 }
 
 /// The first-call plan of the program and its lazily parsed bodies: the streamed bodies, the
@@ -128,7 +128,7 @@ fn plan_first_calls(
     let facts = &mut parsing.facts;
     compiler.first_call.plan(
         request.expected_shape,
-        compiler.replayable_source,
+        compiler.replays.replayable_source,
         &parsing.parsed.program,
         request.inherited_strict,
         (
@@ -136,13 +136,13 @@ fn plan_first_calls(
             std::mem::take(&mut facts.call_only_found),
         ),
     );
-    compiler.streamed = std::mem::take(&mut facts.streamed);
-    compiler.stream_candidates = std::mem::take(&mut facts.stream_candidates);
-    compiler.checked_bodies = std::mem::take(&mut facts.checked);
+    compiler.lazy.streamed = std::mem::take(&mut facts.streamed);
+    compiler.lazy.stream_candidates = std::mem::take(&mut facts.stream_candidates);
+    compiler.lazy.checked_bodies = std::mem::take(&mut facts.checked);
     if let ParsedProgramShape::FirstCallChunk(window) = request.expected_shape {
         shift_chunk_positions(compiler, window.start());
     }
-    compiler.load_encoding = (compiler.replayable_source
+    compiler.replays.load_encoding = (compiler.replays.replayable_source
         && request.released == ReleasedRecords::Encoded)
         .then(Default::default);
 }
@@ -150,12 +150,12 @@ fn plan_first_calls(
 /// Moves a first-call chunk's positions, which its text parsed alone gave, to where its
 /// functions lie in the program.
 fn shift_chunk_positions(compiler: &mut Compiler<'_>, delta: u32) {
-    compiler.streamed = compiler
+    compiler.lazy.streamed = compiler
         .streamed
         .iter()
         .map(|start| start + delta)
         .collect();
-    compiler.stream_candidates = compiler
+    compiler.lazy.stream_candidates = compiler
         .stream_candidates
         .iter()
         .map(|start| start + delta)
@@ -177,17 +177,17 @@ fn configure_names(
     analysis: &mut Analysis<'_>,
     program: &Program<'_>,
 ) {
-    compiler.prototype_unobservable = std::mem::take(&mut analysis.prototype_unobservable);
+    compiler.private_names.prototype_unobservable = std::mem::take(&mut analysis.prototype_unobservable);
     #[cfg(feature = "verify-replay")]
     {
         compiler.free_names = std::mem::take(&mut analysis.free_names);
     }
-    compiler.private_name_labels = std::mem::take(&mut analysis.private_name_labels);
-    compiler.private_name_overrides = std::mem::take(&mut analysis.private_aliases);
+    compiler.private_names.private_name_labels = std::mem::take(&mut analysis.private_name_labels);
+    compiler.private_names.private_name_overrides = std::mem::take(&mut analysis.private_aliases);
     // Only an eval's caller forbids names (its lexical bindings); without one no function
     // collides, and the walk would find nothing to keep.
     if !request.annex_b_forbidden_names.is_empty() {
-        compiler.eval_annex_b_collisions = early::annex_b_function_names(&program.body)
+        compiler.script.eval_annex_b_collisions = early::annex_b_function_names(&program.body)
             .into_iter()
             .filter_map(|(span, name)| {
                 request

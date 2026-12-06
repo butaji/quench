@@ -152,8 +152,8 @@ pub(super) fn frames_resumed_in_lane(
         crate::compiled::LaneExit::Callee => {
             let mut carried = Carried::script(cx);
             // SAFETY: `body_call_helper` set both before the body left.
-            let (registers, resume) = unsafe { ((*cx).registers, (*cx).callee_entry) };
-            carried.acc = Slot::of(unsafe { (*cx).callee_acc });
+            let (registers, resume) = unsafe { ((*cx).registers, (*cx).callee.callee_entry) };
+            carried.acc = Slot::of(unsafe { (*cx).callee.callee_acc });
             LaneBodyLeft::Resume(registers, resume, carried)
         }
         // SAFETY: the record that completes the activation is one of its function's.

@@ -10,14 +10,14 @@ pub(super) fn running_instance_address(cx: *mut LaneContext) -> usize {
     let env = instance_env_in_lane(cx);
     // SAFETY: the context outlives the lane run.
     let program = unsafe { (*cx).program };
-    let (bits, cached, address) = unsafe { (*cx).instance_address };
+    let (bits, cached, address) = unsafe { (*cx).wasm_table.instance_address };
     if bits == env.to_bits() && cached == program {
         return address;
     }
     let address = unsafe { vm(cx) }
         .wasm_instance_address(env, program)
         .unwrap_or(0);
-    unsafe { (*cx).instance_address = (env.to_bits(), program, address) };
+    unsafe { (*cx).wasm_table.instance_address = (env.to_bits(), program, address) };
     address
 }
 

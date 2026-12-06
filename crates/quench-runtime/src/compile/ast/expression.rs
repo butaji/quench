@@ -314,7 +314,7 @@ impl FunctionCompiler<'_, '_> {
     }
 
     fn import_meta(&mut self, expression: &Expression<'_>) -> Register {
-        if !self.owner.module_goal {
+        if !self.owner.script.module_goal {
             self.owner.reject(
                 expression.span(),
                 "SyntaxError: import.meta is only valid in modules",

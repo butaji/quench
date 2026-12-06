@@ -313,7 +313,7 @@ impl Compiler<'_> {
         if self.streams_at_first_call(function, &context) {
             return self.compile_first_call_stub(function, context);
         }
-        self.lazy_compiled.push(body);
+        self.lazy.lazy_compiled.push(body);
         self.find_deferred_call_only_facts(function, &context);
         self.compile_lazy_function(function, context)
     }
@@ -328,20 +328,20 @@ impl Compiler<'_> {
         self.first_call
             .streamed_roots
             .contains(&function.span.start)
-            && self.replay_target.is_none()
-            && self.stream_run.is_none()
-            && (self.streamed.contains(&function.span.start)
-                || self.stream_candidates.contains(&function.span.start)
+            && self.replays.replay_target.is_none()
+            && self.lazy.stream_run.is_none()
+            && (self.lazy.streamed.contains(&function.span.start)
+                || self.lazy.stream_candidates.contains(&function.span.start)
                     && self.body_streams(function, context))
     }
 
     /// Whether `function`, whose body was parsed lazily, compiles as a first-call stub.
     fn stubs_first_call(&self, function: &oxc_ast::ast::Function<'_>) -> bool {
         self.first_call.roots.contains(&function.span.start)
-            && self.replay_target.is_none()
+            && self.replays.replay_target.is_none()
             && !function.r#async
             && !function.generator
-            && !self.invoked_functions.contains(&function.span.start)
+            && !self.name_scopes.invoked_functions.contains(&function.span.start)
     }
 
     /// `function` compiled as its first-call stub: a function of its name, length,

@@ -1192,7 +1192,7 @@ impl<'a> Compiler<'a> {
     ) {
         for (id, function) in functions.iter_mut().enumerate() {
             let Some(function) = function else { continue };
-            let Some(deferred) = self.deferred_name_bindings.remove(&(id as u32)) else {
+            let Some(deferred) = self.name_scopes.deferred_name_bindings.remove(&(id as u32)) else {
                 continue;
             };
             if id != crate::vm::ROOT_FUNCTION_ID as usize
@@ -1236,7 +1236,7 @@ impl<'a> Compiler<'a> {
                     .as_ref()
                     .map(|outer| std::rc::Rc::as_ptr(outer) as usize),
             );
-            let level = match self.captured_name_scopes.get(&key) {
+            let level = match self.name_scopes.captured_name_scopes.get(&key) {
                 Some((_, level)) => level.clone(),
                 None => {
                     let bindings = self.captured_scope_bindings(scope);
@@ -1246,7 +1246,7 @@ impl<'a> Compiler<'a> {
                     ));
                     // The scope and the outer chain stay alive with the key, so neither
                     // address is reused while it names this entry.
-                    self.captured_name_scopes
+                    self.name_scopes.captured_name_scopes
                         .insert(key, (scope.clone(), level.clone()));
                     level
                 }
@@ -1321,7 +1321,7 @@ impl<'a> Compiler<'a> {
     }
 
     fn annex_b_collisions(&self, body: &[Statement<'_>]) -> early::AnnexBCollisions {
-        early::annex_b_lexical_collisions(body, &self.eval_annex_b_collisions)
+        early::annex_b_lexical_collisions(body, &self.script.eval_annex_b_collisions)
     }
 
     fn new(
@@ -1403,13 +1403,13 @@ impl<'a> Compiler<'a> {
         replay::TableCursors {
             functions: self.functions.len() as u32,
             constants: self.constants.len() as u32,
-            cache_sites: self.cache_sites,
-            template_sites: self.template_sites,
-            method_sites: self.method_sites.len() as u32,
-            field_sites: self.field_sites.len() as u32,
-            object_sites: self.object_sites.len() as u32,
-            regexp_literal_sites: self.regexp_literal_sites.len() as u32,
-            literal_templates: self.literal_templates.len() as u32,
+            cache_sites: self.sites.cache_sites,
+            template_sites: self.sites.template_sites,
+            method_sites: self.sites.method_sites.len() as u32,
+            field_sites: self.sites.field_sites.len() as u32,
+            object_sites: self.sites.object_sites.len() as u32,
+            regexp_literal_sites: self.sites.regexp_literal_sites.len() as u32,
+            literal_templates: self.sites.literal_templates.len() as u32,
         }
     }
 
@@ -1417,21 +1417,21 @@ impl<'a> Compiler<'a> {
     fn seek(&mut self, cursors: replay::TableCursors) {
         self.functions.seek(cursors.functions);
         self.constants.skip_to(cursors.constants as usize);
-        self.cache_sites = cursors.cache_sites;
-        self.template_sites = cursors.template_sites;
-        self.method_sites.skip_to(cursors.method_sites as usize);
-        self.field_sites.skip_to(cursors.field_sites as usize);
-        self.object_sites.skip_to(cursors.object_sites as usize);
-        self.regexp_literal_sites
+        self.sites.cache_sites = cursors.cache_sites;
+        self.sites.template_sites = cursors.template_sites;
+        self.sites.method_sites.skip_to(cursors.method_sites as usize);
+        self.sites.field_sites.skip_to(cursors.field_sites as usize);
+        self.sites.object_sites.skip_to(cursors.object_sites as usize);
+        self.sites.regexp_literal_sites
             .skip_to(cursors.regexp_literal_sites as usize);
-        self.literal_templates
+        self.sites.literal_templates
             .skip_to(cursors.literal_templates as usize);
     }
 
     /// In a replay, the id of a function nested in the replayed one, past whose compilation
     /// the replay moves: the load compiled it, and it keeps that record.
     fn skip_replayed_child(&mut self) -> Option<u32> {
-        let (target, exits) = self.replay_target?;
+        let (target, exits) = self.replays.replay_target?;
         let id = self.functions.len() as u32;
         if id == target {
             return None;
@@ -1442,7 +1442,7 @@ impl<'a> Compiler<'a> {
 
     /// Notes where the tables stand once function `id` and those nested in it are compiled.
     fn record_function_exit(&mut self, id: u32) {
-        if self.replay_target.is_some() {
+        if self.replays.replay_target.is_some() {
             return;
         }
         let facts = self
@@ -1451,8 +1451,8 @@ impl<'a> Compiler<'a> {
             .map(|function| capture_layout::FunctionFacts::of(function, &self.atoms))
             .expect("a function's record exists once it is compiled");
         let cursors = self.cursors();
-        self.function_exits.set(id, cursors);
-        self.function_facts.set(id, facts);
+        self.replays.function_exits.set(id, cursors);
+        self.replays.function_facts.set(id, facts);
     }
 
     /// Notes a function expression called where it is made: `(function () {})()`, an arrow
@@ -1470,10 +1470,10 @@ impl<'a> Compiler<'a> {
         };
         match callee {
             Expression::FunctionExpression(function) => {
-                self.invoked_functions.insert(function.span.start);
+                self.name_scopes.invoked_functions.insert(function.span.start);
             }
             Expression::ArrowFunctionExpression(arrow) => {
-                self.invoked_functions.insert(arrow.span.start);
+                self.name_scopes.invoked_functions.insert(arrow.span.start);
             }
             _ => {}
         }
@@ -1492,14 +1492,14 @@ impl<'a> Compiler<'a> {
             .functions
             .get(id)
             .and_then(|function| function.source_span)
-            .is_some_and(|span| self.invoked_functions.remove(&span.start));
-        if self.replay_target.is_none()
-            && self.replayable_source
+            .is_some_and(|span| self.name_scopes.invoked_functions.remove(&span.start));
+        if self.replays.replay_target.is_none()
+            && self.replays.replayable_source
             && !invoked
-            && !self.encloses_nested_stub(id, self.function_exits.at(id).functions)
-            && private_names == (self.private_name_references, self.private_name_ids.len())
+            && !self.encloses_nested_stub(id, self.replays.function_exits.at(id).functions)
+            && private_names == (self.private_names.private_name_references, self.private_name_ids.len())
         {
-            self.replay_calls.insert(id, (entry, call));
+            self.replays.replay_calls.insert(id, (entry, call));
             self.finish_early(id);
         }
     }
@@ -1510,11 +1510,11 @@ impl<'a> Compiler<'a> {
     /// give it binding sites: its layout then depends on nothing compiled after it.
     /// Adds a function that finished early to the load encoding, when one is kept.
     fn add_load_encoding(&mut self, id: u32, function: &BcFunction) {
-        if let Some(encoding) = &mut self.load_encoding {
+        if let Some(encoding) = &mut self.replays.load_encoding {
             let tables = LoadTables {
                 atoms: &self.atoms,
                 functions: &self.functions,
-                superinstructions: self.superinstructions.as_slice(),
+                superinstructions: self.sites.superinstructions.as_slice(),
             };
             encoding.add(id, function, &tables);
         }
@@ -1523,11 +1523,11 @@ impl<'a> Compiler<'a> {
     /// Whether the function `id` may not finish early: the bindings around it are dynamic, or
     /// its code has a dynamic access, a `with`, or binding sites.
     fn early_finish_blocked(&self, id: u32) -> bool {
-        if !self.replayable_source || self.dynamic_binding_scopes != 0 {
+        if !self.replays.replayable_source || self.name_scopes.dynamic_binding_scopes != 0 {
             return true;
         }
-        let exit = self.function_exits.at(id).functions as usize;
-        self.function_facts
+        let exit = self.replays.function_exits.at(id).functions as usize;
+        self.replays.function_facts
             .range(id, exit as u32)
             .iter()
             .any(|facts| facts.dynamic_access || facts.contains_with || facts.binding_sites)
@@ -1543,7 +1543,7 @@ impl<'a> Compiler<'a> {
     ) -> capture_layout::LayoutInputs {
         let captured = capture_layout::captured_by(
             id as usize,
-            self.function_facts.as_slice(),
+            self.replays.function_facts.as_slice(),
             id as usize + 1..exit,
         );
         capture_layout::LayoutInputs {
@@ -1566,7 +1566,7 @@ impl<'a> Compiler<'a> {
         if self.early_finish_blocked(id) {
             return;
         }
-        let exit = self.function_exits.at(id).functions as usize;
+        let exit = self.replays.function_exits.at(id).functions as usize;
         let Some(mut function) = self.functions.take(id) else {
             return;
         };
@@ -1580,7 +1580,7 @@ impl<'a> Compiler<'a> {
         let rewrite = self.start_rewrite(&mut function);
         self.settle_early(&rewrite, &mut function);
         self.add_load_encoding(id, &function);
-        self.early_replays.insert(
+        self.replays.early_replays.insert(
             id,
             replay::FunctionReplay {
                 entry,
@@ -1591,11 +1591,11 @@ impl<'a> Compiler<'a> {
             },
         );
         // Name bindings are resolved only for functions a dynamic lookup reaches.
-        self.deferred_name_bindings.remove(&id);
+        self.name_scopes.deferred_name_bindings.remove(&id);
         self.functions.release(id, function);
         // Its rewrites and the `undefined` constant may have added sites: a replay of the
         // function making it skips past them too.
-        *self.function_exits.at_mut(id) = self.cursors();
+        *self.replays.function_exits.at_mut(id) = self.cursors();
     }
 
     /// A function declaration or expression, compiled from its syntax and `context`, which
@@ -1616,11 +1616,11 @@ impl<'a> Compiler<'a> {
         {
             return self.compile_released_function(function, body.span.start, context);
         }
-        if self.replayable_source {
+        if self.replays.replayable_source {
             context.scopes = context.scopes.recording();
         }
         let entry = self.cursors();
-        let private_names = (self.private_name_references, self.private_name_ids.len());
+        let private_names = (self.private_names.private_name_references, self.private_name_ids.len());
         let params = FunctionCompiler::params_from_formals(&function.params, self);
         let body = function
             .body
@@ -1700,9 +1700,9 @@ impl<'a> Compiler<'a> {
         function: &oxc_ast::ast::Function<'_>,
         context: replay::PlainFunctionContext,
     ) -> u32 {
-        if self.replay_target.is_none()
-            && (self.streamed.contains(&function.span.start)
-                || self.stream_candidates.contains(&function.span.start)
+        if self.replays.replay_target.is_none()
+            && (self.lazy.streamed.contains(&function.span.start)
+                || self.lazy.stream_candidates.contains(&function.span.start)
                     && self.body_streams(function, &context))
             && let Some(id) = self.compile_streamed_function(function, &context)
         {
@@ -1721,7 +1721,7 @@ impl<'a> Compiler<'a> {
             .unwrap_or_else(|| lazy_bodies::arena(&text));
         let id = self.compile_parsed_again(&allocator, &text, offset, function, context);
         lazy_bodies::release_after(&mut allocator);
-        self.lazy_arenas.push(allocator);
+        self.lazy.lazy_arenas.push(allocator);
         id
     }
 
@@ -1736,7 +1736,7 @@ impl<'a> Compiler<'a> {
         parent: Option<u32>,
         span: Option<crate::bytecode::SourceSpan>,
     ) -> Option<statement_stream::StreamedBody> {
-        let run = self.stream_run?;
+        let run = self.lazy.stream_run?;
         let (from, body) = run.from?;
         (parent.is_some() && span?.start == run.start).then(|| {
             run.found.set(Some((body, None)));
@@ -1751,7 +1751,7 @@ impl<'a> Compiler<'a> {
 
     /// Where the run after the one a chunk compiled starts, if any.
     fn found_next_run(&self, next: Option<u32>) {
-        if let Some(run) = self.stream_run
+        if let Some(run) = self.lazy.stream_run
             && let Some((body, _)) = run.found.get()
         {
             run.found.set(Some((body, next)));
@@ -1822,7 +1822,7 @@ impl<'a> Compiler<'a> {
         let one_run = self
             .stream_run
             .is_some_and(|run| run.start == start && run.from.is_none());
-        if one_run && let Some(run) = self.stream_run {
+        if one_run && let Some(run) = self.lazy.stream_run {
             run.found.set(Some((
                 statement_stream::StreamedRun {
                     open: body.start,
@@ -1832,7 +1832,7 @@ impl<'a> Compiler<'a> {
                 None,
             )));
         }
-        self.body_stream = Some(statement_stream::StreamedBody {
+        self.lazy.body_stream = Some(statement_stream::StreamedBody {
             start: body.start + 1,
             end: body.end - 1,
             strict,
@@ -1889,7 +1889,7 @@ impl<'a> Compiler<'a> {
         declared: &mut crate::bytecode::DeclaredTypes,
     ) -> Option<std::rc::Rc<[crate::bytecode::SavedTypeName]>> {
         let names = declared.type_names.clone();
-        self.declared_types.append(std::mem::take(declared));
+        self.script.declared_types.append(std::mem::take(declared));
         #[cfg(test)]
         REPARSED_BODIES.with(|count| count.set(count.get() + 1));
         names
@@ -1906,8 +1906,8 @@ impl<'a> Compiler<'a> {
     ) {
         let source_type = self.source_type;
         let saved_names = self.body_type_names();
-        let nesting = if self.replay_target.is_some() {
-            lazy_bodies::Nesting::Recorded(&self.lazy_bodies)
+        let nesting = if self.replays.replay_target.is_some() {
+            lazy_bodies::Nesting::Recorded(&self.lazy.lazy_bodies)
         } else {
             lazy_bodies::Nesting::Parse(&mut self.first_call.free_names, self.first_call.direct)
         };
@@ -1933,13 +1933,13 @@ impl<'a> Compiler<'a> {
     pub(super) fn body_type_names(&self) -> Option<std::rc::Rc<[crate::bytecode::SavedTypeName]>> {
         self.type_names
             .clone()
-            .or_else(|| self.declared_types.type_names.clone())
+            .or_else(|| self.script.declared_types.type_names.clone())
     }
 
     /// The JSDoc comment that types the function starting at `start` from outside its text
     /// (`DeclaredTypes::leading_doc`), or nothing.
     pub(super) fn leading_doc(&self, start: u32) -> &str {
-        self.declared_types
+        self.script.declared_types
             .leading_doc(start)
             .and_then(|(from, to)| self.text.get(from as usize..to as usize))
             .unwrap_or("")
@@ -1960,8 +1960,8 @@ impl<'a> Compiler<'a> {
     fn verify_predicted_captures(&self, id: u32, start: u32, scopes: &capture_scope::ScopeChain) {
         // Only a replayable source's functions can compile lazily.
         if !crate::trace::Channel::LazyFacts.on()
-            || self.replay_target.is_some()
-            || !self.replayable_source
+            || self.replays.replay_target.is_some()
+            || !self.replays.replayable_source
         {
             return;
         }
@@ -1979,7 +1979,7 @@ impl<'a> Compiler<'a> {
         predicted.sort_unstable();
         predicted.dedup();
         let id = id as usize;
-        let exit = self.function_exits.at(id as u32).functions as usize;
+        let exit = self.replays.function_exits.at(id as u32).functions as usize;
         let actual = self.actual_captures(id, exit);
         let verdict = capture_verdict(&predicted, &actual);
         let unpredicted = self.unpredicted_capture_names(&actual, &predicted, &chain);
@@ -2015,7 +2015,7 @@ impl<'a> Compiler<'a> {
         let mut actual: Vec<(u32, u16)> = (id..exit)
             .flat_map(|function| {
                 let depth = depth_below(function);
-                self.function_facts
+                self.replays.function_facts
                     .at(function as u32)
                     .captures
                     .iter()
@@ -2065,7 +2065,7 @@ impl<'a> Compiler<'a> {
         names: &[String],
     ) -> Vec<String> {
         let source_of = |atom: Atom| {
-            self.capture_markers
+            self.name_scopes.capture_markers
                 .iter()
                 .find_map(|(&(_, source), &marker)| (marker == atom).then_some(source))
                 .unwrap_or(atom)
@@ -2086,11 +2086,11 @@ impl<'a> Compiler<'a> {
     ) -> u32 {
         // A class method's chunk compiles it as an object literal's (`ChunkText::of`).
         self.adopt_outer_method(&mut context);
-        if self.replayable_source {
+        if self.replays.replayable_source {
             context.scopes = context.scopes.recording();
         }
         let entry = self.cursors();
-        let private_names = (self.private_name_references, self.private_name_ids.len());
+        let private_names = (self.private_names.private_name_references, self.private_name_ids.len());
         let params = FunctionCompiler::params_from_formals(&function.params, self);
         let body = function
             .body
@@ -2153,11 +2153,11 @@ impl<'a> Compiler<'a> {
         method: &oxc_ast::ast::MethodDefinition<'_>,
         mut context: replay::ClassMethodContext,
     ) -> u32 {
-        if self.replayable_source {
+        if self.replays.replayable_source {
             context.scopes = context.scopes.recording();
         }
         let entry = self.cursors();
-        let private_names = (self.private_name_references, self.private_name_ids.len());
+        let private_names = (self.private_names.private_name_references, self.private_name_ids.len());
         let id = self.compile_class_method(
             method,
             Some(context.element_span),
@@ -2192,11 +2192,11 @@ impl<'a> Compiler<'a> {
         self.take_outer(arrow.span.start, |scopes, strict| {
             (context.scopes, context.inherited_strict, context.with_depth) = (scopes, strict, 0)
         });
-        if self.replayable_source {
+        if self.replays.replayable_source {
             context.scopes = context.scopes.recording();
         }
         let entry = self.cursors();
-        let private_names = (self.private_name_references, self.private_name_ids.len());
+        let private_names = (self.private_names.private_name_references, self.private_name_ids.len());
         let id = if lazy_bodies::is_released_arrow(arrow) {
             self.compile_released_arrow(arrow, &context)
         } else {
@@ -2210,7 +2210,7 @@ impl<'a> Compiler<'a> {
     /// Locate a delimiter between OXC-owned expression boundaries. Comment text
     /// is excluded using OXC's own spans, including comments containing delimiters.
     fn source_delimiter(&self, start: u32, end: u32, delimiter: char) -> u32 {
-        source_syntax::delimiter(self.text, &self.source_comments, start, end, delimiter)
+        source_syntax::delimiter(self.text, &self.script.source_comments, start, end, delimiter)
     }
 
     /// The source offset a position records: a byte of the text, clamped to its end. Its line
@@ -2312,12 +2312,12 @@ impl<'a> Compiler<'a> {
         module_goal: bool,
         inherited_strict: bool,
     ) -> Result<(Self, ModuleParts), Vec<Diagnostic>> {
-        self.source_comments = program
+        self.script.source_comments = program
             .comments
             .iter()
             .map(|comment| comment.span)
             .collect();
-        self.module_goal = module_goal;
+        self.script.module_goal = module_goal;
         let module_parts = self.module_parts(program, module_goal);
         let use_strict = program
             .directives
@@ -2369,9 +2369,9 @@ impl<'a> Compiler<'a> {
                 let solved = self.lower_function(function, undefined_constant);
                 function.register_roots = liveness::register_roots_from(
                     function,
-                    self.method_sites.as_slice(),
-                    self.field_sites.as_slice(),
-                    self.superinstructions.as_slice(),
+                    self.sites.method_sites.as_slice(),
+                    self.sites.field_sites.as_slice(),
+                    self.sites.superinstructions.as_slice(),
                     solved,
                 );
             } else {
@@ -2390,8 +2390,8 @@ impl<'a> Compiler<'a> {
         functions: &[Option<BcFunction>],
         layout_inputs: &[capture_layout::LayoutInputs],
     ) -> FxHashMap<u32, replay::FunctionReplay> {
-        if self.replayable_source {
-            for (id, (entry, call)) in std::mem::take(&mut self.replay_calls) {
+        if self.replays.replayable_source {
+            for (id, (entry, call)) in std::mem::take(&mut self.replays.replay_calls) {
                 if dynamic.contains(id as usize) || reachable.contains(id as usize) {
                     continue;
                 }
@@ -2427,22 +2427,22 @@ impl<'a> Compiler<'a> {
         kind: Option<crate::bytecode::LexicalBindingKind>,
         source: Atom,
     ) -> Atom {
-        if let Some(marker) = self.capture_markers.get(&(kind, source)) {
+        if let Some(marker) = self.name_scopes.capture_markers.get(&(kind, source)) {
             return *marker;
         }
         let prefix = kind.map_or(CATCH_CAPTURE_PREFIX, |kind| kind.capture_prefix());
         let marker = self.atom(&format!("{prefix}{}", &self.atoms[source as usize]));
-        self.capture_markers.insert((kind, source), marker);
+        self.name_scopes.capture_markers.insert((kind, source), marker);
         marker
     }
 
     fn private_name_atom(&mut self, span: Span) -> Atom {
-        self.private_name_references += 1;
+        self.private_names.private_name_references += 1;
         let name = match self.private_name_ids.get(&(span.start, span.end)) {
             Some(id) => {
                 let label = self.private_name_label(span, *id);
                 let identity = format!("\0quench:private:{}:{id}:{label}", self.source);
-                if let Some(override_name) = self.private_name_overrides.get(id) {
+                if let Some(override_name) = self.private_names.private_name_overrides.get(id) {
                     override_name.clone()
                 } else {
                     identity
@@ -2457,7 +2457,7 @@ impl<'a> Compiler<'a> {
     }
 
     fn private_name_is_overridden(&self, atom: Atom) -> bool {
-        self.private_name_overrides
+        self.private_names.private_name_overrides
             .values()
             .any(|name| self.atoms.find(name) == Some(atom))
     }
@@ -2471,7 +2471,7 @@ impl<'a> Compiler<'a> {
     }
 
     fn private_name_label(&self, span: Span, id: u32) -> String {
-        if let Some(label) = self.private_name_labels.get(&(span.start, span.end)) {
+        if let Some(label) = self.private_names.private_name_labels.get(&(span.start, span.end)) {
             return label.clone();
         }
         let label = |span: Span| {
@@ -2502,7 +2502,7 @@ impl<'a> Compiler<'a> {
         self.private_name_ids.insert((span.start, span.end), id);
         // Auto-accessor storage has an identity but no source-visible private
         // identifier. Direct eval must not project it into its lexical names.
-        self.private_name_labels
+        self.private_names.private_name_labels
             .insert((span.start, span.end), String::new());
     }
 
@@ -2523,7 +2523,7 @@ impl<'a> Compiler<'a> {
             return index;
         }
         let index = self.constants.len() as u32;
-        self.constant_index.insert(ConstantKey::from(&value), index);
+        self.sites.constant_index.insert(ConstantKey::from(&value), index);
         self.constants.push(value);
         index
     }
@@ -2534,8 +2534,8 @@ impl<'a> Compiler<'a> {
         flags_constant: u32,
         receiver: bool,
     ) -> u32 {
-        let index = self.regexp_literal_sites.len() as u32;
-        self.regexp_literal_sites
+        let index = self.sites.regexp_literal_sites.len() as u32;
+        self.sites.regexp_literal_sites
             .push(crate::bytecode::RegExpLiteralSite {
                 pattern_constant,
                 flags_constant,
@@ -2554,7 +2554,7 @@ impl<'a> Compiler<'a> {
                 .get(ConstantKey::from(&value), &self.constants)
                 .is_none()
             {
-                self.constant_index.insert(ConstantKey::from(&value), index);
+                self.sites.constant_index.insert(ConstantKey::from(&value), index);
             }
             self.constants.push(value);
         }
@@ -2562,13 +2562,13 @@ impl<'a> Compiler<'a> {
     }
 
     fn cache_site(&mut self) -> u16 {
-        if self.cache_sites < crate::bytecode::UNIQUE_CACHE_SITES {
-            self.cache_sites += 1;
-            return self.cache_sites - 1;
+        if self.sites.cache_sites < crate::bytecode::UNIQUE_CACHE_SITES {
+            self.sites.cache_sites += 1;
+            return self.sites.cache_sites - 1;
         }
         // Past the unique sites the program spans the whole site space: the name-shared
         // sites and the shared uncached one.
-        self.cache_sites = crate::bytecode::SHARED_UNCACHED_SITE + 1;
+        self.sites.cache_sites = crate::bytecode::SHARED_UNCACHED_SITE + 1;
         crate::bytecode::SHARED_UNCACHED_SITE
     }
 
@@ -2578,7 +2578,7 @@ impl<'a> Compiler<'a> {
     /// all keeps the shared uncached site.
     fn name_shared_cache_site(&mut self, access: NamedAccess, atom: u32) -> u16 {
         const SHARED: u16 = crate::bytecode::SHARED_UNCACHED_SITE;
-        match &mut self.name_shared_sites {
+        match &mut self.sites.name_shared_sites {
             NameSharedSites::Replay(sites) => sites.get(&(access, atom)).copied().unwrap_or(SHARED),
             NameSharedSites::Chunk(load, chunks) => load
                 .get(&(access, atom))
@@ -2620,8 +2620,8 @@ impl<'a> Compiler<'a> {
     }
 
     fn template_site(&mut self) -> u32 {
-        let site = self.template_sites;
-        self.template_sites = site
+        let site = self.sites.template_sites;
+        self.sites.template_sites = site
             .checked_add(1)
             .expect("template-site address space exhausted");
         site
@@ -2968,8 +2968,8 @@ impl<'a> Compiler<'a> {
                 locals.push(self.atom("\0quench:parameter-arguments"));
                 slot
             });
-        let module_goal = self.module_goal;
-        let capture_script_completion = parent.is_none() && self.capture_script_completion;
+        let module_goal = self.script.module_goal;
+        let capture_script_completion = parent.is_none() && self.script.capture_script_completion;
         if capture_script_completion && !root_strict {
             function_scope.retain(|atom| lexical_atoms.contains(atom));
         }
@@ -3030,7 +3030,7 @@ impl<'a> Compiler<'a> {
             self_binding_slot,
         );
         let binds_dynamically = direct_eval.binds_dynamically();
-        self.dynamic_binding_scopes += u32::from(binds_dynamically);
+        self.name_scopes.dynamic_binding_scopes += u32::from(binds_dynamically);
         let names = self.formal_type_names();
         let declared_parameters = options.defaults.map_or_else(Vec::new, |formals| {
             typescript::declared_parameters(
@@ -3276,7 +3276,7 @@ impl<'a> Compiler<'a> {
             initial_register: Default::default(),
         };
         self.functions.set(id, result);
-        self.dynamic_binding_scopes -= u32::from(binds_dynamically);
+        self.name_scopes.dynamic_binding_scopes -= u32::from(binds_dynamically);
         self.record_function_exit(id);
         id
     }
@@ -3297,7 +3297,7 @@ impl<'a> Compiler<'a> {
         let Some(header) = self.functions.header_without_record(id) else {
             return false;
         };
-        if self.replay_target.is_some() {
+        if self.replays.replay_target.is_some() {
             // A replay skipped the definition, which the load named exactly when it could.
             return header.name.is_none()
                 && !header.is_class_constructor
@@ -3308,7 +3308,7 @@ impl<'a> Compiler<'a> {
             header.name.is_none() && header.inferred_name.is_none() && !header.is_class_constructor;
         if nameable {
             self.functions.name_released(id, name);
-            if let Some(encoding) = &mut self.load_encoding {
+            if let Some(encoding) = &mut self.replays.load_encoding {
                 encoding.name(id, name);
             }
         }
@@ -3321,7 +3321,7 @@ impl<'a> Compiler<'a> {
     /// through arrows alone captures the slot, or resolves names at run time (direct eval, a
     /// `with` statement or an enclosing one), which may denote it.
     fn arrows_reach_arguments(&self, owner: u32, slot: u16) -> bool {
-        let facts = &self.function_facts;
+        let facts = &self.replays.function_facts;
         // Ids are reserved in pre-order, so only later ids nest in `owner`; uncompiled ones name no arrow.
         facts.after(owner + 1).iter().any(|function| {
             // The function levels between `function` and `owner`, along arrows alone.
@@ -3361,24 +3361,24 @@ impl<'a> Compiler<'a> {
     /// The argument registers of each method site: at load the compiler's own sites; in a
     /// replay, which adds none, the finished program's.
     fn method_arguments(&self) -> &dyn liveness::MethodArguments {
-        match self.replay_program {
+        match self.replays.replay_program {
             Some(program) => program,
-            None => &self.method_sites,
+            None => &self.sites.method_sites,
         }
     }
 
     /// The specializing rewrites of one function, the only finishing pass that adds sites.
     fn rewrite_function(&mut self, function: &mut BcFunction) {
         if self.mode == SpecializationMode::Enabled {
-            let methods: &dyn liveness::MethodArguments = match self.replay_program {
+            let methods: &dyn liveness::MethodArguments = match self.replays.replay_program {
                 Some(program) => program,
-                None => &self.method_sites,
+                None => &self.sites.method_sites,
             };
             rewrite::apply(
                 function,
                 methods,
-                &mut self.field_sites,
-                &mut self.superinstructions,
+                &mut self.sites.field_sites,
+                &mut self.sites.superinstructions,
                 &mut self.scratch,
             );
         }
@@ -3393,17 +3393,17 @@ impl<'a> Compiler<'a> {
     ) -> Option<Vec<liveness::RegisterSet>> {
         self.settle_dispatch(function);
         // Field borrows, not `method_arguments()`, so the scratch borrows alongside the tables.
-        let methods: &dyn liveness::MethodArguments = match self.replay_program {
+        let methods: &dyn liveness::MethodArguments = match self.replays.replay_program {
             Some(program) => program,
-            None => &self.method_sites,
+            None => &self.sites.method_sites,
         };
         lower_settled(
             function,
             &LoweringTables {
-                object_sites: self.object_sites.as_slice(),
+                object_sites: self.sites.object_sites.as_slice(),
                 methods,
-                field_sites: self.field_sites.as_slice(),
-                superinstructions: self.superinstructions.as_slice(),
+                field_sites: self.sites.field_sites.as_slice(),
+                superinstructions: self.sites.superinstructions.as_slice(),
                 specialized: self.mode == SpecializationMode::Enabled,
                 undefined_constant,
             },

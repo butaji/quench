@@ -101,7 +101,7 @@ fn local_initialize_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>
     }
 }
 
-/// A plain local read: an `arguments` binding is the frame's to answer (`Frame::arguments_binding`); any
+/// A plain local read: an `arguments` binding is the frame's to answer (`EnvironmentFrame::arguments_binding`); any
 /// other slot, or a frame that declines, is the slot's own read.
 #[inline(always)]
 fn load_plain_local<S: NumericStage, F: NumericFrame<S>>(

@@ -217,30 +217,30 @@ pub(super) fn loop_diagnose_in_lane(
 ) {
     use crate::compiled::LaneExit;
     let bump = |count: &std::cell::Cell<u64>| count.set(count.get().saturating_add(1));
-    bump(&site.native_entry_attempts);
+    bump(&site.counters.native_entry_attempts);
     if run.nested {
-        bump(&site.native_region_runs);
+        bump(&site.counters.native_region_runs);
         return;
     }
     match run.exit {
         LaneExit::Entry | LaneExit::Stub => {
             trace_entry_miss(site);
-            bump(&site.entry_guard_misses);
+            bump(&site.counters.entry_guard_misses);
         }
         LaneExit::Terminated => {}
         LaneExit::Inlined { .. } => {
-            bump(&site.native_region_runs);
-            bump(&site.native_exits);
+            bump(&site.counters.native_region_runs);
+            bump(&site.counters.native_exits);
         }
         // A guard's exit inside the loop; the poll's leave for a published body is a handover, not one.
         LaneExit::At(pc)
             if region.holds_exit(run.exit) && !loop_body::left_for_tier_up(cx, site, pc as u32) =>
         {
-            bump(&site.native_region_runs);
-            bump(&site.native_exits);
+            bump(&site.counters.native_region_runs);
+            bump(&site.counters.native_exits);
             loop_trace_exit_in_lane(cx, r, site, region, program, pc as u32);
         }
-        _ => bump(&site.native_region_runs),
+        _ => bump(&site.counters.native_region_runs),
     }
 }
 

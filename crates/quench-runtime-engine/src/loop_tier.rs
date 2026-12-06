@@ -345,8 +345,9 @@ impl LoopTier {
             }
         }
         if site.diagnostics && self.is_published() {
-            site.compile_successes
-                .set(site.compile_successes.get().saturating_add(1));
+            site.counters
+                .compile_successes
+                .set(site.counters.compile_successes.get().saturating_add(1));
         }
         false
     }

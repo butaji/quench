@@ -122,7 +122,7 @@ impl Compiler<'_> {
                 .boxed(),
             );
             // A strict eval's vars are its own bindings, not the global object's.
-            if !self.module_goal && !(self.eval_context.is_some() && strict_script) {
+            if !self.script.module_goal && !(self.eval_context.is_some() && strict_script) {
                 lower_global_var_accesses(root);
             }
         }
@@ -216,15 +216,15 @@ impl Compiler<'_> {
                 "{{\"kind\":\"quench-compiler-memory\",\"name\":{:?},\"functions\":{},\"early_replays\":{},\"early_replay_capacity\":{},\"function_exits\":{},\"function_facts\":{},\"atoms_added\":{},\"atom_index\":{},\"atom_index_capacity\":{},\"deferred_name_bindings\":{}}}",
                 self.source,
                 records,
-                self.early_replays.len(),
-                self.early_replays.capacity(),
-                self.function_exits.capacity() * std::mem::size_of::<replay::TableCursors>(),
-                self.function_facts.capacity()
+                self.replays.early_replays.len(),
+                self.replays.early_replays.capacity(),
+                self.replays.function_exits.capacity() * std::mem::size_of::<replay::TableCursors>(),
+                self.replays.function_facts.capacity()
                     * std::mem::size_of::<capture_layout::FunctionFacts>(),
                 self.atoms.len(),
                 self.atoms.index_len(),
                 self.atoms.index_capacity(),
-                self.deferred_name_bindings.len(),
+                self.name_scopes.deferred_name_bindings.len(),
             );
         }
     }

@@ -360,9 +360,15 @@ fn run_loop_body(
     }
     drop(method);
     if site.diagnostics {
-        site.body_runs.set(site.body_runs.get().saturating_add(1));
+        count_body_run(site);
     }
     Some(loop_attempt(cx, ip, resumed))
+}
+
+/// Counts one run of `site`'s body among its diagnostics (`LoopSiteCounters::body_runs`).
+fn count_body_run(site: &LoopSite) {
+    let runs = &site.counters.body_runs;
+    runs.set(runs.get().saturating_add(1));
 }
 
 /// The body of `site`'s loop to run, if it is ready (`LoopBody::ready`). Where none is, the loop plans

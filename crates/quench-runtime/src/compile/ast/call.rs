@@ -40,7 +40,7 @@ impl FunctionCompiler<'_, '_> {
         crate::compile::source_syntax::call_offset(
             call,
             self.owner.text,
-            &self.owner.source_comments,
+            &self.owner.script.source_comments,
         )
     }
 
@@ -311,10 +311,10 @@ impl FunctionCompiler<'_, '_> {
         // The captured and hidden names are consulted only by lookups through dynamic name
         // resolution, which the whole program decides; `Compiler::finish` resolves them for
         // the functions that may see such a lookup (`capture_layout::dynamic_name_scopes`).
-        self.owner.deferred_name_bindings.insert(
+        self.owner.name_scopes.deferred_name_bindings.insert(
             self.function_id,
             super::super::DeferredNameBindings {
-                names_private_members: self.owner.private_name_references
+                names_private_members: self.owner.private_names.private_name_references
                     != self.private_name_references,
                 direct: direct.clone(),
                 scopes: self.scopes.clone(),

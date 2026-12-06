@@ -56,17 +56,7 @@ pub struct LoopSite {
     pub diagnostics: bool,
     /// The thresholds its VM's tier controllers read.
     pub tiers: &'static Tiers,
-    pub lane_backedge_count: std::cell::Cell<u64>,
-    pub native_entry_attempts: std::cell::Cell<u64>,
-    pub native_region_runs: std::cell::Cell<u64>,
-    /// Bodies published for this loop (`plan_loop_body`) and runs of them (`run_loop_body`).
-    pub tier_ups: std::cell::Cell<u64>,
-    pub body_runs: std::cell::Cell<u64>,
-    pub entry_guard_misses: std::cell::Cell<u64>,
-    pub native_exits: std::cell::Cell<u64>,
-    pub widenings: std::cell::Cell<u64>,
-    pub compile_attempts: std::cell::Cell<u64>,
-    pub compile_successes: std::cell::Cell<u64>,
+    pub counters: LoopSiteCounters,
     pub tier: std::cell::RefCell<LoopTier>,
     /// The function's lane body planned to start at this loop's header (`run_loop_body`).
     pub body: std::cell::RefCell<LoopBody>,
@@ -78,15 +68,37 @@ pub struct LoopSite {
     pub body_wait: std::cell::Cell<u64>,
     /// Whether a call boundary no region runs made the loop a body's (`loop_body::offer_body`).
     pub body_offered: std::cell::Cell<bool>,
-    /// The body epoch (`LaneView::body_epoch`) a refused compile was refused under, and the back
-    /// edges still plain under it, and the wait that last refusal set (`LoopSite::refuse_warming`).
-    pub refused_epoch: std::cell::Cell<u32>,
-    /// The view that refused it: the site lies in that view, so its epoch is read through this pointer.
-    pub refused_view: std::cell::Cell<*const LaneView>,
-    pub refused_wait: std::cell::Cell<u32>,
-    pub refused_span: std::cell::Cell<u32>,
+    /// The compile this site was last refused under (`LoopSite::refuse_warming`).
+    pub refusal: LoopRefusal,
     /// Whether an enclosing admitted loop still enters (`LoopSite::inside_admitted_loop`); false once none does.
     pub enclosed: std::cell::Cell<bool>,
+}
+
+/// The counts a loop site keeps of the runs, entries, exits and compiles it made, which the
+/// diagnostics report and the tier model reads.
+#[derive(Default)]
+pub struct LoopSiteCounters {
+    pub lane_backedge_count: std::cell::Cell<u64>,
+    pub native_entry_attempts: std::cell::Cell<u64>,
+    pub native_region_runs: std::cell::Cell<u64>,
+    /// Bodies published for this loop (`plan_loop_body`) and runs of them (`run_loop_body`).
+    pub tier_ups: std::cell::Cell<u64>,
+    pub body_runs: std::cell::Cell<u64>,
+    pub entry_guard_misses: std::cell::Cell<u64>,
+    pub native_exits: std::cell::Cell<u64>,
+    pub widenings: std::cell::Cell<u64>,
+    pub compile_attempts: std::cell::Cell<u64>,
+    pub compile_successes: std::cell::Cell<u64>,
+}
+
+/// The body epoch (`LaneView::body_epoch`) a refused compile was refused under, the back edges
+/// still plain under it, and the wait that last refusal set.
+pub struct LoopRefusal {
+    pub epoch: std::cell::Cell<u32>,
+    /// The view that refused it: the site lies in that view, so its epoch is read through this pointer.
+    pub view: std::cell::Cell<*const LaneView>,
+    pub wait: std::cell::Cell<u32>,
+    pub span: std::cell::Cell<u32>,
 }
 
 /// A loop's admissible region and the facts its entry needs.

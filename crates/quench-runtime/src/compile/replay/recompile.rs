@@ -143,7 +143,7 @@ fn compile_recompiled<'a>(
     configure_replay(&mut compiler, program, replay, parsed, (delta, start, end));
     configure_sites(&mut compiler, program, id, replay);
     compiler.root_lexical_atoms = root_lexicals(program, replay, id);
-    compiler.lazy_bodies = lazy_bodies;
+    compiler.lazy.lazy_bodies = lazy_bodies;
     compiler.seek(function_replay.entry);
     compile_replayed_call(&mut compiler, &function_replay.call, parsed, id)?;
     let function = finish_replayed(&mut compiler, program, id, function_replay)?;

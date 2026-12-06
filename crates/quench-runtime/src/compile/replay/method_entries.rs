@@ -5,7 +5,7 @@ pub(super) fn method_site_entries(
     program: &crate::bytecode::ResidualProgram,
     entries: &mut Vec<(&'static str, usize, String, String)>,
 ) {
-    for (index, value) in compiler.method_sites.written() {
+    for (index, value) in compiler.sites.method_sites.written() {
         let loaded = program.method_sites.get(index).map_or_else(
             || "<none>".to_owned(),
             |site| {

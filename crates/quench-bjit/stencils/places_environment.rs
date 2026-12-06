@@ -83,7 +83,7 @@ impl Places {
         environment::dense_capture_store(stage, slots, slot, value, ())
     }
 
-    /// `Frame::environment`: the environment window's storage word the payload holds, whose slots
+    /// `EnvironmentFrame::environment`: the environment window's storage word the payload holds, whose slots
     /// are read as tagged words.
     #[inline(always)]
     pub(crate) fn environment_storage(&mut self) -> Option<(u64, Representation)> {
@@ -93,7 +93,7 @@ impl Places {
         ))
     }
 
-    /// `Frame::environment_write`: the store of `value` to environment slot `slot` of the window's
+    /// `EnvironmentFrame::environment_write`: the store of `value` to environment slot `slot` of the window's
     /// storage, where the slot is initialized (`environment::environment_slot_store`), or defined as
     /// the binding's first value with `initialize` (`environment::environment_slot_define`).
     #[inline(always)]

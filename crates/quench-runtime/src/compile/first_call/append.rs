@@ -115,10 +115,10 @@ impl ParsedChunk<'_> {
         prototype_unobservable: Starts,
         typescript: bool,
     ) {
-        compiler.declared_types = declared;
+        compiler.script.declared_types = declared;
         compiler.type_names = self.admitted.type_names.clone();
-        compiler.prototype_unobservable = prototype_unobservable;
-        compiler.source_comments = self
+        compiler.private_names.prototype_unobservable = prototype_unobservable;
+        compiler.script.source_comments = self
             .parsed
             .program
             .comments
@@ -309,10 +309,10 @@ impl<'a> Compiler<'a> {
         let base = program.table_lengths();
         let first = base.functions as u32;
         self.functions = FunctionTable::chunk(&program.functions);
-        self.function_exits = FunctionRecords::from_base(first);
-        self.function_facts = FunctionRecords::from_base(first);
+        self.replays.function_exits = FunctionRecords::from_base(first);
+        self.replays.function_facts = FunctionRecords::from_base(first);
         self.constants = SiteTable::delta(&program.constants, base.constants);
-        self.constant_index = ConstantIndex::delta(
+        self.sites.constant_index = ConstantIndex::delta(
             replay
                 .views
                 .constants
@@ -320,17 +320,17 @@ impl<'a> Compiler<'a> {
             &program.constants,
         );
         // The program keeps its method sites flattened, which the chunk reads none of.
-        self.method_sites = SiteTable::delta(&[], base.method_sites);
-        self.field_sites = SiteTable::delta(&program.field_sites, base.field_sites);
-        self.object_sites = SiteTable::delta(&program.object_sites, base.object_sites);
-        self.regexp_literal_sites =
+        self.sites.method_sites = SiteTable::delta(&[], base.method_sites);
+        self.sites.field_sites = SiteTable::delta(&program.field_sites, base.field_sites);
+        self.sites.object_sites = SiteTable::delta(&program.object_sites, base.object_sites);
+        self.sites.regexp_literal_sites =
             SiteTable::delta(&program.regexp_literal_sites, base.regexp_literal_sites);
-        self.literal_templates =
+        self.sites.literal_templates =
             SiteTable::delta(&program.literal_templates, base.literal_templates);
-        self.superinstructions =
+        self.sites.superinstructions =
             SiteTable::delta(&program.superinstructions, base.superinstructions);
-        self.cache_sites = base.sites;
-        self.name_shared_sites =
+        self.sites.cache_sites = base.sites;
+        self.sites.name_shared_sites =
             NameSharedSites::Chunk(&replay.name_shared_sites, &replay.chunk_name_sites);
     }
 
@@ -346,7 +346,7 @@ impl<'a> Compiler<'a> {
             with_depth: 0,
             inherited_strict: false,
             prototype_unobservable: expression
-                && self.prototype_unobservable.contains(&node.span.start),
+                && self.private_names.prototype_unobservable.contains(&node.span.start),
         };
         self.compile_plain_function(node, context)
     }
@@ -398,12 +398,12 @@ impl<'a> Compiler<'a> {
             .deferred_name_bindings
             .values()
             .any(|deferred| deferred.names_private_members);
-        if !self.errors.is_empty() || self.template_sites != 0 || private_members {
+        if !self.errors.is_empty() || self.sites.template_sites != 0 || private_members {
             return None;
         }
         let functions = self.lay_out_chunk(first)?;
         let (mut method_sites, method_arguments) =
-            Self::flatten_method_sites(self.method_sites.into_vec());
+            Self::flatten_method_sites(self.sites.method_sites.into_vec());
         for site in &mut method_sites {
             site.argument_start += base.method_arguments as u32;
         }
@@ -415,12 +415,12 @@ impl<'a> Compiler<'a> {
             constants: self.constants.into_vec(),
             method_sites,
             method_arguments,
-            field_sites: self.field_sites.into_vec(),
-            object_sites: self.object_sites.into_vec(),
-            regexp_literal_sites: self.regexp_literal_sites.into_vec(),
-            literal_templates: self.literal_templates.into_vec(),
+            field_sites: self.sites.field_sites.into_vec(),
+            object_sites: self.sites.object_sites.into_vec(),
+            regexp_literal_sites: self.sites.regexp_literal_sites.into_vec(),
+            literal_templates: self.sites.literal_templates.into_vec(),
             stubs: std::mem::take(&mut self.first_call.nested),
-            sites: self.cache_sites,
+            sites: self.sites.cache_sites,
         })
     }
 
@@ -428,7 +428,7 @@ impl<'a> Compiler<'a> {
     /// alone, or `None` where a name of the chunk resolves dynamically.
     fn lay_out_chunk(&mut self, first: u32) -> Option<Vec<BcFunction>> {
         let mut functions = self.chunk_records()?;
-        let mut facts = std::mem::take(&mut self.function_facts).into_vec();
+        let mut facts = std::mem::take(&mut self.replays.function_facts).into_vec();
         for fact in &mut facts {
             fact.parent = fact.parent.and_then(|parent| parent.checked_sub(first));
         }

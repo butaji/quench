@@ -269,7 +269,7 @@ impl FunctionCompiler<'_, '_> {
     fn declares_number_elements(&self, name: &str) -> bool {
         let numbers = crate::typed_ir::Languages::of(crate::ValueType::Number).bits();
         self.declared_key
-            .and_then(|key| self.owner.declared_types.declared_local_elements(key, name))
+            .and_then(|key| self.owner.script.declared_types.declared_local_elements(key, name))
             == Some(numbers)
     }
 

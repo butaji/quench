@@ -1,6 +1,6 @@
 //! The Wasm instance's state as staged rows (`Decoder::WasmState`): a global's load and store, and
 //! the fill of a register window with one constant. The global's cell is the VM's: the frame loads
-//! and stores it through the instance rule (`Frame::wasm_global_load`, `Frame::wasm_global_store`),
+//! and stores it through the instance rule (`WasmFrame::wasm_global_load`, `WasmFrame::wasm_global_store`),
 //! and a binding that is no mutable global leaves the row to its miss, which raises.
 
 use super::register_frame::WasmRep;

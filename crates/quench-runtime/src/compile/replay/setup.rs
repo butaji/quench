@@ -84,7 +84,7 @@ pub(super) fn configure_replay<'p>(
     parsed: &oxc_ast::ast::Program<'_>,
     (delta, start, end): (u32, u32, u32),
 ) {
-    compiler.source_comments = parsed
+    compiler.script.source_comments = parsed
         .comments
         .iter()
         .map(|comment| {
@@ -97,13 +97,13 @@ pub(super) fn configure_replay<'p>(
     // top-level type names, as a first-call chunk does (`FirstCallWindow::declared`), so its
     // annotations and JSDoc declare what they declared at load (`typescript::declared_parameters`).
     if let Some(declared) = program.declared_types.as_deref() {
-        compiler.declared_types = declared.within(start, end);
+        compiler.script.declared_types = declared.within(start, end);
         compiler.type_names = declared.type_names.clone();
     }
     compiler.source_type = replay.source_type;
     compiler.root_strict = replay.root_strict;
-    compiler.module_goal = replay.module_goal;
-    compiler.constant_index = ConstantIndex::Replay {
+    compiler.script.module_goal = replay.module_goal;
+    compiler.sites.constant_index = ConstantIndex::Replay {
         hashes: replay
             .views
             .constants
@@ -122,21 +122,21 @@ pub(super) fn configure_sites<'p>(
 ) {
     compiler.constants = SiteTable::replay(&program.constants, 0);
     // A replay reads method sites from the program (`Compiler::method_arguments`).
-    compiler.method_sites = SiteTable::replay(&[], 0);
-    compiler.replay_program = Some(program);
-    compiler.field_sites = SiteTable::replay(&program.field_sites, 0);
-    compiler.object_sites = SiteTable::replay(&program.object_sites, 0);
-    compiler.regexp_literal_sites = SiteTable::replay(&program.regexp_literal_sites, 0);
-    compiler.literal_templates = SiteTable::replay(&program.literal_templates, 0);
-    compiler.superinstructions = SiteTable::replay(&program.superinstructions, 0);
+    compiler.sites.method_sites = SiteTable::replay(&[], 0);
+    compiler.replays.replay_program = Some(program);
+    compiler.sites.field_sites = SiteTable::replay(&program.field_sites, 0);
+    compiler.sites.object_sites = SiteTable::replay(&program.object_sites, 0);
+    compiler.sites.regexp_literal_sites = SiteTable::replay(&program.regexp_literal_sites, 0);
+    compiler.sites.literal_templates = SiteTable::replay(&program.literal_templates, 0);
+    compiler.sites.superinstructions = SiteTable::replay(&program.superinstructions, 0);
     compiler.functions = FunctionTable::Replay {
         program: &program.functions,
         target: id,
         next: 0,
         record: None,
     };
-    compiler.replay_target = Some((id, &replay.exits));
-    compiler.name_shared_sites = super::super::NameSharedSites::Replay(&replay.name_shared_sites);
+    compiler.replays.replay_target = Some((id, &replay.exits));
+    compiler.sites.name_shared_sites = super::super::NameSharedSites::Replay(&replay.name_shared_sites);
 }
 
 /// The record of the replayed function, lowered and with its captures and rewrites applied.
@@ -163,8 +163,8 @@ pub(super) fn finish_replayed<'p>(
     function.register_roots = liveness::register_roots_from(
         &function,
         compiler.method_arguments(),
-        compiler.field_sites.as_slice(),
-        compiler.superinstructions.as_slice(),
+        compiler.sites.field_sites.as_slice(),
+        compiler.sites.superinstructions.as_slice(),
         solved,
     );
     function.shrink_to_fit();

@@ -12,7 +12,9 @@ use quench_runtime::vm::engine_types::{LaneContext, LoopBody};
 pub(crate) fn raise_tier_up(vm: &Vm, site: &LoopSite) {
     vm.execution_interrupt.request_tier_up();
     if site.diagnostics {
-        site.tier_ups.set(site.tier_ups.get().saturating_add(1));
+        site.counters
+            .tier_ups
+            .set(site.counters.tier_ups.get().saturating_add(1));
     }
 }
 

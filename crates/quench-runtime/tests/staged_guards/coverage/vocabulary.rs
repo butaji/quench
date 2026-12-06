@@ -41,7 +41,7 @@ pub(super) fn vocabulary() -> Vocabulary {
         denotations: enum_variants(&read("bytecode/denotation.rs"), "JsDenotation")
             .into_iter()
             .collect(),
-        operations: enum_variants(&read("staged/operation.rs"), "Operation<W, P>")
+        operations: enum_variants(&read("staged/operation/variants.rs"), "Operation<W, P>")
             .into_iter()
             .collect(),
         meanings: enum_variants(&read("staged/meaning.rs"), "Meaning")

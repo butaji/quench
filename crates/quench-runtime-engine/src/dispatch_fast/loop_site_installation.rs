@@ -2,6 +2,7 @@
 #![allow(unused_imports)]
 use super::*;
 use quench_runtime::bitset::BitSet;
+use quench_runtime::vm::engine_types::{LoopRefusal, LoopSiteCounters};
 
 /// The records a move pair spans: its jump is two records after the move (`install_loop_sites`).
 const MOVE_PAIR_SPAN: usize = 2;
@@ -301,26 +302,24 @@ fn new_loop_site(
         skipped_entries: std::cell::Cell::new(0),
         diagnostics,
         tiers,
-        lane_backedge_count: std::cell::Cell::new(0),
-        native_entry_attempts: std::cell::Cell::new(0),
-        native_region_runs: std::cell::Cell::new(0),
-        tier_ups: std::cell::Cell::new(0),
-        body_runs: std::cell::Cell::new(0),
-        entry_guard_misses: std::cell::Cell::new(0),
-        native_exits: std::cell::Cell::new(0),
-        widenings: std::cell::Cell::new(0),
-        compile_attempts: std::cell::Cell::new(0),
-        compile_successes: std::cell::Cell::new(0),
+        counters: LoopSiteCounters::default(),
         tier: std::cell::RefCell::default(),
         body: std::cell::RefCell::new(LoopBody::initial(tiers)),
         body_seen: std::cell::Cell::new(0),
         body_wait: std::cell::Cell::new(0),
         body_offered: std::cell::Cell::new(false),
-        refused_epoch: std::cell::Cell::new(loop_runs::NO_REFUSAL),
-        refused_view: std::cell::Cell::new(std::ptr::null()),
-        refused_wait: std::cell::Cell::new(0),
-        refused_span: std::cell::Cell::new(0),
+        refusal: no_refusal(),
         enclosed: std::cell::Cell::new(true),
+    }
+}
+
+/// The refusal of a site no compile has refused: the epoch none is, and no view or wait.
+fn no_refusal() -> LoopRefusal {
+    LoopRefusal {
+        epoch: std::cell::Cell::new(loop_runs::NO_REFUSAL),
+        view: std::cell::Cell::new(std::ptr::null()),
+        wait: std::cell::Cell::new(0),
+        span: std::cell::Cell::new(0),
     }
 }
 

@@ -42,22 +42,22 @@ pub(super) fn replay_entries(
     }
     written(&mut entries, "constants", &compiler.constants);
     method_site_entries(compiler, program, &mut entries);
-    written(&mut entries, "field_sites", &compiler.field_sites);
-    written(&mut entries, "object_sites", &compiler.object_sites);
+    written(&mut entries, "field_sites", &compiler.sites.field_sites);
+    written(&mut entries, "object_sites", &compiler.sites.object_sites);
     written(
         &mut entries,
         "regexp_literal_sites",
-        &compiler.regexp_literal_sites,
+        &compiler.sites.regexp_literal_sites,
     );
     written(
         &mut entries,
         "literal_templates",
-        &compiler.literal_templates,
+        &compiler.sites.literal_templates,
     );
     written(
         &mut entries,
         "superinstructions",
-        &compiler.superinstructions,
+        &compiler.sites.superinstructions,
     );
     entries
 }

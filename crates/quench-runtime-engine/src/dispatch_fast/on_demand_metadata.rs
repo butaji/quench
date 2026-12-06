@@ -90,7 +90,7 @@ pub(crate) fn record_late_call(
     if crate::compiled::direct_callee::rebind_closure(cx, ip, target, argc) {
         return false;
     }
-    if unsafe { (*cx).late_settled } == ip {
+    if unsafe { (*cx).callee.late_settled } == ip {
         return false;
     }
     let vm = unsafe { vm(cx) };
@@ -109,7 +109,7 @@ pub(crate) fn record_late_call(
     if caller.note_late_call() {
         return late_callee_in_loops(cx, vm, ip, caller, function, target, argc);
     } else if caller.late_calls_settled() {
-        unsafe { (*cx).late_settled = ip }
+        unsafe { (*cx).callee.late_settled = ip }
     }
     false
 }

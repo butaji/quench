@@ -14,38 +14,16 @@ pub use operands::{
     jump_if, load_this, logical_not, read_arguments_binding, read_initialized_local, read_local,
     write_initialized_local, write_local,
 };
+#[path = "register_frame/values.rs"]
+mod values;
+pub use values::{Constant, Step, WasmRep};
+#[path = "register_frame/wasm_frame.rs"]
+mod wasm_frame;
+pub use wasm_frame::WasmFrame;
+#[path = "register_frame/environment_frame.rs"]
+mod environment_frame;
+pub use environment_frame::EnvironmentFrame;
 
-/// A constant an instruction materializes: its value and the semantic type a stage that
-/// keeps type facts records for it.
-#[derive(Clone, Copy)]
-pub struct Constant {
-    pub value: crate::Value,
-    pub ty: Type,
-}
-
-impl Constant {
-    /// A constant whose type the stage does not keep.
-    #[inline(always)]
-    pub const fn untyped(value: crate::Value) -> Self {
-        Self {
-            value,
-            ty: Type::ANY,
-        }
-    }
-}
-
-/// The representation a Wasm scalar takes in a register frame (`Frame::wasm_read`, `Frame::wasm_write`).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum WasmRep {
-    /// An i32 or f32: its 32 bits, zero-extended; a register holds them as an encoded integer.
-    Int32,
-    /// An i64 or a boxed f64: its 64 bits in place, where the value is untagged.
-    Bits64,
-    /// A raw f64: its 64 bits as the register's machine word, never boxed or canonicalized.
-    RawBits64,
-    /// The register's tagged word as it is (a select's copy).
-    Tagged,
-}
 
 /// A register frame: each register's word and the static fact the stage keeps about it. A
 /// stage with no register facts uses `()`.
@@ -282,209 +260,6 @@ pub trait Frame<S: Stage> {
         None
     }
 
-    /// `register`'s Wasm scalar word in the representation `rep` names (zero-extended integer or
-    /// IEEE bits); `None` where the frame does not hold it so, which leaves the row to its miss.
-    #[inline(always)]
-    fn wasm_read(&mut self, _stage: &mut S, _register: Register, _rep: WasmRep) -> Option<S::Word> {
-        None
-    }
-
-    /// Define `register` with the Wasm scalar `word` in the representation `rep` names, returning
-    /// its tagged word; `None` where the frame cannot make that value in place.
-    #[inline(always)]
-    fn wasm_write(
-        &mut self,
-        _stage: &mut S,
-        _register: Register,
-        _word: S::Word,
-        _rep: WasmRep,
-    ) -> Option<S::Word> {
-        None
-    }
-
-    /// `register`'s machine word as it is, with no tag check: a raw register (`WasmRep::RawBits64`,
-    /// `staged::raw_representation`) holds its i64 or f64 bits. `None` where the frame does not hold
-    /// registers so.
-    #[inline(always)]
-    fn raw_read(&mut self, _stage: &mut S, _register: Register) -> Option<S::Word> {
-        None
-    }
-
-    /// Define `register` with the raw machine word `word`, unboxed and untagged, returning the word;
-    /// `None` where the frame cannot define it so.
-    #[inline(always)]
-    fn raw_write(
-        &mut self,
-        _stage: &mut S,
-        _register: Register,
-        _word: S::Word,
-    ) -> Option<S::Word> {
-        None
-    }
-
-    /// The Wasm global bound in `binding` (the register encoding of its binding), as the register
-    /// encoding its slot holds; `None` where the frame cannot load it, which leaves the row to its miss.
-    #[inline(always)]
-    fn wasm_global_load(&mut self, _stage: &mut S, _binding: S::Word) -> Option<S::Word> {
-        None
-    }
-
-    /// Store `value` (a register encoding) to the mutable Wasm global bound in `binding`; `None`
-    /// where the frame cannot, which leaves the row to its miss.
-    #[inline(always)]
-    fn wasm_global_store(
-        &mut self,
-        _stage: &mut S,
-        _binding: S::Word,
-        _value: S::Word,
-    ) -> Option<()> {
-        None
-    }
-
-    /// The running instance's slot `slot` as its register encoding (`WasmInstanceBinding`); `None`
-    /// where the frame cannot read it, which leaves the row to its miss.
-    #[inline(always)]
-    fn wasm_instance_slot(&mut self, _stage: &mut S, _slot: u32) -> Option<S::Word> {
-        None
-    }
-
-    /// The 16 bytes of the vector `register` holds; `None` where it holds no vector.
-    #[inline(always)]
-    fn vector(&mut self, _stage: &mut S, _register: Register) -> Option<[u8; VECTOR_BYTES]> {
-        None
-    }
-
-    /// The 16 bytes of the vector constant `constant` names; `None` where it names none.
-    #[inline(always)]
-    fn vector_constant(
-        &mut self,
-        _stage: &mut S,
-        _constant: Constant,
-    ) -> Option<[u8; VECTOR_BYTES]> {
-        None
-    }
-
-    /// Define `register` with the vector `bytes` in a fresh cell, returning its tagged word; `None`
-    /// where the frame cannot make it, which leaves the row to its miss.
-    #[inline(always)]
-    fn set_vector(
-        &mut self,
-        _stage: &mut S,
-        _register: Register,
-        _bytes: [u8; VECTOR_BYTES],
-    ) -> Option<S::Word> {
-        None
-    }
-
-    /// The bytes of the linear memory a direct access addresses (the function's memory, which the
-    /// frame resolved); `None` where the frame holds none, which leaves the row to its miss.
-    #[inline(always)]
-    fn direct_memory(&mut self) -> Option<&mut [u8]> {
-        None
-    }
-
-    /// The bytes of the linear memory the Wasm memory value in `register` names, and whether its
-    /// index is an i64 (memory64); `None` where the frame does not resolve it, which leaves the row
-    /// to its miss.
-    #[inline(always)]
-    fn wasm_memory(&mut self, _stage: &mut S, _register: Register) -> Option<(&mut [u8], bool)> {
-        None
-    }
-
-    /// The log2 of the page size of the Wasm memory value in `register` (16 for the 64 KiB page),
-    /// which `memory.size` counts in; `None` where the frame does not resolve it, which leaves the
-    /// row to its miss.
-    #[inline(always)]
-    fn wasm_memory_page_bits(&mut self, _stage: &mut S, _register: Register) -> Option<u32> {
-        None
-    }
-
-    /// The activation's environment storage word and the fact its slot reads carry
-    /// (`environment::environment_slot`); `None` where the frame holds no environment.
-    #[inline(always)]
-    fn environment(&mut self, _stage: &mut S) -> Option<(S::Word, Self::Fact)> {
-        None
-    }
-
-    /// Store `value` to environment slot `slot`, or with `initialize` define it as the first value
-    /// of its binding (`environment::environment_slot_define`) rather than store to an initialized
-    /// one (`environment_slot_store`); `None` where the frame cannot, leaving the binding rules (an
-    /// uninitialized or constant binding, a `with` scope) to the host.
-    #[inline(always)]
-    fn environment_write(
-        &mut self,
-        _stage: &mut S,
-        _slot: u16,
-        _value: S::Word,
-        _initialize: bool,
-    ) -> Option<()> {
-        None
-    }
-
-    /// Copy register `source` into environment slot `slot` with every fact it carries, where the frame keeps
-    /// its environment locals as its own slots (a closed function's environment, scalar-replaced): a value the
-    /// frame holds by its Static fact alone moves with no word. `None` where it keeps no such slots.
-    #[cfg(not(stencil_build))]
-    #[inline(always)]
-    fn environment_copy(&mut self, _stage: &mut S, _slot: u16, _source: Register) -> Option<()> {
-        None
-    }
-
-    /// The count of the arguments binding in local `slot`, an int32 word; `None` where the
-    /// binding is not one only kept values answer.
-    #[inline(always)]
-    fn arguments_length(&mut self, _stage: &mut S, _slot: u16) -> Option<(S::Word, Self::Fact)> {
-        None
-    }
-    /// The element `index` (a word) of the arguments binding in local `slot`, where the frame holds
-    /// its kept values (a keeping activation's); `None` leaves it to the row's miss.
-    #[inline(always)]
-    fn argument(
-        &mut self,
-        _stage: &mut S,
-        _slot: u16,
-        _index: S::Word,
-    ) -> Option<(S::Word, Self::Fact)> {
-        None
-    }
-
-    /// The word of the `arguments` binding in local `slot` where the frame keeps the activation's
-    /// arguments unmaterialized (`KeptArguments`): the marker a forwarding read passes on, or the object
-    /// the binding makes at its last read; a frame's binding is read as the general path reads it. The
-    /// staged local read asks it before the slot's own word (`read_arguments_binding`). `None` where the
-    /// frame has no such binding, leaving the read to the slot and the row's miss.
-    #[inline(always)]
-    fn arguments_binding(&mut self, _stage: &mut S, _slot: u16) -> Option<(S::Word, Self::Fact)> {
-        None
-    }
-
-    /// The by-name read of `atom` through the running window activation's scope chain (its `with`
-    /// objects, then its dynamic bindings), defining `destination` and, for a call, `receiver`; `None`
-    /// where the frame does not decide it, which leaves the name to the row's miss.
-    #[inline(always)]
-    fn scoped_name(
-        &mut self,
-        _stage: &mut S,
-        _destination: Register,
-        _receiver: Option<Register>,
-        _atom: u32,
-    ) -> Option<()> {
-        None
-    }
-
-    /// Store `value` to `atom` through the running window activation's scope chain: the `with` object
-    /// that has the name takes it. `None` where no object does, or the frame cannot decide it.
-    #[inline(always)]
-    fn scoped_store(&mut self, _stage: &mut S, _atom: u32, _value: S::Word) -> Option<()> {
-        None
-    }
-
-    /// Store `value` to local `slot` through the running window activation's scope chain (the `with`
-    /// object that has the local's name takes it). `None` where no object does, or the frame cannot decide it.
-    #[inline(always)]
-    fn scoped_local_store(&mut self, _stage: &mut S, _slot: u16, _value: S::Word) -> Option<()> {
-        None
-    }
 
     /// The running activation's bound `this`, as a word and the fact the frame keeps of it; `None`
     /// where the frame holds none (an unbound `this`, or a frame that does not hold it), which leaves
@@ -698,17 +473,3 @@ pub trait Frame<S: Stage> {
         self.store_local(stage, slot, value, miss).then_some(value)
     }
 }
-
-/// A staged instruction's outcome: the word it produced, or where control goes.
-pub enum Step<W, C> {
-    /// The operation produced `W`; control falls through.
-    Value(W),
-    /// The operation transferred control to `C`.
-    Control(C),
-    /// The operation left at its miss edge (a failed guard), or a value's heap cell decides
-    /// its truthiness: the interpreter must take its fallback path.
-    Unresolved,
-}
-
-/// The bytes of a Wasm `v128` (`wasm::V128_BYTES`; the stencil build has no `wasm` module).
-pub(crate) const VECTOR_BYTES: usize = 16;

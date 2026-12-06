@@ -49,7 +49,7 @@ impl Compiler<'_> {
     pub(super) fn lower_program(&mut self, mut module: ModuleParts) -> LoweredProgram {
         let (mut functions, mut released) = self.take_functions();
         let (closure_reads, replays) = self.lay_out_program(&module, &mut functions, &mut released);
-        self.declared_types.apply_parameters(&mut functions);
+        self.script.declared_types.apply_parameters(&mut functions);
         // Lowering adds no table entries, so a record waits for it until its first read
         // (`ResidualProgram::function`), which most of a bundle's functions never have; the
         // header's dispatch class is settled here. The root, which runs as soon as the program
@@ -86,7 +86,7 @@ impl Compiler<'_> {
         Option<std::rc::Rc<crate::bytecode::ClosureReads>>,
         FxHashMap<u32, replay::FunctionReplay>,
     ) {
-        let facts = std::mem::take(&mut self.function_facts).into_vec();
+        let facts = std::mem::take(&mut self.replays.function_facts).into_vec();
         let dynamic = capture_layout::dynamic_name_resolution(&facts);
         let reachable = capture_layout::dynamic_name_scopes(&facts, &dynamic);
         // A replay compiles one function and records no facts; it keeps no program. A class
@@ -95,7 +95,7 @@ impl Compiler<'_> {
         // A private name is found by walking the environment chain from the activation that
         // uses it (`Vm::private_home`), and no capture records that walk, so a program that names
         // any private member reads each closure's whole chain.
-        let names_private_members = self.private_name_references != 0;
+        let names_private_members = self.private_names.private_name_references != 0;
         let closure_reads = closure_reads_of(
             &facts,
             functions,
@@ -149,7 +149,7 @@ impl Compiler<'_> {
             validated: Default::default(),
             undefined_constant: Default::default(),
             wasm_lazy: None,
-            load_encoding: crate::bytecode::LoadRecords::new(self.load_encoding.take()),
+            load_encoding: crate::bytecode::LoadRecords::new(self.replays.load_encoding.take()),
             atoms,
         };
         Self::check_footprint(&program);
@@ -161,23 +161,23 @@ impl Compiler<'_> {
     fn site_tables(&mut self, room: &first_call::ChunkRoom) -> SiteTables {
         let code = self.deferred_rewrite_code + room.code();
         let (method_sites, method_arguments) =
-            Self::flatten_method_sites(std::mem::take(&mut self.method_sites).into_vec());
+            Self::flatten_method_sites(std::mem::take(&mut self.sites.method_sites).into_vec());
         SiteTables {
             constants: std::mem::take(&mut self.constants).into_headroom(room.constants()),
             method_sites: AppendVec::with_headroom(method_sites, room.method_sites()),
             method_arguments: AppendVec::with_headroom(method_arguments, room.method_arguments()),
-            field_sites: std::mem::take(&mut self.field_sites)
+            field_sites: std::mem::take(&mut self.sites.field_sites)
                 .into_headroom(code / FIELD_SITE_WINDOW + room.field_sites() + 1),
-            object_sites: std::mem::take(&mut self.object_sites).into_headroom(room.object_sites()),
-            regexp_literal_sites: std::mem::take(&mut self.regexp_literal_sites)
+            object_sites: std::mem::take(&mut self.sites.object_sites).into_headroom(room.object_sites()),
+            regexp_literal_sites: std::mem::take(&mut self.sites.regexp_literal_sites)
                 .into_headroom(room.regexp_literal_sites()),
-            literal_templates: std::mem::take(&mut self.literal_templates)
+            literal_templates: std::mem::take(&mut self.sites.literal_templates)
                 .into_headroom(room.literal_templates()),
-            superinstructions: std::mem::take(&mut self.superinstructions)
+            superinstructions: std::mem::take(&mut self.sites.superinstructions)
                 .into_headroom(code / SUPERINSTRUCTION_WINDOW + 1),
             site_counts: crate::bytecode::SiteCount::with_capacity(
-                self.cache_sites,
-                room.cache_capacity(self.cache_sites),
+                self.sites.cache_sites,
+                room.cache_capacity(self.sites.cache_sites),
             ),
         }
     }
@@ -219,7 +219,7 @@ impl Compiler<'_> {
         functions: &[Option<BcFunction>],
         module: &ModuleParts,
     ) {
-        if self.module_goal {
+        if self.script.module_goal {
             self.split_module_root(layout_inputs, functions, module);
         } else {
             self.split_script_root(layout_inputs, functions);
@@ -283,7 +283,7 @@ impl Compiler<'_> {
     ) -> FxHashMap<u32, replay::FunctionReplay> {
         // A replayable function resolves every name statically and no dynamic lookup reaches
         // its bindings, so nothing outside its own compilation and layout decides its code.
-        let early_replays = std::mem::take(&mut self.early_replays);
+        let early_replays = std::mem::take(&mut self.replays.early_replays);
         let mut replays =
             self.add_replayable_calls(early_replays, dynamic, reachable, functions, layout_inputs);
         for (id, function) in functions.iter_mut().enumerate() {
@@ -347,15 +347,15 @@ impl Compiler<'_> {
             std::rc::Rc::new(replay::ProgramReplay {
                 source_type: self.source_type,
                 root_strict: self.root_strict,
-                module_goal: self.module_goal,
-                lazy_bodies: lazy_bodies::sorted(std::mem::take(&mut self.lazy_compiled)),
-                checked_bodies: lazy_bodies::sorted(std::mem::take(&mut self.checked_bodies)),
+                module_goal: self.script.module_goal,
+                lazy_bodies: lazy_bodies::sorted(std::mem::take(&mut self.lazy.lazy_compiled)),
+                checked_bodies: lazy_bodies::sorted(std::mem::take(&mut self.lazy.checked_bodies)),
                 specialized: self.mode == SpecializationMode::Enabled,
-                template_sites: self.template_sites,
+                template_sites: self.sites.template_sites,
                 atoms: replay::ProgramAtomIndex::new(self.atoms.interned(), atoms),
-                exits: std::mem::take(&mut self.function_exits).into_vec().into(),
+                exits: std::mem::take(&mut self.replays.function_exits).into_vec().into(),
                 direct_stubs: self.first_call.direct,
-                chunk_name_sites: replay::ChunkNameSites::new(match &self.name_shared_sites {
+                chunk_name_sites: replay::ChunkNameSites::new(match &self.sites.name_shared_sites {
                     NameSharedSites::Load { next, .. } => *next,
                     _ => crate::bytecode::SHARED_UNCACHED_SITE,
                 }),
@@ -374,7 +374,7 @@ impl Compiler<'_> {
     /// The name-sharing sites the replay keeps: the load's own, taken, or those a replay or
     /// chunk shares.
     fn replay_name_shared_sites(&mut self) -> NameSharedSiteMap {
-        match &mut self.name_shared_sites {
+        match &mut self.sites.name_shared_sites {
             NameSharedSites::Load { sites, .. } => std::mem::take(sites),
             NameSharedSites::Replay(sites) | NameSharedSites::Chunk(sites, _) => (*sites).clone(),
         }
@@ -384,7 +384,7 @@ impl Compiler<'_> {
     /// eval; a host script that only captures its completion value keeps Script declaration
     /// semantics.
     fn program_kind(&self) -> crate::bytecode::ProgramKind {
-        if self.module_goal {
+        if self.script.module_goal {
             crate::bytecode::ProgramKind::Module
         } else if self.eval_context.is_some() {
             crate::bytecode::ProgramKind::Eval
@@ -396,7 +396,7 @@ impl Compiler<'_> {
     /// The TypeScript declared environment, its tables shrunk to their entries; none for
     /// JavaScript.
     fn program_declared_types(&mut self) -> Option<Box<crate::bytecode::DeclaredTypes>> {
-        let mut declared_types = std::mem::take(&mut self.declared_types);
+        let mut declared_types = std::mem::take(&mut self.script.declared_types);
         declared_types.declared.shrink_to_fit();
         declared_types.enum_constants.shrink_to_fit();
         (!declared_types.is_empty()).then(|| Box::new(declared_types))
@@ -411,7 +411,7 @@ impl Compiler<'_> {
                 text: source_text::kept_or_provided(
                     self.text,
                     self.eval_context.is_some(),
-                    self.provided_text.take(),
+                    self.script.provided_text.take(),
                 ),
                 typescript: self.source_type.is_typescript(),
                 base: 0,
@@ -435,9 +435,9 @@ impl Compiler<'_> {
             let records = self.report_records(functions, lower_at_load, undefined_constant);
             register_profile::report(
                 &records,
-                self.method_sites.as_slice(),
-                self.field_sites.as_slice(),
-                self.superinstructions.as_slice(),
+                self.sites.method_sites.as_slice(),
+                self.sites.field_sites.as_slice(),
+                self.sites.superinstructions.as_slice(),
             );
         }
     }
@@ -459,10 +459,10 @@ impl Compiler<'_> {
                     lower_settled(
                         &mut function,
                         &LoweringTables {
-                            object_sites: self.object_sites.as_slice(),
+                            object_sites: self.sites.object_sites.as_slice(),
                             methods: self.method_arguments(),
-                            field_sites: self.field_sites.as_slice(),
-                            superinstructions: self.superinstructions.as_slice(),
+                            field_sites: self.sites.field_sites.as_slice(),
+                            superinstructions: self.sites.superinstructions.as_slice(),
                             specialized: self.mode == SpecializationMode::Enabled,
                             undefined_constant,
                         },

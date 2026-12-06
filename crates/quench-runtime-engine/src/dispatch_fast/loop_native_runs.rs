@@ -132,7 +132,7 @@ fn continuation_attempt(
         }
         // SAFETY: the call set the callee's activation and its resume record before the body
         // left (`body_activate_in_lane`), so the run leaves at a record of that view.
-        LoopContinuation::Callee => LoopAttempt::Leave(exit(unsafe { (*cx).callee_resume })),
+        LoopContinuation::Callee => LoopAttempt::Leave(exit(unsafe { (*cx).callee.callee_resume })),
         LoopContinuation::Completed(pc, value) => LoopAttempt::Resumed(
             return_value_general_in_lane(cx, loop_record_at(header, site, pc), value),
         ),

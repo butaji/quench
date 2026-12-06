@@ -51,7 +51,7 @@ impl FunctionCompiler<'_, '_> {
     /// a lexical or compiler binding, and not a mirrored module or script binding of the top level.
     fn has_promoted_slot(&self, atom: Atom, lexical: bool, compiler_binding: bool) -> bool {
         let mirrored =
-            !lexical && !compiler_binding && self.function_id == 0 && !self.owner.module_goal;
+            !lexical && !compiler_binding && self.function_id == 0 && !self.owner.script.module_goal;
         !mirrored
             && (self.frame_var(atom) || lexical || compiler_binding)
             && self.local_slots.contains_key(&atom)
@@ -244,7 +244,7 @@ impl FunctionCompiler<'_, '_> {
         if lexical.is_none()
             && !compiler_binding
             && self.function_id == 0
-            && !self.owner.module_goal
+            && !self.owner.script.module_goal
             && !(self.strict && self.owner.eval_context.is_some())
         {
             let cache = self.owner.cache_site();

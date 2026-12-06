@@ -1,12 +1,12 @@
 //! The operand helpers over a register frame: each reads or writes a register or local through
 //! `Frame`'s methods, and returns the word or the step its instruction produced.
-use super::{Frame, Stage, Step, WasmRep};
+use super::{EnvironmentFrame, Frame, Stage, Step, WasmFrame, WasmRep};
 use crate::bytecode::Register;
 
-/// The Wasm scalar word of `register` in `rep`: a raw word through `Frame::raw_read` where `rep` is
-/// `RawBits64`, anything else through `Frame::wasm_read`.
+/// The Wasm scalar word of `register` in `rep`: a raw word through `WasmFrame::raw_read` where `rep` is
+/// `RawBits64`, anything else through `WasmFrame::wasm_read`.
 #[inline(always)]
-pub(crate) fn wasm_operand<S: Stage, F: Frame<S>>(
+pub(crate) fn wasm_operand<S: Stage, F: WasmFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     register: Register,
@@ -19,10 +19,10 @@ pub(crate) fn wasm_operand<S: Stage, F: Frame<S>>(
     }
 }
 
-/// Define `register` with the Wasm scalar `word` in `rep`: a raw word through `Frame::raw_write` where
-/// `rep` is `RawBits64`, anything else through `Frame::wasm_write`. Returns the tagged word.
+/// Define `register` with the Wasm scalar `word` in `rep`: a raw word through `WasmFrame::raw_write` where
+/// `rep` is `RawBits64`, anything else through `WasmFrame::wasm_write`. Returns the tagged word.
 #[inline(always)]
-pub(crate) fn wasm_result<S: Stage, F: Frame<S>>(
+pub(crate) fn wasm_result<S: Stage, F: WasmFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     register: Register,
@@ -123,10 +123,10 @@ pub fn read_local<S: Stage, F: Frame<S>>(
 }
 
 /// `destination` defined from the `arguments` binding of local slot `slot` where the frame answers it
-/// (`Frame::arguments_binding`): the marker a forwarding read passes on, or the object a keeping activation
+/// (`EnvironmentFrame::arguments_binding`): the marker a forwarding read passes on, or the object a keeping activation
 /// makes. `None` where the frame does not, and the slot's own read decides.
 #[inline(always)]
-pub fn read_arguments_binding<S: Stage, F: Frame<S>>(
+pub fn read_arguments_binding<S: Stage, F: EnvironmentFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     destination: Register,

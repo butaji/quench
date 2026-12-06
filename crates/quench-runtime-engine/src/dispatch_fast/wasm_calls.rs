@@ -51,8 +51,8 @@ impl LaneCall<'_> {
     #[inline(always)]
     fn indirect_callee(&mut self) -> Option<u32> {
         // SAFETY: the context outlives the lane run.
-        let slot = unsafe { (*self.cx).indirect };
-        unsafe { (*self.cx).indirect.next = std::ptr::null() };
+        let slot = unsafe { (*self.cx).wasm_table.indirect };
+        unsafe { (*self.cx).wasm_table.indirect.next = std::ptr::null() };
         if slot.next != self.ip
             || slot.register != self.i.b
             || slot.reference != self.r.get(self.i.b).to_bits()

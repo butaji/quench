@@ -46,7 +46,7 @@ pub(super) unsafe fn keeping_activation_in_lane(cx: *mut LaneContext) -> Option<
 }
 
 /// The count of the running function's `arguments` binding in local `slot`, for the
-/// `ArgumentsLength` row (`Frame::arguments_length`): a keeping activation's kept-value count.
+/// `ArgumentsLength` row (`EnvironmentFrame::arguments_length`): a keeping activation's kept-value count.
 /// `KEPT`: the view proved `slot` its function's kept arguments (`Function::kept_arguments`).
 /// `None` leaves the count to the row's general step, which reads the frame's or window's binding.
 ///
@@ -66,7 +66,7 @@ pub(super) unsafe fn arguments_count<const KEPT: bool>(
     None
 }
 
-/// The keeping activation's `arguments` binding a local read of its slot takes (`Frame::arguments_binding`): a
+/// The keeping activation's `arguments` binding a local read of its slot takes (`EnvironmentFrame::arguments_binding`): a
 /// frame run reads its own binding as the general path does (`Vm::read_validated_local`, which materializes it);
 /// a frameless activation's is the unmaterialized marker a forwarding read passes on (`OBJECT` false), or the
 /// object made from the values it kept (`OBJECT` true, `Vm::activation_arguments_object`), which the keeping

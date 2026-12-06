@@ -21,9 +21,9 @@ impl<'a, 'b> FunctionCompiler<'a, 'b> {
     pub(in crate::compile) fn frame_var(&self, atom: Atom) -> bool {
         self.function_scope.contains(&atom)
             && (self.function_id != 0
-                || self.owner.module_goal
+                || self.owner.script.module_goal
                 || self.owner.eval_context.is_some()
-                || self.owner.dynamic_binding_scopes != 0)
+                || self.owner.name_scopes.dynamic_binding_scopes != 0)
     }
 
     pub(super) fn is_compiler_binding(&self, atom: Atom) -> bool {

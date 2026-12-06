@@ -226,10 +226,10 @@ pub(crate) struct LaneFrame<const ACC: u8> {
     arguments: Option<(*mut (), unsafe fn(*mut (), u16) -> Option<Value>)>,
     /// The running activation's kept `arguments` binding, read only by a local read of that slot
     /// (`FLAG_KEPT_MARKER`, `FLAG_KEPT_OBJECT`): the lane context and `kept_arguments_binding`, which
-    /// answers the binding's marker or its object (`Frame::arguments_binding`).
+    /// answers the binding's marker or its object (`EnvironmentFrame::arguments_binding`).
     kept_binding: Option<(*mut (), unsafe fn(*mut (), Registers, u16) -> Option<Value>)>,
     /// The register a keeping activation's kept values follow its registers from (`ArgumentGet`'s
-    /// record `c`, the running function's register count), read by `Frame::argument`.
+    /// record `c`, the running function's register count), read by `EnvironmentFrame::argument`.
     kept: u16,
     /// The window scope of a row whose names resolve through its scope (`ScopeReads`), where the row is one.
     scope: Option<ScopeReads>,
@@ -269,7 +269,7 @@ pub(crate) struct LaneFrame<const ACC: u8> {
     /// and length the view resolved (`MemoryView::extent`).
     memory: Option<(*mut u8, usize)>,
     /// The lane context's resolver of a Wasm memory value, for a generic memory row that names its
-    /// memory by register (`Frame::wasm_memory`), where the row is one (`Decoder::WasmMemory`).
+    /// memory by register (`WasmFrame::wasm_memory`), where the row is one (`Decoder::WasmMemory`).
     memories: Option<WasmMemories>,
     /// The proof span of the array a proved element row (`FLAG_SET`) reads or stores through, with the
     /// lane context it proves in (`proof_span`).

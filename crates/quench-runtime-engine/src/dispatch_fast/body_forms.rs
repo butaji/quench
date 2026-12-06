@@ -286,7 +286,7 @@ unsafe fn body_site_at(
     function: u32,
     call_pc: u64,
 ) -> Option<Invocation> {
-    match unsafe { (*cx).body_site } {
+    match unsafe { (*cx).callee.body_site } {
         Some((decoded_code, decoded_function, decoded_pc, site))
             if std::ptr::eq(decoded_code, code)
                 && decoded_function == function
@@ -318,7 +318,7 @@ unsafe fn decode_body_site(
         DecodeContext::of(code),
     )?;
     // SAFETY: the context is the running lane's.
-    unsafe { (*cx).body_site = Some((std::ptr::from_ref(code), function, call_pc, site)) };
+    unsafe { (*cx).callee.body_site = Some((std::ptr::from_ref(code), function, call_pc, site)) };
     Some(site)
 }
 

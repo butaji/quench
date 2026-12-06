@@ -59,17 +59,16 @@ use crate::layout::{
     CONTEXT_BODY, JS_STEP_ARRAY_RECORD_BASE, JS_STEP_OBJECT_RECORD_BASE,
     JS_STEP_STORES_SPECIALIZED, JS_STEP_STRING_RECORD_BASE,
 };
-use crate::layout::{
-    JS_STEP_ARRAY_CURSOR, JS_STEP_EMPTY_ARRAY_LAYOUT, JS_STEP_EMPTY_ARRAY_PAYLOAD,
-    JS_STEP_EMPTY_OBJECT_LAYOUT, JS_STEP_EMPTY_OBJECT_PAYLOAD, JS_STEP_OBJECT_CURSOR,
-    NATIVE_ARRAY_LAYOUT, NATIVE_OBJECT_LAYOUT, NATIVE_RECORD_CURSOR_LAYOUT,
-};
 use crate::numeric::{HOLE_A, HOLE_B, Out, S, deliver, index_of};
 use crate::places::{DEST, LEFT, Places, RIGHT, finish, finish_fast};
-use crate::places_view::{ELEMENT_SITES, PlacesView, entry_dense, entry_typed, typed_kind};
+use crate::places_view::{ELEMENT_SITES, PlacesView, entry_dense};
 use kinds::{environment_kind, inline_cache_kind, key_kind, name_kind, register_kind, site_kind};
 #[path = "heap_rows/kinds.rs"]
 mod kinds;
+#[path = "heap_rows/record.rs"]
+mod record;
+#[path = "heap_rows/typed.rs"]
+mod typed;
 use crate::stage::StencilStage;
 pub(crate) use crate::stage::stage_site;
 use crate::staged::object::Form;
@@ -80,6 +79,8 @@ use crate::staged::{code_units, environment, parse_int};
 use crate::words::{canonical, hole, hole64, hop, int_word};
 pub(crate) use crate::words::{context_word, payload, set_context_word, word_at};
 use crate::{environment_rows, key_rows, name_rows, site_rows, staged_rows};
+use record::claim_empty_record;
+use typed::typed_element_view;
 
 /// `this` (`LoadThis`): the activation's receiver defined into the destination, where it holds one.
 #[inline(always)]
@@ -436,42 +437,34 @@ fn typed_index_row<const KIND: u8, const ENTRY: bool, const D: u8, const B: u8>(
     payload: usize,
 ) -> Out {
     let mut places = Places::new::<D, MEM, B>(s);
-    // An entry row's view is the loop entry's; any other proves the array's view (hole 1 its slot) for the kind.
-    // A value the proof or the read declines (another kind, an index past the count) takes the
-    // generic element row, as the access did before its kind was observed.
-    let view = if ENTRY {
-        entry_typed::<KIND>(payload, (HOLE_A, TYPED_INDEX_ROW))
-    } else {
-        typed_kind::<KIND>(TYPED_INDEX_ROW)
-            .and_then(|native| places.proved_typed_view(LEFT, native, false))
-    };
-    let Some(view) = view else {
+    // A declined proof or read (another kind, an index past the count) takes the generic element row.
+    let Some(view) = typed_element_view::<KIND, ENTRY>(
+        &mut places,
+        payload,
+        (HOLE_A, TYPED_INDEX_ROW),
+        (LEFT, false),
+    ) else {
         return if ENTRY {
             Out::Exit(s)
         } else {
             index_row::<false, D, B>(s, payload)
         };
     };
-    let read = Operation::ElementRead {
-        base: LEFT,
-        key: Operand::register(RIGHT),
-        destination: DEST,
-    };
-    let mut frame = PlacesView::new(&mut places, LEFT, view);
     let word = match step_of::<{ op_kind::ELEMENT_READ }, _, _>(
         &mut StencilStage::from_hole(ELEMENT_SITES),
-        &mut frame,
-        read,
+        &mut PlacesView::new(&mut places, LEFT, view),
+        Operation::ElementRead {
+            base: LEFT,
+            key: Operand::register(RIGHT),
+            destination: DEST,
+        },
     ) {
-        Step::Value(word) => Some(word),
+        Step::Value(word) => word,
         _ if !ENTRY => return index_row::<false, D, B>(s, payload),
-        _ => None,
+        _ => return Out::Exit(places.s),
     };
-    // The entry's view is typed, so the Number is the double its bits hold, delivered canonical.
-    match word {
-        Some(word) => deliver::<D>(places.s, canonical(f64::from_bits(word))),
-        None => Out::Exit(places.s),
-    }
+    // The view is typed, so the Number is the double its bits hold, delivered canonical.
+    deliver::<D>(places.s, canonical(f64::from_bits(word)))
 }
 
 /// A typed element store of the Number operand (hole 1): the entry words' offset is hole 0, the index hole 2
@@ -485,15 +478,10 @@ fn typed_store_row<const KIND: u8, const ENTRY: bool, const A: u8, const B: u8>(
     payload: usize,
 ) -> Out {
     let mut places = Places::new::<MEM, A, B>(s);
-    // An entry row's view is the loop entry's; any other proves the array's view (hole 0 its slot) for the kind.
     // A store the proof or the write declines (another kind, bytes another view shares, an index past
     // the count) takes the generic element row, which writes nothing before it decides.
-    let view = if ENTRY {
-        entry_typed::<KIND>(payload, (0, TYPED_STORE_ROW))
-    } else {
-        typed_kind::<KIND>(TYPED_STORE_ROW)
-            .and_then(|native| places.proved_typed_view(DEST, native, true))
-    };
+    let view =
+        typed_element_view::<KIND, ENTRY>(&mut places, payload, (0, TYPED_STORE_ROW), (DEST, true));
     let Some(view) = view else {
         return if ENTRY {
             Out::Exit(s)
@@ -542,91 +530,27 @@ fn typed_length_row<const D: u8>(s: S) -> Out {
     finish(frame, done)
 }
 
-/// A `u32` word of the record at `base + offset`: a cursor's `next` or `limit`.
-#[inline(always)]
-// HAND-WRITTEN [fn:stencil_hand]
-// Why: reads a u32 cursor word at a layout offset by hand, outside any staged row.
-// Delete by: a cursor word read as a staged record query (staged/ heap rows) fed by the layout replaces this raw read.
-fn word32_at(base: usize, offset: usize) -> u32 {
-    // SAFETY: a layout offset of a live cursor, read whole as `NATIVE_RECORD_CURSOR_LAYOUT` names it.
-    unsafe { ((base.wrapping_add(offset)) as *const u32).read_unaligned() }
-}
-
-/// Writes a `u32` word of a cursor or record the run owns, before any safepoint.
-#[inline(always)]
-// HAND-WRITTEN [fn:stencil_hand]
-// Why: writes a u32 cursor word by hand, deciding the cursor update outside the staged row.
-// Delete by: the staged allocation row writes the cursor, so this raw store is deleted with it.
-fn put_word32(base: usize, offset: usize, value: u32) {
-    // SAFETY: a layout offset of a cursor or a fresh record of the run, which nothing else reads yet.
-    unsafe { ((base.wrapping_add(offset)) as *mut u32).write_unaligned(value) }
-}
-
-/// Writes a `u64` word of a fresh record the run owns, before any safepoint.
-#[inline(always)]
-// HAND-WRITTEN [fn:stencil_hand]
-// Why: writes a u64 record word by hand, deciding the fresh record layout inside the stencil.
-// Delete by: the staged allocation row owns the record write; this raw store goes away with it.
-fn put_word64(base: usize, offset: usize, value: u64) {
-    // SAFETY: as `put_word32`.
-    unsafe { ((base.wrapping_add(offset)) as *mut u64).write_unaligned(value) }
-}
-
-/// An empty allocation of kind `KIND` (`EMPTY_OBJECT_ROW` or `EMPTY_ARRAY_ROW`): while the kind's cursor has a
-/// run left (`next < limit`) and its template is captured, the cursor's `next` is bumped, the record of the
-/// bumped id gets the template's two words, and the destination (hole 0) takes the direct reference of that id.
-/// No occupancy is written: the run was occupied when it was claimed. Every other case exits 0 with nothing
-/// written, so the lane's helper or the interpreter makes the object. Nothing here can panic.
+/// An empty allocation of kind `KIND` (`EMPTY_OBJECT_ROW` or `EMPTY_ARRAY_ROW`): the record `claim_empty_record` claims
+/// is the one the destination (hole 0) takes the direct reference of. Every other case exits 0 with nothing written,
+/// so the lane's helper or the interpreter makes the object. Nothing here can panic.
 #[inline(always)]
 // HAND-WRITTEN [fn:stencil_hand]
 // Why: decides the empty object or array allocation by hand, bumping the cursor and writing the record words itself.
 // Delete by: the staged Allocate row (staged/ heap rows) emits this, with a cursor edge fact replacing the run checks.
 fn empty_row<const KIND: u8, const D: u8>(s: S, payload: usize) -> Out {
-    let (cursor_at, records_at, record_size, tag, layout_at, words_at) = if KIND == EMPTY_OBJECT_ROW
-    {
-        (
-            JS_STEP_OBJECT_CURSOR,
-            JS_STEP_OBJECT_RECORD_BASE,
-            NATIVE_OBJECT_LAYOUT.record_size,
-            DIRECT_OBJECT_TAG,
-            JS_STEP_EMPTY_OBJECT_LAYOUT,
-            JS_STEP_EMPTY_OBJECT_PAYLOAD,
-        )
-    } else {
-        (
-            JS_STEP_ARRAY_CURSOR,
-            JS_STEP_ARRAY_RECORD_BASE,
-            NATIVE_ARRAY_LAYOUT.record_size,
-            DIRECT_ARRAY_TAG,
-            JS_STEP_EMPTY_ARRAY_LAYOUT,
-            JS_STEP_EMPTY_ARRAY_PAYLOAD,
-        )
-    };
     // A tagged reference cannot land in an int or double place: such a destination leaves before anything is written.
     if D == MEMINT || (PIN..=LAST_INT_PIN).contains(&D) || D >= PINF {
         return Out::Exit(s);
     }
-    let cursor = word_at(payload, cursor_at) as usize;
-    let records = word_at(payload, records_at) as usize;
-    let layout = word_at(payload, layout_at);
-    if cursor == 0 || records == 0 || layout == 0 {
-        return Out::Exit(s);
+    let tag = if KIND == EMPTY_OBJECT_ROW {
+        DIRECT_OBJECT_TAG
+    } else {
+        DIRECT_ARRAY_TAG
+    };
+    match claim_empty_record::<KIND>(payload) {
+        Some(next) => deliver::<D>(s, tag | u64::from(next)),
+        None => Out::Exit(s),
     }
-    let next = word32_at(cursor, NATIVE_RECORD_CURSOR_LAYOUT.next_offset);
-    let limit = word32_at(cursor, NATIVE_RECORD_CURSOR_LAYOUT.limit_offset);
-    if next >= limit {
-        return Out::Exit(s);
-    }
-    let words = word_at(payload, words_at);
-    put_word32(
-        cursor,
-        NATIVE_RECORD_CURSOR_LAYOUT.next_offset,
-        next.wrapping_add(1),
-    );
-    let record = records.wrapping_add((next as usize).wrapping_mul(record_size));
-    put_word64(record, NATIVE_OBJECT_LAYOUT.payload_offset, words);
-    put_word32(record, NATIVE_OBJECT_LAYOUT.layout_offset, layout as u32);
-    deliver::<D>(s, tag | u64::from(next))
 }
 
 /// `ArrayLength`: the `length` of the direct array at hole 1, defined into the destination. A string's

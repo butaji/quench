@@ -150,8 +150,8 @@ impl Vm {
             frame_registers.set_this(this);
             frame_registers.set_env(Value::DELETED);
             (*cx).registers.set_capture(std::ptr::null());
-            (*cx).outer = NO_OUTER_WALK;
-            (*cx).root_walk = NO_OUTER_WALK;
+            (*cx).walks.outer = NO_OUTER_WALK;
+            (*cx).walks.root_walk = NO_OUTER_WALK;
             (*cx).memory = MemoryView::script(cx);
         }
     }

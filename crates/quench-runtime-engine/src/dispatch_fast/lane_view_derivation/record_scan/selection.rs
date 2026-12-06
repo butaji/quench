@@ -221,7 +221,7 @@ fn selected_group_2(sel: Selection<'_, '_>) -> Option<Pick> {
 
 /// The row of a local read of a keeping activation's `arguments` binding, which it may leave
 /// unmaterialized: the object is made where no forwarding call follows the read and the activation
-/// keeps its values to its last read (`KeptArguments::Passes`); else the marker (`Frame::arguments_binding`).
+/// keeps its values to its last read (`KeptArguments::Passes`); else the marker (`EnvironmentFrame::arguments_binding`).
 #[cfg(feature = "jit")]
 fn kept_local_read_row(
     sel: Selection<'_, '_>,

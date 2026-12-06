@@ -86,8 +86,8 @@ fn continuation_left(
         LoopContinuation::Callee => {
             let mut carried = Carried::script(cx);
             // SAFETY: `body_call_helper` set both before the region left.
-            let (registers, resume) = unsafe { ((*cx).registers, (*cx).callee_resume) };
-            carried.acc = Slot::of(unsafe { (*cx).callee_acc });
+            let (registers, resume) = unsafe { ((*cx).registers, (*cx).callee.callee_resume) };
+            carried.acc = Slot::of(unsafe { (*cx).callee.callee_acc });
             LaneBodyLeft::Resume(registers, resume, carried)
         }
         LoopContinuation::Inlined { .. } => {

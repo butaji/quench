@@ -55,7 +55,7 @@ unsafe fn running_site<'a>(
     cx: *mut quench_runtime::vm::engine_types::LaneContext,
 ) -> Option<(&'a Vm, &'a LaneView, u32, u64)> {
     // SAFETY: the contract above; the VM and the views outlive the run.
-    let (vm, Some((_, function, pc, _))) = (unsafe { &*(*cx).vm }, unsafe { (*cx).body_site })
+    let (vm, Some((_, function, pc, _))) = (unsafe { &*(*cx).vm }, unsafe { (*cx).callee.body_site })
     else {
         return None;
     };
@@ -182,7 +182,7 @@ fn fresh_region_callee(
     cell: u64,
 ) -> Option<crate::compiled::DirectCallee> {
     // SAFETY: the context's decoded site is the call being made.
-    let (_, function, pc, _) = unsafe { (*cx).body_site }?;
+    let (_, function, pc, _) = unsafe { (*cx).callee.body_site }?;
     let view = (unsafe { &*(*cx).views })
         .get(function as usize)
         .and_then(quench_runtime::vm::program_store::derived_lane_view)?;

@@ -127,7 +127,7 @@ impl<'a> ChunkWindow<'a> {
         compiler.first_call.kept_source = Some(self.source);
         compiler.first_call.outer = self.outer.map(|(start, scopes)| (start, scopes.clone()));
         compiler.first_call.chunk_function = Some(self.function);
-        compiler.stream_run = self.run;
+        compiler.lazy.stream_run = self.run;
         compiler
     }
 }

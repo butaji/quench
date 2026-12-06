@@ -362,8 +362,8 @@ impl Compiler<'_> {
         Option<std::rc::Rc<[crate::bytecode::SavedTypeName]>>,
     ) {
         let saved_names = self.body_type_names();
-        let nesting = if self.replay_target.is_some() {
-            Nesting::Recorded(&self.lazy_bodies)
+        let nesting = if self.replays.replay_target.is_some() {
+            Nesting::Recorded(&self.lazy.lazy_bodies)
         } else {
             Nesting::Parse(&mut self.first_call.free_names, self.first_call.direct)
         };
@@ -380,7 +380,7 @@ impl Compiler<'_> {
             Ok(reparsed) => {
                 let declared = std::mem::take(&mut reparsed.declared);
                 let names = declared.type_names.clone();
-                self.declared_types.append(declared);
+                self.script.declared_types.append(declared);
                 names
             }
             Err(_) => None,

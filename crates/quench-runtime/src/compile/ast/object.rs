@@ -79,9 +79,9 @@ impl FunctionCompiler<'_, '_> {
         }
         let first_value = self.expression(&first.value);
         let second_value = self.expression(&second.value);
-        let site = self.owner.object_sites.len() as u32;
+        let site = self.owner.sites.object_sites.len() as u32;
         let atoms = smallvec::smallvec![self.owner.atom(first_key), self.owner.atom(second_key)];
-        self.owner.object_sites.push(ObjectSite { atoms });
+        self.owner.sites.object_sites.push(ObjectSite { atoms });
         self.emit(Op::MakeObject2, dst, first_value, second_value, site);
         true
     }
@@ -112,8 +112,8 @@ impl FunctionCompiler<'_, '_> {
                 .iter()
                 .map(|(_, key)| self.owner.atom(key))
                 .collect::<SmallVec<[_; crate::bytecode::INLINE_OBJECT_SITE_ATOMS]>>();
-            let site = self.owner.object_sites.len() as u32;
-            self.owner.object_sites.push(ObjectSite { atoms });
+            let site = self.owner.sites.object_sites.len() as u32;
+            self.owner.sites.object_sites.push(ObjectSite { atoms });
             let count = properties.len() as u16;
             let value_registers = (0..count).map(|_| self.reg()).collect::<Vec<_>>();
             // Each value's temporaries are dead once it moves into its register.

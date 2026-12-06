@@ -165,8 +165,8 @@ script_handler! {
     pub(super) fn loop_jump_miss<>(cx, r, ip, i, view) {
         let site = i.loop_site();
         if site.diagnostics {
-            site.lane_backedge_count
-                .set(site.lane_backedge_count.get().saturating_add(1));
+            site.counters.lane_backedge_count
+                .set(site.counters.lane_backedge_count.get().saturating_add(1));
         }
         // SAFETY: the site records the distance to a validated jump target.
         let header = unsafe { ip.byte_offset(site.jump) };

@@ -65,7 +65,7 @@ pub(super) fn body_activate_in_lane(
     // loop region's leave continues at the callee's records (`start`). A construction's frame returns as
     // an interpreted `new`'s does: its completion applies the construct rule.
     let status = left_at(cx, start, Value::UNDEFINED);
-    unsafe { (*cx).callee_entry = pushed.1 };
+    unsafe { (*cx).callee.callee_entry = pushed.1 };
     status
 }
 
