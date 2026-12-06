@@ -1219,7 +1219,8 @@ pub(super) fn analyze(
         Some(bodies) => super::folded::analysis(program, first, bodies),
         None => first,
     };
-    let solved = unfolded(program, solved);
+    let mut solved = unfolded(program, solved);
+    super::loop_version::summarize_all((program, &solved.bodies), &mut solved.functions, &solved.facts);
     // The joins past the solve (the emitter's) stop at thresholds again.
     LATE_WIDENING.with(|cell| cell.set(false));
     Ok(solved)
@@ -1333,7 +1334,6 @@ pub(super) fn analyze_bodies(
             refused(&functions)?;
             super::stdin_lines::confined(program, &bodies, &functions, &facts)?;
             super::regions::mark_regions(&bodies, &mut functions, &facts);
-            super::loop_version::summarize_all((program, &bodies), &mut functions, &facts);
             let tagged = super::union::tagged(&functions, &facts);
             let closure_tags = closure_tags(&functions, &facts)?;
             return Ok(Analysis {
