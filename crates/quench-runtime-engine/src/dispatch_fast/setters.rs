@@ -12,45 +12,6 @@ fn setter_site_bit(site: usize) -> (usize, u64) {
     (bit / u64::BITS as usize, 1 << (bit % u64::BITS as usize))
 }
 
-/// Whether a general store called a setter at the site at cache index `site`.
-#[inline(always)]
-pub(crate) fn met_setter(stack: &LaneStack, site: usize) -> bool {
-    let (word, bit) = setter_site_bit(site);
-    stack
-        .setter_sites
-        .get(word)
-        .is_some_and(|bits| bits & bit != 0)
-}
-
-/// The setter a store of `atom` to `object` calls at the store site `site`: the site's cached
-/// accessor entry (`Vm::cached_field_accessor`), else the one the general store finds
-/// (`Vm::set_field_uncached`): an ordinary object's own or inherited accessor, with no proxy
-/// up its chain to mediate an inherited one, which the site then caches. `None` for any other
-/// store, a private name's among them.
-pub(crate) fn stored_setter(
-    vm: &mut Vm,
-    object: Value,
-    atom: quench_runtime::bytecode::Atom,
-    site: usize,
-) -> Option<Value> {
-    if let Some((_, setter)) = vm.cached_field_accessor(object, atom, site) {
-        return setter;
-    }
-    if !vm.is_object_like(object)
-        || vm.is_wasm_gc_object(object)
-        || vm.proxy_parts(object).is_some()
-        || vm.is_private_name(atom)
-    {
-        return None;
-    }
-    if vm.own_property(object, atom).is_none() && vm.prototype_chain_contains_proxy(object) {
-        return None;
-    }
-    let setter = vm.property_accessor(object, atom)?.setter;
-    vm.record_accessor_field_cache(object, atom, site, true);
-    setter
-}
-
 /// What the call of the returned `frame`, which completed with `value` and receiver `this`, yields
 /// before a forwarder's or a promise's substitution: [[Construct]] of an ordinary constructor
 /// its returned object, otherwise the receiver it allocated; a setter's store

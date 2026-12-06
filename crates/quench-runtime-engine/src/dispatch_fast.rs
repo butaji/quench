@@ -3587,26 +3587,6 @@ script_handler! {
 }
 
 script_handler! {
-    /// A store's general write past the generated row (`GENERAL_SITE`, `POLY_SITE`, `ADD_SITE`):
-    /// the activation path of `SetField` and its strict form, on the receiver register.
-    #[inline(never)]
-    fn row_set_object_field_miss<>(cx, r, ip, i, view) {
-        resume!(cx, row_set_field_miss_path(cx, r, ip, r.get(i.b), i))
-    }
-}
-
-script_handler! {
-    /// `row_set_object_field_miss` for `SetThisField` and `SetThisFieldStrict`, on `this`.
-    #[inline(never)]
-    fn row_set_this_field_miss<>(cx, r, ip, i, view) {
-        let Some(this) = (unsafe { this_in_lane(cx, r) }) else {
-            return exit(ip);
-        };
-        resume!(cx, row_set_field_miss_path(cx, r, ip, this, i))
-    }
-}
-
-script_handler! {
     /// A store whose site has proved neither its add nor its shape (`UNREAD`, `TRACKED_SITE`,
     /// `NARROW_SITE`) missed its row and its VM store: the site the record moves to, by what the
     /// site observed (`ADD_SITE`, `POLY_SITE`, `GENERAL_SITE`), then the general write's
@@ -3635,10 +3615,7 @@ script_handler! {
         if let Some(handler) = handler {
             requicken(ip, handler);
         }
-        if THIS {
-            sibling!(row_set_this_field_miss, r, ip, Carried::script_in(cx, view))
-        }
-        sibling!(row_set_object_field_miss, r, ip, Carried::script_in(cx, view))
+        resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
     }
 }
 
@@ -5829,7 +5806,7 @@ script_handler! {
                 if code.function_get(running_function_in_lane(cx) as usize).is_some_and(|body| body.call_plan(code).holds_window_scope()) {
                     let scoped = name_row::<FLAG_SCOPE>(load);
                     requicken(ip, scoped);
-                    sibling!(scoped, r, ip, Carried::script_in(cx, view))
+                    resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
                 }
                 // Any other name's scope is a runtime fact, which the general path's read settles
                 // (`name_probe_miss`).
@@ -5837,14 +5814,14 @@ script_handler! {
                     // The probe is the row's miss at `FLAG_PROBE` (`name_probe`), which settles the record after.
                     let probing = name_row::<{ lane_frame::FLAG_PROBE }>(load);
                     requicken(ip, probing);
-                    sibling!(probing, r, ip, Carried::script_in(cx, view))
+                    resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
                 }
                 requicken(ip, exit_lane);
                 return exit(ip);
             }
         };
         requicken(ip, bound);
-        sibling!(bound, r, ip, Carried::script_in(cx, view))
+        resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
     }
 }
 
@@ -5874,10 +5851,10 @@ script_handler! {
         if code.function_get(function as usize).is_some_and(|body| body.call_plan(code).holds_window_scope()) {
             let scoped = lane_frame::scoped_store_row();
             requicken(ip, scoped);
-            sibling!(scoped, r, ip, Carried::script(cx))
+            resume!(cx, general_step(cx, r, ip, Carried::script(cx)))
         }
         requicken(ip, exit_lane);
-        exit(ip)
+        resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
     }
 }
 
@@ -5894,13 +5871,13 @@ script_handler! {
         // general path.
         if !vm.global_name_hintable(atom) {
             requicken(ip, exit_lane);
-            return exit(ip);
+            resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
         }
         let Some(hint) = vm
             .own_data_field_hint::<true>(globals, atom)
             .filter(|hint| vm.hinted_own_field_store_hit(*hint, globals, atom, r.get(i.a)))
         else {
-            return exit(ip);
+            resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
         };
         set_field_hint(ip, hint);
         next!(cx, r, following(ip), Carried::script_in(cx, view))
@@ -5925,10 +5902,10 @@ script_handler! {
         // until some scope does (`Vm::note_dynamic_scope_name`).
         if SCOPED && vm.scope_names.declared(atom) {
             requicken(ip, exit_lane);
-            return exit(ip);
+            resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
         }
-        let value = match vm.global_name_read(code, atom, i.c) {
-            quench_runtime::vm::field_cache::GlobalNameRead::Value(value, hint) => {
+        match vm.global_name_read(code, atom, i.c) {
+            quench_runtime::vm::field_cache::GlobalNameRead::Value(_, hint) => {
                 if let Some(hint) = hint {
                     set_field_hint(ip, hint);
                 } else if !SCOPED
@@ -5946,16 +5923,11 @@ script_handler! {
                     };
                     requicken(ip, name_row::<FLAG_NAME_LEXICAL>(load));
                 }
-                value
             }
-            quench_runtime::vm::field_cache::GlobalNameRead::Uninitialized => return exit(ip),
+            quench_runtime::vm::field_cache::GlobalNameRead::Uninitialized => {}
             quench_runtime::vm::field_cache::GlobalNameRead::Miss => sibling!(global_name_read_miss::<KIND>, r, ip, Carried::script_in(cx, view)),
-        };
-        r.set(i.a, value);
-        if KIND == LOAD_NAME_CALL {
-            r.set(i.b, Value::UNDEFINED);
         }
-        next!(cx, r, following(ip), Carried::script_in(cx, view))
+        resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
     }
 }
 
@@ -5972,7 +5944,7 @@ script_handler! {
         let globals = vm.realm.globals;
         if let Some(getter) = vm.cached_field_getter(globals, atom, vm.field_cache_index(i.c)) {
             if !unsafe { (*cx).script_calls } {
-                return exit(ip);
+                resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)));
             }
             // A binding of the global object's environment calls with an `undefined`
             // receiver.
@@ -5990,20 +5962,11 @@ script_handler! {
         // on. Only a present one: that read answers an absent key as `[[Get]]` does,
         // where the binding raises. A global object no cache records (a dictionary
         // shape) still answers a present data property through its shape walk. An
-        // absent name is `undefined` to `typeof` and raises on the general path
-        // otherwise.
-        let value = match vm.plain_global_lookup(atom) {
-            Some(Some(value)) => vm
-                .field_miss_data_value(globals, atom, vm.field_cache_index(i.c))
-                .unwrap_or(value),
-            Some(None) if KIND == LOAD_NAME_TYPEOF => Value::UNDEFINED,
-            _ => return exit(ip),
-        };
-        r.set(i.a, value);
-        if KIND == LOAD_NAME_CALL {
-            r.set(i.b, Value::UNDEFINED);
+        // absent name is `undefined` to `typeof` and raises in the general step.
+        if let Some(Some(_)) = vm.plain_global_lookup(atom) {
+            vm.field_miss_data_value(globals, atom, vm.field_cache_index(i.c));
         }
-        next!(cx, r, following(ip), Carried::script_in(cx, view))
+        resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
     }
 }
 

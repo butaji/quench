@@ -1541,24 +1541,6 @@ impl<const ACC: u8> LaneFrame<ACC> {
         vm.heap_reads().property_get(vm.object_data(object)?, slot)
     }
 
-    /// The store of private field `atom` of `object` at the record address `site`, under its
-    /// brand there (`private_slot`). `false` leaves the store, a private accessor's or method's
-    /// included, to the general path.
-    #[inline(never)]
-    pub(crate) fn private_store(
-        cx: *mut LaneContext,
-        site: usize,
-        code: &ResidualProgram,
-        object: Value,
-        atom: quench_runtime::bytecode::Atom,
-        value: Value,
-    ) -> bool {
-        let Some(slot) = Self::private_slot(cx, site, code, object, atom) else {
-            return false;
-        };
-        (unsafe { vm(cx) }).store_property_slot(object, slot, value);
-        true
-    }
 }
 
 /// The operands and operator of a binary call-out the lane's pure binary answers: a `Binary`, or an

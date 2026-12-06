@@ -42,10 +42,7 @@ view_handler! {
                 requicken(ip, generated_row!(OP, ACC_NONE, crate::dispatch_fast::GENERAL_SITE));
             }
             if const { FLAG == crate::dispatch_fast::ADD_SITE || FLAG == crate::dispatch_fast::GENERAL_SITE || FLAG == crate::dispatch_fast::POLY_SITE } {
-                if this_store {
-                    sibling!(crate::dispatch_fast::row_set_this_field_miss, r, ip, Carried::script_in(script, view))
-                }
-                sibling!(crate::dispatch_fast::row_set_object_field_miss, r, ip, Carried::script_in(script, view))
+                sibling!(general_step_in_lane, r, ip, Carried::script_in(script, view))
             }
             if const { FLAG == FLAG_UNREAD } {
                 // A tracked runtime's own hint store is the record's first choice from now on.
