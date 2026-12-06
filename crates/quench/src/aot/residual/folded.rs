@@ -15,11 +15,14 @@ use quench_runtime::bytecode::{Traits, WideInstruction};
 /// The analysis of `bodies`, the folding of `first`'s.
 pub(super) fn analysis(program: &ResidualProgram, first: Analysis, bodies: Bodies) -> Analysis {
     match projected(program, &first, &bodies) {
-        Some(functions) => Analysis {
-            bodies,
-            functions,
-            ..first
-        },
+        Some(mut functions) => {
+            super::loop_version::summarize_all((program, &bodies), &mut functions, &first.facts);
+            Analysis {
+                bodies,
+                functions,
+                ..first
+            }
+        }
         None => super::kinds::analyze_bodies(program, bodies, &mut Vec::new()).unwrap_or(first),
     }
 }
