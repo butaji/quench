@@ -304,7 +304,6 @@ fn new_loop_site(
         body: std::cell::RefCell::new(LoopBody::initial(tiers)),
         body_seen: std::cell::Cell::new(0),
         body_wait: std::cell::Cell::new(0),
-        body_offered: std::cell::Cell::new(false),
         refusal: no_refusal(),
         enclosed: std::cell::Cell::new(true),
     }

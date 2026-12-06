@@ -97,7 +97,7 @@ pub(crate) use osr_compile::{
 };
 use quench_runtime::typed_ir;
 pub(crate) use region_facts::ElementViews;
-pub(crate) use region_facts::{inlines_in_loop, inlines_in_loop_call, native_method_call};
+pub(crate) use region_facts::{inlines_in_loop_call, native_method_call};
 use stencil_run::Crossing;
 
 #[path = "compiled/facts.rs"]

@@ -14,9 +14,6 @@ use crate::compiled::loop_tier_up::raise_tier_up;
 pub(crate) use crate::compiled::loop_tier_up::{header_for_tier_up, left_for_tier_up};
 pub(crate) use quench_runtime::vm::engine_types::LoopBody;
 
-#[path = "loop_body/offer.rs"]
-mod offer;
-pub(crate) use offer::offer_body;
 
 use crate::compiled::tier_policy::{
     LOOP_BODY_ATTEMPTS, LOOP_BODY_KEEP_SHARE, LOOP_BODY_REOPTIMIZE,

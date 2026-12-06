@@ -140,7 +140,7 @@ fn pushing(
                         | Val::Invoke(function)
                         | Val::Apply(function),
                     ) => callees.push(*function),
-                    Some(Val::Closures(functions, _)) => callees.extend_from_slice(functions.get()),
+                    Some(Val::Closures(functions, _)) => callees.extend_from_slice(&functions.get()),
                     // A union's method calls its receiver's class's closure, each a callee
                     // (`union::targets`); a receiver the build cannot name may call anything.
                     Some(Val::Method(atom)) => {

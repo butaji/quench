@@ -185,9 +185,6 @@ script_handler! {
             next!(cx, r, header, Carried::script_in(cx, view))
         }
         if site.analysis_failure.is_some_and(|failure| !failure.is_call_boundary()) {
-            // An instruction no region runs leaves the loop to a body, which runs what it can
-            // natively and leaves at the rest (`loop_body::offer_body`).
-            if loop_body::offer_body(cx, r, site) { next!(cx, r, header, Carried::script_in(cx, view)) }
             if quench_runtime::fallback::on() { crate::compiled::fallback_sites::loop_rejected(cx, site); }
             loop_retire_in_lane(cx, ip, site);
             next!(cx, r, header, Carried::script_in(cx, view))
@@ -201,10 +198,6 @@ script_handler! {
             // The calls do not run inlined: the loop leaves at them, as at any other call.
             None => match loop_tier::method_call_region_in_lane(cx, site) {
                 Some(region) => site.region.get_or_init(|| region),
-                // A call no region runs (a native's, a callee the inliner cannot take) is a
-                // loop body's: the body planner inlines what it knows (`native_calls`) and
-                // starts at the header, so the loop runs natively without a function entry.
-                None if loop_body::offer_body(cx, r, site) => next!(cx, r, header, Carried::script_in(cx, view)),
                 None => {
                     site.entering.set(false);
                     loop_retire_in_lane(cx, ip, site);
