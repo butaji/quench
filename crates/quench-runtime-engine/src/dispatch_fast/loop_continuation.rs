@@ -59,6 +59,7 @@ script_handler! {
     /// only as a NaN (see `float_bits64`), and its result is held in place.
     pub(super) fn f64_sqrt_miss<ACC: u8>(cx, r, ip, i, view) {
         let input = f64::from_bits(read::<ACC, ACC_B>(r, i.b, view).float_bits64());
-        produce!(cx, r, ip, i.a, Value::from_float_bits64(input.sqrt().to_bits()), view)
+        let root = quench_runtime::staged::math::float_unary(quench_runtime::staged::math::FloatUnary::Sqrt, input);
+        produce!(cx, r, ip, i.a, Value::from_float_bits64(root.to_bits()), view)
     }
 }

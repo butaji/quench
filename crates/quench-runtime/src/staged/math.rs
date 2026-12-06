@@ -173,7 +173,7 @@ pub enum FloatUnary {
 /// The value of `operation` on `value`: the machine rows (`float_primitive`), and `Math.round` and
 /// `Math.sign` as their generic bodies run on `Concrete`.
 #[inline(always)]
-pub(crate) fn float_unary(operation: FloatUnary, value: f64) -> f64 {
+pub fn float_unary(operation: FloatUnary, value: f64) -> f64 {
     match operation {
         FloatUnary::Round => f64::from_bits(round(
             &mut Concrete::new(core::ptr::null()),

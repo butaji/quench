@@ -75,7 +75,7 @@ pub mod division;
 pub mod flow;
 mod global;
 mod heap;
-pub(crate) mod int_math;
+pub mod int_math;
 pub mod machine;
 pub mod math;
 mod names;
