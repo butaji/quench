@@ -54,10 +54,21 @@ pub(super) fn activate_environment_in_lane(
     if vm.with_scope_entered {
         return Err(exit(ip));
     }
+    // The `arguments` object is made from every value passed, before the truncation below.
+    let every_passed = passed;
     let (passed, argc) = if extra {
         (&passed[..usize::from(target.params)], target.params)
     } else {
         (passed, argc)
+    };
+    // The `arguments` local's binding: the marker, or the object made from every value passed (cold, and only for
+    // a function that has an `arguments` local).
+    let arguments = match layout.arguments {
+        None => None,
+        Some((slot, kept)) => match window_arguments(vm, target, every_passed, kept) {
+            Some(value) => Some((slot, value)),
+            None => return Err(exit(ip)),
+        },
     };
     // A rest body keeps every value passed, the room sized for its parameters and the rest.
     let extra = usize::from(argc.saturating_sub(target.params));
@@ -138,6 +149,12 @@ pub(super) fn activate_environment_in_lane(
                 capture: target.capture.expose_provenance() as u64,
             },
         );
+        // The `arguments` local: the marker or the object made above, written past the `undefined` locals.
+        if let Some((slot, value)) = arguments {
+            registers
+                .add(usize::from(target.registers) + usize::from(WINDOW_LOCALS) + usize::from(slot))
+                .write(value);
+        }
         stack
             .values
             .set_top(registers.add(held + usize::from(argc) + lane_values::CONTEXT));
@@ -174,4 +191,22 @@ pub(super) fn activate_environment_in_lane(
     vm.programs
         .record_js_jit_lane_entry(target.program(), target.function);
     Ok((callee_registers, base))
+}
+
+/// The value an environment window's `arguments` local starts as (`EnvironmentWindow::arguments`): the unmade marker
+/// where the window answers from its kept values, else the object made from every value passed. `None` where the
+/// object cannot be made, which leaves the call to the general path.
+#[inline(never)]
+fn window_arguments(vm: &mut Vm, target: &ScriptCallTarget, every_passed: &[Value], kept: bool) -> Option<Value> {
+    if kept {
+        return Some(Value::UNMATERIALIZED_ARGUMENTS);
+    }
+    let code = vm.programs.residual(target.program())?;
+    let context = CallContext::user_function(target.function, target.callee);
+    // The program store outlives the entry; the record is borrowed only for the object's make.
+    let body = std::ptr::from_ref(code.function(target.function as usize));
+    // SAFETY: as above.
+    let object = vm.activation_arguments_object(unsafe { &*body }, context, every_passed).ok()?;
+    note_allocation(vm);
+    Some(object)
 }

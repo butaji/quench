@@ -534,12 +534,10 @@ impl Vm {
         Ok(())
     }
 
-    /// The running function's own frame, for the steps that read state only a frame has (its
-    /// `arguments` object). A step made beside frameless activations (`in_place_in_lane`) has the
-    /// caller's frame innermost: the activations become frames first, as guest code would make them.
     /// The length (`key` `None`) or element of the running activation `owner`'s `arguments`
-    /// binding in local `slot`. A window or record reads the object its locals hold; only an
-    /// arguments object never made, which a frame keeps as its passed values, takes the frame.
+    /// binding in local `slot`. A window whose binding is the unmade marker answers from the
+    /// values it kept (`window_kept_argument`); any other binding is the object it holds. An
+    /// unmade binding of a frame or record, and a window key its kept values do not hold, take the frame.
     fn owner_arguments_read(
         &mut self,
         p: &ResidualProgram,
@@ -550,9 +548,17 @@ impl Vm {
         let binding = self.load_local_binding(p, owner, usize::from(slot), None)?;
         match owner {
             VarOwner::Frame(frame) => self.read_arguments_binding(p, frame, binding, key),
-            // A window's `arguments` local holds an object only once it was made: an unmade one (the marker, or
-            // a slot a frameless entry left unbound) is read through the frame, as before this read was in the window.
-            _ if binding == Value::UNMATERIALIZED_ARGUMENTS || !binding.is_heap() => {
+            VarOwner::Window if binding == Value::UNMATERIALIZED_ARGUMENTS => {
+                match self.window_kept_argument(key) {
+                    Some(value) => Ok(value),
+                    // An index the kept values do not hold, or a key that is no index: the frame's read.
+                    None => {
+                        let frame = self.own_frame();
+                        self.owner_arguments_read(p, VarOwner::Frame(frame), slot, key)
+                    }
+                }
+            }
+            _ if binding == Value::UNMATERIALIZED_ARGUMENTS => {
                 let frame = self.own_frame();
                 self.owner_arguments_read(p, VarOwner::Frame(frame), slot, key)
             }
@@ -560,6 +566,25 @@ impl Vm {
         }
     }
 
+    /// The length (`key` `None`) or element `key` of a window's `arguments` the marker stands for, from the values
+    /// its activation kept after its locals (`EnvironmentWindow::arguments`): `None` where the kept values do not
+    /// hold the key.
+    fn window_kept_argument(&self, key: Option<Value>) -> Option<Value> {
+        let window = self.running_window.as_ref()?;
+        let Some(key) = key else {
+            return Some(Value::integer(i32::from(window.kept)));
+        };
+        let index = self.array_index_key(key)?;
+        if index >= u32::from(window.kept) {
+            return None;
+        }
+        // SAFETY: the window's locals are followed by the `argc` values the environment entry kept.
+        Some(unsafe { *window.locals.add(window.local_count + index as usize) })
+    }
+
+    /// The running function's own frame, for the steps that read state only a frame has (its
+    /// `arguments` object). A step made beside frameless activations (`in_place_in_lane`) has the
+    /// caller's frame innermost: the activations become frames first, as guest code would make them.
     pub(super) fn own_frame(&mut self) -> usize {
         self.materialize_deferred_lane();
         self.frames.len() - 1

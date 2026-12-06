@@ -27,6 +27,9 @@ pub struct WindowScope {
     /// The first of the window's locals, which the activation's `Function::locals` fill.
     pub locals: *mut Value,
     pub local_count: usize,
+    /// The values the activation kept after its locals (an environment window's `argc`), which the
+    /// `arguments` marker answers from; 0 where none is kept.
+    pub kept: u16,
 }
 
 /// The state every compiled function receives. Field offsets are the ABI
