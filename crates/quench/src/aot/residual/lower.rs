@@ -60,7 +60,7 @@ pub(super) const EDGES: [(&str, &[T], &[T]); 36] = [
     ("quench_text_number", &[T::F64], &[]),
     ("quench_text_string", &[], &[T::P]),
     ("quench_array_pop", &[T::P, T::I64], &[T::I64]),
-    ("quench_array_reserve", &[T::P, T::I64, T::I64], &[]),
+    ("quench_array_reserve", &[T::P, T::I64, T::I64, T::I64], &[]),
     ("quench_input_line", &[], &[T::P, T::I64]),
     ("quench_input_read", &[T::P, T::I64], &[T::I64]),
     (
@@ -393,7 +393,10 @@ pub(super) struct Variables {
     grown: BTreeSet<(u32, u32)>,
     /// The registers the instruction being emitted reads at their stepped values (`loop_step::step_reads`).
     pub(super) steps: Vec<super::loop_step::StepRead>,
-    /// Each loop of the function as `(head, latch)` (`loop_access::loops`): only inside one does a header live in variables.
+    /// Each innermost loop of the function as `(head, latch)` (`loop_access::innermost_loops`): only inside one does a
+    /// header live in variables. An outer loop's body calls (navier-stokes' `lin_solve2` calls `set_bnd` per sweep), and
+    /// every header reloaded after its calls was a parameter of each loop head around it: eight of them for four arrays
+    /// spilled through the whole nest. An inner loop loads its headers where it is entered, once per run of it.
     loops: Vec<(usize, usize)>,
     /// The pc of the instruction being emitted.
     pub(super) at: usize,

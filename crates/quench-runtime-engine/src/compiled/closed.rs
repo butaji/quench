@@ -120,9 +120,9 @@ pub trait Homes {
     ) -> Option<()> {
         None
     }
-    /// Calls the growth edge of a growing array's store past its length (`ElementGrow`), which makes room for the key;
-    /// the caller reloads the headers the call may have moved.
-    fn grow(&mut self, builder: &mut FunctionBuilder<'_>, grow: ElementGrow);
+    /// Calls the growth edge of a growing array's store past its length (`ElementGrow`), which makes room for the key
+    /// and stores `word` (the element's 64-bit word) there; the headers the call may have moved are reloaded.
+    fn grow(&mut self, builder: &mut FunctionBuilder<'_>, grow: ElementGrow, word: ir::Value);
     /// The values word of the growing array in `register`, read where the store writes (after any `grow`).
     fn grown_values(&mut self, builder: &mut FunctionBuilder<'_>, register: Register) -> ir::Value;
 }

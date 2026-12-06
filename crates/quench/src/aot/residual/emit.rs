@@ -114,7 +114,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
             .map(|(state, leader)| (state.is_some() && *leader).then(|| b.create_block()))
             .collect();
         let copies = super::loop_copy::build(b, &blocks, super::loop_version::plan(module, kinds));
-        let loops = super::loop_access::loops(&code);
+        let loops = super::loop_access::innermost_loops(&code);
         Ok(Self {
             module,
             data,

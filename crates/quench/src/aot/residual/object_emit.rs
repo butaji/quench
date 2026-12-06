@@ -262,7 +262,7 @@ impl Emitter<'_, '_> {
         let key = code::sign_extended(self.b, length);
         let element = self.module.analysis.facts.values((self.index, pc as u32));
         let absent = self.hole_word(&element)?;
-        self.edge_call(Edge::ArrayReserve, &[allocated, key, absent]);
+        self.edge_call(Edge::ArrayReserve, &[allocated, key, absent, absent]);
         let length_place = sealed::Place::word(super::heap::GROWN_LENGTH, sealed::Held::Int32);
         closed::field_write(self.b, allocated, length_place, length);
         Ok(allocated)
