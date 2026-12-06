@@ -367,6 +367,20 @@ fn held_kinds<'a>(
     kinds.chain(held)
 }
 
+/// Each distinct one of `unions` once, at its last place. Linking a union moves its group to the end of the groups,
+/// so a group's place is that of its last union, and a union met again changes no group: the links and their order
+/// are those of `unions` whole.
+pub(super) fn last_distinct<T: PartialEq>(unions: Vec<T>) -> Vec<T> {
+    let mut kept: Vec<T> = Vec::new();
+    for union in unions.into_iter().rev() {
+        if !kept.contains(&union) {
+            kept.push(union);
+        }
+    }
+    kept.reverse();
+    kept
+}
+
 /// Links the growing arrays a union holds: the sites of every `Val::Arrays` the kinds hold form one group, whose
 /// members' values are their join, so each member's record holds the one representation a read through the union
 /// takes. A group with a member no `push` or `new Array(n)` grows is left as it is: a union of it declines where it is
@@ -386,7 +400,7 @@ pub(super) fn link_arrays(functions: &[Option<FunctionKinds>], facts: &mut Facts
     let held = held_kinds(&[], facts).chain(facts.grown.iter().map(|(_, kind)| kind));
     unions.extend(held.filter_map(union_of));
     let mut groups: Vec<Vec<(u32, u32)>> = Vec::new();
-    for sites in unions {
+    for sites in last_distinct(unions) {
         let mut group = sites;
         groups.retain(|other| {
             let linked = other.iter().any(|site| group.contains(site));
