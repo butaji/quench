@@ -518,6 +518,9 @@ pub(crate) struct LaneFrame<const ACC: u8> {
     vectors: Option<WasmVectors>,
     /// The constants, local slots and outer captures the staged row's operands name.
     reads: Reads,
+    /// The lane context and the record whose feedback byte an arithmetic row notes where it leaves int32
+    /// (`NumericFrame::note_beyond_int32`), where the record has one (`notes_number_operands`).
+    pub(crate) feedback: Option<(*mut LaneContext, super::Ip)>,
     /// The window of an environment activation's run, where a window record reads its locals
     /// (`FLAG_WINDOW`): the register at its base, whose locals follow its environment and slots
     /// words (`WINDOW_LOCALS`). `None` in a frame's run.
@@ -1263,6 +1266,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
             frame_this: None,
             arguments: None,
             kept_binding: None,
+            feedback: None,
             kept: 0,
             scope: None,
             environment: None,
@@ -2431,7 +2435,15 @@ unsafe fn environment_of(
     store: Option<u16>,
 ) -> Option<(*mut quench_runtime::tier_surface::EnvironmentSlots, Value)> {
     if !unsafe { (*cx).registers }.env().is_deleted() {
-        return None;
+        // A window's record of this row addresses a slot its environment holds (`window_local_handler`
+        // gives its plain locals their own rows), so its storage answers every slot.
+        let (storage, environment, function) = unsafe { window_storage(cx) }?;
+        if aliases_arguments(function)
+            || store.is_some_and(|slot| function.is_self_binding_slot(usize::from(slot)))
+        {
+            return None;
+        }
+        return Some((storage, environment));
     }
     let storage = super::frame_storage_in_lane(cx)?;
     let vm = unsafe { vm(cx) };
@@ -2454,6 +2466,36 @@ fn aliases_arguments(function: &quench_runtime::bytecode::Function) -> bool {
     function.arguments_slot.is_some() && function.arguments_alias_parameters()
 }
 
+/// The slot storage of the innermost activation where it is an environment window, its environment
+/// (`DELETED` until a closure or frame makes one) and its function: the storage address the window
+/// keeps (`WINDOW_SLOTS`) names its in-place storage before the environment is made and the
+/// environment's after, so a captured slot reads the same way either side (`window_environment`).
+///
+/// # Safety
+/// `cx` is the running lane's context, whose registers are the innermost activation's.
+#[inline(always)]
+unsafe fn window_storage<'a>(
+    cx: *mut LaneContext,
+) -> Option<(
+    *mut quench_runtime::tier_surface::EnvironmentSlots,
+    Value,
+    &'a quench_runtime::bytecode::Function,
+)> {
+    let activation = unsafe { vm(cx) }.lane_stack.top_frame()?;
+    activation.script().filter(|script| script.environment)?;
+    let function = unsafe { &*(*cx).code }.function(activation.function() as usize);
+    // SAFETY: the activation's window follows its registers (`activate_environment_in_lane`).
+    let entries = unsafe { (*cx).registers.0.add(usize::from(function.registers)) };
+    let (storage, environment) = unsafe {
+        (
+            *entries.add(usize::from(WINDOW_SLOTS)),
+            *entries.add(usize::from(WINDOW_ENVIRONMENT)),
+        )
+    };
+    let storage = storage.to_bits() as *mut quench_runtime::tier_surface::EnvironmentSlots;
+    Some((storage, environment, function))
+}
+
 /// `EnvironmentReads::slot_read`: slot `slot` of the frame's environment storage where its function
 /// keeps that slot there (`Function::local_slot_uses_environment`), as `Vm::load_local_binding`
 /// reads it; a binding in its dead zone, or any other function `environment_of` declines, is the
@@ -2465,7 +2507,18 @@ fn aliases_arguments(function: &quench_runtime::bytecode::Function) -> bool {
 unsafe fn environment_slot_read(cx: *mut (), slot: u16) -> Option<Value> {
     let cx = cx.cast::<LaneContext>();
     if !unsafe { (*cx).registers }.env().is_deleted() {
-        return None;
+        let (storage, _, function) = unsafe { window_storage(cx) }?;
+        if !function.local_slot_uses_environment(usize::from(slot)) || aliases_arguments(function) {
+            return None;
+        }
+        let mut stage = Concrete::new(std::ptr::null());
+        return quench_runtime::staged::environment::environment_slot(
+            &mut stage,
+            storage as u64,
+            slot,
+            (),
+        )
+        .map(Value::from_bits);
     }
     let storage = super::frame_storage_in_lane(cx)?;
     let vm = unsafe { vm(cx) };
@@ -2495,12 +2548,29 @@ unsafe fn environment_slot_read(cx: *mut (), slot: u16) -> Option<Value> {
 #[inline(never)]
 unsafe fn environment_slot_write(cx: *mut (), slot: u16, value: Value) -> bool {
     let cx = cx.cast::<LaneContext>();
-    if !unsafe { (*cx).registers }.env().is_deleted() {
-        return false;
-    }
     let vm = unsafe { vm(cx) };
     if vm.with_scope_entered {
         return false;
+    }
+    if !unsafe { (*cx).registers }.env().is_deleted() {
+        let Some((storage, environment, function)) = (unsafe { window_storage(cx) }) else {
+            return false;
+        };
+        if !function.local_slot_uses_environment(usize::from(slot))
+            || aliases_arguments(function)
+            || function.is_self_binding_slot(usize::from(slot))
+        {
+            return false;
+        }
+        // Storage the window holds in place takes no barrier; a made environment's does.
+        if !environment.is_deleted() {
+            vm.write_barrier(environment);
+        }
+        return unsafe {
+            quench_runtime::staged::environment::concrete_environment_slot_store(
+                storage, slot, value,
+            )
+        };
     }
     let frame = &vm.frames[unsafe { (*cx).frame() }];
     // Only an activation that owns its environment keeps its slots there: an uncaptured frame's
@@ -3169,6 +3239,17 @@ impl<const ACC: u8> quench_runtime::staged::ElementFrame<Concrete> for LaneFrame
 
 impl<const ACC: u8> NumericFrame<Concrete> for LaneFrame<ACC> {
     const STEP_SHARD: u8 = ACC;
+    #[inline(always)]
+    fn note_beyond_int32(&mut self, stage: &mut Concrete, left: Operand, right: Operand) {
+        let Some((cx, ip)) = self.feedback else { return };
+        let unread = Value::integer(0).to_bits();
+        let pair = (
+            Value::from_bits(self.operand_word(stage, left).unwrap_or(unread)),
+            Value::from_bits(self.operand_word(stage, right).unwrap_or(unread)),
+        );
+        // SAFETY: `feedback` names this arithmetic record of the running view, which has a feedback byte.
+        unsafe { crate::dispatch_fast::operand_feedback::note_unless_int32(cx, ip, pair, Value::UNDEFINED) };
+    }
     /// A register's word, or the constant or local the record names.
     #[inline(always)]
     fn operand_word(&mut self, stage: &mut Concrete, operand: Operand) -> Option<u64> {
@@ -4967,7 +5048,7 @@ fn boolean_jump_row<const BACKWARD: bool>(operator: u32, constant: Value) -> Opt
 
 /// The first `FLAG` of a comparison jump whose operands the view's int32 kinds prove int32s (`proven_compare_jump`):
 /// `FLAG_COMPARE_PROVEN + 2 * entry + form`, the operator and operand form of `FLAG_COMPARE_FORMED`. It ends the
-/// flag space: the last instance is 251.
+/// formed and operator instances: the last is 251.
 const FLAG_COMPARE_PROVEN: u8 = FLAG_COMPARE_BOOLEAN + BOOLEAN_TESTS.len() as u8;
 const _: () = assert!(FLAG_COMPARE_PROVEN as usize + 2 * FORMED_COMPARISONS.len() <= 256);
 
@@ -4997,6 +5078,9 @@ const fn compare_flag(flag: u8) -> Option<u32> {
     if let Some(offset) = operand_fixed_offset(flag) {
         return Some(FORMED_COMPARISONS[(offset / OPERAND_FORMS) as usize]);
     }
+    if flag == FLAG_COMPARE_INSTANCEOF {
+        return Some(slot_operator(INSTANCEOF_SLOT));
+    }
     None
 }
 
@@ -5005,9 +5089,13 @@ const fn compare_flag(flag: u8) -> Option<u32> {
 const fn compare_operands(flag: u8) -> Option<bool> {
     match operand_fixed_offset(flag) {
         Some(offset) => Some(offset % OPERAND_FORMS == 1),
+        None if flag == FLAG_COMPARE_INSTANCEOF => Some(false),
         None => None,
     }
 }
+
+/// The `FLAG` of an `instanceof` jump over two registers (`compare_jump_row`): past the proven instances.
+const FLAG_COMPARE_INSTANCEOF: u8 = FLAG_COMPARE_PROVEN + 2 * FORMED_COMPARISONS.len() as u8;
 
 /// Whether a comparison jump's `flag` is a proven instance (`FLAG_COMPARE_PROVEN`), whose operands are int32s.
 const fn proven_compare_flag(flag: u8) -> bool {
@@ -5033,10 +5121,15 @@ const fn notes_compare_operands(op: u16, flag: u8) -> bool {
 #[inline(always)]
 fn compare_jump_operands<const FLAG: u8>(cx: *mut LaneContext, r: Registers, i: &LaneInstruction) -> (Value, Value) {
     let unread = Value::integer(0);
-    let left = crate::dispatch_fast::operand_value_in_lane(cx, r, i.b).unwrap_or(unread);
+    let payload = quench_runtime::bytecode::Operand::PAYLOAD_MASK;
+    // A formed instance's left operand is a register (`compare_jump_row`), read without the kind decode.
     match const { compare_operands(FLAG) } {
-        Some(true) => (left, Value::from_bits(i.mode)),
-        _ => (left, crate::dispatch_fast::operand_value_in_lane(cx, r, i.c).unwrap_or(unread)),
+        Some(true) => (r.get(i.b & payload), Value::from_bits(i.mode)),
+        Some(false) => (r.get(i.b & payload), r.get(i.c & payload)),
+        None => (
+            crate::dispatch_fast::operand_value_in_lane(cx, r, i.b).unwrap_or(unread),
+            crate::dispatch_fast::operand_value_in_lane(cx, r, i.c).unwrap_or(unread),
+        ),
     }
 }
 
@@ -5175,26 +5268,48 @@ script_handler! {
     }
 }
 
-/// Whether `handler`, a `compare_jump_row` instance, fixes its right operand as a constant: one of the
-/// formed register-constant instances (`compare_operands`).
-fn compare_operands_of<const BACKWARD: bool>(handler: Handler) -> Option<bool> {
-    macro_rules! row {
-        ($flag:expr) => {
-            row_jump!(
-                { quench_runtime::staged::COMPARE_JUMP_ROW },
-                BACKWARD,
-                { $flag },
-                { quench_runtime::staged::NO_LINK },
-                { quench_runtime::staged::NO_LINK },
-                { quench_runtime::staged::NO_LINK }
-            ) as Handler
+/// The steady instances of the formed comparison jumps, at `2 * entry + form` (`compare_steady_row`).
+fn compare_steady_instances<const BACKWARD: bool>() -> [Handler; 2 * FORMED_COMPARISONS.len()] {
+    macro_rules! steady { ($($n:literal)+) => { [$(compare_steady_row::<BACKWARD, { FLAG_COMPARE_FORMED + $n }> as Handler),+] } }
+    steady!(0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15)
+}
+
+script_handler! {
+    /// The formed comparison jump `FLAG` (`compare_jump_row`) in its steady case, decided before anything spills: two
+    /// int32s, two Numbers whose kinds the record's byte already holds (`noted_by_words`), or two records' identity once
+    /// the byte holds `OTHER`, so there is nothing to note. Any other pair runs the formed instance's step, which notes it.
+    pub(crate) fn compare_steady_row<BACKWARD: bool, FLAG: u8>(cx, r, ip, i, view) {
+        const OP: u16 = quench_runtime::staged::COMPARE_JUMP_ROW;
+        let operator = const { match compare_flag(FLAG) { Some(operator) => operator, None => 0 } };
+        let (left, right) = compare_jump_operands::<FLAG>(cx, r, i);
+        // SAFETY: the record is this comparison record of the running view.
+        let noted = |left, right| unsafe { crate::dispatch_fast::operand_feedback::noted_by_words(cx, ip, left, right) };
+        let steady = if left.is_record() && right.is_record() {
+            Vm::word_identity_equality(operator, left, right).filter(|_| noted(left, left))
+        } else if Value::int_pair(left, right).is_some() || noted(left, right) {
+            quench_runtime::vm::operations::number_relation(operator, left, right).map(|(holds, _)| holds)
+        } else {
+            None
         };
+        let Some(holds) = steady else {
+            sibling!(row_jump!(OP, BACKWARD, { FLAG }, { quench_runtime::staged::NO_LINK }, { quench_runtime::staged::NO_LINK }, { quench_runtime::staged::NO_LINK }), r, ip, view)
+        };
+        let negate = Operation::<u64, ()>::decode_generic(quench_runtime::staged::Fields::wide(LaneFields::<OP>(i))).is_some_and(|row| row.jumps_when_false());
+        if holds != negate {
+            resume!(cx, crate::dispatch_fast::take_jump(cx, r, ip, BACKWARD, view, None))
+        }
+        next!(cx, r, following(ip), view)
     }
-    macro_rules! constant_formed { ($($n:literal)+) => { [$(row!(FLAG_COMPARE_FORMED + $n)),+] } }
-    let constant: [Handler; FORMED_COMPARISONS.len()] = constant_formed!(1 3 5 7 9 11 13 15);
+}
+
+/// Whether `handler`, a `compare_jump_row` instance, fixes its right operand as a constant: one of the
+/// steady register-constant instances (`compare_operands`).
+fn compare_operands_of<const BACKWARD: bool>(handler: Handler) -> Option<bool> {
     Some(
-        constant
+        compare_steady_instances::<BACKWARD>()
             .iter()
+            .skip(1)
+            .step_by(OPERAND_FORMS_INDEX)
             .any(|row| *row as *const () == handler as *const ()),
     )
 }
@@ -5220,7 +5335,6 @@ fn compare_jump_row<const BACKWARD: bool>(
             ) as Handler
         };
     }
-    macro_rules! formed { ($($n:literal)+) => { [$(row!(FLAG_COMPARE_FORMED + $n)),+] } }
     let form = match (left.kind(), right.kind()) {
         (Some(Register), Some(Register)) => Some(0),
         (Some(Register), Some(Constant)) => Some(1),
@@ -5232,13 +5346,32 @@ fn compare_jump_row<const BACKWARD: bool>(
             .position(|&formed| formed == operator),
         form,
     ) {
-        let table: [Handler; 2 * FORMED_COMPARISONS.len()] =
-            formed!(0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15);
-        return Some(table[2 * entry + form]);
+        return Some(compare_steady_instances::<BACKWARD>()[2 * entry + form]);
+    }
+    if form == Some(0) && compare_slot(operator) == Some(INSTANCEOF_SLOT) {
+        return Some(row!(FLAG_COMPARE_INSTANCEOF));
+    }
+    compare_slot(operator).map(|_| plain_compare_jump::<BACKWARD>(operator))
+}
+
+/// The instance of the comparison jump row that fixes comparison `operator` alone (`FLAG_COMPARE`), which
+/// decides any operands: what a formed instance leaves past its steady case.
+fn plain_compare_jump<const BACKWARD: bool>(operator: u32) -> Handler {
+    macro_rules! row {
+        ($flag:expr) => {
+            row_jump!(
+                { quench_runtime::staged::COMPARE_JUMP_ROW },
+                BACKWARD,
+                { $flag },
+                { quench_runtime::staged::NO_LINK },
+                { quench_runtime::staged::NO_LINK },
+                { quench_runtime::staged::NO_LINK }
+            ) as Handler
+        };
     }
     macro_rules! rows { ($($n:literal)+) => { [$(row!(FLAG_COMPARE + $n)),+] } }
     let table: [Handler; COMPARE_OPERATORS as usize] = rows!(0 1 2 3 4 5 6 7 8 9);
-    table.get(usize::from(compare_slot(operator)?)).copied()
+    table[usize::from(compare_slot(operator).unwrap_or(INSTANCEOF_SLOT))]
 }
 
 /// The plain comparison jump row (`jump_row`) of `handler` where it is an instance its first run moved to
@@ -5249,7 +5382,8 @@ pub(crate) fn unformed_compare_jump(handler: *const ()) -> Option<Handler> {
         COMPARE_OPERATORS as usize
             + 4 * FORMED_COMPARISONS.len()
             + NULLISH_TESTS.len()
-            + BOOLEAN_TESTS.len()] {
+            + BOOLEAN_TESTS.len()
+            + 1] {
         macro_rules! row {
             ($flag:expr) => {
                 row_jump!(
@@ -5263,46 +5397,30 @@ pub(crate) fn unformed_compare_jump(handler: *const ()) -> Option<Handler> {
             };
         }
         macro_rules! rows { ($($n:literal)+) => { [$(row!(FLAG_COMPARE + $n)),+] } }
-        rows!(0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51)
+        rows!(0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52)
     }
     const _: () = assert!(
         COMPARE_OPERATORS as usize
             + 4 * FORMED_COMPARISONS.len()
             + NULLISH_TESTS.len()
             + BOOLEAN_TESTS.len()
-            == 52
+            + 1
+            == 53
+            && FLAG_COMPARE as usize + 53 == FLAG_COMPARE_INSTANCEOF as usize + 1
     );
-    if instances::<false>()
-        .iter()
-        .any(|row| *row as *const () == handler)
-    {
-        return Some(jump_row::<{ quench_runtime::staged::COMPARE_JUMP_ROW }>(
-            false,
-        ));
+    // Every instance a record of either direction takes from its plain row: its operator's, its steady or its guarded one.
+    fn moved<const BACKWARD: bool>(handler: *const ()) -> bool {
+        instances::<BACKWARD>()
+            .into_iter()
+            .chain(compare_steady_instances::<BACKWARD>())
+            .chain(compare_guarded_instances::<BACKWARD>())
+            .any(|row| row as *const () == handler)
     }
-    if instances::<true>()
-        .iter()
-        .any(|row| *row as *const () == handler)
-    {
-        return Some(jump_row::<{ quench_runtime::staged::COMPARE_JUMP_ROW }>(
-            true,
-        ));
+    if moved::<false>(handler) {
+        return Some(jump_row::<{ quench_runtime::staged::COMPARE_JUMP_ROW }>(false));
     }
-    if compare_guarded_instances::<false>()
-        .iter()
-        .any(|row| *row as *const () == handler)
-    {
-        return Some(jump_row::<{ quench_runtime::staged::COMPARE_JUMP_ROW }>(
-            false,
-        ));
-    }
-    if compare_guarded_instances::<true>()
-        .iter()
-        .any(|row| *row as *const () == handler)
-    {
-        return Some(jump_row::<{ quench_runtime::staged::COMPARE_JUMP_ROW }>(
-            true,
-        ));
+    if moved::<true>(handler) {
+        return Some(jump_row::<{ quench_runtime::staged::COMPARE_JUMP_ROW }>(true));
     }
     None
 }
@@ -5368,6 +5486,20 @@ sharded_handler! { view_handler, row_jump_shards, row_jump_handler, [OP];
                 requicken(ip, handler);
                 sibling!(handler, r, ip, view)
             }
+        }
+        // `instanceof` of two registers decides its steady case under the constructor's proof
+        // (`Vm::record_instanceof`, which calls nothing) before anything spills; any other case is the
+        // plain `instanceof` instance's, which runs the whole decision.
+        if const { FLAG == FLAG_COMPARE_INSTANCEOF && TEST == quench_runtime::staged::NO_LINK } {
+            let payload = quench_runtime::bytecode::Operand::PAYLOAD_MASK;
+            let Some(holds) = unsafe { vm(cx) }.record_instanceof(r.get(i.b & payload), r.get(i.c & payload)) else {
+                sibling!(plain_compare_jump::<BACKWARD>(slot_operator(INSTANCEOF_SLOT)), r, ip, view)
+            };
+            let negate = Operation::<u64, ()>::decode_generic(quench_runtime::staged::Fields::wide(LaneFields::<OP>(i))).is_some_and(|row| row.jumps_when_false());
+            if holds != negate {
+                resume!(cx, crate::dispatch_fast::take_jump(cx, r, ip, BACKWARD, view, None))
+            }
+            next!(cx, r, following(ip), view)
         }
         // SAFETY: `compare_jump_row` chose a formed instance from the record's own operand kinds.
         if let Some(constant) = const { compare_operands(FLAG) } {
@@ -6211,6 +6343,54 @@ pub(crate) const OPERANDS_PROVEN_INT32: u8 = 6;
 pub(crate) const OPERANDS_GUARDED: u8 = 7;
 
 script_handler! {
+    /// `operator_row_full`'s steady entry, the handler a record installs: an int32 form whose
+    /// register needs no accumulator decides its int32 operands once and runs the Number step with
+    /// them proved, so the step holds no conversion or call-out and the handler no stack frame.
+    /// Every other form, operand pair or step outcome runs the full row over the same record, which
+    /// the step has not written.
+    pub(crate) fn operator_row<OP: u16, ACC: u8, OPERATOR: u8, FORM: u8>(cx, r, ip, i, view) {
+        let full: Handler = operator_row_full::<OP, ACC, OPERATOR, FORM>;
+        if const { ACC != ACC_NONE || !(FORM == OPERANDS_REGISTER_INT32 || FORM == OPERANDS_PROVEN || FORM == OPERANDS_PROVEN_INT32 || FORM == OPERANDS_GUARDED) } {
+            sibling!(full, r, ip, view)
+        }
+        // SAFETY: every steady form's left operand is a register (`specialize_plain_operators`), and
+        // the register pairs' right one too.
+        let left = unsafe { Operand(i.b).register_index().unwrap_unchecked() };
+        // SAFETY: the int32 forms' right operand is the int32 constant the record's `mode` holds.
+        if const { FORM == OPERANDS_REGISTER_INT32 || FORM == OPERANDS_PROVEN_INT32 } {
+            unsafe { std::hint::assert_unchecked(Operand(i.c).kind() == Some(quench_runtime::bytecode::OperandKind::Constant)) }
+        }
+        if const { FORM == OPERANDS_GUARDED } {
+            let right = unsafe { Operand(i.c).register_index().unwrap_unchecked() };
+            if r.int(left).is_some() && r.int(right).is_some() {
+                sibling!(operator_row::<OP, ACC, OPERATOR, OPERANDS_PROVEN> as Handler, r, ip, view)
+            }
+            sibling!(full, r, ip, view)
+        }
+        if const { FORM == OPERANDS_REGISTER_INT32 } && r.int(left).is_none() {
+            sibling!(full, r, ip, view)
+        }
+        let number = if const { FORM == OPERANDS_PROVEN } {
+            quench_runtime::staged::numeric::binary_operation(OPERATOR as u32, i.a, Operand(i.b), Operand(i.c))
+        } else {
+            quench_runtime::staged::numeric::int32_binary_operation(OPERATOR as u32, i.a, Operand(i.b), Operand(i.c))
+        };
+        let Some(number) = number else { sibling!(full, r, ip, view) };
+        let mut stage = Concrete::new(std::ptr::null());
+        let mut frame = row_frame::<OP, ACC, FLAG_UNREAD>(cx, r, ip, i, view);
+        frame.binary = None;
+        if const { FORM != OPERANDS_PROVEN } {
+            frame.reads = frame.reads.with_immediate(Value::integer(i.mode as u32 as i32));
+        }
+        frame.operands_int = true;
+        match quench_runtime::staged::step_number(&mut stage, &mut frame, number.into()) {
+            Step::Value(value) => next!(cx, r, following(ip), Carried { acc: Slot::of(Value::from_bits(value)), ..view }),
+            Step::Control(_) | Step::Unresolved => sibling!(full, r, ip, view),
+        }
+    }
+}
+
+script_handler! {
     /// The lane handler of a plain `Binary` of arithmetic operator `OPERATOR` (a `BinaryOperator`'s
     /// value) whose accumulator field is `ACC`: `generated_row`'s row with the operator a parameter of the
     /// instantiation rather than a field the row decodes and dispatches on. `FORM` (`OPERANDS_*`) states
@@ -6221,7 +6401,8 @@ script_handler! {
     // HAND-WRITTEN [Operation Number; dispatches per opcode or row]
     // Why: dispatches the operator form by hand (registers, constant, int32, proven, guarded) and picks the Number operation
     // Delete by: a staged Number row per operand form should be selected by decode, with operand kinds carried by an edge fact at publish
-    pub(crate) fn operator_row<OP: u16, ACC: u8, OPERATOR: u8, FORM: u8>(cx, r, ip, i, view) {
+    #[inline(never)]
+    pub(crate) fn operator_row_full<OP: u16, ACC: u8, OPERATOR: u8, FORM: u8>(cx, r, ip, i, view) {
         let generic: Handler = generated_row!(OP, ACC, FLAG_UNREAD);
         // SAFETY: `specialize_plain_operators` chose `FORM` from the record's own operand kinds.
         unsafe {
@@ -6279,7 +6460,7 @@ script_handler! {
         // An int32 or proven form completes int32s only.
         let notes = const { FORM == OPERANDS_REGISTERS || FORM == OPERANDS_REGISTER_CONSTANT || FORM == OPERANDS_ANY };
         let operands = if notes { crate::dispatch_fast::operand_feedback::row_operands(cx, r, i) } else { (Value::integer(0), Value::integer(0)) };
-        match quench_runtime::staged::step_number(&mut stage, &mut frame, Operation::Number(number)) {
+        match quench_runtime::staged::step_number(&mut stage, &mut frame, number.into()) {
             Step::Value(value) => {
                 if notes {
                     // A relation's result is a Boolean, which only its operands' tags decide.
@@ -7015,3 +7196,43 @@ const TARGET_TESTS: [Handler; 12] = [
     target_test_row::<11>,
     target_test_row::<12>,
 ];
+
+/// Opcode `OP`'s steady row for a register pair no accumulator stands for (`specialize_register_operands`):
+/// an int32 pair is decided here, once, and the row steps with it proved, so the step holds no call-out,
+/// no operand note and no stack frame. Any other pair runs the `FLAG_REGISTERS` row, which the step here
+/// has not reached.
+pub(crate) fn int_pair_row<const OP: u16>(handler: *const ()) -> Option<Handler> {
+    (handler == generated_row!(OP, ACC_NONE, FLAG_REGISTERS) as Handler as *const ())
+        .then_some(int_pair_steady_row::<OP> as Handler)
+}
+
+script_handler! {
+    /// `int_pair_row`'s handler.
+    pub(crate) fn int_pair_steady_row<OP: u16>(cx, r, ip, i, view) {
+        let general: Handler = generated_row!(OP, ACC_NONE, FLAG_REGISTERS);
+        // SAFETY: the record's operands are registers (`register_operands`), and a record whose result
+        // carries flags holds the general step from its edge on (`derive_lane_view`).
+        unsafe {
+            std::hint::assert_unchecked(register_operands(i));
+            std::hint::assert_unchecked(i.a <= quench_runtime::bytecode::REGISTER_MASK);
+        }
+        if r.int(i.b).is_none() || r.int(i.c).is_none() {
+            sibling!(general, r, ip, view)
+        }
+        let fields = LaneFields::<OP, FLAG_REGISTERS>(i);
+        let Some(operation) = row_decode!(OP, FLAG_REGISTERS, fields) else { sibling!(general, r, ip, view) };
+        let mut stage = Concrete::new(std::ptr::null());
+        let mut frame = row_frame::<OP, ACC_NONE, FLAG_REGISTERS>(cx, r, ip, i, view);
+        frame.binary = None;
+        frame.operands_int = true;
+        match row_step!(LaneFields::<OP, FLAG_REGISTERS>::OPCODE, &mut stage, &mut frame, operation) {
+            Step::Value(value) => {
+                if const { !quench_runtime::staged::row_writes_result(LaneFields::<OP, FLAG_REGISTERS>::OPCODE) } {
+                    r.set(i.a, Value::from_bits(value));
+                }
+                next!(cx, r, following(ip), Carried { acc: Slot::of(Value::from_bits(value)), ..view })
+            }
+            Step::Control(_) | Step::Unresolved => sibling!(general, r, ip, view),
+        }
+    }
+}

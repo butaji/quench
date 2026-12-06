@@ -15,7 +15,7 @@ mod dead_moves;
 mod loop_constants;
 mod once;
 pub(super) use crate::bytecode::OpSet;
-use coalesce::coalesce_distant_producer_moves;
+use coalesce::{coalesce_distant_producer_moves, parameter_storage};
 pub(super) use loop_constants::hoist_loop_constants;
 use once::{rewrite_once, rewrite_super_window};
 
