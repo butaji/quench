@@ -83,7 +83,7 @@ fn method_cache_program(mut program: ResidualProgram) -> ResidualProgram {
     let site = program.method_sites.len() as u32;
     program.method_sites.push(crate::bytecode::MethodSite {
         atom,
-        cache_site: cache,
+        cache,
         argument_start: 0,
         argument_count: 0,
         receiver_path: ReceiverPath::NONE,
@@ -117,7 +117,7 @@ fn mark_method_roots(program: &mut ResidualProgram) {
     let methods = program
         .method_sites
         .iter()
-        .map(|site| (site.atom, site.cache_site, Vec::new(), site.receiver_path.get()))
+        .map(|site| (site.atom, site.cache, Vec::new(), site.receiver_path.get()))
         .collect::<Vec<_>>();
     crate::compile::liveness::mark_register_roots(
         program.functions.iter_mut().map(|function| &mut **function),

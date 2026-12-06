@@ -175,9 +175,9 @@ impl Function {
 
     pub(super) fn declared_atoms(&self) -> &DeclaredAtomSets {
         self.caches().declared_atom_sets.get_or_init(|| {
-            let global_lexical: crate::vm::atom_set::AtomSet =
+            let global_lexical: rustc_hash::FxHashSet<Atom> =
                 self.global_lexical_atoms().iter().copied().collect();
-            let global_var: crate::vm::atom_set::AtomSet =
+            let global_var: rustc_hash::FxHashSet<Atom> =
                 self.global_var_atoms().iter().copied().collect();
             let slots = self
                 .local_atoms
@@ -194,7 +194,7 @@ impl Function {
                 environment: self.environment_atoms.iter().copied().collect(),
                 slots,
                 local_slots: (self.local_atoms.len() > LOCAL_SLOT_SCAN).then(|| {
-                    let mut slots = crate::dense_map::DenseMap::default();
+                    let mut slots = rustc_hash::FxHashMap::default();
                     for (slot, atom) in self.local_atoms.iter().enumerate().rev() {
                         slots.insert(*atom, slot as u32);
                     }

@@ -37,20 +37,16 @@ pub(crate) fn split_stored_captures(
     captures: Vec<u16>,
     instructions: &[WideInstruction],
 ) -> (Vec<u16>, Vec<u16>) {
-    let mut stored = quench_runtime::bitset::BitSet::new(0);
-    instructions
+    let stored: std::collections::BTreeSet<u16> = instructions
         .iter()
         .filter(|instruction| {
             quench_runtime::staged::meaning_facts::is_store_capture_operation(
                 Operation::<(), ()>::decode(**instruction, DecodeContext::EMPTY).as_ref(),
             ) && instruction.capture_depth() == 0
         })
-        .for_each(|instruction| {
-            stored.insert_growing(usize::from(instruction.capture_slot()));
-        });
-    captures
-        .into_iter()
-        .partition(|slot| stored.contains(usize::from(*slot)))
+        .map(|instruction| instruction.capture_slot())
+        .collect();
+    captures.into_iter().partition(|slot| stored.contains(slot))
 }
 
 /// The admission of a region's instructions before any is admitted: nothing yet proved, its allocations boxed.

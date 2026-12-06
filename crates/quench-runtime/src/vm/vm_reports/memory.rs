@@ -9,7 +9,7 @@ struct SideTableBytes {
     shape_lookup: usize,
     transition_table: usize,
     descriptor_table: usize,
-    cache_site_table: usize,
+    cache_table: usize,
     atom_table: usize,
     frame: usize,
 }
@@ -21,7 +21,7 @@ impl SideTableBytes {
             + self.shape_lookup
             + self.transition_table
             + self.descriptor_table
-            + self.cache_site_table
+            + self.cache_table
             + self.atom_table
             + self.frame
     }
@@ -278,7 +278,7 @@ impl Vm {
             transition_table: self.shape.transitions.bytes(),
             descriptor_table: self.descriptors.capacity()
                 * size_of::<((Value, property_key::PropertyKey), PropertyAttributes)>(),
-            cache_site_table: self.field.caches.capacity_bytes()
+            cache_table: self.field.caches.capacity_bytes()
                 + self.field.megamorphic_indices.capacity_bytes()
                 + self.field.add_indices.capacity_bytes()
                 + self.field_add_set_bytes()
@@ -363,7 +363,7 @@ impl Vm {
             sides.shape_lookup,
             sides.transition_table,
             sides.descriptor_table,
-            sides.cache_site_table,
+            sides.cache_table,
             sides.atom_table,
             sides.frame,
             heap.profile_instrumentation_bytes,

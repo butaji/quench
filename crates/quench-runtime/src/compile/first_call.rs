@@ -105,7 +105,7 @@ pub(super) fn stub_is_method(header: &crate::bytecode::FunctionHeader) -> bool {
 pub(in crate::compile) const STUB_ARGUMENTS: &str = "\0quench:first-call-args";
 
 /// Functions by their starts in the program's text: sparse offsets, so a set hashes them.
-type Starts = FxHashSet<SourceOffset>;
+type Starts = FxHashSet<u32>;
 
 impl ParsedProgramShape<'_> {
     /// The starts of the function declarations of `program`, of this shape, that may compile
@@ -160,7 +160,7 @@ impl ParsedProgramShape<'_> {
             .iter()
             .filter_map(|statement| match statement {
                 Statement::FunctionDeclaration(function) if function.id.is_some() => {
-                    Some(SourceOffset(function.span.start))
+                    Some(function.span.start)
                 }
                 _ => None,
             })
@@ -197,7 +197,7 @@ impl TopLevelFunctions {
         for statement in &program.body {
             match statement {
                 Statement::FunctionDeclaration(function) if function.id.is_some() => {
-                    roots.0.insert(SourceOffset(function.span.start));
+                    roots.0.insert(function.span.start);
                 }
                 Statement::ExpressionStatement(statement) => {
                     roots.visit_expression(&statement.expression)
@@ -219,7 +219,7 @@ impl<'a> oxc_ast_visit::Visit<'a> for TopLevelFunctions {
         _: oxc_syntax::scope::ScopeFlags,
     ) {
         if function.is_expression() && function.id.is_none() {
-            self.0.insert(SourceOffset(function.span.start));
+            self.0.insert(function.span.start);
         }
     }
 
@@ -299,7 +299,7 @@ impl Compiler<'_> {
     pub(super) fn compile_released_function(
         &mut self,
         function: &oxc_ast::ast::Function<'_>,
-        body: SourceOffset,
+        body: u32,
         context: replay::PlainFunctionContext,
     ) -> u32 {
         if self.stubs_first_call(function) {
@@ -327,21 +327,21 @@ impl Compiler<'_> {
     ) -> bool {
         self.first_call
             .streamed_roots
-            .contains(&SourceOffset(function.span.start))
+            .contains(&function.span.start)
             && self.replays.replay_target.is_none()
             && self.lazy.stream_run.is_none()
-            && (self.lazy.streamed.contains(&SourceOffset(function.span.start))
-                || self.lazy.stream_candidates.contains(&SourceOffset(function.span.start))
+            && (self.lazy.streamed.contains(&function.span.start)
+                || self.lazy.stream_candidates.contains(&function.span.start)
                     && self.body_streams(function, context))
     }
 
     /// Whether `function`, whose body was parsed lazily, compiles as a first-call stub.
     fn stubs_first_call(&self, function: &oxc_ast::ast::Function<'_>) -> bool {
-        self.first_call.roots.contains(&SourceOffset(function.span.start))
+        self.first_call.roots.contains(&function.span.start)
             && self.replays.replay_target.is_none()
             && !function.r#async
             && !function.generator
-            && !self.names.invoked_functions.contains(&SourceOffset(function.span.start))
+            && !self.names.invoked_functions.contains(&function.span.start)
     }
 
     /// `function` compiled as its first-call stub: a function of its name, length,

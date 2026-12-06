@@ -14,11 +14,11 @@ mod forward;
 use forward::memoize_getter;
 
 /// The lane's primitives of a getter's answer without its call (`call_getter::step_getter_answer_of`),
-/// memoized at the field cache site `memo_site` names.
+/// memoized at the field cache site `memo` names.
 #[derive(Clone, Copy)]
 pub(crate) struct LaneGetterAnswer<'a> {
     pub(crate) cx: *mut LaneContext,
-    pub(crate) memo_site: GetterMemo<'a>,
+    pub(crate) memo: GetterMemo<'a>,
 }
 
 /// Where a lane getter's answer is memoized: nowhere, a site operand, or a read record's site
@@ -94,7 +94,7 @@ impl GetterAnswer<Concrete> for LaneGetterAnswer<'_> {
     /// capture read (`() => binding`) has none.
     #[inline(always)]
     fn memoize(&mut self, _: &mut Concrete, target: &ScriptCallTarget, getter: Value, base: Value) {
-        let site = match self.memo_site {
+        let site = match self.memo {
             _ if target.entry == CallEntry::ReadsCapture => return,
             GetterMemo::Site(site) => site,
             GetterMemo::Read(i) if i.b != quench_runtime::bytecode::FieldBase::NESTED => i.c,
@@ -189,7 +189,7 @@ pub(crate) fn lane_read_getter(
     let mut call = LaneGetter {
         answer: LaneGetterAnswer {
             cx,
-            memo_site: GetterMemo::Read(i),
+            memo: GetterMemo::Read(i),
         },
         r,
         ip,

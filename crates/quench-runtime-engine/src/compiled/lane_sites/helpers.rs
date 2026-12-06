@@ -32,7 +32,7 @@ pub(super) fn name_load_reads(
     program: &ResidualProgram,
     function: u32,
     unit: &lane_unit::Unit,
-    stored: &quench_runtime::dense_map::DenseMap<GlobalRead>,
+    stored: &std::collections::HashMap<quench_runtime::bytecode::Atom, GlobalRead>,
 ) -> Vec<(usize, GlobalRead)> {
     let immutable = quench_runtime::vm::builtins::immutable_globals();
     vm.global_name_loads(program, function, unit)

@@ -10,100 +10,9 @@ pub struct ActiveIterator {
 
 /// A realm's global lexical bindings in insertion order. A binding is never removed while its
 /// realm is active, so its index names it until the realm switches, and a read that holds the
-/// index and name (`lane_load_root_lexical`) needs no lookup. A read by name finds the index in a
-/// table indexed by atom.
-#[derive(Default)]
-pub struct GlobalLexicalBindings {
-    atoms: Vec<Atom>,
-    values: Vec<Value>,
-    positions: crate::dense_map::DenseMap<usize>,
-}
-
-impl GlobalLexicalBindings {
-    pub fn len(&self) -> usize {
-        self.atoms.len()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.atoms.is_empty()
-    }
-
-    /// The insertion index of `atom`'s binding.
-    #[inline]
-    pub fn get_index_of(&self, atom: &Atom) -> Option<usize> {
-        self.positions.get(atom).copied()
-    }
-
-    #[inline]
-    pub fn get(&self, atom: &Atom) -> Option<&Value> {
-        self.get_index_of(atom).map(|index| &self.values[index])
-    }
-
-    /// `atom`'s binding with its insertion index.
-    pub fn get_full(&self, atom: &Atom) -> Option<(usize, &Atom, &Value)> {
-        self.get_index_of(atom)
-            .map(|index| (index, &self.atoms[index], &self.values[index]))
-    }
-
-    pub fn contains_key(&self, atom: &Atom) -> bool {
-        self.positions.contains_key(atom)
-    }
-
-    /// The binding at insertion index `index`.
-    #[inline]
-    pub fn get_index(&self, index: usize) -> Option<(&Atom, &Value)> {
-        Some((self.atoms.get(index)?, &self.values[index]))
-    }
-
-    pub fn get_index_mut(&mut self, index: usize) -> Option<(&Atom, &mut Value)> {
-        Some((self.atoms.get(index)?, &mut self.values[index]))
-    }
-
-    /// Binds `atom` to `value`, keeping its insertion index where it is bound; the value it replaced.
-    pub fn insert(&mut self, atom: Atom, value: Value) -> Option<Value> {
-        match self.get_index_of(&atom) {
-            Some(index) => Some(std::mem::replace(&mut self.values[index], value)),
-            None => {
-                self.positions.insert(atom, self.atoms.len());
-                self.atoms.push(atom);
-                self.values.push(value);
-                None
-            }
-        }
-    }
-
-    pub fn clear(&mut self) {
-        self.atoms.clear();
-        self.values.clear();
-        self.positions.clear();
-    }
-
-    /// The bound values, in insertion order.
-    pub fn values(&self) -> std::slice::Iter<'_, Value> {
-        self.values.iter()
-    }
-}
-
-impl crate::snapshot::Snap for GlobalLexicalBindings {
-    fn snap(&self, writer: &mut crate::snapshot::Writer) -> crate::snapshot::SnapshotResult<()> {
-        writer.len(self.len());
-        self.atoms
-            .iter()
-            .zip(&self.values)
-            .try_for_each(|(atom, value)| {
-                crate::snapshot::Snap::snap(atom, writer)?;
-                crate::snapshot::Snap::snap(value, writer)
-            })
-    }
-    fn unsnap(reader: &mut crate::snapshot::Reader<'_>) -> crate::snapshot::SnapshotResult<Self> {
-        let mut bindings = Self::default();
-        for _ in 0..reader.len()? {
-            let atom = crate::snapshot::Snap::unsnap(reader)?;
-            bindings.insert(atom, crate::snapshot::Snap::unsnap(reader)?);
-        }
-        Ok(bindings)
-    }
-}
+/// index and name (`lane_load_root_lexical`) needs no hash.
+pub(in crate::vm) type GlobalLexicalBindings =
+    indexmap::IndexMap<Atom, Value, rustc_hash::FxBuildHasher>;
 
 #[quench_macros::test_visible]
 pub struct Realm {
@@ -113,7 +22,7 @@ pub struct Realm {
     /// global name load makes (`name_row`).
     pub(in crate::vm) global_lexical_declarations: AtomSet,
     pub global_lexical_bindings: GlobalLexicalBindings,
-    pub(in crate::vm) immutable_global_lexical_bindings: AtomSet,
+    pub(in crate::vm) immutable_global_lexical_bindings: FxHashSet<Atom>,
     /// Every inactive realm's global lexical state, keyed by its global, except the realm
     /// last switched away from, which `parked` holds.
     pub(in crate::vm) global_lexical_states: FxHashMap<Value, GlobalLexicalState>,
@@ -217,7 +126,7 @@ pub(in crate::vm) struct PrivateHomeKey {
 pub(in crate::vm) struct GlobalLexicalState {
     pub(in crate::vm) declarations: AtomSet,
     pub(in crate::vm) bindings: GlobalLexicalBindings,
-    pub(in crate::vm) immutable_bindings: AtomSet,
+    pub(in crate::vm) immutable_bindings: FxHashSet<Atom>,
 }
 
 /// An inactive realm with its global lexical state and the prototypes the realm-following

@@ -4,6 +4,7 @@ use crate::heap::growth::{GrowthPolicy, grown_capacity};
 use crate::typed_ir::Representation;
 use crate::typed_ir::SlotType;
 use crate::vm::switches;
+use rustc_hash::FxHashMap;
 
 mod buffer;
 mod plan_values;
@@ -405,9 +406,6 @@ impl Default for ValueVec {
     }
 }
 
-/// A dictionary vector's values, by slot.
-type DictionarySlots = crate::dense_map::DenseMap<Value>;
-
 pub(crate) struct ValueArena {
     values: PropertyBuffer,
     free: [FreeRuns; BUCKETS],
@@ -446,8 +444,7 @@ pub(crate) struct ValueArena {
     /// Bumped whenever an owner's type or shape assignment changes: slots of two shapes encode
     /// alike only under one epoch, as `encodings_match` proved them.
     owner_epoch: u64,
-    /// Each dictionary vector's values by slot, by dictionary id (`ValueVec::dictionary_id`).
-    dictionaries: crate::dense_map::DenseMap<DictionarySlots>,
+    dictionaries: FxHashMap<u32, FxHashMap<u32, Value>>,
     free_dictionaries: Vec<u32>,
     next_dictionary: u32,
     nursery: Nursery,
@@ -478,7 +475,7 @@ impl Default for ValueArena {
             float: false,
             widened: Vec::new(),
             owner_epoch: 0,
-            dictionaries: crate::dense_map::DenseMap::default(),
+            dictionaries: FxHashMap::default(),
             free_dictionaries: Vec::new(),
             next_dictionary: 0,
             nursery: Nursery::default(),

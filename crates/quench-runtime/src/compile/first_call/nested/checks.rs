@@ -41,7 +41,7 @@ impl<'f> FreeNameCheck<'f> {
         }
         if let Some(names) = names {
             self.found.insert(
-                SourceOffset(body.start).shifted(self.delta),
+                body.start.wrapping_add(self.delta),
                 names,
                 Some(body.end.wrapping_add(self.delta)),
             );
@@ -55,20 +55,21 @@ impl<'f> FreeNameCheck<'f> {
         let found = match body.early {
             Some(early) => {
                 crate::compile::lazy_bodies::parse_free_names(body.program, early, &|start| {
-                    self.found.contains_key(&start.shifted(self.delta))
+                    self.found.contains_key(&start.wrapping_add(self.delta))
                 })
             }
             None => {
                 let built =
                     crate::compile::semantic_stats::builder(body.program).build(body.program);
                 free_names(body.program, built.semantic.scoping(), &[], &|start| {
-                    self.found.contains_key(&start.shifted(self.delta))
+                    self.found.contains_key(&start.wrapping_add(self.delta))
                 })
             }
         };
         if let Some((start, names)) = found {
             let end = alone_body_end(body.program).map(|end| end.wrapping_add(self.delta));
-            self.found.insert(start.shifted(self.delta), names, end);
+            self.found
+                .insert(start.wrapping_add(self.delta), names, end);
         }
     }
 }

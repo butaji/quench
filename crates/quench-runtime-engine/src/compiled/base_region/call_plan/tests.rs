@@ -366,7 +366,7 @@ fn a_method_site_reads_its_callee_before_the_direct_row() {
         callee: 7,
         form: CallForm::Method,
         method: Some(Method {
-            cache_site: 3,
+            cache: 3,
             scratch: 7,
         }),
         ..SHAPE

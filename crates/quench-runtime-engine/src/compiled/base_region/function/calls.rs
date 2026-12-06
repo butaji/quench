@@ -77,7 +77,7 @@ pub(crate) fn method_call_inlined(
         .callees
         .inlined_call(sites.targets, region, &mut context, &shape)?;
     sites.context = context;
-    let read = What::Row(site_read_row(shape.this, method.cache_site, method.scratch));
+    let read = What::Row(site_read_row(shape.this, method.cache, method.scratch));
     let completion = shape.returning.then(|| What::Row(returned(shape.result)));
     Some(
         [read, What::Site(site)]

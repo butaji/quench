@@ -16,7 +16,7 @@ pub(super) struct Released {
 /// start, with their scopes.
 pub(super) struct ReleasedInside<'f> {
     pub(super) facts: &'f BodyFacts,
-    pub(super) inside: Vec<(SourceOffset, Option<oxc_syntax::scope::ScopeId>)>,
+    pub(super) inside: Vec<(u32, Option<oxc_syntax::scope::ScopeId>)>,
 }
 
 impl<'a> oxc_ast_visit::Visit<'a> for ReleasedInside<'_> {
@@ -25,7 +25,7 @@ impl<'a> oxc_ast_visit::Visit<'a> for ReleasedInside<'_> {
         function: &oxc_ast::ast::Function<'a>,
         flags: oxc_syntax::scope::ScopeFlags,
     ) {
-        let start = SourceOffset(function.span.start);
+        let start = function.span.start;
         let released = function
             .body
             .as_ref()

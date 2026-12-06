@@ -8,7 +8,6 @@ use oxc_syntax::{
     symbol::SymbolId,
 };
 use std::collections::{BTreeMap, BTreeSet};
-use quench_runtime::compile::SourceOffset;
 use std::path::Path;
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -44,8 +43,8 @@ enum Input {
     Other,
 }
 enum Flow {
-    Binding(SymbolId, SourceOffset),
-    Root(Origin, SourceOffset),
+    Binding(SymbolId, u32),
+    Root(Origin, u32),
     Member(Box<Flow>, Member),
     Call(Box<Flow>, Input),
     Join(Box<Flow>, Box<Flow>),
@@ -73,7 +72,7 @@ pub(super) struct RequireCall<'b, 'a> {
     pub arguments: &'b [Argument<'a>],
     pub base: Base,
     pub resolve_only: bool,
-    pub reference: Option<SourceOffset>,
+    pub reference: Option<u32>,
 }
 
 impl<'s> LoaderBindings<'s> {
@@ -154,18 +153,12 @@ impl<'s> LoaderBindings<'s> {
     fn expression(&self, expression: &Expression<'_>) -> Option<Flow> {
         match expression.get_inner_expression() {
             Expression::Identifier(name) => match self.symbol(name)? {
-                Some(symbol) => Some(Flow::Binding(symbol, SourceOffset(name.span.start))),
+                Some(symbol) => Some(Flow::Binding(symbol, name.span.start)),
                 None if self.commonjs && name.name == "require" => {
-                    Some(Flow::Root(
-                        Origin::RequireCurrent,
-                        SourceOffset(name.span.start),
-                    ))
+                    Some(Flow::Root(Origin::RequireCurrent, name.span.start))
                 }
                 None if self.commonjs && name.name == "module" => {
-                    Some(Flow::Root(
-                        Origin::ModuleRecord,
-                        SourceOffset(name.span.start),
-                    ))
+                    Some(Flow::Root(Origin::ModuleRecord, name.span.start))
                 }
                 None => None,
             },
@@ -312,7 +305,7 @@ impl<'s> LoaderBindings<'s> {
         values.iter().any(|value| value.is_require())
     }
 
-    pub fn transfers(&self) -> BTreeSet<SourceOffset> {
+    pub fn transfers(&self) -> BTreeSet<u32> {
         let mut positions = BTreeSet::new();
         for constraint in &self.constraints {
             self.transfer_positions(&constraint.value, &mut positions);
@@ -320,7 +313,7 @@ impl<'s> LoaderBindings<'s> {
         positions
     }
 
-    fn transfer_positions(&self, value: &Flow, positions: &mut BTreeSet<SourceOffset>) {
+    fn transfer_positions(&self, value: &Flow, positions: &mut BTreeSet<u32>) {
         match value {
             Flow::Root(Origin::RequireCurrent, offset) => {
                 positions.insert(*offset);
@@ -391,7 +384,7 @@ impl<'s> LoaderBindings<'s> {
             });
         }
         let reference = match expression {
-            Expression::Identifier(name) => Some(SourceOffset(name.span.start)),
+            Expression::Identifier(name) => Some(name.span.start),
             _ => None,
         };
         Some(RequireCall {

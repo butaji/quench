@@ -13,7 +13,7 @@ impl ResidualProgram {
     pub(super) fn validate_method_sites(&self) -> Result<(), String> {
         for site in &self.method_sites {
             if !atom_in_bounds(site.atom, self.atoms.len())
-                || !cache_in_bounds(site.cache_site, self.cache_sites.get())
+                || !cache_in_bounds(site.cache, self.cache_sites.get())
                 || (site.argument_start as usize)
                     .checked_add(site.argument_count as usize)
                     .is_none_or(|end| end > self.method_arguments.len())

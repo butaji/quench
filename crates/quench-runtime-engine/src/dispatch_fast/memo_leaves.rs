@@ -37,10 +37,10 @@ impl MemoLeaf {
             LeafRead::Field {
                 base,
                 kind: RETURNING_FIELD_OWN | RETURNING_FIELD_HOLDER,
-                cache_site,
+                cache,
             } => Self::Field {
                 base,
-                field: vm.field_cache_entry(cache_site),
+                field: vm.field_cache_entry(cache),
             },
             LeafRead::Field { .. } => return None,
             // The memo holds for its callee alone, whose environment fixes the home, so the

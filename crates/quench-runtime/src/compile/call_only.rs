@@ -24,7 +24,6 @@ use oxc_ast_visit::{Visit, walk};
 use oxc_semantic::{ReferenceId, Scoping, Semantic, SymbolId};
 use oxc_span::Span;
 use oxc_syntax::scope::{ScopeFlags, ScopeId};
-use crate::compile::SourceOffset;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 /// How one identifier reference uses its binding.
@@ -33,7 +32,7 @@ enum Use {
     /// The whole callee of a call.
     Callee,
     /// The target of a discarded `=` of the function expression starting there.
-    StoresFunction(SourceOffset),
+    StoresFunction(u32),
     /// Anything else, which may let the value go anywhere.
     Other,
 }
@@ -41,7 +40,7 @@ enum Use {
 /// What a `var`, `let` or `const` declarator binds its name to first.
 enum Initial {
     Nothing,
-    Function(SourceOffset),
+    Function(u32),
     Other,
 }
 
@@ -59,7 +58,7 @@ pub(super) fn prototype_unobservable_functions<'a>(
     semantic: &Semantic<'a>,
     program: &oxc_ast::ast::Program<'a>,
     reached: &FxHashSet<Box<str>>,
-) -> FxHashSet<SourceOffset> {
+) -> FxHashSet<u32> {
     let scoping = semantic.scoping();
     let evaluated = direct_eval_scopes(scoping);
     let mut uses = References::default();
@@ -97,7 +96,7 @@ fn only_called(
     scoping: &Scoping,
     uses: &References,
     symbol: SymbolId,
-    stored: &mut Vec<SourceOffset>,
+    stored: &mut Vec<u32>,
 ) -> bool {
     scoping
         .get_resolved_reference_ids(symbol)
@@ -118,21 +117,21 @@ fn only_called(
 struct References {
     references: FxHashMap<ReferenceId, Use>,
     declarators: Vec<(SymbolId, Initial)>,
-    plain_functions: FxHashSet<SourceOffset>,
+    plain_functions: FxHashSet<u32>,
     /// Every `arguments` read, whichever function's object it names.
     arguments_reads: Vec<Span>,
     /// The function expressions seen so far, checked against `arguments_reads` at the end.
     functions: Vec<Span>,
     /// The non-async arrows, plain whatever they read (`visit_arrow_function_expression`).
-    plain_arrows: FxHashSet<SourceOffset>,
+    plain_arrows: FxHashSet<u32>,
 }
 
 /// The source start of `value` where it is a function expression or an arrow: the closures a
 /// binding may hold as its only value (`Initial::Function`, `Use::StoresFunction`).
-fn function_start(value: &Expression<'_>) -> Option<SourceOffset> {
+fn function_start(value: &Expression<'_>) -> Option<u32> {
     match value.without_parentheses() {
-        Expression::FunctionExpression(function) => Some(SourceOffset(function.span.start)),
-        Expression::ArrowFunctionExpression(arrow) => Some(SourceOffset(arrow.span.start)),
+        Expression::FunctionExpression(function) => Some(function.span.start),
+        Expression::ArrowFunctionExpression(arrow) => Some(arrow.span.start),
         _ => None,
     }
 }
@@ -171,7 +170,7 @@ impl<'a> Visit<'a> for References {
                 .iter()
                 .any(|read| function.start <= read.start && read.end <= function.end)
             {
-                self.plain_functions.insert(SourceOffset(function.start));
+                self.plain_functions.insert(function.start);
             }
         }
         let arrows = std::mem::take(&mut self.plain_arrows);
@@ -224,7 +223,7 @@ impl<'a> Visit<'a> for References {
         // its body could read it by: stored only into a binding read only as a callee, its value
         // goes nowhere else. Its `this` is its maker's, read through the environment either way.
         if !it.r#async {
-            self.plain_arrows.insert(SourceOffset(it.span.start));
+            self.plain_arrows.insert(it.span.start);
         }
         walk::walk_arrow_function_expression(self, it);
     }

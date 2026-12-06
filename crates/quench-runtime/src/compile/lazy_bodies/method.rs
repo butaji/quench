@@ -4,9 +4,7 @@
 //! The skim decides no `super`, so a released method's body names none and needs no home.
 use super::{is_stand_in, text_alone};
 use crate::bytecode::Atom;
-use crate::compile::{
-    Compiler, SourceOffset, capture_scope::ScopeChain, class, first_call, replay,
-};
+use crate::compile::{Compiler, capture_scope::ScopeChain, class, first_call, replay};
 use oxc_allocator::Allocator;
 use oxc_ast::ast::MethodDefinition;
 use oxc_span::{GetSpan, Span};
@@ -54,7 +52,7 @@ impl Compiler<'_> {
         }
         self.lazy
             .lazy_compiled
-            .extend(method.value.body.as_ref().map(|body| SourceOffset(body.span.start)));
+            .extend(method.value.body.as_ref().map(|body| body.span.start));
         let Some(span) = span else {
             return self.reject_released_method(method, place);
         };

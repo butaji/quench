@@ -317,8 +317,8 @@ impl Vm {
     /// the program's thread may fold (`FactTables`).
     pub fn own_constants(
         &self,
-    ) -> crate::dense_map::DenseMap<crate::vm::engine_types::OwnConstant> {
-        let mut constants = crate::dense_map::DenseMap::default();
+    ) -> std::collections::BTreeMap<Atom, crate::vm::engine_types::OwnConstant> {
+        let mut constants = std::collections::BTreeMap::new();
         for hint in self
             .field
             .holder_hints

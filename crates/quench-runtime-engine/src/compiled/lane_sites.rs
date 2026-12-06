@@ -38,9 +38,12 @@ impl Vm {
         // as a fact the store would retire each time.
         let slots = self.global_slots_in_lane(program, function, unit);
         // The first store of each name holds its slot.
-        let mut stored = quench_runtime::dense_map::DenseMap::<GlobalRead>::default();
+        let mut stored: std::collections::HashMap<quench_runtime::bytecode::Atom, GlobalRead> =
+            std::collections::HashMap::new();
         for (pc, _, slot) in slots.iter().filter(|(_, store, _)| *store) {
-            stored.get_or_insert_with(unit.instructions[*pc].atom_index(), || *slot);
+            stored
+                .entry(unit.instructions[*pc].atom_index())
+                .or_insert(*slot);
         }
         let reads = name_load_reads(self, program, function, unit, &stored);
         let members: Vec<(usize, GlobalRead)> = reads

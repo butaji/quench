@@ -91,10 +91,10 @@ pub(super) fn streaming_function<'p, 'a>(program: &'p Program<'a>) -> Option<&'p
 }
 
 /// The start of the function `program` holds alone when its body streams.
-pub(super) fn streamable_start(program: &Program<'_>) -> Option<super::SourceOffset> {
+pub(super) fn streamable_start(program: &Program<'_>) -> Option<u32> {
     let function = streaming_function(program)?;
     let body = function.body.as_ref()?;
-    straight_line(&body.statements).then_some(super::SourceOffset(function.span.start))
+    straight_line(&body.statements).then_some(function.span.start)
 }
 
 /// Whether `statements` leave every function-wide analysis of their body unchanged.

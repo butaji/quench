@@ -52,7 +52,7 @@ impl AccessorCall {
         };
         let mut answer = LaneGetterAnswer {
             cx: self.cx,
-            memo_site: GetterMemo::Site(site),
+            memo: GetterMemo::Site(site),
         };
         Some(step_getter_answer_of(
             &mut Concrete::new(std::ptr::null()),
@@ -105,7 +105,7 @@ impl AccessorCall {
         let getter = vm.cached_field_getter(base, i.imm(), site)?;
         let mut answer = LaneGetterAnswer {
             cx: self.cx,
-            memo_site: GetterMemo::Off,
+            memo: GetterMemo::Off,
         };
         let value = step_getter_answer_of(
             &mut Concrete::new(std::ptr::null()),
@@ -157,12 +157,12 @@ impl AccessorCall {
         let LeafRead::Field {
             base: field_base,
             kind: RETURNING_FIELD_OWN,
-            cache_site,
+            cache,
         } = unsafe { LeafRead::of(&target) }?
         else {
             return None;
         };
-        let entry = vm.field_cache_entry(cache_site);
+        let entry = vm.field_cache_entry(cache);
         let receiver = vm
             .heap_reads()
             .object_record_by_id(base.direct_object_index()?);

@@ -65,19 +65,19 @@ impl Vm {
         id: ProgramId,
         sites: crate::bytecode::CacheSiteCounts,
     ) {
-        debug_assert_eq!(id.raw() as usize, self.program.cache_site_layouts.len());
+        debug_assert_eq!(id.raw() as usize, self.program.cache_layouts.len());
         self.programs.bump_context_epoch();
         if let Some(layout) = self
             .program
-            .free_cache_site_layouts
+            .free_cache_layouts
             .get_mut(&sites)
             .and_then(Vec::pop)
         {
             self.empty_cache_ranges(layout);
-            self.program.cache_site_layouts.push(layout);
+            self.program.cache_layouts.push(layout);
             return;
         }
-        self.program.cache_site_layouts.push(ProgramCacheLayout {
+        self.program.cache_layouts.push(ProgramCacheLayout {
             sites,
             shared_uncached_field: ProgramCacheLayout::shared_uncached_field(
                 self.field.caches.len(),
@@ -121,16 +121,16 @@ impl Vm {
     }
 
     /// Files the cache-site ranges of reclaimed `programs` for programs with the same site
-    /// counts to take over (`free_cache_site_layouts`).
+    /// counts to take over (`free_cache_layouts`).
     pub(crate) fn free_cache_layouts_of(&mut self, programs: impl IntoIterator<Item = ProgramId>) {
         for program in programs {
-            let Some(&layout) = self.program.cache_site_layouts.get(program.raw() as usize) else {
+            let Some(&layout) = self.program.cache_layouts.get(program.raw() as usize) else {
                 continue;
             };
             if layout.sites != crate::bytecode::CacheSiteCounts::default() {
                 self.empty_cache_ranges(layout);
                 self.program
-                    .free_cache_site_layouts
+                    .free_cache_layouts
                     .entry(layout.sites)
                     .or_default()
                     .push(layout);
@@ -180,7 +180,7 @@ impl Vm {
                 &[][..] as *const [Value],
             ),
         };
-        let layout = self.program.cache_site_layouts.get(index);
+        let layout = self.program.cache_layouts.get(index);
         let layout = layout.copied().unwrap_or_default();
         let field_entries = self.field.caches.entries_from(layout.field_base);
         let context = &mut self.program.contexts[index];
@@ -254,7 +254,7 @@ impl Vm {
     /// The field cache entries of `program`'s sites, for generated code that reads them
     /// (`NATIVE_FIELD_CACHE_LAYOUT`); valid until the cache table grows or is replaced.
     pub fn program_field_entries(&self, program: ProgramId) -> Option<usize> {
-        let layout = self.program.cache_site_layouts.get(program.raw() as usize)?;
+        let layout = self.program.cache_layouts.get(program.raw() as usize)?;
         Some(self.field.caches.entries_from(layout.field_base) as usize)
     }
 
@@ -317,7 +317,7 @@ impl Vm {
         debug_assert_eq!(
             layout,
             self.program
-                .cache_site_layouts
+                .cache_layouts
                 .get(self.active.program.raw() as usize)
                 .copied()
                 .unwrap_or_default()

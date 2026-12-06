@@ -3,7 +3,7 @@
 //! `new.target` it had (`replay::arrow_wrapper`): the skim leaves a body that names any of
 //! them to the whole parse, so what the arrow reads of them is what its wrapper gives it.
 use super::{is_stand_in, text_alone};
-use crate::compile::{Compiler, LAZY_FUNCTION_BODY_NOT_ALONE, SourceOffset, replay};
+use crate::compile::{Compiler, LAZY_FUNCTION_BODY_NOT_ALONE, replay};
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{ArrowFunctionBody, ArrowFunctionExpression};
 
@@ -30,7 +30,7 @@ impl Compiler<'_> {
             return id;
         }
         if let ArrowFunctionBody::FunctionBody(body) = &arrow.body {
-            self.lazy.lazy_compiled.push(SourceOffset(body.span.start));
+            self.lazy.lazy_compiled.push(body.span.start);
         }
         let snippet = &self.text[arrow.span.start as usize..arrow.span.end as usize];
         let wrapper = replay::arrow_wrapper(context.inherited_strict || self.script.module_goal);

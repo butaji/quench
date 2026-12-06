@@ -4,16 +4,16 @@ use super::*;
 /// start, and where its body ends.
 #[derive(Default, Debug)]
 pub(in crate::compile) struct FreeNames {
-    names: FxHashMap<SourceOffset, Box<[Box<str>]>>,
+    names: FxHashMap<u32, Box<[Box<str>]>>,
     /// Each body's end, by its function's start, where it is known.
-    ends: std::collections::BTreeMap<SourceOffset, u32>,
+    ends: std::collections::BTreeMap<u32, u32>,
 }
 
 impl FreeNames {
     /// Notes the free names of the function at `start`, whose body ends at `end`.
     pub(in crate::compile) fn insert(
         &mut self,
-        start: SourceOffset,
+        start: u32,
         names: Box<[Box<str>]>,
         end: Option<u32>,
     ) {
@@ -24,11 +24,11 @@ impl FreeNames {
         };
     }
 
-    pub(in crate::compile) fn get(&self, start: &SourceOffset) -> Option<&Box<[Box<str>]>> {
+    pub(in crate::compile) fn get(&self, start: &u32) -> Option<&Box<[Box<str>]>> {
         self.names.get(start)
     }
 
-    pub(in crate::compile) fn contains_key(&self, start: &SourceOffset) -> bool {
+    pub(in crate::compile) fn contains_key(&self, start: &u32) -> bool {
         self.names.contains_key(start)
     }
 
@@ -40,7 +40,7 @@ impl FreeNames {
     }
 
     #[cfg(test)]
-    pub(in crate::compile) fn iter(&self) -> impl Iterator<Item = (&SourceOffset, &Box<[Box<str>]>)> {
+    pub(in crate::compile) fn iter(&self) -> impl Iterator<Item = (&u32, &Box<[Box<str>]>)> {
         self.names.iter()
     }
 
@@ -50,12 +50,12 @@ impl FreeNames {
             names: self
                 .names
                 .into_iter()
-                .map(|(SourceOffset(start), names)| (SourceOffset(start + delta), names))
+                .map(|(start, names)| (start + delta, names))
                 .collect(),
             ends: self
                 .ends
                 .into_iter()
-                .map(|(SourceOffset(start), end)| (SourceOffset(start + delta), end + delta))
+                .map(|(start, end)| (start + delta, end + delta))
                 .collect(),
         }
     }
@@ -64,10 +64,8 @@ impl FreeNames {
     pub(in crate::compile) fn ends_in(
         &self,
         range: std::ops::Range<u32>,
-    ) -> impl Iterator<Item = (SourceOffset, u32)> + '_ {
-        self.ends
-            .range(SourceOffset(range.start)..SourceOffset(range.end))
-            .map(|(start, end)| (*start, *end))
+    ) -> impl Iterator<Item = (u32, u32)> + '_ {
+        self.ends.range(range).map(|(start, end)| (*start, *end))
     }
 }
 

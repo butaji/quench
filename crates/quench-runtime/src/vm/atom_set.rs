@@ -3,7 +3,7 @@
 use crate::bytecode::Atom;
 
 /// A set of atoms as one bit per atom index, so membership is a word's bit.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Default)]
 pub struct AtomSet {
     words: Vec<u64>,
 }
@@ -13,8 +13,9 @@ impl AtomSet {
 
     /// Whether `atom` is in the set; an empty set, a realm with no global lexical name,
     /// answers with one test.
+    #[quench_macros::test_visible]
     #[inline(always)]
-    pub fn contains(&self, atom: &Atom) -> bool {
+    pub(super) fn contains(&self, atom: &Atom) -> bool {
         let index = *atom as usize;
         !self.words.is_empty()
             && self
@@ -24,7 +25,8 @@ impl AtomSet {
     }
 
     /// Adds `atom`; whether it was absent.
-    pub fn insert(&mut self, atom: Atom) -> bool {
+    #[quench_macros::test_visible]
+    pub(super) fn insert(&mut self, atom: Atom) -> bool {
         let index = atom as usize;
         let word = index / Self::WORD_BITS;
         if word >= self.words.len() {
@@ -46,14 +48,6 @@ impl AtomSet {
                 .filter(move |bit| bits >> bit & 1 != 0)
                 .map(move |bit| (word * Self::WORD_BITS + bit) as Atom)
         })
-    }
-}
-
-impl FromIterator<Atom> for AtomSet {
-    fn from_iter<I: IntoIterator<Item = Atom>>(atoms: I) -> Self {
-        let mut set = Self::default();
-        set.extend(atoms);
-        set
     }
 }
 

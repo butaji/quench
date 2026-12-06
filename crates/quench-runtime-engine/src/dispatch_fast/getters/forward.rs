@@ -64,9 +64,9 @@ unsafe fn returning_read_forward(
         LeafRead::Field {
             base,
             kind: RETURNING_FIELD_OWN | RETURNING_FIELD_HOLDER,
-            cache_site,
+            cache,
         } if base == quench_runtime::bytecode::FieldBase::THIS.0 => {
-            Some(AccessorForward::Field(vm.field_cache_entry(cache_site)))
+            Some(AccessorForward::Field(vm.field_cache_entry(cache)))
         }
         LeafRead::Private {
             base,

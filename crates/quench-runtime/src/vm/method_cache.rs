@@ -305,7 +305,7 @@ impl Vm {
         }
 
         let (callee, guard) =
-            self.method_refill_read(p, this, metadata.atom, metadata.cache_site, specialized)?;
+            self.method_refill_read(p, this, metadata.atom, metadata.cache, specialized)?;
         self.record_method_refill(cache_site, key, (this, metadata.atom), (callee, guard));
         self.call_value_with_target_from_frame(p, callee, this, arguments.as_slice(), None)
     }

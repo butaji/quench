@@ -212,7 +212,7 @@ fn read_site_tables(input: &mut BinaryReader<'_>, functions: usize) -> Result<Si
 fn read_method_site(input: &mut BinaryReader<'_>) -> Result<MethodSite, String> {
     Ok(MethodSite {
         atom: input.atom()?,
-        cache_site: input.u16()?,
+        cache: input.u16()?,
         argument_start: input.u32()?,
         argument_count: input.u16()?,
         receiver_path: input.optional_atom_pair()?.into(),
