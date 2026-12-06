@@ -3,6 +3,7 @@
 //! calls, its arguments the guest's, and its arena one reserved region.
 #[path = "../replay_support/arena.rs"]
 mod arena;
+use super::grown_layout;
 #[path = "../replay_support/collector.rs"]
 mod collector;
 #[path = "../replay_support/edges.rs"]
