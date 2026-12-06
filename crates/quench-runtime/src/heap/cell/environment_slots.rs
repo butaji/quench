@@ -36,7 +36,7 @@ impl EnvironmentSlots {
     /// `storage` came from `dense_storage` of a live heap environment in collection `epoch`
     /// (never a storage laid out in place, which has no prefix of its own).
     #[inline(always)]
-    pub(crate) unsafe fn linked_parent(storage: *const usize, epoch: u64) -> Option<*const usize> {
+    pub unsafe fn linked_parent(storage: *const usize, epoch: u64) -> Option<*const usize> {
         type Slice = super::thin_slice::ThinBoxSlice<EnvironmentSlot, ENVIRONMENT_PREFIX_WORDS>;
         // SAFETY: as the caller guarantees, the prefix words precede the header; an empty
         // storage's are the shared empty header's zeros, which name no collection.

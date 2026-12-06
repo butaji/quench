@@ -136,15 +136,17 @@ struct CaptureStores {
 
 impl CaptureStores {
     /// The running function's own initialized slot written directly through its dense slots
-    /// (`store_own_capture`), over the register file `r`; any other store is the row's miss
-    /// (`row_miss`: the lane's walking store).
+    /// (`store_own_capture`), over the register file `r`; an outer slot by the VM's direct store
+    /// (`outer_capture_store`); any other store is the row's miss (`row_miss`: the general step).
     #[inline(always)]
     fn own(r: Registers) -> Self {
         Self {
             context: r.0.cast(),
             store: |context, depth, slot, value| {
-                depth == 0
-                    && super::capture_stores(Registers(context.cast()).capture())
+                if depth != 0 {
+                    return super::lane_reads::outer_capture_store(depth, slot, value);
+                }
+                super::capture_stores(Registers(context.cast()).capture())
                         // SAFETY: the running function's dense capture slots, which admit this write
                         // (`CAPTURE_STORES`); no collection runs in the lane.
                         .and_then(|slots| unsafe {
