@@ -21,32 +21,27 @@ impl SharedNodeState {
         self.dns_channels.reset();
         self.serdes.reset();
         self.commonjs_cache = None;
-        self.api.module_parent = None;
+        self.api = Default::default();
         self.active_esm_requires.clear();
         self.module_require_trace_active = false;
-        self.api.event_targets = None;
-        self.intrinsics.util = None;
-        self.api.node_error = None;
+        self.intrinsics = Default::default();
         self.process.module = None;
         self.process.capture_state = None;
         self.path_module = None;
-        self.api.timer_handle = None;
         self.tick_invocation = None;
         self.error_event_name = None;
-        self.intrinsics.stream = None;
         self.stream_high_water_marks = Default::default();
         self.emitter_keys = None;
         self.timer_duration_warnings = Default::default();
         self.sqlite = Default::default();
         self.native.zlib = Default::default();
         self.hmr = None;
-        self.watch.fs = Default::default();
+        self.watch = Default::default();
         #[cfg(quench_icu)]
         {
             self.icu_converters = Default::default();
         }
         self.fs_classes = Default::default();
-        self.watch.stat = Default::default();
     }
 
     fn reset_cached_net_and_process_roots(&mut self) {

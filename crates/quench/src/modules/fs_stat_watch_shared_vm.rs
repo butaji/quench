@@ -88,7 +88,8 @@ fn find(context: &mut NativeContext<'_>, watcher: RootId) -> Result<Option<usize
     let shared = node_state(context);
     let identities = shared
         .borrow()
-        .watch.stat
+        .watch
+        .stat
         .watchers
         .iter()
         .map(|entry| entry.identity)
@@ -187,7 +188,8 @@ pub(crate) fn watch(
         let interval = Duration::from_millis(u64::from(interval(context, interval_value)?));
         let api = shared
             .borrow()
-            .watch.stat
+            .watch
+            .stat
             .api
             .ok_or_else(|| RootedError::host("stat watcher API missing"))?;
         let constructor = get(context, api, "StatWatcher")?;
@@ -252,9 +254,7 @@ pub(crate) fn stop(
     let watcher = args.first().copied().unwrap_or_else(|| context.undefined());
     if let Some(index) = find(context, watcher)? {
         let shared = node_state(context);
-        let active = shared.borrow_mut().watch.stat.watchers[index]
-            .active
-            .take();
+        let active = shared.borrow_mut().watch.stat.watchers[index].active.take();
         if let Some(active) = active {
             let callback =
                 context.host_function(crate::host::shared_vm::operation!("fsStatWatchStopNT"))?;
@@ -356,7 +356,8 @@ pub(crate) fn poll(
     }
     let function = shared
         .borrow()
-        .watch.stat
+        .watch
+        .stat
         .dispatch
         .ok_or("stat watch dispatcher missing")?;
     let undefined = runtime.root(Value::UNDEFINED);
@@ -393,7 +394,8 @@ pub(crate) fn prune(runtime: &mut Runtime<NodeHost>) {
     let shared = runtime.host_mut().shared_state();
     let dead = shared
         .borrow()
-        .watch.stat
+        .watch
+        .stat
         .watchers
         .iter()
         .enumerate()

@@ -114,7 +114,8 @@ pub(super) fn web_global_enabled(context: &mut Context<'_>, name: &str) -> bool 
     !WEBSOCKET_GLOBALS.contains(&name)
         || node_state(context)
             .borrow()
-            .config.cli
+            .config
+            .cli
             .enabled("--experimental-websocket")
 }
 

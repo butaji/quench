@@ -45,7 +45,8 @@ const ALLOWED_FLAGS: &str = "allowedNodeEnvironmentFlags";
 fn process(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     node_state(c)
         .borrow()
-        .process.module
+        .process
+        .module
         .ok_or_else(|| RootedError::host("process is not initialized"))
 }
 

@@ -27,7 +27,8 @@ fn intrinsics(context: &mut NativeContext<'_>) -> Result<UtilIntrinsics, RootedE
     module(context)?;
     node_state(context)
         .borrow()
-        .intrinsics.util
+        .intrinsics
+        .util
         .ok_or_else(|| RootedError::host("util intrinsics missing"))
 }
 

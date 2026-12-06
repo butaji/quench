@@ -45,12 +45,12 @@ impl ProgramReplay {
                 atoms: hashbrown::HashTable::new(),
             },
             exits: Box::default(),
-            functions: FxHashMap::default(),
+            functions: crate::dense_map::DenseMap::default(),
             name_shared_sites: Self::named_access_sites(name_shared).collect(),
             direct_stubs,
             chunk_name_sites: ChunkNameSites::new(next_site),
             #[cfg(feature = "verify-replay")]
-            released: FxHashMap::default(),
+            released: crate::dense_map::DenseMap::default(),
             views: ReplayViews::default(),
         }
     }
@@ -70,7 +70,7 @@ impl ProgramReplay {
     }
 
     /// The ids of the functions a replay can compile.
-    pub(crate) fn replayable(&self) -> impl Iterator<Item = &u32> {
+    pub(crate) fn replayable(&self) -> impl Iterator<Item = u32> + '_ {
         self.functions.keys()
     }
 

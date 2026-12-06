@@ -81,7 +81,8 @@ fn deliver_read_runtime(
 fn live_resource(shared: &Rc<RefCell<SharedNodeState>>, handle: RootId) -> Option<Resource> {
     shared
         .borrow()
-        .native.pipe
+        .native
+        .pipe
         .entries
         .values()
         .find(|e| e.owner == handle && !e.closing)
@@ -97,7 +98,8 @@ fn forget_read(
     if let Some(token) = runtime.rooted_value(token).and_then(Value::as_number) {
         shared
             .borrow_mut()
-            .native.pipe
+            .native
+            .pipe
             .reads
             .remove(&(token as u64));
     }
@@ -164,7 +166,8 @@ fn take_received(
     let token = c.rooted_value(token).and_then(Value::as_number)?;
     shared
         .borrow_mut()
-        .native.pipe
+        .native
+        .pipe
         .reads
         .get_mut(&(token as u64))
         .and_then(|chunk| chunk.descriptor.take())
@@ -174,7 +177,8 @@ fn take_received(
 fn is_open(shared: &Rc<RefCell<SharedNodeState>>, id: u64) -> bool {
     shared
         .borrow()
-        .native.pipe
+        .native
+        .pipe
         .entries
         .get(&id)
         .is_some_and(|e| !e.closing)
@@ -200,7 +204,8 @@ fn take_read(
     let token = c.rooted_value(token).and_then(Value::as_number)?;
     shared
         .borrow_mut()
-        .native.pipe
+        .native
+        .pipe
         .reads
         .remove(&(token as u64))
 }

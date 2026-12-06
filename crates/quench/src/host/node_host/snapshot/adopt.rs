@@ -103,16 +103,7 @@ fn swap_process_and_sockets(dumped: &mut SharedNodeState, fresh: &mut SharedNode
         &mut fresh.module_require_trace_active,
     );
     std::mem::swap(&mut dumped.exec_argv, &mut fresh.exec_argv);
-    std::mem::swap(&mut dumped.config.cli, &mut fresh.config.cli);
-    std::mem::swap(&mut dumped.config.report, &mut fresh.config.report);
-    std::mem::swap(
-        &mut dumped.config.node_options,
-        &mut fresh.config.node_options,
-    );
-    std::mem::swap(
-        &mut dumped.config.pending_deprecation,
-        &mut fresh.config.pending_deprecation,
-    );
+    std::mem::swap(&mut dumped.config, &mut fresh.config);
     swap_socket_state(dumped, fresh);
 }
 

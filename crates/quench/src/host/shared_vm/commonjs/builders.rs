@@ -207,7 +207,8 @@ pub(crate) fn tls_common(
 ) -> Result<RootId, RootedError> {
     let process = node_state(context)
         .borrow()
-        .process.module
+        .process
+        .module
         .ok_or_else(|| RootedError::host("shared process module is not initialized"))?;
     crate::modules::tls_shared_vm::deprecated_internal_module(context, process, "_tls_common")
 }
@@ -220,7 +221,8 @@ pub(crate) fn tls_wrap(
 ) -> Result<RootId, RootedError> {
     let process = node_state(context)
         .borrow()
-        .process.module
+        .process
+        .module
         .ok_or_else(|| RootedError::host("shared process module is not initialized"))?;
     crate::modules::tls_shared_vm::deprecated_internal_module(context, process, "_tls_wrap")
 }
@@ -284,7 +286,8 @@ pub(crate) fn internal_abort_controller(
     let module = native_global_namespace(context, &["AbortController", "AbortSignal"])?;
     let data = node_state(context)
         .borrow()
-        .api.event_targets
+        .api
+        .event_targets
         .ok_or_else(|| RootedError::host("EventTarget API missing"))?;
     let operation = get(context, data, "abortSignal")?;
     set(context, module, "abortSignal", operation)?;

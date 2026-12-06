@@ -330,7 +330,8 @@ pub(crate) fn apply_accepted(
 ) -> Result<(), RootedError> {
     let data = node_state(context)
         .borrow()
-        .net.socket_option_keys
+        .net
+        .socket_option_keys
         .ok_or_else(|| RootedError::host("socket option keys missing"))?;
     let no_delay = get(context, server, "noDelay")?;
     if context.truthy_rooted(no_delay)? {
@@ -361,7 +362,8 @@ pub(crate) fn apply_connected(
 ) -> Result<(), RootedError> {
     let data = node_state(context)
         .borrow()
-        .net.socket_option_keys
+        .net
+        .socket_option_keys
         .ok_or_else(|| RootedError::host("socket option keys missing"))?;
     let no_delay = field(context, data, socket, "noDelay")?;
     if context.truthy_rooted(no_delay)? {

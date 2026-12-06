@@ -34,7 +34,8 @@ fn run_timer(
     let _span = crate::modules::trace_state::EnvironmentSpan::enter(shared_state, "RunTimers");
     let api = shared_state
         .borrow()
-        .api.timer_handle
+        .api
+        .timer_handle
         .expect("queued timer handle API");
     let (primitive_id, callback_result) =
         match runtime.get_property_rooted(timer.callback.receiver, api.async_id_key) {
@@ -238,7 +239,8 @@ fn settle_immediate_reference(
                 .map_err(|error| runtime.format_error(program, &error.error))?;
             let refed_key = shared_state
                 .borrow()
-                .api.timer_handle
+                .api
+                .timer_handle
                 .map(|api| api.refed_key)
                 .ok_or_else(|| "shared Immediate handle state is unavailable".to_owned())?;
             let refed = runtime

@@ -323,10 +323,7 @@ fn load_encoded_records_decode_as_records_compiled_again() {
     }
 }
 
-fn decode_compact_copy(
-    program: &ResidualProgram,
-    source: &str,
-) -> (ResidualProgram, std::collections::BTreeSet<u32>) {
+fn decode_compact_copy(program: &ResidualProgram, source: &str) -> (ResidualProgram, Vec<u32>) {
     let (bytes, order) = program.encode_compact();
     let ids: std::collections::HashMap<&str, u32> = order
         .iter()
@@ -339,10 +336,10 @@ fn decode_compact_copy(
             .unwrap();
     decoded.atoms = program.atoms.clone();
     decoded.validate().unwrap();
-    (
-        decoded,
-        order.into_iter().collect::<std::collections::BTreeSet<_>>(),
-    )
+    let mut atoms = order;
+    atoms.sort_unstable();
+    atoms.dedup();
+    (decoded, atoms)
 }
 
 fn load_encoded_record_sources() -> impl IntoIterator<Item = &'static str> {

@@ -51,7 +51,8 @@ pub(crate) fn register_child(
     process.stderr = Some(registration.stderr);
     node_state(context)
         .borrow_mut()
-        .child.processes
+        .child
+        .processes
         .insert(id, process);
     install_process_handle(context, id, registration.child)?;
     crate::modules::child_process_ipc_shared_vm::install(context, id, registration.child)?;

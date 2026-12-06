@@ -161,7 +161,8 @@ fn fork_options(context: &mut NativeContext<'_>, options: RootId) -> Result<Root
 fn fork_process(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
     let process = node_state(context)
         .borrow()
-        .process.module
+        .process
+        .module
         .ok_or_else(|| RootedError::host("fork has no process"))?;
     Ok(process)
 }

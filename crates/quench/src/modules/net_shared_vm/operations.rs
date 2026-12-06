@@ -153,7 +153,8 @@ fn queue_write_callback(
     let callback = context.retain(callback)?;
     state
         .borrow_mut()
-        .net.sockets
+        .net
+        .sockets
         .get_mut(&id)
         .expect("checked live socket")
         .write_callbacks
@@ -247,7 +248,8 @@ fn destroy_unbound(
     context.call_rooted(callback, undefined, &[error])?;
     let callback = node_state(context)
         .borrow()
-        .net.socket_close_completed
+        .net
+        .socket_close_completed
         .ok_or_else(|| RootedError::host("socket close callback missing"))?;
     let physical = context.boolean(false);
     crate::modules::shared_event_loop::queue_next_tick(

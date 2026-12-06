@@ -21,7 +21,7 @@ impl ResidualProgram {
         if self.source.as_ref().is_none_or(|source| source.base != 0) {
             return;
         }
-        for &id in replay.replayable() {
+        for id in replay.replayable() {
             self.functions[id as usize].release();
         }
     }

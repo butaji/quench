@@ -136,7 +136,8 @@ fn detach_destroyed(
                 });
                 closed
                     .then(|| {
-                        host.net.servers
+                        host.net
+                            .servers
                             .remove(&server_id)
                             .map(|server| server.root)
                     })

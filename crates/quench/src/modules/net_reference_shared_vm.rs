@@ -176,7 +176,8 @@ fn sync_socket_reading(
     let shared = node_state(context);
     let first_handle = !shared
         .borrow()
-        .net.handle_identities
+        .net
+        .handle_identities
         .iter()
         .any(|(_, existing)| *existing == id);
     if first_handle {

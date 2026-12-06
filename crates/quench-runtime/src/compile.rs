@@ -878,7 +878,7 @@ struct LazyBodyState<'a> {
 #[derive(Default)]
 struct ReplayState<'a> {
     /// How each replayable function was compiled, with the cursors it started from.
-    replay_calls: FxHashMap<u32, (replay::TableCursors, replay::ReplayCall)>,
+    replay_calls: crate::dense_map::DenseMap<(replay::TableCursors, replay::ReplayCall)>,
     /// In a replay, the function it recompiles and where the load left each function.
     replay_target: Option<(u32, &'a [replay::TableCursors])>,
     /// In a replay, the finished program whose function it compiles.
@@ -886,7 +886,7 @@ struct ReplayState<'a> {
     /// Whether the program's functions compile again from their text alone.
     replayable_source: bool,
     /// The replays of functions finished and released during the load.
-    early_replays: FxHashMap<u32, replay::FunctionReplay>,
+    early_replays: crate::dense_map::DenseMap<replay::FunctionReplay>,
     /// The tables' cursors once each function, its nested ones included, is compiled.
     function_exits: replay::FunctionRecords<replay::TableCursors>,
     /// What the program-wide layout analyses read of each compiled function.
@@ -914,7 +914,7 @@ struct NameState {
     capture_markers: FxHashMap<(Option<crate::bytecode::LexicalBindingKind>, Atom), Atom>,
     /// The captured scopes and declared names of each function's name bindings, resolved
     /// in `finish` for the functions dynamic name resolution can reach.
-    deferred_name_bindings: FxHashMap<u32, DeferredNameBindings>,
+    deferred_name_bindings: crate::dense_map::DenseMap<DeferredNameBindings>,
     /// Functions being compiled whose bodies may give nested functions binding sites
     /// (`early::DirectEvalFacts::binds_dynamically`). While any is open, a function finished inside
     /// it may still resolve names dynamically, so none is released early.
@@ -2417,12 +2417,12 @@ impl<'a> Compiler<'a> {
     /// Adds the replayable functions' calls to `replays`, which holds the early ones.
     fn add_replayable_calls(
         &mut self,
-        mut replays: FxHashMap<u32, replay::FunctionReplay>,
+        mut replays: crate::dense_map::DenseMap<replay::FunctionReplay>,
         dynamic: &crate::bitset::BitSet,
         reachable: &crate::bitset::BitSet,
         functions: &[Option<BcFunction>],
         layout_inputs: &[capture_layout::LayoutInputs],
-    ) -> FxHashMap<u32, replay::FunctionReplay> {
+    ) -> crate::dense_map::DenseMap<replay::FunctionReplay> {
         if self.replays.replayable_source {
             for (id, (entry, call)) in std::mem::take(&mut self.replays.replay_calls) {
                 if dynamic.contains(id as usize) || reachable.contains(id as usize) {

@@ -264,7 +264,8 @@ pub(crate) fn tcp_resource(
 ) -> Option<Resource> {
     shared
         .borrow()
-        .native.async_wrap
+        .native
+        .async_wrap
         .tcp
         .get(&endpoint)
         .map(|handle| handle.resource)
@@ -276,7 +277,8 @@ pub(crate) fn detach(runtime: &mut Runtime<NodeHost>, id: u64) {
     let shared = runtime.host_mut().shared_state();
     let endpoints = shared
         .borrow()
-        .native.async_wrap
+        .native
+        .async_wrap
         .tcp
         .iter()
         .filter_map(|(endpoint, resource)| (resource.resource.id == id).then_some(*endpoint))

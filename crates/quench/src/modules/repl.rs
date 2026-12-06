@@ -206,7 +206,8 @@ pub(crate) fn start_interactive(c: &mut Context<'_>) -> Result<(), RootedError> 
     );
     let process = node_state(c)
         .borrow()
-        .process.module
+        .process
+        .module
         .ok_or_else(|| RootedError::host("process missing"))?;
     let stdout = get(c, process, "stdout")?;
     let welcome = c.string_rooted(&welcome);

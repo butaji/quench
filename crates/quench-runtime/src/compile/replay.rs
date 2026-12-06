@@ -414,7 +414,7 @@ pub(crate) struct ProgramReplay {
     /// Where the load left the tables once each function was compiled.
     pub(super) exits: Box<[TableCursors]>,
     /// The functions a replay can compile, by id.
-    pub(super) functions: FxHashMap<u32, FunctionReplay>,
+    pub(super) functions: crate::dense_map::DenseMap<FunctionReplay>,
     /// The cache sites the load shared by name (`Compiler::name_shared_cache_site`).
     pub(super) name_shared_sites: super::NameSharedSiteMap,
     /// The program's stubs include arrow functions, and its chunks skim the functions inside them.
@@ -423,7 +423,7 @@ pub(crate) struct ProgramReplay {
     pub(super) chunk_name_sites: ChunkNameSites,
     /// In verifying builds, the records of released functions, which their replays must equal.
     #[cfg(feature = "verify-replay")]
-    pub(super) released: FxHashMap<u32, crate::bytecode::Function>,
+    pub(super) released: crate::dense_map::DenseMap<crate::bytecode::Function>,
     pub(super) views: ReplayViews,
 }
 

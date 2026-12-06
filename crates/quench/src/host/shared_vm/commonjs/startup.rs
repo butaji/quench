@@ -242,7 +242,8 @@ pub(super) fn preload_modules(context: &mut Context<'_>) -> Result<(), RootedErr
     // arguments, preserving repeated --require flags in startup order.
     let requires = node_state(context)
         .borrow()
-        .config.cli
+        .config
+        .cli
         .repeated_values()
         .find_map(|(name, values)| (name == "--require").then(|| values.to_vec()))
         .unwrap_or_default();
@@ -261,7 +262,8 @@ pub(crate) fn initialize_cluster_worker(context: &mut Context<'_>) -> Result<(),
     let shared = node_state(context);
     let process = shared
         .borrow()
-        .process.module
+        .process
+        .module
         .ok_or_else(|| RootedError::host("process module owner unavailable"))?;
     // The environment as `process.env` starts from: reading `process.env` itself would copy
     // every variable on each run that is no cluster worker. Tested before `process.argv`,

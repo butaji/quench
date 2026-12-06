@@ -188,7 +188,8 @@ fn settle(c: &mut Context<'_>, callback: RootId, args: &[RootId]) -> Outcome {
 fn warn_deprecated(c: &mut Context<'_>) -> Result<(), RootedError> {
     let process = node_state(c)
         .borrow()
-        .process.module
+        .process
+        .module
         .ok_or_else(|| RootedError::host("process is not initialized"))?;
     let emit = c.get_named_property_rooted(process, "emitWarning")?;
     let message = c.string_rooted(DEPRECATION.0);

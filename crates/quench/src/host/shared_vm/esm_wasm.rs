@@ -320,7 +320,8 @@ fn warn_once(context: &mut NativeContext<'_>) -> Result<(), RootedError> {
         commonjs::cached_native_binding(context, WARNED, |_| Ok(warned))?;
         let process = node_state(context)
             .borrow()
-            .process.module
+            .process
+            .module
             .ok_or_else(|| RootedError::host("process is not initialized"))?;
         let emit_warning = get(context, process, "emitWarning")?;
         let message = context.string_rooted(&format!(

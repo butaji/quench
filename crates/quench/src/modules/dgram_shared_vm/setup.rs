@@ -117,7 +117,8 @@ pub(super) fn build(c: &mut Context<'_>) -> Outcome {
     put(c, holder, "binding", binding)?;
     let emitter_api = node_state(c)
         .borrow()
-        .api.event_targets
+        .api
+        .event_targets
         .ok_or_else(|| RootedError::host("EventEmitter configuration missing"))?;
     let emitter = get(c, emitter_api, "emitterCtor")?;
     let socket = c.host_constructor_named_with_data(

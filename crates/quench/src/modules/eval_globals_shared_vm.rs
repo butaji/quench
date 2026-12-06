@@ -173,7 +173,8 @@ pub(crate) fn print(c: &mut Context<'_>, source: &str, name: &str) -> Result<(),
     )?;
     let process = node_state(c)
         .borrow()
-        .process.module
+        .process
+        .module
         .ok_or_else(|| RootedError::host("process is not initialized"))?;
     let on = get(c, process, "on")?;
     let exit = c.string_rooted("exit");

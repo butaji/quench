@@ -154,7 +154,8 @@ fn root_arguments(runtime: &mut Runtime<NodeHost>, args: &[RootId]) -> Result<Ve
 
 pub(crate) fn has_work(state: &SharedNodeState) -> bool {
     state
-        .native.pipe
+        .native
+        .pipe
         .entries
         .values()
         .any(|e| e.pipe.as_ref().is_some_and(|p| p.has_work()))

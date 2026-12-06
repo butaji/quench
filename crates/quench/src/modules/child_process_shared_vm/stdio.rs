@@ -92,7 +92,8 @@ fn flushable_streams(
 ) -> [Option<RootId>; 2] {
     let state = state.borrow();
     state
-        .child.processes
+        .child
+        .processes
         .get(&id)
         .map(|process| {
             #[cfg(unix)]
@@ -185,7 +186,8 @@ pub(crate) fn request_extra_read(
             as usize;
         if let Some(output) = node_state(context)
             .borrow_mut()
-            .child.processes
+            .child
+            .processes
             .get_mut(&id)
             .and_then(|process| extra_output(process, index))
         {

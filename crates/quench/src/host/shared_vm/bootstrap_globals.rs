@@ -8,7 +8,8 @@ use crate::modules::js::node_state;
 pub(super) fn install_event_emitter(context: &mut NativeContext<'_>) -> Result<(), RootedError> {
     let event_data = node_state(context)
         .borrow()
-        .api.event_targets
+        .api
+        .event_targets
         .ok_or_else(|| RootedError::host("event listener configuration missing"))?;
     let shape_key = crate::modules::js::get(context, event_data, "shapeKey")?;
     let capture_key = crate::modules::js::get(context, event_data, "captureKey")?;

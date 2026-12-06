@@ -21,7 +21,8 @@ pub(crate) fn close(
     let handle = context.retain(receiver)?;
     shared
         .borrow_mut()
-        .net.handle_close_callbacks
+        .net
+        .handle_close_callbacks
         .insert(id, handle);
     crate::modules::stream_binding::release_reader(context, id);
     crate::modules::net_shared_vm::close_socket(&mut shared.borrow_mut().tcp, id);
@@ -47,7 +48,8 @@ pub(crate) fn close_complete(
 ) -> Result<RootId, RootedError> {
     let key = node_state(context)
         .borrow()
-        .net.handle_onclose_symbol
+        .net
+        .handle_onclose_symbol
         .ok_or_else(|| RootedError::host("close callback key missing"))?;
     let id = handle_id(context, receiver)?;
     let result = (|| {

@@ -288,7 +288,8 @@ fn clear(c: &mut Context<'_>, console: RootId) -> Result<(), RootedError> {
     let stream = if c.strict_equal_rooted(console, global)? {
         let process = node_state(c)
             .borrow()
-            .process.module
+            .process
+            .module
             .ok_or_else(|| RootedError::host("process is not initialized"))?;
         get(c, process, "stdout")?
     } else {

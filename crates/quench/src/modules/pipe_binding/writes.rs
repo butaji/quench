@@ -104,7 +104,8 @@ fn send_now(
 fn try_write(shared: &Rc<RefCell<SharedNodeState>>, id: u64, bytes: &[u8]) -> io::Result<usize> {
     let state = shared.borrow();
     let pipe = state
-        .native.pipe
+        .native
+        .pipe
         .entries
         .get(&id)
         .and_then(|e| e.pipe.as_ref());
@@ -156,7 +157,8 @@ fn parent_resource(
 ) -> Result<Resource, RootedError> {
     shared
         .borrow()
-        .native.pipe
+        .native
+        .pipe
         .entries
         .get(&id)
         .map(|e| e.resource)
@@ -173,7 +175,8 @@ fn enqueue(
 ) -> Result<(), (WriteRequest, io::Error)> {
     let mut state = shared.borrow_mut();
     let pipe = state
-        .native.pipe
+        .native
+        .pipe
         .entries
         .get_mut(&id)
         .and_then(|e| e.pipe.as_mut());

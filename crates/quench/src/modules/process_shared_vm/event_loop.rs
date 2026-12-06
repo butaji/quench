@@ -12,7 +12,8 @@ pub(crate) fn get_active_handles(
         let shared = node_state(context);
         let state = shared.borrow();
         state
-            .net.sockets
+            .net
+            .sockets
             .values()
             .map(|socket| socket.root)
             .chain(state.net.servers.values().map(|server| server.root))
@@ -24,7 +25,8 @@ pub(crate) fn get_active_handles(
 fn active_network_counts(state: &crate::host::SharedNodeState) -> (usize, usize) {
     let tcp = &state.tcp;
     let active_sockets = state
-        .net.sockets
+        .net
+        .sockets
         .iter()
         .filter(|(id, socket)| {
             crate::modules::net_shared_vm::socket_has_ref(tcp, **id) == Some(true)
@@ -33,12 +35,14 @@ fn active_network_counts(state: &crate::host::SharedNodeState) -> (usize, usize)
         })
         .count()
         + state
-            .net.closing_sockets
+            .net
+            .closing_sockets
             .keys()
             .filter(|id| crate::modules::net_shared_vm::socket_has_ref(tcp, **id) == Some(true))
             .count();
     let active_servers = state
-        .net.servers
+        .net
+        .servers
         .keys()
         .filter(|id| crate::modules::net_shared_vm::listener_has_ref(tcp, **id) == Some(true))
         .count();

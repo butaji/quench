@@ -415,7 +415,8 @@ fn apply_setting(
 fn process(context: &mut Context<'_>) -> Result<RootId, RootedError> {
     node_state(context)
         .borrow()
-        .process.module
+        .process
+        .module
         .ok_or_else(|| RootedError::host("process is not initialized"))
 }
 

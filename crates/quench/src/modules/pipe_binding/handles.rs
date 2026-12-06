@@ -76,7 +76,8 @@ pub(crate) fn adopt(
     let shared = node_state(c);
     let mut state = shared.borrow_mut();
     let entry = state
-        .native.pipe
+        .native
+        .pipe
         .entries
         .get_mut(&id)
         .ok_or_else(|| RootedError::host("Pipe detached"))?;
@@ -96,7 +97,8 @@ pub(crate) fn open(
     let endpoint = id(c, receiver)?;
     if node_state(c)
         .borrow()
-        .native.pipe
+        .native
+        .pipe
         .entries
         .get(&endpoint)
         .is_some_and(|e| e.pipe.is_some())
@@ -159,7 +161,8 @@ fn change_read(c: &mut Context<'_>, receiver: RootId, start: bool) -> Result<Roo
     let result = {
         let mut state = shared.borrow_mut();
         state
-            .native.pipe
+            .native
+            .pipe
             .entries
             .get_mut(&id)
             .and_then(|e| e.pipe.as_mut())
@@ -229,7 +232,8 @@ pub(crate) fn has_ref(c: &mut Context<'_>, r: RootId, _: &[RootId]) -> Result<Ro
     let id = id(c, r)?;
     let yes = node_state(c)
         .borrow()
-        .native.pipe
+        .native
+        .pipe
         .entries
         .get(&id)
         .is_some_and(|e| e.referenced);
@@ -240,7 +244,8 @@ pub(crate) fn fd(c: &mut Context<'_>, r: RootId, _: &[RootId]) -> Result<RootId,
     let id = id(c, r)?;
     let fd = node_state(c)
         .borrow()
-        .native.pipe
+        .native
+        .pipe
         .entries
         .get(&id)
         .and_then(|e| {
@@ -258,7 +263,8 @@ pub(crate) fn queue(c: &mut Context<'_>, r: RootId, _: &[RootId]) -> Result<Root
     let id = id(c, r)?;
     let n = node_state(c)
         .borrow()
-        .native.pipe
+        .native
+        .pipe
         .entries
         .get(&id)
         .and_then(|e| e.pipe.as_ref())

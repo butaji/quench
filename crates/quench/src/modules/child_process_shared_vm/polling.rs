@@ -28,7 +28,8 @@ pub(crate) fn poll(
 ) -> Result<bool, String> {
     let ids = shared_state
         .borrow()
-        .child.processes
+        .child
+        .processes
         .keys()
         .copied()
         .collect::<Vec<_>>();
@@ -99,7 +100,8 @@ fn deliver_close(
 fn raw_ipc_closed(state: &std::cell::RefCell<crate::host::SharedNodeState>, id: u64) -> bool {
     let state = state.borrow();
     state
-        .child.processes
+        .child
+        .processes
         .get(&id)
         .and_then(|p| p.ipc_pipe)
         .is_none_or(|pipe| crate::modules::pipe_binding::is_closed(&state, pipe))
@@ -346,7 +348,8 @@ fn retire_finished(
 ) -> bool {
     let finished = state
         .borrow()
-        .child.processes
+        .child
+        .processes
         .get(&id)
         .is_some_and(|process| {
             process.close_dispatched && process.handle_phase == ChildHandlePhase::Closed

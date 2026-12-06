@@ -136,6 +136,15 @@ impl<V> FromIterator<(u32, V)> for DenseMap<V> {
     }
 }
 
+impl<V> std::ops::Index<&u32> for DenseMap<V> {
+    type Output = V;
+
+    /// `id`'s value; an id with no entry panics, as a map's index does.
+    fn index(&self, id: &u32) -> &V {
+        self.get(id).expect("the dense map holds the id")
+    }
+}
+
 impl<V> IntoIterator for DenseMap<V> {
     type Item = (u32, V);
     type IntoIter = std::iter::FilterMap<
@@ -148,6 +157,11 @@ impl<V> IntoIterator for DenseMap<V> {
         self.slots
             .into_iter()
             .enumerate()
-            .filter_map(|(id, slot)| Some((id as u32, slot?)))
+            .filter_map(occupied_slot as fn(_) -> _)
     }
+}
+
+/// An owned slot's entry, where it holds one.
+fn occupied_slot<V>((id, slot): (usize, Option<V>)) -> Option<(u32, V)> {
+    Some((id as u32, slot?))
 }

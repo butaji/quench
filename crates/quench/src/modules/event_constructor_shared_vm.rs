@@ -49,7 +49,8 @@ fn validate_boolean(
 pub(crate) fn install(context: &mut NativeContext<'_>) -> Result<(), RootedError> {
     let data = node_state(context)
         .borrow()
-        .api.event_targets
+        .api
+        .event_targets
         .ok_or_else(|| RootedError::host("emitter configuration missing"))?;
     let global = context.global_root()?;
     let constructor = get(context, global, "__nodeEventEmitter")?;

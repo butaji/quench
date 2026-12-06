@@ -129,7 +129,8 @@ fn pending_errname_warning(c: &mut Context<'_>) -> Result<(), RootedError> {
     c.define_data_property_rooted(data, key, yes, true, false, false)?;
     let process = state
         .borrow()
-        .process.module
+        .process
+        .module
         .ok_or_else(|| RootedError::host("process is not initialized"))?;
     let emit = get(c, process, "emitWarning")?;
     if !c.is_callable_rooted(emit)? {

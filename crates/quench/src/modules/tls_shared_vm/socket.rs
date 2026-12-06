@@ -542,7 +542,8 @@ pub(crate) fn construct(
             let retained = context.retain(socket)?;
             let old = shared
                 .borrow_mut()
-                .net.sockets
+                .net
+                .sockets
                 .get_mut(&id)
                 .ok_or_else(|| RootedError::host("wrapped socket disappeared"))?
                 .root;

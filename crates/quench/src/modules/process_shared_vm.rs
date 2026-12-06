@@ -411,7 +411,8 @@ fn publish(context: &mut NativeContext<'_>, process: RootId) -> Result<(), Roote
     let retained = context.retain(process)?;
     let previous = node_state(context)
         .borrow_mut()
-        .process.module
+        .process
+        .module
         .replace(retained);
     if let Some(previous) = previous {
         context.release_root(previous);

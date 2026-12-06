@@ -54,7 +54,8 @@ fn find_index(c: &mut Context<'_>, handle: RootId) -> Result<Option<usize>, Root
     let shared = node_state(c);
     let keys = shared
         .borrow()
-        .native.zlib
+        .native
+        .zlib
         .entries
         .iter()
         .map(|e| e.identity)
@@ -273,7 +274,8 @@ pub(crate) fn prune(runtime: &mut Runtime<NodeHost>) {
     let shared = runtime.host_mut().shared_state();
     let dead = shared
         .borrow()
-        .native.zlib
+        .native
+        .zlib
         .entries
         .iter()
         .enumerate()

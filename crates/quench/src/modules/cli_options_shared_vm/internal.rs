@@ -82,7 +82,8 @@ pub(crate) fn module(c: &mut Context<'_>) -> Outcome {
     let state = c.null_object_rooted()?;
     let process = node_state(c)
         .borrow()
-        .process.module
+        .process
+        .module
         .ok_or_else(|| RootedError::host("process is not initialized"))?;
     c.assign_named_property_rooted(state, Slot::Process.key(), process)?;
     let module = c.object_rooted()?;

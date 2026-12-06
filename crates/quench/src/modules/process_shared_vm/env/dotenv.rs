@@ -12,7 +12,8 @@ pub(crate) fn load_env_file(
     let path = dotenv_file_path(context, &path_text);
     let process = node_state(context)
         .borrow()
-        .process.module
+        .process
+        .module
         .ok_or_else(|| RootedError::host("process.loadEnvFile called without process root"))?;
     check_dotenv_read_permission(context, process, &path_text)?;
     let contents = std::fs::read_to_string(&path)
@@ -72,7 +73,8 @@ fn check_dotenv_read_permission(
             let allowed = context.truthy_rooted(allowed)?;
             let audit = node_state(context)
                 .borrow()
-                .config.cli
+                .config
+                .cli
                 .enabled("--permission-audit");
             if !allowed && !audit {
                 return Err(dotenv_permission_error(context, path_text));

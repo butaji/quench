@@ -59,7 +59,8 @@ fn finish_submission(
     } else {
         node_state(c)
             .borrow_mut()
-            .native.stream
+            .native
+            .stream
             .requests
             .push_back((
                 request,

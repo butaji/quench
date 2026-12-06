@@ -96,7 +96,8 @@ pub(crate) fn initialize_env(
     crate::host::startup_snapshot::refuse_process_state(context, "process.env")?;
     let process = node_state(context)
         .borrow()
-        .process.module
+        .process
+        .module
         .ok_or_else(|| RootedError::host("process is not initialized"))?;
     let env = context.object_rooted()?;
     copy_environment_entries(context, env)?;
@@ -240,7 +241,8 @@ fn warn_non_primitive_env_value(
     }
     let process = node_state(context)
         .borrow()
-        .process.module
+        .process
+        .module
         .ok_or_else(|| RootedError::host("process is not initialized"))?;
     emit_non_primitive_env_warning(context, process)
 }

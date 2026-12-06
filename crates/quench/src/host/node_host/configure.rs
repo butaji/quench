@@ -60,9 +60,8 @@ impl NodeHost {
             shared.config.pending_deprecation,
         )?;
         shared.config.node_options = env_node_options;
-        shared.config.report = crate::modules::report_configuration_shared_vm::State::from_options(
-            &shared.config.cli,
-        );
+        shared.config.report =
+            crate::modules::report_configuration_shared_vm::State::from_options(&shared.config.cli);
         shared.trace.configure(&exec_argv);
         shared.exec_argv = exec_argv;
         shared.unhandled_rejection_mode = mode;

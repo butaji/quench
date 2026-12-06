@@ -90,7 +90,8 @@ fn number(c: &mut Context<'_>, value: RootId) -> Option<f64> {
 fn process(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     node_state(c)
         .borrow()
-        .process.module
+        .process
+        .module
         .ok_or_else(|| RootedError::host("process module is not initialized"))
 }
 

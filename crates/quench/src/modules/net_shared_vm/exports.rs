@@ -10,7 +10,8 @@ pub(crate) fn module(context: &mut NativeContext<'_>) -> Result<RootId, RootedEr
     export_predicates(context, module)?;
     let options_data = node_state(context)
         .borrow()
-        .net.socket_option_keys
+        .net
+        .socket_option_keys
         .ok_or_else(|| RootedError::host("socket option metadata missing"))?;
     let key = context.string_rooted("module");
     context.define_data_property_rooted(options_data, key, module, false, false, false)?;
@@ -179,7 +180,8 @@ fn read_hook(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
 fn emitter_constructor(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
     let emitter_api = node_state(context)
         .borrow()
-        .api.event_targets
+        .api
+        .event_targets
         .ok_or_else(|| RootedError::host("EventEmitter configuration missing"))?;
     context.get_named_property_rooted(emitter_api, "emitterCtor")
 }

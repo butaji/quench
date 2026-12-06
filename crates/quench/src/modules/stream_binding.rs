@@ -61,7 +61,8 @@ const FIELDS: usize = 5;
 fn field(c: &mut Context<'_>, index: usize, value: i32) -> Result<(), RootedError> {
     let a = node_state(c)
         .borrow()
-        .native.stream
+        .native
+        .stream
         .array
         .ok_or_else(|| RootedError::host("streamBaseState unavailable"))?;
     let v = c.number(f64::from(value));
@@ -144,7 +145,8 @@ fn register_request(
     let identity = c.host_weak_root(receiver)?;
     node_state(c)
         .borrow_mut()
-        .native.stream
+        .native
+        .stream
         .identities
         .push(RequestBrand {
             weak: identity,
@@ -304,7 +306,8 @@ pub(crate) fn intrinsic_array_buffer(
     let array = c.uint8_array_rooted(bytes)?;
     let getter = node_state(c)
         .borrow()
-        .native.stream
+        .native
+        .stream
         .buffer_getter
         .ok_or_else(|| RootedError::host("native buffer getter missing"))?;
     c.call_rooted(getter, array, &[])

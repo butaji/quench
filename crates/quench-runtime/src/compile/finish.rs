@@ -3,15 +3,16 @@
 
 use super::*;
 use crate::bytecode::append_vec::AppendVec;
+use crate::dense_map::DenseMap;
 
 /// The functions a program's load released, by id: each is kept as its header and replay state.
-pub(super) type ReleasedFunctions = FxHashMap<usize, Box<function_table::ReleasedFunction>>;
+pub(super) type ReleasedFunctions = DenseMap<Box<function_table::ReleasedFunction>>;
 
 /// A program's functions once they are laid out and lowered, ready to become its tables.
 pub(super) struct LoweredProgram {
     functions: Vec<Option<BcFunction>>,
     released: ReleasedFunctions,
-    replays: FxHashMap<u32, replay::FunctionReplay>,
+    replays: DenseMap<replay::FunctionReplay>,
     closure_reads: Option<std::rc::Rc<crate::bytecode::ClosureReads>>,
     module: ModuleParts,
     lower_at_load: bool,
@@ -84,7 +85,7 @@ impl Compiler<'_> {
         released: &mut ReleasedFunctions,
     ) -> (
         Option<std::rc::Rc<crate::bytecode::ClosureReads>>,
-        FxHashMap<u32, replay::FunctionReplay>,
+        DenseMap<replay::FunctionReplay>,
     ) {
         let facts = std::mem::take(&mut self.replays.function_facts).into_vec();
         let dynamic = capture_layout::dynamic_name_resolution(&facts);
@@ -195,7 +196,7 @@ impl Compiler<'_> {
     fn take_functions(&mut self) -> (Vec<Option<BcFunction>>, ReleasedFunctions) {
         // A function finished during the load has only its header left; the passes below
         // finish the others.
-        let mut released = FxHashMap::default();
+        let mut released = ReleasedFunctions::default();
         let functions = std::mem::take(&mut self.functions)
             .into_entries()
             .into_iter()
@@ -203,7 +204,7 @@ impl Compiler<'_> {
             .map(|(id, entry)| match entry {
                 replay::FunctionEntry::Compiled(function) => Some(*function),
                 replay::FunctionEntry::Released(function) => {
-                    released.insert(id, function);
+                    released.insert(id as u32, function);
                     None
                 }
                 replay::FunctionEntry::Reserved => unreachable!("function {id} was never compiled"),
@@ -281,7 +282,7 @@ impl Compiler<'_> {
         dynamic: &crate::bitset::BitSet,
         reachable: &crate::bitset::BitSet,
         layout_inputs: &[capture_layout::LayoutInputs],
-    ) -> FxHashMap<u32, replay::FunctionReplay> {
+    ) -> DenseMap<replay::FunctionReplay> {
         // A replayable function resolves every name statically and no dynamic lookup reaches
         // its bindings, so nothing outside its own compilation and layout decides its code.
         let early_replays = std::mem::take(&mut self.replays.early_replays);
@@ -295,9 +296,9 @@ impl Compiler<'_> {
         for (id, slot) in functions.iter_mut().enumerate() {
             let replay = replays
                 .get_mut(&(id as u32))
-                .filter(|_| !released.contains_key(&id));
+                .filter(|_| !released.contains_key(&(id as u32)));
             if let Some(function) = self.rewrite_replayable(id, slot, replay) {
-                released.insert(id, function);
+                released.insert(id as u32, function);
             }
         }
         #[cfg(feature = "profile-memory")]
@@ -329,7 +330,7 @@ impl Compiler<'_> {
                         FunctionSlot::compiled(function)
                     }
                     Some(function) => self.first_call.templates.unlowered(id, function),
-                    None => FunctionSlot::released(released[&id].header),
+                    None => FunctionSlot::released(released[&(id as u32)].header),
                 }),
         );
         AppendVec::with_headroom(slots, room.functions())
@@ -340,7 +341,7 @@ impl Compiler<'_> {
     fn program_replay(
         &mut self,
         atoms: &crate::bytecode::AtomTable,
-        replays: FxHashMap<u32, replay::FunctionReplay>,
+        replays: DenseMap<replay::FunctionReplay>,
         #[cfg_attr(not(feature = "verify-replay"), allow(unused_variables))]
         released: &ReleasedFunctions,
     ) -> Option<std::rc::Rc<replay::ProgramReplay>> {
@@ -369,7 +370,7 @@ impl Compiler<'_> {
                 #[cfg(feature = "verify-replay")]
                 released: released
                     .iter()
-                    .map(|(id, function)| (*id as u32, function.record.clone()))
+                    .map(|(id, function)| (id, function.record.clone()))
                     .collect(),
                 views: replay::ReplayViews::default(),
             })

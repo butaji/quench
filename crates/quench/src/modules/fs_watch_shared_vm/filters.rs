@@ -9,7 +9,8 @@ fn regexp_exec(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
     let state = node_state(context);
     let api = state
         .borrow()
-        .watch.fs
+        .watch
+        .fs
         .api
         .ok_or_else(|| RootedError::host("watch API missing"))?;
     get(context, api, "regexpExec")

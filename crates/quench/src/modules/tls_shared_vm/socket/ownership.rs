@@ -17,7 +17,8 @@ pub(crate) fn physical_owner(
     let shared = node_state(context);
     let sockets = shared
         .borrow()
-        .net.sockets
+        .net
+        .sockets
         .iter()
         .map(|(id, socket)| (*id, socket.root))
         .collect::<Vec<_>>();

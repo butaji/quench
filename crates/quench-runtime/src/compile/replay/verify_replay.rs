@@ -29,11 +29,9 @@ pub(crate) fn verify(program: &crate::bytecode::ResidualProgram) {
     let Some(path) = crate::trace::Channel::Replay.value() else {
         return;
     };
-    let mut ids: Vec<u32> = replay.functions.keys().copied().collect();
-    ids.sort_unstable();
     let mut lines = Vec::new();
     let (mut same, mut differ, mut failed) = (0usize, 0usize, 0usize);
-    for id in ids {
+    for id in replay.functions.keys() {
         match verify_function(program, replay, id, &mut lines) {
             Verdict::Same => same += 1,
             Verdict::Differs => differ += 1,

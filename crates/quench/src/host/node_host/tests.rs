@@ -59,7 +59,8 @@ fn seed_net_and_process_roots(state: &mut SharedNodeState, root: RootId) {
         },
     );
     state
-        .child.processes
+        .child
+        .processes
         .insert(TEST_HANDLE_ID, dummy_child_process(root));
 }
 

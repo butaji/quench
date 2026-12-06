@@ -333,7 +333,8 @@ pub(crate) fn queue_close(
     let resource = copy_root(runtime, receiver)?;
     let symbol = shared
         .borrow()
-        .net.handle_onclose_symbol
+        .net
+        .handle_onclose_symbol
         .ok_or("UDP shared close symbol missing")?;
     let optional_callback = Some(copy_root(runtime, symbol)?);
     let callback = runtime.root(Value::UNDEFINED);

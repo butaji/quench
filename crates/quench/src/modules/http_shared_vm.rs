@@ -241,7 +241,8 @@ fn parser_member(c: &mut Context<'_>, member: Module, args: &[RootId]) -> Outcom
         Module::IsLenient => {
             let lenient = node_state(c)
                 .borrow()
-                .config.cli
+                .config
+                .cli
                 .enabled(parsing::INSECURE_PARSER_FLAG);
             Ok(c.boolean(lenient))
         }
@@ -311,7 +312,8 @@ pub(crate) fn max_header_size(c: &mut Context<'_>) -> f64 {
     const DEFAULT_MAX_HEADER_SIZE: f64 = 16.0 * 1024.0;
     node_state(c)
         .borrow()
-        .config.cli
+        .config
+        .cli
         .string_value("--max-http-header-size")
         .and_then(|value| value.parse::<f64>().ok())
         .unwrap_or(DEFAULT_MAX_HEADER_SIZE)

@@ -11,7 +11,8 @@ pub(in crate::modules) fn shared_api(c: &mut Context<'_>) -> Outcome {
     crate::host::shared_vm::commonjs::perf_hooks_module(c)?;
     node_state(c)
         .borrow()
-        .native.performance
+        .native
+        .performance
         .api
         .ok_or_else(|| RootedError::host("perf_hooks data missing"))
 }

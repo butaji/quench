@@ -36,7 +36,8 @@ fn known_prototype(context: &mut NativeContext<'_>, key: PrototypeKey) -> Option
     let state = node_state(context);
     let state = state.borrow();
     state
-        .api.node_error
+        .api
+        .node_error
         .as_ref()
         .and_then(|api| api.prototypes.get(&key))
         .copied()
@@ -52,7 +53,8 @@ fn record_prototype(
     let state = node_state(context);
     state
         .borrow_mut()
-        .api.node_error
+        .api
+        .node_error
         .as_mut()
         .expect("initialized error API")
         .prototypes

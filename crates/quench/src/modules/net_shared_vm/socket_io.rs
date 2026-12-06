@@ -75,7 +75,8 @@ pub(super) fn is_raw_wrapped_socket(
     let state = node_state(context);
     let current = state
         .borrow()
-        .net.sockets
+        .net
+        .sockets
         .get(&id)
         .map(|socket| socket.root);
     match current {
@@ -155,7 +156,8 @@ pub(crate) fn get_timeout(
 ) -> Result<RootId, RootedError> {
     let timeout = node_state(context)
         .borrow()
-        .net.auto_select_family_attempt_timeout;
+        .net
+        .auto_select_family_attempt_timeout;
     Ok(context.number(timeout as f64))
 }
 
@@ -168,7 +170,8 @@ pub(crate) fn set_timeout(
     let timeout = crate::modules::net_options_shared_vm::attempt_timeout(context, value, "value")?;
     node_state(context)
         .borrow_mut()
-        .net.auto_select_family_attempt_timeout = timeout;
+        .net
+        .auto_select_family_attempt_timeout = timeout;
     Ok(context.undefined())
 }
 

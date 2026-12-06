@@ -67,7 +67,8 @@ pub(crate) fn initialize(context: &mut NativeContext<'_>) -> Result<(), RootedEr
     let prototype = get(context, emitter, "prototype")?;
     let data = node_state(context)
         .borrow()
-        .api.event_targets
+        .api
+        .event_targets
         .ok_or_else(|| RootedError::host("emitter configuration missing"))?;
     for (name, operation, length) in PROTOTYPE_METHODS {
         let method = context.host_function_named_with_data(operation.id(), name, data)?;

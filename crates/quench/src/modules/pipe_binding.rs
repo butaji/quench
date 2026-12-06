@@ -73,7 +73,8 @@ pub(crate) fn resource_view(c: &mut Context<'_>, r: RootId) -> Result<View, Root
     };
     Ok(node_state(c)
         .borrow()
-        .native.pipe
+        .native
+        .pipe
         .entries
         .get(&id)
         .map_or(View::Detached, |e| View::Active(e.resource)))

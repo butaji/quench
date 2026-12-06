@@ -308,7 +308,8 @@ fn may_colorize(context: &mut NativeContext<'_>, stream: Stream) -> Result<bool,
     }
     let process = node_state(context)
         .borrow()
-        .process.module
+        .process
+        .module
         .ok_or_else(|| RootedError::host("process is not initialized"))?;
     // `process.env` unread still holds this process's environment, which the variable is read
     // from directly: building the object read every variable (1.35M instructions at start-up).
@@ -349,7 +350,8 @@ pub(super) fn write_stream(
         None => {
             let process = node_state(context)
                 .borrow()
-                .process.module
+                .process
+                .module
                 .ok_or_else(|| RootedError::host("process is not initialized"))?;
             let key = context.string_rooted(stream.property());
             let value = context.get_property_rooted(process, key)?;

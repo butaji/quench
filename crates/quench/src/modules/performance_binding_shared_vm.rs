@@ -245,7 +245,8 @@ fn count(c: &mut Context<'_>, index: usize) -> Result<u32, RootedError> {
     let shared = node_state(c);
     let counts = shared
         .borrow()
-        .native.performance
+        .native
+        .performance
         .counts
         .ok_or_else(|| RootedError::host("Performance observer storage not initialized"))?;
     let key = c.string_rooted(&index.to_string());
@@ -331,7 +332,8 @@ pub(crate) fn milestone_ns(c: &mut Context<'_>, label: &str) -> Result<f64, Root
     binding(c)?;
     let milestones = node_state(c)
         .borrow()
-        .native.performance
+        .native
+        .performance
         .milestones
         .ok_or_else(|| RootedError::host("Performance milestones not initialized"))?;
     let key = c.number(milestone(label) as f64);
@@ -363,7 +365,8 @@ pub(crate) fn bootstrap_mark(
     let shared = node_state(c);
     let state = shared.borrow();
     let milestones = state
-        .native.performance
+        .native
+        .performance
         .milestones
         .ok_or_else(|| RootedError::host("Performance milestones not initialized"))?;
     let (monotonic, _) = state

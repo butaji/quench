@@ -119,7 +119,8 @@ fn warn_experimental(c: &mut Context<'_>, algorithm: Algorithm) -> Result<(), Ro
         .push(algorithm);
     let process = shared
         .borrow()
-        .process.module
+        .process
+        .module
         .ok_or_else(|| RootedError::host("process is not initialized"))?;
     let message = format!(
         "The {} Web Crypto API algorithm is an experimental feature and might change at any time",

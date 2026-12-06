@@ -30,7 +30,7 @@ pub(super) fn closure_reads_of(
             dynamic_scopes,
             &instance_initializers(functions, |id| {
                 released
-                    .get(&id)
+                    .get(&(id as u32))
                     .is_some_and(|released| released.header.is_class_constructor)
             }),
         ))

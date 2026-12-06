@@ -168,7 +168,8 @@ pub(crate) fn listen(
         let root = c.retain(receiver)?;
         shared
             .borrow_mut()
-            .native.tcp_listeners
+            .native
+            .tcp_listeners
             .insert(endpoint, root);
     }
     Ok(status(c, result))
@@ -245,7 +246,8 @@ pub(crate) fn close(
     let root = c.retain(receiver)?;
     shared
         .borrow_mut()
-        .net.handle_close_callbacks
+        .net
+        .handle_close_callbacks
         .insert(endpoint, root);
     super::stream_binding::release_reader(c, endpoint);
     net::native_tcp_close(&mut shared.borrow_mut().tcp, endpoint);

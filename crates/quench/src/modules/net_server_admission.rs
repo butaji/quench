@@ -123,7 +123,8 @@ pub(crate) fn on_connection(
     set(context, options, "writable", yes)?;
     let constructor = node_state(context)
         .borrow()
-        .net.socket_constructor
+        .net
+        .socket_constructor
         .ok_or_else(|| RootedError::host("net.Socket constructor missing"))?;
     let socket = context.construct_rooted(constructor, constructor, &[options])?;
     let id = super::net_reference_shared_vm::handle_id(context, handle)?;

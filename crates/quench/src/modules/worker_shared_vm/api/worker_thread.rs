@@ -159,7 +159,8 @@ pub(super) fn worker_env(
     let source = if is_nullish(c, env) || c.strict_equal_rooted(env, shared)? {
         let process = node_state(c)
             .borrow()
-            .process.module
+            .process
+            .module
             .ok_or_else(|| RootedError::host("process is not initialized"))?;
         get(c, process, "env")?
     } else if c.is_object_rooted(env)? {
@@ -219,7 +220,8 @@ pub(crate) fn worker_constructor(
     let record = worker_record_of(c, thread_id, port)?;
     let process = node_state(c)
         .borrow()
-        .process.module
+        .process
+        .module
         .ok_or_else(|| RootedError::host("process is not initialized"))?;
     attach_output(c, record, options, process)?;
     set_slot(c, receiver, record)?;

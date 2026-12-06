@@ -239,7 +239,8 @@ fn install_control(
 ) -> Result<RootId, RootedError> {
     let emitter_api = state
         .borrow()
-        .api.event_targets
+        .api
+        .event_targets
         .ok_or_else(|| RootedError::host("EventEmitter configuration missing"))?;
     let emitter = get(context, emitter_api, "emitterCtor")?;
     let control = context.construct_rooted(emitter, emitter, &[])?;
@@ -294,7 +295,8 @@ pub(crate) fn activate_process(context: &mut NativeContext<'_>) -> Result<(), Ro
         (
             state.process.module,
             state
-                .process.ipc
+                .process
+                .ipc
                 .channel
                 .as_ref()
                 .is_some_and(|channel| !channel.closed()),
@@ -421,7 +423,8 @@ pub(crate) fn reference(
 
 pub(crate) fn has_work(state: &SharedNodeState) -> bool {
     let Some(channel) = state
-        .process.ipc
+        .process
+        .ipc
         .channel
         .as_ref()
         .filter(|channel| !channel.closed())

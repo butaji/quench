@@ -142,7 +142,8 @@ fn take_native_request(
 ) -> Option<PendingRequest> {
     let mut state = shared_state.borrow_mut();
     let index = state
-        .native.stream
+        .native
+        .stream
         .requests
         .iter()
         .position(|(id, _)| *id == request);
@@ -239,7 +240,8 @@ pub(super) fn cancel_native_requests(
 ) -> Result<(), String> {
     let requests = shared_state
         .borrow()
-        .native.stream
+        .native
+        .stream
         .requests
         .iter()
         .filter_map(|(request, p)| (p.socket == socket).then_some(*request))

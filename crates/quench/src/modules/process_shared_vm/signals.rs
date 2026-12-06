@@ -69,7 +69,8 @@ pub(super) fn poll_process_signals(
 ) -> Result<bool, String> {
     let pending = state
         .borrow_mut()
-        .process.signals
+        .process
+        .signals
         .take_pending()
         .map_err(|error| error.to_string())?;
     if pending.is_empty() {
@@ -225,7 +226,8 @@ pub(crate) fn start_listening_signal(
     if let Some(name) = context.string_text(value)? {
         let result = node_state(context)
             .borrow_mut()
-            .process.signals
+            .process
+            .signals
             .watch(&name);
         if let Err(error) = result {
             return Err(signal_start_error(context, error)?);
@@ -243,7 +245,8 @@ pub(crate) fn stop_listening_signal(
     if let Some(name) = context.string_text(event)? {
         let process = node_state(context)
             .borrow()
-            .process.module
+            .process
+            .module
             .ok_or_else(|| RootedError::host("process is not initialized"))?;
         let count = crate::modules::js::get(context, process, "listenerCount")?;
         let count = context.call_rooted(count, process, &[event])?;
@@ -251,7 +254,8 @@ pub(crate) fn stop_listening_signal(
         if context.strict_equal_rooted(count, zero)? {
             node_state(context)
                 .borrow_mut()
-                .process.signals
+                .process
+                .signals
                 .unwatch(Some(&name));
         }
     }

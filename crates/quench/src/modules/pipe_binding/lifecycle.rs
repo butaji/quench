@@ -116,7 +116,8 @@ pub(crate) fn detach(runtime: &mut Runtime<NodeHost>, id: u64) {
     let entry = {
         let mut state = shared.borrow_mut();
         if state
-            .native.pipe
+            .native
+            .pipe
             .entries
             .get(&id)
             .is_some_and(|e| e.closing)

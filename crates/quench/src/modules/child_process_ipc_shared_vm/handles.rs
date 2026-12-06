@@ -83,7 +83,8 @@ fn close_native_handle(
     }
     let socket = node_state(context)
         .borrow()
-        .net.sockets
+        .net
+        .sockets
         .get(&id)
         .map(|socket| socket.root);
     if let Some(socket) = socket {
@@ -122,7 +123,8 @@ pub(crate) fn destroy_transferred_public_socket(
     // so detached sockets could leave server.close() waiting forever.
     let still_owned = node_state(context)
         .borrow()
-        .net.servers
+        .net
+        .servers
         .values()
         .any(|server| server.connections.contains(&id));
     if still_owned {

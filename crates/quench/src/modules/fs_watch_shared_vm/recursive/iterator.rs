@@ -78,7 +78,8 @@ pub(crate) fn executor(
         let shared = node_state(context);
         let events = shared
             .borrow()
-            .api.event_targets
+            .api
+            .event_targets
             .ok_or_else(|| RootedError::host("event API missing"))?;
         let options = get(context, events, "abortListenerOptions")?;
         context.call_rooted(add, signal, &[event, abort, options])?;

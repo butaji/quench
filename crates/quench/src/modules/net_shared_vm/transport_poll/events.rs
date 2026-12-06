@@ -106,7 +106,8 @@ fn deliver_write_complete(
 ) -> Result<bool, String> {
     let callback = shared_state
         .borrow_mut()
-        .net.sockets
+        .net
+        .sockets
         .get_mut(&socket)
         .and_then(|socket| socket.write_callbacks.pop_front());
     let Some(callback) = callback else {
@@ -247,7 +248,8 @@ fn deliver_close_completed(
     cancel_native_requests(runtime, program, shared_state, socket, -libc::ECANCELED)?;
     let reader = shared_state
         .borrow_mut()
-        .native.stream
+        .native
+        .stream
         .readers
         .remove(&socket);
     if let Some(reader) = reader {
@@ -279,7 +281,8 @@ fn queue_native_close_callback(
 ) -> Result<bool, String> {
     let raw_callback = shared_state
         .borrow_mut()
-        .net.handle_close_callbacks
+        .net
+        .handle_close_callbacks
         .remove(&socket);
     let Some(handle) = raw_callback else {
         return Ok(false);
@@ -318,7 +321,8 @@ fn native_close_execution(
     );
     let symbol = shared_state
         .borrow()
-        .net.handle_onclose_symbol
+        .net
+        .handle_onclose_symbol
         .ok_or("native TCP close symbol missing")?;
     let key = runtime.root(
         runtime

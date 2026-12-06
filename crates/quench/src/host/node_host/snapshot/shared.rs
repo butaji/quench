@@ -122,8 +122,7 @@ impl SharedNodeState {
         self.native.async_wrap.write_snapshot(writer)?;
         self.native.pipe.write_snapshot(writer)?;
         self.native.stream.write_snapshot(writer)?;
-        self.child.shell_args_warning_emitted
-            .write(writer)?;
+        self.child.shell_args_warning_emitted.write(writer)?;
         for root in [
             &self.net.socket_constructor,
             &self.net.handle_owner_symbol,

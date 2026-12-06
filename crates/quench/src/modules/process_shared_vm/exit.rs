@@ -97,7 +97,8 @@ pub(crate) fn exit(
 ) -> Result<RootId, RootedError> {
     let process = node_state(context)
         .borrow()
-        .process.module
+        .process
+        .module
         .ok_or_else(|| RootedError::host("process is not initialized"))?;
     if let Some(code) = args.first() {
         set_exit_property(context, process, "exitCode", *code)?;

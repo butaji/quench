@@ -145,7 +145,8 @@ fn warn_invalid_port(c: &mut Context<'_>, input: &str) -> Result<(), RootedError
     c.set_property_rooted(codes, key, yes, codes)?;
     let process = node_state(c)
         .borrow()
-        .process.module
+        .process
+        .module
         .ok_or_else(|| RootedError::host("process is not initialized"))?;
     let emit = get(c, process, "emitWarning")?;
     let message = c.string_rooted(&format!(
