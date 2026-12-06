@@ -32,7 +32,7 @@ pub(super) fn define_header(
 
 /// Reloads the header of every growing array `state` holds in a register: a call may have grown it. A register's
 /// pointer is read from its variable, which holds the array on every path to the call (its kind says so).
-pub(super) pub(in crate::aot::residual) fn reload_headers(b: &mut FunctionBuilder<'_>, vars: &mut Variables, state: &[Val]) {
+pub(in crate::aot::residual) fn reload_headers(b: &mut FunctionBuilder<'_>, vars: &mut Variables, state: &[Val]) {
     for (slot, kind) in state.iter().enumerate() {
         if vars.header(kind) {
             let var = vars.get(b, Key::Pointer(slot));

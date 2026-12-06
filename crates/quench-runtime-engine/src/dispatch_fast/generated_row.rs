@@ -99,6 +99,10 @@ view_handler! {
         }
         // The row family's decoder, a constant of the instantiation, so only its arm is compiled.
         let fields = LaneFields::<OP, FLAG>(i);
+        if const { matches!(LaneFields::<OP, FLAG>::OPCODE.staged(), Some(quench_runtime::bytecode::Decoder::Element)) } {
+            // A keyed read's row is installed for a register base and key without result flags (`element_read_row`): stated so the decode's operand tests fold.
+            unsafe { for word in [i.a, i.b, i.c] { std::hint::assert_unchecked(word <= quench_runtime::bytecode::REGISTER_MASK) } }
+        }
         // `if const`, not `match const`: rustc compiles only a taken `if const` branch, so each
         // instantiation holds its one decoder (a `match` on a constant compiles every arm).
         // A superinstruction's pair decodes from its parts in the program's table (`super_parts_in_lane`).

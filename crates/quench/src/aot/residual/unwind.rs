@@ -41,7 +41,7 @@ pub(crate) struct Span {
 #[repr(C)]
 pub(crate) struct Site {
     ret: u32,
-    handler: u32,
+    handler_offset: u32,
     frame_roots: u32,
 }
 
@@ -155,10 +155,10 @@ impl Table {
             let (index, span) = self.site(pc)?;
             if let Some(site) = index
                 .and_then(|at| self.sites.get(at))
-                .filter(|site| site.handler != NO_HANDLER)
+                .filter(|site| site.handler_offset != NO_HANDLER)
             {
                 return Some(Resume {
-                    pc: span.function + site.handler as usize,
+                    pc: span.function + site.handler_offset as usize,
                     sp: fp - site.frame(),
                     fp,
                 });

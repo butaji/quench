@@ -7,9 +7,9 @@ use super::emit::{Emitter, Held};
 use super::kinds::{self, Val, RANK_INT32, RANK_NUMBER, RANK_OPTIONAL};
 use super::lower::{Key, Variables};
 use super::ops;
-use quench_layers::engine::closed::{self, Rep, Stepped};
+use quench_layers::engine::closed::{self, ClosedPlans, Rep, Stepped};
 use quench_layers::engine::closed_code::{self as code, frontend::FunctionBuilder, ir};
-use quench_runtime::bytecode::WideInstruction;
+use quench_runtime::bytecode::{Traits, WideInstruction};
 use quench_runtime::staged::meaning_residual;
 
 mod control;
@@ -218,12 +218,7 @@ impl Emitter<'_, '_> {
         let plans = self.plans(pc, state, instruction)?;
         // A capture store into a slot every store fills with a whole value (`SlotAt::Known`, `heap_emit::slot_plan`)
         // writes nothing at run time: its reads fold to that value, and the value is no word to hold.
-        if matches!(plans.slot, Some(closed::SlotAt::Known))
-            && instruction
-                .op()
-                .traits()
-                .has(quench_runtime::bytecode::Traits::CAPTURE_STORE)
-        {
+        if stores_known_slot(&plans, instruction) {
             return self.jump(pc, pc + 1).map(|()| true);
         }
         let record = self.statics(state, instruction)?;
@@ -328,6 +323,13 @@ impl Emitter<'_, '_> {
         };
         ops::null_relation(operator, &left, &right)
     }
+}
+
+/// Whether `instruction` is a capture store into a slot every store fills with a whole value (`SlotAt::Known`,
+/// `heap_emit::slot_plan`): it writes nothing at run time, and its reads fold to that value.
+fn stores_known_slot(plans: &ClosedPlans, instruction: WideInstruction) -> bool {
+    matches!(plans.slot, Some(closed::SlotAt::Known))
+        && instruction.op().traits().has(Traits::CAPTURE_STORE)
 }
 
 /// Whether `instruction` is an arguments row: its `arguments` length or element, which the emitter runs (`Emitter::value`).

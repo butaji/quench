@@ -5,7 +5,9 @@ use super::super::emit::Emitter;
 use super::super::kinds::{Val, RANK_INT32, RANK_OPTIONAL};
 use super::super::lower::{Key, Variables};
 use super::super::ops;
-use super::{grown_values_of, held_of, read_slot, rep_of, reload_headers, write_slot};
+use super::{
+    grown_values_of, held_of, read_slot, rep_of, reload_headers, write_slot, UNDEFINED_WORD,
+};
 use quench_layers::engine::closed::{self, ClosedPlans, Homes, Rep, Stepped};
 use quench_layers::engine::closed_code::frontend::{FunctionBuilder, Variable};
 use quench_layers::engine::closed_code::{self as code, ir};

@@ -1,6 +1,7 @@
 //! The control a row ends in (`closed::Stepped::Control`) and the value a row defines (`value_flow`): each realized as the
 //! jump, branch or table it is, with the conditional a defined value flows into fused into its own block (`fused`).
 use super::super::emit::Emitter;
+use super::super::kinds::Val;
 use quench_layers::engine::closed::{self, Flow};
 use quench_runtime::bytecode::{Register, WideInstruction};
 use quench_runtime::staged::meaning;

@@ -1,7 +1,6 @@
 //! The value each residual instruction defines (`kinds::transfer`), and the numeric operators'
 //! kinds, which the lowering emits by the same rules (`lower`).
 use super::builtins;
-use super::enumerate;
 use super::held::Held;
 use super::heap;
 use super::integral;
@@ -62,7 +61,7 @@ mod text;
 mod unary;
 
 pub(super) use arith::*;
-pub(super) use binary::*;
+use binary::*;
 pub(super) use call::*;
 pub(super) use compare::*;
 pub(super) use elements::*;
@@ -71,7 +70,7 @@ pub(super) use frame::*;
 pub(super) use intrinsics::*;
 pub(super) use narrow::*;
 pub(super) use operands::*;
-pub(super) use text::*;
+use text::*;
 pub(super) use unary::*;
 
 /// The value `instruction` at `pc` defines in its result register.

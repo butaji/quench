@@ -99,6 +99,23 @@ pub(super) fn copies_of(sites: &[Specialized]) -> Vec<Specialized> {
     copies
 }
 
+/// Each of the program functions `origin` names: its definitely initialized locals and its register count.
+fn function_facts(program: &ResidualProgram, origin: &[u32]) -> (Vec<Initialized>, Vec<u16>) {
+    let initialized = origin
+        .iter()
+        .map(|&index| {
+            program
+                .function(index as usize)
+                .initialized_locals(&program.superinstructions)
+        })
+        .collect();
+    let registers = origin
+        .iter()
+        .map(|&index| program.function(index as usize).registers)
+        .collect();
+    (initialized, registers)
+}
+
 impl Bodies {
     /// The program's own instructions, and a copy of a callee per site of `clones`, with a copy of each closure the
     /// copy makes (a class a maker builds is the maker's own: each copy makes its own, `copied`).
@@ -122,18 +139,7 @@ impl Bodies {
         let literal_sites = literals(&code);
         let truncations = code.iter().map(|code| truncated(code)).collect();
         let indices = code.iter().map(|code| Index::of(code)).collect();
-        let initialized: Vec<Initialized> = origin
-            .iter()
-            .map(|&index| {
-                program
-                    .function(index as usize)
-                    .initialized_locals(&program.superinstructions)
-            })
-            .collect();
-        let registers = origin
-            .iter()
-            .map(|&index| program.function(index as usize).registers)
-            .collect();
+        let (initialized, registers) = function_facts(program, &origin);
         Self {
             makers,
             sources,
