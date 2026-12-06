@@ -88,19 +88,32 @@ unsafe fn window_storage<'a>(
 pub(super) unsafe fn environment_slot_read(cx: *mut (), slot: u16) -> Option<Value> {
     let cx = cx.cast::<LaneContext>();
     if !unsafe { (*cx).registers }.env().is_deleted() {
-        let (storage, _, function) = unsafe { window_storage(cx) }?;
-        if !function.local_slot_uses_environment(usize::from(slot)) || aliases_arguments(function) {
-            return None;
-        }
-        let mut stage = Concrete::new(std::ptr::null());
-        return quench_runtime::staged::environment::environment_slot(
-            &mut stage,
-            storage as u64,
-            slot,
-            (),
-        )
-        .map(Value::from_bits);
+        return unsafe { window_slot_read(cx, slot) };
     }
+    unsafe { frame_slot_read(cx, slot) }
+}
+
+/// The slot read of an environment window (`environment_slot_read`, the registers' env not deleted): the window's
+/// storage and its function's own environment slot.
+///
+/// # Safety
+/// `cx` is the running lane's context.
+unsafe fn window_slot_read(cx: *mut LaneContext, slot: u16) -> Option<Value> {
+    let (storage, _, function) = unsafe { window_storage(cx) }?;
+    if !function.local_slot_uses_environment(usize::from(slot)) || aliases_arguments(function) {
+        return None;
+    }
+    let mut stage = Concrete::new(std::ptr::null());
+    quench_runtime::staged::environment::environment_slot(&mut stage, storage as u64, slot, ())
+        .map(Value::from_bits)
+}
+
+/// The slot read of the running frame's environment (`environment_slot_read`, no window): the frame's storage and its
+/// function's own environment slot, else the owner of a shared slot.
+///
+/// # Safety
+/// `cx` is the running lane's context.
+unsafe fn frame_slot_read(cx: *mut LaneContext, slot: u16) -> Option<Value> {
     let storage = super::super::frame_storage_in_lane(cx)?;
     let vm = unsafe { vm(cx) };
     let frame = &vm.frames[unsafe { (*cx).frame() }];

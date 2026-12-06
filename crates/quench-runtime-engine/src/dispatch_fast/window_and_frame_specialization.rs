@@ -43,9 +43,7 @@ pub(super) fn specialize_environment_window(
     }
     Some(EnvironmentWindow {
         locals: function.locals,
-        captured: (0..usize::from(function.locals))
-            .filter(|slot| function.local_slot_uses_environment(*slot))
-            .fold(0, |mask, slot| mask | 1 << slot),
+        captured: captured_locals(function),
         rest: function.rest,
         self_binding: function.self_binding_slot,
         parameter_registers: function.parameters_promoted_in_place(),
@@ -54,6 +52,13 @@ pub(super) fn specialize_environment_window(
             .map(|slot| (slot, function.reads_passed_arguments_only())),
     })
 }
+/// The mask of the locals of `function` that live in its environment, by slot (`EnvironmentWindow::captured`).
+fn captured_locals(function: &Function) -> u64 {
+    (0..usize::from(function.locals))
+        .filter(|slot| function.local_slot_uses_environment(*slot))
+        .fold(0, |mask, slot| mask | 1 << slot)
+}
+
 /// The replacement of each record of `decoded` in the environment window of `function`: its handler
 /// and immediate, `None` where a local lies past the window's fields.
 fn window_replacements(

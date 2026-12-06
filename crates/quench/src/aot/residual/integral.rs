@@ -32,21 +32,11 @@ pub(super) fn arithmetic(
     a: IntRange,
     b: IntRange,
 ) -> Option<IntRange> {
-    let apply: fn(f64, f64) -> f64 = match operation {
-        NumberArithmetic::Add => |x, y| x + y,
-        NumberArithmetic::Subtract => |x, y| x - y,
-        NumberArithmetic::Multiply => |x, y| x * y,
-        _ => return None,
-    };
-    let ((a0, a1), (b0, b1)) = (bounds(a), bounds(b));
-    let zero = IntRange::singleton(0);
-    let infinite = |(low, high): (f64, f64)| low.is_infinite() || high.is_infinite();
-    let multiply = matches!(operation, NumberArithmetic::Multiply);
-    if multiply
-        && (a.contains(zero) && infinite((b0, b1)) || b.contains(zero) && infinite((a0, a1)))
-    {
+    let apply = binary64_operation(operation)?;
+    if matches!(operation, NumberArithmetic::Multiply) && may_multiply_zero_by_infinity(a, b) {
         return None;
     }
+    let ((a0, a1), (b0, b1)) = (bounds(a), bounds(b));
     let corners = [apply(a0, b0), apply(a0, b1), apply(a1, b0), apply(a1, b1)];
     if corners.iter().any(|corner| corner.is_nan()) {
         return None;
@@ -57,6 +47,25 @@ pub(super) fn arithmetic(
         min: low as i64,
         max: high as i64,
     })
+}
+
+/// The binary64 operation `operation` applies, for the operators `arithmetic` takes.
+fn binary64_operation(operation: NumberArithmetic) -> Option<fn(f64, f64) -> f64> {
+    let apply: fn(f64, f64) -> f64 = match operation {
+        NumberArithmetic::Add => |x, y| x + y,
+        NumberArithmetic::Subtract => |x, y| x - y,
+        NumberArithmetic::Multiply => |x, y| x * y,
+        _ => return None,
+    };
+    Some(apply)
+}
+
+/// Whether a product of Integers in `a` and `b` may be `0 × ∞`: a factor that may be 0 where the other may be infinite.
+fn may_multiply_zero_by_infinity(a: IntRange, b: IntRange) -> bool {
+    let zero = IntRange::singleton(0);
+    let infinite = |(low, high): (f64, f64)| low.is_infinite() || high.is_infinite();
+    let ((a0, a1), (b0, b1)) = (bounds(a), bounds(b));
+    (a.contains(zero) && infinite((b0, b1))) || (b.contains(zero) && infinite((a0, a1)))
 }
 
 /// A widened join of `Integer` ranges `a` and `b`: each bound of `widened` that holds the join's, else saturated.

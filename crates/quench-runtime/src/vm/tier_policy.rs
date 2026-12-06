@@ -79,6 +79,12 @@ pub const RESIDUAL_THRESHOLD_ROUNDS: usize = 4;
 /// 0.6 ns, 15.4 Ir.
 pub const INDIRECT_MISS_MILLI_IR: u64 = 15_400;
 
+/// A compare and its branch, in milli-Ir: 2 Ir.
+const COMPARE_BRANCH_MILLI_IR: u64 = 2_000;
+
+/// The address and entry loads of a table dispatch, in milli-Ir: 2 Ir.
+const TABLE_LOAD_MILLI_IR: u64 = 2_000;
+
 /// How a residual method call on a union of classes reaches its method (`aot::residual::union_emit::dispatch`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ResidualDispatch {
@@ -100,10 +106,11 @@ impl ResidualDispatch {
                 let reached: u64 = (0..classes)
                     .map(|i| (i + 1).min(classes.saturating_sub(1)))
                     .sum();
-                2_000 * reached / classes.max(1)
+                COMPARE_BRANCH_MILLI_IR * reached / classes.max(1)
             }
             Self::Table => {
-                2_000 + INDIRECT_MISS_MILLI_IR * functions.saturating_sub(1) / functions.max(1)
+                TABLE_LOAD_MILLI_IR
+                    + INDIRECT_MISS_MILLI_IR * functions.saturating_sub(1) / functions.max(1)
             }
         }
     }
@@ -468,66 +475,9 @@ pub const fn by_policy(policy: crate::MemoryPolicy) -> &'static PolicyTiers {
     &BY_POLICY[policy as usize]
 }
 
-// Lane entry (dispatch_fast): the runs a lane entry must repay
-/// The shortest straight-line lane run the general loop enters. Entering
-/// builds the lane context and memory view, which one or two lane
-/// instructions do not repay: on V8-v7 fixed work, three keeps every
-/// JavaScript benchmark within one percent of the general path or better
-/// (one and two cost DeltaBlue three percent), and leaves Wasm loops,
-/// whose runs are long, unchanged.
-pub const LANE_ENTRY_MIN_RUN: usize = 3;
-
-/// `LANE_ENTRY_MIN_RUN` in a function with no loop the lane runs whole: each call the
-/// general loop makes into it enters the lane anew, so a run must repay a fresh lane
-/// context.
-pub const LANE_ENTRY_MIN_CALL_RUN: usize = 8;
-
-// Loop sites (dispatch_fast/loop_body, loop_runs, loop_kernel): body planning, entry backoff, kernel floor
-/// The bodies a loop site plans, each from its predecessors' leaves.
-pub const LOOP_BODY_ATTEMPTS: u8 = 4;
-
-/// The runs of a loop's body that leave inside the loop before the next body plans around them.
-pub const LOOP_BODY_REOPTIMIZE: u16 = 16;
-
-/// The share of a loop body's runs, in percent, that may leave inside the loop for it to stay.
-pub const LOOP_BODY_KEEP_SHARE: u64 = 10;
-
-/// The widest backoff after declined entries: `2^16 - 1` entries pass untried between attempts.
-pub const MAX_ENTRY_BACKOFF: u32 = 16;
-
-/// The fewest iterations worth a kernel's entry.
-pub const KERNEL_MIN_TRIP: u64 = 16;
-
-/// Entries declined for too few iterations before the kernel stands down for good.
-pub const KERNEL_SHORT_DECLINES: u32 = 64;
-
-// Lane bodies: compile admission (compiled/lane_compile, lane_region, lane_unit)
-/// The executable memory a lane body may take, a resource limit: the code and compile time a
-/// hot loop's inlined call graph (Richards' ~900 instructions) costs. A larger body is planned
-/// again with less inlined (`Vm::compile_lane_method`).
-pub const LANE_BODY_MAX_CODE_BYTES: usize = 115 * 1024;
-
-/// The code one ahead-of-time image body may take. An image compiles once, offline, into a file
-/// the process loads: nothing of its cost is paid under a guest's warm-up, so the JIT's lane-body
-/// limit (a warm-up resource bound) does not apply, and a body it would replan is instead part of
-/// the image. The bound stays a resource limit: the image is loaded whole.
-pub const AHEAD_BODY_MAX_CODE_BYTES: usize = 4 * LANE_BODY_MAX_CODE_BYTES;
-
-/// The callee instructions one unit inlines in all, the region's budget: what a lane body's
-/// code-size budget holds (`LANE_BODY_MAX_CODE_BYTES`), TurboFan's cumulative
-/// inlining budget (`max_inlined_bytecode_size_cumulative`). The planner spends it on the call
-/// sites by weight per instruction (`weights::select`).
-pub const MAX_UNIT_INLINED_INSTRUCTIONS: usize =
-    LANE_BODY_MAX_CODE_BYTES / LANE_BODY_CODE_BYTES_PER_INSTRUCTION;
-
 #[cfg(any(test, feature = "test-support"))]
 mod test_support;
 #[cfg(any(test, feature = "test-support"))]
 pub use test_support::*;
 #[cfg(test)]
 mod tests;
-
-/// The machine bytes an inlined instruction of a lane body costs at most, with its guards and
-/// exits: what a unit's instruction budget (`lane_unit::MAX_UNIT_INLINED_INSTRUCTIONS`) is
-/// derived from its code-size budget by.
-pub const LANE_BODY_CODE_BYTES_PER_INSTRUCTION: usize = 128;

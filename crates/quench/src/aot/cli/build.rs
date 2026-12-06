@@ -1,5 +1,9 @@
 use super::*;
 
+/// How many steps up from the running binary the target directory lies: the binary's own path,
+/// then its profile directory, then `target` itself.
+const TARGET_ANCESTOR: usize = 2;
+
 /// The target directory the support build uses: `CARGO_TARGET_DIR` when set, else the target
 /// directory the running binary was built into (`target/<profile>/quench`), so the nested build
 /// reuses that build's artifacts instead of compiling the runtime again into the checkout's default
@@ -10,7 +14,7 @@ pub(super) fn build_target_dir(workspace: &Path) -> std::path::PathBuf {
     }
     std::env::current_exe()
         .ok()
-        .and_then(|exe| exe.ancestors().nth(2).map(Path::to_path_buf))
+        .and_then(|exe| exe.ancestors().nth(TARGET_ANCESTOR).map(Path::to_path_buf))
         .unwrap_or_else(|| workspace.join("target"))
 }
 

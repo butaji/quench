@@ -135,6 +135,11 @@ impl Native {
     /// The methods of `Date.prototype` (`Vm::date_native`): they read and write their receiver's
     /// time value, and call guest code only as conversions (`valueOf`, `toJSON`'s `toISOString`).
     pub const fn is_date_method(self) -> bool {
+        self.is_date_getter() || self.is_date_setter() || self.is_date_conversion()
+    }
+
+    /// The `Date.prototype` getters: they read the time value (`getTime`, `getFullYear`, the UTC forms).
+    const fn is_date_getter(self) -> bool {
         matches!(
             self,
             Self::DateGetTime
@@ -157,7 +162,14 @@ impl Native {
                 | Self::DateGetUTCSeconds
                 | Self::DateGetUTCMilliseconds
                 | Self::DateGetYear
-                | Self::DateSetTime
+        )
+    }
+
+    /// The `Date.prototype` setters: they write the time value.
+    const fn is_date_setter(self) -> bool {
+        matches!(
+            self,
+            Self::DateSetTime
                 | Self::DateSetFullYear
                 | Self::DateSetMonth
                 | Self::DateSetUTCMonth
@@ -173,7 +185,14 @@ impl Native {
                 | Self::DateSetUTCSeconds
                 | Self::DateSetUTCMilliseconds
                 | Self::DateSetYear
-                | Self::DateToString
+        )
+    }
+
+    /// The `Date.prototype` methods that convert the time value to a string or primitive (`toString`, `toJSON`).
+    const fn is_date_conversion(self) -> bool {
+        matches!(
+            self,
+            Self::DateToString
                 | Self::DateToDateString
                 | Self::DateToTimeString
                 | Self::DateToUTCString

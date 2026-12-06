@@ -313,7 +313,7 @@ struct Scope {
 
 impl Scope {
     fn of(function: &BcFunction) -> Self {
-        let parameters = parameter_storage(function);
+        let parameters = parameter_register_set(function);
         Self {
             protected: protected_positions(
                 &function.code,

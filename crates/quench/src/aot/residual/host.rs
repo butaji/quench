@@ -67,149 +67,73 @@ pub(super) fn set_arguments(arguments: &[String]) {
 
 /// The address of the edge row `name` (`lower::EDGES`).
 pub(super) fn edge(name: &str) -> Option<usize> {
-    let rows: [(&str, usize); 36] = [
-        (
-            "quench_ignore_sigpipe",
-            quench_ignore_sigpipe as *const () as usize,
-        ),
-        (
-            "quench_argument_count",
-            edges::quench_argument_count as *const () as usize,
-        ),
-        (
-            "quench_argument",
-            edges::quench_argument as *const () as usize,
-        ),
-        (
-            "quench_string_number",
-            edges::quench_string_number as *const () as usize,
-        ),
-        (
-            "quench_line_text",
-            edges::quench_line_text as *const () as usize,
-        ),
-        (
-            "quench_line_integer",
-            edges::quench_line_integer as *const () as usize,
-        ),
-        (
-            "quench_line_space",
-            edges::quench_line_space as *const () as usize,
-        ),
-        (
-            "quench_line_end",
-            edges::quench_line_end as *const () as usize,
-        ),
-        (
-            "quench_arena_allocate",
-            frames::quench_arena_allocate as *const () as usize,
-        ),
-        (
-            "quench_arena_bump",
-            arena::quench_arena_bump as *const () as usize,
-        ),
-        (
-            "quench_region_allocate",
-            arena::quench_region_allocate as *const () as usize,
-        ),
-        (
-            "quench_arena_mark",
-            arena::quench_arena_mark as *const () as usize,
-        ),
-        (
-            "quench_arena_release",
-            arena::quench_arena_release as *const () as usize,
-        ),
-        (
-            "quench_array_push",
-            arena::quench_array_push as *const () as usize,
-        ),
-        (
-            "quench_array_push_number",
-            arena::quench_array_push_number as *const () as usize,
-        ),
-        (
-            "quench_time_value",
-            edges::quench_time_value as *const () as usize,
-        ),
-        (
-            "quench_math_log",
-            edges::quench_math_log as *const () as usize,
-        ),
-        (
-            "quench_math_pow",
-            edges::quench_math_pow as *const () as usize,
-        ),
-        (
-            "quench_number_remainder",
-            edges::quench_number_remainder as *const () as usize,
-        ),
-        (
-            "quench_number_fixed",
-            frames::quench_number_fixed as *const () as usize,
-        ),
-        (
-            "quench_number_precision",
-            frames::quench_number_precision as *const () as usize,
-        ),
-        (
-            "quench_number_radix",
-            frames::quench_number_radix as *const () as usize,
-        ),
-        ("quench_sites", frames::quench_sites as *const () as usize),
-        ("quench_throw", unwind::quench_throw as *const () as usize),
-        (
-            "quench_text_begin",
-            edges::quench_text_begin as *const () as usize,
-        ),
-        (
-            "quench_text_bytes",
-            edges::quench_text_bytes as *const () as usize,
-        ),
-        (
-            "quench_text_integer",
-            edges::quench_text_integer as *const () as usize,
-        ),
-        (
-            "quench_text_end",
-            edges::quench_text_end as *const () as usize,
-        ),
-        (
-            "quench_line_number",
-            edges::quench_line_number as *const () as usize,
-        ),
-        (
-            "quench_text_number",
-            edges::quench_text_number as *const () as usize,
-        ),
-        (
-            "quench_text_string",
-            frames::quench_text_string as *const () as usize,
-        ),
-        (
-            "quench_array_pop",
-            arena::quench_array_pop as *const () as usize,
-        ),
-        (
-            "quench_array_reserve",
-            arena::quench_array_reserve as *const () as usize,
-        ),
-        (
-            "quench_input_read",
-            edges::quench_input_read as *const () as usize,
-        ),
-        (
-            "quench_input_line",
-            input::quench_input_line as *const () as usize,
-        ),
-        (
-            "quench_input_line_end",
-            edges::quench_input_line_end as *const () as usize,
-        ),
-    ];
-    rows.iter()
+    io_rows()
+        .into_iter()
+        .chain(number_text_rows())
+        .chain(arena_rows())
         .find(|(row, _)| *row == name)
-        .map(|(_, address)| *address)
+        .map(|(_, address)| address)
+}
+
+/// One edge row: its name and the address of the function `$row`, which the support object calls.
+macro_rules! row {
+    ($name:literal, $row:expr) => {
+        ($name, $row as *const () as usize)
+    };
+}
+
+/// The rows of the process's arguments, input, lines and clock.
+fn io_rows() -> impl IntoIterator<Item = (&'static str, usize)> {
+    [
+        row!("quench_ignore_sigpipe", quench_ignore_sigpipe),
+        row!("quench_argument_count", edges::quench_argument_count),
+        row!("quench_argument", edges::quench_argument),
+        row!("quench_string_number", edges::quench_string_number),
+        row!("quench_line_text", edges::quench_line_text),
+        row!("quench_line_integer", edges::quench_line_integer),
+        row!("quench_line_space", edges::quench_line_space),
+        row!("quench_line_end", edges::quench_line_end),
+        row!("quench_line_number", edges::quench_line_number),
+        row!("quench_time_value", edges::quench_time_value),
+        row!("quench_input_read", edges::quench_input_read),
+        row!("quench_input_line", input::quench_input_line),
+        row!("quench_input_line_end", edges::quench_input_line_end),
+    ]
+}
+
+/// The rows of the engine's Math and number texts, and of the text a message is built in.
+fn number_text_rows() -> impl IntoIterator<Item = (&'static str, usize)> {
+    [
+        row!("quench_math_log", edges::quench_math_log),
+        row!("quench_math_pow", edges::quench_math_pow),
+        row!("quench_number_remainder", edges::quench_number_remainder),
+        row!("quench_number_fixed", frames::quench_number_fixed),
+        row!("quench_number_precision", frames::quench_number_precision),
+        row!("quench_number_radix", frames::quench_number_radix),
+        row!("quench_text_begin", edges::quench_text_begin),
+        row!("quench_text_bytes", edges::quench_text_bytes),
+        row!("quench_text_integer", edges::quench_text_integer),
+        row!("quench_text_end", edges::quench_text_end),
+        row!("quench_text_number", edges::quench_text_number),
+        row!("quench_text_string", frames::quench_text_string),
+    ]
+}
+
+/// The rows of the arena, the growing arrays, the site table and a throw.
+fn arena_rows() -> impl IntoIterator<Item = (&'static str, usize)> {
+    [
+        row!("quench_arena_allocate", frames::quench_arena_allocate),
+        row!("quench_arena_bump", arena::quench_arena_bump),
+        row!("quench_region_allocate", arena::quench_region_allocate),
+        row!("quench_arena_mark", arena::quench_arena_mark),
+        row!("quench_arena_release", arena::quench_arena_release),
+        row!("quench_array_push", arena::quench_array_push),
+        row!("quench_array_push_number", arena::quench_array_push_number),
+        row!("quench_array_pop", arena::quench_array_pop),
+        row!("quench_array_reserve", arena::quench_array_reserve),
+        row!("quench_sites", frames::quench_sites),
+        row!("quench_throw", unwind::quench_throw),
+    ]
 }
 
 /// Ignores `SIGPIPE`, as Node does.
@@ -306,6 +230,8 @@ mod system {
     /// asked for, down to `LEAST_RESERVED_BYTES`.
     const RESERVED_BYTES: usize = 1 << 36;
     const LEAST_RESERVED_BYTES: usize = 1 << 24;
+    /// The factor a refused reservation shrinks by: half of it is asked for next.
+    const SHRINK_DIVISOR: usize = 2;
     static BASE: AtomicUsize = AtomicUsize::new(0);
     static RESERVED: AtomicUsize = AtomicUsize::new(0);
 
@@ -379,7 +305,7 @@ mod system {
                 BASE.store(base, Ordering::Relaxed);
                 return base;
             }
-            size /= 2;
+            size /= SHRINK_DIVISOR;
         }
         0
     }

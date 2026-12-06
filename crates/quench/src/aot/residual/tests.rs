@@ -139,7 +139,7 @@ fn only_summary(
 /// the row bases (`currentRow` 11, `lastRow` 10, `nextRow` 12) and their steps. The outer loops stay without a summary.
 #[test]
 fn loop_access_row_bases_are_forms_of_the_counter() {
-    use super::loop_access::{Access, Bound};
+    use super::loop_access::Bound;
     let summary = only_summary(loops_of("loop_row_bases.js", "lin_solve"))
         .expect("the inner loop has a summary");
     assert_eq!(summary.counter.register, 14);
@@ -154,7 +154,22 @@ fn loop_access_row_bases_are_forms_of_the_counter() {
         (22, 0, 12, 1, 1, false),
         (27, 0, 11, 1, 0, true),
     ];
-    let accesses: Vec<(usize, u16, u16, i64, i64, bool)> = summary
+    assert_eq!(accesses_of(&summary), expected);
+    let guards: Vec<(u16, u16, i64, i64)> = summary
+        .guards()
+        .iter()
+        .map(|g| (g.array, g.base, g.low, g.high))
+        .collect();
+    assert_eq!(
+        guards,
+        [(1, 11, 0, 0), (0, 11, 0, 1), (0, 10, 1, 1), (0, 12, 1, 1)]
+    );
+}
+
+/// The accesses of `summary` as (pc, array, base, stride, delta, store), in its order.
+fn accesses_of(summary: &super::loop_access::Summary) -> Vec<(usize, u16, u16, i64, i64, bool)> {
+    use super::loop_access::Access;
+    summary
         .accesses
         .iter()
         .map(
@@ -167,17 +182,7 @@ fn loop_access_row_bases_are_forms_of_the_counter() {
                  store,
              }| (pc, array, base, stride, delta, store),
         )
-        .collect();
-    assert_eq!(accesses, expected);
-    let guards: Vec<(u16, u16, i64, i64)> = summary
-        .guards()
-        .iter()
-        .map(|g| (g.array, g.base, g.low, g.high))
-        .collect();
-    assert_eq!(
-        guards,
-        [(1, 11, 0, 0), (0, 11, 0, 1), (0, 10, 1, 1), (0, 12, 1, 1)]
-    );
+        .collect()
 }
 
 /// A loop that pushes (a call may grow any array) has no summary. An append `a[a.length] = i` is no fixture: the

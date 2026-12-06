@@ -131,20 +131,28 @@ pub(super) fn scaled(
     if !constant.is_finite() {
         return None;
     }
-    let apply = |x: f64| match (operation, reversed) {
-        (NumberArithmetic::Add, _) => Some(x + constant),
-        (NumberArithmetic::Subtract, false) => Some(x - constant),
-        (NumberArithmetic::Subtract, true) => Some(constant - x),
-        (NumberArithmetic::Multiply, _) => Some(x * constant),
-        _ => None,
-    };
     let (min, max) = super::integral::bounds(range);
-    let (a, b) = (apply(min)?, apply(max)?);
+    let (a, b) = (
+        scaled_end(operation, reversed, constant, min)?,
+        scaled_end(operation, reversed, constant, max)?,
+    );
     if a.is_nan() || b.is_nan() {
         return None;
     }
     let (low, high) = (a.min(b), a.max(b));
     Some(Val::Real(low, high, low <= 0.0 && high >= 0.0, false))
+}
+
+/// The binary64 end `x` of an int32 range maps to under `operation` with the finite `constant` (on its right, or its
+/// left where `reversed`); `None` for another operator.
+fn scaled_end(operation: NumberArithmetic, reversed: bool, constant: f64, x: f64) -> Option<f64> {
+    match (operation, reversed) {
+        (NumberArithmetic::Add, _) => Some(x + constant),
+        (NumberArithmetic::Subtract, false) => Some(x - constant),
+        (NumberArithmetic::Subtract, true) => Some(constant - x),
+        (NumberArithmetic::Multiply, _) => Some(x * constant),
+        _ => None,
+    }
 }
 
 /// A product with a factor that is exactly 1 (a constant, or a kind that holds 1 alone: a parameter of a copy a site

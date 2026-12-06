@@ -11,130 +11,15 @@ use quench_layers::engine::closed_code::ir::{self, types, AbiParam, TargetIsa};
 use quench_layers::engine::{
     emit_native_module_with_sites, NativeData, NativeFunction, NATIVE_FUNCTION_NAMESPACE,
 };
+use quench_runtime::bitset::BitSet;
 use quench_runtime::vm::jit_backend::NativeTarget;
 use quench_runtime::ResidualProgram;
 use std::collections::{BTreeMap, BTreeSet};
 
-/// The ABI types an edge row takes: `P` a pointer.
-#[derive(Clone, Copy)]
-pub(super) enum T {
-    /// A boolean byte.
-    I8,
-    I32,
-    I64,
-    F64,
-    P,
-}
+mod edges;
+pub(super) use edges::{Edge, EDGES};
+use edges::T;
 
-/// The support object's edge rows the lowering may call, in declaration order (`Edge`).
-pub(super) const EDGES: [(&str, &[T], &[T]); 36] = [
-    ("quench_ignore_sigpipe", &[], &[]),
-    ("quench_argument_count", &[], &[T::I32]),
-    ("quench_argument", &[T::F64, T::P, T::P, T::P], &[T::P]),
-    ("quench_string_number", &[T::P, T::P], &[T::F64]),
-    ("quench_line_text", &[T::P, T::P], &[]),
-    ("quench_line_integer", &[T::I64], &[]),
-    ("quench_line_space", &[], &[]),
-    ("quench_line_end", &[], &[]),
-    ("quench_arena_allocate", &[T::P], &[T::P]),
-    ("quench_arena_bump", &[T::P, T::P], &[T::P]),
-    ("quench_region_allocate", &[T::P], &[T::P]),
-    ("quench_arena_mark", &[], &[T::P]),
-    ("quench_arena_release", &[T::P], &[]),
-    ("quench_array_push", &[T::P, T::I64], &[T::I32]),
-    ("quench_array_push_number", &[T::P, T::F64], &[T::I32]),
-    ("quench_time_value", &[], &[T::F64]),
-    ("quench_math_log", &[T::F64], &[T::F64]),
-    ("quench_math_pow", &[T::F64, T::F64], &[T::F64]),
-    ("quench_number_remainder", &[T::F64, T::F64], &[T::F64]),
-    ("quench_number_fixed", &[T::F64, T::I32, T::P], &[T::P]),
-    ("quench_number_precision", &[T::F64, T::I32, T::P], &[T::P]),
-    ("quench_number_radix", &[T::F64, T::I32, T::P], &[T::P]),
-    ("quench_sites", &[T::P, T::P], &[]),
-    ("quench_throw", &[T::P], &[]),
-    ("quench_text_begin", &[], &[]),
-    ("quench_text_bytes", &[T::P, T::P], &[]),
-    ("quench_text_integer", &[T::I64], &[]),
-    ("quench_text_end", &[T::P], &[T::P]),
-    ("quench_line_number", &[T::F64], &[]),
-    ("quench_text_number", &[T::F64], &[]),
-    ("quench_text_string", &[], &[T::P]),
-    ("quench_array_pop", &[T::P, T::I64], &[T::I64]),
-    ("quench_array_reserve", &[T::P, T::I64, T::I64], &[]),
-    ("quench_input_line", &[], &[T::P, T::I64]),
-    ("quench_input_read", &[T::P, T::I64], &[T::I64]),
-    (
-        "quench_input_line_end",
-        &[T::P, T::I64, T::I64, T::P, T::P],
-        &[T::I32],
-    ),
-];
-
-/// An edge row by its index in `EDGES`.
-#[derive(Clone, Copy)]
-pub(super) enum Edge {
-    IgnoreSigpipe,
-    ArgumentCount,
-    Argument,
-    StringNumber,
-    LineText,
-    LineInteger,
-    LineSpace,
-    LineEnd,
-    ArenaAllocate,
-    /// A new object's memory where neither arena must grow, else null (`arena::quench_arena_bump`): never collects.
-    ArenaBump,
-    /// A new object's memory in the open region of a function whose objects die when it returns
-    /// (`arena::quench_region_allocate`): never null, never collects.
-    RegionAllocate,
-    ArenaMark,
-    ArenaRelease,
-    ArrayPush,
-    ArrayPushNumber,
-    TimeValue,
-    MathLog,
-    MathPow,
-    NumberRemainder,
-    NumberFixed,
-    NumberPrecision,
-    NumberRadix,
-    /// Registers the site table (`unwind::register`) and the collector's roots: the entry's frame and the root table.
-    Sites,
-    /// Throws an error record (`unwind::throw`): it returns to a handler, never to its call.
-    Throw,
-    /// An error's message, built as a line is (`edges::quench_text_*`).
-    TextBegin,
-    TextBytes,
-    TextInteger,
-    TextEnd,
-    /// `Number::toString` of a binary64, appended to the line or the message.
-    LineNumber,
-    TextNumber,
-    /// Ends the text as a string value (`kinds::Val::Str`).
-    TextString,
-    /// Removes a growing array's last value (`Array.prototype.pop`).
-    ArrayPop,
-    /// Grows a growing array to hold a store at a key past its length (an indexed store's edge).
-    ArrayReserve,
-    /// Standard input's next line: its UTF-16 units' address (null past the last) and count (`input::quench_input_line`).
-    InputLine,
-}
-
-impl Edge {
-    /// Whether the edge row may collect (`replay_support::collector`): it makes a new object, so a call of it is a
-    /// safepoint. A row that only grows a buffer (an array's values, a message's text) allocates without collecting:
-    /// what growth leaves behind is at most what the buffer holds, and the next new object collects it.
-    pub(super) const fn collects(self) -> bool {
-        matches!(
-            self,
-            Edge::ArenaAllocate
-                | Edge::NumberFixed
-                | Edge::NumberPrecision
-                | Edge::NumberRadix
-                | Edge::TextString
-        )
-    }
-}
 
 /// The ABI type of numeric rank `rank` (`Val::rank`).
 pub(super) fn rank_type(rank: u8) -> ir::Type {
@@ -153,8 +38,9 @@ pub(super) struct Module<'a> {
     pub(super) pointer: ir::Type,
     pub(super) entry_path: Vec<u8>,
     pub(super) frontend: ir::TargetFrontendConfig,
-    /// Per function, whether it may collect (`collects`): true until it is emitted and found not to.
-    pub(super) collects: std::cell::RefCell<Vec<bool>>,
+    /// The functions that never collect (`collects`): none until one is emitted without a safepoint, so each starts as one
+    /// that may collect.
+    pub(super) quiet: std::cell::RefCell<BitSet>,
 }
 
 impl Module<'_> {
@@ -198,31 +84,15 @@ impl Module<'_> {
         if index == self.analysis.entry {
             return Ok(self.signature(&[], &[T::I32]));
         }
-        // A string's bytes pass as their address and length (`Held::Bytes`).
-        let abi = |value: &Val| -> Result<Vec<T>, String> {
-            match value {
-                value if value.held_pair() => Ok(vec![T::P, T::P]),
-                Val::Concat(_) | Val::Top | Val::Method(_) => {
-                    Err(format!("function {index} passes {value:?}"))
-                }
-                value if value.is_pointer() => Ok(vec![T::P]),
-                Val::Boolean => Ok(vec![T::I8]),
-                value => Ok(value
-                    .held_rank()
-                    .map(|rank| [T::I32, T::I64, T::F64][usize::from(rank)])
-                    .into_iter()
-                    .collect()),
-            }
-        };
         // A bound closure's maker's record first (`Facts::bound`), then an object `this`, then its parameters.
         let environment = self.analysis.facts.bound(index).then_some(T::P);
         let this = kinds.this.is_pointer().then_some(T::P);
         let params = kinds
             .params
             .iter()
-            .map(abi)
+            .map(|value| value_abi(index, value))
             .collect::<Result<Vec<_>, _>>()?;
-        let returns = abi(&kinds.returns)?;
+        let returns = value_abi(index, &kinds.returns)?;
         let params: Vec<T> = environment
             .into_iter()
             .chain(this)
@@ -233,6 +103,24 @@ impl Module<'_> {
         let mut signature = self.signature(&params, &returns);
         signature.call_conv = ir::CallConv::Tail;
         Ok(signature)
+    }
+}
+
+/// The ABI types function `index` passes a value of kind `value` as: a string's bytes as their address and length
+/// (`Held::Bytes`), an object as its pointer, a number as its rank's type.
+fn value_abi(index: u32, value: &Val) -> Result<Vec<T>, String> {
+    match value {
+        value if value.held_pair() => Ok(vec![T::P, T::P]),
+        Val::Concat(_) | Val::Top | Val::Method(_) => {
+            Err(format!("function {index} passes {value:?}"))
+        }
+        value if value.is_pointer() => Ok(vec![T::P]),
+        Val::Boolean => Ok(vec![T::I8]),
+        value => Ok(value
+            .held_rank()
+            .map(|rank| [T::I32, T::I64, T::F64][usize::from(rank)])
+            .into_iter()
+            .collect()),
     }
 }
 
@@ -279,31 +167,47 @@ pub(super) fn functions(
         pointer: isa.pointer_type(),
         entry_path: entry_path.as_bytes().to_vec(),
         frontend: isa.frontend_config(),
-        collects: std::cell::RefCell::new(vec![true; analysis.functions.len()]),
+        quiet: std::cell::RefCell::new(BitSet::new(analysis.functions.len())),
     };
-    let reached: Vec<(u32, &FunctionKinds)> = analysis
-        .functions
-        .iter()
-        .enumerate()
-        .filter_map(|(index, kinds)| Some((index as u32, kinds.as_ref()?)))
-        .collect();
-    for (order, (index, kinds)) in reached.iter().enumerate() {
-        let signature = module.function_signature(*index, kinds)?;
-        module.declared[*index as usize] = Some(((EDGES.len() + order) as u32, signature));
-    }
-    let mut functions: Vec<NativeFunction> = EDGES
-        .iter()
-        .map(|(name, params, returns)| NativeFunction::Import {
-            name: (*name).to_owned(),
-            signature: module.signature(params, returns),
-        })
-        .collect();
+    let reached = reached(analysis);
+    declare(&mut module, &reached)?;
+    let mut functions = import_edges(&module);
     let mut data = crate::aot::replay::Data::default();
     let (defined, provenance) = define_functions(&module, &mut data, &reached)?;
     functions.extend(defined);
     data.finish_roots();
     let sites = data.sites.map(|index| index as usize);
     Ok((functions, data.records, sites, provenance))
+}
+
+/// The reached functions of `analysis` by index, with their kinds.
+fn reached(analysis: &Analysis) -> Vec<(u32, &FunctionKinds)> {
+    analysis
+        .functions
+        .iter()
+        .enumerate()
+        .filter_map(|(index, kinds)| Some((index as u32, kinds.as_ref()?)))
+        .collect()
+}
+
+/// Declares each of `reached` as a definition after the edge rows, in its order, with its signature.
+fn declare(module: &mut Module<'_>, reached: &[(u32, &FunctionKinds)]) -> Result<(), String> {
+    for (order, (index, kinds)) in reached.iter().enumerate() {
+        let signature = module.function_signature(*index, kinds)?;
+        module.declared[*index as usize] = Some(((EDGES.len() + order) as u32, signature));
+    }
+    Ok(())
+}
+
+/// The support object's edge rows as imports, in `EDGES` order.
+fn import_edges(module: &Module<'_>) -> Vec<NativeFunction> {
+    EDGES
+        .iter()
+        .map(|(name, params, returns)| NativeFunction::Import {
+            name: (*name).to_owned(),
+            signature: module.signature(params, returns),
+        })
+        .collect()
 }
 
 /// The definitions of `reached`, in its order, emitted callees first (`collects::order`), and where their
@@ -522,9 +426,13 @@ fn emit_with(
     }
     let provenance = emitter.run()?;
     quench_layers::engine::closed_code::declare_roots(&mut builder, module.pointer);
-    if let Some(collects) = module.collects.borrow_mut().get_mut(index as usize) {
-        *collects = builder.has_safepoint();
+    let mut quiet = module.quiet.borrow_mut();
+    if builder.has_safepoint() {
+        quiet.remove(index as usize);
+    } else {
+        quiet.checked_insert(index as usize);
     }
+    drop(quiet);
     builder.finalize(module.frontend);
     Ok((function, provenance))
 }

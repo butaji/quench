@@ -74,6 +74,11 @@ fn print_held(
     Ok(())
 }
 
+/// The text ToString gives a null number.
+const NULL_TEXT: &str = "null";
+/// The text ToString gives any other NaN, which is `undefined`.
+const UNDEFINED_TEXT: &str = "undefined";
+
 /// Writes a Number-or-absent binary64: its number where it holds one, else `null` for `code::NULL_NUMBER` and
 /// `undefined` for any other NaN, the texts ToString gives them.
 fn absent_or_number(emitter: &mut Emitter<'_, '_>, sink: Sink, number: ir::Value) {
@@ -93,17 +98,17 @@ fn absent_or_number(emitter: &mut Emitter<'_, '_>, sink: Sink, number: ir::Value
     emitter.b.switch_to_block(absent_block);
     let pointer = emitter.module.pointer;
     let null = code::null_number(emitter.b, number);
-    let [null_bytes, undefined_bytes] = ["null", "undefined"].map(|text| {
+    let [null_bytes, undefined_bytes] = [NULL_TEXT, UNDEFINED_TEXT].map(|text| {
         emitter
             .data
             .address(emitter.b, text.as_bytes().to_vec(), pointer)
     });
     let bytes = code::nonzero_or(emitter.b, null, null_bytes, undefined_bytes);
-    let (four, nine) = (
-        code::constant(emitter.b, pointer, 4),
-        code::constant(emitter.b, pointer, 9),
+    let (null_length, undefined_length) = (
+        code::constant(emitter.b, pointer, NULL_TEXT.len() as i64),
+        code::constant(emitter.b, pointer, UNDEFINED_TEXT.len() as i64),
     );
-    let length = code::nonzero_or(emitter.b, null, four, nine);
+    let length = code::nonzero_or(emitter.b, null, null_length, undefined_length);
     emitter.edge_call(sink.edges().0, &[bytes, length]);
     code::jump(emitter.b, done, &[]);
     emitter.b.seal_block(done);

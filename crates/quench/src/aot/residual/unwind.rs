@@ -4,7 +4,7 @@
 //! record (the saved frame pointer, then the return address), so the path that throws nothing pays nothing.
 //! Shared by the support object (`replay_support`) and the process's own residual run (`host`): one definition.
 
-use super::site_layout::{FRAMED, FRAME_BITS, HEADER_BYTES, NO_HANDLER, SITE_BYTES, SPAN_BYTES};
+use super::site_layout::{FRAME_BITS, FRAMED, HEADER_BYTES, NO_HANDLER, SITE_BYTES, SPAN_BYTES};
 
 /// The exit status of a process an uncaught throw ends.
 pub(crate) const UNCAUGHT_STATUS: i32 = 1;
@@ -20,6 +20,10 @@ pub(crate) const REFERENCE_ERROR: usize = 3;
 pub(crate) const TYPE_ERROR: usize = 1;
 /// The words of an error's record: its class word (`ERROR_NAMES`), its message's bytes and their length.
 pub(crate) const ERROR_WORDS: usize = 3;
+/// The word of an error's record that holds its message's bytes, after the class word.
+const MESSAGE_BYTES_WORD: usize = 1;
+/// The word of an error's record that holds its message's length, after its bytes.
+const MESSAGE_LENGTH_WORD: usize = 2;
 
 /// A function's span: its code's address, its code's bytes (with `FRAMED` where it keeps a frame record, clear for a
 /// leaf that runs on its caller's), and the end of its sites, which follow the previous span's
@@ -202,11 +206,6 @@ pub(crate) fn register(table: usize) {
 
 /// The site table registered.
 pub(crate) fn registered() -> Table {
-    table()
-}
-
-/// The site table registered.
-fn table() -> Table {
     // SAFETY: `SITES` is 0 or the table the image registered, live for the run.
     unsafe { Table::at(SITES.load(core::sync::atomic::Ordering::Acquire)) }
 }
@@ -232,7 +231,7 @@ pub(crate) unsafe extern "C" fn quench_throw(_error: usize) -> ! {
 /// run ends with the uncaught error (`super::uncaught`).
 extern "C" fn throw_from(error: usize, pc: usize, fp: usize) -> ! {
     // SAFETY: the throw edge passes its own call's return address and frame pointer.
-    match unsafe { table().from_call(pc, fp) } {
+    match unsafe { registered().from_call(pc, fp) } {
         // SAFETY: the handler's frame is live: every frame above it is abandoned.
         Some(resume) => unsafe { resume_at(&resume, error) },
         None => super::uncaught(error),
@@ -325,7 +324,7 @@ pub(crate) unsafe fn resume_fault(context: *mut u8, error: usize) -> bool {
             Some(link) => *word(link),
             None => *(sp as *const usize),
         };
-        let Some(resume) = table().from_fault(pc, leaf_return, fp) else {
+        let Some(resume) = registered().from_fault(pc, leaf_return, fp) else {
             return false;
         };
         *word(context::PC) = resume.pc;
@@ -354,7 +353,10 @@ pub(crate) unsafe fn describe(error: usize) -> (&'static [u8], &'static [u8]) {
     unsafe {
         let words = error as *const usize;
         let name = ERROR_NAMES.get(*words).copied().unwrap_or(ERROR_NAMES[0]);
-        let (bytes, length) = (*words.add(1) as *const u8, *words.add(2));
+        let (bytes, length) = (
+            *words.add(MESSAGE_BYTES_WORD) as *const u8,
+            *words.add(MESSAGE_LENGTH_WORD),
+        );
         let message = if bytes.is_null() {
             &[][..]
         } else {

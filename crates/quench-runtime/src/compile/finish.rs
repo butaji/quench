@@ -116,8 +116,7 @@ impl Compiler<'_> {
         (closure_reads, replays)
     }
 
-    /// The residual program of the lowered functions, with its tables sized by the first-call
-    /// room. The program is checked as it is assembled.
+    /// The residual program of the lowered functions, its tables sized by the first-call room, checked as assembled.
     pub(super) fn assemble_program(&mut self, mut lowered: LoweredProgram) -> ResidualProgram {
         let room = std::mem::take(&mut self.first_call.room);
         let atoms = self.atoms.table();

@@ -3,7 +3,9 @@
 //! dispatches on.
 
 use super::{NumberOperation, Operation, Protocol};
-use crate::bytecode::Register;
+use crate::bytecode::{FieldLookup, Register};
+use crate::staged::numeric::ArithmeticOperation;
+use crate::vm::operations::NumberArithmetic;
 
 /// The case slot a dense switch's `IntCase` writes, where `operation` is one.
 pub fn int_case_destination<W, P>(operation: Option<&Operation<W, P>>) -> Option<Register> {
@@ -79,8 +81,27 @@ pub enum ValueStep {
 
 /// The `ValueStep` the decoded `operation` is; the semantics own every variant it names.
 pub fn value_step(operation: Operation<(), ()>) -> ValueStep {
-    use crate::bytecode::FieldLookup;
-    use crate::vm::operations::NumberArithmetic;
+    match operation {
+        Operation::Number(NumberOperation::Arithmetic(ArithmeticOperation {
+            destination,
+            left,
+            right,
+            operation: NumberArithmetic::Add,
+            ..
+        })) => ValueStep::Add {
+            destination,
+            left,
+            right,
+        },
+        Operation::Call(super::CallOperation::Site(call)) => ValueStep::Call(call),
+        Operation::Return { source } => ValueStep::Return(source),
+        other => frame_value_step(other),
+    }
+}
+
+/// The register and frame reads of a value body (`Nop`, `Move`, local and capture loads, field reads); any other
+/// operation is `Other`.
+fn frame_value_step(operation: Operation<(), ()>) -> ValueStep {
     match operation {
         Operation::Nop => ValueStep::Nop,
         Operation::Move {
@@ -113,21 +134,6 @@ pub fn value_step(operation: Operation<(), ()>) -> ValueStep {
             atom,
             base,
         },
-        Operation::Number(NumberOperation::Arithmetic(
-            crate::staged::numeric::ArithmeticOperation {
-                destination,
-                left,
-                right,
-                operation: NumberArithmetic::Add,
-                ..
-            },
-        )) => ValueStep::Add {
-            destination,
-            left,
-            right,
-        },
-        Operation::Call(super::CallOperation::Site(call)) => ValueStep::Call(call),
-        Operation::Return { source } => ValueStep::Return(source),
         _ => ValueStep::Other,
     }
 }

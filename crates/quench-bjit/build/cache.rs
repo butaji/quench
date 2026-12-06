@@ -96,6 +96,29 @@ pub fn tokens(source: &[u8]) -> Vec<u8> {
     out
 }
 
+/// Bytes in a comment delimiter (`//`, `/*`, `*/`).
+const DELIMITER: usize = 2;
+/// Bytes in a quote, which opens and closes a string or character literal.
+const QUOTE: usize = 1;
+/// Bytes in an escape: a backslash and the byte it escapes.
+const ESCAPE: usize = 2;
+/// Bytes a byte-string prefix looks back over: its `b` and the byte before that.
+const BYTE_PREFIX_LOOKBACK: usize = 2;
+/// Bytes of a raw string before its hashes: the `r` and the opening quote.
+const RAW_PREFIX: usize = 2;
+/// The first byte that is not ASCII: a lead byte below it is a one-byte character.
+const ASCII_LIMIT: u8 = 0x80;
+/// The lead byte from which a UTF-8 character is four bytes long.
+const FOUR_BYTE_LEAD: u8 = 0xf0;
+/// The lead byte from which a UTF-8 character is three bytes long.
+const THREE_BYTE_LEAD: u8 = 0xe0;
+/// Bytes in a two-byte UTF-8 character.
+const TWO_BYTES: usize = 2;
+/// Bytes in a three-byte UTF-8 character.
+const THREE_BYTES: usize = 3;
+/// Bytes in a four-byte UTF-8 character.
+const FOUR_BYTES: usize = 4;
+
 /// The width of the comment `text` starts with: a line comment through its line, a block comment through its
 /// matching close (block comments nest).
 fn comment(text: &[u8]) -> Option<usize> {
@@ -108,9 +131,9 @@ fn comment(text: &[u8]) -> Option<usize> {
     let (mut depth, mut at) = (0usize, 0);
     while at < text.len() {
         if text[at..].starts_with(b"/*") {
-            (depth, at) = (depth + 1, at + 2);
+            (depth, at) = (depth + 1, at + DELIMITER);
         } else if text[at..].starts_with(b"*/") {
-            (depth, at) = (depth - 1, at + 2);
+            (depth, at) = (depth - 1, at + DELIMITER);
             if depth == 0 {
                 return Some(at);
             }
@@ -125,8 +148,10 @@ fn comment(text: &[u8]) -> Option<usize> {
 fn literal(source: &[u8], at: usize) -> Option<usize> {
     let text = &source[at..];
     let ident = |i: usize| source[i].is_ascii_alphanumeric() || source[i] == b'_';
-    let prefix_free =
-        at == 0 || !ident(at - 1) || (source[at - 1] == b'b' && (at < 2 || !ident(at - 2)));
+    let prefix_free = at == 0
+        || !ident(at - 1)
+        || (source[at - 1] == b'b'
+            && (at < BYTE_PREFIX_LOOKBACK || !ident(at - BYTE_PREFIX_LOOKBACK)));
     match text[0] {
         b'"' => Some(escaped(text, b'"')),
         b'\'' => character(text),
@@ -137,11 +162,11 @@ fn literal(source: &[u8], at: usize) -> Option<usize> {
 
 /// The width of the literal `text` starts with, closed by the first unescaped `close` past its opening byte.
 fn escaped(text: &[u8], close: u8) -> usize {
-    let mut at = 1;
+    let mut at = QUOTE;
     while at < text.len() {
         match text[at] {
-            b'\\' => at += 2,
-            byte if byte == close => return at + 1,
+            b'\\' => at += ESCAPE,
+            byte if byte == close => return at + QUOTE,
             _ => at += 1,
         }
     }
@@ -154,12 +179,12 @@ fn character(text: &[u8]) -> Option<usize> {
         return Some(escaped(text, b'\''));
     }
     let width = match text.get(1)? {
-        byte if *byte < 0x80 => 1,
-        byte if *byte >= 0xf0 => 4,
-        byte if *byte >= 0xe0 => 3,
-        _ => 2,
+        byte if *byte < ASCII_LIMIT => 1,
+        byte if *byte >= FOUR_BYTE_LEAD => FOUR_BYTES,
+        byte if *byte >= THREE_BYTE_LEAD => THREE_BYTES,
+        _ => TWO_BYTES,
     };
-    (text.get(1 + width) == Some(&b'\'')).then_some(2 + width)
+    (text.get(QUOTE + width) == Some(&b'\'')).then_some(QUOTE + width + QUOTE)
 }
 
 /// The width of the raw string `text` starts with (`r"…"`, `r#"…"#`); `None` where `r` starts no raw string.
@@ -171,7 +196,7 @@ fn raw(text: &[u8]) -> Option<usize> {
     let close: Vec<u8> = std::iter::once(b'"')
         .chain(std::iter::repeat_n(b'#', hashes))
         .collect();
-    let body = 2 + hashes;
+    let body = RAW_PREFIX + hashes;
     let end = text[body..]
         .windows(close.len())
         .position(|window| window == close.as_slice())?;

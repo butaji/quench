@@ -15,7 +15,7 @@ mod dead_moves;
 mod loop_constants;
 mod once;
 pub(super) use crate::bytecode::OpSet;
-use coalesce::{coalesce_distant_producer_moves, parameter_storage};
+use coalesce::coalesce_distant_producer_moves;
 pub(super) use loop_constants::hoist_loop_constants;
 use once::{rewrite_once, rewrite_super_window};
 
@@ -371,7 +371,9 @@ fn removal_analysis(
     )
 }
 
-/// The registers that hold a parameter's value, which a dead move must not clobber.
+/// The registers that hold a parameter's promoted storage, which legacy `f.arguments` reflection
+/// reads; a dead move must not clobber them, and no other promoted local is observable between a
+/// producer and its move.
 fn parameter_register_set(function: &BcFunction) -> RegisterSet {
     function
         .local_registers

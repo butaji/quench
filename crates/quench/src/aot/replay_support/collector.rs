@@ -63,7 +63,7 @@ mod cells;
 /// The sweep: free runs and the pool rebuilt from the marks.
 mod sweep;
 pub(super) use cells::class_bytes;
-use cells::{cells, class_index, CLASS_CELLS, CLASS_RECIPROCALS, RECIPROCAL_SHIFT};
+use cells::{CLASS_CELLS, CLASS_RECIPROCALS, RECIPROCAL_SHIFT, cells, class_index};
 
 /// The collector's state: the reservation and its tables, the free lists and the roots. One thread owns it.
 struct Heap {

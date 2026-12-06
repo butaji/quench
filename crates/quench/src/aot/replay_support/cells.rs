@@ -1,7 +1,7 @@
 //! The cells of a page (`collector`): how many a size class's page holds, and which one holds an address, found by a
 //! multiply where a division would cost tens of cycles per pointer the marking reads.
 
-use super::{CLASSES, CLASS_BYTES, PAGE_BYTES, SMALL_MOST};
+use super::{CLASS_BYTES, CLASSES, PAGE_BYTES, SMALL_MOST};
 
 /// `CLASS_BYTES` as the run reads them, by class: each fits 16 bits (`SMALL_MOST`), so the table is a quarter of
 /// its words, and one table serves both halves of `KINDS` (`class_index`).
@@ -20,11 +20,7 @@ const fn cell_bytes() -> [u16; CLASSES] {
 
 /// The size class of a kind of either half of `KINDS`.
 pub(super) const fn class_index(kind: usize) -> usize {
-    if kind < CLASSES {
-        kind
-    } else {
-        kind - CLASSES
-    }
+    if kind < CLASSES { kind } else { kind - CLASSES }
 }
 
 /// The cell bytes of class `class`, a class index (either half of `KINDS`).

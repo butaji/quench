@@ -138,19 +138,6 @@ pub(super) fn entry_captures(
     (caller, callee): (u32, u32),
     code: &[WideInstruction],
 ) -> Option<Vec<WideInstruction>> {
-    let entry = analysis.entry;
-    let depth_of = |function: u32| {
-        let mut frame = analysis.facts.parent(function);
-        let mut depth = 0usize;
-        while let Some(scope) = frame {
-            if scope == entry {
-                return Some(depth);
-            }
-            depth += 1;
-            frame = analysis.facts.parent(scope);
-        }
-        None
-    };
     let mut caller_depth = None;
     let mut code = code.to_vec();
     for instruction in &mut code {
@@ -158,8 +145,8 @@ pub(super) fn entry_captures(
             continue;
         }
         let depth = usize::from(instruction.capture_depth());
-        (depth_of(callee)? == depth).then_some(())?;
-        let at = *caller_depth.get_or_insert(depth_of(caller)?);
+        (depth_in_entry(analysis, callee)? == depth).then_some(())?;
+        let at = *caller_depth.get_or_insert(depth_in_entry(analysis, caller)?);
         let imm = ImmediateLayout::capture_immediate(at, instruction.capture_slot());
         *instruction = WideInstruction::new(
             instruction.op(),
@@ -170,6 +157,22 @@ pub(super) fn entry_captures(
         );
     }
     Some(code)
+}
+
+/// The number of scopes between `function`'s frame and the program's entry, which encloses it; `None` where the entry
+/// does not enclose it.
+fn depth_in_entry(analysis: &Analysis, function: u32) -> Option<usize> {
+    let entry = analysis.entry;
+    let mut frame = analysis.facts.parent(function);
+    let mut depth = 0usize;
+    while let Some(scope) = frame {
+        if scope == entry {
+            return Some(depth);
+        }
+        depth += 1;
+        frame = analysis.facts.parent(scope);
+    }
+    None
 }
 
 /// Whether a body names `this`: a `this` read or `this` field store, or a field of the `this` base.

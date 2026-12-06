@@ -46,7 +46,7 @@ fn grown(needed: usize) -> *mut u8 {
     // SAFETY: the run's one thread owns the text, whose `length` bytes lie at `at`.
     unsafe {
         let (at, length, capacity) = TEXT;
-        let capacity = (2 * capacity).max(needed);
+        let capacity = (super::super::arena::GROWTH_FACTOR * capacity).max(needed);
         let (grown, _) = super::super::arena::grow_unzeroed(capacity, false);
         core::ptr::copy_nonoverlapping(at, grown, length);
         TEXT = (grown, length, capacity);

@@ -10,28 +10,20 @@ impl FunctionCompiler<'_, '_> {
         match reference {
             AssignmentReference::Abrupt(result) => result,
             AssignmentReference::Name { atom, environment } => {
-                if let Some(environment) = environment {
-                    let value = self.reg();
-                    self.emit(
-                        Op::LoadResolvedName,
-                        value,
-                        environment,
-                        u16::from(self.strict),
-                        atom,
-                    );
-                    value
-                } else {
-                    self.load_atom(atom)
-                }
+                self.load_reference_name(atom, environment)
             }
             AssignmentReference::ThisField(atom) => self.load_field(self.this_field_base(), atom),
-            AssignmentReference::Field { object, atom, .. } => self.load_field(FieldBase::register(object), atom),
+            AssignmentReference::Field { object, atom, .. } => {
+                self.load_field(FieldBase::register(object), atom)
+            }
             AssignmentReference::SuperField {
                 base,
                 key,
                 receiver,
             } => self.super_get(base, key, receiver),
-            AssignmentReference::PrivateField { object, atom } => self.load_field(FieldBase::register(object), atom),
+            AssignmentReference::PrivateField { object, atom } => {
+                self.load_field(FieldBase::register(object), atom)
+            }
             AssignmentReference::Index { object, key } => {
                 let value = self.reg();
                 self.emit(Op::GetIndex, value, object, key, 0);
@@ -43,6 +35,22 @@ impl FunctionCompiler<'_, '_> {
                 receiver,
             } => self.super_get(base, key, receiver),
         }
+    }
+
+    /// Reads the name `atom` into a fresh register: through the environment its reference captured, else as an atom.
+    fn load_reference_name(&mut self, atom: Atom, environment: Option<Register>) -> Register {
+        let Some(environment) = environment else {
+            return self.load_atom(atom);
+        };
+        let value = self.reg();
+        self.emit(
+            Op::LoadResolvedName,
+            value,
+            environment,
+            u16::from(self.strict),
+            atom,
+        );
+        value
     }
 
     /// Reads the field `atom` of the object `base` names into a fresh register.

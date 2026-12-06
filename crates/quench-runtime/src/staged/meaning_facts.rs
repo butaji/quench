@@ -7,11 +7,8 @@ pub use super::meaning_instructions::*;
 pub use super::meaning_parts::*;
 use super::protocol_classes::ClassStep;
 use super::{NumberOperation, Operation, Passing, Protocol};
-use crate::bytecode::{FieldLookup, Register, WideInstruction};
-use crate::staged::numeric::{
-    ArithmeticOperation, IncDecOperation, IntCaseOperation, ToNumericOperation,
-};
-use crate::vm::operations::NumberArithmetic;
+use crate::bytecode::{Register, WideInstruction};
+use crate::staged::numeric::{IncDecOperation, ToNumericOperation};
 
 /// Whether `instruction` denotes a comparison jump (`CompareJump`, `JumpBinaryFalse`).
 pub fn is_compare_jump(instruction: WideInstruction) -> bool {
@@ -31,16 +28,6 @@ pub fn is_load_const_operation<W, P>(operation: Option<&Operation<W, P>>) -> boo
 /// Whether the decoded `operation` copies a register (`Move`).
 pub fn is_move_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
     matches!(operation, Some(Operation::Move { .. }))
-}
-
-/// The case slot a dense switch's `IntCase` writes, where `operation` is one.
-pub fn int_case_destination<W, P>(operation: Option<&Operation<W, P>>) -> Option<Register> {
-    match operation {
-        Some(Operation::Number(NumberOperation::IntCase(IntCaseOperation {
-            destination, ..
-        }))) => Some(*destination),
-        _ => None,
-    }
 }
 
 /// Whether the decoded `operation` is a Number increment or decrement (`IncDec`).
@@ -138,28 +125,6 @@ pub fn keeps_object_shape_operation<W, P>(operation: Option<&Operation<W, P>>) -
     )
 }
 
-/// The register a decoded Number decrement steps in place (`register--`, its destination the source), where
-/// `operation` is one.
-pub fn decremented_in_place<W, P>(operation: Option<&Operation<W, P>>) -> Option<Register> {
-    match operation {
-        Some(Operation::Number(NumberOperation::IncDec(IncDecOperation {
-            destination,
-            source,
-            decrement: true,
-            ..
-        }))) if destination == source => Some(*destination),
-        _ => None,
-    }
-}
-
-/// The value register a decoded element store writes, where `operation` is an `ElementWrite`.
-pub fn element_write_value<W, P>(operation: Option<&Operation<W, P>>) -> Option<Register> {
-    match operation {
-        Some(Operation::ElementWrite { value, .. }) => Some(*value),
-        _ => None,
-    }
-}
-
 /// Whether the decoded `operation` is an unconditional jump (`Jump`).
 pub fn is_jump_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
     matches!(operation, Some(Operation::Jump))
@@ -241,114 +206,9 @@ pub fn is_branch_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
     )
 }
 
-/// One step of a straight-line value body as the staged rows read it: the operations a body-shape
-/// proof (`vm::wasm_js::copy_shape`) follows, with every other operation as `Other`.
-pub enum ValueStep {
-    /// `Nop`.
-    Nop,
-    /// A register copy (`Move`).
-    Move {
-        destination: Register,
-        source: Register,
-    },
-    /// A frame-local read, plain or checked.
-    LoadLocal { destination: Register, slot: u16 },
-    /// A non-root capture read.
-    LoadCapture {
-        destination: Register,
-        depth: u16,
-        slot: u16,
-    },
-    /// A field read by atom.
-    FieldRead {
-        destination: Register,
-        atom: crate::bytecode::Atom,
-        base: crate::bytecode::FieldBase,
-    },
-    /// A number addition.
-    Add {
-        destination: Register,
-        left: crate::bytecode::Operand,
-        right: crate::bytecode::Operand,
-    },
-    /// A call site.
-    Call(super::Invocation),
-    /// A return of `source`.
-    Return(Register),
-    /// Any other operation.
-    Other,
-}
-
-/// The `ValueStep` the decoded `operation` is; the semantics own every variant it names.
-pub fn value_step(operation: Operation<(), ()>) -> ValueStep {
-    match operation {
-        Operation::Number(NumberOperation::Arithmetic(ArithmeticOperation {
-            destination,
-            left,
-            right,
-            operation: NumberArithmetic::Add,
-            ..
-        })) => ValueStep::Add {
-            destination,
-            left,
-            right,
-        },
-        Operation::Call(super::CallOperation::Site(call)) => ValueStep::Call(call),
-        Operation::Return { source } => ValueStep::Return(source),
-        other => frame_value_step(other),
-    }
-}
-
-/// The register and frame reads of a value body (`Nop`, `Move`, local and capture loads, field reads); any other
-/// operation is `Other`.
-fn frame_value_step(operation: Operation<(), ()>) -> ValueStep {
-    match operation {
-        Operation::Nop => ValueStep::Nop,
-        Operation::Move {
-            destination,
-            source,
-        } => ValueStep::Move {
-            destination,
-            source,
-        },
-        Operation::LoadLocalPlain { destination, slot }
-        | Operation::LoadLocalChecked {
-            destination, slot, ..
-        } => ValueStep::LoadLocal { destination, slot },
-        Operation::LoadCapture {
-            destination,
-            depth,
-            slot,
-            root: false,
-        } => ValueStep::LoadCapture {
-            destination,
-            depth,
-            slot,
-        },
-        Operation::GetField {
-            lookup: FieldLookup::Atom { atom, base, .. },
-            destination,
-            ..
-        } => ValueStep::FieldRead {
-            destination,
-            atom,
-            base,
-        },
-        _ => ValueStep::Other,
-    }
-}
-
 /// Whether the decoded `operation` is a `super(...)` call (`SuperCall`).
 pub fn is_super_call_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
     matches!(operation, Some(Operation::SuperCall { .. }))
-}
-
-/// The register a decoded `Return` returns, where `operation` is one.
-pub fn returned_register<W, P>(operation: Option<&Operation<W, P>>) -> Option<Register> {
-    match operation {
-        Some(Operation::Return { source }) => Some(*source),
-        _ => None,
-    }
 }
 
 /// Whether `instruction` is an operator or a comparison jump, whose B and C operands it reads as values

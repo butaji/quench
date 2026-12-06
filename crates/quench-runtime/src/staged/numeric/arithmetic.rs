@@ -79,14 +79,24 @@ pub(super) fn number_arithmetic<S: NumericStage, F: NumericFrame<S>>(
         taken,
         |_| Some(boxed_int),
         #[inline(always)]
-        |stage| {
-            let number = float_operation(stage, frame, (left, right), operation)?;
-            frame.note_beyond_int32(stage, left, right);
-            Some(stage.box_number(Float64::of_row(number)))
-        },
+        |stage| beyond_int32(stage, frame, (left, right), operation),
     )?;
     frame.write(stage, destination, boxed, fact);
     Some(boxed)
+}
+
+/// The binary64 box of `left operation right` where the int32 pair leaves the int32 range: the frame notes the
+/// operands it could not keep as int32 (`note_beyond_int32`).
+#[inline(always)]
+fn beyond_int32<S: NumericStage, F: NumericFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    (left, right): (Operand, Operand),
+    operation: NumberArithmetic,
+) -> Option<S::Word> {
+    let number = float_operation(stage, frame, (left, right), operation)?;
+    frame.note_beyond_int32(stage, left, right);
+    Some(stage.box_number(Float64::of_row(number)))
 }
 
 /// The binary64 result of `operation` over the two Numbers, defining `destination` with it (`number_fact`).

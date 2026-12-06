@@ -84,7 +84,7 @@ fn coalesce_moves(
     analysis: &mut CodeLiveness,
 ) -> (Vec<usize>, bool) {
     let protected = super::once::protected_of(function);
-    let storage = parameter_storage(function);
+    let storage = parameter_register_set(function);
     let mut changed = Vec::new();
     let mut live_exact = true;
     for target in 0..function.code.len() {
@@ -152,18 +152,6 @@ fn finish_coalescing(
         superinstructions,
         current,
     )
-}
-
-/// The parameters' promoted storage, which legacy `f.arguments` reflection reads; no other
-/// promoted local is observable between a producer and its move.
-pub(super) fn parameter_storage(function: &BcFunction) -> RegisterSet {
-    function
-        .local_registers
-        .iter()
-        .filter(|entry| entry.local < function.params)
-        .fold(RegisterSet::default(), |mask, entry| {
-            mask | register_bit(entry.register)
-        })
 }
 
 /// Retargets the producer of the `Move` at `target` to its destination and drops the move, where

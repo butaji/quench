@@ -315,25 +315,38 @@ fn beside_call_out(
     if operation.names_activation() && unsafe { vm(cx) }.lane.deferred.is_none() {
         return Err(exit(ip));
     }
-    let operands = operation
-        .operands()
-        .read(&code.method_arguments, |operand| {
-            call_operand_in_lane(cx, r, operand)
-        });
-    let value = unwound_in_place(cx, ip, |vm, code| {
-        let site = CallSite {
-            owner: vm.call_out_owner(operation),
-            function,
-            resume: pc + 1,
-        };
-        vm.call_out(code, site, operation, operands)
-    })?;
+    let value = call_out_beside(cx, code, r, ip, (function, pc), operation)?;
     // Guest code the step ran made the activations frames, whose registers these are.
     let r = unsafe { (*cx).registers };
     if let (Some(value), Some(result)) = (value, result) {
         r.set(result, value);
     }
     Ok(r)
+}
+
+/// Runs the call-out `operation` of `function`'s record `pc` at `ip` beside the activations, its operands read from
+/// the running registers `r`: the value it yields, if any (`unwound_in_place`).
+fn call_out_beside(
+    cx: *mut LaneContext,
+    code: &ResidualProgram,
+    r: Registers,
+    ip: Ip,
+    (function, pc): (u32, usize),
+    operation: quench_runtime::staged::CallOut,
+) -> Result<Option<Value>, Ip> {
+    let operands = operation
+        .operands()
+        .read(&code.method_arguments, |operand| {
+            call_operand_in_lane(cx, r, operand)
+        });
+    unwound_in_place(cx, ip, |vm, code| {
+        let site = CallSite {
+            owner: vm.call_out_owner(operation),
+            function,
+            resume: pc + 1,
+        };
+        vm.call_out(code, site, operation, operands)
+    })
 }
 
 /// Make `operation` of the record at `ip` from the lane, as its general step would: in a

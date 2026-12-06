@@ -211,6 +211,16 @@ fn chain_outer_frame(stack: &LaneStack) -> Option<(ActivationView, u16, usize)> 
     }
 }
 
+/// The completion of `value` through the returning chain of the lane's own frame (`step_returning_chain_of`), where
+/// the chain settles it; `None` where the innermost activation must complete it.
+#[inline(always)]
+fn returning_chain_in_lane(cx: *mut LaneContext, value: Value) -> Option<Resumed> {
+    quench_runtime::staged::call_return::step_returning_chain_of(
+        &mut completions::LaneChain { cx },
+        value,
+    )
+}
+
 /// Completes the innermost lane activation with `value`, which its record at `ip` returns: its caller resumes after
 /// the call, or completes in turn for a returning call. `None` when no activation runs: the running function is a VM frame.
 #[inline(always)]
@@ -219,10 +229,7 @@ pub(super) fn complete_activation_in_lane(
     ip: Ip,
     mut value: Value,
 ) -> Option<Resumed> {
-    if let Some(resumed) = quench_runtime::staged::call_return::step_returning_chain_of(
-        &mut completions::LaneChain { cx },
-        value,
-    ) {
+    if let Some(resumed) = returning_chain_in_lane(cx, value) {
         return Some(resumed);
     }
     let vm = unsafe { vm(cx) };

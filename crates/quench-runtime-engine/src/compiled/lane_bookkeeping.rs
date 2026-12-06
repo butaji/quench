@@ -210,12 +210,11 @@ impl Vm {
         lane_context: *mut (),
     ) -> LaneExit {
         let frame = frame_in_lane();
-        // SAFETY: as `run_lane_method`; the caller's entry made the frame.
+        // SAFETY: as `run_lane_method`; the caller's entry made the frame, which these reads and the binding use.
         let (saved, admits_frames) =
             unsafe { (LaneEntry::of(&(*frame).dispatch), (*frame).admits_frames) };
         let moved_from = self.cache_epochs.field_entries;
         // A reentrant entry lends the TLS context: the outer landing and its binding are kept first.
-        // SAFETY: as above.
         let binding = unsafe { context_binding(&(*frame).context) };
         // The callee runs in the caller's program, whose bases its helper left standing (`bases_stand`).
         let exit = self.run_lane_body(&BodyRun {

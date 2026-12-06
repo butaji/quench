@@ -28,10 +28,7 @@ pub(super) fn activate_environment_in_lane(
     let layout = unsafe { (*target.view).environment_window.unwrap_unchecked() };
     let (kept, argc) = environment_arguments(cx, vm, ip, target, layout.rest, passed)?;
     let arguments = arguments_local(vm, ip, target, layout, passed)?;
-    let needed = environment_room(target, argc);
-    if !environment_room_admitted(vm, needed) {
-        return Err(script_call_frame_in_lane(ip, needed));
-    }
+    admit_environment_room(vm, ip, target, argc)?;
     let callee_registers =
         enter_environment_window(vm, target, layout, (kept, argc), this, arguments);
     let base = push_environment_activation(
@@ -138,6 +135,17 @@ fn environment_room(target: &ScriptCallTarget, argc: u16) -> usize {
     usize::from(target.room) + extra
 }
 
+/// Admits the room the window of `target` needs for `argc` values (`environment_room`), or declines the call at
+/// `ip` where either stack lacks it.
+#[inline(always)]
+fn admit_environment_room(vm: &Vm, ip: Ip, target: &ScriptCallTarget, argc: u16) -> Result<(), Ip> {
+    let needed = environment_room(target, argc);
+    if environment_room_admitted(vm, needed) {
+        return Ok(());
+    }
+    Err(script_call_frame_in_lane(ip, needed))
+}
+
 /// Whether both stacks have the room `needed` names (`call_environment::admit_environment`).
 fn environment_room_admitted(vm: &Vm, needed: usize) -> bool {
     environment_row::concrete_admit_environment(
@@ -158,11 +166,10 @@ fn enter_environment_window(
     this: Value,
     arguments: Option<(u16, Value)>,
 ) -> Registers {
-    let gathered = rest_array(vm, target, layout.rest, passed);
+    let passed = gathered_window_arguments(vm, target, layout, passed, argc);
     let shape = environment_shape(target, layout);
     let held = shape.held();
     debug_assert!(fill_room::<SCRIPT_FILL_BLOCK>(held) <= usize::from(target.room));
-    let passed = window_arguments(target, layout, passed, argc, gathered);
     note_lane_this(vm, this, || unsafe { (*target.view).this_rows });
     let stack: &mut LaneStack = &mut vm.lane_stack;
     // SAFETY: capacity holds the window (`ScriptCallTarget::room`); each slot is written
@@ -180,16 +187,29 @@ fn enter_environment_window(
                 capture: target.capture.expose_provenance() as u64,
             },
         );
-        // The `arguments` local: the marker or the object made before the window, written past the `undefined` locals.
-        if let Some((slot, value)) = arguments {
-            registers
-                .add(usize::from(target.registers) + usize::from(WINDOW_LOCALS) + usize::from(slot))
-                .write(value);
+        if let Some(arguments) = arguments {
+            write_arguments_local(registers, target, arguments);
         }
         stack
             .values
             .set_top(registers.add(held + usize::from(argc) + lane_values::CONTEXT));
         Registers(registers)
+    }
+}
+
+/// Writes the `arguments` local, the marker or the object made before the window, past the `undefined` locals.
+///
+/// # Safety
+/// `registers` is the window of `target` (`ScriptCallTarget::room`), its locals' slots live.
+unsafe fn write_arguments_local(
+    registers: *mut Value,
+    target: &ScriptCallTarget,
+    (slot, value): (u16, Value),
+) {
+    unsafe {
+        registers
+            .add(usize::from(target.registers) + usize::from(WINDOW_LOCALS) + usize::from(slot))
+            .write(value);
     }
 }
 
@@ -230,6 +250,18 @@ fn environment_shape(
         locals: layout.locals,
         captured: layout.captured,
     }
+}
+
+/// The values the window binds, the rest array gathered from those past the parameters first (`rest_array`).
+fn gathered_window_arguments(
+    vm: &mut Vm,
+    target: &ScriptCallTarget,
+    layout: EnvironmentWindow,
+    passed: &[Value],
+    argc: u16,
+) -> environment_row::EnvironmentPassed<u64> {
+    let gathered = rest_array(vm, target, layout.rest, passed);
+    window_arguments(target, layout, passed, argc, gathered)
 }
 
 /// The values the window binds: the passed values (the first `in_registers` to registers), the rest array at its
