@@ -4,15 +4,15 @@ use super::*;
 
 impl Vm {
     pub(super) fn keep_alive(&mut self, value: Value) {
-        if !self.kept_alive.contains_key(&value.to_bits()) {
+        if !self.job.kept_alive.contains_key(&value.to_bits()) {
             let root = self.heap.root(value);
-            self.kept_alive.insert(value.to_bits(), root);
+            self.job.kept_alive.insert(value.to_bits(), root);
         }
     }
 
     #[quench_macros::test_visible]
     pub(crate) fn clear_kept_objects(&mut self) {
-        for (_, root) in self.kept_alive.drain() {
+        for (_, root) in self.job.kept_alive.drain() {
             self.heap.release_root(root);
         }
     }
@@ -26,9 +26,9 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let prototype = self.prototype_from_new_target(p, new_target, |vm, p, realm| {
             let (name, intrinsic) = if native == Native::WeakMap {
-                ("WeakMap", vm.weak_map_proto)
+                ("WeakMap", vm.proto.weak_map)
             } else {
-                ("WeakSet", vm.weak_set_proto)
+                ("WeakSet", vm.proto.weak_set)
             };
             vm.realm_constructor_prototype(p, realm, name, Some(intrinsic))
         })?;
@@ -74,7 +74,11 @@ impl Vm {
     pub(super) fn is_weak_key_value(&self, value: Value) -> bool {
         let is_object = self.is_object_like(value);
         let is_unique_symbol = self.heap.is_symbol(value)
-            && !self.symbol_registry.values().any(|symbol| *symbol == value);
+            && !self
+                .atom
+                .symbol_registry
+                .values()
+                .any(|symbol| *symbol == value);
         is_object || is_unique_symbol
     }
 

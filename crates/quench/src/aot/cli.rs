@@ -1,6 +1,6 @@
-use super::{DependencyGraph, NativeImageInputs, NativeSupport, SourceManifest, jones, variant};
+use super::{jones, variant, DependencyGraph, NativeImageInputs, NativeSupport, SourceManifest};
 use quench_runtime::{NativeImageSupport, NativeTarget};
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -349,9 +349,13 @@ fn compile(options: Options) -> Result<(), String> {
     let work = BuildDirectory::new(output.parent().ok_or("output has no parent")?)?;
     let staged = work.0.join("image");
     match jones::decide(&entry, &staged, &work.0, &graph, &mut report)? {
-        jones::Verdict::Replay | jones::Verdict::Residual => {
-            publish_pure(&entry, &staged, &output, report_path.as_deref(), &mut report)
-        }
+        jones::Verdict::Replay | jones::Verdict::Residual => publish_pure(
+            &entry,
+            &staged,
+            &output,
+            report_path.as_deref(),
+            &mut report,
+        ),
         jones::Verdict::Refused(reason) if options.engine_fallback => {
             report["engine_fallback"] = json!({"requested": true, "declined": reason});
             let images = EngineImage {

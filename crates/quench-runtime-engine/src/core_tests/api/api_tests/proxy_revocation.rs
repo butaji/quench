@@ -2,10 +2,7 @@
 
 use super::*;
 
-#[test]
-fn regression_revoked_proxy_keeps_installed_call_and_construct_methods() {
-    assert_output_in_execution_modes(
-        r#"
+const REVOKED_PROXY_CALL_CONSTRUCT_SOURCE: &str = r#"
             for (var target of [{},()=>42,function(){},class C{},async()=>42,BigInt,Symbol,Function.prototype]) {
                 var r=Proxy.revocable(target,{});r.revoke();$262.gc();
                 print(typeof r.proxy);
@@ -18,38 +15,45 @@ fn regression_revoked_proxy_keeps_installed_call_and_construct_methods() {
             var ctor=new Proxy(function(){},{construct(target,args,newTarget) {events.push('trap');print(newTarget===r.proxy);return {rank:45};}});
             print(Reflect.construct(ctor,list,r.proxy).rank);print(events.join(','));
             events=[];try {Reflect.apply(r.proxy,null,list);}catch(error) {print(error instanceof TypeError);}print(events.join(','));
-            "#,
-        &[
-            "object",
-            "true",
-            "true",
-            "function",
-            "43",
-            "true",
-            "function",
-            "43",
-            "44",
-            "function",
-            "43",
-            "44",
-            "function",
-            "43",
-            "true",
-            "function",
-            "43",
-            "44",
-            "function",
-            "43",
-            "44",
-            "function",
-            "43",
-            "true",
-            "true",
-            "45",
-            "length,trap",
-            "true",
-            "length",
-        ],
+            "#;
+
+const REVOKED_PROXY_CALL_CONSTRUCT_OUTPUT: &[&str] = &[
+    "object",
+    "true",
+    "true",
+    "function",
+    "43",
+    "true",
+    "function",
+    "43",
+    "44",
+    "function",
+    "43",
+    "44",
+    "function",
+    "43",
+    "true",
+    "function",
+    "43",
+    "44",
+    "function",
+    "43",
+    "44",
+    "function",
+    "43",
+    "true",
+    "true",
+    "45",
+    "length,trap",
+    "true",
+    "length",
+];
+
+#[test]
+fn regression_revoked_proxy_keeps_installed_call_and_construct_methods() {
+    assert_output_in_execution_modes(
+        REVOKED_PROXY_CALL_CONSTRUCT_SOURCE,
+        REVOKED_PROXY_CALL_CONSTRUCT_OUTPUT,
     );
 }
 
@@ -115,10 +119,7 @@ fn regression_proxy_own_keys_fallback_retains_original_target_after_revocation()
     );
 }
 
-#[test]
-fn regression_proxy_presence_and_delete_keep_captured_targets_after_revocation() {
-    assert_output_in_execution_modes(
-        r#"
+const PROXY_PRESENCE_DELETE_REVOCATION_SOURCE: &str = r#"
             for (var remove of [false,true]) {
                 for (var fallback of [false,true]) {
                     var symbol=Symbol('entry'),raw={[symbol]:42},events=[];
@@ -135,38 +136,42 @@ fn regression_proxy_presence_and_delete_keep_captured_targets_after_revocation()
                 var source=new Proxy(target,{has() {return false;},deleteProperty() {return true;}});
                 print(remove?Reflect.deleteProperty(source,'missing'):Reflect.has(source,'missing'));print(events.join(','));
             }
-            "#,
-        &[
-            "true",
-            "true",
-            "true",
-            "false",
-            "lookup,trap,descriptor,extensible",
-            "true",
-            "true",
-            "lookup",
-            "true",
-            "false",
-            "descriptor",
-            "true",
-            "true",
-            "true",
-            "true",
-            "lookup,trap,descriptor,extensible",
-            "true",
-            "true",
-            "lookup",
-            "true",
-            "true",
-            "descriptor",
-        ],
+            "#;
+
+const PROXY_PRESENCE_DELETE_REVOCATION_OUTPUT: &[&str] = &[
+    "true",
+    "true",
+    "true",
+    "false",
+    "lookup,trap,descriptor,extensible",
+    "true",
+    "true",
+    "lookup",
+    "true",
+    "false",
+    "descriptor",
+    "true",
+    "true",
+    "true",
+    "true",
+    "lookup,trap,descriptor,extensible",
+    "true",
+    "true",
+    "lookup",
+    "true",
+    "true",
+    "descriptor",
+];
+
+#[test]
+fn regression_proxy_presence_and_delete_keep_captured_targets_after_revocation() {
+    assert_output_in_execution_modes(
+        PROXY_PRESENCE_DELETE_REVOCATION_SOURCE,
+        PROXY_PRESENCE_DELETE_REVOCATION_OUTPUT,
     );
 }
 
-#[test]
-fn regression_proxy_invocations_keep_captured_operands_after_revocation() {
-    assert_output_in_execution_modes(
-        r#"
+const PROXY_INVOCATION_OPERANDS_REVOCATION_SOURCE: &str = r#"
             for (var construct of [false,true]) {
                 for (var fallback of [false,true]) {
                     var events=[],arg={rank:47},receiver={rank:46};
@@ -190,37 +195,44 @@ fn regression_proxy_invocations_keep_captured_operands_after_revocation() {
                     try {Reflect.apply(revocable.proxy,receiver,[]);}catch(error) {print(error instanceof TypeError);}
                 }
             }
-            "#,
-        &[
-            "true",
-            "true",
-            "true",
-            "true",
-            "42",
-            "true",
-            "47",
-            "lookup,trap",
-            "true",
-            "42",
-            "true",
-            "47",
-            "lookup,target",
-            "true",
-            "true",
-            "true",
-            "true",
-            "true",
-            "42",
-            "true",
-            "47",
-            "lookup,trap",
-            "true",
-            "42",
-            "true",
-            "47",
-            "lookup,target",
-            "true",
-        ],
+            "#;
+
+const PROXY_INVOCATION_OPERANDS_REVOCATION_OUTPUT: &[&str] = &[
+    "true",
+    "true",
+    "true",
+    "true",
+    "42",
+    "true",
+    "47",
+    "lookup,trap",
+    "true",
+    "42",
+    "true",
+    "47",
+    "lookup,target",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "42",
+    "true",
+    "47",
+    "lookup,trap",
+    "true",
+    "42",
+    "true",
+    "47",
+    "lookup,target",
+    "true",
+];
+
+#[test]
+fn regression_proxy_invocations_keep_captured_operands_after_revocation() {
+    assert_output_in_execution_modes(
+        PROXY_INVOCATION_OPERANDS_REVOCATION_SOURCE,
+        PROXY_INVOCATION_OPERANDS_REVOCATION_OUTPUT,
     );
 }
 

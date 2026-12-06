@@ -72,6 +72,15 @@ pub(crate) const fn script_call_miss_of(parameters: u8) -> Handler {
 /// The miss body of the script-call forms that name their argument count, plain or not, of
 /// `parameters` (its `RETURNS` cleared), or `None` for the other forms.
 const fn argc_miss_of(parameters: u8) -> Option<Handler> {
+    match counted_argc_miss_of(parameters) {
+        Some(handler) => Some(handler),
+        None => plain_argc_miss_of(parameters),
+    }
+}
+
+/// The miss body of the script-call forms that name their argument count without `PLAIN`
+/// (`parameters`' `RETURNS` cleared), or `None` for the other forms.
+const fn counted_argc_miss_of(parameters: u8) -> Option<Handler> {
     Some(match parameters {
         ARGC_0 => script_call_prove_miss::<0, false> as Handler,
         ARGC_1 => script_call_prove_miss::<1, false> as Handler,
@@ -79,6 +88,14 @@ const fn argc_miss_of(parameters: u8) -> Option<Handler> {
         ARGC_3 => script_call_prove_miss::<{ ARGC_3 as u16 }, false> as Handler,
         ARGC_4 => script_call_prove_miss::<{ ARGC_4 as u16 }, false> as Handler,
         ARGC_ANY => script_call_prove_miss::<ANY_ARGC, false> as Handler,
+        _ => return None,
+    })
+}
+
+/// The miss body of the `PLAIN` script-call forms that name their argument count, or `None` for the
+/// other forms.
+const fn plain_argc_miss_of(parameters: u8) -> Option<Handler> {
+    Some(match parameters {
         PLAIN_ARGC_0 => script_call_prove_miss::<0, true> as Handler,
         PLAIN_ARGC_1 => script_call_prove_miss::<1, true> as Handler,
         PLAIN_ARGC_2 => script_call_prove_miss::<{ ARGC_2 as u16 }, true> as Handler,

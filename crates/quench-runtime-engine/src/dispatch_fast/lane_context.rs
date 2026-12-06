@@ -20,10 +20,10 @@ pub(super) unsafe fn retire_lane_binding(context: *mut ()) {
     // live while it is the thread's running or a suspended outer one.
     unsafe {
         (*cx).registers.set_capture(std::ptr::null());
-        (*cx).outer = NO_OUTER_WALK;
-        (*cx).root_walk = NO_OUTER_WALK;
-        (*cx).frame_storage = NO_FRAME_STORAGE;
-        (*cx).instance_slots = (Value::DELETED, std::ptr::null());
+        (*cx).walks.outer = NO_OUTER_WALK;
+        (*cx).walks.root_walk = NO_OUTER_WALK;
+        (*cx).walks.frame_storage = NO_FRAME_STORAGE;
+        (*cx).walks.instance_slots = (Value::DELETED, std::ptr::null());
     }
 }
 
@@ -66,7 +66,7 @@ pub(super) fn frame_storage_in_lane(
     if !frame.captured || frame.function == quench_runtime::vm::ROOT_FUNCTION_ID {
         return None;
     }
-    let known = unsafe { (*cx).frame_storage };
+    let known = unsafe { (*cx).walks.frame_storage };
     let slots = if known.frame == index && known.env == frame.env {
         known.slots
     } else {
@@ -90,7 +90,7 @@ pub(super) fn find_frame_storage_in_lane(
         }
         _ => std::ptr::null_mut(),
     };
-    unsafe { (*cx).frame_storage = FrameStorage { frame, env, slots } };
+    unsafe { (*cx).walks.frame_storage = FrameStorage { frame, env, slots } };
     slots
 }
 
@@ -334,7 +334,6 @@ pub(super) fn exited(ip: Ip) -> (Ip, bool) {
 pub(crate) unsafe fn vm<'a>(cx: *mut LaneContext) -> &'a mut Vm {
     unsafe { &mut *(*cx).vm }
 }
-
 
 /// The handler of the record at `ip`.
 #[inline(always)]

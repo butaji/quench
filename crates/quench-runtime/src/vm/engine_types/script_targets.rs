@@ -5,7 +5,7 @@ use super::*;
 /// The per-VM storage of the callee admission cache.
 #[derive(Default)]
 pub struct CalleeAdmissions {
-    /// The cache, made when native code first binds it (`bind`): a VM that runs no native body keeps
+    /// The cache, made by its first admission (`cache_mut`): a VM that runs no native body keeps
     /// none, and one that does commits only the pages its admissions reach (`zeroed_boxed_slice`).
     pub cache: std::sync::OnceLock<Box<[FramelessCallEntry]>>,
     /// Each function's last admission, by function index, with its program and closure
@@ -52,7 +52,7 @@ pub struct CallTarget {
     pub function: u32,
 }
 
-/// Entries of the function target memo (`LaneStack::function_targets`), one per function
+/// Entries of the function target memo (`LaneStack::resolved.function_targets`), one per function
 /// id modulo the count: a closure first called finds its function's target derived when a
 /// closure of the same function was resolved before, as each call of a closure-making
 /// function makes a new one. A conflict overwrites the entry, which only costs the next
@@ -77,9 +77,9 @@ pub struct ReadMemo {
 /// A user function a lane `Call` may activate without a frame, valid as the general loop's
 /// `InLoopCallTarget` is: for `callee` while the collection epoch and realm it was resolved
 /// under hold, which its `generation` names. A target serves calls from `program`, the
-/// callee's own, or, held apart (`LaneStack::cross_targets`), from any other program, whose
+/// callee's own, or, held apart (`LaneStack::resolved.cross_targets`), from any other program, whose
 /// calls it only activates, switching the lane to its program (`enter_program_in_lane`).
-#[derive(Clone, Copy)]  // AUDIT(TOD-2538 #55) open work order (do it, then delete this comment; never delete it unfixed): add the LeafRead class field here, filled once when the target is linked, so call_read_in_lane reads it per call.
+#[derive(Clone, Copy)] // AUDIT(TOD-2538 #55) open work order (do it, then delete this comment; never delete it unfixed): add the LeafRead class field here, filled once when the target is linked, so call_read_in_lane reads it per call.
 pub struct ScriptCallTarget {
     pub callee: Value,
     /// The generation it was resolved in and the program it serves (`Admission`).
@@ -132,7 +132,7 @@ pub const SCRIPT_TARGET_BYTES: usize = core::mem::size_of::<ScriptCallTarget>();
 /// line; its wrap clears every entry, so no stale one can match a reused number.
 pub type ScriptGeneration = u32;
 
-/// A script call cache (`LaneStack::script_targets`, `cross_targets`): sets of
+/// A script call cache (`LaneStack::resolved.script_targets`, `cross_targets`): sets of
 /// `SCRIPT_TARGET_WAYS` entries, growing from `SCRIPT_CALL_TARGETS_INITIAL` entries.
 /// Entry pointers (`Vm::script_call_entry`) are not held across a resolution, which is
 /// where it grows.

@@ -84,15 +84,7 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let (buffer, length) = self.uint8_base64_receiver(p, this)?;
         let input = self.base64_input(p, args.first().copied().unwrap_or(Value::UNDEFINED))?;
-        if matches!(
-            self.heap.get(buffer),
-            Some(Cell::ArrayBuffer {
-                immutable: true,
-                ..
-            })
-        ) {
-            return Err(self.type_error(p, "Uint8Array buffer is immutable".into()));
-        }
+        self.ensure_array_buffer_mutable(p, buffer)?;
         let decoded = if native == Native::Uint8ArraySetFromBase64 {
             let options = self.base64_decode_options(p, args.get(1).copied())?;
             self.ensure_array_buffer_attached(p, buffer)?;
@@ -176,6 +168,23 @@ impl Vm {
         let buffer = *buffer;
         let length = self.typed_array_length(receiver).unwrap_or_default();
         Ok((buffer, length))
+    }
+
+    fn ensure_array_buffer_mutable(
+        &mut self,
+        p: &ResidualProgram,
+        buffer: Value,
+    ) -> Result<(), JsError> {
+        if matches!(
+            self.heap.get(buffer),
+            Some(Cell::ArrayBuffer {
+                immutable: true,
+                ..
+            })
+        ) {
+            return Err(self.type_error(p, "Uint8Array buffer is immutable".into()));
+        }
+        Ok(())
     }
 
     fn ensure_array_buffer_attached(

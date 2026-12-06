@@ -60,14 +60,43 @@ pub fn pad_into_row<S: Stage>(
 ) {
     let unit_bytes = if wide { WIDE_UNIT_BYTES } else { 1 };
     let pad_length = stage.sub(length, text_length);
-    let (text_out, pad_out) = if at_end {
+    let (text_out, pad_out) =
+        pad_placement(stage, out, unit_bytes, text_length, pad_length, at_end);
+    stage.copy_span(wide, text_out, text, text_length);
+    write_filler(stage, wide, pad_out, fill, fill_length, pad_length);
+}
+
+/// The words the text and the padding start at: the text first and the padding after it when
+/// `at_end`, else the padding first.
+#[inline(always)]
+fn pad_placement<S: Stage>(
+    stage: &mut S,
+    out: S::Word,
+    unit_bytes: u64,
+    text_length: S::Word,
+    pad_length: S::Word,
+    at_end: bool,
+) -> (S::Word, S::Word) {
+    if at_end {
         let after = stage.mul_imm(text_length, unit_bytes);
         (out, stage.add(out, after))
     } else {
         let after = stage.mul_imm(pad_length, unit_bytes);
         (stage.add(out, after), out)
-    };
-    stage.copy_span(wide, text_out, text, text_length);
+    }
+}
+
+/// The `pad_length` units at `pad_out`: a one-unit filler fills them, a longer one is copied once
+/// (or its cut) and doubled.
+#[inline(always)]
+fn write_filler<S: Stage>(
+    stage: &mut S,
+    wide: bool,
+    pad_out: S::Word,
+    fill: S::Word,
+    fill_length: S::Word,
+    pad_length: S::Word,
+) {
     let single = stage.eq_imm(fill_length, 1u64);
     stage.choose(
         single,

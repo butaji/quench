@@ -59,9 +59,22 @@ impl Vm {
             }) => length.within(offset, kind.width(), bytes.len()),
             _ => None,
         };
+        Some(self.typed_array_getter_result(native, this, buffer, kind, view_length))
+    }
+
+    /// The value of accessor `native` over typed array `this`, whose backing `buffer` and element
+    /// `kind` are read and whose view holds `view_length` elements (`None` when out of bounds).
+    fn typed_array_getter_result(
+        &self,
+        native: Native,
+        this: Value,
+        buffer: Value,
+        kind: TypedArrayKind,
+        view_length: Option<usize>,
+    ) -> Value {
         let out_of_bounds = view_length.is_none();
         let view_length = view_length.unwrap_or(0);
-        Some(match native {
+        match native {
             Native::TypedArrayBufferGetter => buffer,
             Native::TypedArrayByteOffsetGetter if !out_of_bounds => {
                 Value::number(self.typed_array_byte_offset(this).unwrap_or_default() as f64)
@@ -74,6 +87,6 @@ impl Vm {
             | Native::TypedArrayLengthGetter
             | Native::TypedArrayByteLengthGetter => Value::number(0.0),
             _ => unreachable!(),
-        })
+        }
     }
 }

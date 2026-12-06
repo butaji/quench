@@ -6,10 +6,13 @@
 // inner doc comments. Design: `/mnt/project-files/v2-merged/s114/design.md`.
 
 use quench_runtime::bytecode::{Operand, Register};
+use quench_runtime::staged::numeric::{
+    ArithmeticOperation, BitwiseOperation, IncDecOperation, RelationOperation, RemainderOperation,
+};
 use quench_runtime::staged::{
-    CallFrame, Concrete, Constant, Domain, Edge, ElementFrame, Float64, Frame, GlobalFrame, Int32,
-    IntFact, NegativeZero, NoPlans, NumberFact, NumberOperation, NumericFrame, Operation, Overflow,
-    PropertyFrame, Step, op_kind, step_of,
+    CallFrame, Concrete, Constant, Domain, Edge, ElementFrame, EnvironmentFrame, Float64, Frame,
+    GlobalFrame, Int32, IntFact, NegativeZero, NoPlans, NumberFact, NumberOperation, NumericFrame,
+    Operation, Overflow, PropertyFrame, Step, op_kind, step_of,
 };
 use quench_runtime::vm::operations::{NumberArithmetic, NumberBitwise, NumberRelation};
 
@@ -47,7 +50,10 @@ quench_runtime::number_bitwise_rows!(bitwise_table);
 /// The `NumberOperation` rows whose operator is a table row, with the shapes a tier decodes them
 /// into. Remainder and increment are single rows of the Number family, enumerated here by hand.
 pub(crate) const REMAINDER_DOMAINS: [Domain; 2] = [Domain::Int32, Domain::Float64];
-pub(crate) const INCREMENT_DIRECTIONS: [bool; 2] = [false, true];
+/// An `IncDec` row's `decrement` flag, which takes both values.
+fn increment_directions() -> impl Iterator<Item = bool> {
+    [false, true].into_iter()
+}
 
 /// One row: its operation with its decoded fields (operands in registers 0 and 1, destination
 /// register 2), and the operand states it runs on. An increment reads register 0 alone.
@@ -63,7 +69,7 @@ fn arithmetic(
     overflow: Overflow,
     zero: NegativeZero,
 ) -> NumberOperation {
-    NumberOperation::Arithmetic {
+    NumberOperation::Arithmetic(ArithmeticOperation {
         destination: 2,
         left: Operand::register(0),
         right: Operand::register(1),
@@ -71,7 +77,7 @@ fn arithmetic(
         domain,
         overflow,
         zero,
-    }
+    })
 }
 
 /// Every row with its states, in a fixed order that draws the same random states for a given seed.
@@ -123,12 +129,12 @@ fn push_relation_and_bitwise_rows(rng: &mut Rng, cases: usize, rows: &mut Vec<Ro
             rows.push(Row {
                 label: format!("{relation:?} {domain:?}"),
                 states: states_of(rng, cases, domain),
-                operation: NumberOperation::Relation {
+                operation: NumberOperation::Relation(RelationOperation {
                     left: Operand::register(0),
                     right: Operand::register(1),
                     relation,
                     domain,
-                },
+                }),
             });
         }
     }
@@ -136,12 +142,12 @@ fn push_relation_and_bitwise_rows(rng: &mut Rng, cases: usize, rows: &mut Vec<Ro
         rows.push(Row {
             label: format!("{operation:?}"),
             states: int_states(rng, cases),
-            operation: NumberOperation::Bitwise {
+            operation: NumberOperation::Bitwise(BitwiseOperation {
                 destination: 2,
                 left: Operand::register(0),
                 right: Operand::register(1),
                 operation,
-            },
+            }),
         });
     }
 }
@@ -151,17 +157,17 @@ fn push_remainder_and_increment_rows(rng: &mut Rng, cases: usize, rows: &mut Vec
         rows.push(Row {
             label: format!("Remainder {domain:?}"),
             states: states_of(rng, cases, domain),
-            operation: NumberOperation::Remainder {
+            operation: NumberOperation::Remainder(RemainderOperation {
                 destination: 2,
                 left: Operand::register(0),
                 right: Operand::register(1),
                 domain,
                 zero: NegativeZero::Exit,
                 divisor_nonzero: false,
-            },
+            }),
         });
     }
-    for decrement in INCREMENT_DIRECTIONS {
+    for decrement in increment_directions() {
         for overflow in [Overflow::Exit, Overflow::Wrap, Overflow::Widen] {
             let states = int_states(rng, cases)
                 .into_iter()
@@ -170,12 +176,12 @@ fn push_remainder_and_increment_rows(rng: &mut Rng, cases: usize, rows: &mut Vec
             rows.push(Row {
                 label: format!("IncDec decrement {decrement} overflow {overflow:?}"),
                 states,
-                operation: NumberOperation::IncDec {
+                operation: NumberOperation::IncDec(IncDecOperation {
                     destination: 2,
                     source: 0,
                     decrement,
                     overflow,
-                },
+                }),
             });
         }
     }
@@ -192,7 +198,7 @@ pub(crate) fn expected_row_count() -> usize {
         + relation_rows().len() * 2
         + bitwise_rows().len()
         + REMAINDER_DOMAINS.len()
-        + INCREMENT_DIRECTIONS.len() * 3
+        + increment_directions().count() * 3
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -282,6 +288,8 @@ impl Frame<Concrete> for NumberFrame {
 }
 
 impl GlobalFrame<Concrete> for NumberFrame {}
+
+impl EnvironmentFrame<Concrete> for NumberFrame {}
 impl CallFrame<Concrete> for NumberFrame {}
 impl PropertyFrame<Concrete> for NumberFrame {
     type Plans = NoPlans;
@@ -343,7 +351,10 @@ pub(crate) type Outcome = Option<NumberWord>;
 /// result is register 2, or the predicate word a relation returns. The Number arm of the staged
 /// step (`op_kind::NUMBER`), the arm `step` takes for an `Operation::Number`.
 pub(crate) fn run(left: NumberWord, right: NumberWord, operation: NumberOperation) -> Outcome {
-    let is_relation = matches!(operation, NumberOperation::Relation { .. });
+    let is_relation = matches!(
+        operation,
+        NumberOperation::Relation(RelationOperation { .. })
+    );
     let mut stage = Concrete::new(std::ptr::null());
     let mut frame = NumberFrame {
         values: vec![left, right, NumberWord::Int(0)],

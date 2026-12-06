@@ -272,33 +272,47 @@ fn tcp(
 ) -> Result<Response, Status> {
     let target = server.socket_address();
     let deadline = Instant::now() + timeout;
-    let socket = socket2::Socket::new(
-        socket2::Domain::for_address(target),
-        socket2::Type::STREAM,
-        None,
-    )
-    .map_err(|error| io_status(&error))?;
-    socket
-        .bind(&local_address(config, &target).into())
-        .map_err(|error| io_status(&error))?;
-    socket
-        .connect_timeout(&target.into(), timeout)
-        .map_err(|error| io_status(&error))?;
-    let mut stream: TcpStream = socket.into();
-    let remaining = |deadline: Instant| {
-        let left = deadline.saturating_duration_since(Instant::now());
-        (!left.is_zero()).then_some(left).ok_or(Status::Timeout)
-    };
+    let mut stream = connect_tcp(config, &target, timeout)?;
     stream
-        .set_write_timeout(Some(remaining(deadline)?))
+        .set_write_timeout(Some(time_left(deadline)?))
         .map_err(|error| io_status(&error))?;
     let length = u16::try_from(message.len()).map_err(|_| Status::BadQuery)?;
     stream
         .write_all(&length.to_be_bytes())
         .and_then(|()| stream.write_all(message))
         .map_err(|error| io_status(&error))?;
+    let answer = read_tcp_answer(&mut stream, deadline)?;
+    match wire::decode(&answer) {
+        Ok(response) if response.id == id => Ok(response),
+        _ => Err(Status::BadResp),
+    }
+}
+
+/// A TCP stream to `target`, from the channel's local address, connected within `timeout`.
+fn connect_tcp(
+    config: &Config,
+    target: &SocketAddr,
+    timeout: Duration,
+) -> Result<TcpStream, Status> {
+    let socket = socket2::Socket::new(
+        socket2::Domain::for_address(*target),
+        socket2::Type::STREAM,
+        None,
+    )
+    .map_err(|error| io_status(&error))?;
+    socket
+        .bind(&local_address(config, target).into())
+        .map_err(|error| io_status(&error))?;
+    socket
+        .connect_timeout(&(*target).into(), timeout)
+        .map_err(|error| io_status(&error))?;
+    Ok(socket.into())
+}
+
+/// The reply a TCP query gets: its two-byte length, then its message, both read before `deadline`.
+fn read_tcp_answer(stream: &mut TcpStream, deadline: Instant) -> Result<Vec<u8>, Status> {
     stream
-        .set_read_timeout(Some(remaining(deadline)?))
+        .set_read_timeout(Some(time_left(deadline)?))
         .map_err(|error| io_status(&error))?;
     let mut prefix = [0u8; TCP_LENGTH_PREFIX];
     stream
@@ -306,13 +320,16 @@ fn tcp(
         .map_err(|error| io_status(&error))?;
     let mut answer = vec![0u8; usize::from(u16::from_be_bytes(prefix))];
     stream
-        .set_read_timeout(Some(remaining(deadline)?))
+        .set_read_timeout(Some(time_left(deadline)?))
         .map_err(|error| io_status(&error))?;
     stream
         .read_exact(&mut answer)
         .map_err(|error| io_status(&error))?;
-    match wire::decode(&answer) {
-        Ok(response) if response.id == id => Ok(response),
-        _ => Err(Status::BadResp),
-    }
+    Ok(answer)
+}
+
+/// The time left before `deadline`; a passed deadline is a timeout.
+fn time_left(deadline: Instant) -> Result<Duration, Status> {
+    let left = deadline.saturating_duration_since(Instant::now());
+    (!left.is_zero()).then_some(left).ok_or(Status::Timeout)
 }

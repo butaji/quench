@@ -2,6 +2,7 @@
 //! with the segments (`map_read_only_file`): their reserved arena, deferred releases and the
 //! tracking the releases read.
 
+use super::touched::register_touched_pages_only;
 use super::*;
 
 /// Read-only file mappings the host made after start-up (compile-cache entries), released with
@@ -52,12 +53,9 @@ impl TrackedMappings {
 
     /// Releases the deferred ranges (`release_tracked_bytes`).
     fn release_pending(&mut self) {
+        // Each pending range lies in a live mapping: unmapping one drops its ranges.
         for &(start, end) in &self.pending {
-            // SAFETY: each range lies in a live, read-only private file mapping (unmapping a
-            // mapping drops its ranges), whose discarded pages fault back in from the file.
-            unsafe {
-                libc::madvise(start as *mut libc::c_void, end - start, libc::MADV_DONTNEED);
-            }
+            discard_file_pages(start, end - start);
         }
         self.pending.clear();
         self.pending_bytes = 0;
@@ -110,8 +108,8 @@ impl Arena {
 }
 
 /// Maps `length` bytes of the open file `fd` read-only and private, a tracked mapping: faults
-/// map only the touched page, and releases discard its pages. It lies in the arena while it has room, elsewhere otherwise. None when mapping
-/// fails.
+/// map only the touched page, and releases discard its pages. It lies in the arena while it has
+/// room, elsewhere otherwise. None when mapping fails.
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub fn map_read_only_file(fd: libc::c_int, length: usize) -> Option<usize> {
     let mut mappings = TRACKED_MAPPINGS
@@ -126,6 +124,16 @@ pub fn map_read_only_file(fd: libc::c_int, length: usize) -> Option<usize> {
         .as_ref()
         .filter(|arena| arena.end - arena.next >= span)
         .map(|arena| arena.next);
+    let address = map_file_pages(fd, length, slot)?;
+    register_touched_pages_only(address, length);
+    track_mapping(&mut mappings, address, length, span, slot.is_some());
+    Some(address)
+}
+
+/// Maps `length` bytes of `fd` read-only and private, over the arena pages at `slot` when it is
+/// given and at an address the kernel picks otherwise; None when mapping fails.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn map_file_pages(fd: libc::c_int, length: usize, slot: Option<usize>) -> Option<usize> {
     // SAFETY: a read-only private mapping of an open file, either over reserved arena pages
     // nothing else uses or at an address the kernel picks.
     let address = unsafe {
@@ -148,8 +156,6 @@ pub fn map_read_only_file(fd: libc::c_int, length: usize) -> Option<usize> {
     unsafe {
         libc::madvise(address as *mut libc::c_void, length, libc::MADV_NOHUGEPAGE);
     }
-    register_touched_pages_only(address, length);
-    track_mapping(&mut mappings, address, length, span, slot.is_some());
     Some(address)
 }
 

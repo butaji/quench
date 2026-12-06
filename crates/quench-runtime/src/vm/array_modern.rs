@@ -32,6 +32,19 @@ impl Vm {
             Native::ArraySpecies => Ok(this),
             Native::ArrayToString => self.array_to_string_native(p, this),
             Native::ArrayToLocaleString => self.array_to_locale_string_native(p, this, args),
+            _ => self.array_construction_native(p, native, this, args),
+        }
+    }
+
+    /// The modern natives that build an array or typed array from their arguments.
+    fn array_construction_native(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        this: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
+        match native {
             Native::ArrayFrom => self.array_from_native(p, this, args, ArrayFromTarget::Array),
             Native::TypedArrayFrom => {
                 self.array_from_native(p, this, args, ArrayFromTarget::TypedArray)
@@ -207,7 +220,7 @@ impl Vm {
             && (!length_descriptor
                 || self
                     .descriptors
-                    .get(&(target, PropertyKey::string(self.length_atom)))
+                    .get(&(target, PropertyKey::string(self.atom.length)))
                     .is_none_or(|length| length.writable));
         plain && self.set_array_element(target, index, value)
     }
@@ -260,10 +273,10 @@ impl Vm {
         if !mutate && length > MAX_ARRAY_LENGTH {
             return Err(self.range_error(p, "invalid array length".into()));
         }
-        let roots = self.active_call_roots.len();
+        let roots = self.active.call_roots.len();
         let (mut values, undefined_count) = match self.dense_sort_values(object, length) {
             Some((values, undefined_count)) => {
-                self.active_call_roots.extend_from_slice(&values);
+                self.active.call_roots.extend_from_slice(&values);
                 (values, undefined_count)
             }
             None => self.read_sort_values(p, object, length, mutate)?,
@@ -280,7 +293,7 @@ impl Vm {
         };
         let outcome = sorted
             .and_then(|()| self.store_sorted(p, object, &values, undefined_count, length, mutate));
-        self.active_call_roots.truncate(roots);
+        self.active.call_roots.truncate(roots);
         outcome
     }
 
@@ -309,6 +322,21 @@ impl Vm {
             super::index::mutable_array_elements(array.elements_mut()).copy_from(0, values);
             return Ok(object);
         }
+        self.write_sorted_elements(p, object, values, sorted_count, undefined_count, length)?;
+        Ok(object)
+    }
+
+    /// The element-wise write-back of a sort in place: `values`, then `undefined_count`
+    /// undefineds, then the holes up to `length`, which are deleted.
+    fn write_sorted_elements(
+        &mut self,
+        p: &ResidualProgram,
+        object: Value,
+        values: &[Value],
+        sorted_count: usize,
+        undefined_count: usize,
+        length: usize,
+    ) -> Result<(), JsError> {
         for (index, value) in values.iter().enumerate() {
             self.set_index_mode(p, object, Value::number(index as f64), *value, true)?;
         }
@@ -327,6 +355,6 @@ impl Vm {
                 return Err(self.type_error(p, "cannot delete array-like element".into()));
             }
         }
-        Ok(object)
+        Ok(())
     }
 }

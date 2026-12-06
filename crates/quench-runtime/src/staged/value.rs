@@ -5,6 +5,17 @@ use super::machine::{Binary, Lane, MachineScalar, Relation, Unary};
 use super::region::Region;
 use crate::value::ValueLayout;
 
+#[path = "value/tag_ops.rs"]
+mod tag_ops;
+#[path = "value/truth_words.rs"]
+mod truth_words;
+#[path = "value/typeof_kind.rs"]
+mod typeof_kind;
+use tag_ops::MachineTags;
+pub use tag_ops::TagOps;
+use truth_words::{immediate_truth, int32_truth, truth_state};
+pub use typeof_kind::{TypeofKind, language_typeof_index};
+
 /// The family field is the word's top bits, so a family test is one shift and a compare with
 /// a small immediate, with no 64-bit mask or tag to load.
 const FAMILY_SHIFT: u32 = ValueLayout::HEAP_FAMILY_MASK.trailing_zeros();
@@ -27,78 +38,6 @@ pub fn is_direct_object<S: Stage>(stage: &mut S, bits: S::Word) -> S::Cond {
 #[inline(always)]
 pub fn direct_object_id<S: Stage>(stage: &mut S, bits: S::Word) -> S::Word {
     stage.and_imm(bits, u64::from(u32::MAX))
-}
-
-/// The immediate operations a tag test is written in. A `Stage` is one (its words and conditions);
-/// a `MachineScalar` is one through `MachineTags`, whose comparisons are 0-or-1 flag words. Each tag
-/// test is written once over this, so a layout change is one definition for every stage and machine.
-pub trait TagOps {
-    type Word: Copy;
-    /// A comparison's result: a condition at a stage, a flag word at a machine.
-    type Flag: Copy;
-    fn and_imm(&mut self, a: Self::Word, imm: u64) -> Self::Word;
-    fn shr_imm(&mut self, a: Self::Word, shift: u64) -> Self::Word;
-    fn add_imm(&mut self, a: Self::Word, imm: u64) -> Self::Word;
-    fn eq_imm(&mut self, a: Self::Word, imm: u64) -> Self::Flag;
-    fn ugt_imm(&mut self, a: Self::Word, imm: u64) -> Self::Flag;
-}
-
-/// Every stage is a `TagOps` through its own immediate operations: a `u64` operand converts to the
-/// stage's `Imm` (`From<u64>`), so the stage receives the same constant it received before.
-impl<S: Stage> TagOps for S {
-    type Word = S::Word;
-    type Flag = S::Cond;
-    #[inline(always)]
-    fn and_imm(&mut self, a: S::Word, imm: u64) -> S::Word {
-        Stage::and_imm(self, a, imm)
-    }
-    #[inline(always)]
-    fn shr_imm(&mut self, a: S::Word, shift: u64) -> S::Word {
-        Stage::shr_imm(self, a, shift)
-    }
-    #[inline(always)]
-    fn add_imm(&mut self, a: S::Word, imm: u64) -> S::Word {
-        Stage::add_imm(self, a, imm)
-    }
-    #[inline(always)]
-    fn eq_imm(&mut self, a: S::Word, imm: u64) -> S::Cond {
-        Stage::eq_imm(self, a, imm)
-    }
-    #[inline(always)]
-    fn ugt_imm(&mut self, a: S::Word, imm: u64) -> S::Cond {
-        Stage::ugt_imm(self, a, imm)
-    }
-}
-
-/// A `MachineScalar` read as a `TagOps`: its words are its words, and a comparison is its flag word.
-/// The immediate is the `i64` with the same bits as the `u64` operand.
-struct MachineTags<'a, M>(&'a mut M);
-
-impl<M: MachineScalar> TagOps for MachineTags<'_, M> {
-    type Word = M::Word;
-    type Flag = M::Word;
-    #[inline(always)]
-    fn and_imm(&mut self, a: M::Word, imm: u64) -> M::Word {
-        self.0.raw_binary_imm(Binary::And, a, imm as i64)
-    }
-    #[inline(always)]
-    fn shr_imm(&mut self, a: M::Word, shift: u64) -> M::Word {
-        self.0
-            .raw_binary_imm(Binary::ShiftRightUnsigned, a, shift as i64)
-    }
-    #[inline(always)]
-    fn add_imm(&mut self, a: M::Word, imm: u64) -> M::Word {
-        self.0.raw_binary_imm(Binary::Add, a, imm as i64)
-    }
-    #[inline(always)]
-    fn eq_imm(&mut self, a: M::Word, imm: u64) -> M::Word {
-        self.0.raw_compare_imm(Relation::Equal, a, imm as i64)
-    }
-    #[inline(always)]
-    fn ugt_imm(&mut self, a: M::Word, imm: u64) -> M::Word {
-        self.0
-            .raw_compare_imm(Relation::UnsignedGreater, a, imm as i64)
-    }
 }
 
 /// Whether `bits` is an int32 (`Value::as_int`); an int32 has one tagged form, so two
@@ -154,13 +93,7 @@ pub(crate) fn tag_languages<S: Stage>(stage: &mut S, bits: S::Word) -> S::Word {
     let int = is_int(stage, bits);
     let double = is_double(stage, bits);
     let number = stage.any(int, double);
-    let unflagged = stage.and_imm(
-        bits,
-        !(crate::Value::TRUE.to_bits() ^ crate::Value::FALSE.to_bits()),
-    );
-    let boolean = stage.eq_imm(unflagged, crate::Value::FALSE.to_bits());
-    let null = stage.eq_imm(bits, crate::Value::NULL.to_bits());
-    let undefined = stage.eq_imm(bits, crate::Value::UNDEFINED.to_bits());
+    let (boolean, null, undefined) = immediate_classes(stage, bits);
     let classes = [
         (number, language::NUMBER),
         (boolean, language::BOOLEAN),
@@ -172,6 +105,29 @@ pub(crate) fn tag_languages<S: Stage>(stage: &mut S, bits: S::Word) -> S::Word {
         (function, language::FUNCTION),
         (string, language::STRING),
     ];
+    class_language_bits(stage, classes)
+}
+
+/// The Boolean, `null` and `undefined` tests of `bits`: the immediates whose tag alone names their language.
+#[inline(always)]
+fn immediate_classes<S: Stage>(stage: &mut S, bits: S::Word) -> (S::Cond, S::Cond, S::Cond) {
+    let unflagged = stage.and_imm(
+        bits,
+        !(crate::Value::TRUE.to_bits() ^ crate::Value::FALSE.to_bits()),
+    );
+    let boolean = stage.eq_imm(unflagged, crate::Value::FALSE.to_bits());
+    let null = stage.eq_imm(bits, crate::Value::NULL.to_bits());
+    let undefined = stage.eq_imm(bits, crate::Value::UNDEFINED.to_bits());
+    (boolean, null, undefined)
+}
+
+/// The OR of the language bits of the `classes` whose test holds: each class contributes its bit where
+/// its condition holds, and none elsewhere.
+#[inline(always)]
+fn class_language_bits<S: Stage, const N: usize>(
+    stage: &mut S,
+    classes: [(S::Cond, u16); N],
+) -> S::Word {
     let mut languages = stage.constant(0);
     for (hit, bit) in classes {
         let flag = stage.constant(u64::from(bit));
@@ -287,49 +243,24 @@ const TRUTHY: u64 = 2;
 pub fn tagged_truthiness<S: Stage>(stage: &mut S, bits: S::Word) -> (S::Cond, S::Cond) {
     let tag = stage.and_imm(bits, ValueLayout::TAG_MASK);
     let heap = stage.eq_imm(tag, ValueLayout::HEAP_TAG);
-    // The word's truth state: a heap word is decided by its record's test alone (its record is truthy,
-    // else undecided), so the record tests and the immediate and Number ladder below run only in their own
-    // arm. The arms compute the same truth as before.
+    // A heap word is decided by its record's test alone; the immediate ladder runs only in its own arm.
     let state = stage.choose(
         heap,
         #[inline(always)]
         |stage| {
             let (object, array) = (is_direct_object(stage, bits), is_direct_array(stage, bits));
             let record = stage.any(object, array);
-            let (truthy, undecided) = (stage.constant(TRUTHY), stage.constant(UNDECIDED));
-            stage.select(record, truthy, undecided)
+            truth_state(stage, record, UNDECIDED)
         },
         #[inline(always)]
         |stage| {
-            // An int32 is decided by its payload alone, so its arm runs no immediate or Number test.
             let integer = stage.eq_imm(tag, ValueLayout::INT_TAG);
             stage.choose(
                 integer,
                 #[inline(always)]
-                |stage| {
-                    let payload = stage.and_imm(bits, u64::from(u32::MAX));
-                    let integer_truthy = stage.ne_imm(payload, 0u32);
-                    let (yes, no) = (stage.constant(TRUTHY), stage.constant(FALSY));
-                    stage.select(integer_truthy, yes, no)
-                },
+                |stage| int32_truth(stage, bits),
                 #[inline(always)]
-                |stage| {
-                    let past = is_double(stage, bits);
-                    let tagged = stage.not(past);
-                    // Written out, not an iterator fold: a stencil inlines every step (no call to `reduce` or `expect`).
-                    let null = stage.eq_imm(bits, crate::Value::NULL.to_bits());
-                    let undefined = stage.eq_imm(bits, crate::Value::UNDEFINED.to_bits());
-                    let deleted = stage.eq_imm(bits, crate::Value::DELETED.to_bits());
-                    let false_word = stage.eq_imm(bits, crate::Value::FALSE.to_bits());
-                    let nullish = stage.any(null, undefined);
-                    let absent = stage.any(deleted, false_word);
-                    let falsy = stage.any(nullish, absent);
-                    let immediate_truthy = stage.not(falsy);
-                    let double_truthy = stage.number_truthy(bits);
-                    let unheaped_truthy = stage.pick(tagged, immediate_truthy, double_truthy);
-                    let (yes, no) = (stage.constant(TRUTHY), stage.constant(FALSY));
-                    stage.select(unheaped_truthy, yes, no)
-                },
+                |stage| immediate_truth(stage, bits),
             )
         },
     );
@@ -372,22 +303,6 @@ pub(crate) const TYPEOF_OBJECT: u64 = typeof_name_index("object");
 pub(crate) const TYPEOF_BOOLEAN: u64 = typeof_name_index("boolean");
 pub(crate) const TYPEOF_NUMBER: u64 = typeof_name_index("number");
 
-/// The index in `bytecode::TYPEOF_NAMES` of the one name `typeof` yields for every value of the language
-/// set `languages` (the `language` bits), where the set decides one: a set of functions is `function`, a
-/// set of Numbers is `number`, and a set of direct objects and arrays (or none) is `object`. A set that
-/// may name either (a generic object, or a mix of kinds) has none, so a fold built on it leaves at its test.
-pub const fn language_typeof_index(languages: u16) -> Option<u64> {
-    if languages == language::FUNCTION {
-        Some(typeof_name_index("function"))
-    } else if languages == language::NUMBER {
-        Some(TYPEOF_NUMBER)
-    } else if languages & !(language::OBJECT_PLAIN | language::ARRAY) == 0 {
-        Some(TYPEOF_OBJECT)
-    } else {
-        None
-    }
-}
-
 /// The tag classes `typeof` reads from a value's own word: a Number (int32 or double), a boolean,
 /// and `null`. Every `typeof` row selects its name from these.
 #[inline(always)]
@@ -402,23 +317,6 @@ pub(crate) fn typeof_classes<S: Stage>(
     let boolean = stage.eq_imm(tag, crate::Value::TRUE.to_bits() & ValueLayout::TAG_MASK);
     let null = stage.eq_imm(bits, crate::Value::NULL.to_bits());
     (number, boolean, null)
-}
-
-/// The kind a heap value's `typeof` name follows from its cell (a string, a BigInt, a symbol, an
-/// object or a function), as its index in `bytecode::TYPEOF_NAMES`: what `Frame::type_of` proves.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct TypeofKind(u64);
-
-impl TypeofKind {
-    /// The kind whose `typeof` name is `bytecode::TYPEOF_NAMES[index]`.
-    pub const fn of_index(index: u64) -> Self {
-        Self(index)
-    }
-
-    /// The index in `bytecode::TYPEOF_NAMES` of this kind's name.
-    pub(crate) const fn index(self) -> u64 {
-        self.0
-    }
 }
 
 /// The index in `bytecode::TYPEOF_NAMES` of `typeof` of the value `bits` where its tag alone decides

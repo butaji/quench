@@ -154,7 +154,9 @@ fn identity_importer(signature: WasmSignature) -> quench_runtime::WasmModule {
     .unwrap()
 }
 
-fn identity_corrupt_program(importer: &quench_runtime::WasmModule) -> quench_runtime::ResidualProgram {
+fn identity_corrupt_program(
+    importer: &quench_runtime::WasmModule,
+) -> quench_runtime::ResidualProgram {
     let mut corrupt = (*importer.program).clone();
     let reference = corrupt.functions[0]
         .code
@@ -279,7 +281,7 @@ fn identity_third(
         vm.invoke_wasm(&second, 5, &[WasmValue::FuncRef(wrong_signature)])
             .is_err()
     );
-    assert_eq!(vm.active_program, ProgramId::MAIN);
+    assert_eq!(vm.active.program, ProgramId::MAIN);
     let reference = vm.wasm_function(&second, 2).unwrap();
     let imported_handle = vm.root(reference);
     let third = vm

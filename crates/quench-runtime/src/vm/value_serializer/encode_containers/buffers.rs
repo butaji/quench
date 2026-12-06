@@ -11,6 +11,17 @@ struct ViewShape {
     buffer: Value,
 }
 
+/// The facts of an ArrayBuffer that its wire form reads, copied out before any hook runs.
+struct ArrayBufferFacts {
+    shareable: bool,
+    shared: bool,
+    detached: bool,
+    length: usize,
+    max_byte_length: usize,
+    resizable: bool,
+    immutable: bool,
+}
+
 /// `WriteJSArrayBuffer`'s header: the tag, then the length, and the maximum when resizable.
 fn put_array_buffer_header(
     output: &WireOutput,
@@ -44,41 +55,18 @@ impl Vm {
         buffer: Value,
     ) -> Result<(), JsError> {
         let output = serializer.output.clone();
-        let Some(Cell::ArrayBuffer {
-            bytes,
-            shared,
+        let facts = self.array_buffer_facts(buffer);
+        if self.wire_buffer_reference(program, serializer, hooks, buffer, &facts, &output)? {
+            return Ok(());
+        }
+        let ArrayBufferFacts {
             detached,
+            length,
             max_byte_length,
             resizable,
             immutable,
             ..
-        }) = self.heap.get(buffer)
-        else {
-            unreachable!("dispatched as an ArrayBuffer");
-        };
-        let (shareable, shared, detached, length, max_byte_length, resizable, immutable) = (
-            bytes.shared_backing().is_some(),
-            *shared,
-            *detached,
-            bytes.len(),
-            *max_byte_length,
-            *resizable,
-            *immutable,
-        );
-        if shared {
-            if !shareable {
-                return Err(self.uncloneable_with(program, hooks, buffer));
-            }
-            let id = hooks.shared_array_buffer_id(self, program, buffer)?;
-            put_tag(&output, tag::SHARED_ARRAY_BUFFER);
-            put_varint(&output, u64::from(id));
-            return Ok(());
-        }
-        if let Some(id) = serializer.transfers.get(&buffer) {
-            put_tag(&output, tag::ARRAY_BUFFER_TRANSFER);
-            put_varint(&output, u64::from(*id));
-            return Ok(());
-        }
+        } = facts;
         if detached {
             return Err(hooks.data_clone_error(self, program, DETACHED_MESSAGE));
         }
@@ -91,6 +79,58 @@ impl Vm {
             output.borrow_mut().extend_from_slice(&bytes.read());
         }
         Ok(())
+    }
+
+    fn array_buffer_facts(&self, buffer: Value) -> ArrayBufferFacts {
+        let Some(Cell::ArrayBuffer {
+            bytes,
+            shared,
+            detached,
+            max_byte_length,
+            resizable,
+            immutable,
+            ..
+        }) = self.heap.get(buffer)
+        else {
+            unreachable!("dispatched as an ArrayBuffer");
+        };
+        ArrayBufferFacts {
+            shareable: bytes.shared_backing().is_some(),
+            shared: *shared,
+            detached: *detached,
+            length: bytes.len(),
+            max_byte_length: *max_byte_length,
+            resizable: *resizable,
+            immutable: *immutable,
+        }
+    }
+
+    /// Writes a shared buffer by its id, or a buffer already transferred by its index;
+    /// returns whether it wrote one of the two.
+    fn wire_buffer_reference<D: WriteHooks + ?Sized>(
+        &mut self,
+        program: &ResidualProgram,
+        serializer: &ValueSerializer,
+        hooks: &mut D,
+        buffer: Value,
+        facts: &ArrayBufferFacts,
+        output: &WireOutput,
+    ) -> Result<bool, JsError> {
+        if facts.shared {
+            if !facts.shareable {
+                return Err(self.uncloneable_with(program, hooks, buffer));
+            }
+            let id = hooks.shared_array_buffer_id(self, program, buffer)?;
+            put_tag(output, tag::SHARED_ARRAY_BUFFER);
+            put_varint(output, u64::from(id));
+            return Ok(true);
+        }
+        if let Some(id) = serializer.transfers.get(&buffer) {
+            put_tag(output, tag::ARRAY_BUFFER_TRANSFER);
+            put_varint(output, u64::from(*id));
+            return Ok(true);
+        }
+        Ok(false)
     }
 
     /// `WriteJSArrayBufferView`; its buffer was written just before.
@@ -153,24 +193,15 @@ impl Vm {
         // Only views on live resizable buffers can be out of bounds (V8's
         // `IsOutOfBounds`).
         let out_of_bounds = !self.array_buffer_detached(buffer)
-            && self.array_buffer_resizable(buffer)
-            && !matches!(
-                self.heap.get(buffer),
-                Some(Cell::ArrayBuffer { shared: true, .. })
-            )
+            && self.view_buffer_resizable(buffer)
             && self.typed_array_out_of_bounds(view);
         if out_of_bounds {
             return Err(self.uncloneable_with(program, hooks, view));
         }
-        let subtag = VIEW_TAGS
-            .iter()
-            .find(|(candidate, _)| *candidate == kind)
-            .map(|(_, tag)| *tag)
-            .unwrap();
         // Length-tracking views carry no fixed length.
         let byte_length = length.get().map_or(0, |length| length * kind.width());
         Ok(ViewShape {
-            subtag,
+            subtag: typed_array_subtag(kind),
             offset,
             byte_length,
             length_tracking: length.is_tracking(),
@@ -208,6 +239,15 @@ impl Vm {
             buffer,
         })
     }
+}
+
+/// The wire subtag of a typed array kind.
+fn typed_array_subtag(kind: TypedArrayKind) -> u8 {
+    VIEW_TAGS
+        .iter()
+        .find(|(candidate, _)| *candidate == kind)
+        .map(|(_, tag)| *tag)
+        .unwrap()
 }
 
 /// The wire flags of a view: whether its length tracks its resizable buffer, and whether the buffer is resizable.

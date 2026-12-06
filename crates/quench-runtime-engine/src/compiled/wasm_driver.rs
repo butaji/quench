@@ -191,7 +191,7 @@ impl Vm {
         {
             self.programs.release_lane_views(program);
             // Their records' addresses name private-name sites' entries (`PrivateSiteHomes`).
-            self.private_site_homes.clear();
+            self.private.site_homes.clear();
         }
         let started = jit_diagnostics_enabled().then(std::time::Instant::now);
         let compiled = jit_root_override()
@@ -278,30 +278,18 @@ impl Vm {
         let marker = 0u8;
         let stack_pointer = std::hint::black_box(&marker as *const u8 as usize);
         let mut counts = OfferedCounts::default();
-        let mut context = self.offered_context(
-            env,
-            program,
-            stack_pointer,
-            &mut counts,
-            compiled.diagnostics.is_some(),
-        );
+        let diagnosed = compiled.diagnostics.is_some();
+        let mut context = self.offered_context(env, program, stack_pointer, &mut counts, diagnosed);
         // SAFETY: the record belongs to the environment the call runs in.
         context.enter(unsafe { &*record });
         let mut out = 0u64;
         let native_entry_should_sample = compiled.note_native_entry(id as usize);
         let native_entry_sample_started = native_entry_should_sample.then(std::time::Instant::now);
+        let entry = function.entry;
         // SAFETY: the entry is compiled code for this function's signature; the context, arguments and result outlive the call,
         // and the memory view stays valid because compiled code never grows memory.
-        let status = unsafe {
-            enter_wasm(
-                &mut context,
-                base,
-                length,
-                raw.as_ptr(),
-                &mut out,
-                function.entry,
-            )
-        };
+        let status =
+            unsafe { enter_wasm(&mut context, base, length, raw.as_ptr(), &mut out, entry) };
         if let Some(started) = native_entry_sample_started {
             compiled.finish_native_entry_sample(id as usize, started);
         }
@@ -353,7 +341,7 @@ impl Vm {
             head,
             interrupt_owner: std::ptr::null(),
             instance: std::ptr::null(),
-            native_roots: &mut *self.native_roots,
+            native_roots: &mut *self.native.roots,
             memory_grow: wasm_memory_stage::memory_grow_callout as *const () as usize,
             wasm_gc_records: self
                 .heap_reads()
@@ -377,37 +365,23 @@ impl Vm {
             reference_callouts_ptr,
             emscripten_memcpy_fast_path_hits_ptr,
         ) = pointers;
-        let poll = self.execution_interrupt.poll_page();
+        let poll = self.execution.interrupt.poll_page();
         CallContextFields {
             stack_limit: stack_pointer.saturating_sub(COMPILED_STACK_BUDGET),
-            interrupt: self.execution_interrupt.attention_flag(),
-            table: std::ptr::null(),
+            interrupt: self.execution.interrupt.attention_flag(),
             vm: (self as *mut Self).cast(),
             env,
-            entry_stack: 0,
-            guard_start: 0,
-            guard_end: 0,
-            globals: std::ptr::null(),
-            table_words: std::ptr::null(),
             callout: import_callout as Callout as usize,
             call_reference: reference_callout as ReferenceCallout as usize,
-            compiled: std::ptr::null(),
             program,
             import_callouts: import_callouts_ptr,
             known_callouts: known_callouts_ptr,
             reference_callouts: reference_callouts_ptr,
             memory: Value::UNDEFINED,
-            memory_length: 0,
-            raised: None,
-            call_reference_diagnostic: 0,
-            reference_call_sites: std::ptr::null(),
-            reference_call_site_count: 0,
             poll_start: poll.map_or(0, |(start, _)| start),
             poll_end: poll.map_or(0, |(start, bytes)| start + bytes),
             emscripten_memcpy_fast_path_hits: emscripten_memcpy_fast_path_hits_ptr,
-            import_callout_counts: std::ptr::null(),
-            import_callout_count: 0,
-            adapter_payload: std::ptr::null_mut(),
+            ..CallContext::null_head()
         }
     }
 

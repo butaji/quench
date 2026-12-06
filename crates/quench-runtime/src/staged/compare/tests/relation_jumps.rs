@@ -95,15 +95,13 @@ fn a_bitwise_operator_decodes_to_the_bits_test() {
     }
 }
 
-/// `instanceof` is the VM's decision of its two registers by its own operator: the jump takes the
-/// edge the answer names, a frame with no VM leaves the row, and an operand that is no register
-/// has no decision to ask for.
-#[test]
-fn an_instanceof_jump_is_the_vms_decision() {
+/// Asks `comparison` of registers 0 and 1 for each VM answer: the jump takes the edge the answer names, and the VM
+/// is asked for `operator`'s decision of the two registers.
+fn assert_jump_is_the_vms_decision_of_registers(comparison: Comparison, operator: u32) {
     for answer in [true, false] {
         let mut frame = Probe::of(&[Value::UNDEFINED, Value::NULL]);
         frame.answer = Some(answer);
-        let step = run(&mut frame, Comparison::Instanceof, true);
+        let step = run(&mut frame, comparison, true);
         assert!(
             matches!(step, Step::Control(edge) if edge == if answer { Edge::Following } else { Edge::Target })
         );
@@ -112,10 +110,26 @@ fn an_instanceof_jump_is_the_vms_decision() {
             [CallOut::Decide {
                 left: 0,
                 right: 1,
-                operator: BinaryOperator::Instanceof as u32
+                operator
             }]
         );
     }
+}
+
+/// `instanceof` is the VM's decision of its two registers by its own operator: the jump takes the
+/// edge the answer names, a frame with no VM leaves the row, and an operand that is no register
+/// has no decision to ask for.
+#[test]
+fn an_instanceof_jump_is_the_vms_decision() {
+    assert_jump_is_the_vms_decision_of_registers(
+        Comparison::Instanceof,
+        BinaryOperator::Instanceof as u32,
+    );
+}
+
+/// A frame with no VM leaves the `instanceof` row, and a constant operand is no register the VM can read.
+#[test]
+fn an_instanceof_jump_without_a_vm_or_registers_leaves_the_row() {
     let mut frame = Probe::of(&[Value::UNDEFINED, Value::NULL]);
     assert!(
         matches!(
@@ -196,22 +210,12 @@ fn a_membership_jump_is_the_vms_decision() {
             "only `in` is the VM's membership"
         );
     }
-    for answer in [true, false] {
-        let mut frame = Probe::of(&[Value::UNDEFINED, Value::NULL]);
-        frame.answer = Some(answer);
-        let step = run(&mut frame, Comparison::Membership, true);
-        assert!(
-            matches!(step, Step::Control(edge) if edge == if answer { Edge::Following } else { Edge::Target })
-        );
-        assert_eq!(
-            frame.calls,
-            [CallOut::Decide {
-                left: 0,
-                right: 1,
-                operator: BinaryOperator::In as u32
-            }]
-        );
-    }
+    assert_jump_is_the_vms_decision_of_registers(Comparison::Membership, BinaryOperator::In as u32);
+}
+
+/// A frame with no VM leaves the `in` row, and a constant operand is no register the call-out can carry.
+#[test]
+fn a_membership_jump_without_a_vm_or_registers_leaves_the_row() {
     let mut frame = Probe::of(&[Value::UNDEFINED, Value::NULL]);
     assert!(
         matches!(

@@ -146,7 +146,8 @@ fn value_read_site(program: &quench_runtime::ResidualProgram, name: &str) -> u16
         .function(function)
         .instructions()
         .filter(|instruction| {
-            instruction.op().immediate_role() == quench_runtime::bytecode::ImmediateRole::FieldLookup
+            instruction.op().immediate_role()
+                == quench_runtime::bytecode::ImmediateRole::FieldLookup
         })
         .find_map(|instruction| match instruction.field_lookup() {
             Some(quench_runtime::bytecode::FieldLookup::Atom {

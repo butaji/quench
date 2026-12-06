@@ -216,13 +216,25 @@ impl Vm {
                     resolve_set,
                 );
             }
-            None => {}
+            None => self.resolve_star_export(p, module, &node, name, nodes, resolve_set),
         }
-        // A star re-export never provides `default`.
+    }
+
+    /// The resolution of a name no local or named re-export of `module` provides: the star
+    /// re-exports supply it, and `default` never comes from a star.
+    fn resolve_star_export(
+        &mut self,
+        p: &ResidualProgram,
+        module: &ModuleSource,
+        node: &Rc<StaticModuleNode>,
+        name: &str,
+        nodes: &mut StaticModuleNodes,
+        resolve_set: &mut StaticModuleResolveSet,
+    ) -> Result<StaticModuleResolution, JsError> {
         if name == "default" {
             return Ok(StaticModuleResolution::Missing);
         }
-        let Some(candidates) = self.star_candidates(p, module, &node, name, nodes)? else {
+        let Some(candidates) = self.star_candidates(p, module, node, name, nodes)? else {
             return Ok(StaticModuleResolution::Missing);
         };
         self.resolve_star_candidates(p, candidates, name, nodes, resolve_set)
@@ -353,25 +365,42 @@ impl Vm {
                         .collect()
                 }),
             None => {
-                let mut candidates = Vec::new();
-                for reexport in &node.reexports {
-                    let crate::compile::StaticModuleReexport::Star { source } = reexport else {
-                        continue;
-                    };
-                    let Some(dependency) = self.static_node_dependency(p, module, source, nodes)?
-                    else {
-                        return Ok(None);
-                    };
-                    if !self
-                        .static_module_exported_name_set(p, &dependency, nodes)?
-                        .is_some_and(|names| !names.contains(name))
-                    {
-                        candidates.push(dependency);
-                    }
-                }
+                let Some(candidates) =
+                    self.unindexed_star_candidates(p, module, node, name, nodes)?
+                else {
+                    return Ok(None);
+                };
                 candidates
             }
         };
+        Ok(Some(candidates))
+    }
+
+    /// The star candidates of `name` found by walking the star re-exports one by one, for a module
+    /// without a star index. `None` when a star source cannot be resolved.
+    fn unindexed_star_candidates(
+        &mut self,
+        p: &ResidualProgram,
+        module: &ModuleSource,
+        node: &Rc<StaticModuleNode>,
+        name: &str,
+        nodes: &mut StaticModuleNodes,
+    ) -> Result<Option<Vec<ModuleSource>>, JsError> {
+        let mut candidates = Vec::new();
+        for reexport in &node.reexports {
+            let crate::compile::StaticModuleReexport::Star { source } = reexport else {
+                continue;
+            };
+            let Some(dependency) = self.static_node_dependency(p, module, source, nodes)? else {
+                return Ok(None);
+            };
+            if !self
+                .static_module_exported_name_set(p, &dependency, nodes)?
+                .is_some_and(|names| !names.contains(name))
+            {
+                candidates.push(dependency);
+            }
+        }
         Ok(Some(candidates))
     }
 

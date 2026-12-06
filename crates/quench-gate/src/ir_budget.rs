@@ -20,6 +20,7 @@
 //! - the design target: the default mode within its budget, C parity: max(C + 1, 1.25x C), and
 //!   no costlier than Node JIT, on every op. The default mode is the headline: a forced `--u-jit`
 //!   run is not what users run, so it never decides the gate (TOD-2068 flaw 9).
+//!
 //! The interpreter's budget is checked too. Each b-jit inversion is held by `tier_inversions.txt`,
 //! each default inversion by `tier_inversions_default.txt`, each default count past its budget by
 //! `default_over_budget.txt`, past Node JIT by `default_over_node_jit.txt`, and each interpreter
@@ -49,6 +50,8 @@ use std::{
     path::Path,
 };
 
+use quench_tier_corpus::paths::{DEFAULT_INVERSIONS, TIER_INVERSIONS};
+
 use crate::{
     build::NODE, c_bound, config::Config, ir_floor, op_budget, process, step::Verdict,
     tiers::INTERPRETER,
@@ -62,7 +65,7 @@ use modes::*;
 use report::*;
 use tier_faults::tiers;
 
-mod callgrind;
+pub(crate) mod callgrind;
 mod debt;
 mod judge;
 mod measure;
@@ -74,10 +77,6 @@ mod tier_faults;
 
 const BUDGETS: &str = "crates/quench-tier-corpus/ir_budget.txt";
 const HANDLERS: &str = "crates/quench-tier-corpus/ir_budget_handlers.txt";
-use quench_tier_corpus::ledgers::{DEFAULT_INVERSIONS, TIER_INVERSIONS};
-/// The shrink-only debt lists: each op whose b-jit count is past no-jit's (`op b-jit`), each op
-/// whose default count is past b-jit's (`op default`), each default count past its budget, each
-/// interpreter count past its budget.
 const DEFAULT_OVER: &str = "crates/quench-tier-corpus/default_over_budget.txt";
 const INTERPRETER_OVER: &str = "crates/quench-tier-corpus/interpreter_over_budget.txt";
 /// Node's optimizing JIT (TurboFan, node 22, after warm-up) per op, in the same Ir per iteration:
@@ -87,7 +86,6 @@ const NODE_JIT: &str = "crates/quench-tier-corpus/node_jit.txt";
 /// The shrink-only debt list of ops whose default-mode count is past Node JIT's.
 const DEFAULT_OVER_NODE: &str = "crates/quench-tier-corpus/default_over_node_jit.txt";
 use crate::tiers::DEFAULT_MODE;
-use crate::ratchet::DEBT_WRITE;
 /// A handler share under this many instructions per iteration is left out of the split.
 const SHARE_FLOOR: f64 = 0.5;
 /// Handlers the report's ranking lists.

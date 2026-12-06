@@ -262,25 +262,33 @@ impl MachineStage for ConcreteWasm {
         }
         // A 32-bit word is its payload zero-extended, as `WasmValue::from_bits` reads it.
         let low = value as u32;
-        let single = || f32::from_bits(low);
-        let double = || f64::from_bits(value);
         match operator {
             Conversion::WrapI64 | Conversion::ExtendI32Unsigned => u64::from(low),
             Conversion::ExtendI32Signed => i64::from(low as i32) as u64,
-            Conversion::ConvertI32SignedF32 => u64::from((low as i32 as f32).to_bits()),
-            Conversion::ConvertI32UnsignedF32 => u64::from((low as f32).to_bits()),
-            Conversion::ConvertI64SignedF32 => u64::from((value as i64 as f32).to_bits()),
-            Conversion::ConvertI64UnsignedF32 => u64::from(unsigned_to_f32(value).to_bits()),
-            Conversion::ConvertI32SignedF64 => f64::from(low as i32).to_bits(),
-            Conversion::ConvertI32UnsignedF64 => f64::from(low).to_bits(),
-            Conversion::ConvertI64SignedF64 => (value as i64 as f64).to_bits(),
-            Conversion::ConvertI64UnsignedF64 => unsigned_to_f64(value).to_bits(),
-            Conversion::PromoteF32 => f64::from(single()).to_bits(),
-            Conversion::DemoteF64 => u64::from((double() as f32).to_bits()),
+            Conversion::PromoteF32 => f64::from(f32::from_bits(low)).to_bits(),
+            Conversion::DemoteF64 => u64::from((f64::from_bits(value) as f32).to_bits()),
             Conversion::ReinterpretF32I32 | Conversion::ReinterpretI32F32 => u64::from(low),
             Conversion::ReinterpretF64I64 | Conversion::ReinterpretI64F64 => value,
-            _ => unreachable!("float-to-integer conversions returned above"),
+            _ => int_to_float(operator, value, low),
         }
+    }
+}
+
+/// An integer converted to a float: its bits, from the operand's 32-bit payload `low` or its
+/// whole word `value`.
+#[inline(always)]
+fn int_to_float(operator: ScalarConversionOperator, value: u64, low: u32) -> u64 {
+    use ScalarConversionOperator as Conversion;
+    match operator {
+        Conversion::ConvertI32SignedF32 => u64::from((low as i32 as f32).to_bits()),
+        Conversion::ConvertI32UnsignedF32 => u64::from((low as f32).to_bits()),
+        Conversion::ConvertI64SignedF32 => u64::from((value as i64 as f32).to_bits()),
+        Conversion::ConvertI64UnsignedF32 => u64::from(unsigned_to_f32(value).to_bits()),
+        Conversion::ConvertI32SignedF64 => f64::from(low as i32).to_bits(),
+        Conversion::ConvertI32UnsignedF64 => f64::from(low).to_bits(),
+        Conversion::ConvertI64SignedF64 => (value as i64 as f64).to_bits(),
+        Conversion::ConvertI64UnsignedF64 => unsigned_to_f64(value).to_bits(),
+        _ => unreachable!("only integer-to-float conversions reach here"),
     }
 }
 

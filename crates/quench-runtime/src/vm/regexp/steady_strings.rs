@@ -7,6 +7,15 @@ use super::*;
 /// The `(search, replacement)` arguments of `String.prototype.replace`.
 const REPLACE_ARGUMENTS: usize = 2;
 
+/// The `(search, replacement)` arguments of a `String.prototype.replace` call, `None` where
+/// the call passes fewer.
+fn replace_arguments(arguments: &[Value]) -> Option<[Value; REPLACE_ARGUMENTS]> {
+    arguments
+        .get(..REPLACE_ARGUMENTS)?
+        .as_array::<REPLACE_ARGUMENTS>()
+        .copied()
+}
+
 impl Vm {
     /// `String.prototype.match(regexp)` of a string under `steady_string_replace`'s proofs
     /// for `@@match`: a non-global match is the builtin exec of the string
@@ -119,7 +128,7 @@ impl Vm {
         let prototype_shape = prototype.shape();
         // The layout last proven here is kept last, where the search starts: a program's
         // steady string method calls meet it at the first compare.
-        let layouts = &mut self.regexp_symbol_layouts;
+        let layouts = &mut self.regexp.symbol_layouts;
         let found = layouts.iter().rposition(|layout| {
             layout.symbol == symbol
                 && layout.realm == realm
@@ -131,7 +140,7 @@ impl Vm {
         // recently met, which `remember_shape_proof` evicts.
         layouts[found..].rotate_left(1);
         let position = layouts.len() - 1;
-        let layout = &self.regexp_symbol_layouts[position];
+        let layout = &self.regexp.symbol_layouts[position];
         if layout
             .steady
             .as_ref()
@@ -139,9 +148,24 @@ impl Vm {
         {
             return Some(true);
         }
-        let method_slot = layout.slot as usize;
+        self.steady_layout_values_proven(proto, (receiver_shape, prototype_shape), position, native)
+    }
+
+    /// The values `steady_layouts_proven` checks where the layout at `position` holds no
+    /// published watch: the builtin method and exec of its recorded slots (`builtin_values_at`),
+    /// which a proof records with the prototype-values watch of `prototype_shape`.
+    fn steady_layout_values_proven(
+        &mut self,
+        proto: Value,
+        (receiver_shape, prototype_shape): (u32, u32),
+        position: usize,
+        native: Native,
+    ) -> Option<bool> {
+        let realm = self.realm.globals;
+        let method_slot = self.regexp.symbol_layouts[position].slot as usize;
         let exec_slot = self
-            .regexp_builtin_layouts
+            .regexp
+            .builtin_layouts
             .iter()
             .find(|layout| {
                 layout.realm == realm
@@ -152,7 +176,7 @@ impl Vm {
             .exec_slot as usize;
         let proven = self.builtin_values_at(proto, method_slot, exec_slot, native)?;
         if proven {
-            self.regexp_symbol_layouts[position].steady =
+            self.regexp.symbol_layouts[position].steady =
                 crate::heap::watch_prototype_values(prototype_shape);
         }
         Some(proven)
@@ -206,9 +230,7 @@ impl Vm {
         this: Value,
         arguments: &[Value],
     ) -> Option<Result<Value, JsError>> {
-        let [_, replacement] = *arguments
-            .get(..REPLACE_ARGUMENTS)?
-            .as_array::<REPLACE_ARGUMENTS>()?;
+        let [_, replacement] = replace_arguments(arguments)?;
         if has_substitution(self.heap.string(replacement)?) {
             return None;
         }
@@ -224,9 +246,7 @@ impl Vm {
         arguments: &[Value],
         build: ReplaceResult,
     ) -> Option<Result<Value, JsError>> {
-        let [search, replacement] = *arguments
-            .get(..REPLACE_ARGUMENTS)?
-            .as_array::<REPLACE_ARGUMENTS>()?;
+        let [search, replacement] = replace_arguments(arguments)?;
         if native != Native::StringReplace || !self.is_string(replacement) {
             return None;
         }
@@ -292,9 +312,8 @@ impl Vm {
         flags: RegExpFlags,
         build: ReplaceResult,
     ) -> Option<Result<Value, JsError>> {
-        let global = flags.contains(RegExpFlags::GLOBAL);
         let mut ranges = smallvec::SmallVec::new();
-        let AsciiReplace { output, length } = AsciiReplace::plan(
+        let plan = AsciiReplace::plan(
             &self.heap,
             (this, replacement),
             matcher,
@@ -302,7 +321,9 @@ impl Vm {
             build,
             &mut ranges,
         )?;
-        if let Err(error) = self.reset_replace_last_index(p, receiver, global) {
+        if let Err(error) =
+            self.reset_replace_last_index(p, receiver, flags.contains(RegExpFlags::GLOBAL))
+        {
             return Some(Err(error));
         }
         let Some(last) = ranges.last() else {
@@ -311,17 +332,29 @@ impl Vm {
             ));
         };
         let input = self.heap.string(this)?.clone();
-        let owner = match self.regexp_legacy_owner(receiver) {
-            Ok(owner) => owner,
-            Err(error) => return Some(Err(error)),
-        };
-        self.record_regexp_legacy_pending(owner, input, Rc::clone(matcher), last.start);
-        Some(match length {
+        Some(self.ascii_replace_value(p, (receiver, input, matcher), last.start, build, plan))
+    }
+
+    /// The value of an ASCII replace planned as `plan` (`AsciiReplace::plan`), built as `build`
+    /// says, whose last match starts at `start` in `input`: the legacy statics of `receiver`
+    /// hold that match, and the invalid-length error is raised where the result is too long to
+    /// be a string.
+    fn ascii_replace_value(
+        &mut self,
+        p: &ResidualProgram,
+        (receiver, input, matcher): (Value, JsString, &Rc<quench_regexp::Regex>),
+        start: usize,
+        build: ReplaceResult,
+        plan: AsciiReplace,
+    ) -> Result<Value, JsError> {
+        let owner = self.regexp_legacy_owner(receiver)?;
+        self.record_regexp_legacy_pending(owner, input, Rc::clone(matcher), start);
+        match plan.length {
             None => Err(self.range_error(p, "Invalid string length".into())),
-            Some(length) => Ok(match output {
+            Some(length) => Ok(match plan.output {
                 Some(replaced) => self.heap.alloc_string(replaced),
                 None => build.value(length),
             }),
-        })
+        }
     }
 }

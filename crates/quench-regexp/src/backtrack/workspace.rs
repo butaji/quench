@@ -1,7 +1,7 @@
 //! The registers and stack a search runs in, shared by every program on a thread.
 use super::{
-    ASCII_UNITS, AsciiTable, AssertionTest, EXHAUSTED, Found, Frame, Inst, MAXIMUM_STACK_FRAMES,
-    MatchSet, Program, Search, StartRanges, Text, UNBOUNDED, UNSET, UnitTest, ascii_table,
+    ascii_table, AsciiTable, AssertionTest, Found, Frame, Inst, MatchSet, Program, Search,
+    StartRanges, Text, UnitTest, ASCII_UNITS, EXHAUSTED, MAXIMUM_STACK_FRAMES, UNBOUNDED, UNSET,
 };
 use crate::Assertion;
 use std::cell::Cell;
@@ -104,19 +104,7 @@ impl Program {
         let registers = &mut registers[..self.register_count];
         let ran = match self.run_native(text, start, search, registers, native_stack) {
             Some(ran) => ran,
-            None => {
-                stack.clear();
-                stack.push(Frame::Barrier);
-                let (pc, position) = self.entry(text, start);
-                let ran = self.run(text, (pc, start, position), Some(search), registers, stack);
-                if stack.capacity() >= MAXIMUM_STACK_FRAMES && EXHAUSTED.get() {
-                    // No answer; the exhausted search's stack is not kept for the next.
-                    *stack = Vec::new();
-                    registers.fill(UNSET);
-                    return None;
-                }
-                ran
-            }
+            None => self.run_interpreted(text, start, search, registers, stack)?,
         };
         let found = ran.map(|(start, end)| Found {
             start,
@@ -127,6 +115,30 @@ impl Program {
         found
     }
 
+    /// The interpreter's run from `start`, where native code gave no answer. `None` where the
+    /// stack is exhausted: no answer is kept, so the stack is dropped and the registers reset.
+    #[cold]
+    #[inline(never)]
+    fn run_interpreted<T: Text + ?Sized>(
+        &self,
+        text: &T,
+        start: usize,
+        search: Search,
+        registers: &mut [usize],
+        stack: &mut Vec<Frame>,
+    ) -> Option<Option<(usize, usize)>> {
+        stack.clear();
+        stack.push(Frame::Barrier);
+        let (pc, position) = self.entry(text, start);
+        let ran = self.run(text, (pc, start, position), Some(search), registers, stack);
+        if stack.capacity() >= MAXIMUM_STACK_FRAMES && EXHAUSTED.get() {
+            *stack = Vec::new();
+            registers.fill(UNSET);
+            return None;
+        }
+        Some(ran)
+    }
+
     fn is_class_run(&self) -> bool {
         self.class_run.is_some()
     }
@@ -134,7 +146,6 @@ impl Program {
     /// The bounds of each match of a scan from `first`, in order, passed to `found`: each
     /// search starts where the one before ended, one unit on from an empty match. Every
     /// search runs in one workspace, taken once; a literal or class-run pattern needs none.
-
     pub(crate) fn find_all_bounds<T: Text + ?Sized>(
         &self,
         text: &T,
@@ -197,17 +208,12 @@ pub(super) struct AnchoredRun {
 }
 
 pub(super) fn anchored_run_of(instructions: &[Inst], capture_count: usize) -> Option<AnchoredRun> {
-    let [
-        Inst::Assert(start),
-        Inst::UnitRepeat {
-            test,
-            min,
-            max: UNBOUNDED,
-            ..
-        },
-        Inst::Assert(end),
-        Inst::Match,
-    ] = instructions
+    let [Inst::Assert(start), Inst::UnitRepeat {
+        test,
+        min,
+        max: UNBOUNDED,
+        ..
+    }, Inst::Assert(end), Inst::Match] = instructions
     else {
         return None;
     };
@@ -231,16 +237,13 @@ pub(super) fn class_run_of(
     sets: &[MatchSet],
     capture_count: usize,
 ) -> Option<Box<ClassRun>> {
-    let [
-        Inst::UnitRepeat {
-            test,
-            min: 1,
-            max: UNBOUNDED,
-            greedy: true,
-            ..
-        },
-        Inst::Match,
-    ] = instructions
+    let [Inst::UnitRepeat {
+        test,
+        min: 1,
+        max: UNBOUNDED,
+        greedy: true,
+        ..
+    }, Inst::Match] = instructions
     else {
         return None;
     };

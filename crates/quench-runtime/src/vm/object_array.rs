@@ -66,7 +66,7 @@ impl Vm {
         let writable_length = self
             .property_attributes(
                 object,
-                super::property_key::PropertyKey::string(self.length_atom),
+                super::property_key::PropertyKey::string(self.atom.length),
             )
             .is_some_and(|attributes| attributes.writable);
         if !dense || !writable_length {
@@ -150,7 +150,7 @@ impl Vm {
                 let PropertyKey::String(atom) = *key else {
                     return None;
                 };
-                if *object != target || atom == self.length_atom {
+                if *object != target || atom == self.atom.length {
                     return None;
                 }
                 let index = super::object_static::array_index(self.atom_name(atom))? as usize;
@@ -223,7 +223,7 @@ impl Vm {
     /// atom proves that no string-keyed property for this index can exist.
     pub(super) fn lookup_array_index_atom(&self, index: usize) -> Option<Atom> {
         match u32::try_from(index) {
-            Ok(index) if index < u32::MAX => self.array_index_atoms.get(index),
+            Ok(index) if index < u32::MAX => self.atom.array_index.get(index),
             _ => self.lookup_atom(&index.to_string()),
         }
     }
@@ -233,7 +233,7 @@ impl Vm {
     pub fn index_key_atom(&mut self, index: usize) -> Atom {
         if let Ok(small) = u32::try_from(index)
             && small < u32::MAX
-            && let Some(atom) = self.array_index_atoms.get(small)
+            && let Some(atom) = self.atom.array_index.get(small)
         {
             return atom;
         }
@@ -252,7 +252,7 @@ impl Vm {
                 .object_data(target)
                 .is_some_and(Object::is_arguments_object)
         {
-            atoms.push(self.length_atom);
+            atoms.push(self.atom.length);
         }
         atoms
     }
@@ -268,7 +268,7 @@ impl Vm {
             return true;
         }
         let length_attributes = self
-            .property_attributes(target, PropertyKey::string(self.length_atom))
+            .property_attributes(target, PropertyKey::string(self.atom.length))
             .expect("array length has attributes");
         !length_attributes.configurable
             && (!freeze || !length_attributes.writable)
@@ -335,7 +335,7 @@ impl Vm {
         index >= current_len
             && self
                 .descriptors
-                .get(&(target, PropertyKey::string(self.length_atom)))
+                .get(&(target, PropertyKey::string(self.atom.length)))
                 .is_some_and(|attributes| !attributes.writable)
     }
 

@@ -4,8 +4,8 @@ use crate::bytecode::{Op, Operand, Register, WideInstruction};
 use crate::heap::EnvironmentSlots;
 use crate::staged::Operation as Row;
 use crate::staged::{
-    CallOut, Concrete, Constant, Edge, Frame, GlobalBinding, GlobalFrame, NoPlans, NumericFrame,
-    Operation, PropertyFrame, Protocol, Step, step,
+    CallOut, Concrete, Constant, Edge, EnvironmentFrame, Frame, GlobalBinding, GlobalFrame,
+    NoPlans, NumericFrame, Operation, PropertyFrame, Protocol, Step, step,
 };
 use crate::typed_ir::Type;
 mod environment_and_calls;
@@ -76,23 +76,6 @@ impl Frame<Concrete> for Probe {
     fn boolean(&mut self, _stage: &mut Concrete, condition: bool) -> (u64, ()) {
         (Value::boolean(condition).to_bits(), ())
     }
-
-    fn environment(&mut self, _stage: &mut Concrete) -> Option<(u64, ())> {
-        self.storage.map(|storage| (storage, ()))
-    }
-    fn environment_write(
-        &mut self,
-        _stage: &mut Concrete,
-        slot: u16,
-        value: u64,
-        _initialize: bool,
-    ) -> Option<()> {
-        self.answers()
-            .then(|| self.environment_writes.push((slot, value)))
-    }
-    fn arguments_length(&mut self, _stage: &mut Concrete, slot: u16) -> Option<(u64, ())> {
-        (self.answers() && slot == 1).then(|| (Value::integer(3).to_bits(), ()))
-    }
     fn vm_step(
         &mut self,
         _stage: &mut Concrete,
@@ -108,6 +91,27 @@ impl Frame<Concrete> for Probe {
             _ if result.is_some() => (Value::number(9.0).to_bits(), ()),
             _ => (0, ()),
         })
+    }
+}
+
+impl EnvironmentFrame<Concrete> for Probe {
+    fn environment(&mut self, _stage: &mut Concrete) -> Option<(u64, ())> {
+        self.storage.map(|storage| (storage, ()))
+    }
+
+    fn environment_write(
+        &mut self,
+        _stage: &mut Concrete,
+        slot: u16,
+        value: u64,
+        _initialize: bool,
+    ) -> Option<()> {
+        self.answers()
+            .then(|| self.environment_writes.push((slot, value)))
+    }
+
+    fn arguments_length(&mut self, _stage: &mut Concrete, slot: u16) -> Option<(u64, ())> {
+        (self.answers() && slot == 1).then(|| (Value::integer(3).to_bits(), ()))
     }
 }
 

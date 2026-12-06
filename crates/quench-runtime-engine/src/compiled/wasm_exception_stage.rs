@@ -33,7 +33,8 @@ use quench_runtime::staged::wasm_exception::{Exception, PayloadType};
 use quench_runtime::wasm::conversion::ScalarConversionOperator as Conversion;
 use quench_runtime::wasm::tag::ExceptionInput;
 
-use super::wasm_table_stage::WORD;
+/// The bytes of one word of an operand block or a result.
+pub(crate) const WORD: usize = size_of::<u64>();
 
 /// The value operands an exception construction reads: its payload registers of its window. The
 /// tag is the window's first register, which holds the tag binding (`Slot::Binding`), not a value.
@@ -252,6 +253,26 @@ impl Emitter<'_, '_> {
                 ((OPERAND_SECTIONS * count + 1) * WORD) as u32,
                 WORD.trailing_zeros() as u8,
             ));
+        self.spill_exception_operands(slot, spilled);
+        let Slot::Binding(tag_slot) = self.plan.operand(pc) else {
+            unreachable!("the analysis admits a construction whose tag is a binding");
+        };
+        let context = self.body.core.context;
+        let tag = self.constant(Width::I64, i64::from(tag_slot));
+        let operands = self.slot_address(slot, 0);
+        let count_word = self.constant(Width::I64, count as i64);
+        let out = self.slot_address(slot, (OPERAND_SECTIONS * count * WORD) as i32);
+        let target = crate::compiled::slow_paths::EngineSlowPath::ExceptionNew;
+        let status = self.call_leaf(target, &[context, tag, operands, count_word, out]);
+        self.propagate(status);
+        let bits = self.load_word(Width::I64, MemFlagsData::trusted(), out, 0);
+        self.write(instruction.a(), Kind::Reference, bits);
+    }
+
+    /// Spills each operand of a construction into `slot`: its register, its kind and its Wasm bits,
+    /// each in its own run of `count` words (`OPERAND_SECTIONS` runs in all).
+    fn spill_exception_operands(&mut self, slot: ir::StackSlot, spilled: &[(u16, Kind)]) {
+        let count = spilled.len();
         for (index, (register, kind)) in spilled.iter().enumerate() {
             let bits = match kind {
                 Kind::I32 => {
@@ -271,19 +292,6 @@ impl Emitter<'_, '_> {
                 self.store_word(MemFlagsData::trusted(), value, address, 0);
             }
         }
-        let Slot::Binding(tag_slot) = self.plan.operand(pc) else {
-            unreachable!("the analysis admits a construction whose tag is a binding");
-        };
-        let context = self.body.core.context;
-        let tag = self.constant(Width::I64, i64::from(tag_slot));
-        let operands = self.slot_address(slot, 0);
-        let count_word = self.constant(Width::I64, count as i64);
-        let out = self.slot_address(slot, (OPERAND_SECTIONS * count * WORD) as i32);
-        let target = crate::compiled::slow_paths::EngineSlowPath::ExceptionNew;
-        let status = self.call_leaf(target, &[context, tag, operands, count_word, out]);
-        self.propagate(status);
-        let bits = self.load_word(Width::I64, MemFlagsData::trusted(), out, 0);
-        self.write(instruction.a(), Kind::Reference, bits);
     }
 
     /// The catch's test as `exception_match_callout`: the flag is written as an i32.

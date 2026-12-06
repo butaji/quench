@@ -47,7 +47,7 @@ impl Vm {
         self.embedding_program()?;
         let elements = self.embedding_arguments(values)?;
         Ok(self.heap.alloc_array(crate::heap::ArrayObject::new(
-            Self::empty_object(self.array_proto),
+            Self::empty_object(self.proto.array),
             elements,
         )))
     }
@@ -82,7 +82,7 @@ impl Vm {
     }
 
     pub(crate) fn create_embedding_object(&mut self) -> Result<Value, JsError> {
-        self.create_embedding_object_with_prototype(self.object_proto)
+        self.create_embedding_object_with_prototype(self.proto.object)
     }
 
     pub(crate) fn create_embedding_null_object(&mut self) -> Result<Value, JsError> {
@@ -118,7 +118,7 @@ impl Vm {
         let prototype = if null_prototype {
             Value::NULL
         } else {
-            self.object_proto
+            self.proto.object
         };
         Ok(self
             .heap
@@ -131,10 +131,10 @@ impl Vm {
     /// the list's address: a `'static` list is never freed, so its address names it.
     fn embedding_record_shape(&mut self, names: &'static [&'static str]) -> u32 {
         let key = names.as_ptr() as usize;
-        if let Some(shape) = self.embedding_record_shapes.get(&key) {
+        if let Some(shape) = self.shape.embedding_record.get(&key) {
             return *shape;
         }
-        let mut shape = Self::empty_object(self.object_proto).shape();
+        let mut shape = Self::empty_object(self.proto.object).shape();
         for name in names {
             debug_assert!(super::object_static::array_index(name).is_none());
             let atom = self.intern_atom(name);
@@ -144,7 +144,7 @@ impl Vm {
                 super::DEFAULT_DATA_ATTRIBUTES,
             );
         }
-        self.embedding_record_shapes.insert(key, shape);
+        self.shape.embedding_record.insert(key, shape);
         shape
     }
 
@@ -155,7 +155,7 @@ impl Vm {
 
     pub(crate) fn embedding_program(&self) -> Result<Rc<ResidualProgram>, JsError> {
         self.programs
-            .get(self.active_program)
+            .get(self.active.program)
             .ok_or_else(|| JsError("runtime is not initialized".into()))
     }
 

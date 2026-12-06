@@ -86,19 +86,53 @@ pub(crate) fn math_row_resume<
     callee: u64,
 ) -> Ip {
     let first_ip = following(ip);
+    if const { math_arity(SITE) == 1 } {
+        one_argument_math_resume(frame, stage, r, first_ip, callee)
+    } else {
+        two_argument_math_resume::<F, SITE>(frame, stage, r, first_ip, callee)
+    }
+}
+
+/// `math_row_resume` of a one-argument Math call: the `Move` of its argument at `first_ip`, then the call.
+#[inline]
+fn one_argument_math_resume<
+    F: quench_runtime::staged::PropertyFrame<quench_runtime::staged::Concrete>,
+>(
+    frame: &mut F,
+    stage: &mut quench_runtime::staged::Concrete,
+    r: Registers,
+    first_ip: Ip,
+    callee: u64,
+) -> Ip {
     // SAFETY: the installer matched the copies and the `Call` that follow in this view.
     unsafe {
-        if const { math_arity(SITE) == 1 } {
-            let (copy, call_ip) = (&*first_ip, following(first_ip));
-            let call = &*call_ip;
-            let argument = r.get(copy.b);
-            let Some(value) = frame.math_call(stage, callee, [argument.to_bits(), 0], 1) else {
-                return first_ip;
-            };
-            r.set(copy.a, argument);
-            r.set(call.a, Value::from_bits(value));
-            return following(call_ip);
-        }
+        let (copy, call_ip) = (&*first_ip, following(first_ip));
+        let call = &*call_ip;
+        let argument = r.get(copy.b);
+        let Some(value) = frame.math_call(stage, callee, [argument.to_bits(), 0], 1) else {
+            return first_ip;
+        };
+        r.set(copy.a, argument);
+        r.set(call.a, Value::from_bits(value));
+        following(call_ip)
+    }
+}
+
+/// `math_row_resume` of a two-argument Math call: the `Move`s of its arguments at `first_ip` and the
+/// one after it (or the constant `SITE` names), then the call.
+#[inline]
+fn two_argument_math_resume<
+    F: quench_runtime::staged::PropertyFrame<quench_runtime::staged::Concrete>,
+    const SITE: u8,
+>(
+    frame: &mut F,
+    stage: &mut quench_runtime::staged::Concrete,
+    r: Registers,
+    first_ip: Ip,
+    callee: u64,
+) -> Ip {
+    // SAFETY: the installer matched the copies and the `Call` that follow in this view.
+    unsafe {
         let (second_ip, call_ip) = (following(first_ip), following(following(first_ip)));
         let (first, second, call) = (&*first_ip, &*second_ip, &*call_ip);
         let second_value = if const { SITE == MATH_CALL2_CONST_SITE } {

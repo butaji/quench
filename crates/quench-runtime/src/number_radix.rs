@@ -35,12 +35,20 @@ fn radix_text(number: f64, radix: u32, buffer: &mut [u8; RADIX_TEXT_CAPACITY]) -
     let fraction = value - integer;
     // Half the distance to the next double, at least the least positive one.
     let delta = (HALF_FRACTION * (next_double(value) - value)).max(next_double(0.0));
-    let (fraction_len, carried) =
-        write_fraction_digits(fraction, delta, radix, buffer.get_mut(RADIX_POINT + 1..).unwrap_or_default());
+    let (fraction_len, carried) = write_fraction_digits(
+        fraction,
+        delta,
+        radix,
+        buffer.get_mut(RADIX_POINT + 1..).unwrap_or_default(),
+    );
     if carried {
         integer += 1.0;
     }
-    let mut start = write_integer_digits(integer, radix, buffer.get_mut(..RADIX_POINT).unwrap_or_default());
+    let mut start = write_integer_digits(
+        integer,
+        radix,
+        buffer.get_mut(..RADIX_POINT).unwrap_or_default(),
+    );
     if number < 0.0 {
         start = start.saturating_sub(1);
         put(buffer, start, b'-');
@@ -91,7 +99,9 @@ fn round_up_digits(digits: &mut [u8], radix: u32) -> (usize, bool) {
     let mut length = digits.len();
     while length > 0 {
         length -= 1;
-        let Some(slot) = digits.get_mut(length) else { break };
+        let Some(slot) = digits.get_mut(length) else {
+            break;
+        };
         if u32::from(*slot) + 1 < radix {
             *slot += 1;
             return (length + 1, false);
@@ -190,7 +200,10 @@ fn put(slots: &mut [u8], at: usize, byte: u8) {
 
 /// The digit of value `value` (below the radix).
 fn digit(value: u64) -> u8 {
-    RADIX_DIGITS.get(value as usize).copied().unwrap_or(RADIX_DIGITS[0])
+    RADIX_DIGITS
+        .get(value as usize)
+        .copied()
+        .unwrap_or(RADIX_DIGITS[0])
 }
 
 /// The radix as a divisor no division panics on (2..=36 by its callers' proof).
@@ -201,7 +214,11 @@ fn nonzero(radix: u32) -> core::num::NonZeroU64 {
 /// The whole part of the finite, non-negative `value` (its floor), by integer conversion alone, so a core-only build
 /// needs no libm: from 2^52 every binary64 is whole.
 fn whole_part(value: f64) -> f64 {
-    if value < FRACTIONLESS_FROM { (value as u64) as f64 } else { value }
+    if value < FRACTIONLESS_FROM {
+        (value as u64) as f64
+    } else {
+        value
+    }
 }
 
 /// 2^52: every binary64 of this magnitude or more is a whole number.

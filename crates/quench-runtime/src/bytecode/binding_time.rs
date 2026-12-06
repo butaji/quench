@@ -42,66 +42,30 @@ impl ImmediateRole {
     /// unless it is a plain scalar.
     pub(crate) const fn binding_time(self, layout: ImmediateLayout) -> BindingTime {
         match self {
-            Self::LayoutEncoded => match layout {
-                ImmediateLayout::Scalar => BindingTime::Static,
-                ImmediateLayout::CaptureDepthAndSlot
-                | ImmediateLayout::CallWindow
-                | ImmediateLayout::CallWindowWithEvalFlags
-                | ImmediateLayout::SingleArgumentCallWindowWithEvalFlags
-                | ImmediateLayout::ConstructCountAndFlags
-                | ImmediateLayout::RegisterPair => BindingTime::Location,
-            },
+            Self::LayoutEncoded => layout_encoded_binding_time(layout),
             Self::LocalSlot | Self::WasmInstanceSlot => BindingTime::Location,
             Self::TemplateSiteIndex
             | Self::RegExpLiteralSiteIndex
             | Self::MethodSiteIndex
             | Self::ObjectSiteIndex
             | Self::FieldLookup => BindingTime::Site,
-            Self::Unused
-            | Self::ConstantIndex
-            | Self::EnvironmentCloneIndex
-            | Self::ClosureFunctionIndex
-            | Self::ArrayLength
-            | Self::AtomIndex
-            | Self::GlobalLexicalIndex
-            | Self::IntCaseMinimum
-            | Self::FunctionNamePrefix
-            | Self::PropertyDefinitionMode
-            | Self::BooleanFlag
-            | Self::ArrayIndex
-            | Self::BinaryOperator
-            | Self::AdditionOperator
-            | Self::MultiplicationOperator
-            | Self::UnaryOperator
-            | Self::WasmSignatureIndex
-            | Self::WasmFunctionIndex
-            | Self::WasmSimdOperator
-            | Self::WasmMemoryLoadOperator
-            | Self::WasmMemoryStoreOperator
-            | Self::WasmMemoryOffset
-            | Self::WasmAtomicOperator
-            | Self::WasmI32Immediate
-            | Self::WasmI32UnaryOperator
-            | Self::WasmI31Operator
-            | Self::WasmExternalConversion
-            | Self::WasmReferenceTarget
-            | Self::WasmNonNullCheck
-            | Self::WasmGcTypeIndex
-            | Self::WasmGcField
-            | Self::WasmExceptionFieldIndex
-            | Self::WasmI64BinaryOperator
-            | Self::WasmI64UnaryOperator
-            | Self::WasmScalarConversionOperator
-            | Self::WasmF32BinaryOperator
-            | Self::WasmF32UnaryOperator
-            | Self::WasmF64BinaryOperator
-            | Self::WasmF64UnaryOperator
-            | Self::LiteralTemplateIndex
-            | Self::JumpTarget
-            | Self::BranchTableCases
-            | Self::SuperinstructionIndex
-            | Self::WideInstructionIndex => BindingTime::Static,
+            // Every other immediate is static.
+            _ => BindingTime::Static,
         }
+    }
+}
+
+/// A layout-encoded immediate's binding time: a plain scalar is static, while the packed
+/// register windows and capture slots it may carry are locations.
+const fn layout_encoded_binding_time(layout: ImmediateLayout) -> BindingTime {
+    match layout {
+        ImmediateLayout::Scalar => BindingTime::Static,
+        ImmediateLayout::CaptureDepthAndSlot
+        | ImmediateLayout::CallWindow
+        | ImmediateLayout::CallWindowWithEvalFlags
+        | ImmediateLayout::SingleArgumentCallWindowWithEvalFlags
+        | ImmediateLayout::ConstructCountAndFlags
+        | ImmediateLayout::RegisterPair => BindingTime::Location,
     }
 }
 

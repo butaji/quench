@@ -2,7 +2,7 @@
 //! natively: none of them runs guest code.
 
 use super::abi::node_api;
-use super::{Context, Env, NapiValue, Status, Thrown, api, js_api, out};
+use super::{api, js_api, out, Context, Env, NapiValue, Status, Thrown};
 use quench_runtime::{Detach, RootId};
 
 /// A BigInt's sign and magnitude words; `napi_bigint_expected` for any other value.

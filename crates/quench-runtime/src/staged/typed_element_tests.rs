@@ -61,6 +61,8 @@ impl Frame<Concrete> for Typed {
 
 impl GlobalFrame<Concrete> for Typed {}
 
+impl EnvironmentFrame<Concrete> for Typed {}
+
 impl PropertyFrame<Concrete> for Typed {
     type Plans = NoPlans;
     fn plans(&self) -> NoPlans {

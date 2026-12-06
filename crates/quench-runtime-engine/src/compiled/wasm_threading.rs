@@ -1,6 +1,7 @@
 //! Jump threading and unrolling: copies of a path to a branch table along a known selector, and unrollable loops.
 
 use super::*;
+use quench_runtime::bitset::BitSet;
 /// The smallest unroll factor that is worth a loop's copies.
 const MIN_UNROLL_FACTOR: usize = 2;
 
@@ -77,7 +78,7 @@ pub(super) fn unrollable_loops(
             continue;
         }
         if straight_body(instructions, plan, header, latch)
-            && !entered[header + 1..=latch].iter().any(|&entered| entered)
+            && !(header + 1..=latch).any(|pc| entered.contains(pc))
         {
             loops[latch] = Some(UnrolledLoop { header, factor });
         }
@@ -86,19 +87,19 @@ pub(super) fn unrollable_loops(
 }
 
 /// Per PC (and past the last), whether a reachable jump or branch-table entry leads to it.
-fn entered_targets(instructions: &[WideInstruction], plan: &Plan) -> Vec<bool> {
-    let mut entered = vec![false; instructions.len() + 1];
+fn entered_targets(instructions: &[WideInstruction], plan: &Plan) -> BitSet {
+    let mut entered = BitSet::new(instructions.len() + 1);
     for (pc, instruction) in instructions.iter().enumerate() {
         if !plan.reachable(pc) {
             continue;
         }
         match instruction.op().control_flow_layout() {
             ControlFlowLayout::Jump | ControlFlowLayout::ConditionalJump => {
-                entered[instruction.jump_target() as usize] = true;
+                entered.insert(instruction.jump_target() as usize);
             }
             ControlFlowLayout::BranchTable => {
                 for entry in quench_runtime::bytecode::branch_table_entries(pc, *instruction) {
-                    entered[instructions[entry].jump_target() as usize] = true;
+                    entered.insert(instructions[entry].jump_target() as usize);
                 }
             }
             _ => {}

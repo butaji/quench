@@ -19,7 +19,7 @@ impl Vm {
         (function, pc): (u32, u32),
         callee: u32,
     ) -> Option<super::compiled::DirectCallee> {
-        let views = self.programs.views_in_lane(self.active_program)?;
+        let views = self.programs.views_in_lane(self.active.program)?;
         let view = views
             .get(function as usize)
             .and_then(super::program_store::derived_lane_view)?;
@@ -49,7 +49,7 @@ pub(crate) fn rebind_body_call(
     target: *const ScriptCallTarget,
 ) {
     // SAFETY: `cx` is the running lane's context; its decoded site names the call being made.
-    let Some((code, function, pc, _)) = (unsafe { (*cx).body_site }) else {
+    let Some((code, function, pc, _)) = (unsafe { (*cx).callee.body_site }) else {
         return;
     };
     let Ok(pc) = u32::try_from(pc) else { return };

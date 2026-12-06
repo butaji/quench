@@ -1,12 +1,13 @@
 //! A fold's word DAG (`Words`): the nodes it computes as int32 words over a chunk, with the
 //! ranges that prove each word the exact Number.
 use super::*;
+use quench_runtime::bitset::BitSet;
 
 /// The most nodes a fold's word DAG computes (`Words`).
 const MAX_WORDS: usize = 16;
 
 /// What a word node computes.
-#[derive(Clone, Copy, PartialEq)]  // AUDIT(TOD-2539 #49) open work order (do it, then delete this comment; never delete it unfixed): Replace WordOp with the one number-op type derived from staged BinaryClass; delete this enum and its converter.
+#[derive(Clone, Copy, PartialEq)] // AUDIT(TOD-2539 #49) open work order (do it, then delete this comment; never delete it unfixed): Replace WordOp with the one number-op type derived from staged BinaryClass; delete this enum and its converter.
 enum WordOp {
     Iota(u8),
     Bits(NumberBitwise),
@@ -16,13 +17,9 @@ enum WordOp {
 
 use quench_runtime::vm::engine_types::WordSource as Source;
 use quench_runtime::vm::engine_types::WordSource;
-
-/// The int32 words of an operand over a chunk: a column, or one broadcast word.
-#[derive(Clone, Copy)]
-enum Lane<'a> {
-    Words(&'a [i32]),
-    Const(i32),
-}
+#[path = "words/columns.rs"]
+mod columns;
+use columns::{iota_column, lane, word_column};
 
 /// The closed interval of values a word node takes over a chunk.
 type Range = (i64, i64);
@@ -58,12 +55,11 @@ pub(crate) struct Words {
 /// The nodes a fold's word DAG may hold, from the root `root` down through their operands
 /// (`Words::of`): iotas, bitwise, relational and `+ - *` nodes, reached through arguments that are
 /// columns of such nodes. `None` where a reached operand is a recurrence or an affine value.
-fn member_set(shape: &Shape, side: &[u16], root: u16) -> Option<Vec<bool>> {
-    let count = shape.nodes.len();
-    let mut set = vec![false; count];
+fn member_set(shape: &Shape, side: &[u16], root: u16) -> Option<BitSet> {
+    let mut set = BitSet::new(shape.nodes.len());
     let mut work = vec![root];
     while let Some(m) = work.pop() {
-        if set[usize::from(m)] || !walkable(shape, side, m) {
+        if set.contains(usize::from(m)) || !walkable(shape, side, m) {
             continue;
         }
         match shape.nodes[usize::from(m)].op {
@@ -80,7 +76,7 @@ fn member_set(shape: &Shape, side: &[u16], root: u16) -> Option<Vec<bool>> {
             }
             _ => continue,
         }
-        set[usize::from(m)] = true;
+        set.insert(usize::from(m));
     }
     Some(set)
 }
@@ -105,7 +101,7 @@ fn push_operand(arg: Arg, work: &mut Vec<u16>) -> Option<()> {
 
 /// Drops from the word DAG each node another node outside it reads, until none does: such a
 /// node keeps its column, and only the fold (through `root`) reads the DAG's root (`Words::of`).
-fn settle_members(shape: &Shape, set: &mut [bool], fold: u16, root: u16) {
+fn settle_members(shape: &Shape, set: &mut BitSet, fold: u16, root: u16) {
     let mut changed = true;
     while changed {
         changed = (0..shape.nodes.len()).fold(false, |changed, m| {
@@ -115,30 +111,30 @@ fn settle_members(shape: &Shape, set: &mut [bool], fold: u16, root: u16) {
 }
 
 /// Drops node `m` from the member set when a node outside it reads it; whether it did (`settle_members`).
-fn settle_member(shape: &Shape, set: &mut [bool], m: usize, fold: u16, root: u16) -> bool {
-    if set[m] && read_from_outside(shape, set, m, fold, root) {
-        set[m] = false;
+fn settle_member(shape: &Shape, set: &mut BitSet, m: usize, fold: u16, root: u16) -> bool {
+    if set.contains(m) && read_from_outside(shape, set, m, fold, root) {
+        set.remove(m);
         return true;
     }
     false
 }
 
 /// Whether a node outside the member set reads node `m`, other than the fold reading the root.
-fn read_from_outside(shape: &Shape, set: &[bool], m: usize, fold: u16, root: u16) -> bool {
+fn read_from_outside(shape: &Shape, set: &BitSet, m: usize, fold: u16, root: u16) -> bool {
     let read = Arg::Col(m as u16);
     shape.nodes.iter().enumerate().any(|(id, other)| {
         !other.dead
-            && !set[id]
+            && !set.contains(id)
             && (other.a == read || other.b == read)
             && !(id == usize::from(fold) && m == usize::from(root))
     })
 }
 
 /// The word nodes of a DAG's member set, in node order, with their operands as word sources.
-fn word_nodes(shape: &Shape, set: &[bool]) -> Vec<WordNode> {
+fn word_nodes(shape: &Shape, set: &BitSet) -> Vec<WordNode> {
     let mut nodes: Vec<WordNode> = Vec::new();
     for (id, node) in shape.nodes.iter().enumerate() {
-        if !set[id] {
+        if !set.contains(id) {
             continue;
         }
         let source = |arg: Arg| match arg {
@@ -173,7 +169,7 @@ impl Words {
     fn of(shape: &Shape, side: &[u16], fold: u16, root: u16) -> Option<Self> {
         let mut set = member_set(shape, side, root)?;
         settle_members(shape, &mut set, fold, root);
-        if !set[usize::from(root)] || set.iter().filter(|&&s| s).count() > MAX_WORDS {
+        if !set.contains(usize::from(root)) || set.iter().count() > MAX_WORDS {
             return None;
         }
         let nodes = word_nodes(shape, &set);
@@ -258,18 +254,7 @@ impl Words {
             let (earlier, rest) = store.split_at_mut(at * CHUNK);
             let target = &mut rest[..len];
             if let WordOp::Iota(slot) = word.op {
-                let (first, step) = (
-                    iotas.firsts[usize::from(slot)],
-                    iotas.steps[usize::from(slot)],
-                );
-                let start = first + step * iotas.done as i64;
-                let end = start + step * (len as i64 - 1).max(0);
-                ranges[at] = (start.min(end), start.max(end));
-                let (mut x, step) = (start as i32, step as i32);
-                for o in target.iter_mut() {
-                    *o = x;
-                    x = x.wrapping_add(step);
-                }
+                ranges[at] = iota_column(iotas, slot, len, target);
                 continue;
             }
             // A relational or arithmetic node reads exact int32s; a bitwise node their ToInt32.
@@ -327,62 +312,6 @@ impl Words {
     }
 }
 
-/// A word node's operand over the chunk and its range: an earlier word node's words, a scalar's
-/// broadcast word, or a column's words converted into `buffer`. With `exact`, `None` where the
-/// operand is no exact int32 (a -0, a fraction, a word past int32); otherwise its ToInt32.
-#[allow(clippy::too_many_arguments)]
-#[inline(always)]
-fn lane<'a>(
-    source: Source,
-    exact: bool,
-    scalars: &[f64],
-    scratch: &[f64],
-    earlier: &'a [i32],
-    ranges: &[Range],
-    len: usize,
-    buffer: &'a mut [i32],
-) -> Option<(Range, Lane<'a>)> {
-    match source {
-        Source::Word(at) => {
-            let range = ranges[at];
-            if exact && !within_int32(range) {
-                return None;
-            }
-            Some((range, Lane::Words(&earlier[at * CHUNK..][..len])))
-        }
-        Source::Scalar(slot) => {
-            let x = scalars[usize::from(slot)];
-            // `exact_int32` wraps any safe integer: only one equal to its word is exact.
-            match super::super::run::exact_int32(x) {
-                Some(word) if f64::from(word) == x && !(x == 0.0 && x.is_sign_negative()) => {
-                    Some(((i64::from(word), i64::from(word)), Lane::Const(word)))
-                }
-                _ if exact => None,
-                _ => Some((INT32, Lane::Const(int32_word(x)))),
-            }
-        }
-        Source::Column(n) => {
-            let column = &scratch[usize::from(n) * CHUNK..][..len];
-            let buffer = &mut buffer[..len];
-            let mut all = true;
-            for (o, &x) in buffer.iter_mut().zip(column) {
-                let word = super::super::run::exact_int32(x).unwrap_or(0);
-                all &= (f64::from(word) == x) & !(x == 0.0 && x.is_sign_negative());
-                *o = word;
-            }
-            if !all {
-                if exact {
-                    return None;
-                }
-                for (o, &x) in buffer.iter_mut().zip(column) {
-                    *o = int32_word(x);
-                }
-            }
-            Some((INT32, Lane::Words(buffer)))
-        }
-    }
-}
-
 /// The range of a word node's value from its operands' ranges; `None` where a relational or
 /// arithmetic word might not be the exact Number (an operand or result past int32, or a product
 /// that might be -0).
@@ -429,59 +358,4 @@ fn arith_range(op: NumberArithmetic, a: Range, b: Range) -> Option<Range> {
         NumberArithmetic::Divide => return None,
     };
     within_int32(range).then_some(range)
-}
-
-/// A word node's words: its operation on two lanes, one loop per operation and operand form.
-#[inline(always)]
-fn word_column(op: WordOp, out: &mut [i32], a: Lane, b: Lane) {
-    #[inline(always)]
-    fn map(out: &mut [i32], a: Lane, b: Lane, f: impl Fn(i32, i32) -> i32) {
-        match (a, b) {
-            (Lane::Words(x), Lane::Words(y)) => out
-                .iter_mut()
-                .zip(x)
-                .zip(y)
-                .for_each(|((o, &x), &y)| *o = f(x, y)),
-            (Lane::Words(x), Lane::Const(y)) => {
-                out.iter_mut().zip(x).for_each(|(o, &x)| *o = f(x, y))
-            }
-            (Lane::Const(x), Lane::Words(y)) => {
-                out.iter_mut().zip(y).for_each(|(o, &y)| *o = f(x, y))
-            }
-            (Lane::Const(x), Lane::Const(y)) => out.fill(f(x, y)),
-        }
-    }
-    macro_rules! relation {
-        ($relation:expr) => {
-            map(out, a, b, |x, y| {
-                i32::from($relation.apply(&mut PartialOrderStage, x, y))
-            })
-        };
-    }
-    match op {
-        WordOp::Iota(_) => unreachable!("an iota has no operands"),
-        WordOp::Bits(NumberBitwise::And) => map(out, a, b, |x, y| x & y),
-        WordOp::Bits(NumberBitwise::Or) => map(out, a, b, |x, y| x | y),
-        WordOp::Bits(NumberBitwise::Xor) => map(out, a, b, |x, y| x ^ y),
-        WordOp::Bits(NumberBitwise::ShiftLeft) => map(out, a, b, |x, y| {
-            int32_bitwise_bits(NumberBitwise::ShiftLeft, x, y)
-        }),
-        WordOp::Bits(NumberBitwise::ShiftRight) => map(out, a, b, |x, y| {
-            int32_bitwise_bits(NumberBitwise::ShiftRight, x, y)
-        }),
-        WordOp::Bits(NumberBitwise::ShiftRightUnsigned) => map(out, a, b, |x, y| {
-            int32_bitwise_bits(NumberBitwise::ShiftRightUnsigned, x, y)
-        }),
-        WordOp::Cmp(NumberRelation::LessThan) => relation!(NumberRelation::LessThan),
-        WordOp::Cmp(NumberRelation::LessEqual) => relation!(NumberRelation::LessEqual),
-        WordOp::Cmp(NumberRelation::GreaterThan) => relation!(NumberRelation::GreaterThan),
-        WordOp::Cmp(NumberRelation::GreaterEqual) => relation!(NumberRelation::GreaterEqual),
-        WordOp::Cmp(NumberRelation::Equal) => relation!(NumberRelation::Equal),
-        WordOp::Cmp(NumberRelation::NotEqual) => relation!(NumberRelation::NotEqual),
-        // The ranges proved every sum, difference and product an int32: no word wraps.
-        WordOp::Arith(NumberArithmetic::Add) => map(out, a, b, i32::wrapping_add),
-        WordOp::Arith(NumberArithmetic::Subtract) => map(out, a, b, i32::wrapping_sub),
-        WordOp::Arith(NumberArithmetic::Multiply) => map(out, a, b, i32::wrapping_mul),
-        WordOp::Arith(NumberArithmetic::Divide) => unreachable!("no word node divides"),
-    }
 }

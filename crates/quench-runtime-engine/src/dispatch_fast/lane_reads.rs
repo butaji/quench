@@ -126,7 +126,10 @@ fn capture_slot_read(cx: *mut LaneContext, depth: u16, slot: u16, root: bool) ->
         let frame = &vm.frames[unsafe { (*cx).frame() }];
         return vm.remembered_capture(frame.env, frame.captured, depth, slot);
     }
-    let memo = unsafe { (*cx).outer };
+    if let Some(value) = linked_capture(vm, env, depth, slot) {
+        return Some(value);
+    }
+    let memo = unsafe { (*cx).walks.outer };
     let slots = if memo.env == env && memo.depth == depth {
         memo.slots
     } else {
@@ -138,6 +141,44 @@ fn capture_slot_read(cx: *mut LaneContext, depth: u16, slot: u16, root: bool) ->
     let value = unsafe { &*slots }
         .dense()
         .and_then(|dense| dense.dense_plain(usize::from(slot)))?;
-    unsafe { (*cx).outer = OuterWalk { env, depth, slots } };
+    unsafe { (*cx).walks.outer = OuterWalk { env, depth, slots } };
     Some(value)
+}
+
+/// The store of `value` to the capture `slot` `depth` scopes past the running function's own, as the
+/// general step stores it (`Vm::store_capture`) where that store is direct: the VM's direct environment
+/// store, which runs no guest code and takes the environment's barrier. `false` where it declines (a
+/// binding in its dead zone, a `with` or foreign scope, a frame whose environment is not made), which
+/// the general step decides.
+#[inline(never)]
+pub(super) fn outer_capture_store(depth: u16, slot: u16, value: Value) -> bool {
+    let cx = context_in_lane();
+    let vm = unsafe { vm(cx) };
+    let env = unsafe { (*cx).registers }.env();
+    if env.is_deleted() {
+        return false;
+    }
+    // SAFETY: the context's program outlives the lane run.
+    let (code, program) = unsafe { (&*(*cx).code, (*cx).program) };
+    vm.environment_capture_env(env, false, depth)
+        .is_some_and(|target| vm.direct_store_environment(code, program, target, slot, value))
+}
+
+/// The capture `slot` `depth` function environments past `env`, by the parent links of their dense
+/// storages (`EnvironmentSlots::link`) in this collection: `depth` hops and an index, as the environment
+/// chain itself is laid out. `None` where a hop has no link of this collection (a root environment, a
+/// sparse storage, a chain not yet linked) or the slot is not an ordinary value: the walk decides.
+#[inline(always)]
+fn linked_capture(vm: &Vm, env: Value, depth: u16, slot: u16) -> Option<Value> {
+    let heap = vm.heap_reads();
+    let mut storage = heap.environment(env)?.slots.dense_storage()?;
+    let epoch = heap.collection_epoch();
+    for _ in 0..depth {
+        // SAFETY: a dense storage of a live heap environment; no collection runs in the lane.
+        storage = unsafe {
+            quench_runtime::tier_surface::EnvironmentSlots::linked_parent(storage, epoch)
+        }?;
+    }
+    // SAFETY: as above; the link names a live environment's storage in this collection.
+    unsafe { quench_runtime::tier_surface::EnvironmentSlots::read_storage(storage, slot) }
 }

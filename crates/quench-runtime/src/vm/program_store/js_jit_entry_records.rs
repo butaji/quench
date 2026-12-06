@@ -266,89 +266,14 @@ impl ProgramStore {
         if diagnostics.len() >= JS_JIT_MAX_DIAGNOSTIC_FUNCTIONS {
             return;
         }
-        let (source_name, function_name, instruction_count, opcode_counts, guard_census) = self
+        let census = self
             .entry(id)
-            .map(|entry| {
-                let slot = entry.residual.functions.get(function as usize);
-                let function_code = slot.and_then(|slot| slot.record());
-                let function_name = slot
-                    .and_then(|slot| slot.header().name.or_else(|| slot.header().inferred_name))
-                    .and_then(|atom| {
-                        let index = atom as usize;
-                        (index < entry.residual.atoms.len())
-                            .then(|| entry.residual.atoms[index].to_owned())
-                    })
-                    .unwrap_or_default();
-                let instruction_count = function_code.map_or(0, |function| {
-                    u32::try_from(function.code.len()).unwrap_or(u32::MAX)
-                });
-                let mut opcode_counts = vec![0_u32; crate::bytecode::OPCODE_COUNT];
-                if let Some(function) = function_code {
-                    for instruction in &function.code {
-                        let opcode = instruction.as_wide().op() as usize;
-                        opcode_counts[opcode] = opcode_counts[opcode].saturating_add(1);
-                    }
-                }
-                let opcode_counts = opcode_counts
-                    .into_iter()
-                    .enumerate()
-                    .filter(|&(_opcode, count)| count != 0)
-                    .map(|(opcode, count)| (u16::try_from(opcode).unwrap_or(u16::MAX), count))
-                    .collect();
-                // This is a bytecode-site census, not a claim that a site is
-                // pure, redundant, or safe to remove. Predicate purity and
-                // path implication need separate proofs before optimization.
-                let mut guard_census = (0_u32, 0_u32, 0_u32, 0_u32);
-                if let Some(function) = function_code {
-                    for instruction in &function.code {
-                        let instruction = instruction.as_wide();
-                        let op = instruction.op();
-                        // merge: the guard census counts conditional jumps (JumpFalse, JumpTrue, JumpBinaryFalse) and their comparison operator, as HEAD's JumpIf/CompareJump arms did.
-                        if crate::staged::conditional_jump(op) {
-                            guard_census.0 = guard_census.0.saturating_add(1);
-                            if crate::staged::compare_jump(op) {
-                                count_comparison_guard(
-                                    &mut guard_census,
-                                    instruction.binary_operator_field(),
-                                )
-                            }
-                        } else if crate::staged::computes_unary(op)
-                            && instruction.unary_operator()
-                                == oxc_ast::ast::UnaryOperator::Typeof as u32
-                        {
-                            guard_census.1 = guard_census.1.saturating_add(1);
-                        } else if crate::staged::binary(op) {
-                            count_comparison_guard(&mut guard_census, instruction.binary_operator())
-                        }
-                    }
-                }
-                (
-                    entry.residual.source_name.clone(),
-                    function_name,
-                    instruction_count,
-                    opcode_counts,
-                    guard_census,
-                )
-            })
+            .map(|entry| function_census(&entry.residual, function))
             .unwrap_or_default();
         if let Some(diagnostics) = self.js_jit_diagnostics.as_mut() {
             let counters = diagnostics.entry(key).or_default();
-            counters.source_name = Some(source_name.into_boxed_str());
-            counters.function_name = Some(function_name.into_boxed_str());
-            counters.parameter_count = parameter_count;
-            counters.instruction_count = instruction_count;
-            counters.opcode_counts = opcode_counts;
-            counters.guard_conditional_branches = guard_census.0;
-            counters.guard_typeof_ops = guard_census.1;
-            counters.guard_strict_comparisons = guard_census.2;
-            counters.guard_relational_comparisons = guard_census.3;
-            if let Some(numeric) = numeric {
-                counters.entries = counters.entries.saturating_add(1);
-                counters.numeric_entries =
-                    counters.numeric_entries.saturating_add(u64::from(numeric));
-            } else {
-                counters.lane_entries = counters.lane_entries.saturating_add(1);
-            }
+            write_function_census(counters, census);
+            update_js_jit_counters(counters, parameter_count, numeric);
         }
     }
 
@@ -428,4 +353,91 @@ fn update_js_jit_counters(
     } else {
         counters.lane_entries = counters.lane_entries.saturating_add(1);
     }
+}
+
+/// The static facts of one function's bytecode, which its diagnostics entry records once.
+#[derive(Default)]
+struct JsJitFunctionCensus {
+    source_name: String,
+    function_name: String,
+    instruction_count: u32,
+    opcode_counts: Vec<(u16, u32)>,
+    guard_census: (u32, u32, u32, u32),
+}
+
+fn function_census(residual: &ResidualProgram, function: u32) -> JsJitFunctionCensus {
+    let slot = residual.functions.get(function as usize);
+    let function_code = slot.and_then(|slot| slot.record());
+    let function_name = slot
+        .and_then(|slot| slot.header().name.or_else(|| slot.header().inferred_name))
+        .and_then(|atom| {
+            let index = atom as usize;
+            (index < residual.atoms.len()).then(|| residual.atoms[index].to_owned())
+        })
+        .unwrap_or_default();
+    JsJitFunctionCensus {
+        source_name: residual.source_name.clone(),
+        function_name,
+        instruction_count: function_code
+            .map_or(0, |code| u32::try_from(code.code.len()).unwrap_or(u32::MAX)),
+        opcode_counts: opcode_census(function_code),
+        guard_census: guard_census(function_code),
+    }
+}
+
+/// The opcodes a function's code uses, each with its count, in opcode order.
+fn opcode_census(function: Option<&crate::bytecode::Function>) -> Vec<(u16, u32)> {
+    let mut opcode_counts = vec![0_u32; crate::bytecode::OPCODE_COUNT];
+    if let Some(function) = function {
+        for instruction in &function.code {
+            let opcode = instruction.as_wide().op() as usize;
+            opcode_counts[opcode] = opcode_counts[opcode].saturating_add(1);
+        }
+    }
+    opcode_counts
+        .into_iter()
+        .enumerate()
+        .filter(|&(_opcode, count)| count != 0)
+        .map(|(opcode, count)| (u16::try_from(opcode).unwrap_or(u16::MAX), count))
+        .collect()
+}
+
+/// Conditional branches, `typeof` operators, strict comparisons and relational comparisons
+/// in a function's code.
+fn guard_census(function: Option<&crate::bytecode::Function>) -> (u32, u32, u32, u32) {
+    // This is a bytecode-site census, not a claim that a site is
+    // pure, redundant, or safe to remove. Predicate purity and
+    // path implication need separate proofs before optimization.
+    let mut census = (0_u32, 0_u32, 0_u32, 0_u32);
+    if let Some(function) = function {
+        for instruction in &function.code {
+            let instruction = instruction.as_wide();
+            let op = instruction.op();
+            // merge: the guard census counts conditional jumps (JumpFalse, JumpTrue, JumpBinaryFalse) and their comparison operator, as HEAD's JumpIf/CompareJump arms did.
+            if crate::staged::conditional_jump(op) {
+                census.0 = census.0.saturating_add(1);
+                if crate::staged::compare_jump(op) {
+                    count_comparison_guard(&mut census, instruction.binary_operator_field())
+                }
+            } else if crate::staged::computes_unary(op)
+                && instruction.unary_operator() == oxc_ast::ast::UnaryOperator::Typeof as u32
+            {
+                census.1 = census.1.saturating_add(1);
+            } else if crate::staged::binary(op) {
+                count_comparison_guard(&mut census, instruction.binary_operator())
+            }
+        }
+    }
+    census
+}
+
+fn write_function_census(counters: &mut JsJitCounters, census: JsJitFunctionCensus) {
+    counters.source_name = Some(census.source_name.into_boxed_str());
+    counters.function_name = Some(census.function_name.into_boxed_str());
+    counters.instruction_count = census.instruction_count;
+    counters.opcode_counts = census.opcode_counts;
+    counters.guard_conditional_branches = census.guard_census.0;
+    counters.guard_typeof_ops = census.guard_census.1;
+    counters.guard_strict_comparisons = census.guard_census.2;
+    counters.guard_relational_comparisons = census.guard_census.3;
 }

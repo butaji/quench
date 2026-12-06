@@ -10,7 +10,7 @@ fn tls_context_material_uses_real_crl_and_pkcs12_parsers() {
         pkcs12::Pkcs12,
         pkey::PKey,
         rsa::Rsa,
-        x509::{X509, X509NameBuilder},
+        x509::{X509NameBuilder, X509},
     };
     let key = PKey::from_rsa(Rsa::generate(2048).unwrap()).unwrap();
     let mut name = X509NameBuilder::new().unwrap();

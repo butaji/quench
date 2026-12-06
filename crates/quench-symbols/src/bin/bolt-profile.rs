@@ -274,6 +274,21 @@ fn samples_of(counts: &HashMap<u64, u64>, locator: &Locator) -> BTreeMap<(usize,
     samples
 }
 
+/// One bit per symbol, set when its name contains one of the `dense` patterns.
+fn dense_symbol_bits(symbols: &[Symbol], dense: &[String]) -> Vec<u64> {
+    symbols
+        .chunks(u64::BITS as usize)
+        .map(|chunk| {
+            chunk.iter().enumerate().fold(0, |word, (bit, symbol)| {
+                let is_dense = dense
+                    .iter()
+                    .any(|pattern| symbol.name.contains(pattern.as_str()));
+                word | (u64::from(is_dense) << bit)
+            })
+        })
+        .collect()
+}
+
 /// Counts every instruction of the `dense` functions as executed once, so they stay whole in hot
 /// text.
 fn add_dense(
@@ -283,16 +298,13 @@ fn add_dense(
     locator: &Locator,
     samples: &mut BTreeMap<(usize, u64), u64>,
 ) -> Result<(), String> {
-    let is_dense: Vec<bool> = symbols
-        .iter()
-        .map(|symbol| {
-            dense
-                .iter()
-                .any(|pattern| symbol.name.contains(pattern.as_str()))
-        })
-        .collect();
+    let dense_bits = dense_symbol_bits(symbols, dense);
+    let is_dense = |index: usize| {
+        let word = dense_bits[index / u64::BITS as usize];
+        (word >> (index % u64::BITS as usize)) & 1 != 0
+    };
     instructions(binary, |address| {
-        if let Some(index) = locator.containing(address).filter(|&index| is_dense[index]) {
+        if let Some(index) = locator.containing(address).filter(|&index| is_dense(index)) {
             samples
                 .entry((index, address - symbols[index].address))
                 .or_insert(1);
@@ -408,6 +420,34 @@ fn run(
     Ok(())
 }
 
+/// The options and profile groups of a command line, after the binary and the output directory.
+#[derive(Default)]
+struct Invocation {
+    order: Option<String>,
+    branches: bool,
+    dense: Vec<String>,
+    profiles: Vec<String>,
+    late: Vec<String>,
+}
+
+/// Reads the options and the profiles that follow the binary and the output directory.
+fn parse_invocation(rest: &[String]) -> Invocation {
+    let mut invocation = Invocation::default();
+    let mut in_late = false;
+    let mut arguments = rest.iter();
+    while let Some(argument) = arguments.next() {
+        match argument.as_str() {
+            "--order" => invocation.order = arguments.next().cloned(),
+            "--dense" => invocation.dense.extend(arguments.next().cloned()),
+            "--branches" => invocation.branches = true,
+            "--late" => in_late = true,
+            _ if in_late => invocation.late.push(argument.clone()),
+            _ => invocation.profiles.push(argument.clone()),
+        }
+    }
+    invocation
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
     let [binary, out, rest @ ..] = args.as_slice() else {
@@ -416,35 +456,19 @@ fn main() -> ExitCode {
         );
         return ExitCode::from(USAGE_EXIT_STATUS);
     };
-    let mut order = None;
-    let mut branches = false;
-    let mut dense = Vec::new();
-    let mut profiles = Vec::new();
-    let mut late = Vec::new();
-    let mut in_late = false;
-    let mut arguments = rest.iter();
-    while let Some(argument) = arguments.next() {
-        match argument.as_str() {
-            "--order" => order = arguments.next().cloned(),
-            "--dense" => dense.extend(arguments.next().cloned()),
-            "--branches" => branches = true,
-            "--late" => in_late = true,
-            _ if in_late => late.push(argument.clone()),
-            _ => profiles.push(argument.clone()),
-        }
-    }
-    if branches && !late.is_empty() {
+    let invocation = parse_invocation(rest);
+    if invocation.branches && !invocation.late.is_empty() {
         eprintln!("--late takes basic samples; it does not combine with --branches");
         return ExitCode::from(USAGE_EXIT_STATUS);
     }
     match run(
         binary,
         out,
-        order.as_deref(),
-        &dense,
-        branches,
-        &profiles,
-        &late,
+        invocation.order.as_deref(),
+        &invocation.dense,
+        invocation.branches,
+        &invocation.profiles,
+        &invocation.late,
     ) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {

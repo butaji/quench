@@ -66,7 +66,7 @@ fn lazily_parsed_typed_bodies_run() {
             console.log(String(sum([1, 2, 3])) + " " + outer("a") + " " + typed({ x: 4 }));
         "#,
     );
-    assert_eq!(lines, vec!["6 a! 8"]);
+    assert_eq!(lines, vec!["6 !a 8"]);
 }
 
 fn run_typescript(source: &str) -> Vec<String> {

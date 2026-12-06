@@ -10,7 +10,7 @@ pub(crate) mod request;
 pub(crate) mod response;
 
 use crate::modules::host_members::Members;
-use crate::modules::js::{Context, Outcome, get, node_state, put};
+use crate::modules::js::{get, node_state, put, Context, Outcome};
 use crate::modules::webstreams_shared_vm::{self as web, record};
 use quench_runtime::{RootId, RootedError};
 

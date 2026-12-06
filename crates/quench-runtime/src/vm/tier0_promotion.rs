@@ -29,7 +29,8 @@ impl Vm {
                     .is_some_and(|frame_code| std::ptr::eq(frame_code, code))
         }) {
             code.promote_tier0(id as usize);
-            self.lowered_tier0
+            self.program
+                .lowered_tier0
                 .borrow_mut()
                 .push((std::ptr::from_ref(code) as usize, id));
         }

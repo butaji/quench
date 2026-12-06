@@ -162,9 +162,9 @@ impl Vm {
     ) -> Result<Value, JsError> {
         self.prototype_from_new_target(p, new_target, |vm, _, realm| {
             let (native, fallback) = if shared {
-                (Native::SharedArrayBuffer, vm.shared_array_buffer_proto)
+                (Native::SharedArrayBuffer, vm.proto.shared_array_buffer)
             } else {
-                (Native::ArrayBuffer, vm.array_buffer_proto)
+                (Native::ArrayBuffer, vm.proto.array_buffer)
             };
             Ok(vm
                 .realm

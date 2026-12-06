@@ -12,6 +12,7 @@ use oxc_syntax::scope::ScopeFlags;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::enums::member_name;
+use crate::bitset::BitSet;
 
 /// The plain enums of `program` whose member reads may fold. `bindings` counts the bindings
 /// of each name; a name that is bound more than once (a merge, a shadow) never folds.
@@ -22,7 +23,8 @@ pub(super) fn foldable(
     let mut uses = Uses {
         bindings,
         candidates: FxHashMap::default(),
-        functions: Vec::new(),
+        depth: 0,
+        hoisted: BitSet::default(),
         allowed: FxHashSet::default(),
         dynamic: false,
     };
@@ -56,8 +58,10 @@ struct Candidate {
 struct Uses<'b> {
     bindings: &'b FxHashMap<String, u32>,
     candidates: FxHashMap<String, Candidate>,
-    /// Whether each enclosing function is a declaration (hoisted), innermost last.
-    functions: Vec<bool>,
+    /// The number of enclosing functions.
+    depth: usize,
+    /// The nesting depths of the enclosing functions that are declarations (hoisted).
+    hoisted: BitSet,
     /// Identifier positions that are the object of a static member read.
     allowed: FxHashSet<u32>,
     /// A `with` statement or a direct `eval` can reach any binding: nothing folds.
@@ -68,7 +72,7 @@ impl<'b> Uses<'b> {
     /// Candidates of a statement list: the module's top level, or a function body. A script's
     /// top level is a global object's property, reachable from outside the unit, so it is not one.
     fn scope(&mut self, statements: &[Statement<'_>]) {
-        let depth = self.functions.len();
+        let depth = self.depth;
         for (index, statement) in statements.iter().enumerate() {
             let Statement::TSEnumDeclaration(enumeration) = statement else {
                 continue;
@@ -163,10 +167,14 @@ impl<'a, 'b> Visit<'a> for Uses<'b> {
     }
 
     fn visit_function(&mut self, function: &Function<'a>, flags: ScopeFlags) {
-        self.functions
-            .push(function.r#type == FunctionType::FunctionDeclaration);
+        let frame = self.depth;
+        self.depth += 1;
+        if function.r#type == FunctionType::FunctionDeclaration {
+            self.hoisted.insert_growing(frame);
+        }
         walk::walk_function(self, function, flags);
-        self.functions.pop();
+        self.depth -= 1;
+        self.hoisted.remove(frame);
     }
 
     fn visit_function_body(&mut self, body: &FunctionBody<'a>) {
@@ -199,9 +207,7 @@ impl<'a, 'b> Visit<'a> for Uses<'b> {
             && let Some(candidate) = self.candidates.get_mut(identifier.name.as_str())
         {
             self.allowed.insert(identifier.span.start);
-            candidate.hoisted_read |= self.functions[candidate.depth..]
-                .iter()
-                .any(|&declaration| declaration);
+            candidate.hoisted_read |= self.hoisted.iter().any(|frame| frame >= candidate.depth);
         }
         walk::walk_static_member_expression(self, member);
     }

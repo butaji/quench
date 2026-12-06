@@ -31,7 +31,14 @@ use std::{
     process::{Command, ExitStatus},
 };
 
-use crate::{build::NODE, config::Config, process, step::Verdict, tiers::INTERPRETER};
+use crate::ratchet::DEBT_WRITE;
+use crate::{
+    build::NODE,
+    config::Config,
+    process,
+    step::Verdict,
+    tiers::{DEFAULT_MODE, INTERPRETER},
+};
 use probes::*;
 use scripts::*;
 
@@ -41,7 +48,6 @@ const SCRATCH: &str = "startup";
 /// The three shipped modes (user, 2026-11-22): interpreter only, b-jit only, and the default
 /// (no flag: every tier on), keyed in the budget file by flag, `default` for the default.
 const MODES: [&str; 3] = [INTERPRETER, "--b-jit", DEFAULT_MODE];
-use crate::tiers::DEFAULT_MODE;
 /// The cases measured under callgrind, and the cases whose peak resident set is measured.
 const CASES: [&str; 3] = ["empty", "hello", "module"];
 const RSS_CASES: [&str; 2] = ["empty", "hello"];
@@ -77,7 +83,6 @@ const V8_MEDIAN_INDEX: usize = V8_RUNS / 2;
 const NOT_FOUND_EXIT: u8 = 127;
 /// Exit status of a `--measure-rss` child that cannot be waited for or its peak written (the shell's 126).
 const WAIT_FAILED_EXIT: u8 = 126;
-use crate::ratchet::DEBT_WRITE;
 
 /// One measurement's name: case, mode, metric.
 type Key = (String, String, String);
@@ -382,7 +387,7 @@ pub fn run(config: &Config) -> Verdict {
     let before =
         fs::read_to_string(&path).map_err(|error| format!("{}: {error}", path.display()))?;
     let ceilings = parse_budgets(&before)?;
-    let write = env::var(DEBT_WRITE).as_deref() == Ok("1");
+    let write = crate::suite_budgets::debt_write();
     let settled = settle(&measured, &ceilings, write);
     let table = table(&measured, &ceilings);
     if !settled.failures.is_empty() {

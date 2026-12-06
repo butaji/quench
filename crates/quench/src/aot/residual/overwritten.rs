@@ -6,7 +6,7 @@
 //! each field they store holds the stored value before any read of it (`Object.extend(defaults, options)` after
 //! `enumerate` unrolls its `for-in`). The driver solves again with the proof and checks the new solve proves it again.
 use super::kinds::{Context, Val};
-use quench_runtime::bytecode::{Register, WideInstruction, for_each_instruction_successor, unfold};
+use quench_runtime::bytecode::{for_each_instruction_successor, unfold, Register, WideInstruction};
 use quench_runtime::staged::meaning_residual::{is_set_field_opcode, makes_call, reads_register};
 use std::cell::RefCell;
 
@@ -30,19 +30,37 @@ pub(super) fn take() -> Vec<Overwritten> {
 }
 
 /// Notes each literal argument of the call at `pc` of `callee` whose fields the callee overwrites first.
-pub(super) fn observe(cx: &Context<'_>, pc: usize, state: &[Val], instruction: WideInstruction, callee: u32) {
+pub(super) fn observe(
+    cx: &Context<'_>,
+    pc: usize,
+    state: &[Val],
+    instruction: WideInstruction,
+    callee: u32,
+) {
     let caller = cx.bodies.code(cx.function);
     let stable = (cx.function as usize) < cx.program.function_count()
-        && cx.program.function(cx.function as usize).handlers.is_empty()
+        && cx
+            .program
+            .function(cx.function as usize)
+            .handlers
+            .is_empty()
         && !cx.bodies.reads_arguments(callee);
     if !stable {
         return;
     }
     let window = instruction.call_window();
     let homes = unfold::parameter_homes(cx.program.function(cx.bodies.origin(callee)));
-    for (argument, home) in homes.into_iter().filter(|(argument, _)| *argument < window.count) {
+    for (argument, home) in homes
+        .into_iter()
+        .filter(|(argument, _)| *argument < window.count)
+    {
         let register = window.base + argument;
-        if let Some(overwritten) = overwrites(cx, (caller, pc), state, (register, cx.bodies.code(callee), home)) {
+        if let Some(overwritten) = overwrites(
+            cx,
+            (caller, pc),
+            state,
+            (register, cx.bodies.code(callee), home),
+        ) {
             REQUESTED.with(|requested| requested.borrow_mut().push(overwritten));
         }
     }
@@ -56,16 +74,30 @@ fn overwrites(
     state: &[Val],
     (register, code, home): (Register, &[WideInstruction], Register),
 ) -> Option<Overwritten> {
-    let Some(Val::Object(class)) = state.get(usize::from(register)) else { return None };
+    let Some(Val::Object(class)) = state.get(usize::from(register)) else {
+        return None;
+    };
     let (function, at) = cx.bodies.literal_site(*class)?;
     let (site, keys) = literal_keys(cx, caller, at as usize, register)?;
     let fresh = function == cx.function && held_by_none(caller, (at as usize, pc), register);
-    let atoms: Vec<u32> = entry_stores(code, home).into_iter().filter(|atom| keys.contains(atom)).collect();
-    (fresh && !atoms.is_empty()).then_some(Overwritten { function, site, atoms })
+    let atoms: Vec<u32> = entry_stores(code, home)
+        .into_iter()
+        .filter(|atom| keys.contains(atom))
+        .collect();
+    (fresh && !atoms.is_empty()).then_some(Overwritten {
+        function,
+        site,
+        atoms,
+    })
 }
 
 /// The site and keys of the object literal at `at` of `code` that defines `register`.
-fn literal_keys(cx: &Context<'_>, code: &[WideInstruction], at: usize, register: Register) -> Option<(u32, Vec<u32>)> {
+fn literal_keys(
+    cx: &Context<'_>,
+    code: &[WideInstruction],
+    at: usize,
+    register: Register,
+) -> Option<(u32, Vec<u32>)> {
     let literal = *code.get(at)?;
     let (site, _) = super::heap::object_literal(literal)?;
     let keys = cx.program.object_site_atoms(site)?.to_vec();
@@ -74,12 +106,21 @@ fn literal_keys(cx: &Context<'_>, code: &[WideInstruction], at: usize, register:
 
 /// Whether every path from the literal at `literal` reaches the call at `call` through code that calls nothing and
 /// neither reads nor writes `register`.
-fn held_by_none(code: &[WideInstruction], (literal, call): (usize, usize), register: Register) -> bool {
+fn held_by_none(
+    code: &[WideInstruction],
+    (literal, call): (usize, usize),
+    register: Register,
+) -> bool {
     (literal + 1..call).all(|pc| {
         let instruction = code[pc];
         let mut within = true;
-        for_each_instruction_successor(pc, instruction, |target| within &= (literal + 1..=call).contains(&target));
-        within && !makes_call(instruction) && !reads_register(instruction, register) && !writes(instruction, register)
+        for_each_instruction_successor(pc, instruction, |target| {
+            within &= (literal + 1..=call).contains(&target)
+        });
+        within
+            && !makes_call(instruction)
+            && !reads_register(instruction, register)
+            && !writes(instruction, register)
     }) && literal < call
 }
 
@@ -88,14 +129,20 @@ fn held_by_none(code: &[WideInstruction], (literal, call): (usize, usize), regis
 fn entry_stores(code: &[WideInstruction], home: Register) -> Vec<u32> {
     let mut atoms = Vec::new();
     for (pc, instruction) in code.iter().enumerate() {
-        let stores = is_set_field_opcode(*instruction) && instruction.register_b() == home && instruction.register_a() != home;
+        let stores = is_set_field_opcode(*instruction)
+            && instruction.register_b() == home
+            && instruction.register_a() != home;
         if stores {
             atoms.push(instruction.atom_index());
             continue;
         }
         let mut straight = true;
         for_each_instruction_successor(pc, *instruction, |target| straight &= target == pc + 1);
-        if !straight || makes_call(*instruction) || reads_register(*instruction, home) || writes(*instruction, home) {
+        if !straight
+            || makes_call(*instruction)
+            || reads_register(*instruction, home)
+            || writes(*instruction, home)
+        {
             break;
         }
     }
@@ -104,5 +151,7 @@ fn entry_stores(code: &[WideInstruction], home: Register) -> Vec<u32> {
 
 /// Whether `instruction` writes `register`.
 fn writes(instruction: WideInstruction, register: Register) -> bool {
-    instruction.written_registers().any(|written| written == register)
+    instruction
+        .written_registers()
+        .any(|written| written == register)
 }

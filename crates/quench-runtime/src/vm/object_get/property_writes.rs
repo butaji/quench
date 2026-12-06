@@ -75,7 +75,27 @@ impl Vm {
         if !self.is_function(trap) {
             return Err(self.type_error(p, "proxy set trap is not callable".into()));
         }
-        let result = self.call_value(
+        let result = self.call_proxy_set_trap(p, trap, roots)?;
+        let (target, key, value) = (
+            self.heap.root_value(target).unwrap(),
+            self.heap.root_value(key).unwrap(),
+            self.heap.root_value(value).unwrap(),
+        );
+        let accepted = self.truthy(result);
+        self.validate_proxy_store(p, target, key, value, strict, result)?;
+        Ok(accepted)
+    }
+
+    /// Calls the set `trap` on the handler of the rooted `roots` with its target, key, value and
+    /// receiver, in that order.
+    fn call_proxy_set_trap(
+        &mut self,
+        p: &ResidualProgram,
+        trap: Value,
+        roots: [crate::heap::RootId; 5],
+    ) -> Result<Value, JsError> {
+        let [target, handler, receiver, key, value] = roots;
+        self.call_value(
             p,
             trap,
             self.heap.root_value(handler).unwrap(),
@@ -85,14 +105,6 @@ impl Vm {
                 self.heap.root_value(value).unwrap(),
                 self.heap.root_value(receiver).unwrap(),
             ],
-        )?;
-        let (target, key, value) = (
-            self.heap.root_value(target).unwrap(),
-            self.heap.root_value(key).unwrap(),
-            self.heap.root_value(value).unwrap(),
-        );
-        let accepted = self.truthy(result);
-        self.validate_proxy_store(p, target, key, value, strict, result)?;
-        Ok(accepted)
+        )
     }
 }

@@ -13,8 +13,8 @@
 //! runtime notes (`quench_runtime::clock::note_input`). The run ends at its first dynamic input,
 //! since nothing after it can change the outcome.
 use quench_runtime::{NativeContext, RootId, RootedError};
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
 
 /// The host operations a build-time run may make: they read and write only the realm and
 /// the host's own state, write the process's output (`processStreamWrite`), which the run
@@ -168,7 +168,12 @@ pub(crate) enum Residual {
     /// The run's effects up to its first wait for input, the runtime there as a snapshot or why
     /// it cannot be saved, the host operations its host functions run, and whether standard input
     /// was its sole pending source there (no timer, immediate or other source).
-    Waiting(Vec<(i32, Vec<u8>)>, Result<Vec<u8>, String>, HeldOperations, bool),
+    Waiting(
+        Vec<(i32, Vec<u8>)>,
+        Result<Vec<u8>, String>,
+        HeldOperations,
+        bool,
+    ),
     Question(Question),
     Dynamic(String),
 }
@@ -404,12 +409,9 @@ pub(crate) fn finish() -> Residual {
     }
     let effects = std::mem::take(&mut state.effects);
     match state.rest.take() {
-        Some(rest) => Residual::Waiting(
-            effects,
-            rest,
-            std::mem::take(&mut state.held),
-            state.alone,
-        ),
+        Some(rest) => {
+            Residual::Waiting(effects, rest, std::mem::take(&mut state.held), state.alone)
+        }
         None => Residual::Effects(effects),
     }
 }

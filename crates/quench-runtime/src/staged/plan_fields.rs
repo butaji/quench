@@ -51,14 +51,27 @@ pub fn field_value<S: NumericStage>(
             let passed = Float64::guard(stage, passed, miss)?;
             let constant = fallback_word(stage);
             let constant = Float64::guard(stage, constant, miss)?;
-            #[cfg(not(stencil_build))]
-            return super::numeric::binary64_value(stage, operator as u32, passed, constant, miss);
-            #[cfg(stencil_build)]
-            {
-                let _ = (operator, passed, constant);
-                None
-            }
+            computed_value(stage, operator, passed, constant, miss)
         }
+    }
+}
+
+/// The value of a computed field: the Number operator `operator` over the field's argument and its constant
+/// (`numeric::binary64_value`). The stencil build has no Number operators, so it leaves the field to its miss.
+#[inline(always)]
+fn computed_value<S: NumericStage>(
+    stage: &mut S,
+    operator: u64,
+    passed: Float64<S::Word>,
+    constant: Float64<S::Word>,
+    miss: S::Miss,
+) -> Option<S::Word> {
+    #[cfg(not(stencil_build))]
+    return super::numeric::binary64_value(stage, operator as u32, passed, constant, miss);
+    #[cfg(stencil_build)]
+    {
+        let _ = (operator, passed, constant, miss);
+        None
     }
 }
 

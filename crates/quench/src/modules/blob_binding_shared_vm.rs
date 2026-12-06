@@ -4,8 +4,8 @@
 //! A handle holds its parts (buffers and the ranges they cover) under a private symbol,
 //! so slices share bytes and the collector owns their lifetime. Every part of a
 //! Quench Blob is memory-resident, so a reader answers each pull synchronously.
-use crate::host::shared_vm::{MarkedOperation, marked_operation};
-use crate::modules::js::{Context, arg, define, get, node_state};
+use crate::host::shared_vm::{marked_operation, MarkedOperation};
+use crate::modules::js::{arg, define, get, node_state, Context};
 use quench_runtime::{BuiltinBrand, RootId, RootedError};
 
 /// `bob::Status` values a reader reports to its pull callback.
@@ -79,39 +79,7 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     crate::host::shared_vm::commonjs::cached_native_binding(c, "\0binding:blob", |c| {
         c.with_startup_intrinsics(|c| {
             let data = c.array_rooted(&[])?;
-            let handle = native_prototype(
-                c,
-                &[
-                    ("getReader", marked_operation!("blobHandleGetReader")),
-                    ("slice", marked_operation!("blobHandleSlice")),
-                ],
-                data,
-            )?;
-            define(c, data, data::HANDLE_PROTOTYPE, handle)?;
-            let reader = native_prototype(
-                c,
-                &[
-                    ("pull", marked_operation!("blobReaderPull")),
-                    ("setWakeup", marked_operation!("blobReaderSetWakeup")),
-                ],
-                data,
-            )?;
-            define(c, data, data::READER_PROTOTYPE, reader)?;
-            let global = c.global_root()?;
-            let map = get(c, global, "Map")?;
-            let store = c.construct_rooted(map, map, &[])?;
-            define(c, data, data::STORE, store)?;
-            let map_prototype = get(c, map, "prototype")?;
-            for (slot, method) in [
-                (data::MAP_GET, "get"),
-                (data::MAP_SET, "set"),
-                (data::MAP_DELETE, "delete"),
-            ] {
-                let function = get(c, map_prototype, method)?;
-                define(c, data, slot, function)?;
-            }
-            let bytes = c.private_symbol_rooted(Some("node:blob:bytes"));
-            define(c, data, data::BYTES, bytes)?;
+            define_binding_data(c, data)?;
             let retained = c.retain(data)?;
             node_state(c)
                 .borrow_mut()
@@ -125,6 +93,54 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
             Ok(binding)
         })
     })
+}
+
+/// The prototypes, the object-URL store and the bytes symbol the binding's natives read.
+fn define_binding_data(c: &mut Context<'_>, data: RootId) -> Result<(), RootedError> {
+    define_handle_prototypes(c, data)?;
+    define_object_url_store(c, data)?;
+    let bytes = c.private_symbol_rooted(Some("node:blob:bytes"));
+    define(c, data, data::BYTES, bytes)
+}
+
+/// The handle and reader prototypes, whose methods are the blob natives.
+fn define_handle_prototypes(c: &mut Context<'_>, data: RootId) -> Result<(), RootedError> {
+    let handle = native_prototype(
+        c,
+        &[
+            ("getReader", marked_operation!("blobHandleGetReader")),
+            ("slice", marked_operation!("blobHandleSlice")),
+        ],
+        data,
+    )?;
+    define(c, data, data::HANDLE_PROTOTYPE, handle)?;
+    let reader = native_prototype(
+        c,
+        &[
+            ("pull", marked_operation!("blobReaderPull")),
+            ("setWakeup", marked_operation!("blobReaderSetWakeup")),
+        ],
+        data,
+    )?;
+    define(c, data, data::READER_PROTOTYPE, reader)
+}
+
+/// The `Map` of object URLs to their handles, with the map's own methods kept for the binding.
+fn define_object_url_store(c: &mut Context<'_>, data: RootId) -> Result<(), RootedError> {
+    let global = c.global_root()?;
+    let map = get(c, global, "Map")?;
+    let store = c.construct_rooted(map, map, &[])?;
+    define(c, data, data::STORE, store)?;
+    let map_prototype = get(c, map, "prototype")?;
+    for (slot, method) in [
+        (data::MAP_GET, "get"),
+        (data::MAP_SET, "set"),
+        (data::MAP_DELETE, "delete"),
+    ] {
+        let function = get(c, map_prototype, method)?;
+        define(c, data, slot, function)?;
+    }
+    Ok(())
 }
 
 /// The binding's private data, building the binding on first use.

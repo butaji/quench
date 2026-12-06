@@ -46,7 +46,7 @@ pub(super) unsafe fn keeping_activation_in_lane(cx: *mut LaneContext) -> Option<
 }
 
 /// The count of the running function's `arguments` binding in local `slot`, for the
-/// `ArgumentsLength` row (`Frame::arguments_length`): a keeping activation's kept-value count.
+/// `ArgumentsLength` row (`EnvironmentFrame::arguments_length`): a keeping activation's kept-value count.
 /// `KEPT`: the view proved `slot` its function's kept arguments (`Function::kept_arguments`).
 /// `None` leaves the count to the row's general step, which reads the frame's or window's binding.
 ///
@@ -66,7 +66,7 @@ pub(super) unsafe fn arguments_count<const KEPT: bool>(
     None
 }
 
-/// The keeping activation's `arguments` binding a local read of its slot takes (`Frame::arguments_binding`): a
+/// The keeping activation's `arguments` binding a local read of its slot takes (`EnvironmentFrame::arguments_binding`): a
 /// frame run reads its own binding as the general path does (`Vm::read_validated_local`, which materializes it);
 /// a frameless activation's is the unmaterialized marker a forwarding read passes on (`OBJECT` false), or the
 /// object made from the values it kept (`OBJECT` true, `Vm::activation_arguments_object`), which the keeping
@@ -90,6 +90,19 @@ pub(super) unsafe fn kept_arguments_binding<const OBJECT: bool>(
     if !OBJECT {
         return Some(Value::UNMATERIALIZED_ARGUMENTS);
     }
+    unsafe { keeping_activation_arguments_object(vm, cx, r) }
+}
+
+/// The object a keeping activation's last read makes from the values it kept
+/// (`Vm::activation_arguments_object`), or `None` where the object cannot be made.
+///
+/// # Safety
+/// `cx` is the running lane's context, and `r` its register file.
+unsafe fn keeping_activation_arguments_object(
+    vm: &mut Vm,
+    cx: *mut LaneContext,
+    r: Registers,
+) -> Option<Value> {
     let Some((function, Some(script))) = vm
         .lane_stack
         .top_frame()
@@ -114,7 +127,8 @@ pub(super) unsafe fn kept_arguments_binding<const OBJECT: bool>(
 /// holds (`Vm::construct_target`): a lane activation would not bind it.
 #[inline(always)]
 pub(super) fn constructing_in_lane(vm: &Vm, callee: Value) -> bool {
-    vm.construct_target
+    vm.call
+        .construct_target
         .is_some_and(|target| target.callee == callee)
 }
 
@@ -152,7 +166,7 @@ pub(super) fn script_target_in_in_lane(
     if vm.lane_stack.refuses_any() || vm.cross_call_entry(callee).is_some() {
         return None;
     }
-    let active = vm.active_program;
+    let active = vm.active.program;
     *resolved = vm
         .resolve_script_call_target(unsafe { &*(*cx).code }, callee)
         .filter(|target| target.program() == active && admits_activation_in_lane(target));

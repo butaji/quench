@@ -61,7 +61,8 @@ use wasm_rows_callout::{callout, gc_allocate};
 mod wasm_rows_roots;
 use wasm_rows_roots::{root_pop, root_push};
 
-/// The row of codes `K`, `OP`, `W`, `SHAPE` (`wasm_library.rs`).
+/// The row of codes `K`, `OP`, `W`, `SHAPE` (`wasm_library.rs`). Each group names its codes and
+/// passes every other code on to the next group; the last one leaves `Out::Taken`.
 #[inline(always)]
 pub(crate) unsafe fn run<const K: u8, const OP: u32, const W: u8, const SHAPE: u8>(s: S) -> Out {
     unsafe {
@@ -73,13 +74,31 @@ pub(crate) unsafe fn run<const K: u8, const OP: u32, const W: u8, const SHAPE: u
                 write::<0>(&s, read::<HOLE_A>(&s));
                 Out::Next(s)
             }
-            LOAD => memory_load::<OP>(s),
-            CALL => call_wasm::<true>(s),
-            CALL_KEEP => call_wasm::<false>(s),
-            CALL_VM => call_vm(s),
-            CALL_INDIRECT => indirect::call_indirect(s),
-            GLOBAL_GET => global_get::<OP>(s),
-            GLOBAL_SET => global_set::<OP>(s),
+            CONVERT => convert_row::<OP>(s),
+            SELECT => {
+                // The condition is the i32 word in hole FOURTH: `a = (condition ? b : c)`.
+                let condition = u64::from(read::<HOLE_FOURTH>(&s) as u32);
+                write::<0>(
+                    &s,
+                    ConcreteWasm.select(condition, read::<HOLE_A>(&s), read::<HOLE_B>(&s)),
+                );
+                Out::Next(s)
+            }
+            TRAP => trap(s, WasmTrap::Unreachable),
+            CONSTANT => {
+                write::<0>(&s, hole64::<HOLE_B>());
+                Out::Next(s)
+            }
+            _ => float_row::<K, OP, W>(s),
+        }
+    }
+}
+
+/// The float rows: a binary operator (`copysign` is its own row), a unary one.
+#[inline(always)]
+unsafe fn float_row<const K: u8, const OP: u32, const W: u8>(s: S) -> Out {
+    unsafe {
+        match K {
             FLOAT_BINARY if OP == COPYSIGN_TAG => copysign_row::<W>(s),
             FLOAT_BINARY => {
                 let operator = const { float_binary_operator(OP) };
@@ -103,45 +122,98 @@ pub(crate) unsafe fn run<const K: u8, const OP: u32, const W: u8, const SHAPE: u
                 write::<0>(&s, word);
                 Out::Next(s)
             }
-            CONVERT => convert_row::<OP>(s),
-            SELECT => {
-                // The condition is the i32 word in hole FOURTH: `a = (condition ? b : c)`.
-                let condition = u64::from(read::<HOLE_FOURTH>(&s) as u32);
-                write::<0>(
-                    &s,
-                    ConcreteWasm.select(condition, read::<HOLE_A>(&s), read::<HOLE_B>(&s)),
-                );
-                Out::Next(s)
-            }
-            TRAP => trap(s, WasmTrap::Unreachable),
+            _ => storage_row::<K, OP>(s),
+        }
+    }
+}
+
+/// The linear memory's accesses and size, and the globals.
+#[inline(always)]
+unsafe fn storage_row<const K: u8, const OP: u32>(s: S) -> Out {
+    unsafe {
+        match K {
+            LOAD => memory_load::<OP>(s),
             STORE => memory_store::<OP>(s),
-            CONSTANT => {
-                write::<0>(&s, hole64::<HOLE_B>());
-                Out::Next(s)
-            }
+            GLOBAL_GET => global_get::<OP>(s),
+            GLOBAL_SET => global_set::<OP>(s),
             MEMORY_SIZE => memory_size(s),
             MEMORY_FILL => memory_fill(s),
             MEMORY_COPY => memory_copy(s),
             MEMORY_GROW => call_memory_grow(s),
+            _ => call_and_gc_row::<K, OP>(s),
+        }
+    }
+}
+
+/// The calls, the callouts into the VM and the GC allocation and roots.
+#[inline(always)]
+unsafe fn call_and_gc_row<const K: u8, const OP: u32>(s: S) -> Out {
+    unsafe {
+        match K {
+            CALL => call_wasm::<true>(s),
+            CALL_KEEP => call_wasm::<false>(s),
+            CALL_VM => call_vm(s),
+            CALL_INDIRECT => indirect::call_indirect(s),
             CALLOUT => callout::<OP>(s),
             GC_ALLOCATE => gc_allocate(s),
             ROOT_PUSH => root_push(s),
             ROOT_POP => root_pop(s),
+            _ => simd_row::<K, OP>(s),
+        }
+    }
+}
+
+/// The vector rows of the core `SIMD_*` kinds: the operators, shuffles, constants and moves.
+#[inline(always)]
+unsafe fn simd_row<const K: u8, const OP: u32>(s: S) -> Out {
+    unsafe {
+        match K {
             SIMD_BINARY => simd::binary::<OP>(s),
             SIMD_UNARY => simd::unary::<OP>(s),
             SIMD_SHUFFLE => simd::shuffle(s),
             SIMD_CONST => simd::constant(s),
             SIMD_LOAD => simd::load(s),
             SIMD_STORE => simd::store(s),
+            SIMD_MOVE => simd::moves(s),
+            _ => simd_lane_row::<K, OP>(s),
+        }
+    }
+}
+
+/// The vector rows that move one lane: splat, extract and replace.
+#[inline(always)]
+unsafe fn simd_lane_row<const K: u8, const OP: u32>(s: S) -> Out {
+    unsafe {
+        match K {
             SIMD_SPLAT => simd::splat::<OP>(s),
             SIMD_EXTRACT => simd::extract::<OP>(s),
             SIMD_REPLACE => simd::replace::<OP>(s),
-            SIMD_MOVE => simd::moves(s),
+            _ => simd_more_arith_row::<K, OP>(s),
+        }
+    }
+}
+
+/// The `SIMD_MORE_*` rows of lane-wise arithmetic, comparisons, shifts and tests.
+#[inline(always)]
+unsafe fn simd_more_arith_row<const K: u8, const OP: u32>(s: S) -> Out {
+    unsafe {
+        match K {
             SIMD_MORE_BINARY => simd_more::binary::<OP>(s),
             SIMD_MORE_COMPARE => simd_more::compare::<OP>(s),
             SIMD_MORE_FLOAT => simd_more::float::<OP>(s),
             SIMD_MORE_SHIFT => simd_more::shift::<OP>(s),
             SIMD_MORE_TEST => simd_more::test::<OP>(s),
+            _ => simd_more_width_row::<K, OP>(s),
+        }
+    }
+}
+
+/// The `SIMD_MORE_*` rows that change the lane width: unary, widening, narrowing and conversion,
+/// and the vector loads.
+#[inline(always)]
+unsafe fn simd_more_width_row<const K: u8, const OP: u32>(s: S) -> Out {
+    unsafe {
+        match K {
             SIMD_MORE_UNARY => simd_more::unary::<OP>(s),
             SIMD_MORE_WIDEN => simd_more::widen::<OP>(s),
             SIMD_MORE_WIDE => simd_more::wide::<OP>(s),

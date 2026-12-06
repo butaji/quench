@@ -130,12 +130,35 @@ fn ephemerons(heap: &mut Heap) -> Ephemerons {
     }
 }
 
-#[test]
-fn parallel_full_mark_follows_records_and_ephemerons_like_the_serial_mark() {
-    // Each mode's mark counts, which must agree: both count each value once, when marked.
-    #[cfg(feature = "profile-aggregate")]
-    let mut marked_counts = Vec::new();
-    for_each_mark_mode(|heap| {
+/// The record chain and ephemerons of the full-mark scenario, with the direct root and the
+/// garbage string it roots or drops.
+struct RecordScenario {
+    ephemerons: Ephemerons,
+    link: Value,
+    strings: Vec<Value>,
+    direct_root: Value,
+    garbage: Value,
+}
+
+impl RecordScenario {
+    fn build(heap: &mut Heap) -> Self {
+        let ephemerons = ephemerons(heap);
+        let (link, strings) = record_chain(heap, [ephemerons.object_key, ephemerons.array_key]);
+        let direct_root = heap.alloc_string("direct root".into());
+        let garbage = heap.alloc_string("garbage".into());
+        assert!(link.direct_array_index().is_some() && strings[0].direct_string_index().is_some());
+        Self {
+            ephemerons,
+            link,
+            strings,
+            direct_root,
+            garbage,
+        }
+    }
+
+    /// Collects from the direct root, the ephemeron map and the chain: what they reach lives,
+    /// and what they do not reach is freed.
+    fn mark_from_roots(&self, heap: &mut Heap) {
         let Ephemerons {
             map,
             object_key,
@@ -145,17 +168,10 @@ fn parallel_full_mark_follows_records_and_ephemerons_like_the_serial_mark() {
             array_value,
             lost_value,
             nested_value,
-        } = ephemerons(heap);
-        let (link, strings) = record_chain(heap, [object_key, array_key]);
-        let direct_root = heap.alloc_string("direct root".into());
-        let garbage = heap.alloc_string("garbage".into());
-        assert!(link.direct_array_index().is_some() && strings[0].direct_string_index().is_some());
-
-        heap.collect([direct_root, map, link]);
-        assert!(heap.is_live(direct_root));
-        #[cfg(feature = "profile-aggregate")]
-        marked_counts.push((heap.gc_profile().marked, heap.gc_profile().marked_kinds));
-        assert!(strings.iter().all(|string| heap.is_live(*string)));
+        } = self.ephemerons;
+        heap.collect([self.direct_root, map, self.link]);
+        assert!(heap.is_live(self.direct_root));
+        assert!(self.strings.iter().all(|string| heap.is_live(*string)));
         for live in [
             object_key,
             array_key,
@@ -165,13 +181,26 @@ fn parallel_full_mark_follows_records_and_ephemerons_like_the_serial_mark() {
         ] {
             assert!(heap.is_live(live), "{live:?} is reachable");
         }
-        for dead in [lost_key, lost_value, garbage] {
+        for dead in [lost_key, lost_value, self.garbage] {
             assert!(!heap.is_live(dead), "{dead:?} is unreachable");
         }
+    }
 
+    /// Collects from the ephemeron map alone: once the direct root and the chain are unrooted,
+    /// their records and strings are freed.
+    fn release_unreachable(&self, heap: &mut Heap) {
+        let Ephemerons {
+            map,
+            object_key,
+            array_key,
+            object_value,
+            array_value,
+            nested_value,
+            ..
+        } = self.ephemerons;
         heap.collect([map]);
-        assert!(!heap.is_live(direct_root));
-        assert!(strings.iter().all(|string| !heap.is_live(*string)));
+        assert!(!heap.is_live(self.direct_root));
+        assert!(self.strings.iter().all(|string| !heap.is_live(*string)));
         for dead in [
             object_key,
             array_key,
@@ -181,6 +210,20 @@ fn parallel_full_mark_follows_records_and_ephemerons_like_the_serial_mark() {
         ] {
             assert!(!heap.is_live(dead), "{dead:?} is unreachable");
         }
+    }
+}
+
+#[test]
+fn parallel_full_mark_follows_records_and_ephemerons_like_the_serial_mark() {
+    // Each mode's mark counts, which must agree: both count each value once, when marked.
+    #[cfg(feature = "profile-aggregate")]
+    let mut marked_counts = Vec::new();
+    for_each_mark_mode(|heap| {
+        let scenario = RecordScenario::build(heap);
+        scenario.mark_from_roots(heap);
+        #[cfg(feature = "profile-aggregate")]
+        marked_counts.push((heap.gc_profile().marked, heap.gc_profile().marked_kinds));
+        scenario.release_unreachable(heap);
     });
     #[cfg(feature = "profile-aggregate")]
     assert_eq!(

@@ -46,6 +46,23 @@ impl ArraySegmentValues {
 }
 
 impl Vm {
+    /// The value of field `position` of type `storage` in a new struct: the operand `values`
+    /// answers for it, or the default of its type.
+    fn wasm_struct_field_value(
+        &mut self,
+        declarations: &crate::WasmTypes,
+        values: Option<(usize, &dyn Fn(&Self, usize) -> Value)>,
+        position: usize,
+        storage: wasmparser::StorageType,
+    ) -> Result<Value, JsError> {
+        match values {
+            Some((_, value)) => Ok(value(self, position)),
+            None => self
+                .wasm_storage_default(storage, declarations)
+                .map_err(|_| wasm_struct_allocation_failed()),
+        }
+    }
+
     /// A new struct of declaration `index`: `values` answers its `len` field operands, or
     /// its fields take their defaults when it is `None`.
     pub(super) fn wasm_struct_new(
@@ -59,9 +76,7 @@ impl Vm {
             .struct_fields(index)
             .ok_or_else(|| JsError::validation("invalid Wasm struct declaration".into()))?;
         self.check_wasm_struct_descriptor(declarations, index, descriptor)?;
-        if let Some((len, _)) = values
-            && len != fields.len()
-        {
+        if values.is_some_and(|(len, _)| len != fields.len()) {
             return Err(JsError::validation(
                 "Wasm struct field count mismatch".into(),
             ));
@@ -73,12 +88,12 @@ impl Vm {
             .ok_or_else(wasm_struct_allocation_failed)?;
         for (position, declared) in fields.iter().enumerate() {
             let field = GcField::new(position as u32, declared.element_type).expect("index fits");
-            let value = match values {
-                Some((_, value)) => value(self, position),
-                None => self
-                    .wasm_storage_default(declared.element_type, declarations)
-                    .map_err(|_| wasm_struct_allocation_failed())?,
-            };
+            let value = self.wasm_struct_field_value(
+                declarations,
+                values,
+                position,
+                declared.element_type,
+            )?;
             let bits = self.wasm_stored_bits(field, value);
             stored.put(layout, position, field, bits);
         }
@@ -299,51 +314,70 @@ impl Vm {
     ) -> Result<ArraySegmentValues, JsError> {
         use crate::wasm::gc::ArraySegmentKind;
         match kind {
-            ArraySegmentKind::Data => {
-                let load = ArraySegmentKind::data_load(storage)
-                    .ok_or_else(|| JsError::validation("invalid Wasm array data storage".into()))?;
-                let bytes = if source == Value::UNDEFINED {
-                    None
-                } else {
-                    let Some(Cell::ArrayBuffer { bytes, .. }) = self.heap.get(source) else {
-                        return Err(JsError::validation(
-                            "invalid Wasm data segment binding".into(),
-                        ));
-                    };
-                    Some(bytes.clone())
-                };
-                let length = (count as usize)
-                    .checked_mul(load.width())
-                    .ok_or_else(|| JsError::wasm_trap_error(crate::WasmTrap::OutOfBoundsMemory))?;
-                let range = crate::wasm::memory::checked_range(
-                    u64::from(input),
-                    length,
-                    bytes.as_ref().map_or(0, |bytes| bytes.len()),
-                )
-                .map_err(JsError::wasm_trap_error)?;
-                Ok(ArraySegmentValues::Data { bytes, load, range })
-            }
+            ArraySegmentKind::Data => self.wasm_data_segment_values(source, storage, input, count),
             ArraySegmentKind::Element => {
                 if !kind.accepts(storage) {
                     return Err(JsError::validation(
                         "invalid Wasm array element storage".into(),
                     ));
                 }
-                let length = if source == Value::UNDEFINED {
-                    0
-                } else {
-                    let Some(Cell::WasmElements(values)) = self.heap.get(source) else {
-                        return Err(JsError::validation(
-                            "invalid Wasm element segment binding".into(),
-                        ));
-                    };
-                    values.len()
-                };
-                let range =
-                    super::wasm_table::table_range(u64::from(input), u64::from(count), length)?;
-                Ok(ArraySegmentValues::Elements { source, range })
+                self.wasm_element_segment_values(source, input, count)
             }
         }
+    }
+
+    /// The bytes of the data segment `source`, read at `input` as `count` elements of `storage`.
+    fn wasm_data_segment_values(
+        &self,
+        source: Value,
+        storage: wasmparser::StorageType,
+        input: u32,
+        count: u32,
+    ) -> Result<ArraySegmentValues, JsError> {
+        use crate::wasm::gc::ArraySegmentKind;
+        let load = ArraySegmentKind::data_load(storage)
+            .ok_or_else(|| JsError::validation("invalid Wasm array data storage".into()))?;
+        let bytes = if source == Value::UNDEFINED {
+            None
+        } else {
+            let Some(Cell::ArrayBuffer { bytes, .. }) = self.heap.get(source) else {
+                return Err(JsError::validation(
+                    "invalid Wasm data segment binding".into(),
+                ));
+            };
+            Some(bytes.clone())
+        };
+        let length = (count as usize)
+            .checked_mul(load.width())
+            .ok_or_else(|| JsError::wasm_trap_error(crate::WasmTrap::OutOfBoundsMemory))?;
+        let range = crate::wasm::memory::checked_range(
+            u64::from(input),
+            length,
+            bytes.as_ref().map_or(0, |bytes| bytes.len()),
+        )
+        .map_err(JsError::wasm_trap_error)?;
+        Ok(ArraySegmentValues::Data { bytes, load, range })
+    }
+
+    /// The elements of the element segment `source`, read at `input` as `count` elements.
+    fn wasm_element_segment_values(
+        &self,
+        source: Value,
+        input: u32,
+        count: u32,
+    ) -> Result<ArraySegmentValues, JsError> {
+        let length = if source == Value::UNDEFINED {
+            0
+        } else {
+            let Some(Cell::WasmElements(values)) = self.heap.get(source) else {
+                return Err(JsError::validation(
+                    "invalid Wasm element segment binding".into(),
+                ));
+            };
+            values.len()
+        };
+        let range = super::wasm_table::table_range(u64::from(input), u64::from(count), length)?;
+        Ok(ArraySegmentValues::Elements { source, range })
     }
 
     fn wasm_array_segment_value(&mut self, values: &ArraySegmentValues, index: usize) -> Value {

@@ -33,7 +33,7 @@ impl Vm {
         };
         Ok(self.heap.alloc(Cell::WasmMemory {
             header: Box::new(crate::heap::WasmMemoryHeader {
-                object: Self::empty_object(self.wasm_js.memory),
+                object: Self::empty_object(self.module.wasm_js.memory),
                 ty,
             }),
             bytes: std::rc::Rc::new(crate::wasm::memory::MemoryStorage::new(bytes, ty.shared)),
@@ -56,7 +56,7 @@ impl Vm {
         let elements = crate::heap::WasmTableElements::filled(length, ty.maximum, initial, target)
             .ok_or_else(|| JsError::validation("Wasm table allocation failed".into()))?;
         Ok(self.heap.alloc(Cell::WasmTable {
-            object: Box::new(Self::empty_object(self.wasm_js.table)),
+            object: Box::new(Self::empty_object(self.module.wasm_js.table)),
             table64: ty.table64,
             elements: Box::new(elements),
             element_type: ty.element_type,
@@ -76,7 +76,7 @@ impl Vm {
         let bits = self.wasm_global_bits(ty, value);
         self.heap.alloc(Cell::WasmGlobal {
             header: Box::new(crate::heap::WasmGlobalHeader {
-                object: Self::empty_object(self.wasm_js.global),
+                object: Self::empty_object(self.module.wasm_js.global),
                 declarations,
             }),
             bits,

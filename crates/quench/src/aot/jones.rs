@@ -2,8 +2,8 @@
 //! program is pure when its build-time evaluation is the whole program (a replay image), or when
 //! its residual lowers every opcode without a hand lowering (a residual image). Every other
 //! program is refused, and the reason names what the compiler could not lower.
-use super::{DependencyGraph, GraphRequirement, residual, strict};
-use serde_json::{Value, json};
+use super::{residual, strict, DependencyGraph, GraphRequirement};
+use serde_json::{json, Value};
 use std::{any::Any, panic::AssertUnwindSafe, path::Path};
 
 /// The gate's decision: the image it accepts, or why it refuses the program.
@@ -29,7 +29,9 @@ pub(super) fn decide(
     // The residual object is pure in the program: it is built on a thread of its own while the build-time evaluation
     // runs, for the verdict that sends a program to the residual (no run waits on standard input alone), and built
     // again for the one verdict that differs. A replay image leaves the thread to the process's exit.
-    let speculated = (graph.files.len() == 1).then(|| speculate(entry)).transpose()?;
+    let speculated = (graph.files.len() == 1)
+        .then(|| speculate(entry))
+        .transpose()?;
     let stdin_alone = match strict::compile(entry, staged, work, report)? {
         strict::Outcome::Image => {
             report["execution_mode"] = json!("replay");
@@ -56,7 +58,9 @@ fn built(
 ) -> std::thread::Result<residual::Built> {
     match stdin_alone {
         false => speculated.join(),
-        true => std::panic::catch_unwind(AssertUnwindSafe(|| residual::program_object(entry, true))),
+        true => {
+            std::panic::catch_unwind(AssertUnwindSafe(|| residual::program_object(entry, true)))
+        }
     }
 }
 

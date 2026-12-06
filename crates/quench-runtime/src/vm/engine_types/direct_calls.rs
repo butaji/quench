@@ -192,7 +192,7 @@ pub struct CallCode {
     pub invalidation: Invalidation,
 }
 
-/// A call record's operand: its immediate, and the slot of `LaneStack::read_memos` its read
+/// A call record's operand: its immediate, and the slot of `LaneStack::resolved.read_memos` its read
 /// memo was made in (`memoize_read_in_lane`), `NO_READ_MEMO` before its first. The slot is the
 /// site's alone until the table refills (`READ_MEMOS`), so which sites keep a memo does not
 /// depend on where their records lie.
@@ -312,32 +312,37 @@ impl CallCode {
     /// Whether the code names a callee `live` says died.
     #[inline]
     pub fn names_dead(&self, live: impl Fn(Value) -> bool) -> bool {
-        if names_dead_callee(&self.inlined, &[], &live)
+        if self.names_dead_or_unpublished(&live) {
+            return true;
+        }
+        if self.constant_callee_dead(&live) {
+            return true;
+        }
+        self.rebound
+            .borrow()
+            .iter()
+            .filter(|callee| !live(callee.callee))
+            .for_each(|callee| self.unbind_callee(callee.callee.to_bits()));
+        false
+    }
+
+    /// Whether an inlined or direct callee `live` says died, or a direct method is unpublished.
+    fn names_dead_or_unpublished(&self, live: &impl Fn(Value) -> bool) -> bool {
+        names_dead_callee(&self.inlined, &[], live)
             || self.direct.iter().any(|callee| {
                 callee
                     .method
                     .as_ref()
                     .is_some_and(|method| !method.is_published())
             })
-        {
-            return true;
-        }
-        // A dead callee a record's guard compares at each call only unbinds that record: its row misses from then on
-        // (`Value::DELETED` names no closure) and the helper rebinds it to the next closure it calls
-        // (`dispatch_fast::rebind_region_call`). One an entry check holds by a constant retires the code.
-        let unbind = |word: u64| {
-            for record in self.records.iter().filter(|record| record.callee == word) {
-                // SAFETY: the records are read in place by the code on this thread, which no collection runs inside.
-                unsafe {
-                    (*std::ptr::from_ref(&**record).cast_mut()).callee = Value::DELETED.to_bits()
-                };
-            }
-        };
-        // A planned callee whose site has no record is named by constants (a Cranelift region's guard and capture
-        // words), as is one an entry check holds: its death retires the code.
-        // One whose code reads its closure from its bound words (`BoundClosure::read`) was unbound instead (`unbind_dead`).
-        let constant = self
-            .direct
+    }
+
+    /// Whether a planned callee `live` says died is named by constants: its death retires the code.
+    /// A planned callee whose site has no record is named by constants (a Cranelift region's guard and capture
+    /// words), as is one an entry check holds. One whose code reads its closure from its bound words
+    /// (`BoundClosure::read`) was unbound instead (`unbind_callee`).
+    fn constant_callee_dead(&self, live: &impl Fn(Value) -> bool) -> bool {
+        self.direct
             .iter()
             .filter(|callee| !live(callee.callee))
             .any(|callee| {
@@ -355,18 +360,21 @@ impl CallCode {
                 {
                     return true;
                 }
-                unbind(word);
+                self.unbind_callee(word);
                 false
-            });
-        if constant {
-            return true;
+            })
+    }
+
+    /// Unbinds the records that call `word`. A dead callee a record's guard compares at each call only
+    /// unbinds that record: its row misses from then on (`Value::DELETED` names no closure) and the
+    /// helper rebinds it to the next closure it calls (`dispatch_fast::rebind_region_call`).
+    fn unbind_callee(&self, word: u64) {
+        for record in self.records.iter().filter(|record| record.callee == word) {
+            // SAFETY: the records are read in place by the code on this thread, which no collection runs inside.
+            unsafe {
+                (*std::ptr::from_ref(&**record).cast_mut()).callee = Value::DELETED.to_bits()
+            };
         }
-        self.rebound
-            .borrow()
-            .iter()
-            .filter(|callee| !live(callee.callee))
-            .for_each(|callee| unbind(callee.callee.to_bits()));
-        false
     }
 }
 

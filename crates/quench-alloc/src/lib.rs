@@ -30,8 +30,8 @@
 mod dump;
 mod fixed_space;
 mod fixed_thread;
-pub use dump::{DUMP_BASE, align_dump_phase, begin_dump, end_dump, freed_granules, owns_dump};
-pub use fixed_thread::{STACK_BASE as FIXED_STACK_BASE, run_fixed as run_on_fixed_stack};
+pub use dump::{align_dump_phase, begin_dump, end_dump, freed_granules, owns_dump, DUMP_BASE};
+pub use fixed_thread::{run_fixed as run_on_fixed_stack, STACK_BASE as FIXED_STACK_BASE};
 mod large;
 mod release;
 mod scratch;

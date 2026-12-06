@@ -236,39 +236,59 @@ impl Vm {
         step: Simd,
     ) -> Result<(), JsError> {
         match step {
-            Simd::Operator { selector } => {
-                let (kernel, _) =
-                    crate::wasm::simd::SimdKernel::of(selector).expect("validated SIMD operator");
-                let left = self.decode_wasm_value(self.read(f, i.register_b()), kernel.left)?;
-                let right = kernel
-                    .right
-                    .map(|ty| self.decode_wasm_value(self.read(f, i.register_c()), ty))
-                    .transpose()?;
-                let value = self.encode_wasm_value(execute(kernel, selector, left, right));
-                self.write(f, i.result_register(), value);
-            }
-            Simd::Shuffle => {
-                let crate::WasmValue::V128(left) =
-                    self.decode_wasm_value(self.read(f, i.register_b()), crate::WasmType::V128)?
-                else {
-                    unreachable!()
-                };
-                let crate::WasmValue::V128(right) =
-                    self.decode_wasm_value(self.read(f, i.register_c()), crate::WasmType::V128)?
-                else {
-                    unreachable!()
-                };
-                let Constant::WasmV128(indices) = p.constants[i.constant_index()] else {
-                    unreachable!("validated shuffle indices")
-                };
-                let bits = ConcreteSimd.vector_shuffle(indices, left, right);
-                let value = self.encode_wasm_value(crate::WasmValue::V128(bits));
-                self.write(f, i.result_register(), value);
-            }
+            Simd::Operator { selector } => self.wasm_simd_operator(f, i, selector)?,
+            Simd::Shuffle => self.wasm_simd_shuffle(p, f, i)?,
             Simd::Address => self.wasm_address_step(p, f, i)?,
             Simd::Load => self.wasm_tagged_memory_load(f, i)?,
             Simd::Store => self.wasm_tagged_memory_store(f, i)?,
         }
+        Ok(())
+    }
+
+    /// The lane operator `selector` of the vectors in `b` (and `c`, a binary kernel's right operand),
+    /// defined into the result register.
+    fn wasm_simd_operator(
+        &mut self,
+        f: usize,
+        i: WideInstruction,
+        selector: u32,
+    ) -> Result<(), JsError> {
+        let (kernel, _) =
+            crate::wasm::simd::SimdKernel::of(selector).expect("validated SIMD operator");
+        let left = self.decode_wasm_value(self.read(f, i.register_b()), kernel.left)?;
+        let right = kernel
+            .right
+            .map(|ty| self.decode_wasm_value(self.read(f, i.register_c()), ty))
+            .transpose()?;
+        let value = self.encode_wasm_value(execute(kernel, selector, left, right));
+        self.write(f, i.result_register(), value);
+        Ok(())
+    }
+
+    /// The shuffle of the vectors in `b` and `c` by the constant indices the instruction names, defined
+    /// into the result register.
+    fn wasm_simd_shuffle(
+        &mut self,
+        p: &ResidualProgram,
+        f: usize,
+        i: WideInstruction,
+    ) -> Result<(), JsError> {
+        let crate::WasmValue::V128(left) =
+            self.decode_wasm_value(self.read(f, i.register_b()), crate::WasmType::V128)?
+        else {
+            unreachable!()
+        };
+        let crate::WasmValue::V128(right) =
+            self.decode_wasm_value(self.read(f, i.register_c()), crate::WasmType::V128)?
+        else {
+            unreachable!()
+        };
+        let Constant::WasmV128(indices) = p.constants[i.constant_index()] else {
+            unreachable!("validated shuffle indices")
+        };
+        let bits = ConcreteSimd.vector_shuffle(indices, left, right);
+        let value = self.encode_wasm_value(crate::WasmValue::V128(bits));
+        self.write(f, i.result_register(), value);
         Ok(())
     }
 
@@ -404,6 +424,21 @@ impl Vm {
             return Err(JsError::validation("missing Wasm exception tag".into()));
         }
         let tag = read(&*self, window.base + ExceptionInput::Tag as u16);
+        self.wasm_exception_payload_from_window(tag, window, read)
+    }
+
+    /// The exception with `tag` whose payload the window's registers after its tag hold. A Wasm
+    /// exception is built only when one is thrown, which is rare, so its payload list is copied
+    /// off the hot path.
+    #[cold]
+    #[inline(never)]
+    fn wasm_exception_payload_from_window(
+        &mut self,
+        tag: Value,
+        window: crate::bytecode::RegisterWindow,
+        read: impl Fn(&Self, u16) -> Value,
+    ) -> Result<Value, JsError> {
+        use crate::wasm::tag::ExceptionInput;
         let payload: Vec<Value> = (ExceptionInput::Payload as u16..window.count)
             .map(|offset| read(&*self, window.base + offset))
             .collect();

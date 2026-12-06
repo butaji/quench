@@ -54,14 +54,14 @@ impl Vm {
     /// (`closure_in_realm`), `DELETED` before any exists, which no name slot holds.
     pub fn empty_string_word(&self) -> Value {
         self.heap
-            .atom_string(self.runtime_atoms.empty, true)
+            .atom_string(self.atom.runtime.empty, true)
             .unwrap_or(Value::DELETED)
     }
 
     /// The string value spelling `atom`, shared for program atoms and the anonymous name.
     /// Other dynamic atoms grow with guest input, so their strings stay collectable.
     pub fn atom_string(&mut self, atom: Atom) -> Value {
-        let keep = (atom as usize) < self.atom_text.len() || atom == self.runtime_atoms.empty;
+        let keep = (atom as usize) < self.atom.text.len() || atom == self.atom.runtime.empty;
         self.atom_string_kept(atom, keep)
     }
 
@@ -119,7 +119,7 @@ impl Vm {
         if !self.heap.is_function_value(function) {
             return None;
         }
-        let name_atom = self.runtime_atoms.name;
+        let name_atom = self.atom.runtime.name;
         let current = self
             .own_property(function, name_atom)
             .unwrap_or(Value::UNDEFINED);

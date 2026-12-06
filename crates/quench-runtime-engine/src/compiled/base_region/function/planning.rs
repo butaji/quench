@@ -93,11 +93,7 @@ fn number_guard_needed(layout: &Layout, row: &Decoded, pc: u32, place: Place, bo
             .a
             .and_then(register_of)
             .is_some_and(|register| layout.numbers.contains(&register));
-    let held = layout
-        .number_held
-        .get(pc as usize)
-        .copied()
-        .unwrap_or(false);
+    let held = layout.number_held.contains(pc as usize);
     row.checked && place == Place::Mem && (body || layout.inlined(pc)) && !proven && !held
 }
 
@@ -215,9 +211,6 @@ pub(crate) fn kernel_heads(
     heads
 }
 
-// HAND-WRITTEN [Operation Jump]
-// Why: finds loop back edges by testing the Jump operation by hand, then picks kernel heads per loop.
-// Delete by: a jump target query on the staged Jump row in staged/ should give back edges; the kernel choice belongs to the loop planner.
 fn body_kernel_heads(
     function: &Function,
     constants: &[Value],

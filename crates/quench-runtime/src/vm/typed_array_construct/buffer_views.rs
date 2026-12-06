@@ -37,13 +37,7 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let width = kind.width();
         let offset = self.buffer_view_offset(p, name, width, offset)?;
-        let requested_length = match requested_length {
-            Some(root) => {
-                let value = self.heap.root_value(root).unwrap();
-                Some(self.array_buffer_to_index(p, value)?)
-            }
-            None => None,
-        };
+        let requested_length = self.buffer_view_requested_length(p, requested_length)?;
         let source = self.heap.root_value(source_root).unwrap();
         let (buffer_length, resizable) = self.buffer_source_state(p, name, source)?;
         let length = self.buffer_view_length(
@@ -64,6 +58,22 @@ impl Vm {
             buffer: source,
             length: crate::heap::ViewLength::new(length, resizable && requested_length.is_none()),
         }))
+    }
+
+    /// The element count the constructor's `length` argument requests, as an index; `None` when
+    /// the argument is absent.
+    fn buffer_view_requested_length(
+        &mut self,
+        p: &ResidualProgram,
+        requested_length: Option<RootId>,
+    ) -> Result<Option<usize>, JsError> {
+        match requested_length {
+            Some(root) => {
+                let value = self.heap.root_value(root).unwrap();
+                Ok(Some(self.array_buffer_to_index(p, value)?))
+            }
+            None => Ok(None),
+        }
     }
 
     /// The byte length of the ArrayBuffer `source` and whether it is resizable; a detached buffer

@@ -12,6 +12,7 @@
 use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
+use quench_runtime::bitset::BitSet;
 
 /// What one row runs knowing: the registers whose value was proved a direct object, by the register that
 /// defined the value (a copy's proof is its source's), the subset an access in the body proved (`established`,
@@ -296,15 +297,13 @@ fn admits_after(rows: &[Decoded], span: &Span, before: &[Option<Proved>], from: 
 
 /// The rows that re-read the stores word before they store (`Decoded::recheck`): each store `recheck_store` takes, where
 /// a proven store follows it before the next kill (`admits_after`). Other rows are false.
-fn rechecks(rows: &[Decoded], span: &Span, before: &[Option<Proved>]) -> Vec<bool> {
-    (0..rows.len())
-        .map(|k| {
-            before[k]
-                .as_ref()
-                .is_some_and(|held| recheck_store(&rows[k], held))
-                && admits_after(rows, span, before, k)
-        })
-        .collect()
+fn rechecks(rows: &[Decoded], span: &Span, before: &[Option<Proved>]) -> BitSet {
+    BitSet::from_fn(rows.len(), |k| {
+        before[k]
+            .as_ref()
+            .is_some_and(|held| recheck_store(&rows[k], held))
+            && admits_after(rows, span, before, k)
+    })
 }
 
 /// Marks each reached row whose receiver every path proves a direct object (`Decoded::proven`), and
@@ -385,7 +384,7 @@ fn settle(rows: &mut [Decoded], span: &Span, reached: &Bits, before: &mut [Optio
         row.proven = receiver(row).is_some_and(|register| held.holds(register));
         row.flat =
             row.proven && receiver(row).is_some_and(|register| held.flats.contains(&register));
-        row.recheck = rechecked[k];
+        row.recheck = rechecked.contains(k);
         row.admitted =
             row.proven && matches!(row.heap, Some(Heap::SiteStore)) && (held.stores || row.recheck);
         if row.class_read

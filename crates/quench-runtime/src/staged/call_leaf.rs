@@ -50,6 +50,27 @@ pub(crate) const fn swaps_env(form: LeafForm) -> bool {
     form == CONTEXT_LEAF || form == CAPTURE_LEAF
 }
 
+/// The leaf form of a decoded operation whose record needs no operand facts: a register move, jump, return,
+/// increment or nop (`PLAIN_LEAF`), a `this` read (`CONTEXT_LEAF`), a capture access (`CAPTURE_LEAF`). `None` for
+/// a field store or read, whose form its operands decide, and for every other operation.
+pub fn fixed_leaf_form<W, P>(operation: &super::Operation<W, P>) -> Option<LeafForm> {
+    use super::{NumberOperation, Operation};
+    match operation {
+        Operation::Move { .. }
+        | Operation::Jump
+        | Operation::JumpIf { .. }
+        | Operation::Return { .. }
+        | Operation::Nop
+        | Operation::Number(NumberOperation::IncDec(crate::staged::numeric::IncDecOperation {
+            ..
+        }))
+        | Operation::IncDecLocal { .. } => Some(PLAIN_LEAF),
+        Operation::LoadThis { .. } => Some(CONTEXT_LEAF),
+        Operation::LoadCapture { .. } | Operation::StoreCapture { .. } => Some(CAPTURE_LEAF),
+        _ => None,
+    }
+}
+
 /// The leaf record's words (the lane context's `LeafCall`, `#[repr(C)]`, which asserts these):
 /// the caller's call record (0 while no leaf runs), registers and records, the target the call
 /// resolved, the values it passed (u16) and its form (u8). The record's other words (the
@@ -138,10 +159,23 @@ pub fn enter_leaf<S: Stage>(
     entry: LeafEntry<S::Word>,
     context: LeafContext<S::Word>,
 ) {
-    let frame = Region::Frame.mutable();
     if binds_this(entry.form) {
-        stage.store_u64(frame, window, context_at(frame::CONTEXT_THIS), context.this);
+        stage.store_u64(
+            Region::Frame.mutable(),
+            window,
+            context_at(frame::CONTEXT_THIS),
+            context.this,
+        );
     }
+    store_leaf_record(stage, leaf, entry);
+    if swaps_env(entry.form) {
+        store_context_environment(stage, window, context);
+    }
+}
+
+/// Writes the leaf record's words of `entry` (`LEAF_*_AT`, region `Dispatch`).
+#[inline(always)]
+fn store_leaf_record<S: Stage>(stage: &mut S, leaf: S::Word, entry: LeafEntry<S::Word>) {
     let record = Region::Dispatch.mutable();
     stage.store_u64(record, leaf, LEAF_CALL_AT, entry.call);
     stage.store_u64(
@@ -155,15 +189,24 @@ pub fn enter_leaf<S: Stage>(
     stage.store_u16(record, leaf, LEAF_ARGC_AT, entry.argc);
     let form = stage.constant(u64::from(entry.form));
     stage.store_u8(record, leaf, LEAF_FORM_AT, form);
-    if swaps_env(entry.form) {
-        stage.store_u64(frame, window, context_at(frame::CONTEXT_ENV), context.env);
-        stage.store_u64(
-            frame,
-            window,
-            context_at(frame::CONTEXT_CAPTURE),
-            context.capture,
-        );
-    }
+}
+
+/// Writes the callee window's environment and capture words (`CONTEXT_ENV`/`CONTEXT_CAPTURE`,
+/// region `Frame`) of a form that swaps the environment.
+#[inline(always)]
+fn store_context_environment<S: Stage>(
+    stage: &mut S,
+    window: S::Word,
+    context: LeafContext<S::Word>,
+) {
+    let frame = Region::Frame.mutable();
+    stage.store_u64(frame, window, context_at(frame::CONTEXT_ENV), context.env);
+    stage.store_u64(
+        frame,
+        window,
+        context_at(frame::CONTEXT_CAPTURE),
+        context.capture,
+    );
 }
 
 /// The return of the running leaf whose record is at `leaf`: its caller's call record,

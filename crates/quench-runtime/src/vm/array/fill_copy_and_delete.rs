@@ -185,7 +185,7 @@ impl Vm {
         if self.dense_array_length(object) == Some(length) {
             return Ok(());
         }
-        let atom = self.length_atom;
+        let atom = self.atom.length;
         if self.heap.array(object).is_some()
             && !self
                 .object_data(object)

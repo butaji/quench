@@ -1,3 +1,6 @@
+use std::iter::Peekable;
+use std::str::Chars;
+
 pub fn transform_esm_imports(source: &str) -> String {
     let source = transform_import_meta(source);
     let mut out = String::with_capacity(source.len());
@@ -240,78 +243,89 @@ fn convert_import_spec(spec: &str) -> Option<String> {
     // host module request as bound imports so an async-module fallback can
     // execute the complete module body without leaving `import` syntax in a
     // function scope.
-    if rest.starts_with('"') || rest.starts_with('\'') {
-        let module = rest.trim_matches(|c| c == '"' || c == '\'');
-        let module = module
-            .strip_suffix(".mjs")
-            .or_else(|| module.strip_suffix(".js"))
-            .unwrap_or(module);
-        return Some(format!("globalThis.require({module:?});"));
+    if rest.starts_with(['"', '\'']) {
+        return Some(side_effect_require(rest));
     }
-    let from_index = rest.rfind(" from ")?;
-    let (left, right) = rest.split_at(from_index);
-    let right = &right[" from ".len()..];
-    let module = right.trim();
-    let module = module.trim_matches(|c| c == '"' || c == '\'');
-    let module = module.trim();
-    let module = module
-        .split_whitespace()
-        .next()
-        .unwrap_or(module)
-        .to_string();
-    let module = module
-        .strip_suffix(".mjs")
-        .or_else(|| module.strip_suffix(".js"))
-        .unwrap_or(&module)
-        .to_string();
-    let left = left.trim();
+    let (left, module) = split_from_clause(rest)?;
     if left.is_empty() {
         return Some(format!("globalThis.require(\"{module}\");"));
     }
-    if let Some(inner) = left.strip_prefix('{').and_then(|s| s.strip_suffix('}')) {
+    bound_import(left, &module)
+}
+
+fn side_effect_require(rest: &str) -> String {
+    let module = strip_js_extension(rest.trim_matches(|c| c == '"' || c == '\''));
+    format!("globalThis.require({module:?});")
+}
+
+fn require_binding(binding: &str, module: &str) -> String {
+    format!("const {binding} = globalThis.require(\"{module}\");")
+}
+
+/// Split `<binding clause> from "<module>"` at its last ` from `. The clause is
+/// trimmed and the module is returned without its `.js` or `.mjs` suffix.
+fn split_from_clause(rest: &str) -> Option<(&str, String)> {
+    let from_index = rest.rfind(" from ")?;
+    let (left, right) = rest.split_at(from_index);
+    let module = right[" from ".len()..].trim();
+    let module = module.trim_matches(|c| c == '"' || c == '\'').trim();
+    let module = module.split_whitespace().next().unwrap_or(module);
+    Some((left.trim(), strip_js_extension(module).to_string()))
+}
+
+fn strip_js_extension(module: &str) -> &str {
+    module
+        .strip_suffix(".mjs")
+        .or_else(|| module.strip_suffix(".js"))
+        .unwrap_or(module)
+}
+
+fn braced_body(clause: &str) -> Option<&str> {
+    clause.strip_prefix('{').and_then(|s| s.strip_suffix('}'))
+}
+
+/// Lower a non-empty binding clause to a `require` binding.
+fn bound_import(left: &str, module: &str) -> Option<String> {
+    if let Some(inner) = braced_body(left) {
         let names = parse_import_names(inner);
-        return Some(format!(
-            "const {{ {names} }} = globalThis.require(\"{module}\");"
-        ));
+        return Some(require_binding(&format!("{{ {names} }}"), module));
     }
-    if let Some(rest) = left.strip_prefix("* as ") {
-        let local = rest.trim();
-        return Some(format!("const {local} = globalThis.require(\"{module}\");"));
+    if let Some(local) = left
+        .strip_prefix("* as ")
+        .or_else(|| left.strip_prefix("default as "))
+    {
+        return Some(require_binding(local.trim(), module));
     }
-    if let Some(rest) = left.strip_prefix("default as ") {
-        let local = rest.trim();
-        return Some(format!("const {local} = globalThis.require(\"{module}\");"));
-    }
-    // Combined `default, { named }` / `default, * as ns` form. A bare default
-    // import interop-bound to a CJS module is the module object itself, so the
-    // default binding and the destructured names both come from require; the
-    // module cache keeps both references pointing at the same object.
     if let Some(comma) = top_level_comma(left) {
-        let default_part = left[..comma].trim();
-        let rest_part = left[comma + 1..].trim();
-        let default_binding = default_part
-            .strip_prefix("default as ")
-            .map(str::trim)
-            .unwrap_or(default_part);
-        // Destructure/alias the named or namespace bindings from the SAME
-        // require result so `Readable === stream.Readable` holds (require is
-        // not guaranteed to return a unique object per call). The default
-        // binding is the module object itself, matching CJS ESM interop.
-        let mut out = format!("const {default_binding} = globalThis.require(\"{module}\");\n");
-        if let Some(inner) = rest_part
-            .strip_prefix('{')
-            .and_then(|s| s.strip_suffix('}'))
-        {
-            let names = parse_import_names(inner);
-            out.push_str(&format!("const {{ {names} }} = {default_binding};"));
-        } else {
-            let namespace = rest_part.strip_prefix("* as ")?;
-            let local = namespace.trim();
-            out.push_str(&format!("const {local} = {default_binding};"));
-        }
-        return Some(out);
+        return default_and_named_import(left, comma, module);
     }
-    Some(format!("const {left} = globalThis.require(\"{module}\");"))
+    Some(require_binding(left, module))
+}
+
+/// Combined `default, { named }` / `default, * as ns` form. A bare default
+/// import interop-bound to a CJS module is the module object itself, so the
+/// default binding and the destructured names both come from require; the
+/// module cache keeps both references pointing at the same object.
+fn default_and_named_import(left: &str, comma: usize, module: &str) -> Option<String> {
+    let default_part = left[..comma].trim();
+    let rest_part = left[comma + 1..].trim();
+    let default_binding = default_part
+        .strip_prefix("default as ")
+        .map(str::trim)
+        .unwrap_or(default_part);
+    // Destructure/alias the named or namespace bindings from the SAME
+    // require result so `Readable === stream.Readable` holds (require is
+    // not guaranteed to return a unique object per call). The default
+    // binding is the module object itself, matching CJS ESM interop.
+    let mut out = require_binding(default_binding, module) + "\n";
+    if let Some(inner) = braced_body(rest_part) {
+        let names = parse_import_names(inner);
+        out.push_str(&format!("const {{ {names} }} = {default_binding};"));
+    } else {
+        let namespace = rest_part.strip_prefix("* as ")?;
+        out.push_str(&format!("const {} = {default_binding};", namespace.trim()));
+    }
+    Some(out)
 }
 
 /// First comma outside of brace/bracket/paren depth and string literals, or
@@ -338,69 +352,75 @@ fn top_level_comma(input: &str) -> Option<usize> {
     None
 }
 
-fn parse_import_names(inner: &str) -> String {
-    let trimmed = inner.trim();
-    let mut parts: Vec<String> = Vec::new();
-    let mut current = String::new();
-    let mut depth: i32 = 0;
-    let mut in_string = false;
-    let mut quote = b'\0';
-    let mut chars = trimmed.chars().peekable();
-    while let Some(ch) = chars.next() {
-        if !in_string && (ch == '"' || ch == '\'') {
-            in_string = true;
-            quote = ch as u8;
-            current.push(ch);
-            continue;
+/// Tokens of a braced import binding list; `as` folds into the name before it.
+#[derive(Default)]
+struct ImportNameTokens {
+    parts: Vec<String>,
+    current: String,
+    depth: i32,
+    quote: Option<u8>,
+}
+
+impl ImportNameTokens {
+    fn step(&mut self, ch: char, chars: &mut Peekable<Chars<'_>>) {
+        if let Some(open) = self.quote {
+            self.quote = if (ch as u8) == open { None } else { Some(open) };
+            self.current.push(ch);
+        } else if ch == '"' || ch == '\'' {
+            self.quote = Some(ch as u8);
+            self.current.push(ch);
+        } else {
+            self.step_outside_string(ch, chars);
         }
-        if in_string {
-            if (ch as u8) == quote {
-                in_string = false;
-            }
-            current.push(ch);
-            continue;
-        }
-        match ch {
-            '{' => depth += 1,
-            '}' => depth -= 1,
-            _ => {}
-        }
-        if depth == 0 && (ch == ',' || ch.is_whitespace()) {
-            if !current.is_empty() {
-                parts.push(current.clone());
-                current.clear();
-            }
-            continue;
-        }
-        if depth == 0 && ch == 'a' && chars.peek() == Some(&'s') && current.is_empty() {
-            chars.next();
-            if chars.peek() == Some(&' ') {
-                chars.next();
-                while chars.peek() == Some(&' ') {
-                    chars.next();
-                }
-                if chars.peek().is_some()
-                    && chars.peek() != Some(&' ')
-                    && chars.peek() != Some(&',')
-                {
-                    let saved = parts.pop().unwrap_or_default();
-                    if !saved.is_empty() {
-                        parts.push(saved);
-                        parts.push("as".to_string());
-                    }
-                    current.clear();
-                    continue;
-                }
-            }
-            current.push('a');
-            current.push('s');
-            continue;
-        }
-        current.push(ch);
     }
-    if !current.is_empty() {
-        parts.push(current);
+
+    fn step_outside_string(&mut self, ch: char, chars: &mut Peekable<Chars<'_>>) {
+        self.depth += match ch {
+            '{' => 1,
+            '}' => -1,
+            _ => 0,
+        };
+        if self.is_separator(ch) {
+            self.flush();
+        } else if self.starts_as_keyword(ch, chars) {
+            self.scan_as(chars);
+        } else {
+            self.current.push(ch);
+        }
     }
+
+    fn is_separator(&self, ch: char) -> bool {
+        self.depth == 0 && (ch == ',' || ch.is_whitespace())
+    }
+
+    fn starts_as_keyword(&self, ch: char, chars: &mut Peekable<Chars<'_>>) -> bool {
+        self.depth == 0 && ch == 'a' && chars.peek() == Some(&'s') && self.current.is_empty()
+    }
+
+    /// Consumes the `s` and the spaces after it. A rename keyword is folded
+    /// into the preceding token; otherwise `as` is an ordinary name.
+    fn scan_as(&mut self, chars: &mut Peekable<Chars<'_>>) {
+        chars.next();
+        let spaced = chars.peek() == Some(&' ');
+        while chars.next_if_eq(&' ').is_some() {}
+        let renames = spaced && matches!(chars.peek(), Some(&next) if next != ',');
+        if !renames {
+            self.current.push_str("as");
+        } else if !self.parts.is_empty() {
+            self.parts.push("as".to_string());
+        }
+    }
+
+    fn flush(&mut self) {
+        if !self.current.is_empty() {
+            self.parts.push(std::mem::take(&mut self.current));
+        }
+    }
+}
+
+/// Pair each imported name with its local binding; `as` entries rename the
+/// preceding name.
+fn import_name_pairs(parts: &[String]) -> Vec<(String, String)> {
     let mut pairs: Vec<(String, String)> = Vec::new();
     let mut iter = parts.iter();
     while let Some(part) = iter.next() {
@@ -416,14 +436,26 @@ fn parse_import_names(inner: &str) -> String {
         pairs.push((part.to_string(), part.to_string()));
     }
     pairs
+}
+
+fn render_import_name((imported, local): (String, String)) -> String {
+    if imported == local {
+        local
+    } else {
+        format!("{imported}: {local}")
+    }
+}
+
+fn parse_import_names(inner: &str) -> String {
+    let mut tokens = ImportNameTokens::default();
+    let mut chars = inner.trim().chars().peekable();
+    while let Some(ch) = chars.next() {
+        tokens.step(ch, &mut chars);
+    }
+    tokens.flush();
+    import_name_pairs(&tokens.parts)
         .into_iter()
-        .map(|(imported, local)| {
-            if imported == local {
-                local
-            } else {
-                format!("{imported}: {local}")
-            }
-        })
+        .map(render_import_name)
         .collect::<Vec<_>>()
         .join(", ")
 }

@@ -216,8 +216,6 @@ const CODEGEN_STACK_BYTES: usize = 8 * 1024 * 1024;
 pub fn run_in_background<T: Send + 'static>(
     work: impl FnOnce() -> T + Send + 'static,
 ) -> Pending<T> {
-    static QUEUE: std::sync::OnceLock<Option<(Sender<Work>, Arc<Signal>)>> =
-        std::sync::OnceLock::new();
     let (deliver, result) = std::sync::mpsc::sync_channel(1);
     let ended = Arc::new(Signal::default());
     let raise = RaiseOnDrop(Arc::clone(&ended));
@@ -234,7 +232,23 @@ pub fn run_in_background<T: Send + 'static>(
         job();
         return pending;
     }
-    let queue = QUEUE.get_or_init(|| {
+    // Without its thread, the work runs now: the caller polls a result that is ready.
+    match code_generator_queue() {
+        Some((queue, queued)) => match queue.send(job) {
+            Ok(()) => queued.raise(),
+            Err(std::sync::mpsc::SendError(job)) => job(),
+        },
+        None => job(),
+    }
+    pending
+}
+
+/// The code generator's job queue and its wake signal, its thread started on the first call; `None` where
+/// the thread could not start.
+fn code_generator_queue() -> &'static Option<(Sender<Work>, Arc<Signal>)> {
+    static QUEUE: std::sync::OnceLock<Option<(Sender<Work>, Arc<Signal>)>> =
+        std::sync::OnceLock::new();
+    QUEUE.get_or_init(|| {
         let (queue, jobs) = std::sync::mpsc::channel::<Work>();
         let queued = Arc::new(Signal::default());
         let served = Arc::clone(&queued);
@@ -244,16 +258,7 @@ pub fn run_in_background<T: Send + 'static>(
             .spawn(move || serve(&jobs, &served))
             .ok()
             .map(|_| (queue, queued))
-    });
-    // Without its thread, the work runs now: the caller polls a result that is ready.
-    match queue {
-        Some((queue, queued)) => match queue.send(job) {
-            Ok(()) => queued.raise(),
-            Err(std::sync::mpsc::SendError(job)) => job(),
-        },
-        None => job(),
-    }
-    pending
+    })
 }
 
 /// The code generator's loop. Its large scratch lives in its own arena (`quench_alloc::adopt_scratch_thread`),

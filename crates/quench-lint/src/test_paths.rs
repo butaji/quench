@@ -88,7 +88,11 @@ fn gated_modules(source: &str) -> Vec<&str> {
         } else {
             line
         };
-        if !gated || item.is_empty() || item.starts_with(LINE_COMMENT) || item.starts_with(ATTRIBUTE) {
+        if !gated
+            || item.is_empty()
+            || item.starts_with(LINE_COMMENT)
+            || item.starts_with(ATTRIBUTE)
+        {
             continue;
         }
         found.extend(module_name(item));

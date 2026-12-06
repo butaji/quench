@@ -213,44 +213,40 @@ pub(super) fn function_metadata_host() -> TestHost {
         .with_natives(
             quench_runtime::host_functions![global "metadataCallback" (2) => empty_metadata_callback],
         )
-        .with_install(|context: &mut NativeContext<'_>| {
-            let global = context.global_root()?;
-            let data = context.object_rooted()?;
-            for (name, constructor) in [("MetadataCaptured", false), ("MetadataCtor", true)] {
-                let function = if constructor {
-                    context.host_constructor_with_data(HostFunctionId(0), data)?
-                } else {
-                    context.host_function_with_data(HostFunctionId(0), data)?
-                };
-                let key = context.string_rooted(name);
-                context.define_data_property_rooted(global, key, function, true, true, true)?;
-            }
-            let named_constructor = context.host_constructor_named(HostFunctionId(0), "")?;
-            let key = context.string_rooted("MetadataAnonymousCtor");
-            context.define_data_property_rooted(
-                global,
-                key,
-                named_constructor,
-                true,
-                true,
-                true,
-            )?;
-            let captured_constructor =
-                context.host_constructor_named_with_data(HostFunctionId(0), "", data)?;
-            let key = context.string_rooted("MetadataAnonymousCapturedCtor");
-            context.define_data_property_rooted(
-                global,
-                key,
-                captured_constructor,
-                true,
-                true,
-                true,
-            )?;
-            let anonymous = context.host_function_named(HostFunctionId(0), "")?;
-            let key = context.string_rooted("MetadataAnonymous");
-            context.define_data_property_rooted(global, key, anonymous, true, true, true)?;
-            Ok(())
-        })
+        .with_install(install_metadata_functions)
+}
+
+fn install_metadata_functions(context: &mut NativeContext<'_>) -> Result<(), RootedError> {
+    let global = context.global_root()?;
+    let data = context.object_rooted()?;
+    for (name, constructor) in [("MetadataCaptured", false), ("MetadataCtor", true)] {
+        let function = if constructor {
+            context.host_constructor_with_data(HostFunctionId(0), data)?
+        } else {
+            context.host_function_with_data(HostFunctionId(0), data)?
+        };
+        let key = context.string_rooted(name);
+        context.define_data_property_rooted(global, key, function, true, true, true)?;
+    }
+    install_anonymous_metadata_functions(context, global, data)
+}
+
+fn install_anonymous_metadata_functions(
+    context: &mut NativeContext<'_>,
+    global: RootId,
+    data: RootId,
+) -> Result<(), RootedError> {
+    let named_constructor = context.host_constructor_named(HostFunctionId(0), "")?;
+    let key = context.string_rooted("MetadataAnonymousCtor");
+    context.define_data_property_rooted(global, key, named_constructor, true, true, true)?;
+    let captured_constructor =
+        context.host_constructor_named_with_data(HostFunctionId(0), "", data)?;
+    let key = context.string_rooted("MetadataAnonymousCapturedCtor");
+    context.define_data_property_rooted(global, key, captured_constructor, true, true, true)?;
+    let anonymous = context.host_function_named(HostFunctionId(0), "")?;
+    let key = context.string_rooted("MetadataAnonymous");
+    context.define_data_property_rooted(global, key, anonymous, true, true, true)?;
+    Ok(())
 }
 
 pub(super) fn empty_metadata_callback(
@@ -293,7 +289,9 @@ for(const [functionValue,constructor] of [[metadataCallback,false],[MetadataCapt
 
 pub(super) fn protected_startup_host() -> TestHost {
     TestHost::default()
-        .with_natives(quench_runtime::host_functions![global "protectedStartup" (1) => protected_startup])
+        .with_natives(
+            quench_runtime::host_functions![global "protectedStartup" (1) => protected_startup],
+        )
         .with_install(|context: &mut NativeContext<'_>| {
             context.seal_startup_intrinsics();
             Ok(())
@@ -426,7 +424,9 @@ function dropIterator(){state=null}
 pub(super) fn boxed_primitive_host() -> TestHost {
     TestHost::default()
         .with_state(Rc::new(Remembered::default()))
-        .with_natives(quench_runtime::host_functions![global "rememberPayload" (1) => remember_constructor])
+        .with_natives(
+            quench_runtime::host_functions![global "rememberPayload" (1) => remember_constructor],
+        )
 }
 
 #[test]

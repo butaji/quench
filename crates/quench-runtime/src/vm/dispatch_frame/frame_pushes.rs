@@ -2,6 +2,22 @@
 
 use super::*;
 
+#[path = "frame_pushes/frame_bindings.rs"]
+mod frame_bindings;
+use frame_bindings::bind_wasm_locals;
+
+/// The back-edge counter of a JavaScript activation the lane admits but gave no view yet: a loop that turns
+/// hot derives its function's view (`note_back_edge`). `None` for a Wasm body or an activation that has one.
+fn deferred_back_edges(
+    admitted: bool,
+    view: *const crate::vm::engine_types::LaneView,
+    program: &ResidualProgram,
+    function_code: &crate::bytecode::Function,
+) -> Option<HotLoop> {
+    (admitted && view.is_null() && program.kind != crate::bytecode::ProgramKind::Wasm)
+        .then(|| HotLoop::of(function_code))
+}
+
 impl Vm {
     /// A code cursor for `function`, with its lane view where the lane runs.
     #[quench_macros::test_visible]
@@ -13,7 +29,7 @@ impl Vm {
         lane: bool,
     ) -> GeneralCodeCursor {
         let function_code = program.function(function as usize);
-        let interprets = self.execution_mode.allows_dynamic_execution();
+        let interprets = self.execution.mode.allows_dynamic_execution();
         let admitted = lane && self.admits_in_lane(program_id, program);
         let view = if admitted {
             self.entry_lane_view(program_id, function)
@@ -39,11 +55,7 @@ impl Vm {
             wide: function_code.wide.as_ptr(),
             decoded: decoded.map_or(std::ptr::null(), <[WideInstruction]>::as_ptr),
             lane: view,
-            // A JavaScript activation deferred its view; a loop that turns hot derives it.
-            back_edges: (admitted
-                && view.is_null()
-                && program.kind != crate::bytecode::ProgramKind::Wasm)
-                .then(|| HotLoop::of(function_code)),
+            back_edges: deferred_back_edges(admitted, view, program, function_code),
         }
     }
 
@@ -77,7 +89,7 @@ impl Vm {
     }
 
     pub(super) fn take_construction_target(&mut self, context: CallContext) -> Option<Value> {
-        let target = self.construct_target?;
+        let target = self.call.construct_target?;
         if context.callee() != Some(target.callee) {
             return None;
         }
@@ -163,24 +175,11 @@ impl Vm {
         let frame_storage_bytes = (usize::from(function.locals) + usize::from(function.registers))
             .saturating_mul(std::mem::size_of::<Value>());
         let call_guard = crate::stack::GuestCallGuard::enter_with_storage(frame_storage_bytes)
-            .map_err(|crate::stack::StackExhausted| {
-                JsError::wasm_trap_error(crate::WasmTrap::CallStackExhausted)
-            })?;
-        let program = self.active_program;
+            .map_err(|crate::stack::StackExhausted| Self::wasm_call_stack_exhausted())?;
+        let program = self.active.program;
         let with_base = self.with_stack.len();
         let mut frame = self.pooled_frame();
-        // Each slot is written once: parameters land where the function
-        // keeps them, every other local and register takes its default.
-        let local_arguments = &arguments[..arguments
-            .len()
-            .min(usize::from(function.local_parameter_count()))];
-        frame.locals.clear();
-        if function.locals != 0 {
-            frame.locals.extend_from_slice(local_arguments);
-            frame
-                .locals
-                .resize(usize::from(function.locals), Value::UNDEFINED);
-        }
+        bind_wasm_locals(&mut frame, function, arguments);
         frame.prepare_wasm_registers(function, arguments);
         frame.place(id, program, env, Value::UNDEFINED, with_base);
         frame.context = CallContext::Internal;
@@ -206,7 +205,7 @@ impl Vm {
         // the lane transfers that reservation to the frame's weighted guest-call guard.
         let call_guard = crate::stack::GuestCallGuard::enter_with_storage(frame_storage_bytes)
             .expect("lane Wasm activation storage was admitted before materialization");
-        let program = self.active_program;
+        let program = self.active.program;
         let with_base = self.with_stack.len();
         let mut frame = self.pooled_frame();
         frame.locals.clear();
@@ -220,8 +219,12 @@ impl Vm {
         call_guard
     }
 
+    /// Cold: allocates a frame only when the frame pool is empty, which happens once per
+    /// deepest stack reached; later activations reuse pooled frames.
+    #[cold]
+    #[inline(never)]
     pub(in crate::vm) fn empty_frame(&self) -> Box<Frame> {
-        Box::new(Frame::empty(self.active_program, self.with_stack.len()))
+        Box::new(Frame::empty(self.active.program, self.with_stack.len()))
     }
 
     /// Starts an activation that the dispatch loop runs in place.
@@ -302,7 +305,7 @@ impl Vm {
     ) -> GeneralCodeCursor {
         let body = p.function(id as usize);
         GeneralCodeCursor {
-            program: self.active_program,
+            program: self.active.program,
             function: id,
             code: body.code.as_ptr(),
             wide: body.wide.as_ptr(),
@@ -342,12 +345,7 @@ impl Vm {
                 self.pool_frame(frame);
                 Ok(outcome)
             }
-            FrameOutcome::ConstructComplete { .. } => {
-                self.pool_frame(frame);
-                Err(JsError(
-                    "nested constructor completion escaped its activation".into(),
-                ))
-            }
+            FrameOutcome::ConstructComplete { .. } => Err(self.pool_escaped_constructor(frame)),
             FrameOutcome::Suspend(suspended @ Suspended::Await { .. }, _) => {
                 Ok(FrameOutcome::Suspend(suspended, Some(frame)))
             }
@@ -358,6 +356,14 @@ impl Vm {
                 "unexpected generator parameter initialization boundary".into(),
             )),
         }
+    }
+
+    /// Pools the frame of a constructor completion that escaped its activation, and yields the error for it.
+    #[cold]
+    #[inline(never)]
+    fn pool_escaped_constructor(&mut self, frame: Box<Frame>) -> JsError {
+        self.pool_frame(frame);
+        JsError("nested constructor completion escaped its activation".into())
     }
 
     /// The frame of an activation of `id` bound and left unrun, off the frame stack, as a suspension
@@ -439,26 +445,13 @@ impl Vm {
         super::super::activation::note_frame_made();
         self.promote_tier0_if_due(p, id);
         self.profile
-            .function(self.active_program.raw(), id as usize);
+            .function(self.active.program.raw(), id as usize);
         // The receiver is already coerced, so binding it cannot fail.
         let this = self
             .lexical_activation_this(function, env, this)
             .expect("a frameless activation's receiver binds");
         let mut frame = self.pooled_frame();
-        let local_count = if function.call_plan(p).addresses_locals {
-            usize::from(function.locals)
-        } else {
-            0
-        };
-        frame.reset_locals_undefined(local_count);
-        self.initialize_frame_invocation(p, &mut frame, function, context, passed);
-        self.place_plain_frame(&mut frame, id, (env, this));
-        frame.with_objects =
-            self.captured_with_objects_for_function(env, function.inherited_with_scope, p.kind);
-        // A `new.target` set for this activation has no observable binding to land in.
-        if self.take_construction_target(context).is_some() {
-            frame.context = frame.context.constructed();
-        }
+        self.bind_detached_frame(p, &mut frame, id, function, (env, this), context, passed);
         frame.adopt_registers(function, registers);
         Some(frame)
     }
@@ -472,7 +465,7 @@ impl Vm {
         id: u32,
         (env, this): (Value, Value),
     ) {
-        frame.place(id, self.active_program, env, this, self.with_stack.len());
+        frame.place(id, self.active.program, env, this, self.with_stack.len());
         frame.fixed_this = this_is_fixed(false, this);
     }
 
@@ -484,13 +477,10 @@ impl Vm {
         function: &crate::bytecode::Function,
         kind: crate::bytecode::ProgramKind,
     ) {
-        if self.with_scope_entered {
-            self.with_stack
-                .extend(self.captured_with_objects_for_function(
-                    env,
-                    function.inherited_with_scope,
-                    kind,
-                ));
+        if let Some(objects) =
+            self.captured_with_objects_for_function(env, function.inherited_with_scope, kind)
+        {
+            self.with_stack.extend(objects);
         }
     }
 }

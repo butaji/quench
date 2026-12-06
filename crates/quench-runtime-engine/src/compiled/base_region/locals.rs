@@ -55,18 +55,12 @@ pub(crate) fn env_owned(function: &Function, id: u32, slot: usize) -> bool {
 /// `environment_slot_define`), or the opening of its dead zone (`InitializeTdz`, the hole defined). A store copies its
 /// value to no register, is no self binding's and has no result flag. A local instruction's access is its staged
 /// row's (`Operation::checked_local`).
-// HAND-WRITTEN [Operation LoadEnvLocal; Operation StoreEnvLocal; dispatches per opcode or row]
-// Why: matches the LoadEnvLocal and StoreEnvLocal rows by hand to read them as the checked local access they make
-// Delete by: a reads or writes query on the staged row (staged/effects.rs) should classify the environment access, not this chain
 fn env_row(function: &Function, id: u32, instruction: WideInstruction) -> Option<Decoded> {
-    use quench_runtime::staged::{CheckedLocal, Operation};
-    let access = match crate::compiled::decoded(instruction)? {
-        Operation::LoadEnvLocal { .. } if !instruction.writes_numeric_local() => CheckedLocal::Read,
-        Operation::StoreEnvLocal { initialize, .. } => CheckedLocal::Write {
-            initializing: initialize,
-        },
-        operation => operation.checked_local()?,
-    };
+    use quench_runtime::staged::CheckedLocal;
+    let access = quench_runtime::staged::meaning_facts::environment_local_access(
+        crate::compiled::decoded(instruction)?,
+        instruction.writes_numeric_local(),
+    )?;
     match access {
         CheckedLocal::Read => env_load_row(function, id, instruction),
         CheckedLocal::Write { initializing } if plain_env_store(function, instruction) => {

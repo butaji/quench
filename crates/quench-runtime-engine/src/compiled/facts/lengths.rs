@@ -10,6 +10,7 @@ use crate::ext_traits::*;
 use quench_runtime::bytecode::{FieldLookup, Operand, Register, ResidualProgram, WideInstruction};
 use quench_runtime::compile::liveness::RegisterSet;
 use quench_runtime::staged::Operation;
+use quench_runtime::staged::numeric::IncDecOperation;
 use quench_runtime::typed_ir::IntRange;
 use quench_runtime::vm::operations::{NumberArithmetic, NumberBitwise, NumberRelation};
 
@@ -384,9 +385,6 @@ impl Relations {
     }
 
     /// The register `instruction` decrements in place, where it is `register--` (no flags).
-    // HAND-WRITTEN [Operation Number]
-    // Why: matches a Number IncDec row by hand to find a register decremented in place.
-    // Delete by: a Number row query (staged/numeric.rs) should report decrement-in-place, replacing this match.
     fn decremented(instruction: WideInstruction) -> Option<Register> {
         if instruction.result_flags() != 0 {
             return None;
@@ -397,9 +395,6 @@ impl Relations {
     }
 
     /// The relations after `instruction` at `pc`.
-    // HAND-WRITTEN [Operation Move]
-    // Why: tests Move and decrement rows by hand to update the relations after each instruction.
-    // Delete by: a staged effects query (staged/effects.rs) should drive the relation update; this opcode test goes.
     pub(crate) fn step(
         &mut self,
         model: &Model<'_>,
@@ -433,11 +428,7 @@ impl Relations {
 impl Model<'_> {
     /// Whether `instruction` may change an array's length or run guest code that can: all but
     /// numeric steps, moves, jumps and reads of a hoisted view, whose misses leave.
-    pub(crate) fn disturbs_lengths(
-        &self,
-        pc: usize,
-        instruction: WideInstruction,
-    ) -> bool {
+    pub(crate) fn disturbs_lengths(&self, pc: usize, instruction: WideInstruction) -> bool {
         use quench_runtime::staged::Operation as Staged;
         let decoded = crate::compiled::decoded(instruction);
         let completed = crate::compiled::decoded_completed(instruction);
@@ -450,7 +441,9 @@ impl Model<'_> {
                         | Staged::Nop
                         | Staged::JumpIf { .. }
                         | Staged::CompareJump { .. }
-                        | Staged::Number(quench_runtime::staged::NumberOperation::IncDec { .. })
+                        | Staged::Number(quench_runtime::staged::NumberOperation::IncDec(
+                            IncDecOperation { .. }
+                        ))
                         | Staged::IncDecLocal { .. }
                 )
             ) || quench_runtime::staged::Operation::<(), ()>::decode_constant_load(instruction)

@@ -1,6 +1,7 @@
 //! Compiling a Wasm program: roots, plans, builds and the installed code.
 
 use super::*;
+use quench_runtime::bitset::BitSet;
 
 mod diagnostics;
 mod placement;
@@ -96,7 +97,7 @@ impl Vm {
         let allowed =
             self.selected_wasm_functions(program, env, code, root, root_only, diagnostics_enabled)?;
         let mut analysis = wasm_analysis(self, program, code, env, root, root_only, rejections);
-        let plans = self.settle_wasm_plans(&mut analysis, env, count, &allowed);
+        let plans = self.settle_wasm_plans(&mut analysis, env, &allowed);
         analysis.grows_memory = wasm_growth::growing_functions(
             code,
             count,
@@ -186,15 +187,15 @@ impl Vm {
         root: Option<usize>,
         root_only: bool,
         diagnostics_enabled: bool,
-    ) -> Option<Vec<bool>> {
+    ) -> Option<BitSet> {
         let count = code.functions.len();
         let Some(root) = root else {
-            return Some(vec![true; count]);
+            return Some(BitSet::from_fn(count, |_| true));
         };
         if root_only {
             return root_only_selection(code, root, count, diagnostics_enabled);
         }
-        let mut selected = vec![false; count];
+        let mut selected = BitSet::new(count);
         let mut pending = vec![root];
         close_selection(code, root, &mut selected, &mut pending, diagnostics_enabled)?;
         self.close_profiled_targets(
@@ -224,7 +225,7 @@ impl Vm {
         env: Value,
         code: &ResidualProgram,
         root: usize,
-        selected: &mut Vec<bool>,
+        selected: &mut BitSet,
         pending: &mut Vec<usize>,
         diagnostics_enabled: bool,
     ) -> Option<()> {
@@ -234,7 +235,7 @@ impl Vm {
         let count = code.functions.len();
         let profiled_targets = baseline.profiled_indirect_targets(self, program, env, &*selected);
         for target in profiled_targets {
-            if target >= count || selected[target] {
+            if target >= count || selected.contains(target) {
                 continue;
             }
             if diagnostics_enabled {
@@ -251,17 +252,12 @@ impl Vm {
         &self,
         analysis: &mut Analysis<'_>,
         env: Value,
-        count: usize,
-        allowed: &[bool],
+        allowed: &BitSet,
     ) -> WasmPlans {
         loop {
             // Each callable function's full plan, which its compilation reads, and the
             // interfaces its callers read.
-            let (full_plans, memory_slot) =
-                analysis
-                    .settle_callable(&quench_runtime::bitset::BitSet::from_fn(count, |index| {
-                        allowed[index]
-                    }));
+            let (full_plans, memory_slot) = analysis.settle_callable(allowed);
             let plans: Vec<Option<Plan>> = full_plans
                 .iter()
                 .map(|plan| plan.as_ref().map(Plan::interface))
@@ -373,65 +369,52 @@ impl Vm {
         layout: CodeLayout,
         settled: WasmSettled,
     ) -> Option<CompiledProgram> {
-        let CodeLayout {
-            bytes,
-            offsets,
-            spans,
-            entries,
-            ..
-        } = layout;
-        let WasmSettled {
-            count,
-            plans,
-            memory_slot,
-            guarded,
-            fixed_base,
-            references,
-            entry_cells,
-            ..
-        } = settled;
-        let ReferenceSites {
-            call_sites,
-            cache_sites,
-            cache_count,
-            ..
-        } = references;
-        let code_memory = CodeMemory::new(&bytes)?;
-        let base = code_memory.pointer() as usize;
-        write_perf_map("wasm-function", base, &bytes, &spans);
-        publish_entries(&entry_cells, &entries, base);
-        let table = body_table(&offsets, base);
-        let mut positions = vec![NOT_COMPILED; count].into_boxed_slice();
-        let functions = installed_functions(plans, entries, base, &mut positions);
+        let code_memory = CodeMemory::new(&layout.bytes)?;
+        let base = publish_installed_code(&code_memory, &layout, &settled.entry_cells);
+        let mut positions = vec![NOT_COMPILED; settled.count].into_boxed_slice();
+        let functions = installed_functions(settled.plans, layout.entries, base, &mut positions);
         let diagnostics = diagnostics_enabled.then(|| {
             wasm_jit_diagnostics(
                 self,
                 program,
-                count,
+                settled.count,
                 functions.len(),
-                bytes.len(),
+                layout.bytes.len(),
                 code_memory.length(),
                 compile_started,
-                call_sites,
+                settled.references.call_sites,
             )
         });
         Some(CompiledProgram {
             _code: code_memory,
-            table,
-            _entry_cells: entry_cells,
+            table: body_table(&layout.offsets, base),
+            _entry_cells: settled.entry_cells,
             functions,
             positions,
-            memory_slot,
-            guarded,
-            fixed_base,
+            memory_slot: settled.memory_slot,
+            guarded: settled.guarded,
+            fixed_base: settled.fixed_base,
             diagnostics,
-            indirect_hits: indirect_profile::SiteHits::new(cache_count),
-            reference_cache_sites: cache_sites,
+            indirect_hits: indirect_profile::SiteHits::new(settled.references.cache_count),
+            reference_cache_sites: settled.references.cache_sites,
         })
     }
 }
 #[path = "wasm_program/analysis.rs"]
 mod analysis;
+
+/// Publishes installed code at its memory's address, its perf map and its entries, and gives that
+/// address.
+fn publish_installed_code(
+    code_memory: &CodeMemory,
+    layout: &CodeLayout,
+    entry_cells: &[std::cell::Cell<usize>],
+) -> usize {
+    let base = code_memory.pointer() as usize;
+    write_perf_map("wasm-function", base, &layout.bytes, &layout.spans);
+    publish_entries(entry_cells, &layout.entries, base);
+    base
+}
 use analysis::*;
 
 /// One callable function's optimizing body, with its entry, when it is planned and builds.

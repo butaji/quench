@@ -64,7 +64,7 @@ impl Vm {
         function: Value,
         name: &str,
     ) -> Result<(), JsError> {
-        let atom = self.runtime_atoms.name;
+        let atom = self.atom.runtime.name;
         let current = self.own_property(function, atom);
         if current.is_some_and(|value| {
             !self
@@ -82,7 +82,7 @@ impl Vm {
         function: Value,
         name: &str,
     ) -> Result<(), JsError> {
-        let atom = self.runtime_atoms.name;
+        let atom = self.atom.runtime.name;
         let property = PropertyKey::string(atom);
         // An existing `name` is made writable so the store below replaces it. A function
         // without one (a fresh bound function) gets it from the store; recording attributes
@@ -106,6 +106,23 @@ impl Vm {
         // string the name then shares instead of copying the text for every function.
         let name_atom = self.intern_atom(name);
         let value = self.heap.alloc_string(self.atom_value(name_atom));
+        self.store_builtin_function_name(function, existing, value)?;
+        // A native function's source text derives from this name when requested
+        // (`function_source_value`), so creating one records no source string.
+        self.capture_function_name_for_atom(function, name_atom);
+        Ok(())
+    }
+
+    /// Stores a builtin's `name` value: over an existing (made writable) property, or as a fresh
+    /// property with its final attributes.
+    fn store_builtin_function_name(
+        &mut self,
+        function: Value,
+        existing: bool,
+        value: Value,
+    ) -> Result<(), JsError> {
+        let atom = self.atom.runtime.name;
+        let property = PropertyKey::string(atom);
         let attributes = PropertyAttributes {
             writable: false,
             enumerable: false,
@@ -122,9 +139,6 @@ impl Vm {
             // in one transition, not as a writable property made read-only after.
             self.set_property_with_attributes(function, atom, value, attributes)?;
         }
-        // A native function's source text derives from this name when requested
-        // (`function_source_value`), so creating one records no source string.
-        self.capture_function_name_for_atom(function, name_atom);
         Ok(())
     }
 

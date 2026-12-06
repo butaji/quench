@@ -1,12 +1,12 @@
 //! The call sites an error or `Error.captureStackTrace` records from the live frames: the VM
 //! frames and, while a native runs beside a lane's activations, those activations read from the
-//! lane's frame walk (`Vm::lane_stack_sites`, frame-switches.md §5) without making them frames.
+//! lane's frame walk (`Vm::stack_sites_in_lane`, frame-switches.md §5) without making them frames.
 
 use super::*;
 
 /// One frame as a stack capture reads it: what `source_site_record` and the capture's trimming
 /// read of a VM frame (`FrameSite::of`), or of a lane activation as the frame its
-/// materialization would push (`Vm::lane_stack_sites`).
+/// materialization would push (`Vm::stack_sites_in_lane`).
 #[derive(Clone, Copy)]
 pub struct FrameSite {
     pub program: ProgramId,
@@ -139,7 +139,7 @@ impl CaptureWalk {
 
     /// Records the native frames above `depth` that the walk has not passed yet.
     fn push_native_frames_above(&mut self, vm: &Vm, depth: usize) {
-        let frames = &vm.native_stack_frames;
+        let frames = &vm.native.stack_frames;
         while self.records.len() < self.limit
             && self.native_taken < frames.len()
             && frames[frames.len() - 1 - self.native_taken].0 > depth
@@ -155,7 +155,7 @@ impl CaptureWalk {
     /// Records the native frames the walk has not passed once every depth is walked, up to the
     /// limit.
     fn push_remaining_native_frames(&mut self, vm: &Vm) {
-        let remaining = &vm.native_stack_frames[..vm.native_stack_frames.len() - self.native_taken];
+        let remaining = &vm.native.stack_frames[..vm.native.stack_frames.len() - self.native_taken];
         for (_, name) in remaining
             .iter()
             .rev()
@@ -208,7 +208,7 @@ impl Vm {
     /// The call sites `Error.captureStackTrace` records, trimmed through `constructor_opt`
     /// when it is a function on the stack, up to `Error.stackTraceLimit`. While a native runs
     /// beside a lane's activations, they are read from the frame walk, the root frame paused at
-    /// its call of the outermost (`lane_stack_sites`); where the walk declines, they become
+    /// its call of the outermost (`stack_sites_in_lane`); where the walk declines, they become
     /// frames first, as before.
     pub(super) fn captured_stack_data(&mut self, constructor_opt: Value) -> StackData {
         let trim_constructor =
@@ -221,13 +221,34 @@ impl Vm {
         } else {
             frames.based + frames.lane_sites.len()
         };
+        let walk =
+            self.walk_captured_stack(&frames, limit, depths, trim_constructor, constructor_opt);
+        match capture_limit {
+            Some(_) => StackData::Captured {
+                records: walk.records,
+                source: walk.source,
+            },
+            None => StackData::Formatted(Value::UNDEFINED),
+        }
+    }
+
+    /// Walks the frames of a capture of up to `limit` call sites, `depths` deep, trimmed through
+    /// `constructor_opt` when `trim_constructor` and that function is on the stack.
+    fn walk_captured_stack(
+        &mut self,
+        frames: &CapturedFrames,
+        limit: usize,
+        depths: usize,
+        trim_constructor: bool,
+        constructor_opt: Value,
+    ) -> CaptureWalk {
         // V8's Error.captureStackTrace only trims through constructorOpt when
         // that function is present in the current stack. Async continuations
         // commonly resume after the requested function has left the active
         // stack (for example assert.rejects); in that case retain the full
         // stack instead of dropping every frame.
         let constructor_frame = trim_constructor
-            .then(|| self.constructor_frame_depth(&frames, depths, constructor_opt))
+            .then(|| self.constructor_frame_depth(frames, depths, constructor_opt))
             .flatten();
         let mut walk = CaptureWalk::new(
             limit,
@@ -239,18 +260,12 @@ impl Vm {
             if walk.records.len() >= limit {
                 break;
             }
-            walk.visit_frame(self, &frames, depth, constructor_frame);
+            walk.visit_frame(self, frames, depth, constructor_frame);
         }
         if walk.constructor_found {
             walk.push_remaining_native_frames(self);
         }
-        match capture_limit {
-            Some(_) => StackData::Captured {
-                records: walk.records,
-                source: walk.source,
-            },
-            None => StackData::Formatted(Value::UNDEFINED),
-        }
+        walk
     }
 
     /// The frames a capture of up to `limit` call sites reads. No frame is read where none is
@@ -259,7 +274,7 @@ impl Vm {
         let lane = if limit == 0 {
             None
         } else {
-            self.lane_stack_sites()
+            self.stack_sites_in_lane()
         };
         if lane.is_none() && limit != 0 {
             self.materialize_deferred_lane();

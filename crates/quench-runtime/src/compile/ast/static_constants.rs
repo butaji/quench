@@ -127,11 +127,14 @@ impl FunctionCompiler<'_, '_> {
             return;
         };
         let atom = self.owner.atom(name.name.as_str());
-        if let Some(scope) = self.binding_scope(atom)
-            && scope.kinds.get(&atom) == Some(&LexicalBindingKind::Immutable)
-            && let Some(constants) = &mut scope.constants
+        let Some(at) = self.visible_lexical_position(atom) else {
+            return;
+        };
+        let binding = &mut self.owner.names.lexical.bindings[at as usize];
+        if binding.kind == LexicalBindingKind::Immutable
+            && self.lexical_scopes[binding.scope as usize].folds_constants
         {
-            constants.insert(atom, constant);
+            binding.constant = Some(constant);
         }
     }
 
@@ -142,8 +145,8 @@ impl FunctionCompiler<'_, '_> {
             return None;
         }
         let atom = self.owner.atom(name);
-        if let Some(scope) = self.binding_scope(atom) {
-            return scope.constants.as_ref()?.get(&atom).cloned();
+        if let Some(at) = self.visible_lexical_position(atom) {
+            return self.lexical_binding(at).constant.clone();
         }
         self.folded_capture(atom)
     }
@@ -205,17 +208,6 @@ impl FunctionCompiler<'_, '_> {
         folds.push((atom, constant));
         self.capture_folds = folds.into();
     }
-
-    /// The innermost lexical scope binding `atom` that a read here resolves to, as
-    /// `active_lexical_binding` resolves it.
-    fn binding_scope(&mut self, atom: Atom) -> Option<&mut LexicalScope> {
-        let with_depth = self.with_depth;
-        self.lexical_scopes
-            .iter_mut()
-            .rev()
-            .filter(|scope| with_depth == 0 || scope.with_depth >= with_depth)
-            .find(|scope| scope.bindings.contains_key(&atom))
-    }
 }
 
 /// The property a static computed key names (`FunctionCompiler::static_property_key`).
@@ -223,4 +215,3 @@ pub(super) enum StaticKey {
     Index(i32),
     Name(std::rc::Rc<str>),
 }
-

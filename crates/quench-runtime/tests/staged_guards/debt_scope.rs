@@ -58,22 +58,8 @@ fn package(workspace: &Path, member: &str, names: &BTreeSet<String>) -> (String,
     (name, depends)
 }
 
-/// The scan's roots relative to `src` of this crate (`""` for this crate itself): each member that
-/// reaches `SEMANTICS_CRATE`, whole, less its `NON_PRODUCTION` directories.
-pub(super) fn debt_roots(src: &Path) -> Vec<String> {
-    let workspace = src.join("../../..");
-    let members = members(&workspace);
-    let mut names = BTreeSet::new();
-    for member in &members {
-        names.insert(member.rsplit('/').next().unwrap_or(member).to_owned());
-    }
-    let packages: BTreeMap<String, (String, BTreeSet<String>)> = members
-        .iter()
-        .map(|member| {
-            let (name, depends) = package(&workspace, member, &names);
-            (name, (member.clone(), depends))
-        })
-        .collect();
+/// The package names that reach `SEMANTICS_CRATE` through their dependencies, with the crates it builds on.
+fn reaching_crates(packages: &BTreeMap<String, (String, BTreeSet<String>)>) -> BTreeSet<String> {
     // Upward: every crate that depends on the runtime. Downward: every crate the runtime builds on, the
     // b-jit's stencils among them, whose rows are the runtime's own code compiled ahead.
     let mut reaching = BTreeSet::from([SEMANTICS_CRATE.to_owned()]);
@@ -94,27 +80,54 @@ pub(super) fn debt_roots(src: &Path) -> Vec<String> {
             }
         }
     }
+    reaching
+}
+
+/// The scan roots of one member directory `member`, relative to `src`, less its `NON_PRODUCTION` entries.
+fn member_roots(src: &Path, member: &str) -> Vec<String> {
+    // Keyed as the debt file names them: `crates/x` is `../../x` from `src`, any other member `../../../member`.
+    let base = member.strip_prefix("crates/").map_or_else(
+        || format!("../../../{member}"),
+        |inner| format!("../../{inner}"),
+    );
+    let mut roots = Vec::new();
+    for entry in std::fs::read_dir(src.join(&base))
+        .expect("member directory")
+        .map(Result::unwrap)
+    {
+        let part = entry.file_name().to_string_lossy().into_owned();
+        let source = entry.path().is_dir() || part.ends_with(".rs");
+        if !source || NON_PRODUCTION.contains(&part.as_str()) {
+            continue;
+        }
+        roots.push(format!("{base}/{part}"));
+    }
+    roots
+}
+
+/// The scan's roots relative to `src` of this crate (`""` for this crate itself): each member that
+/// reaches `SEMANTICS_CRATE`, whole, less its `NON_PRODUCTION` directories.
+pub(super) fn debt_roots(src: &Path) -> Vec<String> {
+    let workspace = src.join("../../..");
+    let members = members(&workspace);
+    let mut names = BTreeSet::new();
+    for member in &members {
+        names.insert(member.rsplit('/').next().unwrap_or(member).to_owned());
+    }
+    let packages: BTreeMap<String, (String, BTreeSet<String>)> = members
+        .iter()
+        .map(|member| {
+            let (name, depends) = package(&workspace, member, &names);
+            (name, (member.clone(), depends))
+        })
+        .collect();
+    let reaching = reaching_crates(&packages);
     let mut roots = vec![String::new()];
     for (name, (member, _)) in &packages {
         if name == SEMANTICS_CRATE || !reaching.contains(name) {
             continue;
         }
-        // Keyed as the debt file names them: `crates/x` is `../../x` from `src`, any other member `../../../member`.
-        let base = member.strip_prefix("crates/").map_or_else(
-            || format!("../../../{member}"),
-            |inner| format!("../../{inner}"),
-        );
-        for entry in std::fs::read_dir(src.join(&base))
-            .expect("member directory")
-            .map(Result::unwrap)
-        {
-            let part = entry.file_name().to_string_lossy().into_owned();
-            let source = entry.path().is_dir() || part.ends_with(".rs");
-            if !source || NON_PRODUCTION.contains(&part.as_str()) {
-                continue;
-            }
-            roots.push(format!("{base}/{part}"));
-        }
+        roots.extend(member_roots(src, member));
     }
     roots
 }

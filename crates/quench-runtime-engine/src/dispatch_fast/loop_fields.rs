@@ -19,19 +19,12 @@ pub(crate) fn loop_field_stores(
     // SAFETY: the runtime cache probe proves a primary own-data slot. `osr_loop::admit_region`
     // rejects receiver rewrites and ambiguous same-name aliases. A Number cell's
     // stores remain Numbers; a store-only field may also receive a rooted entry value.
-    let receiver = |receiver: super::compiled::FieldReceiver| match receiver {
-        super::compiled::FieldReceiver::This => Some(unsafe { held_this_in_lane(cx, r) }),
-        super::compiled::FieldReceiver::Register(register) => Some(r.get(register)),
-        super::compiled::FieldReceiver::Field(_) | super::compiled::FieldReceiver::Capture(_) => {
-            None
-        }
-    };
     // Every receiver's slots get addresses before the first is taken (`spill_inline_properties`).
     for field in &region.field_store_sites {
-        vm.spill_inline_properties(receiver(field.receiver)?);
+        vm.spill_inline_properties(field_store_receiver(cx, r, field.receiver)?);
     }
     for field in &region.field_store_sites {
-        let object = receiver(field.receiver)?;
+        let object = field_store_receiver(cx, r, field.receiver)?;
         let writes = region.field_store_type(field);
         let pointer =
             vm.cached_field_store_admission(code, object, field.atom, field.cache_site, writes)?;
@@ -43,4 +36,20 @@ pub(crate) fn loop_field_stores(
         entry.push_field_store(pointer);
     }
     Some(())
+}
+
+/// The object a field store's `receiver` names in the running region: `this` as it is held, or a
+/// register's value. A field or a capture receiver is not one the region holds (`None`).
+fn field_store_receiver(
+    cx: *mut LaneContext,
+    r: Registers,
+    receiver: super::compiled::FieldReceiver,
+) -> Option<Value> {
+    match receiver {
+        super::compiled::FieldReceiver::This => Some(unsafe { held_this_in_lane(cx, r) }),
+        super::compiled::FieldReceiver::Register(register) => Some(r.get(register)),
+        super::compiled::FieldReceiver::Field(_) | super::compiled::FieldReceiver::Capture(_) => {
+            None
+        }
+    }
 }

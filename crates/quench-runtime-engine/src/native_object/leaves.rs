@@ -4,8 +4,8 @@
 //! safepoint, raises nothing and needs no site of its own, so the splice changes no table the image reads. The leaf
 //! stays defined for any caller that keeps its call.
 use super::{NATIVE_FUNCTION_NAMESPACE, NativeFunction};
-use cranelift_codegen::inline::{Inline, InlineCommand};
 use cranelift_codegen::control::ControlPlane;
+use cranelift_codegen::inline::{Inline, InlineCommand};
 use cranelift_codegen::isa::TargetIsa;
 use cranelift_codegen::{Context, ir};
 use std::borrow::Cow;
@@ -67,17 +67,27 @@ impl Inline for Leaves<'_> {
         }
         let name = &caller.params.user_named_funcs()[*name];
         let leaf = (name.namespace == NATIVE_FUNCTION_NAMESPACE)
-            .then(|| self.functions.get(name.index as usize).and_then(Option::as_ref))
+            .then(|| {
+                self.functions
+                    .get(name.index as usize)
+                    .and_then(Option::as_ref)
+            })
             .flatten();
         match leaf {
-            Some(callee) => InlineCommand::Inline { callee: Cow::Borrowed(callee), visit_callee: false },
+            Some(callee) => InlineCommand::Inline {
+                callee: Cow::Borrowed(callee),
+                visit_callee: false,
+            },
             None => InlineCommand::KeepCall,
         }
     }
 }
 
 /// Splices every leaf of `functions` (`leaf`, for `isa`) into each defined function that calls it.
-pub(super) fn inline_leaves(functions: &mut [NativeFunction], isa: &dyn TargetIsa) -> Result<(), String> {
+pub(super) fn inline_leaves(
+    functions: &mut [NativeFunction],
+    isa: &dyn TargetIsa,
+) -> Result<(), String> {
     let leaves: Vec<Option<ir::Function>> = functions
         .iter()
         .map(|function| match function {

@@ -81,7 +81,7 @@ impl StreamRun {
 /// The function `program` holds alone (as `BodyFacts::check` sees it) when its body may
 /// stream by its size and kind: plain, past the streaming size, without directives.
 pub(super) fn streaming_function<'p, 'a>(program: &'p Program<'a>) -> Option<&'p Function<'a>> {
-    let function = super::first_call::nested::alone_function(program)?;
+    let function = super::first_call::alone_function(program)?;
     let body = function.body.as_ref()?;
     (body.span.size() >= STREAM_MIN_BODY
         && body.directives.is_empty()

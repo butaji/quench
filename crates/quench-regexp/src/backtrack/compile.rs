@@ -2,8 +2,8 @@
 //! each emitting the forward or the backward (lookbehind) form of its instructions.
 use super::matcher::AssertionTest;
 use super::{
-    Backreference, Compiler, Expr, Flags, Inst, Lookaround, NO_START, StringClass, UNBOUNDED,
-    Unsupported, class_max_width, merge_flags, nullable,
+    class_max_width, merge_flags, nullable, Backreference, Compiler, Expr, Flags, Inst, Lookaround,
+    StringClass, Unsupported, NO_START, UNBOUNDED,
 };
 use crate::ClassExpr;
 

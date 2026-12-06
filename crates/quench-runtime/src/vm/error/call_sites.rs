@@ -2,6 +2,11 @@
 
 use super::*;
 
+#[path = "call_sites/names.rs"]
+mod names;
+#[path = "call_sites/source.rs"]
+mod source;
+
 impl Vm {
     pub(super) fn error_call_site_array(
         &mut self,
@@ -23,7 +28,7 @@ impl Vm {
                 sites.push(self.heap.root_value(root).unwrap());
             }
             Ok(self.heap.alloc_array(crate::heap::ArrayObject::new(
-                Self::empty_object(self.array_proto),
+                Self::empty_object(self.proto.array),
                 sites,
             )))
         };
@@ -48,275 +53,6 @@ impl Vm {
         }
         self.own_property(receiver, key)
             .map(|value| value == function)
-    }
-
-    pub(super) fn call_site_method_name(
-        &mut self,
-        record: &CallSiteRecord,
-    ) -> Result<Option<JsString>, JsError> {
-        let CallSiteName::Callable(function) = record.name else {
-            return Ok(None);
-        };
-        if record.this_value.is_null() || record.this_value.is_undefined() {
-            return Ok(None);
-        }
-        let receiver = self.box_object(record.this_value)?;
-        if let Some(original) = self.original_function_name(function)
-            && let Some(name) = self.original_method_name(receiver, function, original)
-        {
-            return Ok(Some(name));
-        }
-        Ok(self
-            .unique_method_key(receiver, function)
-            .map(|name| self.atom_value(name)))
-    }
-
-    /// The callee's original name, as a method of `receiver` under that name (an accessor's name
-    /// without its `get `/`set ` prefix), when the receiver's chain holds it for `function`.
-    fn original_method_name(
-        &mut self,
-        receiver: Value,
-        function: Value,
-        original: Atom,
-    ) -> Option<JsString> {
-        let name = self.atom_value(original);
-        let units = name.units();
-        let accessor_prefix = ["get ", "set "]
-            .into_iter()
-            .find(|prefix| units.iter().take(prefix.len()).eq(prefix.encode_utf16()));
-        let name = if let Some(prefix) = accessor_prefix {
-            JsString::from_unit_run(units.slice(prefix.len()..units.len()))
-        } else {
-            name
-        };
-        let key = self.lookup_js_atom(&name)?;
-        let mut current = receiver;
-        while let Some(object) = self.object_data(current) {
-            if self.proxy_parts(current).is_some() {
-                break;
-            }
-            if let Some(matches) = self.call_site_property_matches(current, key, function) {
-                if matches {
-                    return Some(name);
-                }
-                break;
-            }
-            current = object.proto();
-        }
-        None
-    }
-
-    /// The one enumerable named key of `receiver`'s chain that holds `function`, when no other
-    /// key of the chain does (`None` for none, or for several).
-    fn unique_method_key(&self, receiver: Value, function: Value) -> Option<Atom> {
-        let mut found = None;
-        let mut current = receiver;
-        while let Some(object) = self.object_data(current) {
-            if self.proxy_parts(current).is_some() {
-                break;
-            }
-            let prototype = object.proto();
-            for key in self.own_named_keys(current) {
-                if self.atom_class(key).contains(AtomClass::ARRAY_INDEX)
-                    || self
-                        .property_attributes(current, PropertyKey::string(key))
-                        .is_some_and(|attributes| !attributes.enumerable)
-                {
-                    continue;
-                }
-                if self.call_site_property_matches(current, key, function) == Some(true) {
-                    if found.is_some_and(|previous| previous != key) {
-                        return None;
-                    }
-                    found = Some(key);
-                }
-            }
-            current = prototype;
-        }
-        found
-    }
-
-    pub(super) fn call_site_type_name(
-        &mut self,
-        record: &CallSiteRecord,
-    ) -> Result<Option<JsString>, JsError> {
-        let receiver = record.this_value;
-        if record.is_constructor
-            || receiver.is_null()
-            || receiver.is_undefined()
-            || self
-                .realm
-                .intrinsics
-                .function_constructors
-                .contains_key(&(receiver, Native::Function))
-        {
-            return Ok(None);
-        }
-        let receiver = self.box_object(receiver)?;
-        if self.proxy_parts(receiver).is_some() {
-            return Ok(Some(JsString::from_str("Proxy")));
-        }
-        if matches!(self.heap.function(receiver), Some(FunctionRecord { kind, .. }) if !matches!(kind, FunctionKind::Native(Native::FunctionBoundCall)))
-            && let Some(name) = self.debug_function_name(receiver)
-            && !name.units().is_empty()
-        {
-            return Ok(Some(name));
-        }
-        Ok(self.constructor_name(receiver))
-    }
-
-    /// A source projection of a genuine activation, without evaluating guest hooks.
-    pub(in crate::vm) fn source_call_site_record(
-        &self,
-        frame: &Frame,
-        hide_identity: bool,
-    ) -> Option<(CallSiteRecord, bool)> {
-        self.source_site_record(self.frame_site(frame), hide_identity)
-    }
-
-    /// `source_call_site_record` of a frame as a stack capture reads it (`FrameSite`): a VM
-    /// frame's, or a lane activation's read from the frame walk (`Vm::lane_stack_sites`).
-    pub(in crate::vm) fn source_site_record(
-        &self,
-        frame: FrameSite,
-        hide_identity: bool,
-    ) -> Option<(CallSiteRecord, bool)> {
-        if frame.context == CallContext::Internal && frame.function != ROOT_FUNCTION_ID {
-            return None;
-        }
-        let residual = self.programs.get(frame.program)?;
-        let function = residual.function_get(frame.function as usize)?;
-        let pc = u32::try_from(frame.pc).unwrap_or(u32::MAX);
-        let field_offset = frame
-            .source_field
-            .and_then(|(site, part)| residual.field_sites.get(site)?.source(part));
-        let position = field_offset.map_or_else(
-            || residual.source_position(frame.function, pc),
-            |offset| residual.offset_position(offset),
-        )?;
-        let name = self.frame_site_name(frame.context, function);
-        Some((
-            CallSiteRecord {
-                location: CallSiteLocation::Source {
-                    file_name: residual.source_name.clone(),
-                    line: position.line,
-                    column: position.column,
-                },
-                name,
-                hide_identity,
-                is_constructor: frame.context.is_constructor(),
-                eval_origin: self.programs.eval_origin(frame.program),
-                this_value: if frame.this == Value::DELETED {
-                    Value::UNDEFINED
-                } else {
-                    frame.this
-                },
-            },
-            residual.kind == crate::bytecode::ProgramKind::Module,
-        ))
-    }
-
-    /// The name of a source frame's call site: its callee's, or else its function's own name.
-    fn frame_site_name(
-        &self,
-        context: CallContext,
-        function: &crate::bytecode::Function,
-    ) -> CallSiteName {
-        // A call-only closure (`Value::known_closure`) has no function object to name it.
-        context
-            .callable()
-            .filter(|callee| callee.as_known_closure().is_none())
-            .map_or_else(
-                || {
-                    function.name.map_or(CallSiteName::Anonymous, |name| {
-                        CallSiteName::Static(self.atom_value(name))
-                    })
-                },
-                CallSiteName::Callable,
-            )
-    }
-
-    /// Snapshot the actual compiling caller without evaluating guest name hooks.
-    pub(in crate::vm) fn capture_eval_origin(
-        &mut self,
-        context: &ResidualProgram,
-    ) -> Result<JsString, JsError> {
-        let fallback = || JsString::from_str(super::super::program_store::ANONYMOUS_EVAL_ORIGIN);
-        let (mut record, module, name) = {
-            let Some(frame) = self.frames.last() else {
-                return Ok(fallback());
-            };
-            let Some((record, module)) = self.source_call_site_record(frame, false) else {
-                return Ok(fallback());
-            };
-            let Some(program) = self.programs.get(frame.program) else {
-                return Ok(fallback());
-            };
-            let Some(function) = program.function_get(frame.function as usize) else {
-                return Ok(fallback());
-            };
-            let primary_constructor = self
-                .programs
-                .is_function_constructor_body(frame.program, frame.function);
-            let name = function
-                .name
-                .or_else(|| {
-                    (!primary_constructor)
-                        .then(|| {
-                            frame
-                                .context
-                                .callable()
-                                .filter(|callee| callee.as_known_closure().is_none())
-                                .and_then(|callee| self.original_function_name(callee))
-                        })
-                        .flatten()
-                })
-                .map(|name| self.atom_value(name));
-            (record, module, name.filter(|name| !name.units().is_empty()))
-        };
-        Self::map_call_site_source(&mut *self.host, &mut record, module);
-        let mut text = super::super::wtf16::JsStringBuilder::default();
-        text.append(&JsString::from_str("eval at "));
-        text.append(&name.unwrap_or_else(|| JsString::from_str("<anonymous>")));
-        text.append(&JsString::from_str(" ("));
-        if let Some(origin) = &record.eval_origin {
-            text.append(origin);
-        } else if let CallSiteLocation::Source {
-            file_name,
-            line,
-            column,
-        } = &record.location
-        {
-            text.append(&JsString::from_str(&format!("{file_name}:{line}:{column}")));
-        } else {
-            text.append(&JsString::from_str("unknown source"));
-        }
-        text.append(&JsString::from_str(")"));
-        self.string_build_result(context, text.finish())
-    }
-
-    pub(in crate::vm) fn map_call_site_source(
-        host: &mut dyn crate::Host,
-        record: &mut CallSiteRecord,
-        module: bool,
-    ) {
-        if let CallSiteLocation::Source { file_name, .. } = &mut record.location {
-            *file_name = host.stack_source_name(file_name, module);
-        }
-    }
-
-    pub(in crate::vm) fn call_site_name(&self, record: &CallSiteRecord) -> Option<JsString> {
-        let name = match &record.name {
-            CallSiteName::Callable(function) => self.debug_function_name(*function),
-            CallSiteName::Static(name) => Some(name.clone()),
-            CallSiteName::Anonymous => None,
-        };
-        name.filter(|name| !name.units().is_empty()).or_else(|| {
-            record
-                .eval_origin
-                .as_ref()
-                .map(|_| JsString::from_str("eval"))
-        })
     }
 
     pub(super) fn format_call_site(
@@ -489,7 +225,7 @@ impl Vm {
         }
     }
 
-    /// The CallSite methods that report the flags, type and text of a call site.
+    /// The CallSite methods that report the flags of a call site.
     fn call_site_flag_native(
         &mut self,
         program: &ResidualProgram,
@@ -514,6 +250,18 @@ impl Vm {
                     Value::FALSE
                 })
             }
+            _ => self.call_site_text_native(program, native, record),
+        }
+    }
+
+    /// The CallSite methods that report the type and text of a call site.
+    fn call_site_text_native(
+        &mut self,
+        program: &ResidualProgram,
+        native: Native,
+        record: CallSiteRecord,
+    ) -> Result<Value, JsError> {
+        match native {
             Native::CallSiteGetTypeName => Ok(self
                 .call_site_type_name(&record)?
                 .map(|name| self.heap.alloc_string(name))

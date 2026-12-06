@@ -122,7 +122,8 @@ fn build_lock(workspace: &Path) -> Result<fs::File, String> {
         .append(true)
         .open(&path)
         .map_err(|error| format!("{}: {error}", path.display()))?;
-    file.lock().map_err(|error| format!("{}: {error}", path.display()))?;
+    file.lock()
+        .map_err(|error| format!("{}: {error}", path.display()))?;
     Ok(file)
 }
 

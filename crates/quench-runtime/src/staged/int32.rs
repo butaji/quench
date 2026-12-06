@@ -1,6 +1,16 @@
 //! ToInt32 of a binary64 word, the one home of the conversion the residual and closed code emit: an exact
 //! truncation where the magnitude lies inside the exact I64 range, else the modular conversion.
 use super::machine::{Binary, Lane, MachineFlow, MachineScalar, Relation, Unary};
+use crate::number_format::{FRACTION_BITS, FRACTION_MASK, HIDDEN_BIT};
+
+/// The mask of a binary64's biased exponent field, which holds the bits between the sign and the fraction.
+const EXPONENT_FIELD_MASK: i64 = (1_i64 << (u64::BITS - 1 - FRACTION_BITS)) - 1;
+/// The bias a binary64's biased exponent carries, past the fraction's bits: `|number| = mantissa * 2^(biased - this)`.
+const MANTISSA_SHIFT_BIAS: i64 = (f64::MAX_EXP - 1) as i64 + FRACTION_BITS as i64;
+/// The mask of a shift count within the 64-bit word.
+const MODULAR_SHIFT_MASK: i64 = i64::BITS as i64 - 1;
+/// The width of the low word a modular ToInt32 keeps, in bits.
+const LOW_WORD_BITS: i64 = i32::BITS as i64;
 
 /// The ToInt32 candidate of the binary64 `number` by the exact I64 truncation: the low 32 bits of its
 /// saturating I64 truncation, and whether `number` lies inside the exact range
@@ -23,16 +33,16 @@ pub fn truncate_int32<M: MachineScalar>(machine: &mut M, number: M::Word) -> (M:
 #[inline(always)]
 pub fn modular_int32<M: MachineScalar>(machine: &mut M, number: M::Word) -> M::Word {
     let bits = machine.raw_unary(Unary::Bitcast(Lane::I64), number);
-    let biased = machine.raw_binary_imm(Binary::ShiftRightUnsigned, bits, 52);
-    let biased = machine.raw_binary_imm(Binary::And, biased, 0x7ff);
+    let biased = machine.raw_binary_imm(Binary::ShiftRightUnsigned, bits, FRACTION_BITS as i64);
+    let biased = machine.raw_binary_imm(Binary::And, biased, EXPONENT_FIELD_MASK);
     // The exponent of the mantissa read as an integer: `|number| = mantissa * 2^shift`.
-    let shift = machine.raw_binary_imm(Binary::Sub, biased, 1075);
-    let fraction = machine.raw_binary_imm(Binary::And, bits, (1_i64 << 52) - 1);
-    let mantissa = machine.raw_binary_imm(Binary::Or, fraction, 1_i64 << 52);
-    let count = machine.raw_binary_imm(Binary::And, shift, 63);
+    let shift = machine.raw_binary_imm(Binary::Sub, biased, MANTISSA_SHIFT_BIAS);
+    let fraction = machine.raw_binary_imm(Binary::And, bits, FRACTION_MASK as i64);
+    let mantissa = machine.raw_binary_imm(Binary::Or, fraction, HIDDEN_BIT as i64);
+    let count = machine.raw_binary_imm(Binary::And, shift, MODULAR_SHIFT_MASK);
     let shifted = machine.raw_binary(Binary::ShiftLeft, mantissa, count);
     let zero = machine.raw_const(Lane::I64, 0);
-    let within = machine.raw_compare_imm(Relation::SignedLess, shift, 32);
+    let within = machine.raw_compare_imm(Relation::SignedLess, shift, LOW_WORD_BITS);
     let low = machine.raw_select(within, shifted, zero);
     let negated = machine.raw_binary(Binary::Sub, zero, low);
     let negative = machine.raw_compare_imm(Relation::SignedLess, bits, 0);

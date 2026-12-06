@@ -52,51 +52,83 @@ impl Vm {
             self.native_value(Native::Array)
         };
         if let Some(iterator) = iterator {
-            let iterator_root = self.heap.root(iterator);
-            let result = self.construct_value(p, constructor, &[]);
-            let iterator = self
-                .heap
-                .root_value(iterator_root)
-                .expect("rooted Array.fromAsync iterator remains live");
-            self.heap.release_root(iterator_root);
-            let result = result?;
-            let state = self.new_array_from_async_state(ArrayFromAsyncState {
+            return self.array_from_async_iterator_start(
+                p,
                 output,
-                iterator: Some(iterator),
-                result,
+                constructor,
+                iterator,
                 mapper,
                 this_arg,
-                index: 0,
-                array_like: None,
-                awaiting: ArrayFromAsyncAwait::IteratorStep,
-            });
-            return self.array_from_async_next(p, state);
+            );
         }
+        self.array_from_async_array_like_start(p, output, constructor, source, mapper, this_arg)
+    }
 
-        {
-            let length_atom = self.length_atom;
-            let length_value = self.get_property(p, source, length_atom)?;
-            let number = self.to_number(p, length_value)?;
-            let length = crate::units::to_length(number);
-            if length > u32::MAX as usize {
-                return Err(self.range_error(
-                    p,
-                    "Array.fromAsync array-like length is out of range".into(),
-                ));
-            }
-            let result = self.construct_value(p, constructor, &[Value::number(length as f64)])?;
-            let state = self.new_array_from_async_state(ArrayFromAsyncState {
-                output,
-                iterator: None,
-                result,
-                mapper,
-                this_arg,
-                index: 0,
-                array_like: Some((source, length)),
-                awaiting: ArrayFromAsyncAwait::ArrayLikeValue,
-            });
-            self.array_from_async_array_like(p, state)
+    /// The start of `Array.fromAsync` over an async iterator: the result is constructed, then the
+    /// first step is awaited.
+    fn array_from_async_iterator_start(
+        &mut self,
+        p: &ResidualProgram,
+        output: Value,
+        constructor: Value,
+        iterator: Value,
+        mapper: Option<Value>,
+        this_arg: Value,
+    ) -> Result<(), JsError> {
+        let iterator_root = self.heap.root(iterator);
+        let result = self.construct_value(p, constructor, &[]);
+        let iterator = self
+            .heap
+            .root_value(iterator_root)
+            .expect("rooted Array.fromAsync iterator remains live");
+        self.heap.release_root(iterator_root);
+        let result = result?;
+        let state = self.new_array_from_async_state(ArrayFromAsyncState {
+            output,
+            iterator: Some(iterator),
+            result,
+            mapper,
+            this_arg,
+            index: 0,
+            array_like: None,
+            awaiting: ArrayFromAsyncAwait::IteratorStep,
+        });
+        self.array_from_async_next(p, state)
+    }
+
+    /// The start of `Array.fromAsync` over an array-like: its length is read and checked, the
+    /// result is constructed with it, then the first element is awaited.
+    fn array_from_async_array_like_start(
+        &mut self,
+        p: &ResidualProgram,
+        output: Value,
+        constructor: Value,
+        source: Value,
+        mapper: Option<Value>,
+        this_arg: Value,
+    ) -> Result<(), JsError> {
+        let length_atom = self.atom.length;
+        let length_value = self.get_property(p, source, length_atom)?;
+        let number = self.to_number(p, length_value)?;
+        let length = crate::units::to_length(number);
+        if length > u32::MAX as usize {
+            return Err(self.range_error(
+                p,
+                "Array.fromAsync array-like length is out of range".into(),
+            ));
         }
+        let result = self.construct_value(p, constructor, &[Value::number(length as f64)])?;
+        let state = self.new_array_from_async_state(ArrayFromAsyncState {
+            output,
+            iterator: None,
+            result,
+            mapper,
+            this_arg,
+            index: 0,
+            array_like: Some((source, length)),
+            awaiting: ArrayFromAsyncAwait::ArrayLikeValue,
+        });
+        self.array_from_async_array_like(p, state)
     }
 
     pub(super) fn new_array_from_async_state(&mut self, state: ArrayFromAsyncState) -> Value {
@@ -323,7 +355,7 @@ impl Vm {
         if self.heap.array(target).is_some() {
             return Ok(());
         }
-        let length_atom = self.length_atom;
+        let length_atom = self.atom.length;
         let succeeded = self.set_property_with_receiver(
             p,
             target,

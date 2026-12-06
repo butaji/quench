@@ -1,5 +1,5 @@
 //! TLS handle methods resolve genuine session identity through a Core weak map.
-use crate::modules::js::{Context, get, set};
+use crate::modules::js::{get, set, Context};
 use quench_runtime::{RootId, RootedError};
 pub(crate) fn registry(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let api = super::facade::install(c)?;

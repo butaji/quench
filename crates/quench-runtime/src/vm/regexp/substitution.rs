@@ -17,6 +17,23 @@ struct Substitution<'a> {
     groups: Value,
 }
 
+/// The `` $' `` substitution at `cursor`: appends the input after the matched text, and returns
+/// the cursor past the `'`.
+fn append_match_suffix(
+    source: &Substitution<'_>,
+    output: &mut super::super::wtf16::JsStringBuilder,
+    cursor: usize,
+) -> usize {
+    let end = source
+        .match_position
+        .saturating_add(source.matched.units().len());
+    output.append_slice(
+        source.input,
+        end.min(source.input.units().len())..source.input.units().len(),
+    );
+    cursor + DOLLAR_PREFIX_UNITS
+}
+
 /// The capture a `$n` or `$nn` reference selects, with the digits it consumed, if the
 /// captures include it.
 fn select_capture(first: usize, second: Option<usize>, captures: usize) -> Option<(usize, usize)> {
@@ -214,16 +231,7 @@ impl Vm {
                 output.append_slice(source.input, 0..source.match_position);
                 Ok(cursor + DOLLAR_PREFIX_UNITS)
             }
-            unit if unit == u16::from(b'\'') => {
-                let end = source
-                    .match_position
-                    .saturating_add(source.matched.units().len());
-                output.append_slice(
-                    source.input,
-                    end.min(source.input.units().len())..source.input.units().len(),
-                );
-                Ok(cursor + DOLLAR_PREFIX_UNITS)
-            }
+            unit if unit == u16::from(b'\'') => Ok(append_match_suffix(source, output, cursor)),
             unit if (u16::from(b'0')..=u16::from(b'9')).contains(&unit) => {
                 Ok(self.append_capture(source, output, cursor))
             }

@@ -145,7 +145,8 @@ pub(super) fn targets(
         other => return Err(format!("a union's method called on {other:?}")),
     };
     classes
-        .get().iter()
+        .get()
+        .iter()
         .map(|class| match cx.facts.method(*class, atom) {
             Some(Val::Closure(function)) => Ok(Target::Call(*class, *function)),
             None => Ok(Target::Throws(*class)),
@@ -335,10 +336,15 @@ pub(super) fn alike(parts: &[Val], whole: &Val) -> bool {
 fn holed(part: &Val, whole: &Val) -> bool {
     match whole {
         Val::Optional(..) => {
-            part.rank() == Some(super::kinds::RANK_INT32) || matches!(part, Val::Undefined | Val::Optional(..))
+            part.rank() == Some(super::kinds::RANK_INT32)
+                || matches!(part, Val::Undefined | Val::Optional(..))
         }
         Val::NumberOptional(_) => {
-            part.rank().is_some() || matches!(part, Val::Undefined | Val::Optional(..) | Val::NumberOptional(_))
+            part.rank().is_some()
+                || matches!(
+                    part,
+                    Val::Undefined | Val::Optional(..) | Val::NumberOptional(_)
+                )
         }
         _ => false,
     }
@@ -578,9 +584,18 @@ fn shared_atoms(facts: &Facts, classes: &[u32]) -> Vec<u32> {
 /// one representation (`alike`): an int32 in one class and a binary64 in another are both binary64.
 fn widen_shared(facts: &mut Facts, classes: &[u32]) {
     for atom in shared_atoms(facts, classes) {
-        let kinds: Vec<Val> = classes.iter().filter_map(|class| facts.field(*class, atom)).map(|(_, kind)| kind.clone()).collect();
-        let joined = kinds.iter().fold(Val::Unset, |joined, kind| joined.join(kind));
-        if alike(&kinds, &joined) || !kinds.iter().all(|kind| kind.rank().is_some()) || joined.rank().is_none() {
+        let kinds: Vec<Val> = classes
+            .iter()
+            .filter_map(|class| facts.field(*class, atom))
+            .map(|(_, kind)| kind.clone())
+            .collect();
+        let joined = kinds
+            .iter()
+            .fold(Val::Unset, |joined, kind| joined.join(kind));
+        if alike(&kinds, &joined)
+            || !kinds.iter().all(|kind| kind.rank().is_some())
+            || joined.rank().is_none()
+        {
             continue;
         }
         for class in classes {

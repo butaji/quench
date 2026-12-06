@@ -171,20 +171,10 @@ pub fn scan_dense<S: NumericStage>(
     step: u32,
 ) -> S::Word {
     let bytes = u64::from(step);
-    let start = {
-        let offset = stage.mul_imm(from, bytes);
-        stage.add(base, offset)
-    };
-    let end = {
-        let offset = stage.mul_imm(to, bytes);
-        stage.add(base, offset)
-    };
+    let start = element_address(stage, base, from, bytes);
+    let end = element_address(stage, base, to, bytes);
     let [past] = stage.loop_words([start], |stage, [cursor]| {
-        let word = if step == NARROW_ELEMENT_BYTES {
-            stage.load_u32(Region::Elements.mutable(), cursor, 0)
-        } else {
-            stage.load_u64(Region::Elements.mutable(), cursor, 0)
-        };
+        let word = element_word(stage, cursor, step);
         let mut stop = stage.eq(cursor, end);
         for &candidate in needle.words {
             let same = stage.eq(word, candidate);
@@ -202,7 +192,40 @@ pub fn scan_dense<S: NumericStage>(
         let next = stage.add_imm(cursor, bytes);
         (go_on, [next])
     });
-    // The state is one step past the element the loop stopped at: `(past - base) / step - 1`.
+    examined_index(stage, past, base, step)
+}
+
+/// The word of the element at `cursor`: a narrow element's 4 bytes zero-extended, else 8 bytes.
+#[inline(always)]
+fn element_word<S: NumericStage>(stage: &mut S, cursor: S::Word, step: u32) -> S::Word {
+    if step == NARROW_ELEMENT_BYTES {
+        stage.load_u32(Region::Elements.mutable(), cursor, 0)
+    } else {
+        stage.load_u64(Region::Elements.mutable(), cursor, 0)
+    }
+}
+
+/// The address of element `index` of the backing at `base`, `bytes` per element.
+#[inline(always)]
+fn element_address<S: NumericStage>(
+    stage: &mut S,
+    base: S::Word,
+    index: S::Word,
+    bytes: u64,
+) -> S::Word {
+    let offset = stage.mul_imm(index, bytes);
+    stage.add(base, offset)
+}
+
+/// The index of the element a walk examined last: the walk's state is one step past it, so this
+/// is `(past - base) / step - 1`.
+#[inline(always)]
+fn examined_index<S: NumericStage>(
+    stage: &mut S,
+    past: S::Word,
+    base: S::Word,
+    step: u32,
+) -> S::Word {
     let offset = stage.sub(past, base);
     let index = stage.shr_imm(offset, u64::from(step.trailing_zeros()));
     stage.add_imm(index, u64::MAX)
@@ -270,66 +293,46 @@ fn scan_needle(
     (from, to): (u64, u64),
     words: &[u64],
 ) -> u64 {
+    match *words {
+        [] => scan_shape(stage, base, (from, to), (hole, step), &[]),
+        [a] => scan_shape(stage, base, (from, to), (hole, step), &[a]),
+        [a, b] => scan_shape(stage, base, (from, to), (hole, step), &[a, b]),
+        [a, b, c] => scan_shape(stage, base, (from, to), (hole, step), &[a, b, c]),
+        _ => scan_shape(stage, base, (from, to), (hole, step), words),
+    }
+}
+
+/// The walk of one needle shape: the hole word and the element width are constants of each
+/// instance (inlined with the word count), so the walk tests only the words it compares.
+#[inline(always)]
+fn scan_shape(
+    stage: &mut Concrete,
+    base: u64,
+    (from, to): (u64, u64),
+    (hole, step): (Option<u64>, u32),
+    words: &[u64],
+) -> u64 {
     macro_rules! walk {
-        ($words:expr) => {
-            match (hole, step) {
-                (Some(hole), NARROW_ELEMENT_BYTES) => scan_dense(
-                    stage,
-                    base,
-                    from,
-                    to,
-                    DenseNeedle {
-                        words: $words,
-                        number: None,
-                        hole: Some(hole),
-                    },
-                    NARROW_ELEMENT_BYTES,
-                ),
-                (Some(hole), _) => scan_dense(
-                    stage,
-                    base,
-                    from,
-                    to,
-                    DenseNeedle {
-                        words: $words,
-                        number: None,
-                        hole: Some(hole),
-                    },
-                    WIDE_ELEMENT_BYTES,
-                ),
-                (None, NARROW_ELEMENT_BYTES) => scan_dense(
-                    stage,
-                    base,
-                    from,
-                    to,
-                    DenseNeedle {
-                        words: $words,
-                        number: None,
-                        hole: None,
-                    },
-                    NARROW_ELEMENT_BYTES,
-                ),
-                (None, _) => scan_dense(
-                    stage,
-                    base,
-                    from,
-                    to,
-                    DenseNeedle {
-                        words: $words,
-                        number: None,
-                        hole: None,
-                    },
-                    WIDE_ELEMENT_BYTES,
-                ),
-            }
+        ($hole:expr, $step:expr) => {
+            scan_dense(
+                stage,
+                base,
+                from,
+                to,
+                DenseNeedle {
+                    words,
+                    number: None,
+                    hole: $hole,
+                },
+                $step,
+            )
         };
     }
-    match *words {
-        [] => walk!(&[]),
-        [a] => walk!(&[a]),
-        [a, b] => walk!(&[a, b]),
-        [a, b, c] => walk!(&[a, b, c]),
-        _ => walk!(words),
+    match (hole, step) {
+        (Some(hole), NARROW_ELEMENT_BYTES) => walk!(Some(hole), NARROW_ELEMENT_BYTES),
+        (Some(hole), _) => walk!(Some(hole), WIDE_ELEMENT_BYTES),
+        (None, NARROW_ELEMENT_BYTES) => walk!(None, NARROW_ELEMENT_BYTES),
+        (None, _) => walk!(None, WIDE_ELEMENT_BYTES),
     }
 }
 

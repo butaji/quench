@@ -122,50 +122,59 @@ mod tests {
             .collect()
     }
 
+    /// The successor edges and the value-hole indices of a stencil, in relocation order.
+    fn edges_and_holes(stencil: &Stencil) -> (Vec<u32>, Vec<u32>) {
+        let (successors, values): (Vec<_>, Vec<_>) = stencil
+            .relocs
+            .iter()
+            .partition(|r| crate::class::is_successor(r.class));
+        (
+            successors.iter().map(|r| r.index).collect(),
+            values.iter().map(|r| r.index).collect(),
+        )
+    }
+
+    /// The helper rows: successors NEXT, TAKEN, EXIT and EXIT + 1; holes 0 and 1, and 2 and 3 when packed.
+    fn assert_helper_contract(row: CallRow, successors: &[u32], values: &[u32]) {
+        assert!(
+            [NEXT, TAKEN, EXIT, EXIT + 1]
+                .iter()
+                .all(|s| successors.contains(s)),
+            "{successors:?}"
+        );
+        assert!(values.contains(&0) && values.contains(&1), "{values:?}");
+        if row == CallRow::HelperPacked {
+            assert!(values.contains(&2) && values.contains(&3), "{values:?}");
+        }
+    }
+
+    /// The direct rows: successors NEXT, TAKEN and EXIT; the record address and the call pc are the holes.
+    fn assert_direct_contract(successors: &[u32], values: &[u32]) {
+        assert!(
+            [NEXT, TAKEN, EXIT].iter().all(|s| successors.contains(s)),
+            "{successors:?}"
+        );
+        assert!(
+            values.contains(&0) && values.iter().all(|v| *v <= 1),
+            "the record address and the call pc are the value holes: {values:?}"
+        );
+    }
+
     /// Every row the planner can name was built, and its successors and holes are the contract's.
     #[test]
     fn every_call_row_is_built_with_its_contract_holes() {
         for row in rows() {
             let stencil = stencil(row).unwrap_or_else(|e| panic!("{row:?}: {e}"));
-            let successors: Vec<u32> = stencil
-                .relocs
-                .iter()
-                .filter(|r| crate::class::is_successor(r.class))
-                .map(|r| r.index)
-                .collect();
-            let values: Vec<u32> = stencil
-                .relocs
-                .iter()
-                .filter(|r| !crate::class::is_successor(r.class))
-                .map(|r| r.index)
-                .collect();
+            let (successors, values) = edges_and_holes(&stencil);
             match row {
                 CallRow::Helper | CallRow::HelperPacked => {
-                    assert!(
-                        [NEXT, TAKEN, EXIT, EXIT + 1]
-                            .iter()
-                            .all(|s| successors.contains(s)),
-                        "{successors:?}"
-                    );
-                    assert!(values.contains(&0) && values.contains(&1), "{values:?}");
-                    if row == CallRow::HelperPacked {
-                        assert!(values.contains(&2) && values.contains(&3), "{values:?}");
-                    }
+                    assert_helper_contract(row, &successors, &values);
                 }
                 CallRow::Here => {
                     assert_eq!(successors, [EXIT]);
                     assert!(values.is_empty() && stencil.imm32.is_empty());
                 }
-                CallRow::Direct { .. } => {
-                    assert!(
-                        [NEXT, TAKEN, EXIT].iter().all(|s| successors.contains(s)),
-                        "{successors:?}"
-                    );
-                    assert!(
-                        values.contains(&0) && values.iter().all(|v| *v <= 1),
-                        "the record address and the call pc are the value holes: {values:?}"
-                    );
-                }
+                CallRow::Direct { .. } => assert_direct_contract(&successors, &values),
                 CallRow::Reload(_) => {
                     assert!(successors.iter().all(|s| *s == NEXT), "{successors:?}");
                     assert!(

@@ -169,40 +169,54 @@ impl PropertyBuffer {
         match self.allocation {
             #[cfg(unix)]
             Allocation::Reserved { bytes, page_values } => {
-                let limit = bytes / size_of::<Value>();
-                if required > limit {
-                    return false;
-                }
-                let capacity = wanted.min(limit).next_multiple_of(page_values);
-                // SAFETY: this page-aligned tail belongs to the reservation and
-                // lies after all accessible values. No old page is changed.
-                let status = unsafe {
-                    libc::mprotect(
-                        self.head.base.as_ptr().add(self.capacity).cast(),
-                        (capacity - self.capacity) * size_of::<Value>(),
-                        libc::PROT_READ | libc::PROT_WRITE,
-                    )
-                };
-                if status != 0 {
-                    return false;
-                }
-                self.capacity = capacity;
-                true
+                self.grow_reserved(bytes, page_values, required, wanted)
             }
-            Allocation::Heap => {
-                // SAFETY: Heap owns exactly the raw parts previously obtained
-                // from Vec. ManuallyDrop keeps ownership here on reserve failure.
-                let mut values = ManuallyDrop::new(unsafe {
-                    Vec::from_raw_parts(self.head.base.as_ptr(), self.head.length, self.capacity)
-                });
-                let success = values.try_reserve_exact(wanted - self.head.length).is_ok();
-                self.head.base =
-                    NonNull::new(values.as_mut_ptr()).expect("Vec has a non-null base");
-                self.capacity = values.capacity();
-                success
-            }
+            Allocation::Heap => self.grow_heap(wanted),
             Allocation::Unallocated => unreachable!("initial allocation resolved above"),
         }
+    }
+
+    /// Commits the pages of a reservation up to `wanted` values, within its `bytes`.
+    #[cfg(unix)]
+    fn grow_reserved(
+        &mut self,
+        bytes: usize,
+        page_values: usize,
+        required: usize,
+        wanted: usize,
+    ) -> bool {
+        let limit = bytes / size_of::<Value>();
+        if required > limit {
+            return false;
+        }
+        let capacity = wanted.min(limit).next_multiple_of(page_values);
+        // SAFETY: this page-aligned tail belongs to the reservation and
+        // lies after all accessible values. No old page is changed.
+        let status = unsafe {
+            libc::mprotect(
+                self.head.base.as_ptr().add(self.capacity).cast(),
+                (capacity - self.capacity) * size_of::<Value>(),
+                libc::PROT_READ | libc::PROT_WRITE,
+            )
+        };
+        if status != 0 {
+            return false;
+        }
+        self.capacity = capacity;
+        true
+    }
+
+    /// Reallocates the ordinary Vec allocation to `wanted` values, keeping its values.
+    fn grow_heap(&mut self, wanted: usize) -> bool {
+        // SAFETY: Heap owns exactly the raw parts previously obtained
+        // from Vec. ManuallyDrop keeps ownership here on reserve failure.
+        let mut values = ManuallyDrop::new(unsafe {
+            Vec::from_raw_parts(self.head.base.as_ptr(), self.head.length, self.capacity)
+        });
+        let success = values.try_reserve_exact(wanted - self.head.length).is_ok();
+        self.head.base = NonNull::new(values.as_mut_ptr()).expect("Vec has a non-null base");
+        self.capacity = values.capacity();
+        success
     }
 
     #[cfg(unix)]
@@ -284,44 +298,50 @@ impl PropertyBuffer {
         }
         match self.allocation {
             #[cfg(unix)]
-            Allocation::Reserved { page_values, .. } => {
-                let capacity = wanted.next_multiple_of(page_values);
-                if capacity == self.capacity {
-                    return;
-                }
-                // Never replace/unmap a reservation suffix: failed MAP_FIXED
-                // can leave a hole. Advice retains ownership even on failure.
-                #[cfg(target_vendor = "apple")]
-                let advice = libc::MADV_FREE;
-                #[cfg(not(target_vendor = "apple"))]
-                let advice = libc::MADV_DONTNEED;
-                // SAFETY: the page-aligned suffix belongs to this allocation and
-                // contains no initialized Values. Nothing reads it until resize
-                // initializes it again, whether or not the OS reclaimed it.
-                let address = unsafe { self.head.base.as_ptr().add(capacity) }.cast();
-                let status = unsafe {
-                    libc::madvise(
-                        address,
-                        (self.capacity - capacity) * size_of::<Value>(),
-                        advice,
-                    )
-                };
-                if status == 0 {
-                    self.capacity = capacity;
-                }
-            }
-            Allocation::Heap => {
-                // SAFETY: the Heap allocation's raw parts have one owner.
-                let mut values = ManuallyDrop::new(unsafe {
-                    Vec::from_raw_parts(self.head.base.as_ptr(), self.head.length, self.capacity)
-                });
-                values.shrink_to(wanted);
-                self.head.base =
-                    NonNull::new(values.as_mut_ptr()).expect("Vec has a non-null base");
-                self.capacity = values.capacity();
-            }
+            Allocation::Reserved { page_values, .. } => self.shrink_reserved(page_values, wanted),
+            Allocation::Heap => self.shrink_heap(wanted),
             Allocation::Unallocated => {}
         }
+    }
+
+    /// Advises the pages of a reservation past `wanted` values away, keeping its addresses.
+    #[cfg(unix)]
+    fn shrink_reserved(&mut self, page_values: usize, wanted: usize) {
+        let capacity = wanted.next_multiple_of(page_values);
+        if capacity == self.capacity {
+            return;
+        }
+        // Never replace/unmap a reservation suffix: failed MAP_FIXED
+        // can leave a hole. Advice retains ownership even on failure.
+        #[cfg(target_vendor = "apple")]
+        let advice = libc::MADV_FREE;
+        #[cfg(not(target_vendor = "apple"))]
+        let advice = libc::MADV_DONTNEED;
+        // SAFETY: the page-aligned suffix belongs to this allocation and
+        // contains no initialized Values. Nothing reads it until resize
+        // initializes it again, whether or not the OS reclaimed it.
+        let address = unsafe { self.head.base.as_ptr().add(capacity) }.cast();
+        let status = unsafe {
+            libc::madvise(
+                address,
+                (self.capacity - capacity) * size_of::<Value>(),
+                advice,
+            )
+        };
+        if status == 0 {
+            self.capacity = capacity;
+        }
+    }
+
+    /// Shrinks the ordinary Vec allocation to `wanted` values.
+    fn shrink_heap(&mut self, wanted: usize) {
+        // SAFETY: the Heap allocation's raw parts have one owner.
+        let mut values = ManuallyDrop::new(unsafe {
+            Vec::from_raw_parts(self.head.base.as_ptr(), self.head.length, self.capacity)
+        });
+        values.shrink_to(wanted);
+        self.head.base = NonNull::new(values.as_mut_ptr()).expect("Vec has a non-null base");
+        self.capacity = values.capacity();
     }
 }
 

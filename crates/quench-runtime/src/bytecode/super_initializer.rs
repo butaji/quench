@@ -2,7 +2,8 @@
 //! (`Function::super_initializer`).
 use super::{
     AtomTable, Constant, ConstructArguments, Function, ImmediateLayout, InitializerConstant,
-    InitializerStore, InitializerValue, Register, SUPER_BASE_BINDING, Traits, WideInstruction,
+    InitializerStore, InitializerValue, Register, RegisterWindow, SUPER_BASE_BINDING, Traits,
+    WideInstruction,
 };
 use smallvec::SmallVec;
 
@@ -60,6 +61,13 @@ impl Temporaries<'_> {
             .rev()
             .find(|(written, _)| *written == register)
             .map(|(_, value)| *value)
+    }
+
+    /// The values of a construction's argument window, in order.
+    fn window_values(&self, window: RegisterWindow) -> Option<SmallVec<[InitializerValue; 4]>> {
+        (0..window.count)
+            .map(|index| self.value(window.base + index))
+            .collect()
     }
 
     /// Records `instruction` when it writes a temporary these model, which writes nothing else.
@@ -207,13 +215,9 @@ impl Function {
         if !binds_parent_construct(parent, [&construct, &check, &binds]) {
             return None;
         }
-        let arguments = (0..window.count)
-            .map(|index| temporaries.value(window.base + index))
-            .collect::<Option<_>>()?;
-        let stores = this_stores(&mut temporaries, &mut records)?;
         Some(SuperInitializer {
-            arguments,
-            stores,
+            arguments: temporaries.window_values(window)?,
+            stores: this_stores(&mut temporaries, &mut records)?,
             forwards: false,
         })
     }

@@ -4,7 +4,7 @@
 use crate::modules::host_members::{
     captured, constructor, current, function, leading, members, methods,
 };
-use crate::modules::js::{Context, Outcome, call_method, get, is_undefined, node_state};
+use crate::modules::js::{call_method, get, is_undefined, node_state, Context, Outcome};
 use crate::modules::stream_shared_vm::inherit;
 use quench_runtime::{RootId, RootedError};
 
@@ -188,7 +188,8 @@ fn settle(c: &mut Context<'_>, callback: RootId, args: &[RootId]) -> Outcome {
 fn warn_deprecated(c: &mut Context<'_>) -> Result<(), RootedError> {
     let process = node_state(c)
         .borrow()
-        .process_module
+        .process
+        .module
         .ok_or_else(|| RootedError::host("process is not initialized"))?;
     let emit = c.get_named_property_rooted(process, "emitWarning")?;
     let message = c.string_rooted(DEPRECATION.0);

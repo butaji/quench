@@ -3,11 +3,10 @@
 //! Moves, constants, jumps and returns are the staged rows run over these homes (`closed::step`); the
 //! residual keeps only where each register lives and realizes the control a row ends in.
 use super::emit::{Emitter, Held};
-use super::kinds::{self, RANK_INT32, RANK_NUMBER, RANK_OPTIONAL, Val};
-use super::ops;
 use super::heap::{GROWN_LENGTH, GROWN_VALUES};
+use super::kinds::{self, Val, RANK_INT32, RANK_NUMBER, RANK_OPTIONAL};
 use super::lower::{Key, Variables};
-use quench_runtime::staged::{meaning, sealed};
+use super::ops;
 use quench_layers::engine::closed::{self, Flow, Homes, Rep, Stepped};
 use quench_layers::engine::closed_code::{
     self as code,
@@ -16,6 +15,7 @@ use quench_layers::engine::closed_code::{
 };
 use quench_runtime::bytecode::{Constant, Operand, Register, WideInstruction};
 use quench_runtime::staged::DecodeContext;
+use quench_runtime::staged::{meaning, sealed};
 
 /// `undefined`'s word among objects (`Val::Nullish`, an array's hole); a loose read (`loosely`) takes it as `null`'s.
 pub(super) use code::UNDEFINED_WORD;
@@ -46,12 +46,23 @@ fn binary_operator_of(instruction: WideInstruction) -> Option<u32> {
 
 /// The value of a register a fast copy reads at its stepped value (`loop_step::StepRead`): the counter's int32 plus the
 /// register's offset from it at this read. An int kind only, so the value is the register's int32 whole.
-fn stepped_read(b: &mut FunctionBuilder<'_>, vars: &mut Variables, slot: usize, kind: &Val) -> Option<Held> {
+fn stepped_read(
+    b: &mut FunctionBuilder<'_>,
+    vars: &mut Variables,
+    slot: usize,
+    kind: &Val,
+) -> Option<Held> {
     if !matches!(kind, Val::Int(_)) {
         return None;
     }
-    let step = *vars.steps.iter().find(|step| usize::from(step.slot) == slot)?;
-    Some(Held::Number(counter_offset(b, vars, step.counter, step.rel, step.adjust), RANK_INT32))
+    let step = *vars
+        .steps
+        .iter()
+        .find(|step| usize::from(step.slot) == slot)?;
+    Some(Held::Number(
+        counter_offset(b, vars, step.counter, step.rel, step.adjust),
+        RANK_INT32,
+    ))
 }
 
 /// The int32 `counter` (read here) plus `rel` (an int64) plus `adjust`: the value of a stepped register (`loop_step`),
@@ -182,7 +193,12 @@ fn def(b: &mut FunctionBuilder<'_>, vars: &mut Variables, key: Key, value: ir::V
 }
 
 /// Defines the header of the growing array `record` held in frame slot `slot`: its length word and values pointer.
-fn define_header(b: &mut FunctionBuilder<'_>, vars: &mut Variables, slot: usize, record: ir::Value) {
+fn define_header(
+    b: &mut FunctionBuilder<'_>,
+    vars: &mut Variables,
+    slot: usize,
+    record: ir::Value,
+) {
     let length = closed::field_read(
         b,
         record,
@@ -256,7 +272,10 @@ impl Registers<'_> {
 fn text_number_word(builder: &mut FunctionBuilder<'_>, text: &str) -> Option<(ir::Value, Rep)> {
     let number = ops::text_number(text)?;
     Some(match super::kinds::number_kind(number) {
-        Val::Int(range) => (code::constant(builder, ir::types::I32, range.min), Rep::Int32),
+        Val::Int(range) => (
+            code::constant(builder, ir::types::I32, range.min),
+            Rep::Int32,
+        ),
         _ => (code::number(builder, number), Rep::Float64),
     })
 }
@@ -265,16 +284,25 @@ impl Registers<'_> {
     /// The word of a register whose kind the build knows, as the step reads it; `None` where its slot holds the word.
     /// `null`'s word is 0, `undefined`'s `UNDEFINED_WORD`, which a loose read takes as 0; a boolean the build knows is
     /// its byte where a row reads it (a store to a boolean field).
-    fn known_word(&self, builder: &mut FunctionBuilder<'_>, kind: &Val) -> Option<Option<(ir::Value, Rep)>> {
+    fn known_word(
+        &self,
+        builder: &mut FunctionBuilder<'_>,
+        kind: &Val,
+    ) -> Option<Option<(ir::Value, Rep)>> {
         Some(match kind {
-            Val::Null if self.null_zero => Some((code::constant(builder, ir::types::I32, 0), Rep::Int32)),
+            Val::Null if self.null_zero => {
+                Some((code::constant(builder, ir::types::I32, 0), Rep::Int32))
+            }
             Val::Null => Some((code::constant(builder, self.pointer, 0), Rep::Word)),
             Val::Text(text) if self.text_numbers => text_number_word(builder, &text.get()),
             Val::Undefined => {
                 let word = if self.loose { 0 } else { UNDEFINED_WORD };
                 Some((code::constant(builder, self.pointer, word), Rep::Word))
             }
-            Val::Bool(value) => Some((code::constant(builder, ir::types::I8, i64::from(*value)), Rep::Byte)),
+            Val::Bool(value) => Some((
+                code::constant(builder, ir::types::I8, i64::from(*value)),
+                Rep::Byte,
+            )),
             _ => return None,
         })
     }
@@ -414,13 +442,29 @@ impl Homes for Registers<'_> {
 }
 
 /// The length word of the growing array in frame slot `slot`, from its header.
-pub(super) fn grown_length_of(b: &mut FunctionBuilder<'_>, vars: &mut Variables, slot: usize) -> ir::Value {
-    header_word(b, vars, slot, Key::GrownLength(slot), sealed::Place::word(GROWN_LENGTH, sealed::Held::Int32))
+pub(super) fn grown_length_of(
+    b: &mut FunctionBuilder<'_>,
+    vars: &mut Variables,
+    slot: usize,
+) -> ir::Value {
+    header_word(
+        b,
+        vars,
+        slot,
+        Key::GrownLength(slot),
+        sealed::Place::word(GROWN_LENGTH, sealed::Held::Int32),
+    )
 }
 
 /// A word of the header of the growing array in frame slot `slot`: inside a loop its variable `key` (`holds_headers`),
 /// elsewhere a load from the array's record, so no header lives across the straight code between loops.
-fn header_word(b: &mut FunctionBuilder<'_>, vars: &mut Variables, slot: usize, key: Key, place: sealed::Place) -> ir::Value {
+fn header_word(
+    b: &mut FunctionBuilder<'_>,
+    vars: &mut Variables,
+    slot: usize,
+    key: Key,
+    place: sealed::Place,
+) -> ir::Value {
     if vars.holds_headers() {
         let var = vars.get(b, key);
         return b.use_var(var);
@@ -431,8 +475,18 @@ fn header_word(b: &mut FunctionBuilder<'_>, vars: &mut Variables, slot: usize, k
 }
 
 /// The values pointer of the growing array in frame slot `slot`, from its header.
-pub(super) fn grown_values_of(b: &mut FunctionBuilder<'_>, vars: &mut Variables, slot: usize) -> ir::Value {
-    header_word(b, vars, slot, Key::GrownValues(slot), sealed::Place::word(GROWN_VALUES, sealed::Held::Word))
+pub(super) fn grown_values_of(
+    b: &mut FunctionBuilder<'_>,
+    vars: &mut Variables,
+    slot: usize,
+) -> ir::Value {
+    header_word(
+        b,
+        vars,
+        slot,
+        Key::GrownValues(slot),
+        sealed::Place::word(GROWN_VALUES, sealed::Held::Word),
+    )
 }
 
 impl Emitter<'_, '_> {
@@ -487,7 +541,10 @@ impl Emitter<'_, '_> {
         // A capture store into a slot every store fills with a whole value (`SlotAt::Known`, `heap_emit::slot_plan`)
         // writes nothing at run time: its reads fold to that value, and the value is no word to hold.
         if matches!(plans.slot, Some(closed::SlotAt::Known))
-            && instruction.op().traits().has(quench_runtime::bytecode::Traits::CAPTURE_STORE)
+            && instruction
+                .op()
+                .traits()
+                .has(quench_runtime::bytecode::Traits::CAPTURE_STORE)
         {
             return self.jump(pc, pc + 1).map(|()| true);
         }
@@ -529,7 +586,12 @@ impl Emitter<'_, '_> {
                     let var = self.vars.get(self.b, Key::Field(atom));
                     self.b.def_var(var, word);
                 }
-                _ => return Err(format!("a field store of function {} pc {pc} with no pointer word", self.index)),
+                _ => {
+                    return Err(format!(
+                        "a field store of function {} pc {pc} with no pointer word",
+                        self.index
+                    ))
+                }
             }
         }
         match stepped {
@@ -537,7 +599,9 @@ impl Emitter<'_, '_> {
             Some(Stepped::Value) if returning => self
                 .returned(&after, instruction.result_register())
                 .map(|()| true),
-            Some(Stepped::Value) => self.value_flow(pc, instruction.defined_register()).map(|()| true),
+            Some(Stepped::Value) => self
+                .value_flow(pc, instruction.defined_register())
+                .map(|()| true),
             Some(Stepped::Control(flow)) => self.flow(pc, state, instruction, flow).map(|()| true),
             Some(Stepped::Call(site)) => {
                 let held = self.called(pc, state, instruction, site)?;
@@ -659,9 +723,13 @@ impl Emitter<'_, '_> {
         self.code.iter().enumerate().any(|(pc, instruction)| {
             let mut enters = false;
             if pc != from && self.kinds.states[pc].is_some() {
-                quench_runtime::bytecode::for_each_instruction_successor(pc, *instruction, |next| {
-                    enters |= next == to;
-                });
+                quench_runtime::bytecode::for_each_instruction_successor(
+                    pc,
+                    *instruction,
+                    |next| {
+                        enters |= next == to;
+                    },
+                );
             }
             enters
         })

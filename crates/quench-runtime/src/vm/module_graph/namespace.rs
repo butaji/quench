@@ -9,7 +9,7 @@ impl Vm {
         module: &ModuleSource,
     ) -> Result<Option<Value>, JsError> {
         if !p.is_module()
-            || self.active_program != ProgramId::MAIN
+            || self.active.program != ProgramId::MAIN
             || !crate::module_identity::same_name(&module.name, &p.source_name)
         {
             return Ok(None);

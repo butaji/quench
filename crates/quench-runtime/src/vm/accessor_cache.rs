@@ -7,7 +7,7 @@ impl Vm {
     /// The getter a field read of `atom` at cache index `site` calls on `object`, when the
     /// site's recorded accessor still answers it.
     pub fn cached_field_getter(&self, object: Value, atom: Atom, site: usize) -> Option<Value> {
-        if self.accessor_field_indices.get(site) == NO_ACCESSOR_FIELD {
+        if self.field.accessor_indices.get(site) == NO_ACCESSOR_FIELD {
             return None;
         }
         // The fact table first: one probe for the receiver's layout, whatever entries the
@@ -35,7 +35,7 @@ impl Vm {
         let Some(receiver) = self.heap.object_record(object) else {
             return self.cached_field_getter(object, atom, site);
         };
-        if self.accessor_field_indices.get(site) == NO_ACCESSOR_FIELD {
+        if self.field.accessor_indices.get(site) == NO_ACCESSOR_FIELD {
             return None;
         }
         self.fact_accessor(receiver, PropertyKey::string(atom), false)
@@ -60,7 +60,7 @@ impl Vm {
         site: usize,
     ) -> Option<ShapeAccessors> {
         // A site that never met an accessor has no entry to match, whatever the receiver.
-        if self.accessor_field_indices.get(site) == NO_ACCESSOR_FIELD {
+        if self.field.accessor_indices.get(site) == NO_ACCESSOR_FIELD {
             return None;
         }
         let (receiver, cache) = self.receiver_entry(object, atom, site)?;
@@ -125,9 +125,9 @@ impl Vm {
         site: usize,
         matches: impl Fn(&AccessorFieldCache) -> bool,
     ) -> Option<&AccessorFieldCache> {
-        let mut index = self.accessor_field_indices.get(site);
+        let mut index = self.field.accessor_indices.get(site);
         while index != NO_ACCESSOR_FIELD {
-            let cache = self.accessor_fields.get(index as usize)?;
+            let cache = self.field.accessors.get(index as usize)?;
             if matches(cache) {
                 return Some(cache);
             }
@@ -144,7 +144,7 @@ impl Vm {
     /// second walk (`cached_getter_after_miss`). `Miss` leaves the read to `cached_getter_after_miss`.
     #[inline(always)]
     pub fn getter_entry_read(&self, object: Value, site: usize) -> GetterEntryRead {
-        let mut index = self.accessor_field_indices.get(site);
+        let mut index = self.field.accessor_indices.get(site);
         if index == NO_ACCESSOR_FIELD {
             return GetterEntryRead::Miss;
         }
@@ -153,7 +153,7 @@ impl Vm {
         };
         let layout = receiver.layout_id();
         while index != NO_ACCESSOR_FIELD {
-            let Some(entry) = self.accessor_fields.get(index as usize) else {
+            let Some(entry) = self.field.accessors.get(index as usize) else {
                 return GetterEntryRead::Miss;
             };
             if entry.layout == layout && entry.cell.holds() {
@@ -206,9 +206,9 @@ impl Vm {
             return;
         }
         let layout = receiver.layout_id();
-        let mut index = self.accessor_field_indices.get(site);
+        let mut index = self.field.accessor_indices.get(site);
         while index != NO_ACCESSOR_FIELD {
-            let Some(entry) = self.accessor_fields.get_mut(index as usize) else {
+            let Some(entry) = self.field.accessors.get_mut(index as usize) else {
                 return;
             };
             if entry.layout == layout && entry.cell.holds() {
@@ -225,13 +225,13 @@ impl Vm {
     /// forwards nothing, `Unknown` where it recorded neither.
     #[inline(always)]
     pub fn setter_entry_forward(&self, object: Value, site: usize, setter: Value) -> SetterForward {
-        let mut index = self.accessor_field_indices.get(site);
+        let mut index = self.field.accessor_indices.get(site);
         let Some(receiver) = self.heap.object_record(object) else {
             return SetterForward::Unknown;
         };
         let layout = receiver.layout_id();
         while index != NO_ACCESSOR_FIELD {
-            let Some(entry) = self.accessor_fields.get(index as usize) else {
+            let Some(entry) = self.field.accessors.get(index as usize) else {
                 break;
             };
             if entry.layout == layout && entry.cell.holds() {

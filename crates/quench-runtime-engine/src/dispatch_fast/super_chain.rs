@@ -118,6 +118,34 @@ fn chain_record(vm: &Vm, class: Value, classes: usize) -> Option<&FunctionRecord
         .then_some(record)
 }
 
+/// The program, its code and the body of the function `class` is, for a class of the running
+/// program of the running realm whose chain is short of `SUPER_CHAIN_CLASSES`. A class of another
+/// program than the running one builds a receiver other than the general path's in WSL (each class
+/// file its own program; JetStream's WSL reads an undefined type argument from the objects those
+/// constructions made), so its chain is left to the general path until that divergence is found.
+fn running_class(
+    vm: &Vm,
+    class: Value,
+    classes: usize,
+) -> Option<(
+    ProgramId,
+    &ResidualProgram,
+    &quench_runtime::bytecode::Function,
+)> {
+    let record = chain_record(vm, class, classes)?;
+    let FunctionKind::User(program, function) = &record.kind else {
+        return None;
+    };
+    let code = vm
+        .programs
+        .residual(*program)
+        .filter(|_| *program == vm.active.program)?;
+    let body = code
+        .function_get(*function as usize)
+        .filter(|_| code.kind != quench_runtime::bytecode::ProgramKind::Wasm)?;
+    Some((*program, code, body))
+}
+
 /// The stores [[Construct]] of `class`, passed `passed`, makes to the receiver, appended to
 /// `stores` after its parent's, and the root constructor that allocates that receiver. Every
 /// class of the chain is a function of the running realm, of any program: the root an in-place
@@ -132,23 +160,7 @@ fn chain_stores(
     stores: &mut ChainStores,
     classes: usize,
 ) -> Option<Value> {
-    let record = chain_record(vm, class, classes)?;
-    let FunctionKind::User(program, function) = &record.kind else {
-        return None;
-    };
-    // A class of another program than the running one builds a receiver other than the general
-    // path's in WSL (each class file its own program; JetStream's WSL reads an undefined type
-    // argument from the objects those constructions made), so its chain is left to the general
-    // path until that divergence is found.
-    let (program, code) = (
-        *program,
-        vm.programs
-            .residual(*program)
-            .filter(|_| *program == vm.active_program)?,
-    );
-    let body = code
-        .function_get(*function as usize)
-        .filter(|_| code.kind != quench_runtime::bytecode::ProgramKind::Wasm)?;
+    let (program, code, body) = running_class(vm, class, classes)?;
     if !body.derived_constructor {
         let own = body
             .initializer_stores(&code.constants)
@@ -161,6 +173,23 @@ fn chain_stores(
         )
         .map(|()| class);
     }
+    derived_chain_stores(vm, class, passed, stores, classes, (program, code, body))
+}
+
+/// The stores of `class`, a derived constructor of the running program, and of the chain above
+/// it, as `chain_stores` makes them.
+fn derived_chain_stores(
+    vm: &Vm,
+    class: Value,
+    passed: Passed<'_>,
+    stores: &mut ChainStores,
+    classes: usize,
+    (program, code, body): (
+        ProgramId,
+        &ResidualProgram,
+        &quench_runtime::bytecode::Function,
+    ),
+) -> Option<Value> {
     let parent = vm.object_data(class)?.proto();
     if body.super_forwarding(&code.atoms, &code.constants) == Some(SuperForwarded::Passed) {
         return chain_stores(vm, parent, passed, stores, classes + 1);
@@ -189,10 +218,10 @@ fn add_chain_stores(
     argument: &impl Fn(u16) -> Value,
     each: &mut dyn FnMut(&InitializerStore, Value),
 ) -> bool {
-    let running = vm.active_program;
+    let running = vm.active.program;
     let mut added = true;
     for (program, store) in stores {
-        if *program != vm.active_program {
+        if *program != vm.active.program {
             enter_program(vm, *program);
         }
         let Some(code) = vm.programs.residual(*program).map(std::ptr::from_ref) else {
@@ -214,7 +243,7 @@ fn add_chain_stores(
             break;
         }
     }
-    if vm.active_program != running {
+    if vm.active.program != running {
         enter_program(vm, running);
     }
     added
@@ -258,7 +287,7 @@ pub(crate) fn super_construction(
     if !quench_runtime::staged::call_construct::concrete_admits_construct(
         unsafe { (*cx).script_calls },
         unsafe { (*cx).script_constructs },
-        vm.construct_target.is_some(),
+        vm.call.construct_target.is_some(),
     ) {
         return None;
     }
@@ -268,6 +297,18 @@ pub(crate) fn super_construction(
     {
         return Some(this);
     }
+    chain_construction(vm, callee, r, i)
+}
+
+/// The receiver of `callee`'s construction by its chain (`chain_stores`), its stores added in the
+/// lane and its plan noted where the chain's stores all added; `None` for a chain the general path
+/// constructs.
+fn chain_construction(
+    vm: &mut Vm,
+    callee: Value,
+    r: Registers,
+    i: &LaneInstruction,
+) -> Option<Value> {
     let mut stores = ChainStores::new();
     let root = chain_stores(vm, callee, None, &mut stores, 0).filter(|root| *root != callee)?;
     let argument = construct_argument_in_lane(r, i);

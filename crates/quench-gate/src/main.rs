@@ -9,6 +9,9 @@
 //! A full run that passes on a clean tree records the tree (`passed.rs`); `--passed` only answers
 //! whether the checked-out tree has that record.
 
+/// The marker that starts a comment in the gate's ratchet, budget and table files.
+const COMMENT: char = '#';
+
 mod aot;
 mod build;
 mod c_bound;

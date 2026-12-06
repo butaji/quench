@@ -270,6 +270,7 @@ fn build_replay_support() {
     println!("cargo:rerun-if-changed=src/modules/color_depth.rs");
     println!("cargo:rerun-if-changed=src/modules/readline_rules.rs");
     println!("cargo:rerun-if-changed=../quench-runtime/src/staged/fdlibm_exponential.rs");
+    println!("cargo:rerun-if-changed=../quench-runtime/src/staged/fdlibm_exponential");
     println!("cargo:rerun-if-changed=../quench-runtime/src/number_format.rs");
     println!("cargo:rerun-if-changed=../quench-runtime/src/number_radix.rs");
     println!("cargo:rerun-if-changed=../quench-runtime/src/number_shortest.rs");

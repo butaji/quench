@@ -1,8 +1,8 @@
 use std::{env, ffi::OsString, path::PathBuf, process::ExitCode};
 
 use quench_test262::{
-    AOT_FLAG, HarnessCache, NO_JIT_FLAG, Test262Runner, Test262RuntimeHost, TestOutcome,
-    TestVariant, take_dynamic_source, take_execution_mode,
+    take_dynamic_source, take_execution_mode, HarnessCache, Test262Runner, Test262RuntimeHost,
+    TestOutcome, TestVariant, AOT_FLAG, NO_JIT_FLAG,
 };
 
 fn main() -> ExitCode {
@@ -105,4 +105,4 @@ fn test262_root() -> PathBuf {
 fn fail(message: String) -> ExitCode {
     eprintln!("FAIL: {message}");
     ExitCode::from(1)
-}  // AUDIT(TOD-2545 #4) open work order (do it, then delete this comment; never delete it unfixed): move to one shared runner_support::test262_root (quench-test262 lib) and delete this copy.
+} // AUDIT(TOD-2545 #4) open work order (do it, then delete this comment; never delete it unfixed): move to one shared runner_support::test262_root (quench-test262 lib) and delete this copy.

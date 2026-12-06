@@ -169,48 +169,77 @@ pub(super) fn compiled_script_host(state: Rc<RefCell<CompiledScriptStateForTest>
             }
             let first = context.create_realm_rooted()?;
             let second = context.create_realm_rooted()?;
-            for global in [first, second] {
-                let function = context.host_function(HostFunctionId(0))?;
-                let key = context.string_rooted("scriptIdentity");
-                context.define_data_property_rooted(global, key, function, true, true, true)?;
-            }
-            let script = context.compile_script_in_realm_with_origin(first,
-                "({identity:scriptIdentity(), array:[], error:new Error('owned'), template:((x)=>x)`site`, Class:class { #value=1; read(){return this.#value} }})",
-                "owned-host-script.js", 0, 0)?;
-            context.collect()?;
-            context.collect()?;
+            let script = compile_identity_script(context, first, second)?;
             let left = context.evaluate_compiled_script_in_realm_rooted(first, &script)?;
             let again = context.evaluate_compiled_script_in_realm_rooted(first, &script)?;
             let right = context.evaluate_compiled_script_in_realm_rooted(second, &script)?;
             context.collect()?;
-            let get = |context: &mut NativeContext<'_>, object, name| {
-                let key = context.string_rooted(name);
-                context.get_property_rooted(object, key)
-            };
-            for name in ["identity", "template"] {
-                let a = get(context, left, name)?;
-                let b = get(context, again, name)?;
-                assert!(context.strict_equal_rooted(a, b)?);
-                let c = get(context, right, name)?;
-                assert_eq!(context.strict_equal_rooted(a, c)?, name == "identity");
-            }
-            for name in ["array", "error"] {
-                let a = get(context, left, name)?;
-                let b = get(context, again, name)?;
-                assert!(!context.strict_equal_rooted(a, b)?);
-                let c = get(context, right, name)?;
-                let a = context.prototype_rooted(a)?;
-                let c = context.prototype_rooted(c)?;
-                assert!(!context.strict_equal_rooted(a, c)?);
-            }
-            assert_compiled_class_instances_are_fresh(context, left, again)?;
+            assert_identity_script_objects(context, left, again, right)?;
             let after = context.evaluate_compiled_script_in_realm_rooted(first, &script)?;
-            let old = get(context, left, "identity")?;
-            let fresh = get(context, after, "identity")?;
+            let old = script_property(context, left, "identity")?;
+            let fresh = script_property(context, after, "identity")?;
             assert!(context.strict_equal_rooted(old, fresh)?);
             state.borrow_mut().script = Some(script);
             Ok(())
         })
+}
+
+/// Defines `scriptIdentity` in both realms, then compiles the identity probe in `first`.
+fn compile_identity_script(
+    context: &mut NativeContext<'_>,
+    first: RootId,
+    second: RootId,
+) -> Result<CompiledScript, RootedError> {
+    for global in [first, second] {
+        let function = context.host_function(HostFunctionId(0))?;
+        let key = context.string_rooted("scriptIdentity");
+        context.define_data_property_rooted(global, key, function, true, true, true)?;
+    }
+    let script = context.compile_script_in_realm_with_origin(
+        first,
+        "({identity:scriptIdentity(), array:[], error:new Error('owned'), template:((x)=>x)`site`, Class:class { #value=1; read(){return this.#value} }})",
+        "owned-host-script.js",
+        0,
+        0,
+    )?;
+    context.collect()?;
+    context.collect()?;
+    Ok(script)
+}
+
+fn script_property(
+    context: &mut NativeContext<'_>,
+    object: RootId,
+    name: &str,
+) -> Result<RootId, RootedError> {
+    let key = context.string_rooted(name);
+    context.get_property_rooted(object, key)
+}
+
+/// Checks the identity probe's objects across two evaluations in `first` and one in `second`.
+fn assert_identity_script_objects(
+    context: &mut NativeContext<'_>,
+    left: RootId,
+    again: RootId,
+    right: RootId,
+) -> Result<(), RootedError> {
+    for name in ["identity", "template"] {
+        let a = script_property(context, left, name)?;
+        let b = script_property(context, again, name)?;
+        assert!(context.strict_equal_rooted(a, b)?);
+        let c = script_property(context, right, name)?;
+        assert_eq!(context.strict_equal_rooted(a, c)?, name == "identity");
+    }
+    for name in ["array", "error"] {
+        let a = script_property(context, left, name)?;
+        let b = script_property(context, again, name)?;
+        assert!(!context.strict_equal_rooted(a, b)?);
+        let c = script_property(context, right, name)?;
+        let a = context.prototype_rooted(a)?;
+        let c = context.prototype_rooted(c)?;
+        assert!(!context.strict_equal_rooted(a, c)?);
+    }
+    assert_compiled_class_instances_are_fresh(context, left, again)
 }
 
 /// Keeps compiled programs in memory, shared by the runtimes of one test.
@@ -230,7 +259,11 @@ impl Host for EntryCacheHost {
     fn clock_millis(&mut self) -> f64 {
         0.0
     }
-    fn kept_compiled_program(&mut self, name: &str, parts: &[&str]) -> Option<quench_runtime::KeptBytes> {
+    fn kept_compiled_program(
+        &mut self,
+        name: &str,
+        parts: &[&str],
+    ) -> Option<quench_runtime::KeptBytes> {
         let key = (
             name.to_owned(),
             parts.iter().map(|part| (*part).to_owned()).collect(),
@@ -395,15 +428,16 @@ fn assert_native_regions_lower_to_definitions(program: &quench_runtime::Residual
         .iter()
         .filter(|function| matches!(function, crate::native_object::NativeFunction::Code(_)))
         .count();
-    assert!(placed >= program.function_count(), "placed {placed} of {} functions", program.function_count());
+    assert!(
+        placed >= program.function_count(),
+        "placed {placed} of {} functions",
+        program.function_count()
+    );
     crate::native_object::emit_native_module("native_regions", module.functions, module.data)
         .unwrap();
 }
 
-#[test]
-fn native_regions_preserve_cross_region_calls_backedges_exceptions_jobs_and_owners() {
-    let program = Engine::specialize_unspecialized(
-        r#"
+const NATIVE_REGIONS_SOURCE: &str = r#"
         globalThis.answer = 0;
         function grow(n) {
             let sum = 0;
@@ -417,10 +451,12 @@ fn native_regions_preserve_cross_region_calls_backedges_exceptions_jobs_and_owne
         globalThis.saved = grow(8);
         answer = saved();
         Promise.resolve().then(() => { answer += 1; });
-    "#,
-        "native-regions.js",
-    )
-    .unwrap();
+"#;
+
+#[test]
+fn native_regions_preserve_cross_region_calls_backedges_exceptions_jobs_and_owners() {
+    let program =
+        Engine::specialize_unspecialized(NATIVE_REGIONS_SOURCE, "native-regions.js").unwrap();
     assert_native_regions_lower_to_definitions(&program);
     let native = quench_runtime::NativeJsProgram::compile_eager(program.clone()).unwrap();
     let mut runtime = Runtime::new(TestHost::default());

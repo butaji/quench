@@ -12,7 +12,7 @@ impl Vm {
     ) -> Option<Atom> {
         if program.root_variables_are_local()
             || function != super::super::ROOT_FUNCTION_ID
-            || self.direct_eval_var_program == Some(program_id)
+            || self.eval.direct_var_program == Some(program_id)
         {
             return None;
         }
@@ -71,9 +71,9 @@ impl Vm {
         this: Value,
     ) -> Result<Value, JsError> {
         self.materialize_deferred_lane();
-        self.active_roots.push(self.frames.len());
+        self.active.roots.push(self.frames.len());
         let result = self.call_value(p, root, this, &[]);
-        self.active_roots.pop();
+        self.active.roots.pop();
         result
     }
 
@@ -201,7 +201,7 @@ impl Vm {
     /// `None`) is the binding itself rather than a projection.
     #[inline(always)]
     pub(super) fn root_environment_slot_is_binding(&self, program: Option<u32>, slot: u16) -> bool {
-        let owner = program.map_or(self.active_program, super::super::ProgramId::from_raw);
+        let owner = program.map_or(self.active.program, super::super::ProgramId::from_raw);
         match self.programs.root_slot(owner, slot) {
             crate::bytecode::RootSlotRule::Binding => true,
             // A live script owns its slots until its bindings are retained in the
@@ -297,7 +297,7 @@ impl Vm {
     ) -> Result<bool, JsError> {
         // Script and eval roots are the only ROOT_FUNCTION_ID activations whose `this` is the
         // global object; both are recorded in `active_roots` (`call_root`, `call_eval_closure`).
-        let Some(()) = self.active_roots.iter().rev().find_map(|&index| {
+        let Some(()) = self.active.roots.iter().rev().find_map(|&index| {
             let frame = self.frames.get(index)?;
             if frame.function != super::super::ROOT_FUNCTION_ID || frame.this != self.realm.globals
             {
@@ -338,7 +338,7 @@ impl Vm {
         // Each script/eval activation has its own local layout. The global
         // object owns the binding; refresh every active projection in this realm.
         // Only script and eval roots (`active_roots`) project global vars into their locals.
-        for &index in &self.active_roots {
+        for &index in &self.active.roots {
             let Some(frame) = self.frames.get_mut(index) else {
                 continue;
             };

@@ -246,6 +246,21 @@ impl Vm {
         args: &[Value],
         new_target: Value,
     ) -> Result<Value, JsError> {
+        let (input, message, options, new_target) = self.root_aggregate_arguments(args, new_target);
+        let mut roots = AggregateRoots::default();
+        let outcome =
+            self.build_aggregate_error(program, input, message, options, new_target, &mut roots);
+        self.release_aggregate_roots(input, message, options, new_target, roots);
+        outcome
+    }
+
+    /// Roots the AggregateError arguments: the input iterable, the message and options when
+    /// present, and the new target.
+    fn root_aggregate_arguments(
+        &mut self,
+        args: &[Value],
+        new_target: Value,
+    ) -> (RootId, Option<RootId>, Option<RootId>, RootId) {
         let input = self
             .heap
             .root(args.first().copied().unwrap_or(Value::UNDEFINED));
@@ -259,10 +274,18 @@ impl Vm {
             .copied()
             .filter(|value| self.is_object_like(*value))
             .map(|value| self.heap.root(value));
-        let new_target = self.heap.root(new_target);
-        let mut roots = AggregateRoots::default();
-        let outcome =
-            self.build_aggregate_error(program, input, message, options, new_target, &mut roots);
+        (input, message, options, self.heap.root(new_target))
+    }
+
+    /// Releases the roots of an AggregateError's arguments and of the objects it built.
+    fn release_aggregate_roots(
+        &mut self,
+        input: RootId,
+        message: Option<RootId>,
+        options: Option<RootId>,
+        new_target: RootId,
+        roots: AggregateRoots,
+    ) {
         for root in [
             Some(input),
             message,
@@ -278,7 +301,6 @@ impl Vm {
         for value in roots.errors {
             self.heap.release_root(value);
         }
-        outcome
     }
 
     /// Creates the AggregateError object with its message, cause, stack and `errors` array, the

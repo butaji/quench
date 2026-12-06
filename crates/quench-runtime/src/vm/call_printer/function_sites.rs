@@ -63,6 +63,17 @@ fn function_call_sites(
     source: &crate::bytecode::ProgramSource,
     span: crate::bytecode::SourceSpan,
 ) -> Option<Vec<crate::bytecode::CallSiteDescription>> {
+    let padded = padded_function(source, span)?;
+    let goal = SourceType::script().with_typescript(source.typescript);
+    parse_padded_calls(&padded, goal, span.start as usize)
+}
+
+/// The text of the function `span` of `source` in parentheses, with every other byte blank (lines kept). `None` for a
+/// function that starts the source, or a source that is not the whole of its module.
+fn padded_function(
+    source: &crate::bytecode::ProgramSource,
+    span: crate::bytecode::SourceSpan,
+) -> Option<String> {
     let text: &str = source.text.as_ref();
     let (start, end) = (span.start as usize, span.end as usize);
     if source.base != 0 || start == 0 || (start == 1 && end == text.len()) {
@@ -74,27 +85,35 @@ fn function_call_sites(
             .map(|byte| if byte == b'\n' { '\n' } else { ' ' })
             .collect::<String>()
     };
-    let padded = format!("{}({function})", blank(text.get(..start - 1)?));
-    let goal = SourceType::script().with_typescript(source.typescript);
+    Some(format!("{}({function})", blank(text.get(..start - 1)?)))
+}
+
+/// The call sites of the padded function text `padded`, whose function starts at `start`, parsed with its bodies
+/// released as they parse.
+fn parse_padded_calls(
+    padded: &str,
+    goal: SourceType,
+    start: usize,
+) -> Option<Vec<crate::bytecode::CallSiteDescription>> {
     // Only the callee is read, never the expression text, so the parse takes no tokens, and
     // the bodies of the functions inside it are released as they parse: the call is the
     // function's own (an inner function's call raises in its own frame). jsdom-d3-startup
     // threw and caught twice per iteration in a 2.4 MB module function, whose whole tree with
     // tokens took 39 MB of the run's peak each time.
-    let allocator = crate::compile::lazy_bodies::sized_arena(&padded);
+    let allocator = crate::compile::lazy_bodies::sized_arena(padded);
     let options = ParseOptions {
         allow_return_outside_function: true,
         lazy_function_bodies: Some(start as u32 + 1),
         ..ParseOptions::default()
     };
-    let parsed = Parser::new(&allocator, &padded, goal)
+    let parsed = Parser::new(&allocator, padded, goal)
         .with_options(options)
         .parse();
     if crate::compile::stack::validate_parsed(&parsed).is_err() || !parsed.diagnostics.is_empty() {
         return None;
     }
     let mut finder = CallFinder {
-        source: &padded,
+        source: padded,
         comments: &parsed.program.comments,
         found: CallSites::new(),
     };
@@ -114,10 +133,20 @@ fn top_level_call_sites(
     source: &crate::bytecode::ProgramSource,
     offset: u32,
 ) -> Option<Vec<crate::bytecode::CallSiteDescription>> {
-    let text: &str = source.text.as_ref();
     if source.base != 0 {
         return None;
     }
+    let goal = SourceType::script().with_typescript(source.typescript);
+    top_level_run_call_sites(source.text.as_ref(), goal, offset)
+}
+
+/// The call sites of the statement run of `text` (parsed as `goal`) that holds `offset`, with the statements of every
+/// run read through `oxc_parser::StatementStream`.
+fn top_level_run_call_sites(
+    text: &str,
+    goal: SourceType,
+    offset: u32,
+) -> Option<Vec<crate::bytecode::CallSiteDescription>> {
     let allocator = oxc_allocator::Allocator::with_capacity(STREAM_ARENA);
     // Each body is recognized, not built: built then released, a 2.7 MB body took 33 MB.
     let mut accept = |_: oxc_parser::LazyBody<'_, '_>| true;
@@ -130,13 +159,9 @@ fn top_level_call_sites(
         lazy_body_check: Some(check),
         ..ParseOptions::default()
     };
-    let mut stream = Parser::new(
-        &allocator,
-        text,
-        SourceType::script().with_typescript(source.typescript),
-    )
-    .with_options(options)
-    .statement_stream();
+    let mut stream = Parser::new(&allocator, text, goal)
+        .with_options(options)
+        .statement_stream();
     let mut found = None;
     while found.is_none() {
         let step = stream.next(
@@ -144,21 +169,7 @@ fn top_level_call_sites(
             RUN_BYTES,
             &mut |_| {},
             &mut |statements, comments| {
-                let holding = statements.iter().filter(|statement| {
-                    oxc_span::GetSpan::span(*statement)
-                        .contains_inclusive(oxc_span::Span::empty(offset))
-                });
-                let mut finder = CallFinder {
-                    source: text,
-                    comments,
-                    found: CallSites::new(),
-                };
-                for statement in holding {
-                    finder.visit_statement(statement);
-                }
-                if !finder.found.is_empty() {
-                    found = Some(finder.found.into_values().collect());
-                }
+                found = holding_call_sites(text, statements, comments, offset);
             },
         );
         if step != oxc_parser::StreamStep::More {
@@ -166,6 +177,27 @@ fn top_level_call_sites(
         }
     }
     found
+}
+
+/// The call sites inside the statements of one run that hold `offset`; `None` when there are none.
+fn holding_call_sites(
+    text: &str,
+    statements: &[oxc_ast::ast::Statement<'_>],
+    comments: &[oxc_ast::ast::Comment],
+    offset: u32,
+) -> Option<Vec<crate::bytecode::CallSiteDescription>> {
+    let holding = statements.iter().filter(|statement| {
+        oxc_span::GetSpan::span(*statement).contains_inclusive(oxc_span::Span::empty(offset))
+    });
+    let mut finder = CallFinder {
+        source: text,
+        comments,
+        found: CallSites::new(),
+    };
+    for statement in holding {
+        finder.visit_statement(statement);
+    }
+    (!finder.found.is_empty()).then(|| finder.found.into_values().collect())
 }
 
 use crate::compile::statement_stream::{RUN_BYTES, RUN_STATEMENTS, STREAM_ARENA};

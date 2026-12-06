@@ -127,7 +127,8 @@ impl Input {
         // SAFETY: the run's one thread owns the byte buffer.
         let bytes = unsafe { &mut *core::ptr::addr_of_mut!(BYTES) };
         // SAFETY: the buffer holds `READ_BYTES` writable bytes.
-        let read = unsafe { super::system::read(super::STANDARD_INPUT, bytes.as_mut_ptr(), READ_BYTES) };
+        let read =
+            unsafe { super::system::read(super::STANDARD_INPUT, bytes.as_mut_ptr(), READ_BYTES) };
         // SAFETY: `compact` left room for a chunk's units past `length`.
         let out = unsafe { self.units.add(self.length) };
         if read <= 0 {

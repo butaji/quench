@@ -14,32 +14,6 @@ pub(crate) fn memory_order() -> std::sync::MutexGuard<'static, ()> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum AccessError {
-    Bounds,
-    Alignment,
-    Width,
-    Maximum,
-    Poisoned,
-    Waiters,
-}
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum WaitResult {
-    NotEqual,
-    Ok,
-    TimedOut,
-    Cancelled,
-}
-#[derive(Debug, Clone, Copy)]
-pub enum Rmw {
-    Add,
-    Sub,
-    And,
-    Or,
-    Xor,
-    Exchange,
-    CompareExchange(u64),
-}
 const MAX_ADDRESS_WAITERS: usize = u32::MAX as usize;
 
 /// A waiter's fate; a timeout is not stored, the waiter reads its own clock.
@@ -469,43 +443,6 @@ impl SharedBacking {
     }
 }
 
-#[derive(Debug)]
-pub enum AsyncStart {
-    Ready(WaitResult),
-    Pending(AsyncWait),
-}
-#[derive(Debug)]
-pub struct AsyncWait {
-    backing: Arc<SharedBacking>,
-    waiter: Arc<Waiter>,
-    offset: usize,
-    deadline: Option<Instant>,
-}
-impl AsyncWait {
-    pub fn poll(&self) -> Option<WaitResult> {
-        let mut storage = self.backing.lock();
-        let state = self
-            .waiter
-            .notified
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        let timed_out = self
-            .deadline
-            .is_some_and(|d| Instant::now() >= d)
-            .then_some(WaitResult::TimedOut);
-        let result = state.finished().or(timed_out);
-        if result.is_some() {
-            storage.withdraw(self.offset, &self.waiter);
-        }
-        result
-    }
-}
-impl Drop for AsyncWait {
-    fn drop(&mut self) {
-        let mut storage = self.backing.lock();
-        storage.withdraw(self.offset, &self.waiter);
-    }
-}
 impl SharedBacking {
     pub fn wait_async(
         self: &Arc<Self>,
@@ -538,3 +475,11 @@ impl SharedBacking {
         }))
     }
 }
+
+#[path = "shared_backing/access.rs"]
+mod access;
+pub use access::{AccessError, Rmw, WaitResult};
+
+#[path = "shared_backing/async_wait.rs"]
+mod async_wait;
+pub use async_wait::{AsyncStart, AsyncWait};

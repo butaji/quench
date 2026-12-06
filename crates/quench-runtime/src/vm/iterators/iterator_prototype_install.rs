@@ -71,7 +71,7 @@ impl Vm {
             self.iterator_native(Native::IteratorPrototypeConstructorGetter, realm);
         let constructor_setter =
             self.iterator_native(Native::IteratorPrototypeConstructorSetter, realm);
-        let constructor_atom = self.runtime_atoms.constructor;
+        let constructor_atom = self.atom.runtime.constructor;
         self.set_property_with_attributes(
             prototype,
             constructor_atom,

@@ -167,31 +167,8 @@ impl quench_runtime::staged::wasm_step::WasmTier for Rows<'_, '_> {
                 [0; ZEROED_ROW_HOLES],
                 None,
             )]),
-            Flow::Table => {
-                let entries = quench_runtime::bytecode::branch_table_entries(pc, instruction);
-                let targets: Vec<usize> = entries
-                    .map(|entry| {
-                        self.instructions
-                            .get(entry)
-                            .map(|jump| jump.jump_target() as usize)
-                    })
-                    .collect::<Option<_>>()?;
-                let (default, cases) = targets.split_last()?;
-                Some(table(a, cases, *default))
-            }
-            Flow::Return => Some(vec![if self.returns {
-                Planned {
-                    stencil: "leave_wasm_word",
-                    holes: padded_holes([slot(a)]),
-                    taken: None,
-                }
-            } else {
-                Planned {
-                    stencil: "leave_wasm_void",
-                    holes: padded_holes([]),
-                    taken: None,
-                }
-            }]),
+            Flow::Table => self.branch_table(pc, instruction),
+            Flow::Return => Some(vec![self.return_row(instruction)]),
             #[allow(unreachable_patterns)]
             _ => None,
         }
@@ -284,6 +261,39 @@ impl quench_runtime::staged::wasm_step::WasmTier for Rows<'_, '_> {
         _op: quench_runtime::staged::wasm_atomic::Atomic,
     ) -> Self::Out {
         None
+    }
+}
+
+impl Rows<'_, '_> {
+    /// The rows of a branch table: its index register selects one case, else the default.
+    fn branch_table(&self, pc: usize, instruction: WideInstruction) -> Option<Vec<Planned>> {
+        let entries = quench_runtime::bytecode::branch_table_entries(pc, instruction);
+        let targets: Vec<usize> = entries
+            .map(|entry| {
+                self.instructions
+                    .get(entry)
+                    .map(|jump| jump.jump_target() as usize)
+            })
+            .collect::<Option<_>>()?;
+        let (default, cases) = targets.split_last()?;
+        Some(table(instruction.a(), cases, *default))
+    }
+
+    /// The row a return leaves by: it returns its register's word, or nothing in a void function.
+    fn return_row(&self, instruction: WideInstruction) -> Planned {
+        if self.returns {
+            Planned {
+                stencil: "leave_wasm_word",
+                holes: padded_holes([slot(instruction.a())]),
+                taken: None,
+            }
+        } else {
+            Planned {
+                stencil: "leave_wasm_void",
+                holes: padded_holes([]),
+                taken: None,
+            }
+        }
     }
 }
 

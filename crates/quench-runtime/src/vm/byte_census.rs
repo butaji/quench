@@ -38,13 +38,13 @@ impl Vm {
         let composition = self.heap.memory_composition();
         let bytes = [
             Some(self.bytecode_bytes()),
-            Some(self.heap.dependency_bytes() + self.method_cache_atoms.reader_bytes()),
+            Some(self.heap.dependency_bytes() + self.method.cache_atoms.reader_bytes()),
             Some(composition.used_bytes()),
             Some(self.programs.jit_mapped_bytes()),
             Some(
                 self.shapes.capacity() * size_of::<super::Shape>()
-                    + self.field_caches.capacity_bytes()
-                    + self.method_caches.capacity_bytes(),
+                    + self.field.caches.capacity_bytes()
+                    + self.method.caches.capacity_bytes(),
             ),
             cfg!(feature = "profile-memory").then_some(composition.profile_instrumentation_bytes),
         ];

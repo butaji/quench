@@ -5,7 +5,7 @@ use foreign_types::{ForeignType, ForeignTypeRef};
 use openssl::{error::ErrorStack, hash::MessageDigest, md::Md, md_ctx::MdCtx, pkey::PKey};
 use openssl_sys::EVP_MD;
 use std::{
-    ffi::{CStr, c_char, c_int, c_ulong, c_void},
+    ffi::{c_char, c_int, c_ulong, c_void, CStr},
     ptr,
 };
 const EVP_MD_FLAG_XOF: c_ulong = 0x0002; // openssl/evp.h authoritative flag.

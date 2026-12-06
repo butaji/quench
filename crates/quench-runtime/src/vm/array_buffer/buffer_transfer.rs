@@ -135,7 +135,7 @@ impl Vm {
         p: &ResidualProgram,
         this: Value,
     ) -> Result<Option<Value>, JsError> {
-        let constructor_atom = self.runtime_atoms.constructor;
+        let constructor_atom = self.atom.runtime.constructor;
         let constructor = self.get_property(p, this, constructor_atom)?;
         if constructor.is_undefined() {
             return Ok(None);

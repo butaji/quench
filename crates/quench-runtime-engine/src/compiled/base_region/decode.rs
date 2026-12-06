@@ -14,49 +14,30 @@ pub(crate) use number_rows::{numeric_row, staged_binary, staged_unary};
 /// an arithmetic, bitwise or remainder operator's row. A relation as a value, or any other operator, has no Number row.
 pub(crate) fn kind_of(class: BinaryClass) -> Option<Kind> {
     match class {
-        BinaryClass::Arithmetic(op) => Some(arithmetic_kind(op)),
+        BinaryClass::Arithmetic(op) => Some(op.row_kind()),
         BinaryClass::Remainder => Some(Kind::Rem),
-        BinaryClass::Bitwise(op) => Some(bitwise_kind(op)),
+        BinaryClass::Bitwise(op) => Some(op.row_kind()),
         BinaryClass::Relation(_) | BinaryClass::Other => None,
     }
 }
 
-/// The row kind of a Number arithmetic operator.
-fn arithmetic_kind(op: quench_runtime::vm::operations::NumberArithmetic) -> Kind {
-    use quench_runtime::vm::operations::NumberArithmetic;
-    match op {
-        NumberArithmetic::Add => Kind::Add,
-        NumberArithmetic::Subtract => Kind::Sub,
-        NumberArithmetic::Multiply => Kind::Mul,
-        NumberArithmetic::Divide => Kind::Div,
-    }
+/// The row kind of a Number operation (`number_row_kinds!`): the compare-and-jump rows and the
+/// relational `kind_of` both take a relation's.
+pub(crate) trait RowKind {
+    fn row_kind(self) -> Kind;
 }
 
-/// The row kind of a Number bitwise operator.
-fn bitwise_kind(op: quench_runtime::vm::operations::NumberBitwise) -> Kind {
-    use quench_runtime::vm::operations::NumberBitwise;
-    match op {
-        NumberBitwise::And => Kind::And,
-        NumberBitwise::Or => Kind::Or,
-        NumberBitwise::Xor => Kind::Xor,
-        NumberBitwise::ShiftLeft => Kind::Shl,
-        NumberBitwise::ShiftRight => Kind::Shr,
-        NumberBitwise::ShiftRightUnsigned => Kind::UShr,
-    }
+macro_rules! row_kinds {
+    ($($operation:ident { $($variant:ident $code:ident),+ })+) => {
+        $(impl RowKind for quench_runtime::vm::operations::$operation {
+            fn row_kind(self) -> Kind {
+                let code = match self { $(Self::$variant => quench_bjit::numeric::library::$code),+ };
+                Kind::of_code(code).expect("a Number operation's row kind is a library kind")
+            }
+        })+
+    };
 }
-
-/// The row kind of a Number relation: the compare-and-jump rows and the relational `kind_of` both take it.
-pub(crate) fn relation_kind(relation: quench_runtime::vm::operations::NumberRelation) -> Kind {
-    use quench_runtime::vm::operations::NumberRelation;
-    match relation {
-        NumberRelation::LessThan => Kind::Lt,
-        NumberRelation::LessEqual => Kind::Le,
-        NumberRelation::GreaterThan => Kind::Gt,
-        NumberRelation::GreaterEqual => Kind::Ge,
-        NumberRelation::Equal => Kind::Eq,
-        NumberRelation::NotEqual => Kind::Ne,
-    }
-}
+quench_runtime::number_row_kinds!(row_kinds);
 
 pub(crate) mod decoded;
 pub(crate) use decoded::{Decoded, Folded, HolderArm, HolderArms, Source};
@@ -98,11 +79,8 @@ pub(crate) fn binary(numbers: Numbers, instruction: WideInstruction) -> Result<D
     ))
 }
 
-// HAND-WRITTEN [Operation CompareJump]
-// Why: matches the comparison of a CompareJump row to build its relation kind, deciding the Number relation by hand.
-// Delete by: the staged comparison on the row carries its relation, so a row query replaces this match on variants.
-/// The row of a comparison jump that fails to its target (`Operation::CompareJump` with
-/// `negate`): its staged comparison as the row's relation; any other comparison is the step's.
+/// The row of a comparison jump that fails to its target (a negated `CompareJump`): its staged
+/// comparison as the row's relation; any other comparison is the step's.
 pub(crate) fn relation_jump(
     numbers: Numbers,
     instruction: WideInstruction,
@@ -114,7 +92,7 @@ pub(crate) fn relation_jump(
 ) -> Result<Decoded, String> {
     use quench_runtime::staged::compare::Comparison;
     let kind = match comparison {
-        Comparison::Relation { relation, .. } => relation_kind(relation),
+        Comparison::Relation { relation, .. } => relation.row_kind(),
         Comparison::Equality { negated: false, .. } => Kind::Eq,
         Comparison::Equality { negated: true, .. } => Kind::Ne,
         _ => return Err("comparison: not a Number relation".to_string()),
@@ -132,21 +110,16 @@ pub(crate) fn relation_jump(
 /// `if (a & b)`, a loose test against `null` or `undefined` (`nullish_comparison`, the one derivation the lane
 /// shares), and `a === true` or `a === false` against a constant Boolean. The row runs the staged step of the same
 /// comparison, so each test reads only the operands it names.
-// HAND-WRITTEN [Operation CompareJump]
-// Why: matches the negated CompareJump operation and its comparison variants to pick a bit test or nullish kind.
-// Delete by: a row query on the staged comparison (staged/compare.rs) returns the test kind, replacing this tree.
 pub(crate) fn test_row(
     numbers: Numbers,
     known: Known,
     instruction: WideInstruction,
 ) -> Option<Decoded> {
     use quench_runtime::{staged::compare::Comparison, vm::operations::NumberBitwise};
-    let Some(Operation::CompareJump {
-        comparison,
-        left,
-        right,
-        negate: true,
-    }) = staged_of(instruction)
+    let Some((comparison, left, right)) =
+        quench_runtime::staged::meaning_facts::negated_comparison_jump(
+            staged_of(instruction).as_ref(),
+        )
     else {
         return None;
     };
@@ -300,9 +273,8 @@ fn switch_row(instruction: WideInstruction) -> Option<Decoded> {
 
 /// The heap instructions: a capture, a dense element read or store, the proof that a base is an
 /// array, the activation's `this` and its local slots, and the named ones (`named_row`).
-// HAND-WRITTEN [Operation ElementRead; Operation ElementWrite; Operation LoadCapture; Operation LoadLocalPlain; Operation LoadThis; Operation StoreCapture; Operation StoreLocalPlain; dispatches per opcode or row]
-// Why: matches heap operations by name (captures, element access, this, locals) to choose a row builder.
-// Delete by: the staged row effects query picks the heap row kind, so this name match is not needed.
+// AUDIT(TOD-2539 #59) open work order (do it, then delete this comment; never delete it unfixed): Derive this heap-row kind
+// match from row_catalog.rs, one table shared with the stencil dispatch.
 pub(crate) fn heap_row(
     region: &LoopRegion,
     facts: Facts,
@@ -310,23 +282,21 @@ pub(crate) fn heap_row(
     pc: u32,
     instruction: WideInstruction,
 ) -> Option<Decoded> {
-    match staged_of(instruction) {
-        Some(Operation::LoadCapture { .. }) => capture_load_row(facts, instruction), // AUDIT(TOD-2539 #59) open work order (do it, then delete this comment; never delete it unfixed): Derive this Operation-to-heap-row match from row_catalog.rs, one table shared with the stencil dispatch.
-        Some(Operation::StoreCapture { .. }) => capture_store_row(facts, instruction),
-        Some(Operation::ElementRead { .. }) => index_read_row(region, facts, instruction),
-        Some(Operation::ElementWrite { .. }) => Some(index_write_row(region, facts, instruction)),
-        Some(Operation::LoadThis { .. }) => this_row(instruction),
-        Some(Operation::LoadLocalPlain { .. }) => load_local_row(instruction),
-        Some(Operation::StoreLocalPlain { result: None, .. }) => store_local_row(instruction),
-        _ => named_row(region, facts, known, pc, instruction),
+    use quench_runtime::staged::meaning_facts::{HeapRow, heap_row_kind};
+    match heap_row_kind(staged_of(instruction).as_ref()) {
+        Some(HeapRow::Capture) => capture_load_row(facts, instruction),
+        Some(HeapRow::CaptureStore) => capture_store_row(facts, instruction),
+        Some(HeapRow::ElementRead) => index_read_row(region, facts, instruction),
+        Some(HeapRow::ElementWrite) => Some(index_write_row(region, facts, instruction)),
+        Some(HeapRow::This) => this_row(instruction),
+        Some(HeapRow::LocalLoad) => load_local_row(instruction),
+        Some(HeapRow::LocalStore) => store_local_row(instruction),
+        None => named_row(region, facts, known, pc, instruction),
     }
 }
 
 /// The heap instructions that name a field or a global: a recorded or cached field read or store, a
 /// membership test, and a global name's access (`globals`).
-// HAND-WRITTEN [Meaning Binary; Operation Binary; Operation GetField; dispatches per opcode or row]
-// Why: matches GetField and tests the Binary meaning and global name access to choose a named row.
-// Delete by: a staged row query for named access replaces this chain, and Binary with a constant gets a staged row.
 fn named_row(
     region: &LoopRegion,
     facts: Facts,
@@ -334,42 +304,39 @@ fn named_row(
     pc: u32,
     instruction: WideInstruction,
 ) -> Option<Decoded> {
-    match staged_of(instruction) {
-        Some(Operation::GetField { .. })
-            if !instruction.returns_from_frame() && !instruction.writes_current_this() =>
-        {
-            field_row(region, facts, known, pc, instruction)
-        }
-        // derivation debt: no staged::Operation for a Binary with a Number constant operand (`Operation::Binary` takes registers only)
-        _ if quench_runtime::staged::meaning::means(
-            instruction,
-            quench_runtime::staged::meaning::Meaning::Binary,
-        ) =>
-        {
-            membership_row(known, pc, instruction, instruction.result_register())
-        }
-        // A script-top-level lexical reached by declaration index is a global access of its binding too.
-        _ if instruction
-            .op()
-            .traits()
-            .has(quench_runtime::bytecode::Traits::GLOBAL_NAME_ACCESS)
-            || quench_runtime::staged::global_lexical_access(instruction).is_some() =>
-        {
-            global_row(known, pc, instruction)
-        }
-        _ if quench_runtime::staged::Operation::<u64, ()>::is_field_store(instruction) => {
-            field_store_row(known, instruction)
-        }
-        _ => None,
+    use quench_runtime::staged::meaning_facts::{is_binary_instruction, is_get_field_operation};
+    let operation = staged_of(instruction);
+    // A Binary with a Number constant operand has no staged row (the staged binary takes registers only), so the
+    // membership row takes the meaning alone.
+    if is_get_field_operation(operation.as_ref())
+        && !instruction.returns_from_frame()
+        && !instruction.writes_current_this()
+    {
+        field_row(region, facts, known, pc, instruction)
+    } else if is_binary_instruction(instruction) {
+        membership_row(known, pc, instruction, instruction.result_register())
+    } else if global_name_access(instruction) {
+        global_row(known, pc, instruction)
+    } else if quench_runtime::staged::Operation::<u64, ()>::is_field_store(instruction) {
+        field_store_row(known, instruction)
+    } else {
+        None
     }
+}
+
+/// Whether `instruction` names a global: a global-name access, or a script-top-level lexical reached by
+/// declaration index, which is a global access of its binding too.
+fn global_name_access(instruction: WideInstruction) -> bool {
+    instruction
+        .op()
+        .traits()
+        .has(quench_runtime::bytecode::Traits::GLOBAL_NAME_ACCESS)
+        || quench_runtime::staged::global_lexical_access(instruction).is_some()
 }
 
 /// The row of a `LoadConst` of a constant that is no Number (`undefined`, `null`, a boolean, a
 /// string, a BigInt): the tagged word the compiling VM holds for it, written as it is
 /// (`Source::Value`), where the VM has the program's constants (`Known::constants`).
-// HAND-WRITTEN [Operation LoadConst]
-// Why: matches the LoadConst operation to build a constant row, rejecting rows with result flags by hand.
-// Delete by: the staged decoder for constant loads (staged/steps.rs) returns the constant row from the instruction.
 fn value_row(known: Known, instruction: WideInstruction) -> Option<Decoded> {
     // The deleted marker is no constant's value: an image's table holds it for a constant it cannot name (`image_body`).
     let table = |index: usize| {
@@ -383,11 +350,9 @@ fn value_row(known: Known, instruction: WideInstruction) -> Option<Decoded> {
         constant_at: Some(&table),
         ..DecodeContext::EMPTY
     };
-    let Some(Operation::LoadConst {
-        destination,
-        constant,
-    }) = Operation::<(), ()>::decode(instruction, context)
-    else {
+    let Some((destination, constant)) = quench_runtime::staged::meaning_facts::load_const_parts(
+        Operation::<(), ()>::decode(instruction, context).as_ref(),
+    ) else {
         return None;
     };
     (instruction.result_flags() == 0).then(|| {

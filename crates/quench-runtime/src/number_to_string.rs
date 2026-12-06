@@ -285,7 +285,9 @@ fn decimal_digits(text: &str) -> (smallvec::SmallVec<[u8; 24]>, i32) {
 
 /// Steps 6-10 of Number::toString for digits `s` and point position `n` (`number_shortest::lay_out`).
 fn lay_out(digits: &[u8], point: i32, out: &mut impl Output) {
-    crate::number_shortest::lay_out(digits, point, &mut |piece: &[u8]| out.extend_from_slice(piece));
+    crate::number_shortest::lay_out(digits, point, &mut |piece: &[u8]| {
+        out.extend_from_slice(piece)
+    });
 }
 
 #[cfg(test)]
@@ -414,7 +416,11 @@ mod tests {
             let (digits, count, point) = crate::number_shortest::shortest(value);
             let mut buffer = ryu::Buffer::new();
             let (expected, expected_point) = super::decimal_digits(buffer.format_finite(value));
-            assert_eq!((&digits[..count], point), (&expected[..], expected_point), "{value:e}");
+            assert_eq!(
+                (&digits[..count], point),
+                (&expected[..], expected_point),
+                "{value:e}"
+            );
         }
     }
 

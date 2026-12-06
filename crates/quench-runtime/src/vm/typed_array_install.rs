@@ -10,7 +10,7 @@ impl Vm {
         self.set_builtin_function_name(typed_array, "TypedArray")?;
         let typed_array_proto = self
             .heap
-            .alloc_object(Self::empty_object(self.typed_array_proto));
+            .alloc_object(Self::empty_object(self.proto.typed_array));
         self.set_builtin_value_named(typed_array, "prototype", typed_array_proto)?;
         self.set_builtin_value_named(typed_array_proto, "constructor", typed_array)?;
         self.install_typed_array_species(typed_array, typed_array_proto, global)?;
@@ -100,12 +100,12 @@ impl Vm {
             .set_proto(typed_array);
         let proto = self
             .heap
-            .alloc_object(Self::empty_object(self.typed_array_proto));
+            .alloc_object(Self::empty_object(self.proto.typed_array));
         debug_assert!(
             kind != TypedArrayKind::Uint8,
             "Uint8Array's prototype is installed first (`install_uint8_array`)"
         );
-        self.typed_array_protos[kind as usize] = proto;
+        self.proto.typed_arrays[kind as usize] = proto;
         self.realm
             .intrinsics
             .builtin_prototypes

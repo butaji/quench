@@ -47,7 +47,7 @@ pub(super) const PROXY_TRAP_COUNT: usize = PROXY_TRAP_NAMES.len();
 impl Vm {
     /// The atom naming `trap`, interned once.
     pub(super) fn trap_atom(&self, trap: ProxyTrap) -> Atom {
-        self.runtime_atoms.proxy_traps[trap as usize]
+        self.atom.runtime.proxy_traps[trap as usize]
     }
 
     /// `receiver` seen through the proxies whose handlers have neither a `getOwnPropertyDescriptor`
@@ -104,7 +104,7 @@ impl Vm {
                         return Err(vm.type_error(p, "proxy apply trap is not callable".into()));
                     }
                     let arguments = vm.heap.alloc_array(crate::heap::ArrayObject::new(
-                        Self::empty_object(vm.array_proto),
+                        Self::empty_object(vm.proto.array),
                         args.to_vec(),
                     ));
                     return vm.call_value(p, trap, handler, &[target, this, arguments]);
@@ -129,7 +129,7 @@ impl Vm {
             return Err(self.type_error(p, "proxy construct trap is not callable".into()));
         }
         let arguments = self.heap.alloc_array(crate::heap::ArrayObject::new(
-            Self::empty_object(self.array_proto),
+            Self::empty_object(self.proto.array),
             args.to_vec(),
         ));
         let result = self.call_value(p, trap, handler, &[target, arguments, new_target])?;

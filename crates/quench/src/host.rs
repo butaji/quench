@@ -19,9 +19,9 @@ pub(crate) use crate::shared_run::EntryGoal;
 #[cfg(feature = "native-execution")]
 pub use node_host::NativeProgramResolver;
 pub use node_host::{
-    HostCapabilities, HostPoller, HostPollers, NodeHost, NodeOutputSink, unlinked_operation,
+    unlinked_operation, HostCapabilities, HostPoller, HostPollers, NodeHost, NodeOutputSink,
 };
 pub(crate) use node_host::{SharedNodeState, Teardown};
 pub use shared_vm::{
-    OPERATION_CALLBACK_PATHS, OPERATION_CALLBACKS, enable_dynamic_source, enable_wasm,
+    enable_dynamic_source, enable_wasm, OPERATION_CALLBACKS, OPERATION_CALLBACK_PATHS,
 };

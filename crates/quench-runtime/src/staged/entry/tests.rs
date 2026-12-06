@@ -64,59 +64,92 @@ fn a_site_read_follows_a_holder_entry_to_the_prototype_and_misses_on_any_other()
     for shape in 1..=wide as u32 {
         heap.register_property_shape(shape, shape as usize, None);
     }
-    let shape_of = |heap: &Heap, object: Value| heap.object(object).unwrap().exact_shape();
     let stray = heap.alloc_object(Object::new(Value::NULL));
     for count in [crate::value_vec::INLINE_PROPERTY_COUNT, wide] {
-        let prototype = heap.alloc_object(Object::new(Value::NULL));
-        for shape in 1..=count as u32 {
-            heap.property_add(prototype, Value::integer(70 + shape as i32), shape);
-        }
-        heap.object_record_mut(prototype)
-            .unwrap()
-            .mark_as_prototype();
-        let receiver = heap.alloc_object(Object::new(prototype));
-        let (holder_shape, receiver_shape) =
-            (shape_of(&heap, prototype), shape_of(&heap, receiver));
-        let records = heap.object_record_base().expect("object records exist") as u64;
-        let read = |object: Value, entry: [u32; 4]| {
-            let mut stage = crate::staged::Concrete::new(heap.arena_values_base());
-            site_read(
-                &mut stage,
-                (entry.as_ptr() as u64, records, 0),
-                object.to_bits(),
-                0u64,
-                (),
-            )
-            .map(Value::from_bits)
-        };
-        for slot in 0..count as u32 {
-            assert_eq!(
-                read(receiver, stored(receiver_shape, holder_shape, slot)),
-                Some(Value::integer(71 + slot as i32)),
-                "{count} values, slot {slot}"
-            );
-        }
+        let (prototype, receiver) = prototype_and_receiver(&mut heap, count);
+        assert_holder_reads(&heap, (prototype, receiver), stray, count);
+    }
+}
+
+/// A prototype of `count` values, in the record form its count gives, and an object inheriting
+/// from it.
+fn prototype_and_receiver(heap: &mut Heap, count: usize) -> (Value, Value) {
+    let prototype = heap.alloc_object(Object::new(Value::NULL));
+    for shape in 1..=count as u32 {
+        heap.property_add(prototype, Value::integer(70 + shape as i32), shape);
+    }
+    heap.object_record_mut(prototype)
+        .unwrap()
+        .mark_as_prototype();
+    (prototype, heap.alloc_object(Object::new(prototype)))
+}
+
+/// Reads `object` through the cache entry `entry`, as a site read does.
+fn read_through(heap: &Heap, object: Value, entry: [u32; 4]) -> Option<Value> {
+    let records = heap.object_record_base().expect("object records exist") as u64;
+    let mut stage = crate::staged::Concrete::new(heap.arena_values_base());
+    site_read(
+        &mut stage,
+        (entry.as_ptr() as u64, records, 0),
+        object.to_bits(),
+        0u64,
+        (),
+    )
+    .map(Value::from_bits)
+}
+
+/// The holder reads of `receiver` through a holder entry: each of the prototype's `count` slots
+/// reads its value, and every other receiver, holder or object misses.
+fn assert_holder_reads(
+    heap: &Heap,
+    (prototype, receiver): (Value, Value),
+    stray: Value,
+    count: usize,
+) {
+    let shape_of = |object: Value| heap.object(object).unwrap().exact_shape();
+    let (holder_shape, receiver_shape) = (shape_of(prototype), shape_of(receiver));
+    for slot in 0..count as u32 {
         assert_eq!(
-            read(receiver, stored(receiver_shape, holder_shape + 1, 0)),
-            None,
-            "another holder shape"
-        );
-        assert_eq!(
-            read(receiver, stored(receiver_shape + 1, holder_shape, 0)),
-            None,
-            "another receiver shape"
-        );
-        assert_eq!(
-            read(stray, stored(shape_of(&heap, stray), holder_shape, 0)),
-            None,
-            "a receiver of another prototype"
-        );
-        assert_eq!(
-            read(Value::integer(1), stored(receiver_shape, holder_shape, 0)),
-            None,
-            "no object"
+            read_through(heap, receiver, stored(receiver_shape, holder_shape, slot)),
+            Some(Value::integer(71 + slot as i32)),
+            "{count} values, slot {slot}"
         );
     }
+    assert_holder_misses(heap, receiver, stray, (holder_shape, receiver_shape));
+}
+
+/// The receivers, holders and objects a holder entry of `(holder_shape, receiver_shape)` misses.
+fn assert_holder_misses(
+    heap: &Heap,
+    receiver: Value,
+    stray: Value,
+    (holder_shape, receiver_shape): (u32, u32),
+) {
+    let shape_of = |object: Value| heap.object(object).unwrap().exact_shape();
+    assert_eq!(
+        read_through(heap, receiver, stored(receiver_shape, holder_shape + 1, 0)),
+        None,
+        "another holder shape"
+    );
+    assert_eq!(
+        read_through(heap, receiver, stored(receiver_shape + 1, holder_shape, 0)),
+        None,
+        "another receiver shape"
+    );
+    assert_eq!(
+        read_through(heap, stray, stored(shape_of(stray), holder_shape, 0)),
+        None,
+        "a receiver of another prototype"
+    );
+    assert_eq!(
+        read_through(
+            heap,
+            Value::integer(1),
+            stored(receiver_shape, holder_shape, 0)
+        ),
+        None,
+        "no object"
+    );
 }
 
 /// A chain reads the second entry's field of the object the first entry reads, and misses
@@ -163,56 +196,75 @@ fn a_site_store_writes_the_entry_slot_and_leaves_without_writing_on_any_miss() {
         crate::value_vec::INLINE_PROPERTY_COUNT,
         crate::value_vec::INLINE_PROPERTY_COUNT + 2,
     ] {
-        let mut heap = Heap::new();
-        let (object, shape) = object_of(&mut heap, count);
-        let records = heap.object_record_base().expect("object records exist") as u64;
-        let store = |heap: &Heap, entry: [u32; 4], value: Value| {
-            let mut stage = crate::staged::Concrete::storing(heap);
-            site_store(
-                &mut stage,
-                (entry.as_ptr() as u64, records),
-                object.to_bits(),
-                0u64,
-                (value.to_bits(), true, None),
-                (),
-            )
-            .is_some()
-        };
-        let read = |heap: &Heap, entry: [u32; 4]| concrete_read_entry(heap, object, &entry);
-        for slot in 0..count as u32 {
-            let entry = stored(shape, ENTRY.own_holder, slot);
-            assert!(
-                store(&heap, entry, Value::integer(-7)),
-                "{count} values, slot {slot}"
-            );
-            assert_eq!(read(&heap, entry), Some(Value::integer(-7)));
-            let before = read(&heap, entry);
-            assert_eq!(
-                store(&heap, entry, Value::number(1.5)),
-                count > crate::value_vec::INLINE_PROPERTY_COUNT,
-                "a double needs a flat slot"
-            );
-            assert_eq!(
-                read(&heap, entry) == before,
-                count <= crate::value_vec::INLINE_PROPERTY_COUNT
-            );
-        }
-        let entry = stored(shape, ENTRY.own_holder, 0);
-        let before = read(&heap, entry);
-        assert!(
-            !store(
-                &heap,
-                stored(shape + 1, ENTRY.own_holder, 0),
-                Value::integer(1)
-            ),
-            "another shape"
-        );
-        assert!(
-            !store(&heap, stored(shape, 7, 0), Value::integer(1)),
-            "a holder entry"
-        );
-        assert_eq!(read(&heap, entry), before, "a leave writes nothing");
+        assert_own_stores(count);
     }
+}
+
+/// Stores `value` through the cache entry `entry` of `object` (`site_store`), whether it wrote.
+fn store_through(heap: &Heap, object: Value, entry: [u32; 4], value: Value) -> bool {
+    let records = heap.object_record_base().expect("object records exist") as u64;
+    let mut stage = crate::staged::Concrete::storing(heap);
+    site_store(
+        &mut stage,
+        (entry.as_ptr() as u64, records),
+        object.to_bits(),
+        0u64,
+        (value.to_bits(), true, None),
+        (),
+    )
+    .is_some()
+}
+
+/// The own stores into a record of `count` values: every slot takes an integer and, where the
+/// slot is flat, a double, and a store the entry's guards refuse writes nothing.
+fn assert_own_stores(count: usize) {
+    let mut heap = Heap::new();
+    let (object, shape) = object_of(&mut heap, count);
+    for slot in 0..count as u32 {
+        assert_slot_store(&heap, object, count, (shape, slot));
+    }
+    let entry = stored(shape, ENTRY.own_holder, 0);
+    let before = concrete_read_entry(&heap, object, &entry);
+    assert!(
+        !store_through(
+            &heap,
+            object,
+            stored(shape + 1, ENTRY.own_holder, 0),
+            Value::integer(1)
+        ),
+        "another shape"
+    );
+    assert!(
+        !store_through(&heap, object, stored(shape, 7, 0), Value::integer(1)),
+        "a holder entry"
+    );
+    assert_eq!(
+        concrete_read_entry(&heap, object, &entry),
+        before,
+        "a leave writes nothing"
+    );
+}
+
+/// The integer and then the double stored through the own entry of `(shape, slot)`: the integer
+/// always lands, the double only in a flat slot.
+fn assert_slot_store(heap: &Heap, object: Value, count: usize, (shape, slot): (u32, u32)) {
+    let entry = stored(shape, ENTRY.own_holder, slot);
+    let read = |heap: &Heap| concrete_read_entry(heap, object, &entry);
+    assert!(
+        store_through(heap, object, entry, Value::integer(-7)),
+        "{count} values, slot {slot}"
+    );
+    assert_eq!(read(heap), Some(Value::integer(-7)));
+    let before = read(heap);
+    assert_eq!(
+        store_through(heap, object, entry, Value::number(1.5)),
+        count > crate::value_vec::INLINE_PROPERTY_COUNT,
+        "a double needs a flat slot"
+    );
+    assert_eq!(
+        read(heap) == before,
+        count <= crate::value_vec::INLINE_PROPERTY_COUNT
+    );
 }
 
 /// The site read's only per-site operand is the entry's byte offset.

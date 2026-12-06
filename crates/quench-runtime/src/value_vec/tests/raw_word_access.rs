@@ -40,9 +40,9 @@ fn check_a_slot_word_decodes_to_the_value_it_encodes() {
     );
 }
 
-/// Every value a slot of owner type `ty` holds, per type: encoding then decoding returns the value.
-#[test]
-fn a_slot_word_decodes_to_the_value_it_encodes() {
+/// Every value a slot word can hold, as a sample across the Number, integer, constant and
+/// heap encodings.
+fn slot_sample_values() -> impl Iterator<Item = Value> {
     let numbers = [
         0.0,
         -0.0,
@@ -61,20 +61,25 @@ fn a_slot_word_decodes_to_the_value_it_encodes() {
         4_503_599_627_370_496.0,
     ];
     let integers = [0, 1, -1, i32::MAX, i32::MIN, 1 << 30];
+    numbers
+        .map(Value::number)
+        .into_iter()
+        .chain(integers.map(Value::integer))
+        .chain([
+            Value::NULL,
+            Value::UNDEFINED,
+            Value::TRUE,
+            Value::direct_object(3),
+            Value::direct_string(3),
+            Value::DELETED,
+        ])
+}
+
+/// Every value a slot of owner type `ty` holds, per type: encoding then decoding returns the value.
+#[test]
+fn a_slot_word_decodes_to_the_value_it_encodes() {
     for ty in SlotType::ALL.iter().copied() {
-        let values = numbers
-            .map(Value::number)
-            .into_iter()
-            .chain(integers.map(Value::integer))
-            .chain([
-                Value::NULL,
-                Value::UNDEFINED,
-                Value::TRUE,
-                Value::direct_object(3),
-                Value::direct_string(3),
-                Value::DELETED,
-            ]);
-        for value in values.filter(|value| {
+        for value in slot_sample_values().filter(|value| {
             crate::typed_ir::Type::immediate(*value).is_subtype(ty.ty()) || ty == SlotType::Tagged
         }) {
             assert_eq!(

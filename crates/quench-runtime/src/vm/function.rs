@@ -5,34 +5,16 @@ use super::*;
 /// no bound since each layer there is a native call of its own.
 const CALL_FORWARDING_DEPTH: usize = 4;
 
-/// SetFunctionLength's value for a bound function of a target whose `length` is
-/// `target_length`, past `bound_count` bound values: 0 for a non-number.
-fn bound_length(target_length: Value, bound_count: f64) -> f64 {
-    match target_length.as_number() {
-        None => 0.0,
-        Some(target_length) if target_length.is_infinite() => target_length.max(0.0),
-        Some(target_length) => (target_length.trunc() - bound_count).max(0.0),
-    }
-}
-
 /// A bound function's bound arguments, then the call's, filled once on the native stack: no
 /// heap allocation per call. The values are rooted as the callee's call roots them.
-pub(super) fn bound_then(bound: &[Value], args: &[Value]) -> smallvec::SmallVec<[Value; 8]> {
-    let mut combined = smallvec::SmallVec::<[Value; 8]>::with_capacity(bound.len() + args.len());
+pub(super) fn bound_then(bound: &[Value], args: &[Value]) -> super::dispatch::ApplyValues {
+    let mut combined = super::dispatch::ApplyValues::with_capacity(bound.len() + args.len());
     combined.extend_from_slice(bound);
     combined.extend_from_slice(args);
     combined
 }
 
-/// A bound function's own `length` and `name`: read-only, not enumerable, configurable.
-const BOUND_FUNCTION_NAMED_ATTRIBUTES: PropertyAttributes = PropertyAttributes {
-    writable: false,
-    enumerable: false,
-    configurable: true,
-    accessor: false,
-    getter: None,
-    setter: None,
-};
+mod bind;
 
 mod function_reflection;
 
@@ -55,94 +37,6 @@ impl Vm {
         self.set_property(function, source_atom, source)
     }
 
-    pub fn bind_function(
-        &mut self,
-        p: &ResidualProgram,
-        target: Value,
-        args: &[Value],
-    ) -> Result<Value, JsError> {
-        if !self.is_function(target) {
-            return Err(JsError(super::call_printer::NOT_CALLABLE_MESSAGE.into()));
-        }
-        // BoundFunctionCreate's [[GetPrototypeOf]], then SetFunctionLength's and SetFunctionName's
-        // reads of the target, which may run guest code; the bound function made after them
-        // observes nothing they could.
-        let target_root = self.heap.root(target);
-        let metadata =
-            self.bound_function_metadata(p, target_root, args.len().saturating_sub(1) as f64);
-        let target = self
-            .heap
-            .root_value(target_root)
-            .expect("bound target root remains live");
-        self.heap.release_root(target_root);
-        let (prototype, length, name) = metadata?;
-        let this = args.first().copied().unwrap_or(Value::UNDEFINED);
-        let bound_args = self.heap.alloc_array(crate::heap::ArrayObject::new(
-            Self::empty_object(self.array_proto),
-            args.get(1..).unwrap_or_default().to_vec(),
-        ));
-        // `name` is "bound " and the target's name, interned as a builtin's name is.
-        let name_atom = self.intern_atom(&format!("bound {name}"));
-        let name = self.heap.alloc_string(self.atom_value(name_atom));
-        // Every bound function's own `length` and `name`, and its environment's three values,
-        // reach the shapes the first one's adds recorded: the next ones are made finished there.
-        if let Some((shape, env_shape)) = self.bound_function_shape {
-            let (storage, inline) =
-                self.heap
-                    .initial_object_storage(env_shape, &[target, this, bound_args], false);
-            let object_prototype = self.realm_object_prototype(self.realm.globals);
-            let env = self
-                .heap
-                .alloc_object(crate::heap::Object::with_property_storage(
-                    object_prototype,
-                    storage,
-                    inline,
-                ));
-            let realm = self.realm.globals;
-            let object =
-                self.finished_closure_object(prototype, shape, [Value::number(length), name], None);
-            let function = self.alloc_function_in(
-                FunctionRecord {
-                    object,
-                    kind: FunctionKind::Native(Native::FunctionBoundCall),
-                    env,
-                },
-                realm,
-            );
-            self.capture_function_name_for_atom(function, name_atom);
-            return Ok(function);
-        }
-        let env = self.object();
-        self.set_property(env, self.runtime_atoms.bound_target, target)?;
-        self.set_property(env, self.runtime_atoms.bound_this, this)?;
-        self.set_property(env, self.runtime_atoms.bound_args, bound_args)?;
-        let function = self.native_with_env(Native::FunctionBoundCall, env);
-        self.object_data_mut(function)
-            .expect("bound function has object storage")
-            .set_proto(prototype);
-        let length_atom = self.length_atom;
-        self.set_property_with_attributes(
-            function,
-            length_atom,
-            Value::number(length),
-            BOUND_FUNCTION_NAMED_ATTRIBUTES,
-        )?;
-        self.set_property_with_attributes(
-            function,
-            self.runtime_atoms.name,
-            name,
-            BOUND_FUNCTION_NAMED_ATTRIBUTES,
-        )?;
-        self.capture_function_name_for_atom(function, name_atom);
-        let shape_of = |vm: &Self, object: Value| {
-            vm.object_data(object)
-                .map(crate::heap::Object::shape)
-                .filter(|&shape| !vm.shape_is_dictionary(shape))
-        };
-        self.bound_function_shape = shape_of(self, function).zip(shape_of(self, env));
-        Ok(function)
-    }
-
     /// The own data property `atom` of an ordinary object whose shape holds every own
     /// property's attributes and no getter (`Vm::plain_function_length`'s test): its value,
     /// read observing nothing. `None` for an accessor, an absent name or any other object.
@@ -155,79 +49,6 @@ impl Vm {
         self.heap
             .property_get(data, slot)
             .filter(|value| !self.is_accessor_pair(data.shape(), *value))
-    }
-
-    /// What a bound function of the target `target_root` holds is read from it (ECMA-262
-    /// 10.4.1.3, 20.2.3.2): its prototype, its own `length` less the `bound_count` values
-    /// bound (0 for none, or a non-number), and its `name` (empty for a non-string).
-    fn bound_function_metadata(
-        &mut self,
-        p: &ResidualProgram,
-        target_root: RootId,
-        bound_count: f64,
-    ) -> Result<(Value, f64, String), JsError> {
-        let target = self
-            .heap
-            .root_value(target_root)
-            .expect("bound target root remains live");
-        let prototype = self.object_get_prototype_of(p, target)?;
-        let prototype_root = self.heap.root(prototype);
-        let outcome = self.bound_function_length_and_name(p, target_root, bound_count);
-        self.heap.release_root(prototype_root);
-        let (length, name) = outcome?;
-        Ok((prototype, length, name))
-    }
-
-    fn bound_function_length_and_name(
-        &mut self,
-        p: &ResidualProgram,
-        target_root: RootId,
-        bound_count: f64,
-    ) -> Result<(f64, String), JsError> {
-        let target = self
-            .heap
-            .root_value(target_root)
-            .expect("bound target root remains live");
-        // A target holding both as own data properties, as a function holds them unless
-        // redefined, answers HasOwnProperty and both reads from its shape, running nothing.
-        if let Some(length) = self.plain_own_data(target, self.length_atom)
-            && let Some(name) = self.plain_own_data(target, self.runtime_atoms.name)
-        {
-            return Ok((
-                bound_length(length, bound_count),
-                self.heap
-                    .string(name)
-                    .map(ToString::to_string)
-                    .unwrap_or_default(),
-            ));
-        }
-        let length_atom = self.length_atom;
-        let length_key = self.heap.alloc_string(self.atom_value(length_atom));
-        // HasOwnProperty(Target, "length"): [[GetOwnProperty]], a Proxy's through its trap.
-        let length = if self
-            .own_property_enumerable(p, target, length_key)?
-            .is_some()
-        {
-            let target = self
-                .heap
-                .root_value(target_root)
-                .expect("bound target root remains live");
-            bound_length(self.get_property(p, target, length_atom)?, bound_count)
-        } else {
-            0.0
-        };
-        let target = self
-            .heap
-            .root_value(target_root)
-            .expect("bound target root remains live");
-        let name_atom = self.runtime_atoms.name;
-        let target_name = self.get_property(p, target, name_atom)?;
-        let name = self
-            .heap
-            .string(target_name)
-            .map(ToString::to_string)
-            .unwrap_or_default();
-        Ok((length, name))
     }
 
     pub(super) fn call_bound_function(
@@ -259,17 +80,12 @@ impl Vm {
         self.call_value(p, target, receiver, &bound_then(&bound_args, args))
     }
 
-    /// The call a call of `callee` with `receiver` and `args` makes without an observable
-    /// step of its own: a bound function without bound arguments calls its target with its
-    /// bound `this` and the same arguments (ECMA-262 10.4.1.1), and `Function.prototype.call`
-    /// calls its receiver with the first argument as `this` and the rest (20.2.3.3), so an
-    /// uncurried builtin (`bind.bind(call)(f)`) calls `f`. `None` unless at least one such
-    /// layer was peeled within `CALL_FORWARDING_DEPTH`; the target may still be anything,
-    /// which the caller checks before making the call itself, and otherwise makes the
-    /// original call.
-    /// With `args` the caller owns (`SmallVec`), as an applied list's copied elements, a
-    /// bound function's bound arguments lead the values it passes on (10.4.1.1); borrowed
-    /// arguments (`&[Value]`) leave such a call to the original call.
+    /// The call a call of `callee` with `receiver` and `args` makes without an observable step
+    /// of its own: a bound function calls its target with its bound `this` and values first
+    /// (ECMA-262 10.4.1.1), and `Function.prototype.call` calls its receiver with the first
+    /// argument as `this` (20.2.3.3). `None` unless such a layer was peeled within
+    /// `CALL_FORWARDING_DEPTH`, which leaves the original call to the caller; borrowed arguments
+    /// (`&[Value]`) leave a bound function's call to it too, an owned `SmallVec` takes its values.
     pub fn forwarded_call<A: ForwardedArgs>(
         &self,
         mut callee: Value,
@@ -279,38 +95,40 @@ impl Vm {
         let mut through_call = false;
         for depth in 0..CALL_FORWARDING_DEPTH {
             match self.heap.function(callee) {
-                Some(FunctionRecord {
-                    kind: FunctionKind::Native(Native::FunctionBoundCall),
-                    env,
-                    ..
-                }) => {
-                    let (target, this, bound) = self.bound_function_parts(*env)?;
-                    if !args.prepend(&bound) {
-                        return None;
-                    }
-                    (callee, receiver) = (target, this);
+                Some(record)
+                    if matches!(record.kind, FunctionKind::Native(Native::FunctionBoundCall)) =>
+                {
+                    (callee, receiver) = self.peel_bound_layer(record.env, &mut args)?;
                 }
-                Some(FunctionRecord {
-                    kind: FunctionKind::Native(Native::FunctionCall),
-                    ..
-                }) => {
+                Some(record)
+                    if matches!(record.kind, FunctionKind::Native(Native::FunctionCall)) =>
+                {
                     through_call |= depth == 0;
-                    callee = receiver;
-                    receiver = args.shift();
+                    (callee, receiver) = (receiver, args.shift());
                 }
                 record => {
-                    let kind = record.map(|record| record.kind);
                     return (depth != 0).then_some(Forwarded {
                         callee,
                         receiver,
                         args,
-                        kind,
+                        kind: record.map(|record| record.kind),
                         through_call,
                     });
                 }
             }
         }
         None
+    }
+
+    /// The target and bound `this` of the bound function whose environment is `env`, with its
+    /// bound values leading `args`; `None` when `args` cannot hold them.
+    fn peel_bound_layer<A: ForwardedArgs>(
+        &self,
+        env: Value,
+        args: &mut A,
+    ) -> Option<(Value, Value)> {
+        let (target, this, bound) = self.bound_function_parts(env)?;
+        args.prepend(&bound).then_some((target, this))
     }
 
     /// A plain call forwarding without an observable step of its own (`forwarded_call`) to a
@@ -368,10 +186,10 @@ impl Vm {
     /// The slots of a bound function's three words in `shape`'s layout: the layout
     /// `bound_parts_layout` keeps when it is `shape`'s, else found by name once per shape.
     fn bound_parts_slots(&self, shape: u32) -> Option<[u16; 3]> {
-        match self.bound_parts_layout.get() {
+        match self.shape.bound_parts_layout.get() {
             Some((layout, slots)) if layout == shape => Some(slots),
             _ => {
-                let atoms = self.runtime_atoms;
+                let atoms = self.atom.runtime;
                 let slots = [atoms.bound_target, atoms.bound_this, atoms.bound_args].map(|atom| {
                     self.shape_slot(shape, atom)
                         .and_then(|slot| u16::try_from(slot).ok())
@@ -381,7 +199,8 @@ impl Vm {
                         if !self.shape_may_have_accessors(shape)
                             && !self.shape_is_dictionary(shape) =>
                     {
-                        self.bound_parts_layout
+                        self.shape
+                            .bound_parts_layout
                             .set(Some((shape, [target, this, args])));
                         Some([target, this, args])
                     }
@@ -394,7 +213,7 @@ impl Vm {
     /// `bound_function_parts` as the three words the environment holds: the target, the bound
     /// `this` and the list of bound arguments (`undefined` for none), which `bind` made and no
     /// script can reach, so its elements never change. A call site may keep the words for a
-    /// bound function it calls again (`LaneStack::bound_call`).
+    /// bound function it calls again (`LaneStack::callees.bound_call`).
     pub fn bound_function_words(&self, env: Value) -> Option<(Value, Value, Value)> {
         let data = self.object_data(env)?;
         let shape = data.shape();
@@ -413,10 +232,10 @@ impl Vm {
                 )
             },
             None => (
-                self.own_property(env, self.runtime_atoms.bound_target)?,
-                self.own_property(env, self.runtime_atoms.bound_this)
+                self.own_property(env, self.atom.runtime.bound_target)?,
+                self.own_property(env, self.atom.runtime.bound_this)
                     .unwrap_or(Value::UNDEFINED),
-                self.own_property(env, self.runtime_atoms.bound_args),
+                self.own_property(env, self.atom.runtime.bound_args),
             ),
         };
         Some((target, receiver, arguments.unwrap_or(Value::UNDEFINED)))

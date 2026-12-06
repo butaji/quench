@@ -1,3 +1,5 @@
+//! JSONL checkpoint of finished fixture observations, written as they complete and restored on resume.
+use quench_node_test::case_process::CaseObservation;
 use std::collections::HashMap;
 use std::io::{BufWriter, Read, Write};
 use std::path::PathBuf;
@@ -6,7 +8,7 @@ pub(super) fn write_checkpoint_record(
     writer: &mut BufWriter<std::fs::File>,
     inventory_hash: u64,
     fixture: &PathBuf,
-    observation: &Result<quench_node_test::case_process::CaseObservation, String>,
+    observation: &Result<CaseObservation, String>,
 ) -> std::io::Result<()> {
     let record = serde_json::json!({
         "inventory_hash": format!("{inventory_hash:016x}"),
@@ -22,13 +24,7 @@ pub(super) fn load_checkpoint(
     path: &str,
     inventory_hash: u64,
     entries: &[PathBuf],
-) -> Result<
-    Vec<(
-        usize,
-        Result<quench_node_test::case_process::CaseObservation, String>,
-    )>,
-    String,
-> {
+) -> Result<Vec<(usize, Result<CaseObservation, String>)>, String> {
     let mut file = match std::fs::File::open(path) {
         Ok(file) => file,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
@@ -53,36 +49,45 @@ pub(super) fn load_checkpoint(
         .filter(|line| !line.is_empty())
         .enumerate()
     {
-        let line = std::str::from_utf8(line)
-            .map_err(|error| format!("checkpoint line {}: {error}", line_index + 1))?;
-        let record: serde_json::Value = serde_json::from_str(line)
-            .map_err(|error| format!("checkpoint line {}: {error}", line_index + 1))?;
-        if record
-            .get("inventory_hash")
-            .and_then(serde_json::Value::as_str)
-            != Some(expected_hash.as_str())
+        if let Some((index, observation)) =
+            restore_line(line, line_index + 1, &index_by_path, &expected_hash)?
         {
-            return Err(format!(
-                "inventory hash mismatch on line {}",
-                line_index + 1
-            ));
+            restored.insert(index, observation);
         }
-        let fixture = record
-            .get("fixture")
-            .and_then(serde_json::Value::as_str)
-            .ok_or_else(|| format!("missing fixture on line {}", line_index + 1))?;
-        let Some(&index) = index_by_path.get(fixture) else {
-            continue;
-        };
-        let observation: Result<quench_node_test::case_process::CaseObservation, String> =
-            serde_json::from_value(
-                record
-                    .get("observation")
-                    .cloned()
-                    .ok_or_else(|| format!("missing observation on line {}", line_index + 1))?,
-            )
-            .map_err(|error| format!("checkpoint line {}: {error}", line_index + 1))?;
-        restored.insert(index, observation);
     }
     Ok(restored.into_iter().collect())
+}
+
+/// Decodes one complete checkpoint line; `None` when its fixture is not part of this run.
+fn restore_line(
+    line: &[u8],
+    line_number: usize,
+    index_by_path: &HashMap<String, usize>,
+    expected_hash: &str,
+) -> Result<Option<(usize, Result<CaseObservation, String>)>, String> {
+    let line = std::str::from_utf8(line)
+        .map_err(|error| format!("checkpoint line {line_number}: {error}"))?;
+    let record: serde_json::Value = serde_json::from_str(line)
+        .map_err(|error| format!("checkpoint line {line_number}: {error}"))?;
+    if record
+        .get("inventory_hash")
+        .and_then(serde_json::Value::as_str)
+        != Some(expected_hash)
+    {
+        return Err(format!("inventory hash mismatch on line {line_number}"));
+    }
+    let fixture = record
+        .get("fixture")
+        .and_then(serde_json::Value::as_str)
+        .ok_or_else(|| format!("missing fixture on line {line_number}"))?;
+    let Some(&index) = index_by_path.get(fixture) else {
+        return Ok(None);
+    };
+    let stored = record
+        .get("observation")
+        .cloned()
+        .ok_or_else(|| format!("missing observation on line {line_number}"))?;
+    let observation: Result<CaseObservation, String> = serde_json::from_value(stored)
+        .map_err(|error| format!("checkpoint line {line_number}: {error}"))?;
+    Ok(Some((index, observation)))
 }

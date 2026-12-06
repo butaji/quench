@@ -10,13 +10,13 @@ pub(crate) fn reference(
     right: NumberWord,
 ) -> (Outcome, bool) {
     match operation {
-        NumberOperation::Arithmetic {
+        NumberOperation::Arithmetic(ArithmeticOperation {
             operation,
             domain,
             overflow,
             zero,
             ..
-        } => (
+        }) => (
             reference_arithmetic(operation, left, right, domain, overflow, zero),
             conservative_wrap_leave(operation, left, right, domain, overflow, zero),
         ),
@@ -32,28 +32,28 @@ fn reference_other(
     right: NumberWord,
 ) -> (Outcome, bool) {
     match operation {
-        NumberOperation::Relation {
+        NumberOperation::Relation(RelationOperation {
             relation, domain, ..
-        } => (
+        }) => (
             Some(NumberWord::Int(i32::from(reference_relation(
                 relation, left, right, domain,
             )))),
             false,
         ),
-        NumberOperation::Bitwise { operation, .. } => {
+        NumberOperation::Bitwise(BitwiseOperation { operation, .. }) => {
             let (NumberWord::Int(a), NumberWord::Int(b)) = (left, right) else {
                 unreachable!("int states")
             };
             (reference_bitwise(operation, a, b), false)
         }
-        NumberOperation::Remainder { domain, .. } => {
+        NumberOperation::Remainder(RemainderOperation { domain, .. }) => {
             (reference_remainder(left, right, domain), false)
         }
-        NumberOperation::IncDec {
+        NumberOperation::IncDec(IncDecOperation {
             decrement,
             overflow,
             ..
-        } => {
+        }) => {
             let NumberWord::Int(value) = left else {
                 unreachable!("int states")
             };

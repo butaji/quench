@@ -36,7 +36,10 @@ fn declared_number_fields_seed_their_slot_type_at_the_first_add() {
     )
     .unwrap();
     assert_eq!(global(&mut vm, "ok"), Value::TRUE);
-    assert_eq!(vm.heap.slot_type(shape, slot), quench_runtime::typed_ir::Type::ANY);
+    assert_eq!(
+        vm.heap.slot_type(shape, slot),
+        quench_runtime::typed_ir::Type::ANY
+    );
 }
 
 #[test]
@@ -71,7 +74,10 @@ fn declared_null_fields_seed_their_slot_type_at_the_first_add() {
     )
     .unwrap();
     assert_eq!(global(&mut vm, "ok"), Value::TRUE);
-    assert_eq!(vm.heap.slot_type(shape, slot), quench_runtime::typed_ir::Type::ANY);
+    assert_eq!(
+        vm.heap.slot_type(shape, slot),
+        quench_runtime::typed_ir::Type::ANY
+    );
 }
 
 const DECLARED_LAYOUTS_SOURCE: &str = r#"
@@ -122,7 +128,10 @@ fn declared_class_layouts_allocate_receivers_without_showing_fields_early() {
 
 /// One run of the declared-layout program in `mode`: its output, and the layout each receiver
 /// is allocated with from birth.
-fn assert_declared_layouts_in_mode(program: &quench_runtime::ResidualProgram, mode: quench_runtime::ExecutionMode) {
+fn assert_declared_layouts_in_mode(
+    program: &quench_runtime::ResidualProgram,
+    mode: quench_runtime::ExecutionMode,
+) {
     let mut vm = Vm::new(TestHost::default());
     vm.set_execution_mode(mode);
     vm.execute(program).unwrap();
@@ -297,7 +306,10 @@ fn assert_constant_field_values(program: &quench_runtime::ResidualProgram) {
     assert!(
         matches!(s, quench_runtime::bytecode::FieldConstant::String(atom) if &program.atoms[atom as usize] == "s")
     );
-    assert_eq!(values[0], quench_runtime::bytecode::FieldConstant::Number(1.0));
+    assert_eq!(
+        values[0],
+        quench_runtime::bytecode::FieldConstant::Number(1.0)
+    );
     assert_eq!(
         values[2..],
         [

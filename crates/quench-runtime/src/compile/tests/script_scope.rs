@@ -243,11 +243,10 @@ fn a_script_root_keeps_only_global_declarations_in_its_environment() {
     let listing = script.disassemble();
     let root = listing.split("function 1").next().unwrap();
     assert!(!root.contains("CloneEnv"), "{root}");
-    assert_eq!(
-        root.matches("LoadEnvLocal").count() + root.matches("StoreEnvLocal").count(),
-        3,
-        "{root}"
-    );
+    // `s` and `f` are the realm's global lexicals, which the root reaches by declaration index
+    // (`StoreGlobalLexical`), so its environment keeps no slot at all.
+    assert_eq!(root.matches("EnvLocal").count(), 0, "{root}");
+    assert_eq!(root.matches("StoreGlobalLexical").count(), 2, "{root}");
     // A loop whose closures capture its binding keeps its copy.
     let capturing = Engine::specialize_script_with_atom_prefix(
         "const fs = []; for (let i = 0; i < 3; i++) { fs.push(() => i) }",

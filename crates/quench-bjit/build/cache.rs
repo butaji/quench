@@ -125,7 +125,8 @@ fn comment(text: &[u8]) -> Option<usize> {
 fn literal(source: &[u8], at: usize) -> Option<usize> {
     let text = &source[at..];
     let ident = |i: usize| source[i].is_ascii_alphanumeric() || source[i] == b'_';
-    let prefix_free = at == 0 || !ident(at - 1) || (source[at - 1] == b'b' && (at < 2 || !ident(at - 2)));
+    let prefix_free =
+        at == 0 || !ident(at - 1) || (source[at - 1] == b'b' && (at < 2 || !ident(at - 2)));
     match text[0] {
         b'"' => Some(escaped(text, b'"')),
         b'\'' => character(text),
@@ -167,9 +168,13 @@ fn raw(text: &[u8]) -> Option<usize> {
     if text.get(1 + hashes) != Some(&b'"') {
         return None;
     }
-    let close: Vec<u8> = std::iter::once(b'"').chain(std::iter::repeat_n(b'#', hashes)).collect();
+    let close: Vec<u8> = std::iter::once(b'"')
+        .chain(std::iter::repeat_n(b'#', hashes))
+        .collect();
     let body = 2 + hashes;
-    let end = text[body..].windows(close.len()).position(|window| window == close.as_slice())?;
+    let end = text[body..]
+        .windows(close.len())
+        .position(|window| window == close.as_slice())?;
     Some(body + end + close.len())
 }
 

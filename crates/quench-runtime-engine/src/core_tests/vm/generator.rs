@@ -12,5 +12,5 @@ mod job_shape_tests;
 mod native_step_tests;
 mod root_tests;
 mod window_raise_tests;
-mod with_scope_tests;
 mod window_steps;
+mod with_scope_tests;

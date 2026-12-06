@@ -30,7 +30,7 @@ impl Vm {
         let is_plain_time = self
             .heap_reads()
             .object_record(partial)
-            .is_some_and(|object| object.proto() == self.temporal_plain_time_proto);
+            .is_some_and(|object| object.proto() == self.proto.temporal_plain_time);
         if !self.is_object_like(partial)
             || self.heap_reads().array(partial).is_some()
             || is_plain_time
@@ -152,7 +152,7 @@ impl Vm {
         overflow: &str,
     ) -> Result<Value, JsError> {
         let base_date = self.allocate_cell(Cell::TemporalPlainDate {
-            object: Box::new(Self::empty_object(self.temporal_plain_date_proto)),
+            object: Box::new(Self::empty_object(self.proto.temporal_plain_date)),
             year,
             month: month as u32,
             day: day as u32,

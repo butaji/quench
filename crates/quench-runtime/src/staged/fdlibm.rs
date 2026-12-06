@@ -81,39 +81,9 @@ const FDLIBM_THREE_QUARTER_PI_FACTOR: f64 = 3.0;
 /// quadrant reconstruction over `atan`.
 pub(crate) fn atan2(y: f64, x: f64) -> f64 {
     const HIGH_WORD_FRACTION_BITS: u32 = f64::MANTISSA_DIGITS - 1 - u32::BITS;
-    use core::f64::consts::{FRAC_PI_2, FRAC_PI_4, PI};
-    if x.is_nan() || y.is_nan() {
-        return x + y;
-    }
-    if x == 1.0 {
-        return atan(y);
-    }
-    if y == 0.0 {
-        return if x.is_sign_negative() {
-            PI.copysign(y)
-        } else {
-            y
-        };
-    }
-    if x == 0.0 {
-        return FRAC_PI_2.copysign(y);
-    }
-    if x.is_infinite() {
-        let magnitude = if y.is_infinite() {
-            if x.is_sign_negative() {
-                FDLIBM_THREE_QUARTER_PI_FACTOR * FRAC_PI_4
-            } else {
-                FRAC_PI_4
-            }
-        } else if x.is_sign_negative() {
-            PI
-        } else {
-            0.0
-        };
-        return magnitude.copysign(y);
-    }
-    if y.is_infinite() {
-        return FRAC_PI_2.copysign(y);
+    use core::f64::consts::FRAC_PI_2;
+    if let Some(angle) = atan2_special(y, x) {
+        return angle;
     }
     let x_high = (x.abs().to_bits() >> u32::BITS) as i32;
     let y_high = (y.abs().to_bits() >> u32::BITS) as i32;
@@ -126,6 +96,59 @@ pub(crate) fn atan2(y: f64, x: f64) -> f64 {
     } else {
         atan((y / x).abs())
     };
+    atan2_quadrant(x, y, z)
+}
+
+/// The angle of `Math.atan2` for a point that is NaN, on an axis, at infinity, or whose `x` is
+/// one: `None` for a finite point off the axes, which the quotient's `atan` reconstructs.
+fn atan2_special(y: f64, x: f64) -> Option<f64> {
+    use core::f64::consts::{FRAC_PI_2, PI};
+    if x.is_nan() || y.is_nan() {
+        return Some(x + y);
+    }
+    if x == 1.0 {
+        return Some(atan(y));
+    }
+    if y == 0.0 {
+        return Some(if x.is_sign_negative() {
+            PI.copysign(y)
+        } else {
+            y
+        });
+    }
+    if x == 0.0 {
+        return Some(FRAC_PI_2.copysign(y));
+    }
+    if x.is_infinite() {
+        return Some(infinite_x_magnitude(x, y).copysign(y));
+    }
+    if y.is_infinite() {
+        return Some(FRAC_PI_2.copysign(y));
+    }
+    None
+}
+
+/// The magnitude of the angle of a point whose `x` is infinite, before `y`'s sign is applied: a
+/// quarter turn of `y` infinite, else the half or no turn `x`'s sign picks.
+fn infinite_x_magnitude(x: f64, y: f64) -> f64 {
+    use core::f64::consts::{FRAC_PI_4, PI};
+    if y.is_infinite() {
+        if x.is_sign_negative() {
+            FDLIBM_THREE_QUARTER_PI_FACTOR * FRAC_PI_4
+        } else {
+            FRAC_PI_4
+        }
+    } else if x.is_sign_negative() {
+        PI
+    } else {
+        0.0
+    }
+}
+
+/// The angle `z` of `|y / x|` moved into the quadrant of the point (`x`, `y`), for a finite point
+/// off the axes.
+fn atan2_quadrant(x: f64, y: f64, z: f64) -> f64 {
+    use core::f64::consts::PI;
     if !x.is_sign_negative() {
         z.copysign(y)
     } else if y.is_sign_negative() {

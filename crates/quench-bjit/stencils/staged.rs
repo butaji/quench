@@ -1,3 +1,5 @@
+/// The words shared with the host, where the staged files name them (`super::shared_words`).
+pub(crate) use crate::layout::shared_words;
 #[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
 #[path = "../../quench-runtime/src/staged/stage.rs"]
 mod stage;
@@ -22,8 +24,9 @@ pub(crate) use crate::typed_ir::Type;
 pub(crate) use object::Form;
 #[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
 pub(crate) use register_frame::{
-    Constant, Frame, Step, jump_if, load_this, logical_not, read_arguments_binding,
-    read_initialized_local, read_local, write_initialized_local, write_local,
+    Constant, EnvironmentFrame, Frame, Step, jump_if, load_this, logical_not,
+    read_arguments_binding, read_initialized_local, read_local, write_initialized_local,
+    write_local,
 };
 #[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
 #[path = "../../quench-runtime/src/staged/global.rs"]
@@ -224,8 +227,14 @@ mod element_frame;
 #[path = "../../quench-runtime/src/staged/element_rows.rs"]
 pub(crate) mod element_rows;
 #[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
+#[path = "../../quench-runtime/src/staged/stencil_rows.rs"]
+pub(crate) mod stencil_rows;
+#[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
 #[path = "../../quench-runtime/src/staged/heap.rs"]
 mod heap;
+#[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
+#[path = "../../quench-runtime/src/staged/bump.rs"]
+pub(crate) mod bump;
 #[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
 pub(crate) use element_frame::ElementFrame;
 #[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]

@@ -69,7 +69,7 @@ impl Vm {
         let arg = |index: usize| wasm_js_argument(args, index);
         match native {
             Native::WebAssemblyValidate => {
-                let mode = self.execution_mode;
+                let mode = self.execution.mode;
                 let valid = self.with_wasm_source(p, arg(0), native, |host, bytes| {
                     !bytes.is_empty() && host.validate_wasm(bytes, mode)
                 })?;

@@ -170,7 +170,7 @@ impl Vm {
                 self.realm_object_prototype(self.realm.globals),
             ));
             self.set_intl_string_property(object, "type", part.kind)?;
-            let atom = self.runtime_atoms.value;
+            let atom = self.atom.runtime.value;
             let value = self.allocate_string(part.value);
             self.set_property(object, atom, value)?;
             values.push(object);

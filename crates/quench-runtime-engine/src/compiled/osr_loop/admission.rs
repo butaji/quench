@@ -1,6 +1,7 @@
 //! Part of the OSR loop analysis (split out of `osr_loop.rs`).
 
 use super::*;
+use quench_runtime::bitset::BitSet;
 
 #[path = "admission/helpers.rs"]
 mod helpers;
@@ -119,8 +120,8 @@ pub(crate) struct Admission<'a> {
     pub(crate) roles: std::collections::BTreeMap<Register, Role>,
     pub(crate) captures: Vec<u16>,
     pub(crate) fields: Vec<FieldUse>,
-    pub(crate) numbers: std::collections::BTreeMap<usize, f64>,
-    pub(crate) values: std::collections::BTreeMap<usize, Value>,
+    /// The Number constants the region reads, by constant index.
+    pub(crate) numbers: Vec<Option<f64>>,
     /// The arrays registers hold that hold a field's value (`held_registers`), each with
     /// whether the region stores into it.
     pub(crate) field_arrays: std::collections::BTreeMap<Register, bool>,
@@ -167,14 +168,12 @@ impl Admission<'_> {
     }
 
     pub(crate) fn any_constant(&mut self, index: usize) -> Option<Value> {
-        let value = *self.constants.get(index)?;
-        self.values.insert(index, value);
-        Some(value)
+        self.constants.get(index).copied()
     }
 
     pub(crate) fn constant(&mut self, index: usize) -> Option<f64> {
         let number = self.any_constant(index)?.as_number()?;
-        self.numbers.insert(index, number);
+        self.numbers[index] = Some(number);
         Some(number)
     }
 
@@ -219,6 +218,10 @@ pub(crate) fn check_region_span(
 mod tiers;
 use self::tiers::*;
 
+#[path = "admission/register_roles.rs"]
+mod register_roles;
+pub(crate) use register_roles::admit_register_roles;
+
 pub(crate) fn region(
     function: &Function,
     decoded: &[WideInstruction],
@@ -260,9 +263,6 @@ pub(crate) fn region(
 /// registers read as objects beyond those the instructions show, so tagged
 /// (`tagged_registers`) and holding a field's value where they can (`held_registers`).
 #[allow(clippy::too_many_arguments)]
-// HAND-WRITTEN [branches per tier]
-// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
-// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 pub(crate) fn admit_region(
     instructions: Vec<WideInstruction>,
     registers: usize,
@@ -275,11 +275,105 @@ pub(crate) fn admit_region(
     method_calls: MethodCalls,
     native_call: &dyn Fn(usize) -> bool,
 ) -> Result<LoopRegion, RegionAnalysisFailure> {
-    // A loop whose every iteration leaves (at a call, a throw) is still a region where the stencil tier runs:
-    // BaseJIT lowers each instruction (`base_region::steps`), and Cranelift never compiles the loop (`stencil_only`).
+    let stencil_only = stencil_only_region(&instructions, header, method_calls, native_call)?;
+    let roles = admit_roles(
+        instructions,
+        registers,
+        constants,
+        sites,
+        live,
+        header_live,
+        header,
+        objects,
+        method_calls,
+    );
+    roles.map(|region| LoopRegion {
+        stencil_only,
+        ..region
+    })
+}
+
+/// The region of the loop's roles: the register analysis's, else the renamed one (`admit_renamed_roles`).
+#[allow(clippy::too_many_arguments)]
+fn admit_roles(
+    instructions: Vec<WideInstruction>,
+    registers: usize,
+    constants: &[Value],
+    sites: &[FieldSite],
+    live: Option<std::rc::Rc<quench_runtime::compile::liveness::RegisterMasks>>,
+    header_live: Option<RegisterSet>,
+    header: u32,
+    objects: &std::collections::BTreeSet<Register>,
+    method_calls: MethodCalls,
+) -> Result<LoopRegion, RegionAnalysisFailure> {
+    admit_register_roles(
+        instructions.clone(),
+        registers,
+        constants,
+        sites,
+        live.clone(),
+        header_live,
+        header,
+        objects,
+        method_calls,
+    )
+    .or_else(|failure| {
+        admit_renamed_roles(
+            instructions,
+            registers,
+            constants,
+            sites,
+            live,
+            header,
+            objects,
+            method_calls,
+            failure,
+        )
+    })
+}
+
+/// The lifetime analysis's region where the register analysis rejects a loop by `failure`: a loop it admits on
+/// value identities. A loop it refuses at a call is the inliner's (`is_call_boundary`).
+#[allow(clippy::too_many_arguments)]
+fn admit_renamed_roles(
+    instructions: Vec<WideInstruction>,
+    registers: usize,
+    constants: &[Value],
+    sites: &[FieldSite],
+    live: Option<std::rc::Rc<quench_runtime::compile::liveness::RegisterMasks>>,
+    header: u32,
+    objects: &std::collections::BTreeSet<Register>,
+    method_calls: MethodCalls,
+    failure: RegionAnalysisFailure,
+) -> Result<LoopRegion, RegionAnalysisFailure> {
+    match lifetime::admit_lifetime_roles(
+        instructions,
+        registers,
+        constants,
+        sites,
+        live,
+        header,
+        objects,
+        method_calls,
+    ) {
+        Some(Ok(region)) => Ok(region),
+        Some(Err(renamed)) if renamed.is_call_boundary() => Err(renamed),
+        _ => Err(failure),
+    }
+}
+
+/// Whether every iteration of the loop from `header` leaves (at a call, a throw). Such a loop is still a
+/// region where the stencil tier runs: BaseJIT lowers each instruction (`base_region::steps`), and Cranelift
+/// never compiles it (`stencil_only`). Refused when the stencil tier does not run.
+fn stencil_only_region(
+    instructions: &[WideInstruction],
+    header: u32,
+    method_calls: MethodCalls,
+    native_call: &dyn Fn(usize) -> bool,
+) -> Result<bool, RegionAnalysisFailure> {
     let leaves = false
         .then(|| {
-            iteration::iterates_natively(&instructions, header, method_calls, native_call).err()
+            iteration::iterates_natively(instructions, header, method_calls, native_call).err()
         })
         .flatten();
     if let Some(offset) = leaves
@@ -291,54 +385,20 @@ pub(crate) fn admit_region(
             offset,
         ));
     }
-    let stencil_only = leaves.is_some();
-    match admit_register_roles(
-        instructions.clone(),
-        registers,
-        constants,
-        sites,
-        live.clone(),
-        header_live,
-        header,
-        objects,
-        method_calls,
-    ) {
-        Ok(region) => Ok(LoopRegion {
-            stencil_only,
-            ..region
-        }),
-        // A loop the register analysis rejects is admitted on value identities where it can be; a
-        // call the renamed loop stops at is the inliner's (`is_call_boundary`).
-        Err(failure) => match lifetime::admit_lifetime_roles(
-            instructions,
-            registers,
-            constants,
-            sites,
-            live,
-            header,
-            objects,
-            method_calls,
-        ) {
-            Some(Ok(region)) => Ok(LoopRegion {
-                stencil_only,
-                ..region
-            }),
-            Some(Err(renamed)) if renamed.is_call_boundary() => Err(renamed),
-            _ => Err(failure),
-        },
-    }
+    Ok(leaves.is_some())
 }
 
-/// The region offsets a jump lands on.
-pub(crate) fn block_starts(
-    instructions: &[WideInstruction],
-    header: u32,
-) -> std::collections::BTreeSet<usize> {
-    instructions
+/// The region offsets a jump lands on; a jump out of the region lands on none of them.
+pub(crate) fn block_starts(instructions: &[WideInstruction], header: u32) -> BitSet {
+    let mut starts = BitSet::new(instructions.len());
+    for instruction in instructions
         .iter()
         .filter(|instruction| instruction.op().control_flow_layout().jumps())
-        .map(|instruction| (instruction.jump_target() as usize).wrapping_sub(header as usize))
-        .collect()
+    {
+        let offset = (instruction.jump_target() as usize).wrapping_sub(header as usize);
+        starts.checked_insert(offset);
+    }
+    starts
 }
 
 /// Whether an access of `register` is reached by a definition that makes it no array: `None`
@@ -349,7 +409,7 @@ pub(crate) fn block_starts(
 pub(crate) fn redefinition(
     instructions: &[WideInstruction],
     register: Register,
-    block_starts: &std::collections::BTreeSet<usize>,
+    block_starts: &BitSet,
 ) -> Option<Option<usize>> {
     let definitions: Vec<usize> = instructions
         .iter()
@@ -361,7 +421,7 @@ pub(crate) fn redefinition(
         return None;
     }
     let reaching = reaching_definitions(instructions, register, &definitions, block_starts);
-    Some(reaching.into_iter().find(|offset| {
+    Some(reaching.iter().find(|offset| {
         let instruction = instructions[*offset];
         !instruction.op().carries_boxed_value()
     }))
@@ -400,107 +460,4 @@ pub(crate) fn dynamic_arrays(
         dynamic_arrays.insert(register);
     }
     Ok(dynamic_arrays)
-}
-
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn admit_register_roles(
-    instructions: Vec<WideInstruction>,
-    registers: usize,
-    constants: &[Value],
-    sites: &[FieldSite],
-    live: Option<std::rc::Rc<quench_runtime::compile::liveness::RegisterMasks>>,
-    header_live: Option<RegisterSet>,
-    header: u32,
-    objects: &std::collections::BTreeSet<Register>,
-    method_calls: MethodCalls,
-) -> Result<LoopRegion, RegionAnalysisFailure> {
-    let backedge = header + instructions.len() as u32 - 1;
-    let (rooted, paths) = held_paths(&instructions, sites, header_live, objects);
-    let dynamic_arrays = dynamic_arrays(&instructions, &paths, header)?;
-    let mut tagged = tagged_or_reject(
-        &instructions,
-        constants,
-        objects,
-        &paths,
-        &dynamic_arrays,
-        header,
-    )?;
-    tagged.extend(paths.keys().copied());
-    // The names the region stores on a receiver it never rewrites (`this`, or an unchanged register): a read of one through
-    // that receiver reads its current slot at the read.
-    let written: std::collections::BTreeSet<Register> = instructions
-        .iter()
-        .filter_map(|instruction| instruction.defined_register())
-        .collect();
-    let mut pass = RolesPass::new(
-        &instructions,
-        header,
-        constants,
-        sites,
-        objects,
-        method_calls,
-        &rooted,
-        &paths,
-        &dynamic_arrays,
-        &tagged,
-        &written,
-    );
-    for (offset, instruction) in instructions.iter().copied().enumerate() {
-        pass.scan(offset, instruction)?;
-    }
-    let RolesPass {
-        mut admission,
-        field_reads,
-        dynamic_field_reads,
-        field_stores,
-        field_store_sites,
-        dynamic_field_stores,
-        stored_fixed,
-        ..
-    } = pass;
-    let held = held_fields(&mut admission, paths);
-    check_field_stores(
-        &admission,
-        &instructions,
-        &field_stores,
-        &field_store_sites,
-        &stored_fixed,
-        header,
-    )?;
-    let identity_branches = identity_branch_map(&instructions, constants, header);
-    check_field_limits(&admission, &field_store_sites, backedge)?;
-    check_read_receivers(
-        &admission,
-        &instructions,
-        &field_reads,
-        &dynamic_field_reads,
-        header,
-    )?;
-    check_role_limits(&admission, registers, backedge)?;
-    let (numbers, tagged_roles) = register_roles(&admission);
-    let arrays = array_uses(&admission, &instructions, &dynamic_arrays, &held, backedge)?;
-    let (stored_captures, captures) = split_stored_captures(admission.captures, &instructions);
-    Ok(LoopRegion {
-        stencil_only: false,
-        header,
-        backedge,
-        numbers,
-        tagged: tagged_roles,
-        arrays,
-        captures,
-        stored_captures,
-        fields: admission.fields,
-        field_reads,
-        dynamic_field_reads,
-        dynamic_arrays,
-        field_stores,
-        dynamic_field_stores,
-        field_store_sites,
-        held,
-        identity_branches,
-        instructions,
-        constants: admission.numbers,
-        live,
-        inlining: None,
-    })
 }

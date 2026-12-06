@@ -8,7 +8,8 @@ impl Vm {
     pub(super) fn regexp_last_index_slot(&mut self, receiver: Value) -> Option<usize> {
         let shape = self.object_data(receiver)?.shape();
         if let Some(&(_, slot)) = self
-            .regexp_last_index_layouts
+            .regexp
+            .last_index_layouts
             .iter()
             .find(|(cached, _)| *cached == shape)
         {
@@ -26,7 +27,8 @@ impl Vm {
         };
         let shape = object.shape();
         if let Some(&(_, slot)) = self
-            .regexp_last_index_layouts
+            .regexp
+            .last_index_layouts
             .iter()
             .find(|(cached, _)| *cached == shape)
         {
@@ -51,14 +53,14 @@ impl Vm {
         receiver: Value,
         shape: u32,
     ) -> Option<usize> {
-        let key = PropertyKey::string(self.runtime_atoms.last_index);
+        let key = PropertyKey::string(self.atom.runtime.last_index);
         let (_, slot) = self.object_property_slot(receiver, key)?;
         let attributes = self.property_attributes(receiver, key)?;
         if !attributes.writable || attributes.accessor {
             return None;
         }
         remember_shape_proof(
-            &mut self.regexp_last_index_layouts,
+            &mut self.regexp.last_index_layouts,
             REGEXP_RECEIVER_SHAPES,
             (shape, slot as u32),
         );
@@ -78,7 +80,7 @@ impl Vm {
         {
             return Ok(value);
         }
-        self.get_property(p, receiver, self.runtime_atoms.last_index)
+        self.get_property(p, receiver, self.atom.runtime.last_index)
     }
 
     /// `Set(R, "lastIndex", value, true)`, stored in its slot when it is an own writable data
@@ -89,7 +91,7 @@ impl Vm {
         receiver: Value,
         value: Value,
     ) -> Result<(), JsError> {
-        let last_index = self.runtime_atoms.last_index;
+        let last_index = self.atom.runtime.last_index;
         if !self.method_caches_may_name(last_index)
             && let Some(slot) = self.regexp_last_index_slot(receiver)
         {

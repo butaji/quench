@@ -10,8 +10,6 @@ use super::super::*;
 use super::Step;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use quench_runtime::staged::meaning::{Meaning, means};
-use quench_runtime::staged::{Operation, Protocol};
 
 /// The most registers a step the helper makes writes: its result, and the `this` a name call
 /// defines beside its callee.
@@ -30,10 +28,7 @@ fn steps_in_place(instruction: WideInstruction) -> bool {
 }
 
 /// The heap row that is the fast arm of a `Unary` that is a `typeof` string or test (the index form is
-// HAND-WRITTEN [Operation TypeofIndex]
-// Why: matches the TypeofIndex operation by hand to test the name index against its hole, choosing the typeof arm itself.
-// Delete by: a typeof query on the staged TypeofIndex row (staged/) decides whether the name fits its hole, not this match.
-/// `Operation::TypeofIndex`), where the test's name index fits its hole.
+/// the staged `TypeofIndex` row), where the test's name index fits its hole.
 fn typeof_arm(operator: u32) -> Option<Heap> {
     if operator == quench_runtime::vm::coercion::TYPEOF {
         return Some(Heap::TypeofString);
@@ -48,67 +43,82 @@ fn typeof_arm(operator: u32) -> Option<Heap> {
 /// The heap row that is the fast arm of `instruction`, where its meaning has one that a register's
 /// word (`staged::iteration`, `staged::value`) or the backing's own layout words
 /// (`elements::append_in_room`) decide.
-// HAND-WRITTEN [Operation ForInNext; Operation PropertyKey; Operation Protocol; Operation RequireIteratorResult; Operation RequireObjectCoercible; Operation TypeofIndex; Operation TypeofString; Operation TypeofTest; Operation Unary; dispatches per opcode or row]
-// Why: matches many staged operation kinds by hand, deciding which heap arm each one takes for lowering.
-// Delete by: a fast arm query on the staged row (its heap shape) answers each arm, so this match over operation kinds goes.
+// The fast arm of a staged row kind (an appended literal element is one a capacity word decides).
 fn fast_arm(instruction: WideInstruction, known: Known) -> Option<Heap> {
-    match staged_of(instruction) {
-        Some(Operation::PropertyKey { .. }) => Some(Heap::Key),
-        // One element (not a spread, not elisions) defined at the literal's length: the case a capacity word decides.
-        Some(Operation::Protocol {
-            step:
-                Protocol::AppendArray {
-                    length: 0,
-                    spread: false,
-                },
-            operands: [_, Some(_)],
-            ..
-        }) => Some(Heap::Append),
-        Some(Operation::ForInNext { .. }) => Some(Heap::ForIn),
-        Some(Operation::TypeofIndex { .. }) => Some(Heap::TypeofIndex),
-        Some(Operation::RequireIteratorResult { .. }) => Some(Heap::Object),
-        Some(Operation::RequireObjectCoercible { .. }) => {
+    use quench_runtime::staged::meaning_facts::{FastArm, fast_arm_kind};
+    match fast_arm_kind(staged_of(instruction).as_ref()) {
+        Some(FastArm::Key) => Some(Heap::Key),
+        Some(FastArm::Append) => Some(Heap::Append),
+        Some(FastArm::ForIn) => Some(Heap::ForIn),
+        Some(FastArm::TypeofIndex) => Some(Heap::TypeofIndex),
+        Some(FastArm::Object) => Some(Heap::Object),
+        Some(FastArm::Coercible) => {
             staged_plain_arm(instruction, numeric::row_names::STAGED_COERCIBLE)
         }
-        Some(Operation::Unary { .. }) => staged_unary_arm(instruction),
-        Some(Operation::TypeofString { .. } | Operation::TypeofTest { .. }) => {
-            typeof_arm(instruction.unary_operator())
-        }
-        _ => meaning_arm(instruction, known),
+        Some(FastArm::Unary) => staged_unary_arm(instruction),
+        Some(FastArm::TypeofWord) => typeof_arm(instruction.unary_operator()),
+        None => meaning_arm(instruction, known).or_else(|| empty_array_arm(instruction)),
     }
 }
 
+/// The inline row of a zero-length array (`Allocation::Array` of length 0, `Heap::EmptyArray`), made from the array
+/// space's cursor and the captured template: the fast arm of its helper step. A double backing the literal's binding
+/// declares (`numbers`) is no other array's until its first Number that is no int32, so the row makes it as any.
+fn empty_array_arm(instruction: WideInstruction) -> Option<Heap> {
+    let decoded = quench_runtime::staged::Allocation::decode(instruction, &[]);
+    matches!(
+        decoded,
+        Some((
+            _,
+            quench_runtime::staged::Allocation::Array { length: 0, .. }
+        ))
+    )
+    .then_some(Heap::EmptyArray)
+}
+
 /// The fast arm of an instruction the staged operation does not name: a function name's (`names`) or a binary's, which a
-// HAND-WRITTEN [Operation Binary]
-// Why: names the Binary operation by hand to take a constant right operand, which only the registers answer for the row.
-// Delete by: a right operand query on the staged Binary row (staged/numeric.rs) answers the constant case, so this lowering stops naming it.
-/// binary with a Number constant operand has no `Operation::Binary` for (it takes registers only), so both ask the staged meaning.
-// HAND-WRITTEN [Meaning Binary; Meaning SetFunctionName]
-// Why: tests the SetFunctionName and Binary meanings by hand to choose the name or binary heap arm.
-// Delete by: a meaning query on the staged row should return the arm, so lowering asks the row instead of these two meaning tests.
+/// binary with a Number constant operand has no staged binary for (it takes registers only), so both ask the staged meaning.
 fn meaning_arm(instruction: WideInstruction, known: Known) -> Option<Heap> {
-    if means(instruction, Meaning::SetFunctionName) {
+    use quench_runtime::staged::meaning_facts::{denotes_set_function_name, is_binary_instruction};
+    if denotes_set_function_name(instruction) {
         names::of(known, instruction).map(names::Name::heap)
-    } else if means(instruction, Meaning::Binary) {
+    } else if is_binary_instruction(instruction) {
         staged_binary_arm(instruction, known)
     } else {
         None
     }
 }
 
-/// The immediate word of a staged binary's constant right operand (`x !== 0`, `s === 2`): the program's constant
-/// as it is, where it is an immediate (`facts::immediate`), which the row reads from its hole (`Place::Imm`, `Place::Const`).
+/// The word of a staged binary's constant right operand (`x !== null`, `i < 2`), which the row reads from its hole
+/// (`Place::Imm`, `Place::Const`). An equality row compares words (`equality_row`), so any immediate constant is
+/// its operand as it is (`facts::immediate`); a remainder or relation row reads the hole as a Number, so it takes a
+/// Number constant alone: `null`, a Boolean and `undefined` convert (`x <= null` is `x <= 0`), which the
+/// instruction's own step makes.
 fn constant_right(instruction: WideInstruction, known: Known) -> Option<Value> {
+    let constants = &known.program.constants;
     let operand = instruction.operand_c();
-    let index = usize::from(
-        (operand.kind() == Some(quench_runtime::bytecode::OperandKind::Constant))
-            .then_some(operand.payload())?,
-    );
-    known
-        .program
-        .constants
-        .get(index)
-        .and_then(crate::compiled::facts::immediate)
+    if compares_words(instruction.binary_operator()) {
+        let index = (operand.kind() == Some(quench_runtime::bytecode::OperandKind::Constant))
+            .then_some(operand.payload())?;
+        constants
+            .get(usize::from(index))
+            .and_then(crate::compiled::facts::immediate)
+    } else {
+        crate::compiled::facts::constant_number(constants, operand).map(Value::number)
+    }
+}
+
+/// Whether the staged row of binary `operator` compares its operands as words (an equality), not as Numbers.
+fn compares_words(operator: u32) -> bool {
+    use oxc_ast::ast::BinaryOperator;
+    [
+        BinaryOperator::Equality,
+        BinaryOperator::Inequality,
+        BinaryOperator::StrictEquality,
+        BinaryOperator::StrictInequality,
+    ]
+    .iter()
+    .any(|candidate| *candidate as u32 == operator)
 }
 
 /// The staged fast arm of a `Binary` no numeric row takes (`staged_binary`), over a register left operand and a register
@@ -144,7 +154,7 @@ fn fast_operands(instruction: WideInstruction, fast: Heap) -> (Option<Source>, O
             instruction.optional_register_b().map(Source::Register),
             Some(instruction.register_a()),
         ),
-        Heap::Staged(numeric::row_names::STAGED_VOID) => (None, None),
+        Heap::Staged(numeric::row_names::STAGED_VOID) | Heap::EmptyArray => (None, None),
         Heap::Staged(
             numeric::row_names::STAGED_BITWISE_NOT | numeric::row_names::STAGED_COERCIBLE,
         ) => (Some(Source::Register(instruction.register_b())), None),
@@ -160,18 +170,20 @@ fn fast_operands(instruction: WideInstruction, fast: Heap) -> (Option<Source>, O
 }
 
 /// The second register a staged binary's fast arm reads (its right operand), beside `fast_operands`' left.
-// HAND-WRITTEN [Meaning Binary; dispatches per opcode or row]
-// Why: picks the right operand source by testing the Binary meaning and the constant right operand by hand.
-// Delete by: the staged Binary row's operand query (staged/numeric.rs) returns the register or constant source, so this match goes.
 fn fast_right(instruction: WideInstruction, fast: Heap, known: Known) -> Option<Source> {
     match fast {
-        Heap::Staged(_) if means(instruction, Meaning::Binary) => instruction
-            .operand_c()
-            .register_index()
-            .map(Source::Register)
-            .or_else(|| {
-                constant_right(instruction, known).map(|value| Source::Constant(value.to_bits()))
-            }),
+        Heap::Staged(_)
+            if quench_runtime::staged::meaning_facts::is_binary_instruction(instruction) =>
+        {
+            instruction
+                .operand_c()
+                .register_index()
+                .map(Source::Register)
+                .or_else(|| {
+                    constant_right(instruction, known)
+                        .map(|value| Source::Constant(value.to_bits()))
+                })
+        }
         _ => None,
     }
 }
@@ -284,18 +296,16 @@ fn branches_back(pc: u32, instruction: WideInstruction) -> bool {
 /// next instruction, the rest their step. `polls` where a row before it polls the interrupt flag,
 /// as a body's do, so a step that jumps backward may be made in place. A helper step names the register it writes, and a fast
 /// arm the register it reads; an add row also names its transition and the atom it holds unnamed.
-// HAND-WRITTEN [Operation Nop; dispatches per opcode or row]
-// Why: matches the Nop operation and dispatches per row kind to pick the lowering step for each instruction.
-// Delete by: decode the row with Operation decode and let the staged row pick its own lowering, instead of this match chain.
 pub(crate) fn decode_step(
     pc: u32,
     instruction: WideInstruction,
     known: Known,
     (helpers, polls): (LaneHelpers, bool),
 ) -> Decoded {
-    match staged_of(instruction) {
-        Some(Operation::Nop) => Decoded::number(Kind::Jump, None, None, None, Some(pc + 1)),
-        _ => lowered_row(pc, instruction, known, (helpers, polls)),
+    if quench_runtime::staged::meaning_facts::is_nop_operation(staged_of(instruction).as_ref()) {
+        Decoded::number(Kind::Jump, None, None, None, Some(pc + 1))
+    } else {
+        lowered_row(pc, instruction, known, (helpers, polls))
     }
 }
 

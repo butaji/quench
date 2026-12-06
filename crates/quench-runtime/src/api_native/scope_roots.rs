@@ -34,7 +34,7 @@ impl<'a> NativeContext<'a> {
     /// A callback's context. Its root list comes from the pool `Drop` returns lists to, so
     /// the pool stays as deep as the native calls nested at once.
     pub(crate) fn with_new_target(vm: &'a mut Vm, new_target: Option<Value>) -> Self {
-        let roots = vm.native_root_lists.pop().unwrap_or_default();
+        let roots = vm.native.root_lists.pop().unwrap_or_default();
         let scoped_height = vm.scoped_root_height();
         Self {
             vm,

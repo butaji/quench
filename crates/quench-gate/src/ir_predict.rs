@@ -164,7 +164,8 @@ fn correlation(pairs: &[(f64, f64)]) -> Option<f64> {
 
 /// One table line: the prediction, the C twin and bound, and the measurement where known.
 fn line(joined: &Joined<'_>) -> String {
-    let number = |value: Option<f64>| value.map_or("-".to_owned(), |value| format!("{value:.1}"));
+    let number =
+        |value: Option<f64>| value.map_or_else(|| "-".to_owned(), |value| format!("{value:.1}"));
     let bound = joined.c.map(c_bound::bound);
     let verdict = match bound {
         Some(bound) if joined.predicted > bound => "over",

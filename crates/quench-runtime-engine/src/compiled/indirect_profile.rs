@@ -8,6 +8,7 @@ use super::{CompiledProgram, MAX_JIT_PROFILED_INDIRECT_TARGETS, ProgramId, Vm};
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 use quench_runtime::Value;
+use quench_runtime::bitset::BitSet;
 use quench_runtime::tier_surface::{Cell, TableTarget};
 use std::cell::RefCell;
 
@@ -56,7 +57,7 @@ impl CompiledProgram {
         vm: &Vm,
         program: ProgramId,
         env: Value,
-        callers: &[bool],
+        callers: &BitSet,
     ) -> Vec<usize> {
         let Some(instance) = vm.wasm_instance_address(env, program) else {
             return Vec::new();
@@ -64,7 +65,7 @@ impl CompiledProgram {
         let sites = self.indirect_hits.0.borrow();
         let mut observed: Vec<TargetHits> = Vec::new();
         for ((caller, _, table), targets) in self.reference_cache_sites.iter().zip(sites.iter()) {
-            if !callers.get(*caller).copied().unwrap_or(false) {
+            if !callers.contains(*caller) {
                 continue;
             }
             let Some(rows) = table_rows(vm, env, *table) else {

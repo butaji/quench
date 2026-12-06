@@ -38,6 +38,9 @@ const DENSE_KEYS: &[&str] = &[
 ];
 /// Words of a snake_case name that make it a cache.
 const CACHE_WORDS: &[&str] = &["cache", "caches", "cached", "memo", "memos", "memoized"];
+/// Words that, after a cache word, name an inline-cache site (its index or its count): the
+/// address of the engine's inline cache, a domain term, not a memoized value.
+const INLINE_CACHE_SITE_WORDS: &[&str] = &["site", "sites"];
 const BOOL_CONTAINERS: &[&str] = &["Vec", "SmallVec", "Box", "Rc", "Arc"];
 
 pub fn scan(file: &str, syntax: &syn::File, measures: &mut Measures) {
@@ -94,9 +97,14 @@ fn names_cache(ident: &syn::Ident) -> bool {
 }
 
 fn word_is_cache(name: &str) -> bool {
-    name.to_lowercase()
-        .split('_')
-        .any(|word| CACHE_WORDS.contains(&word))
+    let lower = name.to_lowercase();
+    let words: Vec<&str> = lower.split('_').collect();
+    words.iter().enumerate().any(|(index, word)| {
+        CACHE_WORDS.contains(word)
+            && !words
+                .get(index + 1)
+                .is_some_and(|next| INLINE_CACHE_SITE_WORDS.contains(next))
+    })
 }
 
 impl<'ast> Visit<'ast> for Layout {
@@ -158,5 +166,19 @@ impl<'ast> Visit<'ast> for Layout {
             .filter(|rest| rest.split([':', ' ']).next().is_some_and(word_is_cache));
         self.caches += declares.count();
         syn::visit::visit_item_macro(self, item);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::word_is_cache;
+
+    #[test]
+    fn inline_cache_sites_are_not_caches() {
+        assert!(word_is_cache("method_cache"));
+        assert!(word_is_cache("memo"));
+        assert!(!word_is_cache("cache_site"));
+        assert!(!word_is_cache("cache_sites"));
+        assert!(!word_is_cache("field_cache_site_index"));
     }
 }

@@ -5,6 +5,9 @@ use super::*;
 #[path = "emit/constructors.rs"]
 mod constructors;
 pub(crate) use constructors::unit;
+#[path = "emit/kept.rs"]
+mod kept;
+use kept::kept_in_lane;
 
 /// The unit's instructions, origins and frames as a plan lays them out.
 struct Emitter {
@@ -277,10 +280,7 @@ impl Emitter {
     /// An inlined callee's instruction as its caller's unit holds it (`unfold::into`): registers renamed to the
     /// callee's `base`, its `this` read from `receiver`, and its completions moved to `result` and jumped to
     /// `continuation`. An exit-only operation and a nested field lookup keep the operands the lowering reads in place
-    /// (`lane_kept`).
-    // HAND-WRITTEN [op Return]
-    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
-    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
+    /// (`kept_in_lane`).
     fn emit_inlined(
         &mut self,
         instruction: WideInstruction,
@@ -302,7 +302,7 @@ impl Emitter {
     }
 
     /// Pushes the caller instructions an inlined callee's `instruction` becomes in `frame`, each
-    /// with `origin`: its kept form (`lane_kept`) where the lowering keeps the operands, else the
+    /// with `origin`: its kept form (`kept_in_lane`) where the lowering keeps the operands, else the
     /// general unfolding (`unfold::into`).
     fn push_unfolded(
         &mut self,
@@ -311,17 +311,13 @@ impl Emitter {
         frame: &quench_runtime::bytecode::unfold::Frame<'_>,
     ) -> Option<()> {
         use quench_runtime::bytecode::unfold;
-        let parts = match lane_kept(instruction, frame.register) {
+        let parts = match kept_in_lane(instruction, frame.register) {
             // A returning nested lookup computes into its own register, then completes as its `Return` would.
             Some(kept) if super::super::osr_loop::inlined_returning(instruction) => {
                 let mut parts = smallvec::smallvec![kept];
                 parts.extend(unfold::into(
-                    WideInstruction::new(
-                        quench_runtime::bytecode::Op::Return,
+                    quench_runtime::staged::meaning::return_instruction(
                         instruction.result_register(),
-                        0,
-                        0,
-                        0,
                     ),
                     frame,
                 )?);
@@ -340,82 +336,5 @@ fn origin_of(frame: Option<usize>, pc: u32) -> Origin {
     match frame {
         None => Origin::Caller(pc),
         Some(frame) => Origin::Inlined { frame, pc },
-    }
-}
-
-/// An inlined callee's instruction the lowering runs with its own operands where the general rename does not take them:
-/// an exit-only operation (`inlinable`), whose registers rename for the analyses as the lowering leaves at it and
-/// recovery runs the callee's own instruction, a construction, and a nested field lookup, whose site keeps its base
-/// (`site_field_read`) so only its result renames; none for an instruction that returns its result but such a lookup.
-// HAND-WRITTEN [Operation LoadName; lane handler]
-// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
-// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
-fn lane_kept(
-    instruction: WideInstruction,
-    register: &dyn Fn(Register) -> Register,
-) -> Option<WideInstruction> {
-    // Any other instruction that returns its result splits as `unfold::into` splits it.
-    let returning = super::super::osr_loop::inlined_returning(instruction);
-    Some(match () {
-        _ if returning && !site_field_read(instruction) => return None,
-        _ if Operation::<u64, ()>::is_throw(instruction)
-            || matches!(
-                Operation::<u64, ()>::decode_load_name(instruction, ()),
-                Some(Operation::LoadName { receiver: None, .. })
-            ) =>
-        {
-            kept_exit(instruction, register)
-        }
-        _ if super::super::meaning_compiled::is_construct(instruction) => {
-            super::super::meaning_compiled::construct_record(
-                register(instruction.a()),
-                register(instruction.b()),
-                register(instruction.c()),
-                instruction.imm(),
-            )
-        }
-        _ if site_field_read(instruction) => kept_field_read(instruction, register, returning),
-        _ => return None,
-    })
-}
-
-/// An exit-only operation's kept form: its operands stay in place, with only its `a` register
-/// renamed, so the lowering leaves at it.
-fn kept_exit(
-    instruction: WideInstruction,
-    register: &dyn Fn(Register) -> Register,
-) -> WideInstruction {
-    WideInstruction::new(
-        instruction.op(),
-        register(instruction.a()),
-        instruction.b(),
-        instruction.c(),
-        instruction.imm(),
-    )
-}
-
-/// A nested field lookup's kept form: a returning lookup keeps its base and renames only its
-/// result; any other lookup keeps its flags and becomes a `get_field` record of its own.
-fn kept_field_read(
-    instruction: WideInstruction,
-    register: &dyn Fn(Register) -> Register,
-    returning: bool,
-) -> WideInstruction {
-    if returning {
-        WideInstruction::new(
-            instruction.op(),
-            register(instruction.result_register()),
-            instruction.b(),
-            instruction.c(),
-            instruction.imm(),
-        )
-    } else {
-        let flags = instruction.result_flags();
-        super::super::meaning_compiled::get_field_record(
-            flags | register(instruction.result_register()),
-            instruction.b(),
-            instruction.c(),
-            instruction.imm(),
-        )
     }
 }

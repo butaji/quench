@@ -15,9 +15,6 @@ pub(super) fn constant_load_flow(
 
 /// Applies `instruction` to `types`; returns where control goes next. A call continues where
 /// the region makes native calls (`native_calls`), past which no object keeps its shape.
-// HAND-WRITTEN [Operation CompareJump; dispatches per opcode or row]
-// Why: matches CompareJump to fold nullish comparisons and route the rest, deciding by hand which row kind the flow takes.
-// Delete by: a flow query on the staged row (staged/flow.rs) decides the edge for CompareJump, replacing this match.
 pub(super) fn transfer(
     types: &mut [Type],
     instruction: WideInstruction,
@@ -40,27 +37,24 @@ pub(super) fn transfer(
         }
         _ if compares
             && super::super::nullish_comparison(constants, instruction, |register| {
-                types
-                    .get(usize::from(register))
-                    .copied()
-                    .unwrap_or(Type::ANY)
+                register_type(types, register)
             })
             .is_some() =>
         {
             Flow::To(instruction.jump_target() as usize)
         }
-        _ if quench_runtime::staged::meaning_facts::is_compare_jump_operation(operation) => {
-            compare_jump(types, instruction, constants)
-        }
+        _ if compares => compare_jump(types, instruction, constants),
         _ => untracked_flow(types, instruction, operation, written, native_calls),
     }
 }
 
+/// The type a register holds in `types`, `Type::ANY` past the tracked registers.
+fn register_type(types: &[Type], register: impl Into<usize>) -> Type {
+    types.get(register.into()).copied().unwrap_or(Type::ANY)
+}
+
 /// The flow of an instruction that loads a constant, copies a register or steps an integer, or
 /// `None` for any other.
-// HAND-WRITTEN [Operation LoadConst; Operation Move; Operation Number; dispatches per opcode or row]
-// Why: matches LoadConst, Move and Number rows to set the result type, instead of a per-operation type transfer.
-// Delete by: a type transfer query on the staged row (staged/flow.rs) returns the result type for each of these rows.
 pub(super) fn value_flow(
     types: &mut [Type],
     instruction: WideInstruction,
@@ -129,9 +123,6 @@ pub(super) fn compare_jump(
 
 /// The flow of an instruction the typed analysis does not model: the registers it writes are
 /// unknown, and the shapes it may change are forgotten.
-// HAND-WRITTEN [Operation ElementRead; Operation ElementReadOperand; Operation ElementWrite; Operation GetField; Operation LoadCapture; Operation LoadThis; Operation SetField; dispatches per opcode or row]
-// Why: names each element, field, capture and this row to decide which shapes an unmodeled instruction keeps, by opcode.
-// Delete by: a shape effect query on the staged row (staged/effects.rs) answers keep or forget, and this list of rows goes.
 pub(super) fn untracked_flow(
     types: &mut [Type],
     instruction: WideInstruction,
@@ -186,9 +177,6 @@ pub(super) fn forget_shapes(types: &mut [Type], forget: bool) -> Flow {
 
 /// The transfer of a ToNumeric or a Number's unary operator, whose operand is a Number or whose
 /// instruction leaves (`Lowering::instruction`, `Lowering::unary`); `None` for any other.
-// HAND-WRITTEN [Operation Number; Operation RequireObjectCoercible; dispatches per opcode or row]
-// Why: matches Number and RequireObjectCoercible rows to pick the unary transfer, deciding per opcode what the row proves.
-// Delete by: a unary transfer query on the staged row (staged/flow.rs) replaces this match and its per-opcode arms.
 pub(super) fn unary_transfer(
     types: &mut [Type],
     instruction: WideInstruction,

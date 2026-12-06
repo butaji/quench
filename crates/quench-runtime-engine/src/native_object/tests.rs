@@ -340,16 +340,40 @@ fn imported_symbol_can_precede_its_caller() {
 }
 
 fn import(name: &str) -> NativeFunction {
-    NativeFunction::Import { name: name.into(), signature: signature() }
+    NativeFunction::Import {
+        name: name.into(),
+        signature: signature(),
+    }
 }
 
 #[test]
 fn identical_definitions_fold_up_to_their_callees() {
-    let chain = || vec![function("main", Some(1)), function("a", Some(3)), function("b", Some(4)), function("c", None), function("d", None)];
+    let chain = || {
+        vec![
+            function("main", Some(1)),
+            function("a", Some(3)),
+            function("b", Some(4)),
+            function("c", None),
+            function("d", None),
+        ]
+    };
     assert_eq!(super::fold::fold(&mut chain()), [0, 1, 1, 3, 3]);
-    assert_eq!(link_and_run(emit_native_object("folded", chain()).unwrap()), Some(PROGRAM_EXIT_STATUS as i32));
-    let mutual = vec![function("main", None), function("a", Some(2)), function("b", Some(1))];
+    assert_eq!(
+        link_and_run(emit_native_object("folded", chain()).unwrap()),
+        Some(PROGRAM_EXIT_STATUS as i32)
+    );
+    let mutual = vec![
+        function("main", None),
+        function("a", Some(2)),
+        function("b", Some(1)),
+    ];
     assert_eq!(super::fold::fold(&mut { mutual }), [0, 1, 1]);
-    let apart = vec![function("main", None), function("a", Some(3)), function("b", Some(4)), import("x"), import("y")];
+    let apart = vec![
+        function("main", None),
+        function("a", Some(3)),
+        function("b", Some(4)),
+        import("x"),
+        import("y"),
+    ];
     assert_eq!(super::fold::fold(&mut { apart }), [0, 1, 2, 3, 4]);
 }

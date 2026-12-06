@@ -87,23 +87,8 @@ impl Vm {
         consumer: Native,
         f: impl FnOnce(&mut dyn Host, &[u8]) -> T,
     ) -> Result<T, JsError> {
-        let range = match self.heap.get(source) {
-            Some(Cell::ArrayBuffer { shared: false, .. } | Cell::TypedArray { .. }) => {
-                self.embedding_buffer_range(source)
-            }
-            _ => None,
-        };
-        let Some((buffer, range)) = range else {
-            let name = wasm_source_consumer_name(consumer);
-            let required = if consumer == Native::WebAssemblyInstantiate {
-                "a buffer source or a WebAssembly.Module object"
-            } else {
-                "a buffer source"
-            };
-            return Err(self.type_error(
-                p,
-                format!("WebAssembly.{name}(): Argument 0 must be {required}"),
-            ));
+        let Some((buffer, range)) = self.wasm_source_range(source) else {
+            return Err(self.wasm_source_argument_error(p, consumer));
         };
         let Some(Cell::ArrayBuffer {
             bytes, detached, ..
@@ -122,13 +107,37 @@ impl Vm {
         ))
     }
 
+    /// The buffer and byte range a buffer source covers; `None` for any other value.
+    fn wasm_source_range(&self, source: Value) -> Option<(Value, std::ops::Range<usize>)> {
+        match self.heap.get(source) {
+            Some(Cell::ArrayBuffer { shared: false, .. } | Cell::TypedArray { .. }) => {
+                self.embedding_buffer_range(source)
+            }
+            _ => None,
+        }
+    }
+
+    /// The TypeError of a `consumer` whose source is not a buffer source.
+    fn wasm_source_argument_error(&mut self, p: &ResidualProgram, consumer: Native) -> JsError {
+        let name = wasm_source_consumer_name(consumer);
+        let required = if consumer == Native::WebAssemblyInstantiate {
+            "a buffer source or a WebAssembly.Module object"
+        } else {
+            "a buffer source"
+        };
+        self.type_error(
+            p,
+            format!("WebAssembly.{name}(): Argument 0 must be {required}"),
+        )
+    }
+
     pub(super) fn wasm_compile_module(
         &mut self,
         p: &ResidualProgram,
         source: Value,
         consumer: Native,
     ) -> Result<Value, JsError> {
-        let mode = self.execution_mode;
+        let mode = self.execution.mode;
         let compiled = self.with_wasm_source(p, source, consumer, |host, bytes| {
             (!bytes.is_empty()).then(|| host.compile_wasm(bytes, mode))
         })?;
@@ -143,7 +152,7 @@ impl Vm {
         let module =
             compiled.map_err(|message| self.wasm_js_error(p, Native::WasmCompileError, message))?;
         Ok(self.heap.alloc(Cell::WasmObject {
-            object: Box::new(Self::empty_object(self.wasm_js.module)),
+            object: Box::new(Self::empty_object(self.module.wasm_js.module)),
             slot: WasmObjectSlot::Module(Box::new(module)),
         }))
     }
@@ -280,7 +289,7 @@ impl Vm {
         self.release_root(instance.environment);
         let exports = exports?;
         Ok(self.heap.alloc(Cell::WasmObject {
-            object: Box::new(Self::empty_object(self.wasm_js.instance)),
+            object: Box::new(Self::empty_object(self.module.wasm_js.instance)),
             slot: WasmObjectSlot::Instance { exports },
         }))
     }

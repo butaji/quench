@@ -58,6 +58,26 @@ fn wrapped_offset(text: &str, body: &str) -> Option<usize> {
     })
 }
 
+/// Keeps the program's ASCII `text` as the shared `ascii` storage when it compiled exactly that,
+/// else returns the view of the storage that its own text holds behind a compiler wrapper.
+fn keep_ascii_text(
+    text: &mut crate::bytecode::SourceText,
+    ascii: Option<(std::rc::Rc<str>, std::ops::Range<usize>)>,
+) -> Option<JsString> {
+    let (storage, range) = ascii?;
+    if **text == *storage {
+        *text = crate::bytecode::SourceText::Local(storage);
+        return None;
+    }
+    let crate::bytecode::SourceText::Local(own) = &*text else {
+        return None;
+    };
+    let start = (range == (0..storage.len()))
+        .then(|| wrapped_offset(own, &storage))
+        .flatten()?;
+    Some(JsString::from_shared_text(own).substring(start..start + storage.len()))
+}
+
 impl Vm {
     /// Makes `residual`, compiled from all of an eval string's text, and that string keep one
     /// buffer, as V8's Script keeps its source string (inspector code-load: 2 MB per eval;
@@ -85,23 +105,9 @@ impl Vm {
             }
             return;
         }
-        let Some((storage, range)) = shared.ascii else {
+        let Some(view) = keep_ascii_text(&mut source.text, shared.ascii) else {
             return;
         };
-        if *source.text == *storage {
-            source.text = crate::bytecode::SourceText::Local(storage);
-            return;
-        }
-        let crate::bytecode::SourceText::Local(own) = &source.text else {
-            return;
-        };
-        let Some(start) = (range == (0..storage.len()))
-            .then(|| wrapped_offset(own, &storage))
-            .flatten()
-        else {
-            return;
-        };
-        let view = JsString::from_shared_text(own).substring(start..start + storage.len());
         if self.heap.share_string_storage(shared.value, view.clone()) {
             key.into_iter()
                 .map(|key| &mut key.source)
@@ -141,6 +147,21 @@ pub(in crate::vm) struct EvalCaller {
 }
 
 impl Vm {
+    /// The private names an eval's code can name. Eval code that can name private names is
+    /// shared by every caller of its key (the direct eval cache), whatever class evaluation
+    /// made the caller: its sites may meet more than one home, so the names it sees are shared
+    /// (`PrivateClasses::share`).
+    fn eval_private_names(&mut self, p: &ResidualProgram) -> Vec<(String, String)> {
+        let private_names = if self.eval.direct {
+            self.direct_eval_private_names(p)
+                .map_or_else(Vec::new, |(_, names)| names)
+        } else {
+            Vec::new()
+        };
+        self.share_eval_private_names(&private_names);
+        private_names
+    }
+
     /// The caller facts of the eval of `source`; a direct eval of a cached text also gets its
     /// cache key.
     pub(super) fn eval_caller_facts(
@@ -151,16 +172,7 @@ impl Vm {
         text: Option<&EvalSource>,
     ) -> Result<CallerFacts, JsError> {
         let context = self.direct_eval_context(p).unwrap_or_default();
-        let private_names = if self.direct_eval {
-            self.direct_eval_private_names(p)
-                .map_or_else(Vec::new, |(_, names)| names)
-        } else {
-            Vec::new()
-        };
-        // Eval code that can name private names is shared by every caller of its key (the
-        // direct eval cache), whatever class evaluation made the caller: its sites may meet
-        // more than one home, so the names it sees are shared (`PrivateClasses::share`).
-        self.share_eval_private_names(&private_names);
+        let private_names = self.eval_private_names(p);
         let caller_has_global_variables =
             self.eval_caller().is_none() || self.running_global_code();
         // Annex B only concerns function declarations, which the text then names.
@@ -169,7 +181,7 @@ impl Vm {
         } else {
             Vec::new()
         };
-        let key = match text.filter(|_| self.direct_eval) {
+        let key = match text.filter(|_| self.eval.direct) {
             Some(source) => Some(DirectEvalKey {
                 source: source.clone(),
                 strict,
@@ -203,7 +215,7 @@ impl Vm {
     /// global lexical declarations (when it may declare globals) and the bindings a `var`
     /// would conflict with. Indirect eval has none.
     pub(super) fn annex_b_forbidden_names(&self, caller_has_global_variables: bool) -> Vec<String> {
-        if !self.direct_eval {
+        if !self.eval.direct {
             return Vec::new();
         }
         (0..crate::compile::AtomPrefix::len(self) as Atom)

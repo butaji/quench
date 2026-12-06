@@ -212,7 +212,8 @@ fn scope_words_outside_code_keep_free_names() {
             .iter()
             .map(|(_, names)| names.clone())
             .collect::<Vec<_>>(),
-        vec![vec!["x".to_string(), "y".to_string()]]
+        // A declaration's own name is free as well: the scope around it binds it (`first_call::free_names`).
+        vec![vec!["f".to_string(), "x".to_string(), "y".to_string()]]
     );
     for reaching in [
         "function f() { return eval(s); }",

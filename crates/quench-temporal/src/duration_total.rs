@@ -1,4 +1,4 @@
-use crate::{IsoDate, civil_from_days, days_from_civil, days_in_month};
+use crate::{civil_from_days, days_from_civil, days_in_month, IsoDate};
 
 use crate::units::{
     DAYS_PER_WEEK, MAX_SAFE_INTEGER_I128, NANOSECONDS_PER_DAY, NANOSECONDS_PER_SECOND,
@@ -226,5 +226,9 @@ fn divide_duration(nanoseconds: i128, divisor: i128) -> f64 {
         }
     }
     let value = digits.parse::<f64>().unwrap_or(f64::INFINITY);
-    if nanoseconds < 0 { -value } else { value }
+    if nanoseconds < 0 {
+        -value
+    } else {
+        value
+    }
 }

@@ -361,7 +361,7 @@ fn a_callee_of_another_realm_is_not_inlinable() {
         panic!("a script function")
     };
     let function = *function;
-    let residual = vm.programs.get(vm.active_program).unwrap();
+    let residual = vm.programs.get(vm.active.program).unwrap();
     assert!(
         vm.same_realm_user_target(callee).is_some(),
         "the function belongs to the active realm"

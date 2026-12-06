@@ -104,21 +104,13 @@ impl Vm {
         let mut nodes = Vec::new();
         let mut seen = Vec::new();
         self.template_node(template, witness, &slots, &mut nodes, &mut seen)?;
-        let mut layouts: Vec<TemplateLayout> = Vec::new();
-        for node in &nodes {
-            self.guard_template_chain(node.prototype, &mut layouts)?;
-        }
-        let captured = self.capture_template_probes(probes, &mut layouts)?;
-        // Watched prototypes retire their cells on any change to their layout.
-        for layout in &layouts {
-            self.heap.mark_prototype(layout.object);
-        }
+        let (layouts, captured) = self.guard_template_graph(&nodes, probes)?;
         let layouts_proved = self
             .template_layouts_cell(&layouts)
             .map(std::cell::Cell::new);
         let roots = self.root_template_objects(template, &layouts, &captured);
-        let id = ObjectTemplateId::try_from(self.object_templates.len()).ok()?;
-        self.object_templates.push(ObjectTemplate {
+        let id = ObjectTemplateId::try_from(self.shape.object_templates.len()).ok()?;
+        self.shape.object_templates.push(ObjectTemplate {
             nodes: nodes.into_boxed_slice(),
             layouts: layouts.into_boxed_slice(),
             probes: captured.into_boxed_slice(),
@@ -127,6 +119,25 @@ impl Vm {
             _roots: roots,
         });
         Some(id)
+    }
+
+    /// The layouts the graph's chains and the probes' holders guard, with the probes' captured
+    /// reads; each guarded prototype is marked, so a layout change retires the template's cell.
+    fn guard_template_graph(
+        &mut self,
+        nodes: &[TemplateNode],
+        probes: &[(Value, Value)],
+    ) -> Option<(Vec<TemplateLayout>, Vec<TemplateProbe>)> {
+        let mut layouts: Vec<TemplateLayout> = Vec::new();
+        for node in nodes {
+            self.guard_template_chain(node.prototype, &mut layouts)?;
+        }
+        let captured = self.capture_template_probes(probes, &mut layouts)?;
+        // Watched prototypes retire their cells on any change to their layout.
+        for layout in &layouts {
+            self.heap.mark_prototype(layout.object);
+        }
+        Some((layouts, captured))
     }
 
     /// The slot of each own data property of `template` that `parameters` names, in order.
@@ -209,50 +220,61 @@ impl Vm {
         id: ObjectTemplateId,
         arguments: &[Value],
     ) -> Option<Value> {
-        let template = self.object_templates.get(id as usize)?;
+        let template = self.shape.object_templates.get(id as usize)?;
         if template.parameters.len() != arguments.len() || !self.template_reads_hold(template) {
             return None;
         }
         let root = template.nodes.len().checked_sub(1)?;
         let mut copies: SmallVec<[Value; INLINE_COPIES]> = SmallVec::new();
         let mut values: SmallVec<[Value; INLINE_SLOTS]> = SmallVec::new();
-        for index in 0..self.object_templates[id as usize].nodes.len() {
-            let node = &self.object_templates[id as usize].nodes[index];
-            let copy = if node.array {
-                let prototype = node.prototype;
-                self.new_array_with_prototype(Vec::new(), prototype)
-            } else {
-                // A captured object's shape is its own: its id is renumbered with the others.
-                let (prototype, shape) = (node.prototype, self.heap.object(node.source)?.shape());
-                values.clear();
-                values.extend_from_slice(&node.values);
-                for &(slot, child) in &node.fresh {
-                    values[slot as usize] = copies[child as usize];
-                }
-                if index == root {
-                    for (&slot, &argument) in self.object_templates[id as usize]
-                        .parameters
-                        .iter()
-                        .zip(arguments)
-                    {
-                        values[slot as usize] = argument;
-                    }
-                }
-                self.heap
-                    .alloc_object_with_properties(prototype, shape, &values)
-            };
+        for index in 0..self.shape.object_templates[id as usize].nodes.len() {
+            let copy = self.copy_template_node(id, index, root, arguments, &copies, &mut values)?;
             copies.push(copy);
         }
         copies.last().copied()
     }
 
+    /// The copy of node `index` of template `id`, its values assembled in the scratch `values`.
+    fn copy_template_node(
+        &mut self,
+        id: ObjectTemplateId,
+        index: usize,
+        root: usize,
+        arguments: &[Value],
+        copies: &[Value],
+        values: &mut SmallVec<[Value; INLINE_SLOTS]>,
+    ) -> Option<Value> {
+        let node = &self.shape.object_templates[id as usize].nodes[index];
+        if node.array {
+            let prototype = node.prototype;
+            return Some(self.new_array_with_prototype(Vec::new(), prototype));
+        }
+        // A captured object's shape is its own: its id is renumbered with the others.
+        let (prototype, shape) = (node.prototype, self.heap.object(node.source)?.shape());
+        values.clear();
+        values.extend_from_slice(&node.values);
+        for &(slot, child) in &node.fresh {
+            values[slot as usize] = copies[child as usize];
+        }
+        if index == root {
+            for (&slot, &argument) in self.shape.object_templates[id as usize]
+                .parameters
+                .iter()
+                .zip(arguments)
+            {
+                values[slot as usize] = argument;
+            }
+        }
+        let copy = self
+            .heap
+            .alloc_object_with_properties(prototype, shape, values);
+        Some(copy)
+    }
+
     /// Renumbers the shapes templates guard as shape compaction renumbers every live one.
     pub(super) fn remap_object_template_shapes(&mut self, mapping: &[u32]) {
-        for layout in self
-            .object_templates
-            .iter_mut()
-            .flat_map(|template| template.layouts.iter_mut())
-        {
+        let templates = self.shape.object_templates.iter_mut();
+        for layout in templates.flat_map(|template| template.layouts.iter_mut()) {
             layout.shape = mapping[layout.shape as usize];
         }
     }

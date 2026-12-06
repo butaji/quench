@@ -15,11 +15,16 @@
 
 use super::tier_homomorphism_tests::EmitNumberFrame;
 use super::*;
-use cranelift_codegen::ir::AbiParam;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
+use cranelift_codegen::ir::AbiParam;
 use iced_x86::{Decoder, DecoderOptions, FlowControl, Instruction};
 use quench_runtime::bytecode::{Operand, Register};
+use quench_runtime::staged::numeric::{
+    ArithmeticOperation, BitwiseNotOperation, BitwiseOperation, ExtremeOperation, ImulOperation,
+    IncDecOperation, IntCaseOperation, MathOperation, RelationOperation, RelationValueOperation,
+    RemainderOperation, ToNumericOperation, UnaryOperation,
+};
 use quench_runtime::staged::{self as staged, Domain, NegativeZero, NumberOperation, Overflow};
 use quench_runtime::vm::operations::{
     NumberArithmetic, NumberBitwise, NumberRelation, NumberUnary,
@@ -56,14 +61,22 @@ struct Case {
 
 /// The two-operand rows on their common facts (the facts of the row's C twin, `c_twin_rows.txt`).
 fn binary_cases() -> Vec<Case> {
-    use Domain::{Float64, Int32};
     let (left, right, destination) = (Operand::register(0), Operand::register(1), DESTINATION);
+    let mut cases = binary_arithmetic_cases(left, right, destination);
+    cases.extend(binary_value_cases(left, right, destination));
+    cases.extend(binary_numeric_cases(left, right, destination));
+    cases
+}
+
+/// The addition and the relations of the two-operand rows.
+fn binary_arithmetic_cases(left: Operand, right: Operand, destination: Register) -> Vec<Case> {
+    use Domain::Int32;
     vec![
         Case {
             kinds: [Int32; 2],
             facts: "Add int32, overflow and -0 leave",
             row: "NumberOperation::Arithmetic",
-            operation: NumberOperation::Arithmetic {
+            operation: NumberOperation::Arithmetic(ArithmeticOperation {
                 destination,
                 left,
                 right,
@@ -71,147 +84,193 @@ fn binary_cases() -> Vec<Case> {
                 domain: Int32,
                 overflow: Overflow::Exit,
                 zero: NegativeZero::Exit,
-            },
+            }),
         },
         Case {
             kinds: [Int32; 2],
             facts: "LessThan int32",
             row: "NumberOperation::Relation",
-            operation: NumberOperation::Relation {
+            operation: NumberOperation::Relation(RelationOperation {
                 left,
                 right,
                 relation: NumberRelation::LessThan,
                 domain: Int32,
-            },
+            }),
         },
+    ]
+}
+
+/// The Boolean-valued relation and the bitwise rows of the two-operand rows.
+fn binary_value_cases(left: Operand, right: Operand, destination: Register) -> Vec<Case> {
+    use Domain::{Float64, Int32};
+    vec![
         Case {
             kinds: [Float64; 2],
             facts: "LessThan binary64, Boolean value",
             row: "NumberOperation::RelationValue",
-            operation: NumberOperation::RelationValue {
+            operation: NumberOperation::RelationValue(RelationValueOperation {
                 destination,
                 left,
                 right,
                 relation: NumberRelation::LessThan,
                 domain: Float64,
-            },
+            }),
         },
         Case {
             kinds: [Int32; 2],
             facts: "And int32",
             row: "NumberOperation::Bitwise",
-            operation: NumberOperation::Bitwise {
+            operation: NumberOperation::Bitwise(BitwiseOperation {
                 destination,
                 left,
                 right,
                 operation: NumberBitwise::And,
-            },
+            }),
         },
+    ]
+}
+
+/// The remainder, extreme and multiply rows of the two-operand rows.
+fn binary_numeric_cases(left: Operand, right: Operand, destination: Register) -> Vec<Case> {
+    use Domain::{Float64, Int32};
+    vec![
         Case {
             kinds: [Int32; 2],
             facts: "int32, divisor unproven, -0 leaves",
             row: "NumberOperation::Remainder",
-            operation: NumberOperation::Remainder {
+            operation: NumberOperation::Remainder(RemainderOperation {
                 destination,
                 left,
                 right,
                 domain: Int32,
                 zero: NegativeZero::Exit,
                 divisor_nonzero: false,
-            },
+            }),
         },
         Case {
             kinds: [Float64; 2],
             facts: "max binary64",
             row: "NumberOperation::Extreme",
-            operation: NumberOperation::Extreme {
+            operation: NumberOperation::Extreme(ExtremeOperation {
                 destination,
                 left,
                 right,
                 maximum: true,
-            },
+            }),
         },
         Case {
             kinds: [Int32; 2],
             facts: "int32",
             row: "NumberOperation::Imul",
-            operation: NumberOperation::Imul {
+            operation: NumberOperation::Imul(ImulOperation {
                 destination,
                 left,
                 right,
-            },
+            }),
         },
     ]
 }
 
 /// The one-operand rows on their common facts.
 fn unary_cases() -> Vec<Case> {
-    use Domain::{Float64, Int32};
     let (source, destination) = (Operand::register(0), DESTINATION);
+    let mut cases = unary_integer_cases(source, destination);
+    cases.extend(unary_numeric_cases(source, destination));
+    cases
+}
+
+/// The integer one-operand rows (increment, negate, bitwise not, numeric conversion).
+fn unary_integer_cases(source: Operand, destination: Register) -> Vec<Case> {
+    use Domain::Int32;
     vec![
         Case {
             kinds: [Int32; 2],
             facts: "increment int32, overflow leaves",
             row: "NumberOperation::IncDec",
-            operation: NumberOperation::IncDec {
+            operation: NumberOperation::IncDec(IncDecOperation {
                 destination,
                 source: 0,
                 decrement: false,
                 overflow: Overflow::Exit,
-            },
+            }),
         },
         Case {
             kinds: [Int32; 2],
             facts: "Negate int32",
             row: "NumberOperation::Unary",
-            operation: NumberOperation::Unary {
+            operation: NumberOperation::Unary(UnaryOperation {
                 destination,
                 source,
                 operation: NumberUnary::Negate,
                 domain: Int32,
-            },
+            }),
         },
         Case {
             kinds: [Int32; 2],
             facts: "int32",
             row: "NumberOperation::BitwiseNot",
-            operation: NumberOperation::BitwiseNot {
+            operation: NumberOperation::BitwiseNot(BitwiseNotOperation {
                 destination,
                 source,
-            },
+            }),
         },
+    ]
+}
+
+/// The conversion, square root and table rows of the one-operand rows.
+fn unary_numeric_cases(source: Operand, destination: Register) -> Vec<Case> {
+    use Domain::{Float64, Int32};
+    vec![
         Case {
             kinds: [Int32; 2],
             facts: "int32",
             row: "NumberOperation::ToNumeric",
-            operation: NumberOperation::ToNumeric {
+            operation: NumberOperation::ToNumeric(ToNumericOperation {
                 destination,
                 source: 0,
-            },
+            }),
         },
         Case {
             kinds: [Float64; 2],
             facts: "Sqrt binary64",
             row: "NumberOperation::Math",
-            operation: NumberOperation::Math {
+            operation: NumberOperation::Math(MathOperation {
                 destination,
                 source,
                 operation: staged::math::FloatUnary::Sqrt,
-            },
+            }),
         },
         Case {
             kinds: [Int32; 2],
             facts: "int32, labels 0..=7",
             row: "NumberOperation::IntCase",
-            operation: NumberOperation::IntCase {
+            operation: NumberOperation::IntCase(IntCaseOperation {
                 destination,
                 source,
                 minimum: 0,
                 maximum: 7,
                 count: 8,
-            },
+            }),
         },
     ]
+}
+
+/// The signature of a harness over operands of `kinds` and a result pointer.
+fn harness_signature(isa: &dyn cranelift_codegen::isa::TargetIsa, kinds: [Domain; 2]) -> Signature {
+    let home = |kind: Domain| {
+        if kind == Domain::Int32 {
+            types::I32
+        } else {
+            types::F64
+        }
+    };
+    let mut signature = Signature::new(isa.default_call_conv());
+    signature.params.extend([
+        AbiParam::new(home(kinds[0])),
+        AbiParam::new(home(kinds[1])),
+        AbiParam::new(types::I64),
+    ]);
+    signature
 }
 
 /// The word a row defined, or why it defined none on its facts.
@@ -225,7 +284,12 @@ fn defined(
         frame,
         staged::Operation::Number(operation),
     ) {
-        staged::Step::Value(predicate) if matches!(operation, NumberOperation::Relation { .. }) => {
+        staged::Step::Value(predicate)
+            if matches!(
+                operation,
+                NumberOperation::Relation(RelationOperation { .. })
+            ) =>
+        {
             Ok(predicate)
         }
         staged::Step::Value(_) => frame.values[usize::from(DESTINATION)]
@@ -242,20 +306,8 @@ fn compiled(
     operation: Option<NumberOperation>,
     kinds: [Domain; 2],
 ) -> Result<Vec<u8>, String> {
-    let home = |kind: Domain| {
-        if kind == Domain::Int32 {
-            types::I32
-        } else {
-            types::F64
-        }
-    };
-    let mut signature = Signature::new(isa.default_call_conv());
-    signature.params.extend([
-        AbiParam::new(home(kinds[0])),
-        AbiParam::new(home(kinds[1])),
-        AbiParam::new(types::I64),
-    ]);
-    let mut native = ir::Function::with_name_signature(UserFuncName::user(0, 0), signature);
+    let mut native =
+        ir::Function::with_name_signature(UserFuncName::user(0, 0), harness_signature(isa, kinds));
     let mut context = FunctionBuilderContext::new();
     let mut builder = FunctionBuilder::new(&mut native, &mut context);
     let entry = builder.create_block();
@@ -273,10 +325,7 @@ fn compiled(
         values: [Some((left, kinds[0])), Some((right, kinds[1])), None],
         miss,
     };
-    let word = match operation {
-        Some(operation) => defined(&mut stage, &mut frame, operation)?,
-        None => left,
-    };
+    let word = operation.map_or(Ok(left), |op| defined(&mut stage, &mut frame, op))?;
     builder
         .ins()
         .store(MemFlagsData::trusted(), word, result, 0);

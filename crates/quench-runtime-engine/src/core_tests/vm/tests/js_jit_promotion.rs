@@ -5,7 +5,7 @@ use super::*;
 #[test]
 fn third_method_receiver_promotes_site_to_megamorphic() {
     let mut vm = Vm::new(TestHost::default());
-    vm.method_caches.push([super::super::EMPTY_METHOD_CACHE; 2]);
+    vm.method.caches.push([super::super::EMPTY_METHOD_CACHE; 2]);
     for shape in 1..=4 {
         vm.record_method_cache(
             0,
@@ -23,13 +23,16 @@ fn third_method_receiver_promotes_site_to_megamorphic() {
             },
         );
     }
-    assert_eq!(vm.megamorphic_methods[0].len, 4);
+    assert_eq!(vm.method.megamorphic[0].len, 4);
 }
 
 #[test]
 fn js_jit_tier_tracking_has_a_hard_bound() {
-    let program =
-        Engine::compile(quench_runtime::ExecutionRequest::script("void 0", "js-jit-cap.js")).unwrap();
+    let program = Engine::compile(quench_runtime::ExecutionRequest::script(
+        "void 0",
+        "js-jit-cap.js",
+    ))
+    .unwrap();
     let mut programs = super::super::program_store::ProgramStore::default();
     let id = programs.insert(program).unwrap();
     for function in 0..4096 {
@@ -209,7 +212,10 @@ fn js_function_tiers_follow_the_memory_policy() {
         vm.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
         assert_eq!(
             vm.tier_may_run(quench_runtime::jit_mode::Tier::ANY),
-            quench_runtime::vm::tier_policy::tier_may_run(policy, quench_runtime::jit_mode::Tier::ANY),
+            quench_runtime::vm::tier_policy::tier_may_run(
+                policy,
+                quench_runtime::jit_mode::Tier::ANY
+            ),
             "{policy:?}"
         );
     }

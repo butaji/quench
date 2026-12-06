@@ -34,6 +34,9 @@ pub(crate) use chain_cell::ChainCell;
 /// of two, amortized over the pushes that grew it (`Dependencies::chain_cell`).
 const CELL_READERS_PRUNE: usize = 8;
 
+mod fact_store;
+pub(crate) use fact_store::FactStore;
+
 mod inherited;
 pub(crate) use inherited::InternedChains;
 pub use inherited::{INHERITED_FIELD_CACHE_MAX_DEPTH, InheritedFieldCache};
@@ -240,32 +243,6 @@ impl Table {
 /// How many times its entries a subject's inherited reader list may hold before it is
 /// deduplicated (`Dependencies::prove_inherited`).
 const INHERITED_READERS_SLACK: usize = 2;
-
-/// The fact table's entries as a retirement sees them: 16-byte entries whose first word is
-/// the tag, zero for an empty one (`vm::symbol_load_proof`). A retirement zeroes the tag of
-/// each entry a subject's reader list names, so a later probe misses on its tag compare and
-/// pays nothing for the retirement; an entry since reused for another fact is cleared as
-/// well, which only costs that fact a walk.
-#[derive(Clone, Copy)]
-pub(crate) struct FactStore {
-    entries: NonNull<[std::cell::Cell<u64>; 2]>,
-    count: u32,
-}
-
-impl FactStore {
-    /// The store whose `count` entries start at `entries`, which stay mapped for as long as
-    /// the heap does.
-    pub(crate) fn new(entries: NonNull<[std::cell::Cell<u64>; 2]>, count: u32) -> Self {
-        Self { entries, count }
-    }
-
-    fn clear(self, entry: u32) {
-        if entry < self.count {
-            // SAFETY: `entry` is below the mapping's entry count (`new`).
-            unsafe { (*self.entries.as_ptr().add(entry as usize))[0].set(0) };
-        }
-    }
-}
 
 /// The heap's dependency table.
 #[quench_macros::test_visible]

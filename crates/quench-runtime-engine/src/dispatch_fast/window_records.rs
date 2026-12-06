@@ -17,9 +17,6 @@ pub(crate) enum WindowRecord {
     Local(u32),
 }
 
-// HAND-WRITTEN [Operation CloneEnv; dispatches per opcode or row]
-// Why: checks the calls, closure and environment clone opcodes by hand to choose the window record.
-// Delete by: a reads or effects query on the staged row (staged/effects.rs) should say whether a window record is needed.
 pub(crate) fn window_record(function: &Function, instruction: WideInstruction) -> WindowRecord {
     let op = instruction.op();
     if quench_runtime::staged::calls(op) && instruction.direct_eval() {
@@ -50,18 +47,8 @@ pub(crate) fn window_local_handler(
     own: usize,
     scoped: bool,
 ) -> Option<Handler> {
-    // A clone is its generated row, which clones the window's environment (`CallOut::CloneEnv`).
-    if op as u16 == quench_runtime::staged::CLONE_ENV_ROW {
-        return Some(
-            generated_row!(quench_runtime::staged::CLONE_ENV_ROW, ACC_NONE, FLAG_UNREAD) as Handler,
-        );
-    }
-    if quench_runtime::staged::makes_closure(op) {
-        return Some(if scoped {
-            super::lane_frame::closure_row::<{ super::lane_frame::FLAG_SCOPE }>()
-        } else {
-            super::lane_frame::closure_row::<{ super::lane_frame::FLAG_WINDOW_CLOSURE }>()
-        });
+    if let Some(handler) = clone_or_closure_handler(op, scoped) {
+        return Some(handler);
     }
     // A store to the function's own name is ignored or throws (`Function::strict`), which
     // the general step decides.
@@ -86,6 +73,26 @@ pub(crate) fn window_local_handler(
         };
     }
     plain_local_row(op)
+}
+
+/// The handler of a window's clone or closure record of `op`: its generated clone row, or the
+/// closure row, which takes the scope where the function resolves names at run time (`scoped`).
+/// `None` for any other record.
+fn clone_or_closure_handler(op: Op, scoped: bool) -> Option<Handler> {
+    // A clone is its generated row, which clones the window's environment (`CallOut::CloneEnv`).
+    if op as u16 == quench_runtime::staged::CLONE_ENV_ROW {
+        return Some(
+            generated_row!(quench_runtime::staged::CLONE_ENV_ROW, ACC_NONE, FLAG_UNREAD) as Handler,
+        );
+    }
+    if quench_runtime::staged::makes_closure(op) {
+        return Some(if scoped {
+            super::lane_frame::closure_row::<{ super::lane_frame::FLAG_SCOPE }>()
+        } else {
+            super::lane_frame::closure_row::<{ super::lane_frame::FLAG_WINDOW_CLOSURE }>()
+        });
+    }
+    None
 }
 
 /// The handler of a store to an environment slot in a function that resolves names at run time

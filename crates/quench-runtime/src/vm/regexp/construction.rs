@@ -11,11 +11,12 @@ impl Vm {
         flags: &str,
         pattern: PatternValidity,
     ) -> Result<Rc<quench_regexp::Regex>, JsError> {
-        if let Some(matcher) = self.regexp_matchers.find(source, flags) {
+        if let Some(matcher) = self.regexp.matchers.find(source, flags) {
             return Ok(matcher);
         }
         let matcher = Rc::new(Self::compile_regexp(source, flags, pattern)?);
-        self.regexp_matchers
+        self.regexp
+            .matchers
             .insert(source, flags, Rc::clone(&matcher));
         Ok(matcher)
     }
@@ -58,7 +59,7 @@ impl Vm {
             let input =
                 vm.regexp_constructor_input(p, pattern_value, flags_value, pattern_is_regexp)?;
             let prototype = vm.regexp_constructor_prototype(p, new_target)?;
-            vm.active_call_roots.push(prototype);
+            vm.active.call_roots.push(prototype);
             let (pattern, flags) = vm.regexp_constructor_strings(p, input, flags_value)?;
             let legacy_constructor = vm.regexp_constructor_legacy_owner(new_target);
             vm.regexp_from_source(prototype, pattern, flags, legacy_constructor)
@@ -87,14 +88,14 @@ impl Vm {
         } else {
             pattern_value
         };
-        self.active_call_roots.push(source);
+        self.active.call_roots.push(source);
         let flags = if flags_omitted && pattern_is_regexp {
             let flags_atom = self.intern_atom("flags");
             self.get_property(p, pattern_value, flags_atom)?
         } else {
             flags_value
         };
-        self.active_call_roots.push(flags);
+        self.active.call_roots.push(flags);
         Ok(RegExpConstructorInput::Observable { source, flags })
     }
 
@@ -237,12 +238,12 @@ impl Vm {
         &mut self,
         prototype: Value,
     ) -> Option<crate::heap::InlineObjectHeader> {
-        let (derived_for, header) = self.regexp_object_header?;
+        let (derived_for, header) = self.regexp.object_header?;
         if derived_for == prototype {
             return Some(header);
         }
         let header = crate::heap::InlineObjectHeader::of(prototype, header.shape());
-        self.regexp_object_header = Some((prototype, header));
+        self.regexp.object_header = Some((prototype, header));
         Some(header)
     }
 
@@ -278,7 +279,7 @@ impl Vm {
             && !self.shape_is_dictionary(source)
             && !self.shape_is_dictionary(target)
         {
-            self.regexp_object_header = Some((
+            self.regexp.object_header = Some((
                 prototype,
                 crate::heap::InlineObjectHeader::of(prototype, target),
             ));

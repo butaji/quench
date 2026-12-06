@@ -7,7 +7,11 @@ use quench_runtime::ResidualProgram;
 
 /// What the first solve settled (`kinds::analyze`): its callee copies, the `for-in`s it unrolls (`enumerate`) and the
 /// literal defaults it holds dead (`overwritten`). A refinement keeps all three.
-type Proofs<'a> = (&'a [Specialized], &'a [super::enumerate::Enumeration], &'a [super::overwritten::Overwritten]);
+type Proofs<'a> = (
+    &'a [Specialized],
+    &'a [super::enumerate::Enumeration],
+    &'a [super::overwritten::Overwritten],
+);
 
 /// `first` refined: solved with its constant copies (`with_constant_copies`), its capture reads of constants folded
 /// (`Bodies::folded`), and its calls unfolded (`unfolded`). Where the copies solve, their solve unfolds the calls
@@ -20,7 +24,11 @@ pub(super) fn refined(program: &mut ResidualProgram, proofs: Proofs, first: Anal
         Some(bodies) => super::folded::analysis(program, first, bodies),
         None => first,
     };
-    if unfold { unfolded(program, solved) } else { solved }
+    if unfold {
+        unfolded(program, solved)
+    } else {
+        solved
+    }
 }
 
 /// `first` solved again with the copies its sites that pass constants take (`constant_copies`), beside `clones`, and
@@ -33,11 +41,16 @@ fn with_constant_copies(
 ) -> Option<Analysis> {
     let splits = super::constant_copies::splits(program, first);
     let all: Vec<_> = clones.iter().chain(&splits).copied().collect();
-    if splits.is_empty() || super::bodies::copies_of(&all).len() > super::kinds::MOST_COPIES || super::kinds::exhausted() {
+    if splits.is_empty()
+        || super::bodies::copies_of(&all).len() > super::kinds::MOST_COPIES
+        || super::kinds::exhausted()
+    {
         return None;
     }
-    let bodies =
-        super::bodies::Bodies::of(program, &all).split_folded(program).unrolled(program).enumerated(program, enumerations);
+    let bodies = super::bodies::Bodies::of(program, &all)
+        .split_folded(program)
+        .unrolled(program)
+        .enumerated(program, enumerations);
     let (bodies, _) = super::splice::unfolded_into(bodies, program, first);
     super::kinds::analyze_bodies(program, bodies.overwriting(overwrites), &mut Vec::new()).ok()
 }

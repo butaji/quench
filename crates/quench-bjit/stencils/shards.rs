@@ -110,7 +110,7 @@ fn fit<T>(items: &[T], weight: impl Fn(&T) -> usize, budget: usize) -> Vec<&[T]>
 
 /// The rustc processes to run at once over `shards` shards on `parallelism` cores.
 pub fn workers(shards: usize, parallelism: usize) -> usize {
-    shards.min(parallelism).min(MAX_WORKERS).max(1)
+    shards.min(parallelism).clamp(1, MAX_WORKERS)
 }
 
 /// The rows (name, table entry) of every shard as one list sorted by name; a name two shards

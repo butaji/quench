@@ -1,9 +1,13 @@
 use super::*;
 mod atoms;
 mod diagnostics;
+mod retain;
 mod table;
 #[allow(unused_imports)]
 pub use atoms::{AtomBits, MethodCacheAtoms};
+#[cfg(feature = "profile-aggregate")]
+use retain::method_cache_shadowed_by;
+use retain::{retain_entries, retain_other_atom, retain_unshadowed_entries};
 #[quench_macros::test_visible]
 pub(super) use table::MethodCacheTable;
 
@@ -22,16 +26,16 @@ impl Vm {
     pub(super) fn clear_method_caches(&mut self, _reason: usize) {
         #[cfg(feature = "profile-aggregate")]
         self.snapshot_method_caches(_reason);
-        self.method_caches.clear_all();
-        self.megamorphic_methods.clear();
-        self.method_cache_atoms.clear();
-        self.method_cache_sites.clear();
+        self.method.caches.clear_all();
+        self.method.megamorphic.clear();
+        self.method.cache_atoms.clear();
+        self.method.cache_sites.clear();
     }
 
     /// Whether any method cache may name `atom`; `false` proves that none does.
     #[inline(always)]
     pub fn method_caches_may_name(&self, atom: Atom) -> bool {
-        self.method_cache_atoms.contains(atom)
+        self.method.cache_atoms.contains(atom)
     }
 
     #[quench_macros::test_visible]
@@ -39,15 +43,15 @@ impl Vm {
         #[cfg(feature = "profile-aggregate")]
         self.snapshot_method_caches_for_atom(atom, 1);
         // Only the sites that recorded the atom can hold it: no scan of every site.
-        if let Some(sites) = self.method_cache_sites.remove(&atom) {
+        if let Some(sites) = self.method.cache_sites.remove(&atom) {
             for site in sites {
-                if let Some(entries) = self.method_caches.recorded_ways_mut(site as usize) {
+                if let Some(entries) = self.method.caches.recorded_ways_mut(site as usize) {
                     let len = entries.len();
                     retain_other_atom(entries, len, atom);
                 }
             }
         }
-        for set in &mut self.megamorphic_methods {
+        for set in &mut self.method.megamorphic {
             set.len = retain_other_atom(&mut set.entries, usize::from(set.len), atom) as u8;
         }
         self.retain_megamorphic_sets();
@@ -59,18 +63,19 @@ impl Vm {
     /// Sound because each site has at most one set and each set has one index, so the rewrite
     /// never moves another site's set.
     fn retain_megamorphic_sets(&mut self) {
-        let sets = std::mem::take(&mut self.megamorphic_methods);
+        let sets = std::mem::take(&mut self.method.megamorphic);
         for (index, set) in sets.into_iter().enumerate() {
-            if self.method_caches.megamorphic_index(set.site) != Some(index) {
+            if self.method.caches.megamorphic_index(set.site) != Some(index) {
                 continue;
             }
             if set.len == 0 {
-                self.method_caches.set_megamorphic_index(set.site, None);
+                self.method.caches.set_megamorphic_index(set.site, None);
                 continue;
             }
-            self.method_caches
-                .set_megamorphic_index(set.site, Some(self.megamorphic_methods.len()));
-            self.megamorphic_methods.push(set);
+            self.method
+                .caches
+                .set_megamorphic_index(set.site, Some(self.method.megamorphic.len()));
+            self.method.megamorphic.push(set);
         }
     }
 
@@ -78,11 +83,11 @@ impl Vm {
         #[cfg(feature = "profile-aggregate")]
         self.snapshot_shadowed_method_caches(object, atom);
         let heap = &self.heap;
-        for entries in self.method_caches.recorded_mut() {
+        for entries in self.method.caches.recorded_mut() {
             let len = entries.len();
             retain_unshadowed_entries(heap, entries, len, object, atom);
         }
-        for set in &mut self.megamorphic_methods {
+        for set in &mut self.method.megamorphic {
             set.len = retain_unshadowed_entries(
                 heap,
                 &mut set.entries,
@@ -105,14 +110,16 @@ impl Vm {
             )
     }
 
+    /// Runs at garbage collection, never per operation.
+    #[cold]
     #[quench_macros::test_visible]
     pub(super) fn retain_live_method_caches(&mut self) {
         #[cfg(feature = "profile-aggregate")]
         let before = self.method_cache_entry_count();
         let heap = &self.heap;
         // Rebuilt with the entries, so dropped entries leave no stale sites behind.
-        self.method_cache_sites.clear();
-        for (site, entries) in self.method_caches.recorded_sites_mut() {
+        self.method.cache_sites.clear();
+        for (site, entries) in self.method.caches.recorded_sites_mut() {
             let len = entries.len();
             retain_entries(heap, entries, len);
             for (index, entry) in entries.iter().enumerate() {
@@ -121,14 +128,15 @@ impl Vm {
                         .iter()
                         .any(|other| other.atom == entry.atom)
                 {
-                    self.method_cache_sites
+                    self.method
+                        .cache_sites
                         .entry(entry.atom)
                         .or_default()
                         .push(site as u32);
                 }
             }
         }
-        for set in &mut self.megamorphic_methods {
+        for set in &mut self.method.megamorphic {
             set.len = retain_entries(heap, &mut set.entries, usize::from(set.len)) as u8;
         }
         self.retain_megamorphic_sets();
@@ -139,25 +147,18 @@ impl Vm {
         }
     }
 
+    /// Runs on a cache miss only: a hit reads the recorded ways without recording.
+    #[cold]
     #[quench_macros::test_visible]
     pub(super) fn record_method_cache(&mut self, site: usize, cache: MethodCache) {
-        self.method_cache_atoms.name(cache.atom);
-        if let Some(index) = self.method_caches.megamorphic_index(site) {
-            let set = &mut self.megamorphic_methods[index];
-            if let Some(entry) = set.entries[..usize::from(set.len)]
-                .iter_mut()
-                .find(|entry| entry.records_same(&cache))
-            {
-                *entry = cache;
-            } else if usize::from(set.len) < crate::vm::tier_policy::POLYMORPHISM {
-                set.entries[usize::from(set.len)] = cache;
-                set.len += 1;
-            }
-            return;
+        self.method.cache_atoms.name(cache.atom);
+        if let Some(index) = self.method.caches.megamorphic_index(site) {
+            return self.method.megamorphic[index].record(cache);
         }
-        let entries = self.method_caches.ways_mut(site);
+        let entries = self.method.caches.ways_mut(site);
         if !entries.iter().any(|entry| entry.atom == cache.atom) {
-            self.method_cache_sites
+            self.method
+                .cache_sites
                 .entry(cache.atom)
                 .or_default()
                 .push(site as u32);
@@ -174,9 +175,10 @@ impl Vm {
         };
         set.entries[..METHOD_CACHE_WAYS].copy_from_slice(entries);
         set.entries[METHOD_CACHE_WAYS] = cache;
-        self.method_caches
-            .set_megamorphic_index(site, Some(self.megamorphic_methods.len()));
-        self.megamorphic_methods.push(set);
+        self.method
+            .caches
+            .set_megamorphic_index(site, Some(self.method.megamorphic.len()));
+        self.method.megamorphic.push(set);
     }
 }
 
@@ -223,25 +225,7 @@ impl Vm {
             self.heap.object_record(owner)?;
             let data = self.shape_property_lookup(owner, atom)?;
             if let Some(slot) = self.shape_slot(data.shape(), atom) {
-                // The slot the shape resolved serves the attributes too, so it is not looked up again.
-                if slot > u16::MAX as usize
-                    || self
-                        .property_attributes_at(owner, key, Some(slot))
-                        .is_some_and(|attributes| attributes.accessor)
-                {
-                    return None;
-                }
-                let value = self.heap.property_get(data, slot)?;
-                if self.is_accessor_pair(data.shape(), value) {
-                    return None;
-                }
-                let guard = MethodGuard {
-                    owner,
-                    owner_shape: data.shape(),
-                    slot: slot as u16,
-                    depth,
-                };
-                return Some((guard, value));
+                return self.method_cache_data_guard(owner, key, depth, data, slot);
             }
             if self.property_attributes(owner, key).is_some() {
                 return None;
@@ -253,87 +237,37 @@ impl Vm {
             depth = depth.checked_add(1)?;
         }
     }
-}
 
-fn retain_other_atom(entries: &mut [MethodCache], len: usize, atom: Atom) -> usize {
-    let mut retained = 0;
-    for index in 0..len {
-        let entry = entries[index];
-        if entry.atom != atom {
-            entries[retained] = entry;
-            retained += 1;
+    /// The guard for the data property at `slot` of `owner`, the holder a walk found at `depth`,
+    /// with the property's value. `None` for an accessor or a slot a guard cannot name.
+    fn method_cache_data_guard(
+        &self,
+        owner: Value,
+        key: super::property_key::PropertyKey,
+        depth: u16,
+        data: &Object,
+        slot: usize,
+    ) -> Option<(MethodGuard, Value)> {
+        // The slot the shape resolved serves the attributes too, so it is not looked up again.
+        if slot > u16::MAX as usize
+            || self
+                .property_attributes_at(owner, key, Some(slot))
+                .is_some_and(|attributes| attributes.accessor)
+        {
+            return None;
         }
-    }
-    entries[retained..].fill(EMPTY_METHOD_CACHE);
-    retained
-}
-
-fn retain_unshadowed_entries(
-    heap: &crate::heap::Heap,
-    entries: &mut [MethodCache],
-    len: usize,
-    object: Value,
-    atom: Atom,
-) -> usize {
-    let mut retained = 0;
-    for index in 0..len {
-        let entry = entries[index];
-        if !method_cache_shadowed_by(heap, entry, object, atom) {
-            entries[retained] = entry;
-            retained += 1;
+        let value = self.heap.property_get(data, slot)?;
+        if self.is_accessor_pair(data.shape(), value) {
+            return None;
         }
-    }
-    entries[retained..].fill(EMPTY_METHOD_CACHE);
-    retained
-}
-
-fn method_cache_shadowed_by(
-    heap: &crate::heap::Heap,
-    entry: MethodCache,
-    object: Value,
-    atom: Atom,
-) -> bool {
-    if entry.atom != atom || entry.guard.depth <= 1 {
-        return false;
-    }
-    let mut prototype = entry.proto;
-    for _ in 1..entry.guard.depth {
-        if prototype == object {
-            return true;
-        }
-        let Some(data) = heap.object_record(prototype) else {
-            return false;
+        let guard = MethodGuard {
+            owner,
+            owner_shape: data.shape(),
+            slot: slot as u16,
+            depth,
         };
-        prototype = data.proto();
+        Some((guard, value))
     }
-    false
-}
-
-fn retain_entries(heap: &crate::heap::Heap, entries: &mut [MethodCache], len: usize) -> usize {
-    let mut retained = 0;
-    for index in 0..len {
-        let entry = entries[index];
-        if method_cache_live(heap, entry) {
-            entries[retained] = entry;
-            retained += 1;
-        }
-    }
-    entries[retained..].fill(EMPTY_METHOD_CACHE);
-    retained
-}
-
-fn method_cache_live(heap: &crate::heap::Heap, entry: MethodCache) -> bool {
-    let key_live = !entry.proto.is_heap() || heap.is_live(entry.proto);
-    let owner_live = !entry.guard.owner.is_heap() || heap.is_live(entry.guard.owner);
-    let callee_live = !entry.callee.is_heap() || heap.is_live(entry.callee);
-    let env = match entry.target {
-        Some(CallTarget::User(_, _, env)) => Some(env),
-        _ => None,
-    };
-    key_live
-        && owner_live
-        && callee_live
-        && env.is_none_or(|value| !value.is_heap() || heap.is_live(value))
 }
 
 impl Vm {
@@ -354,7 +288,6 @@ impl Vm {
         self.profile.method_args(registers.len());
 
         let key = self.method_receiver_key(this);
-        let (shape, proto) = key;
         let specialized = self.specialized && p.specialized;
         let cached_call = self.cached_method(cache_site, metadata.atom, key, this, specialized);
         self.profile.method_cache(cached_call.is_some());
@@ -373,6 +306,18 @@ impl Vm {
 
         let (callee, guard) =
             self.method_refill_read(p, this, metadata.atom, metadata.cache, specialized)?;
+        self.record_method_refill(cache_site, key, (this, metadata.atom), (callee, guard));
+        self.call_value_with_target_from_frame(p, callee, this, arguments.as_slice(), None)
+    }
+
+    /// Records the method a refill read found, when its guard names a callable target.
+    fn record_method_refill(
+        &mut self,
+        cache_site: usize,
+        (shape, proto): (u32, Value),
+        (this, atom): (Value, Atom),
+        (callee, guard): (Value, Option<MethodGuard>),
+    ) {
         if let Some(guard) = guard
             && self.heap.is_function_value(callee)
             && let Ok(target) = self.call_target(callee)
@@ -384,7 +329,7 @@ impl Vm {
                 cache_site,
                 MethodCache {
                     shape,
-                    atom: metadata.atom,
+                    atom,
                     proto: cache_proto,
                     callee,
                     guard,
@@ -392,7 +337,6 @@ impl Vm {
                 },
             );
         }
-        self.call_value_with_target_from_frame(p, callee, this, arguments.as_slice(), None)
     }
 }
 
@@ -441,7 +385,7 @@ impl Vm {
     ) -> Option<(Value, CallTarget, usize)> {
         specialized.then_some(())?;
         let serves = |entry: &MethodCache| entry.serves(shape, atom, proto, this);
-        let inline = self.method_caches[cache_site]
+        let inline = self.method.caches[cache_site]
             .iter()
             .enumerate()
             .find(|(_, entry)| serves(entry))
@@ -449,9 +393,10 @@ impl Vm {
         // The megamorphic set is the tier after the inline ways, read at the index its site
         // recorded when the set was made, so no scan over the sets.
         let megamorphic = || {
-            self.method_caches
+            self.method
+                .caches
                 .megamorphic_index(cache_site)
-                .and_then(|index| self.megamorphic_methods.get(index))
+                .and_then(|index| self.method.megamorphic.get(index))
                 .and_then(|set| {
                     set.entries[..usize::from(set.len)]
                         .iter()
@@ -502,5 +447,23 @@ impl MethodCache {
     #[inline(always)]
     fn serves(&self, shape: u32, atom: Atom, proto: Value, this: Value) -> bool {
         self.shape == shape && self.atom == atom && (self.proto == proto || self.proto == this)
+    }
+}
+
+impl MethodCacheSet {
+    /// Records `cache` in the set on a miss: it replaces the entry it records the same, else
+    /// takes a free way while the set has one.
+    #[cold]
+    fn record(&mut self, cache: MethodCache) {
+        let len = usize::from(self.len);
+        if let Some(entry) = self.entries[..len]
+            .iter_mut()
+            .find(|entry| entry.records_same(&cache))
+        {
+            *entry = cache;
+        } else if len < crate::vm::tier_policy::POLYMORPHISM {
+            self.entries[len] = cache;
+            self.len += 1;
+        }
     }
 }

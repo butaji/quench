@@ -4,6 +4,9 @@ use super::*;
 #[path = "wasm_build/helpers.rs"]
 mod helpers;
 use helpers::*;
+#[path = "wasm_build/body.rs"]
+mod body;
+use body::*;
 
 /// The entry's parameter slots for its length, its argument words and its output.
 const LENGTH_PARAM: usize = 2;
@@ -26,53 +29,17 @@ impl<'a> Analysis<'a> {
         reference_site_ids: &'a [(usize, usize)],
         diagnostics_enabled: bool,
     ) -> Option<ir::Function> {
-        let function = &self.code.function(index);
-        let memory = MemoryArguments::of(fixed_base, guarded);
-        let mut func = ir::Function::with_name_signature(
-            UserFuncName::User(function_name(index)),
-            internal_signature(memory, &plan.params, plan.result, BODY_CALL_CONV),
-        );
-        let mut builder_context = quench_runtime::vm::jit_backend::builder::take_context();
-        let mut builder = FunctionBuilder::new(&mut func, &mut builder_context);
-        let (parameters, base, length) = enter_body(&mut builder, memory, fixed_base);
-        let regions = alias_regions(&mut builder);
-        let grows = index >= self.grows_memory.len() || self.grows_memory.contains(index);
-        let (instructions, selectors, unrolled) = body_instructions(function, plan, self.unrolls);
-        let mut emitter = body_emitter(BodyEmitterParts {
+        build_body(BodyRequest {
             analysis: self,
-            builder,
-            context: parameters[0],
-            guarded,
-            regions,
+            index,
             plan,
             plans,
+            guarded,
+            fixed_base,
             reference_site_ids,
             diagnostics_enabled,
-            base,
-            length,
-            grows,
-            memory,
-            call_conv: isa.default_call_conv(),
-            instructions: &instructions,
-            selectors,
-            unrolled,
-        });
-        if emit_body(
-            &mut emitter,
-            self.code,
-            parameters[0],
-            function,
-            plan,
-            &instructions,
-            &parameters[1 + memory.count()..],
-        ) {
-            return None;
-        }
-        finish_body(emitter, function, isa);
-        quench_runtime::vm::jit_backend::builder::keep_context(builder_context);
-        #[cfg(test)]
-        BUILT_BODIES.with(|built| built.borrow_mut().push((index, func.display().to_string())));
-        Some(func)
+            isa,
+        })
     }
 
     /// The C entry of `index`: unpack arguments, call through the table and
@@ -153,6 +120,19 @@ fn alias_regions(builder: &mut FunctionBuilder<'_>) -> [ir::AliasRegion; Region:
     })
 }
 
+/// The inputs of one function's Cranelift body.
+struct BodyRequest<'a> {
+    analysis: &'a Analysis<'a>,
+    index: usize,
+    plan: &'a Plan,
+    plans: &'a [Option<Plan>],
+    guarded: bool,
+    fixed_base: Option<i32>,
+    reference_site_ids: &'a [(usize, usize)],
+    diagnostics_enabled: bool,
+    isa: &'a dyn cranelift_codegen::isa::TargetIsa,
+}
+
 /// The parts that an emitter of one function's body is built from.
 struct BodyEmitterParts<'a, 'b> {
     analysis: &'a Analysis<'a>,
@@ -176,56 +156,32 @@ struct BodyEmitterParts<'a, 'b> {
 
 /// The emitter of one function's body, over the builder it takes over.
 fn body_emitter<'a, 'b>(parts: BodyEmitterParts<'a, 'b>) -> Emitter<'a, 'b> {
-    let BodyEmitterParts {
-        analysis,
-        builder,
-        context,
-        guarded,
-        regions,
-        plan,
-        plans,
-        reference_site_ids,
-        diagnostics_enabled,
-        base,
-        length,
-        grows,
-        memory,
-        call_conv,
-        instructions,
-        selectors,
-        unrolled,
-    } = parts;
     Emitter {
-        guarded,
-        regions,
-        analysis,
-        body: Body::new(
-            builder,
-            context,
-            poll_address(&analysis.vm.execution_interrupt),
-            Int32Extension::Zero,
-        ),
-        plan,
-        blocks: vec![None; instructions.len()],
-        reference_site_ids,
-        diagnostics_enabled,
-        base,
-        length,
-        grows,
-        memory,
+        guarded: parts.guarded,
+        regions: parts.regions,
+        analysis: parts.analysis,
+        body: emitter_body(parts.builder, parts.context, parts.analysis),
+        plan: parts.plan,
+        blocks: vec![None; parts.instructions.len()],
+        reference_site_ids: parts.reference_site_ids,
+        diagnostics_enabled: parts.diagnostics_enabled,
+        base: parts.base,
+        length: parts.length,
+        grows: parts.grows,
+        memory: parts.memory,
         trap_blocks: [None; TRAPS.len()],
-        callees: vec![None; plans.len()],
+        callees: vec![None; parts.plans.len()],
         callout_signature: None,
-        plans,
-        call_conv,
-        instructions,
-        selectors,
+        plans: parts.plans,
+        call_conv: parts.call_conv,
+        instructions: parts.instructions,
+        selectors: parts.selectors,
         known: Vec::new(),
         threads: Vec::new(),
         pending: Vec::new(),
         redirect: None,
         threading: true,
-        unrolled,
+        unrolled: parts.unrolled,
         backedge: None,
         pending_copies: Vec::new(),
         vectors: Vec::new(),
@@ -235,6 +191,20 @@ fn body_emitter<'a, 'b>(parts: BodyEmitterParts<'a, 'b>) -> Emitter<'a, 'b> {
         roots: &[],
         pc: 0,
     }
+}
+
+/// The body that an emitter takes over from `builder`, polling at the VM's interrupt.
+fn emitter_body<'b>(
+    builder: FunctionBuilder<'b>,
+    context: ir::Value,
+    analysis: &Analysis<'_>,
+) -> Body<'b> {
+    Body::new(
+        builder,
+        context,
+        poll_address(&analysis.vm.execution.interrupt),
+        Int32Extension::Zero,
+    )
 }
 
 /// The instructions of a function's body widened, with its branch-table selectors and the loops to
@@ -260,15 +230,10 @@ fn body_instructions(
 
 /// Emits the body's parameters, its stack check, its entry jump and blocks, and every reachable
 /// instruction. Returns whether the function falls off its end, which no body may do.
-fn emit_body(
-    emitter: &mut Emitter<'_, '_>,
-    code: &ResidualProgram,
-    context: ir::Value,
-    function: &Function,
-    plan: &Plan,
-    instructions: &[WideInstruction],
-    wasm_parameters: &[ir::Value],
-) -> bool {
+fn emit_body(emitter: &mut Emitter<'_, '_>, function: &Function, parameters: &[ir::Value]) -> bool {
+    let (code, plan, instructions) = (emitter.analysis.code, emitter.plan, emitter.instructions);
+    let context = parameters[0];
+    let wasm_parameters = &parameters[1 + emitter.memory.count()..];
     zero_registers(emitter, code, function);
     write_parameters(emitter, function, plan, wasm_parameters);
     // Each activation that calls checks the stack it may still use and polls for an

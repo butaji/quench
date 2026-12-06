@@ -1,5 +1,5 @@
 //! Isolate allocator work before checking an application workload.
-use quench_alloc::{GRANULE_BYTES, MAX_SMALL_BYTES, QuenchAlloc, granule_class_of};
+use quench_alloc::{granule_class_of, QuenchAlloc, GRANULE_BYTES, MAX_SMALL_BYTES};
 use std::{
     alloc::{GlobalAlloc, Layout},
     hint::black_box,

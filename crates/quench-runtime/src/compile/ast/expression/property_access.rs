@@ -52,7 +52,7 @@ impl FunctionCompiler<'_, '_> {
         let second_site = self.owner.cache_site();
         let access = self.field_site(FieldBase::THIS, (first, site), Some((second, second_site)));
         let first_offset = self.owner.source_offset(inner.property.span.start);
-        self.owner.field_sites[access as usize].sources[0] =
+        self.owner.sites.field_sites[access as usize].sources[0] =
             FieldSite::source_word(Some(first_offset));
         self.emit(Op::GetField, dst, FieldBase::NESTED, 0, access);
         dst
@@ -64,8 +64,8 @@ impl FunctionCompiler<'_, '_> {
         first: (Atom, u16),
         second: Option<(Atom, u16)>,
     ) -> u32 {
-        let site = self.owner.field_sites.len() as u32;
-        self.owner.field_sites.push(FieldSite {
+        let site = self.owner.sites.field_sites.len() as u32;
+        self.owner.sites.field_sites.push(FieldSite {
             base,
             first,
             second,

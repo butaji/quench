@@ -1,7 +1,7 @@
 //! Real host work shared by VM isolates; callbacks and guest roots stay on the VM thread.
 use std::{
     ffi::CString,
-    sync::{Arc, Mutex, OnceLock, mpsc},
+    sync::{mpsc, Arc, Mutex, OnceLock},
 };
 type Job = Box<dyn FnOnce() + Send + 'static>;
 struct Pool {

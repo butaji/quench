@@ -44,38 +44,46 @@ impl Vm {
                     return Ok(None);
                 };
                 let value = self.wasm_import_value(imports, name.index, "table")?;
-                let Some(Cell::WasmTable {
-                    elements,
-                    element_type,
-                    declarations,
-                    table64,
-                    ..
-                }) = self.heap.get(value)
-                else {
-                    return Err(JsError::wasm_link(
-                        "Wasm table import has wrong external kind",
-                    ));
-                };
-                let declared = &module.signatures.declarations;
-                let reference_types_match =
-                    declarations.reference_subtype(*element_type, declared, table.ty.element_type)
-                        && declared.reference_subtype(
-                            table.ty.element_type,
-                            declarations,
-                            *element_type,
-                        );
-                let limits_match = crate::wasm::import_limits_match(
-                    elements.len() as u64,
-                    elements.maximum,
-                    table.ty.initial,
-                    table.ty.maximum,
-                );
-                if *table64 != table.ty.table64 || !reference_types_match || !limits_match {
-                    return Err(incompatible_import());
-                }
+                self.check_wasm_table_import(module, table, value)?;
                 Ok(Some(value))
             })
             .collect()
+    }
+
+    /// Checks that the table `value` has the external kind, element type, index width and limits
+    /// that the module's declaration `table` requires.
+    fn check_wasm_table_import(
+        &self,
+        module: &crate::WasmModule,
+        table: &crate::WasmTable,
+        value: Value,
+    ) -> Result<(), JsError> {
+        let Some(Cell::WasmTable {
+            elements,
+            element_type,
+            declarations,
+            table64,
+            ..
+        }) = self.heap.get(value)
+        else {
+            return Err(JsError::wasm_link(
+                "Wasm table import has wrong external kind",
+            ));
+        };
+        let declared = &module.signatures.declarations;
+        let reference_types_match =
+            declarations.reference_subtype(*element_type, declared, table.ty.element_type)
+                && declared.reference_subtype(table.ty.element_type, declarations, *element_type);
+        let limits_match = crate::wasm::import_limits_match(
+            elements.len() as u64,
+            elements.maximum,
+            table.ty.initial,
+            table.ty.maximum,
+        );
+        if *table64 != table.ty.table64 || !reference_types_match || !limits_match {
+            return Err(incompatible_import());
+        }
+        Ok(())
     }
 
     pub(super) fn link_wasm_memory_imports(

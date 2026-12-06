@@ -5,18 +5,16 @@
 //! `Overflow::Wrap` with no overflow test (V8's word32 truncation). A fact of the code alone, read by
 //! every tier that lowers it, over whatever instructions it lowers (its own or with calls unfolded).
 
+use crate::bitset::BitSet;
 use crate::bytecode::{Op, WideInstruction, for_each_instruction_successor};
 use crate::vm::operations::{NumberArithmetic, NumberBitwise};
 
-/// Per instruction of `code`, whether it is an integer `+`, `-` or `*` (`Binary`) whose every use truncates.
-pub fn truncated(code: &[WideInstruction]) -> Vec<bool> {
-    let mut truncated: Vec<bool> = code
-        .iter()
-        .map(|instruction| integral(*instruction))
-        .collect();
+/// The instructions of `code` that are an integer `+`, `-` or `*` (`Binary`) whose every use truncates.
+pub fn truncated(code: &[WideInstruction]) -> BitSet {
+    let mut truncated = BitSet::from_fn(code.len(), |pc| integral(code[pc]));
     let uses: Vec<Vec<usize>> = (0..code.len())
         .map(|pc| {
-            if truncated[pc] {
+            if truncated.contains(pc) {
                 uses(code, pc)
             } else {
                 Vec::new()
@@ -26,12 +24,12 @@ pub fn truncated(code: &[WideInstruction]) -> Vec<bool> {
     loop {
         let mut changed = false;
         for pc in 0..code.len() {
-            if truncated[pc]
+            if truncated.contains(pc)
                 && !uses[pc]
                     .iter()
-                    .all(|at| truncates(code[*at]) || truncated[*at])
+                    .all(|at| truncates(code[*at]) || truncated.contains(*at))
             {
-                truncated[pc] = false;
+                truncated.remove(pc);
                 changed = true;
             }
         }
@@ -59,10 +57,10 @@ fn truncates(instruction: WideInstruction) -> bool {
 /// before the register is written again.
 fn uses(code: &[WideInstruction], pc: usize) -> Vec<usize> {
     let register = code[pc].result_register();
-    let (mut seen, mut work, mut found) = (vec![false; code.len()], Vec::new(), Vec::new());
+    let (mut seen, mut work, mut found) = (BitSet::new(code.len()), Vec::new(), Vec::new());
     for_each_instruction_successor(pc, code[pc], |next| work.push(next));
     while let Some(at) = work.pop() {
-        if at >= code.len() || std::mem::replace(&mut seen[at], true) {
+        if at >= code.len() || !seen.insert(at) {
             continue;
         }
         let instruction = code[at];

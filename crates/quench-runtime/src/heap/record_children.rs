@@ -107,7 +107,22 @@ impl Heap {
                 self.array_records
                     .get_live(id)
                     .extend_children(properties, out);
-            } else if let Some(id) = value.direct_function_index() {
+            } else {
+                return self.record_children_rest(value, out);
+            }
+        }
+        true
+    }
+
+    /// `record_children` for the other families, out of line: objects and arrays are the
+    /// records a barrier copies most often.
+    #[cold]
+    #[inline(never)]
+    fn record_children_rest(&self, value: Value, out: &mut Vec<Value>) -> bool {
+        let properties = &self.properties;
+        // SAFETY: the caller names live records; each arm reads a live record of its family.
+        unsafe {
+            if let Some(id) = value.direct_function_index() {
                 self.function_records
                     .get_live(id)
                     .extend_children(properties, out);

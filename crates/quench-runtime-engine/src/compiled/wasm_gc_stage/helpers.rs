@@ -1,4 +1,5 @@
 use super::*;
+use crate::compiled::Analysis;
 
 impl Analysis<'_> {
     /// The kind of a `Test` result: an `i32` for the plain test, a reference for a cast or descriptor test.

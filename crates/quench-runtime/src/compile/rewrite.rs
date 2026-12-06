@@ -792,10 +792,7 @@ pub(super) const fn plain_producer(op: Op) -> bool {
     ) && other_field_plain(op.field_layout(InstructionField::B))
         && other_field_plain(op.field_layout(InstructionField::C))
         && !op.result_layout().reads_result_register()
-        && matches!(
-            op.control_flow_layout(),
-            ControlFlowLayout::Fallthrough | ControlFlowLayout::Call
-        )
+        && op.control_flow_layout().only_falls_through()
         && !op.traits().has(Traits::REGISTER_COPY)
         && !op.traits().has(Traits::SUSPENDS)
 }
@@ -1235,4 +1232,3 @@ fn repeats_unobservably(
 fn source_instruction_survives(old_pc: usize, old_code: &[Instr], map: &[usize]) -> bool {
     old_code[old_pc].op() != NOP || map[old_pc] != map[old_pc + 1]
 }
-

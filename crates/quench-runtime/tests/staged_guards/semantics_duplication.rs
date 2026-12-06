@@ -57,10 +57,8 @@ fn is_test_file(relative: &str) -> bool {
         .any(|part| part == "tests" || part.ends_with("_tests"))
 }
 
-/// The `.rs` files of the scanned directories (`TIER_DIRECTORIES` and every fingerprint's `also`) that
-/// are not test code, sorted by path. Each is returned with its path relative to `crates/`, so a home
-/// or allowance names it the same way.
-fn source_files(crates: &Path) -> Vec<(String, PathBuf)> {
+/// The directories a scan walks: `TIER_DIRECTORIES` and every fingerprint's `also`, each once.
+fn scanned_roots(crates: &Path) -> Vec<PathBuf> {
     let mut directories: Vec<&str> = TIER_DIRECTORIES.to_vec();
     directories.extend(
         FINGERPRINTS
@@ -69,10 +67,16 @@ fn source_files(crates: &Path) -> Vec<(String, PathBuf)> {
     );
     directories.sort_unstable();
     directories.dedup();
-    let mut pending: Vec<PathBuf> = directories
+    directories
         .iter()
         .map(|directory| crates.join(directory))
-        .collect();
+        .collect()
+}
+
+/// The `.rs` files of the scanned directories (`scanned_roots`) that are not test code, sorted by path.
+/// Each is returned with its path relative to `crates/`, so a home or allowance names it the same way.
+fn source_files(crates: &Path) -> Vec<(String, PathBuf)> {
+    let mut pending = scanned_roots(crates);
     let mut files = Vec::new();
     while let Some(directory) = pending.pop() {
         let entries = std::fs::read_dir(&directory).unwrap_or_else(|error| {
@@ -142,28 +146,33 @@ pub(crate) fn without_test_modules(source: &str) -> String {
             rest = &module[TEST.len()..];
             continue;
         };
-        let mut depth = 0usize;
-        let end = module[open..]
-            .char_indices()
-            .find_map(|(offset, c)| {
-                match c {
-                    '{' => depth += 1,
-                    '}' => {
-                        depth -= 1;
-                        if depth == 0 {
-                            return Some(open + offset + 1);
-                        }
-                    }
-                    _ => {}
-                }
-                None
-            })
-            .unwrap_or(module.len());
+        let end = module_end(module, open);
         out.extend(module[..end].chars().filter(|&c| c == '\n'));
         rest = &module[end..];
     }
     out.push_str(rest);
     out
+}
+
+/// The offset just past the `}` that closes the block opened at `open` in `module`, or the end of `module`.
+fn module_end(module: &str, open: usize) -> usize {
+    let mut depth = 0usize;
+    module[open..]
+        .char_indices()
+        .find_map(|(offset, c)| {
+            match c {
+                '{' => depth += 1,
+                '}' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        return Some(open + offset + 1);
+                    }
+                }
+                _ => {}
+            }
+            None
+        })
+        .unwrap_or(module.len())
 }
 
 #[test]
@@ -244,6 +253,53 @@ fn allowances() -> Vec<Allowance> {
         .collect()
 }
 
+/// Marks the first unused allowance that fits `hit` as used, and reports whether one did: an exact
+/// allowance matches the whole trimmed line, any other one a line that contains its text.
+fn claim(allowed: &mut [Allowance], hit: &Hit, exact: bool) -> bool {
+    let fits = |a: &Allowance| {
+        !a.used
+            && a.fingerprint == hit.fingerprint
+            && a.path == hit.path
+            && if exact {
+                a.text == hit.text
+            } else {
+                hit.text.contains(a.text.as_str())
+            }
+    };
+    allowed
+        .iter_mut()
+        .find(|a| fits(a))
+        .map(|a| a.used = true)
+        .is_some()
+}
+
+/// The hits no allowance covers, as `fingerprint path:line: text` lines, and the allowances no hit
+/// uses, as `fingerprint path:text` lines.
+fn settle(hits: &[Hit]) -> (Vec<String>, Vec<String>) {
+    let mut allowed = allowances();
+    // An exact line claims its own allowance first, so a line that contains another allowed line cannot take it.
+    let mut pending: Vec<&Hit> = hits
+        .iter()
+        .filter(|hit| !claim(&mut allowed, hit, true))
+        .collect();
+    pending.retain(|hit| !claim(&mut allowed, hit, false));
+    let unallowed: Vec<String> = pending
+        .iter()
+        .map(|hit| {
+            format!(
+                "{} {}:{}: {}",
+                hit.fingerprint, hit.path, hit.line, hit.text
+            )
+        })
+        .collect();
+    let stale: Vec<String> = allowed
+        .iter()
+        .filter(|a| !a.used)
+        .map(|a| format!("{} {}:{}", a.fingerprint, a.path, a.text))
+        .collect();
+    (unallowed, stale)
+}
+
 /// A JS meaning re-implemented by hand in a tier, by its source signature, is debt; a new one fails.
 /// `QUENCH_SEMANTICS_WRITE=1` rewrites `staged/semantics_debt.txt` from the tree after a deliberate change.
 #[test]
@@ -264,44 +320,7 @@ fn tiers_do_not_reimplement_js_semantics() {
         .unwrap();
         return;
     }
-    let mut allowed = allowances();
-    // An exact line claims its own allowance first, so a line that contains another allowed line cannot take it.
-    let claim = |allowed: &mut Vec<Allowance>, hit: &Hit, exact: bool| {
-        let fits = |a: &Allowance| {
-            !a.used
-                && a.fingerprint == hit.fingerprint
-                && a.path == hit.path
-                && if exact {
-                    a.text == hit.text
-                } else {
-                    hit.text.contains(a.text.as_str())
-                }
-        };
-        allowed
-            .iter_mut()
-            .find(|a| fits(a))
-            .map(|a| a.used = true)
-            .is_some()
-    };
-    let mut pending: Vec<&Hit> = hits
-        .iter()
-        .filter(|hit| !claim(&mut allowed, hit, true))
-        .collect();
-    pending.retain(|hit| !claim(&mut allowed, hit, false));
-    let unallowed: Vec<String> = pending
-        .iter()
-        .map(|hit| {
-            format!(
-                "{} {}:{}: {}",
-                hit.fingerprint, hit.path, hit.line, hit.text
-            )
-        })
-        .collect();
-    let stale: Vec<String> = allowed
-        .iter()
-        .filter(|a| !a.used)
-        .map(|a| format!("{} {}:{}", a.fingerprint, a.path, a.text))
-        .collect();
+    let (unallowed, stale) = settle(&hits);
     assert!(
         unallowed.is_empty(),
         "hand-written JS semantics outside their home; call the staged home instead:\n{}",

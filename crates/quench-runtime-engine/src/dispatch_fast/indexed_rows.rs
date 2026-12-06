@@ -30,29 +30,6 @@ pub(super) fn allocated_element_in_lane(
     Some(value)
 }
 
-/// A `GetIndex` of `base[key]` past the lane's reads within a frameless activation: the
-/// general read made in place (`in_place_in_lane`), as `row_get_field_beside_activations`
-/// makes a field's, so a getter, proxy or throw makes the activations frames only when it
-/// runs.
-#[cold]
-#[inline(never)]
-pub(super) fn get_index_beside_activations_in_lane(
-    cx: *mut LaneContext,
-    ip: Ip,
-    i: &LaneInstruction,
-    base: Value,
-    key: Value,
-) -> Resumed {
-    let value = match unwound_in_place(cx, ip, |vm, code| vm.get_index(code, base, key)) {
-        Ok(value) => value,
-        Err(next) => return Resumed::Exit(next),
-    };
-    // Guest code the read ran made the activations frames, whose registers these are.
-    let r = unsafe { (*cx).registers };
-    r.set(i.a, value);
-    Resumed::At(r, following(ip), Carried::script(cx))
-}
-
 /// The element row's host read (`ElementFrame`'s `index_get_host`) at site `ip` of `base[key]`
 /// past the row's dense arm: a symbol-keyed read this site made of the same shape and key reads
 /// its own slot; else a dense or absent array element, a keyed read this site recorded, a typed
@@ -102,64 +79,6 @@ pub(super) fn requicken_typed(ip: Ip, read: bool, kind: Option<TypedArrayKind>) 
     requicken(ip, handler);
 }
 
-/// A lane `GetIndex` of a symbol key whose proof records an inherited getter
-/// (`Vm::proved_symbol_getter`): the getter runs as a frameless activation of the read's
-/// record, as `getter_activation_in_lane` runs a field's, with the base as receiver. `Err`
-/// carries the record to continue at: the general path for any other read.
-#[inline(never)]
-pub(super) fn index_getter_activation_in_lane(
-    cx: *mut LaneContext,
-    r: Registers,
-    ip: Ip,
-    base: Value,
-    key: Value,
-) -> Result<(Registers, Ip), Ip> {
-    // The getter's activation asks the admission word (`lane_activate_getter`).
-    let vm = unsafe { vm(cx) };
-    let Some(getter) = vm.proved_symbol_getter(base, key) else {
-        return Err(exit(ip));
-    };
-    activate_getter_in_lane(cx, r, ip, getter, base, None)
-}
-
-/// `row_set_index_refused` past the lane's stores within a frameless activation: the general
-/// store made in place (`in_place_in_lane`), strict as its record or function is.
-#[cold]
-#[inline(never)]
-pub(super) fn row_set_index_activation(
-    cx: *mut LaneContext,
-    r: Registers,
-    ip: Ip,
-    i: &LaneInstruction,
-) -> Resumed {
-    let vm = unsafe { vm(cx) };
-    let Some(function) = vm
-        .lane_stack
-        .top_frame()
-        .map(|activation| activation.function())
-    else {
-        return Resumed::Exit(exit(ip));
-    };
-    // SAFETY: the context's program outlives the lane run, and `ip` is a record of the
-    // innermost activation's view.
-    let (code, pc) = unsafe { (&*(*cx).code, record_pc(cx, ip) as usize) };
-    let body = code.function(function as usize);
-    let instruction = body.widened(body.code[pc]);
-    if !quench_runtime::staged::writes_element(instruction.op()) {
-        return Resumed::Exit(exit(ip));
-    }
-    let strict = body.strict || instruction.boolean_flag().unwrap_or(false);
-    let (object, key, value) = (r.get(i.b), r.get(i.c), r.get(i.a));
-    if let Err(next) = unwound_in_place(cx, ip, |vm, code| {
-        vm.set_index_mode(code, object, key, value, strict)
-    }) {
-        return Resumed::Exit(next);
-    }
-    // Guest code the store ran made the activations frames, whose registers these are.
-    let r = unsafe { (*cx).registers };
-    Resumed::At(r, following(ip), Carried::script(cx))
-}
-
 /// The element row's host store (`ElementFrame::index_set_host`) of `value` at `object[key]` for
 /// the record at `ip`: a hole, a symbol, a dense replacement or append, a typed array's number,
 /// a plain string key or an index property; `false` stores nothing, which the row's miss takes.
@@ -174,28 +93,39 @@ pub(super) fn row_index_write(
     value: Value,
 ) -> bool {
     let vm = unsafe { vm(context.cast::<LaneContext>()) };
-    if !vm.try_fill_record_hole(object, key, value)
-        && !vm.site_symbol_set(ip.addr(), object, key, value)
-        && !vm.try_replace_dense_element(object, key, value)
-        && !vm.try_append_dense_element(object, key, value)
-        && !vm.try_fill_dense_hole(object, key, value)
-        && !vm.try_site_symbol_set(ip.addr(), object, key, value)
-        && !vm.try_host_private_symbol_set(object, key, value)
-        && !row_typed_store(ip, vm, object, key, value)
-        && !vm
-            .array_index_key(key)
-            .is_some_and(|index| vm.typed_array_set_bigint(object, index as usize, value))
-        && !vm.try_plain_string_key_set(object, key, value)
-        && !key
-            .as_int()
-            .and_then(|index| usize::try_from(index).ok())
-            .is_some_and(|index| vm.set_plain_index_property(object, index, value).is_some())
+    if !symbol_or_element_store(vm, ip, object, key, value)
+        && !index_or_key_store(vm, object, key, value)
     {
         return false;
     }
     // Appending an element or adding a property can allocate.
     note_allocation(vm);
     true
+}
+
+/// The stores of `row_index_write` that the record's hole, symbol, dense and typed paths serve, in
+/// the order they are tried.
+fn symbol_or_element_store(vm: &mut Vm, ip: Ip, object: Value, key: Value, value: Value) -> bool {
+    vm.try_fill_record_hole(object, key, value)
+        || vm.site_symbol_set(ip.addr(), object, key, value)
+        || vm.try_replace_dense_element(object, key, value)
+        || vm.try_append_dense_element(object, key, value)
+        || vm.try_fill_dense_hole(object, key, value)
+        || vm.try_site_symbol_set(ip.addr(), object, key, value)
+        || vm.try_host_private_symbol_set(object, key, value)
+        || row_typed_store(ip, vm, object, key, value)
+}
+
+/// The stores of `row_index_write` that remain after `symbol_or_element_store`: a typed array's
+/// bigint, a plain string key, and an index property.
+fn index_or_key_store(vm: &mut Vm, object: Value, key: Value, value: Value) -> bool {
+    vm.array_index_key(key)
+        .is_some_and(|index| vm.typed_array_set_bigint(object, index as usize, value))
+        || vm.try_plain_string_key_set(object, key, value)
+        || key
+            .as_int()
+            .and_then(|index| usize::try_from(index).ok())
+            .is_some_and(|index| vm.set_plain_index_property(object, index, value).is_some())
 }
 
 /// A store of a number at an index of a typed array, which none of the array and symbol

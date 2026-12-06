@@ -65,4 +65,3 @@ fn loader_alias_source(extension: &str, sources: &std::path::PathBuf) -> String 
         )
     }
 }
-

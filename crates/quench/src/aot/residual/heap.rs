@@ -3,10 +3,12 @@
 //! constructor and later stores write, in the order of their first store, each a word of the
 //! kind joined over every store to it. A function that hands no object to its caller owns the
 //! objects it allocates, which die when it returns (`mark_regions`).
-use super::kinds::{Call, Context, Intrinsic, Val, operand, register};
+use super::kinds::{operand, register, Call, Context, Intrinsic, Val};
 use super::trails::{self, LeTable};
 use oxc_ast::ast::BinaryOperator as B;
-use quench_runtime::bytecode::{ConstructArguments, Operand, RegisterWindow, Traits, WideInstruction};
+use quench_runtime::bytecode::{
+    ConstructArguments, Operand, RegisterWindow, Traits, WideInstruction,
+};
 use quench_runtime::typed_ir::IntRange;
 use std::borrow::Cow;
 
@@ -210,21 +212,31 @@ impl Facts {
     /// () {} }`) holds its own fields first, which answer whatever their kind: a later link's method is not read past
     /// them.
     pub(super) fn method(&self, class: u32, atom: u32) -> Option<&Val> {
-        self.inherited(class, atom).filter(|kind| matches!(kind, Val::Closure(_)))
+        self.inherited(class, atom)
+            .filter(|kind| matches!(kind, Val::Closure(_)))
     }
 
     /// What an object of `class` that holds no own field `atom` reads: the first link of its prototype chain that holds
     /// it, as a field of a replacing object or a method.
     pub(super) fn inherited(&self, class: u32, atom: u32) -> Option<&Val> {
         self.find_link(class, |at, object| {
-            let own = object.and_then(|object| self.field(object, atom)).map(|(_, kind)| kind);
-            own.or_else(|| self.methods.get(at as usize)?.iter().find(|(method, _)| *method == atom).map(|(_, kind)| kind))
+            let own = object
+                .and_then(|object| self.field(object, atom))
+                .map(|(_, kind)| kind);
+            own.or_else(|| {
+                self.methods
+                    .get(at as usize)?
+                    .iter()
+                    .find(|(method, _)| *method == atom)
+                    .map(|(_, kind)| kind)
+            })
         })
     }
 
     /// Whether a link of `class`'s prototype chain holds field `atom` (`field`), which an object of `class` reads.
     pub(super) fn inherits_field(&self, class: u32, atom: u32) -> bool {
-        self.find_link(class, |at, object| self.field(object.unwrap_or(at), atom)).is_some()
+        self.find_link(class, |at, object| self.field(object.unwrap_or(at), atom))
+            .is_some()
     }
 
     /// The first link of `class`'s prototype chain `find` answers for: each link is a prototype (`prototype`), then the
@@ -250,7 +262,11 @@ impl Facts {
     /// Whether objects of `class` replace the prototypes of two classes or more: one layout would join the fields
     /// each replacement holds of its own, so each construction of `class` takes a copy (`kinds::group_sites`).
     pub(super) fn replaces_prototypes(&self, class: u32) -> bool {
-        self.protos.iter().filter(|proto| **proto == Val::Object(class)).nth(1).is_some()
+        self.protos
+            .iter()
+            .filter(|proto| **proto == Val::Object(class))
+            .nth(1)
+            .is_some()
     }
 
     /// The class whose prototype `class`'s prototype is: its own, or the one its replacement aliases.
@@ -328,7 +344,8 @@ impl Facts {
 
     /// Whether a closure of `function` holds its maker's environment record (`Val::Bound`): its maker records one.
     pub(super) fn bound(&self, function: u32) -> bool {
-        self.parent(function).is_some_and(|maker| self.records(maker))
+        self.parent(function)
+            .is_some_and(|maker| self.records(maker))
     }
 
     /// Joins `value` into the values the array literal at `site` grows by.
@@ -387,7 +404,12 @@ impl Facts {
             .enumerate()
             .find(|(_, (field, _))| *field == atom)
             .map(|(at, (_, kind))| (at, kind));
-        super::reuse::note(|reads| reads.class((class, found.map_or(super::reuse::LAYOUT, |(at, _)| at as u32 + 1))));
+        super::reuse::note(|reads| {
+            reads.class((
+                class,
+                found.map_or(super::reuse::LAYOUT, |(at, _)| at as u32 + 1),
+            ))
+        });
         found
     }
 
@@ -546,7 +568,9 @@ pub(super) fn called_out(cx: &Context<'_>, state: &mut [Val], facts: &mut Facts)
     // A call may pop any array a `pop` shrinks (`Facts::popped`): no bound of one holds past it.
     for kind in state.iter_mut() {
         let holder = match kind {
-            Val::Below(bound, _) | Val::Length(bound) if facts.popped.contains(&bound.site) => bound.holder,
+            Val::Below(bound, _) | Val::Length(bound) if facts.popped.contains(&bound.site) => {
+                bound.holder
+            }
             _ => continue,
         };
         super::kinds::unbind(std::slice::from_mut(kind), usize::from(holder));
@@ -745,7 +769,9 @@ pub(super) fn construct(
             }
             return Ok(Val::Array(site.0, site.1));
         }
-        Val::Constructor(intrinsic) if ERRORS.contains(&intrinsic) => return failure(state, window),
+        Val::Constructor(intrinsic) if ERRORS.contains(&intrinsic) => {
+            return failure(state, window)
+        }
         Val::Constructor(Intrinsic::Object) if window.count == 0 => {
             return cx
                 .bodies
@@ -768,7 +794,11 @@ pub(super) fn construct(
 }
 
 /// The error constructors whose record the residual builds (`Emitter::failure`).
-pub(super) const ERRORS: [Intrinsic; 3] = [Intrinsic::Error, Intrinsic::TypeError, Intrinsic::RangeError];
+pub(super) const ERRORS: [Intrinsic; 3] = [
+    Intrinsic::Error,
+    Intrinsic::TypeError,
+    Intrinsic::RangeError,
+];
 
 /// `new Error(message)`, and `Error(message)`, which constructs as `new` does (ECMA-262 §20.5.1.1): an error record
 /// whose message is the message's text (`Emitter::failure`).
@@ -852,7 +882,11 @@ pub(super) fn define_literal(
         .bodies
         .literal_class(cx.function, pc)
         .ok_or("an object literal at no site")?;
-    for (atom, value) in atoms.iter().zip(&values).filter(|(atom, _)| !cx.bodies.overwritten(cx.function, site, **atom)) {
+    for (atom, value) in atoms
+        .iter()
+        .zip(&values)
+        .filter(|(atom, _)| !cx.bodies.overwritten(cx.function, site, **atom))
+    {
         let value = register(state, *value)?;
         if matches!(value, Val::Method(_)) {
             return Err("a literal of a union's method".into());
@@ -937,7 +971,10 @@ pub(super) fn load_field(cx: &Context<'_>, base: &Val, atom: u32) -> Result<Val,
         {
             match cx.facts.field(*class, atom) {
                 None => Ok(cx.facts.method(*class, atom).cloned().unwrap_or(Val::Unset)),
-                Some(_) => Err(format!("the field {:?} that shadows a method", cx.program.atoms.get(atom as usize))),
+                Some(_) => Err(format!(
+                    "the field {:?} that shadows a method",
+                    cx.program.atoms.get(atom as usize)
+                )),
             }
         }
         // A null object faults on its first page (fields lie under `NULL_FAULT_BYTES`): the
@@ -962,15 +999,18 @@ pub(super) fn load_field(cx: &Context<'_>, base: &Val, atom: u32) -> Result<Val,
                 None => Val::Unset,
             })
         }
-        Val::Union(classes, _) => {
-            super::union::load_field(cx.facts, &classes.get(), atom, cx.program.atoms.get(atom as usize))
-                .map_err(|reason| {
-                    format!(
-                        "{reason} {:?} {classes:?}",
-                        cx.program.atoms.get(atom as usize)
-                    )
-                })
-        }
+        Val::Union(classes, _) => super::union::load_field(
+            cx.facts,
+            &classes.get(),
+            atom,
+            cx.program.atoms.get(atom as usize),
+        )
+        .map_err(|reason| {
+            format!(
+                "{reason} {:?} {classes:?}",
+                cx.program.atoms.get(atom as usize)
+            )
+        }),
         // A union of growing arrays' length is any member's record's length word, an int32 at least 0 (no bound of one
         // member's length holds for another's, so it is not a `Length`).
         Val::Arrays(sites) => match cx.program.atoms.get(atom as usize) {
@@ -984,7 +1024,10 @@ pub(super) fn load_field(cx: &Context<'_>, base: &Val, atom: u32) -> Result<Val,
         },
         // An array literal's length, and its `push`, a Static method of the array.
         Val::Array(function, pc) => match cx.program.atoms.get(atom as usize) {
-            Some("length") => Ok(Val::Length(super::kinds::Bound { site: (*function, *pc), holder: super::kinds::UNHELD })),
+            Some("length") => Ok(Val::Length(super::kinds::Bound {
+                site: (*function, *pc),
+                holder: super::kinds::UNHELD,
+            })),
             Some("push") => Ok(Val::Push((*function, *pc))),
             Some("pop") => Ok(Val::Pop((*function, *pc))),
             Some("join") => Ok(Val::Join((*function, *pc))),
@@ -1052,7 +1095,10 @@ pub(super) fn store_element(
         Val::Unset => return Ok(()),
         other => return Err(format!("an element store into {other:?}")),
     };
-    let array = super::kinds::Bound { site, holder: super::ops::holder(cx, pc, instruction.register_b()) };
+    let array = super::kinds::Bound {
+        site,
+        holder: super::ops::holder(cx, pc, instruction.register_b()),
+    };
     // A store into a growing array (or a literal of no elements, which a store grows as a push does) joins its value
     // into the array's values; at a key no comparison bounded below its length, it may land past the end, whose edge
     // grows the array with holes (`Edge::ArrayReserve`), each `undefined`.
@@ -1391,7 +1437,11 @@ fn null_narrowed<'s>(
                 );
             }
             (Val::Ref(class), _) => {
-                let kind = if not_null { Val::Object(*class) } else { Val::Null };
+                let kind = if not_null {
+                    Val::Object(*class)
+                } else {
+                    Val::Null
+                };
                 state = with_kind(state, usize::from(side.register_index()?), kind);
             }
             _ => {}
@@ -1409,4 +1459,3 @@ fn with_kind<'s>(state: Cow<'s, [Val]>, slot: usize, kind: Val) -> Cow<'s, [Val]
     owned[slot] = kind;
     Cow::Owned(owned)
 }
-

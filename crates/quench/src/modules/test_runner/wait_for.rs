@@ -1,7 +1,7 @@
 //! `t.waitFor(condition[, { interval, timeout }])`: poll `condition` until it returns or
 //! fulfills, rejecting with `ERR_TEST_FAILURE` once `timeout` elapses.
 use super::function;
-use crate::modules::js::{Context, define, get};
+use crate::modules::js::{define, get, Context};
 use quench_runtime::{RootId, RootedError};
 
 const DEFAULT_INTERVAL_MS: f64 = 50.0;
@@ -79,6 +79,13 @@ pub(crate) fn wait_for(
     ] {
         define(c, state, name, value)?;
     }
+    arm_timeout(c, state, timeout)?;
+    poll(c, state)?;
+    Ok(promise)
+}
+
+/// Starts the `timeout` timer that rejects the wait once it elapses.
+fn arm_timeout(c: &mut Context<'_>, state: RootId, timeout: RootId) -> Result<(), RootedError> {
     let expire = function(
         c,
         crate::host::shared_vm::operation!("nodeTestWaitTimeout"),
@@ -86,9 +93,7 @@ pub(crate) fn wait_for(
         state,
     )?;
     let timer = timer(c, "setTimeout", expire, timeout)?;
-    define(c, state, "timer", timer)?;
-    poll(c, state)?;
-    Ok(promise)
+    define(c, state, "timer", timer)
 }
 
 fn poll(c: &mut Context<'_>, state: RootId) -> Result<(), RootedError> {

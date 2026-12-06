@@ -161,34 +161,56 @@ impl ResidualProgram {
                         .next()
                         .is_none() =>
                 {
-                    if !function.own_names_resolve_statically(self) {
-                        return false;
-                    }
-                    for store in function.instructions_of(|op| op == Op::StoreCapture) {
-                        if u32::from(store.capture_depth()) + 1 >= level {
-                            once.remove(usize::from(store.capture_slot()));
-                        }
-                    }
-                    true
+                    self.keep_built_function_stores(function, level, once)
                 }
-                // A stub or an unbuilt record: every capture of the root it was laid out for.
-                record => self
-                    .closure_reads
-                    .as_ref()
-                    .and_then(|reads| reads.captures(index as u32))
-                    .is_some_and(|(captures, _)| {
-                        if record.is_none() {
-                            unbuilt.push(index as u32);
-                        }
-                        for &(distance, slot) in captures {
-                            if distance >= level {
-                                once.remove(usize::from(slot));
-                            }
-                        }
-                        true
-                    }),
+                record => self.keep_unbuilt_function_captures(index, record, level, once, unbuilt),
             }
         })
+    }
+
+    /// Removes from `once` the slots a built nested function's `StoreCapture`s reach from
+    /// `level`; `false` where its names may resolve by name.
+    fn keep_built_function_stores(
+        &self,
+        function: &Function,
+        level: u32,
+        once: &mut BitSet,
+    ) -> bool {
+        if !function.own_names_resolve_statically(self) {
+            return false;
+        }
+        for store in function.instructions_of(|op| op == Op::StoreCapture) {
+            if u32::from(store.capture_depth()) + 1 >= level {
+                once.remove(usize::from(store.capture_slot()));
+            }
+        }
+        true
+    }
+
+    /// A stub or an unbuilt record: every capture of the root it was laid out for that reaches
+    /// `level`; an unbuilt record joins `unbuilt`.
+    fn keep_unbuilt_function_captures(
+        &self,
+        index: usize,
+        record: Option<&Function>,
+        level: u32,
+        once: &mut BitSet,
+        unbuilt: &mut Vec<u32>,
+    ) -> bool {
+        self.closure_reads
+            .as_ref()
+            .and_then(|reads| reads.captures(index as u32))
+            .is_some_and(|(captures, _)| {
+                if record.is_none() {
+                    unbuilt.push(index as u32);
+                }
+                for &(distance, slot) in captures {
+                    if distance >= level {
+                        once.remove(usize::from(slot));
+                    }
+                }
+                true
+            })
     }
 
     /// Function `index`'s parent, from its record or the capture table; `None` where neither

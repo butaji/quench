@@ -1,94 +1,12 @@
 //! dispatch_fast: operands and in place.
 #![allow(unused_imports)]
 use super::*;
+use quench_runtime::bytecode::RETURN_REGISTER;
+use quench_runtime::vm::call_out::CallSite;
 
-/// `ScopeReads::closure` of a window whose names do not resolve through its scope
-/// (`FLAG_WINDOW_CLOSURE`): the closure over the running environment, as `window_closure_value_in_lane` makes it.
-///
-/// # Safety
-/// As `lane_frame::ScopeReads`: `cx` is the running lane's context, `r` its register file.
-pub(super) unsafe fn window_closure_into(
-    cx: *mut (),
-    r: Registers,
-    _ip: Ip,
-    function: u32,
-    registers: u16,
-) -> Option<Value> {
-    let cx = cx.cast::<LaneContext>();
-    if unsafe { (*cx).registers }.env().is_deleted() {
-        return closure_value_of_in_lane(cx, function);
-    }
-    window_closure_value_in_lane(cx, r, function, registers)
-}
-
-/// `window_closure_into`'s closure of `function` over the running environment
-/// activation's environment, whose window starts at register `registers`. Out of line, as
-/// `compiled_new_object`: making the closure takes stack temporaries.
-#[inline(never)]
-pub(super) fn window_closure_value_in_lane(
-    cx: *mut LaneContext,
-    r: Registers,
-    function: u32,
-    registers: u16,
-) -> Option<Value> {
-    let vm = unsafe { vm(cx) };
-    // The innermost read where it is: a plain header's eval record is its side record's
-    // (one-frame-one-call.md F4 (3)).
-    let activation = vm.lane_stack.top_frame()?;
-    let owner = activation.function();
-    // SAFETY: the context's program outlives the lane run.
-    let code = unsafe { &*(*cx).code };
-    let parent = unsafe { (*cx).registers }.env();
-    // A module's hoisted declaration is its instance's closure, which the interpreter returns.
-    if owner == quench_runtime::vm::ROOT_FUNCTION_ID
-        && vm.is_module_function(unsafe { (*cx).program }, function)
-    {
-        return None;
-    }
-    // A closure that reads nothing of its environment takes none, so the window is not made.
-    if code.closure_takes_no_environment(function) {
-        let value = closure_in_lane(vm, code, function, Value::NULL);
-        note_allocation(vm);
-        return value;
-    }
-    // SAFETY: the running environment activation's window, whose function is the
-    // innermost activation's and whose environment's parent is the context's.
-    let window = |vm: &mut Vm| unsafe {
-        let bindings = activation.take_record_bindings();
-        window_environment(
-            vm,
-            code,
-            r.0.add(usize::from(registers)),
-            owner,
-            parent,
-            (*cx).program,
-            r.this(),
-            Some(bindings),
-        )
-    };
-    let value = match vm.closure_template_in_lane(function) {
-        // A recorded closure is made from its template once: over another environment where
-        // it reads nothing of this activation's (`Vm::maker_free_environment`), so the
-        // activation needs none of its own for it, else over the activation's. A template
-        // bypasses `Vm::closure`'s recording, so a closure that must be findable is recorded here.
-        Some(template) => {
-            let env = match vm.maker_free_environment(&template, parent, owner) {
-                Some(env) => env,
-                None => window(vm),
-            };
-            let value = vm.closure_of_template(template, env);
-            // SAFETY: the context's program outlives the lane run.
-            vm.record_lane_closure(code, unsafe { (*cx).program }, function, value);
-            Some(value)
-        }
-        None => {
-            let environment = window(vm);
-            closure_in_lane(vm, code, function, environment)
-        }
-    };
-    note_allocation(vm);
-    value
-}
+#[path = "operands_and_in_place/window_closures.rs"]
+mod window_closures;
+pub(super) use window_closures::{window_closure_into, window_closure_value_in_lane};
 
 /// The value of a register or constant operand; other operand kinds take
 /// the general path.
@@ -246,31 +164,50 @@ unsafe fn clone_window_environment(
     source: Value,
     plan: u32,
 ) -> bool {
-    let Some(function) = vm
-        .lane_stack
-        .top_frame()
-        .map(|activation| activation.function())
-    else {
+    // SAFETY: `cx` is the running lane's context (this function's contract).
+    let Some(environment) = (unsafe { iteration_copy(cx, vm, source, plan) }) else {
         return false;
     };
+    note_allocation(vm);
+    // SAFETY: `entries` is the window's first register (this function's contract).
+    unsafe { write_iteration_window(vm, entries, environment) };
+    true
+}
+
+/// The iteration copy of `source` under the running activation's environment clone `plan`, or
+/// `None` when the activation has no such clone or its environment fails the check.
+///
+/// # Safety
+/// `cx` is the running lane's context.
+unsafe fn iteration_copy(
+    cx: *mut LaneContext,
+    vm: &mut Vm,
+    source: Value,
+    plan: u32,
+) -> Option<Value> {
+    let function = vm.lane_stack.top_frame()?.function();
     // SAFETY: the context's program outlives the lane run.
     let code = unsafe { &*(*cx).code };
     let body = code.function(function as usize);
-    let Some(clone) = body.environment_clones.get(plan as usize) else {
-        return false;
-    };
+    let clone = body.environment_clones.get(plan as usize)?;
     // It checks the environment before it allocates the copy, so an error leaves the activation for
     // the general path to raise it from.
-    let Ok(environment) = vm.iteration_environment(
+    vm.iteration_environment(
         source,
         unsafe { (*cx).program },
         function,
         &clone.fresh,
         body.environment_clones.resets(clone),
-    ) else {
-        return false;
-    };
-    note_allocation(vm);
+    )
+    .ok()
+}
+
+/// Writes the iteration copy `environment` into the window at `entries`, with the copy's slot storage
+/// as the window's slots (`clone_window_environment`).
+///
+/// # Safety
+/// `entries` is the window's first register, and the window's slots are writable.
+unsafe fn write_iteration_window(vm: &Vm, entries: *mut Value, environment: Value) {
     let Some(quench_runtime::tier_surface::EnvironmentRecord { slots, .. }) =
         vm.heap_reads().environment(environment)
     else {
@@ -286,7 +223,6 @@ unsafe fn clone_window_environment(
             .add(usize::from(WINDOW_SLOTS))
             .write(std::mem::transmute::<u64, Value>(storage as u64));
     }
-    true
 }
 
 /// The memory view the record after a general step carries: a Wasm run's frame memory, read again
@@ -338,12 +274,34 @@ pub(super) fn step_beside_activations_in_lane(
     let (code, pc) = unsafe { (&*(*cx).code, record_pc(cx, ip) as usize) };
     let body = code.function(function as usize);
     let instruction = body.widened(body.code[pc]);
-    // A record that returns its result completes its activation, which the general path does
-    // (`general_step_in_lane`); no record follows it in the function.
-    if !instruction.op().steps_with_result()
-        || instruction.result_flags() & quench_runtime::bytecode::RETURN_REGISTER != 0
-    {
-        return Resumed::Exit(exit(ip));
+    let r = match beside_call_out(cx, code, r, ip, (function, pc), instruction) {
+        Ok(r) => r,
+        Err(next) => return Resumed::Exit(next),
+    };
+    let memory = memory_after_step(cx, unsafe { (*cx).memory });
+    Resumed::At(
+        r,
+        following(ip),
+        Carried {
+            memory,
+            ..Carried::stepped(cx, Carried::script(cx), r, instruction)
+        },
+    )
+}
+
+/// The call-out record `instruction` at `ip` of `function`'s record `pc`, run beside the activations
+/// (`step_beside_activations_in_lane`): its result is written to the running registers.
+fn beside_call_out(
+    cx: *mut LaneContext,
+    code: &ResidualProgram,
+    r: Registers,
+    ip: Ip,
+    (function, pc): (u32, usize),
+    instruction: WideInstruction,
+) -> Result<Registers, Ip> {
+    // A record that returns its result completes its activation (`general_step_in_lane`).
+    if !instruction.op().steps_with_result() || instruction.result_flags() & RETURN_REGISTER != 0 {
+        return Err(exit(ip));
     }
     let (operation, result) = quench_runtime::staged::Operation::<(), ()>::decode(
         instruction,
@@ -354,39 +312,28 @@ pub(super) fn step_beside_activations_in_lane(
     // A step of the activation's own names has its owner only beside a native's deferred call
     // (`Vm::running_owner`'s window); beside any other frameless activation, such as a resumed
     // job's, the general path makes the activations frames first.
-    if operation.names_activation() && vm.lane_deferred.is_none() {
-        return Resumed::Exit(exit(ip));
+    if operation.names_activation() && unsafe { vm(cx) }.lane.deferred.is_none() {
+        return Err(exit(ip));
     }
     let operands = operation
         .operands()
         .read(&code.method_arguments, |operand| {
             call_operand_in_lane(cx, r, operand)
         });
-    let value = match unwound_in_place(cx, ip, |vm, code| {
-        let site = quench_runtime::vm::call_out::CallSite {
+    let value = unwound_in_place(cx, ip, |vm, code| {
+        let site = CallSite {
             owner: vm.call_out_owner(operation),
             function,
             resume: pc + 1,
         };
         vm.call_out(code, site, operation, operands)
-    }) {
-        Ok(value) => value,
-        Err(next) => return Resumed::Exit(next),
-    };
+    })?;
     // Guest code the step ran made the activations frames, whose registers these are.
     let r = unsafe { (*cx).registers };
     if let (Some(value), Some(result)) = (value, result) {
         r.set(result, value);
     }
-    let memory = memory_after_step(cx, unsafe { (*cx).memory });
-    Resumed::At(
-        r,
-        following(ip),
-        Carried {
-            memory,
-            ..Carried::stepped(cx, Carried::script(cx), r, instruction)
-        },
-    )
+    Ok(r)
 }
 
 /// Make `operation` of the record at `ip` from the lane, as its general step would: in a
@@ -411,7 +358,7 @@ pub(crate) fn in_place_in_lane<T>(
 /// return as its handler's result (`Resumed::Exit` of it). The error was made as the
 /// operation runs, with the record's pc published in a frame run, or deferred at the record
 /// beside frameless activations (`DeferredLaneCall`), whose stack capture then read the frame
-/// walk (`Vm::lane_stack_sites`); so it is the error the general path raises, and it is raised
+/// walk (`Vm::stack_sites_in_lane`); so it is the error the general path raises, and it is raised
 /// and unwound at the record (`handler_edges::unwind_raised`): a handler of the running
 /// function or of a plain caller takes it, else it leaves as a body's raise leaves
 /// (`raised_exit_in_lane`). Where guest code or a declined walk made the activations frames
@@ -426,6 +373,18 @@ pub(super) fn unwound_in_place<T>(
 ) -> Result<T, Ip> {
     made_in_place(cx, ip, operation)
         .map_err(|(error, made)| raised_in_place(cx, ip, error, made, true))
+}
+
+/// Defers the record at `pc` of the running function beside frameless activations (`DeferredLaneCall`): the
+/// operation a native runs beside them makes its frames first.
+#[cold]
+#[inline(never)]
+fn defer_beside_record(cx: *mut LaneContext, vm: &mut Vm, pc: usize) {
+    vm.lane.deferred = Some(DeferredLaneCall {
+        cx: cx.cast(),
+        call_pc: pc,
+        frames: vm.frames.len(),
+    });
 }
 
 /// The raise of an operation made in place at the record `ip`, out of line: the record the run
@@ -448,14 +407,10 @@ pub(super) fn raised_in_place(
     if made == InPlaceMade::Beside && !unwinds {
         // SAFETY: `ip` is a record of the running function's view.
         let pc = unsafe { record_pc(cx, ip) as usize };
-        vm.lane_deferred = Some(DeferredLaneCall {
-            cx: cx.cast(),
-            call_pc: pc,
-            frames: vm.frames.len(),
-        });
+        defer_beside_record(cx, vm, pc);
         vm.materialize_deferred_lane();
     }
-    vm.lane_completion.raise(error);
+    vm.lane.completion.raise(error);
     if unwinds {
         handler_edges::unwind_raised(cx, ip)
     } else {
@@ -480,11 +435,7 @@ pub(super) fn made_in_place<T>(
     vm.lane_stack.note_wasm_pc(pc);
     let beside = vm.lane_stack.has_frames();
     if beside {
-        vm.lane_deferred = Some(DeferredLaneCall {
-            cx: cx.cast(),
-            call_pc: pc,
-            frames: vm.frames.len(),
-        });
+        defer_beside_record(cx, vm, pc);
     } else {
         let frame = unsafe { (*cx).frame() };
         vm.frames[frame].pc = pc;
@@ -499,7 +450,7 @@ pub(super) fn made_in_place<T>(
     }
     let made = if !beside {
         InPlaceMade::Frame
-    } else if vm.lane_deferred.take().is_some() {
+    } else if vm.lane.deferred.take().is_some() {
         InPlaceMade::Beside
     } else {
         InPlaceMade::Materialized

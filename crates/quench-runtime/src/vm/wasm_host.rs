@@ -74,7 +74,7 @@ impl Vm {
         function: Value,
         length: usize,
     ) -> Result<(), JsError> {
-        let atom = self.length_atom;
+        let atom = self.atom.length;
         self.set_property_with_attributes(
             function,
             atom,
@@ -116,7 +116,7 @@ impl Vm {
         let arguments = self.encode_wasm_host_arguments(args, &signature)?;
         let program = self
             .programs
-            .get(self.active_program)
+            .get(self.active.program)
             .ok_or_else(|| JsError::validation("missing host caller program".into()))?;
         let result = self.call_value(&program, function, Value::UNDEFINED, &arguments)?;
         self.decode_wasm_result_types(&signature.results, result, signature.declarations())
@@ -237,13 +237,39 @@ impl Vm {
         current_memory: Value,
         memcpy_fast_path_hits: *mut u64,
     ) -> Result<Value, JsError> {
-        let call_roots = self.active_call_roots.len();
-        self.active_call_roots.extend(
+        let call_roots = self.active.call_roots.len();
+        self.active.call_roots.extend(
             [wrapper, receiver, current_memory]
                 .into_iter()
                 .chain(args.iter().copied()),
         );
         self.profile.call_target(0, args.len());
+        let import = WasmJsImport {
+            target,
+            memcpy_capture,
+            signature,
+            args,
+            current_memory,
+            memcpy_fast_path_hits,
+        };
+        let called = self.call_wasm_js_import_for_wrapper(program, p, wrapper, receiver, import);
+        self.active.call_roots.truncate(call_roots);
+        match called {
+            Ok(result) => result,
+            Err(panic) => std::panic::resume_unwind(panic),
+        }
+    }
+
+    /// Runs `import` for the host `wrapper` in the wrapper's realm and in program `program`, inside a
+    /// host frame of the wrapper; the realm, program and frames are restored when it returns.
+    fn call_wasm_js_import_for_wrapper(
+        &mut self,
+        program: ProgramId,
+        p: &ResidualProgram,
+        wrapper: Value,
+        receiver: Value,
+        import: WasmJsImport<'_>,
+    ) -> std::thread::Result<Result<Value, JsError>> {
         let realm = self.wasm_host_wrapper_realm(wrapper);
         let previous_program = self.replace_active_program(program);
         let previous_global = self.switch_realm_global(realm);
@@ -254,24 +280,12 @@ impl Vm {
             self.frames.len(),
             super::activation::NativeCallBoundary::Opaque,
         );
-        let import = WasmJsImport {
-            target,
-            memcpy_capture,
-            signature,
-            args,
-            current_memory,
-            memcpy_fast_path_hits,
-        };
         let called = self.call_wasm_js_import_in_host_frame(p, receiver, import);
 
         self.truncate_host_frames(native_depth);
         self.switch_realm_global(previous_global);
         self.set_active_program(previous_program);
-        self.active_call_roots.truncate(call_roots);
-        match called {
-            Ok(result) => result,
-            Err(panic) => std::panic::resume_unwind(panic),
-        }
+        called
     }
 
     /// The realm a host wrapper's JS-backed import runs in: the wrapper's own realm when it is the
@@ -325,4 +339,3 @@ struct WasmJsImport<'a> {
     current_memory: Value,
     memcpy_fast_path_hits: *mut u64,
 }
-

@@ -2,15 +2,15 @@
 //! (`native_rows::holder_native`), and the residual answers a call from the argument kinds alone, at compile time.
 //! A call the kinds do not prove declines the compile: the residual has no fallback to the engine's conversion.
 
-use super::kinds::{INT32, RANK_INT32, Val};
+use super::kinds::{Val, INT32, RANK_INT32};
 use quench_runtime::staged::call_native::MathCall;
 use quench_runtime::staged::math::FloatUnary;
-use std::cmp::Ordering;
 use quench_runtime::tier_surface::Native;
 use quench_runtime::typed_ir::IntRange;
-use quench_runtime::vm::native_rows::{Holder, holder_native};
+use quench_runtime::vm::native_rows::{holder_native, Holder};
 use quench_runtime::vm::number;
 use quench_runtime::vm::string_extra::parse_integer;
+use std::cmp::Ordering;
 
 /// The builtins of the global object the residual answers: `parseInt`.
 const GLOBAL_BUILTINS: [Native; 1] = [Native::ParseInt];
@@ -27,14 +27,20 @@ const DECIMAL_RADIX: i64 = 10;
 /// The value a global name reads when it names one of `GLOBAL_BUILTINS`.
 pub(super) fn global(name: &str) -> Option<Val> {
     let native = holder_native(Holder::GlobalObject, name)?;
-    GLOBAL_BUILTINS.contains(&native).then_some(Val::Builtin(native))
+    GLOBAL_BUILTINS
+        .contains(&native)
+        .then_some(Val::Builtin(native))
 }
 
 /// The row of a Math function the staged rows lower without an edge (`MathCall::Unary`, `MathCall::Extreme`,
 /// `MathCall::Imul`), which `closed_math::math_row` emits over the Emit stage.
 pub(super) fn math_row(native: Native) -> Option<MathCall> {
-    number::math_call(native)
-        .filter(|call| matches!(call, MathCall::Unary(_) | MathCall::Extreme(_) | MathCall::Imul))
+    number::math_call(native).filter(|call| {
+        matches!(
+            call,
+            MathCall::Unary(_) | MathCall::Extreme(_) | MathCall::Imul
+        )
+    })
 }
 
 /// The answer of builtin `native` called with `arguments`, by their kinds; a call the kinds do not prove declines.
@@ -64,7 +70,11 @@ fn math(call: MathCall, arguments: &[Val]) -> Result<Val, String> {
     }
     for argument in arguments {
         match argument {
-            Val::Number | Val::Real(..) | Val::Integer(_) | Val::Int(_) | Val::NumberOptional(false) => {}
+            Val::Number
+            | Val::Real(..)
+            | Val::Integer(_)
+            | Val::Int(_)
+            | Val::NumberOptional(false) => {}
             other => return Err(format!("a Math row of {other:?}")),
         }
     }
@@ -82,15 +92,27 @@ fn math(call: MathCall, arguments: &[Val]) -> Result<Val, String> {
 /// extremes of their bounds, an int32 where every argument is one and an `Integer` (its binary64 word) otherwise. Any
 /// other operand keeps the Number (`None`).
 fn extreme(maximum: bool, arguments: &[Val]) -> Option<Val> {
-    let ranges = arguments.iter().map(Val::integer).collect::<Option<Vec<IntRange>>>()?;
+    let ranges = arguments
+        .iter()
+        .map(Val::integer)
+        .collect::<Option<Vec<IntRange>>>()?;
     let pick = |a: i64, b: i64| if maximum { a.max(b) } else { a.min(b) };
     let first = ranges.first()?;
-    let (low, high) = ranges.iter().fold((first.min, first.max), |(low, high), range| (pick(low, range.min), pick(high, range.max)));
+    let (low, high) = ranges
+        .iter()
+        .fold((first.min, first.max), |(low, high), range| {
+            (pick(low, range.min), pick(high, range.max))
+        });
     let range = IntRange::bounds(low, high)?;
-    Some(match arguments.iter().all(|argument| argument.rank() == Some(RANK_INT32)) {
-        true => Val::Int(range),
-        false => Val::Integer(range),
-    })
+    Some(
+        match arguments
+            .iter()
+            .all(|argument| argument.rank() == Some(RANK_INT32))
+        {
+            true => Val::Int(range),
+            false => Val::Integer(range),
+        },
+    )
 }
 
 /// The kind `Math.floor`, `Math.ceil` or `Math.trunc` of `argument` is, where it is an integer: an integer is its own
@@ -100,7 +122,10 @@ fn extreme(maximum: bool, arguments: &[Val]) -> Option<Val> {
 /// of an interval holding `-0`) keeps the Number (`None`).
 fn rounding(operation: FloatUnary, argument: &Val) -> Option<Val> {
     let (low, high, negative_zero) = match (operation, argument) {
-        (FloatUnary::Floor | FloatUnary::Ceil | FloatUnary::Trunc, Val::Int(_) | Val::Integer(_)) => {
+        (
+            FloatUnary::Floor | FloatUnary::Ceil | FloatUnary::Trunc,
+            Val::Int(_) | Val::Integer(_),
+        ) => {
             return Some(argument.clone());
         }
         (FloatUnary::Floor | FloatUnary::Ceil | FloatUnary::Trunc, Val::Real(..)) => {
@@ -136,7 +161,9 @@ fn rounding(operation: FloatUnary, argument: &Val) -> Option<Val> {
 /// has no integer to round to.
 fn finite_interval(kind: &Val) -> Option<(f64, f64, bool)> {
     match kind {
-        Val::Real(low, high, zero, false) if low.is_finite() && high.is_finite() => Some((*low, *high, *zero)),
+        Val::Real(low, high, zero, false) if low.is_finite() && high.is_finite() => {
+            Some((*low, *high, *zero))
+        }
         _ => None,
     }
 }

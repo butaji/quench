@@ -34,7 +34,8 @@ impl Vm {
 
     /// The live interned string last made with text hash `hash`.
     fn dynamic_string(&self, hash: TextHash) -> Option<Value> {
-        self.dynamic_strings
+        self.atom
+            .dynamic_strings
             .as_ref()?
             .get(&u64::from(hash))
             .copied()
@@ -50,7 +51,8 @@ impl Vm {
         if kept {
             self.heap.remember_string_hash(value, hash);
         }
-        self.dynamic_strings
+        self.atom
+            .dynamic_strings
             .get_or_insert_with(|| Box::new(FxHashMap::default()))
             .insert(u64::from(hash), value);
         value

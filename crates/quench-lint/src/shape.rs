@@ -98,7 +98,7 @@ impl Functions<'_> {
             self.measures
                 .insert(format!("complexity {subject}"), decisions.0 + 1);
         }
-        if self.hot {
+        if self.hot && !crate::hot_path::is_cold(attrs) {
             crate::hot_path::scan(&subject, body, self.measures);
         }
         if !self.test {

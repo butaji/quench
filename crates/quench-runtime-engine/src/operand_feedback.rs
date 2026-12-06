@@ -78,7 +78,11 @@ pub(crate) const fn notes_number_operands(op: Op) -> bool {
 /// the step writes its register: a register, a constant or a plain local; an int32 for any other
 /// operand, which notes nothing of it.
 #[inline(always)]
-pub(crate) fn row_operands(cx: *mut LaneContext, r: Registers, i: &LaneInstruction) -> (Value, Value) {
+pub(crate) fn row_operands(
+    cx: *mut LaneContext,
+    r: Registers,
+    i: &LaneInstruction,
+) -> (Value, Value) {
     let unread = Value::integer(0);
     (
         operand_value_in_lane(cx, r, i.b).unwrap_or(unread),
@@ -119,13 +123,20 @@ pub(crate) unsafe fn note_unless_int32(
 /// # Safety
 /// As `note_operands`.
 #[inline(always)]
-pub(crate) unsafe fn noted_by_words(cx: *mut LaneContext, ip: Ip, left: Value, right: Value) -> bool {
-    let (Some(left), Some(right)) = (OperandKinds::of_word(left), OperandKinds::of_word(right)) else {
+pub(crate) unsafe fn noted_by_words(
+    cx: *mut LaneContext,
+    ip: Ip,
+    left: Value,
+    right: Value,
+) -> bool {
+    let (Some(left), Some(right)) = (OperandKinds::of_word(left), OperandKinds::of_word(right))
+    else {
         return false;
     };
     let kinds = left.union(right);
     // SAFETY: as the function's own.
-    kinds != OperandKinds::INT32 && OperandKinds(unsafe { feedback_cell((*cx).base, ip) }.get()).contains(kinds)
+    kinds != OperandKinds::INT32
+        && OperandKinds(unsafe { feedback_cell((*cx).base, ip) }.get()).contains(kinds)
 }
 
 /// `note_unless_int32`'s note: a relation's Boolean of two int32s stayed int32 and notes nothing.
@@ -222,7 +233,7 @@ impl Vm {
         let function = self.frames[f].function as usize;
         let view = self
             .programs
-            .made_lane_views(self.active_program)
+            .made_lane_views(self.active.program)
             .and_then(|views| views.get(function));
         if let Some(view) = view.and_then(quench_runtime::vm::program_store::derived_lane_view) {
             view.note_element(pc, kind);

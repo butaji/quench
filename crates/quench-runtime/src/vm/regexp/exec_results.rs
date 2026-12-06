@@ -68,6 +68,30 @@ impl Vm {
         )
     }
 
+    /// The compiled matcher, flags and legacy owner of the RegExp `this`; any other receiver is an
+    /// incompatible one.
+    fn regexp_receiver_matcher(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+    ) -> Result<
+        (
+            Rc<quench_regexp::Regex>,
+            RegExpFlags,
+            crate::heap::RegExpLegacyOwner,
+        ),
+        JsError,
+    > {
+        match self.heap.get(this) {
+            Some(Cell::RegExp { meta, .. }) => Ok((
+                Self::regexp_matcher(meta)?,
+                meta.flags,
+                meta.legacy_constructor,
+            )),
+            _ => Err(self.type_error(p, "RegExp method called on incompatible receiver".into())),
+        }
+    }
+
     /// `RegExp.prototype.test` through the builtin exec: `RegExpBuiltinExec`'s `lastIndex`
     /// reads and writes and its match, with no captures collected, since nothing reads them
     /// here. The legacy statics are left pending from the match's start, found again only if
@@ -80,18 +104,7 @@ impl Vm {
     ) -> Result<bool, JsError> {
         let last_index = self.regexp_last_index(p, this)?;
         let last_index = self.regexp_to_number_value(p, last_index)?;
-        let (regex, owner, flags) = match self.heap.get(this) {
-            Some(Cell::RegExp { meta, .. }) => (
-                Self::regexp_matcher(meta)?,
-                meta.legacy_constructor,
-                meta.flags,
-            ),
-            _ => {
-                return Err(
-                    self.type_error(p, "RegExp method called on incompatible receiver".into())
-                );
-            }
-        };
+        let (regex, flags, owner) = self.regexp_receiver_matcher(p, this)?;
         let exec = steady::exec_start(flags, last_index);
         let steady = self
             .regexp_last_index_slot(this)
@@ -138,14 +151,7 @@ impl Vm {
         last_index: f64,
         steady: Option<steady::SteadyMatch>,
     ) -> Result<Option<quench_regexp::Match>, JsError> {
-        let (regex, flags) = match self.heap.get(this) {
-            Some(Cell::RegExp { meta, .. }) => (Self::regexp_matcher(meta)?, meta.flags),
-            _ => {
-                return Err(
-                    self.type_error(p, "RegExp method called on incompatible receiver".into())
-                );
-            }
-        };
+        let (regex, flags, _) = self.regexp_receiver_matcher(p, this)?;
         let exec = steady::exec_start(flags, last_index);
         let matched = self.regexp_search(&regex, input, exec, steady);
         // No match, excluded or failed, resets `lastIndex`.
@@ -177,19 +183,30 @@ impl Vm {
         exec: steady::ExecStart,
         steady: Option<steady::SteadyMatch>,
     ) -> Option<quench_regexp::Match> {
-        let steady::ExecStart {
-            stateful,
-            sticky,
-            start,
-        } = exec;
         // An ASCII rope not yet flat is searched through a reused buffer and stays a rope:
         // the match is ranges, which the caller reads out by the same units.
         if let Some(Some(found)) = regexp_search_ascii_rope(regex, input, exec, steady) {
             return found;
         }
+        self.regexp_search_units(regex, input, exec, steady)
+    }
+
+    /// `regexp_search` past the ASCII rope path: the prefilter, then the search over the input's units.
+    #[inline]
+    fn regexp_search_units(
+        &mut self,
+        regex: &quench_regexp::Regex,
+        input: &JsString,
+        exec: steady::ExecStart,
+        steady: Option<steady::SteadyMatch>,
+    ) -> Option<quench_regexp::Match> {
+        let steady::ExecStart {
+            stateful,
+            sticky,
+            start,
+        } = exec;
         // Any other rope is searched through a copy that leaves it a rope (`unkept_flat`).
-        let unkept = input.unkept_flat();
-        let input = &unkept;
+        let input = &input.unkept_flat();
         let units = input.units();
         if !steady.is_some_and(|steady| steady.prefiltered)
             && ((stateful && start > units.len())
@@ -208,12 +225,11 @@ impl Vm {
                 .find_range_in_subject(&subject, start, sticky)
                 .map(quench_regexp::Match::native);
         }
-        let mut matches = if sticky {
-            regex.find_sticky_in_subject(&subject, start)
+        if sticky {
+            regex.find_sticky_in_subject(&subject, start).next()
         } else {
-            regex.find_in_subject(&subject, start)
-        };
-        matches.next()
+            regex.find_in_subject(&subject, start).next()
+        }
     }
 
     #[quench_macros::test_visible]
@@ -268,7 +284,7 @@ impl Vm {
         let input_value = self.string_value_from(argument, &input);
         let (values, groups) = self.regexp_result_values(&matched, &named, &input, input_value)?;
         let index = Value::number(matched.range.start as f64);
-        let array = crate::heap::ArrayObject::new(Self::empty_object(self.array_proto), values);
+        let array = crate::heap::ArrayObject::new(Self::empty_object(self.proto.array), values);
         let result = self.alloc_exec_result(array, index, input_value, groups)?;
         if has_indices {
             let indices = self.regexp_indices_array(&matched, &named)?;
@@ -390,108 +406,6 @@ impl Vm {
         })
     }
 
-    /// Gives a fresh exec `result` array its `index`, `input` and `groups` properties: from
-    /// the realm's recorded layout when there is one, else by ordinary property creation,
-    /// whose resulting layout is then recorded.
-    pub(super) fn initialize_regexp_result(
-        &mut self,
-        result: Value,
-        index: Value,
-        input: Value,
-        groups: Value,
-    ) -> Result<(), JsError> {
-        let globals = self.realm.globals;
-        let template = self
-            .realm
-            .intrinsics
-            .regexp_intrinsics
-            .get(&globals)
-            .and_then(|intrinsics| intrinsics.result_template);
-        if let Some(template) = template {
-            self.initialize_result_from_template(result, template, [index, input, groups]);
-            return Ok(());
-        }
-        self.initialize_result_by_properties(result, [index, input, groups])
-    }
-
-    /// Stores `values` (`index`, `input`, `groups`) into the fresh `result` in the shape the
-    /// template's anchor has.
-    fn initialize_result_from_template(
-        &mut self,
-        result: Value,
-        template: RegExpResultTemplate,
-        values: [Value; 3],
-    ) {
-        let [index, input, groups] = values;
-        let shape = self
-            .object_data(template.anchor)
-            .expect("RegExp result template anchor is an object")
-            .shape();
-        let mut properties = [Value::UNDEFINED; REGEXP_RESULT_PROPERTY_COUNT];
-        properties[template.index_slot] = index;
-        properties[template.input_slot] = input;
-        properties[template.groups_slot] = groups;
-        self.heap
-            .initialize_object_properties(result, shape, &properties);
-    }
-
-    /// Creates the `index`, `input` and `groups` properties of `result` by ordinary property
-    /// creation, and records the layout they take as the realm's result template when it has
-    /// the result property count.
-    fn initialize_result_by_properties(
-        &mut self,
-        result: Value,
-        values: [Value; 3],
-    ) -> Result<(), JsError> {
-        let [index, input, groups] = values;
-        let atoms = [
-            self.intern_atom("index"),
-            self.intern_atom("input"),
-            self.intern_atom("groups"),
-        ];
-        for (atom, value) in atoms.into_iter().zip([index, input, groups]) {
-            self.set_property(result, atom, value)?;
-        }
-        let slots = atoms.map(|atom| self.object_property_slot(result, PropertyKey::string(atom)));
-        let [
-            Some((shape, index_slot)),
-            Some((_, input_slot)),
-            Some((_, groups_slot)),
-        ] = slots
-        else {
-            return Ok(());
-        };
-        if self.shapes[shape as usize].storage_len() != REGEXP_RESULT_PROPERTY_COUNT {
-            return Ok(());
-        }
-        self.record_result_template(result, shape, [index_slot, input_slot, groups_slot]);
-        Ok(())
-    }
-
-    /// Makes an anchor object of `result`'s prototype and `shape`, and records it with the
-    /// `index`, `input` and `groups` slots as the realm's result template.
-    fn record_result_template(&mut self, result: Value, shape: u32, slots: [usize; 3]) {
-        let globals = self.realm.globals;
-        let [index_slot, input_slot, groups_slot] = slots;
-        let proto = self
-            .object_data(result)
-            .expect("RegExp result is an array")
-            .proto();
-        let anchor = self.heap.alloc_object_with_properties(
-            proto,
-            shape,
-            &[Value::UNDEFINED; REGEXP_RESULT_PROPERTY_COUNT],
-        );
-        if let Some(intrinsics) = self.realm.intrinsics.regexp_intrinsics.get_mut(&globals) {
-            intrinsics.result_template = Some(RegExpResultTemplate {
-                anchor,
-                index_slot,
-                input_slot,
-                groups_slot,
-            });
-        }
-    }
-
     pub(in crate::vm) fn regexp_groups_object(
         &mut self,
         named: &[(String, Option<Range<usize>>)],
@@ -510,49 +424,6 @@ impl Vm {
             self.set_property(groups, atom, value)?;
         }
         Ok(groups)
-    }
-
-    pub(super) fn regexp_indices_array(
-        &mut self,
-        matched: &quench_regexp::Match,
-        named: &[(String, Option<Range<usize>>)],
-    ) -> Result<Value, JsError> {
-        let entries = std::iter::once(Some(matched.range.clone()))
-            .chain(matched.captures.iter().cloned())
-            .map(|range| self.regexp_index_pair(range))
-            .collect::<Vec<_>>();
-        let indices = self.heap.alloc_array(crate::heap::ArrayObject::new(
-            Self::empty_object(self.array_proto),
-            entries,
-        ));
-        let groups = if !named.is_empty() {
-            let groups = self.heap.alloc_object(Self::empty_object(Value::NULL));
-            for (name, range) in named {
-                let atom = self.intern_atom(name);
-                let pair = self.regexp_index_pair(range.clone());
-                self.set_property(groups, atom, pair)?;
-            }
-            groups
-        } else {
-            Value::UNDEFINED
-        };
-        let groups_atom = self.intern_atom("groups");
-        self.set_property(indices, groups_atom, groups)?;
-        Ok(indices)
-    }
-
-    pub(super) fn regexp_index_pair(&mut self, range: Option<Range<usize>>) -> Value {
-        let Some(range) = range else {
-            return Value::UNDEFINED;
-        };
-        let pair = [
-            Value::number(range.start as f64),
-            Value::number(range.end as f64),
-        ];
-        self.heap.alloc_array(crate::heap::ArrayObject::new(
-            Self::empty_object(self.array_proto),
-            pair,
-        ))
     }
 }
 

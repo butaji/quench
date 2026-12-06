@@ -6,6 +6,7 @@
 //! and resume) the rows read through the program record (`RegexpProgram`), which lives beside
 //! the code.
 
+#[path = "stitch/rows.rs"]
 mod rows;
 
 use crate::compiled::stitcher::{self, Behind};

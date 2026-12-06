@@ -15,7 +15,7 @@ impl Vm {
         p: &ResidualProgram,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        if self.declined_fast.take() != Some(Native::JsonStringify)
+        if self.call.declined_fast.take() != Some(Native::JsonStringify)
             && let Some(text) = self.json_stringify_steady(args)
         {
             return Ok(text);
@@ -233,7 +233,7 @@ impl Vm {
             // string, so stringifying a long array does not grow the atom table.
             JsonKey::Index(index) => match u32::try_from(index)
                 .ok()
-                .and_then(|small| self.array_index_atoms.get(small))
+                .and_then(|small| self.atom.array_index.get(small))
             {
                 Some(atom) => self.atom_string(atom),
                 None => {
@@ -293,21 +293,20 @@ impl Vm {
             || self.heap.promise(value).is_some()
             || self.heap.collection(value).is_some()
             || self.heap.iterator(value).is_some();
-        let is_array =
-            if ordinary {
-                false
-            } else if let Some(array) = self.heap.array(value) {
-                // An arguments object is an ordinary object to IsArray, so it serializes as one.
-                !array.is_arguments_object()
-            } else {
-                match json_cell_form(self.heap.get(value)) {
-                    JsonForm::BigInt => {
-                        return Err(self.type_error(p, JSON_BIGINT_MESSAGE.into()).into());
-                    }
-                    JsonForm::Omitted => return Ok(false),
-                    JsonForm::Object => self.is_array(p, value)?,
+        let is_array = if ordinary {
+            false
+        } else if let Some(array) = self.heap.array(value) {
+            // An arguments object is an ordinary object to IsArray, so it serializes as one.
+            !array.is_arguments_object()
+        } else {
+            match json_cell_form(self.heap.get(value)) {
+                JsonForm::BigInt => {
+                    return Err(self.type_error(p, JSON_BIGINT_MESSAGE.into()).into());
                 }
-            };
+                JsonForm::Omitted => return Ok(false),
+                JsonForm::Object => self.is_array(p, value)?,
+            }
+        };
         let written = if is_array {
             self.json_write_array(Some(p), value, w)
         } else {
@@ -350,4 +349,43 @@ impl Vm {
             AtomText::Js(text) => write_json_string(text, output),
         }
     }
+}
+
+/// How SerializeJSONValue writes a heap value that no earlier step classified.
+enum JsonForm {
+    /// An object (an array, if IsArray says so).
+    Object,
+    /// SerializeJSONValue throws a TypeError.
+    BigInt,
+    /// No JSON value: a function, or an internal record no guest value is.
+    Omitted,
+}
+
+/// The `JsonForm` of `cell`: a BigInt is its own form, the heap cells that serialize as objects
+/// are objects (`json_object_cell`), and every other cell is omitted. Strings, symbols and arrays
+/// are classified by earlier steps.
+fn json_cell_form(cell: Option<&Cell>) -> JsonForm {
+    use crate::heap::Cell as C;
+    match cell {
+        Some(C::BigInt(_)) => JsonForm::BigInt,
+        Some(cell) if json_object_cell(cell) => JsonForm::Object,
+        _ => JsonForm::Omitted,
+    }
+}
+
+/// Whether `cell` serializes as a JSON object's form: the object-like heap cells.
+#[rustfmt::skip]
+fn json_object_cell(cell: &Cell) -> bool {
+    use crate::heap::Cell as C;
+    matches!(
+        cell,
+        C::Promise(_) | C::Proxy { .. } | C::Date { .. } | C::Error(_)
+        | C::ShadowRealm { .. } | C::WeakMap { .. } | C::WeakSet { .. } | C::WeakRef { .. }
+        | C::FinalizationRegistry { .. } | C::RegExp { .. } | C::TypedArray { .. } | C::ArrayBuffer { .. }
+        | C::DataView { .. } | C::TemporalDuration { .. } | C::TemporalPlainDate { .. }
+        | C::TemporalPlainDateTime { .. } | C::TemporalPlainMonthDay { .. }
+        | C::TemporalPlainYearMonth { .. } | C::TemporalZonedDateTime { .. }
+        | C::TemporalInstant { .. } | C::WasmObject { .. } | C::WasmGlobal { .. }
+        | C::WasmMemory { .. } | C::WasmTable { .. }
+    )
 }

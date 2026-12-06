@@ -25,6 +25,10 @@
 use crate::ext_traits::*;
 use quench_runtime::bytecode::{ImmediateRole, OperandKind, WideInstruction};
 use quench_runtime::compile::liveness::RegisterMasks;
+
+#[path = "int_kinds/flow.rs"]
+mod flow;
+use flow::flow;
 use quench_runtime::value::Value;
 
 pub(crate) use quench_runtime::vm::engine_types::Kind;
@@ -128,7 +132,7 @@ pub(crate) fn analyze(
     }) {
         return None;
     }
-    let mut kinds: Vec<Kind> = (0..width)
+    let entry_kinds: Vec<Kind> = (0..width)
         .map(|register| {
             if entry.contains(register) {
                 Kind::Tagged
@@ -137,30 +141,32 @@ pub(crate) fn analyze(
             }
         })
         .collect();
-    let entry_kinds = kinds.clone();
+    solve_kinds(decoded, constants, entry_kinds, speculate, handlers)
+}
+
+/// The kinds `decoded` solves to from `entry_kinds`, with the flow and speculative registers they leave.
+fn solve_kinds(
+    decoded: &[WideInstruction],
+    constants: &[Value],
+    entry_kinds: Vec<Kind>,
+    speculate: bool,
+    handlers: bool,
+) -> Option<IntKinds> {
+    let mut kinds = entry_kinds.clone();
     let defs: Vec<Defined> = decoded
         .iter()
         .map(|&instruction| defined(instruction))
         .collect();
     solve(decoded, &defs, constants, &mut kinds, speculate);
-    // The flow pays only where a register one kind per register leaves `Tagged` has a definition
-    // of an int32 that a proven form would read (`mixed`); it follows those registers alone.
-    let followed = if handlers {
-        Vec::new()
-    } else {
-        mixed(decoded, &defs, constants, &kinds, speculate)
-    };
-    let at = flow(
+    let (followed, at) = followed_flow(
         decoded,
         &defs,
         constants,
         &kinds,
         &entry_kinds,
-        &followed,
+        handlers,
         speculate,
-    )
-    .unwrap_or_default();
-    let followed = if at.is_empty() { Vec::new() } else { followed };
+    );
     let speculative = if speculate {
         speculative(&kinds, &followed, &at)
     } else {
@@ -173,6 +179,37 @@ pub(crate) fn analyze(
         at,
         speculative,
     })
+}
+
+/// The registers the flow follows and each pc's kinds of them. The flow pays only where a
+/// register one kind per register leaves `Tagged` has a definition of an int32 that a proven form
+/// would read (`mixed`); with `handlers` (whose edges the flow does not follow) it follows none.
+fn followed_flow(
+    decoded: &[WideInstruction],
+    defs: &[Defined],
+    constants: &[Value],
+    kinds: &[Kind],
+    entry_kinds: &[Kind],
+    handlers: bool,
+    speculate: bool,
+) -> (Vec<u16>, Vec<Kind>) {
+    let followed = if handlers {
+        Vec::new()
+    } else {
+        mixed(decoded, defs, constants, kinds, speculate)
+    };
+    let at = flow(
+        decoded,
+        defs,
+        constants,
+        kinds,
+        entry_kinds,
+        &followed,
+        speculate,
+    )
+    .unwrap_or_default();
+    let followed = if at.is_empty() { Vec::new() } else { followed };
+    (followed, at)
 }
 
 /// One kind per register in `kinds`, raised to the fixpoint of every definition's kind
@@ -270,103 +307,6 @@ fn mixed(
     candidates
 }
 
-/// The most kinds `flow` keeps (pcs times registers): past it a function keeps one per register.
-const MOST_FLOW_KINDS: usize = 1 << 20;
-
-/// Each pc's kinds of `followed` before it runs, solved forward over the function's normal
-/// control flow from `entry`, the kinds at its start: a pc's kind of a register is the join of
-/// what each predecessor leaves in it, every other register read at its one kind in `kinds`.
-/// `None` for no register followed or past `MOST_FLOW_KINDS`.
-fn flow(
-    decoded: &[WideInstruction],
-    defs: &[Defined],
-    constants: &[Value],
-    kinds: &[Kind],
-    entry: &[Kind],
-    followed: &[u16],
-    speculate: bool,
-) -> Option<Vec<Kind>> {
-    let (len, width) = (decoded.len(), followed.len());
-    if width == 0 || len.checked_mul(width)? > MOST_FLOW_KINDS {
-        return None;
-    }
-    let mut at = vec![Kind::Int32; len * width];
-    for (slot, &register) in followed.iter().enumerate() {
-        at[slot] = entry
-            .get(usize::from(register))
-            .copied()
-            .unwrap_or(Kind::Tagged);
-    }
-    let (mut reached, mut queued) = (vec![false; len], vec![false; len]);
-    (reached[0], queued[0]) = (true, true);
-    let (mut work, mut file, mut out) = (vec![0], kinds.to_vec(), vec![Kind::Int32; width]);
-    while let Some(pc) = work.pop() {
-        queued[pc] = false;
-        step(
-            decoded[pc],
-            defs[pc],
-            constants,
-            followed,
-            &at[pc * width..(pc + 1) * width],
-            &mut file,
-            &mut out,
-            speculate,
-        );
-        quench_runtime::bytecode::for_each_instruction_successor(pc, decoded[pc], |next| {
-            let Some(slot) = at.get_mut(next * width..(next + 1) * width) else {
-                return;
-            };
-            let mut changed = !reached[next];
-            if changed {
-                slot.copy_from_slice(&out);
-                reached[next] = true;
-            }
-            for (kind, &left) in slot.iter_mut().zip(&out) {
-                if left > *kind {
-                    *kind = left;
-                    changed = true;
-                }
-            }
-            if changed && !queued[next] {
-                queued[next] = true;
-                work.push(next);
-            }
-        });
-    }
-    Some(at)
-}
-
-/// `out`, the kinds of `followed` after `instruction` (which writes `defined`), from `before`,
-/// theirs before it; `file` holds every other register's one kind. Its single result register
-/// takes the kind it defines, and every other register it writes is `Tagged`.
-#[allow(clippy::too_many_arguments)]
-fn step(
-    instruction: WideInstruction,
-    (defined, single): Defined,
-    constants: &[Value],
-    followed: &[u16],
-    before: &[Kind],
-    file: &mut [Kind],
-    out: &mut [Kind],
-    speculate: bool,
-) {
-    out.copy_from_slice(before);
-    for (slot, &register) in followed
-        .iter()
-        .enumerate()
-        .filter(|(_, register)| defined.contains(usize::from(**register)))
-    {
-        out[slot] = if single == Some(register) {
-            for (&register, &kind) in followed.iter().zip(before) {
-                file[usize::from(register)] = kind;
-            }
-            kind_of(instruction, constants, file, speculate)
-        } else {
-            Kind::Tagged
-        };
-    }
-}
-
 /// The registers an instruction writes, and its result register where that is the only one.
 type Defined = (quench_runtime::compile::liveness::RegisterSet, Option<u16>);
 
@@ -425,15 +365,15 @@ fn kind_of(
     kinds: &[Kind],
     speculate: bool,
 ) -> Kind {
+    if instruction.result_flags() != 0 {
+        return Kind::Tagged;
+    }
     let register_kind = |register: u16| {
         kinds
             .get(usize::from(register))
             .copied()
             .unwrap_or(Kind::Tagged)
     };
-    if instruction.result_flags() != 0 {
-        return Kind::Tagged;
-    }
     use quench_runtime::staged::meaning_facts::{ResultSource, result_source};
     match result_source(instruction) {
         Some(ResultSource::Constant(index)) => match constants.get(index) {
@@ -441,11 +381,19 @@ fn kind_of(
             _ => Kind::Tagged,
         },
         Some(ResultSource::Copy(register)) => register_kind(register),
-        Some(ResultSource::Step(register)) if speculate => match register_kind(register) {
-            Kind::Tagged => Kind::Tagged,
-            _ => Kind::Speculative,
-        },
+        Some(ResultSource::Step(register)) if speculate => {
+            incremented_kind(register_kind(register))
+        }
         Some(ResultSource::Operator) => binary_kind(instruction, constants, register_kind),
         _ => Kind::Tagged,
+    }
+}
+
+/// The kind an `IncDec` of a register of kind `operand` defines under speculation: a Number always,
+/// `Speculative` where the register holds one.
+fn incremented_kind(operand: Kind) -> Kind {
+    match operand {
+        Kind::Tagged => Kind::Tagged,
+        _ => Kind::Speculative,
     }
 }

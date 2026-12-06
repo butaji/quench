@@ -30,6 +30,18 @@ impl Vm {
             super::native_rows::Holder::SymbolPrototype,
             global,
         )?;
+        self.install_realm_symbol_to_primitive(prototype, global)?;
+        let description = self.native_with_realm(Native::SymbolDescriptionGetter, global, global);
+        self.install_symbol_description(prototype, description)?;
+        self.install_realm_symbol_to_string_tag(prototype)
+    }
+
+    /// `Symbol.prototype[@@toPrimitive]` of a realm, when the well-known symbol exists.
+    fn install_realm_symbol_to_primitive(
+        &mut self,
+        prototype: Value,
+        global: Value,
+    ) -> Result<(), JsError> {
         if let Some(to_primitive) = self.well_known_symbols.get(WellKnownSymbol::ToPrimitive) {
             let method = self.native_with_realm(Native::SymbolToPrimitive, global, global);
             self.set_builtin_function_name(method, "[Symbol.toPrimitive]")?;
@@ -47,8 +59,11 @@ impl Vm {
                 },
             );
         }
-        let description = self.native_with_realm(Native::SymbolDescriptionGetter, global, global);
-        self.install_symbol_description(prototype, description)?;
+        Ok(())
+    }
+
+    /// `Symbol.prototype[@@toStringTag]` of a realm, the text `"Symbol"`, when the symbol exists.
+    fn install_realm_symbol_to_string_tag(&mut self, prototype: Value) -> Result<(), JsError> {
         if let Some(to_string_tag) = self.well_known_symbols.get(WellKnownSymbol::ToStringTag) {
             let tag = self.heap.alloc_string(JsString::from_str("Symbol"));
             self.set_symbol_property(prototype, to_string_tag, tag)?;
@@ -114,61 +129,58 @@ impl Vm {
     ) -> Result<Value, JsError> {
         match native {
             Native::SymbolToString => {
-                let value = if self.heap.is_symbol(this) {
-                    this
-                } else {
-                    self.boxed_primitive_value(this)
-                        .filter(|value| self.heap.is_symbol(*value))
-                        .ok_or_else(|| {
-                            self.type_error(p, "Symbol method receiver is not a symbol".into())
-                        })?
-                };
+                let value =
+                    self.symbol_receiver(p, this, "Symbol method receiver is not a symbol")?;
                 let Some(description) = self.heap.symbol_data(value) else {
                     unreachable!("symbol value was checked above")
                 };
                 let text = format!("Symbol({})", description.as_deref().unwrap_or(""));
                 Ok(self.heap.alloc_string(text.into()))
             }
-            Native::SymbolValueOf | Native::SymbolToPrimitive => {
-                if self.heap.is_symbol(this) {
-                    Ok(this)
-                } else {
-                    self.boxed_primitive_value(this)
-                        .filter(|value| self.heap.is_symbol(*value))
-                        .ok_or_else(|| {
-                            self.type_error(
-                                p,
-                                "Symbol.prototype.valueOf called on incompatible receiver".into(),
-                            )
-                        })
-                }
-            }
+            Native::SymbolValueOf | Native::SymbolToPrimitive => self.symbol_receiver(
+                p,
+                this,
+                "Symbol.prototype.valueOf called on incompatible receiver",
+            ),
             Native::SymbolDescriptionGetter => {
-                let symbol = if self.heap.is_symbol(this) {
-                    this
-                } else {
-                    self.boxed_primitive_value(this)
-                        .filter(|value| self.heap.is_symbol(*value))
-                        .ok_or_else(|| {
-                            self.type_error(
-                                p,
-                                "Symbol.prototype.description called on incompatible receiver"
-                                    .into(),
-                            )
-                        })?
-                };
-                match self.heap.symbol_data(symbol) {
-                    Some(crate::heap::SymbolData {
-                        description: Some(description),
-                        ..
-                    }) => Ok(self.heap.alloc_string(JsString::from_str(description))),
-                    Some(crate::heap::SymbolData {
-                        description: None, ..
-                    }) => Ok(Value::UNDEFINED),
-                    _ => unreachable!("symbol receiver was validated"),
-                }
+                let symbol = self.symbol_receiver(
+                    p,
+                    this,
+                    "Symbol.prototype.description called on incompatible receiver",
+                )?;
+                self.symbol_description_value(symbol)
             }
             _ => Err(JsError("invalid Symbol method".into())),
+        }
+    }
+
+    /// The symbol a Symbol method's receiver names: the receiver itself, or the symbol a boxed
+    /// primitive holds; any other receiver is a TypeError with `message`.
+    fn symbol_receiver(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+        message: &str,
+    ) -> Result<Value, JsError> {
+        if self.heap.is_symbol(this) {
+            return Ok(this);
+        }
+        self.boxed_primitive_value(this)
+            .filter(|value| self.heap.is_symbol(*value))
+            .ok_or_else(|| self.type_error(p, message.into()))
+    }
+
+    /// `Symbol.prototype.description` of the validated `symbol`: its text, or undefined.
+    fn symbol_description_value(&mut self, symbol: Value) -> Result<Value, JsError> {
+        match self.heap.symbol_data(symbol) {
+            Some(crate::heap::SymbolData {
+                description: Some(description),
+                ..
+            }) => Ok(self.heap.alloc_string(JsString::from_str(description))),
+            Some(crate::heap::SymbolData {
+                description: None, ..
+            }) => Ok(Value::UNDEFINED),
+            _ => unreachable!("symbol receiver was validated"),
         }
     }
 
@@ -181,13 +193,13 @@ impl Vm {
         match native {
             Native::SymbolFor => {
                 let key = self.to_string(p, args.first().copied().unwrap_or(Value::UNDEFINED))?;
-                if let Some(value) = self.symbol_registry.get(&key).copied() {
+                if let Some(value) = self.atom.symbol_registry.get(&key).copied() {
                     return Ok(value);
                 }
                 let value = self
                     .heap
                     .alloc_symbol(crate::heap::SymbolData::public(Some(key.clone())));
-                self.symbol_registry.insert(key, value);
+                self.atom.symbol_registry.insert(key, value);
                 Ok(value)
             }
             Native::SymbolKeyFor => {
@@ -196,6 +208,7 @@ impl Vm {
                     return Err(self.type_error(p, "symbol keyFor argument is not a symbol".into()));
                 }
                 Ok(self
+                    .atom
                     .symbol_registry
                     .iter()
                     .find_map(|(key, candidate)| {

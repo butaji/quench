@@ -12,7 +12,7 @@
 
 use super::{
     AotFunction, AotImage,
-    base::NOT_ENTERED,
+    base::UNENTERED_PC_OFFSET,
     file,
     symbols::{Symbol, SymbolTable},
 };
@@ -208,10 +208,10 @@ fn import_for(
     Ok(Some(import))
 }
 
-/// The import of lane helper `helper`, by its name (`compiled::lane_helper_symbol`), which the
+/// The import of lane helper `helper`, by its name (`compiled::symbol_of_lane_helper`), which the
 /// executable defines (`define_lane_helper_symbols`).
 fn helper_import(isa: &dyn TargetIsa, helper: u32) -> Result<NativeFunction, String> {
-    let name = crate::compiled::lane_helper_symbol(helper as usize)
+    let name = crate::compiled::symbol_of_lane_helper(helper as usize)
         .ok_or("an AOT image names an unknown lane helper")?;
     Ok(NativeFunction::Import {
         name,
@@ -279,7 +279,7 @@ impl Targets<'_> {
                     .functions
                     .get(function as usize)
                     .and_then(|body| body.base.pc_offsets.get(pc as usize).copied())
-                    .filter(|offset| *offset != NOT_ENTERED)
+                    .filter(|offset| *offset != UNENTERED_PC_OFFSET)
                     .ok_or("a lane leaves to a record no control enters")?;
                 let base = *self
                     .bases

@@ -1,8 +1,6 @@
-//! Rebinding a lane's direct calls to the closure the call now names: a site's closure
-//! (`rebind_closure`) and the record of a loop region's call (`rebind_region_call`).
-
+//! The rebinding of a direct call's record to another closure of its function: the closure site's guard (`rebind_closure`)
+//! and the region's planned record (`rebind_region_call`), which name the callee the lane would call by its entry.
 use super::*;
-use quench_bjit::call_record::CallRecord;
 
 /// Rebinds the running region's direct calls at `ip` (`LaneContext::region_calls`) to `target`, another closure of the
 /// function they call (`DirectCallee::bound`): the guard of a closure made per call of the caller misses once, not on
@@ -15,81 +13,90 @@ pub(crate) fn rebind_closure(
     target: &crate::dispatch_fast::ScriptCallTarget,
     argc: u16,
 ) -> bool {
-    let (call, word) = (ip.addr(), target.callee.to_bits());
     // SAFETY: the running region's code (and its `CallCode`) outlives its run, which named it.
-    let Some(sites) = (unsafe { planned_sites(cx, call, target) }) else {
+    let Some(calls) = (unsafe {
+        ((*cx).region_calls as *const quench_runtime::vm::engine_types::CallCode).as_ref()
+    })
+    .filter(|_| unsafe { (*cx).region_payload } != 0) else {
         return false;
     };
-    // SAFETY: the running lane's context; its decoded site is the call being made.
-    let vm = unsafe { &*(*cx).vm };
-    let Some((function, pc, caller)) = (unsafe { decoded_site_in_lane(cx) }) else {
+    let (call, word) = (ip.addr(), target.callee.to_bits());
+    let sites = calls
+        .direct
+        .iter()
+        .filter(|direct| rebindable_site(direct, call, target));
+    // SAFETY: the running lane's context, whose decoded site is the call being made.
+    let Some((vm, caller, function, pc)) = (unsafe { running_site(cx) }) else {
         return false;
     };
-    let (mut cached, mut planned) = (None, false);
+    rebind_sites(sites, word, || {
+        crate::dispatch_fast::direct_callee_in_lane(
+            vm,
+            caller,
+            function,
+            pc as usize,
+            argc,
+            *target,
+        )
+    })
+}
+
+/// Whether `direct` is a site of `call` that may rebind to another closure of its function: a bound closure the code
+/// reads, of the function `target` belongs to.
+fn rebindable_site(direct: &DirectCallee, call: usize, target: &ScriptCallTarget) -> bool {
+    direct.call == call && direct.bound.read.get() && direct.target.function == target.function
+}
+
+/// The VM, the caller's lane view and the decoded site `(function, pc)` of the running call `cx` names.
+///
+/// # Safety
+/// `cx` is the running lane's context, and its decoded site is the call being made.
+unsafe fn running_site<'a>(
+    cx: *mut quench_runtime::vm::engine_types::LaneContext,
+) -> Option<(&'a Vm, &'a LaneView, u32, u64)> {
+    // SAFETY: the contract above; the VM and the views outlive the run.
+    let (vm, Some((_, function, pc, _))) =
+        (unsafe { &*(*cx).vm }, unsafe { (*cx).callee.body_site })
+    else {
+        return None;
+    };
+    let caller = (unsafe { &*(*cx).views })
+        .get(function as usize)
+        .and_then(quench_runtime::vm::program_store::derived_lane_view)?;
+    Some((vm, caller, function, pc))
+}
+
+/// Rebinds the sites of `sites` that call the way the fresh callee `fresh_at` makes does (`same_way`) to `word`, the
+/// closure they now call, and reports whether any site is or was rebound. `fresh_at` makes the callee once, on the first
+/// site that needs it.
+fn rebind_sites<'a>(
+    sites: impl Iterator<Item = &'a DirectCallee>,
+    word: u64,
+    mut fresh_at: impl FnMut() -> Option<DirectCallee>,
+) -> bool {
+    let (mut fresh, mut planned) = (None, false);
     for direct in sites {
-        if direct.bound.callee.get() != word {
-            let fresh = cached.get_or_insert_with(|| {
-                crate::dispatch_fast::direct_callee_in_lane(vm, caller, function, pc, argc, *target)
-            });
-            let Some(fresh) = fresh.as_ref() else {
-                return planned;
-            };
-            if !same_planned_call(fresh, direct, call) {
-                continue;
-            }
-            direct.bound.callee.set(word);
-            direct.bound.captures.set(fresh.capture_word());
+        if direct.bound.callee.get() == word {
+            planned = true;
+            continue;
         }
+        let Some(fresh) = fresh.get_or_insert_with(&mut fresh_at).as_ref() else {
+            return planned;
+        };
+        if !same_way(fresh, direct) {
+            continue;
+        }
+        direct.bound.callee.set(word);
+        direct.bound.captures.set(fresh.capture_word());
         planned = true;
     }
     planned
 }
 
-/// The running region's direct calls at `call` that plan a closure of `target`'s function, where the region has its
-/// payload and one such call exists; `None` otherwise, so the rebind stops before it reads the lane.
-///
-/// # Safety
-/// `cx` is the running lane's context.
-unsafe fn planned_sites<'a>(
-    cx: *mut quench_runtime::vm::engine_types::LaneContext,
-    call: usize,
-    target: &crate::dispatch_fast::ScriptCallTarget,
-) -> Option<std::iter::Peekable<impl Iterator<Item = &'a DirectCallee>>> {
-    // SAFETY: the running region's code (and its `CallCode`) outlives its run, which named it.
-    let calls = unsafe {
-        ((*cx).region_calls as *const quench_runtime::vm::engine_types::CallCode).as_ref()
-    }?;
-    let live = unsafe { (*cx).region_payload } != 0;
-    let function = target.function;
-    let mut sites = calls
-        .direct
-        .iter()
-        .filter(move |direct| {
-            direct.call == call && direct.bound.read.get() && direct.target.function == function
-        })
-        .peekable();
-    (live && sites.peek().is_some()).then_some(sites)
-}
-
-/// The function, PC and lane view of the call the running lane decoded (`LaneContext::body_site`).
-///
-/// # Safety
-/// `cx` is the running lane's context.
-unsafe fn decoded_site_in_lane<'a>(
-    cx: *mut quench_runtime::vm::engine_types::LaneContext,
-) -> Option<(u32, usize, &'a quench_runtime::vm::engine_types::LaneView)> {
-    // SAFETY: the context's decoded site is the call being made.
-    let (_, function, pc, _) = unsafe { (*cx).body_site }?;
-    let view = unsafe { &*(*cx).views }
-        .get(function as usize)
-        .and_then(quench_runtime::vm::program_store::derived_lane_view)?;
-    Some((function, pc as usize, view))
-}
-
-/// Whether `fresh` is the closure `direct` was planned for at `call`: the same cell, receiver binding, window and capture
-/// slots, so the lane calls it the same way.
-fn same_planned_call(fresh: &DirectCallee, direct: &DirectCallee, call: usize) -> bool {
-    fresh.call == call
+/// Whether the fresh callee `fresh` calls the way the site `direct` does: the same call, cell, receiver binding, window
+/// and capture slots.
+fn same_way(fresh: &DirectCallee, direct: &DirectCallee) -> bool {
+    fresh.call == direct.call
         && (
             fresh.cell,
             fresh.sloppy,
@@ -132,70 +139,75 @@ pub(crate) unsafe fn rebind_region_call(
         return;
     };
     let site = ip.addr() as u64;
-    let Some(record) = region_record_of(calls, site, target) else {
+    let Some(record) = rebindable_record(calls, site, target) else {
         return;
     };
     let mut rebound = calls.rebound.borrow_mut();
     if rebound.len() >= REGION_REBINDS {
         return;
     }
-    let Some(direct) = (unsafe { rebinding_callee(cx, vm, site, argc, target, record) }) else {
+    let Some(direct) = fresh_region_callee(cx, vm, argc, target, site, record.cell) else {
         return;
     };
     rebound.push(Box::new(direct));
     let Some(direct) = rebound.last() else { return };
-    // SAFETY: see `write_region_record`.
-    unsafe { write_region_record(record, direct) };
+    // SAFETY: `direct` is boxed in the region's `rebound`, and `record` is the region's, named by its code.
+    unsafe { point_record_at(record, direct) };
 }
 
-/// The record of the call at `site` in the running region that calls a closure, where it plans a closure of `target`'s
-/// function other than `target` itself.
-fn region_record_of<'a>(
+/// The region's record of the call at `site` that rebinds to `target`: one that names another closure of the function
+/// the record was planned for.
+fn rebindable_record<'a>(
     calls: &'a quench_runtime::vm::engine_types::CallCode,
     site: u64,
     target: &ScriptCallTarget,
-) -> Option<&'a CallRecord> {
+) -> Option<&'a quench_bjit::call_record::CallRecord> {
     let record = calls
         .records
         .iter()
+        .map(Box::as_ref)
         .find(|record| record.call == site && record.callee != 0)?;
-    let same_function = record.packed & u64::from(u32::MAX) == u64::from(target.function);
-    (record.callee != target.callee.to_bits() && same_function).then_some(&**record)
+    (record.callee != target.callee.to_bits()
+        && record.packed & u64::from(u32::MAX) == u64::from(target.function))
+    .then_some(record)
 }
 
-/// The lane's direct callee of `target` for the call at `site` of the running region, unbound from its method and body
-/// (the record's descriptor pins neither), where it calls the record's own site and cell.
-///
-/// # Safety
-/// `cx` is the running lane's context.
-unsafe fn rebinding_callee(
+/// The callee the running call (`cx`'s decoded site) makes to `target`, boxed for the region's `rebound` where it calls
+/// the way the record at `site` of `cell` does: the same call site and cell.
+fn fresh_region_callee(
     cx: *mut quench_runtime::vm::engine_types::LaneContext,
     vm: &Vm,
-    site: u64,
     argc: u16,
     target: &ScriptCallTarget,
-    record: &CallRecord,
-) -> Option<DirectCallee> {
+    site: u64,
+    cell: u64,
+) -> Option<crate::compiled::DirectCallee> {
     // SAFETY: the context's decoded site is the call being made.
-    let (function, pc, view) = unsafe { decoded_site_in_lane(cx) }?;
-    let mut direct = direct_callee_in_lane(vm, view, function, pc, argc, *target)?;
-    if direct.call as u64 != site || direct.cell as u64 != record.cell {
+    let (_, function, pc, _) = unsafe { (*cx).callee.body_site }?;
+    let view = (unsafe { &*(*cx).views })
+        .get(function as usize)
+        .and_then(quench_runtime::vm::program_store::derived_lane_view)?;
+    let mut direct = direct_callee_in_lane(vm, view, function, pc as usize, argc, *target)?;
+    if direct.call as u64 != site || direct.cell as u64 != cell {
         return None;
     }
     (direct.method, direct.body) = (None, None);
     Some(direct)
 }
 
-/// Writes `direct`'s words into the region's `record` in place, as `BoundCalls::bind` makes an image's: its identity,
-/// captures, receiver binding, context words and descriptor, so the record's row calls the closure by its entry.
+/// Points the region's `record` at the rebound callee `direct`: its run-time words become the callee's identity,
+/// captures, receiver binding, context words and descriptor, which its code reads from now on.
 ///
 /// # Safety
-/// The record is the region's, read in place by its code on this thread, none of which runs while this helper does; the
-/// descriptor is boxed in `rebound`, which keeps it for the code's life.
-unsafe fn write_region_record(record: &CallRecord, direct: &DirectCallee) {
+/// `record` is the running region's, read in place by its code on this thread, none of which runs while this helper
+/// does; `direct` is boxed in the region's `rebound`, which keeps its descriptor for the code's life.
+unsafe fn point_record_at(
+    record: &quench_bjit::call_record::CallRecord,
+    direct: &crate::compiled::DirectCallee,
+) {
     let (env, capture) = direct.target.context_words();
     let words = std::ptr::from_ref(record).cast_mut();
-    // SAFETY: see the `# Safety` section above.
+    // SAFETY: the contract above: the record's words are written in place, and no other code reads them meanwhile.
     unsafe {
         (*words).captures = direct.capture_word();
         (*words).global_this = direct.sloppy.map_or(0, Value::to_bits);

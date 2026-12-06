@@ -33,10 +33,20 @@ impl Vm {
         let Some((source_shape, target_shape)) = self.adoptable_shapes(target, source) else {
             return false;
         };
-        if self.adopt_by_slot_memo(target, source, source_shape, target_shape) {
-            return true;
-        }
-        // Walk the chain from its leaf: every transition must be a default data add of a string key.
+        self.adopt_by_slot_memo(target, source, source_shape, target_shape)
+            || self.adopt_by_add_chain(target, source, source_shape, target_shape)
+    }
+
+    /// The copy of `adopt_source_shape` by walking the source's add chain from its leaf: every
+    /// transition must be a default data add of a string key. `false` before any effect where the
+    /// chain or the source's slots do not fit.
+    fn adopt_by_add_chain(
+        &mut self,
+        target: Value,
+        source: Value,
+        source_shape: u32,
+        target_shape: u32,
+    ) -> bool {
         let Some(atoms) = self.add_chain_atoms(source_shape) else {
             return false;
         };
@@ -47,7 +57,8 @@ impl Vm {
             return false;
         };
         self.initialize_plain_copy(target, source_shape, &values, atoms.iter().copied());
-        self.plain_copy_shapes
+        self.shape
+            .plain_copy
             .record(target_shape, source_shape, source_shape);
         true
     }
@@ -118,10 +129,10 @@ impl Vm {
         source_shape: u32,
         target_shape: u32,
     ) -> bool {
-        if self.plain_copy_shapes.get(target_shape, source_shape) != Some(source_shape) {
+        if self.shape.plain_copy.get(target_shape, source_shape) != Some(source_shape) {
             return false;
         }
-        let Some(slots) = self.enumerable_keys.get(source_shape) else {
+        let Some(slots) = self.shape.enumerable_keys.get(source_shape) else {
             return false;
         };
         if slots.len() == 0 {
@@ -199,24 +210,35 @@ impl Vm {
         if self.assign_shape_proved(target_shape, source_shape, target_proto) {
             return self.adopt_source_shape(target, source, Value::UNDEFINED);
         }
-        if !self.set_copies_clear_of_chain(target_proto, source) {
+        if !self.set_copies_clear_of_chain(target_proto, source)
+            || !self.adopt_source_shape(target, source, Value::UNDEFINED)
+        {
             return false;
         }
-        if !self.adopt_source_shape(target, source, Value::UNDEFINED) {
-            return false;
-        }
-        // The proof is recorded once the copy has taken effect, so a refused copy records nothing.
-        // The target is no prototype, so its adds changed no layout of the chain the walk read.
+        self.record_assign_shape_proof(target_shape, source_shape, target_proto);
+        true
+    }
+
+    /// Records the proof of `adopt_source_shape_for_set` for a receiver of `target_shape` under
+    /// `target_proto`, with the chain's cell, once the copy has taken effect, so a refused copy
+    /// records nothing. The target is no prototype, so its adds changed no layout of the chain the
+    /// walk read.
+    fn record_assign_shape_proof(
+        &mut self,
+        target_shape: u32,
+        source_shape: u32,
+        target_proto: Value,
+    ) {
         if let Some(cell) = self.chain_cell_to_end(target_proto) {
             let entry = super::shape_memo::PlainAssignShape {
                 shape: source_shape,
                 cell,
                 words: None,
             };
-            self.plain_assign_shapes
+            self.shape
+                .plain_assign
                 .record(target_shape, (source_shape, target_proto), entry);
         }
-        true
     }
 
     /// Whether the chain of `target_proto` is still proved clear of the keys of `source_shape` for a
@@ -227,7 +249,8 @@ impl Vm {
         source_shape: u32,
         target_proto: Value,
     ) -> bool {
-        self.plain_assign_shapes
+        self.shape
+            .plain_assign
             .get(target_shape, (source_shape, target_proto))
             .is_some_and(|entry| entry.cell.holds())
     }

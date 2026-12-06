@@ -2,7 +2,7 @@
 //! fields and nanosecond times are the one record each view projects.
 
 use super::classes::{self, Root};
-use crate::modules::js::{Context, Outcome, arg, call_method, get, put};
+use crate::modules::js::{arg, call_method, get, put, Context, Outcome};
 use quench_runtime::{NativeArithmetic, RootId, RootedError};
 use std::time::{SystemTime, UNIX_EPOCH};
 

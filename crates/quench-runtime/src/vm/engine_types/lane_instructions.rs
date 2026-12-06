@@ -91,7 +91,7 @@ pub enum Completion {
     /// it, which no pending call names.
     ReturnsToNative,
     /// `Generates` of a for-of step whose `done` and `value` reads its records make
-    /// (`iterator_step_reads_miss`): a yield or return writes them to those reads' registers and
+    /// (the general step): a yield or return writes them to those reads' registers and
     /// the caller goes on past them, the result object unmade. Made a frame, it is `Generates`.
     StepReads(ForOfTest),
     /// A plain call of a non-suspending async function of the caller's program
@@ -194,9 +194,6 @@ pub struct JsStepDispatch {
     pub exit_line: u64,
     /// The element read past a present dense element (`general_elements`).
     pub element_get: usize,
-    /// The VM's frameless call admissions (`frameless`), valid in the heap's collection
-    /// `epoch`, and the admission a site whose entry misses asks.
-    pub call_cache: usize,
     pub layout_seen: u64, // `Heap::native_layout_epoch` at the last reread of the bases (`refresh_object_bases`); `u64::MAX`: never
     /// The VM whose bases the last reread read (`refresh_object_bases`), apart from `vm`, the VM whose storage the
     /// dispatch is bound to (`bind_lane_storage`): a region's dispatch refreshes its bases without that binding.

@@ -1,8 +1,8 @@
 //! Node's `internal/options` facade. Captured state preserves the identities and
 //! refresh boundary of the upstream JS module over the same native projections.
 use super::{embedder_options, flags, info, values};
-use crate::host::shared_vm::{MarkedOperation, marked_operation, operation};
-use crate::modules::js::{Context, Outcome, node_state};
+use crate::host::shared_vm::{marked_operation, operation, MarkedOperation};
+use crate::modules::js::{node_state, Context, Outcome};
 use quench_runtime::{RootId, RootedError};
 
 type Projection = fn(&mut Context<'_>, RootId, &[RootId]) -> Outcome;
@@ -82,7 +82,8 @@ pub(crate) fn module(c: &mut Context<'_>) -> Outcome {
     let state = c.null_object_rooted()?;
     let process = node_state(c)
         .borrow()
-        .process_module
+        .process
+        .module
         .ok_or_else(|| RootedError::host("process is not initialized"))?;
     c.assign_named_property_rooted(state, Slot::Process.key(), process)?;
     let module = c.object_rooted()?;

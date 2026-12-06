@@ -1,8 +1,8 @@
 //! `internalBinding('url')` (src/node_url.cc): WHATWG URL parsing and setters for Node's
 //! lib/internal/url.js. The `url` crate stands in for ada; both implement the WHATWG URL
 //! Standard, and ada's component offsets are derived from the crate's.
-use crate::modules::js::{Context, arg, define};
-use crate::modules::node_errors_shared_vm::{Plain, plain_coded};
+use crate::modules::js::{arg, define, Context};
+use crate::modules::node_errors_shared_vm::{plain_coded, Plain};
 use quench_runtime::{RootId, RootedError};
 use url::Url;
 

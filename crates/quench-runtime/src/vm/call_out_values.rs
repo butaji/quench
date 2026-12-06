@@ -16,14 +16,9 @@ impl Vm {
     ) -> Result<Option<Value>, JsError> {
         let operand = second.unwrap_or(Value::UNDEFINED);
         match step {
-            ValueStep::ResolveName { atom, strict } => self
-                .at_binding_site(site.owner, site.resume, |vm| {
-                    vm.resolve_name(p, site.owner, atom, strict)
-                })
-                .map(Some),
-            ValueStep::DeleteName { atom } => self
-                .at_binding_site(site.owner, site.resume, |vm| vm.delete_name(p, atom))
-                .map(Some),
+            ValueStep::ResolveName { .. } | ValueStep::DeleteName { .. } => {
+                self.name_binding_step(p, site, step).map(Some)
+            }
             ValueStep::IteratorCleanupPush { .. } | ValueStep::IteratorCleanupPop => {
                 self.iterator_cleanup_step(step).map(|()| None)
             }
@@ -41,12 +36,43 @@ impl Vm {
                 self.require_iterator_result(p, operand)?;
                 Ok(None)
             }
-            ValueStep::StringConcat { window } => {
-                let f = self.own_frame();
-                self.frame_string_concat(p, f, window).map(Some)
+            ValueStep::StringConcat { .. } | ValueStep::StringCaseIndex { .. } => {
+                self.string_value_step(p, step, operand).map(Some)
             }
+        }
+    }
+
+    /// The by-name `step` (`ResolveName` or `DeleteName`) at the running frame's binding site.
+    fn name_binding_step(
+        &mut self,
+        p: &ResidualProgram,
+        site: super::call_out::CallSite,
+        step: ValueStep,
+    ) -> Result<Value, JsError> {
+        match step {
+            ValueStep::ResolveName { atom, strict } => {
+                self.at_binding_site(site.owner, site.resume, |vm| {
+                    vm.resolve_name(p, site.owner, atom, strict)
+                })
+            }
+            ValueStep::DeleteName { atom } => self.at_binding_site(site.owner, site.resume, |vm| {
+                vm.delete_name(p, site.owner, atom)
+            }),
+            _ => unreachable!("only the by-name steps resolve or delete a name"),
+        }
+    }
+
+    /// The string `step` (`StringConcat` or `StringCaseIndex`) of the running frame, over the operand `operand`.
+    fn string_value_step(
+        &mut self,
+        p: &ResidualProgram,
+        step: ValueStep,
+        operand: Value,
+    ) -> Result<Value, JsError> {
+        let f = self.own_frame();
+        match step {
+            ValueStep::StringConcat { window } => self.frame_string_concat(p, f, window),
             ValueStep::StringCaseIndex { start, count } => {
-                let f = self.own_frame();
                 let cases = self
                     .programs
                     .constants(self.frames[f].program)
@@ -55,8 +81,9 @@ impl Vm {
                         JsError::validation("switch cases are outside program".into())
                     })?;
                 let index = self.string_case_index(operand, cases);
-                Ok(Some(Value::integer(index as i32)))
+                Ok(Value::integer(index as i32))
             }
+            _ => unreachable!("only the string steps concatenate or index a case"),
         }
     }
 

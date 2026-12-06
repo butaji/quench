@@ -20,12 +20,11 @@ use std::{
     thread,
 };
 
+use quench_tier_corpus::paths::TIER_ORDER;
+
 use crate::{build::NODE, config::Config, cparity, process, step::Verdict, tiers::INTERPRETER};
 
-/// The violations, one `program higher>lower` per line, sorted.
-pub use quench_tier_corpus::ledgers::TIER_ORDER as LIST;
 const EXTRA_CORPUS: &str = "QUENCH_TIER_ORDER_CORPUS";
-use crate::no_jit_ir::VALGRIND;
 /// The JIT tiers patch the code they emit (call links, stubs): valgrind must see each write, or it runs
 /// a stale translation and the program crashes partway with a total that counts only that part.
 const CALLGRIND: [&str; 4] = [
@@ -34,7 +33,8 @@ const CALLGRIND: [&str; 4] = [
     "--smc-check=all",
     "--callgrind-out-file=/dev/null",
 ];
-use crate::no_jit_ir::COLLECTED;
+/// The line callgrind ends its report with, before the total.
+pub(crate) const COLLECTED: &str = "Collected : ";
 /// Cold runs, every compile on the running thread.
 const ENVIRONMENT: [(&str, &str); 3] = [
     ("QUENCH_COMPILE_CACHE", ""),
@@ -54,7 +54,8 @@ const ORDER: [(&str, &str); 3] = [
     ("u-jit", "b-jit"),
     ("default", "b-jit"),
 ];
-use crate::no_jit_ir::SAME_COUNT_DIVISOR;
+/// The share of the lower count under which the higher one is the same count (about 0.3%).
+pub(crate) const SAME_COUNT_DIVISOR: u64 = 333;
 const HEADER: &str = "# Programs a higher tier runs in more instructions than the tier under it (quench-gate step `tier-order`).\n\
 # One `program higher>lower` per line. The list may only shrink; quench-lint --census counts it.\n";
 
@@ -85,7 +86,7 @@ fn instructions(
     flag: Option<&str>,
     program: &Path,
 ) -> Result<u64, String> {
-    let mut command = config.command(VALGRIND);
+    let mut command = config.command(process::VALGRIND);
     command
         .args(CALLGRIND)
         .arg(host)
@@ -233,7 +234,7 @@ pub fn run(config: &Config) -> Verdict {
     let programs = corpus(config)?;
     let mut measured = measure_runs(config, &host, &programs);
     let (table, found) = tabulate(&programs, &mut measured)?;
-    let path = config.root.join(LIST);
+    let path = config.root.join(TIER_ORDER);
     let recorded = listed(&fs::read_to_string(&path).unwrap_or_default());
     let new: Vec<&String> = found.difference(&recorded).collect();
     let gone = recorded.difference(&found).count();

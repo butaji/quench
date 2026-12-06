@@ -19,20 +19,8 @@ impl Vm {
         target_kind: TypedArrayKind,
         length: usize,
     ) -> bool {
-        let (source_width, target_width) = (source_kind.width(), target_kind.width());
-        let Some(Cell::ArrayBuffer {
-            bytes,
-            detached: false,
-            ..
-        }) = self.heap.get(source_buffer)
-        else {
-            return false;
-        };
-        let source_end = length
-            .checked_mul(source_width)
-            .and_then(|bytes| bytes.checked_add(source_offset));
         let Some(source) =
-            source_end.and_then(|end| bytes.read().get(source_offset..end).map(<[u8]>::to_vec))
+            self.copy_source_run(source_buffer, source_offset, length, source_kind.width())
         else {
             return false;
         };
@@ -45,7 +33,7 @@ impl Vm {
             return false;
         };
         let target_end = length
-            .checked_mul(target_width)
+            .checked_mul(target_kind.width())
             .and_then(|bytes| bytes.checked_add(target_offset));
         let Some(target_end) = target_end.filter(|end| *end <= bytes.len()) else {
             return false;
@@ -54,6 +42,27 @@ impl Vm {
         let target = &mut target[target_offset..target_end];
         Self::typed_array_convert_elements(&source, source_kind, target, target_kind);
         true
+    }
+
+    /// The `length` elements of `width` bytes at `offset` in the attached buffer `buffer`, copied out;
+    /// `None` when the buffer is detached or the range lies past its bytes.
+    fn copy_source_run(
+        &self,
+        buffer: Value,
+        offset: usize,
+        length: usize,
+        width: usize,
+    ) -> Option<Vec<u8>> {
+        let Some(Cell::ArrayBuffer {
+            bytes,
+            detached: false,
+            ..
+        }) = self.heap.get(buffer)
+        else {
+            return None;
+        };
+        let end = length.checked_mul(width)?.checked_add(offset)?;
+        bytes.read().get(offset..end).map(<[u8]>::to_vec)
     }
 
     pub(in crate::vm) fn typed_array_convert_value(

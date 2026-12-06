@@ -5,6 +5,7 @@
 //! initializer, mandreel's `global_init`) is tens of megabytes at a load's peak.
 
 use super::{RegisterSet, register_bit};
+use crate::bitset::BitSet;
 use crate::bytecode::{ControlEdge, ControlFlowLayout, Function, Op};
 use crate::compile::CompileScratch;
 use std::ops::{BitAnd, BitOr, BitOrAssign, Not};
@@ -202,7 +203,7 @@ struct LiveGraph<'a, M, F> {
     predecessors: Vec<usize>,
     predecessor_starts: Vec<usize>,
     /// Whether the predecessor at the same index reaches the block by a handler edge.
-    handler: Vec<bool>,
+    handler: BitSet,
     /// What each block's last instruction reaches past the function's end: its output and
     /// thrown halves.
     exits: Vec<(M, M)>,
@@ -252,24 +253,24 @@ fn block_heads<P: Pc>(
     length: usize,
 ) -> Vec<usize> {
     let is_handler = |edge: usize| kinds.get(edge) == Some(&ControlEdge::Handler);
-    let mut head = vec![false; length + 1];
+    let mut head = BitSet::new(length + 1);
     if length > 0 {
-        head[0] = true;
+        head.insert(0);
     }
     for pc in 0..length {
         let (first, last) = (starts[pc].index(), starts[pc + 1].index());
         let falls_through =
             last == first + 1 && successors[first].index() == pc + 1 && !is_handler(first);
         if !falls_through {
-            head[pc + 1] = true;
+            head.insert(pc + 1);
         }
         for successor in &successors[first..last] {
             if successor.index() < length {
-                head[successor.index()] = true;
+                head.insert(successor.index());
             }
         }
     }
-    (0..length).filter(|&pc| head[pc]).collect()
+    (0..length).filter(|&pc| head.contains(pc)).collect()
 }
 
 /// The predecessor lists of the blocks, in compressed form: the predecessors of block `b` are
@@ -278,21 +279,23 @@ fn block_heads<P: Pc>(
 fn predecessor_lists(
     pairs: Vec<(usize, usize, bool)>,
     count: usize,
-) -> (Vec<usize>, Vec<bool>, Vec<usize>) {
+) -> (Vec<usize>, BitSet, Vec<usize>) {
     let mut predecessors = Vec::with_capacity(pairs.len());
-    let mut handler: Vec<bool> = Vec::with_capacity(pairs.len());
+    let mut handler = BitSet::new(pairs.len());
     let mut predecessor_starts = vec![0; count + 1];
     let mut previous: Option<(usize, usize)> = None;
     for (target, block, by_handler) in pairs {
         if previous == Some((target, block)) {
-            if let Some(flag) = handler.last_mut() {
-                *flag |= by_handler;
+            if by_handler {
+                handler.insert(predecessors.len() - 1);
             }
             continue;
         }
         previous = Some((target, block));
+        if by_handler {
+            handler.insert(predecessors.len());
+        }
         predecessors.push(block);
-        handler.push(by_handler);
         predecessor_starts[target + 1] += 1;
     }
     for block in 0..count {
@@ -387,7 +390,7 @@ impl<M: LiveMask, F: Fn(usize) -> M> crate::dataflow::Dataflow for LiveGraph<'_,
         );
         let by_handler = self.predecessors[first..last]
             .binary_search(&target)
-            .is_ok_and(|index| self.handler[first + index]);
+            .is_ok_and(|index| self.handler.contains(first + index));
         (out.0, if by_handler { out.0 } else { M::default() })
     }
 }

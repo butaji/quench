@@ -14,6 +14,9 @@
 //! a function, reads its whole scope chain: direct `eval`, `with` and binding sites may name
 //! any binding there.
 
+#[path = "closure_reads/owner.rs"]
+mod owner;
+
 /// One function's inputs to `ClosureReads::derive`.
 pub(crate) struct FunctionReadFacts<'a> {
     pub(crate) parent: Option<u32>,
@@ -311,38 +314,16 @@ impl ClosureReads {
     /// What a closure of `function` needs of the environment `distance` (at least 1)
     /// activations out of its own.
     pub(crate) fn demand(&self, function: u32, distance: u32) -> EnvironmentDemand<'_> {
-        let Some(closure) = self.functions.get(function as usize) else {
+        let Some(reads) = self
+            .functions
+            .get(function as usize)
+            .and_then(|c| c.reads.as_deref())
+        else {
             return EnvironmentDemand::Whole;
         };
-        let Some(reads) = closure.reads.as_deref() else {
+        let Some((owner, owner_reads, lexical_this)) = self.demand_owner(function, distance) else {
             return EnvironmentDemand::Whole;
         };
-        // An arrow resolves `this` through its chain up to the first enclosing non-arrow,
-        // whose activation binds it (`Function::activation_bindings_observable`).
-        let mut owner = function;
-        let mut lexical_this = closure.is_arrow;
-        for level in 0..distance {
-            if level != 0 {
-                lexical_this &= self
-                    .functions
-                    .get(owner as usize)
-                    .is_some_and(|function| function.is_arrow);
-            }
-            match self
-                .functions
-                .get(owner as usize)
-                .and_then(FunctionReads::enclosing)
-            {
-                Some(parent) => owner = parent,
-                None => return EnvironmentDemand::Whole,
-            }
-        }
-        let Some(owner_reads) = self.functions.get(owner as usize) else {
-            return EnvironmentDemand::Whole;
-        };
-        if owner_reads.enclosing().is_none() {
-            return EnvironmentDemand::Whole;
-        }
         let start = reads.partition_point(|&(at, _)| at < distance);
         let end = reads.partition_point(|&(at, _)| at <= distance);
         EnvironmentDemand::Slots {

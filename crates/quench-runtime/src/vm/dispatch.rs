@@ -32,6 +32,7 @@ mod increment;
 pub(super) use increment::number_increment;
 
 mod apply_argument_lists;
+pub(in crate::vm) use apply_argument_lists::ApplyValues;
 mod field_access;
 mod inline_calls;
 mod loop_pushes;

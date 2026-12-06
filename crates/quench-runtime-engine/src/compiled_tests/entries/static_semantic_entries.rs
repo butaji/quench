@@ -19,7 +19,7 @@ fn static_semantic_entry_rejects_mismatched_or_invalid_opcodes_before_effects() 
             "a semantic stop is the body's own exception"
         );
         assert!(outcome.is_none());
-        assert!(vm.lane_completion.take_raised().is_some());
+        assert!(vm.lane.completion.take_raised().is_some());
         assert_eq!(vm.frames[0].registers[..], before[..]);
     }
 }
@@ -45,7 +45,7 @@ fn static_semantic_entry_admits_wide_opcodes_without_decoding_source_operands() 
         native_js_operation_entry::<{ Op::SetField as usize }>,
     );
     assert_eq!(status, i64::from(LANE_BODY_THREW));
-    assert!(vm.lane_completion.take_raised().is_some());
+    assert!(vm.lane.completion.take_raised().is_some());
     assert_eq!(
         vm.frames[0].registers[usize::from(instruction.register_a())],
         Value::number(7.0)
@@ -56,9 +56,10 @@ fn static_semantic_entry_admits_wide_opcodes_without_decoding_source_operands() 
         native_js_operation_entry::<{ Op::Throw as usize }>,
     );
     assert_eq!(status, i64::from(LANE_BODY_THREW));
-    assert_eq!(raise_site_parts(vm.lane_raise_site).1 as usize, pc);
+    assert_eq!(raise_site_parts(vm.lane.raise_site).1 as usize, pc);
     let error = vm
-        .lane_completion
+        .lane
+        .completion
         .take_raised()
         .expect("wide Throw must stop with its original value");
     assert_eq!(error.thrown_value(), Some(Value::number(7.0)));
@@ -77,9 +78,10 @@ fn static_semantic_entry_preserves_thrown_value_and_exact_pc() {
     );
     assert_eq!(status, i64::from(LANE_BODY_THREW));
     assert!(outcome.is_none());
-    assert_eq!(raise_site_parts(vm.lane_raise_site).1 as usize, pc);
+    assert_eq!(raise_site_parts(vm.lane.raise_site).1 as usize, pc);
     let error = vm
-        .lane_completion
+        .lane
+        .completion
         .take_raised()
         .expect("semantic throw must be abrupt");
     assert_eq!(error.thrown_value(), Some(value));
@@ -91,7 +93,7 @@ fn static_semantic_entry_checks_termination_before_guest_effects() {
     let (pc, instruction) = semantic_instruction(&vm, Op::SetField);
     vm.frames[0].registers[usize::from(instruction.register_b())] = vm.realm.globals;
     vm.frames[0].registers[usize::from(instruction.register_a())] = Value::number(1.0);
-    vm.execution_interrupt.request_termination();
+    vm.execution.interrupt.request_termination();
     let (status, _, outcome) = invoke_semantic(
         &mut vm,
         pc,

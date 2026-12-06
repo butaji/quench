@@ -5,6 +5,7 @@
 //! link again (the typescript-eslint npm scenario: 8,723 `readlink` calls for 817 modules).
 //! Only module loading resolves through it; `fs.realpathSync` reads the filesystem.
 use std::collections::BTreeMap;
+use std::ffi::OsStr;
 use std::io;
 use std::path::{Component, Path, PathBuf};
 
@@ -46,33 +47,43 @@ fn resolve(
             Component::ParentDir => {
                 current.pop();
             }
-            Component::Normal(name) => {
-                let next = current.join(name);
-                if let Some(real) = known.get(&next) {
-                    current.clone_from(real);
-                    continue;
-                }
-                let real = if std::fs::symlink_metadata(&next)
-                    .ok()?
-                    .file_type()
-                    .is_symlink()
-                {
-                    *followed += 1;
-                    if *followed > MAX_FOLLOWED_LINKS {
-                        return None;
-                    }
-                    let target = std::fs::read_link(&next).ok()?;
-                    resolve(&current.join(target), known, followed)?
-                } else {
-                    next.clone()
-                };
-                known.insert(next, real.clone());
-                current = real;
-            }
+            Component::Normal(name) => resolve_name(&mut current, name, known, followed)?,
             Component::Prefix(_) => return None,
         }
     }
     current.is_absolute().then_some(current)
+}
+
+/// Extends `current`, a resolved path, by the component `name`: to the known real path of the
+/// extended path, or to its own real path once a symlink there is followed.
+fn resolve_name(
+    current: &mut PathBuf,
+    name: &OsStr,
+    known: &mut BTreeMap<PathBuf, PathBuf>,
+    followed: &mut u32,
+) -> Option<()> {
+    let next = current.join(name);
+    if let Some(real) = known.get(&next) {
+        current.clone_from(real);
+        return Some(());
+    }
+    let real = if std::fs::symlink_metadata(&next)
+        .ok()?
+        .file_type()
+        .is_symlink()
+    {
+        *followed += 1;
+        if *followed > MAX_FOLLOWED_LINKS {
+            return None;
+        }
+        let target = std::fs::read_link(&next).ok()?;
+        resolve(&current.join(target), known, followed)?
+    } else {
+        next.clone()
+    };
+    known.insert(next, real.clone());
+    *current = real;
+    Some(())
 }
 
 #[cfg(test)]

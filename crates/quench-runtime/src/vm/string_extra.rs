@@ -224,6 +224,18 @@ fn decode_uri_escape(
         output.extend(escapes.map(at));
         return Ok(end);
     }
+    decode_escaped_sequence(width, escapes, &escaped_byte, output)?;
+    Ok(end)
+}
+
+/// Decodes the `width` escaped bytes of `escapes` (each read by `escaped_byte`) as one UTF-8
+/// sequence, appending its UTF-16 units to `output`.
+fn decode_escaped_sequence(
+    width: usize,
+    escapes: std::ops::Range<usize>,
+    escaped_byte: &impl Fn(usize) -> Option<u8>,
+    output: &mut Vec<u16>,
+) -> Result<(), &'static str> {
     let mut sequence = [0; UTF8_MAX_WIDTH];
     for (byte, escape) in sequence[..width]
         .iter_mut()
@@ -235,7 +247,7 @@ fn decode_uri_escape(
     // exactly the sequences `Decode` rejects.
     let decoded = std::str::from_utf8(&sequence[..width]).map_err(|_| MALFORMED_URI_MESSAGE)?;
     output.extend(decoded.encode_utf16());
-    Ok(end)
+    Ok(())
 }
 
 /// parseInt of `text` with `radix` (0 when absent): the integer its leading digits spell.
@@ -288,4 +300,3 @@ pub(super) fn parse_integer_bytes(bytes: &[u8], radix: i32) -> f64 {
 pub(super) fn number_to_radix_string(number: f64, radix: u32) -> super::wtf16::JsString {
     crate::number_radix::with_radix_text(number, radix, super::wtf16::JsString::from_ascii_bytes)
 }
-

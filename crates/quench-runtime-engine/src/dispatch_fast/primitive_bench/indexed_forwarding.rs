@@ -61,6 +61,41 @@ fn read(proofs: &ArrayStorageProofs, r: Registers, step: Step) -> Result<Value, 
     Ok(value)
 }
 
+/// The first addition of `pair`: the accumulator plus `element`, forwarded as a Number pair where
+/// `FORWARD`, else materialized into the intermediate register.
+#[inline]
+fn first_sum<const FORWARD: bool>(r: Registers, accumulator: Value, element: Value) -> Option<f64> {
+    if FORWARD {
+        Value::number_pair(accumulator, element)
+            .or_else(|| immediate_number_pair(accumulator, element))
+            .and_then(|(a, b)| number_operator::<ADDITION>(a, b))
+    } else {
+        let value = number_value_operator::<ADDITION>(accumulator, element)?;
+        r.set(Slot::Intermediate as u16, value);
+        // Unused in the materialized variant; it reads the actual register below.
+        Some(0.0)
+    }
+}
+
+/// The second addition of `pair`: reads the second element and adds it to the first sum, forwarded
+/// as `first` where `FORWARD`, else to the materialized intermediate register.
+#[inline]
+fn second_sum<const FORWARD: bool>(
+    proofs: &ArrayStorageProofs,
+    r: Registers,
+    first: f64,
+) -> Result<Value, Stop> {
+    let element = read(proofs, r, Step::Second)?;
+    let result = if FORWARD {
+        immediate_number_pair(Value::number(first), element)
+            .and_then(|(a, b)| number_operator::<ADDITION>(a, b))
+            .map(Value::number)
+    } else {
+        number_value_operator::<ADDITION>(r.get(Slot::Intermediate as u16), element)
+    };
+    result.ok_or(Stop::Operator(Step::Second))
+}
+
 #[inline(always)]
 fn pair<const FORWARD: bool, const LIVE: bool>(proofs: &ArrayStorageProofs, r: Registers) -> Stop {
     let element = match read(proofs, r, Step::First) {
@@ -68,33 +103,10 @@ fn pair<const FORWARD: bool, const LIVE: bool>(proofs: &ArrayStorageProofs, r: R
         Err(stop) => return stop,
     };
     let accumulator = r.get(Slot::Accumulator as u16);
-    let first = if FORWARD {
-        let Some(value) = Value::number_pair(accumulator, element)
-            .or_else(|| immediate_number_pair(accumulator, element))
-            .and_then(|(a, b)| number_operator::<ADDITION>(a, b))
-        else {
-            return Stop::Operator(Step::First);
-        };
-        value
-    } else {
-        let Some(value) = number_value_operator::<ADDITION>(accumulator, element) else {
-            return Stop::Operator(Step::First);
-        };
-        r.set(Slot::Intermediate as u16, value);
-        // Unused in the materialized variant; it reads the actual register below.
-        0.0
+    let Some(first) = first_sum::<FORWARD>(r, accumulator, element) else {
+        return Stop::Operator(Step::First);
     };
-    let second = (|| {
-        let element = read(proofs, r, Step::Second)?;
-        let result = if FORWARD {
-            immediate_number_pair(Value::number(first), element)
-                .and_then(|(a, b)| number_operator::<ADDITION>(a, b))
-                .map(Value::number)
-        } else {
-            number_value_operator::<ADDITION>(r.get(Slot::Intermediate as u16), element)
-        };
-        result.ok_or(Stop::Operator(Step::Second))
-    })();
+    let second = second_sum::<FORWARD>(proofs, r, first);
     // A later fallback must observe the completed first operation, even when the
     // intermediate would be dead on successful completion of the pair.
     if FORWARD && (LIVE || second.is_err()) {

@@ -148,6 +148,8 @@ impl Frame<Concrete> for HostFrame<'_> {
 
 impl GlobalFrame<Concrete> for HostFrame<'_> {}
 
+impl EnvironmentFrame<Concrete> for HostFrame<'_> {}
+
 impl PropertyFrame<Concrete> for HostFrame<'_> {
     type Plans = NoPlans;
 

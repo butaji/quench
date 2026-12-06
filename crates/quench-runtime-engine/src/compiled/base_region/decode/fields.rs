@@ -166,7 +166,11 @@ fn read_heap(object: Option<Register>, second: Option<u16>, folded: bool) -> Hea
 
 /// The row of a field the loop's entry recorded: its value, which the loop does not write (`Facts::Entry`).
 fn recorded_field(region: &LoopRegion, pc: u32, instruction: WideInstruction) -> Option<Decoded> {
-    let index = *region.field_reads().get(&(pc - region.header))?;
+    let index = region
+        .field_reads
+        .get((pc - region.header) as usize)
+        .copied()
+        .flatten()?;
     let hole = crate::compiled::osr_loop::field_word(region, index) as u64 * SLOT;
     let row = Decoded::heap(Heap::Field, Some(instruction.result_register()), None, None);
     (!region.is_dynamic_field(index) && u32::try_from(hole).is_ok())

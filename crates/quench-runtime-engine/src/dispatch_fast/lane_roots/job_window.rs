@@ -47,8 +47,8 @@ impl JobWindow {
         let suspended = self.pc.saturating_sub(1);
         // SAFETY: the running lane's context.
         let vm = unsafe { vm(cx) };
-        vm.lane_completion.raise(error);
-        vm.lane_raise_site = crate::compiled::raise_site(self.entry.function, suspended as u32);
+        vm.lane.completion.raise(error);
+        vm.lane.raise_site = crate::compiled::raise_site(self.entry.function, suspended as u32);
         // SAFETY: the suspended instruction's record lies in its function's view, which `base` starts.
         raised_exit_in_lane(cx, unsafe { self.base.add(suspended) })
     }

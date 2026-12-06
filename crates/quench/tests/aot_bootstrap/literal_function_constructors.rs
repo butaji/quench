@@ -196,12 +196,10 @@ fn assert_dynamic_native_matches(
 
 fn assert_dynamic_report(report: &serde_json::Value, binary: &std::path::PathBuf) {
     assert!(report["dynamic_eval_sites"].as_array().unwrap().is_empty());
-    assert!(
-        !report["dynamic_function_sites"]
-            .as_array()
-            .unwrap()
-            .is_empty()
-    );
+    assert!(!report["dynamic_function_sites"]
+        .as_array()
+        .unwrap()
+        .is_empty());
     assert_eq!(report["source_support_selection"], "automatic");
     assert_eq!(report["execution_mode"], "native_with_dynamic_source");
     assert_reduced_payload(&report, &binary);

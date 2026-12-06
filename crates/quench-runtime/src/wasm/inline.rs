@@ -22,12 +22,26 @@
 //! makes, so only that pass reads it, and every read of a body or of a leaf
 //! it copies comes from the frontend's source again.
 
+mod built_leaves;
+mod callees;
 mod form_stream;
+mod leaves;
+mod operators;
+mod sinks;
+
+use built_leaves::BuiltLeaves;
+pub(super) use callees::Bindings;
+use callees::Callees;
+use operators::{
+    calls, default_value, disqualifies, nesting_after, numeric, numeric_value_type, union,
+};
+use sinks::{Halt, Receiver, Sink};
 
 use wasmparser::{BinaryReaderError, BlockType, Operator, ValType};
 
 use super::{WasmMemory, WasmSignature, WasmSignatures, WasmType};
 use crate::Diagnostic;
+use crate::bitset::BitSet;
 
 /// Operators a leaf callee may have to be copied into each call site when
 /// the interpreter runs the module: a call costs it a frame and a dispatch,
@@ -125,37 +139,6 @@ impl<'a, I: Clone> SourceTable<'a, I> for Vec<Source<I>> {
     }
 }
 
-/// What receives a body's operators, in order.
-pub(super) type Sink<'s, 'a> = dyn FnMut(Operator<'a>) -> Result<(), Diagnostic> + 's;
-
-/// Why a stream ended early: its receiver needs no more operators, or reading failed.
-enum Halt {
-    Enough,
-    Failed(Diagnostic),
-}
-
-impl From<Diagnostic> for Halt {
-    fn from(diagnostic: Diagnostic) -> Self {
-        Self::Failed(diagnostic)
-    }
-}
-
-/// A receiver inside the plan, which may stop its stream.
-type Receiver<'s, 'a> = dyn FnMut(Operator<'a>) -> Result<(), Halt> + 's;
-
-/// How `operator` changes the structured nesting it leaves for the operators after it.
-fn nesting_after(nesting: usize, operator: &Operator<'_>) -> usize {
-    match operator {
-        Operator::Block { .. }
-        | Operator::Loop { .. }
-        | Operator::If { .. }
-        | Operator::Try { .. }
-        | Operator::TryTable { .. } => nesting + 1,
-        Operator::End | Operator::Delegate { .. } => nesting.saturating_sub(1),
-        _ => nesting,
-    }
-}
-
 /// Declared locals whose first textual use is a `local.set`/`local.tee` at
 /// function-body nesting: straight-line body code runs in order, so every read
 /// of such a local follows that write. Observes a body's operators in order.
@@ -208,7 +191,7 @@ pub(super) struct Form {
     /// (`FirstUse`).
     pub(super) assigned_first: Vec<bool>,
     /// The Memory32 bindings the body accesses directly, by memory index.
-    pub(super) memories: Vec<bool>,
+    pub(super) memories: BitSet,
     /// The globals the body reads or writes, ascending.
     pub(super) globals: Vec<u32>,
     length: usize,
@@ -245,130 +228,6 @@ impl Leaf {
     }
 }
 
-fn numeric_value_type(ty: &WasmType) -> Option<ValType> {
-    Some(match ty {
-        WasmType::I32 => ValType::I32,
-        WasmType::I64 => ValType::I64,
-        WasmType::F32 => ValType::F32,
-        WasmType::F64 => ValType::F64,
-        _ => return None,
-    })
-}
-
-fn numeric(ty: &ValType) -> bool {
-    matches!(
-        ty,
-        ValType::I32 | ValType::I64 | ValType::F32 | ValType::F64
-    )
-}
-
-/// Operators that keep a body from being copied: tail calls, which would
-/// replace the caller's activation, and exception handling, whose handler
-/// ranges stay per function.
-fn disqualifies(operator: &Operator<'_>) -> bool {
-    matches!(
-        operator,
-        Operator::ReturnCall { .. }
-            | Operator::ReturnCallIndirect { .. }
-            | Operator::ReturnCallRef { .. }
-            | Operator::Try { .. }
-            | Operator::Catch { .. }
-            | Operator::CatchAll
-            | Operator::Delegate { .. }
-            | Operator::Rethrow { .. }
-            | Operator::Throw { .. }
-            | Operator::ThrowRef
-            | Operator::TryTable { .. }
-    )
-}
-
-fn calls(operator: &Operator<'_>) -> bool {
-    matches!(
-        operator,
-        Operator::Call { .. } | Operator::CallIndirect { .. } | Operator::CallRef { .. }
-    )
-}
-
-fn default_value<'a>(ty: ValType) -> Operator<'a> {
-    match ty {
-        ValType::I32 => Operator::I32Const { value: 0 },
-        ValType::I64 => Operator::I64Const { value: 0 },
-        ValType::F32 => Operator::F32Const {
-            value: wasmparser::Ieee32::from(0.0),
-        },
-        ValType::F64 => Operator::F64Const {
-            value: wasmparser::Ieee64::from(0.0),
-        },
-        ValType::V128 | ValType::Ref(_) => unreachable!("leaf locals are numeric"),
-    }
-}
-
-/// Adds the ascending indices of `from` to the ascending `into`.
-fn union(into: &mut Vec<u32>, from: &[u32]) {
-    if from.iter().all(|index| into.binary_search(index).is_ok()) {
-        return;
-    }
-    into.extend_from_slice(from);
-    into.sort_unstable();
-    into.dedup();
-}
-
-/// The defined functions' signatures and where they start in the function index space. The
-/// plan keeps its own copy: lowering adds block types to the module's signature pool.
-struct Callees {
-    imports: u32,
-    /// Each defined function's index into `shapes`, the pool's type index.
-    defined: Box<[u32]>,
-    /// The shapes of the type indices defined functions have; a module has far fewer
-    /// types than functions.
-    shapes: Box<[Option<WasmSignature>]>,
-}
-
-impl Callees {
-    fn new(signatures: &WasmSignatures) -> Self {
-        let imports = signatures.function_count() - signatures.defined_count();
-        let defined: Box<[u32]> = (0..signatures.defined_count())
-            .map(|index| {
-                signatures
-                    .function_type_index(imports + index)
-                    .unwrap_or(u32::MAX)
-            })
-            .collect();
-        let mut shapes = Vec::new();
-        for &ty in defined.iter().filter(|ty| **ty != u32::MAX) {
-            let ty = ty as usize;
-            if shapes.len() <= ty {
-                shapes.resize(ty + 1, None);
-            }
-            if shapes[ty].is_none() {
-                shapes[ty] = signatures.type_signature(ty as u32).cloned();
-            }
-        }
-        Self {
-            imports: imports as u32,
-            defined,
-            shapes: shapes.into(),
-        }
-    }
-
-    fn defined_index(&self, function: u32) -> Option<usize> {
-        let index = function.checked_sub(self.imports)? as usize;
-        (index < self.defined.len()).then_some(index)
-    }
-
-    fn defined_signature(&self, index: usize) -> Option<&WasmSignature> {
-        self.shapes
-            .get(*self.defined.get(index)? as usize)?
-            .as_ref()
-    }
-}
-
-/// The module state a form's accesses are counted against.
-pub(super) struct Bindings<'m> {
-    pub(super) memories: &'m [WasmMemory],
-    pub(super) globals: usize,
-}
-
 /// Whether a defined function is a leaf of a round, and whether that leaf calls.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum LeafKind {
@@ -380,10 +239,17 @@ enum LeafKind {
 /// One inlining round's leaves, by defined index: which functions are leaves, decided for
 /// the whole module, and the forms built so far. A module that lowers its functions on
 /// their first calls keeps the kinds and builds the form of a leaf its lowering copies
-/// (`LeafPlan::built_leaf`), so its life holds a byte per function, not every leaf's form.
+/// (`LeafPlan::built_leaf`), so its life holds a slot per function, not every leaf's form.
 struct Round {
     kinds: Box<[LeafKind]>,
-    built: std::cell::RefCell<rustc_hash::FxHashMap<u32, std::rc::Rc<Leaf>>>,
+    built: std::cell::RefCell<BuiltLeaves>,
+}
+
+impl Round {
+    fn new(kinds: Box<[LeafKind]>) -> Self {
+        let built = std::cell::RefCell::new(BuiltLeaves::new(kinds.len()));
+        Self { kinds, built }
+    }
 }
 
 /// A module's inlining: the leaves of each round. A body that is not a leaf
@@ -442,10 +308,7 @@ impl<'m, 'a, I: Operators<'a>> LeafPlan<'m, 'a, I> {
             }
             std::rc::Rc::get_mut(&mut plan.rounds)
                 .expect("a plan being made shares no rounds")
-                .push(Round {
-                    kinds,
-                    built: Default::default(),
-                });
+                .push(Round::new(kinds));
         }
         Ok(plan)
     }
@@ -458,10 +321,7 @@ impl<'m, 'a, I: Operators<'a>> LeafPlan<'m, 'a, I> {
             rounds: std::rc::Rc::new(
                 self.rounds
                     .iter()
-                    .map(|round| Round {
-                        kinds: round.kinds.clone(),
-                        built: Default::default(),
-                    })
+                    .map(|round| Round::new(round.kinds.clone()))
                     .collect(),
             ),
             budget: self.budget,
@@ -520,49 +380,6 @@ impl<'m, 'a, I: Operators<'a>> LeafPlan<'m, 'a, I> {
         }))
     }
 
-    /// The leaf `operator` calls from `caller` in `round`, if it is a call to one.
-    fn leaf_call(
-        &self,
-        operator: &Operator<'_>,
-        caller: usize,
-        round: usize,
-    ) -> Option<(usize, std::rc::Rc<Leaf>)> {
-        let Operator::Call { function_index } = operator else {
-            return None;
-        };
-        let callee = self.signatures.defined_index(*function_index)?;
-        let calls = match *self.rounds[round].kinds.get(callee)? {
-            LeafKind::None => return None,
-            LeafKind::CallFree => false,
-            LeafKind::Calls => true,
-        };
-        // A call-free body may enter any other function; a calling body only
-        // its own call sites.
-        ((callee == caller) == calls).then(|| (callee, self.built_leaf(round, callee)))
-    }
-
-    /// The form of `callee`, a leaf of `round`, built again from its source when this plan
-    /// has not built it: the same form the module's plan decided it was a leaf by.
-    fn built_leaf(&self, round: usize, callee: usize) -> std::rc::Rc<Leaf> {
-        if let Some(leaf) = self.rounds[round].built.borrow().get(&(callee as u32)) {
-            return leaf.clone();
-        }
-        let leaf = self
-            .leaf(round, callee, self.budget)
-            .ok()
-            .flatten()
-            .unwrap_or_else(|| panic!("Wasm leaf {callee} of {} does not build again", self.name));
-        let leaf = std::rc::Rc::new(leaf);
-        let mut built = self.rounds[round].built.borrow_mut();
-        // A module's compile lowers every function, which copies most leaves: the forms
-        // held at once stay bounded, and a dropped one is built again when copied again.
-        if built.len() >= BUILT_LEAVES {
-            built.clear();
-        }
-        built.insert(callee as u32, leaf.clone());
-        leaf
-    }
-
     /// The body at defined `index` as it is lowered, after every round.
     pub(super) fn lowered(&self, index: usize) -> Result<Form, Diagnostic> {
         self.form(self.rounds.len(), index, None)
@@ -590,7 +407,7 @@ struct Read {
     calls: bool,
     disqualified: bool,
     first_use: FirstUse,
-    memories: Vec<bool>,
+    memories: BitSet,
     globals: Vec<u32>,
 }
 
@@ -601,7 +418,7 @@ impl Default for Read {
             calls: false,
             disqualified: false,
             first_use: FirstUse::new(0, 0),
-            memories: Vec::new(),
+            memories: BitSet::default(),
             globals: Vec::new(),
         }
     }
@@ -614,7 +431,7 @@ impl Read {
         self.disqualified |= disqualifies(operator);
         self.first_use.observe(operator);
         if let Some(memory) = super::memory::direct_access_memory(bindings.memories, operator) {
-            self.memories[memory] = true;
+            self.memories.insert(memory);
         }
         if let Operator::GlobalGet { global_index } | Operator::GlobalSet { global_index } =
             operator
@@ -636,7 +453,7 @@ struct Copies {
     length: usize,
     locals: Vec<ValType>,
     assigned_first: Vec<bool>,
-    memories: Vec<bool>,
+    memories: BitSet,
     globals: Vec<u32>,
     /// A call the round keeps, and whether a later round may copy into the body.
     kept_calls: bool,
@@ -663,12 +480,8 @@ impl Copies {
                 .iter()
                 .map(|assigned| !assigned && top),
         );
-        if self.memories.len() < leaf.form.memories.len() {
-            self.memories.resize(leaf.form.memories.len(), false);
-        }
-        for (memory, accessed) in leaf.form.memories.iter().enumerate() {
-            self.memories[memory] |= *accessed;
-        }
+        self.memories.grow(leaf.form.memories.len());
+        self.memories.union_with(&leaf.form.memories);
         union(&mut self.globals, &leaf.form.globals);
     }
 }

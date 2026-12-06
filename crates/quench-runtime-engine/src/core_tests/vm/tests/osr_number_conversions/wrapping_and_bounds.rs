@@ -99,7 +99,11 @@ fn shared_osr_widens_an_int32_field_that_holds_a_double() {
 }
 
 /// Requires that the hot `sum` loop ran natively under `policy` with no exits.
-fn assert_sum_loop_ran_natively(compiled: &Vm, function_id: usize, policy: quench_runtime::MemoryPolicy) {
+fn assert_sum_loop_ran_natively(
+    compiled: &Vm,
+    function_id: usize,
+    policy: quench_runtime::MemoryPolicy,
+) {
     let views = compiled
         .programs
         .views_in_lane(quench_runtime::vm::program_store::ProgramId::MAIN)
@@ -155,9 +159,10 @@ fn shared_osr_wrapping_left_shift_preserves_negative_zero_products() {
                 .programs
                 .views_in_lane(quench_runtime::vm::program_store::ProgramId::MAIN)
                 .unwrap();
-            let diagnostics = quench_runtime::vm::program_store::derived_lane_view(&views[function_id])
-                .unwrap()
-                .osr_diagnostics();
+            let diagnostics =
+                quench_runtime::vm::program_store::derived_lane_view(&views[function_id])
+                    .unwrap()
+                    .osr_diagnostics();
             assert!(
                 diagnostics.native_region_runs > 0,
                 "{policy:?}: {diagnostics:?}"

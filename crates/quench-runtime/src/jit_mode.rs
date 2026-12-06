@@ -23,7 +23,9 @@ pub enum JitMode {
 impl JitMode {
     /// Every mode a flag selects, with its flag: the one table `from_flag`, `flag` and `name` read.
     pub const FLAGGED: [(Self, &'static str); 3] = [
-        (Self::Interp, "--no-jit"), (Self::BaseOnly, "--b-jit"), (Self::UltraOnly, "--u-jit"),
+        (Self::Interp, "--no-jit"),
+        (Self::BaseOnly, "--b-jit"),
+        (Self::UltraOnly, "--u-jit"),
     ];
 
     /// The mode a command line flag selects, or `None` if the flag is not a JIT mode.
@@ -64,8 +66,13 @@ impl JitMode {
         match (chosen.is_some(), Self::from_flag(flag)) {
             (true, _) => Err("only one of --no-jit, --b-jit and --u-jit can be used".into()),
             (false, Some(mode)) => Ok(*chosen = Some(mode)),
-            (false, None) if flag == "--jit" => Err("--jit was removed: JIT is the default, and --no-jit selects the interpreter".into()),
-            (false, None) => Err(format!("unknown JIT flag {flag}: use --no-jit, --b-jit or --u-jit")),
+            (false, None) if flag == "--jit" => Err(
+                "--jit was removed: JIT is the default, and --no-jit selects the interpreter"
+                    .into(),
+            ),
+            (false, None) => Err(format!(
+                "unknown JIT flag {flag}: use --no-jit, --b-jit or --u-jit"
+            )),
         }
     }
 
@@ -102,20 +109,6 @@ impl JitMode {
     pub fn set_process_mode(self) {
         PROCESS_MODE.store(self as u8, std::sync::atomic::Ordering::Relaxed);
     }
-
-    /// Runs `body` with this as the calling thread's mode, which tests on other threads do not see.
-    #[cfg(any(test, feature = "test-support"))]
-    pub fn with_mode<R>(self, body: impl FnOnce() -> R) -> R {
-        let previous = THREAD_MODE.with(|mode| mode.replace(Some(self)));
-        let result = body();
-        THREAD_MODE.with(|mode| mode.set(previous));
-        result
-    }
-}
-
-#[cfg(any(test, feature = "test-support"))]
-thread_local! {
-    static THREAD_MODE: std::cell::Cell<Option<JitMode>> = const { std::cell::Cell::new(None) };
 }
 
 /// The tiers a function's code comes from: BaseJIT (stencil rows), or an AOT image.
@@ -153,10 +146,6 @@ pub fn with_mode<R>(mode: JitMode, body: impl FnOnce() -> R) -> R {
 
 #[inline]
 fn process_mode() -> JitMode {
-    #[cfg(any(test, feature = "test-support"))]
-    if let Some(mode) = THREAD_MODE.with(std::cell::Cell::get) {
-        return mode;
-    }
     #[cfg(any(test, feature = "test-support"))]
     if let Some(mode) = TEST_MODE.with(std::cell::Cell::get) {
         return mode;

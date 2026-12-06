@@ -78,7 +78,7 @@ impl Vm {
         // so the object is born with its final prototype in NewTarget's realm.
         let prototype = self
             .native_constructor_prototype(p, new_target, Native::Date)?
-            .unwrap_or(self.object_proto);
+            .unwrap_or(self.proto.object);
         Ok(self.heap.alloc(Cell::Date {
             milliseconds,
             object: Box::new(Self::empty_object(prototype)),

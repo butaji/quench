@@ -1,6 +1,6 @@
 //! `util.debuglog` (lib/internal/util/debuglog.js): loggers a `NODE_DEBUG` pattern enables.
 use super::util_module_shared_vm::{process, type_of};
-use crate::modules::js::{Context, arg, define, get};
+use crate::modules::js::{arg, define, get, Context};
 use crate::modules::util_inspect_shared_vm as inspect;
 use quench_runtime::{RootId, RootedError, ValueType};
 

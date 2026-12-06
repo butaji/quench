@@ -7,8 +7,8 @@
 //! and an AOT executable when `BIN compile` works. Forced deopt (R26) is a test-only runtime
 //! hook: `cargo test -p quench-runtime --lib forced_deopt_corpus` runs the same corpus through it.
 
-use super::{TIER_RUN_TIMEOUT_MS, fail, usage};
-use quench_tier_corpus::{DEFAULT_ITERATIONS, Options, Program, Sink, generate, program_seed};
+use super::{fail, usage, TIER_RUN_TIMEOUT_MS};
+use quench_tier_corpus::{generate, program_seed, Options, Program, Sink, DEFAULT_ITERATIONS};
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -146,7 +146,12 @@ fn run_mode(config: &Config, flag: Option<&str>, file: &Path) -> Outcome {
 fn run_aot(config: &Config, file: &Path) -> Option<Outcome> {
     let image = file.with_extension("aot");
     let mut compile = Command::new(&config.quench);
-    compile.arg("compile").arg(file).arg("-o").arg(&image).arg("--engine-fallback");
+    compile
+        .arg("compile")
+        .arg(file)
+        .arg("-o")
+        .arg(&image)
+        .arg("--engine-fallback");
     let built = run_command(compile, config.timeout);
     let outcome = (built.code == Some(0) && image.exists())
         .then(|| run_command(Command::new(&image), config.timeout));
@@ -280,13 +285,11 @@ mod tests {
     #[test]
     fn modes_agree_on_exit_and_stdout_only() {
         let reference = outcome(0, "digest 5\n");
-        assert!(
-            Outcome {
-                stderr: "noise".into(),
-                ..outcome(0, "digest 5\n")
-            }
-            .agrees_with(&reference)
-        );
+        assert!(Outcome {
+            stderr: "noise".into(),
+            ..outcome(0, "digest 5\n")
+        }
+        .agrees_with(&reference));
         assert!(!outcome(0, "digest 6\n").agrees_with(&reference));
         assert!(!outcome(1, "digest 5\n").agrees_with(&reference));
     }

@@ -93,9 +93,6 @@ impl WasmJump {
     /// right operand is `b` (a register, or a signed constant for an immediate form), and an add's
     /// addend is `c`.
     #[cfg(not(stencil_build))]
-    // HAND-WRITTEN [dispatches per opcode or row]
-    // Why: classifies the i32 jump from its opcode by hand, choosing compare or add by which operator table matches
-    // Delete by: decode the i32 jump from its staged row with Operation decode, so the opcode test is not written here
     pub(crate) fn decode(instruction: WideInstruction) -> Option<Self> {
         let op = instruction.op();
         if let Some(operator) = I32BinaryOperator::from_jump_op(op) {
@@ -213,64 +210,96 @@ pub(crate) fn step<S: NumericStage, F: NumericFrame<S>>(
             relation,
             left,
             right,
-        } => {
-            let miss = frame.miss();
-            let Some(left) = frame
-                .int_operand(stage, Operand::register(left), miss)
-                .map(super::Int32::word)
-            else {
-                return Step::Unresolved;
-            };
-            let right = match right {
-                WasmRight::Register(register) => {
-                    let Some(right) = frame
-                        .int_operand(stage, Operand::register(register), miss)
-                        .map(super::Int32::word)
-                    else {
-                        return Step::Unresolved;
-                    };
-                    right
-                }
-                WasmRight::Constant(constant) => stage.constant(u64::from(constant as u32)),
-            };
-            let taken = relate(stage, relation, left, right);
-            Step::Control(frame.branch(stage, taken))
-        }
-        WasmJump::Test { register, nonzero } => {
-            let miss = frame.miss();
-            let Some(word) = frame
-                .int_operand(stage, Operand::register(register), miss)
-                .map(super::Int32::word)
-            else {
-                return Step::Unresolved;
-            };
-            let zero = stage.eq_imm(word, 0u64);
-            let taken = if nonzero { stage.not(zero) } else { zero };
-            Step::Control(frame.branch(stage, taken))
-        }
+        } => compare_jump(stage, frame, relation, left, right),
+        WasmJump::Test { register, nonzero } => test_jump(stage, frame, register, nonzero),
         WasmJump::AddNonZero {
             destination,
             source,
             addend,
-        } => {
-            let miss = frame.miss();
-            let Some(word) = frame
-                .int_operand(stage, Operand::register(source), miss)
-                .map(super::Int32::word)
-            else {
+        } => add_jump(stage, frame, destination, source, addend),
+    }
+}
+
+/// The int32 word `register` holds on `frame`, read at its `miss` edge; `None` where the frame
+/// cannot read it as an int32.
+#[inline(always)]
+fn int_word<S: NumericStage, F: NumericFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    miss: S::Miss,
+    register: Register,
+) -> Option<S::Word> {
+    frame
+        .int_operand(stage, Operand::register(register), miss)
+        .map(super::Int32::word)
+}
+
+/// `Compare`: the relation of the two int32 operands, the edge taken where it holds.
+#[inline(always)]
+fn compare_jump<S: NumericStage, F: NumericFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    relation: WasmRelation,
+    left: Register,
+    right: WasmRight,
+) -> Step<S::Word, F::Control> {
+    let miss = frame.miss();
+    let Some(left) = int_word(stage, frame, miss, left) else {
+        return Step::Unresolved;
+    };
+    let right = match right {
+        WasmRight::Register(register) => {
+            let Some(right) = int_word(stage, frame, miss, register) else {
                 return Step::Unresolved;
             };
-            let addend = stage.constant(u64::from(addend as u32));
-            let sum = stage.add(word, addend);
-            let sum = stage.and_imm(sum, WORD32_MASK);
-            let value = frame.int_result(stage, sum);
-            let fact = frame.int_fact();
-            frame.write(stage, destination, value, fact);
-            let zero = stage.eq_imm(sum, 0u64);
-            let taken = stage.not(zero);
-            Step::Control(frame.branch(stage, taken))
+            right
         }
-    }
+        WasmRight::Constant(constant) => stage.constant(u64::from(constant as u32)),
+    };
+    let taken = relate(stage, relation, left, right);
+    Step::Control(frame.branch(stage, taken))
+}
+
+/// `Test`: the edge taken where the register's word is nonzero (or zero, when not `nonzero`).
+#[inline(always)]
+fn test_jump<S: NumericStage, F: NumericFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    register: Register,
+    nonzero: bool,
+) -> Step<S::Word, F::Control> {
+    let miss = frame.miss();
+    let Some(word) = int_word(stage, frame, miss, register) else {
+        return Step::Unresolved;
+    };
+    let zero = stage.eq_imm(word, 0u64);
+    let taken = if nonzero { stage.not(zero) } else { zero };
+    Step::Control(frame.branch(stage, taken))
+}
+
+/// `AddNonZero`: the sum of `source` and `addend` defines `destination`, the edge taken where the
+/// sum is nonzero.
+#[inline(always)]
+fn add_jump<S: NumericStage, F: NumericFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    destination: Register,
+    source: Register,
+    addend: i32,
+) -> Step<S::Word, F::Control> {
+    let miss = frame.miss();
+    let Some(word) = int_word(stage, frame, miss, source) else {
+        return Step::Unresolved;
+    };
+    let addend = stage.constant(u64::from(addend as u32));
+    let sum = stage.add(word, addend);
+    let sum = stage.and_imm(sum, WORD32_MASK);
+    let value = frame.int_result(stage, sum);
+    let fact = frame.int_fact();
+    frame.write(stage, destination, value, fact);
+    let zero = stage.eq_imm(sum, 0u64);
+    let taken = stage.not(zero);
+    Step::Control(frame.branch(stage, taken))
 }
 
 /// A Wasm branch table (`WasmBranchTable`): the i32 selector in `index` picks one of `entries`
@@ -287,11 +316,8 @@ impl BranchTable {
     /// The table `instruction` is: its selector is `a`, and its immediate counts the cases before
     /// the default (`branch_table_entries`), so the entries are that count plus one.
     #[cfg(not(stencil_build))]
-    // HAND-WRITTEN [list WasmBranchTable]
-    // Why: checks the branch table opcode by hand and derives its entry count from the immediate
-    // Delete by: decode the branch table row from the instruction with Operation decode, which holds the entry count as a field
     pub(crate) fn decode(instruction: WideInstruction) -> Option<Self> {
-        if instruction.op() != Op::WasmBranchTable {
+        if !super::wasm_branch_table(instruction.op()) {
             return None;
         }
         Some(Self {

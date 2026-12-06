@@ -1,5 +1,5 @@
 //! Classes of strings (`v` flag `\q{...}` and string properties), matched by width.
-use super::{ClassExpr, Text, Unit, class_match_widths};
+use super::{class_match_widths, ClassExpr, Text, Unit};
 
 /// A class of strings with the flags that match it and its longest match (`class_max_width`).
 pub(super) struct StringClass {

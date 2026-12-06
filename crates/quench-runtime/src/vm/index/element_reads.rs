@@ -5,7 +5,7 @@ use super::*;
 impl Vm {
     pub(in crate::vm) fn primitive_prototype(&self, value: Value) -> Option<Value> {
         if self.heap.is_string(value) {
-            return Some(self.string_proto);
+            return Some(self.proto.string);
         }
         let native = match self.heap.get(value) {
             _ if self.heap.is_symbol(value) => Native::Symbol,
@@ -128,38 +128,50 @@ impl Vm {
         let mut current = base;
         loop {
             let data = self.object_data(current)?;
-            if data.has_indexed_descriptors()
-                || data.is_arguments_object()
-                || data.boxed_primitive().is_some()
-                || data.is_module_namespace()
-                || data.deferred_module().is_some()
-                || self
-                    .heap
-                    .sparse_get(current, index)
-                    .is_some_and(|value| !value.is_deleted())
-                || self.shape_names_index(data.shape(), index)
-            {
-                return None;
-            }
-            match self.heap.array(current) {
-                Some(array)
-                    if array
-                        .elements()
-                        .get(index)
-                        .is_some_and(|value| !value.is_deleted()) =>
-                {
-                    return None;
-                }
-                Some(_) => {}
-                None => {
-                    self.heap.ordinary_object(current)?;
-                }
-            }
+            self.own_element_absent(current, data, index)?;
             let base_checked = current == base;
             current = data.proto();
             // Past the base, its prototype chain is proved once or walked.
             if current.is_null() || (base_checked && self.chain_holds_no_index(current)) {
                 return Some(Value::UNDEFINED);
+            }
+        }
+    }
+
+    /// Whether the own state of `current` that is not an element settles a read of `index` by
+    /// itself: indexed descriptors, exotic behaviour, or a property keyed by the index's atom.
+    fn own_state_decides_index(&self, current: Value, data: &Object, index: usize) -> bool {
+        data.has_indexed_descriptors()
+            || data.is_arguments_object()
+            || data.boxed_primitive().is_some()
+            || data.is_module_namespace()
+            || data.deferred_module().is_some()
+            || self
+                .heap
+                .sparse_get(current, index)
+                .is_some_and(|value| !value.is_deleted())
+            || self.shape_names_index(data.shape(), index)
+    }
+
+    /// `Some(())` when `current` holds no present element or decisive own state at `index`;
+    /// `None` declines the read.
+    fn own_element_absent(&self, current: Value, data: &Object, index: usize) -> Option<()> {
+        if self.own_state_decides_index(current, data, index) {
+            return None;
+        }
+        match self.heap.array(current) {
+            Some(array)
+                if array
+                    .elements()
+                    .get(index)
+                    .is_some_and(|value| !value.is_deleted()) =>
+            {
+                None
+            }
+            Some(_) => Some(()),
+            None => {
+                self.heap.ordinary_object(current)?;
+                Some(())
             }
         }
     }

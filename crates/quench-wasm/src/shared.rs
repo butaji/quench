@@ -12,6 +12,9 @@ use wasmparser::{Encoding, ExternalKind, Parser, Payload, ValType};
 /// calls; a smaller module lowers at once, as compiled code always does.
 const LAZY_LOWERING_FUNCTIONS: usize = 64;
 
+mod scan;
+use scan::SharedSections;
+
 mod sections;
 use sections::{decode_data_section, decode_elements, decode_import_section, decode_table_section};
 
@@ -67,201 +70,49 @@ impl Module<'_> {
         export: Option<&str>,
         mode: quench_runtime::ExecutionMode,
     ) -> Result<(WasmModule, Option<u32>), Error> {
-        let mut types = WasmTypes::default();
-        let mut functions = Vec::new();
-        let mut function_imports = Vec::new();
-        let mut bodies = Vec::new();
-        let mut selected = None;
-        let mut globals = Vec::new();
-        let mut memories = Vec::new();
-        let mut data = Vec::new();
-        let mut tables = Vec::new();
-        let mut elements = Vec::new();
-        let mut start = None;
-        let mut tags = Vec::new();
-        let mut exports = Vec::new();
-        let mut custom_sections = Vec::new();
-        let mut code_section = None;
-        for payload in Parser::new(0).parse_all(self.bytes()) {
-            match payload.map_err(parse_error)? {
-                Payload::Version {
-                    encoding: Encoding::Module,
-                    ..
-                }
-                | Payload::End(_) => {}
-                Payload::CodeSectionStart { range, .. } => code_section = Some(range),
-                Payload::CustomSection(reader) => {
-                    custom_sections.push(quench_runtime::WasmCustomSection {
-                        name: reader.name().into(),
-                        bytes: reader.data().into(),
-                    });
-                }
-                Payload::TypeSection(reader) => {
-                    types = WasmTypes::from_groups(
-                        reader
-                            .into_iter()
-                            .collect::<Result<Vec<_>, _>>()
-                            .map_err(parse_error)?,
-                    );
-                }
-
-                Payload::ImportSection(reader) => decode_import_section(
-                    reader,
-                    &mut function_imports,
-                    &mut tags,
-                    &mut tables,
-                    &mut memories,
-                    &mut globals,
-                    &types,
-                )?,
-                Payload::TagSection(reader) => {
-                    for tag in reader {
-                        tags.push(quench_runtime::WasmTag {
-                            ty: tag.map_err(parse_error)?.func_type_idx,
-                            import: None,
-                        });
-                    }
-                }
-                Payload::FunctionSection(reader) => {
-                    for ty in reader {
-                        functions.push(ty.map_err(parse_error)?);
-                    }
-                }
-                Payload::ExportSection(reader) => {
-                    for item in reader {
-                        let item = item.map_err(parse_error)?;
-                        if Some(item.name) == export && item.kind == ExternalKind::Func {
-                            selected = Some(item.index);
-                        }
-                        exports.push(quench_runtime::WasmExport {
-                            name: item.name.to_owned(),
-                            kind: item.kind,
-                            index: item.index,
-                        });
-                    }
-                }
-                Payload::GlobalSection(reader) => decode_globals(reader, &mut globals, &types)?,
-                Payload::ElementSection(reader) => {
-                    elements = decode_elements(reader, &globals, &tables, &types)?
-                }
-                Payload::TableSection(reader) => {
-                    decode_table_section(reader, &mut tables, &globals, &types)?
-                }
-                Payload::MemorySection(reader) => {
-                    for memory in reader {
-                        let memory = memory.map_err(parse_error)?;
-                        memories.push(WasmMemory {
-                            ty: memory,
-                            import: None,
-                        });
-                    }
-                }
-                Payload::DataSection(reader) => {
-                    decode_data_section(reader, &mut data, &globals, &memories)?
-                }
-                Payload::StartSection { func, .. } => start = Some(func),
-                Payload::DataCountSection { .. } => {}
-                Payload::CodeSectionEntry(body) => bodies.push(body),
-                _ => {
-                    return Err(Error::Unsupported(
-                        "module requires state, imports, or an unsupported section".into(),
-                    ));
-                }
-            }
-        }
+        let sections = SharedSections::scan(self.bytes(), export)?;
+        let name = export.unwrap_or("wasm-instance");
         // The interpreter lowers a large module's functions on their first calls, from one
         // kept copy of its code section: most of a toolchain's output never runs.
-        let lazy_range = code_section.filter(|_| {
-            export.is_none()
-                && mode == quench_runtime::ExecutionMode::Interpreted
-                && bodies.len() >= LAZY_LOWERING_FUNCTIONS
-                && functions.len() == bodies.len()
-        });
-        if let Some(range) = lazy_range {
-            let code = quench_runtime::WasmLazyCode::new(
-                self.bytes()[range.clone()].into(),
-                range.start,
-                functions
-                    .iter()
-                    .zip(&bodies)
-                    .map(|(ty, body)| {
-                        let span = body.range();
-                        quench_runtime::WasmLazyBody {
-                            ty: *ty,
-                            start: span.start as u32,
-                            end: span.end as u32,
-                        }
-                    })
-                    .collect(),
-            );
-            return Engine::lower_wasm_module_lazily(
-                export.unwrap_or("wasm-instance"),
-                code,
-                &types,
-                &globals,
-                &memories,
-                &data,
-                &tables,
-                &elements,
-                &function_imports,
-                &tags,
-            )
-            .and_then(|module| match start {
+        let lowered = match sections.lazy_range(export, mode) {
+            Some(range) => Engine::lower_wasm_module_lazily(
+                name,
+                sections.lazy_code(self.bytes(), range),
+                &sections.types,
+                &sections.globals,
+                &sections.memories,
+                &sections.data,
+                &sections.tables,
+                &sections.elements,
+                &sections.function_imports,
+                &sections.tags,
+            ),
+            None => Engine::lower_wasm_module_for(
+                mode,
+                name,
+                sections.function_inputs()?,
+                &sections.types,
+                &sections.globals,
+                &sections.memories,
+                &sections.data,
+                &sections.tables,
+                &sections.elements,
+                &sections.function_imports,
+                &sections.tags,
+            ),
+        };
+        lowered
+            .and_then(|module| match sections.start {
                 Some(index) => module.with_start(index),
                 None => Ok(module),
             })
             .map(|module| {
                 module
-                    .with_exports(exports)
-                    .with_custom_sections(custom_sections)
+                    .with_exports(sections.exports)
+                    .with_custom_sections(sections.custom_sections)
             })
-            .map(|module| (module, selected))
-            .map_err(|error| Error::Unsupported(error.to_string()));
-        }
-        let mut inputs = Vec::with_capacity(bodies.len());
-        for (type_index, body) in functions.into_iter().zip(bodies) {
-            let mut locals = Vec::new();
-            for local in body.get_locals_reader().map_err(parse_error)? {
-                let (count, ty) = local.map_err(parse_error)?;
-                let count = usize::try_from(count)
-                    .map_err(|_| Error::Unsupported("too many locals".into()))?;
-                let length = locals
-                    .len()
-                    .checked_add(count)
-                    .filter(|length| *length <= usize::from(u16::MAX))
-                    .ok_or_else(|| Error::Unsupported("too many locals".into()))?;
-                locals.resize(length, ty);
-            }
-            inputs.push(WasmFunctionBody {
-                ty: quench_runtime::WasmCallableType::Declared(type_index),
-                locals,
-                operators: body.get_operators_reader().map_err(parse_error)?,
-            });
-        }
-        Engine::lower_wasm_module_for(
-            mode,
-            export.unwrap_or("wasm-instance"),
-            inputs,
-            &types,
-            &globals,
-            &memories,
-            &data,
-            &tables,
-            &elements,
-            &function_imports,
-            &tags,
-        )
-        .and_then(|module| match start {
-            Some(index) => module.with_start(index),
-            None => Ok(module),
-        })
-        .map(|module| {
-            module
-                .with_exports(exports)
-                .with_custom_sections(custom_sections)
-        })
-        .map(|module| (module, selected))
-        .map_err(|error| Error::Unsupported(error.to_string()))
+            .map(|module| (module, sections.selected))
+            .map_err(|error| Error::Unsupported(error.to_string()))
     }
 }
 

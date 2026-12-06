@@ -15,7 +15,7 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let source = self.box_object_or_type_error(p, this)?;
         // The dense prefix, unless the dispatcher just ran it and it declined (`fast_declined`).
-        if self.declined_fast.take() != Some(Native::ArrayConcat)
+        if self.call.declined_fast.take() != Some(Native::ArrayConcat)
             && let Some(result) = self.array_concat_dense(source, args)
         {
             return Ok(result);
@@ -23,32 +23,45 @@ impl Vm {
         let target = self.array_species_create(p, source, 0)?;
         // `target` is held only here while guest code (getters, traps) can collect.
         self.with_call_roots([target], |vm| {
-            let spreadable_atom = vm
-                .well_known_symbols
-                .get(WellKnownSymbol::IsConcatSpreadable)
-                .ok_or_else(|| JsError("Symbol.isConcatSpreadable is not initialized".into()))?;
-            let mut next = 0usize;
-            for item in std::iter::once(source).chain(args.iter().copied()) {
-                if !vm.concat_item_spreadable(p, item, spreadable_atom)? {
-                    if next as f64 >= MAX_SAFE_INTEGER {
-                        return Err(
-                            vm.type_error(p, "array concat index exceeds safe integer".into())
-                        );
-                    }
-                    vm.create_data_property_or_throw(p, target, next, item)?;
-                    next += 1;
-                    continue;
-                }
-                let length = vm.array_like_length(p, item)?;
-                if next.saturating_add(length) as f64 > MAX_SAFE_INTEGER {
-                    return Err(vm.type_error(p, "array concat length exceeds safe integer".into()));
-                }
-                vm.copy_present_range(p, target, next, item, 0..length)?;
-                next += length;
-            }
+            let next = vm.concat_items_into(p, target, source, args)?;
             vm.set_array_like_length(p, target, next)?;
             Ok(target)
         })
+    }
+
+    /// Appends `source` and then each of `args` to `target`: a spreadable item contributes its
+    /// array-like range, any other item one element. Returns the next free index.
+    fn concat_items_into(
+        &mut self,
+        p: &ResidualProgram,
+        target: Value,
+        source: Value,
+        args: &[Value],
+    ) -> Result<usize, JsError> {
+        let spreadable_atom = self
+            .well_known_symbols
+            .get(WellKnownSymbol::IsConcatSpreadable)
+            .ok_or_else(|| JsError("Symbol.isConcatSpreadable is not initialized".into()))?;
+        let mut next = 0usize;
+        for item in std::iter::once(source).chain(args.iter().copied()) {
+            if !self.concat_item_spreadable(p, item, spreadable_atom)? {
+                if next as f64 >= MAX_SAFE_INTEGER {
+                    return Err(
+                        self.type_error(p, "array concat index exceeds safe integer".into())
+                    );
+                }
+                self.create_data_property_or_throw(p, target, next, item)?;
+                next += 1;
+                continue;
+            }
+            let length = self.array_like_length(p, item)?;
+            if next.saturating_add(length) as f64 > MAX_SAFE_INTEGER {
+                return Err(self.type_error(p, "array concat length exceeds safe integer".into()));
+            }
+            self.copy_present_range(p, target, next, item, 0..length)?;
+            next += length;
+        }
+        Ok(next)
     }
 
     /// Array.prototype.slice: the dense body (`plain_array_slice`) first, which answers an array
@@ -60,7 +73,7 @@ impl Vm {
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        if self.declined_fast.take() != Some(Native::ArraySlice)
+        if self.call.declined_fast.take() != Some(Native::ArraySlice)
             && let Some(sliced) = self.plain_array_slice(this, args)
         {
             return Ok(sliced);
@@ -101,8 +114,8 @@ impl Vm {
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        let declined = self.declined_fast.take() == Some(Native::ArrayIncludes);
-        let recorded = self.declined_resume.take();
+        let declined = self.call.declined_fast.take() == Some(Native::ArrayIncludes);
+        let recorded = self.call.declined_resume.take();
         let resume = if declined {
             recorded
         } else {
@@ -117,24 +130,46 @@ impl Vm {
             return Ok(Value::FALSE);
         }
         let search = args.first().copied().unwrap_or(Value::UNDEFINED);
-        let from = args
-            .get(1)
-            .copied()
-            .map(|value| self.to_number(p, value))
-            .transpose()?
-            .unwrap_or(0.0);
+        let from = match args.get(1) {
+            Some(&value) => self.to_number(p, value)?,
+            None => 0.0,
+        };
         let start = match resume {
             Some(index) => index,
-            None => {
-                let range = crate::units::relative_index(from, length);
-                match self.search_dense(object, range..length, false, search, Match::SameValueZero)
-                {
-                    Search::Found(_) => return Ok(Value::TRUE),
-                    Search::Missing => return Ok(Value::FALSE),
-                    Search::Resume(index) => index,
-                }
-            }
+            None => match self.includes_dense_start(object, length, from, search) {
+                Ok(index) => index,
+                Err(answer) => return Ok(answer),
+            },
         };
+        self.includes_from(p, object, start, length, search)
+    }
+
+    /// The dense walk from `from`: `Err` carries the answer it decides, `Ok` the hole to resume at.
+    fn includes_dense_start(
+        &mut self,
+        object: Value,
+        length: usize,
+        from: f64,
+        search: Value,
+    ) -> Result<usize, Value> {
+        let range = crate::units::relative_index(from, length);
+        match self.search_dense(object, range..length, false, search, Match::SameValueZero) {
+            Search::Found(_) => Err(Value::TRUE),
+            Search::Missing => Err(Value::FALSE),
+            Search::Resume(index) => Ok(index),
+        }
+    }
+
+    /// The general steps of `includes` from `start`: each element is read by [[Get]] and compared
+    /// with SameValueZero.
+    fn includes_from(
+        &mut self,
+        p: &ResidualProgram,
+        object: Value,
+        start: usize,
+        length: usize,
+        search: Value,
+    ) -> Result<Value, JsError> {
         for index in start..length {
             let value = self.get_index(p, object, Value::number(index as f64))?;
             if self.same_value_zero(value, search) {

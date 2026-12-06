@@ -26,7 +26,7 @@ impl Vm {
     /// push; its calls take the general path's frame (`frame_call_in_lane`).
     pub(crate) fn user_target_in_lane(&self, callee: Value) -> Option<(ProgramId, u32, Value)> {
         let target = self.same_realm_user_target(callee)?;
-        let takes_with_chain = self.with_scope_entered
+        let takes_with_chain = self.scope.with_entered
             && self
                 .programs
                 .residual(target.0)
@@ -82,7 +82,12 @@ impl Vm {
     #[cold]
     #[inline(never)]
     pub(crate) fn relink_closure(&mut self, callee: Value, linked: usize) -> Option<usize> {
-        let entry = *self.lane_stack.script_targets.entries.get(linked)?;
+        let entry = *self
+            .lane_stack
+            .resolved
+            .script_targets
+            .entries
+            .get(linked)?;
         if !entry.admission.admits(self.lane_stack.admission) {
             return None;
         }
@@ -93,7 +98,7 @@ impl Vm {
         if let Some(target) = self.sibling_closure_target(&entry, callee, env) {
             // The site's entry turns to the closure in hand in place: a site meeting each
             // fresh closure of one function in turn keeps one entry, with no set displaced.
-            self.lane_stack.script_targets.entries[linked] = target;
+            self.lane_stack.resolved.script_targets.entries[linked] = target;
             return Some(linked);
         }
         let known = self.lane_stack.function_target(program, function, false)?;
@@ -112,36 +117,49 @@ impl Vm {
     #[inline(never)]
     pub(crate) fn relink_known_closure(&mut self, callee: Value, linked: usize) -> Option<usize> {
         let (function, env) = callee.as_known_closure()?;
-        let entry = self.lane_stack.script_targets.entries.get(linked)?;
+        let entry = self
+            .lane_stack
+            .resolved
+            .script_targets
+            .entries
+            .get(linked)?;
         if !entry.admission.admits(self.lane_stack.admission)
             || entry.function != function
             || !entry.this_binding.binds_receiver()
         {
             return None;
         }
-        let capture = if entry.view.is_null() {
-            entry.capture
+        let (has_view, capture) = (!entry.view.is_null(), entry.capture);
+        let capture = if has_view {
+            self.relinked_capture(env, capture)?
         } else {
-            if entry.capture.is_null() {
-                return None;
-            }
-            let stores = entry.capture.addr() & CAPTURE_STORES;
-            let Some(quench_runtime::tier_surface::EnvironmentRecord { slots, .. }) =
-                self.heap_reads().environment(env)
-            else {
-                return None;
-            };
-            let storage = slots.dense_storage()?;
-            if stores != 0 {
-                self.write_barrier(env);
-            }
-            storage.map_addr(|address| address | stores)
+            capture
         };
-        let entry = &mut self.lane_stack.script_targets.entries[linked];
+        let entry = &mut self.lane_stack.resolved.script_targets.entries[linked];
         entry.callee = callee;
         entry.env = env;
         entry.capture = capture;
         Some(linked)
+    }
+
+    /// The capture a relinked entry takes over `env`: the environment's dense storage, with the
+    /// store bits of the entry's `capture` (`CAPTURE_STORES`) set. Where the storage is not dense
+    /// the entry keeps no capture.
+    fn relinked_capture(&mut self, env: Value, capture: *const usize) -> Option<*const usize> {
+        if capture.is_null() {
+            return None;
+        }
+        let stores = capture.addr() & CAPTURE_STORES;
+        let Some(quench_runtime::tier_surface::EnvironmentRecord { slots, .. }) =
+            self.heap_reads().environment(env)
+        else {
+            return None;
+        };
+        let storage = slots.dense_storage()?;
+        if stores != 0 {
+            self.write_barrier(env);
+        }
+        Some(storage.map_addr(|address| address | stores))
     }
 
     /// `entry`'s target for `callee`, another closure of its function, read from the entry
@@ -189,41 +207,63 @@ impl Vm {
                 ..*entry
             });
         }
-        if entry.capture.is_null() {
+        self.sibling_environment_target(entry, callee, env)
+    }
+
+    /// `sibling_capture_target` over an environment other than the entry's: the captures of
+    /// a closure of the entry's function over it, when both environments are activations of
+    /// one function of one program.
+    #[cold]
+    #[inline(never)]
+    fn sibling_environment_target(
+        &mut self,
+        entry: &ScriptCallTarget,
+        callee: Value,
+        env: Value,
+    ) -> Option<ScriptCallTarget> {
+        if entry.capture.is_null() || !self.one_function_environments(entry.env, env) {
             return None;
         }
+        let capture = self.sibling_capture(entry.capture, env)?;
+        Some(ScriptCallTarget {
+            callee,
+            env,
+            capture,
+            ..*entry
+        })
+    }
+
+    /// Whether the environments `entry_env` and `env` are activations of one function of one program.
+    fn one_function_environments(&self, entry_env: Value, env: Value) -> bool {
         let Some(quench_runtime::tier_surface::EnvironmentRecord {
             function: old,
             scope: old_scope,
             ..
-        }) = self.heap_reads().reachable_environment(entry.env)
+        }) = self.heap_reads().reachable_environment(entry_env)
         else {
-            return None;
+            return false;
         };
         let (old, old_program) = (*old, old_scope.program());
-        let Some(quench_runtime::tier_surface::EnvironmentRecord {
-            function,
-            slots,
-            scope,
-            ..
-        }) = self.heap_reads().reachable_environment(env)
-        else {
-            return None;
-        };
-        if *function != old || scope.program() != old_program {
-            return None;
-        }
-        let storage = slots.dense_storage()?;
-        let stores = entry.capture.addr() & CAPTURE_STORES;
+        matches!(
+            self.heap_reads().reachable_environment(env),
+            Some(quench_runtime::tier_surface::EnvironmentRecord { function, scope, .. })
+                if *function == old && scope.program() == old_program
+        )
+    }
+
+    /// The dense captures of `env`, tagged with the stores `capture` admits (`CAPTURE_STORES`), whose
+    /// barrier the tagging takes once.
+    fn sibling_capture(&mut self, capture: *const usize, env: Value) -> Option<*const usize> {
+        let storage = self
+            .heap_reads()
+            .reachable_environment(env)?
+            .slots
+            .dense_storage()?;
+        let stores = capture.addr() & CAPTURE_STORES;
         if stores != 0 {
             self.write_barrier(env);
         }
-        Some(ScriptCallTarget {
-            callee,
-            env,
-            capture: storage.map_addr(|address| address | stores),
-            ..*entry
-        })
+        Some(storage.map_addr(|address| address | stores))
     }
 }
 

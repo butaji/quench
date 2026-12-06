@@ -4,7 +4,7 @@ use super::*;
 
 #[cfg(unix)]
 pub(super) fn qualify_runtime_loaded_node_api(profile: &str, support: Option<String>) {
-    use std::{fs, process::Command};
+    use std::fs;
     let directory = std::env::temp_dir().join(format!(
         "quench node api image, {profile}-{}",
         std::process::id()
@@ -12,6 +12,36 @@ pub(super) fn qualify_runtime_loaded_node_api(profile: &str, support: Option<Str
     let sources = directory.join("sources");
     fs::create_dir_all(&sources).unwrap();
     let addon = directory.join("addon.node");
+    build_napi_addon(&addon);
+    let entry = sources.join("entry.cjs");
+    write_napi_entry(&entry);
+    let oracle = node_napi_oracle(&entry, &addon);
+    let sdk = directory.join("support.jsonl");
+    if let Some(support) = &support {
+        fs::write(&sdk, support).unwrap();
+    }
+    let binary = directory.join("program");
+    let report = directory.join("report.json");
+    let sdk = support.is_some().then_some(sdk.as_path());
+    compile_napi_program(&entry, sdk, &binary, &report, profile);
+    fs::remove_dir_all(&sources).unwrap();
+    assert_napi_native_matches(&binary, &directory, &addon, &oracle);
+    let report: serde_json::Value = serde_json::from_slice(&fs::read(report).unwrap()).unwrap();
+    assert_reduced_payload(&report, &binary);
+    assert!(report["dynamic_interface"]["linked"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|name| name == "napi_create_int32"));
+    eprintln!(
+        "Node-API dynamic registration/callback/value/descriptors matched Node after source removal: {}",
+        binary.display()
+    );
+}
+
+#[cfg(unix)]
+fn build_napi_addon(addon: &Path) {
+    use std::process::Command;
     let mut rustc = Command::new("rustc");
     rustc
         .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/aot-bootstrap/napi-addon.rs"))
@@ -23,7 +53,7 @@ pub(super) fn qualify_runtime_loaded_node_api(profile: &str, support: Option<Str
             "panic=abort",
             "-o",
         ])
-        .arg(&addon)
+        .arg(addon)
         .env("QUENCH_FIXTURE_NODE_API_VERSION", "8");
     #[cfg(target_os = "macos")]
     rustc.args(["-C", "link-arg=-Wl,-undefined,dynamic_lookup"]);
@@ -33,9 +63,12 @@ pub(super) fn qualify_runtime_loaded_node_api(profile: &str, support: Option<Str
         "{}",
         String::from_utf8_lossy(&built.stderr)
     );
-    let entry = sources.join("entry.cjs");
-    fs::write(
-        &entry,
+}
+
+#[cfg(unix)]
+fn write_napi_entry(entry: &Path) {
+    std::fs::write(
+        entry,
         r#"
 const target = { exports: {} };
 process.dlopen(target, process.argv[2]);
@@ -46,9 +79,14 @@ console.log(JSON.stringify({answer:target.exports.answer, result:increment(41),
 "#,
     )
     .unwrap();
+}
+
+#[cfg(unix)]
+fn node_napi_oracle(entry: &Path, addon: &Path) -> std::process::Output {
+    use std::process::Command;
     let oracle = Command::new(std::env::var_os("NODE_BIN").unwrap_or_else(|| "node".into()))
-        .arg(&entry)
-        .arg(&addon)
+        .arg(entry)
+        .arg(addon)
         .output()
         .unwrap();
     assert!(
@@ -56,24 +94,30 @@ console.log(JSON.stringify({answer:target.exports.answer, result:increment(41),
         "{}",
         String::from_utf8_lossy(&oracle.stderr)
     );
-    let sdk = directory.join("support.jsonl");
-    if let Some(support) = &support {
-        fs::write(&sdk, support).unwrap();
-    }
-    let binary = directory.join("program");
-    let report = directory.join("report.json");
+    oracle
+}
+
+#[cfg(unix)]
+fn compile_napi_program(
+    entry: &Path,
+    sdk: Option<&Path>,
+    binary: &Path,
+    report: &Path,
+    profile: &str,
+) {
+    use std::process::Command;
     let mut compiler = Command::new(env!("CARGO_BIN_EXE_quench"));
     compiler
         .arg("compile")
         .arg("--engine-fallback")
-        .arg(&entry)
+        .arg(entry)
         .arg("-o")
-        .arg(&binary)
+        .arg(binary)
         .args(["--profile", profile])
         .arg("--report")
-        .arg(&report);
-    if support.is_some() {
-        compiler.arg("--sdk-report").arg(&sdk);
+        .arg(report);
+    if let Some(sdk) = sdk {
+        compiler.arg("--sdk-report").arg(sdk);
     }
     let compiled = compiler.output().unwrap();
     assert!(
@@ -81,11 +125,20 @@ console.log(JSON.stringify({answer:target.exports.answer, result:increment(41),
         "{}",
         String::from_utf8_lossy(&compiled.stderr)
     );
-    fs::remove_dir_all(&sources).unwrap();
-    let native = Command::new(&binary)
-        .arg(&addon)
+}
+
+#[cfg(unix)]
+fn assert_napi_native_matches(
+    binary: &Path,
+    directory: &Path,
+    addon: &Path,
+    oracle: &std::process::Output,
+) {
+    use std::process::Command;
+    let native = Command::new(binary)
+        .arg(addon)
         .env_clear()
-        .current_dir(&directory)
+        .current_dir(directory)
         .output()
         .unwrap();
     assert_eq!(
@@ -96,17 +149,4 @@ console.log(JSON.stringify({answer:target.exports.answer, result:increment(41),
     );
     assert_eq!(native.stdout, oracle.stdout);
     assert_eq!(native.stderr, oracle.stderr);
-    let report: serde_json::Value = serde_json::from_slice(&fs::read(report).unwrap()).unwrap();
-    assert_reduced_payload(&report, &binary);
-    assert!(
-        report["dynamic_interface"]["linked"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|name| name == "napi_create_int32")
-    );
-    eprintln!(
-        "Node-API dynamic registration/callback/value/descriptors matched Node after source removal: {}",
-        binary.display()
-    );
 }

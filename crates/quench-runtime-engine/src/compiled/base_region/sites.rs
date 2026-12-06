@@ -265,9 +265,6 @@ fn instanceof_jump(
 
 /// The rows of a `JumpBinaryFalse` of `instanceof` or `in` the VM remembers an answer for: the comparison's row, writing its boolean to
 /// the register `scratch`, then the jump to the instruction's target where that boolean is false.
-// HAND-WRITTEN [Operation CompareJump]
-// Why: checks the CompareJump opcode, then picks an instanceof or membership row by hand to build the jump pair.
-// Delete by: the staged compare row should decide instanceof and membership by query, so one decode row replaces this pairing.
 pub(crate) fn compare_jump(
     known: Known,
     pc: u32,
@@ -294,9 +291,6 @@ pub(crate) fn compare_jump(
 impl Vm {
     /// The constructor each `instanceof` of `code` names, by PC, where the VM can tell now: the global a by-name load
     /// just before it reads, or the entry parameter its register still holds (`parameters`, one per register from 0).
-    // HAND-WRITTEN [Operation LoadName]
-    // Why: matches the LoadName decode by hand to find which instanceof constructors are global reads.
-    // Delete by: a name-read query on the staged row (staged/names.rs) should yield the global constructor, not this match.
     pub(crate) fn instanceof_constructors(
         &mut self,
         program: &ResidualProgram,
@@ -312,12 +306,9 @@ impl Vm {
                     .register_index()?;
                 let named = match origin(code, &joins, pc, register) {
                     Origin::Written(load)
-                        if matches!(
-                            quench_runtime::staged::Operation::<(), ()>::decode_load_name(load, ()),
-                            Some(quench_runtime::staged::Operation::LoadName {
-                                receiver: None,
-                                ..
-                            })
+                        if quench_runtime::staged::meaning_facts::is_bare_load_operation(
+                            quench_runtime::staged::Operation::<(), ()>::decode_load_name(load, ())
+                                .as_ref(),
                         ) =>
                     {
                         self.global_value(program, load)
@@ -333,7 +324,7 @@ impl Vm {
     /// What `key in object` answered at each `in` of `code`, by PC, where its key is a constant string and exactly one
     /// receiver layout answered that key (`Vm::presence_fact`).
     pub(crate) fn membership_facts(&mut self, code: &[WideInstruction]) -> Vec<Option<InPresence>> {
-        let keys = membership_keys(code, self.programs.constants(self.active_program));
+        let keys = membership_keys(code, self.programs.constants(self.active.program));
         keys.into_iter()
             .map(|key| {
                 let atom = self.string_key_atom(key?)?;

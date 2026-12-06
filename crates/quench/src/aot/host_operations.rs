@@ -4,17 +4,18 @@
 //! its linked code makes (`link_with_reached_operations`).
 
 use super::{DependencyGraph, GraphRequirement, NativeSupport};
+use quench_runtime::bitset::BitSet;
 use quench_runtime::native_link::NativeLinkAudit;
-use serde_json::{Value, json};
-use std::{collections::BTreeSet, fs, path::Path};
+use serde_json::{json, Value};
+use std::{fs, path::Path};
 
 /// One family of Node builtin operations that an image links only when its program can reach
 /// them. `reachable` names every builtin (and host global) whose use runs the family's
 /// operations, including the builtins that reach it transitively (`http` never runs `net`'s
 /// callbacks without importing them, but its own module does); `modules` names the module or
-/// builder paths that own those callbacks. A family no reachable demand names is linked as
-/// `unlinked_operation`, so its code and native dependencies (`openssl`, `c-ares`, `brotli`,
-/// `zstd`, the V8 bridge) stay out of the image.
+/// builder paths that own those callbacks. A family no reachable demand names is left unlinked
+/// (`None`, which calls as `unlinked_operation`), so its code and native dependencies
+/// (`openssl`, `c-ares`, `brotli`, `zstd`, the V8 bridge) stay out of the image.
 struct OperationFamily {
     reachable: &'static [&'static str],
     modules: &'static [&'static str],
@@ -164,6 +165,15 @@ fn reachable_demands(graph: &DependencyGraph) -> Vec<String> {
     demands
 }
 
+/// The operations an image keeps, as a set over the callback indices (`OPERATION_CALLBACK_PATHS`).
+pub(super) fn kept_set(operations: impl IntoIterator<Item = u32>) -> BitSet {
+    let mut kept = BitSet::new(crate::host::OPERATION_CALLBACK_PATHS.len());
+    for operation in operations {
+        kept.insert_growing(operation as usize);
+    }
+    kept
+}
+
 /// Links the image with the host operations it reaches. Its table starts from `held`, the
 /// operations the saved runtimes' heaps hold, and gains each operation the linked code marks as
 /// one it makes (`shared_vm::MarkedOperation`), linking again until the marks name nothing new:
@@ -176,12 +186,12 @@ pub(super) fn link_with_reached_operations(
     driver: &Path,
     staged: &Path,
     graph: &DependencyGraph,
-    held: Option<BTreeSet<u32>>,
+    held: Option<BitSet>,
     report: &mut Value,
 ) -> Result<NativeLinkAudit, String> {
     let catalog = fs::read_to_string(inputs.catalog()).map_err(|error| error.to_string())?;
     let mut kept = held.filter(|_| !loads_code(graph));
-    report["held_host_operations"] = json!(kept.as_ref().map(BTreeSet::len));
+    report["held_host_operations"] = json!(kept.as_ref().map(|set| set.iter().count()));
     let mut links = 0;
     // The operations each link's marks added, by name.
     let mut rounds: Vec<Vec<&'static str>> = Vec::new();
@@ -208,14 +218,14 @@ pub(super) fn link_with_reached_operations(
 /// one round in `rounds` and `report`. Whether the round added none: the closure is complete.
 fn link_round(
     staged: &Path,
-    operations: &mut BTreeSet<u32>,
+    operations: &mut BitSet,
     rounds: &mut Vec<Vec<&'static str>>,
     report: &mut Value,
 ) -> Result<bool, String> {
     let marks = quench_runtime::native_link::marked_words(staged, "QUENCH_OPERATION_MARK")?;
     let added: Vec<u32> = marks
         .into_iter()
-        .filter(|mark| !operations.contains(mark))
+        .filter(|&mark| !operations.contains(mark as usize))
         .collect();
     rounds.push(
         added
@@ -224,14 +234,16 @@ fn link_round(
             .collect::<Vec<_>>(),
     );
     report["operation_rounds"] = json!(rounds);
-    operations.extend(added);
+    for &operation in &added {
+        operations.insert_growing(operation as usize);
+    }
     Ok(rounds.last().is_some_and(Vec::is_empty))
 }
 
 /// The image's host operation table (the catalog's `OPERATIONS`), with the number of operations
 /// it leaves unlinked: exactly `kept`, or else every operation except those of a family whose
 /// module the program cannot reach. A program that loads anything at run time keeps them all.
-fn operation_table(graph: &DependencyGraph, kept: Option<&BTreeSet<u32>>) -> (String, usize) {
+fn operation_table(graph: &DependencyGraph, kept: Option<&BitSet>) -> (String, usize) {
     let dynamic = loads_code(graph) || !graph.dynamic_reflective_sites.is_empty();
     let demands = reachable_demands(graph);
     let excluded = if dynamic || kept.is_some() {
@@ -246,20 +258,20 @@ fn operation_table(graph: &DependencyGraph, kept: Option<&BTreeSet<u32>>) -> (St
         .enumerate()
         .map(|(index, path)| {
             let linked = match kept {
-                Some(kept) => kept.contains(&(index as u32)),
+                Some(kept) => kept.contains(index),
                 None => !excluded.iter().any(|module| path.contains(module)),
             };
             if linked {
-                format!("quench::host::OPERATION_CALLBACKS[{index}]")
+                format!("Some(quench::host::OPERATION_CALLBACKS[{index}])")
             } else {
                 unlinked += 1;
-                "quench::host::unlinked_operation".to_owned()
+                "None".to_owned()
             }
         })
         .collect::<Vec<_>>()
         .join(", ");
     let table = format!(
-        "static OPERATIONS: [quench_runtime::HostCallback; {n}] = [{entries}];\n\
+        "static OPERATIONS: [Option<quench_runtime::HostCallback>; {n}] = [{entries}];\n\
         const _: () = assert!(quench::host::OPERATION_CALLBACKS.len() == {n}, \"native image host operation table mismatch\");\n",
         n = paths.len()
     );

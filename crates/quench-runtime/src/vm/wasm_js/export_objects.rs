@@ -78,14 +78,25 @@ impl Vm {
         smallvec::SmallVec<[Value; WASM_INLINE_ARGUMENTS]>,
         Option<WasmType>,
     )> {
-        let call = match self.lane_stack.wasm_export {
+        let call = match self.lane_stack.callees.wasm_export {
             Some(call) if call.callee == callee => call,
             _ => {
                 let call = self.resolve_wasm_export_call(callee)?;
-                self.lane_stack.wasm_export = Some(call);
+                self.lane_stack.callees.wasm_export = Some(call);
                 call
             }
         };
+        let encoded = self.encode_wasm_frame_arguments(call, args)?;
+        Some((call.program, call.index, call.env, encoded, call.result))
+    }
+
+    /// The Numbers of `args` encoded at the parameter types of `call`; `None` when an argument the
+    /// call reads is not a Number.
+    fn encode_wasm_frame_arguments(
+        &mut self,
+        call: WasmExportCall,
+        args: &[Value],
+    ) -> Option<smallvec::SmallVec<[Value; WASM_INLINE_ARGUMENTS]>> {
         let mut encoded = smallvec::SmallVec::new();
         for position in 0..usize::from(call.params) {
             let number = args
@@ -101,7 +112,7 @@ impl Vm {
                 }),
             );
         }
-        Some((call.program, call.index, call.env, encoded, call.result))
+        Some(encoded)
     }
 
     /// What `wasm_export_frame_call` reads of `callee` before encoding its arguments: the
@@ -160,7 +171,8 @@ impl Vm {
     /// Drops wrappers the last collection reclaimed.
     pub(in crate::vm) fn prune_wasm_exported_functions(&mut self) {
         let heap = &self.heap;
-        self.wasm_exported_functions
+        self.module
+            .wasm_exported_functions
             .retain(|_, handle| heap.weak_value(*handle).is_some());
     }
 
@@ -250,7 +262,7 @@ impl Vm {
                     // The interpreted call pushes a frame, which observes the frame stack: a
                     // lane's deferred activations become frames first, from their caller's
                     // program, as a call of guest code makes them (`runs_beside_activations`).
-                    if self.lane_deferred.is_some() {
+                    if self.lane.deferred.is_some() {
                         self.set_active_program(previous);
                         self.materialize_deferred_lane();
                         self.replace_active_program(program);

@@ -123,7 +123,7 @@ pub(crate) fn resume_stubs(
         })
         // A row a body-established receiver proof reaches stands on the access that proved it, which a resume skips.
         // An entry-seeded proof is re-established by `entry_rows`, which runs every declared guard (`layout.guards`).
-        .filter(|&&(_, row)| !layout.relies.get(row as usize).copied().unwrap_or(false))
+        .filter(|&&(_, row)| !layout.relies.contains(row as usize))
         .map(|&(pc, row)| {
             let rows = entry_rows(
                 layout,
@@ -219,15 +219,7 @@ mod tests {
         name: &str,
     ) -> (quench_runtime::bytecode::ResidualProgram, usize, LoopRegion) {
         let program = quench_runtime::Engine::specialize(source, "resume.js").unwrap();
-        let id = program
-            .functions
-            .iter()
-            .position(|body| {
-                body.header()
-                    .name
-                    .is_some_and(|atom| &program.atoms[atom as usize] == name)
-            })
-            .unwrap();
+        let id = program.function_named(name).unwrap();
         let function = program.function(id);
         let decoded: Vec<_> = function.instructions().collect();
         let (header, backedge) = loop_bounds(&decoded);
@@ -255,8 +247,38 @@ mod tests {
             "function f(n){let s=0;for(let i=0;i<n;i++){s=s+i;}return s;} f(4);",
             "f",
         );
+        let built = built_body(&program, id, &region);
+        check_stubs(&region, &built.code, &built.resumes);
+    }
+
+    /// The spec of the body of function `id` of `program`, folding the facts `known` holds and proving the default realm.
+    #[cfg(target_arch = "x86_64")]
+    fn spec_of<'a>(
+        program: &quench_runtime::bytecode::ResidualProgram,
+        id: usize,
+        known: Known<'a>,
+    ) -> function::BodySpec<'a> {
+        function::BodySpec {
+            function: id as u32,
+            registers: program.function(id).registers,
+            known,
+            realm: Some(RealmProof::default()),
+            widened: &[],
+            seen: &[],
+            kinds: &[],
+            typed: &[],
+        }
+    }
+
+    /// The region built as a body of `program`'s function `id`, with the facts its loop proves at entry.
+    #[cfg(target_arch = "x86_64")]
+    fn built_body(
+        program: &quench_runtime::bytecode::ResidualProgram,
+        id: usize,
+        region: &LoopRegion,
+    ) -> function::Body {
         let known = Known {
-            program: &program,
+            program,
             stitch: &crate::compiled::tier_policy::STATIC_ROWS.stitch,
             stores: None,
             reads: None,
@@ -272,29 +294,25 @@ mod tests {
             classes: &[],
             shapes: &[],
         };
-        let spec = function::BodySpec {
-            function: id as u32,
-            registers: program.function(id).registers,
-            known,
-            realm: Some(RealmProof::default()),
-            widened: &[],
-            seen: &[],
-            kinds: &[],
-            typed: &[],
-        };
+        let spec = spec_of(program, id, known);
         let helpers = crate::compiled::process_lane_helpers();
         // SAFETY: the region has no callees, so no entry cell is read.
-        let built = unsafe {
+        unsafe {
             function::build_region(
-                &region,
+                region,
                 &spec,
                 ElementViews::Dense,
                 &callees::Callees::default(),
                 helpers,
             )
         }
-        .expect("the loop has a row for each instruction");
-        let (code, table) = (&built.code, &built.resumes);
+        .expect("the loop has a row for each instruction")
+    }
+
+    /// A built region has a stub at each of its PCs a row of its own runs, in order, inside the code and behind its
+    /// rows, and its resume thunk is the `entry_resume` routine at the end of the code.
+    #[cfg(target_arch = "x86_64")]
+    fn check_stubs(region: &LoopRegion, code: &[u8], table: &ResumeTable) {
         assert!(
             table.pcs().first() == Some(&region.header)
                 && table.pcs().windows(2).all(|pair| pair[0] < pair[1])

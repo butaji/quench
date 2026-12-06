@@ -1,8 +1,8 @@
 //! A wast constant as a Wasm value, and a returned value against a wast result pattern.
 
 use quench_runtime::WasmValue;
-use wast::WastArg;
 use wast::core::{WastArgCore, WastRetCore};
+use wast::WastArg;
 
 fn scalar_arg(arg: &WastArg<'_>) -> Option<WasmValue> {
     match arg {

@@ -2,10 +2,7 @@
 
 use super::*;
 
-#[test]
-fn regression_number_format_legacy_views_obey_brand_and_method_realm() {
-    assert_output_in_execution_modes(
-        r#"
+const NUMBER_FORMAT_LEGACY_VIEWS_OBEY_BRAND_AND_METHOD_REALM_SCRIPT: &str = r#"
             var wrapper=Object.create(Intl.NumberFormat.prototype);Intl.NumberFormat.call(wrapper);
             var symbol=Object.getOwnPropertySymbols(wrapper)[0];
             var formatter=new Intl.NumberFormat('en',{style:'percent'});
@@ -37,7 +34,12 @@ fn regression_number_format_legacy_views_obey_brand_and_method_realm() {
                 var parts=foreign.Intl.NumberFormat.prototype[name].call(formatter,1,2);
                 print(Object.getPrototypeOf(parts)===foreign.Array.prototype && parts.every(part=>Object.getPrototypeOf(part)===foreign.Object.prototype));
             }
-            "#,
+            "#;
+
+#[test]
+fn regression_number_format_legacy_views_obey_brand_and_method_realm() {
+    assert_output_in_execution_modes(
+        NUMBER_FORMAT_LEGACY_VIEWS_OBEY_BRAND_AND_METHOD_REALM_SCRIPT,
         &[
             "true", "true", "true", "true", "true", "true", "true", "true", "true", "true", "true",
             "true", "true", "true",
@@ -71,10 +73,7 @@ fn regression_number_format_coerces_mathematical_inputs_once() {
     );
 }
 
-#[test]
-fn regression_segmenter_derives_fresh_records_from_owned_input() {
-    assert_output_in_execution_modes(
-        r#"
+const SEGMENTER_DERIVES_FRESH_RECORDS_FROM_OWNED_INPUT_SCRIPT: &str = r#"
             for(var granularity of ['grapheme','word','sentence']){
                 var source=granularity==='grapheme'?'AB':granularity==='word'?'hi there':'Hi. Bye.';
                 var segments=new Intl.Segmenter('en',{granularity}).segment(source);
@@ -108,7 +107,12 @@ fn regression_segmenter_derives_fresh_records_from_owned_input() {
             try{segments.containing(1n);print(false);}catch(e){print(e instanceof TypeError);}
             var thrown={};try{segments.containing({valueOf(){$262.gc();throw thrown;}});print(false);}catch(e){print(e===thrown);}
             print(Array.from(new Intl.Segmenter().segment('')).length===0);
-            "#,
+            "#;
+
+#[test]
+fn regression_segmenter_derives_fresh_records_from_owned_input() {
+    assert_output_in_execution_modes(
+        SEGMENTER_DERIVES_FRESH_RECORDS_FROM_OWNED_INPUT_SCRIPT,
         &[
             "true", "true", "true", "true", "true", "true", "true", "true", "true", "true", "true",
             "true", "true", "true", "true", "true", "true", "true", "true", "true", "true", "true",
@@ -151,10 +155,7 @@ fn regression_segmenter_and_iterator_results_use_method_realm() {
     );
 }
 
-#[test]
-fn regression_list_format_uses_cached_iterator_and_exact_string_views() {
-    assert_output_in_execution_modes(
-        r#"
+const LIST_FORMAT_USES_CACHED_ITERATOR_AND_EXACT_STRING_VIEWS_SCRIPT: &str = r#"
             var formatter=new Intl.ListFormat('en');
             for(var method of ['format','formatToParts']){
                 var trace=[];
@@ -187,7 +188,12 @@ fn regression_list_format_uses_cached_iterator_and_exact_string_views() {
             print(Object.getPrototypeOf(parts)===foreign.Array.prototype && parts.every(part=>Object.getPrototypeOf(part)===foreign.Object.prototype));
             var parts=Intl.ListFormat.prototype.formatToParts.call(new foreign.Intl.ListFormat('en'),['A','B']);
             print(Object.getPrototypeOf(parts)===Array.prototype && parts.every(part=>Object.getPrototypeOf(part)===Object.prototype));
-            "#,
+            "#;
+
+#[test]
+fn regression_list_format_uses_cached_iterator_and_exact_string_views() {
+    assert_output_in_execution_modes(
+        LIST_FORMAT_USES_CACHED_ITERATOR_AND_EXACT_STRING_VIEWS_SCRIPT,
         &[
             "true", "true", "true", "true", "true", "true", "true", "true", "true", "true", "true",
             "true", "true", "true", "true", "true", "true", "true", "true", "true", "true", "true",
@@ -196,10 +202,7 @@ fn regression_list_format_uses_cached_iterator_and_exact_string_views() {
     );
 }
 
-#[test]
-fn regression_intl_supported_locales_share_order_validation_and_realms() {
-    assert_output_in_execution_modes(
-        r#"
+const INTL_SUPPORTED_LOCALES_SHARE_ORDER_VALIDATION_AND_REALMS_SCRIPT: &str = r#"
             var kinds=['RelativeTimeFormat','Segmenter','Collator','NumberFormat','DateTimeFormat','PluralRules','DurationFormat','ListFormat','DisplayNames'];
             var foreign=$262.createRealm().global;
             for(var kind of kinds){
@@ -232,7 +235,12 @@ fn regression_intl_supported_locales_share_order_validation_and_realms() {
                 print(Object.getPrototypeOf(foreign.Intl[kind].supportedLocalesOf(['en']))===foreign.Array.prototype);
             }
             print(Object.getPrototypeOf(foreign.Intl.getCanonicalLocales(['en']))===foreign.Array.prototype);
-            "#,
+            "#;
+
+#[test]
+fn regression_intl_supported_locales_share_order_validation_and_realms() {
+    assert_output_in_execution_modes(
+        INTL_SUPPORTED_LOCALES_SHARE_ORDER_VALIDATION_AND_REALMS_SCRIPT,
         &[
             "true", "true", "true", "true", "true", "true", "true", "true", "true", "true", "true",
             "true", "true", "true", "true", "true", "true", "true", "true", "true", "true", "true",
@@ -248,10 +256,7 @@ fn regression_intl_supported_locales_share_order_validation_and_realms() {
     );
 }
 
-#[test]
-fn regression_intl_locale_clones_slots_and_orders_constructor_effects() {
-    assert_output_in_execution_modes(
-        r#"
+const INTL_LOCALE_CLONES_SLOTS_AND_ORDERS_CONSTRUCTOR_EFFECTS_SCRIPT: &str = r#"
             var original=new Intl.Locale('en-US');
             original.toString=function(){throw 'stringified existing Locale';};
             original[Symbol.toPrimitive]=function(){throw 'coerced existing Locale';};
@@ -280,7 +285,12 @@ fn regression_intl_locale_clones_slots_and_orders_constructor_effects() {
             print(Object.getPrototypeOf(Reflect.construct(Intl.Locale,['en'],target))===foreign.Intl.Locale.prototype);
             var foreignLocale=new foreign.Intl.Locale('de');foreignLocale.toString=function(){throw 'foreign toString';};
             print(new Intl.Locale(foreignLocale).toString());
-            "#,
+            "#;
+
+#[test]
+fn regression_intl_locale_clones_slots_and_orders_constructor_effects() {
+    assert_output_in_execution_modes(
+        INTL_LOCALE_CLONES_SLOTS_AND_ORDERS_CONSTRUCTOR_EFFECTS_SCRIPT,
         &[
             "en-US",
             "en-US",

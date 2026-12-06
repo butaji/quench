@@ -3,48 +3,26 @@
 use super::*;
 
 #[test]
-fn an_environment_local_reads_the_dense_slot_and_leaves_at_a_marker_or_without_storage() {
+fn an_environment_local_reads_the_dense_slot_and_leaves_at_a_marker_or_past_the_run() {
     let slots = EnvironmentSlots::from_values([Value::number(7.0), Value::DELETED].into_iter());
     let mut frame = Probe::new(2);
     frame.storage = Some(&slots as *const EnvironmentSlots as u64);
-    assert!(matches!(
-        run(
-            &mut frame,
-            Row::LoadEnvLocal {
-                destination: 1,
-                slot: 0
-            }
-        ),
-        Step::Value(_)
-    ));
+    let local = |destination, slot| Row::LoadEnvLocal { destination, slot };
+    assert!(matches!(run(&mut frame, local(1, 0)), Step::Value(_)));
     assert_eq!(Value::from_bits(frame.registers[1]), Value::number(7.0));
     assert!(
-        matches!(
-            run(
-                &mut frame,
-                Row::LoadEnvLocal {
-                    destination: 0,
-                    slot: 1
-                }
-            ),
-            Step::Unresolved
-        ),
+        matches!(run(&mut frame, local(0, 1)), Step::Unresolved),
         "a marker leaves"
     );
     assert!(
-        matches!(
-            run(
-                &mut frame,
-                Row::LoadEnvLocal {
-                    destination: 0,
-                    slot: 2
-                }
-            ),
-            Step::Unresolved
-        ),
+        matches!(run(&mut frame, local(0, 2)), Step::Unresolved),
         "past the run leaves"
     );
-    frame.storage = None;
+}
+
+#[test]
+fn an_environment_local_without_storage_is_read_by_the_vm_and_declines_with_the_host() {
+    let mut frame = Probe::new(2);
     assert!(
         matches!(
             run(
@@ -163,7 +141,7 @@ fn a_for_in_next_defines_the_next_key_then_takes_the_jump_when_none_is_left() {
 }
 
 #[test]
-fn an_equality_or_key_the_words_do_not_decide_calls_the_vm_and_a_decided_one_does_not() {
+fn an_equality_on_undecided_words_calls_the_vm() {
     let mut frame = Probe::new(3);
     frame.registers[..2]
         .copy_from_slice(&[Value::number(1.5).to_bits(), Value::number(2.5).to_bits()]);
@@ -187,9 +165,21 @@ fn an_equality_or_key_the_words_do_not_decide_calls_the_vm_and_a_decided_one_doe
             Some(2)
         )]
     );
-    frame.calls.clear();
+}
+
+#[test]
+fn a_decided_equality_or_key_does_not_call_the_vm_and_a_declining_host_leaves_the_undecided() {
+    let mut frame = Probe::new(3);
+    frame.registers[0] = Value::number(1.5).to_bits();
     frame.registers[1] = frame.registers[0];
-    assert!(matches!(run(&mut frame, equality), Step::Value(_)));
+    let equality = |negated| Row::Equality {
+        destination: 2,
+        left: Operand::register(0),
+        right: Operand::register(1),
+        strict: true,
+        negated,
+    };
+    assert!(matches!(run(&mut frame, equality(true)), Step::Value(_)));
     assert!(frame.calls.is_empty(), "the same word decides it");
     assert_eq!(Value::from_bits(frame.registers[2]), Value::FALSE);
     let key = Row::PropertyKey {
@@ -201,27 +191,15 @@ fn an_equality_or_key_the_words_do_not_decide_calls_the_vm_and_a_decided_one_doe
     frame.declines = true;
     assert!(matches!(run(&mut frame, key), Step::Unresolved));
     assert!(
-        matches!(
-            run(
-                &mut frame,
-                Row::Equality {
-                    destination: 2,
-                    left: Operand::register(0),
-                    right: Operand::register(1),
-                    strict: true,
-                    negated: false
-                }
-            ),
-            Step::Value(_)
-        ),
+        matches!(run(&mut frame, equality(false)), Step::Value(_)),
         "a decided pair needs no host"
     );
     frame.registers[1] = Value::number(2.5).to_bits();
-    assert!(matches!(run(&mut frame, equality), Step::Unresolved));
+    assert!(matches!(run(&mut frame, equality(true)), Step::Unresolved));
 }
 
 #[test]
-fn a_spread_call_and_a_super_construction_call_out_with_their_registers_and_define_the_result() {
+fn a_spread_call_outs_with_its_registers_and_defines_the_result_or_declines() {
     use crate::staged::{Arguments, Passing};
     let mut frame = Probe::new(8);
     let one = Arguments::Window { first: 6, count: 1 };
@@ -233,6 +211,30 @@ fn a_spread_call_and_a_super_construction_call_out_with_their_registers_and_defi
         passing: Passing::Iterable,
     };
     assert!(matches!(run(&mut frame, spread), Step::Value(_)));
+    assert_eq!(
+        frame.calls,
+        [(
+            CallOut::Spread {
+                callee: 1,
+                receiver: 2,
+                arguments: one,
+                passing: Passing::Iterable
+            },
+            Some(4)
+        )]
+    );
+    assert_eq!(Value::from_bits(frame.registers[4]), Value::number(9.0));
+    frame.declines = true;
+    assert!(
+        matches!(run(&mut frame, spread), Step::Unresolved),
+        "a frame with no host leaves the call to the interpreter"
+    );
+}
+
+#[test]
+fn a_super_construction_call_outs_with_its_registers_and_defines_the_result() {
+    use crate::staged::{Arguments, Passing};
+    let mut frame = Probe::new(8);
     let window = Arguments::Window { first: 3, count: 2 };
     let construct = Row::SuperCall {
         destination: 5,
@@ -243,36 +245,14 @@ fn a_spread_call_and_a_super_construction_call_out_with_their_registers_and_defi
     assert!(matches!(run(&mut frame, construct), Step::Value(_)));
     assert_eq!(
         frame.calls,
-        [
-            (
-                CallOut::Spread {
-                    callee: 1,
-                    receiver: 2,
-                    arguments: one,
-                    passing: Passing::Iterable
-                },
-                Some(4)
-            ),
-            (
-                CallOut::SuperCall {
-                    callee: 1,
-                    arguments: window,
-                    passing: Passing::Values
-                },
-                Some(5)
-            ),
-        ]
+        [(
+            CallOut::SuperCall {
+                callee: 1,
+                arguments: window,
+                passing: Passing::Values
+            },
+            Some(5)
+        )]
     );
-    assert_eq!(
-        (
-            Value::from_bits(frame.registers[4]),
-            Value::from_bits(frame.registers[5])
-        ),
-        (Value::number(9.0), Value::number(9.0))
-    );
-    frame.declines = true;
-    assert!(
-        matches!(run(&mut frame, spread), Step::Unresolved),
-        "a frame with no host leaves the call to the interpreter"
-    );
+    assert_eq!(Value::from_bits(frame.registers[5]), Value::number(9.0));
 }

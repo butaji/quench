@@ -76,10 +76,7 @@ impl FunctionCompiler<'_, '_> {
             ));
             let slot = self.local_slots[&binding];
             self.emit(TDZ_INIT, 0, 0, 0, u32::from(slot));
-            self.push_immutable_lexical_bindings(
-                FxHashMap::from_iter([(source, binding)]),
-                FxHashSet::from_iter([source]),
-            );
+            self.push_lexical_binding(source, binding, LexicalBindingKind::Immutable);
             binding
         });
         let heritage = class.heritage.as_ref().map(|heritage| {
@@ -94,7 +91,7 @@ impl FunctionCompiler<'_, '_> {
         let super_atom = heritage.map(|_| {
             let atom = self.hidden_local(&format!("\0quench:class-super:{}", class.span.start));
             let super_binding = self.owner.atom("\0quench:super");
-            self.push_lexical_bindings(FxHashMap::from_iter([(super_binding, atom)]));
+            self.push_lexical_binding(super_binding, atom, LexicalBindingKind::Mutable);
             atom
         });
         for element in &class.body.body {
@@ -172,10 +169,8 @@ impl FunctionCompiler<'_, '_> {
             crate::bytecode::HOME_BINDING_PREFIX,
             class.span.start
         ));
-        let private_bindings: FxHashMap<_, _> = self
-            .class_private_bindings(class, (class_home_atom, constructor_home_atom))
-            .into_iter()
-            .collect();
+        let private_bindings =
+            self.class_private_bindings(class, (class_home_atom, constructor_home_atom));
         let has_private_bindings = !private_bindings.is_empty();
         if has_private_bindings {
             self.push_private_bindings(private_bindings);
@@ -990,7 +985,7 @@ impl Compiler<'_> {
         let generated_private_names = private_name_ids(&semantic.semantic);
         for span in generated_private_names.keys() {
             self.private_name_ids.insert(*span, backing_id);
-            self.private_name_labels.insert(*span, String::new());
+            self.names.private_name_labels.insert(*span, String::new());
         }
         let Statement::ClassDeclaration(class) = &parsed.program.body[0] else {
             self.reject(accessor.span, "auto-accessor lowering produced no class");

@@ -92,6 +92,14 @@ impl Kind {
             Native::ArrayFilter => Self::Filter,
             Native::ArrayReduce => Self::Reduce,
             Native::ArrayReduceRight => Self::ReduceRight,
+            _ => Self::of_search(native),
+        }
+    }
+
+    /// The step kind of a search array callback method: `some`, `every` and the `find*` family.
+    #[inline]
+    fn of_search(native: Native) -> Self {
+        match native {
             Native::ArraySome => Self::Some,
             Native::ArrayEvery => Self::Every,
             Native::ArrayFind => Self::Find,

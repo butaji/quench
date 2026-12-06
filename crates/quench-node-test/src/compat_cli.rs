@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use crate::case_process::{DEFAULT_CASE_TIMEOUT_SECS, RunResult};
+use crate::case_process::{RunResult, DEFAULT_CASE_TIMEOUT_SECS};
 use crate::stages::discover_fixtures;
 
 pub fn run(arguments: impl IntoIterator<Item = String>) -> ExitCode {

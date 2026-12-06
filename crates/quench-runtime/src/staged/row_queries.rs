@@ -10,7 +10,15 @@ impl<W, P> Operation<W, P> {
 
     /// Whether this row is Number arithmetic in binary64.
     pub fn is_float_arithmetic(&self) -> bool {
-        matches!(self, Self::Number(NumberOperation::Arithmetic { domain: Domain::Float64, .. }))
+        matches!(
+            self,
+            Self::Number(NumberOperation::Arithmetic(
+                crate::staged::numeric::ArithmeticOperation {
+                    domain: Domain::Float64,
+                    ..
+                }
+            ))
+        )
     }
 }
 

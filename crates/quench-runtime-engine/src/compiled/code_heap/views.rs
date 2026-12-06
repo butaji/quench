@@ -157,21 +157,36 @@ impl Views {
                     0,
                 ) == write
             {
-                libc::mmap(
-                    near.unwrap_or(std::ptr::null_mut()),
-                    bytes,
-                    libc::PROT_READ | libc::PROT_EXEC,
-                    libc::MAP_SHARED
-                        | libc::MAP_NORESERVE
-                        | if near.is_some() { libc::MAP_FIXED } else { 0 },
-                    fd,
-                    0,
-                )
+                Self::map_exec_alias(fd, bytes, near)
             } else {
                 libc::MAP_FAILED
             };
             libc::close(fd);
             alias
+        }
+    }
+
+    /// The executable view of the memfd `fd`, `bytes` long: mapped over the placeholder `near` where one was reserved.
+    ///
+    /// # Safety
+    /// `fd` is a memfd of `bytes` bytes, and `near`, if any, a placeholder of `bytes` bytes that this view replaces.
+    unsafe fn map_exec_alias(
+        fd: libc::c_int,
+        bytes: usize,
+        near: Option<*mut libc::c_void>,
+    ) -> *mut libc::c_void {
+        // SAFETY: the contract above; the caller checks the result against `MAP_FAILED`.
+        unsafe {
+            libc::mmap(
+                near.unwrap_or(std::ptr::null_mut()),
+                bytes,
+                libc::PROT_READ | libc::PROT_EXEC,
+                libc::MAP_SHARED
+                    | libc::MAP_NORESERVE
+                    | if near.is_some() { libc::MAP_FIXED } else { 0 },
+                fd,
+                0,
+            )
         }
     }
 
@@ -302,14 +317,15 @@ mod aarch64 {
     /// `CTR_EL0` encodes each cache's line size as log2 of its words.
     const DMIN_LINE_SHIFT: u64 = 16;
     const LINE_FIELD_MASK: u64 = 0xf;
-    const CACHE_WORD_BYTES: usize = 4;
+    /// Bytes in the words `CTR_EL0` counts a line in.
+    const CTR_WORD_BYTES: usize = 4;
 
     pub(crate) fn flush(start: usize, bytes: usize) {
         let ctr: u64;
         // SAFETY: `CTR_EL0` is readable at EL0 on Linux.
         unsafe { core::arch::asm!("mrs {}, ctr_el0", out(reg) ctr) };
-        let data_line = CACHE_WORD_BYTES << ((ctr >> DMIN_LINE_SHIFT) & LINE_FIELD_MASK);
-        let instruction_line = CACHE_WORD_BYTES << (ctr & LINE_FIELD_MASK);
+        let data_line = CTR_WORD_BYTES << ((ctr >> DMIN_LINE_SHIFT) & LINE_FIELD_MASK);
+        let instruction_line = CTR_WORD_BYTES << (ctr & LINE_FIELD_MASK);
         let end = start + bytes;
         for line in (start & !(data_line - 1)..end).step_by(data_line) {
             // SAFETY: cleans a readable line of the executable view.

@@ -1,0 +1,130 @@
+//! The operations a `Binary` or `Unary` row reaches (`step_arith`): the Number operators, the generic
+//! operations, `!` and the `typeof` forms.
+use super::dispatch::GENERIC_KINDS;
+use super::registers::register_step_of;
+use super::*;
+
+/// The kinds `step_arith` runs itself: any other kind is unresolved on its row.
+const ARITH_OUTSIDE_KINDS: &[u16] = &[
+    super::op_kind::NUMBER,
+    super::op_kind::VOID,
+    super::op_kind::UNARY,
+    super::op_kind::PROPERTY_KEY,
+    super::op_kind::EQUALITY,
+    super::op_kind::BINARY,
+    super::op_kind::COMPARE_JUMP,
+    super::op_kind::LOGICAL_NOT,
+    super::op_kind::TYPEOF_INDEX,
+    super::op_kind::TYPEOF_TEST,
+    super::op_kind::TYPEOF_STRING,
+];
+
+/// `step` of a `Binary` or `Unary` row (`RowStep::Arith`): only the operations those decode to.
+#[inline(always)]
+pub(crate) fn step_arith_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    operation: Operation<S::Word, S::Proof>,
+) -> Step<S::Word, F::Control> {
+    match operation {
+        Operation::Number(operation) => {
+            if const { super::op_kind::admits(KIND, &[super::op_kind::NUMBER]) } {
+                numeric::step(stage, frame, operation)
+            } else {
+                unreachable!()
+            }
+        }
+        generic @ (Operation::Void { .. }
+        | Operation::Unary { .. }
+        | Operation::PropertyKey { .. }
+        | Operation::Equality { .. }
+        | Operation::Binary { .. }
+        | Operation::CompareJump { .. }) => {
+            if const { super::op_kind::admits(KIND, GENERIC_KINDS) } {
+                super::generic::step_of::<KIND, _, _>(stage, frame, generic)
+            } else {
+                unreachable!()
+            }
+        }
+        rest => step_arith_not_of::<KIND, _, _>(stage, frame, rest),
+    }
+}
+
+/// The `!` and `typeof` index arms of `step_arith_of`.
+#[inline(always)]
+fn step_arith_not_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    operation: Operation<S::Word, S::Proof>,
+) -> Step<S::Word, F::Control> {
+    match operation {
+        Operation::LogicalNot { .. } => {
+            if const { super::op_kind::admits(KIND, &[super::op_kind::LOGICAL_NOT]) } {
+                register_step_of::<KIND, _, _>(stage, frame, operation)
+            } else {
+                unreachable!()
+            }
+        }
+        Operation::TypeofIndex {
+            destination,
+            source,
+        } => {
+            if const { super::op_kind::admits(KIND, &[super::op_kind::TYPEOF_INDEX]) } {
+                super::control::typeof_index(stage, frame, destination, source)
+            } else {
+                unreachable!()
+            }
+        }
+        rest => step_arith_typeof_of::<KIND, _, _>(stage, frame, rest),
+    }
+}
+
+/// The `typeof` test and string arms of `step_arith_of`, and its catch-all.
+#[inline(always)]
+fn step_arith_typeof_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    operation: Operation<S::Word, S::Proof>,
+) -> Step<S::Word, F::Control> {
+    match operation {
+        Operation::TypeofTest {
+            destination,
+            source,
+            index,
+            negated,
+        } => {
+            if const { super::op_kind::admits(KIND, &[super::op_kind::TYPEOF_TEST]) } {
+                super::control::typeof_test(stage, frame, destination, source, index, negated)
+            } else {
+                unreachable!()
+            }
+        }
+        Operation::TypeofString {
+            destination,
+            source,
+        } => {
+            if const { super::op_kind::admits(KIND, &[super::op_kind::TYPEOF_STRING]) } {
+                super::control::typeof_string(stage, frame, destination, source)
+            } else {
+                unreachable!()
+            }
+        }
+        _ => {
+            if const { super::op_kind::outside(KIND, ARITH_OUTSIDE_KINDS) } {
+                Step::Unresolved
+            } else {
+                unreachable!()
+            }
+        }
+    }
+}
+
+/// `step_arith_of` for any operation.
+#[inline(always)]
+pub fn step_arith<S: NumericStage, F: NumericFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    operation: Operation<S::Word, S::Proof>,
+) -> Step<S::Word, F::Control> {
+    step_arith_of::<{ super::op_kind::ANY }, S, F>(stage, frame, operation)
+}

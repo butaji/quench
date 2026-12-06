@@ -97,25 +97,10 @@ pub(super) fn missing_package_file<Fs: FileSystem>(
     let package = package_directory(base, name)?;
     let manifest = std::fs::read_to_string(package.join("package.json")).ok();
     let manifest = manifest.and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok());
-    let subpath = specifier[name.len()..].trim_start_matches('/');
-    if manifest.as_ref().is_some_and(|manifest| {
-        manifest
-            .get("exports")
-            .is_some_and(|exports| !exports.is_null())
-    }) {
-        let probe = ResolverGeneric::new_with_file_system(
-            PresumedFiles {
-                package: package.clone(),
-            },
-            resolver.options().clone(),
-        );
-        if let Ok(resolution) = probe.resolve(base, specifier) {
-            return Some(MissingPackageFile::ExportsTarget {
-                target: resolution.full_path(),
-                package,
-            });
-        }
+    if let Some(target) = exports_target(resolver, base, specifier, &package, manifest.as_ref()) {
+        return Some(target);
     }
+    let subpath = specifier[name.len()..].trim_start_matches('/');
     if subpath.is_empty() {
         let main = manifest
             .as_ref()
@@ -127,6 +112,37 @@ pub(super) fn missing_package_file<Fs: FileSystem>(
         }));
     }
     Some(MissingPackageFile::Subpath(package.join(subpath)))
+}
+
+/// The file `specifier` resolves to through the `exports` of the package at `package`, probed
+/// as if the package's files were present; `None` when its manifest declares no exports or
+/// they name no file.
+fn exports_target<Fs: FileSystem>(
+    resolver: &ResolverGeneric<Fs>,
+    base: &Path,
+    specifier: &str,
+    package: &Path,
+    manifest: Option<&serde_json::Value>,
+) -> Option<MissingPackageFile> {
+    let declares_exports = manifest.is_some_and(|manifest| {
+        manifest
+            .get("exports")
+            .is_some_and(|exports| !exports.is_null())
+    });
+    if !declares_exports {
+        return None;
+    }
+    let probe = ResolverGeneric::new_with_file_system(
+        PresumedFiles {
+            package: package.to_path_buf(),
+        },
+        resolver.options().clone(),
+    );
+    let resolution = probe.resolve(base, specifier).ok()?;
+    Some(MissingPackageFile::ExportsTarget {
+        target: resolution.full_path(),
+        package: package.to_path_buf(),
+    })
 }
 
 /// The file `LegacyMainResolve` names for a package with neither `main` nor index.
@@ -216,41 +232,51 @@ pub(super) fn unresolved<Fs: FileSystem>(
     referrer: &Path,
 ) -> ModuleLoadError {
     use oxc_resolver::ResolveError as R;
-    let from = referrer.display();
     match error {
         R::NotFound(_) if specifier.starts_with('.') || Path::new(specifier).is_absolute() => {
             module_not_found(&base.join(specifier), referrer)
         }
-        R::NotFound(_) => match missing_package_file(resolver, base, specifier) {
-            Some(
-                MissingPackageFile::ExportsTarget { target: file, .. }
-                | MissingPackageFile::Subpath(file),
-            ) => module_not_found(&file, referrer),
-            Some(MissingPackageFile::LegacyMain(main)) => ModuleLoadError::new(
-                Kind::Error,
-                crate::modules::codes::MODULE_NOT_FOUND,
-                format!(
-                    "Cannot find package '{}' imported from {from}",
-                    main.display()
-                ),
-            ),
-            None => ModuleLoadError::new(
-                Kind::Error,
-                crate::modules::codes::MODULE_NOT_FOUND,
-                format!(
-                    "Cannot find package '{}' imported from {from}",
-                    package_name(specifier)
-                ),
-            ),
-        },
+        R::NotFound(_) => missing_package_error(resolver, base, specifier, referrer),
         other => match require_unresolved(&other) {
             // The ESM loader also names the importer.
             Some(error) => ModuleLoadError {
-                message: format!("{} imported from {from}", error.message),
+                message: format!("{} imported from {}", error.message, referrer.display()),
                 ..error
             },
             None => other.to_string().into(),
         },
+    }
+}
+
+/// The failure for a bare specifier whose package the resolver found no file of.
+fn missing_package_error<Fs: FileSystem>(
+    resolver: &ResolverGeneric<Fs>,
+    base: &Path,
+    specifier: &str,
+    referrer: &Path,
+) -> ModuleLoadError {
+    let from = referrer.display();
+    match missing_package_file(resolver, base, specifier) {
+        Some(
+            MissingPackageFile::ExportsTarget { target: file, .. }
+            | MissingPackageFile::Subpath(file),
+        ) => module_not_found(&file, referrer),
+        Some(MissingPackageFile::LegacyMain(main)) => ModuleLoadError::new(
+            Kind::Error,
+            crate::modules::codes::MODULE_NOT_FOUND,
+            format!(
+                "Cannot find package '{}' imported from {from}",
+                main.display()
+            ),
+        ),
+        None => ModuleLoadError::new(
+            Kind::Error,
+            crate::modules::codes::MODULE_NOT_FOUND,
+            format!(
+                "Cannot find package '{}' imported from {from}",
+                package_name(specifier)
+            ),
+        ),
     }
 }
 
