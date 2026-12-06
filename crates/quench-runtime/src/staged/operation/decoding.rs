@@ -70,6 +70,27 @@ impl<W, P> Operation<W, P> {
         )
     }
 
+    /// What a site must show for the packed step helper to run this operation directly (`direct_helper`): the
+    /// row's own admission, which the planner checks against the site's feedback. `None` where the row has no
+    /// direct run to admit (an operation with no direct arm, or a field read by a site lookup).
+    pub fn direct_admission(&self, instruction: WideInstruction) -> Option<DirectAdmission> {
+        match self {
+            Self::Binary { .. } => Some(DirectAdmission::OperandClass),
+            Self::ElementRead { .. } | Self::ElementWrite { .. } => {
+                Some(DirectAdmission::ElementKinds)
+            }
+            Self::GetField {
+                lookup: FieldLookup::Atom { cache_site, .. },
+                ..
+            } => Some(DirectAdmission::FieldCache(*cache_site)),
+            Self::SetField { .. } => {
+                Some(DirectAdmission::FieldCache(instruction.cache_site_index()))
+            }
+            Self::LogicalNot { .. } | Self::TypeofIndex { .. } => Some(DirectAdmission::Always),
+            _ => None,
+        }
+    }
+
     /// The Wasm i32 jumps of `decode` (`Decoder::WasmJump`), from any record's wide fields
     /// (`Fields::wide`).
     #[inline(always)]

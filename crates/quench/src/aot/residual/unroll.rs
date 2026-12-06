@@ -6,13 +6,13 @@
 //! (`constant_load`), so every read of the counter in that copy is a constant there: an `ArgumentGet` at one takes
 //! exactly that argument's kind. Every fact is proven or the loop stays. The copies are capped (`MAX_TRIPS`,
 //! `MAX_UNROLLED`), so code size is bounded.
-use super::bodies::{is_literal, retargeted, ProgramPc};
+use super::bodies::{ProgramPc, is_literal, retargeted};
 use super::kinds::{self, Val};
 use oxc_ast::ast::BinaryOperator as B;
 use quench_runtime::bytecode::unfold::constant_load;
 use quench_runtime::bytecode::{
-    for_each_instruction_successor, Operand, OperandKind, Register, ResidualProgram,
-    WideInstruction,
+    Operand, OperandKind, Register, ResidualProgram, WideInstruction,
+    for_each_instruction_successor,
 };
 use quench_runtime::staged::meaning_residual::{
     is_arguments_length_opcode, is_binary_opcode, is_inc_dec_opcode, is_jump_binary_false_opcode,

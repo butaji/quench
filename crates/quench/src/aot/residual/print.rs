@@ -42,10 +42,10 @@ fn print_held(
     kind: &Val,
 ) -> Result<(), String> {
     match (kind, held) {
-        (Val::Text(value), _) => text(emitter, sink, value),
+        (Val::Text(value), _) => text(emitter, sink, &value.get()),
         (Val::Undefined, _) => text(emitter, sink, "undefined"),
         (Val::Concat(pieces), _) => {
-            for piece in pieces.iter() {
+            for piece in pieces.get().iter() {
                 self::piece(emitter, sink, piece)?;
             }
         }
@@ -77,11 +77,8 @@ fn print_held(
 /// Writes a Number-or-absent binary64: its number where it holds one, else `null` for `code::NULL_NUMBER` and
 /// `undefined` for any other NaN, the texts ToString gives them.
 fn absent_or_number(emitter: &mut Emitter<'_, '_>, sink: Sink, number: ir::Value) {
-    let (present_block, absent_block, done) = (
-        emitter.b.create_block(),
-        emitter.b.create_block(),
-        emitter.b.create_block(),
-    );
+    let (present_block, absent_block, done) =
+        (emitter.b.create_block(), emitter.b.create_block(), emitter.b.create_block());
     let present = code::present(emitter.b, number);
     code::branch(emitter.b, present, present_block, absent_block);
     for block in [present_block, absent_block] {
@@ -93,16 +90,11 @@ fn absent_or_number(emitter: &mut Emitter<'_, '_>, sink: Sink, number: ir::Value
     emitter.b.switch_to_block(absent_block);
     let pointer = emitter.module.pointer;
     let null = code::null_number(emitter.b, number);
-    let (null_text, undefined_text) = ("null", "undefined");
-    let [null_bytes, undefined_bytes] = [null_text, undefined_text].map(|text| {
-        emitter
-            .data
-            .address(emitter.b, text.as_bytes().to_vec(), pointer)
-    });
+    let [null_bytes, undefined_bytes] =
+        ["null", "undefined"].map(|text| emitter.data.address(emitter.b, text.as_bytes().to_vec(), pointer));
     let bytes = code::nonzero_or(emitter.b, null, null_bytes, undefined_bytes);
-    let null_length = code::constant(emitter.b, pointer, null_text.len() as i64);
-    let undefined_length = code::constant(emitter.b, pointer, undefined_text.len() as i64);
-    let length = code::nonzero_or(emitter.b, null, null_length, undefined_length);
+    let (four, nine) = (code::constant(emitter.b, pointer, 4), code::constant(emitter.b, pointer, 9));
+    let length = code::nonzero_or(emitter.b, null, four, nine);
     emitter.edge_call(sink.edges().0, &[bytes, length]);
     code::jump(emitter.b, done, &[]);
     emitter.b.seal_block(done);
@@ -119,8 +111,8 @@ pub(super) fn string(
     match (kind, held) {
         (Val::Str, Held::Pointer(string)) => Ok(string),
         (Val::Text(value), _) => {
-            let mut bytes = (value.len() as u64).to_le_bytes().to_vec();
-            bytes.extend_from_slice(value.as_bytes());
+            let mut bytes = (value.get().len() as u64).to_le_bytes().to_vec();
+            bytes.extend_from_slice(value.get().as_bytes());
             let pointer = emitter.module.pointer;
             Ok(emitter.data.address(emitter.b, bytes, pointer))
         }

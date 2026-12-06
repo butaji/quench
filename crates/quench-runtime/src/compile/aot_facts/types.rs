@@ -232,9 +232,7 @@ impl Types {
 /// Joins the values every write of every function stores into the types and classes of the fields,
 /// returns and bindings it writes.
 fn fold_writes(types: &mut Types, flows: &[FunctionFlow]) {
-    static PASS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    let pass = PASS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    for (fid, flow) in flows.iter().enumerate() {
+    for flow in flows {
         for &(key, fact) in &flow.writes {
             if matches!(
                 key,
@@ -245,26 +243,16 @@ fn fold_writes(types: &mut Types, flows: &[FunctionFlow]) {
                     | Key::Slot { .. }
                     | Key::Element(_)
             ) {
-                join_write_class(types, key, fact.class, pass, fid);
+                join_write_class(types, key, fact.class);
             }
             join_write_type(types, key, fact.ty);
         }
     }
 }
 
-/// Joins the class a write stores into the class of `key`, reporting a join that goes to `Many` when
-/// `QUENCH_CLASS_DEBUG` is set.
-fn join_write_class(types: &mut Types, key: Key, stored: Class, pass: usize, fid: usize) {
+/// Joins the class a write stores into the class of `key`.
+fn join_write_class(types: &mut Types, key: Key, stored: Class) {
     let class = types.classes.entry(key).or_insert(Class::Never);
-    if std::env::var_os("QUENCH_CLASS_DEBUG").is_some()
-        && *class != Class::Many
-        && class.join(stored) == Class::Many
-    {
-        eprintln!(
-            "CLASSDBG pass {pass} f{fid} {key:?} {:?} <- {stored:?}",
-            *class
-        );
-    }
     *class = class.join(stored);
 }
 

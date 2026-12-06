@@ -2143,6 +2143,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha1",
+ "smallvec",
  "socket2",
  "sysinfo",
  "turso_core",

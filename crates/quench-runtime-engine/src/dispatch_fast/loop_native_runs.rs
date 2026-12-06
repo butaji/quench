@@ -130,9 +130,7 @@ fn continuation_attempt(
         LoopContinuation::Safepoint => {
             LoopAttempt::Leave(safepoint_at(record, header, Slot::unset()))
         }
-        // SAFETY: the call set the callee's activation and its resume record before the body
-        // left (`body_activate_in_lane`), so the run leaves at a record of that view.
-        LoopContinuation::Callee => LoopAttempt::Leave(exit(unsafe { (*cx).callee.callee_resume })),
+        LoopContinuation::Callee => pending_callee_in_lane(cx),
         LoopContinuation::Completed(pc, value) => LoopAttempt::Resumed(
             return_value_general_in_lane(cx, loop_record_at(header, site, pc), value),
         ),
@@ -140,6 +138,33 @@ fn continuation_attempt(
             LoopAttempt::Leave(raised_exit_in_lane(cx, loop_record_at(header, site, pc)))
         }
     }
+}
+
+/// Where the lane continues after the region's call left with its callee's activation pending
+/// (`body_activate_in_lane` set the activation and its resume record before the region left).
+/// A callee pending at its first record runs in this lane, as an interpreted call's activation
+/// does: the general driver would run nothing the lane cannot, so the region's leave is no lane
+/// exit and no activation becomes a frame (a lane exit materializes only the frames the general
+/// driver runs next). Its return pops to the caller's post-call record in the lane. A resume
+/// record anywhere else (a nested run that left for the general path) leaves the lane there.
+#[inline(always)]
+fn pending_callee_in_lane(cx: *mut LaneContext) -> LoopAttempt {
+    // SAFETY: the running lane's context, which the call's push made the callee's.
+    let (resume, base, registers, acc) = unsafe {
+        (
+            (*cx).callee.callee_resume,
+            (*cx).base,
+            (*cx).registers,
+            (*cx).callee.callee_acc,
+        )
+    };
+    let (record, _) = exited(resume);
+    if record != base {
+        return LoopAttempt::Leave(exit(resume));
+    }
+    let mut carried = Carried::script(cx);
+    carried.acc = Slot::of(acc);
+    LoopAttempt::Resumed(Resumed::At(registers, record, carried))
 }
 
 /// The attempt for a run that left the region into inlined frame `frame` at callee `pc`: the frame's activation

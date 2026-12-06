@@ -428,7 +428,7 @@ impl Data {
         let index = *self.sites.get_or_insert_with(|| {
             records.push(NativeData {
                 name: "quench_residual_sites".to_owned(),
-                bytes: vec![0; quench_runtime::vm::jit_backend::code_sites::HEADER_BYTES],
+                bytes: vec![0; quench_runtime::vm::jit_backend::site_layout::HEADER_BYTES],
                 alignment: std::mem::size_of::<u64>() as u64,
                 writable: false,
                 function_addresses: Vec::new(),

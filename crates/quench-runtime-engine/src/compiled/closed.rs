@@ -314,17 +314,21 @@ fn zero_test(dfg: &ir::DataFlowGraph, condition: ir::Value) -> Option<ir::Value>
     matches!(dfg.insts[constant], ir::InstructionData::UnaryImm { opcode: ir::Opcode::Iconst, imm } if imm.bits() == 0).then_some(word)
 }
 
-/// Whether any instruction jumps to `block`.
-fn has_predecessor(builder: &FunctionBuilder<'_>, block: ir::Block) -> bool {
-    builder.func.layout.blocks().any(|from| {
-        builder.func.layout.block_insts(from).any(|inst| {
-            builder.func.dfg.insts[inst]
-                .branch_destination(
-                    &builder.func.dfg.jump_tables,
-                    &builder.func.dfg.exception_tables,
-                )
-                .iter()
-                .any(|call| call.block(&builder.func.dfg.value_lists) == block)
+/// A block for a row's miss, and the count of instructions before it: only one emitted since can jump to it.
+fn miss_block(builder: &mut FunctionBuilder<'_>) -> (ir::Block, usize) {
+    (builder.create_block(), builder.func.dfg.num_insts())
+}
+
+/// Whether an instruction emitted since the miss `block` was made jumps to it (`miss_block`).
+fn has_predecessor(builder: &FunctionBuilder<'_>, (block, since): (ir::Block, usize)) -> bool {
+    let func = &builder.func;
+    (since..func.dfg.num_insts())
+        .map(<ir::Inst as cranelift_codegen::entity::EntityRef>::new)
+        .any(|inst| {
+            func.layout.inst_block(inst).is_some()
+                && func.dfg.insts[inst]
+                    .branch_destination(&func.dfg.jump_tables, &func.dfg.exception_tables)
+                    .iter()
+                    .any(|call| call.block(&func.dfg.value_lists) == block)
         })
-    })
 }

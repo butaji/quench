@@ -7,19 +7,120 @@ use super::kinds::{Analysis, FunctionKinds, Val};
 use quench_layers::engine::closed_code::frontend::{
     FunctionBuilder, FunctionBuilderContext, Variable,
 };
-use quench_layers::engine::closed_code::ir::{self, types, AbiParam, TargetIsa};
+use quench_layers::engine::closed_code::ir::{self, AbiParam, TargetIsa, types};
 use quench_layers::engine::{
-    emit_native_module_with_sites, NativeData, NativeFunction, NATIVE_FUNCTION_NAMESPACE,
+    NATIVE_FUNCTION_NAMESPACE, NativeData, NativeFunction, emit_native_module_with_sites,
 };
-use quench_runtime::bitset::BitSet;
-use quench_runtime::vm::jit_backend::NativeTarget;
 use quench_runtime::ResidualProgram;
+use quench_runtime::vm::jit_backend::NativeTarget;
 use std::collections::{BTreeMap, BTreeSet};
 
-#[path = "lower/edges.rs"]
-mod edges;
-use edges::T;
-pub(super) use edges::{Edge, EDGES};
+/// The ABI types an edge row takes: `P` a pointer.
+#[derive(Clone, Copy)]
+pub(super) enum T {
+    /// A boolean byte.
+    I8,
+    I32,
+    I64,
+    F64,
+    P,
+}
+
+/// The support object's edge rows the lowering may call, in declaration order (`Edge`).
+pub(super) const EDGES: [(&str, &[T], &[T]); 34] = [
+    ("quench_ignore_sigpipe", &[], &[]),
+    ("quench_argument_count", &[], &[T::I32]),
+    ("quench_argument", &[T::F64, T::P, T::P, T::P], &[T::P]),
+    ("quench_string_number", &[T::P, T::P], &[T::F64]),
+    ("quench_line_text", &[T::P, T::P], &[]),
+    ("quench_line_integer", &[T::I64], &[]),
+    ("quench_line_space", &[], &[]),
+    ("quench_line_end", &[], &[]),
+    ("quench_arena_allocate", &[T::P], &[T::P]),
+    ("quench_arena_bump", &[T::P, T::P], &[T::P]),
+    ("quench_region_allocate", &[T::P], &[T::P]),
+    ("quench_arena_mark", &[], &[T::P]),
+    ("quench_arena_release", &[T::P], &[]),
+    ("quench_array_push", &[T::P, T::I64], &[T::I32]),
+    ("quench_array_push_number", &[T::P, T::F64], &[T::I32]),
+    ("quench_time_value", &[], &[T::F64]),
+    ("quench_math_log", &[T::F64], &[T::F64]),
+    ("quench_math_pow", &[T::F64, T::F64], &[T::F64]),
+    ("quench_number_fixed", &[T::F64, T::I32, T::P], &[T::P]),
+    ("quench_number_precision", &[T::F64, T::I32, T::P], &[T::P]),
+    ("quench_sites", &[T::P, T::P], &[]),
+    ("quench_throw", &[T::P], &[]),
+    ("quench_text_begin", &[], &[]),
+    ("quench_text_bytes", &[T::P, T::P], &[]),
+    ("quench_text_integer", &[T::I64], &[]),
+    ("quench_text_end", &[T::P], &[T::P]),
+    ("quench_line_number", &[T::F64], &[]),
+    ("quench_text_number", &[T::F64], &[]),
+    ("quench_text_string", &[], &[T::P]),
+    ("quench_array_pop", &[T::P, T::I64], &[T::I64]),
+    ("quench_array_reserve", &[T::P, T::I64, T::I64], &[]),
+    ("quench_input_line", &[], &[T::P, T::I64]),
+    ("quench_input_read", &[T::P, T::I64], &[T::I64]),
+    ("quench_input_line_end", &[T::P, T::I64, T::I64, T::P, T::P], &[T::I32]),
+];
+
+/// An edge row by its index in `EDGES`.
+#[derive(Clone, Copy)]
+pub(super) enum Edge {
+    IgnoreSigpipe,
+    ArgumentCount,
+    Argument,
+    StringNumber,
+    LineText,
+    LineInteger,
+    LineSpace,
+    LineEnd,
+    ArenaAllocate,
+    /// A new object's memory where neither arena must grow, else null (`arena::quench_arena_bump`): never collects.
+    ArenaBump,
+    /// A new object's memory in the open region of a function whose objects die when it returns
+    /// (`arena::quench_region_allocate`): never null, never collects.
+    RegionAllocate,
+    ArenaMark,
+    ArenaRelease,
+    ArrayPush,
+    ArrayPushNumber,
+    TimeValue,
+    MathLog,
+    MathPow,
+    NumberFixed,
+    NumberPrecision,
+    /// Registers the image's site table (`unwind::register`) and the collector's roots: the entry's frame, which
+    /// the row reads, and the image's root table (`frames::quench_sites`).
+    Sites,
+    /// Throws an error record (`unwind::throw`): it returns to a handler, never to its call.
+    Throw,
+    /// An error's message, built as a line is (`edges::quench_text_*`).
+    TextBegin,
+    TextBytes,
+    TextInteger,
+    TextEnd,
+    /// `Number::toString` of a binary64, appended to the line or the message.
+    LineNumber,
+    TextNumber,
+    /// Ends the text as a string value (`kinds::Val::Str`).
+    TextString,
+    /// Removes a growing array's last value (`Array.prototype.pop`).
+    ArrayPop,
+    /// Grows a growing array to hold a store at a key past its length (an indexed store's edge).
+    ArrayReserve,
+    /// Standard input's next line: its UTF-16 units' address (null past the last) and count (`input::quench_input_line`).
+    InputLine,
+}
+
+impl Edge {
+    /// Whether the edge row may collect (`replay_support::collector`): it makes a new object, so a call of it is a
+    /// safepoint. A row that only grows a buffer (an array's values, a message's text) allocates without collecting:
+    /// what growth leaves behind is at most what the buffer holds, and the next new object collects it.
+    pub(super) const fn collects(self) -> bool {
+        matches!(self, Edge::ArenaAllocate | Edge::NumberFixed | Edge::NumberPrecision | Edge::TextString)
+    }
+}
 
 /// The ABI type of numeric rank `rank` (`Val::rank`).
 pub(super) fn rank_type(rank: u8) -> ir::Type {
@@ -38,8 +139,8 @@ pub(super) struct Module<'a> {
     pub(super) pointer: ir::Type,
     pub(super) entry_path: Vec<u8>,
     pub(super) frontend: ir::TargetFrontendConfig,
-    /// The functions found not to collect (`collects`): every other function may, until it is emitted.
-    pub(super) non_collecting: std::cell::RefCell<BitSet>,
+    /// Per function, whether it may collect (`collects`): true until it is emitted and found not to.
+    pub(super) collects: std::cell::RefCell<Vec<bool>>,
 }
 
 impl Module<'_> {
@@ -83,15 +184,31 @@ impl Module<'_> {
         if index == self.analysis.entry {
             return Ok(self.signature(&[], &[T::I32]));
         }
+        // A string's bytes pass as their address and length (`Held::Bytes`).
+        let abi = |value: &Val| -> Result<Vec<T>, String> {
+            match value {
+                value if value.held_pair() => Ok(vec![T::P, T::P]),
+                Val::Concat(_) | Val::Top | Val::Method(_) => {
+                    Err(format!("function {index} passes {value:?}"))
+                }
+                value if value.is_pointer() => Ok(vec![T::P]),
+                Val::Boolean => Ok(vec![T::I8]),
+                value => Ok(value
+                    .held_rank()
+                    .map(|rank| [T::I32, T::I64, T::F64][usize::from(rank)])
+                    .into_iter()
+                    .collect()),
+            }
+        };
         // A bound closure's maker's record first (`Facts::bound`), then an object `this`, then its parameters.
         let environment = self.analysis.facts.bound(index).then_some(T::P);
         let this = kinds.this.is_pointer().then_some(T::P);
         let params = kinds
             .params
             .iter()
-            .map(|value| value_types(index, value))
+            .map(abi)
             .collect::<Result<Vec<_>, _>>()?;
-        let returns = value_types(index, &kinds.returns)?;
+        let returns = abi(&kinds.returns)?;
         let params: Vec<T> = environment
             .into_iter()
             .chain(this)
@@ -105,24 +222,6 @@ impl Module<'_> {
     }
 }
 
-/// The ABI types of a value that function `index` takes or returns: a string's bytes pass as their address and length
-/// (`Held::Bytes`), an object as its pointer, a number as its rank's type.
-fn value_types(index: u32, value: &Val) -> Result<Vec<T>, String> {
-    match value {
-        value if value.held_pair() => Ok(vec![T::P, T::P]),
-        Val::Concat(_) | Val::Top | Val::Method(_) => {
-            Err(format!("function {index} passes {value:?}"))
-        }
-        value if value.is_pointer() => Ok(vec![T::P]),
-        Val::Boolean => Ok(vec![T::I8]),
-        value => Ok(value
-            .held_rank()
-            .map(|rank| [T::I32, T::I64, T::F64][usize::from(rank)])
-            .into_iter()
-            .collect()),
-    }
-}
-
 /// The object of `program`, whose kinds are `analysis`; `entry_path` is `process.argv[1]`.
 pub(super) fn object(
     program: &ResidualProgram,
@@ -131,6 +230,9 @@ pub(super) fn object(
     target: &NativeTarget,
 ) -> Result<(Vec<u8>, Provenance), String> {
     let isa = quench_runtime::vm::jit_backend::relocatable_isa(target)?;
+    // A call that may throw names its callee from the source (`throw_not_function`): the source's call sites are
+    // parsed once here, not each function's text once per such call.
+    program.freeze_native_diagnostics();
     let (functions, records, sites, provenance) = functions(program, analysis, entry_path, &*isa)?;
     Ok((
         emit_native_module_with_sites("quench_residual_image", functions, records, target, sites)?,
@@ -163,23 +265,8 @@ pub(super) fn functions(
         pointer: isa.pointer_type(),
         entry_path: entry_path.as_bytes().to_vec(),
         frontend: isa.frontend_config(),
-        non_collecting: std::cell::RefCell::new(BitSet::new(analysis.functions.len())),
+        collects: std::cell::RefCell::new(vec![true; analysis.functions.len()]),
     };
-    let reached = declare_reached(&mut module, analysis)?;
-    let mut functions = edge_imports(&module);
-    let mut data = crate::aot::replay::Data::default();
-    let (defined, provenance) = define_functions(&module, &mut data, &reached)?;
-    functions.extend(defined);
-    data.finish_roots();
-    let sites = data.sites.map(|index| index as usize);
-    Ok((functions, data.records, sites, provenance))
-}
-
-/// The reached functions of `analysis`, in bytecode order, each declared with its signature after the edge rows.
-fn declare_reached<'a>(
-    module: &mut Module<'_>,
-    analysis: &'a Analysis,
-) -> Result<Vec<(u32, &'a FunctionKinds)>, String> {
     let reached: Vec<(u32, &FunctionKinds)> = analysis
         .functions
         .iter()
@@ -190,18 +277,19 @@ fn declare_reached<'a>(
         let signature = module.function_signature(*index, kinds)?;
         module.declared[*index as usize] = Some(((EDGES.len() + order) as u32, signature));
     }
-    Ok(reached)
-}
-
-/// The support object's edge rows as imports, in `EDGES` order.
-fn edge_imports(module: &Module<'_>) -> Vec<NativeFunction> {
-    EDGES
+    let mut functions: Vec<NativeFunction> = EDGES
         .iter()
         .map(|(name, params, returns)| NativeFunction::Import {
             name: (*name).to_owned(),
             signature: module.signature(params, returns),
         })
-        .collect()
+        .collect();
+    let mut data = crate::aot::replay::Data::default();
+    let (defined, provenance) = define_functions(&module, &mut data, &reached)?;
+    functions.extend(defined);
+    data.finish_roots();
+    let sites = data.sites.map(|index| index as usize);
+    Ok((functions, data.records, sites, provenance))
 }
 
 /// The definitions of `reached`, in its order, emitted callees first (`collects::order`), and where their
@@ -228,7 +316,7 @@ fn define_functions(
         provenance += emitted;
         let name = match index == module.analysis.entry {
             true => "main".to_owned(),
-            false => symbol(module, index),
+            false => format!("quench_residual_function_{index}"),
         };
         defined[at] = Some(NativeFunction::Definition { name, function });
     }
@@ -236,23 +324,6 @@ fn define_functions(
         return Err(refusals.join("; "));
     }
     Ok((defined.into_iter().flatten().collect(), provenance))
-}
-
-/// The symbol of body `index`: its index, which keeps it unique, then the JavaScript name of the function it
-/// specializes, so a profile of the image (callgrind, perf) reads per source function beside its C twin.
-fn symbol(module: &Module<'_>, index: u32) -> String {
-    let function = module
-        .program
-        .function(module.analysis.bodies.origin(index));
-    let named = function.name.or(function.inferred_name);
-    let source = named
-        .and_then(|atom| module.program.atoms.get(atom as usize))
-        .unwrap_or_default();
-    let name: String = source
-        .chars()
-        .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
-        .collect();
-    format!("quench_residual_function_{index}_{name}")
 }
 
 /// A variable's key: a frame slot (a register, then an environment local) and the numeric
@@ -325,7 +396,7 @@ impl Variables {
     pub(super) fn header(&self, kind: &Val) -> bool {
         match kind {
             Val::Array(function, pc) => self.grown.contains(&(*function, *pc)),
-            Val::Arrays(sites) => sites.iter().all(|site| self.grown.contains(site)),
+            Val::Arrays(sites) => sites.get().iter().all(|site| self.grown.contains(site)),
             _ => false,
         }
     }
@@ -359,14 +430,14 @@ impl Variables {
     }
 }
 
+/// The function `index` as a Cranelift function, with its provenance. A call the field table cannot summarize (the
+/// emitter reports it) makes the function re-emitted without the table: every call then kills every cached field.
 /// Clears what an aborted emission leaves behind: the builder context's state and the data's symbols.
 fn forget(context: &mut FunctionBuilderContext, data: &mut crate::aot::replay::Data) {
     *context = FunctionBuilderContext::new();
     data.forget_symbols();
 }
 
-/// The function `index` as a Cranelift function, with its provenance. A call the field table cannot summarize (the
-/// emitter reports it) makes the function re-emitted without the table: every call then kills every cached field.
 fn emit_function(
     module: &Module<'_>,
     data: &mut crate::aot::replay::Data,
@@ -407,11 +478,8 @@ fn emit_with(
     }
     let provenance = emitter.run()?;
     quench_layers::engine::closed_code::declare_roots(&mut builder, module.pointer);
-    let mut non_collecting = module.non_collecting.borrow_mut();
-    if builder.has_safepoint() {
-        non_collecting.remove(index as usize);
-    } else {
-        non_collecting.checked_insert(index as usize);
+    if let Some(collects) = module.collects.borrow_mut().get_mut(index as usize) {
+        *collects = builder.has_safepoint();
     }
     builder.finalize(module.frontend);
     Ok((function, provenance))

@@ -176,6 +176,16 @@ impl Vm {
             }
             binding = self.materialize_activation_arguments(p, f)?;
         }
+        self.arguments_object_read(p, binding, key)
+    }
+
+    /// The `length` (`key` `None`) or element `key` of the arguments object `binding`.
+    pub(in crate::vm) fn arguments_object_read(
+        &mut self,
+        p: &ResidualProgram,
+        binding: Value,
+        key: Option<Value>,
+    ) -> Result<Value, JsError> {
         match key {
             None => self.get_property(p, binding, self.atom.length),
             Some(key) => self.get_index(p, binding, key),

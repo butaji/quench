@@ -29,7 +29,7 @@ pub fn step(
     if !admitted(plans, instruction.op().staged()) {
         return Ok(None);
     }
-    let miss = builder.create_block();
+    let miss = miss_block(builder);
     let Some(operation) = decoded_operation(plans, instruction, context) else {
         return Ok(None);
     };
@@ -38,12 +38,12 @@ pub fn step(
 }
 
 /// The staged row of `operation` emitted into `builder` over the caller's `homes`: its step and the call
-/// site it decoded, or `Err(Residue)` where the row read no word or reached the `miss`.
+/// site it decoded, or `Err(Residue)` where the row read no word or reached the `miss` (`miss_block`).
 fn run_row(
     builder: &mut FunctionBuilder<'_>,
     homes: &mut impl Homes,
     plans: ClosedPlans,
-    miss: ir::Block,
+    miss: (ir::Block, usize),
     context: DecodeContext<'_>,
     operation: staged::Operation<ir::Value, EmitProof>,
 ) -> Result<(staged::Step<ir::Value, Flow>, Option<staged::Invocation>), Residue> {
@@ -55,7 +55,7 @@ fn run_row(
     };
     let mut frame = ClosedFrame {
         homes,
-        miss,
+        miss: miss.0,
         residue: false,
         plans,
         called: None,

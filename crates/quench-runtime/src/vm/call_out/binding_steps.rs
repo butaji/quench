@@ -19,7 +19,7 @@ impl Vm {
             | CallOut::StoreEnvLocal { .. }
             | CallOut::CloneEnv { .. } => self.env_name_step(p, site, operation, value),
             CallOut::ArgumentsLength { .. } | CallOut::ArgumentGet { .. } => {
-                self.arguments_name_step(p, operation, value)
+                self.arguments_name_step(p, site.owner, operation, value)
             }
             CallOut::GlobalLexicalLoad { .. } | CallOut::GlobalLexicalStore { .. } => {
                 self.lexical_name_step(p, site, operation, value)
@@ -62,30 +62,44 @@ impl Vm {
         }
     }
 
-    /// The arguments steps of `name_step`: the length of the running frame's `arguments`, and the
-    /// element at `value` (the index operand), as the argument-get row reads it.
+    /// The arguments steps of `name_step`: the length of the running activation `owner`'s
+    /// `arguments`, and the element at `value` (the index operand), as the argument-get row reads it.
     fn arguments_name_step(
         &mut self,
         p: &ResidualProgram,
+        owner: VarOwner,
         operation: CallOut,
         value: Value,
     ) -> Result<Option<Value>, JsError> {
         match operation {
             CallOut::ArgumentsLength { slot } => {
-                let frame = self.own_frame();
-                let binding =
-                    self.load_local_binding(p, VarOwner::Frame(frame), usize::from(slot), None)?;
-                self.read_arguments_binding(p, frame, binding, None)
-                    .map(Some)
+                self.owner_arguments_read(p, owner, slot, None).map(Some)
             }
-            CallOut::ArgumentGet { slot, .. } => {
-                let frame = self.own_frame();
-                let binding =
-                    self.load_local_binding(p, VarOwner::Frame(frame), usize::from(slot), None)?;
-                self.read_arguments_binding(p, frame, binding, Some(value))
-                    .map(Some)
-            }
+            CallOut::ArgumentGet { slot, .. } => self
+                .owner_arguments_read(p, owner, slot, Some(value))
+                .map(Some),
             _ => unreachable!("{operation:?} is no arguments step"),
+        }
+    }
+
+    /// The length (`key` `None`) or element of the running activation `owner`'s `arguments`
+    /// binding in local `slot`. A window or record reads the object its locals hold; only an
+    /// arguments object never made, which a frame keeps as its passed values, takes the frame.
+    fn owner_arguments_read(
+        &mut self,
+        p: &ResidualProgram,
+        owner: VarOwner,
+        slot: u16,
+        key: Option<Value>,
+    ) -> Result<Value, JsError> {
+        let binding = self.load_local_binding(p, owner, usize::from(slot), None)?;
+        match owner {
+            VarOwner::Frame(frame) => self.read_arguments_binding(p, frame, binding, key),
+            _ if binding == Value::UNMATERIALIZED_ARGUMENTS => {
+                let frame = self.own_frame();
+                self.owner_arguments_read(p, VarOwner::Frame(frame), slot, key)
+            }
+            _ => self.arguments_object_read(p, binding, key),
         }
     }
 
