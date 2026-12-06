@@ -175,6 +175,18 @@ pub(super) fn loops(code: &[WideInstruction]) -> Vec<(usize, usize)> {
         .collect()
 }
 
+/// The loops of `code` (`loops`) that hold no other loop. In head order, a loop holds another exactly where the next
+/// loop's head lies inside it.
+pub(super) fn innermost_loops(code: &[WideInstruction]) -> Vec<(usize, usize)> {
+    let all = loops(code);
+    let next_heads = all.iter().skip(1).map(|&(head, _)| Some(head)).chain([None]);
+    all.iter()
+        .zip(next_heads)
+        .filter(|&(&(_, latch), next)| next.is_none_or(|head| head > latch))
+        .map(|(&span, _)| span)
+        .collect()
+}
+
 /// The summary of the loop `head..=latch`, if it has one.
 fn summary(
     cx: &Context<'_>,
