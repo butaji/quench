@@ -107,7 +107,7 @@ pub(in super::super) fn callee_this<S: Stage, F: CallFrame<S> + PropertyFrame<S>
         .map_or(receiver, |bound| stage.constant(bound.this));
     let binder = &mut *frame;
     let global = plan.sloppy.map(|global| {
-        move |stage: &mut S| {
+        #[inline(always)] move |stage: &mut S| {
             binder
                 .call_global(stage)
                 .unwrap_or_else(|| stage.constant(global))

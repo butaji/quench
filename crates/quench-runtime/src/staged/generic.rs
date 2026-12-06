@@ -356,7 +356,7 @@ fn property_key<S: NumericStage, F: NumericFrame<S>>(
     let mut converted = None;
     let key = stage.choose_leaving(
         string,
-        |_| Some(bits),
+        #[inline(always)] |_| Some(bits),
         #[inline(always)]
         |stage| {
             let (key, fact) =
@@ -428,7 +428,7 @@ fn decided_equality<S: NumericStage, F: NumericFrame<S>>(
 ) -> Option<S::Word> {
     stage.choose_leaving(
         decided,
-        |_| Some(decision),
+        #[inline(always)] |_| Some(decision),
         #[inline(always)]
         |stage| {
             frame

@@ -65,8 +65,8 @@ fn equality_word<S: NumericStage, F: NumericFrame<S>>(
     match call {
         Some(call) => stage.choose_leaving(
             decided,
-            |_| Some(decision),
-            |stage| vm_word(stage, frame, call),
+            #[inline(always)] |_| Some(decision),
+            #[inline(always)] |stage| vm_word(stage, frame, call),
         ),
         None => {
             let miss = frame.miss();

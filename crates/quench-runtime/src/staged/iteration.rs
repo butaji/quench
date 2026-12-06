@@ -27,7 +27,7 @@ pub(crate) fn require_iterator_result<S: Stage, F: Frame<S>>(
     let record = stage.any(object, array);
     match stage.choose_leaving(
         record,
-        |_| Some(word),
+        #[inline(always)] |_| Some(word),
         #[inline(always)]
         |stage| frame.object_like(stage, word).map(|()| word),
     ) {

@@ -254,8 +254,7 @@ fn by_vm_operator<S: NumericStage, F: NumericFrame<S>>(
 
 /// `by_vm` of a frame that takes the VM's general operators: the VM decides the comparison the words left.
 #[cfg(not(stencil_build))]
-#[cold]
-#[inline(never)]
+#[inline(always)]
 fn by_vm_operator<S: NumericStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,

@@ -294,7 +294,7 @@ pub(crate) fn array_header<S: Stage>(stage: &mut S, record: S::Word) -> S::Word 
                 (ARRAY.extras_elements_offset + ARRAY.elements_header_offset) as i32,
             )
         },
-        |_| word,
+        #[inline(always)] |_| word,
     )
 }
 

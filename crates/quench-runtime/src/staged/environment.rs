@@ -389,7 +389,7 @@ mod tests {
                 owner,
                 &[0, 1],
                 crate::bytecode::Resets::listed(&[]),
-                |_, _| None,
+                #[inline(always)] |_, _| None,
             )
             .expect("a copy")
     }

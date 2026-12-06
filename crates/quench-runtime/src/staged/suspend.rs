@@ -223,6 +223,6 @@ pub fn await_source<S: Stage, F: CallFrame<S>>(
         object,
         #[inline(always)]
         |stage| frame.promise_resolve(stage, awaited),
-        |_| Some(awaited),
+        #[inline(always)] |_| Some(awaited),
     )
 }

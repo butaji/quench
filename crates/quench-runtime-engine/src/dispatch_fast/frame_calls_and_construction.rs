@@ -263,6 +263,7 @@ pub(super) fn construct_forwarded_parent_in_lane(
 
 /// The values a forwarding `super(...)` passes on from the constructor's call record `i`: every
 /// value passed to the constructor, or its parameters with the missing ones `undefined`.
+#[inline(always)]
 fn forwarded_arguments_in_lane(
     r: Registers,
     i: &LaneInstruction,
@@ -423,6 +424,7 @@ pub(super) fn activate_keeping_window_in_lane<const GENERAL: bool>(
 /// Whether a keeping activation of `target`, whose window is `window_size` words, may start in
 /// the lane: its return and scope are admitted and the stack certificate holds its room.
 /// Otherwise the call exits to `ip`, or takes the full form.
+#[inline(always)]
 fn admit_keeping_window_in_lane(
     vm: &Vm,
     cx: *mut LaneContext,
@@ -450,6 +452,7 @@ fn admit_keeping_window_in_lane(
 /// The callee's registers of a keeping activation: its fill from the call's window at `arguments`
 /// (`fill_window_in_lane`), with the `argc` passed values kept after its registers, and the lane's
 /// value stack top set past both.
+#[inline(always)]
 fn fill_keeping_window_in_lane(
     vm: &mut Vm,
     r: Registers,

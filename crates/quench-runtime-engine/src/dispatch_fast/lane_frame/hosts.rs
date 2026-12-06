@@ -89,26 +89,31 @@ impl CaptureStores {
     pub(super) fn own(r: Registers) -> Self {
         Self {
             context: r.0.cast(),
-            store: |context, depth, slot, value| {
-                if depth != 0 {
-                    return super::super::lane_reads::outer_capture_store(depth, slot, value);
-                }
-                let registers = Registers(context.cast());
-                super::super::capture_stores(registers.capture())
-                    .or_else(|| super::super::lane_reads::frame_capture_stores(registers))
-                    // SAFETY: the running function's dense capture slots, which admit this write
-                    // (`CAPTURE_STORES`); no collection runs in the lane.
-                    .and_then(|slots| unsafe {
-                        quench_runtime::tier_surface::EnvironmentSlots::write_storage(
-                            slots,
-                            usize::from(slot),
-                            value,
-                        )
-                    })
-                    .is_some()
-            },
+            store: store_own_capture_slot,
         }
     }
+}
+
+/// `CaptureStores::own`'s store: a named force-inlined fn, which the row's known pointer inlines (a
+/// closure's `call_once` shim stayed an out-of-line call on every capture store).
+#[inline(always)]
+fn store_own_capture_slot(context: *mut (), depth: u16, slot: u16, value: Value) -> bool {
+    if depth != 0 {
+        return super::super::lane_reads::outer_capture_store(depth, slot, value);
+    }
+    let registers = Registers(context.cast());
+    super::super::capture_stores(registers.capture())
+        .or_else(|| super::super::lane_reads::frame_capture_stores(registers))
+        // SAFETY: the running function's dense capture slots, which admit this write
+        // (`CAPTURE_STORES`); no collection runs in the lane.
+        .and_then(|slots| unsafe {
+            quench_runtime::tier_surface::EnvironmentSlots::write_storage(
+                slots,
+                usize::from(slot),
+                value,
+            )
+        })
+        .is_some()
 }
 
 /// The lane context's steady decisions of a pair the words leave, erased of its host so the frame

@@ -244,7 +244,7 @@ pub(crate) fn own_field<S: Stage>(
             };
             Some(read_slot(stage, layout, slot, Representation::Tagged))
         },
-        |stage| own_field_miss(stage, record, word, expected, slot, miss),
+        #[inline(always)] |stage| own_field_miss(stage, record, word, expected, slot, miss),
     )
 }
 

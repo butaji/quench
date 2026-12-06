@@ -52,7 +52,7 @@ fn stable_instanceof<S: NumericStage, F: NumericFrame<S>>(
     let (decided, holds) = instance_decision(stage, records, value, target);
     let decision = stage.choose_leaving(
         decided,
-        |stage| {
+        #[inline(always)] |stage| {
             let [yes, no] = [Value::TRUE, Value::FALSE].map(|each| stage.constant(each.to_bits()));
             Some(stage.select(holds, yes, no))
         },
