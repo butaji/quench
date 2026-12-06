@@ -1830,6 +1830,22 @@ fn makes_clashed_class(
         .any(|closure| facts.clashed.contains(closure))
 }
 
+/// The callees whose `calls` pass several argument counts.
+fn varying_counts(calls: &[Call], functions: usize) -> quench_runtime::bitset::BitSet {
+    let mut first: Vec<Option<usize>> = vec![None; functions];
+    let mut varying = quench_runtime::bitset::BitSet::new(functions);
+    for (callee, arguments, ..) in calls {
+        match first.get_mut(*callee as usize) {
+            Some(Some(count)) if *count != arguments.len() => {
+                varying.insert(*callee as usize);
+            }
+            Some(slot @ None) => *slot = Some(arguments.len()),
+            _ => {}
+        }
+    }
+    varying
+}
+
 /// Regroups the split sites of each callee that needs them this round: one whose parameters or `this` joined to `Top`
 /// (its sites join by kinds), and one that reads its arguments and whose calls pass several counts (its sites join by
 /// count, and by kinds within a count). A site joins the first group of its callee that holds its count and whose kinds
@@ -1856,15 +1872,9 @@ fn group_sites(
                     .any(|kind| *kind == Val::Top)
             })
     };
-    let varies = |callee: u32| {
-        let mut counts = calls
-            .iter()
-            .filter(|call| call.0 == callee)
-            .map(|call| call.1.len());
-        counts
-            .next()
-            .is_some_and(|first| counts.any(|count| count != first))
-    };
+    let varying = varying_counts(calls, bodies.count());
+    let varies = |callee: u32| varying.contains(callee as usize);
+    let replacing = facts.replacing_classes();
     let mut groups: Vec<Group> = Vec::new();
     let mut grouped: Vec<super::bodies::Specialized> = Vec::new();
     for (callee, arguments, this, site) in calls {
@@ -1873,7 +1883,7 @@ fn group_sites(
         // A maker of a class whose prototype clashes, or a `for-in` (`enumerate`), runs as one copy per site: each makes
         // a class of its own, or enumerates its own literal's keys.
         let maker = makes_clashed_class(bodies, facts, *callee)
-            || facts.replaces_prototypes(*callee)
+            || replacing.contains(*callee as usize)
             || bodies.enumerates(*callee);
         let needed = maker || clashing(*callee) || (reads && varies(*callee));
         let Some((target, copy_maker)) =
