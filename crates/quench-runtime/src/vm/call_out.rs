@@ -534,12 +534,10 @@ impl Vm {
         Ok(())
     }
 
-    /// The running function's own frame, for the steps that read state only a frame has (its
-    /// `arguments` object). A step made beside frameless activations (`in_place_in_lane`) has the
-    /// caller's frame innermost: the activations become frames first, as guest code would make them.
     /// The length (`key` `None`) or element of the running activation `owner`'s `arguments`
-    /// binding in local `slot`. A window or record reads the object its locals hold; only an
-    /// arguments object never made, which a frame keeps as its passed values, takes the frame.
+    /// binding in local `slot`. A window or record reads the object its locals hold; an arguments
+    /// object never made, which a frame keeps as its passed values, or one a lane's window never bound
+    /// (its activation keeps the values, `kept_arguments_binding`), takes the frame.
     fn owner_arguments_read(
         &mut self,
         p: &ResidualProgram,
@@ -550,7 +548,7 @@ impl Vm {
         let binding = self.load_local_binding(p, owner, usize::from(slot), None)?;
         match owner {
             VarOwner::Frame(frame) => self.read_arguments_binding(p, frame, binding, key),
-            _ if binding == Value::UNMATERIALIZED_ARGUMENTS => {
+            _ if binding == Value::UNMATERIALIZED_ARGUMENTS || binding == Value::UNDEFINED => {
                 let frame = self.own_frame();
                 self.owner_arguments_read(p, VarOwner::Frame(frame), slot, key)
             }
@@ -558,6 +556,9 @@ impl Vm {
         }
     }
 
+    /// The running function's own frame, for the steps that read state only a frame has (its
+    /// `arguments` object). A step made beside frameless activations (`in_place_in_lane`) has the
+    /// caller's frame innermost: the activations become frames first, as guest code would make them.
     pub(super) fn own_frame(&mut self) -> usize {
         self.materialize_deferred_lane();
         self.frames.len() - 1
