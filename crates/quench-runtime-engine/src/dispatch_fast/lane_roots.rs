@@ -9,6 +9,7 @@ use crate::ext_traits::*;
 mod job_run;
 mod job_window;
 use job_run::DispatchFastJobRunVm;
+use quench_runtime::bytecode::ProgramKind;
 use quench_runtime::vm::activation::{FrameRecord, JobResume, JobRoot};
 use quench_runtime::vm::dispatch_frame::ExecutingProgram;
 
@@ -182,26 +183,21 @@ impl Vm {
     #[inline(always)]
     pub(crate) fn context_for_start(&mut self, start: LaneStart<'_>) -> LaneContext {
         self.bind_start_registers(&start);
-        let (program, code) = (start.program, start.code);
-        let (views, constants) = self.programs.lane_tables(program);
+        let (views, constants) = self.programs.lane_tables(start.program);
         LaneContext {
             binding: self.lane_binding(),
             views: std::ptr::from_ref(views),
             constants: std::ptr::from_ref(constants),
-            inline_calls: start.inline_calls
-                && code.kind == quench_runtime::bytecode::ProgramKind::Wasm,
+            inline_calls: start.inline_calls && start.code.kind == ProgramKind::Wasm,
             script_calls: start.script_calls,
             script_constructs: start.script_constructs,
             tiers_run: self.tiers_run_in_lanes(),
-            ahead_rebinds: self.programs.ahead_images(program, code).is_some(),
-            // `script_calls` starts on only where `inline_calls` is.
-            returns_script_frame: false,
+            ahead_rebinds: self.rebinds_ahead(&start),
+            returns_script_frame: false, // on only where `inline_calls` is
             instance: Value::DELETED,
             walks: NO_LANE_WALKS,
             wasm_table: NO_WASM_RUN_TABLE,
-            backedges_left: self
-                .credits_backedges_in_lane(code, program)
-                .then_some(self.programs.tiers().wasm.backedges_per_entry),
+            backedges_left: self.entry_backedges(start.code, start.program),
             fuel: start_fuel(start.floor),
             floor: start.floor,
             memory: MemoryView::NONE,
@@ -214,8 +210,8 @@ impl Vm {
             region_payload: 0,
             region_calls: 0,
             vm: self,
-            code,
-            program,
+            code: start.code,
+            program: start.program,
             root: start.root,
             registers: start.registers,
             base: start.base,
@@ -242,6 +238,20 @@ impl Vm {
         start.registers.set_this(start.this);
         start.registers.set_env(Value::DELETED);
         start.registers.set_capture(std::ptr::null());
+    }
+
+    /// Whether the run's program has a loaded AOT image, whose bodies its lane rebinds to.
+    fn rebinds_ahead(&self, start: &LaneStart<'_>) -> bool {
+        self.programs
+            .ahead_images(start.program, start.code)
+            .is_some()
+    }
+
+    /// The backward jumps a run starts with before its Wasm function is credited an entry's loop
+    /// work, or `None` where its code earns none (`Vm::credits_backedges_in_lane`).
+    fn entry_backedges(&self, code: &ResidualProgram, program: ProgramId) -> Option<u32> {
+        self.credits_backedges_in_lane(code, program)
+            .then_some(self.programs.tiers().wasm.backedges_per_entry)
     }
 
     /// The binding a lane run resumes and retires with, at the heap's current object base.

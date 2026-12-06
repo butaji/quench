@@ -151,17 +151,7 @@ impl Vm {
     pub(super) fn record_method_cache(&mut self, site: usize, cache: MethodCache) {
         self.method_cache_atoms.name(cache.atom);
         if let Some(index) = self.method_caches.megamorphic_index(site) {
-            let set = &mut self.megamorphic_methods[index];
-            if let Some(entry) = set.entries[..usize::from(set.len)]
-                .iter_mut()
-                .find(|entry| entry.records_same(&cache))
-            {
-                *entry = cache;
-            } else if usize::from(set.len) < crate::vm::tier_policy::POLYMORPHISM {
-                set.entries[usize::from(set.len)] = cache;
-                set.len += 1;
-            }
-            return;
+            return self.megamorphic_methods[index].record(cache);
         }
         let entries = self.method_caches.ways_mut(site);
         if !entries.iter().any(|entry| entry.atom == cache.atom) {
@@ -452,5 +442,23 @@ impl MethodCache {
     #[inline(always)]
     fn serves(&self, shape: u32, atom: Atom, proto: Value, this: Value) -> bool {
         self.shape == shape && self.atom == atom && (self.proto == proto || self.proto == this)
+    }
+}
+
+impl MethodCacheSet {
+    /// Records `cache` in the set on a miss: it replaces the entry it records the same, else
+    /// takes a free way while the set has one.
+    #[cold]
+    fn record(&mut self, cache: MethodCache) {
+        let len = usize::from(self.len);
+        if let Some(entry) = self.entries[..len]
+            .iter_mut()
+            .find(|entry| entry.records_same(&cache))
+        {
+            *entry = cache;
+        } else if len < crate::vm::tier_policy::POLYMORPHISM {
+            self.entries[len] = cache;
+            self.len += 1;
+        }
     }
 }
