@@ -1219,7 +1219,7 @@ pub(super) fn analyze(
         Some(bodies) => super::folded::analysis(program, first, bodies),
         None => first,
     };
-    let solved = unfold_rounds(program, solved);
+    let solved = unfolded(program, solved);
     // The joins past the solve (the emitter's) stop at thresholds again.
     LATE_WIDENING.with(|cell| cell.set(false));
     Ok(solved)
@@ -1259,25 +1259,13 @@ pub(super) fn lowered<T>(
     }
 }
 
-/// `solved`, with its calls unfolded and the spliced bodies solved again, round by round. Each round unfolds the calls
-/// the last solution names; a round runs only where the round before spliced a callee that makes a call, the only
-/// way it names a call it did not name before (`tier_policy::RESIDUAL_UNFOLD_ROUNDS` bounds them).
-fn unfold_rounds(program: &ResidualProgram, mut solved: Analysis) -> Analysis {
-    let mut exposed = true;
-    for _ in 0..quench_runtime::vm::tier_policy::RESIDUAL_UNFOLD_ROUNDS {
-        if !exposed {
-            break;
-        }
-        let Some(bodies) = super::bodies::Bodies::unfolded(program, &solved) else {
-            break;
-        };
-        exposed = bodies.exposes_calls();
-        match analyze_bodies(program, bodies, &mut Vec::new()) {
-            Ok(next) => solved = next,
-            Err(_) => break,
-        }
-    }
-    solved
+/// `solved`, with its calls unfolded (`Bodies::unfolded`) and the spliced bodies solved again; `solved` where no call
+/// unfolds or the spliced bodies do not solve.
+fn unfolded(program: &ResidualProgram, solved: Analysis) -> Analysis {
+    let Some(bodies) = super::bodies::Bodies::unfolded(program, &solved) else {
+        return solved;
+    };
+    analyze_bodies(program, bodies, &mut Vec::new()).unwrap_or(solved)
 }
 
 /// Unsets the parameters and `this` of each function but the entry that no call of the round targets: a call that a
@@ -1937,15 +1925,17 @@ fn solve(
         super::stdin_lines::unrouted(function, code, &states)
             .map_err(|reason| format!("{reason} (function {index})"))?;
     }
-    let state_unions = states
-        .iter()
-        .flatten()
-        .flatten()
-        .filter_map(|kind| match kind {
-            Val::Arrays(sites) => Some(sites.get()),
-            _ => None,
-        })
-        .collect();
+    let state_unions = super::union::last_distinct(
+        states
+            .iter()
+            .flatten()
+            .flatten()
+            .filter_map(|kind| match kind {
+                Val::Arrays(sites) => Some(sites.get()),
+                _ => None,
+            })
+            .collect(),
+    );
     Ok(FunctionKinds {
         params: params.to_vec(),
         this: current.this.clone(),
