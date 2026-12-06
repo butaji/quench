@@ -6,7 +6,6 @@
 //! and the analysis solves them in the caller, with the caller's kinds (Futamura: the callee is
 //! specialized to its call site). The decision is `inline`'s query over the callee facts. One unfolding splices each
 //! callee with its own calls already unfolded (`splice`): no cycle unfolds (`inline::inlines`), so it terminates.
-use super::inline::CalleeFacts;
 use super::kinds::{Analysis, Val};
 use quench_runtime::bytecode::unfold;
 use quench_runtime::bytecode::{
@@ -365,29 +364,18 @@ impl Bodies {
         }
     }
 
-    /// These bodies with each call `analysis` names a small leaf closure at unfolded; `None` where no call unfolds.
-    /// A function that holds a specialized call site keeps its own instructions, so the site's pc still names it.
-    pub(super) fn unfolded(program: &ResidualProgram, analysis: &Analysis) -> Option<Self> {
-        let mut bodies = analysis.bodies.clone();
-        let facts = CalleeFacts::of(program, analysis);
-        let mut spliced: Vec<Option<Option<super::splice::Spliced>>> = vec![None; bodies.count()];
-        for function in 0..program.function_count() as u32 {
-            super::splice::splice((program, analysis, &facts), function, &mut spliced);
-        }
-        let mut any = false;
-        for (function, body) in spliced.into_iter().enumerate() {
-            let Some(Some(super::splice::Spliced { code, sites, registers })) = body else {
-                continue;
-            };
-            bodies.truncated[function] = truncated(&code);
-            bodies.index[function] = Index::of(&code);
-            bodies.code[function] = code;
-            bodies.sites[function] = sites;
-            bodies.registers[function] = registers;
-            any = true;
-        }
-        bodies.literals = literals(&bodies.code);
-        any.then_some(bodies)
+    /// Gives `function` the code `spliced` unfolds (`splice::unfolded_into`).
+    pub(super) fn set_spliced(&mut self, function: usize, spliced: super::splice::Spliced) {
+        self.truncated[function] = truncated(&spliced.code);
+        self.index[function] = Index::of(&spliced.code);
+        self.code[function] = spliced.code;
+        self.sites[function] = spliced.sites;
+        self.registers[function] = spliced.registers;
+    }
+
+    /// Recomputes the object literal sites (`literals`) after a change of code.
+    pub(super) fn relist_literals(&mut self) {
+        self.literals = literals(&self.code);
     }
 }
 

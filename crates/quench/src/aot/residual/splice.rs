@@ -1,7 +1,7 @@
-//! The unfolding of calls into their callers (`Bodies::unfolded`): each function's code with every call `inline`
+//! The unfolding of calls into their callers (`unfolded`): each function's code with every call `inline`
 //! unfolds replaced by its callee's code, the callee's own calls unfolded first, so one splicing reaches every level a
 //! cycle-free call chain has.
-use super::bodies::{relocate, ProgramPc};
+use super::bodies::{relocate, Bodies, ProgramPc};
 use super::inline::{self, CalleeFacts, SiteFact};
 use super::kinds::{Analysis, Val};
 use quench_runtime::bytecode::unfold::{self, Body, Site, Unfolded};
@@ -10,9 +10,41 @@ use quench_runtime::bytecode::{
 };
 use quench_runtime::staged::meaning;
 
+/// `analysis`'s bodies with each call it names a small leaf closure at unfolded (`unfolded_into`).
+pub(super) fn unfolded(program: &ResidualProgram, analysis: &Analysis) -> Option<Bodies> {
+    let (bodies, any) = unfolded_into(analysis.bodies.clone(), program, analysis);
+    any.then_some(bodies)
+}
+
+/// `bodies` with each call `analysis` names a small leaf closure at unfolded, and whether any call unfolds. Only a
+/// program function whose code `bodies` share with `analysis`'s unfolds, and a function that holds a specialized call
+/// site keeps its own instructions, so the site's pc still names it.
+pub(super) fn unfolded_into(mut bodies: Bodies, program: &ResidualProgram, analysis: &Analysis) -> (Bodies, bool) {
+    let facts = CalleeFacts::of(program, analysis);
+    let mut spliced: Vec<Option<Option<Spliced>>> = vec![None; analysis.bodies.count()];
+    for function in 0..program.function_count() as u32 {
+        splice((program, analysis, &facts), function, &mut spliced);
+    }
+    let mut any = false;
+    for (function, body) in spliced.into_iter().enumerate() {
+        if let Some(Some(body)) = body.filter(|_| shares_code(&bodies, &analysis.bodies, function as u32)) {
+            bodies.set_spliced(function, body);
+            any = true;
+        }
+    }
+    bodies.relist_literals();
+    (bodies, any)
+}
+
+/// Whether `function` runs in `bodies` the code `other` gives it, and calls no copy there (`Bodies::calls_a_copy`).
+fn shares_code(bodies: &Bodies, other: &Bodies, function: u32) -> bool {
+    let words = |code: &[WideInstruction]| code.iter().map(|instruction| instruction.words()).collect::<Vec<_>>();
+    !bodies.calls_a_copy(function) && words(bodies.code(function)) == words(other.code(function))
+}
+
 /// Records in `spliced` the code of `function` with its calls unfolded (`spliced_body`), each callee's first: a program
 /// function a specialized site's pc names, or a copy, keeps its own.
-pub(super) fn splice(
+fn splice(
     cx: (&ResidualProgram, &Analysis, &CalleeFacts),
     function: u32,
     spliced: &mut [Option<Option<Spliced>>],
