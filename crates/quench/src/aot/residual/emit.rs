@@ -19,7 +19,7 @@ use quench_runtime::staged::meaning;
 use quench_runtime::staged::meaning_residual;
 use quench_runtime::staged::sealed;
 use quench_runtime::staged::{
-    Arguments, Callee, Domain, Invocation, NumberOperation, Operation, Overflow, Receiver,
+    Arguments, Callee, Domain, Invocation, NegativeZero, NumberOperation, Operation, Overflow, Receiver,
 };
 
 /// A value as the code holds it: nothing for a value the build knows, a number of a rank, or
@@ -352,10 +352,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
         for (slot, (have, want)) in after.iter().zip(&target).enumerate().take(frame) {
             // A closure, or `null`, joined into a closure set takes the set's word; `undefined` joined into an object kind its own.
             if (matches!(want, Val::Closures(..))
-                || matches!(
-                    (have, want),
-                    (Val::Undefined, Val::Nullish(_) | Val::Union(_, true))
-                )
+                || (*have == Val::Undefined && want.holds_undefined())
                 || (matches!(want, Val::Optional(..) | Val::NumberOptional(_)) && absent(have))
                 || matches!((have, want), (Val::Bool(_), Val::Boolean))
                 || (*want == Val::Str && have.string()))
@@ -574,10 +571,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
     /// (`register_emit::UNDEFINED_WORD`, `Val::Nullish`); one an int32 kind joins is its absent word (`Val::Optional`),
     /// a Number kind's NaN. `None` for any other value.
     fn conform_absent(&mut self, held: Held, have: &Val, want: &Val) -> Option<Held> {
-        if matches!(
-            (have, want),
-            (Val::Undefined, Val::Nullish(_) | Val::Union(_, true))
-        ) {
+        if *have == Val::Undefined && want.holds_undefined() {
             let word = super::register_emit::UNDEFINED_WORD;
             return Some(Held::Pointer(code::constant(
                 self.b,
@@ -745,7 +739,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
     /// and the function's own arguments, its saved parameters at its count.
     fn forwarded(&mut self, pc: usize, state: &[Val], function: u32, window: RegisterWindow) -> Result<Held, String> {
         let function = self.module.analysis.bodies.callee(self.index, pc, function);
-        let Argc::Count(count) = self.kinds.argc else {
+        let Some(count) = self.kinds.forwarded_count(&self.module.analysis.bodies, function) else {
             return Err("a forwarding call of a function no single count reaches".into());
         };
         let this = self.receiver_word(state, window.base);
@@ -969,6 +963,47 @@ impl<'a, 'f> Emitter<'a, 'f> {
         }))
     }
 
+    /// The plan of a binary64 `%` (`ops::number`'s `Remainder` in `Domain::Float64`): the edge row's remainder of
+    /// its operands' binary64s, as the row's general arm, which its declined int32 reads (`float`) reach.
+    pub(super) fn remainder_plan(&mut self, state: &[Val], number: NumberOperation) -> Result<ClosedPlans, String> {
+        let NumberOperation::Remainder { destination, left, right, .. } = number else {
+            return Err("a remainder plan of no remainder".into());
+        };
+        let operands = [self.binary64(state, left)?, self.binary64(state, right)?];
+        let value = self.edge_call(Edge::NumberRemainder, &operands)[0];
+        let (domain, zero, divisor_nonzero) = (Domain::Int32, NegativeZero::Exit, false);
+        Ok(ClosedPlans {
+            number: Some(NumberOperation::Remainder { destination, left, right, domain, zero, divisor_nonzero }),
+            float: true,
+            host: Some((value, Rep::Float64)),
+            ..ClosedPlans::default()
+        })
+    }
+
+    /// The binary64 of a Number operand.
+    fn binary64(&mut self, state: &[Val], operand: Operand) -> Result<ir::Value, String> {
+        match self.operand(state, operand)? {
+            (Held::Number(value, rank), _) => Ok(self.widen(value, rank, RANK_NUMBER)),
+            (_, kind) => Err(format!("a binary64 of {kind:?}")),
+        }
+    }
+
+    /// Whether `instruction` is a string chain's part (ToString of a primitive, `ops::unary`) of a string held as its
+    /// bytes, which is its own part: the bytes go to the result here, and no row runs.
+    pub(super) fn bytes_part(&mut self, state: &[Val], instruction: WideInstruction) -> Result<bool, String> {
+        if !string_part(instruction) {
+            return Ok(false);
+        }
+        let source = instruction.register_b();
+        let kind = kinds::register(state, source)?;
+        let held = self.read(usize::from(source), &kind);
+        if !matches!(held, Held::Bytes(..)) {
+            return Ok(false);
+        }
+        self.write(usize::from(instruction.result_register()), &kind, held);
+        Ok(true)
+    }
+
     /// The plan of a string chain's part (ToString of a primitive, `ops::unary`): the part's own value, which its
     /// piece converts where the concatenation is written, as the row's general arm.
     pub(super) fn part_plan(
@@ -976,20 +1011,11 @@ impl<'a, 'f> Emitter<'a, 'f> {
         state: &[Val],
         instruction: WideInstruction,
     ) -> Result<Option<ClosedPlans>, String> {
-        if instruction.op().immediate_role() != ImmediateRole::UnaryOperator {
-            return Ok(None);
-        }
-        let operator = instruction.unary_operator();
-        if operator != quench_runtime::bytecode::UNARY_ADD_OPERAND_STRING
-            && operator != quench_runtime::bytecode::UNARY_TO_STRING_PRIMITIVE
-        {
+        if !string_part(instruction) {
             return Ok(None);
         }
         let source = instruction.register_b();
         let held = self.read(usize::from(source), &kinds::register(state, source)?);
-        if matches!(held, Held::Bytes(..)) {
-            return Err("a string part of a host string's bytes".into());
-        }
         let host = match super::register_emit::rep_of(held) {
             (Some(word), rep) => (word, rep),
             (None, rep) => (code::constant(self.b, self.module.pointer, 0), rep),
@@ -1203,8 +1229,14 @@ impl<'a, 'f> Emitter<'a, 'f> {
                     code::constant(self.b, types::I32, i64::from(unit.min)),
                     RANK_INT32,
                 )),
-                kind => Err(format!("a charCodeAt of {kind:?}")),
+                kind => self.text_unit(state, receiver, window, kind),
             },
+            // `charAt` of a Static text: the text the analysis folded, or a string value off the text's table.
+            Val::CharAt => match self.after(pc)?.get(usize::from(site.result)) {
+                Some(Val::Text(_)) => Ok(Held::Known),
+                _ => self.text_char(state, receiver, window),
+            },
+            Val::Substr => self.bytes_suffix(state, receiver, window),
             // `String(value)`: the value captured as its text's one part (`ops::call`).
             Val::Constructor(kinds::Intrinsic::String) => {
                 if window.count > 0 {
@@ -1233,7 +1265,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
         receiver: u16,
         window: RegisterWindow,
     ) -> Result<Held, String> {
-        let (_, edge, _) = ops::NUMBER_METHODS
+        let (_, edge, ..) = ops::NUMBER_METHODS
             .get(usize::from(index))
             .copied()
             .ok_or("a Number method past the table")?;
@@ -1603,4 +1635,11 @@ fn static_index(state: &[Val], operand: Operand) -> Option<usize> {
         Val::Int(range) if range.min == range.max => usize::try_from(range.min).ok(),
         _ => None,
     }
+}
+
+/// Whether `instruction` is a string chain's part: ToString of a primitive (`ops::unary`).
+fn string_part(instruction: WideInstruction) -> bool {
+    instruction.op().immediate_role() == ImmediateRole::UnaryOperator
+        && [quench_runtime::bytecode::UNARY_ADD_OPERAND_STRING, quench_runtime::bytecode::UNARY_TO_STRING_PRIMITIVE]
+            .contains(&instruction.unary_operator())
 }

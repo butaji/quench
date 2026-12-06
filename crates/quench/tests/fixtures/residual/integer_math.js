@@ -1,0 +1,10 @@
+var n = process.argv.length > 2 ? 3 : 2;
+var big = 4000000000 * n;
+var a = [];
+for (var i = 0; i < n; i++) a.push(i * 1.5);
+var hole = a[n + 1];
+var m = a[1];
+var count = m;
+count--;
+var both = Math.max(big + 1, big - 7) + Math.min(big, 3) + Math.floor(big / 7) + Math.ceil(big / 9);
+console.log(both, count, Math.abs(m), Math.floor(m), --hole);

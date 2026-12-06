@@ -69,6 +69,8 @@ mod unwind;
 #[allow(dead_code)]
 mod fdlibm_exponential;
 /// The engine's `toFixed` and `toPrecision` texts, which the edge rows write as they are.
+#[path = "../../../quench-runtime/src/number_radix.rs"]
+mod number_radix;
 #[path = "../../../quench-runtime/src/number_format.rs"]
 #[allow(dead_code)]
 mod number_format;

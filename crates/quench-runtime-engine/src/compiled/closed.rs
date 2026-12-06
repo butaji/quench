@@ -184,6 +184,12 @@ impl Absent {
         }
     }
 
+    /// Whether a read of an int32 `element` that holds this word where its key names no element defines the
+    /// int32-or-absent word (`Rep::Optional`): the int32 sign-extended where it reads one, this absent word else.
+    fn widens(self, element: staged::sealed::Place) -> bool {
+        element.held == staged::sealed::Held::Int32 && matches!(self, Absent::Word(ty, _) if ty == ir::types::I64)
+    }
+
     fn materialize(self, builder: &mut FunctionBuilder<'_>) -> ir::Value {
         match self {
             Absent::Word(ty, word) => closed_code::constant(builder, ty, word),
@@ -348,11 +354,14 @@ impl ClosedPlans {
                 | ElementAt::Indexed(place)
                 | ElementAt::Offset { element: place, .. }
                 | ElementAt::Through { element: place, .. }
-                | ElementAt::Stepped { element: place, .. }
-                | ElementAt::Optional { element: place, .. },
+                | ElementAt::Stepped { element: place, .. },
             ) => {
                 return Some((word, held_rep(place.held)));
             }
+            Some(ElementAt::Optional { element, absent, .. }) if absent.widens(element) => {
+                return Some((word, Rep::Optional));
+            }
+            Some(ElementAt::Optional { element: place, .. }) => return Some((word, held_rep(place.held))),
             Some(ElementAt::Known(_, rep)) => return Some((word, rep)),
             None => {}
         }
@@ -1476,6 +1485,29 @@ pub fn wide_unit(
     index: ir::Value,
 ) -> ir::Value {
     staged::code_units::wide_unit(&mut stage(builder), units, index)
+}
+
+/// The binary64 of the wide unit at the int32 `index` of the `count` units at `units`, NaN outside them
+/// (`staged::code_units::unit_or_nan`).
+pub fn unit_or_nan(builder: &mut FunctionBuilder<'_>, units: ir::Value, index: ir::Value, count: i64) -> ir::Value {
+    staged::code_units::unit_or_nan(&mut stage(builder), units, index, count)
+}
+
+/// The bytes of an ASCII string past its first `start` (`staged::code_units::suffix`).
+pub fn suffix(builder: &mut FunctionBuilder<'_>, string: (ir::Value, ir::Value), start: i64) -> (ir::Value, ir::Value) {
+    staged::code_units::suffix(&mut stage(builder), string, start)
+}
+
+/// The address of record `index` of `count` records of `1 << shift` bytes from `records`, `outside` where `index` lies
+/// outside them (`staged::code_units::record_or`).
+pub fn record_or(
+    builder: &mut FunctionBuilder<'_>,
+    records: ir::Value,
+    index: ir::Value,
+    layout: (i64, i64),
+    outside: ir::Value,
+) -> ir::Value {
+    staged::code_units::record_or(&mut stage(builder), records, index, layout, outside)
 }
 
 /// The element at `place` past `address` (`staged::sealed::read_element`).

@@ -20,7 +20,7 @@ pub(super) const FRACTION_BITS: u32 = 52;
 /// The mask of a binary64 fraction field.
 pub(super) const FRACTION_MASK: u64 = (1 << FRACTION_BITS) - 1;
 /// The all-ones biased exponent that marks infinity.
-const INFINITE_EXPONENT: u64 = 2047;
+pub(super) const INFINITE_EXPONENT: u64 = 2047;
 /// The exponent bias of binary64: the biased exponent of 2^0.
 pub(super) const EXPONENT_BIAS: i32 = 1023;
 /// The unbiased exponent of the smallest normal binary64, 2^-1022.
