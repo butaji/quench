@@ -5453,6 +5453,21 @@ sharded_handler! { view_handler, row_jump_shards, row_jump_handler, [OP];
                 sibling!(handler, r, ip, view)
             }
         }
+        // `instanceof` of two registers decides its steady case under the constructor's proof
+        // (`Vm::record_instanceof`, which calls nothing) before anything spills; any other case is the
+        // plain `instanceof` instance's, which runs the whole decision.
+        if const { FLAG == FLAG_COMPARE_INSTANCEOF } {
+            let payload = quench_runtime::bytecode::Operand::PAYLOAD_MASK;
+            let Some(holds) = unsafe { vm(cx) }.record_instanceof(r.get(i.b & payload), r.get(i.c & payload)) else {
+                sibling!(row_jump!(OP, BACKWARD, { FLAG_COMPARE + INSTANCEOF_SLOT }, PREFIX, COPY, TEST), r, ip, view)
+            };
+            let negate = matches!(Operation::<u64, ()>::decode_generic(quench_runtime::staged::Fields::wide(LaneFields::<OP>(i))),
+                Some(Operation::CompareJump { negate: true, .. }));
+            if holds != negate {
+                resume!(cx, crate::dispatch_fast::take_jump(cx, r, ip, BACKWARD, view, None))
+            }
+            next!(cx, r, following(ip), view)
+        }
         // SAFETY: `compare_jump_row` chose a formed instance from the record's own operand kinds.
         if let Some(constant) = const { compare_operands(FLAG) } {
             unsafe {
