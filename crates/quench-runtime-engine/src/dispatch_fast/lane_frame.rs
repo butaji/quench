@@ -710,8 +710,10 @@ struct WasmVectors {
 #[derive(Clone, Copy)]
 struct EnvironmentReads {
     context: *mut (),
-    read: unsafe fn(*mut ()) -> Option<*mut quench_runtime::tier_surface::EnvironmentSlots>,
-    write: unsafe fn(*mut (), u16) -> Option<*mut quench_runtime::tier_surface::EnvironmentSlots>,
+    /// The register the record's window starts at (`staged::window_base`), 0 outside a window.
+    window: u16,
+    read: unsafe fn(*mut (), u16) -> Option<*mut quench_runtime::tier_surface::EnvironmentSlots>,
+    write: unsafe fn(*mut (), u16, u16) -> Option<*mut quench_runtime::tier_surface::EnvironmentSlots>,
     /// The value of one slot where `read` declines the whole storage (`environment_slot_read`): a
     /// function that captures selectively reads each slot its environment holds.
     slot_read: unsafe fn(*mut (), u16) -> Option<Value>,
@@ -2181,9 +2183,9 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
 
     #[inline(always)]
     fn environment(&mut self, _stage: &mut Concrete) -> Option<(u64, Boxing)> {
-        let EnvironmentReads { context, read, .. } = self.environment?;
+        let EnvironmentReads { context, window, read, .. } = self.environment?;
         // SAFETY: the running lane's context, live for the row's step.
-        let storage = unsafe { read(context) }?;
+        let storage = unsafe { read(context, window) }?;
         Some((storage as u64, Boxing::Value))
     }
 
@@ -2199,9 +2201,9 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
         if self.scope.is_some() {
             return None;
         }
-        let EnvironmentReads { context, write, .. } = self.environment?;
+        let EnvironmentReads { context, window, write, .. } = self.environment?;
         // SAFETY: as `environment`; `write` took the environment's barrier, and no collection runs in the lane.
-        let storage = unsafe { write(context, slot) }?;
+        let storage = unsafe { write(context, slot, window) }?;
         // An initializing store defines over the binding's dead zone; any other stores to a live binding.
         let value = Value::from_bits(value);
         let stored = if initialize {
@@ -2427,7 +2429,7 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
 /// environment row may read its slots: a captured frame of a non-root function whose every local
 /// lives in its environment and whose `arguments` alias no parameter, in a run that holds no
 /// environment window. `store` names the slot a write targets, which the function's self binding
-/// keeps from the row.
+/// keeps from the row. In a window, `window` is the register the record's window starts at.
 ///
 /// # Safety
 /// `cx` is the running lane's context.
@@ -2435,17 +2437,25 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
 unsafe fn environment_of(
     cx: *mut LaneContext,
     store: Option<u16>,
+    window: u16,
 ) -> Option<(*mut quench_runtime::tier_surface::EnvironmentSlots, Value)> {
-    if !unsafe { (*cx).registers }.env().is_deleted() {
-        // A window's record of this row addresses a slot its environment holds (`window_local_handler`
-        // gives its plain locals their own rows), so its storage answers every slot.
-        let (storage, environment, function) = unsafe { window_storage(cx) }?;
-        if aliases_arguments(function)
-            || store.is_some_and(|slot| function.is_self_binding_slot(usize::from(slot)))
-        {
+    let registers = unsafe { (*cx).registers };
+    if !registers.env().is_deleted() {
+        // A window's record of this row addresses a slot its environment holds, and its handler already
+        // left for the general step where the function's `arguments` alias its parameters or the record
+        // stores to its own name (`window_local_handler`): the window's storage answers every slot.
+        if window == 0 {
             return None;
         }
-        return Some((storage, environment));
+        // SAFETY: the running environment activation's window starts `window` registers into its file.
+        return unsafe {
+            let entries = registers.0.add(usize::from(window));
+            Some((
+                (*entries.add(usize::from(WINDOW_SLOTS))).to_bits()
+                    as *mut quench_runtime::tier_surface::EnvironmentSlots,
+                *entries.add(usize::from(WINDOW_ENVIRONMENT)),
+            ))
+        };
     }
     let storage = super::frame_storage_in_lane(cx)?;
     let vm = unsafe { vm(cx) };
@@ -2464,7 +2474,7 @@ unsafe fn environment_of(
 /// (`mapped_arguments_slot`): a mapped object the function binds. A sloppy function that rebinds a
 /// parameter (`var l1`) but never names `arguments` has none.
 #[inline(always)]
-fn aliases_arguments(function: &quench_runtime::bytecode::Function) -> bool {
+pub(super) fn aliases_arguments(function: &quench_runtime::bytecode::Function) -> bool {
     function.arguments_slot.is_some() && function.arguments_alias_parameters()
 }
 
@@ -2597,8 +2607,9 @@ unsafe fn environment_slot_write(cx: *mut (), slot: u16, value: Value) -> bool {
 /// `cx` is the running lane's context.
 unsafe fn environment_read(
     cx: *mut (),
+    window: u16,
 ) -> Option<*mut quench_runtime::tier_surface::EnvironmentSlots> {
-    unsafe { environment_of(cx.cast(), None) }.map(|(storage, _)| storage)
+    unsafe { environment_of(cx.cast(), None, window) }.map(|(storage, _)| storage)
 }
 
 /// `EnvironmentReads::write`: the storage `environment_of` finds for a store to `slot`, after the
@@ -2609,9 +2620,13 @@ unsafe fn environment_read(
 unsafe fn environment_write_storage(
     cx: *mut (),
     slot: u16,
+    window: u16,
 ) -> Option<*mut quench_runtime::tier_surface::EnvironmentSlots> {
-    let (storage, environment) = unsafe { environment_of(cx.cast(), Some(slot)) }?;
-    unsafe { vm(cx.cast::<LaneContext>()) }.write_barrier(environment);
+    let (storage, environment) = unsafe { environment_of(cx.cast(), Some(slot), window) }?;
+    // Storage a window holds in place takes no barrier; a made environment's does.
+    if !environment.is_deleted() {
+        unsafe { vm(cx.cast::<LaneContext>()) }.write_barrier(environment);
+    }
     Some(storage)
 }
 
@@ -3797,6 +3812,7 @@ fn row_frame_of<const OP: u16, const ACC: u8, const FLAG: u8>(
         };
         let environment = EnvironmentReads {
             context: cx.cast(),
+            window: quench_runtime::staged::window_base(i.imm()),
             read: environment_read,
             write: environment_write_storage,
             slot_read: environment_slot_read,

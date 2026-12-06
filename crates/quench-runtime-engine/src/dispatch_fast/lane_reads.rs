@@ -164,14 +164,15 @@ pub(super) fn outer_capture_store(depth: u16, slot: u16, value: Value) -> bool {
         .is_some_and(|target| vm.direct_store_environment(code, program, target, slot, value))
 }
 
-/// The capture `slot` `depth` function environments past `env`, by the parent links of their dense
+/// The capture `slot` `depth` function environments past `env` (a register's, which the collector
+/// keeps live), by the parent links of their dense
 /// storages (`EnvironmentSlots::link`) in this collection: `depth` hops and an index, as the environment
 /// chain itself is laid out. `None` where a hop has no link of this collection (a root environment, a
 /// sparse storage, a chain not yet linked) or the slot is not an ordinary value: the walk decides.
 #[inline(always)]
 fn linked_capture(vm: &Vm, env: Value, depth: u16, slot: u16) -> Option<Value> {
     let heap = vm.heap_reads();
-    let mut storage = heap.environment(env)?.slots.dense_storage()?;
+    let mut storage = heap.reachable_environment(env)?.slots.dense_storage()?;
     let epoch = heap.collection_epoch();
     for _ in 0..depth {
         // SAFETY: a dense storage of a live heap environment; no collection runs in the lane.
