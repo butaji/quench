@@ -98,6 +98,9 @@ pub(super) enum Val {
     Date,
     Console,
     Log,
+    /// `console.log`'s own `bind`: what it returns given at most a `this` calls as `console.log` does, since Node's
+    /// console methods are bound to their console already (`ops::call`).
+    LogBind,
     Argv,
     /// An element of `process.argv`: its bytes, or `undefined` past its end.
     Argument,
@@ -502,6 +505,7 @@ impl Val {
                 | Self::Substr
                 | Self::Console
                 | Self::Log
+                | Self::LogBind
                 | Self::Argv
                 | Self::Push(_)
                 | Self::Pop(_)
@@ -543,6 +547,7 @@ impl Val {
             | Self::Failure
             | Self::Console
             | Self::Log
+            | Self::LogBind
             | Self::Argv
             | Self::Closures(_, false) => Some(true),
             Self::Text(text) => Some(!text.get().is_empty()),
@@ -1002,6 +1007,7 @@ pub(super) fn called(
             .ok()
             .map(|targets| super::union::callees(&targets)),
         Val::Log
+        | Val::LogBind
         | Val::Push(_)
         | Val::Pop(_)
         | Val::Join(_)
@@ -2343,6 +2349,7 @@ pub(super) fn present(kind: &Val) -> bool {
             | Val::Math
             | Val::Console
             | Val::Log
+            | Val::LogBind
     )
 }
 

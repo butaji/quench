@@ -1187,6 +1187,8 @@ impl<'a, 'f> Emitter<'a, 'f> {
                 self.edge_call(Edge::LineEnd, &[]);
                 Ok(Held::Known)
             }
+            // `console.log` bound to its console is `console.log` (`ops::call`), a whole value.
+            Val::LogBind => Ok(Held::Known),
             Val::Closure(function) => {
                 let function = self.module.analysis.bodies.callee(self.index, pc, function);
                 self.call_method(state, function, None, receiver, window)
