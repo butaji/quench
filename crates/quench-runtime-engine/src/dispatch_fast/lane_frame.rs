@@ -2464,6 +2464,11 @@ fn aliases_arguments(function: &quench_runtime::bytecode::Function) -> bool {
 #[inline(never)]
 unsafe fn environment_slot_read(cx: *mut (), slot: u16) -> Option<Value> {
     let cx = cx.cast::<LaneContext>();
+    if unsafe { vm(cx) }.lane_stack.has_frames() {
+        let (storage, _) = unsafe { window_slot_storage(cx, slot) }?;
+        let mut stage = Concrete::new(std::ptr::null());
+        return quench_runtime::staged::environment::environment_slot(&mut stage, storage, slot, ()).map(Value::from_bits);
+    }
     if !unsafe { (*cx).registers }.env().is_deleted() {
         return None;
     }
@@ -2495,11 +2500,14 @@ unsafe fn environment_slot_read(cx: *mut (), slot: u16) -> Option<Value> {
 #[inline(never)]
 unsafe fn environment_slot_write(cx: *mut (), slot: u16, value: Value) -> bool {
     let cx = cx.cast::<LaneContext>();
-    if !unsafe { (*cx).registers }.env().is_deleted() {
-        return false;
-    }
     let vm = unsafe { vm(cx) };
     if vm.with_scope_entered {
+        return false;
+    }
+    if vm.lane_stack.has_frames() {
+        return unsafe { window_slot_write(cx, slot, value) }.is_some();
+    }
+    if !unsafe { (*cx).registers }.env().is_deleted() {
         return false;
     }
     let frame = &vm.frames[unsafe { (*cx).frame() }];
@@ -2517,6 +2525,46 @@ unsafe fn environment_slot_write(cx: *mut (), slot: u16, value: Value) -> bool {
     }
     let env = frame.env;
     vm.store_environment_slot_ordinary(env, usize::from(slot), value)
+}
+
+/// The storage word of the running environment window's slot `slot` (`WINDOW_SLOTS`: its in-place storage until a
+/// closure makes the environment, the environment's after, so a captured slot reads the same way before and after),
+/// with the environment once made (`WINDOW_ENVIRONMENT`, else `DELETED`): where a frameless environment activation
+/// runs, no leaf runs beside it, and the window's captured mask (`WINDOW_CAPTURED`, its function's
+/// `local_slot_uses_environment`) holds `slot` of a function whose parameters no `arguments` mirrors. `None` elsewhere:
+/// the general path's binding rules.
+///
+/// # Safety
+/// `cx` is the running lane's context, whose innermost activation runs.
+#[inline(always)]
+unsafe fn window_slot_storage(cx: *mut LaneContext, slot: u16) -> Option<(u64, Value)> {
+    if !unsafe { (*cx).leaf.call }.is_null() {
+        return None;
+    }
+    let activation = unsafe { vm(cx) }.lane_stack.top_frame()?;
+    activation.script().filter(|script| script.environment)?;
+    let function = unsafe { &*(*cx).code }.function(activation.function() as usize);
+    // SAFETY: the running window's entries follow its registers (`LaneStack::window_at`).
+    let entries = unsafe { (*cx).registers.0.add(usize::from(function.registers)) };
+    let [environment, storage, captured] = [WINDOW_ENVIRONMENT, WINDOW_SLOTS, WINDOW_CAPTURED]
+        .map(|entry| unsafe { *entries.add(usize::from(entry)) });
+    let held = captured.to_bits().checked_shr(u32::from(slot)).is_some_and(|bits| bits & 1 != 0);
+    (held && !aliases_arguments(function)).then_some((storage.to_bits(), environment))
+}
+
+/// The store of `value` to slot `slot` of the running environment window (`window_slot_storage`), after the
+/// environment's write barrier once it is made: a storage the window holds in place has none.
+///
+/// # Safety
+/// As `window_slot_storage`.
+unsafe fn window_slot_write(cx: *mut LaneContext, slot: u16, value: Value) -> Option<()> {
+    let (storage, environment) = unsafe { window_slot_storage(cx, slot) }?;
+    let mut stage = Concrete::new(std::ptr::null());
+    quench_runtime::staged::environment::environment_slot_store(&mut stage, storage, slot, value.to_bits(), ())?;
+    if !environment.is_deleted() {
+        unsafe { vm(cx) }.write_barrier(environment);
+    }
+    Some(())
 }
 
 /// `EnvironmentReads::read`: the storage `environment_of` finds for a read.
