@@ -341,7 +341,7 @@ impl Emitter<'_, '_> {
         let Held::Pointer(object) = self.read(slot, kind) else {
             return Err("a union's field read of no object".into());
         };
-        let place = super::object_emit::place(offset, &field)?;
+        let place = super::object_emit::property_place(offset, &field, atom)?;
         Ok(Some(self.absent_field(
             object,
             &holders,

@@ -462,7 +462,7 @@ impl Emitter<'_, '_> {
         if field.whole() {
             return Ok(());
         }
-        let place = place(offset, &field)?;
+        let place = property_place(offset, &field, atom)?;
         let kind = kinds::register(state, register)?;
         let held = match kind {
             Val::Null => Held::Pointer(code::constant(self.b, self.module.pointer, 0)),
@@ -1068,5 +1068,14 @@ pub(super) fn place(offset: usize, kind: &Val) -> Result<sealed::Place, String> 
     Ok(sealed::Place {
         offset: offset as i32,
         held,
+        property: None,
+    })
+}
+
+/// The place of an object's field `atom` of `kind` at byte `offset`: `place`, in the alias region of its property.
+pub(super) fn property_place(offset: usize, kind: &Val, atom: u32) -> Result<sealed::Place, String> {
+    Ok(sealed::Place {
+        property: Some(atom),
+        ..place(offset, kind)?
     })
 }

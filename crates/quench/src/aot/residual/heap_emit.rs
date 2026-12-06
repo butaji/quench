@@ -575,7 +575,7 @@ impl Emitter<'_, '_> {
         if field.whole() {
             return Ok(FieldAt::Known(None));
         }
-        Ok(FieldAt::Sealed(super::object_emit::place(offset, &field)?))
+        Ok(FieldAt::Sealed(super::object_emit::property_place(offset, &field, atom)?))
     }
 
     /// The integer a read of a field of a plain object gives where the read's `result` is one integer: the field's kind
@@ -624,7 +624,7 @@ impl Emitter<'_, '_> {
         if field.whole() {
             return Ok(StoreAt::Folded);
         }
-        let place = super::object_emit::place(offset, &field)?;
+        let place = super::object_emit::property_place(offset, &field, instruction.atom_index())?;
         let value = kinds::register(state, instruction.register_a())?;
         let holds = match (value.held_rank(), field.held_rank()) {
             (Some(from), Some(to)) => from <= to,
@@ -808,12 +808,12 @@ impl Emitter<'_, '_> {
             .get(bodies.origin(body))
             .into_iter()
             .flatten()
-            .filter_map(|atom| facts.field(body, *atom))
-            .map(|(index, kind)| (self.module.analysis.field_offset(body, index), kind.clone()))
+            .filter_map(|&atom| facts.field(body, atom).map(|field| (atom, field)))
+            .map(|(atom, (index, kind))| (atom, self.module.analysis.field_offset(body, index), kind.clone()))
             .collect::<Vec<_>>();
-        for (offset, kind) in defaults {
+        for (atom, offset, kind) in defaults {
             let null = code::constant(self.b, self.module.pointer, 0);
-            let place = super::object_emit::place(offset, &kind)?;
+            let place = super::object_emit::property_place(offset, &kind, atom)?;
             quench_layers::engine::closed::field_write(self.b, object, place, null);
         }
         self.call_function(state, body, record, Some(object), window)?;
