@@ -325,17 +325,14 @@ pub(crate) fn queue_close(
         super::async_hooks_shared_vm::complete_runtime_context(runtime, id);
         return Ok(true);
     };
-    shared
-        .borrow_mut()
-        .udp
-        .closed
-        .insert(id, Closed::Dispatching);
+    let mut state = shared.borrow_mut();
+    state.udp.closed.insert(id, Closed::Dispatching);
     let resource = copy_root(runtime, receiver)?;
-    let symbol = shared
-        .borrow()
+    let symbol = state
         .net
         .handle_onclose_symbol
         .ok_or("UDP shared close symbol missing")?;
+    drop(state);
     let optional_callback = Some(copy_root(runtime, symbol)?);
     let callback = runtime.root(Value::UNDEFINED);
     shared.borrow_mut().scheduler.queue_shared_next_tick(

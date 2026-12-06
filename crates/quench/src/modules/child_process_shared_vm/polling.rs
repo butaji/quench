@@ -28,8 +28,7 @@ pub(crate) fn poll(
 ) -> Result<bool, String> {
     let ids = shared_state
         .borrow()
-        .child
-        .processes
+        .child_processes
         .keys()
         .copied()
         .collect::<Vec<_>>();
@@ -89,7 +88,7 @@ fn deliver_close(
     let Some((code, signal)) = close else {
         return Ok(false);
     };
-    if let Some(process) = state.borrow_mut().child.processes.get_mut(&id) {
+    if let Some(process) = state.borrow_mut().child_processes.get_mut(&id) {
         process.close_dispatched = true;
     }
     dispatch_exit(runtime, program, child, "close", code, signal.as_deref())?;
@@ -100,8 +99,7 @@ fn deliver_close(
 fn raw_ipc_closed(state: &std::cell::RefCell<crate::host::SharedNodeState>, id: u64) -> bool {
     let state = state.borrow();
     state
-        .child
-        .processes
+        .child_processes
         .get(&id)
         .and_then(|p| p.ipc_pipe)
         .is_none_or(|pipe| crate::modules::pipe_binding::is_closed(&state, pipe))
@@ -116,7 +114,7 @@ fn drain_child(
     raw_ipc_closed: bool,
 ) -> Option<ChildDrain> {
     let mut state = state.borrow_mut();
-    let process = state.child.processes.get_mut(&id)?;
+    let process = state.child_processes.get_mut(&id)?;
     settle_handle_phase(process);
     let input = poll_inputs(process);
     let observed = take_observed(process);
@@ -330,7 +328,7 @@ fn deliver_exit(
     child: RootId,
     exit: Option<&ExitFact>,
 ) -> Result<(), String> {
-    if let Some(process) = state.borrow_mut().child.processes.get_mut(&id) {
+    if let Some(process) = state.borrow_mut().child_processes.get_mut(&id) {
         process.reap = None;
     }
     if let Some((code, signal)) = exit {
@@ -348,8 +346,7 @@ fn retire_finished(
 ) -> bool {
     let finished = state
         .borrow()
-        .child
-        .processes
+        .child_processes
         .get(&id)
         .is_some_and(|process| {
             process.close_dispatched && process.handle_phase == ChildHandlePhase::Closed
@@ -357,7 +354,7 @@ fn retire_finished(
     if !finished {
         return false;
     }
-    let process = state.borrow_mut().child.processes.remove(&id);
+    let process = state.borrow_mut().child_processes.remove(&id);
     if let Some(mut process) = process {
         drop(process.ipc.take());
         for root in [
@@ -380,7 +377,7 @@ fn retire_finished(
 pub(crate) fn has_pending(
     shared_state: &std::rc::Rc<std::cell::RefCell<crate::host::SharedNodeState>>,
 ) -> bool {
-    shared_state.borrow().child.processes.values().any(has_work)
+    shared_state.borrow().child_processes.values().any(has_work)
 }
 
 #[cfg(unix)]

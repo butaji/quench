@@ -178,7 +178,7 @@ fn run(
     });
     shared.poll_on(PollSlot::Child, poll);
     let record = streams.record(cancel, ipc, events, reap, stdio);
-    shared.child.processes.insert(id, record);
+    shared.child_processes.insert(id, record);
     Ok(Start::Running { id, pid })
 }
 

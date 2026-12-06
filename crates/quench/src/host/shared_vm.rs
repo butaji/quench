@@ -2,7 +2,7 @@
 
 use super::NodeHost;
 use crate::modules::js::node_host;
-use quench_runtime::{HostCallback, NativeContext, RootedError};
+use quench_runtime::{NativeContext, RootedError};
 
 mod bootstrap_globals;
 pub(crate) mod commonjs;
@@ -18,7 +18,7 @@ mod import_location;
 pub(crate) use import_location::FILE_SCHEME;
 mod operation_index;
 pub(crate) use catalog::BOOTSTRAP_ABI;
-pub use catalog::{OPERATION_CALLBACKS, OPERATION_CALLBACK_PATHS};
+pub use catalog::{ALL_OPERATIONS, OPERATION_CALLBACKS, OPERATION_CALLBACK_PATHS};
 pub(crate) use import_location::{referrer_location, Specifier};
 pub(crate) mod esm_wasm;
 pub(crate) use commonjs::source_kind;
@@ -77,10 +77,9 @@ pub(crate) fn call_linked(
     id: quench_runtime::HostFunctionId,
     args: &[quench_runtime::RootId],
 ) -> Result<Option<quench_runtime::RootId>, RootedError> {
-    let callback = node_host(context).capabilities.operations[id.0 as usize];
-    if std::ptr::fn_addr_eq(callback, crate::host::unlinked_operation as HostCallback) {
+    let Some(callback) = node_host(context).capabilities.operations[id.0 as usize] else {
         return Ok(None);
-    }
+    };
     let undefined = context.undefined();
     callback(context, undefined, args).map(Some)
 }

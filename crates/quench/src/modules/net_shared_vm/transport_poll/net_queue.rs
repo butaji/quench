@@ -103,9 +103,8 @@ pub(super) fn emit_net_server_events(
 ) -> Result<bool, String> {
     let (listening, closed) = {
         let mut host = shared_state.borrow_mut();
-        let listening = host
-            .net
-            .servers
+        let servers = &mut host.net.servers;
+        let listening = servers
             .iter_mut()
             .filter_map(|(id, server)| {
                 (server.phase == NetServerPhase::PendingListen).then(|| {
@@ -114,9 +113,7 @@ pub(super) fn emit_net_server_events(
                 })
             })
             .collect::<Vec<_>>();
-        let ids = host
-            .net
-            .servers
+        let ids = servers
             .iter()
             .filter_map(|(id, server)| {
                 (server.phase == NetServerPhase::Closing && server.connections.is_empty())
@@ -125,7 +122,7 @@ pub(super) fn emit_net_server_events(
             .collect::<Vec<_>>();
         let closed = ids
             .into_iter()
-            .filter_map(|id| host.net.servers.remove(&id).map(|server| server.root))
+            .filter_map(|id| servers.remove(&id).map(|server| server.root))
             .collect::<Vec<_>>();
         (listening, closed)
     };

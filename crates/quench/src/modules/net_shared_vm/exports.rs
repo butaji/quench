@@ -180,8 +180,7 @@ fn read_hook(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
 fn emitter_constructor(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
     let emitter_api = node_state(context)
         .borrow()
-        .api
-        .event_targets
+        .event_targets_api
         .ok_or_else(|| RootedError::host("EventEmitter configuration missing"))?;
     context.get_named_property_rooted(emitter_api, "emitterCtor")
 }

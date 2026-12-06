@@ -354,7 +354,7 @@ impl FunctionCompiler<'_, '_> {
                 self.push_lexical_scope(declaration);
                 self.emit_hoisted(declaration);
                 self.statement(statement);
-                self.lexical_scopes.pop();
+                self.pop_lexical_scope();
             }
             _ => self.statement(statement),
         }

@@ -924,6 +924,8 @@ struct NameState {
     invoked_functions: FxHashSet<u32>,
     private_name_labels: FxHashMap<(u32, u32), String>,
     private_name_overrides: crate::dense_map::DenseMap<String>,
+    /// The lexical bindings of the functions being compiled (`ast::LexicalNames`).
+    lexical: ast::LexicalNames,
 }
 
 /// The facts of the script or module being compiled that its code reads: its goal, its

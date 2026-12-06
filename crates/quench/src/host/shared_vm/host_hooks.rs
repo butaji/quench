@@ -358,7 +358,7 @@ impl quench_runtime::Host for NodeHost {
                 return Some(crate::aot::prefix::refused);
             }
         }
-        self.capabilities.operations.get(index).copied()
+        (index < self.capabilities.operations.len()).then(|| self.capabilities.callback(index))
     }
 
     /// A build-time run saved at rest settles only the lazy globals whose initializers its

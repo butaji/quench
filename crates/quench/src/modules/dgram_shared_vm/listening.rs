@@ -75,8 +75,7 @@ pub(super) fn enqueue(
         put(c, state, "queue", queue)?;
         let emitter_api = node_state(c)
             .borrow()
-            .api
-            .event_targets
+            .event_targets_api
             .ok_or_else(|| RootedError::host("EventEmitter configuration missing"))?;
         let emitter = get(c, emitter_api, "emitterCtor")?;
         let monitor = get(c, emitter, "errorMonitor")?;

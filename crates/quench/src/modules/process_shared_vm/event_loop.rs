@@ -458,8 +458,8 @@ fn has_polled_io_work(shared_state: &Rc<RefCell<crate::host::SharedNodeState>>) 
 /// Whether a file watcher has work, or the HMR watcher, which keeps the process alive as a
 /// file watch does.
 fn has_polled_watch_work(shared_state: &Rc<RefCell<crate::host::SharedNodeState>>) -> bool {
-    super::super::fs_watch_shared_vm::has_work(&shared_state.borrow().watch.fs)
-        || super::super::fs_stat_watch_shared_vm::has_work(&shared_state.borrow().watch.stat)
+    super::super::fs_watch_shared_vm::has_work(&shared_state.borrow().fs_watch)
+        || super::super::fs_stat_watch_shared_vm::has_work(&shared_state.borrow().fs_stat_watch)
         || shared_state.borrow().hmr.is_some()
 }
 

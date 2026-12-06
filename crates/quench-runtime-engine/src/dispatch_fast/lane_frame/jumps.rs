@@ -105,7 +105,7 @@ sharded_handler! { view_handler, row_jump_shards, row_jump_handler, [OP];
                 sibling!(handler, r, ip, view)
             }
             if decodes_so && formable && let Some(handler) = compare_jump_row::<BACKWARD>(operator, Operand(i.b), right) {
-                if let (Some(constant), Some(true)) = (constant, compare_operands_of::<BACKWARD>(handler)) {
+                if let Some(constant) = constant.filter(|_| formed_with_constant(operator, Operand(i.b), right)) {
                     // SAFETY: `ip` is this record of the running view, whose handler changes with it here.
                     unsafe { (*ip.cast_mut()).mode = constant.to_bits() };
                 }

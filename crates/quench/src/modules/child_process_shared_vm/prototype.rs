@@ -21,7 +21,7 @@ pub(crate) fn shell_args_warning(
         return Ok(undefined);
     }
     let shared = node_state(context);
-    if shared.borrow().child.shell_args_warning_emitted {
+    if shared.borrow().child_process_shell_args_warning_emitted {
         return Ok(undefined);
     }
     let global = context.global_root()?;
@@ -33,7 +33,7 @@ pub(crate) fn shell_args_warning(
     let kind = context.string_rooted("DeprecationWarning");
     let code = context.string_rooted("DEP0190");
     context.call_rooted(emit, process, &[message, kind, code])?;
-    shared.borrow_mut().child.shell_args_warning_emitted = true;
+    shared.borrow_mut().child_process_shell_args_warning_emitted = true;
     Ok(undefined)
 }
 
@@ -363,7 +363,7 @@ fn cleanup_failed_initialization(context: &mut NativeContext<'_>, started: RootI
         .ok()
         .and_then(|root| context.rooted_value(root).and_then(|v| v.as_number()))
         .map(|v| v as u64);
-    let process = id.and_then(|id| node_state(context).borrow_mut().child.processes.remove(&id));
+    let process = id.and_then(|id| node_state(context).borrow_mut().child_processes.remove(&id));
     if let Some(process) = process {
         let _ = process.cancel.cancel();
         for root in [

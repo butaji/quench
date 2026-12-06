@@ -30,7 +30,8 @@ pub struct HostPollers {
 /// reach; the CLI and every non-sliced host link all of them.
 #[derive(Clone, Copy, Default)]
 pub struct HostCapabilities {
-    pub operations: &'static [quench_runtime::HostCallback],
+    /// Each operation's callback, by index; `None` for one the image did not link.
+    pub operations: &'static [Option<quench_runtime::HostCallback>],
     pub pollers: HostPollers,
 }
 
@@ -38,14 +39,20 @@ impl HostCapabilities {
     /// Every host service, for the CLI and any host that runs arbitrary source.
     pub fn all() -> Self {
         Self {
-            operations: crate::host::shared_vm::OPERATION_CALLBACKS,
+            operations: crate::host::shared_vm::ALL_OPERATIONS,
             pollers: crate::host::pollers::all(),
         }
     }
+
+    /// The callback a call of operation `index` runs: its own where the image links it, else
+    /// `unlinked_operation`, which reports it missing.
+    pub fn callback(&self, index: usize) -> quench_runtime::HostCallback {
+        self.operations[index].unwrap_or(unlinked_operation)
+    }
 }
 
-/// The callback of a host operation an image did not link: its program was compiled as one
-/// that cannot reach it (`aot::operations`).
+/// The callback a call of a host operation an image did not link runs: its program was compiled
+/// as one that cannot reach it (`aot::operations`).
 pub fn unlinked_operation(
     _: &mut quench_runtime::NativeContext<'_>,
     _: quench_runtime::RootId,

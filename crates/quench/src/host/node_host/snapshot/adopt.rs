@@ -119,7 +119,7 @@ fn swap_socket_state(dumped: &mut SharedNodeState, fresh: &mut SharedNodeState) 
         &mut fresh.native.tcp_listeners,
     );
     std::mem::swap(&mut dumped.net.servers, &mut fresh.net.servers);
-    std::mem::swap(&mut dumped.child.processes, &mut fresh.child.processes);
+    std::mem::swap(&mut dumped.child_processes, &mut fresh.child_processes);
     std::mem::swap(
         &mut dumped.net.handle_identities,
         &mut fresh.net.handle_identities,

@@ -126,23 +126,26 @@ pub(crate) struct SharedNodeState {
     pub(crate) dns: crate::modules::cares_binding::State,
     pub(crate) scheduler: crate::modules::shared_event_loop::SharedEventLoop,
     pub(crate) fs: crate::modules::fs_state::FsState,
-    pub(crate) watch: Watch,
+    pub(crate) fs_watch: crate::modules::fs_watch_shared_vm::State,
     pub(crate) tls_contexts: Armed<crate::modules::tls_shared_vm::contexts::State>,
     /// The `node:sqlite` engine's handles (`sqlite_shared_vm::State`).
     pub(crate) sqlite: LazyState,
     #[cfg(quench_icu)]
     pub(crate) icu_converters: crate::modules::icu_binding_shared_vm::State,
     pub(crate) fs_classes: crate::modules::fs_shared_vm::classes::State,
+    pub(crate) fs_stat_watch: crate::modules::fs_stat_watch_shared_vm::State,
     pub(crate) cwd: crate::modules::process_state::ProcessCwd,
+    pub(crate) module_parent_api: Option<quench_runtime::RootId>,
     pub(crate) active_esm_requires: rustc_hash::FxHashMap<String, quench_runtime::RootId>,
     pub(crate) module_require_trace_active: bool,
     pub(crate) builtin_cache: rustc_hash::FxHashMap<String, quench_runtime::RootId>,
     /// Buffer's allocation pool while the host holds it for `buffer.js` to adopt.
     pub(crate) buffer_pool: crate::modules::buffer_shared_vm::PoolOwner,
     pub(crate) commonjs_cache: Option<CommonJsCache>,
-    pub(crate) api: Api,
+    pub(crate) event_targets_api: Option<quench_runtime::RootId>,
     pub(crate) trace: crate::modules::trace_state::TraceState,
     pub(crate) intrinsics: Intrinsics,
+    pub(crate) node_error_api: Option<crate::modules::node_errors_shared_vm::NodeErrorApi>,
     /// Immutable startup arguments used to build guest process.argv.
     pub(crate) process_argv: crate::modules::process_state::ProcessArgs,
     pub(crate) process_control: crate::modules::process_state::ProcessControl,
@@ -172,6 +175,7 @@ pub(crate) struct SharedNodeState {
     /// separate from diagnostic and stderr output.
     pub(crate) stdout_output: Option<NodeOutputSink>,
     pub(crate) path_module: Option<quench_runtime::RootId>,
+    pub(crate) timer_handle_api: Option<crate::modules::timers_shared_vm::TimerHandleApi>,
     /// The emitter configuration's fixed keys and constructor (`event_constructor_shared_vm`).
     pub(crate) emitter_keys: Option<crate::modules::event_constructor_shared_vm::EmitterKeys>,
     /// The internal invocation every receiverless next tick shares (`queue_next_tick`).
@@ -192,7 +196,8 @@ pub(crate) struct SharedNodeState {
     pub(crate) tcp: crate::modules::net_shared_vm::Transport,
     pub(crate) net: Net,
     pub(crate) udp: crate::modules::udp_binding::State,
-    pub(crate) child: Child,
+    pub(crate) child_process_shell_args_warning_emitted: bool,
+    pub(crate) child_processes: std::collections::HashMap<u64, SharedChildProcess>,
     /// The I/O sources the event loop polls (`process_shared_vm::poll_io`), each set by its
     /// module when it first gets work, so a program that never opens one links none of its
     /// code. Run-time state: a startup snapshot holds no source with work.
@@ -209,22 +214,6 @@ pub(crate) struct Native {
     pub(crate) stream: crate::modules::stream_binding::State,
     pub(crate) tcp_listeners: std::collections::HashMap<u64, quench_runtime::RootId>,
     pub(crate) zlib: crate::modules::zlib_native_shared_vm::State,
-}
-
-/// The file watchers: `fs.watch`'s and `fs.watchFile`'s.
-#[derive(Default)]
-pub(crate) struct Watch {
-    pub(crate) fs: crate::modules::fs_watch_shared_vm::State,
-    pub(crate) stat: crate::modules::fs_stat_watch_shared_vm::State,
-}
-
-/// The guest APIs the bootstrap hands the host.
-#[derive(Default)]
-pub(crate) struct Api {
-    pub(crate) module_parent: Option<quench_runtime::RootId>,
-    pub(crate) event_targets: Option<quench_runtime::RootId>,
-    pub(crate) node_error: Option<crate::modules::node_errors_shared_vm::NodeErrorApi>,
-    pub(crate) timer_handle: Option<crate::modules::timers_shared_vm::TimerHandleApi>,
 }
 
 /// The bootstrap's intrinsics of `node:util` and `node:stream`.
@@ -303,13 +292,6 @@ impl Default for Net {
     }
 }
 
-/// The child processes and the once-only shell-arguments warning.
-#[derive(Default)]
-pub(crate) struct Child {
-    pub(crate) processes: std::collections::HashMap<u64, SharedChildProcess>,
-    pub(crate) shell_args_warning_emitted: bool,
-}
-
 impl SharedNodeState {
     fn new(
         fs: crate::modules::fs_state::FsState,
@@ -326,19 +308,22 @@ impl SharedNodeState {
             dns: Default::default(),
             scheduler: crate::modules::shared_event_loop::SharedEventLoop::new(),
             fs,
-            watch: Default::default(),
+            fs_watch: Default::default(),
             tls_contexts: Armed::default(),
             sqlite: LazyState::default(),
             #[cfg(quench_icu)]
             icu_converters: Default::default(),
             fs_classes: Default::default(),
+            fs_stat_watch: Default::default(),
             cwd,
             builtin_cache: Default::default(),
             buffer_pool: Default::default(),
             commonjs_cache: None,
+            module_parent_api: None,
             active_esm_requires: Default::default(),
             module_require_trace_active: false,
-            api: Default::default(),
+            event_targets_api: None,
+            node_error_api: None,
             intrinsics: Default::default(),
             trace: Default::default(),
             process_argv,
@@ -364,6 +349,7 @@ impl SharedNodeState {
             output: None,
             stdout_output: None,
             path_module: None,
+            timer_handle_api: None,
             tick_invocation: None,
             error_event_name: None,
             stream_high_water_marks: Default::default(),
@@ -377,7 +363,8 @@ impl SharedNodeState {
             tcp: crate::modules::net_shared_vm::Transport::new(),
             net: Default::default(),
             udp: Default::default(),
-            child: Default::default(),
+            child_process_shell_args_warning_emitted: false,
+            child_processes: std::collections::HashMap::new(),
             poll_sources: [None; POLL_SLOTS],
         }
     }

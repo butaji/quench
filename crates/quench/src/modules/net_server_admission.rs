@@ -121,7 +121,8 @@ pub(crate) fn on_connection(
     let yes = context.boolean(true);
     set(context, options, "readable", yes)?;
     set(context, options, "writable", yes)?;
-    let constructor = node_state(context)
+    let shared = node_state(context);
+    let constructor = shared
         .borrow()
         .net
         .socket_constructor
@@ -132,7 +133,6 @@ pub(crate) fn on_connection(
     set(context, socket, "__quenchNetSocketId", id_value)?;
     context.set_property_rooted(handle, owner_key, socket, handle)?;
     let retained = context.retain(socket)?;
-    let shared = node_state(context);
     shared.borrow_mut().net.sockets.insert(
         id,
         crate::host::node_host::NetSocket {
@@ -169,11 +169,7 @@ pub(crate) fn on_connection(
     let message = context.object_rooted()?;
     let key = context.string_rooted("socket");
     context.define_data_property_rooted(message, key, socket, true, true, true)?;
-    crate::modules::diagnostics_channel_shared_vm::publish_named(
-        context,
-        "net.server.socket",
-        message,
-    )?;
+    super::diagnostics_channel_shared_vm::publish_named(context, "net.server.socket", message)?;
     Ok(context.undefined())
 }
 

@@ -110,8 +110,7 @@ fn listen_for_abort(
     )?;
     let api = node_state(c)
         .borrow()
-        .api
-        .event_targets
+        .event_targets_api
         .ok_or_else(|| RootedError::host("EventTarget API missing"))?;
     // `{ once: true, [kResistStopPropagation]: true }`.
     let options = get(c, api, "abortListenerOptions")?;

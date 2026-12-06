@@ -54,7 +54,7 @@ impl FunctionCompiler<'_, '_> {
         self.push_catch_binding(handler, binding);
         self.bind_catch_parameter(handler, binding);
         self.scoped_statements(&handler.body.body);
-        self.lexical_scopes.pop();
+        self.pop_lexical_scope();
         self.patch(skip);
     }
 
@@ -153,7 +153,7 @@ impl FunctionCompiler<'_, '_> {
             .iterator_close_exclusions
             .pop()
             .expect("catch finally exclusion scope");
-        self.lexical_scopes.pop();
+        self.pop_lexical_scope();
         let context = self
             .finally_contexts
             .pop()

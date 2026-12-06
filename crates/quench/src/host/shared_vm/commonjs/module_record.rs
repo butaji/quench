@@ -6,7 +6,7 @@ use super::*;
 /// The weak keys preserve Node's private first-parent relation independently of
 /// the mutable public module.parent projection.
 pub(super) fn module_parent_api(context: &mut Context<'_>) -> Result<RootId, RootedError> {
-    if let Some(api) = node_state(context).borrow().api.module_parent {
+    if let Some(api) = node_state(context).borrow().module_parent_api {
         return Ok(api);
     }
     let global = context.global_root()?;
@@ -35,7 +35,7 @@ pub(super) fn module_parent_api(context: &mut Context<'_>) -> Result<RootId, Roo
         set(context, api, key, method)?;
     }
     let api = context.retain(api)?;
-    node_state(context).borrow_mut().api.module_parent = Some(api);
+    node_state(context).borrow_mut().module_parent_api = Some(api);
     Ok(api)
 }
 

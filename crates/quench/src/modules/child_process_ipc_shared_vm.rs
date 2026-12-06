@@ -107,7 +107,7 @@ fn channel(state: &mut SharedNodeState, owner: u64) -> Option<&mut IpcChannel> {
     if owner == PROCESS_OWNER {
         state.process.ipc.channel.as_mut()
     } else {
-        state.child.processes.get_mut(&owner)?.ipc.as_mut()
+        state.child_processes.get_mut(&owner)?.ipc.as_mut()
     }
 }
 
@@ -239,8 +239,7 @@ fn install_control(
 ) -> Result<RootId, RootedError> {
     let emitter_api = state
         .borrow()
-        .api
-        .event_targets
+        .event_targets_api
         .ok_or_else(|| RootedError::host("EventEmitter configuration missing"))?;
     let emitter = get(context, emitter_api, "emitterCtor")?;
     let control = context.construct_rooted(emitter, emitter, &[])?;
@@ -334,7 +333,7 @@ pub(crate) fn take_socket(
     if let Some(channel) = state.process.ipc.channel.as_mut().filter(|c| c.fd() == fd) {
         return channel.take_socket();
     }
-    for child in state.child.processes.values_mut() {
+    for child in state.child_processes.values_mut() {
         if let Some(channel) = child.ipc.as_mut().filter(|c| c.fd() == fd) {
             return channel.take_socket();
         }

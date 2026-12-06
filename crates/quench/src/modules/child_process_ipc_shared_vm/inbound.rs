@@ -9,8 +9,7 @@ use std::cell::RefCell;
 /// The channels with a target to deliver to: each child's IPC and the process channel.
 fn owner_targets(state: &SharedNodeState) -> Vec<(u64, RootId)> {
     let mut owners = state
-        .child
-        .processes
+        .child_processes
         .iter()
         .filter_map(|(id, child)| {
             child

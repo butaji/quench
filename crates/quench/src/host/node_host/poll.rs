@@ -41,7 +41,7 @@ impl SharedNodeState {
     #[cfg(unix)]
     pub(crate) fn child_output_descriptors(&self) -> Vec<std::os::fd::RawFd> {
         let mut descriptors = Vec::new();
-        for process in self.child.processes.values() {
+        for process in self.child_processes.values() {
             for pipe in [&process.stdout_pipe, &process.stderr_pipe] {
                 if pipe.wants_read() {
                     if let Some(fd) = pipe.descriptor() {

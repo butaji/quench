@@ -1,4 +1,6 @@
 //! Native TCP binding over Transport's actual socket ownership.
+#[cfg(unix)]
+use super::child_process_ipc_shared_vm::destroy_transferred_public_socket;
 use super::net_shared_vm as net;
 use crate::modules::js::{define, get, node_state, Context};
 use quench_runtime::{RootId, RootedError};
@@ -227,9 +229,7 @@ pub(crate) fn close(
             && c.is_object_rooted(owner)?
             && super::net_shared_vm::socket_id(c, owner).ok() == Some(endpoint)
         {
-            super::child_process_ipc_shared_vm::destroy_transferred_public_socket(
-                c, owner, endpoint,
-            )?;
+            destroy_transferred_public_socket(c, owner, endpoint)?;
             return Ok(c.undefined());
         }
     }

@@ -21,13 +21,16 @@ impl SharedNodeState {
         self.dns_channels.reset();
         self.serdes.reset();
         self.commonjs_cache = None;
-        self.api = Default::default();
+        self.module_parent_api = None;
         self.active_esm_requires.clear();
         self.module_require_trace_active = false;
+        self.event_targets_api = None;
         self.intrinsics = Default::default();
+        self.node_error_api = None;
         self.process.module = None;
         self.process.capture_state = None;
         self.path_module = None;
+        self.timer_handle_api = None;
         self.tick_invocation = None;
         self.error_event_name = None;
         self.stream_high_water_marks = Default::default();
@@ -36,12 +39,13 @@ impl SharedNodeState {
         self.sqlite = Default::default();
         self.native.zlib = Default::default();
         self.hmr = None;
-        self.watch = Default::default();
+        self.fs_watch = Default::default();
         #[cfg(quench_icu)]
         {
             self.icu_converters = Default::default();
         }
         self.fs_classes = Default::default();
+        self.fs_stat_watch = Default::default();
     }
 
     fn reset_cached_net_and_process_roots(&mut self) {
@@ -57,7 +61,7 @@ impl SharedNodeState {
         self.net.closing_sockets.clear();
         self.net.socket_close_completed = None;
         self.net.servers.clear();
-        self.child.processes.clear();
+        self.child_processes.clear();
         self.net.socket_constructor = None;
         self.net.handle_owner_symbol = None;
         self.net.server_on_connection = None;

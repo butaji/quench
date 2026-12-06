@@ -311,7 +311,9 @@ pub(super) fn uncached_builtin(
 ) -> Result<RootId, RootedError> {
     let operation = builtin_operation(key)
         .ok_or_else(|| RootedError::host(format!("node:{key} has no builder")))?;
-    let build = node_host(context).capabilities.operations[operation.0 as usize];
+    let build = node_host(context)
+        .capabilities
+        .callback(operation.0 as usize);
     let undefined = context.undefined();
     build(context, undefined, &[])
 }
@@ -364,11 +366,7 @@ pub(super) fn linked_builtin(
     let Some(operation) = builtin_operation(key) else {
         return Ok(None);
     };
-    let callback = node_host(context).capabilities.operations[operation.0 as usize];
-    if std::ptr::fn_addr_eq(
-        callback,
-        crate::host::unlinked_operation as quench_runtime::HostCallback,
-    ) {
+    if node_host(context).capabilities.operations[operation.0 as usize].is_none() {
         return Ok(None);
     }
     keyed_builtin(context, key, operation).map(Some)
@@ -388,7 +386,9 @@ pub(crate) fn keyed_builtin(
         return Ok(module);
     }
 
-    let build = node_host(context).capabilities.operations[operation.0 as usize];
+    let build = node_host(context)
+        .capabilities
+        .callback(operation.0 as usize);
     let module = host_load(|| {
         HOST_LOADS.with(|loads| loads.compiled.set(true));
         context.with_startup_intrinsics(|context| {

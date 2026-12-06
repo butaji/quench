@@ -84,8 +84,7 @@ fn process(c: &mut Context<'_>) -> Outcome {
 pub(crate) fn module(c: &mut Context<'_>) -> Outcome {
     let emitter_api = node_state(c)
         .borrow()
-        .api
-        .event_targets
+        .event_targets_api
         .ok_or_else(|| RootedError::host("EventEmitter configuration missing"))?;
     let emitter = get(c, emitter_api, "emitterCtor")?;
     let dispose_key = get(c, emitter_api, "disposeKey")?;

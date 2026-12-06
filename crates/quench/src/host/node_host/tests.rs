@@ -59,8 +59,7 @@ fn seed_net_and_process_roots(state: &mut SharedNodeState, root: RootId) {
         },
     );
     state
-        .child
-        .processes
+        .child_processes
         .insert(TEST_HANDLE_ID, dummy_child_process(root));
 }
 
@@ -96,12 +95,12 @@ fn seed_vm_roots(state: &mut SharedNodeState, root: RootId, trace_log_path: &std
 
 fn assert_vm_roots_cleared(state: &SharedNodeState) {
     assert!(state.intrinsics.util.is_none());
-    assert!(state.api.node_error.is_none());
+    assert!(state.node_error_api.is_none());
     assert!(state.net.sockets.is_empty());
     assert!(state.net.closing_sockets.is_empty());
     assert!(state.net.socket_close_completed.is_none());
     assert!(state.net.servers.is_empty());
-    assert!(state.child.processes.is_empty());
+    assert!(state.child_processes.is_empty());
     assert!(state.hmr.is_none());
     assert!(state.trace.enabled.is_empty());
     assert!(state.trace.category_buffers.is_empty());
@@ -138,7 +137,7 @@ fn reset_cached_vm_roots_clears_vm_handles_and_preserves_host_config() {
     let shared = runtime.host_mut().shared_state();
     let mut state = shared.borrow_mut();
     seed_vm_roots(&mut state, root, &trace_log_path);
-    assert!(state.api.node_error.is_some());
+    assert!(state.node_error_api.is_some());
     assert!(state.async_hooks.has_visible_store());
 
     let cwd_before = state.cwd.path();

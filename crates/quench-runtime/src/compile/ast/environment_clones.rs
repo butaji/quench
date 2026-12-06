@@ -189,13 +189,14 @@ impl FunctionCompiler<'_, '_> {
             return id;
         }
         let mut slots = Vec::new();
-        for target in self.lexical_scopes[index].bindings.values() {
-            match self.local_slots.get(target) {
+        for at in self.lexical_scopes[index].bindings.clone() {
+            let target = self.lexical_binding(at).target;
+            match self.local_slots.get(&target) {
                 Some(slot) => slots.push(*slot),
                 None => {
                     self.capture_memo
                         .unslotted_targets
-                        .insert_growing(*target as usize);
+                        .insert_growing(target as usize);
                 }
             }
         }

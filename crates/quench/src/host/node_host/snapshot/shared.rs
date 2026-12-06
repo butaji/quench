@@ -45,7 +45,7 @@ impl SharedNodeState {
                 && self.net.closing_sockets.is_empty()
                 && self.native.tcp_listeners.is_empty()
                 && self.net.servers.is_empty()
-                && self.child.processes.is_empty()
+                && self.child_processes.is_empty()
                 && self.net.handle_identities.is_empty()
                 && self.net.handle_close_callbacks.is_empty(),
             "a socket, server or child process",
@@ -68,23 +68,23 @@ impl SharedNodeState {
         self.async_hooks.write_snapshot(writer)?;
         self.dns.write_snapshot(writer)?;
         self.native.performance.write_snapshot(writer)?;
-        self.watch.fs.write_snapshot(writer)?;
+        self.fs_watch.write_snapshot(writer)?;
         self.tls_contexts.write_snapshot(writer)?;
         self.fs_classes.write_snapshot(writer)?;
-        self.watch.stat.write_snapshot(writer)?;
+        self.fs_stat_watch.write_snapshot(writer)?;
         Ok(())
     }
 
     /// The second section: the module roots, buffers, and the bootstrap's intrinsics.
     fn write_module_roots(&self, writer: &mut SnapshotWriter<'_>) -> Result<(), String> {
-        self.api.module_parent.write(writer)?;
+        self.module_parent_api.write(writer)?;
         self.builtin_cache.write(writer)?;
         self.buffer_pool.write_snapshot(writer)?;
         self.commonjs_cache.write(writer)?;
-        self.api.event_targets.write(writer)?;
+        self.event_targets_api.write(writer)?;
         self.trace.write_snapshot(writer)?;
         self.intrinsics.util.write(writer)?;
-        self.api.node_error.write(writer)?;
+        self.node_error_api.write(writer)?;
         self.stdin.write_snapshot(writer)?;
         self.process.ipc.write_snapshot(writer)?;
         self.crypto_key_material.write_snapshot(writer)?;
@@ -102,7 +102,7 @@ impl SharedNodeState {
         self.process.module.write(writer)?;
         self.process.capture_state.write(writer)?;
         self.path_module.write(writer)?;
-        self.api.timer_handle.write(writer)?;
+        self.timer_handle_api.write(writer)?;
         self.emitter_keys.write(writer)?;
         self.tick_invocation.write(writer)?;
         self.intrinsics.stream.write(writer)?;
@@ -122,7 +122,8 @@ impl SharedNodeState {
         self.native.async_wrap.write_snapshot(writer)?;
         self.native.pipe.write_snapshot(writer)?;
         self.native.stream.write_snapshot(writer)?;
-        self.child.shell_args_warning_emitted.write(writer)?;
+        self.child_process_shell_args_warning_emitted
+            .write(writer)?;
         for root in [
             &self.net.socket_constructor,
             &self.net.handle_owner_symbol,
@@ -161,22 +162,22 @@ impl SharedNodeState {
         self.async_hooks.read_snapshot(reader)?;
         self.dns.read_snapshot(reader)?;
         self.native.performance.read_snapshot(reader)?;
-        self.watch.fs.read_snapshot(reader)?;
+        self.fs_watch.read_snapshot(reader)?;
         self.tls_contexts.unarmed().read_snapshot(reader)?;
         self.fs_classes.read_snapshot(reader)?;
-        self.watch.stat.read_snapshot(reader)?;
+        self.fs_stat_watch.read_snapshot(reader)?;
         Ok(())
     }
 
     fn read_module_roots(&mut self, reader: &mut SnapshotReader<'_, '_>) -> Result<(), String> {
-        self.api.module_parent = HostSnap::read(reader)?;
+        self.module_parent_api = HostSnap::read(reader)?;
         self.builtin_cache = HostSnap::read(reader)?;
         self.buffer_pool.read_snapshot(reader)?;
         self.commonjs_cache = HostSnap::read(reader)?;
-        self.api.event_targets = HostSnap::read(reader)?;
+        self.event_targets_api = HostSnap::read(reader)?;
         self.trace.read_snapshot(reader)?;
         self.intrinsics.util = HostSnap::read(reader)?;
-        self.api.node_error = HostSnap::read(reader)?;
+        self.node_error_api = HostSnap::read(reader)?;
         self.stdin.read_snapshot(reader)?;
         self.process.ipc.read_snapshot(reader)?;
         self.crypto_key_material.unarmed().read_snapshot(reader)?;
@@ -196,7 +197,7 @@ impl SharedNodeState {
         self.process.module = HostSnap::read(reader)?;
         self.process.capture_state = HostSnap::read(reader)?;
         self.path_module = HostSnap::read(reader)?;
-        self.api.timer_handle = HostSnap::read(reader)?;
+        self.timer_handle_api = HostSnap::read(reader)?;
         self.emitter_keys = HostSnap::read(reader)?;
         self.tick_invocation = HostSnap::read(reader)?;
         self.intrinsics.stream = HostSnap::read(reader)?;
@@ -215,7 +216,7 @@ impl SharedNodeState {
         self.native.async_wrap.read_snapshot(reader)?;
         self.native.pipe.read_snapshot(reader)?;
         self.native.stream.read_snapshot(reader)?;
-        self.child.shell_args_warning_emitted = HostSnap::read(reader)?;
+        self.child_process_shell_args_warning_emitted = HostSnap::read(reader)?;
         for root in [
             &mut self.net.socket_constructor,
             &mut self.net.handle_owner_symbol,

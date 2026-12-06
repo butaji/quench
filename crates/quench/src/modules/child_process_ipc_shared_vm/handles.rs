@@ -113,15 +113,13 @@ pub(crate) fn destroy_transferred_public_socket(
     // can complete without closing the underlying transport. Make descriptor
     // ownership explicit here; close_socket is idempotent if destroy already
     // queued the native close.
-    {
-        let shared = node_state(context);
-        crate::modules::net_shared_vm::close_socket(&mut shared.borrow_mut().tcp, id);
-    }
+    let shared = node_state(context);
+    crate::modules::net_shared_vm::close_socket(&mut shared.borrow_mut().tcp, id);
     // Give the public Socket destroy hook a chance to decrement
     // server._connections before removing the native listener identity. The
     // earlier order made the still-owned check below false unconditionally,
     // so detached sockets could leave server.close() waiting forever.
-    let still_owned = node_state(context)
+    let still_owned = shared
         .borrow()
         .net
         .servers
@@ -133,11 +131,8 @@ pub(crate) fn destroy_transferred_public_socket(
     // The transferred handle has been closed on the sending side. Ensure the
     // transport's listener set is drained even if Socket._destroy had already
     // cleared its public _server link.
-    {
-        let shared = node_state(context);
-        for server in shared.borrow_mut().net.servers.values_mut() {
-            server.connections.remove(&id);
-        }
+    for server in shared.borrow_mut().net.servers.values_mut() {
+        server.connections.remove(&id);
     }
     Ok(())
 }

@@ -95,8 +95,7 @@ pub(crate) fn initialize(context: &mut NativeContext<'_>) -> Result<RootId, Root
     context.define_data_property_rooted(api, fatal_error_key, fatal_error, true, false, true)?;
     let operations = node_state(context)
         .borrow()
-        .api
-        .event_targets
+        .event_targets_api
         .ok_or_else(|| RootedError::host("async hook assignment API missing"))?;
     let assign = get(context, operations, "assign")?;
     let assign_key = context.string_rooted("assign");

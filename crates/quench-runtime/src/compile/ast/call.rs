@@ -220,20 +220,15 @@ impl FunctionCompiler<'_, '_> {
 
     fn lexical_binding_projection(
         &self,
-        scope: &LexicalScope,
-        atom: Atom,
+        binding: &LexicalBinding,
     ) -> Option<crate::bytecode::EvalBinding> {
-        let target = scope.bindings.get(&atom)?;
-        let slot = *self.local_slots.get(target)?;
+        let slot = *self.local_slots.get(&binding.target)?;
+        let scope = &self.lexical_scopes[binding.scope as usize];
         Some(crate::bytecode::EvalBinding {
-            atom,
+            atom: binding.source,
             location: crate::bytecode::EvalBindingLocation::Local(slot),
             with_depth: scope.with_depth.saturating_sub(self.inherited_with_depth),
-            kind: scope
-                .kinds
-                .get(&atom)
-                .copied()
-                .unwrap_or(LexicalBindingKind::Mutable),
+            kind: binding.kind,
             declaration: if scope.catch_parameter {
                 crate::bytecode::EvalBindingDeclaration::CatchParameter
             } else {
@@ -243,12 +238,10 @@ impl FunctionCompiler<'_, '_> {
     }
 
     pub(super) fn record_name_binding_site(&mut self, pc: usize, atom: Atom) {
-        if let Some(binding) = self
-            .lexical_scopes
-            .iter()
-            .rev()
-            .find_map(|scope| self.lexical_binding_projection(scope, atom))
-        {
+        let binding = self
+            .lexical_bindings_of(atom)
+            .find_map(|binding| self.lexical_binding_projection(binding));
+        if let Some(binding) = binding {
             self.binding_sites.push(crate::bytecode::BindingSite {
                 resume_pc: (pc + 1) as u32,
                 bindings: vec![binding],
@@ -260,18 +253,19 @@ impl FunctionCompiler<'_, '_> {
         let mut visible = rustc_hash::FxHashSet::default();
         let mut bindings = Vec::new();
         let mut private_labels = FxHashSet::default();
-        for scope in self.lexical_scopes.iter().rev() {
-            for atom in scope.bindings.keys() {
-                if scope.kinds.get(atom) == Some(&LexicalBindingKind::PrivateName)
+        for scope in (0..self.lexical_scopes.len()).rev() {
+            for binding in self.scope_bindings(scope) {
+                let atom = binding.source;
+                if binding.kind == LexicalBindingKind::PrivateName
                     && let Some(label) =
-                        crate::bytecode::private_identity_label(&self.owner.atoms[*atom as usize])
+                        crate::bytecode::private_identity_label(&self.owner.atoms[atom as usize])
                     && !private_labels.insert(label)
                 {
                     continue;
                 }
-                if scope.kinds.get(atom) != Some(&LexicalBindingKind::FunctionName)
-                    && visible.insert(*atom)
-                    && let Some(binding) = self.lexical_binding_projection(scope, *atom)
+                if binding.kind != LexicalBindingKind::FunctionName
+                    && visible.insert(atom)
+                    && let Some(binding) = self.lexical_binding_projection(binding)
                 {
                     bindings.push(binding);
                 }
@@ -287,25 +281,7 @@ impl FunctionCompiler<'_, '_> {
     /// The bindings a dynamic name lookup in this function resolves statically: its function-name
     /// bindings, then the captured bindings its own declarations do not hide.
     pub(crate) fn name_bindings(&mut self) -> crate::bytecode::NameBindings {
-        let mut direct = Vec::new();
-        for scope in self.lexical_scopes.iter().rev() {
-            for (atom, target) in &scope.bindings {
-                if scope.kinds.get(atom) == Some(&LexicalBindingKind::FunctionName)
-                    && !direct
-                        .iter()
-                        .any(|binding: &crate::bytecode::EvalBinding| binding.atom == *atom)
-                    && let Some(slot) = self.local_slots.get(target)
-                {
-                    direct.push(crate::bytecode::EvalBinding {
-                        atom: *atom,
-                        location: crate::bytecode::EvalBindingLocation::Local(*slot),
-                        with_depth: scope.with_depth.saturating_sub(self.inherited_with_depth),
-                        kind: LexicalBindingKind::FunctionName,
-                        declaration: crate::bytecode::EvalBindingDeclaration::Lexical,
-                    });
-                }
-            }
-        }
+        let mut direct = self.function_name_bindings();
         self.push_super_home_binding(&mut direct);
         crate::bytecode::EvalBinding::sort_by_atom(&mut direct);
         // The captured and hidden names are consulted only by lookups through dynamic name
@@ -322,6 +298,32 @@ impl FunctionCompiler<'_, '_> {
             },
         );
         crate::bytecode::NameBindings::new(direct, Vec::new(), None)
+    }
+
+    /// The innermost slotted function-name binding of each name, innermost scope first.
+    fn function_name_bindings(&self) -> Vec<crate::bytecode::EvalBinding> {
+        let mut direct = Vec::new();
+        for scope in (0..self.lexical_scopes.len()).rev() {
+            let with_depth = self.lexical_scopes[scope].with_depth;
+            for binding in self.scope_bindings(scope) {
+                let atom = binding.source;
+                if binding.kind == LexicalBindingKind::FunctionName
+                    && !direct
+                        .iter()
+                        .any(|binding: &crate::bytecode::EvalBinding| binding.atom == atom)
+                    && let Some(slot) = self.local_slots.get(&binding.target)
+                {
+                    direct.push(crate::bytecode::EvalBinding {
+                        atom,
+                        location: crate::bytecode::EvalBindingLocation::Local(*slot),
+                        with_depth: with_depth.saturating_sub(self.inherited_with_depth),
+                        kind: LexicalBindingKind::FunctionName,
+                        declaration: crate::bytecode::EvalBindingDeclaration::Lexical,
+                    });
+                }
+            }
+        }
+        direct
     }
 
     /// The class home of a direct eval's `super` access, as a direct binding when it resolves:

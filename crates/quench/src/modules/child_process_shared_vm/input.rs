@@ -25,7 +25,7 @@ pub(crate) fn write_child(
         .ok_or_else(|| RootedError::host("child stdin write callback missing"))?;
     let callback = context.retain(callback)?;
     let state = node_state(context);
-    let result = state.borrow_mut().child.processes.get_mut(&id).map_or_else(
+    let result = state.borrow_mut().child_processes.get_mut(&id).map_or_else(
         || Err(std::io::Error::from_raw_os_error(libc::EPIPE)),
         |process| process.stdin.write(bytes, callback),
     );
@@ -78,8 +78,7 @@ pub(crate) fn write_extra_child(
     #[cfg(unix)]
     let result = node_state(context)
         .borrow_mut()
-        .child
-        .processes
+        .child_processes
         .get_mut(&id)
         .and_then(|process| extra_input(process, index).map(|input| input.write(bytes, callback)))
         .unwrap_or_else(|| Err(std::io::Error::from_raw_os_error(libc::EPIPE)));
@@ -109,8 +108,7 @@ pub(crate) fn end_child(
     let state = node_state(context);
     let completed = state
         .borrow_mut()
-        .child
-        .processes
+        .child_processes
         .get_mut(&id)
         .is_none_or(|process| process.stdin.end(callback));
     if completed {
@@ -137,8 +135,7 @@ pub(crate) fn end_extra_child(
     #[cfg(unix)]
     let completed = node_state(context)
         .borrow_mut()
-        .child
-        .processes
+        .child_processes
         .get_mut(&id)
         .and_then(|process| extra_input(process, index).map(|input| input.end(callback)))
         .unwrap_or(true);
@@ -162,8 +159,7 @@ pub(crate) fn destroy_input(
         .ok_or_else(|| RootedError::host("child stdin destroy id missing"))? as u64;
     if let Some(process) = node_state(context)
         .borrow_mut()
-        .child
-        .processes
+        .child_processes
         .get_mut(&id)
     {
         process.stdin.close();

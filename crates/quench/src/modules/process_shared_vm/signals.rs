@@ -81,11 +81,10 @@ pub(super) fn poll_process_signals(
     };
     for name in pending {
         let callback = get_rooted_property(runtime, program, process, "emit")?;
-        let receiver = runtime.root(
-            runtime
-                .rooted_value(process)
-                .ok_or("process root is unavailable")?,
-        );
+        let value = runtime
+            .rooted_value(process)
+            .ok_or("process root is unavailable")?;
+        let receiver = runtime.root(value);
         let event = runtime.string_rooted(&name);
         let signal = runtime.string_rooted(&name);
         // Listeners receive the signal's name and number (src/signal_wrap.cc).

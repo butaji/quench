@@ -540,14 +540,12 @@ pub(crate) fn construct(
         if let Some(id) = physical_owner(context, wrapped)? {
             let shared = node_state(context);
             let retained = context.retain(socket)?;
-            let old = shared
-                .borrow_mut()
-                .net
-                .sockets
-                .get_mut(&id)
-                .ok_or_else(|| RootedError::host("wrapped socket disappeared"))?
-                .root;
-            shared.borrow_mut().net.sockets.get_mut(&id).unwrap().root = retained;
+            let old = {
+                let mut state = shared.borrow_mut();
+                let entry = state.net.sockets.get_mut(&id);
+                let entry = entry.ok_or_else(|| RootedError::host("wrapped socket disappeared"))?;
+                std::mem::replace(&mut entry.root, retained)
+            };
             context.release_root(old);
             let id_root = context.number(id as f64);
             set(context, socket, "__quenchNetSocketId", id_root)?;

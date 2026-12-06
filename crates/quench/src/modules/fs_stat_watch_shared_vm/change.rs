@@ -32,12 +32,12 @@ pub(crate) fn dispatch(
 ) -> Result<RootId, RootedError> {
     let shared = node_state(context);
     let now = Instant::now();
-    let Some(index) = due_watcher(&shared.borrow().watch.stat, now) else {
+    let Some(index) = due_watcher(&shared.borrow().fs_stat_watch, now) else {
         return Ok(context.undefined());
     };
     let change = {
         let mut state = shared.borrow_mut();
-        poll_due(&mut state.watch.stat, index, now)
+        poll_due(&mut state.fs_stat_watch, index, now)
     };
     let Some(change) = change else {
         return Ok(context.undefined());

@@ -13,9 +13,9 @@ use std::{fs, path::Path};
 /// them. `reachable` names every builtin (and host global) whose use runs the family's
 /// operations, including the builtins that reach it transitively (`http` never runs `net`'s
 /// callbacks without importing them, but its own module does); `modules` names the module or
-/// builder paths that own those callbacks. A family no reachable demand names is linked as
-/// `unlinked_operation`, so its code and native dependencies (`openssl`, `c-ares`, `brotli`,
-/// `zstd`, the V8 bridge) stay out of the image.
+/// builder paths that own those callbacks. A family no reachable demand names is left unlinked
+/// (`None`, which calls as `unlinked_operation`), so its code and native dependencies
+/// (`openssl`, `c-ares`, `brotli`, `zstd`, the V8 bridge) stay out of the image.
 struct OperationFamily {
     reachable: &'static [&'static str],
     modules: &'static [&'static str],
@@ -262,16 +262,16 @@ fn operation_table(graph: &DependencyGraph, kept: Option<&BitSet>) -> (String, u
                 None => !excluded.iter().any(|module| path.contains(module)),
             };
             if linked {
-                format!("quench::host::OPERATION_CALLBACKS[{index}]")
+                format!("Some(quench::host::OPERATION_CALLBACKS[{index}])")
             } else {
                 unlinked += 1;
-                "quench::host::unlinked_operation".to_owned()
+                "None".to_owned()
             }
         })
         .collect::<Vec<_>>()
         .join(", ");
     let table = format!(
-        "static OPERATIONS: [quench_runtime::HostCallback; {n}] = [{entries}];\n\
+        "static OPERATIONS: [Option<quench_runtime::HostCallback>; {n}] = [{entries}];\n\
         const _: () = assert!(quench::host::OPERATION_CALLBACKS.len() == {n}, \"native image host operation table mismatch\");\n",
         n = paths.len()
     );

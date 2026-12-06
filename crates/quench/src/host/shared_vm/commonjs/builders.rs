@@ -286,8 +286,7 @@ pub(crate) fn internal_abort_controller(
     let module = native_global_namespace(context, &["AbortController", "AbortSignal"])?;
     let data = node_state(context)
         .borrow()
-        .api
-        .event_targets
+        .event_targets_api
         .ok_or_else(|| RootedError::host("EventTarget API missing"))?;
     let operation = get(context, data, "abortSignal")?;
     set(context, module, "abortSignal", operation)?;

@@ -157,28 +157,10 @@ script_handler! {
     }
 }
 
-/// Whether `handler`, a `compare_jump_row` instance, fixes its right operand as a constant: one of the
-/// formed register-constant instances (`compare_operands`).
-pub(super) fn compare_operands_of<const BACKWARD: bool>(handler: Handler) -> Option<bool> {
-    macro_rules! row {
-        ($flag:expr) => {
-            row_jump!(
-                { quench_runtime::staged::COMPARE_JUMP_ROW },
-                BACKWARD,
-                { $flag },
-                { quench_runtime::staged::NO_LINK },
-                { quench_runtime::staged::NO_LINK },
-                { quench_runtime::staged::NO_LINK }
-            ) as Handler
-        };
-    }
-    macro_rules! constant_formed { ($($n:literal)+) => { [$(row!(FLAG_COMPARE_FORMED + $n)),+] } }
-    let constant: [Handler; FORMED_COMPARISONS.len()] = constant_formed!(1 3 5 7 9 11 13 15);
-    Some(
-        constant
-            .iter()
-            .any(|row| *row as *const () == handler as *const ()),
-    )
+/// Whether `compare_jump_row` forms the comparison `operator` over `left` and `right` as one of its
+/// register-constant instances (`compare_operands`), which read the constant from the record's `mode`.
+pub(super) fn formed_with_constant(operator: u32, left: Operand, right: Operand) -> bool {
+    FORMED_COMPARISONS.contains(&operator) && comparison_form(left, right) == Some(1)
 }
 
 /// The operand form of a comparison jump over `left` and `right`: register and register (`0`), or register and
