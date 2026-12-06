@@ -4,7 +4,7 @@ use super::super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 
-/// `iterator_step_miss`.
+/// The general step.
 pub(crate) const STEP: u8 = 0;
 /// `iterator_step_reads_miss::<false>`: a for-of step over an array whose values the loop reads
 /// emitted.
@@ -19,7 +19,6 @@ pub(crate) const BINDING: u8 = 3;
 /// (`protocol_row!(OP, ACC, { protocol_family::ITERATION | parameters })`).
 pub(crate) const fn iteration_miss_of(parameters: u8) -> Handler {
     match parameters {
-        STEP => iterator_step_miss as Handler,
         READS_EMITTED => iterator_step_reads_miss::<false> as Handler,
         READS_THREADED => iterator_step_reads_miss::<true> as Handler,
         BINDING => iterator_step_binding_miss as Handler,
