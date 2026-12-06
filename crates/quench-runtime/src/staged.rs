@@ -109,6 +109,7 @@ pub use edge::Edge;
 
 mod captures;
 pub mod compare;
+pub mod context_reads;
 mod decode;
 pub(crate) mod frame_arm;
 pub mod meaning;

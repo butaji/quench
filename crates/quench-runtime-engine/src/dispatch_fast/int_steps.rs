@@ -13,22 +13,19 @@ use quench_runtime::staged::meaning::{Meaning, means};
 use quench_runtime::vm::engine_types::LaneView;
 
 /// The counter of `step` where it is a flagless `i++` in place, and its kind where that is an int32 one.
-// HAND-WRITTEN [Meaning IncDec]
-// Why: checks the IncDec meaning and the in-place flags by hand to pick the int32 counter of a loop step.
-// Delete by: an in-place counter query on the staged row (staged/meaning.rs) should answer this, with the kind from an edge fact.
 fn int_counter(
     pc: usize,
     step: WideInstruction,
     kinds: &int_kinds::IntKinds,
 ) -> Option<(u16, bool)> {
-    let in_place = means(step, Meaning::IncDec)
-        && step.numeric_local_target().is_none()
-        && step.boolean_flag() == Some(false)
-        && step.result_flags() == 0
-        && step.result_register() == step.register_b();
-    let kind = kinds.of(pc, step.register_b());
-    (in_place && kind != int_kinds::Kind::Tagged)
-        .then(|| (step.register_b(), kind == int_kinds::Kind::Speculative))
+    let (counter, decrement) = quench_runtime::staged::meaning_facts::stepped_in_place(
+        quench_runtime::staged::Operation::<u64, ()>::of(step).as_ref(),
+    )?;
+    if decrement || step.result_flags() != 0 {
+        return None;
+    }
+    let kind = kinds.of(pc, counter);
+    (kind != int_kinds::Kind::Tagged).then_some((counter, kind == int_kinds::Kind::Speculative))
 }
 
 /// Gives each `(IncDec, Jump)` back edge over an int32 counter that its target's test compares its `PROVEN_STEP` form; a

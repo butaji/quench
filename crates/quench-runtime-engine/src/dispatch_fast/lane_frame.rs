@@ -4421,36 +4421,15 @@ macro_rules! target_test {
         }
         let fields = LaneFields::<$test, { FLAG_UNREAD }>($test_i);
         let held: Option<u64> = $held;
-        let decoded = match ($comparison, row_decode!($test, { FLAG_UNREAD }, fields)) {
-            (
-                Some(comparison),
-                // HAND-WRITTEN [Operation CompareJump]
-                // Why: rewrites a CompareJump row's left operand to a constant zero when a value is held, instead of the decode deciding it.
-                // Delete by: the held operand becomes an edge fact minted at publish, so the CompareJump row decodes with it and needs no rewrite.
-                Some(Operation::CompareJump {
-                    left,
-                    right,
-                    negate,
-                    ..
-                }),
-            ) => {
-                let left = if held.is_some() {
-                    Operand::constant(0).unwrap_or(left)
-                } else {
-                    left
-                };
-                // HAND-WRITTEN [Operation CompareJump]
-                // Why: rebuilds the CompareJump row with the folded left operand, instead of letting the row decode carry it.
-                // Delete by: decode the row once from the instruction with Operation decode and carry the held constant as a staged fact.
-                Some(Operation::CompareJump {
-                    comparison,
-                    left,
-                    right,
-                    negate,
-                })
-            }
-            (_, decoded) => decoded,
-        };
+        // A held left operand is the frame's immediate, which the row reads as the constant zero.
+        let comparison: Option<quench_runtime::staged::Comparison> = $comparison;
+        let decoded = row_decode!($test, { FLAG_UNREAD }, fields).map(|operation| match comparison {
+            Some(comparison) => operation.narrow_compare(|_, [left, right]| {
+                let left = if held.is_some() { Operand::constant(0).unwrap_or(left) } else { left };
+                (comparison, [left, right])
+            }),
+            None => operation,
+        });
         let Some(operation) = decoded else {
             sibling!(general_step_in_lane, $r, $at, $carried)
         };
@@ -5082,16 +5061,13 @@ pub(crate) fn proven_compare_jump(
 
 /// The `FORMED_COMPARISONS` entry and the operands of the plain comparison jump `record` (`COMPARE_JUMP_ROW`, its
 /// handler checked by the caller), where its operator is one of those and its record decodes to that comparison.
-// HAND-WRITTEN [Operation CompareJump]
-// Why: decodes a plain comparison-jump record and checks its comparison against the operator field by hand
-// Delete by: a decode or reads query on the staged compare row (staged/effects.rs) should answer whether the record matches
 fn formed_compare_of(record: &LaneInstruction) -> Option<(usize, Operand, Operand)> {
     let operator = u32::from(record.a);
     let entry = FORMED_COMPARISONS
         .iter()
         .position(|&formed| formed == operator)?;
-    let decodes_so = matches!(Operation::<u64, ()>::decode_generic(quench_runtime::staged::Fields::wide(LaneFields::<{ quench_runtime::staged::COMPARE_JUMP_ROW }>(record))),
-        Some(Operation::CompareJump { comparison, .. }) if comparison == quench_runtime::staged::Comparison::of_operator(operator));
+    let decodes_so = Operation::<u64, ()>::decode_generic(quench_runtime::staged::Fields::wide(LaneFields::<{ quench_runtime::staged::COMPARE_JUMP_ROW }>(record)))
+        .is_some_and(|operation| operation.compares_by_operator(operator));
     decodes_so.then_some((entry, Operand(record.b), Operand(record.c)))
 }
 
@@ -5340,8 +5316,8 @@ sharded_handler! { view_handler, row_jump_shards, row_jump_handler, [OP];
             // The operator is the record's field A (`binary_operator_field`); the instance is taken only
             // where that operator names the comparison the record decodes to.
             let operator = u32::from(i.a);
-            let decodes_so = matches!(Operation::<u64, ()>::decode_generic(quench_runtime::staged::Fields::wide(LaneFields::<OP>(i))),
-                Some(Operation::CompareJump { comparison, .. }) if comparison == quench_runtime::staged::Comparison::of_operator(operator));
+            let decodes_so = Operation::<u64, ()>::decode_generic(quench_runtime::staged::Fields::wide(LaneFields::<OP>(i)))
+                .is_some_and(|operation| operation.compares_by_operator(operator));
             // A register-constant form's constant is a static fact of the record: it moves into the
             // record's `mode` (zero on an unfused record), which the formed instance reads it from.
             let right = Operand(i.c);
@@ -5378,47 +5354,29 @@ sharded_handler! { view_handler, row_jump_shards, row_jump_handler, [OP];
         }
         let fields = LaneFields::<OP>(i);
         // A loop's exit decodes by its names row (`ForInNext`), any other jump by the flow decoder.
+        // A formed instance's comparison and operand form are constants of its `FLAG`: the tags they
+        // fix, so the operand reads test none.
+        let payload = quench_runtime::bytecode::Operand::PAYLOAD_MASK;
+        let register = |operand: Operand| Operand(operand.0 & payload);
         let decoded = if let Some((strict, negated, null)) = const { nullish_flag(FLAG) } {
-            match Operation::decode_generic(quench_runtime::staged::Fields::wide(fields)) {
-                Some(Operation::CompareJump { left, right, negate, .. }) => {
-                    let payload = quench_runtime::bytecode::Operand::PAYLOAD_MASK;
-                    let expected = if null { quench_runtime::ValueType::Null } else { quench_runtime::ValueType::Undefined };
-                    Some(Operation::CompareJump {
-                        comparison: quench_runtime::staged::Comparison::Nullish { expected, strict, negated },
-                        left: quench_runtime::bytecode::Operand(left.0 & payload), right, negate,
-                    })
-                }
-                other => other,
-            }
+            let expected = if null { quench_runtime::ValueType::Null } else { quench_runtime::ValueType::Undefined };
+            Operation::decode_generic(quench_runtime::staged::Fields::wide(fields)).map(|operation| operation.narrow_compare(|_, [left, right]| {
+                (quench_runtime::staged::Comparison::Nullish { expected, strict, negated }, [register(left), right])
+            }))
         } else if let Some((expected, negated)) = const { boolean_flag(FLAG) } {
-            match Operation::decode_generic(quench_runtime::staged::Fields::wide(fields)) {
-                Some(Operation::CompareJump { left, right, negate, .. }) => {
-                    let payload = quench_runtime::bytecode::Operand::PAYLOAD_MASK;
-                    Some(Operation::CompareJump {
-                        comparison: quench_runtime::staged::Comparison::Boolean { expected, negated },
-                        left: quench_runtime::bytecode::Operand(left.0 & payload), right, negate,
-                    })
-                }
-                other => other,
-            }
-        } else if const { compare_flag(FLAG).is_some() } {
-            match Operation::decode_generic(quench_runtime::staged::Fields::wide(fields)) {
-                Some(Operation::CompareJump { left, right, negate, .. }) => {
-                    // The instance's operand form: the tags it fixes, so the operand reads test none.
-                    const CONSTANT_TAG: u16 = (quench_runtime::bytecode::OperandKind::Constant as u16) << 14;
-                    let payload = quench_runtime::bytecode::Operand::PAYLOAD_MASK;
-                    let (left, right) = match const { compare_operands(FLAG) } {
-                        Some(false) => (quench_runtime::bytecode::Operand(left.0 & payload), quench_runtime::bytecode::Operand(right.0 & payload)),
-                        Some(true) => (quench_runtime::bytecode::Operand(left.0 & payload), quench_runtime::bytecode::Operand((right.0 & payload) | CONSTANT_TAG)),
-                        None => (left, right),
-                    };
-                    Some(Operation::CompareJump {
-                        comparison: quench_runtime::staged::Comparison::of_operator(const { match compare_flag(FLAG) { Some(operator) => operator, None => 0 } }),
-                        left, right, negate,
-                    })
-                }
-                other => other,
-            }
+            Operation::decode_generic(quench_runtime::staged::Fields::wide(fields)).map(|operation| operation.narrow_compare(|_, [left, right]| {
+                (quench_runtime::staged::Comparison::Boolean { expected, negated }, [register(left), right])
+            }))
+        } else if let Some(operator) = const { compare_flag(FLAG) } {
+            const CONSTANT_TAG: u16 = (quench_runtime::bytecode::OperandKind::Constant as u16) << 14;
+            Operation::decode_generic(quench_runtime::staged::Fields::wide(fields)).map(|operation| operation.narrow_compare(|_, [left, right]| {
+                let operands = match const { compare_operands(FLAG) } {
+                    Some(false) => [register(left), register(right)],
+                    Some(true) => [register(left), Operand(register(right).0 | CONSTANT_TAG)],
+                    None => [left, right],
+                };
+                (quench_runtime::staged::Comparison::of_operator(operator), operands)
+            }))
         } else if const { matches!(LaneFields::<OP>::OPCODE.staged(), Some(quench_runtime::bytecode::Decoder::Names)) } {
             Operation::decode_names(quench_runtime::staged::Fields::wide(fields))
         } else if const { matches!(LaneFields::<OP>::OPCODE.staged(), Some(quench_runtime::bytecode::Decoder::Generic)) } {

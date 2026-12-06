@@ -124,18 +124,23 @@ pub fn keeps_object_shape_operation<W, P>(operation: Option<&Operation<W, P>>) -
     )
 }
 
-/// The register a decoded Number decrement steps in place (`register--`, its destination the source), where
-/// `operation` is one.
-pub fn decremented_in_place<W, P>(operation: Option<&Operation<W, P>>) -> Option<Register> {
+/// The register a decoded Number increment or decrement steps in place (`register++`, its destination the
+/// source), and whether it decrements, where `operation` is one.
+pub fn stepped_in_place<W, P>(operation: Option<&Operation<W, P>>) -> Option<(Register, bool)> {
     match operation {
         Some(Operation::Number(NumberOperation::IncDec {
             destination,
             source,
-            decrement: true,
+            decrement,
             ..
-        })) if destination == source => Some(*destination),
+        })) if destination == source => Some((*destination, *decrement)),
         _ => None,
     }
+}
+
+/// The register a decoded Number decrement steps in place (`register--`), where `operation` is one.
+pub fn decremented_in_place<W, P>(operation: Option<&Operation<W, P>>) -> Option<Register> {
+    stepped_in_place(operation).and_then(|(register, decrement)| decrement.then_some(register))
 }
 
 /// The value register a decoded element store writes, where `operation` is an `ElementWrite`.

@@ -22,9 +22,6 @@ impl Vm {
     /// `f` (`InterpreterFrame::step_row`). A taken jump sets `pc`, and a back-edge jump publishes its
     /// PC and checks for a due collection.
     #[inline(never)]
-    // HAND-WRITTEN [Operation Jump]
-    // Why: checks row admission by hand, then steps the frame for the decoded operation with the jump row path.
-    // Delete by: the admission gate should be a staged row query (staged/admission.rs) and the step should go through the staged step only.
     pub(super) fn run_row(
         &mut self,
         p: &ResidualProgram,
@@ -34,7 +31,7 @@ impl Vm {
         allow_inline_calls: bool,
         operation: crate::staged::Operation<u64, ()>,
     ) -> RowRun {
-        use crate::staged::{Edge, Operation};
+        use crate::staged::Edge;
         if !self.row_admitted(p, f, operation) {
             return RowRun::Declined;
         }
@@ -54,7 +51,7 @@ impl Vm {
         }
         if matches!(run, RowRun::Done(Edge::Target)) {
             *pc = i.jump_target() as usize;
-            if matches!(operation, Operation::Jump) {
+            if crate::staged::meaning_facts::is_jump_operation(Some(&operation)) {
                 // The target is the next instruction to run, so a collection scans the roots
                 // live before it: a resume PC would name the instruction before the target,
                 // an unrelated one whose liveness can drop registers the target reads.
@@ -532,12 +529,9 @@ impl Vm {
     }
 
     /// A register move, a local slot access or a jump, run as its staged row on the running frame (`run_row`).
-    /// The record is decoded once, and that operation is the row run. A jump on a heap value's truthiness is the
-    /// VM's, which runs no guest code. A local slot the decode declines (`Operation::of` is `None`) is a Wasm step,
-    /// as the general step always took it.
-    // HAND-WRITTEN [Operation Jump; Operation JumpIf; dispatches per opcode or row]
-    // Why: the register-row query admits Move, LoadLocalPlain, StoreLocalPlain, Jump and JumpIf; the jump decode is by hand.
-    // Delete by: a register-row query on the staged row (staged/register_frame.rs) should admit these rows, not an opcode match.
+    /// The record is decoded once, and that operation is the row run; the interpreter frame decides every such
+    /// row (its truthiness reads a heap value's cell). A local slot the decode declines (`Operation::of` is
+    /// `None`) is a Wasm step, as the general step always took it.
     pub(super) fn register_row_step(
         &mut self,
         p: &ResidualProgram,
@@ -561,16 +555,11 @@ impl Vm {
             }
         };
         match self.run_row(p, f, i, pc, allow_inline_calls, operation) {
-            RowRun::Done(_) => return Ok(StepResult::Continue),
-            RowRun::Stop(stop) => return stop,
-            RowRun::Declined => {}
+            RowRun::Done(_) => Ok(StepResult::Continue),
+            RowRun::Stop(stop) => stop,
+            RowRun::Declined => {
+                unreachable!("the interpreter frame decides every register row of validated bytecode")
+            }
         }
-        let crate::staged::Operation::JumpIf { register, taken } = operation else {
-            unreachable!("validated bytecode bounds the registers and slots of a register row");
-        };
-        if self.truthy(self.read(f, register)) == taken {
-            *pc = i.jump_target() as usize;
-        }
-        Ok(StepResult::Continue)
     }
 }

@@ -335,7 +335,7 @@ impl<'a> Graph<'a> {
                 continue;
             }
             if path != TRUE {
-                if let Some(step) = Self::stepped(instruction, file) {
+                if let Some(step) = Self::stepped(instruction) {
                     self.select_step(file, step, path)?;
                     self.join(&mut paths[k + 1], (path, share))?;
                     continue;
@@ -474,21 +474,9 @@ impl<'a> Graph<'a> {
         Some(())
     }
 
-    /// `(register, k)` for an instruction that is `register = register ± k`, `k` a finite
-    /// constant: an increment, or an add or subtract of a constant into its own operand.
-    // HAND-WRITTEN [Operation Number]
-    // Why: matches an IncDec Number row by hand to read its step as plus or minus one.
-    // Delete by: a delta query on the staged IncDec row (staged/numeric) returns the signed step, replacing this match.
-    fn stepped(instruction: WideInstruction, file: &[Sym]) -> Option<(u16, f64)> {
-        let _ = file;
-        match staged_operation(instruction) {
-            Some(quench_runtime::staged::Operation::Number(
-                quench_runtime::staged::NumberOperation::IncDec {
-                    source, decrement, ..
-                },
-            )) => (source == instruction.result_register())
-                .then_some((source, if decrement { -1.0 } else { 1.0 })),
-            _ => None,
-        }
+    /// `(register, ±1)` for an instruction that increments or decrements `register` in place.
+    fn stepped(instruction: WideInstruction) -> Option<(u16, f64)> {
+        quench_runtime::staged::meaning_facts::stepped_in_place(staged_operation(instruction).as_ref())
+            .map(|(register, decrement)| (register, if decrement { -1.0 } else { 1.0 }))
     }
 }

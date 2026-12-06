@@ -1243,6 +1243,17 @@ pub fn binary_operation(
     })
 }
 
+/// The Number row a decoded record denotes: the staged decode's `Operation::Number`, the one
+/// query a caller that holds a record asks instead of matching the decode itself.
+#[cfg(not(stencil_build))]
+#[inline(always)]
+pub fn of_instruction(instruction: crate::bytecode::WideInstruction) -> Option<NumberOperation> {
+    match super::Operation::<u64, ()>::of(instruction)? {
+        super::Operation::Number(number) => Some(number),
+        _ => None,
+    }
+}
+
 /// The Number `operator`'s `binary_operation` row (an arithmetic, the remainder or a bitwise) computes of two
 /// proved binary64s, boxed as `Value::number` boxes it: a construct plan's computed field (`plan_fields`) takes
 /// the operator from the Number step's own decode, not a table of its own. A relation, or an operator with no
