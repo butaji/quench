@@ -263,11 +263,8 @@ impl Bodies {
             .get(owner as usize)
             .and_then(|locals| locals.get(usize::from(slot)));
         let stored = (0..self.count() as u32).any(|other| {
-            self.code(other).iter().any(|store| {
-                store.op().traits().has(Traits::CAPTURE_STORE)
-                    && store.capture_slot() == slot
-                    && super::heap::scopes(facts, other, store.capture_depth()).last()
-                        == Some(&owner)
+            self.index[other as usize].capture_stores.iter().any(|&(depth, stored)| {
+                stored == slot && super::heap::scopes(facts, other, depth).last() == Some(&owner)
             })
         });
         match closure {
@@ -525,6 +522,9 @@ impl Bodies {
 struct Index {
     /// The captures the code reads or writes (`heap::captures`).
     captures: Vec<(u16, u16)>,
+    /// The captures the code writes (`heap::capture_stores`): a capture load is static only where no store of any
+    /// function writes its slot (`static_capture`), asked per call of each solve.
+    capture_stores: Vec<(u16, u16)>,
     /// The fields of `this` the code reads or writes by name (`heap::this_fields`), sorted.
     this_fields: Vec<u32>,
     /// Per pc, whether control lands there other than by falling through (`landed`).
@@ -542,6 +542,7 @@ impl Index {
         let landed = landed(code);
         Self {
             captures: super::heap::captures(code),
+            capture_stores: super::heap::capture_stores(code),
             this_fields: super::heap::this_fields(code),
             fresh_this: super::fresh_this::reads(code, &landed),
             landed,

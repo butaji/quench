@@ -15,7 +15,7 @@ pub(super) fn admitted_store(instruction: WideInstruction) -> bool {
 /// initialize), or is a strict global reference.
 pub(super) fn stores_binding(instruction: WideInstruction) -> bool {
     facts::is_binding_store_operation(
-        Operation::<(), ()>::decode(instruction, DecodeContext::EMPTY).as_ref(),
+        crate::compiled::decoded(instruction).as_ref(),
     ) || quench_runtime::staged::strict_reference_step(instruction)
 }
 

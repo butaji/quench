@@ -200,20 +200,10 @@ fn written(body: &[WideInstruction], registers: usize) -> Option<BitSet> {
     Some(written)
 }
 
-/// The staged operation `instruction` denotes, if its decoder has one (`Operation::decode`).
-fn staged_operation(
-    instruction: WideInstruction,
-) -> Option<quench_runtime::staged::Operation<(), ()>> {
-    quench_runtime::staged::Operation::decode(
-        instruction,
-        quench_runtime::staged::DecodeContext::EMPTY,
-    )
-}
-
 /// Whether `instruction` writes a numeric local besides its result, which no kernel models.
 fn writes_local(instruction: WideInstruction) -> bool {
     let stores = quench_runtime::staged::meaning_facts::is_element_write_operation(
-        staged_operation(instruction).as_ref(),
+        crate::compiled::decoded(instruction).as_ref(),
     );
     !stores
         && !quench_runtime::staged::does_nothing(instruction.op())

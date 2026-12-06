@@ -24,11 +24,14 @@ pub enum Held {
     Byte,
 }
 
-/// A field's place: its byte offset in the record and the representation it holds.
+/// A field's place: its byte offset in the record, the representation it holds, and the property atom
+/// it holds where it is an object's named field (its alias region, `Access::property`); a record's own
+/// words (a class word, a length, a slot) name none.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Place {
     pub offset: i32,
     pub held: Held,
+    pub property: Option<u32>,
 }
 
 impl Place {
@@ -37,11 +40,12 @@ impl Place {
         Place {
             offset: (index * FIELD_BYTES) as i32,
             held,
+            property: None,
         }
     }
 }
 
-/// The field at `place` of `record`: a field word's region is its place (`Region::Fields`).
+/// The field at `place` of `record`: a field word's region is its property, else its offset (`Region::Fields`).
 #[inline(always)]
 pub fn read<S: Stage>(stage: &mut S, record: S::Word, place: Place) -> S::Word {
     load(stage, Region::Fields, record, place)
@@ -68,7 +72,7 @@ pub fn write_element<S: Stage>(stage: &mut S, address: S::Word, place: Place, va
 
 #[inline(always)]
 fn load<S: Stage>(stage: &mut S, region: Region, base: S::Word, place: Place) -> S::Word {
-    let at = region.mutable();
+    let at = region.mutable().holding(place.property);
     match place.held {
         Held::Int32 => stage.load_i32(at, base, place.offset),
         Held::Float64 => stage.load_f64(at, base, place.offset),
@@ -79,7 +83,7 @@ fn load<S: Stage>(stage: &mut S, region: Region, base: S::Word, place: Place) ->
 
 #[inline(always)]
 fn store<S: Stage>(stage: &mut S, region: Region, base: S::Word, place: Place, value: S::Word) {
-    let at = region.mutable();
+    let at = region.mutable().holding(place.property);
     match place.held {
         Held::Int32 => stage.store_u32(at, base, place.offset, value),
         Held::Float64 => stage.store_f64(at, base, place.offset, value),

@@ -313,7 +313,10 @@ fn end_at(interrupt: quench_runtime::ExecutionInterrupt) -> impl Fn() + Send + S
 /// that never ends, or computes long before any input, leaves its run to the image instead of
 /// the compile. The run is interpreted (`aot::strict::evaluate`), which charges its work at
 /// the same points on every run and host, so the same program always gives the same image.
-const WORK_BUDGET: u64 = 100_000_000;
+/// The compile waits on the run, so the budget is compile latency: 20 ms keeps a run that
+/// reads an input only after its setup (V8-v7 splay builds its tree, then reads the clock)
+/// within a C compiler's time for the same program, where 100 ms was most of it.
+const WORK_BUDGET: u64 = 20_000_000;
 
 /// Ends the run once its work passes `WORK_BUDGET`.
 fn bound(interrupt: quench_runtime::ExecutionInterrupt) {

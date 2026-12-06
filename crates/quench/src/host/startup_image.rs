@@ -17,7 +17,7 @@ use std::path::Path;
 /// The image's extension, beside the snapshots' (`startup_snapshot::image_path`).
 pub(crate) const EXTENSION: &str = "qsi";
 /// Set in the environment of the process that builds an image, to the file it writes.
-pub(crate) const BUILD_ENV: &str = "QUENCH_BUILD_STARTUP_IMAGE";
+pub(crate) const IMAGE_BUILD_ENV: &str = "QUENCH_BUILD_STARTUP_IMAGE";
 /// The dump's one root: its index among the dumps the image holds.
 const ROOT: usize = 0;
 
@@ -41,7 +41,7 @@ pub(crate) fn adopt(path: &Path, teardown: Teardown) -> Option<Box<EntryRuntime>
         return None;
     }
     if !path.exists() {
-        crate::host::startup_snapshot::schedule(path, BUILD_ENV);
+        crate::host::startup_snapshot::schedule(path, IMAGE_BUILD_ENV);
         return None;
     }
     let root = image_dump::adopt_from(path, ROOT)?;
@@ -138,7 +138,7 @@ fn dump_run(executable: &Path, temporary: &Path, name: &str) -> Result<Vec<u8>, 
         "NODE_OPTIONS",
         "XDG_CACHE_HOME",
         "HOME",
-        BUILD_ENV,
+        IMAGE_BUILD_ENV,
     ] {
         run.env_remove(name);
     }

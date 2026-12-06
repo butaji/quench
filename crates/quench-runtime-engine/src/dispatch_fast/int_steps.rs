@@ -18,7 +18,7 @@ fn int_counter(
     step: WideInstruction,
     kinds: &int_kinds::IntKinds,
 ) -> Option<(u16, bool)> {
-    let in_place = facts::is_inc_dec_instruction(step)
+    let in_place = quench_runtime::staged::meaning_residual::is_inc_dec_opcode(step)
         && step.numeric_local_target().is_none()
         && step.boolean_flag() == Some(false)
         && step.result_flags() == 0

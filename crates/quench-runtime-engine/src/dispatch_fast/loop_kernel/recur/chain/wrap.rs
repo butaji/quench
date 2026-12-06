@@ -337,10 +337,10 @@ fn last_over_b(
 ) -> i32 {
     match b {
         Part::Const(c) => last_link(link, a, |_| c, x, entry, len, out),
-        Part::Linear { start, step } => last_link(
+        Part::Linear { .. } => last_link(
             link,
             a,
-            |k: usize| start.wrapping_add(step.wrapping_mul(k as i32)),
+            |k: usize| b.at(k, &[]),
             x,
             entry,
             len,

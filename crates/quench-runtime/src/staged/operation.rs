@@ -227,8 +227,8 @@ impl Operation<u64, ()> {
         }
     }
 
-    /// The lane's own rows (`Decoder::Lane`): a string-case index over the constants the record names, and an
-    /// `await` the lane's frame suspends.
+    /// The lane's own rows (`Decoder::Lane`): a string-case index over the constants the record names, and the
+    /// tier prologue and body entry records.
     #[inline(always)]
     pub fn decode_lane(instruction: WideInstruction) -> Option<Self> {
         Some(match instruction.op() {
@@ -248,23 +248,6 @@ impl Operation<u64, ()> {
             },
             _ => return None,
         })
-    }
-
-    /// Whether `instruction` does nothing: a marker that defines and writes nothing.
-    pub fn is_nop(instruction: WideInstruction) -> bool {
-        super::does_nothing(instruction.op())
-    }
-
-    /// Whether `instruction` is a Number binary operation (`NumericBinary`): its operator is the
-    /// Number arithmetic, relation or bitwise operation the tier reads from its operands.
-    pub(crate) fn is_number_binary(instruction: WideInstruction) -> bool {
-        instruction.op().js_denotation() == crate::bytecode::JsDenotation::NumericBinary
-    }
-
-    /// Whether `instruction` is a Number unary operation (`NumericUnary`), whose operator the tier
-    /// reads from the instruction's unary operator field.
-    pub(crate) fn is_number_unary(instruction: WideInstruction) -> bool {
-        instruction.op().js_denotation() == crate::bytecode::JsDenotation::NumericUnary
     }
 
     /// Whether `instruction` is a call through its callee register (`Call`, including the eval
@@ -287,30 +270,6 @@ impl Operation<u64, ()> {
     /// Whether `instruction` throws: its decoded operation is `Throw`, which leaves at the miss edge.
     pub fn is_throw(instruction: WideInstruction) -> bool {
         matches!(Self::of(instruction), Some(Self::Throw { .. }))
-    }
-
-    /// Whether `instruction` yields a value from a generator (`Yield`, a lane row). The interpreter
-    /// frame answers no suspension (`Frame::suspend_yield`), so its yield is the general loop's step.
-    pub(crate) fn is_yield(instruction: WideInstruction) -> bool {
-        matches!(
-            Self::decode_lane(instruction),
-            Some(Self::Suspend {
-                kind: super::Suspension::Yield { .. },
-                ..
-            })
-        )
-    }
-
-    /// Whether `instruction` awaits a value (`Await`, a lane row). The interpreter frame answers no
-    /// suspension (`Frame::suspend_await`), so an async frame's await is the general loop's step.
-    pub(crate) fn is_await(instruction: WideInstruction) -> bool {
-        matches!(
-            Self::decode_lane(instruction),
-            Some(Self::Suspend {
-                kind: super::Suspension::Await,
-                ..
-            })
-        )
     }
 
     /// Whether `instruction` is a named field read (`GetField`), whatever its result flags.

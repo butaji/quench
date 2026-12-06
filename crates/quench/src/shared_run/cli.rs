@@ -17,12 +17,12 @@ const GUEST_ARGV_START: usize = 2;
 fn startup_build_mode() -> Option<Result<ExitCode, String>> {
     // A process started to build a startup snapshot builds it instead (`startup_snapshot`);
     // its bootstrap cannot read the environment, so the variable stays out of the snapshot.
-    if let Some(path) = std::env::var_os(crate::host::startup_snapshot::BUILD_ENV) {
+    if let Some(path) = std::env::var_os(crate::host::startup_snapshot::SNAPSHOT_BUILD_ENV) {
         return Some(
             crate::host::startup_snapshot::build(Path::new(&path)).map(|()| ExitCode::SUCCESS),
         );
     }
-    if let Some(path) = std::env::var_os(crate::host::startup_image::BUILD_ENV) {
+    if let Some(path) = std::env::var_os(crate::host::startup_image::IMAGE_BUILD_ENV) {
         return Some(
             crate::host::startup_image::build(Path::new(&path)).map(|()| ExitCode::SUCCESS),
         );

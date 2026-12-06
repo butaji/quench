@@ -228,12 +228,14 @@ pub extern "C" fn quench_array_pop(array: *mut usize, absent: u64) -> u64 {
     }
 }
 
-/// Makes room in the growing array `array` for a store at `key`: a key past its length grows it to `key + 1` values,
-/// those between `absent` (the word its kind holds `undefined` as, a hole's value). The store itself is the row's.
-/// The room is the key's exactly where it is past the array's capacity, or twice the capacity where that is more:
-/// `new Array(n)` takes its `n` holes in one block, and a run of stores past the end doubles.
+/// Stores `word` at `key` of the growing array `array`, making room first: a key past its length grows it to
+/// `key + 1` values, those between `absent` (the word its kind holds `undefined` as, a hole's value). The store is
+/// the edge's, so the stored word is the call's argument and nothing the caller holds lives across the call (a word
+/// each element, its int32 sign-extended or its binary64's bits). The room is the key's exactly where it is past the
+/// array's capacity, or twice the capacity where that is more: `new Array(n)` takes its `n` holes in one block, and a
+/// run of stores past the end doubles.
 #[unsafe(no_mangle)]
-pub extern "C" fn quench_array_reserve(array: *mut usize, key: u64, absent: u64) {
+pub extern "C" fn quench_array_reserve(array: *mut usize, key: u64, absent: u64, word: u64) {
     // A growing array's length is an int32 word: a key past it (an `Integer` key's 64 bits) needs more room than the
     // image's arrays hold, as an allocation past the arena does.
     if key >= i32::MAX as u64 {
@@ -243,18 +245,21 @@ pub extern "C" fn quench_array_reserve(array: *mut usize, key: u64, absent: u64)
     // SAFETY: as `move_values`'s; the run's one thread owns the arena.
     unsafe {
         let (length, capacity) = (*array, *array.add(2));
-        if key < length {
-            return;
-        }
-        let values = if key >= capacity {
-            move_values(array, (key + 1).max(capacity * 2).max(FIRST_CAPACITY))
-        } else {
+        let values = if key < length {
             *array.add(1) as *mut u64
+        } else {
+            let values = if key >= capacity {
+                move_values(array, (key + 1).max(capacity * 2).max(FIRST_CAPACITY))
+            } else {
+                *array.add(1) as *mut u64
+            };
+            for at in length..key {
+                *values.add(at) = absent;
+            }
+            *array = key + 1;
+            values
         };
-        for at in length..=key {
-            *values.add(at) = absent;
-        }
-        *array = key + 1;
+        *values.add(key) = word;
     }
 }
 

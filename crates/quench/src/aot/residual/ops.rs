@@ -12,8 +12,9 @@ use quench_layers::engine::closed::Absence;
 use quench_runtime::bytecode::{
     ImmediateRole, Operand, OperandKind, Register, Traits, WideInstruction,
 };
+use quench_runtime::staged::meaning_facts::is_binary_instruction;
 use quench_runtime::staged::meaning_residual::{
-    is_argument_get_opcode, is_arguments_length_opcode, is_binary_opcode, is_get_field_opcode,
+    is_argument_get_opcode, is_arguments_length_opcode, is_get_field_opcode,
     is_get_index_opcode, is_inc_dec_opcode, is_load_const_opcode, is_load_this_opcode,
     is_move_opcode, is_unary_opcode,
 };
@@ -612,7 +613,7 @@ pub(super) fn value(
         )?,
         _ if is_inc_dec_opcode(instruction) => inc_dec(state, instruction)?,
         // The specialized numeric rows (`NumericAdd`, `NumericMultiply`) are `Binary` of their operator.
-        _ if is_binary_opcode(instruction) => binary(cx, pc, instruction, state)?,
+        _ if is_binary_instruction(instruction) => binary(cx, pc, instruction, state)?,
         _ if quench_runtime::staged::meaning::is_numeric_add(instruction)
             || quench_runtime::staged::meaning::is_numeric_multiply(instruction) =>
         {

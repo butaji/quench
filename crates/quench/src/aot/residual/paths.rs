@@ -3,8 +3,9 @@
 //! the second. The path is the fact; the holder of every read of it is the register of its first read in the run.
 use super::kinds::Context;
 use quench_runtime::bytecode::{ControlFlowLayout, FieldLookup, WideInstruction};
+use quench_runtime::staged::meaning_facts::is_binary_instruction;
 use quench_runtime::staged::meaning_residual::{
-    is_binary_opcode, is_get_field_opcode, is_get_index_opcode, is_inc_dec_opcode,
+    is_get_field_opcode, is_get_index_opcode, is_inc_dec_opcode,
     is_load_const_opcode, is_load_this_opcode, is_move_opcode, is_unary_opcode,
 };
 
@@ -84,7 +85,7 @@ fn writes_nothing(instruction: WideInstruction) -> bool {
         || is_move_opcode(instruction)
         || is_unary_opcode(instruction)
         || is_inc_dec_opcode(instruction)
-        || is_binary_opcode(instruction)
+        || is_binary_instruction(instruction)
         || is_load_this_opcode(instruction)
         || is_get_field_opcode(instruction)
         || is_get_index_opcode(instruction)

@@ -3,6 +3,7 @@
 
 use super::debt_files::{DEBT_FILES, debt_exempt, undecoding_staged_files, under_debt_file};
 use super::decisions::count_decisions;
+use super::stencil_rows::staged_wrappers;
 use super::opcode_lists::count_staged_opcode_lists;
 use super::scan::{is_test_file, production_code, relative_name, src_root};
 use super::vocabulary::vocabulary;
@@ -22,11 +23,62 @@ fn derivation_debt() -> DebtMap {
             continue;
         }
         let source = std::fs::read_to_string(root.join(&file)).unwrap();
-        count_decisions(production_code(&source), &file, &words, &mut debt);
+        let family = module_family(&root, &file);
+        count_decisions((production_code(&source), &family), &file, &words, &mut debt);
     }
     count_staged_opcode_lists(&root, &words, &mut debt);
     unstaged_opcode_debt(&mut debt);
     debt
+}
+
+/// The staged step wrappers of `file`'s module family: the module files above it (`a.rs` for `a/b.rs`, up to
+/// its crate's `src`) and every file of the module directory below it (`b/` for `b.rs`), the files a
+/// split carries its code between.
+fn module_family(root: &Path, file: &str) -> Vec<String> {
+    let path = root.join(file);
+    let mut members = Vec::new();
+    for directory in path.ancestors().skip(1) {
+        if directory.file_name().is_none_or(|name| name == "src") {
+            break;
+        }
+        members.push(directory.with_extension("rs"));
+    }
+    let mut pending = vec![path.with_extension("")];
+    while let Some(directory) = pending.pop() {
+        for entry in std::fs::read_dir(&directory).into_iter().flatten().map(Result::unwrap) {
+            let entry = entry.path();
+            if entry.is_dir() {
+                pending.push(entry);
+            } else {
+                members.push(entry);
+            }
+        }
+    }
+    members
+        .iter()
+        .filter(|member| {
+            member.extension().is_some_and(|extension| extension == "rs")
+                && !is_test_file(&relative_name(root, member))
+        })
+        .flat_map(|member| module_wrappers(member))
+        .collect()
+}
+
+/// The staged step wrappers of the module file `member` (`staged_wrappers`), found once per scan: a
+/// parent module is in the family of every file split from it.
+fn module_wrappers(member: &Path) -> Vec<String> {
+    thread_local! {
+        static READ: std::cell::RefCell<BTreeMap<PathBuf, Vec<String>>> = const { std::cell::RefCell::new(BTreeMap::new()) };
+    }
+    READ.with_borrow_mut(|read| {
+        read.entry(member.to_path_buf())
+            .or_insert_with(|| {
+                std::fs::read_to_string(member)
+                    .map(|source| staged_wrappers(production_code(&source)))
+                    .unwrap_or_default()
+            })
+            .clone()
+    })
 }
 
 /// The source files the scan reads: the walk of each debt root, the debt files, and the staged
