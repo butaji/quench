@@ -3,7 +3,8 @@
 //! (`replay_support::arena`), or keeps an object it builds once in its frame (`Emitter::allocate`).
 use super::heap::{Facts, written_object};
 use super::kinds::{FunctionKinds, Val};
-use quench_runtime::bytecode::{ImmediateRole, Traits, WideInstruction};
+use quench_runtime::bitset::BitSet;
+use quench_runtime::bytecode::{ControlFlowLayout, ImmediateRole, Traits, WideInstruction};
 
 /// Marks each function that owns the objects it and its callees allocate: one that constructs,
 /// whose parameters, `this` and return carry no object, so nothing it allocates is reachable
@@ -31,9 +32,9 @@ pub(super) fn mark_regions(
     // the push edge allocates the values of an array that outlives the function, a format edge its text, and a record outlives it in its closures (an
     // arena release at its return would free them).
     let pushes = pushing(bodies, functions, facts);
-    for (kinds, pushes) in functions.iter_mut().zip(pushes) {
+    for (at, kinds) in functions.iter_mut().enumerate() {
         if let Some(kinds) = kinds {
-            kinds.region &= !pushes;
+            kinds.region &= !pushes.contains(at);
         }
     }
 }
@@ -112,74 +113,109 @@ fn pushing(
     bodies: &super::bodies::Bodies,
     functions: &[Option<FunctionKinds>],
     facts: &Facts,
-) -> Vec<bool> {
-    let calls: Vec<(bool, Vec<u32>, bool)> = functions
+) -> BitSet {
+    let calls: Vec<CallEffects> = functions
         .iter()
         .enumerate()
-        .map(|(index, kinds)| {
-            let (mut push, mut callees, mut any) = (facts.records(index as u32), Vec::new(), false);
-            let Some(kinds) = kinds else {
-                return (push, callees, any);
-            };
-            for (pc, instruction) in bodies.code(index as u32).iter().enumerate() {
-                let Some(Some(state)) = kinds.states.get(pc) else {
-                    continue;
-                };
-                push |= outlives(*instruction, state, kinds.states.get(pc + 1), facts);
-                if instruction.op().control_flow_layout()
-                    != quench_runtime::bytecode::ControlFlowLayout::Call
-                {
-                    continue;
-                }
-                match state.get(usize::from(instruction.register_b())) {
-                    // A push's values and a Number method's text are arena memory that outlives the call.
-                    Some(Val::Push(_) | Val::Join(_) | Val::NumberMethod(_)) => push = true,
-                    Some(
-                        Val::Closure(function)
-                        | Val::Bound(function)
-                        | Val::Invoke(function)
-                        | Val::Apply(function),
-                    ) => callees.push(*function),
-                    Some(Val::Closures(functions, _)) => callees.extend_from_slice(&functions.get()),
-                    // A union's method calls its receiver's class's closure, each a callee
-                    // (`union::targets`); a receiver the build cannot name may call anything.
-                    Some(Val::Method(atom)) => {
-                        match state.get(usize::from(instruction.register_c())) {
-                            Some(Val::Union(classes, _)) => {
-                                for method in classes
-                                    .get()
-                                    .iter()
-                                    .filter_map(|class| facts.method(*class, *atom))
-                                {
-                                    match method {
-                                        Val::Closure(function) => callees.push(*function),
-                                        _ => any = true,
-                                    }
-                                }
-                            }
-                            _ => any = true,
-                        }
-                    }
-                    _ => {}
-                }
-            }
-            (push, callees, any)
-        })
+        .map(|(index, kinds)| call_effects(bodies, index as u32, kinds.as_ref(), facts))
         .collect();
-    let mut pushes: Vec<bool> = calls.iter().map(|(push, ..)| *push).collect();
-    loop {
-        let anyone = pushes.iter().any(|push| *push);
-        let next: Vec<bool> = calls
+    close_pushes(&calls)
+}
+
+/// What a function's own code tells of its pushes (`pushing`): whether it makes arena memory that outlives it, the
+/// callees its calls name, and whether a call may run a function the build cannot name.
+struct CallEffects {
+    push: bool,
+    callees: Vec<u32>,
+    any: bool,
+}
+
+/// The `CallEffects` of `function`, whose kinds are `kinds` (none for a function no round reaches).
+fn call_effects(
+    bodies: &super::bodies::Bodies,
+    function: u32,
+    kinds: Option<&FunctionKinds>,
+    facts: &Facts,
+) -> CallEffects {
+    let mut effects = CallEffects {
+        push: facts.records(function),
+        callees: Vec::new(),
+        any: false,
+    };
+    let Some(kinds) = kinds else {
+        return effects;
+    };
+    for (pc, instruction) in bodies.code(function).iter().enumerate() {
+        let Some(Some(state)) = kinds.states.get(pc) else {
+            continue;
+        };
+        effects.push |= outlives(*instruction, state, kinds.states.get(pc + 1), facts);
+        if instruction.op().control_flow_layout() == ControlFlowLayout::Call {
+            effects.note_call(*instruction, state, facts);
+        }
+    }
+    effects
+}
+
+impl CallEffects {
+    /// Notes the call `instruction` makes, its callee as `state` holds it.
+    fn note_call(&mut self, instruction: WideInstruction, state: &[Val], facts: &Facts) {
+        match state.get(usize::from(instruction.register_b())) {
+            // A push's values and a Number method's text are arena memory that outlives the call.
+            Some(Val::Push(_) | Val::Join(_) | Val::NumberMethod(_)) => self.push = true,
+            Some(
+                Val::Closure(function)
+                | Val::Bound(function)
+                | Val::Invoke(function)
+                | Val::Apply(function),
+            ) => self.callees.push(*function),
+            Some(Val::Closures(functions, _)) => self.callees.extend_from_slice(&functions.get()),
+            Some(Val::Method(atom)) => {
+                self.note_method(
+                    state.get(usize::from(instruction.register_c())),
+                    *atom,
+                    facts,
+                );
+            }
+            _ => {}
+        }
+    }
+
+    /// Notes a method call of `atom` on `receiver`: a union's method calls its receiver's class's closure, each a
+    /// callee (`union::targets`); a receiver the build cannot name may call anything.
+    fn note_method(&mut self, receiver: Option<&Val>, atom: u32, facts: &Facts) {
+        let Some(Val::Union(classes, _)) = receiver else {
+            self.any = true;
+            return;
+        };
+        for method in classes
+            .get()
             .iter()
-            .zip(&pushes)
-            .map(|((_, callees, any), push)| {
-                *push
-                    || (*any && anyone)
-                    || callees
-                        .iter()
-                        .any(|callee| pushes.get(*callee as usize) == Some(&true))
-            })
-            .collect();
+            .filter_map(|class| facts.method(*class, atom))
+        {
+            match method {
+                Val::Closure(function) => self.callees.push(*function),
+                _ => self.any = true,
+            }
+        }
+    }
+}
+
+/// The functions that may push, closed over `calls`: one that pushes itself, calls one that may, or calls an unnamed
+/// function while any function pushes.
+fn close_pushes(calls: &[CallEffects]) -> BitSet {
+    let mut pushes = BitSet::from_fn(calls.len(), |at| calls[at].push);
+    loop {
+        let anyone = pushes.iter().next().is_some();
+        let next = BitSet::from_fn(calls.len(), |at| {
+            let call = &calls[at];
+            pushes.contains(at)
+                || (call.any && anyone)
+                || call
+                    .callees
+                    .iter()
+                    .any(|callee| pushes.contains(*callee as usize))
+        });
         if next == pushes {
             return pushes;
         }

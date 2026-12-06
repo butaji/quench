@@ -16,10 +16,8 @@ impl Heap {
             return;
         }
         if let Some(data) = self.object(object) {
-            let shape = data.exact_shape();
-            if shape == data.shape() && slot < self.properties.shape_length(shape) {
-                self.properties.note_slot_value(shape, slot, value);
-            }
+            let shapes = (data.exact_shape(), data.shape());
+            note_tracked_slot(&mut self.properties, shapes, slot, value);
         }
         self.settle_widened();
     }
@@ -50,10 +48,7 @@ impl Heap {
                     .is_none_or(|old| old.heap_index().is_none())
         );
         if properties.tracks() {
-            let shape = data.exact_shape();
-            if shape == data.shape() && slot < properties.shape_length(shape) {
-                properties.note_slot_value(shape, slot, value);
-            }
+            note_tracked_slot(properties, (data.exact_shape(), data.shape()), slot, value);
         }
         let vector = data.properties();
         if properties.has_widened() || vector.is_narrow() {
@@ -332,5 +327,19 @@ impl Heap {
                 .set_flat_at(start, usize::from(slot), value, ty)
         };
         true
+    }
+}
+
+/// Notes `value` for `slot` of an object whose (exact, current) shapes are `shapes`, where the exact
+/// shape is its own and holds the slot: the value tracking `note_slot_value` keeps per shape.
+#[inline(always)]
+fn note_tracked_slot(
+    properties: &mut ValueArena,
+    (shape, current): (u32, u32),
+    slot: usize,
+    value: Value,
+) {
+    if shape == current && slot < properties.shape_length(shape) {
+        properties.note_slot_value(shape, slot, value);
     }
 }

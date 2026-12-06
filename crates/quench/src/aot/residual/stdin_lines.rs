@@ -14,15 +14,16 @@
 use super::emit::{Emitter, Held};
 use super::kinds::{self, Context, Val};
 use super::lower::Edge;
+use super::ops::Property;
 use quench_layers::engine::closed::{self, FieldAt, Rep};
 use quench_layers::engine::closed_code as code;
+use quench_runtime::ResidualProgram;
 use quench_runtime::bytecode::{
     ControlFlowLayout, FieldLookup, Function, ModuleImportName, WideInstruction,
 };
-use quench_runtime::staged::meaning;
 use quench_runtime::staged::Operation;
+use quench_runtime::staged::meaning;
 use quench_runtime::typed_ir::IntRange;
-use quench_runtime::ResidualProgram;
 
 /// The exports of Node's built-in modules the residual gives a meaning (`Val::Export`): module, then export.
 pub(super) const EXPORTS: [(&str, &str); 1] = [("readline", "createInterface")];
@@ -255,7 +256,9 @@ pub(super) fn field(base: &Val, name: Option<&str>) -> Result<Option<Val>, Strin
             site: LINE_SITE,
             holder: super::kinds::UNHELD,
         }),
-        (Val::Line, Some("charCodeAt")) => Val::CharCodeAt,
+        (Val::Line, name) if super::ops::property(name) == Some(Property::CharCodeAt) => {
+            Val::CharCodeAt
+        }
         (base @ (Val::Stdin | Val::Lines | Val::Line | Val::Export(_)), name) => {
             return Err(format!("the field {name:?} of {base:?}"));
         }
@@ -298,11 +301,12 @@ fn interface(cx: &Context<'_>, class: u32) -> Result<Val, String> {
     let infinite = |at: u8| super::ops::FROZEN_NUMBERS[usize::from(at)].1 == f64::INFINITY;
     let mut input = false;
     for (atom, kind) in fields {
-        match (cx.program.atoms.get(*atom as usize), kind) {
-            (Some("input"), Val::Stdin) => input = true,
-            (Some("crlfDelay"), Val::Frozen(at)) if infinite(*at) => {}
+        let name = cx.program.atoms.get(*atom as usize);
+        match (super::ops::property(name), kind) {
+            (Some(Property::Input), Val::Stdin) => input = true,
+            (Some(Property::CrlfDelay), Val::Frozen(at)) if infinite(*at) => {}
             (_, Val::Unset) => {}
-            (name, kind) => return Err(format!("createInterface with {name:?} of {kind:?}")),
+            (_, kind) => return Err(format!("createInterface with {name:?} of {kind:?}")),
         }
     }
     match input || !cx.facts.settled() {

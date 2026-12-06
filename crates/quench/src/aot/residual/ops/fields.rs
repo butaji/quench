@@ -139,26 +139,26 @@ fn field_host(base: Val, name: Option<&str>) -> Result<Val, String> {
 
 /// The field a host object of the build holds: `process.argv`, its length, `console.log`, and `bind` of it.
 fn host_field(base: &Val, name: Option<&str>) -> Option<Val> {
-    match (base, name) {
-        (Val::Process, Some("argv")) => Some(Val::Argv),
-        (Val::Argv, Some("length")) => Some(Val::Int(
+    match (base, property(name)) {
+        (Val::Process, Some(Property::Argv)) => Some(Val::Argv),
+        (Val::Argv, _) if name == Some("length") => Some(Val::Int(
             IntRange::bounds(0, IntRange::FULL.max).unwrap_or(IntRange::FULL),
         )),
-        (Val::Console, Some("log")) => Some(Val::Log),
-        (Val::Log, Some("bind")) => Some(Val::LogBind),
+        (Val::Console, Some(Property::Log)) => Some(Val::Log),
+        (Val::Log, Some(Property::Bind)) => Some(Val::LogBind),
         _ => None,
     }
 }
 
 /// The field of a text the build holds (its length in UTF-16 code units, Static, and its methods), or of a byte string.
 fn text_field(base: &Val, name: Option<&str>) -> Option<Val> {
-    match (base, name) {
-        (Val::Text(text), Some("length")) => Some(Val::Int(IntRange::singleton(
+    match (base, property(name)) {
+        (Val::Text(text), _) if name == Some("length") => Some(Val::Int(IntRange::singleton(
             text.get().encode_utf16().count() as i64,
         ))),
-        (Val::Text(_), Some("charCodeAt")) => Some(Val::CharCodeAt),
-        (Val::Text(_), Some("charAt")) => Some(Val::CharAt),
-        (Val::Bytes, Some("substr")) => Some(Val::Substr),
+        (Val::Text(_), Some(Property::CharCodeAt)) => Some(Val::CharCodeAt),
+        (Val::Text(_), Some(Property::CharAt)) => Some(Val::CharAt),
+        (Val::Bytes, Some(Property::Substr)) => Some(Val::Substr),
         _ => None,
     }
 }

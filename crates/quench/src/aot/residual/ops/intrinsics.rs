@@ -149,6 +149,47 @@ fn intrinsic(name: &str) -> Option<Intrinsic> {
         .map(|(_, intrinsic)| *intrinsic)
 }
 
+/// The properties of intrinsic and host objects whose reads the residual forms model, by name: each a method or
+/// field the build gives a kind of its own (`ops::field`, `heap::array_field`, `stdin_lines`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::aot::residual) enum Property {
+    Argv,
+    Log,
+    Bind,
+    CharCodeAt,
+    CharAt,
+    Substr,
+    Push,
+    Pop,
+    Join,
+    Input,
+    CrlfDelay,
+}
+
+/// The name of each `Property`.
+pub(in crate::aot::residual) const PROPERTIES: [(&str, Property); 11] = [
+    ("argv", Property::Argv),
+    ("log", Property::Log),
+    ("bind", Property::Bind),
+    ("charCodeAt", Property::CharCodeAt),
+    ("charAt", Property::CharAt),
+    ("substr", Property::Substr),
+    ("push", Property::Push),
+    ("pop", Property::Pop),
+    ("join", Property::Join),
+    ("input", Property::Input),
+    ("crlfDelay", Property::CrlfDelay),
+];
+
+/// The modelled property `name` names (`None` for any other name, or none).
+pub(in crate::aot::residual) fn property(name: Option<&str>) -> Option<Property> {
+    let name = name?;
+    PROPERTIES
+        .iter()
+        .find(|(property, _)| *property == name)
+        .map(|(_, property)| *property)
+}
+
 /// The Numbers the non-writable, non-configurable globals name (`Val::Frozen`).
 pub(in crate::aot::residual) const FROZEN_NUMBERS: [(&str, f64); 2] =
     [("Infinity", f64::INFINITY), ("NaN", f64::NAN)];

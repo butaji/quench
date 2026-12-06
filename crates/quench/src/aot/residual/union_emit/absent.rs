@@ -5,7 +5,7 @@ use super::*;
 /// The value a class lacking a union's field reads, where the field's place holds an int32-or-absent word, a
 /// Number (NaN), or an object word (`Word`: `undefined`'s word of the field's kind).
 #[derive(Clone, Copy, PartialEq)]
-enum Absent {
+pub(in crate::aot::residual) enum Absent {
     Int32,
     Nan,
     Word(i64),

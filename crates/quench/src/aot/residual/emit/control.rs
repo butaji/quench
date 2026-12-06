@@ -65,7 +65,11 @@ impl Emitter<'_, '_> {
 
     /// Writes the registers and locals of `after` as the kinds the instruction at `to` holds them (`enter` without the
     /// jump), so a conditional at `to` may be emitted in place.
-    pub(in crate::aot::residual) fn convert(&mut self, after: &[Val], to: usize) -> Result<(), String> {
+    pub(in crate::aot::residual) fn convert(
+        &mut self,
+        after: &[Val],
+        to: usize,
+    ) -> Result<(), String> {
         let target = self
             .kinds
             .states
@@ -116,16 +120,13 @@ impl Emitter<'_, '_> {
     /// The one successor a two-way jump at `pc` has where the analysis reaches only it: its test is decided by
     /// what the build knows (a Static input), so it folds to a jump and its operands are not read (Jones: no
     /// residual row computes what the static input determines).
-    pub(in crate::aot::residual) fn decided(&self, pc: usize, instruction: WideInstruction) -> Option<usize> {
-        // A guard of a value proved present never fails: it folds to nothing (`kinds::transfer` declines any other).
+    pub(in crate::aot::residual) fn decided(
+        &self,
+        pc: usize,
+        instruction: WideInstruction,
+    ) -> Option<usize> {
         if meaning::is_require_object_coercible(instruction) {
-            let operand = self
-                .kinds
-                .states
-                .get(pc)
-                .and_then(Option::as_ref)
-                .and_then(|state| state.get(usize::from(instruction.register_b())));
-            return operand.filter(|kind| kinds::present(kind)).map(|_| pc + 1);
+            return self.decided_guard(pc, instruction);
         }
         if instruction.op().control_flow_layout() != ControlFlowLayout::ConditionalJump {
             return None;
@@ -151,6 +152,18 @@ impl Emitter<'_, '_> {
     }
 
     /// The answer of the comparison a jump at `pc` makes, where its operands' kinds decide it (`ops::decided_comparison`).
+    /// A guard of a value proved present never fails: it folds to nothing (`kinds::transfer` declines any other).
+    fn decided_guard(&self, pc: usize, instruction: WideInstruction) -> Option<usize> {
+        let operand = self
+            .kinds
+            .states
+            .get(pc)
+            .and_then(Option::as_ref)
+            .and_then(|state| state.get(usize::from(instruction.register_b())));
+        operand.filter(|kind| kinds::present(kind)).map(|_| pc + 1)
+    }
+
+    /// Whether the comparison of the jump at `pc` holds, where the kinds of its operands decide it.
     fn decided_comparison(&self, pc: usize, instruction: WideInstruction) -> Option<bool> {
         let cx = self.context();
         let state = self.kinds.states.get(pc)?.as_ref()?;
@@ -217,7 +230,11 @@ fn leaders(code: &[WideInstruction]) -> BitSet {
 }
 
 /// The leaders of the function at `index`: those of its code, and each handler's target (its landing is a block).
-pub(in crate::aot::residual) fn block_leaders(module: &Module<'_>, index: u32, code: &[WideInstruction]) -> BitSet {
+pub(in crate::aot::residual) fn block_leaders(
+    module: &Module<'_>,
+    index: u32,
+    code: &[WideInstruction],
+) -> BitSet {
     let bodies = &module.analysis.bodies;
     let mut leaders = leaders(code);
     // A handler starts a block: the landing of each call its range protects jumps there.

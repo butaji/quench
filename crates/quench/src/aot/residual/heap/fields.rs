@@ -1,6 +1,7 @@
 //! The fields of objects: the object a field store or literal writes, the joins a store makes
 //! into a class's fields and prototypes, and the kind a read of a field gives (`load_field`).
 use super::*;
+use crate::aot::residual::ops::Property;
 
 /// The object a field store writes: `this` or a register, which must be an object.
 fn store_target(
@@ -261,14 +262,16 @@ fn object_field(cx: &Context<'_>, base: &Val, class: u32, atom: u32) -> Val {
 /// The field `name` of an array literal at (`function`, `pc`): its `length`, and its `push`, `pop` and `join`, the
 /// Static methods of the array.
 fn array_field(function: u32, pc: u32, name: Option<&str>) -> Result<Val, String> {
-    match name {
-        Some("length") => Ok(Val::Length(super::kinds::Bound {
+    if name == Some("length") {
+        return Ok(Val::Length(super::kinds::Bound {
             site: (function, pc),
             holder: super::kinds::UNHELD,
-        })),
-        Some("push") => Ok(Val::Push((function, pc))),
-        Some("pop") => Ok(Val::Pop((function, pc))),
-        Some("join") => Ok(Val::Join((function, pc))),
-        name => Err(format!("the field {name:?} of an array")),
+        }));
+    }
+    match crate::aot::residual::ops::property(name) {
+        Some(Property::Push) => Ok(Val::Push((function, pc))),
+        Some(Property::Pop) => Ok(Val::Pop((function, pc))),
+        Some(Property::Join) => Ok(Val::Join((function, pc))),
+        _ => Err(format!("the field {name:?} of an array")),
     }
 }

@@ -3,7 +3,7 @@
 
 /// The ABI types an edge row takes: `P` a pointer.
 #[derive(Clone, Copy)]
-pub(super) enum T {
+pub(in crate::aot::residual) enum T {
     /// A boolean byte.
     I8,
     I32,
