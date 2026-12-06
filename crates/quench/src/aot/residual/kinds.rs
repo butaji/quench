@@ -1094,8 +1094,9 @@ fn tag_order(
     Ok(near.iter().chain(far).copied().collect())
 }
 
-/// The most specialized copies of callees (`bodies::Specialized`) a program takes.
-const MOST_COPIES: usize = 16;
+/// The most specialized copies of callees (`bodies::Specialized`) a program takes: a program whose classes one maker
+/// builds (`Class.create`) takes a copy of the maker per class, and of each per-site callee it passes them to.
+const MOST_COPIES: usize = 32;
 
 /// The most passes over the program's functions before the analysis gives up.
 const MOST_ROUNDS: usize = 64;
@@ -1217,12 +1218,16 @@ pub(super) fn analyze(
     // A call site whose arguments clash with the callee's other calls gets a copy of the callee, and the program is
     // solved again: each round adds copies, so it ends within `MOST_COPIES`.
     let mut clones: Vec<super::bodies::Specialized> = Vec::new();
+    // Each `for-in` a solve proves enumerates a literal's keys unrolls, and the program is solved again.
+    let mut enumerations: Vec<super::enumerate::Enumeration> = Vec::new();
     let first = loop {
         let mut splits = Vec::new();
-        let bodies = super::bodies::Bodies::of(program, &clones).unrolled(program);
+        let bodies = super::bodies::Bodies::of(program, &clones).unrolled(program).enumerated(program, &enumerations);
+        super::enumerate::take();
         match analyze_bodies(program, bodies, &mut splits) {
             Ok(analysis) => break analysis,
             Err(reason) if exhausted() => return Err(reason),
+            Err(_) if proved_enumerations(&mut enumerations) => {}
             Err(reason) => {
                 splits.retain(|split| !clones.contains(split));
                 let copies = super::bodies::copies_of(&clones).len() + super::bodies::copies_of(&splits).len();
@@ -1230,10 +1235,17 @@ pub(super) fn analyze(
                     return Err(reason);
                 }
                 clones.extend(splits);
+                // A copy renumbers the functions and classes an enumeration names.
+                enumerations.clear();
             }
         }
     };
-    let first = with_constant_copies(program, &clones, first);
+    // The solve over the unrolled bodies proves each enumerated class keeps its literal's keys; its classes are the
+    // requesting solve's, as an unroll adds no literal.
+    if !enumerations.iter().all(|e| super::enumerate::kept(&first.facts, e.class, &e.atoms)) {
+        return Err("a store adds a key to an object a for-in enumerated".into());
+    }
+    let first = with_constant_copies(program, (&clones, &enumerations), first);
     // Capture reads of bindings that hold one constant fold to the constant, and the program is solved again.
     let solved = match super::bodies::Bodies::folded(program, &first) {
         Some(bodies) => super::folded::analysis(program, first, bodies),
@@ -1247,13 +1259,32 @@ pub(super) fn analyze(
 
 /// `first` solved again with the copies its sites that pass constants take (`constant_copies`), beside `clones`;
 /// `first` itself where no site takes one, the copies pass `MOST_COPIES`, or the program with them does not solve.
-fn with_constant_copies(program: &mut ResidualProgram, clones: &[super::bodies::Specialized], first: Analysis) -> Analysis {
+/// Adds the enumerations the last solve proved (`enumerate::take`) to `enumerations`: whether it added one.
+/// A later proof of a loop replaces an earlier one.
+fn proved_enumerations(enumerations: &mut Vec<super::enumerate::Enumeration>) -> bool {
+    let mut added = false;
+    for enumeration in super::enumerate::take() {
+        let held = enumerations.iter_mut().find(|e| (e.function, e.pc) == (enumeration.function, enumeration.pc));
+        match held {
+            Some(held) if *held == enumeration => {}
+            Some(held) => (*held, added) = (enumeration, true),
+            None => (enumerations.push(enumeration), added = true).1,
+        }
+    }
+    added
+}
+
+fn with_constant_copies(
+    program: &mut ResidualProgram,
+    (clones, enumerations): (&[super::bodies::Specialized], &[super::enumerate::Enumeration]),
+    first: Analysis,
+) -> Analysis {
     let splits = super::constant_copies::splits(program, &first);
     let all: Vec<_> = clones.iter().chain(&splits).copied().collect();
     if splits.is_empty() || super::bodies::copies_of(&all).len() > MOST_COPIES || exhausted() {
         return first;
     }
-    let bodies = super::bodies::Bodies::of(program, &all).unrolled(program);
+    let bodies = super::bodies::Bodies::of(program, &all).unrolled(program).enumerated(program, enumerations);
     analyze_bodies(program, bodies, &mut Vec::new()).unwrap_or(first)
 }
 
@@ -1691,13 +1722,14 @@ fn group_sites(
     for (callee, arguments, this, site) in calls {
         let Some((caller, pc)) = *site else { continue };
         let reads = bodies.reads_arguments(*callee);
-        let maker = makes_clashed_class(bodies, facts, *callee) || facts.replaces_prototypes(*callee);
+        // A maker of a class whose prototype clashes, or a `for-in` (`enumerate`), runs as one copy per site: each makes
+        // a class of its own, or enumerates its own literal's keys.
+        let maker = makes_clashed_class(bodies, facts, *callee) || facts.replaces_prototypes(*callee) || bodies.enumerates(*callee);
         let needed = maker || clashing(*callee) || (reads && varies(*callee));
         if !needed || !copyable((program, bodies, facts), caller, *callee) {
             continue;
         }
         let count = if reads { arguments.len() } else { 0 };
-        // A maker of a class whose prototype clashes runs as one copy per site: each makes a class of its own.
         let group = if maker { (caller, pc) } else { join_group(&mut groups, (*callee, count, this, arguments, (caller, pc))) };
         let argc = reads.then(|| arguments.len() as u16);
         grouped.push(super::bodies::Specialized { caller, pc, callee: *callee, group, argc });

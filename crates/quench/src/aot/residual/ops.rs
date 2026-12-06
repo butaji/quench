@@ -667,6 +667,9 @@ fn host_value(
         _ if instruction.op().loads_name() => load_name(cx, instruction),
         _ if is_get_field_opcode(instruction) => field(cx, pc, instruction, state).map(|value| held(cx, pc, instruction, value)),
         _ if is_get_index_opcode(instruction) => element(cx, pc, state, rels, instruction),
+        _ if quench_runtime::staged::meaning_residual::is_for_in_start_opcode(instruction) => {
+            super::enumerate::request(cx, pc, state, instruction)
+        }
         _ if quench_runtime::staged::meaning::is_get_async_iterator(instruction) => {
             super::stdin_lines::async_iterator(&register(state, instruction.register_b())?)
         }

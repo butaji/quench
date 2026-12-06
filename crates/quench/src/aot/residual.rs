@@ -9,6 +9,7 @@ mod unroll;
 mod capture_slots;
 mod collects;
 mod constant_copies;
+mod enumerate;
 mod fresh_this;
 #[path = "residual/emit.rs"]
 mod emit;

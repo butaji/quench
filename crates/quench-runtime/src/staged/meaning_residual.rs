@@ -44,6 +44,47 @@ pub fn is_get_index_opcode(instruction: WideInstruction) -> bool {
     instruction.op().is_get_index()
 }
 
+/// Whether `instruction` is a `ForInStart` record (the key iterator of a `for-in`'s object).
+pub fn is_for_in_start_opcode(instruction: WideInstruction) -> bool {
+    instruction.op().is_for_in_start()
+}
+
+/// Whether `instruction` is a `ForInNext` record (a `for-in`'s next key, or its exit).
+pub fn is_for_in_next_opcode(instruction: WideInstruction) -> bool {
+    instruction.op().is_for_in_next()
+}
+
+/// Whether `instruction` is a `GetEnumerated` record (`object[key]` of a key its `for-in` enumerates).
+pub fn is_get_enumerated_opcode(instruction: WideInstruction) -> bool {
+    instruction.op().is_get_enumerated()
+}
+
+/// Whether `instruction` is a `MakeObject` record (an empty object literal, whose `DefineField`s follow).
+pub fn is_make_object_opcode(instruction: WideInstruction) -> bool {
+    instruction.op().is_make_object()
+}
+
+/// Whether `instruction` is a `DefineField` record (a literal's key defined on the object in `b`).
+pub fn is_define_field_opcode(instruction: WideInstruction) -> bool {
+    instruction.op().is_define_field()
+}
+
+/// Whether `instruction` makes a call or a construction, which runs code that may reach any object it holds.
+pub fn makes_call(instruction: WideInstruction) -> bool {
+    let traits = instruction.op().traits();
+    traits.has(Traits::MAKES_CALL) || instruction.op().is_construct()
+}
+
+/// Whether `instruction` reads `register` in a register or operand field (a window it passes is not such a field).
+pub fn reads_register(instruction: WideInstruction, register: crate::bytecode::Register) -> bool {
+    crate::bytecode::used_registers(instruction).contains(&register)
+}
+
+/// Whether `instruction` is a `SetIndex` record (a keyed store).
+pub fn is_set_index_opcode(instruction: WideInstruction) -> bool {
+    instruction.op().is_set_index()
+}
+
 /// Whether `instruction` is a `Call` record, whatever its flags.
 pub fn is_call_opcode(instruction: WideInstruction) -> bool {
     instruction.op().is_call()

@@ -279,6 +279,16 @@ impl Bodies {
         Some((self.code.len() + at) as u32)
     }
 
+    /// Whether `function` holds a `for-in`, whose object each call site may pass of its own literal (`enumerate`).
+    pub(super) fn enumerates(&self, function: u32) -> bool {
+        self.code[function as usize].iter().any(|i| quench_runtime::staged::meaning_residual::is_for_in_start_opcode(*i))
+    }
+
+    /// The function and pc of the object literal whose class is `class` (`literal_class`).
+    pub(super) fn literal_site(&self, class: u32) -> Option<(u32, u32)> {
+        self.literals.get((class as usize).checked_sub(self.code.len())?).copied()
+    }
+
     /// The classes of the program: a constructor's per function, then a literal's per site.
     pub(super) fn classes(&self) -> usize {
         self.code.len() + self.literals.len()
@@ -348,6 +358,25 @@ impl Bodies {
                 shape,
             );
             if let Some((code, sites)) = unrolled {
+                self.truncated[function] = truncated(&code);
+                self.index[function] = Index::of(&code);
+                self.code[function] = code;
+                self.sites[function] = sites;
+            }
+        }
+        self.literals = literals(&self.code);
+        self
+    }
+
+    /// These bodies with each `for-in` a solve proved enumerates a literal's keys unrolled (`enumerate`), as `unrolled`
+    /// leaves them; a function with handlers keeps its loops, whose pcs its handlers' ranges name.
+    pub(super) fn enumerated(mut self, program: &mut ResidualProgram, enumerations: &[super::enumerate::Enumeration]) -> Self {
+        for function in 0..self.code.len() {
+            if self.shape(program, function).guarded {
+                continue;
+            }
+            let code = (self.code[function].as_slice(), self.sites[function].as_slice());
+            if let Some((code, sites)) = super::enumerate::enumerated(program, code, function as u32, enumerations) {
                 self.truncated[function] = truncated(&code);
                 self.index[function] = Index::of(&code);
                 self.code[function] = code;

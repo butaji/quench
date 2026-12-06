@@ -178,6 +178,13 @@ fn union_numbers_print_what_node_prints() {
     residual_prints("union_numbers", "-1.5\n");
 }
 
+/// A `for-in` copy loop called with two literals, one of them built by `DefineField`s with a closure: each site's copy
+/// unrolls over its literal's keys.
+#[test]
+fn for_in_copies_print_what_node_prints() {
+    residual_prints("for_in_copies", "57\n");
+}
+
 /// Compiles `tests/fixtures/residual/{name}.js` as a residual program and checks that it prints `printed`.
 fn residual_prints(name: &str, printed: &str) {
     let directory = directory(name);
