@@ -50,7 +50,7 @@ fn unregister_listener(context: &mut Context<'_>, server: RootId) -> Result<bool
     };
     let shared = node_state(context);
     let mut state = shared.borrow_mut();
-    let Some(listener) = state.net_servers.get_mut(&id).map(|server| {
+    let Some(listener) = state.net.servers.get_mut(&id).map(|server| {
         server.phase = crate::host::node_host::NetServerPhase::Closing;
         server.listener
     }) else {

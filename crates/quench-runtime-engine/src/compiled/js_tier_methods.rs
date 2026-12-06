@@ -211,7 +211,7 @@ impl Vm {
             .then(quench_runtime::stack::StackGuard::enter_optional)
             .flatten();
         let Some(_stack) = stack else {
-            return Ok(push_frame_step(destination, call_guard, constructed));
+            return Ok(loop_pushed_frame(destination, call_guard, constructed));
         };
         let result = self.run_pushed_body(program, callee);
         // A construction yields the activation's own receiver, which a derived constructor's
@@ -411,7 +411,7 @@ fn pushed_frame_parts(
 
 /// The push of a frame the loop runs itself, with the destination, guard and completion it was pushed with.
 #[cfg(feature = "native-execution")]
-fn push_frame_step(
+fn loop_pushed_frame(
     destination: Register,
     call_guard: quench_runtime::stack::GuestCallGuard,
     constructed: Option<Value>,

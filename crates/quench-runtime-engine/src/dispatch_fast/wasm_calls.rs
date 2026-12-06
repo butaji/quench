@@ -18,7 +18,7 @@ mod callee_frames;
 #[path = "wasm_calls/js_imports.rs"]
 mod js_imports;
 use callee_frames::{fill_callee_window, running_instance_address};
-use js_imports::{activate_js_import, js_import_of};
+use js_imports::{js_import_entry, js_import_of};
 
 /// The known call's handler, for the shared handler table.
 pub(crate) const fn known_call_handler() -> Handler {
@@ -402,7 +402,7 @@ impl WasmActivation for LaneCall<'_> {
         if window.len() != usize::from(plan.argc) {
             return None;
         }
-        activate_js_import(cx, r, ip, memory, plan, window)
+        js_import_entry(cx, r, ip, memory, plan, window)
     }
 
     #[inline(always)]

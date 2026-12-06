@@ -349,7 +349,7 @@ fn warn_deprecated_unless_in_node_modules(c: &mut Context<'_>) -> Result<(), Roo
     if !c.truthy_rooted(inside)? {
         let process = node_state(c)
             .borrow()
-            .process_module
+            .process.module
             .ok_or_else(|| RootedError::host("process is not initialized"))?;
         let emit = c.get_named_property_rooted(process, "emitWarning")?;
         let message = c.string_rooted(DEPRECATION.0);

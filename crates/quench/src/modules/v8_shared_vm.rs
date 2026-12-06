@@ -97,7 +97,7 @@ pub(crate) fn warn_experimental_once(
     }
     let process = node_state(c)
         .borrow()
-        .process_module
+        .process.module
         .ok_or_else(|| RootedError::host("process is not initialized"))?;
     let message = c.string_rooted(message);
     let kind = c.string_rooted("ExperimentalWarning");

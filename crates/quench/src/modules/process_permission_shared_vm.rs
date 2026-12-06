@@ -336,7 +336,7 @@ fn path_granted(
 
 /// `process.argv[1]` as text: the entry script that may read itself.
 fn entry_script_path(c: &mut Context<'_>) -> Result<Option<String>, RootedError> {
-    let Some(process) = node_state(c).borrow().process_module else {
+    let Some(process) = node_state(c).borrow().process.module else {
         return Ok(None);
     };
     let argv = get(c, process, "argv")?;

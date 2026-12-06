@@ -21,8 +21,10 @@ use super::census::Census;
 use super::flow::FunctionFlow;
 use super::value::{Class, Key, Origin};
 use crate::ValueType;
+use crate::bitset::BitSet;
+use crate::dense_map::DenseMap;
 use crate::typed_ir::Type;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 /// The most passes the solve takes. Each pass is one whole-program flow over the types the one before found,
 /// and the types only climb, each through a lattice of bounded height, so the solve settles; a chain of fields
@@ -33,15 +35,15 @@ pub(super) const TYPE_PASSES: usize = 64;
 #[derive(PartialEq, Eq)]
 pub(crate) struct Types {
     /// Per field name, the join of the values every store of it writes.
-    pub(crate) fields: BTreeMap<u32, Type>,
+    pub(crate) fields: DenseMap<Type>,
     /// Per function, the join of the values its returns return.
-    returns: BTreeMap<u32, Type>,
+    returns: DenseMap<Type>,
     /// Per call `(function, pc)`, the join of the returns of every function it may call.
     calls: BTreeMap<(u32, u32), Type>,
     /// Per function, the join of the arguments each parameter takes (`parameters`).
-    params: BTreeMap<u32, Vec<Type>>,
+    params: DenseMap<Vec<Type>>,
     /// Per function, the join of the `this` its calls pass (`Call::receiver`).
-    receivers: BTreeMap<u32, Type>,
+    receivers: DenseMap<Type>,
     /// Per global or slot binding, the join of the values its writes store. A write the analysis does
     /// not see (sloppy-mode global code, a builtin writing through the global object) may store anything:
     /// the binding types only feed the field types, a guess held under the fields' slot dependencies.
@@ -57,9 +59,9 @@ pub(crate) struct Types {
     /// The class of a key no write of has been seen yet, as `unseen` is its type.
     unseen_class: Class,
     /// Per function, the join of the classes of the `this` its calls pass, beside `receivers`.
-    receiver_classes: BTreeMap<u32, Class>,
+    receiver_classes: DenseMap<Class>,
     /// Per function, the join of the classes of each parameter's arguments, beside `params`.
-    param_classes: BTreeMap<u32, Vec<Class>>,
+    param_classes: DenseMap<Vec<Class>>,
 }
 
 impl Types {
@@ -67,18 +69,18 @@ impl Types {
     /// guess for it, the parameters of each function, and the bindings.
     pub(super) fn of(flows: &[FunctionFlow], facts: &AotFacts, census: &Census) -> Self {
         let mut types = Self {
-            fields: BTreeMap::new(),
-            returns: BTreeMap::new(),
+            fields: DenseMap::default(),
+            returns: DenseMap::default(),
             calls: BTreeMap::new(),
-            params: BTreeMap::new(),
-            receivers: BTreeMap::new(),
+            params: DenseMap::default(),
+            receivers: DenseMap::default(),
             bindings: BTreeMap::new(),
             unseen: Type::ANY,
             classes: BTreeMap::new(),
             call_classes: BTreeMap::new(),
             unseen_class: Class::Many,
-            receiver_classes: BTreeMap::new(),
-            param_classes: BTreeMap::new(),
+            receiver_classes: DenseMap::default(),
+            param_classes: DenseMap::default(),
         };
         fold_writes(&mut types, flows);
         type_calls(&mut types, flows, facts, census);
@@ -93,15 +95,16 @@ impl Types {
     /// no type.
     pub(super) fn bottom(mut self) -> Self {
         let never = |ty: &mut Type| *ty = Type::NEVER;
-        self.fields.values_mut().for_each(never);
-        self.returns.values_mut().for_each(never);
+        let never_at = |(_, ty): (u32, &mut Type)| *ty = Type::NEVER;
+        self.fields.iter_mut().for_each(never_at);
+        self.returns.iter_mut().for_each(never_at);
         self.calls.values_mut().for_each(never);
         self.bindings.values_mut().for_each(never);
-        self.receivers.values_mut().for_each(never);
+        self.receivers.iter_mut().for_each(never_at);
         self.params
-            .values_mut()
-            .flatten()
-            .for_each(|ty| *ty = Type::NEVER);
+            .iter_mut()
+            .flat_map(|(_, types)| types)
+            .for_each(never);
         self.unseen = Type::NEVER;
         self.classes
             .values_mut()
@@ -111,11 +114,11 @@ impl Types {
             .for_each(|class| *class = Class::Never);
         self.unseen_class = Class::Never;
         self.receiver_classes
-            .values_mut()
-            .for_each(|class| *class = Class::Never);
+            .iter_mut()
+            .for_each(|(_, class)| *class = Class::Never);
         self.param_classes
-            .values_mut()
-            .flatten()
+            .iter_mut()
+            .flat_map(|(_, classes)| classes)
             .for_each(|class| *class = Class::Never);
         self
     }
@@ -159,7 +162,7 @@ impl Types {
             .chain(self.receiver_classes.iter().map(|(function, class)| {
                 (
                     Key::Slot {
-                        owner: *function,
+                        owner: function,
                         slot: u16::MAX,
                     },
                     *class,
@@ -211,7 +214,7 @@ impl Types {
     }
 
     /// The parameter types of every function they type, for the solve's trace.
-    pub(super) fn parameter_types(&self) -> &BTreeMap<u32, Vec<Type>> {
+    pub(super) fn parameter_types(&self) -> &DenseMap<Vec<Type>> {
         &self.params
     }
 
@@ -268,8 +271,8 @@ fn join_write_class(types: &mut Types, key: Key, stored: Class, pass: usize, fid
 /// Joins the type a write stores into the field, return or binding `key` names; other keys store nothing.
 fn join_write_type(types: &mut Types, key: Key, stored: Type) {
     let joined = match key {
-        Key::Member(atom) => types.fields.entry(atom).or_insert(Type::NEVER),
-        Key::Return(function) => types.returns.entry(function).or_insert(Type::NEVER),
+        Key::Member(atom) => types.fields.get_or_insert_with(atom, || Type::NEVER),
+        Key::Return(function) => types.returns.get_or_insert_with(function, || Type::NEVER),
         Key::Global(_) | Key::Slot { .. } | Key::Element(_) => {
             types.bindings.entry(key).or_insert(Type::NEVER)
         }
@@ -312,9 +315,11 @@ fn record_receivers(types: &mut Types, flows: &[FunctionFlow], facts: &AotFacts,
         for call in &flow.calls {
             let receiver = receiver_type(call);
             for target in targets(id as u32, call, facts, census) {
-                let joined = types.receivers.entry(target).or_insert(Type::NEVER);
+                let joined = types.receivers.get_or_insert_with(target, || Type::NEVER);
                 *joined = joined.join(receiver);
-                let class = types.receiver_classes.entry(target).or_insert(Class::Never);
+                let class = types
+                    .receiver_classes
+                    .get_or_insert_with(target, || Class::Never);
                 *class = class.join(call.receiver.class);
             }
         }
@@ -384,34 +389,34 @@ fn parameters(
     flows: &[FunctionFlow],
     facts: &AotFacts,
     census: &Census,
-) -> (BTreeMap<u32, Vec<Type>>, BTreeMap<u32, Vec<Class>>) {
+) -> (DenseMap<Vec<Type>>, DenseMap<Vec<Class>>) {
     let undefined = Type::language(ValueType::Undefined);
-    let mut params: BTreeMap<u32, Vec<Type>> = flows
+    let mut params: DenseMap<Vec<Type>> = flows
         .iter()
         .enumerate()
         .filter_map(|(id, flow)| Some((id as u32, vec![Type::NEVER; usize::from(flow.arity?)])))
         .collect();
-    let mut classes: BTreeMap<u32, Vec<Class>> = params
+    let mut classes: DenseMap<Vec<Class>> = params
         .iter()
-        .map(|(id, slots)| (*id, vec![Class::Never; slots.len()]))
+        .map(|(id, slots)| (id, vec![Class::Never; slots.len()]))
         .collect();
-    let mut reached = BTreeSet::new();
+    let mut reached = BitSet::new(flows.len());
     for (target, call) in call_targets(flows, facts, census) {
         if let Some(slots) = params.get_mut(&target) {
-            reached.insert(target);
+            reached.insert(target as usize);
             join_argument_types(slots, call, undefined);
             if let Some(slots) = classes.get_mut(&target) {
                 join_argument_classes(slots, call);
             }
         }
     }
-    for (function, slots) in &mut params {
-        if !reached.contains(function) {
+    for (function, slots) in params.iter_mut() {
+        if !reached.contains(function as usize) {
             slots.fill(Type::ANY);
         }
     }
-    for (function, slots) in &mut classes {
-        if !reached.contains(function) {
+    for (function, slots) in classes.iter_mut() {
+        if !reached.contains(function as usize) {
             slots.fill(Class::Many);
         }
     }

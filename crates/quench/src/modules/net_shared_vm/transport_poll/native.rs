@@ -50,10 +50,10 @@ pub(super) fn queue_native_read(
 /// adoption, so a live `net` socket has no native reader here.
 fn native_reader(shared_state: &Rc<RefCell<SharedNodeState>>, socket: u64) -> Option<RootId> {
     let state = shared_state.borrow();
-    if state.net_sockets.contains_key(&socket) {
+    if state.net.sockets.contains_key(&socket) {
         return None;
     }
-    state.native_stream.readers.get(&socket).copied()
+    state.native.stream.readers.get(&socket).copied()
 }
 
 /// The payload of a read: the bytes copied into a string, or undefined for an EOF or error.
@@ -142,12 +142,12 @@ fn take_native_request(
 ) -> Option<PendingRequest> {
     let mut state = shared_state.borrow_mut();
     let index = state
-        .native_stream
+        .native.stream
         .requests
         .iter()
         .position(|(id, _)| *id == request);
     index
-        .and_then(|index| state.native_stream.requests.remove(index))
+        .and_then(|index| state.native.stream.requests.remove(index))
         .map(|(_, pending)| pending)
 }
 
@@ -239,7 +239,7 @@ pub(super) fn cancel_native_requests(
 ) -> Result<(), String> {
     let requests = shared_state
         .borrow()
-        .native_stream
+        .native.stream
         .requests
         .iter()
         .filter_map(|(request, p)| (p.socket == socket).then_some(*request))

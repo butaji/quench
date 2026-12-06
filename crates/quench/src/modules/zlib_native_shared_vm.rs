@@ -54,7 +54,7 @@ fn find_index(c: &mut Context<'_>, handle: RootId) -> Result<Option<usize>, Root
     let shared = node_state(c);
     let keys = shared
         .borrow()
-        .zlib_native
+        .native.zlib
         .entries
         .iter()
         .map(|e| e.identity)
@@ -130,7 +130,7 @@ fn create_handle(c: &mut Context<'_>, handle: RootId, mode: Mode) -> Result<Root
     let set = get(c, api, "set")?;
     c.call_rooted(set, map, &[handle, data])?;
     let identity = c.host_weak_root(handle)?;
-    node_state(c).borrow_mut().zlib_native.entries.push(Entry {
+    node_state(c).borrow_mut().native.zlib.entries.push(Entry {
         identity,
         mode,
         phase: Phase::New,
@@ -147,11 +147,11 @@ fn close_handle(c: &mut Context<'_>, api: RootId, handle: RootId) -> Result<(), 
         return Ok(());
     };
     let shared = node_state(c);
-    if matches!(shared.borrow().zlib_native.entries[i].phase, Phase::Busy(_)) {
-        shared.borrow_mut().zlib_native.entries[i].close_requested = true;
+    if matches!(shared.borrow().native.zlib.entries[i].phase, Phase::Busy(_)) {
+        shared.borrow_mut().native.zlib.entries[i].close_requested = true;
         return Ok(());
     }
-    let entry = shared.borrow_mut().zlib_native.entries.remove(i);
+    let entry = shared.borrow_mut().native.zlib.entries.remove(i);
     c.release_host_weak_root(entry.identity);
     let undefined = c.undefined();
     define(c, data, "state", undefined)?;
@@ -189,7 +189,7 @@ fn with_engine(
 ) -> Result<RootId, RootedError> {
     let i = index(c, handle)?;
     let shared = node_state(c);
-    let result = match &mut shared.borrow_mut().zlib_native.entries[i].phase {
+    let result = match &mut shared.borrow_mut().native.zlib.entries[i].phase {
         Phase::Ready(engine) => Some(operation(engine)),
         Phase::Busy(_) => None,
         Phase::New => Some(Ok(())),
@@ -273,20 +273,20 @@ pub(crate) fn prune(runtime: &mut Runtime<NodeHost>) {
     let shared = runtime.host_mut().shared_state();
     let dead = shared
         .borrow()
-        .zlib_native
+        .native.zlib
         .entries
         .iter()
         .enumerate()
         .filter_map(|(i, e)| (!runtime.host_weak_root_is_live(e.identity)).then_some(i))
         .collect::<Vec<_>>();
     for i in dead.into_iter().rev() {
-        let entry = shared.borrow_mut().zlib_native.entries.remove(i);
+        let entry = shared.borrow_mut().native.zlib.entries.remove(i);
         runtime.release_host_weak_root(entry.identity);
     }
 }
 pub(crate) fn cleanup(runtime: &mut Runtime<NodeHost>) {
     let shared = runtime.host_mut().shared_state();
-    let entries = std::mem::take(&mut shared.borrow_mut().zlib_native.entries);
+    let entries = std::mem::take(&mut shared.borrow_mut().native.zlib.entries);
     for entry in entries {
         runtime.release_host_weak_root(entry.identity);
     }

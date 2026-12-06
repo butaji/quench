@@ -4,7 +4,8 @@
 use super::flow::FunctionFlow;
 use super::value::{Fact, Key, Origin, PrototypeBase};
 use crate::bitset::BitSet;
-use std::collections::{BTreeMap, BTreeSet};
+use crate::dense_map::DenseMap;
+use std::collections::BTreeMap;
 
 /// The most closures a method read's closed set may hold (`candidates`): a test per arm.
 pub(crate) const MAX_CANDIDATES: usize = 8;
@@ -22,8 +23,9 @@ pub(super) struct Census {
     calm_owners: BitSet,
     /// Whether a store through a key the analysis cannot name may write a named property.
     member_wild: bool,
-    /// Per named property, the closures its stores of closures write: a method read's closed set of callees.
-    members: BTreeMap<u32, BTreeSet<u32>>,
+    /// Per named property, the closures its stores of closures write, ascending and each once: a method read's
+    /// closed set of callees.
+    members: DenseMap<Vec<u32>>,
     /// Per class and property (static or prototype), the one closure every store of it writes.
     members_on: BTreeMap<(u32, bool, u32), Option<u32>>,
 }
@@ -38,7 +40,7 @@ impl Census {
         }
         let mut census = Self {
             member_wild: flows.iter().any(|flow| flow.member_wild),
-            members: BTreeMap::new(),
+            members: DenseMap::default(),
             members_on: BTreeMap::new(),
             writes,
             global_wild: flows.iter().any(|flow| flow.global_wild),
@@ -59,7 +61,10 @@ impl Census {
                 // call's record guards the callee it does reach (`target`).
                 Key::Member(atom) => {
                     if let Some(closure) = stored {
-                        self.members.entry(atom).or_default().insert(closure);
+                        let closures = self.members.entry_or_default(atom);
+                        if let Err(at) = closures.binary_search(&closure) {
+                            closures.insert(at, closure);
+                        }
                     }
                 }
                 Key::MemberOn {
@@ -91,9 +96,10 @@ impl Census {
 
     /// The closures stored under name `atom` (`members`): the closed set a method call of that name may
     /// reach, where it holds at least one and at most `MAX_CANDIDATES`.
-    pub(super) fn method_closures(&self, atom: u32) -> Option<&BTreeSet<u32>> {
+    pub(super) fn method_closures(&self, atom: u32) -> Option<&[u32]> {
         self.members
             .get(&atom)
+            .map(Vec::as_slice)
             .filter(|set| (1..=MAX_CANDIDATES).contains(&set.len()))
     }
 
@@ -166,7 +172,7 @@ impl Census {
     /// The closed set of functions a method read's callee may be, where it is more than one: every closure stored
     /// under its name (`members`), as `target`'s one closure is. The call's records still guard the callee each
     /// arm reaches, and a callee none names takes the VM's call.
-    pub(super) fn candidates(&self, callee: Fact) -> Option<&BTreeSet<u32>> {
+    pub(super) fn candidates(&self, callee: Fact) -> Option<&[u32]> {
         if callee.ty.body_index().is_some() {
             return None;
         }
@@ -175,6 +181,7 @@ impl Census {
         };
         self.members
             .get(&atom)
+            .map(Vec::as_slice)
             .filter(|set| (MIN_CANDIDATES..=MAX_CANDIDATES).contains(&set.len()))
     }
 

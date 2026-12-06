@@ -41,7 +41,7 @@ pub(crate) fn close(
 /// endpoint is unknown or already closing.
 fn begin_close(shared: &Rc<RefCell<SharedNodeState>>, id: u64) -> Option<Closing> {
     let mut state = shared.borrow_mut();
-    let entry = state.native_pipe.entries.get_mut(&id)?;
+    let entry = state.native.pipe.entries.get_mut(&id)?;
     if entry.closing {
         return None;
     }
@@ -116,12 +116,12 @@ pub(crate) fn detach(runtime: &mut Runtime<NodeHost>, id: u64) {
     let entry = {
         let mut state = shared.borrow_mut();
         if state
-            .native_pipe
+            .native.pipe
             .entries
             .get(&id)
             .is_some_and(|e| e.closing)
         {
-            state.native_pipe.entries.remove(&id)
+            state.native.pipe.entries.remove(&id)
         } else {
             None
         }
@@ -132,5 +132,5 @@ pub(crate) fn detach(runtime: &mut Runtime<NodeHost>, id: u64) {
 }
 
 pub(crate) fn is_closed(state: &SharedNodeState, id: u64) -> bool {
-    !state.native_pipe.entries.contains_key(&id)
+    !state.native.pipe.entries.contains_key(&id)
 }

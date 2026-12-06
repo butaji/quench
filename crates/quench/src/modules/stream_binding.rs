@@ -61,7 +61,7 @@ const FIELDS: usize = 5;
 fn field(c: &mut Context<'_>, index: usize, value: i32) -> Result<(), RootedError> {
     let a = node_state(c)
         .borrow()
-        .native_stream
+        .native.stream
         .array
         .ok_or_else(|| RootedError::host("streamBaseState unavailable"))?;
     let v = c.number(f64::from(value));
@@ -85,8 +85,8 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         let a = c.retain(array)?;
         let getter = c.retain(buffer_getter)?;
         let shared = node_state(c);
-        shared.borrow_mut().native_stream.array = Some(a);
-        shared.borrow_mut().native_stream.buffer_getter = Some(getter);
+        shared.borrow_mut().native.stream.array = Some(a);
+        shared.borrow_mut().native.stream.buffer_getter = Some(getter);
         let b = c.object_rooted()?;
         set(c, b, "streamBaseState", array)?;
         for (n, i) in [
@@ -131,7 +131,7 @@ fn register_request(
     kind: RequestKind,
 ) -> Result<RootId, RootedError> {
     let shared = node_state(c);
-    let entries = std::mem::take(&mut shared.borrow_mut().native_stream.identities);
+    let entries = std::mem::take(&mut shared.borrow_mut().native.stream.identities);
     let mut live = Vec::with_capacity(entries.len() + 1);
     for brand in entries {
         if c.resolve_host_weak_root(brand.weak).is_some() {
@@ -140,11 +140,11 @@ fn register_request(
             c.release_host_weak_root(brand.weak);
         }
     }
-    shared.borrow_mut().native_stream.identities = live;
+    shared.borrow_mut().native.stream.identities = live;
     let identity = c.host_weak_root(receiver)?;
     node_state(c)
         .borrow_mut()
-        .native_stream
+        .native.stream
         .identities
         .push(RequestBrand {
             weak: identity,
@@ -158,7 +158,7 @@ pub(crate) fn request_has_kind(
     request: RootId,
     kind: RequestKind,
 ) -> Result<bool, RootedError> {
-    let ids = node_state(c).borrow().native_stream.identities.clone();
+    let ids = node_state(c).borrow().native.stream.identities.clone();
     for brand in ids {
         if brand.kind != kind {
             continue;
@@ -211,7 +211,7 @@ pub(crate) fn write_buffer(
             );
             match result {
                 Ok(()) => {
-                    shared.borrow_mut().native_stream.requests.push_back((
+                    shared.borrow_mut().native.stream.requests.push_back((
                         request,
                         PendingRequest {
                             socket,
@@ -242,16 +242,16 @@ pub(crate) fn retain_reader(
     handle: RootId,
 ) -> Result<(), RootedError> {
     let shared = node_state(c);
-    let raw = !shared.borrow().net_sockets.contains_key(&id);
-    if raw && !shared.borrow().native_stream.readers.contains_key(&id) {
+    let raw = !shared.borrow().net.sockets.contains_key(&id);
+    if raw && !shared.borrow().native.stream.readers.contains_key(&id) {
         binding(c)?;
         let root = c.retain(handle)?;
-        shared.borrow_mut().native_stream.readers.insert(id, root);
+        shared.borrow_mut().native.stream.readers.insert(id, root);
     }
     Ok(())
 }
 pub(crate) fn release_reader(c: &mut Context<'_>, id: u64) {
-    let root = node_state(c).borrow_mut().native_stream.readers.remove(&id);
+    let root = node_state(c).borrow_mut().native.stream.readers.remove(&id);
     if let Some(root) = root {
         c.release_root(root);
     }
@@ -304,7 +304,7 @@ pub(crate) fn intrinsic_array_buffer(
     let array = c.uint8_array_rooted(bytes)?;
     let getter = node_state(c)
         .borrow()
-        .native_stream
+        .native.stream
         .buffer_getter
         .ok_or_else(|| RootedError::host("native buffer getter missing"))?;
     c.call_rooted(getter, array, &[])
@@ -385,7 +385,7 @@ pub(crate) fn detach_resource(
     shared: &Rc<std::cell::RefCell<crate::host::SharedNodeState>>,
     id: u64,
 ) {
-    for brand in &shared.borrow().native_stream.identities {
+    for brand in &shared.borrow().native.stream.identities {
         if brand
             .lease
             .resource()
@@ -402,9 +402,9 @@ pub(crate) fn cleanup_requests(runtime: &mut quench_runtime::Runtime<NodeHost>) 
     let (brands, requests, readers) = {
         let mut state = shared.borrow_mut();
         (
-            std::mem::take(&mut state.native_stream.identities),
-            std::mem::take(&mut state.native_stream.requests),
-            std::mem::take(&mut state.native_stream.readers),
+            std::mem::take(&mut state.native.stream.identities),
+            std::mem::take(&mut state.native.stream.requests),
+            std::mem::take(&mut state.native.stream.readers),
         )
     };
     for brand in brands {

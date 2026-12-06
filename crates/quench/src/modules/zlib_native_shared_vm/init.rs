@@ -10,8 +10,8 @@ pub(crate) fn initialize(
 ) -> Result<RootId, RootedError> {
     let i = index(c, handle)?;
     let shared = node_state(c);
-    let mode = shared.borrow().zlib_native.entries[i].mode;
-    if !matches!(shared.borrow().zlib_native.entries[i].phase, Phase::New) {
+    let mode = shared.borrow().native.zlib.entries[i].mode;
+    if !matches!(shared.borrow().native.zlib.entries[i].phase, Phase::New) {
         return Err(fail(c, "Compression handle already initialized"));
     }
     let (engine, state_index, callback_index) = engine_for(c, mode, args)?;
@@ -22,7 +22,7 @@ pub(crate) fn initialize(
     };
     let data = payload(c, api, handle)?;
     bind_callbacks(c, data, args, state_index, callback_index)?;
-    shared.borrow_mut().zlib_native.entries[i].phase = Phase::Ready(engine);
+    shared.borrow_mut().native.zlib.entries[i].phase = Phase::Ready(engine);
     Ok(c.undefined())
 }
 

@@ -5,7 +5,7 @@ use super::*;
 use crate::bytecode::append_vec::AppendVec;
 
 /// The functions a program's load released, by id: each is kept as its header and replay state.
-type ReleasedFunctions = FxHashMap<usize, Box<function_table::ReleasedFunction>>;
+pub(super) type ReleasedFunctions = FxHashMap<usize, Box<function_table::ReleasedFunction>>;
 
 /// A program's functions once they are laid out and lowered, ready to become its tables.
 pub(super) struct LoweredProgram {

@@ -83,7 +83,7 @@ fn import_activation_target(
 /// activate it (`None`, before any effect, else): the Wasm caller's memory binding and the callee's
 /// receiver are read first, so a declined activation changes nothing.
 #[inline]
-pub(super) fn activate_js_import(
+pub(super) fn js_import_entry(
     cx: *mut LaneContext,
     r: Registers,
     ip: Ip,

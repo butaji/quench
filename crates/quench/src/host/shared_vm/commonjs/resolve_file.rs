@@ -293,7 +293,7 @@ pub(super) fn resolve_filename_from_host(
         return Ok(path);
     }
     let bases = lookup.map_or_else(|| vec![directory], <[PathBuf]>::to_vec);
-    let addons_enabled = node_state(context).borrow().cli_options.enabled("--addons");
+    let addons_enabled = node_state(context).borrow().config.cli.enabled("--addons");
     let (outcome, missing_package) = with_commonjs_resolver_for(addons_enabled, |resolver| {
         resolve_from_bases(resolver, &bases, specifier)
     });

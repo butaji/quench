@@ -168,7 +168,7 @@ fn submit(
         }
     };
     let (reply, receiver) = mpsc::channel();
-    let submitted = state.borrow_mut().native_tasks.submit(move || {
+    let submitted = state.borrow_mut().native.tasks.submit(move || {
         let _ = reply.send(work());
     });
     if let Err(error) = submitted {

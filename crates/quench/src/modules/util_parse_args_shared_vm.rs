@@ -292,7 +292,7 @@ fn config_value(
 fn main_args(c: &mut Context<'_>, op: Operations) -> Result<RootId, RootedError> {
     let process = node_state(c)
         .borrow()
-        .process_module
+        .process.module
         .ok_or_else(|| RootedError::host("process is not initialized"))?;
     let argv = get(c, process, "argv")?;
     // Read the normalized startup fact, independent of public argv metadata.

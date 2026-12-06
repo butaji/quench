@@ -45,7 +45,7 @@ pub(crate) fn support(c: &mut Context<'_>) -> Support {
     }
     let enabled = node_state(c)
         .borrow()
-        .cli_options
+        .config.cli
         .enabled("--enable-source-maps");
     let support = Support {
         enabled,

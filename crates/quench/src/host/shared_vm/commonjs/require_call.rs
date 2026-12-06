@@ -238,7 +238,7 @@ fn builtin_module_exports(
     specifier: &str,
 ) -> Result<RootId, RootedError> {
     match (module, module.uncached_key(specifier)) {
-        (BuiltinModule::Process, _) => match node_state(context).borrow().process_module {
+        (BuiltinModule::Process, _) => match node_state(context).borrow().process.module {
             Some(root) => Ok(root),
             _ => Err(RootedError::host(
                 "shared process module is not initialized",

@@ -27,6 +27,8 @@ pub use truncation::truncated;
 
 use std::collections::BTreeMap;
 
+use crate::dense_map::DenseMap;
+
 use crate::bytecode::ResidualProgram;
 use crate::typed_ir::Representation;
 use census::Census;
@@ -51,17 +53,17 @@ pub struct AotFacts {
     /// `(function, pc)` of a construction (`new`) → the function it always constructs.
     pub(crate) construct_targets: BTreeMap<(u32, u32), u32>,
     /// Function id → register → the Number representation it always holds.
-    pub(crate) numbers: BTreeMap<u32, Box<[Option<Representation>]>>,
+    pub(crate) numbers: DenseMap<Box<[Option<Representation>]>>,
     /// Per function, the names its `prototype` is given, in code order (`prototype_fields`).
-    pub(crate) prototype_fields: BTreeMap<u32, Vec<u32>>,
+    pub(crate) prototype_fields: DenseMap<Vec<u32>>,
     /// Per field name, the type of the values every store of it writes (`types`): what a slot of
     /// that name holds, which a tier keeps only under the slot's dependency.
-    pub(crate) field_types: BTreeMap<u32, crate::typed_ir::Type>,
+    pub(crate) field_types: DenseMap<crate::typed_ir::Type>,
     /// `(function, pc)` of a named field read or store → the class (constructed function) of every object it
     /// reads or stores, from the settled types (`value::Class`): a guess, as the types are.
     pub(crate) field_owners: BTreeMap<(u32, u32), u32>,
     /// Per function, the class of every `this` its recorded calls pass, from the settled types: a guess.
-    pub(crate) this_classes: BTreeMap<u32, u32>,
+    pub(crate) this_classes: DenseMap<u32>,
 }
 
 impl AotFacts {
@@ -101,11 +103,6 @@ impl AotFacts {
             .filter(|ty| **ty == crate::typed_ir::Type::ANY)
             .count();
         (any, self.field_types.len())
-    }
-
-    /// The functions some construction (`new`) always constructs.
-    pub fn constructed_functions(&self) -> std::collections::BTreeSet<u32> {
-        self.construct_targets.values().copied().collect()
     }
 
     /// The facts of function `function`, for its lowering.
@@ -208,8 +205,8 @@ pub fn analyze_as(program: &ResidualProgram, world: World) -> AotFacts {
         resolve_class_reads(&mut facts, &typed, &found, &census);
         facts.field_types = found
             .fields
-            .into_iter()
-            .map(|(atom, ty)| (atom, settled_field_type(ty)))
+            .iter()
+            .map(|(atom, &ty)| (atom, settled_field_type(ty)))
             .collect();
     }
     trace_facts(program, world, &facts);
@@ -340,7 +337,7 @@ fn record_prototype_fields(facts: &mut AotFacts, flow: &FunctionFlow, census: &C
         let Some(owner) = census.prototype_owner(base) else {
             continue;
         };
-        let fields = facts.prototype_fields.entry(owner).or_default();
+        let fields = facts.prototype_fields.entry_or_default(owner);
         if !fields.contains(&atom) {
             fields.push(atom);
         }
@@ -366,7 +363,7 @@ fn resolve_class_reads(
 
 /// The class of each named field read or store the settled types name (`AotFacts::field_owners`).
 fn record_field_owners(facts: &mut AotFacts, id: u32, flow: &FunctionFlow) {
-    for (&pc, &class) in &flow.field_owners {
+    for (pc, &class) in flow.field_owners.iter() {
         if let value::Class::One { class, .. } = class {
             facts.field_owners.insert((id, pc), class);
         }
@@ -422,7 +419,7 @@ fn trace_parameters(program: &ResidualProgram, found: &types::Types, settled: bo
             .parameter_types()
             .iter()
             .filter(|(_, types)| !types.is_empty())
-            .map(|(id, types)| (name(*id), types))
+            .map(|(id, types)| (name(id), types))
             .collect::<Vec<_>>()
     );
 }
@@ -454,10 +451,10 @@ fn trace_classes(program: &ResidualProgram, found: &types::Types) {
 /// The settled facts' trace on `AotLanes`: the field types, the any-type ratchet and the counts of each fact.
 fn trace_facts(program: &ResidualProgram, world: World, facts: &AotFacts) {
     if crate::trace::Channel::AotLanes.on() {
-        let named = |atom: &u32| {
+        let named = |atom: u32| {
             program
                 .atoms
-                .get(*atom as usize)
+                .get(atom as usize)
                 .map_or("?", |name| name.as_ref())
         };
         eprintln!(

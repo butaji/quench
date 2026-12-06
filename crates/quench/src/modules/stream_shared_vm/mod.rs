@@ -114,7 +114,7 @@ pub(crate) fn intrinsic<T>(
     c: &mut Context<'_>,
     pick: impl FnOnce(&Intrinsics) -> T,
 ) -> Result<T, RootedError> {
-    let picked = node_state(c).borrow().stream_intrinsics.as_ref().map(pick);
+    let picked = node_state(c).borrow().intrinsics.stream.as_ref().map(pick);
     picked.ok_or_else(|| RootedError::host("stream module is not initialized"))
 }
 
@@ -366,14 +366,14 @@ pub(crate) fn define_accessor(
 /// The symbols and scheduled operations are published first: the classes' members are keyed
 /// by them.
 pub(crate) fn module(c: &mut Context<'_>) -> Outcome {
-    if let Some(intrinsics) = node_state(c).borrow().stream_intrinsics {
+    if let Some(intrinsics) = node_state(c).borrow().intrinsics.stream {
         if !is_undefined(c, intrinsics.module) {
             return Ok(intrinsics.module);
         }
     }
     let built = bootstrap::build(c);
     if built.is_err() {
-        node_state(c).borrow_mut().stream_intrinsics = None;
+        node_state(c).borrow_mut().intrinsics.stream = None;
     }
     built
 }

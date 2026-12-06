@@ -164,11 +164,11 @@ pub(crate) fn listen(
     let backlog = net::convert_listen_backlog(c, backlog)?;
     let shared = node_state(c);
     let result = net::native_tcp_listen(&mut shared.borrow_mut().tcp, endpoint, backlog);
-    if result.is_ok() && !shared.borrow().native_tcp_listeners.contains_key(&endpoint) {
+    if result.is_ok() && !shared.borrow().native.tcp_listeners.contains_key(&endpoint) {
         let root = c.retain(receiver)?;
         shared
             .borrow_mut()
-            .native_tcp_listeners
+            .native.tcp_listeners
             .insert(endpoint, root);
     }
     Ok(status(c, result))
@@ -245,11 +245,11 @@ pub(crate) fn close(
     let root = c.retain(receiver)?;
     shared
         .borrow_mut()
-        .net_handle_close_callbacks
+        .net.handle_close_callbacks
         .insert(endpoint, root);
     super::stream_binding::release_reader(c, endpoint);
     net::native_tcp_close(&mut shared.borrow_mut().tcp, endpoint);
-    let listening = shared.borrow_mut().native_tcp_listeners.remove(&endpoint);
+    let listening = shared.borrow_mut().native.tcp_listeners.remove(&endpoint);
     if let Some(root) = listening {
         c.release_root(root);
     }

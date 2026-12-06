@@ -389,7 +389,7 @@ impl<const ARGC: usize, const MODE: u8, const CHECKED: bool, const PLACED: bool>
         let a = self.admitted?;
         let captures = self.field(offset_of!(CallRecord, captures));
         self.write_context(&a, this, captures);
-        self.push_frame(&a, self.body_header());
+        self.enter_native_frame(&a, self.body_header());
         let body = self.run_body(&a, this, captures);
         self.returned = Some(body);
         Some(Entered {

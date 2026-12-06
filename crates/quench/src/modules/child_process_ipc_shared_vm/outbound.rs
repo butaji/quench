@@ -179,7 +179,7 @@ fn encode_json(
 ) -> Result<(Vec<u8>, bool), RootedError> {
     let stringify = shared
         .borrow()
-        .process_ipc
+        .process.ipc
         .stringify
         .ok_or_else(|| RootedError::host("IPC JSON serializer is missing"))?;
     let undefined = context.undefined();

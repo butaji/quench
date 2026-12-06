@@ -200,14 +200,14 @@ impl<'a, 'live> Lane<'a, 'live> {
         })
         .flatten();
         if !self.facts.wasm {
-            self.specialize_plain_records();
+            self.plain_operator_rows();
         }
     }
 
     /// A plain `Binary` record with no accumulator field runs its operator's row rather than fusing
     /// (`operator_row`): its operator and operand tests fold, which a fused pair's or chain's run-time
     /// operator does not. A record whose handler changes here runs its new handler as selected.
-    fn specialize_plain_records(&mut self) {
+    fn plain_operator_rows(&mut self) {
         let before: Vec<*const ()> = self
             .scanned
             .records

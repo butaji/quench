@@ -89,7 +89,7 @@ pub(super) fn construct_keeping_activation_in_lane(
         return Err(Some(exit(ip)));
     };
     note_allocation(vm);
-    activate_constructed_in_lane(cx, r, ip, i, callee, target, plan, this, finishes)
+    constructed_entry_in_lane(cx, r, ip, i, callee, target, plan, this, finishes)
 }
 
 /// The script target `callee` constructs with, when it constructs and forwards: matched rather than
@@ -101,7 +101,7 @@ fn constructing_forwarder_in_lane(cx: *mut LaneContext, callee: Value) -> Option
 
 /// The activation of `callee`'s construction with the receiver `this`, from its constructing
 /// forwarder `target`: the forwarded method `forwarded_target_in_lane` resolves, else `target` itself.
-fn activate_constructed_in_lane(
+fn constructed_entry_in_lane(
     cx: *mut LaneContext,
     r: Registers,
     ip: Ip,
@@ -113,7 +113,7 @@ fn activate_constructed_in_lane(
     finishes: bool,
 ) -> Result<KeepingConstruction, Option<Ip>> {
     match forwarded_target_in_lane(cx, callee, target, this, plan.as_ref()) {
-        Some((forwarded, forwarder)) => activate_forwarded_construction_in_lane(
+        Some((forwarded, forwarder)) => forwarded_construction_entry_in_lane(
             cx, r, ip, i, forwarder, &forwarded, this, finishes,
         ),
         None => activate_keeping_in_lane::<false>(
@@ -161,7 +161,7 @@ fn forwarded_target_in_lane(
 
 /// The activation of a forwarding construction whose forwarded method `forwarded` resolved: its
 /// initializer's adds may finish the receiver alone, else `forwarded` activates in the forwarder's place.
-fn activate_forwarded_construction_in_lane(
+fn forwarded_construction_entry_in_lane(
     cx: *mut LaneContext,
     r: Registers,
     ip: Ip,

@@ -103,7 +103,7 @@ pub(crate) fn install(
         context.define_data_property_rooted(data, key, symbol, false, false, false)?;
     }
     let retained = context.retain(data)?;
-    node_state(context).borrow_mut().net_socket_option_keys = Some(retained);
+    node_state(context).borrow_mut().net.socket_option_keys = Some(retained);
     let initialize = context.host_function_with_data(
         crate::host::shared_vm::operation!("netSocketInitializeOptions"),
         data,
@@ -149,7 +149,7 @@ pub(crate) fn initialize(
     let socket = args[0];
     let handle = get(context, socket, "_handle")?;
     if let Some(id) = super::net_reference_shared_vm::optional_handle_id(context, handle)? {
-        let already_registered = node_state(context).borrow().net_sockets.contains_key(&id);
+        let already_registered = node_state(context).borrow().net.sockets.contains_key(&id);
         if !already_registered {
             super::net_shared_vm::register_socket(context, socket, id)?;
         }
@@ -330,7 +330,7 @@ pub(crate) fn apply_accepted(
 ) -> Result<(), RootedError> {
     let data = node_state(context)
         .borrow()
-        .net_socket_option_keys
+        .net.socket_option_keys
         .ok_or_else(|| RootedError::host("socket option keys missing"))?;
     let no_delay = get(context, server, "noDelay")?;
     if context.truthy_rooted(no_delay)? {
@@ -361,7 +361,7 @@ pub(crate) fn apply_connected(
 ) -> Result<(), RootedError> {
     let data = node_state(context)
         .borrow()
-        .net_socket_option_keys
+        .net.socket_option_keys
         .ok_or_else(|| RootedError::host("socket option keys missing"))?;
     let no_delay = field(context, data, socket, "noDelay")?;
     if context.truthy_rooted(no_delay)? {

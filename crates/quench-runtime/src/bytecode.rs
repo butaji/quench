@@ -377,6 +377,22 @@ pub use derived_facts::*;
 mod constant_fields;
 pub use constant_fields::*;
 
+/// The wide instruction of `packed`: its wide-table entry where it is wide, else itself.
+#[inline]
+pub(crate) fn widen(packed: Instr, wide: &[WideInstruction]) -> WideInstruction {
+    if packed.is_wide() {
+        wide[packed.wide_index()]
+    } else {
+        packed.as_wide()
+    }
+}
+
+/// The wide-table entry that the wide packed instruction `packed` names, for a writer of the entry.
+#[inline]
+pub(crate) fn wide_entry_mut(wide: &mut [WideInstruction], packed: Instr) -> &mut WideInstruction {
+    &mut wide[packed.wide_index()]
+}
+
 #[path = "bytecode/activation_shapes.rs"]
 mod activation_shapes;
 pub(crate) use activation_shapes::*;

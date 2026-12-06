@@ -79,12 +79,12 @@ fn os_error_code(error: &std::io::Error) -> (Option<f64>, String) {
 fn is_raw_socket(shared_state: &Rc<RefCell<SharedNodeState>>, socket: u64) -> bool {
     shared_state
         .borrow()
-        .native_stream
+        .native.stream
         .readers
         .contains_key(&socket)
         || shared_state
             .borrow()
-            .native_stream
+            .native.stream
             .requests
             .iter()
             .any(|(_, pending)| pending.socket == socket)

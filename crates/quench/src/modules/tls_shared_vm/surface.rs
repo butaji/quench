@@ -297,7 +297,7 @@ fn ca_certificates(c: &mut Context<'_>, kind: RootId) -> Outcome {
     let use_system = {
         let shared = node_state(c);
         let state = shared.borrow();
-        let options = &state.cli_options;
+        let options = &state.config.cli;
         !options.enabled("--no-use-system-ca")
             && (options.enabled("--use-system-ca")
                 || options.enabled("--use-openssl-ca")

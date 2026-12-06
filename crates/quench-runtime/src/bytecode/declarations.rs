@@ -55,13 +55,7 @@ impl HotDecoding {
         self.code
             .get_or_init(|| {
                 code.iter()
-                    .map(|packed| {
-                        if packed.is_wide() {
-                            wide[packed.wide_index()]
-                        } else {
-                            packed.as_wide()
-                        }
-                    })
+                    .map(|packed| widen(*packed, wide))
                     .collect::<Vec<_>>()
                     .into()
             })

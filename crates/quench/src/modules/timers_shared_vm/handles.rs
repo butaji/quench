@@ -124,13 +124,13 @@ pub(crate) fn handle_has_ref(
 pub(crate) fn timer_handle_api(
     context: &mut NativeContext<'_>,
 ) -> Result<TimerHandleApi, RootedError> {
-    if let Some(api) = node_state(context).borrow().timer_handle_api {
+    if let Some(api) = node_state(context).borrow().api.timer_handle {
         return Ok(api);
     }
     // Built on first timer use, with the startup intrinsics in place, so the captured
     // Reflect and String are the originals whatever a script has done to them.
     let api = context.with_startup_intrinsics(build_timer_handle_api)?;
-    node_state(context).borrow_mut().timer_handle_api = Some(api);
+    node_state(context).borrow_mut().api.timer_handle = Some(api);
     Ok(api)
 }
 

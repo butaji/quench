@@ -410,7 +410,7 @@ pub(super) fn connect_family_options(
         context.undefined()
     };
     let auto = if is_nullish(context, auto) {
-        node_state(context).borrow().net_auto_select_family
+        node_state(context).borrow().net.auto_select_family
     } else if let Some(value) = context.rooted_value(auto).and_then(|value| value.as_bool()) {
         value
     } else {

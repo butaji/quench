@@ -126,7 +126,7 @@ pub(super) fn is_object_like(c: &mut Context<'_>, value: RootId) -> Result<bool,
 pub(super) fn api(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     node_state(c)
         .borrow()
-        .event_targets_api
+        .api.event_targets
         .ok_or_else(|| RootedError::host("EventTarget API missing"))
 }
 

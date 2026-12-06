@@ -169,7 +169,7 @@ fn old_record_links(
 ) -> Result<(RootId, RootId, RootId), RootedError> {
     let process = node_state(context)
         .borrow()
-        .process_module
+        .process.module
         .ok_or_else(|| RootedError::host("shared process module is not initialized"))?;
     let old_main = get(context, process, "mainModule")?;
     let old_parent = first_module_parent(context, old_module)?;

@@ -140,7 +140,7 @@ impl Vm {
         let shape = self.target_body_shape(code, body, view, tier_may_claim, facts.environment);
         self.claim_tier_prologue(view, body, &plan, site, shape, facts, tier_may_claim);
         let target =
-            self.activated_target(code, body, &plan, site, view, shape, facts, lexical_this)?;
+            self.body_entry_target(code, body, &plan, site, view, shape, facts, lexical_this)?;
         self.remember_target(target, site.numeric, site.cross);
         Some(target)
     }
@@ -322,7 +322,7 @@ impl Vm {
     /// The target of a callee body that activates with `view`: its calling shape, frame
     /// requirements and capture slots.
     #[allow(clippy::too_many_arguments)]
-    fn activated_target(
+    fn body_entry_target(
         &mut self,
         code: &ResidualProgram,
         body: &quench_runtime::bytecode::Function,

@@ -72,7 +72,7 @@ impl NodeHost {
 
 /// Swaps the runtime's task, scheduling, file and process state of `fresh` into `dumped`.
 fn swap_runtime_state(dumped: &mut SharedNodeState, fresh: &mut SharedNodeState) {
-    std::mem::swap(&mut dumped.native_tasks, &mut fresh.native_tasks);
+    std::mem::swap(&mut dumped.native.tasks, &mut fresh.native.tasks);
     std::mem::swap(&mut dumped.scheduler, &mut fresh.scheduler);
     std::mem::swap(&mut dumped.fs, &mut fresh.fs);
     std::mem::swap(&mut dumped.sqlite, &mut fresh.sqlite);
@@ -83,7 +83,7 @@ fn swap_runtime_state(dumped: &mut SharedNodeState, fresh: &mut SharedNodeState)
     );
     std::mem::swap(&mut dumped.process_argv, &mut fresh.process_argv);
     std::mem::swap(&mut dumped.process_control, &mut fresh.process_control);
-    std::mem::swap(&mut dumped.process_signals, &mut fresh.process_signals);
+    std::mem::swap(&mut dumped.process.signals, &mut fresh.process.signals);
     std::mem::swap(&mut dumped.node_test, &mut fresh.node_test);
     std::mem::swap(&mut dumped.cluster, &mut fresh.cluster);
     std::mem::swap(&mut dumped.hmr, &mut fresh.hmr);
@@ -103,39 +103,39 @@ fn swap_process_and_sockets(dumped: &mut SharedNodeState, fresh: &mut SharedNode
         &mut fresh.module_require_trace_active,
     );
     std::mem::swap(&mut dumped.exec_argv, &mut fresh.exec_argv);
-    std::mem::swap(&mut dumped.cli_options, &mut fresh.cli_options);
-    std::mem::swap(&mut dumped.report_config, &mut fresh.report_config);
+    std::mem::swap(&mut dumped.config.cli, &mut fresh.config.cli);
+    std::mem::swap(&mut dumped.config.report, &mut fresh.config.report);
     std::mem::swap(
-        &mut dumped.initial_node_options,
-        &mut fresh.initial_node_options,
+        &mut dumped.config.node_options,
+        &mut fresh.config.node_options,
     );
     std::mem::swap(
-        &mut dumped.initial_pending_deprecation,
-        &mut fresh.initial_pending_deprecation,
+        &mut dumped.config.pending_deprecation,
+        &mut fresh.config.pending_deprecation,
     );
     swap_socket_state(dumped, fresh);
 }
 
 /// Swaps the sockets, servers, child processes and poll sources of `fresh` into `dumped`.
 fn swap_socket_state(dumped: &mut SharedNodeState, fresh: &mut SharedNodeState) {
-    std::mem::swap(&mut dumped.net_sockets, &mut fresh.net_sockets);
+    std::mem::swap(&mut dumped.net.sockets, &mut fresh.net.sockets);
     std::mem::swap(
-        &mut dumped.net_closing_sockets,
-        &mut fresh.net_closing_sockets,
+        &mut dumped.net.closing_sockets,
+        &mut fresh.net.closing_sockets,
     );
     std::mem::swap(
-        &mut dumped.native_tcp_listeners,
-        &mut fresh.native_tcp_listeners,
+        &mut dumped.native.tcp_listeners,
+        &mut fresh.native.tcp_listeners,
     );
-    std::mem::swap(&mut dumped.net_servers, &mut fresh.net_servers);
-    std::mem::swap(&mut dumped.child_processes, &mut fresh.child_processes);
+    std::mem::swap(&mut dumped.net.servers, &mut fresh.net.servers);
+    std::mem::swap(&mut dumped.child.processes, &mut fresh.child.processes);
     std::mem::swap(
-        &mut dumped.net_handle_identities,
-        &mut fresh.net_handle_identities,
+        &mut dumped.net.handle_identities,
+        &mut fresh.net.handle_identities,
     );
     std::mem::swap(
-        &mut dumped.net_handle_close_callbacks,
-        &mut fresh.net_handle_close_callbacks,
+        &mut dumped.net.handle_close_callbacks,
+        &mut fresh.net.handle_close_callbacks,
     );
     std::mem::swap(&mut dumped.poll_sources, &mut fresh.poll_sources);
 }

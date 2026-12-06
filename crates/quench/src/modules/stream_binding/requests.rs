@@ -59,7 +59,7 @@ fn finish_submission(
     } else {
         node_state(c)
             .borrow_mut()
-            .native_stream
+            .native.stream
             .requests
             .push_back((
                 request,
@@ -183,7 +183,7 @@ pub(super) fn request_lease(
     request: RootId,
     kind: Option<RequestKind>,
 ) -> Result<Option<RequestLease>, RootedError> {
-    let brands = node_state(c).borrow().native_stream.identities.clone();
+    let brands = node_state(c).borrow().native.stream.identities.clone();
     for brand in brands {
         if kind.is_some_and(|kind| kind != brand.kind) {
             continue;

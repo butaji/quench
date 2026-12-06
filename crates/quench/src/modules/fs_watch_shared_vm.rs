@@ -89,7 +89,7 @@ use crate::modules::js::{define, get, is_nullish, node_state};
 
 /// The watch API (`facade::watch_api`), built when `fs` first needs it.
 fn api(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
-    if let Some(api) = node_state(context).borrow().fs_watch.api {
+    if let Some(api) = node_state(context).borrow().watch.fs.api {
         return Ok(api);
     }
     let api = facade::watch_api(context)?;
@@ -104,8 +104,8 @@ fn api(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
     let dispatch = context.retain(dispatch)?;
     let state = node_state(context);
     let mut state = state.borrow_mut();
-    state.fs_watch.api = Some(api);
-    state.fs_watch.dispatch = Some(dispatch);
+    state.watch.fs.api = Some(api);
+    state.watch.fs.dispatch = Some(dispatch);
     Ok(api)
 }
 
@@ -192,7 +192,7 @@ fn clone_options(context: &mut NativeContext<'_>, value: RootId) -> Result<RootI
 
 pub(crate) fn event_binding(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
     let shared = node_state(context);
-    let Some(api) = shared.borrow().fs_watch.api else {
+    let Some(api) = shared.borrow().watch.fs.api else {
         return Ok(context.undefined());
     };
     let constructor = get(context, api, "FSEvent")?;
@@ -276,7 +276,7 @@ fn ignore_matcher(context: &mut NativeContext<'_>, value: RootId) -> Result<Root
             let state = node_state(context);
             let api = state
                 .borrow()
-                .fs_watch
+                .watch.fs
                 .api
                 .ok_or_else(|| RootedError::host("watch API missing"))?;
             let constructor = get(context, api, "regexpConstructor")?;
@@ -424,7 +424,7 @@ pub(crate) fn watch(
     let state = node_state(context);
     let api = state
         .borrow()
-        .fs_watch
+        .watch.fs
         .api
         .ok_or_else(|| RootedError::host("filesystem watcher API missing"))?;
     let constructor = get(context, api, "FSWatcher")?;
@@ -468,16 +468,16 @@ fn register(
     let weak = context.host_weak_root(handle)?;
     let id = {
         let mut state = state.borrow_mut();
-        let id = state.fs_watch.next_id;
+        let id = state.watch.fs.next_id;
         if id > MAX_WATCH_ID {
             context.release_host_weak_root(weak);
             return Err(RootedError::host("filesystem watcher id space exhausted"));
         }
-        state.fs_watch.next_id += 1;
+        state.watch.fs.next_id += 1;
         id
     };
     #[cfg(any(target_os = "linux", target_os = "macos"))]
-    let result = state.borrow_mut().fs_watch.kernel.subscribe(&_pathname);
+    let result = state.borrow_mut().watch.fs.kernel.subscribe(&_pathname);
     #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     let result: std::io::Result<WatchDescriptor> = Err(std::io::Error::new(
         std::io::ErrorKind::Unsupported,
@@ -489,7 +489,7 @@ fn register(
             let target = target.with_root(root);
             let mut state = state.borrow_mut();
             let group = state
-                .fs_watch
+                .watch.fs
                 .groups
                 .entry(descriptor)
                 .or_insert_with(|| Group {
@@ -526,7 +526,7 @@ fn register(
             }
         }
     };
-    state.borrow_mut().fs_watch.handles.insert(
+    state.borrow_mut().watch.fs.handles.insert(
         id,
         Handle {
             weak,
@@ -548,7 +548,7 @@ pub(super) fn raw_watch(
     let state = node_state(context);
     let api = state
         .borrow()
-        .fs_watch
+        .watch.fs
         .api
         .ok_or_else(|| RootedError::host("watch API missing"))?;
     let constructor = get(context, api, "FSEvent")?;
@@ -585,7 +585,7 @@ fn attach_signal(
             let state = node_state(context);
             let events = state
                 .borrow()
-                .event_targets_api
+                .api.event_targets
                 .ok_or_else(|| RootedError::host("event API missing"))?;
             let resist = get(context, events, "resistKey")?;
             let options = context.null_object_rooted()?;
@@ -609,7 +609,7 @@ fn attach_signal(
 
 fn handle_id(context: &mut NativeContext<'_>, handle: RootId) -> Result<u64, RootedError> {
     let state = node_state(context);
-    for (id, entry) in &state.borrow().fs_watch.handles {
+    for (id, entry) in &state.borrow().watch.fs.handles {
         if let Some(candidate) = context.resolve_host_weak_root(entry.weak) {
             if context.strict_equal_rooted(candidate, handle)? {
                 return Ok(*id);
@@ -644,7 +644,7 @@ pub(crate) fn handle_close(
     let handle = args.first().copied().unwrap_or_else(|| context.undefined());
     let id = handle_id(context, handle)?;
     let state = node_state(context);
-    let root = stop(&mut state.borrow_mut().fs_watch, id);
+    let root = stop(&mut state.borrow_mut().watch.fs, id);
     if let Some(root) = root {
         context.release_root(root);
     }
@@ -665,7 +665,7 @@ pub(crate) fn handle_ref(
         .unwrap_or(false);
     node_state(context)
         .borrow_mut()
-        .fs_watch
+        .watch.fs
         .handles
         .get_mut(&id)
         .expect("resolved handle")
@@ -681,7 +681,7 @@ pub(crate) fn handle_has_ref(
     let id = handle_id(context, handle)?;
     let referenced = node_state(context)
         .borrow()
-        .fs_watch
+        .watch.fs
         .handles
         .get(&id)
         .expect("resolved handle")
@@ -698,7 +698,7 @@ pub(crate) fn handle_initialized(
     let initialized = !matches!(
         node_state(context)
             .borrow()
-            .fs_watch
+            .watch.fs
             .handles
             .get(&id)
             .expect("resolved handle")
@@ -725,7 +725,7 @@ pub(crate) fn close(
     if matches!(
         state
             .borrow()
-            .fs_watch
+            .watch.fs
             .handles
             .get(&id)
             .expect("resolved handle")
@@ -804,12 +804,12 @@ pub(crate) fn dispatch(
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
     let state = node_state(context);
-    let Some(delivery) = state.borrow_mut().fs_watch.deliveries.pop_front() else {
+    let Some(delivery) = state.borrow_mut().watch.fs.deliveries.pop_front() else {
         return Ok(context.undefined());
     };
     let (target, encoding) = {
         let state = state.borrow();
-        let Some(entry) = state.fs_watch.handles.get(&delivery.owner) else {
+        let Some(entry) = state.watch.fs.handles.get(&delivery.owner) else {
             return Ok(context.undefined());
         };
         let Phase::Watching(active) = &entry.phase else {
@@ -869,16 +869,16 @@ pub(crate) fn poll(
 ) -> Result<bool, String> {
     let state = runtime.host_mut().shared_state();
     #[cfg(any(target_os = "linux", target_os = "macos"))]
-    if state.borrow().fs_watch.deliveries.is_empty() {
+    if state.borrow().watch.fs.deliveries.is_empty() {
         let event = state
             .borrow_mut()
-            .fs_watch
+            .watch.fs
             .kernel
             .next_event()
             .map_err(|error| error.to_string())?;
         if let Some(event) = event {
             let mut state = state.borrow_mut();
-            let state = &mut state.fs_watch;
+            let state = &mut state.watch.fs;
             if let Some(group) = state.groups.get(&event.descriptor) {
                 let name = event.name.unwrap_or_else(|| group.basename.clone());
                 let owners = group.owners.clone();
@@ -892,12 +892,12 @@ pub(crate) fn poll(
             }
         }
     }
-    if state.borrow().fs_watch.deliveries.is_empty() {
+    if state.borrow().watch.fs.deliveries.is_empty() {
         return Ok(false);
     }
     let function = state
         .borrow()
-        .fs_watch
+        .watch.fs
         .dispatch
         .ok_or("filesystem watch dispatch missing")?;
     let undefined = runtime.root(Value::UNDEFINED);
@@ -918,24 +918,24 @@ pub(crate) fn prune(runtime: &mut Runtime<NodeHost>) {
     let state = runtime.host_mut().shared_state();
     let dead = state
         .borrow()
-        .fs_watch
+        .watch.fs
         .handles
         .iter()
         .filter_map(|(id, entry)| (!runtime.host_weak_root_is_live(entry.weak)).then_some(*id))
         .collect::<Vec<_>>();
     for id in dead {
-        let root = stop(&mut state.borrow_mut().fs_watch, id);
+        let root = stop(&mut state.borrow_mut().watch.fs, id);
         if let Some(root) = root {
             runtime.release_root(root);
         }
-        if let Some(entry) = state.borrow_mut().fs_watch.handles.remove(&id) {
+        if let Some(entry) = state.borrow_mut().watch.fs.handles.remove(&id) {
             runtime.release_host_weak_root(entry.weak);
         }
     }
 }
 pub(crate) fn cleanup(runtime: &mut Runtime<NodeHost>) {
     let state = runtime.host_mut().shared_state();
-    let handles = std::mem::take(&mut state.borrow_mut().fs_watch.handles);
+    let handles = std::mem::take(&mut state.borrow_mut().watch.fs.handles);
     for entry in handles.into_values() {
         if let Phase::Watching(active) = entry.phase {
             runtime.release_root(active.target.root());
@@ -943,10 +943,10 @@ pub(crate) fn cleanup(runtime: &mut Runtime<NodeHost>) {
         runtime.release_host_weak_root(entry.weak);
     }
     let mut state = state.borrow_mut();
-    state.fs_watch.groups.clear();
-    state.fs_watch.deliveries.clear();
+    state.watch.fs.groups.clear();
+    state.watch.fs.deliveries.clear();
     #[cfg(any(target_os = "linux", target_os = "macos"))]
-    state.fs_watch.kernel.reset();
+    state.watch.fs.kernel.reset();
 }
 
 impl State {

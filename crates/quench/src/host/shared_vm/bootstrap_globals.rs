@@ -8,7 +8,7 @@ use crate::modules::js::node_state;
 pub(super) fn install_event_emitter(context: &mut NativeContext<'_>) -> Result<(), RootedError> {
     let event_data = node_state(context)
         .borrow()
-        .event_targets_api
+        .api.event_targets
         .ok_or_else(|| RootedError::host("event listener configuration missing"))?;
     let shape_key = crate::modules::js::get(context, event_data, "shapeKey")?;
     let capture_key = crate::modules::js::get(context, event_data, "captureKey")?;
@@ -69,7 +69,7 @@ fn start_listening_on_signal_listeners(
 pub(super) fn install_gc_global(context: &mut NativeContext<'_>) -> Result<(), RootedError> {
     let shared = node_state(context);
     let shared = shared.borrow();
-    let expose_gc = shared.cli_options.expose_gc;
+    let expose_gc = shared.config.cli.expose_gc;
     drop(shared);
     if expose_gc {
         // `gc()` collects at once; Node's `{ execution: 'async' }` form is not implemented.

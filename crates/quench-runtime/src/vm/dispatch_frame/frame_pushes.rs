@@ -345,7 +345,7 @@ impl Vm {
                 self.pool_frame(frame);
                 Ok(outcome)
             }
-            FrameOutcome::ConstructComplete { .. } => Err(self.escaped_construct_frame(frame)),
+            FrameOutcome::ConstructComplete { .. } => Err(self.pool_escaped_constructor(frame)),
             FrameOutcome::Suspend(suspended @ Suspended::Await { .. }, _) => {
                 Ok(FrameOutcome::Suspend(suspended, Some(frame)))
             }
@@ -361,7 +361,7 @@ impl Vm {
     /// Pools the frame of a constructor completion that escaped its activation, and yields the error for it.
     #[cold]
     #[inline(never)]
-    fn escaped_construct_frame(&mut self, frame: Box<Frame>) -> JsError {
+    fn pool_escaped_constructor(&mut self, frame: Box<Frame>) -> JsError {
         self.pool_frame(frame);
         JsError("nested constructor completion escaped its activation".into())
     }

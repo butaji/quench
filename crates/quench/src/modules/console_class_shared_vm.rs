@@ -224,7 +224,7 @@ pub(super) fn install_global_members(
 ) -> Result<(), RootedError> {
     let process = node_state(c)
         .borrow()
-        .process_module
+        .process.module
         .ok_or_else(|| RootedError::host("process is not initialized"))?;
     for &(key, enumerable) in keys {
         let value = global_member(c, process, console, key)?;

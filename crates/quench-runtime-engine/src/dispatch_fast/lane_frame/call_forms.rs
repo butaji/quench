@@ -148,7 +148,7 @@ pub(super) unsafe fn plain_call_activation<const ARGC: u16>(
         }
         depth = declined_body_depth(vm);
     }
-    activate_plain_window(cx, vm, r, ip, target, passed, argc, depth, this)
+    plain_window_entry(cx, vm, r, ip, target, passed, argc, depth, this)
 }
 
 /// The entry of a plain call's target activates and does not settle; a leaf entry's own call form proves it
@@ -166,7 +166,7 @@ fn debug_plain_target(target: &ScriptCallTarget) {
 /// The plain activation of `target` over its argument window `passed`: the callee's registers filled from it,
 /// and its header pushed straight below them at `depth` (`enter_plain_window`).
 #[inline]
-fn activate_plain_window(
+fn plain_window_entry(
     cx: *mut LaneContext,
     vm: &mut Vm,
     r: Registers,

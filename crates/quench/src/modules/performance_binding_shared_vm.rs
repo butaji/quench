@@ -113,10 +113,10 @@ fn retain_buffers(
     let retained_uv_metrics = c.retain(uv_metrics)?;
     let retained_uv_metrics_bigint = c.retain(uv_metrics_bigint)?;
     let mut state = shared.borrow_mut();
-    state.performance_native.counts = Some(retained_counts);
-    state.performance_native.milestones = Some(retained_milestones);
-    state.performance_native.uv_metrics = Some(retained_uv_metrics);
-    state.performance_native.uv_metrics_bigint = Some(retained_uv_metrics_bigint);
+    state.native.performance.counts = Some(retained_counts);
+    state.native.performance.milestones = Some(retained_milestones);
+    state.native.performance.uv_metrics = Some(retained_uv_metrics);
+    state.native.performance.uv_metrics_bigint = Some(retained_uv_metrics_bigint);
     Ok(())
 }
 
@@ -190,7 +190,7 @@ fn set_time_origins(c: &mut Context<'_>, milestones: RootId) -> Result<(), Roote
 /// Replaces a restored snapshot's time origins, the builder's, with this process's, as
 /// Node's `refreshTimeOrigin` does after its own snapshot.
 pub(crate) fn refresh_time_origins(c: &mut Context<'_>) -> Result<(), RootedError> {
-    let milestones = node_state(c).borrow().performance_native.milestones;
+    let milestones = node_state(c).borrow().native.performance.milestones;
     milestones.map_or(Ok(()), |milestones| set_time_origins(c, milestones))
 }
 
@@ -210,8 +210,8 @@ pub(crate) fn uv_metrics_info(
     let (number_buffer, bigint_buffer, process_control) = {
         let shared = state.borrow();
         (
-            shared.performance_native.uv_metrics,
-            shared.performance_native.uv_metrics_bigint,
+            shared.native.performance.uv_metrics,
+            shared.native.performance.uv_metrics_bigint,
             shared.process_control.clone(),
         )
     };
@@ -245,7 +245,7 @@ fn count(c: &mut Context<'_>, index: usize) -> Result<u32, RootedError> {
     let shared = node_state(c);
     let counts = shared
         .borrow()
-        .performance_native
+        .native.performance
         .counts
         .ok_or_else(|| RootedError::host("Performance observer storage not initialized"))?;
     let key = c.string_rooted(&index.to_string());
@@ -271,7 +271,7 @@ pub(crate) fn notify_forced_gc(c: &mut Context<'_>, duration_ms: f64) -> Result<
     // Workers may expose global.gc() before Node's perf_hooks binding has
     // initialized the observer counters. With no counters there can be no GC
     // observer, so notification is a no-op.
-    if node_state(c).borrow().performance_native.counts.is_none() {
+    if node_state(c).borrow().native.performance.counts.is_none() {
         return Ok(());
     }
     if count(c, entry("gc").expect("SDK GC slot"))? == 0 {
@@ -314,7 +314,7 @@ pub(crate) fn adjust_observer_count(
 ) -> Result<(), RootedError> {
     let (Some(index), Some(counts)) = (
         entry(kind),
-        node_state(c).borrow().performance_native.counts,
+        node_state(c).borrow().native.performance.counts,
     ) else {
         return Ok(());
     };
@@ -331,7 +331,7 @@ pub(crate) fn milestone_ns(c: &mut Context<'_>, label: &str) -> Result<f64, Root
     binding(c)?;
     let milestones = node_state(c)
         .borrow()
-        .performance_native
+        .native.performance
         .milestones
         .ok_or_else(|| RootedError::host("Performance milestones not initialized"))?;
     let key = c.number(milestone(label) as f64);
@@ -363,7 +363,7 @@ pub(crate) fn bootstrap_mark(
     let shared = node_state(c);
     let state = shared.borrow();
     let milestones = state
-        .performance_native
+        .native.performance
         .milestones
         .ok_or_else(|| RootedError::host("Performance milestones not initialized"))?;
     let (monotonic, _) = state
@@ -381,7 +381,7 @@ pub(crate) fn bootstrap_mark(
 }
 pub(crate) fn cleanup(runtime: &mut Runtime<NodeHost>) {
     let shared = runtime.host_mut().shared_state();
-    let state = std::mem::take(&mut shared.borrow_mut().performance_native);
+    let state = std::mem::take(&mut shared.borrow_mut().native.performance);
     super::perf_timeline::release(runtime, state.timeline);
     for root in [
         state.counts,
@@ -403,7 +403,7 @@ pub(crate) fn mark_loop_start(runtime: &mut Runtime<NodeHost>) -> Result<(), Str
         let state = shared.borrow();
         (
             state.process_control.clone(),
-            state.performance_native.milestones,
+            state.native.performance.milestones,
         )
     };
     control.start_event_loop();
@@ -431,7 +431,7 @@ pub(crate) fn mark_loop_exit(runtime: &mut Runtime<NodeHost>) -> Result<(), Stri
         };
         (
             state.process_control.clone(),
-            state.performance_native.milestones,
+            state.native.performance.milestones,
             origin,
         )
     };

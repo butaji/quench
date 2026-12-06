@@ -137,7 +137,7 @@ fn attach_pipe(
 
 /// `dest === process.stdout || dest === process.stderr`.
 fn is_standard_output(c: &mut Context<'_>, dest: RootId) -> Result<bool, RootedError> {
-    let process = node_state(c).borrow().process_module;
+    let process = node_state(c).borrow().process.module;
     let Some(process) = process else {
         return Ok(false);
     };

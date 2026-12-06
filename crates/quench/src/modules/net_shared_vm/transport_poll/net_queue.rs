@@ -104,7 +104,7 @@ pub(super) fn emit_net_server_events(
     let (listening, closed) = {
         let mut host = shared_state.borrow_mut();
         let listening = host
-            .net_servers
+            .net.servers
             .iter_mut()
             .filter_map(|(id, server)| {
                 (server.phase == NetServerPhase::PendingListen).then(|| {
@@ -114,7 +114,7 @@ pub(super) fn emit_net_server_events(
             })
             .collect::<Vec<_>>();
         let ids = host
-            .net_servers
+            .net.servers
             .iter()
             .filter_map(|(id, server)| {
                 (server.phase == NetServerPhase::Closing && server.connections.is_empty())
@@ -123,7 +123,7 @@ pub(super) fn emit_net_server_events(
             .collect::<Vec<_>>();
         let closed = ids
             .into_iter()
-            .filter_map(|id| host.net_servers.remove(&id).map(|server| server.root))
+            .filter_map(|id| host.net.servers.remove(&id).map(|server| server.root))
             .collect::<Vec<_>>();
         (listening, closed)
     };
@@ -148,7 +148,7 @@ pub(super) fn queue_tls_announcement(
 ) -> Result<bool, String> {
     let root = shared_state
         .borrow()
-        .net_sockets
+        .net.sockets
         .get(&socket)
         .map(|socket| socket.root);
     let Some(root) = root else {
@@ -404,7 +404,7 @@ pub(super) fn live_net_socket_root(
 ) -> Option<RootId> {
     shared_state
         .borrow()
-        .net_sockets
+        .net.sockets
         .get(&socket)
         .map(|socket| socket.root)
 }

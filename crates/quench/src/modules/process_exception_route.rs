@@ -106,7 +106,7 @@ pub(crate) fn event(
     name: &str,
     args: &[RootId],
 ) -> Result<Option<RootId>, RootedError> {
-    let process = c.shared().borrow().process_module;
+    let process = c.shared().borrow().process.module;
     let Some(process) = process else {
         return Ok(None);
     };
@@ -184,7 +184,7 @@ fn route_inner(c: &mut impl Context, exception: RootId, origin: &str) -> Result<
     let state = c
         .shared()
         .borrow()
-        .process_capture_state
+        .process.capture_state
         .ok_or_else(|| RootedError::host("process capture state is not initialized"))?;
     let capture = property(c, state, "captureFn")?;
     let has_capture = c.value(capture).is_some_and(|value| !value.is_null());

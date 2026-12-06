@@ -147,13 +147,13 @@ fn queue_write_callback(
     callback: RootId,
 ) -> Result<(), RootedError> {
     let state = node_state(context);
-    if !state.borrow().net_sockets.contains_key(&id) {
+    if !state.borrow().net.sockets.contains_key(&id) {
         return Err(RootedError::host("socket is closed"));
     }
     let callback = context.retain(callback)?;
     state
         .borrow_mut()
-        .net_sockets
+        .net.sockets
         .get_mut(&id)
         .expect("checked live socket")
         .write_callbacks
@@ -247,7 +247,7 @@ fn destroy_unbound(
     context.call_rooted(callback, undefined, &[error])?;
     let callback = node_state(context)
         .borrow()
-        .net_socket_close_completed
+        .net.socket_close_completed
         .ok_or_else(|| RootedError::host("socket close callback missing"))?;
     let physical = context.boolean(false);
     crate::modules::shared_event_loop::queue_next_tick(
@@ -318,7 +318,7 @@ pub(crate) fn set_encoding_operation(
         .copied()
         .map(|value| context.to_string(value))
         .transpose()?;
-    if let Some(socket) = node_state(context).borrow_mut().net_sockets.get_mut(&id) {
+    if let Some(socket) = node_state(context).borrow_mut().net.sockets.get_mut(&id) {
         socket.encoding = encoding;
     }
     Ok(context.undefined())

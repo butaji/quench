@@ -158,7 +158,7 @@ impl<'p, const ARGC: usize, const MODE: u8, const CHECKED: bool, const PLACED: b
     /// header where Rust observes it, `native_frames::link_header`), the plain depth and window it bumps: the native
     /// frame every tier pushes.
     #[inline(always)]
-    pub(super) fn push_frame(&self, a: &Admitted, header: protocol::BodyHeader<u64>) {
+    pub(super) fn enter_native_frame(&self, a: &Admitted, header: protocol::BodyHeader<u64>) {
         let mut stage = StencilStage::from_hole(0);
         protocol::push_native_frame(
             &mut stage,

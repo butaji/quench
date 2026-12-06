@@ -356,7 +356,7 @@ pub(crate) fn register_server(
         return Err(RootedError::host("cannot tag net server"));
     }
     let retained = context.retain(server)?;
-    shared.borrow_mut().net_servers.insert(
+    shared.borrow_mut().net.servers.insert(
         listener,
         crate::host::node_host::NetServer {
             root: retained,

@@ -116,13 +116,13 @@ fn input_copy(c: &Context<'_>, input: Option<&(RootId, Range<usize>)>) -> Vec<u8
 fn take_ready(c: &mut Context<'_>, i: usize) -> Result<Engine, RootedError> {
     let shared = node_state(c);
     let phase = std::mem::replace(
-        &mut shared.borrow_mut().zlib_native.entries[i].phase,
+        &mut shared.borrow_mut().native.zlib.entries[i].phase,
         Phase::New,
     );
     match phase {
         Phase::Ready(engine) => Ok(engine),
         other => {
-            shared.borrow_mut().zlib_native.entries[i].phase = other;
+            shared.borrow_mut().native.zlib.entries[i].phase = other;
             Err(fail(c, "Compression handle is not ready"))
         }
     }
@@ -132,7 +132,7 @@ fn take_ready(c: &mut Context<'_>, i: usize) -> Result<Engine, RootedError> {
 fn restore_ready(c: &mut Context<'_>, i: usize, engine: Engine) -> bool {
     let shared = node_state(c);
     let mut state = shared.borrow_mut();
-    let entry = &mut state.zlib_native.entries[i];
+    let entry = &mut state.native.zlib.entries[i];
     entry.phase = Phase::Ready(engine);
     entry.close_requested
 }
@@ -334,7 +334,7 @@ pub(crate) fn write(
     let engine = take_ready(c, i)?;
     let input = input_copy(c, write.input.as_ref());
     let receiver = submit_write(engine, write.flush, input, write.delivery.capacity)?;
-    node_state(c).borrow_mut().zlib_native.entries[i].phase = Phase::Busy(receiver);
+    node_state(c).borrow_mut().native.zlib.entries[i].phase = Phase::Busy(receiver);
     queue_write_poll(c, api, handle, args, &write)?;
     Ok(c.undefined())
 }
@@ -343,7 +343,7 @@ pub(crate) fn write(
 fn receive_completion(c: &mut Context<'_>, i: usize) -> Result<Option<Completed>, RootedError> {
     let shared = node_state(c);
     let state = shared.borrow();
-    let received = match &state.zlib_native.entries[i].phase {
+    let received = match &state.native.zlib.entries[i].phase {
         Phase::Busy(rx) => rx.try_recv(),
         _ => {
             return Err(RootedError::host(

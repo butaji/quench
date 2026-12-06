@@ -166,7 +166,7 @@ fn setting_position(property: &str) -> usize {
         .expect("declared report setting")
 }
 fn value(context: &mut Context<'_>, property: &str) -> SettingValue {
-    node_state(context).borrow().report_config.values[setting_position(property)].clone()
+    node_state(context).borrow().config.report.values[setting_position(property)].clone()
 }
 fn flag(context: &mut Context<'_>, property: &str) -> bool {
     matches!(value(context, property), SettingValue::Boolean(true))
@@ -178,7 +178,7 @@ fn text(context: &mut Context<'_>, property: &str) -> String {
     }
 }
 fn store(context: &mut Context<'_>, index: usize, value: SettingValue) {
-    node_state(context).borrow_mut().report_config.values[index] = value;
+    node_state(context).borrow_mut().config.report.values[index] = value;
 }
 
 const DIRECTORY: &str = "directory";
@@ -316,7 +316,7 @@ pub(crate) fn get(
 ) -> Result<RootId, RootedError> {
     let index = setting_index(context)?;
     Ok(
-        match node_state(context).borrow().report_config.values[index].clone() {
+        match node_state(context).borrow().config.report.values[index].clone() {
             SettingValue::Boolean(value) => context.boolean(value),
             SettingValue::String(value) => context.string_rooted(&value),
         },
@@ -415,7 +415,7 @@ fn apply_setting(
 fn process(context: &mut Context<'_>) -> Result<RootId, RootedError> {
     node_state(context)
         .borrow()
-        .process_module
+        .process.module
         .ok_or_else(|| RootedError::host("process is not initialized"))
 }
 

@@ -36,7 +36,7 @@ fn known_prototype(context: &mut NativeContext<'_>, key: PrototypeKey) -> Option
     let state = node_state(context);
     let state = state.borrow();
     state
-        .node_error_api
+        .api.node_error
         .as_ref()
         .and_then(|api| api.prototypes.get(&key))
         .copied()
@@ -52,7 +52,7 @@ fn record_prototype(
     let state = node_state(context);
     state
         .borrow_mut()
-        .node_error_api
+        .api.node_error
         .as_mut()
         .expect("initialized error API")
         .prototypes
@@ -63,12 +63,12 @@ fn record_prototype(
 /// Node's private brand (`kIsNodeError`), made with the error API on first use.
 fn node_error_brand(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
     let state = node_state(context);
-    if let Some(api) = state.borrow().node_error_api.as_ref() {
+    if let Some(api) = state.borrow().api.node_error.as_ref() {
         return Ok(api.brand);
     }
     let brand = context.symbol_rooted(Some("kIsNodeError"));
     let brand = context.retain(brand)?;
-    state.borrow_mut().node_error_api = Some(NodeErrorApi {
+    state.borrow_mut().api.node_error = Some(NodeErrorApi {
         brand,
         prototypes: std::collections::HashMap::new(),
     });

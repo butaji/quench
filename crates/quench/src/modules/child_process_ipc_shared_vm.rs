@@ -105,9 +105,9 @@ struct ReceivedMessage {
 
 fn channel(state: &mut SharedNodeState, owner: u64) -> Option<&mut IpcChannel> {
     if owner == PROCESS_OWNER {
-        state.process_ipc.channel.as_mut()
+        state.process.ipc.channel.as_mut()
     } else {
-        state.child_processes.get_mut(&owner)?.ipc.as_mut()
+        state.child.processes.get_mut(&owner)?.ipc.as_mut()
     }
 }
 
@@ -125,8 +125,8 @@ pub(crate) fn initialize(context: &mut NativeContext<'_>) -> Result<(), RootedEr
     let previous = {
         let mut state = state.borrow_mut();
         [
-            state.process_ipc.parse.replace(parse),
-            state.process_ipc.stringify.replace(stringify),
+            state.process.ipc.parse.replace(parse),
+            state.process.ipc.stringify.replace(stringify),
         ]
     };
     for root in previous.into_iter().flatten() {
@@ -176,7 +176,7 @@ fn open_process_channel(
         .map_err(|error| RootedError::host(error.to_string()))?;
     let mut channel = IpcChannel::new(socket, serialization);
     channel.counted_references = channel::CountedReferences::Process { count: 0.0 };
-    node_state(context).borrow_mut().process_ipc.channel = Some(channel);
+    node_state(context).borrow_mut().process.ipc.channel = Some(channel);
     Ok(())
 }
 
@@ -239,7 +239,7 @@ fn install_control(
 ) -> Result<RootId, RootedError> {
     let emitter_api = state
         .borrow()
-        .event_targets_api
+        .api.event_targets
         .ok_or_else(|| RootedError::host("EventEmitter configuration missing"))?;
     let emitter = get(context, emitter_api, "emitterCtor")?;
     let control = context.construct_rooted(emitter, emitter, &[])?;
@@ -292,9 +292,9 @@ pub(crate) fn activate_process(context: &mut NativeContext<'_>) -> Result<(), Ro
         let shared = node_state(context);
         let state = shared.borrow();
         (
-            state.process_module,
+            state.process.module,
             state
-                .process_ipc
+                .process.ipc
                 .channel
                 .as_ref()
                 .is_some_and(|channel| !channel.closed()),
@@ -329,10 +329,10 @@ pub(crate) fn take_socket(
 ) -> Option<std::os::unix::net::UnixStream> {
     let shared = node_state(context);
     let mut state = shared.borrow_mut();
-    if let Some(channel) = state.process_ipc.channel.as_mut().filter(|c| c.fd() == fd) {
+    if let Some(channel) = state.process.ipc.channel.as_mut().filter(|c| c.fd() == fd) {
         return channel.take_socket();
     }
-    for child in state.child_processes.values_mut() {
+    for child in state.child.processes.values_mut() {
         if let Some(channel) = child.ipc.as_mut().filter(|c| c.fd() == fd) {
             return channel.take_socket();
         }
@@ -421,7 +421,7 @@ pub(crate) fn reference(
 
 pub(crate) fn has_work(state: &SharedNodeState) -> bool {
     let Some(channel) = state
-        .process_ipc
+        .process.ipc
         .channel
         .as_ref()
         .filter(|channel| !channel.closed())

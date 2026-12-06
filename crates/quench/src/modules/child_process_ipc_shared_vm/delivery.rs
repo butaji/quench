@@ -17,7 +17,7 @@ pub(crate) fn decode(
     let state = node_state(context);
     let received = state
         .borrow_mut()
-        .process_ipc
+        .process.ipc
         .received
         .pop_front()
         .ok_or_else(|| RootedError::host("IPC decode frame missing"))?;
@@ -48,7 +48,7 @@ fn decode_payload(
         Serialization::Json => {
             let parse = state
                 .borrow()
-                .process_ipc
+                .process.ipc
                 .parse
                 .ok_or_else(|| RootedError::host("IPC JSON parser missing"))?;
             let text = context.string_rooted(&String::from_utf8_lossy(&received.bytes));

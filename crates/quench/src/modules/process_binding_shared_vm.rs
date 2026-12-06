@@ -62,7 +62,7 @@ fn emit_deprecation_warning(
 ) -> Result<(), RootedError> {
     let process = node_state(context)
         .borrow()
-        .process_module
+        .process.module
         .ok_or_else(|| RootedError::host("process binding owner unavailable"))?;
     let key = context.string_rooted("emitWarning");
     let emit = context.get_property_rooted(process, key)?;
@@ -83,7 +83,7 @@ pub(crate) fn binding(
     let permission_enabled = {
         let shared = node_state(context);
         let state = shared.borrow();
-        state.cli_options.enabled("--permission") || state.cli_options.enabled("--permission-audit")
+        state.config.cli.enabled("--permission") || state.config.cli.enabled("--permission-audit")
     };
     if permission_enabled {
         let error = permission_denied_error(context)?;

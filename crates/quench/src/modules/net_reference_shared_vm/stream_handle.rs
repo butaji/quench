@@ -21,7 +21,7 @@ pub(crate) fn close(
     let handle = context.retain(receiver)?;
     shared
         .borrow_mut()
-        .net_handle_close_callbacks
+        .net.handle_close_callbacks
         .insert(id, handle);
     crate::modules::stream_binding::release_reader(context, id);
     crate::modules::net_shared_vm::close_socket(&mut shared.borrow_mut().tcp, id);
@@ -30,12 +30,12 @@ pub(crate) fn close(
 
 pub(crate) fn onclose_symbol(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
     let shared = node_state(context);
-    if let Some(symbol) = shared.borrow().net_handle_onclose_symbol {
+    if let Some(symbol) = shared.borrow().net.handle_onclose_symbol {
         return Ok(symbol);
     }
     let symbol = context.symbol_rooted(Some("handle_onclose"));
     let retained = context.retain(symbol)?;
-    shared.borrow_mut().net_handle_onclose_symbol = Some(retained);
+    shared.borrow_mut().net.handle_onclose_symbol = Some(retained);
     Ok(symbol)
 }
 
@@ -47,7 +47,7 @@ pub(crate) fn close_complete(
 ) -> Result<RootId, RootedError> {
     let key = node_state(context)
         .borrow()
-        .net_handle_onclose_symbol
+        .net.handle_onclose_symbol
         .ok_or_else(|| RootedError::host("close callback key missing"))?;
     let id = handle_id(context, receiver)?;
     let result = (|| {
@@ -60,7 +60,7 @@ pub(crate) fn close_complete(
         Ok(context.undefined())
     })();
     crate::modules::stream_binding::release_reader(context, id);
-    let socket = node_state(context).borrow_mut().net_sockets.remove(&id);
+    let socket = node_state(context).borrow_mut().net.sockets.remove(&id);
     if let Some(socket) = socket {
         context.release_root(socket.root);
     }

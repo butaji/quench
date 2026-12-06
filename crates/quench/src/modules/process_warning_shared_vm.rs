@@ -54,7 +54,7 @@ pub(crate) fn emit_experimental(
 fn process(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     node_state(c)
         .borrow()
-        .process_module
+        .process.module
         .ok_or_else(|| RootedError::host("process is not initialized"))
 }
 
@@ -406,7 +406,7 @@ fn append_trace_hint(
 fn write_warning(c: &mut Context<'_>, message: &str) {
     let redirect = node_state(c)
         .borrow()
-        .cli_options
+        .config.cli
         .string_value("--redirect-warnings")
         .map(str::to_owned);
     match redirect {

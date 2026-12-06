@@ -9,7 +9,7 @@ use std::cell::RefCell;
 /// The channels with a target to deliver to: each child's IPC and the process channel.
 fn owner_targets(state: &SharedNodeState) -> Vec<(u64, RootId)> {
     let mut owners = state
-        .child_processes
+        .child.processes
         .iter()
         .filter_map(|(id, child)| {
             child
@@ -19,8 +19,8 @@ fn owner_targets(state: &SharedNodeState) -> Vec<(u64, RootId)> {
                 .map(|target| (*id, target))
         })
         .collect::<Vec<_>>();
-    if state.process_ipc.channel.is_some() {
-        if let Some(process) = state.process_module {
+    if state.process.ipc.channel.is_some() {
+        if let Some(process) = state.process.module {
             owners.push((PROCESS_OWNER, process));
         }
     }
@@ -149,7 +149,7 @@ fn deliver_frame(
             .ok_or("IPC message target missing")?,
     );
     let mut state = state.borrow_mut();
-    state.process_ipc.received.push_back(ReceivedMessage {
+    state.process.ipc.received.push_back(ReceivedMessage {
         serialization,
         bytes: frame.bytes,
         carries_handle,

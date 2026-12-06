@@ -148,7 +148,7 @@ pub(in crate::modules) fn emit_warning(
 ) -> Result<(), RootedError> {
     let process = node_state(c)
         .borrow()
-        .process_module
+        .process.module
         .ok_or_else(|| RootedError::host("process is not initialized"))?;
     let emit = get(c, process, "emitWarning")?;
     c.call_rooted(emit, process, &[warning])?;

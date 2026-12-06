@@ -290,7 +290,7 @@ const LIST_METHODS: [Method; 3] = [
 fn timeline<T>(c: &mut Context<'_>, f: impl FnOnce(&mut Timeline) -> T) -> T {
     let shared = crate::modules::js::node_state(c);
     let mut state = shared.borrow_mut();
-    f(&mut state.performance_native.timeline)
+    f(&mut state.native.performance.timeline)
 }
 
 /// The entry classes, in the module's export order.

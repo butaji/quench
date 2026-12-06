@@ -54,7 +54,7 @@ pub(in crate::dispatch_fast) fn push_frame_call_in_lane(
     if let Some(resumed) = enter_promoted_call_in_lane(&call, vm) {
         return resumed;
     }
-    push_frame_in_lane(&call, vm)
+    loop_frame_in_lane(&call, vm)
 }
 
 /// Whether the lane runs a frame call to its target itself. A callee of another program runs in the
@@ -110,7 +110,7 @@ fn direct_call_arguments<'a>(
 
 /// Pushes the callee's frame as the general loop's in-loop call pushes it, after the lane's
 /// activations have become frames.
-fn push_frame_in_lane(call: &FrameCall, vm: &mut Vm) -> Resumed {
+fn loop_frame_in_lane(call: &FrameCall, vm: &mut Vm) -> Resumed {
     // SAFETY: the context's program outlives the lane run.
     let code = unsafe { &*(*call.cx).code };
     vm.materialize_lane_activations(call.cx);

@@ -39,7 +39,7 @@ pub(in crate::dispatch_fast) fn enter_plain_window(
         callee_registers.0.addr() & HEAP_WINDOW == 0,
         "a lane stack window"
     );
-    push_plain_activation(cx, vm, ip, r, target, callee_registers, depth, argc);
+    plain_header_below_window(cx, vm, ip, r, target, callee_registers, depth, argc);
     enter_plain_context(cx, vm, callee_registers, target, this, checked);
     // A proved call skips the tier entry count (`enter_window_of_in_lane`'s `COUNTED`) unless the
     // tier's diagnostics count entries: then this cold branch does, so they observe the same path.
@@ -53,7 +53,7 @@ pub(in crate::dispatch_fast) fn enter_plain_window(
 /// (`enter_plain_window`), which the lane stack's plain frames hold at `depth`.
 #[inline]
 #[allow(clippy::too_many_arguments)]
-fn push_plain_activation(
+fn plain_header_below_window(
     cx: *mut LaneContext,
     vm: &mut Vm,
     ip: Ip,

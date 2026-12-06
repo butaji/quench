@@ -244,7 +244,7 @@ fn this_binding_of(vm: &Vm, target: ScriptCallTarget) -> Option<(Option<Value>, 
 }
 
 /// Whether the lane activates `target` in place for a call of `argc` arguments.
-fn activates_in_lane(vm: &Vm, target: ScriptCallTarget, argc: u16) -> bool {
+fn enters_in_lane(vm: &Vm, target: ScriptCallTarget, argc: u16) -> bool {
     target.admission.current(vm.lane_stack.admission)
         && target.entry.activates()
         && !target.view.is_null()
@@ -301,6 +301,6 @@ pub(crate) fn direct_callee_in_lane(
     target: ScriptCallTarget,
 ) -> Option<crate::compiled::DirectCallee> {
     let binding = this_binding_of(vm, target)?;
-    activates_in_lane(vm, target, argc)
+    enters_in_lane(vm, target, argc)
         .then(|| admitted_callee(view, function, pc, target, binding))
 }

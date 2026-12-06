@@ -22,13 +22,13 @@ pub(in crate::dispatch_fast) fn specialize_in_lane(
     if lane_takes_ahead_image(cx, own, code, vm) {
         return install_ahead_in_lane(cx, own, function, code, vm);
     }
-    specialize_on_jit_routes(cx, own, function, now, parameters, looped)
+    body_on_jit_routes(cx, own, function, now, parameters, looped)
 }
 
 /// Specializes `function`'s lane body on the JIT's routes, now or as the lane's warm-up counts (`specialize_in_lane`).
 /// The JIT's routes link only into a binary whose runtimes it serves (`jit_routes`): without them, a function with no
 /// ahead image declines its lane body, as under `--no-jit`.
-fn specialize_on_jit_routes(
+fn body_on_jit_routes(
     cx: *mut LaneContext,
     own: &LaneView,
     function: u32,

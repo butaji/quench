@@ -114,7 +114,7 @@ pub(crate) fn error_map(
 // The SDK uv.cc emits once per environment, before validating the error number.
 fn pending_errname_warning(c: &mut Context<'_>) -> Result<(), RootedError> {
     let state = node_state(c);
-    if !state.borrow().cli_options.enabled("--pending-deprecation") {
+    if !state.borrow().config.cli.enabled("--pending-deprecation") {
         return Ok(());
     }
     let data = c.host_function_data()?;
@@ -129,7 +129,7 @@ fn pending_errname_warning(c: &mut Context<'_>) -> Result<(), RootedError> {
     c.define_data_property_rooted(data, key, yes, true, false, false)?;
     let process = state
         .borrow()
-        .process_module
+        .process.module
         .ok_or_else(|| RootedError::host("process is not initialized"))?;
     let emit = get(c, process, "emitWarning")?;
     if !c.is_callable_rooted(emit)? {

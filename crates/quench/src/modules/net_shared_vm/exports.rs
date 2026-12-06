@@ -10,12 +10,12 @@ pub(crate) fn module(context: &mut NativeContext<'_>) -> Result<RootId, RootedEr
     export_predicates(context, module)?;
     let options_data = node_state(context)
         .borrow()
-        .net_socket_option_keys
+        .net.socket_option_keys
         .ok_or_else(|| RootedError::host("socket option metadata missing"))?;
     let key = context.string_rooted("module");
     context.define_data_property_rooted(options_data, key, module, false, false, false)?;
     let retained = context.retain(surface_value(&surface, "Socket"))?;
-    node_state(context).borrow_mut().net_socket_constructor = Some(retained);
+    node_state(context).borrow_mut().net.socket_constructor = Some(retained);
     Ok(module)
 }
 
@@ -127,7 +127,7 @@ fn close_destroy(context: &mut NativeContext<'_>) -> Result<RootId, RootedError>
         close_outcome,
     )?;
     let close_completed = context.retain(close_completed)?;
-    node_state(context).borrow_mut().net_socket_close_completed = Some(close_completed);
+    node_state(context).borrow_mut().net.socket_close_completed = Some(close_completed);
     Ok(destroy)
 }
 
@@ -179,7 +179,7 @@ fn read_hook(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
 fn emitter_constructor(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
     let emitter_api = node_state(context)
         .borrow()
-        .event_targets_api
+        .api.event_targets
         .ok_or_else(|| RootedError::host("EventEmitter configuration missing"))?;
     context.get_named_property_rooted(emitter_api, "emitterCtor")
 }

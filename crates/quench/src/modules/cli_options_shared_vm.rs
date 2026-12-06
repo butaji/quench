@@ -91,7 +91,7 @@ pub(crate) fn flags(
     _: RootId,
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let options = node_state(context).borrow().cli_options.clone();
+    let options = node_state(context).borrow().config.cli.clone();
     let values = options
         .flags()
         .map(|flag| context.string_rooted(&flag))
@@ -204,7 +204,7 @@ pub(crate) fn values(
     _: RootId,
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let options = node_state(context).borrow().cli_options.clone();
+    let options = node_state(context).borrow().config.cli.clone();
     let result = context.null_object_rooted()?;
     for (name, enabled) in options.values() {
         for (name, enabled) in [

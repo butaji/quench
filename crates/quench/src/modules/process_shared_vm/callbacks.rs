@@ -356,7 +356,7 @@ pub(super) fn release_callback_roots(
 pub(super) fn shared_process_root(
     runtime: &mut quench_runtime::Runtime<NodeHost>,
 ) -> Option<RootId> {
-    runtime.host_mut().shared_state().borrow().process_module
+    runtime.host_mut().shared_state().borrow().process.module
 }
 
 pub(super) fn set_shared_property(

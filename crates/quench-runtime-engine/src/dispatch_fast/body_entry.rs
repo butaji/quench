@@ -24,7 +24,7 @@ pub(super) fn activate_in_lane(
         return Err(exit(ip));
     }
     if keeps_passed_values(target, argc) {
-        return activate_keeping_form_in_lane(cx, r, ip, target, arguments, this, constructs);
+        return keeping_form_entry_in_lane(cx, r, ip, target, arguments, this, constructs);
     }
     if !activation_room_in_lane(vm, target) {
         return Err(script_call_frame_in_lane(ip, usize::from(target.room)));
@@ -67,7 +67,7 @@ fn keeps_passed_values(target: &ScriptCallTarget, argc: u16) -> bool {
 /// its registers.
 #[cold]
 #[inline(never)]
-fn activate_keeping_form_in_lane(
+fn keeping_form_entry_in_lane(
     cx: *mut LaneContext,
     r: Registers,
     ip: Ip,

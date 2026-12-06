@@ -66,11 +66,11 @@ fn canonical_process_root_survives_global_replacement_and_refreshes_with_the_vm(
         if let Some(previous) = previous {
             assert!(!runtime.root_is_live(previous));
         }
-        let capture = roots.borrow().process_capture_state.unwrap();
+        let capture = roots.borrow().process.capture_state.unwrap();
         if let Some(previous_capture) = previous_capture {
             assert!(!runtime.root_is_live(previous_capture));
         }
-        let cached = roots.borrow().process_module.unwrap();
+        let cached = roots.borrow().process.module.unwrap();
         runtime.collect(&program).unwrap();
         assert!(runtime.root_is_live(cached));
         assert!(runtime.root_is_live(capture));

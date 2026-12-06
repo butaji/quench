@@ -228,7 +228,7 @@ pub(super) fn uncached_fixed_key(module: BuiltinModule) -> Option<&'static str> 
 pub(super) fn internals_exposed(context: &mut Context<'_>) -> bool {
     node_state(context)
         .borrow()
-        .cli_options
+        .config.cli
         .enabled("--expose-internals")
 }
 

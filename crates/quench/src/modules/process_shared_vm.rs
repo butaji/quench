@@ -88,7 +88,7 @@ fn install_capture_state(context: &mut NativeContext<'_>) -> Result<(), RootedEr
         context.define_data_property_rooted(capture_state, key, value, true, true, true)?;
     }
     let capture_state = context.retain(capture_state)?;
-    node_state(context).borrow_mut().process_capture_state = Some(capture_state);
+    node_state(context).borrow_mut().process.capture_state = Some(capture_state);
     Ok(())
 }
 
@@ -350,7 +350,7 @@ fn install_run_state(context: &mut NativeContext<'_>, process: RootId) -> Result
         let state = shared_state.borrow();
         (
             eval_source(&state.exec_argv).map(str::to_owned),
-            cli_title(&state.exec_argv, &state.cli_options),
+            cli_title(&state.exec_argv, &state.config.cli),
         )
     };
     if let Some(eval) = eval {
@@ -411,7 +411,7 @@ fn publish(context: &mut NativeContext<'_>, process: RootId) -> Result<(), Roote
     let retained = context.retain(process)?;
     let previous = node_state(context)
         .borrow_mut()
-        .process_module
+        .process.module
         .replace(retained);
     if let Some(previous) = previous {
         context.release_root(previous);

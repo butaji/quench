@@ -25,7 +25,7 @@ fn seed_active_network_state(runtime: &mut Runtime<NodeHost>) {
     native_tcp_listen(&mut state.tcp, server_id, TEST_BACKLOG).unwrap();
     let closing_id = native_tcp_create(&mut state.tcp).unwrap();
     native_tcp_close(&mut state.tcp, closing_id);
-    state.net_sockets.insert(
+    state.net.sockets.insert(
         socket_id,
         NetSocket {
             root: socket_root,
@@ -34,7 +34,7 @@ fn seed_active_network_state(runtime: &mut Runtime<NodeHost>) {
             write_callbacks: Default::default(),
         },
     );
-    state.net_servers.insert(
+    state.net.servers.insert(
         server_id,
         NetServer {
             root: server_root,
@@ -43,7 +43,7 @@ fn seed_active_network_state(runtime: &mut Runtime<NodeHost>) {
             phase: NetServerPhase::Listening,
         },
     );
-    state.net_closing_sockets.insert(closing_id, closing_root);
+    state.net.closing_sockets.insert(closing_id, closing_root);
 }
 
 fn assert_string_at(runtime: &mut Runtime<NodeHost>, array: RootId, index: &str, text: &str) {

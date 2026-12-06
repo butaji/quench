@@ -91,7 +91,7 @@ pub(crate) fn initialize_targets(context: &mut Context<'_>) -> Result<(), Rooted
     set(context, data, "disposeFactory", dispose_factory)?;
     set(context, data, "brandKey", brand_key)?;
     let retained = context.retain(data)?;
-    node_state(context).borrow_mut().event_targets_api = Some(retained);
+    node_state(context).borrow_mut().api.event_targets = Some(retained);
     // The DOM event family is built on first use.
     let initialize =
         context.host_function(crate::host::shared_vm::operation!("eventGlobalsInitialize"))?;

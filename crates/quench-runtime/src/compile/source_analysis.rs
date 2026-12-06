@@ -18,7 +18,7 @@ pub(super) struct Analysis<'r> {
     pub(super) private_name_ids: FxHashMap<(u32, u32), u32>,
     pub(super) private_name_labels: FxHashMap<(u32, u32), String>,
     pub(super) prototype_unobservable: FxHashSet<u32>,
-    pub(super) private_aliases: FxHashMap<u32, String>,
+    pub(super) private_aliases: crate::dense_map::DenseMap<String>,
     pub(super) native_requests: NativeRequests<'r>,
     #[cfg(feature = "verify-replay")]
     pub(super) free_names: free_names::FreeNames,
@@ -188,8 +188,8 @@ fn module_type_only_imports(
 fn inherited_class_private_ids(
     program: &Program<'_>,
     private_name_ids: &FxHashMap<(u32, u32), u32>,
-) -> FxHashSet<u32> {
-    let mut ids = FxHashSet::default();
+) -> crate::bitset::BitSet {
+    let mut ids = crate::bitset::BitSet::new(private_name_ids.len());
     if let [Statement::ExpressionStatement(statement)] = program.body.as_slice()
         && let Expression::ClassExpression(class) = statement.expression.without_parentheses()
     {
@@ -197,7 +197,7 @@ fn inherited_class_private_ids(
             if let ClassElement::PropertyDefinition(field) = element {
                 let span = field.key.span();
                 if let Some(id) = private_name_ids.get(&(span.start, span.end)) {
-                    ids.insert(*id);
+                    ids.insert(*id as usize);
                 }
             }
         }
@@ -211,12 +211,12 @@ fn private_name_aliases(
     overrides: &[(String, String)],
     private_name_ids: &FxHashMap<(u32, u32), u32>,
     private_name_labels: &FxHashMap<(u32, u32), String>,
-    inherited: Option<&FxHashSet<u32>>,
-) -> FxHashMap<u32, String> {
+    inherited: Option<&crate::bitset::BitSet>,
+) -> crate::dense_map::DenseMap<String> {
     private_name_ids
         .iter()
         .filter_map(|(span, id)| {
-            if inherited.is_some_and(|ids| !ids.contains(id)) {
+            if inherited.is_some_and(|ids| !ids.contains(*id as usize)) {
                 return None;
             }
             let label = private_name_labels.get(span)?;

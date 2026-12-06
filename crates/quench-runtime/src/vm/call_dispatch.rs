@@ -219,7 +219,7 @@ impl Vm {
                 self.call_native_guarded_arguments_held(p, native, this, args, callee)
             }
             CallTarget::User(program_id, id, env) => {
-                self.call_user_target(p, callee, this, args, (program_id, id, env))
+                self.run_function_body(p, callee, this, args, (program_id, id, env))
             }
         }
     }
@@ -251,7 +251,7 @@ impl Vm {
 
     /// Runs a user function's body as `call_value_with_target_inner` does: its program and realm
     /// are active around the call, and a class constructor cannot be called without `new`.
-    pub(in crate::vm) fn call_user_target(
+    pub(in crate::vm) fn run_function_body(
         &mut self,
         p: &ResidualProgram,
         callee: Value,

@@ -45,7 +45,7 @@ pub(crate) fn create(c: &mut Context<'_>, kind: Kind, socket: RootId, owner: Roo
         Some(lenient) => lenient,
         None => node_state(c)
             .borrow()
-            .cli_options
+            .config.cli
             .enabled(INSECURE_PARSER_FLAG),
     };
     let id = node_state(c)

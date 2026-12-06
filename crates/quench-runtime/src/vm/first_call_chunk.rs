@@ -290,7 +290,7 @@ impl Vm {
             .header()
             .source_span
             .ok_or_else(|| JsError::validation("a first-call stub keeps no source".into()))?;
-        let residual = self.specialize_first_chunk(p, function, span, run)?;
+        let residual = self.compiled_chunk_residual(p, function, span, run)?;
         let target = first_chunk_function(&residual, span)?;
         self.store_first_chunk(p, residual, (program, target))
     }
@@ -298,7 +298,7 @@ impl Vm {
     /// The residual program of the chunk of stub `function`, whose source is `span`, compiled
     /// in the run `run` when it is one.
     #[cfg(feature = "jit")]
-    fn specialize_first_chunk(
+    fn compiled_chunk_residual(
         &mut self,
         p: &ResidualProgram,
         function: u32,

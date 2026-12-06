@@ -164,8 +164,8 @@ fn generated_name(context: &mut Context<'_>) -> String {
     let sequence = {
         let state = node_state(context);
         let mut state = state.borrow_mut();
-        state.report_config.sequence += 1;
-        state.report_config.sequence
+        state.config.report.sequence += 1;
+        state.config.report.sequence
     };
     let time = LocalTime::now();
     format!(

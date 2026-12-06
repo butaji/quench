@@ -321,14 +321,14 @@ pub(super) fn call_keeping_activation_in_lane(
             &resolved
         }
     };
-    activate_resolved_target_in_lane(vm, cx, r, ip, i, target)
+    resolved_target_entry_in_lane(vm, cx, r, ip, i, target)
 }
 
 /// The activation of a call's resolved `target` (`call_keeping_activation_in_lane`): a target
 /// that forwards its window gathers or keeps it, and any other is activated as a plain call's
 /// push is, with its rest array allocated from a copy of the target.
 #[inline]
-fn activate_resolved_target_in_lane(
+fn resolved_target_entry_in_lane(
     vm: &mut Vm,
     cx: *mut LaneContext,
     r: Registers,

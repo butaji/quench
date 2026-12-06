@@ -103,7 +103,7 @@ pub(crate) fn reference_handle(
     let reference = context.truthy_rooted(reference)?;
     if let Some(process) = node_state(context)
         .borrow_mut()
-        .child_processes
+        .child.processes
         .get_mut(&id)
     {
         if process.handle_phase != crate::host::node_host::ChildHandlePhase::Closed {
@@ -121,7 +121,7 @@ pub(crate) fn handle_has_ref(
     let (id, _) = handle_owner(context, receiver)?;
     let reference = node_state(context)
         .borrow()
-        .child_processes
+        .child.processes
         .get(&id)
         .filter(|process| process.handle_phase != crate::host::node_host::ChildHandlePhase::Closed)
         .map(|process| process.referenced);

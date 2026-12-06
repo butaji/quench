@@ -60,8 +60,8 @@ fn listener_handle(
     let (net_server, native_handle) = {
         let host = shared_state.borrow();
         (
-            host.net_servers.get(&listener).map(|server| server.root),
-            host.native_tcp_listeners.get(&listener).copied(),
+            host.net.servers.get(&listener).map(|server| server.root),
+            host.native.tcp_listeners.get(&listener).copied(),
         )
     };
     if let Some(handle) = native_handle {

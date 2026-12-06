@@ -4,14 +4,14 @@ use super::*;
 
 /// The group's shared data, building the module on first use.
 pub(in crate::modules) fn shared_api(c: &mut Context<'_>) -> Outcome {
-    let api = node_state(c).borrow().performance_native.api;
+    let api = node_state(c).borrow().native.performance.api;
     if let Some(api) = api {
         return Ok(api);
     }
     crate::host::shared_vm::commonjs::perf_hooks_module(c)?;
     node_state(c)
         .borrow()
-        .performance_native
+        .native.performance
         .api
         .ok_or_else(|| RootedError::host("perf_hooks data missing"))
 }

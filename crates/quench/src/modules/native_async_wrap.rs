@@ -228,7 +228,7 @@ pub(crate) fn async_reset(
     super::async_hooks_shared_vm::complete_callback_context(c, old.id)?;
     let shared = node_state(c);
     let id = super::async_hooks_shared_vm::create_context(&shared);
-    if let Some(handle) = shared.borrow_mut().native_async_wrap.tcp.get_mut(&endpoint) {
+    if let Some(handle) = shared.borrow_mut().native.async_wrap.tcp.get_mut(&endpoint) {
         handle.resource.id = id;
     }
     let resource = args.first().copied().unwrap_or(receiver);
@@ -249,7 +249,7 @@ pub(crate) fn initialize_tcp(
         Provider::Tcp
     };
     let owner = c.retain(receiver)?;
-    shared.borrow_mut().native_async_wrap.tcp.insert(
+    shared.borrow_mut().native.async_wrap.tcp.insert(
         endpoint,
         HandleResource {
             resource: Resource { id, provider },
@@ -264,7 +264,7 @@ pub(crate) fn tcp_resource(
 ) -> Option<Resource> {
     shared
         .borrow()
-        .native_async_wrap
+        .native.async_wrap
         .tcp
         .get(&endpoint)
         .map(|handle| handle.resource)
@@ -276,17 +276,17 @@ pub(crate) fn detach(runtime: &mut Runtime<NodeHost>, id: u64) {
     let shared = runtime.host_mut().shared_state();
     let endpoints = shared
         .borrow()
-        .native_async_wrap
+        .native.async_wrap
         .tcp
         .iter()
         .filter_map(|(endpoint, resource)| (resource.resource.id == id).then_some(*endpoint))
         .collect::<Vec<_>>();
     for endpoint in endpoints {
-        let handle = shared.borrow_mut().native_async_wrap.tcp.remove(&endpoint);
+        let handle = shared.borrow_mut().native.async_wrap.tcp.remove(&endpoint);
         if let Some(handle) = handle {
             runtime.release_root(handle.owner);
         }
-        let socket = shared.borrow_mut().net_sockets.remove(&endpoint);
+        let socket = shared.borrow_mut().net.sockets.remove(&endpoint);
         if let Some(socket) = socket {
             runtime.release_root(socket.root);
         }
@@ -296,7 +296,7 @@ pub(crate) fn detach(runtime: &mut Runtime<NodeHost>, id: u64) {
 }
 pub(crate) fn collect_tcp(runtime: &mut Runtime<NodeHost>, endpoint: u64) {
     let shared = runtime.host_mut().shared_state();
-    let resource = shared.borrow_mut().native_async_wrap.tcp.remove(&endpoint);
+    let resource = shared.borrow_mut().native.async_wrap.tcp.remove(&endpoint);
     if let Some(handle) = resource {
         runtime.release_root(handle.owner);
         super::async_hooks_shared_vm::complete_runtime_context(runtime, handle.resource.id);
@@ -306,12 +306,12 @@ pub(crate) fn collect_tcp(runtime: &mut Runtime<NodeHost>, endpoint: u64) {
 /// Final environment cancellation releases native ownership without guest hooks.
 pub(crate) fn cleanup(runtime: &mut Runtime<NodeHost>) {
     let shared = runtime.host_mut().shared_state();
-    let handles = std::mem::take(&mut shared.borrow_mut().native_async_wrap.tcp);
+    let handles = std::mem::take(&mut shared.borrow_mut().native.async_wrap.tcp);
     for (_, handle) in handles {
         runtime.release_root(handle.owner);
         super::async_hooks_shared_vm::clear_context(runtime, &shared, handle.resource.id);
     }
-    let callbacks = std::mem::take(&mut shared.borrow_mut().net_handle_close_callbacks);
+    let callbacks = std::mem::take(&mut shared.borrow_mut().net.handle_close_callbacks);
     for (_, root) in callbacks {
         runtime.release_root(root);
     }

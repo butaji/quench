@@ -12,10 +12,10 @@ pub(crate) fn get_active_handles(
         let shared = node_state(context);
         let state = shared.borrow();
         state
-            .net_sockets
+            .net.sockets
             .values()
             .map(|socket| socket.root)
-            .chain(state.net_servers.values().map(|server| server.root))
+            .chain(state.net.servers.values().map(|server| server.root))
             .collect::<Vec<_>>()
     };
     context.array_rooted(&handles)
@@ -24,7 +24,7 @@ pub(crate) fn get_active_handles(
 fn active_network_counts(state: &crate::host::SharedNodeState) -> (usize, usize) {
     let tcp = &state.tcp;
     let active_sockets = state
-        .net_sockets
+        .net.sockets
         .iter()
         .filter(|(id, socket)| {
             crate::modules::net_shared_vm::socket_has_ref(tcp, **id) == Some(true)
@@ -33,12 +33,12 @@ fn active_network_counts(state: &crate::host::SharedNodeState) -> (usize, usize)
         })
         .count()
         + state
-            .net_closing_sockets
+            .net.closing_sockets
             .keys()
             .filter(|id| crate::modules::net_shared_vm::socket_has_ref(tcp, **id) == Some(true))
             .count();
     let active_servers = state
-        .net_servers
+        .net.servers
         .keys()
         .filter(|id| crate::modules::net_shared_vm::listener_has_ref(tcp, **id) == Some(true))
         .count();
@@ -454,8 +454,8 @@ fn has_polled_io_work(shared_state: &Rc<RefCell<crate::host::SharedNodeState>>) 
 /// Whether a file watcher has work, or the HMR watcher, which keeps the process alive as a
 /// file watch does.
 fn has_polled_watch_work(shared_state: &Rc<RefCell<crate::host::SharedNodeState>>) -> bool {
-    super::super::fs_watch_shared_vm::has_work(&shared_state.borrow().fs_watch)
-        || super::super::fs_stat_watch_shared_vm::has_work(&shared_state.borrow().fs_stat_watch)
+    super::super::fs_watch_shared_vm::has_work(&shared_state.borrow().watch.fs)
+        || super::super::fs_stat_watch_shared_vm::has_work(&shared_state.borrow().watch.stat)
         || shared_state.borrow().hmr.is_some()
 }
 

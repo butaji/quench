@@ -99,7 +99,7 @@ fn activate_form_in_lane(
     how: CallActivation<bool>,
 ) -> Option<(Registers, Ip)> {
     if how.keeping {
-        return activate_kept_in_lane(cx, call, target, this, constructs);
+        return kept_entry_in_lane(cx, call, target, this, constructs);
     }
     debug_assert!(
         how.environment,
@@ -120,7 +120,7 @@ fn activate_form_in_lane(
 
 /// The keeping form of `activate_form_in_lane`: the activation the lane's own call makes where values are kept
 /// or gathered, the list's values gathered into a buffer that outlives it.
-fn activate_kept_in_lane(
+fn kept_entry_in_lane(
     cx: *mut LaneContext,
     call: &BodyCall,
     target: &ScriptCallTarget,

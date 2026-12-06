@@ -344,8 +344,8 @@ impl NodeHost {
     pub(crate) fn accepts_native_bootstrap(&self) -> bool {
         let state = self.shared_state.borrow();
         state.exec_argv.is_empty()
-            && state.initial_node_options.is_none()
-            && !state.initial_pending_deprecation
+            && state.config.node_options.is_none()
+            && !state.config.pending_deprecation
             && crate::host::startup_snapshot::native_bootstrap_environment_is_compatible()
     }
 

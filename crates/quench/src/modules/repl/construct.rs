@@ -99,7 +99,7 @@ fn default_streams(
     } else {
         node_state(c)
             .borrow()
-            .process_module
+            .process.module
             .ok_or_else(|| RootedError::host("process missing"))?
     };
     let stdin = get(c, stream, "stdin")?;

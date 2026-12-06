@@ -923,7 +923,7 @@ struct NameState {
     /// about to run, which keep their records (`note_invoked_callee`).
     invoked_functions: FxHashSet<u32>,
     private_name_labels: FxHashMap<(u32, u32), String>,
-    private_name_overrides: FxHashMap<u32, String>,
+    private_name_overrides: crate::dense_map::DenseMap<String>,
 }
 
 /// The facts of the script or module being compiled that its code reads: its goal, its

@@ -123,7 +123,7 @@ pub(crate) fn on_connection(
     set(context, options, "writable", yes)?;
     let constructor = node_state(context)
         .borrow()
-        .net_socket_constructor
+        .net.socket_constructor
         .ok_or_else(|| RootedError::host("net.Socket constructor missing"))?;
     let socket = context.construct_rooted(constructor, constructor, &[options])?;
     let id = super::net_reference_shared_vm::handle_id(context, handle)?;
@@ -132,7 +132,7 @@ pub(crate) fn on_connection(
     context.set_property_rooted(handle, owner_key, socket, handle)?;
     let retained = context.retain(socket)?;
     let shared = node_state(context);
-    shared.borrow_mut().net_sockets.insert(
+    shared.borrow_mut().net.sockets.insert(
         id,
         crate::host::node_host::NetSocket {
             root: retained,
@@ -155,10 +155,10 @@ pub(crate) fn on_connection(
         .map(|value| value as u64);
     if let Some(server_id) = server_id {
         let mut state = shared.borrow_mut();
-        if let Some(endpoint) = state.net_sockets.get_mut(&id) {
+        if let Some(endpoint) = state.net.sockets.get_mut(&id) {
             endpoint.parent_server = Some(server_id);
         }
-        if let Some(owner) = state.net_servers.get_mut(&server_id) {
+        if let Some(owner) = state.net.servers.get_mut(&server_id) {
             owner.connections.insert(id);
         }
     }
@@ -216,7 +216,7 @@ pub(crate) fn socket_destroyed(
         set(context, server, "_connections", count)?;
         if let Some(id) = id {
             let shared = node_state(context);
-            for owner in shared.borrow_mut().net_servers.values_mut() {
+            for owner in shared.borrow_mut().net.servers.values_mut() {
                 owner.connections.remove(&id);
             }
         }

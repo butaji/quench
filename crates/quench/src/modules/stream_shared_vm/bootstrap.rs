@@ -13,10 +13,10 @@ use super::{duplex, exports, legacy, readable, state, writable, Class, Intrinsic
 pub(super) fn build(c: &mut Context<'_>) -> Outcome {
     let global = c.global_root()?;
     let mut intrinsics = build_intrinsics(c, global)?;
-    node_state(c).borrow_mut().stream_intrinsics = Some(intrinsics);
+    node_state(c).borrow_mut().intrinsics.stream = Some(intrinsics);
     let classes = build_classes(c, global)?;
     retain_classes(c, &mut intrinsics, classes)?;
-    node_state(c).borrow_mut().stream_intrinsics = Some(intrinsics);
+    node_state(c).borrow_mut().intrinsics.stream = Some(intrinsics);
     let stream = intrinsics.class(Class::Stream);
     exports::exports(
         c,
@@ -28,7 +28,7 @@ pub(super) fn build(c: &mut Context<'_>) -> Outcome {
         intrinsics.class(Class::PassThrough),
     )?;
     intrinsics.module = c.retain(stream)?;
-    node_state(c).borrow_mut().stream_intrinsics = Some(intrinsics);
+    node_state(c).borrow_mut().intrinsics.stream = Some(intrinsics);
     Ok(stream)
 }
 

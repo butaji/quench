@@ -27,7 +27,7 @@ fn intrinsics(context: &mut NativeContext<'_>) -> Result<UtilIntrinsics, RootedE
     module(context)?;
     node_state(context)
         .borrow()
-        .util_intrinsics
+        .intrinsics.util
         .ok_or_else(|| RootedError::host("util intrinsics missing"))
 }
 
@@ -44,7 +44,7 @@ pub(crate) fn primordials(context: &mut NativeContext<'_>) -> Result<RootId, Roo
 }
 
 pub(crate) fn module(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
-    let cached = node_state(context).borrow().util_intrinsics;
+    let cached = node_state(context).borrow().intrinsics.util;
     if let Some(api) = cached {
         return Ok(api.module);
     }
@@ -55,7 +55,7 @@ pub(crate) fn module(context: &mut NativeContext<'_>) -> Result<RootId, RootedEr
     let (module, formatters) = super::util_module_shared_vm::build(context, primordials)?;
     let module = context.retain(module)?;
     let formatters = context.retain(formatters)?;
-    node_state(context).borrow_mut().util_intrinsics = Some(UtilIntrinsics {
+    node_state(context).borrow_mut().intrinsics.util = Some(UtilIntrinsics {
         module,
         inspect,
         formatters,

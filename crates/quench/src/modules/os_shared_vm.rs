@@ -288,7 +288,7 @@ pub(crate) fn checked(
 fn process_property(context: &mut NativeContext<'_>, name: &str) -> Result<RootId, RootedError> {
     let process = node_state(context)
         .borrow()
-        .process_module
+        .process.module
         .ok_or_else(|| RootedError::host("process is not initialized"))?;
     context.get_named_property_rooted(process, name)
 }

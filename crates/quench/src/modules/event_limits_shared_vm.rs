@@ -49,7 +49,7 @@ pub(crate) fn initialize(context: &mut NativeContext<'_>) -> Result<(), RootedEr
     let state = node_state(context);
     let data = state
         .borrow()
-        .event_targets_api
+        .api.event_targets
         .ok_or_else(|| RootedError::host("event listener configuration missing"))?;
     let global = context.global_root()?;
     let emitter = get(context, global, "__nodeEventEmitter")?;

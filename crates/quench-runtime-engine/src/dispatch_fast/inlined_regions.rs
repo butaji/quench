@@ -91,7 +91,7 @@ pub(super) fn loop_entry_checked_in_lane(
     let views = loop_tier::loop_arrays_in_lane(vm, r, region, entry).ok_or(RegionDecline::Array)?;
     loop_field_stores(cx, r, region, entry).ok_or(RegionDecline::FieldStore)?;
     if region.reads_heap_natively() {
-        push_native_heap_in_lane(vm, entry);
+        native_heap_entry_bases(vm, entry);
     }
     inlined_entries_in_lane(cx, r, region, entry)?;
     Ok(views)
@@ -273,7 +273,7 @@ fn seed_field_value(
 
 /// The native heap bases of `vm` that a region reading the heap natively runs on, pushed into its
 /// entry.
-fn push_native_heap_in_lane(vm: &mut Vm, entry: &mut crate::compiled::LoopEntry) {
+fn native_heap_entry_bases(vm: &mut Vm, entry: &mut crate::compiled::LoopEntry) {
     let object_base = vm
         .heap_reads()
         .object_record_base()

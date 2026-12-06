@@ -248,7 +248,7 @@ fn inherited_stream_descriptor(
     let state = node_state(context);
     let streams = state
         .borrow()
-        .child_processes
+        .child.processes
         .iter()
         .flat_map(|(owner, process)| {
             [
@@ -297,7 +297,7 @@ pub(crate) fn activate_inherited_streams(
         let stream = {
             let mut state = state.borrow_mut();
             state
-                .child_processes
+                .child.processes
                 .get_mut(owner)
                 .and_then(|process| match channel {
                     Channel::Stdin => None,
@@ -315,7 +315,7 @@ pub(crate) fn activate_inherited_streams(
             let key = context.string_rooted("pause");
             let pause = context.get_property_rooted(stream, key)?;
             context.call_rooted(pause, stream, &[])?;
-            if let Some(process) = state.borrow_mut().child_processes.get_mut(owner) {
+            if let Some(process) = state.borrow_mut().child.processes.get_mut(owner) {
                 match channel {
                     Channel::Stdin => {}
                     Channel::Stdout => process.stdout_pipe.inherit(),

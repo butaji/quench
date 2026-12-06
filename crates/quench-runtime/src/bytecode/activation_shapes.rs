@@ -18,21 +18,6 @@ pub(crate) fn dynamic_scope_access_in(
         || scanned.any(WideInstruction::resolves_dynamic_scope)
 }
 
-#[inline]
-pub(crate) fn widen(packed: Instr, wide: &[WideInstruction]) -> WideInstruction {
-    if packed.is_wide() {
-        wide[packed.wide_index()]
-    } else {
-        packed.as_wide()
-    }
-}
-
-/// The wide-table entry that the wide packed instruction `packed` names, for a writer of the entry.
-#[inline]
-pub(crate) fn wide_entry_mut(wide: &mut [WideInstruction], packed: Instr) -> &mut WideInstruction {
-    &mut wide[packed.wide_index()]
-}
-
 /// Whether `record` has no result flags.
 /// A body's register layouts, from the most general to the narrowest (`register_layout`).
 #[derive(Clone, Copy)]

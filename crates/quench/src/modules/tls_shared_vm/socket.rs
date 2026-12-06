@@ -542,11 +542,11 @@ pub(crate) fn construct(
             let retained = context.retain(socket)?;
             let old = shared
                 .borrow_mut()
-                .net_sockets
+                .net.sockets
                 .get_mut(&id)
                 .ok_or_else(|| RootedError::host("wrapped socket disappeared"))?
                 .root;
-            shared.borrow_mut().net_sockets.get_mut(&id).unwrap().root = retained;
+            shared.borrow_mut().net.sockets.get_mut(&id).unwrap().root = retained;
             context.release_root(old);
             let id_root = context.number(id as f64);
             set(context, socket, "__quenchNetSocketId", id_root)?;

@@ -65,7 +65,7 @@ pub(crate) fn register_socket(
         return Err(RootedError::host("cannot tag net socket"));
     }
     let retained = context.retain(socket)?;
-    shared.borrow_mut().net_sockets.insert(
+    shared.borrow_mut().net.sockets.insert(
         id,
         crate::host::node_host::NetSocket {
             root: retained,

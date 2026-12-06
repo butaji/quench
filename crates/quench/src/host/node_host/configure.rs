@@ -39,7 +39,7 @@ impl NodeHost {
     pub fn with_exec_argv(self, exec_argv: Vec<String>) -> Result<Self, String> {
         let (cwd, node_options) = {
             let shared = self.shared_state.borrow();
-            (shared.cwd.path(), shared.initial_node_options.clone())
+            (shared.cwd.path(), shared.config.node_options.clone())
         };
         crate::modules::util_env::load_startup_env_files(node_options.as_deref(), &exec_argv, &cwd);
         let mode =
@@ -53,24 +53,24 @@ impl NodeHost {
         let env_node_options = super::node_options();
         let effective_node_options = env_node_options
             .as_deref()
-            .or(shared.initial_node_options.as_deref());
-        shared.cli_options = crate::modules::cli_options::CliOptions::parse(
+            .or(shared.config.node_options.as_deref());
+        shared.config.cli = crate::modules::cli_options::CliOptions::parse(
             effective_node_options,
             &exec_argv,
-            shared.initial_pending_deprecation,
+            shared.config.pending_deprecation,
         )?;
-        shared.initial_node_options = env_node_options;
-        shared.report_config = crate::modules::report_configuration_shared_vm::State::from_options(
-            &shared.cli_options,
+        shared.config.node_options = env_node_options;
+        shared.config.report = crate::modules::report_configuration_shared_vm::State::from_options(
+            &shared.config.cli,
         );
         shared.trace.configure(&exec_argv);
         shared.exec_argv = exec_argv;
         shared.unhandled_rejection_mode = mode;
         if let Some(enabled) = net_family {
-            shared.net_auto_select_family = enabled;
+            shared.net.auto_select_family = enabled;
         }
         if let Some(net_timeout) = net_timeout {
-            shared.net_auto_select_family_attempt_timeout = net_timeout;
+            shared.net.auto_select_family_attempt_timeout = net_timeout;
         }
         drop(shared);
         Ok(self)
@@ -87,7 +87,7 @@ impl NodeHost {
     }
 
     pub fn with_initial_node_options(self, options: Option<String>) -> Self {
-        self.shared_state.borrow_mut().initial_node_options = options;
+        self.shared_state.borrow_mut().config.node_options = options;
         self
     }
 }

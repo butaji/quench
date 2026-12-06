@@ -69,7 +69,7 @@ pub(crate) fn initialize_identity(
 pub(crate) fn process_root(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
     node_state(context)
         .borrow()
-        .process_module
+        .process.module
         .ok_or_else(|| RootedError::host("process is not initialized"))
 }
 
@@ -161,7 +161,7 @@ fn exec_paths() -> Result<(std::path::PathBuf, std::path::PathBuf), RootedError>
 pub(crate) fn refresh_identity(context: &mut NativeContext<'_>) -> Result<(), RootedError> {
     let process = node_state(context)
         .borrow()
-        .process_module
+        .process.module
         .ok_or_else(|| RootedError::host("process is not initialized"))?;
     // Still unread when the image holds them lazily (`install_identity`).
     if !context.is_pending_lazy_data_property_rooted(process, IMAGE_IDENTITY[0])? {

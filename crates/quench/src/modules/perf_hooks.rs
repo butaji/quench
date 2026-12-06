@@ -226,7 +226,7 @@ fn shared_data(c: &mut Context<'_>) -> Result<(RootId, RootId), RootedError> {
     let global = c.global_root()?;
     put_intrinsics(c, api, global)?;
     let retained = c.retain(api)?;
-    node_state(c).borrow_mut().performance_native.api = Some(retained);
+    node_state(c).borrow_mut().native.performance.api = Some(retained);
     Ok((api, global))
 }
 

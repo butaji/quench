@@ -54,7 +54,7 @@ fn err(c: &mut Context<'_>, message: &str) -> Result<RootedError, RootedError> {
     Ok(c.throw(e))
 }
 fn identity(c: &mut Context<'_>, r: RootId) -> Result<Option<u64>, RootedError> {
-    let ids = node_state(c).borrow().native_pipe.identities.clone();
+    let ids = node_state(c).borrow().native.pipe.identities.clone();
     for (w, id) in ids {
         if let Some(o) = c.resolve_host_weak_root(w) {
             if c.strict_equal_rooted(o, r)? {
@@ -73,7 +73,7 @@ pub(crate) fn resource_view(c: &mut Context<'_>, r: RootId) -> Result<View, Root
     };
     Ok(node_state(c)
         .borrow()
-        .native_pipe
+        .native.pipe
         .entries
         .get(&id)
         .map_or(View::Detached, |e| View::Active(e.resource)))
@@ -193,7 +193,7 @@ fn define_pipe_constants(c: &mut Context<'_>, b: RootId) -> Result<(), RootedErr
 /// Teardown abandons native work without invoking guest callbacks.
 pub(crate) fn cleanup(runtime: &mut Runtime<NodeHost>) {
     let shared = runtime.host_mut().shared_state();
-    let state = std::mem::take(&mut shared.borrow_mut().native_pipe);
+    let state = std::mem::take(&mut shared.borrow_mut().native.pipe);
     for (weak, _) in state.identities {
         runtime.release_host_weak_root(weak);
     }

@@ -176,7 +176,7 @@ fn sync_socket_reading(
     let shared = node_state(context);
     let first_handle = !shared
         .borrow()
-        .net_handle_identities
+        .net.handle_identities
         .iter()
         .any(|(_, existing)| *existing == id);
     if first_handle {
@@ -290,13 +290,13 @@ pub(crate) fn unref_timeout(
 
 pub(crate) fn owner_symbol(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
     let shared = node_state(context);
-    let existing = shared.borrow().net_handle_owner_symbol;
+    let existing = shared.borrow().net.handle_owner_symbol;
     if let Some(symbol) = existing {
         return Ok(symbol);
     }
     let symbol = context.symbol_rooted(Some("owner_symbol"));
     let retained = context.retain(symbol)?;
-    shared.borrow_mut().net_handle_owner_symbol = Some(retained);
+    shared.borrow_mut().net.handle_owner_symbol = Some(retained);
     Ok(symbol)
 }
 
@@ -306,7 +306,7 @@ pub(crate) fn register_identity(
     id: u64,
 ) -> Result<(), RootedError> {
     let shared = node_state(context);
-    let entries = std::mem::take(&mut shared.borrow_mut().net_handle_identities);
+    let entries = std::mem::take(&mut shared.borrow_mut().net.handle_identities);
     let mut live = Vec::with_capacity(entries.len() + 1);
     for (identity, id) in entries {
         if context.resolve_host_weak_root(identity).is_some() {
@@ -316,7 +316,7 @@ pub(crate) fn register_identity(
         }
     }
     live.push((context.host_weak_root(handle)?, id));
-    shared.borrow_mut().net_handle_identities = live;
+    shared.borrow_mut().net.handle_identities = live;
     Ok(())
 }
 
@@ -324,7 +324,7 @@ pub(crate) fn optional_handle_id(
     context: &mut NativeContext<'_>,
     handle: RootId,
 ) -> Result<Option<u64>, RootedError> {
-    let entries = node_state(context).borrow().net_handle_identities.clone();
+    let entries = node_state(context).borrow().net.handle_identities.clone();
     for (identity, id) in entries {
         if let Some(original) = context.resolve_host_weak_root(identity) {
             if context.strict_equal_rooted(original, handle)? {
@@ -344,20 +344,20 @@ pub(crate) fn handle_id(
 
 fn on_connection(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
     let shared = node_state(context);
-    if let Some(callback) = shared.borrow().net_server_on_connection {
+    if let Some(callback) = shared.borrow().net.server_on_connection {
         return Ok(callback);
     }
     let operation =
         context.host_function(crate::host::shared_vm::operation!("netServerOnConnection"))?;
     let callback = super::net_internal_shared_vm::method(context, operation, "onconnection")?;
     let retained = context.retain(callback)?;
-    shared.borrow_mut().net_server_on_connection = Some(retained);
+    shared.borrow_mut().net.server_on_connection = Some(retained);
     Ok(callback)
 }
 
 pub(crate) fn prune(runtime: &mut quench_runtime::Runtime<NodeHost>) {
     let shared = runtime.host_mut().shared_state();
-    let entries = std::mem::take(&mut shared.borrow_mut().net_handle_identities);
+    let entries = std::mem::take(&mut shared.borrow_mut().net.handle_identities);
     let mut live = Vec::with_capacity(entries.len());
     let mut dead = Vec::new();
     for (identity, id) in entries {
@@ -374,5 +374,5 @@ pub(crate) fn prune(runtime: &mut quench_runtime::Runtime<NodeHost>) {
             super::native_async_wrap::collect_tcp(runtime, id);
         }
     }
-    shared.borrow_mut().net_handle_identities = live;
+    shared.borrow_mut().net.handle_identities = live;
 }

@@ -96,7 +96,7 @@ fn restored_runtime(
     // Every run that maps the image sets the process object's identity first
     // (`process_shared_vm::refresh_identity`): indexed here, its shape's transition chain
     // is not walked and indexed again at each start (P0 hello, 2026-11-29: about 0.03 ms).
-    let process = runtime.host_mut().shared_state().borrow().process_module;
+    let process = runtime.host_mut().shared_state().borrow().process.module;
     if let Some(process) = process {
         runtime.index_shape(process);
     }

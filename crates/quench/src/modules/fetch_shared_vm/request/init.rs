@@ -327,7 +327,7 @@ fn method(c: &mut Context<'_>, value: RootId) -> Result<String, RootedError> {
         let options = literal(c, &["code"], &[code])?;
         let process = node_state(c)
             .borrow()
-            .process_module
+            .process.module
             .ok_or_else(|| RootedError::host("fetch has no process"))?;
         let emit = get(c, process, "emitWarning")?;
         c.call_rooted(emit, process, &[warning, options])?;

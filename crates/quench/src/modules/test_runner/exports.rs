@@ -140,7 +140,7 @@ pub(super) fn bootstrap(c: &mut Context<'_>) -> Result<(), RootedError> {
 fn requested_options(c: &mut Context<'_>) -> (Option<String>, bool) {
     let shared = node_state(c);
     let shared = shared.borrow();
-    let options = &shared.cli_options;
+    let options = &shared.config.cli;
     let requested = options.was_provided("--test-reporter").then(|| {
         options
             .string_value("--test-reporter")
@@ -213,7 +213,7 @@ fn current_directory() -> String {
 pub(super) fn process(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     node_state(c)
         .borrow()
-        .process_module
+        .process.module
         .ok_or_else(|| RootedError::host("process module is not initialized"))
 }
 

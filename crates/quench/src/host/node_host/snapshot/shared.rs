@@ -19,13 +19,13 @@ impl SharedNodeState {
     /// requires of a snapshot to be quiescent.
     fn require_quiescent_runtime(&self) -> Result<(), String> {
         require_quiescent(
-            self.native_tasks.snapshot_quiescent(),
+            self.native.tasks.snapshot_quiescent(),
             "the native task pool",
         )?;
         require_quiescent(self.scheduler.snapshot_quiescent(), "scheduled callbacks")?;
         require_quiescent(self.fs.snapshot_quiescent(), "open file descriptors")?;
         require_quiescent(
-            self.process_signals.snapshot_quiescent(),
+            self.process.signals.snapshot_quiescent(),
             "signal listeners",
         )?;
         require_quiescent(
@@ -41,13 +41,13 @@ impl SharedNodeState {
     /// Requires no socket, server, listener or child process to be open at a snapshot.
     fn require_no_sockets(&self) -> Result<(), String> {
         require_quiescent(
-            self.net_sockets.is_empty()
-                && self.net_closing_sockets.is_empty()
-                && self.native_tcp_listeners.is_empty()
-                && self.net_servers.is_empty()
-                && self.child_processes.is_empty()
-                && self.net_handle_identities.is_empty()
-                && self.net_handle_close_callbacks.is_empty(),
+            self.net.sockets.is_empty()
+                && self.net.closing_sockets.is_empty()
+                && self.native.tcp_listeners.is_empty()
+                && self.net.servers.is_empty()
+                && self.child.processes.is_empty()
+                && self.net.handle_identities.is_empty()
+                && self.net.handle_close_callbacks.is_empty(),
             "a socket, server or child process",
         )?;
         Ok(())
@@ -67,29 +67,29 @@ impl SharedNodeState {
         self.vm_scripts.write_snapshot(writer)?;
         self.async_hooks.write_snapshot(writer)?;
         self.dns.write_snapshot(writer)?;
-        self.performance_native.write_snapshot(writer)?;
-        self.fs_watch.write_snapshot(writer)?;
+        self.native.performance.write_snapshot(writer)?;
+        self.watch.fs.write_snapshot(writer)?;
         self.tls_contexts.write_snapshot(writer)?;
         self.fs_classes.write_snapshot(writer)?;
-        self.fs_stat_watch.write_snapshot(writer)?;
+        self.watch.stat.write_snapshot(writer)?;
         Ok(())
     }
 
     /// The second section: the module roots, buffers, and the bootstrap's intrinsics.
     fn write_module_roots(&self, writer: &mut SnapshotWriter<'_>) -> Result<(), String> {
-        self.module_parent_api.write(writer)?;
+        self.api.module_parent.write(writer)?;
         self.builtin_cache.write(writer)?;
         self.buffer_pool.write_snapshot(writer)?;
         self.commonjs_cache.write(writer)?;
-        self.event_targets_api.write(writer)?;
+        self.api.event_targets.write(writer)?;
         self.trace.write_snapshot(writer)?;
-        self.util_intrinsics.write(writer)?;
-        self.node_error_api.write(writer)?;
+        self.intrinsics.util.write(writer)?;
+        self.api.node_error.write(writer)?;
         self.stdin.write_snapshot(writer)?;
-        self.process_ipc.write_snapshot(writer)?;
+        self.process.ipc.write_snapshot(writer)?;
         self.crypto_key_material.write_snapshot(writer)?;
         self.crypto_secret_jobs.write_snapshot(writer)?;
-        self.zlib_native.write_snapshot(writer)?;
+        self.native.zlib.write_snapshot(writer)?;
         self.messaging.write_snapshot(writer)?;
         self.serdes.write_snapshot(writer)?;
         Ok(())
@@ -97,15 +97,15 @@ impl SharedNodeState {
 
     /// The third section: the process's intrinsics and timers.
     fn write_process_intrinsics(&self, writer: &mut SnapshotWriter<'_>) -> Result<(), String> {
-        self.net_auto_select_family_attempt_timeout.write(writer)?;
-        self.net_auto_select_family.write(writer)?;
-        self.process_module.write(writer)?;
-        self.process_capture_state.write(writer)?;
+        self.net.auto_select_family_attempt_timeout.write(writer)?;
+        self.net.auto_select_family.write(writer)?;
+        self.process.module.write(writer)?;
+        self.process.capture_state.write(writer)?;
         self.path_module.write(writer)?;
-        self.timer_handle_api.write(writer)?;
+        self.api.timer_handle.write(writer)?;
         self.emitter_keys.write(writer)?;
         self.tick_invocation.write(writer)?;
-        self.stream_intrinsics.write(writer)?;
+        self.intrinsics.stream.write(writer)?;
         self.stream_high_water_marks.write(writer)?;
         self.timer_duration_warnings.write(writer)?;
         self.diagnostics.write(writer)?;
@@ -117,19 +117,19 @@ impl SharedNodeState {
         self.http.write_snapshot(writer)?;
         self.http2.write_snapshot(writer)?;
         self.tcp.write_snapshot(writer)?;
-        self.net_socket_close_completed.write(writer)?;
+        self.net.socket_close_completed.write(writer)?;
         self.udp.write_snapshot(writer)?;
-        self.native_async_wrap.write_snapshot(writer)?;
-        self.native_pipe.write_snapshot(writer)?;
-        self.native_stream.write_snapshot(writer)?;
-        self.child_process_shell_args_warning_emitted
+        self.native.async_wrap.write_snapshot(writer)?;
+        self.native.pipe.write_snapshot(writer)?;
+        self.native.stream.write_snapshot(writer)?;
+        self.child.shell_args_warning_emitted
             .write(writer)?;
         for root in [
-            &self.net_socket_constructor,
-            &self.net_handle_owner_symbol,
-            &self.net_server_on_connection,
-            &self.net_handle_onclose_symbol,
-            &self.net_socket_option_keys,
+            &self.net.socket_constructor,
+            &self.net.handle_owner_symbol,
+            &self.net.server_on_connection,
+            &self.net.handle_onclose_symbol,
+            &self.net.socket_option_keys,
             &self.error_event_name,
         ] {
             root.write(writer)?;
@@ -161,28 +161,28 @@ impl SharedNodeState {
         self.vm_scripts.read_snapshot(reader)?;
         self.async_hooks.read_snapshot(reader)?;
         self.dns.read_snapshot(reader)?;
-        self.performance_native.read_snapshot(reader)?;
-        self.fs_watch.read_snapshot(reader)?;
+        self.native.performance.read_snapshot(reader)?;
+        self.watch.fs.read_snapshot(reader)?;
         self.tls_contexts.unarmed().read_snapshot(reader)?;
         self.fs_classes.read_snapshot(reader)?;
-        self.fs_stat_watch.read_snapshot(reader)?;
+        self.watch.stat.read_snapshot(reader)?;
         Ok(())
     }
 
     fn read_module_roots(&mut self, reader: &mut SnapshotReader<'_, '_>) -> Result<(), String> {
-        self.module_parent_api = HostSnap::read(reader)?;
+        self.api.module_parent = HostSnap::read(reader)?;
         self.builtin_cache = HostSnap::read(reader)?;
         self.buffer_pool.read_snapshot(reader)?;
         self.commonjs_cache = HostSnap::read(reader)?;
-        self.event_targets_api = HostSnap::read(reader)?;
+        self.api.event_targets = HostSnap::read(reader)?;
         self.trace.read_snapshot(reader)?;
-        self.util_intrinsics = HostSnap::read(reader)?;
-        self.node_error_api = HostSnap::read(reader)?;
+        self.intrinsics.util = HostSnap::read(reader)?;
+        self.api.node_error = HostSnap::read(reader)?;
         self.stdin.read_snapshot(reader)?;
-        self.process_ipc.read_snapshot(reader)?;
+        self.process.ipc.read_snapshot(reader)?;
         self.crypto_key_material.unarmed().read_snapshot(reader)?;
         self.crypto_secret_jobs.unarmed().read_snapshot(reader)?;
-        self.zlib_native.read_snapshot(reader)?;
+        self.native.zlib.read_snapshot(reader)?;
         self.messaging.read_snapshot(reader)?;
         self.serdes.read_snapshot(reader)?;
         Ok(())
@@ -192,15 +192,15 @@ impl SharedNodeState {
         &mut self,
         reader: &mut SnapshotReader<'_, '_>,
     ) -> Result<(), String> {
-        self.net_auto_select_family_attempt_timeout = HostSnap::read(reader)?;
-        self.net_auto_select_family = HostSnap::read(reader)?;
-        self.process_module = HostSnap::read(reader)?;
-        self.process_capture_state = HostSnap::read(reader)?;
+        self.net.auto_select_family_attempt_timeout = HostSnap::read(reader)?;
+        self.net.auto_select_family = HostSnap::read(reader)?;
+        self.process.module = HostSnap::read(reader)?;
+        self.process.capture_state = HostSnap::read(reader)?;
         self.path_module = HostSnap::read(reader)?;
-        self.timer_handle_api = HostSnap::read(reader)?;
+        self.api.timer_handle = HostSnap::read(reader)?;
         self.emitter_keys = HostSnap::read(reader)?;
         self.tick_invocation = HostSnap::read(reader)?;
-        self.stream_intrinsics = HostSnap::read(reader)?;
+        self.intrinsics.stream = HostSnap::read(reader)?;
         self.stream_high_water_marks = HostSnap::read(reader)?;
         self.timer_duration_warnings = HostSnap::read(reader)?;
         self.diagnostics = HostSnap::read(reader)?;
@@ -211,18 +211,18 @@ impl SharedNodeState {
         self.http.read_snapshot(reader)?;
         self.http2.read_snapshot(reader)?;
         self.tcp.read_snapshot(reader)?;
-        self.net_socket_close_completed = HostSnap::read(reader)?;
+        self.net.socket_close_completed = HostSnap::read(reader)?;
         self.udp.read_snapshot(reader)?;
-        self.native_async_wrap.read_snapshot(reader)?;
-        self.native_pipe.read_snapshot(reader)?;
-        self.native_stream.read_snapshot(reader)?;
-        self.child_process_shell_args_warning_emitted = HostSnap::read(reader)?;
+        self.native.async_wrap.read_snapshot(reader)?;
+        self.native.pipe.read_snapshot(reader)?;
+        self.native.stream.read_snapshot(reader)?;
+        self.child.shell_args_warning_emitted = HostSnap::read(reader)?;
         for root in [
-            &mut self.net_socket_constructor,
-            &mut self.net_handle_owner_symbol,
-            &mut self.net_server_on_connection,
-            &mut self.net_handle_onclose_symbol,
-            &mut self.net_socket_option_keys,
+            &mut self.net.socket_constructor,
+            &mut self.net.handle_owner_symbol,
+            &mut self.net.server_on_connection,
+            &mut self.net.handle_onclose_symbol,
+            &mut self.net.socket_option_keys,
             &mut self.error_event_name,
         ] {
             *root = HostSnap::read(reader)?;

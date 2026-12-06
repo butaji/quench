@@ -170,9 +170,9 @@ pub(crate) fn initialize_warning_policy(
         let state = state.borrow();
         (
             state
-                .process_module
+                .process.module
                 .ok_or_else(|| RootedError::host("process is not initialized"))?,
-            state.cli_options.clone(),
+            state.config.cli.clone(),
         )
     };
     apply_warning_flag_defaults(context, process, &options)?;
@@ -315,7 +315,7 @@ pub(crate) fn initialize_emit_warning(
 ) -> Result<RootId, RootedError> {
     let process = node_state(context)
         .borrow()
-        .process_module
+        .process.module
         .ok_or_else(|| RootedError::host("process is not initialized"))?;
     let emit_warning = crate::modules::process_warning_shared_vm::emit_warning(context)?;
     let key = context.string_rooted("emitWarning");
@@ -336,7 +336,7 @@ pub(crate) fn initialize_warning_listener(
     use crate::modules::js::get;
     let process = node_state(context)
         .borrow()
-        .process_module
+        .process.module
         .ok_or_else(|| RootedError::host("process is not initialized"))?;
     let listener = crate::modules::process_warning_shared_vm::on_warning(context)?;
     let events = get(context, process, "_events")?;

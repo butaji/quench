@@ -48,7 +48,7 @@ pub(crate) fn poll(
 
 /// Drops the identities of receivers the host has collected, keeping the live ones.
 fn prune_identities(runtime: &mut Runtime<NodeHost>, shared: &Rc<RefCell<SharedNodeState>>) {
-    let identities = std::mem::take(&mut shared.borrow_mut().native_pipe.identities);
+    let identities = std::mem::take(&mut shared.borrow_mut().native.pipe.identities);
     let mut live = Vec::with_capacity(identities.len());
     for (weak, id) in identities {
         if runtime.host_weak_root_is_live(weak) {
@@ -56,12 +56,12 @@ fn prune_identities(runtime: &mut Runtime<NodeHost>, shared: &Rc<RefCell<SharedN
         } else {
             runtime.release_host_weak_root(weak);
             debug_assert!(
-                !shared.borrow().native_pipe.entries.contains_key(&id),
+                !shared.borrow().native.pipe.entries.contains_key(&id),
                 "live native Pipe owns strong receiver"
             );
         }
     }
-    shared.borrow_mut().native_pipe.identities = live;
+    shared.borrow_mut().native.pipe.identities = live;
 }
 
 /// The endpoints whose pipes moved something: reads, writes, end-of-stream or an error.
@@ -70,7 +70,7 @@ fn collect_progress(
 ) -> Vec<(RootId, Progress<WriteRequest>)> {
     let mut state = shared.borrow_mut();
     let mut deliveries = Vec::new();
-    for entry in state.native_pipe.entries.values_mut() {
+    for entry in state.native.pipe.entries.values_mut() {
         if let Some(pipe) = &mut entry.pipe {
             let progress = pipe.progress();
             if !progress.reads.is_empty()
@@ -154,7 +154,7 @@ fn root_arguments(runtime: &mut Runtime<NodeHost>, args: &[RootId]) -> Result<Ve
 
 pub(crate) fn has_work(state: &SharedNodeState) -> bool {
     state
-        .native_pipe
+        .native.pipe
         .entries
         .values()
         .any(|e| e.pipe.as_ref().is_some_and(|p| p.has_work()))

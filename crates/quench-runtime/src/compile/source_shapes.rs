@@ -17,7 +17,7 @@ pub(super) struct PromotedLocalPlan {
 pub(super) fn closure_reads_of(
     facts: &[capture_layout::FunctionFacts],
     functions: &[Option<BcFunction>],
-    released: &FxHashMap<usize, Box<function_table::ReleasedFunction>>,
+    released: &super::finish::ReleasedFunctions,
     reachable: &crate::bitset::BitSet,
     names_private_members: bool,
 ) -> Option<std::rc::Rc<crate::bytecode::ClosureReads>> {

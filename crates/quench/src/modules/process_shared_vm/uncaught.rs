@@ -6,7 +6,7 @@ use crate::modules::js::node_state;
 fn capture_state(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
     node_state(context)
         .borrow()
-        .process_capture_state
+        .process.capture_state
         .ok_or_else(|| RootedError::host("process capture state is not initialized"))
 }
 
@@ -119,7 +119,7 @@ pub(crate) fn add_uncaught_exception_capture_callback(
     let no_auxiliary = context.strict_equal_rooted(length, zero)?;
     let process = node_state(context)
         .borrow()
-        .process_module
+        .process.module
         .ok_or_else(|| RootedError::host("process is not initialized"))?;
     if no_primary && no_auxiliary {
         let report = crate::modules::js::get(context, process, "report")?;

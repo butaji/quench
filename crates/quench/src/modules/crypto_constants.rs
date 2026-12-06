@@ -332,7 +332,7 @@ pub(crate) fn binding(c: &mut NativeContext<'_>) -> Result<RootId, RootedError> 
         };
         c.define_data_property_rooted(object, property, value, false, true, false)?;
     }
-    let cli_options = shared.borrow().cli_options.clone();
+    let cli_options = shared.borrow().config.cli.clone();
     let cipher_list = cli_options
         .string_value("--tls-cipher-list")
         .filter(|value| !value.is_empty())

@@ -78,7 +78,7 @@ fn is_quiescent(
     host.net_pending_writes.capacity() == 0
         && host.net_pending_ends.capacity() == 0
         && host.net_pending_destroys.capacity() == 0
-        && state.net_servers.is_empty()
+        && state.net.servers.is_empty()
         && state.tcp.is_quiescent()
 }
 
@@ -99,14 +99,14 @@ fn flush_pending_writes(
     for (socket, bytes, raw) in pending_writes {
         if net_shared_vm::is_connected(&host.tcp, socket) {
             net_shared_vm::write_with_completion(&mut host.tcp, socket, &bytes, raw)?;
-        } else if host.net_sockets.contains_key(&socket) {
+        } else if host.net.sockets.contains_key(&socket) {
             deferred_writes.push((socket, bytes, raw));
         }
     }
     for (socket, raw) in pending_ends {
         if net_shared_vm::is_connected(&host.tcp, socket) {
             net_shared_vm::end(&mut host.tcp, socket, raw)?;
-        } else if host.net_sockets.contains_key(&socket) {
+        } else if host.net.sockets.contains_key(&socket) {
             deferred_ends.push((socket, raw));
         }
     }
@@ -127,16 +127,16 @@ fn detach_destroyed(
     pending_destroys
         .into_iter()
         .filter_map(|(socket_id, was_connected)| {
-            let socket = host.net_sockets.remove(&socket_id)?;
-            host.net_closing_sockets.insert(socket_id, socket.root);
+            let socket = host.net.sockets.remove(&socket_id)?;
+            host.net.closing_sockets.insert(socket_id, socket.root);
             let closed_server = socket.parent_server.and_then(|server_id| {
-                let closed = host.net_servers.get_mut(&server_id).is_some_and(|server| {
+                let closed = host.net.servers.get_mut(&server_id).is_some_and(|server| {
                     server.connections.remove(&socket_id);
                     server.phase == NetServerPhase::Closing && server.connections.is_empty()
                 });
                 closed
                     .then(|| {
-                        host.net_servers
+                        host.net.servers
                             .remove(&server_id)
                             .map(|server| server.root)
                     })
@@ -225,10 +225,10 @@ pub(crate) fn cleanup(
     let roots = {
         let mut host = shared_state.borrow_mut();
         let mut roots = Vec::new();
-        for socket in host.net_sockets.values_mut() {
+        for socket in host.net.sockets.values_mut() {
             roots.extend(socket.write_callbacks.drain(..));
         }
-        roots.extend(host.net_closing_sockets.drain().map(|(_, root)| root));
+        roots.extend(host.net.closing_sockets.drain().map(|(_, root)| root));
         net_shared_vm::cleanup(&mut host.tcp);
         roots
     };

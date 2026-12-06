@@ -81,7 +81,7 @@ pub(crate) fn build_module(context: &mut NativeContext<'_>) -> Result<RootId, Ro
 /// The `DEFAULT_*` policy, with Node's CLI precedence: the lowest enabled minimum and the
 /// highest enabled maximum win.
 fn default_versions(context: &mut NativeContext<'_>) -> [(&'static str, String); 4] {
-    let cli_options = node_state(context).borrow().cli_options.clone();
+    let cli_options = node_state(context).borrow().config.cli.clone();
     let minimum = [
         ("--tls-min-v1.0", "TLSv1"),
         ("--tls-min-v1.1", "TLSv1.1"),

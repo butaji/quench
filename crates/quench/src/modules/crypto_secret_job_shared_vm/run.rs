@@ -99,7 +99,7 @@ fn submit_running(c: &mut Context<'_>, job: RootId, work: Work) -> Result<(), Ro
     let identity = c.host_weak_root(job)?;
     let (sender, receiver) = mpsc::channel();
     let shared = node_state(c);
-    let worker = shared.borrow_mut().native_tasks.submit(move || {
+    let worker = shared.borrow_mut().native.tasks.submit(move || {
         let result = work();
         let _ = sender.send(result);
     });

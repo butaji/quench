@@ -9,7 +9,7 @@ use crate::modules::js::node_state;
 pub(super) fn show_flagged_deprecation(c: &mut Context<'_>) -> Result<(), RootedError> {
     let pending = node_state(c)
         .borrow()
-        .cli_options
+        .config.cli
         .enabled("--pending-deprecation");
     if !pending {
         let frames = c.number(DEPRECATION_FRAMES);

@@ -170,7 +170,7 @@ impl Vm {
         if let Some(result) = self.run_cached_strict_direct_eval(p, &mut facts) {
             return result;
         }
-        let mut residual = self.specialize_eval_source(
+        let mut residual = self.compiled_eval_residual(
             p,
             source,
             source_name,
@@ -224,7 +224,7 @@ impl Vm {
     /// The residual program of the eval `source` compiled under the caller `facts`, which keeps
     /// the eval string's ASCII storage `shared_text` when that is the whole text.
     #[cfg_attr(not(feature = "jit"), allow(unused_variables))]
-    fn specialize_eval_source(
+    fn compiled_eval_residual(
         &mut self,
         p: &ResidualProgram,
         source: &str,

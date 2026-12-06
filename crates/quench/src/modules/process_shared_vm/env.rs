@@ -96,7 +96,7 @@ pub(crate) fn initialize_env(
     crate::host::startup_snapshot::refuse_process_state(context, "process.env")?;
     let process = node_state(context)
         .borrow()
-        .process_module
+        .process.module
         .ok_or_else(|| RootedError::host("process is not initialized"))?;
     let env = context.object_rooted()?;
     copy_environment_entries(context, env)?;
@@ -117,7 +117,7 @@ fn copy_environment_entries(
         if name == CASE_RESULT_ENV {
             continue;
         }
-        if node_state(context).borrow().process_ipc.channel.is_some()
+        if node_state(context).borrow().process.ipc.channel.is_some()
             && matches!(
                 name.as_str(),
                 "NODE_CHANNEL_FD" | "NODE_CHANNEL_SERIALIZATION_MODE"
@@ -240,7 +240,7 @@ fn warn_non_primitive_env_value(
     }
     let process = node_state(context)
         .borrow()
-        .process_module
+        .process.module
         .ok_or_else(|| RootedError::host("process is not initialized"))?;
     emit_non_primitive_env_warning(context, process)
 }

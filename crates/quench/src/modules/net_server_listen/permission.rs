@@ -21,7 +21,7 @@ pub(super) fn check_net_permission(
 fn permission_model_enabled(context: &mut Context<'_>) -> bool {
     let shared = node_state(context);
     let state = shared.borrow();
-    let cli = &state.cli_options;
+    let cli = &state.config.cli;
     cli.enabled("--permission") || cli.enabled("--permission-audit")
 }
 

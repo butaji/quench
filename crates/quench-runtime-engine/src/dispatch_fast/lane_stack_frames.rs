@@ -98,7 +98,7 @@ impl LaneStack {
     #[inline(always)]
     unsafe fn push_activation(&mut self, activation: Activation, window: *mut Value) {
         match Self::header_flags(&activation, window) {
-            Some(flags) => self.push_plain_activation(activation, window, flags),
+            Some(flags) => self.plain_header_below_window(activation, window, flags),
             // SAFETY: as this function's.
             None => unsafe { self.push_record_activation(activation, window) },
         }
@@ -108,7 +108,7 @@ impl LaneStack {
     /// (one-frame-one-call.md F4); what a record would hold past the header goes to the side record
     /// its flags name (`lane_frames::Side`), which keeps the caller's program too.
     #[inline]
-    fn push_plain_activation(&mut self, activation: Activation, window: *mut Value, flags: u64) {
+    fn plain_header_below_window(&mut self, activation: Activation, window: *mut Value, flags: u64) {
         debug_assert!(self.plain_program_holds(activation.caller_program()));
         // The first plain activation over the records names their count to the proved calls above
         // it (`plain_room`), counted from its filled window. Every header's window is the lane
