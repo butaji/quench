@@ -1241,16 +1241,27 @@ pub(super) fn analyze(
     let mut enumerations: Vec<super::enumerate::Enumeration> = Vec::new();
     // Each literal default a solve proves a callee overwrites first is dead, and the program is solved again.
     let mut overwrites: Vec<super::overwritten::Overwritten> = Vec::new();
+    // The enumerations a retry over more copies kept (`enumerate::carried`), and the function count their classes
+    // were counted past, until the next bodies renumber them.
+    let (mut carried, mut counted): (Vec<super::enumerate::Enumeration>, Option<usize>) = (Vec::new(), None);
     let first = loop {
         let mut splits = Vec::new();
         let bodies = super::bodies::Bodies::of(program, &clones)
             .split_folded(program)
             .unrolled(program)
             .enumerated(program, &enumerations);
+        if let Some(from) = counted.take() {
+            super::enumerate::renumbered(&mut enumerations, (from, bodies.count()));
+            carried.clone_from(&enumerations);
+        }
+        let kept = super::enumerate::carried(&bodies, &enumerations);
+        let count = bodies.count();
         super::enumerate::take();
         super::overwritten::take();
         match analyze_bodies(program, bodies.overwriting(&overwrites), &mut splits) {
-            Ok(analysis) => break analysis,
+            Ok(analysis) if super::enumerate::unrolled_as_proved(&analysis, &carried) => break analysis,
+            // A carried unroll the solve did not hold proven is proved again over these copies.
+            Ok(_) => (enumerations.clear(), carried.clear()).1,
             Err(reason) if exhausted() => return Err(reason),
             Err(_) if proved(&mut enumerations, &mut overwrites) => {}
             Err(reason) => {
@@ -1261,8 +1272,8 @@ pub(super) fn analyze(
                     return Err(reason);
                 }
                 clones.extend(splits);
-                // A copy renumbers the functions and classes an enumeration names.
-                enumerations.clear();
+                // A copy renumbers the classes an enumeration names: the program's own keep theirs, shifted.
+                (enumerations, counted) = (kept, Some(count));
             }
         }
     };

@@ -167,6 +167,12 @@ impl Bodies {
         self.code.len()
     }
 
+    /// The functions that keep their index when a retry adds copies: the program's own, then the copies, which a
+    /// retry only appends to (`copies_of`); the closures copies make follow them, so theirs move.
+    pub(super) fn settled(&self) -> usize {
+        self.own + self.copies.len()
+    }
+
     /// The program function `function` is (itself, or the one a copy copies).
     pub(super) fn origin(&self, function: u32) -> usize {
         self.origin[function as usize] as usize
