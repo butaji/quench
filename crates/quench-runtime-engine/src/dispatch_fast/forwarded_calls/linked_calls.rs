@@ -68,7 +68,7 @@ pub(crate) fn passed_linked_call_in_lane(
 
 /// `passed_linked_call_in_lane` of a rest-gathering target that keeps nothing: its rest array is
 /// made by `activate_gathering_in_lane`, once the lane has room for the activation.
-#[inline]
+#[inline(always)]
 fn gathering_linked_call_in_lane(
     cx: *mut LaneContext,
     r: Registers,
@@ -103,7 +103,7 @@ fn gathering_linked_call_in_lane(
 
 /// The room a gathering activation of `target` takes for `argc` values: its own, plus the values
 /// themselves when its rest view keeps them (`TARGET_REST_VIEW`).
-#[inline]
+#[inline(always)]
 fn gathering_room(target: &ScriptCallTarget, argc: u16) -> usize {
     usize::from(target.room)
         + if target.forms & TARGET_REST_VIEW != 0 {
@@ -115,7 +115,7 @@ fn gathering_room(target: &ScriptCallTarget, argc: u16) -> usize {
 
 /// `passed_linked_call_in_lane` of a linked target that takes the values as a plain call's push
 /// (`push_passed_in_lane`): its parameters, the values past them dropped.
-#[inline]
+#[inline(always)]
 fn plain_linked_call_in_lane(
     cx: *mut LaneContext,
     r: Registers,
@@ -142,7 +142,7 @@ fn plain_linked_call_in_lane(
 
 /// Whether `target` takes the `argc` values of the linked call `i` as a plain call's push: it keeps
 /// none of them, is passed at most its parameters or drops the rest, and the lane has room for it.
-#[inline]
+#[inline(always)]
 fn plain_linked_admits_in_lane(
     cx: *mut LaneContext,
     i: &LaneInstruction,

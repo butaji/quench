@@ -37,7 +37,7 @@ pub(super) fn row_frame_of<const OP: u16, const ACC: u8, const FLAG: u8>(
 }
 
 /// A raw return completes the Wasm activation it returns to (`lane_complete_wasm_activation`).
-#[inline]
+#[inline(always)]
 fn wasm_return_frame<const OP: u16, const ACC: u8>(
     cx: *mut LaneContext,
     r: Registers,
@@ -56,7 +56,7 @@ fn wasm_return_frame<const OP: u16, const ACC: u8>(
 
 /// The frame that reads the heap: a jump on a string's (or another cell's) truth decides it from the heap
 /// (`truthiness`), and so does an integer row, which reads its operands from the register file.
-#[inline]
+#[inline(always)]
 fn heap_truth_frame<const OP: u16, const ACC: u8>(
     cx: *mut LaneContext,
     r: Registers,
@@ -70,7 +70,7 @@ fn heap_truth_frame<const OP: u16, const ACC: u8>(
 
 /// The frame of an integer row (`WasmInt`): its operands are read from the register file, the carried
 /// accumulator standing for one field only, and a row reads two registers (`LaneFrame::read`).
-#[inline]
+#[inline(always)]
 fn wasm_int_frame<const OP: u16, const ACC: u8>(
     cx: *mut LaneContext,
     r: Registers,
@@ -88,7 +88,7 @@ fn wasm_int_frame<const OP: u16, const ACC: u8>(
 }
 
 /// The frame of the heap alone: the lane context's heap, the rest of the frame unset.
-#[inline]
+#[inline(always)]
 fn heap_frame<const ACC: u8>(cx: *mut LaneContext, r: Registers, view: Carried) -> LaneFrame<ACC> {
     let heap: *const Vm = unsafe { vm(cx) };
     LaneFrame::<ACC> {
@@ -99,7 +99,7 @@ fn heap_frame<const ACC: u8>(cx: *mut LaneContext, r: Registers, view: Carried) 
 
 /// An element row reads and stores its array through the heap; a read's host path is its miss sibling
 /// (the general step), so a read of a result register takes no element steps.
-#[inline]
+#[inline(always)]
 fn element_frame<const OP: u16, const ACC: u8>(
     r: Registers,
     ip: super::super::Ip,
@@ -137,7 +137,7 @@ fn element_frame<const OP: u16, const ACC: u8>(
 
 /// A by-name load reads the binding its record's first run resolved (`FLAG`, `name_row`); an unresolved record
 /// holds none, so its row misses to the resolve (`name_load_miss`).
-#[inline]
+#[inline(always)]
 fn name_frame<const OP: u16, const ACC: u8, const FLAG: u8>(
     cx: *mut LaneContext,
     r: Registers,
@@ -173,7 +173,7 @@ fn name_frame<const OP: u16, const ACC: u8, const FLAG: u8>(
 /// as the receiver's constant and then the call, so the reference call that reads the target's row is two
 /// records on; a record that is not that call finds the slot's record, register or reference differ, and
 /// resolves the reference itself.
-#[inline]
+#[inline(always)]
 fn gc_frame<const OP: u16, const ACC: u8>(
     cx: *mut LaneContext,
     r: Registers,
@@ -194,7 +194,7 @@ fn gc_frame<const OP: u16, const ACC: u8>(
 
 /// The frame of a name's read, write and call rows: the arguments count, the environment and its window
 /// clones, the iterator cleanups, and the names step (`fast_names_step`).
-#[inline]
+#[inline(always)]
 fn names_frame<const OP: u16, const ACC: u8, const FLAG: u8>(
     cx: *mut LaneContext,
     r: Registers,
@@ -234,7 +234,7 @@ fn names_frame<const OP: u16, const ACC: u8, const FLAG: u8>(
 
 /// The count of a function's arguments: one the view proved to read its function's kept arguments (`FLAG_SET`)
 /// takes a keeping activation's count without finding the function.
-#[inline]
+#[inline(always)]
 fn arguments_count_of<const FLAG: u8>() -> unsafe fn(*mut (), u16) -> Option<Value> {
     if FLAG == FLAG_SET {
         |context, slot| unsafe { super::super::arguments_count::<true>(context.cast(), slot) }
@@ -245,7 +245,7 @@ fn arguments_count_of<const FLAG: u8>() -> unsafe fn(*mut (), u16) -> Option<Val
 
 /// The environment of the running lane's `cx`: its reads and writes, and its slot reads and writes;
 /// `window` is the register the record's window starts at (`staged::window_base`).
-#[inline]
+#[inline(always)]
 fn environment_reads_of(cx: *mut LaneContext, window: u16) -> EnvironmentReads {
     EnvironmentReads {
         context: cx.cast(),
@@ -258,7 +258,7 @@ fn environment_reads_of(cx: *mut LaneContext, window: u16) -> EnvironmentReads {
 }
 
 /// The iterator cleanup stack of the running lane (`iterator_push_in_lane`, `iterator_pop_in_lane`).
-#[inline]
+#[inline(always)]
 fn iterator_cleanups_of(cx: *mut LaneContext) -> IteratorCleanups {
     IteratorCleanups {
         context: cx.cast(),
@@ -269,7 +269,7 @@ fn iterator_cleanups_of(cx: *mut LaneContext) -> IteratorCleanups {
 
 /// A global-name store writes through the record's own hint (`global_name_store`), which a window's store does
 /// not take: its scope answers the name (`ScopeReads::store`).
-#[inline]
+#[inline(always)]
 fn global_store_of<const OP: u16, const FLAG: u8>(
     cx: *mut LaneContext,
     i: &LaneInstruction,
@@ -286,7 +286,7 @@ fn global_store_of<const OP: u16, const FLAG: u8>(
 }
 
 /// A clone names the window its record carries above its plan (`specialize_environment_window`).
-#[inline]
+#[inline(always)]
 fn clone_window_of<const OP: u16>(
     cx: *mut LaneContext,
     i: &LaneInstruction,
@@ -304,7 +304,7 @@ fn clone_window_of<const OP: u16>(
 
 /// A prologue record enters the activation's function in the lane context `cx` (`tier_prologue_resumed`,
 /// `body_calls::enter_published_body`), erased of its host so the frame names no `H`.
-#[inline]
+#[inline(always)]
 fn entry_frame<const OP: u16, const ACC: u8>(
     cx: *mut LaneContext,
     r: Registers,
@@ -335,7 +335,7 @@ fn entry_frame<const OP: u16, const ACC: u8>(
 
 /// A string-case index reads its operand from the register file (`LaneFrame::read` stands for field B), and
 /// answers from the case table of the record's filter (`FLAG_CASE_FILTER`), else the VM's selector.
-#[inline]
+#[inline(always)]
 fn string_case_frame<const OP: u16, const ACC: u8, const FLAG: u8>(
     cx: *mut LaneContext,
     r: Registers,
@@ -366,7 +366,7 @@ fn string_case_frame<const OP: u16, const ACC: u8, const FLAG: u8>(
 }
 
 /// The case table of a string-case row: its filter is the record's (`FLAG_CASE_FILTER`), else none.
-#[inline]
+#[inline(always)]
 fn string_cases_of<const FLAG: u8>(
     cx: *mut LaneContext,
     i: &LaneInstruction,

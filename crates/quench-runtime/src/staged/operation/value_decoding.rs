@@ -35,7 +35,7 @@ impl<W, P> Operation<W, P> {
 
     /// The Number operations and the capture read of `decode_value`: a numeric conversion or increment, and a
     /// `LoadCapture` whose record leaves its result flags to the frame.
-    #[inline]
+    #[inline(always)]
     fn decode_number_or_capture(instruction: WideInstruction) -> Option<Self> {
         Some(match instruction.op() {
             Op::ToNumeric => Self::Number(NumberOperation::ToNumeric(ToNumericOperation {
@@ -54,7 +54,7 @@ impl<W, P> Operation<W, P> {
     }
 
     /// The `IncDec` record as its Number operation, or as the increment of a numeric local target.
-    #[inline]
+    #[inline(always)]
     fn decode_inc_dec(instruction: WideInstruction) -> Option<Self> {
         let decrement = instruction.boolean_flag()?;
         Some(match instruction.numeric_local_target() {
@@ -90,7 +90,7 @@ impl<W, P> Operation<W, P> {
 
     /// The unary `operator` of a `Unary` record that is no `typeof` test, over the registers `destination` and
     /// `source`, as the operation it denotes.
-    #[inline]
+    #[inline(always)]
     fn decode_unary_operator(destination: Register, source: Register, operator: u32) -> Self {
         match operator {
             #[cfg(not(stencil_build))]
@@ -114,7 +114,7 @@ impl<W, P> Operation<W, P> {
     }
 
     /// The Number unary operators and `void` of a `Unary` record; any other operator is the VM's `Unary`.
-    #[inline]
+    #[inline(always)]
     fn decode_arithmetic_unary(destination: Register, source: Register, operator: u32) -> Self {
         match operator {
             #[cfg(not(stencil_build))]

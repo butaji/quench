@@ -449,7 +449,7 @@ impl<const ACC: u8> quench_runtime::staged::ElementFrame<Concrete> for LaneFrame
 
 impl<const ACC: u8> LaneFrame<ACC> {
     /// The function record of `object` a plan that starts from functions reads first (`function_receiver`).
-    #[inline]
+    #[inline(always)]
     fn function_receiver_of(
         heap: *const Vm,
         object: u64,

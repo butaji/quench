@@ -30,7 +30,7 @@ pub(crate) fn in_place_row_value(
 }
 
 /// The in-place bodies of the array and object rows (`in_place_row_value`).
-#[inline]
+#[inline(always)]
 fn collection_row_value(
     vm: &mut Vm,
     native: Native,
@@ -70,7 +70,7 @@ fn collection_row_value(
 }
 
 /// The in-place bodies of the string rows (`in_place_row_value`).
-#[inline]
+#[inline(always)]
 fn string_row_value(
     vm: &mut Vm,
     code: &ResidualProgram,

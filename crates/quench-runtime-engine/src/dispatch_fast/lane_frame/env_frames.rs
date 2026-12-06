@@ -290,7 +290,7 @@ impl<const ACC: u8> quench_runtime::staged::GlobalFrame<Concrete> for LaneFrame<
     }
 
     /// `LoadGlobalLexical`'s read in the lane context (`global_lexical_in_lane`).
-    #[inline]
+    #[inline(always)]
     fn global_lexical_declared(
         &mut self,
         _stage: &mut Concrete,
@@ -303,7 +303,7 @@ impl<const ACC: u8> quench_runtime::staged::GlobalFrame<Concrete> for LaneFrame<
     }
 
     /// A non-initializing `StoreGlobalLexical`'s write in the lane context (`global_lexical_assign_in_lane`).
-    #[inline]
+    #[inline(always)]
     fn global_lexical_assign(
         &mut self,
         _stage: &mut Concrete,

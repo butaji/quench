@@ -29,7 +29,7 @@ impl Vm {
 
     /// `steady_native_value` of the natives its hot cases do not name: collection lookups and
     /// stores, then the rest (`steady_native_other`).
-    #[inline]
+    #[inline(always)]
     fn steady_native_rest(
         &mut self,
         native: Native,
@@ -55,7 +55,7 @@ impl Vm {
     }
 
     /// `steady_native_value` of `Array.isArray`, `JSON.stringify`, `Date.now` and the `BigInt` functions.
-    #[inline]
+    #[inline(always)]
     fn steady_native_other(
         &mut self,
         native: Native,

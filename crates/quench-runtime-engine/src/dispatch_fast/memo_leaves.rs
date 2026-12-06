@@ -191,7 +191,7 @@ fn length_hit(
 }
 
 /// The nested hit of a memo: its field's object's own field `second`.
-#[inline]
+#[inline(always)]
 fn nested_hit(
     vm: &Vm,
     base: u16,

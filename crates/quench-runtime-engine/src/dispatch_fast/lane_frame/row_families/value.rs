@@ -3,7 +3,7 @@
 use super::*;
 
 /// A deletion's staged row makes the host's deleter (`LaneFrame::delete_property`), which a hosted frame carries.
-#[inline]
+#[inline(always)]
 pub(super) fn hosted_frame<const OP: u16, const ACC: u8>(
     cx: *mut LaneContext,
     r: Registers,
@@ -24,7 +24,7 @@ pub(super) fn hosted_frame<const OP: u16, const ACC: u8>(
 /// A value row may read `this` (the context word, else the frame's, `this_in_lane`, read lazily), and a
 /// capture row reads the running function's dense slots (its miss walks: `row_miss`) and stores through the
 /// lane's own store.
-#[inline]
+#[inline(always)]
 pub(super) fn value_frame<const OP: u16, const ACC: u8>(
     cx: *mut LaneContext,
     r: Registers,
@@ -56,7 +56,7 @@ pub(super) fn value_frame<const OP: u16, const ACC: u8>(
 }
 
 /// The reader of `this` a value row holds: the lane context's word, else the frame's (`this_in_lane`).
-#[inline]
+#[inline(always)]
 fn this_reader() -> unsafe fn(*mut ()) -> Option<Value> {
     |context| {
         let cx = context.cast::<LaneContext>();
@@ -66,7 +66,7 @@ fn this_reader() -> unsafe fn(*mut ()) -> Option<Value> {
 
 /// A `LoadCapture` past the running function's own scope reads through the lane's remembered walks
 /// (`Reads::of_captures`) before its walk miss.
-#[inline]
+#[inline(always)]
 fn captured_reads_of<const OP: u16>(cx: *mut LaneContext) -> Reads {
     if const { OP == quench_runtime::staged::LOAD_CAPTURE_ROW } {
         Reads::of_captures(cx)
@@ -76,7 +76,7 @@ fn captured_reads_of<const OP: u16>(cx: *mut LaneContext) -> Reads {
 }
 
 /// A `LoadCallee` row reads the running function (`running_callee`).
-#[inline]
+#[inline(always)]
 fn callee_of<const OP: u16>(
     cx: *mut LaneContext,
 ) -> Option<(*mut (), unsafe fn(*mut ()) -> Option<Value>)> {
@@ -89,7 +89,7 @@ fn callee_of<const OP: u16>(
 }
 
 /// A `Unary` row's pure binary (`binary_values`), which its words leave to the lane before the general step.
-#[inline]
+#[inline(always)]
 fn binary_of<const OP: u16>(
     cx: *mut LaneContext,
 ) -> Option<(
@@ -106,7 +106,7 @@ fn binary_of<const OP: u16>(
 }
 
 /// A `Unary` row's pure unary (`unary_values`), which a template part's ToString of a Number takes.
-#[inline]
+#[inline(always)]
 fn unary_of<const OP: u16>() -> Option<unsafe fn(*mut (), u32, Value) -> Option<Value>> {
     if const { OP == quench_runtime::staged::UNARY_ROW } {
         Some(|context, operator, operand| unsafe {
@@ -120,7 +120,7 @@ fn unary_of<const OP: u16>() -> Option<unsafe fn(*mut (), u32, Value) -> Option<
 /// A generic row's word-decided answers, and the pure binary of its call-outs (`binary_values`); its operands
 /// may name a constant, a plain local or a capture, and a comparison pair its words leave is the VM's steady
 /// decision (`staged::step` over the comparison). Its `ToPropertyKey` answers through the names step.
-#[inline]
+#[inline(always)]
 pub(super) fn generic_frame<const OP: u16, const ACC: u8>(
     cx: *mut LaneContext,
     r: Registers,
@@ -151,7 +151,7 @@ pub(super) fn generic_frame<const OP: u16, const ACC: u8>(
 
 /// A literal's allocation or element definition makes its value in the lane context (`LaneHost::allocate`,
 /// `LaneHost::define`), and a window's closure is made over the window's scope (`allocate_value`).
-#[inline]
+#[inline(always)]
 pub(super) fn literal_frame<const OP: u16, const ACC: u8, const FLAG: u8>(
     cx: *mut LaneContext,
     r: Registers,
@@ -175,7 +175,7 @@ pub(super) fn literal_frame<const OP: u16, const ACC: u8, const FLAG: u8>(
 
 /// A direct access addresses the memory its view resolved, as the hand handler did, and a generic access names
 /// its memory by register, which `wasm_memory_of` resolves.
-#[inline]
+#[inline(always)]
 pub(super) fn wasm_memory_frame<const OP: u16, const ACC: u8>(
     cx: *mut LaneContext,
     r: Registers,
@@ -204,7 +204,7 @@ pub(super) fn wasm_memory_frame<const OP: u16, const ACC: u8>(
 }
 
 /// An instance-state row reads and writes the VM's globals through the lane context.
-#[inline]
+#[inline(always)]
 pub(super) fn wasm_state_frame<const OP: u16, const ACC: u8>(
     cx: *mut LaneContext,
     r: Registers,
@@ -222,7 +222,7 @@ pub(super) fn wasm_state_frame<const OP: u16, const ACC: u8>(
 }
 
 /// A SIMD row reads and defines vector cells through the lane context's heap.
-#[inline]
+#[inline(always)]
 pub(super) fn wasm_vector_frame<const OP: u16, const ACC: u8>(
     cx: *mut LaneContext,
     r: Registers,
@@ -249,7 +249,7 @@ pub(super) fn wasm_vector_frame<const OP: u16, const ACC: u8>(
 
 /// A `GetField` of a local slot reads the plain local its record names (`plain_local_operand`), which the
 /// row's base is; any other local leaves to the record's miss (`local_field_miss`).
-#[inline]
+#[inline(always)]
 pub(super) fn local_object_frame<const ACC: u8, const FLAG: u8>(
     cx: *mut LaneContext,
     r: Registers,
@@ -270,7 +270,7 @@ pub(super) fn local_object_frame<const ACC: u8, const FLAG: u8>(
 
 /// The frame of the rows that read the activation's locals, which a local access holds only in an activation
 /// without its own environment, and not a root body's frame. Any other row takes the bare frame.
-#[inline]
+#[inline(always)]
 pub(super) fn local_frame<const OP: u16, const ACC: u8, const FLAG: u8>(
     cx: *mut LaneContext,
     r: Registers,
@@ -311,7 +311,7 @@ pub(super) fn local_frame<const OP: u16, const ACC: u8, const FLAG: u8>(
 /// A keeping activation's `arguments` binding is answered by the Vm (`kept_arguments_binding`) whatever the
 /// frame's locals hold, so the row needs no locals or window of its own: where the Vm declines it, the row
 /// leaves to its miss, as the slot's read would.
-#[inline]
+#[inline(always)]
 fn kept_arguments_frame<const ACC: u8, const FLAG: u8>(
     cx: *mut LaneContext,
     r: Registers,

@@ -3,7 +3,7 @@
 use super::*;
 
 impl<const ACC: u8> LaneFrame<ACC> {
-    #[inline]
+    #[inline(always)]
     pub(super) fn frame_rest_view(
         &mut self,
         _stage: &mut Concrete,
@@ -34,7 +34,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
         ))
     }
 
-    #[inline]
+    #[inline(always)]
     pub(super) fn frame_write(
         &mut self,
         _stage: &mut Concrete,
@@ -55,7 +55,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
         self.registers.set(register, value);
     }
 
-    #[inline]
+    #[inline(always)]
     pub(super) fn frame_this(&mut self, _stage: &mut Concrete) -> u64 {
         if self.this.is_deleted()
             && let Some((context, read)) = self.frame_this
@@ -66,7 +66,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
         self.this.to_bits()
     }
 
-    #[inline]
+    #[inline(always)]
     pub(super) fn frame_truthiness(
         &mut self,
         _stage: &mut Concrete,
@@ -84,7 +84,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
         }
     }
 
-    #[inline]
+    #[inline(always)]
     pub(super) fn frame_branch(&mut self, _stage: &mut Concrete, condition: bool) -> LaneControl {
         LaneControl::Edge(if condition {
             Edge::Target
@@ -93,7 +93,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
         })
     }
 
-    #[inline]
+    #[inline(always)]
     pub(super) fn frame_branch_table(
         &mut self,
         _stage: &mut Concrete,
@@ -106,7 +106,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
         )))
     }
 
-    #[inline]
+    #[inline(always)]
     pub(super) fn frame_load_local(
         &mut self,
         _stage: &mut Concrete,
@@ -131,7 +131,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
         (!value.is_deleted()).then_some((value.to_bits(), Boxing::Value))
     }
 
-    #[inline]
+    #[inline(always)]
     pub(super) fn frame_allocate_value(
         &mut self,
         _stage: &mut Concrete,
@@ -158,7 +158,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
         Some(value.to_bits())
     }
 
-    #[inline]
+    #[inline(always)]
     pub(super) fn frame_case_index(
         &mut self,
         _stage: &mut Concrete,
@@ -181,7 +181,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
         Some((Value::integer(index as i32).to_bits(), Boxing::Value))
     }
 
-    #[inline]
+    #[inline(always)]
     pub(super) fn frame_iterator_push(
         &mut self,
         _stage: &mut Concrete,
@@ -194,7 +194,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
         Some(())
     }
 
-    #[inline]
+    #[inline(always)]
     pub(super) fn frame_store_local(
         &mut self,
         _stage: &mut Concrete,
@@ -222,7 +222,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
         true
     }
 
-    #[inline]
+    #[inline(always)]
     pub(super) fn frame_heap_records(&mut self, _stage: &mut Concrete) -> Option<(u64, u64, u64)> {
         // SAFETY: the running lane's heap, live for the row's step.
         let heap = unsafe { &*self.heap? }.heap_reads();
@@ -233,7 +233,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
         ))
     }
 
-    #[inline]
+    #[inline(always)]
     pub(super) fn frame_argument(
         &mut self,
         _stage: &mut Concrete,
@@ -255,7 +255,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
         ))
     }
 
-    #[inline]
+    #[inline(always)]
     pub(super) fn frame_arguments_binding(
         &mut self,
         _stage: &mut Concrete,
@@ -269,7 +269,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
         ))
     }
 
-    #[inline]
+    #[inline(always)]
     pub(super) fn frame_instance_of(
         &mut self,
         _stage: &mut Concrete,

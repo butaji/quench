@@ -107,7 +107,7 @@ fn keep_rest_view_values(
 
 /// `activate_gathering_in_lane` of a rest array: the rest parameter's register holds the array of the
 /// values past the fixed parameters, read in place.
-#[inline]
+#[inline(always)]
 fn rest_array_activation_in_lane(
     cx: *mut LaneContext,
     r: Registers,

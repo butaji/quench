@@ -32,7 +32,7 @@ pub(super) unsafe fn fast_names_step(
 }
 
 /// The fast answer of a protocol step over the operands `first` and `second`.
-#[inline]
+#[inline(always)]
 fn fast_protocol_step(
     cx: *mut (),
     vm: &mut Vm,
@@ -71,7 +71,7 @@ fn fast_protocol_step(
 
 /// The fast answer of a literal step: a template object's cache or load of the running frame, and the copy of
 /// data properties.
-#[inline]
+#[inline(always)]
 fn fast_literal_step(
     cx: *mut (),
     vm: &mut Vm,
@@ -101,7 +101,7 @@ fn fast_literal_step(
 }
 
 /// `SetFunctionNameKey` of the function `first` by the key `second` under `prefix`.
-#[inline]
+#[inline(always)]
 fn fast_set_function_name(
     vm: &mut Vm,
     first: Option<Value>,
@@ -115,7 +115,7 @@ fn fast_set_function_name(
 }
 
 /// The spread of `second` onto the array `first`, when its iteration is intact in place.
-#[inline]
+#[inline(always)]
 fn fast_spread_append(vm: &mut Vm, first: Option<Value>, second: Option<Value>) -> Option<Value> {
     let (array, source) = (first?, second?);
     if !vm.spread_intact_in_place(array, source) {
@@ -126,7 +126,7 @@ fn fast_spread_append(vm: &mut Vm, first: Option<Value>, second: Option<Value>) 
 }
 
 /// The intrinsic values iterator of the array `source`, while its iteration is intact.
-#[inline]
+#[inline(always)]
 fn fast_get_iterator(vm: &mut Vm, source: Option<Value>) -> Option<Value> {
     let source = source?;
     if !vm.array_iteration_intact(source) {
@@ -141,7 +141,7 @@ fn fast_get_iterator(vm: &mut Vm, source: Option<Value>) -> Option<Value> {
 }
 
 /// The for-in state over the listed keys of `source`.
-#[inline]
+#[inline(always)]
 fn fast_for_in_start(vm: &mut Vm, source: Option<Value>) -> Option<Value> {
     let source = source?;
     let keys = vm.listed_for_in_keys(source)?;
@@ -152,7 +152,7 @@ fn fast_for_in_start(vm: &mut Vm, source: Option<Value>) -> Option<Value> {
 }
 
 /// The running frame a template object is cached in, where the lane has no frames of its own.
-#[inline]
+#[inline(always)]
 fn template_frame(cx: *mut (), vm: &Vm) -> Option<usize> {
     // SAFETY: the context is the running lane's, live for the row's step.
     let frame = unsafe { (*cx.cast::<LaneContext>()).frame() };
@@ -164,7 +164,7 @@ fn template_frame(cx: *mut (), vm: &Vm) -> Option<usize> {
 /// object key's `toString` or `valueOf` runs guest code, so it takes the general step. A proxy target's define
 /// runs its trap, and a keeping activation beside the lane holds registers that are not the frame's, so both
 /// leave to the general step too.
-#[inline]
+#[inline(always)]
 fn fast_define_computed_field(
     cx: *mut (),
     vm: &mut Vm,
@@ -201,7 +201,7 @@ fn fast_define_computed_field(
 }
 
 /// `CopyDataProperties` of `source` into `target`, except the keys of the `exclusions` register.
-#[inline]
+#[inline(always)]
 fn fast_copy_data_properties(
     cx: *mut (),
     vm: &mut Vm,
@@ -223,7 +223,7 @@ fn fast_copy_data_properties(
 }
 
 /// `ToPropertyKey` of the primitive `second`, which the VM converts without guest code.
-#[inline]
+#[inline(always)]
 fn fast_property_key(cx: *mut (), vm: &mut Vm, second: Option<Value>) -> Option<Value> {
     let source = second?;
     if vm.is_object_like(source) {

@@ -46,7 +46,7 @@ fn apply_step_if_results(vm: &mut Vm, step: &mut LaneArrayStep, mapped: Value) -
 /// activation is entered again over the window its return left, as the lane's own loop of calls
 /// would make the next one. `None` where the iteration has no such element, which an absent one
 /// counts as visited.
-#[inline]
+#[inline(always)]
 fn reenter_next_element_in_place(
     cx: *mut LaneContext,
     vm: &mut Vm,

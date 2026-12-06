@@ -107,7 +107,7 @@ impl LaneStack {
     /// Push a script activation of the lane's own window as a plain header instead of a record
     /// (one-frame-one-call.md F4); what a record would hold past the header goes to the side record
     /// its flags name (`lane_frames::Side`), which keeps the caller's program too.
-    #[inline]
+    #[inline(always)]
     fn plain_header_below_window(
         &mut self,
         activation: Activation,

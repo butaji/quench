@@ -180,7 +180,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
 
     /// The answer a read's probe gives before any lookup past the field caches, or the probe that the
     /// lookups past them take (`cached_probed`).
-    #[inline]
+    #[inline(always)]
     fn cached_probe(
         cx: *mut LaneContext,
         code: &ResidualProgram,
@@ -221,7 +221,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
 
     /// The answer to a read whose probe missed the field caches: a proxy's trap, an accessor's getter, or the
     /// lookups past them (`cached_miss`).
-    #[inline]
+    #[inline(always)]
     fn cached_probed(
         cx: *mut LaneContext,
         code: &ResidualProgram,
@@ -283,7 +283,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
     }
 
     /// The answer to a probe past the proxy test: an accessor's getter, or the lookups past it (`cached_miss`).
-    #[inline]
+    #[inline(always)]
     fn cached_accessor(
         cx: *mut LaneContext,
         code: &ResidualProgram,
@@ -345,7 +345,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
 /// general loop's `GetField` does. Its home follows the running function and the environment its frame would
 /// capture from: the lane's frame, or a frameless activation's function and environment, whose frame would
 /// hold that environment as its closure's.
-#[inline]
+#[inline(always)]
 fn private_miss_value(
     vm: &mut Vm,
     code: &ResidualProgram,

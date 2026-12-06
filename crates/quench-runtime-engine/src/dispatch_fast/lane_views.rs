@@ -60,7 +60,7 @@ impl LaneRecoverySpace {
 #[quench_macros::ext(LaneViewOps2)]
 impl LaneView {
     /// The specialized frameless body, if there is one.
-    #[inline]
+    #[inline(always)]
     fn body_view_in_lane(&self) -> Option<std::rc::Rc<crate::compiled::LaneMethod>> {
         // SAFETY: this view is read on its VM's thread. Clone the code owner before
         // execution or recovery can reenter and change the view's publication.
@@ -182,7 +182,7 @@ impl LaneView {
 
     /// Whether its body specializes again at its next entry: it left too often, or its quick body (an ahead
     /// image's included) repaid the optimizing compile (`optimize_due`).
-    #[inline]
+    #[inline(always)]
     pub(crate) fn respecializes(&self) -> bool {
         // SAFETY: as `lane_body`.
         matches!(unsafe { &*self.tier().tier_lane.get() }, LaneBody::Unspecialized { recompiles, .. } if *recompiles > 0 || self.optimize_due())

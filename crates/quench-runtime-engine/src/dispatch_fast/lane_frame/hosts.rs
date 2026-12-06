@@ -250,7 +250,7 @@ impl FieldStores {
 }
 
 /// The VM's own-field store of `value` to `atom` through `site` (`FieldStores::own`).
-#[inline]
+#[inline(always)]
 fn field_own_store(
     context: *mut (),
     object: Value,
@@ -276,7 +276,7 @@ fn field_own_store(
 }
 
 /// The VM's add the proved chain makes (`FieldStores::proved`), noting its allocation.
-#[inline]
+#[inline(always)]
 fn field_proved_store(context: *mut (), object: Value, atom: u32, site: u16, value: Value) -> bool {
     let vm = unsafe { vm(context.cast::<LaneContext>()) };
     let added = vm.proved_field_add_hit(object, atom, value, site);
@@ -288,7 +288,7 @@ fn field_proved_store(context: *mut (), object: Value, atom: u32, site: u16, val
 }
 
 /// The VM's cached add (`FieldStores::primary`), noting its allocation.
-#[inline]
+#[inline(always)]
 fn field_primary_store(
     context: *mut (),
     object: Value,
@@ -308,7 +308,7 @@ fn field_primary_store(
 }
 
 /// The VM's store through the record's hint (`FieldStores::hinted`).
-#[inline]
+#[inline(always)]
 fn field_hinted_store(
     context: *mut (),
     object: Value,
@@ -326,7 +326,7 @@ fn field_hinted_store(
 }
 
 /// The VM's store through the record's own hint (`FieldStores::hinted_own`).
-#[inline]
+#[inline(always)]
 fn field_hinted_own_store(
     context: *mut (),
     object: Value,
@@ -339,7 +339,7 @@ fn field_hinted_own_store(
 }
 
 /// The VM's store through the site's polymorphic entries (`FieldStores::polymorphic`).
-#[inline]
+#[inline(always)]
 fn field_polymorphic_store(
     context: *mut (),
     object: Value,
@@ -362,7 +362,7 @@ fn field_polymorphic_store(
 }
 
 /// The VM's general cached write of a public name (`FieldStores::general`), noting its allocation.
-#[inline]
+#[inline(always)]
 fn field_general_store(
     context: *mut (),
     object: Value,
@@ -386,7 +386,7 @@ fn field_general_store(
 }
 
 /// The VM's own-field store a sinking read makes to `this` (`FieldStores::sink`).
-#[inline]
+#[inline(always)]
 fn field_sink_store(context: *mut (), object: Value, atom: u32, site: u16, value: Value) -> bool {
     let cx = context.cast::<LaneContext>();
     let vm = unsafe { vm(cx) };

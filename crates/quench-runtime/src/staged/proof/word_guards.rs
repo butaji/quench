@@ -21,7 +21,7 @@ impl Int32<u64> {
     /// `guard` lowered to a value's two dwords, for a frame that reads them in memory: the tag
     /// dword compared alone (`cmp dword [..+4], imm`), the value dword loaded only past it. An int
     /// word's high dword is exactly `INT_TAG_HIGH` (its payload is 32 bits), so this is `guard`.
-    #[inline]
+    #[inline(always)]
     pub fn guard_halves(high: u32, low: impl FnOnce() -> u32) -> Option<Self> {
         (high == crate::value::INT_TAG_HIGH).then(|| Int32(u64::from(low())))
     }
@@ -70,7 +70,7 @@ impl Float64<u64> {
 impl<W: Copy> Int32<W> {
     /// The int32 a proved binary64 is exactly (`value::exact_int32`: no fraction, no -0, in
     /// range), else leave at `miss`.
-    #[inline]
+    #[inline(always)]
     pub fn exact<S>(stage: &mut S, number: Float64<W>, miss: <S as Stage>::Miss) -> Option<Self>
     where
         S: NumericStage<Word = W, Cond = W> + super::super::machine::MachineScalar<Word = W>,
@@ -80,7 +80,7 @@ impl<W: Copy> Int32<W> {
         Some(Int32(int))
     }
     /// The int32 a signed 64-bit integer word is, where the word fits one, else leave at `miss`.
-    #[inline]
+    #[inline(always)]
     pub fn of_long<S>(stage: &mut S, word: W, miss: <S as Stage>::Miss) -> Option<Self>
     where
         S: NumericStage<Word = W, Cond = W> + super::super::machine::MachineScalar<Word = W>,

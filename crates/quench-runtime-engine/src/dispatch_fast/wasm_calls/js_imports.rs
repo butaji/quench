@@ -82,7 +82,7 @@ fn import_activation_target(
 /// The activation of the import `plan`'s callee with the window's arguments converted, where the lane may
 /// activate it (`None`, before any effect, else): the Wasm caller's memory binding and the callee's
 /// receiver are read first, so a declined activation changes nothing.
-#[inline]
+#[inline(always)]
 pub(super) fn js_import_entry(
     cx: *mut LaneContext,
     r: Registers,

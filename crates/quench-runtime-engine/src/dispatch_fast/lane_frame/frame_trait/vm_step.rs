@@ -5,7 +5,7 @@ use super::*;
 
 impl<const ACC: u8> LaneFrame<ACC> {
     /// The lane frame's answer to a call-out; `None` when no step of the frame answers it.
-    #[inline]
+    #[inline(always)]
     pub(super) fn frame_vm_step(
         &mut self,
         stage: &mut Concrete,
@@ -44,7 +44,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
     }
 
     /// Whether a receiver holds the constant fields its site caches, read in place.
-    #[inline]
+    #[inline(always)]
     fn frame_constant_field_held(
         &mut self,
         receiver: Register,
@@ -59,7 +59,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
 
     /// The decision, Wasm GC and protocol call-outs, and the environment slots and clones the rest of
     /// the frame answers (`frame_environment_operation`).
-    #[inline]
+    #[inline(always)]
     pub(super) fn frame_operation(
         &mut self,
         stage: &mut Concrete,
@@ -100,7 +100,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
 
     /// A protocol, for-in or property-key step: its operands are read element by element and handed to
     /// the step with the call-out.
-    #[inline]
+    #[inline(always)]
     fn frame_named_step(
         &mut self,
         stage: &mut Concrete,
@@ -125,7 +125,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
 
     /// A slot of a selectively captured environment (`environment_slot_read`), or a non-initializing
     /// store to a slot the frame's whole-storage write declines (`environment_slot_write`), or a clone.
-    #[inline]
+    #[inline(always)]
     fn frame_environment_operation(&mut self, operation: CallOut) -> Option<(u64, Boxing)> {
         match operation {
             CallOut::LoadEnvLocal { slot } => {
@@ -157,7 +157,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
 
     /// The clone of the environment the row's plan names. It defines no register; its word is a
     /// placeholder the row does not write.
-    #[inline]
+    #[inline(always)]
     fn frame_environment_clone(&mut self, plan: u32) -> Option<(u64, Boxing)> {
         let EnvironmentClones {
             context,

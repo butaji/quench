@@ -171,7 +171,7 @@ pub(super) const RESULT_A_OPS: [u64; quench_runtime::bytecode::Op::COUNT
 };
 
 /// Whether the opcode at catalog index `op` answers its result in field A.
-#[inline]
+#[inline(always)]
 pub(super) fn result_in_field_a(op: usize) -> bool {
     RESULT_A_OPS[op / u64::BITS as usize] >> (op % u64::BITS as usize) & 1 != 0
 }

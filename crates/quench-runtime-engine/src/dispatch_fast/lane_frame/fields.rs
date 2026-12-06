@@ -193,7 +193,7 @@ pub(crate) const fn returns_raw_row(op: Op) -> bool {
 impl<const OP: u16, const FLAG: u8> LaneFields<'_, OP, FLAG> {
     /// The `a` field of the decode: a flagged record's register, its flags stripped where its row reads the
     /// register alone.
-    #[inline]
+    #[inline(always)]
     fn wide_a(self) -> u16 {
         if const {
             FLAG == super::super::SINK_SITE
@@ -209,7 +209,7 @@ impl<const OP: u16, const FLAG: u8> LaneFields<'_, OP, FLAG> {
 
     /// Tells the optimizer the register fields fit (`fields_fit_in_lane`): flagged records are stripped here
     /// or missed first.
-    #[inline]
+    #[inline(always)]
     fn assert_fields_fit(self, a: u16) {
         // SAFETY: registers fit (`fields_fit_in_lane`); flagged records are stripped here or missed first.
         unsafe {
@@ -232,7 +232,7 @@ impl<const OP: u16, const FLAG: u8> LaneFields<'_, OP, FLAG> {
     }
 
     /// The immediate of the decode, by the flag's role and the site fact.
-    #[inline]
+    #[inline(always)]
     fn wide_imm(self) -> u32 {
         // A flag the compiler writes is 0 or 1; any other word reads as set, so the flag's decode
         // is the one test.
@@ -255,7 +255,7 @@ impl<const OP: u16, const FLAG: u8> LaneFields<'_, OP, FLAG> {
 
     /// The `b` and `c` fields of the decode. Both operands of a two-operand arithmetic row the view proved
     /// registers (`FLAG_REGISTERS`) keep only their payloads, so the decode's operand kind tests fold.
-    #[inline]
+    #[inline(always)]
     fn wide_operands(self) -> (u16, u16) {
         if FLAG == FLAG_REGISTERS {
             (

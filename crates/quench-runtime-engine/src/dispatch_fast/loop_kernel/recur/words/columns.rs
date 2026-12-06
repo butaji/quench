@@ -43,7 +43,7 @@ pub(super) fn lane<'a>(
 
 /// A scalar operand's range and broadcast word (`lane`): with `exact`, only one that is an exact
 /// int32 (`exact_int32` wraps any safe integer, so only one equal to its word qualifies).
-#[inline]
+#[inline(always)]
 fn scalar_lane<'a>(x: f64, exact: bool) -> Option<(Range, Lane<'a>)> {
     match exact_int32(x) {
         Some(word) if f64::from(word) == x && !(x == 0.0 && x.is_sign_negative()) => {
@@ -56,7 +56,7 @@ fn scalar_lane<'a>(x: f64, exact: bool) -> Option<(Range, Lane<'a>)> {
 
 /// A column's words into `buffer` and their range (`lane`): each element's exact int32, or with
 /// `exact` `None` where one is no exact int32, otherwise its ToInt32.
-#[inline]
+#[inline(always)]
 fn column_lane<'a>(
     column: &[f64],
     buffer: &'a mut [i32],
@@ -81,7 +81,7 @@ fn column_lane<'a>(
 
 /// The words of an iota over the chunk into `target`, from its induction `slot`, and their range
 /// (`Words::eval`).
-#[inline]
+#[inline(always)]
 pub(super) fn iota_column(iotas: Iotas, slot: u8, len: usize, target: &mut [i32]) -> Range {
     let (first, step) = (
         iotas.firsts[usize::from(slot)],
@@ -109,7 +109,7 @@ pub(super) fn word_column(op: WordOp, out: &mut [i32], a: Lane, b: Lane) {
 }
 
 /// The words of a bitwise node over two lanes (`word_column`).
-#[inline]
+#[inline(always)]
 fn bits_column(op: NumberBitwise, out: &mut [i32], a: Lane, b: Lane) {
     match op {
         NumberBitwise::And => map_lanes(out, a, b, |x, y| x & y),
@@ -128,7 +128,7 @@ fn bits_column(op: NumberBitwise, out: &mut [i32], a: Lane, b: Lane) {
 }
 
 /// The 0/1 words of a relational node over two lanes (`word_column`).
-#[inline]
+#[inline(always)]
 fn relation_column(relation: NumberRelation, out: &mut [i32], a: Lane, b: Lane) {
     macro_rules! relation {
         ($relation:expr) => {
@@ -148,7 +148,7 @@ fn relation_column(relation: NumberRelation, out: &mut [i32], a: Lane, b: Lane) 
 }
 
 /// The words of an arithmetic node over two lanes (`word_column`).
-#[inline]
+#[inline(always)]
 fn arith_column(op: NumberArithmetic, out: &mut [i32], a: Lane, b: Lane) {
     match op {
         // The ranges proved every sum, difference and product an int32: no word wraps.
@@ -160,7 +160,7 @@ fn arith_column(op: NumberArithmetic, out: &mut [i32], a: Lane, b: Lane) {
 }
 
 /// Applies `f` lane-wise to two lanes into `out`, one loop per operand form (`word_column`).
-#[inline]
+#[inline(always)]
 fn map_lanes(out: &mut [i32], a: Lane, b: Lane, f: impl Fn(i32, i32) -> i32) {
     match (a, b) {
         (Lane::Words(x), Lane::Words(y)) => out

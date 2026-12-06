@@ -153,7 +153,7 @@ pub(super) unsafe fn plain_call_activation<const ARGC: u16>(
 
 /// The entry of a plain call's target activates and does not settle; a leaf entry's own call form proves it
 /// published or not (`script_call_leaf_prove_miss`).
-#[inline]
+#[inline(always)]
 fn debug_plain_target(target: &ScriptCallTarget) {
     debug_assert!(target.entry.activates() && !target.settles());
     debug_assert!(
@@ -165,7 +165,7 @@ fn debug_plain_target(target: &ScriptCallTarget) {
 
 /// The plain activation of `target` over its argument window `passed`: the callee's registers filled from it,
 /// and its header pushed straight below them at `depth` (`enter_plain_window`).
-#[inline]
+#[inline(always)]
 fn plain_window_entry(
     cx: *mut LaneContext,
     vm: &mut Vm,
@@ -194,7 +194,7 @@ fn plain_window_entry(
 }
 
 /// The argument window of the call record `i` in the caller's registers `r` (`call_window_base`).
-#[inline]
+#[inline(always)]
 fn call_window_of(r: Registers, i: &LaneInstruction) -> *const Value {
     // SAFETY: the record's window of `r` holds its values.
     unsafe {
@@ -205,7 +205,7 @@ fn call_window_of(r: Registers, i: &LaneInstruction) -> *const Value {
 
 /// The entered cell body of `target` that a plain call of record `i` runs first, if it is not a returning
 /// call (`RETURN_REGISTER`), whose completion is its caller's.
-#[inline]
+#[inline(always)]
 fn entered_body_of<'a>(
     target: &'a ScriptCallTarget,
     i: &LaneInstruction,
@@ -219,7 +219,7 @@ fn entered_body_of<'a>(
 
 /// The depth a declined entered body left the plain activations at: a body that declines may have made the
 /// plain records, so the push writes over the depth it left.
-#[inline]
+#[inline(always)]
 fn declined_body_depth(vm: &mut Vm) -> usize {
     let depth = vm.lane_stack.plain.depth.get();
     if depth == 0 {
