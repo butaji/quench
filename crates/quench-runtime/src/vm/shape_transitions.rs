@@ -133,7 +133,9 @@ impl ShapeTransitionIndex {
         self.len += 1;
     }
 
-    /// Doubles the slots, placing each child again by its hash.
+    /// Doubles the slots, placing each child again by its hash. It runs only when the index
+    /// fills, so its allocation is amortized over the inserts that filled it.
+    #[cold]
     fn grow(&mut self) {
         let slots = (self.slots.len() * HALF_FULL_RATIO).max(MIN_SLOTS);
         let old = std::mem::replace(&mut self.slots, vec![EMPTY; slots]);
@@ -163,7 +165,9 @@ impl ShapeTransitionIndex {
 
     /// The index whose slots a snapshot kept (`slots`), for the shape table of `shape_count`
     /// shapes it was saved with. Each held child must be a shape of the table; the slots are
-    /// otherwise taken as written, as the shape table is.
+    /// otherwise taken as written, as the shape table is. Restoring runs once per loaded
+    /// snapshot, never per operation, so the allocation it makes is cold.
+    #[cold]
     pub(super) fn from_slots(
         shape_count: usize,
         slots: impl ExactSizeIterator<Item = u64>,

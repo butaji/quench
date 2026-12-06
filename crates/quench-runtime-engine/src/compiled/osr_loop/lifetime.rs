@@ -100,9 +100,10 @@ fn flow_region(
     live: Option<std::rc::Rc<quench_runtime::compile::liveness::RegisterMasks>>,
     header: u32,
 ) -> LoopRegion {
+    let len = instructions.len();
     LoopRegion {
         header,
-        backedge: header + instructions.len() as u32 - 1,
+        backedge: header + len as u32 - 1,
         numbers: (0..registers)
             .map(|register| register as Register)
             .collect(),
@@ -111,16 +112,16 @@ fn flow_region(
         captures: Vec::new(),
         stored_captures: Vec::new(),
         fields: Vec::new(),
-        field_reads: BTreeMap::new(),
-        dynamic_field_reads: BTreeMap::new(),
+        field_reads: empty_table(len),
+        dynamic_field_reads: empty_table(len),
         dynamic_arrays: BTreeSet::new(),
-        field_stores: BTreeMap::new(),
-        dynamic_field_stores: BTreeMap::new(),
+        field_stores: empty_table(len),
+        dynamic_field_stores: empty_table(len),
         field_store_sites: Vec::new(),
         held: BTreeMap::new(),
-        identity_branches: BTreeMap::new(),
+        identity_branches: empty_table(len),
         instructions,
-        constants: BTreeMap::new(),
+        constants: Vec::new(),
         live,
         inlining: None,
         stencil_only: false,
@@ -301,7 +302,7 @@ fn restore_registers(region: &mut LoopRegion, original: &[Register]) {
         .iter()
         .map(|register| vm(*register))
         .collect();
-    for branch in region.identity_branches.values_mut() {
+    for branch in region.identity_branches.iter_mut().flatten() {
         branch.register = vm(branch.register);
     }
     restore_receivers(region, original);

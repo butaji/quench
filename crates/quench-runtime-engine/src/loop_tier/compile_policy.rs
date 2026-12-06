@@ -147,8 +147,8 @@ fn string_registers(
     r: Registers,
     region: &crate::compiled::LoopRegion,
 ) -> Vec<quench_runtime::bytecode::Register> {
-    let field_bases = region.field_reads().keys().filter_map(|offset| {
-        match region.instructions()[*offset as usize].field_lookup() {
+    let field_bases = region.field_reads().filter_map(|(offset, _)| {
+        match region.instructions()[offset as usize].field_lookup() {
             Some(quench_runtime::bytecode::FieldLookup::Atom { base, .. }) => base.register_index(),
             _ => None,
         }

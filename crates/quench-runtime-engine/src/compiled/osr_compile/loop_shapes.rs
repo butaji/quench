@@ -37,7 +37,7 @@ fn read_shapes(
     observation: &Observation<'_>,
 ) -> std::collections::BTreeMap<quench_runtime::bytecode::Register, Option<(u32, bool)>> {
     let mut shapes = std::collections::BTreeMap::new();
-    for (&offset, &index) in region.field_reads() {
+    for (offset, index) in region.field_reads() {
         let Some((register, shape, flat)) = read_shape(region, observation, offset, index) else {
             continue;
         };

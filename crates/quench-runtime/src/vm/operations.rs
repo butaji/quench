@@ -498,9 +498,7 @@ impl Vm {
             Native::String => {
                 let argument = self.string_constructor_argument(args);
                 let text = if let Some(description) = self.heap.symbol_data(argument) {
-                    JsString::from("Symbol(")
-                        .concat(&JsString::from(description.as_deref().unwrap_or("")))
-                        .concat(&JsString::from(")"))
+                    JsString::from(format!("Symbol({})", description.as_deref().unwrap_or("")))
                 } else {
                     self.coerce_js_string(p, argument)?
                 };
@@ -646,15 +644,15 @@ impl Vm {
         args: &[Value],
         capability: crate::host::CapabilityId,
     ) -> Result<Value, JsError> {
-        let mut line = JsString::from("");
+        let mut text = String::new();
         for (index, argument) in args.iter().enumerate() {
             if index != 0 {
-                line = line.concat(&JsString::from(" "));
+                text.push(' ');
             }
-            let value = self.coerce_js_string(p, *argument)?;
-            line = line.concat(&value);
+            let value = self.to_string(p, *argument)?;
+            text.push_str(&value);
         }
-        HostContext::new(&mut *self.host).invoke(capability, Some(line.host_string()));
+        HostContext::new(&mut *self.host).invoke(capability, Some(&text));
         Ok(Value::UNDEFINED)
     }
 }

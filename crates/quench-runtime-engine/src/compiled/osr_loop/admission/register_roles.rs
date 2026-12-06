@@ -18,31 +18,31 @@ struct Tags {
 /// and stores the region names.
 struct Scanned<'a> {
     admission: Admission<'a>,
-    field_reads: std::collections::BTreeMap<u32, usize>,
-    dynamic_field_reads: std::collections::BTreeMap<u32, usize>,
-    field_stores: std::collections::BTreeMap<u32, usize>,
+    field_reads: Vec<Option<usize>>,
+    dynamic_field_reads: Vec<Option<usize>>,
+    field_stores: Vec<Option<usize>>,
     field_store_sites: Vec<FieldStore>,
-    dynamic_field_stores: std::collections::BTreeMap<u32, (quench_runtime::bytecode::Atom, u16)>,
+    dynamic_field_stores: Vec<Option<(quench_runtime::bytecode::Atom, u16)>>,
     stored_fixed: std::collections::BTreeSet<(quench_runtime::bytecode::Atom, FieldReceiver)>,
 }
 
 /// The roles a region admits: the fields and roles `LoopRegion` takes beside its frame.
 struct RegionRoles {
-    constants: std::collections::BTreeMap<usize, f64>,
+    constants: Vec<Option<f64>>,
     fields: Vec<FieldUse>,
     numbers: Vec<Register>,
     tagged: Vec<Register>,
     arrays: Vec<ArrayUse>,
     captures: Vec<u16>,
     stored_captures: Vec<u16>,
-    field_reads: std::collections::BTreeMap<u32, usize>,
-    dynamic_field_reads: std::collections::BTreeMap<u32, usize>,
+    field_reads: Vec<Option<usize>>,
+    dynamic_field_reads: Vec<Option<usize>>,
     dynamic_arrays: std::collections::BTreeSet<Register>,
-    field_stores: std::collections::BTreeMap<u32, usize>,
-    dynamic_field_stores: std::collections::BTreeMap<u32, (quench_runtime::bytecode::Atom, u16)>,
+    field_stores: Vec<Option<usize>>,
+    dynamic_field_stores: Vec<Option<(quench_runtime::bytecode::Atom, u16)>>,
     field_store_sites: Vec<FieldStore>,
     held: std::collections::BTreeMap<Register, (FieldPath, usize)>,
-    identity_branches: std::collections::BTreeMap<u32, IdentityBranch>,
+    identity_branches: Vec<Option<IdentityBranch>>,
 }
 
 /// A region's analysis inputs, which each stage of the admission reads.
@@ -158,8 +158,7 @@ fn derive_roles(
 ) -> Result<RegionRoles, RegionAnalysisFailure> {
     let held = held_fields(&mut scanned.admission, tags.paths);
     check_scanned(&scanned, source, registers, backedge)?;
-    let identity_branches =
-        identity_branch_map(source.instructions, source.constants, source.header);
+    let identity_branches = identity_branch_map(source.instructions, source.constants);
     let (numbers, tagged) = register_roles(&scanned.admission);
     let arrays = array_uses(
         &scanned.admission,

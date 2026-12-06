@@ -17,7 +17,8 @@ const ALIAS_CASES: usize = 11;
 /// The slots of a decode context's constant table.
 const DECODE_CONTEXT_SLOTS: usize = 4;
 
-/// The number a sampled constant holds: a double (its raw bits are no tag).
+/// The number a sampled constant holds: a double. A generic access's offset is a raw 64-bit
+/// constant, whose bits no tag claims.
 const SAMPLE_OFFSET: f64 = 0.5;
 
 /// The immediates each sampled operand triple is decoded with.
@@ -101,8 +102,7 @@ fn sample_contexts<'a>(
     ]
 }
 
-/// The names of the pinned aliases, in order, and every way one fails its pin. Only the coverage
-/// guard calls this, once per test run: it is off every execution path.
+/// The pinned aliases' names, and every way one fails its pin. Guard-only: never on a hot path.
 #[doc(hidden)]
 #[cold]
 // HAND-WRITTEN [Operation BranchTable; Operation WasmAccess; Operation WasmFloat; Operation WasmState; Operation WasmVector; dispatches per opcode or row]
@@ -110,7 +110,6 @@ fn sample_contexts<'a>(
 // Delete by: the staged rows for the wasm operations should carry their alias pins, so this table of matches becomes a row query.
 pub fn crate_alias_failures() -> (Vec<&'static str>, Vec<String>) {
     let constants = [Constant::untyped(crate::Value::UNDEFINED); DECODE_CONTEXT_SLOTS];
-    // A generic access's offset is a raw 64-bit constant: a double's bits, which no tag claims.
     let offsets = [Constant::untyped(crate::Value::number(SAMPLE_OFFSET)); DECODE_CONTEXT_SLOTS];
     let contexts = sample_contexts(&constants, &offsets);
     let decodes = |op: Op, is: Is| {

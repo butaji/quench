@@ -429,7 +429,10 @@ impl LoopRegion {
 
     /// The cache sites of the stores whose receiver the region redefines.
     pub(crate) fn dynamic_store_sites(&self) -> impl Iterator<Item = u16> + '_ {
-        self.dynamic_field_stores.iter().flatten().map(|&(_, site)| site)
+        self.dynamic_field_stores
+            .iter()
+            .flatten()
+            .map(|&(_, site)| site)
     }
 
     pub(crate) fn entry_registers(&self) -> impl Iterator<Item = Register> + '_ {

@@ -181,9 +181,7 @@ pub(crate) fn check_field_stores(
         for field in reads {
             if !store.matches(field)
                 || field.tagged
-                || admission
-                    .roles
-                    .get(&instructions[offset].register_a())
+                || admission.roles.get(&instructions[offset].register_a())
                     != Some(&Role::Scalar(Representation::Float64))
             {
                 return Err(RegionAnalysisFailure::at(

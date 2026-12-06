@@ -127,8 +127,7 @@ pub(crate) fn number_reads(instruction: WideInstruction) -> Vec<Register> {
 /// their own guard plan; other receivers read a guest register here.
 pub(crate) fn value_reads(region: &LoopRegion, offset: usize) -> Vec<(Register, Type)> {
     let instruction = region.instructions[offset];
-    let pc = region.header + offset as u32;
-    let expected = expected_number_type(region, instruction, pc);
+    let expected = expected_number_type(region, instruction, offset);
     let mut reads: Vec<_> = number_reads(instruction)
         .into_iter()
         .map(|register| (register, expected))
@@ -144,8 +143,10 @@ pub(crate) fn value_reads(region: &LoopRegion, offset: usize) -> Vec<(Register, 
     if admitted_store(instruction) {
         let store = region
             .field_stores
-            .get(&(offset as u32))
-            .map(|index| &region.field_store_sites[*index]);
+            .get(offset)
+            .copied()
+            .flatten()
+            .map(|index| &region.field_store_sites[index]);
         let expected = store.map_or(Type::ANY, |store| region.field_store_type(store));
         reads.push((instruction.register_a(), expected));
     }
@@ -157,7 +158,7 @@ pub(crate) fn value_reads(region: &LoopRegion, offset: usize) -> Vec<(Register, 
 pub(crate) fn expected_number_type(
     region: &LoopRegion,
     instruction: WideInstruction,
-    pc: u32,
+    offset: usize,
 ) -> Type {
     let strict_number_test = quench_runtime::staged::compare_jump(instruction.op())
         && quench_runtime::vm::operations::equality_operator(instruction.binary_operator_field())
@@ -167,7 +168,7 @@ pub(crate) fn expected_number_type(
             .any(|operand| operand.kind() == Some(OperandKind::Constant));
     if is_move_row(instruction)
         || is_truthiness_row(instruction)
-        || region.identity_branches.contains_key(&pc)
+        || region.identity_branches[offset].is_some()
         || strict_number_test
     {
         Type::ANY
@@ -186,14 +187,14 @@ pub(crate) fn object_read_is_dynamic(
 ) -> bool {
     match instruction.op() {
         opcode if quench_runtime::staged::reads_named_field(opcode) => {
-            region.dynamic_field_reads.contains_key(&(offset as u32))
+            region.dynamic_field_reads[offset].is_some()
         }
         opcode if quench_runtime::staged::reads_element(opcode) => {
             region.dynamic_arrays.contains(&register)
                 || !region.arrays.iter().any(|array| array.register == register)
         }
         _ if instruction.field_store_register().is_some() => {
-            region.dynamic_field_stores.contains_key(&(offset as u32))
+            region.dynamic_field_stores[offset].is_some()
         }
         _ => region.dynamic_arrays.contains(&register),
     }

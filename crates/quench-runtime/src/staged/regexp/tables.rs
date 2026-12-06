@@ -6,7 +6,10 @@ use quench_regexp::backtrack::Inst;
 use quench_regexp::backtrack::native::NativePlan;
 
 pub(super) struct PcTables<M: RegexpMachine> {
+    /// Each instruction's block, by its pc.
     pub(super) instructions: Vec<M::Block>,
+    /// Each lookahead's mark, by the lookahead's pc: the stack address its body runs above.
+    /// Declared on first use.
     pub(super) marks: Vec<Option<M::Variable>>,
     /// The lookahead whose body ends at each end pc (`Inst::Look::end`), the first one wins.
     pub(super) looks_ending: Vec<Option<u32>>,

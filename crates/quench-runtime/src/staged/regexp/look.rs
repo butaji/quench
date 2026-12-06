@@ -9,25 +9,22 @@ use quench_regexp::backtrack::Inst;
 impl<M: RegexpMachine> Emit<'_, M> {
     /// The variable holding the mark of the lookahead at `look`.
     fn mark(&mut self, look: u32) -> M::Variable {
-        if let Some((_, mark)) = self.marks.iter().find(|(pc, _)| *pc == look) {
-            return *mark;
+        if let Some(mark) = self.tables.marks[look as usize] {
+            return mark;
         }
         let mark = self.b.declare_variable(Lane::I64);
-        self.marks.push((look, mark));
+        self.tables.marks[look as usize] = Some(mark);
         mark
     }
 
     /// The lookahead whose body ends at the `LookSucceed` at `pc`.
     fn look_of(&self, pc: u32) -> (u32, bool) {
-        self.plan
-            .insts
-            .iter()
-            .enumerate()
-            .find_map(|(look, inst)| match inst {
-                Inst::Look { negative, end } if *end == pc + 1 => Some((look as u32, *negative)),
-                _ => None,
-            })
-            .expect("a LookSucceed ends a lookahead's body")
+        let look = self.tables.looks_ending[pc as usize + 1]
+            .expect("a LookSucceed ends a lookahead's body");
+        let Inst::Look { negative, .. } = self.plan.insts[look as usize] else {
+            unreachable!("a lookahead")
+        };
+        (look, negative)
     }
 
     /// Pushes the lookahead's mark, with the position the match goes on from, and runs its body.

@@ -60,6 +60,20 @@ enum Resume {
     LookFail(u32),
 }
 
+impl Resume {
+    /// The resume's kind code (`quench_bjit::regexp`'s `RESUME_*`) and its pc.
+    fn kind_and_pc(self) -> (u8, u32) {
+        match self {
+            Resume::Choice(pc) => (RESUME_CHOICE, pc),
+            Resume::Greedy(pc) => (RESUME_GREEDY, pc),
+            Resume::Lazy(pc) => (RESUME_LAZY, pc),
+            Resume::GreedyBack(pc) => (RESUME_GREEDY_BACK, pc),
+            Resume::LazyBack(pc) => (RESUME_LAZY_BACK, pc),
+            Resume::LookFail(pc) => (RESUME_LOOK_FAIL, pc),
+        }
+    }
+}
+
 /// What the emitter is written over: a machine with memory, blocks and mutable locals. Every
 /// machine that has them is one (`emit_machine` gives the function builder all three).
 pub trait RegexpMachine: MachineAccess + MachineFlow + MachineVariables {}
@@ -83,12 +97,11 @@ struct Emit<'a, M: RegexpMachine> {
     top: M::Variable,
     /// The start of the run, for a search that moves on by itself.
     start: M::Variable,
-    /// Each lookahead's mark, by the lookahead's pc: the stack address its body runs above.
-    marks: Vec<(u32, M::Variable)>,
-    instructions: Vec<M::Block>,
+    /// The per-pc tables of the program (`PcTables`).
+    tables: PcTables<M>,
     backtrack: M::Block,
     overflow: M::Block,
-    resumes: Vec<(Resume, M::Block)>,
+    resumes: SmallVec<[(Resume, M::Block); INLINE_RESUMES]>,
 }
 
 /// The native search of `plan` built into `machine`, from the entry block `entry` that holds
@@ -103,7 +116,7 @@ pub fn emit_search<M: RegexpMachine>(
 ) {
     let mut emit = Emit::start(plan, machine, flags, entry, parameters);
     for (pc, inst) in plan.insts.iter().enumerate() {
-        emit.b.enter_open(emit.instructions[pc]);
+        emit.b.enter_open(emit.tables.instructions[pc]);
         emit.instruction(pc as u32, *inst);
     }
     emit.finish();
@@ -128,7 +141,7 @@ impl<'a, M: RegexpMachine> Emit<'a, M> {
             found,
         ] = parameters;
         let (position, top, start) = Self::enter_cursors(b, entry, position_in, stack);
-        let instructions: Vec<_> = plan.insts.iter().map(|_| b.new_block()).collect();
+        let tables = PcTables::new(plan, b);
         Self {
             flags,
             plan,
@@ -141,11 +154,10 @@ impl<'a, M: RegexpMachine> Emit<'a, M> {
             position,
             top,
             start,
-            marks: Vec::new(),
-            instructions,
+            tables,
             backtrack: b.new_block(),
             overflow: b.new_block(),
-            resumes: Vec::new(),
+            resumes: SmallVec::new(),
             b,
         }
         .enter_search()
@@ -178,7 +190,7 @@ impl<'a, M: RegexpMachine> Emit<'a, M> {
         let zero = self.constant(0);
         self.push_frame(barrier, zero, zero);
         self.b
-            .goto(self.instructions[self.plan.entry as usize], &[]);
+            .goto(self.tables.instructions[self.plan.entry as usize], &[]);
         self
     }
 
@@ -199,11 +211,11 @@ impl<'a, M: RegexpMachine> Emit<'a, M> {
     }
 
     fn next(&mut self, pc: u32) {
-        self.b.goto(self.instructions[pc as usize + 1], &[]);
+        self.b.goto(self.tables.instructions[pc as usize + 1], &[]);
     }
 
     fn goto(&mut self, pc: u32) {
-        self.b.goto(self.instructions[pc as usize], &[]);
+        self.b.goto(self.tables.instructions[pc as usize], &[]);
     }
 
     fn fail(&mut self) {
@@ -264,16 +276,24 @@ impl<'a, M: RegexpMachine> Emit<'a, M> {
 
     /// The id of a resume, with its block, made once.
     fn resume_id(&mut self, resume: Resume) -> i64 {
-        let index = self
-            .resumes
-            .iter()
-            .position(|(known, _)| *known == resume)
-            .unwrap_or_else(|| {
+        let slot = self.resume_slot(resume);
+        let index = match self.tables.resume_slots[slot] {
+            Some(index) => index,
+            None => {
                 let block = self.b.new_block();
                 self.resumes.push((resume, block));
-                self.resumes.len() - 1
-            });
+                let index = self.resumes.len() - 1;
+                self.tables.resume_slots[slot] = Some(index);
+                index
+            }
+        };
         FIRST_RESUME + index as i64
+    }
+
+    /// The resume's slot in `resume_slots`: its kind's run of slots, then its pc within it.
+    fn resume_slot(&self, resume: Resume) -> usize {
+        let (kind, pc) = resume.kind_and_pc();
+        usize::from(kind) * self.plan.insts.len() + pc as usize
     }
 
     /// The backtrack block: pops a frame and goes where its id says; then each resume block.
@@ -397,7 +417,8 @@ impl<'a, M: RegexpMachine> Emit<'a, M> {
 
     /// Jumps by `id` to the restore block, the barrier block or a resume block.
     fn dispatch(&mut self, id: M::Word, restore: M::Block, barrier: M::Block) {
-        let mut targets = vec![restore, barrier];
+        let mut targets = SmallVec::<[M::Block; INLINE_RESUMES]>::new();
+        targets.extend([restore, barrier]);
         targets.extend(self.resumes.iter().map(|(_, block)| *block));
         // No frame has another id; the search is given back to the interpreter if one did.
         let table = self.b.jump_table(&targets, (self.overflow, &[]));

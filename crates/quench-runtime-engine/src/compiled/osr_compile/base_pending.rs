@@ -261,7 +261,7 @@ fn loop_fields(
     region: &LoopRegion,
     observation: &Observation<'_>,
 ) -> Vec<Option<Vec<NativeFieldLoad>>> {
-    let reads = region.field_reads().iter().filter_map(|(&offset, &index)| {
+    let reads = region.field_reads().filter_map(|(offset, index)| {
         let Some(FieldLookup::Atom { cache_site, .. }) =
             region.instructions()[offset as usize].field_lookup()
         else {
