@@ -119,7 +119,7 @@ pub(crate) unsafe fn note_unless_int32(
 /// # Safety
 /// As `note_operands`.
 #[inline(always)]
-unsafe fn noted_by_words(cx: *mut LaneContext, ip: Ip, left: Value, right: Value) -> bool {
+pub(crate) unsafe fn noted_by_words(cx: *mut LaneContext, ip: Ip, left: Value, right: Value) -> bool {
     let (Some(left), Some(right)) = (OperandKinds::of_word(left), OperandKinds::of_word(right)) else {
         return false;
     };
