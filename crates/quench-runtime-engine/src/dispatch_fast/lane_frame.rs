@@ -6277,12 +6277,47 @@ script_handler! {
                 // (`Value::number`), so an integral result is the integer it is.
                 let value = Value::from_bits(value);
                 let value = if INT32 { value } else { value.as_number().map_or(value, Value::number) };
-                if let Some(resumed) = by_leaf!(LEAF, |L| super::complete_plain_activation_in_lane::<L>(cx, value)) {
-                    resume!(cx, resumed)
-                }
-                resume!(cx, super::return_value_general_in_lane(cx, ip, value));
+                resume!(cx, returned_in_lane::<LEAF>(cx, ip, value))
             }
             Step::Control(_) | Step::Unresolved => sibling!(const { protocol_miss(MISS) }, r, ip, view),
+        }
+    }
+}
+
+/// The activation completed with the value its returning record made (`returning_operator_row` and its miss).
+#[inline(always)]
+fn returned_in_lane<const LEAF: u8>(cx: *mut LaneContext, ip: Ip, value: Value) -> Resumed {
+    by_leaf!(LEAF, |L| super::complete_plain_activation_in_lane::<L>(cx, value))
+        .unwrap_or_else(|| super::return_value_general_in_lane(cx, ip, value))
+}
+
+script_handler! {
+    /// The miss of a returning constant-right `Binary` of arithmetic operator `OPERATOR`
+    /// (`returning_operator_row`), whose Number row declined its operands: the same staged row in
+    /// Float64 with the VM's pure binary operator (`binary_values`) answering what the words leave,
+    /// so an int32 overflow widens, other Numbers, a concatenation and BigInts complete the activation
+    /// in the lane. A pair the pure operator leaves (a conversion that runs guest code) exits.
+    #[inline(never)]
+    pub(crate) fn returning_operator_miss<OPERATOR: u32, LEAF: u8>(cx, r, ip, i, view) {
+        let destination = i.a & quench_runtime::bytecode::REGISTER_MASK;
+        let left = Operand::register(i.b & Operand::PAYLOAD_MASK);
+        let right = Operand::constant(0).expect("constant index 0 fits an operand");
+        let Some(number) = quench_runtime::staged::numeric::binary_operation(OPERATOR, destination, left, right) else {
+            return exit(ip);
+        };
+        let mut stage = Concrete::new(std::ptr::null());
+        let binary: unsafe fn(*mut (), u32, Value, Value) -> Option<Value> = generic_binary_values;
+        let mut frame = LaneFrame::<ACC_NONE> {
+            reads: Reads::of_jump(cx, Some(i.constant())),
+            binary: Some((cx.cast(), binary)),
+            ..row_frame::<{ quench_runtime::bytecode::BINARY_ROW as u16 }, ACC_NONE, FLAG_UNREAD>(cx, r, ip, i, view)
+        };
+        match quench_runtime::staged::step_of::<{ quench_runtime::staged::op_kind::NUMBER }, _, _>(&mut stage, &mut frame, number.into()) {
+            Step::Value(value) => {
+                let value = Value::from_bits(value);
+                resume!(cx, returned_in_lane::<LEAF>(cx, ip, value.as_number().map_or(value, Value::number)))
+            }
+            Step::Control(_) | Step::Unresolved => exit(ip),
         }
     }
 }

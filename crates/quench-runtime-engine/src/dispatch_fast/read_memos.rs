@@ -458,7 +458,7 @@ pub(super) fn operation_in_place(
 pub(super) const fn returning_operator_miss_of<const LEAF: u8>(operator: u8) -> Option<Handler> {
     macro_rules! pick {
         ($op:expr) => {
-            returning_operator_miss::<{ $op }, true, LEAF> as Handler
+            returning_operator_miss::<{ $op }, LEAF> as Handler
         };
     }
     macro_rules! relation {
