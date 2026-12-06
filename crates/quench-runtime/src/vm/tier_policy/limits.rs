@@ -161,3 +161,17 @@ pub const JS_COMPILED_MAX_INSTRUCTIONS: usize = 256;
 pub const JS_COMPILED_MAX_REGISTERS: usize = 256;
 
 pub const JS_COMPILED_MAX_CODE_BYTES: usize = 64 * 1024;
+
+/// The analysis work a residual compile may spend per bytecode instruction of the program before it declines
+/// (`aot::residual::kinds::analyze`): a unit is one value of a state the solve visits. A declined compile runs the
+/// engine, so the budget's only purpose is that a refusal costs time and memory linear in the program. Measured on
+/// the V8-v7 programs (Dec 5 2026), the costliest accepted analysis spends 15.7K per instruction (deltablue); this
+/// is twice that. earley-boyer spent 96.6K before declining, at 628 MB peak.
+pub const RESIDUAL_WORK_PER_INSTRUCTION: u64 = 32 * 1024;
+
+/// The state values one function's residual solve may hold, per bytecode instruction of the program: its states
+/// keep a value per slot per pc, so a function with many slots and many pcs (a module body declaring hundreds of
+/// bindings) holds their product, quadratic in the program. Past this the compile declines before it allocates
+/// them. Measured on the V8-v7 programs (Dec 5 2026), the whole program's states hold 2.5 to 54 values per
+/// instruction; earley-boyer's module body alone held 472 (967 slots at 6,848 pcs, 212 MB).
+pub const RESIDUAL_STATE_VALUES_PER_INSTRUCTION: u64 = 128;

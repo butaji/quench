@@ -3,7 +3,7 @@
 //! disjoint. A covered access is one whose array holds the same kind at the head and at the access, with a length the
 //! guard reads: a growing array's or a union of growing arrays' header, or a literal's count (`loop_access`).
 use super::heap;
-use super::kinds::{FunctionKinds, Val};
+use super::kinds::{self, FunctionKinds, Val};
 use super::loop_access::{self, Access, Counter, Guard};
 use super::loop_forms;
 use super::lower::Module;
@@ -21,6 +21,33 @@ pub(super) struct Version {
     pub(super) accesses: Vec<Access>,
     /// The register forms before each pc of the span (`loop_access::Summary::forms`).
     pub(super) forms: Vec<Option<loop_forms::Forms>>,
+}
+
+/// Each function's loop summaries (`summarize`) over its settled kinds: the emitter alone reads them, once.
+pub(super) fn summarize_all(
+    (program, bodies): (&quench_runtime::ResidualProgram, &super::bodies::Bodies),
+    functions: &mut [Option<kinds::FunctionKinds>],
+    facts: &super::heap::Facts,
+) {
+    let tables: Vec<Option<loop_access::Table>> = (0..functions.len())
+        .map(|index| {
+            let known = functions[index].as_ref()?;
+            let function = index as u32;
+            let cx = kinds::Context {
+                program,
+                bodies,
+                functions,
+                registers: bodies.registers(function),
+                function,
+                this: &known.this,
+                facts,
+            };
+            Some(loop_access::summarize(&cx, program.function(bodies.origin(function)), bodies.code(function), &known.states))
+        })
+        .collect();
+    for (known, table) in functions.iter_mut().flatten().zip(tables.into_iter().flatten()) {
+        known.loops = table;
+    }
 }
 
 /// The versions of the function: one per loop with a summary that covers an access and holds no other summarized loop.
@@ -91,7 +118,7 @@ fn length_known(module: &Module<'_>, kind: &Val) -> bool {
             facts.grown(site).is_some()
                 || heap::literal_length(&module.analysis.bodies, facts, site).is_some()
         }
-        Val::Arrays(sites) => sites.iter().all(|site| facts.grown(*site).is_some()),
+        Val::Arrays(sites) => sites.get().iter().all(|site| facts.grown(*site).is_some()),
         _ => false,
     }
 }

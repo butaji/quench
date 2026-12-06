@@ -130,7 +130,7 @@ fn pushing(
                         match state.get(usize::from(instruction.register_c())) {
                             Some(Val::Union(classes, _)) => {
                                 for method in classes
-                                    .iter()
+                                    .get().iter()
                                     .filter_map(|class| facts.method(*class, *atom))
                                 {
                                     match method {

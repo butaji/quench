@@ -1,0 +1,43 @@
+//! The refinements of a program's first solve (`kinds::analyze`): copies of callees specialized to the constants their
+//! sites pass (`constant_copies`), capture reads of constants folded (`folded`), and calls unfolded (`splice`). Each
+//! re-solves the program over the bodies it makes, so where two refine the same solve, one solve does both.
+use super::bodies::Specialized;
+use super::kinds::Analysis;
+use quench_runtime::ResidualProgram;
+
+/// `first` refined: solved with its constant copies (`with_constant_copies`), its capture reads of constants folded
+/// (`Bodies::folded`), and its calls unfolded (`unfolded`). Where the copies solve, their solve unfolds the calls
+/// too, so the unfolding needs no solve of its own.
+pub(super) fn refined(program: &mut ResidualProgram, clones: &[Specialized], first: Analysis) -> Analysis {
+    let copied = with_constant_copies(program, clones, &first);
+    let unfold = copied.is_none();
+    let first = copied.unwrap_or(first);
+    let solved = match super::bodies::Bodies::folded(program, &first) {
+        Some(bodies) => super::folded::analysis(program, first, bodies),
+        None => first,
+    };
+    if unfold { unfolded(program, solved) } else { solved }
+}
+
+/// `first` solved again with the copies its sites that pass constants take (`constant_copies`), beside `clones`, and
+/// with the calls `first` names unfolded (`splice::unfolded_into`); `None` where no site takes a copy, the copies pass
+/// `kinds::MOST_COPIES`, or the program with them does not solve.
+fn with_constant_copies(program: &mut ResidualProgram, clones: &[Specialized], first: &Analysis) -> Option<Analysis> {
+    let splits = super::constant_copies::splits(program, first);
+    let all: Vec<_> = clones.iter().chain(&splits).copied().collect();
+    if splits.is_empty() || super::bodies::copies_of(&all).len() > super::kinds::MOST_COPIES || super::kinds::exhausted() {
+        return None;
+    }
+    let bodies = super::bodies::Bodies::of(program, &all).unrolled(program);
+    let (bodies, _) = super::splice::unfolded_into(bodies, program, first);
+    super::kinds::analyze_bodies(program, bodies, &mut Vec::new()).ok()
+}
+
+/// `solved`, with its calls unfolded (`splice::unfolded`) and the spliced bodies solved again; `solved` where no call
+/// unfolds or the spliced bodies do not solve.
+fn unfolded(program: &ResidualProgram, solved: Analysis) -> Analysis {
+    let Some(bodies) = super::splice::unfolded(program, &solved) else {
+        return solved;
+    };
+    super::kinds::analyze_bodies(program, bodies, &mut Vec::new()).unwrap_or(solved)
+}

@@ -2,7 +2,7 @@
 //! (`native_rows::holder_native`), and the residual answers a call from the argument kinds alone, at compile time.
 //! A call the kinds do not prove declines the compile: the residual has no fallback to the engine's conversion.
 
-use super::kinds::{INT32, Val};
+use super::kinds::{INT32, RANK_INT32, Val};
 use quench_runtime::staged::call_native::MathCall;
 use quench_runtime::staged::math::FloatUnary;
 use std::cmp::Ordering;
@@ -78,20 +78,19 @@ fn math(call: MathCall, arguments: &[Val]) -> Result<Val, String> {
     Ok(rounded.unwrap_or(Val::Number))
 }
 
-/// The kind `Math.max` (`maximum`) or `Math.min` of int32 `arguments` is: one of them, so an int32 between the
-/// extremes of their bounds. Any other operand keeps the Number (`None`).
+/// The kind `Math.max` (`maximum`) or `Math.min` of integer `arguments` is: one of them, so an integer between the
+/// extremes of their bounds, an int32 where every argument is one and an `Integer` (its binary64 word) otherwise. Any
+/// other operand keeps the Number (`None`).
 fn extreme(maximum: bool, arguments: &[Val]) -> Option<Val> {
-    let ranges = arguments
-        .iter()
-        .map(|argument| match argument {
-            Val::Int(range) => Some(*range),
-            _ => None,
-        })
-        .collect::<Option<Vec<IntRange>>>()?;
+    let ranges = arguments.iter().map(Val::integer).collect::<Option<Vec<IntRange>>>()?;
     let pick = |a: i64, b: i64| if maximum { a.max(b) } else { a.min(b) };
     let first = ranges.first()?;
     let (low, high) = ranges.iter().fold((first.min, first.max), |(low, high), range| (pick(low, range.min), pick(high, range.max)));
-    IntRange::bounds(low, high).map(Val::Int)
+    let range = IntRange::bounds(low, high)?;
+    Some(match arguments.iter().all(|argument| argument.rank() == Some(RANK_INT32)) {
+        true => Val::Int(range),
+        false => Val::Integer(range),
+    })
 }
 
 /// The kind `Math.floor`, `Math.ceil` or `Math.trunc` of `argument` is, where it is an integer: an int32 is its own
@@ -102,6 +101,9 @@ fn rounding(operation: FloatUnary, argument: &Val) -> Option<Val> {
     let (low, high, negative_zero) = match (operation, argument) {
         (FloatUnary::Floor | FloatUnary::Ceil | FloatUnary::Trunc, Val::Int(range)) => {
             return Some(Val::Int(*range));
+        }
+        (FloatUnary::Floor | FloatUnary::Ceil | FloatUnary::Trunc, Val::Integer(range)) => {
+            return Some(Val::Integer(*range));
         }
         (FloatUnary::Floor | FloatUnary::Ceil | FloatUnary::Trunc, Val::Real(..)) => {
             finite_interval(argument)?
@@ -125,7 +127,11 @@ fn rounding(operation: FloatUnary, argument: &Val) -> Option<Val> {
         _ => f64::trunc,
     };
     let range = IntRange::bounds(round(low) as i64, round(high) as i64)?;
-    range.fits_int32().then_some(Val::Int(range))
+    // Past int32 the rounded Number is an `Integer`, its own word (a bound past `i64` saturates, as `integral` reads).
+    Some(match range.fits_int32() {
+        true => Val::Int(range),
+        false => Val::Integer(range),
+    })
 }
 
 /// The bounds and `-0` flag of an interval with no NaN member and finite ends: a NaN rounds to NaN, and an infinite end
@@ -150,7 +156,7 @@ fn parse_int(arguments: &[Val]) -> Result<Val, String> {
     };
     match text {
         Val::Int(range) if fits_int32(range) => Ok(Val::Int(*range)),
-        Val::Text(text) => int32_of_text(text, radix),
+        Val::Text(text) => int32_of_text(&text.get(), radix),
         other => Err(format!("parseInt of {other:?}")),
     }
 }

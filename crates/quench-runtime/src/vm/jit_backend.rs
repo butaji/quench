@@ -12,6 +12,7 @@ use std::sync::{Mutex, OnceLock};
 mod isa;
 pub mod relocatable_code;
 pub mod code_sites;
+pub mod site_layout;
 #[quench_macros::test_visible]
 #[cfg(feature = "jit")]
 mod select;
