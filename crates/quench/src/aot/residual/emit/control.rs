@@ -227,19 +227,23 @@ pub(super) fn block_leaders(module: &Module<'_>, index: u32, code: &[WideInstruc
     leaders
 }
 
-/// One block per reached leader: `None` for an instruction no block enters.
-pub(super) fn state_blocks(
+/// The block of each reached leader (`None` for an instruction no block enters), and the loops emitted twice
+/// (`loop_copy`), which take those blocks.
+pub(super) fn lowering_blocks(
     b: &mut FunctionBuilder<'_>,
+    module: &Module<'_>,
     kinds: &FunctionKinds,
     leaders: &BitSet,
-) -> Vec<Option<ir::Block>> {
-    kinds
+) -> (Vec<Option<ir::Block>>, Vec<loop_copy::Copy>) {
+    let blocks: Vec<Option<ir::Block>> = kinds
         .states
         .iter()
         .enumerate()
         .take(leaders.len())
         .map(|(pc, state)| (state.is_some() && leaders.contains(pc)).then(|| b.create_block()))
-        .collect()
+        .collect();
+    let copies = loop_copy::build(b, &blocks, loop_version::plan(module, kinds));
+    (blocks, copies)
 }
 
 /// Whether a slot of kind `have` joins a kind `want` as a word of its own, not as a rank: a closure, `null` or

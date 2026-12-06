@@ -33,7 +33,7 @@ use quench_runtime::staged::{
 };
 use quench_runtime::tier_surface::Native;
 
-use self::control::{block_leaders, state_blocks};
+use self::control::{block_leaders, lowering_blocks};
 
 #[path = "emit/arguments.rs"]
 mod arguments;
@@ -129,33 +129,21 @@ impl<'a, 'f> Emitter<'a, 'f> {
             .is_empty();
         let this_object = matches!(kinds.this, Val::Object(_) | Val::Ref(_));
         let fields = field_cache::FieldCache::of(&code, &kinds.states, this_object, catches);
-        let blocks = state_blocks(b, kinds, &leaders);
-        let copies = loop_copy::build(b, &blocks, loop_version::plan(module, kinds));
-        let loops = loop_access::loops(&code);
-        let grown = module
-            .analysis
-            .facts
-            .grown
-            .iter()
-            .map(|(site, _)| *site)
-            .collect();
+        let (blocks, copies) = lowering_blocks(b, module, kinds, &leaders);
         Ok(Self {
             module,
             data,
             b,
             index,
             kinds,
-            code,
             registers: bodies.registers(index),
+            vars: variables(module, &code),
+            code,
             blocks,
-            vars: Variables::new(module.pointer, grown, loops),
             fields,
             call_unkilled: false,
             edges: vec![None; EDGES.len()],
-            scratch: std::cell::RefCell::new(kinds::Out {
-                calls: Vec::new(),
-                facts: module.analysis.facts.clone(),
-            }),
+            scratch: scratch(module),
             provenance: Provenance::default(),
             at: 0,
             skipped: None,
@@ -383,6 +371,26 @@ impl<'a, 'f> Emitter<'a, 'f> {
             _ => Held::Known,
         })
     }
+}
+
+/// The variables of a function's frame: its growing arrays' sites, and the loops whose headers it reloads (`loop_access`).
+fn variables(module: &Module<'_>, code: &[WideInstruction]) -> Variables {
+    let grown = module
+        .analysis
+        .facts
+        .grown
+        .iter()
+        .map(|(site, _)| *site)
+        .collect();
+    Variables::new(module.pointer, grown, loop_access::loops(code))
+}
+
+/// The scratch a transfer gathers into: the analysis's facts, and no calls yet.
+fn scratch(module: &Module<'_>) -> std::cell::RefCell<kinds::Out> {
+    std::cell::RefCell::new(kinds::Out {
+        calls: Vec::new(),
+        facts: module.analysis.facts.clone(),
+    })
 }
 
 /// Whether `kind` is `undefined` or `null` alone, which an `Optional` holds as its absent word
