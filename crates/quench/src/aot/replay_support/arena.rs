@@ -110,7 +110,7 @@ pub extern "C" fn quench_arena_bump(bytes: usize, class: usize) -> *mut u8 {
     // SAFETY: the run's one thread owns the arena.
     unsafe {
         if !super::system::CONTIGUOUS || OPEN == 0 {
-            return super::collector::bump(class);
+            return super::collector::bump(class, bytes);
         }
         let size = (bytes + ALIGNMENT - 1) & !(ALIGNMENT - 1);
         if TOP + size > END {

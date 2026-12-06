@@ -192,9 +192,9 @@ pub(super) fn allocate_unzeroed(bytes: usize, collects: bool, scanned: bool) -> 
         if *cursor >= *heap.end.as_ptr().add(class) && heap.take_run(class) == 0 {
             heap.refill(class, collects);
         }
-        let cell = *cursor;
-        *cursor = cell + class_bytes(class);
-        (cell as *mut u8, class_bytes(class))
+        let (cell, size) = (*cursor, class_bytes(class));
+        *cursor = cell + size;
+        (cell as *mut u8, size)
     }
 }
 
@@ -211,14 +211,13 @@ pub(super) fn small_class(bytes: usize, scanned: bool) -> Option<usize> {
 /// `allocate`'s fast path, which never collects. A swept heap's runs are short where live objects lie between dead
 /// ones (splay's tree after each collection), so taking the next run here keeps the site off the collecting row,
 /// whose entry costs tens of instructions more than this pop. The cell is not zeroed: its site writes every word of
-/// it, as its compile knows the class's bytes (`class_bytes`).
+/// it, as its compile knows the class's bytes (`class_bytes`), which it passes as `size`, so the run reads no table.
 #[inline(always)]
-pub(super) fn bump(class: usize) -> *mut u8 {
-    // SAFETY: the run's one thread owns the heap; `class` is a class index.
+pub(super) fn bump(class: usize, size: usize) -> *mut u8 {
+    // SAFETY: the run's one thread owns the heap; `class` is a class index and `size` its cell bytes.
     unsafe {
         let heap = &mut *core::ptr::addr_of_mut!(HEAP);
         let cursor = heap.cursor.as_mut_ptr().add(class);
-        let size = class_bytes(class);
         let cell = *cursor;
         if cell < *heap.end.as_ptr().add(class) {
             *cursor = cell + size;
