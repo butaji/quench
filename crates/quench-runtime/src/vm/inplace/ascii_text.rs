@@ -16,8 +16,13 @@ enum AsciiOutcome {
     Unchanged,
     /// The receiver's bytes in `range`, as a new string.
     Slice(Range<usize>),
-    /// The receiver's bytes case-mapped (upper or lower), as a new string of `length` bytes.
-    Cased { length: usize, upper: bool },
+    /// The receiver's bytes case-mapped (upper or lower) from the first changed byte `from` on,
+    /// as a new string of `length` bytes.
+    Cased {
+        length: usize,
+        from: usize,
+        upper: bool,
+    },
     /// The receiver padded to `length` bytes with repeats of the filler `fill` (a string
     /// value; `None` for a space), at its end or its start.
     Padded {
@@ -48,12 +53,15 @@ impl Vm {
                         out.copy_from_slice(&text[range])
                     })
             }
-            AsciiOutcome::Cased { length, upper } => {
-                self.heap
-                    .alloc_ascii_derived([receiver], length, move |out, [text]| {
-                        string_text::ascii_case(text, upper, out)
-                    })
-            }
+            AsciiOutcome::Cased {
+                length,
+                from,
+                upper,
+            } => self
+                .heap
+                .alloc_ascii_derived([receiver], length, move |out, [text]| {
+                    string_text::ascii_case_from_raw(text, from, upper, out.as_mut_ptr())
+                }),
             AsciiOutcome::Padded {
                 length,
                 fill,
@@ -171,13 +179,14 @@ pub(super) fn ascii_bytes(string: &JsString) -> Option<&[u8]> {
 
 /// The ASCII case map of `bytes`, upper or lower; the receiver itself when no byte changes.
 fn ascii_case(bytes: &[u8], upper: bool) -> AsciiOutcome {
-    if string_text::ascii_case_changes(bytes, upper) {
-        AsciiOutcome::Cased {
-            length: bytes.len(),
-            upper,
-        }
-    } else {
-        AsciiOutcome::Unchanged
+    let from = string_text::ascii_case_first_change(bytes, upper);
+    if from == bytes.len() {
+        return AsciiOutcome::Unchanged;
+    }
+    AsciiOutcome::Cased {
+        length: bytes.len(),
+        from,
+        upper,
     }
 }
 

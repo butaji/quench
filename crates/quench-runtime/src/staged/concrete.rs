@@ -407,16 +407,17 @@ impl Stage for Concrete {
             unsafe { out.add(index).write(mapped) };
         }
     }
-    /// The slice scan of the case map.
+    /// The slice scan of the case map's first change: it stops at the first byte it changes.
     #[inline(always)]
-    fn case_changes_span(&mut self, source: u64, length: u64, upper: bool) -> bool {
+    fn case_first_change_span(&mut self, source: u64, length: u64, upper: bool) -> u64 {
         // SAFETY: a Concrete span names live bytes the caller holds for the call.
         let bytes = unsafe { std::slice::from_raw_parts(source as *const u8, length as usize) };
-        if upper {
-            bytes.iter().any(u8::is_ascii_lowercase)
+        let first = if upper {
+            bytes.iter().position(u8::is_ascii_lowercase)
         } else {
-            bytes.iter().any(u8::is_ascii_uppercase)
-        }
+            bytes.iter().position(u8::is_ascii_uppercase)
+        };
+        first.unwrap_or(bytes.len()) as u64
     }
 }
 

@@ -25,8 +25,8 @@ script_handler! {
         let number = if INT32 {
             // A relation to an int32 constant compares int32s: any other left operand leaves at the miss.
             match quench_runtime::staged::numeric::int32_binary_operation(OPERATOR as u32, destination, left, right) {
-                Some(NumberOperation::RelationValue { destination, left, right, relation, .. }) => Some(NumberOperation::RelationValue {
-                    destination, left, right, relation, domain: quench_runtime::staged::Domain::Int32 }),
+                Some(NumberOperation::RelationValue(RelationValueOperation { destination, left, right, relation, .. })) => Some(NumberOperation::RelationValue(RelationValueOperation {
+                    destination, left, right, relation, domain: quench_runtime::staged::Domain::Int32 })),
                 other => other,
             }
         } else {
@@ -240,10 +240,10 @@ mod binary_number_kind_tests {
             let built =
                 numeric::binary_operation(operator, 0, Operand::register(1), Operand::register(2));
             let expected = match built {
-                Some(NumberOperation::Arithmetic { .. }) => numeric::kind::ARITHMETIC,
-                Some(NumberOperation::Remainder { .. }) => numeric::kind::REMAINDER,
-                Some(NumberOperation::Bitwise { .. }) => numeric::kind::BITWISE,
-                Some(NumberOperation::RelationValue { .. }) => numeric::kind::RELATION_VALUE,
+                Some(NumberOperation::Arithmetic(ArithmeticOperation { .. })) => numeric::kind::ARITHMETIC,
+                Some(NumberOperation::Remainder(RemainderOperation { .. })) => numeric::kind::REMAINDER,
+                Some(NumberOperation::Bitwise(BitwiseOperation { .. })) => numeric::kind::BITWISE,
+                Some(NumberOperation::RelationValue(RelationValueOperation { .. })) => numeric::kind::RELATION_VALUE,
                 Some(_) => panic!("operator {operator}: unexpected variant"),
                 None => numeric::kind::ANY,
             };

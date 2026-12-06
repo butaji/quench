@@ -65,7 +65,7 @@ pub fn is_unary(instruction: WideInstruction) -> bool {
             | Operation::TypeofIndex { .. }
             | Operation::Void { .. }
             | Operation::Unary { .. }
-            | Operation::Number(NumberOperation::BitwiseNot { .. }),
+            | Operation::Number(NumberOperation::BitwiseNot(BitwiseNotOperation { .. })),
         ) => true,
         _ => false,
     }
@@ -74,7 +74,7 @@ pub fn is_unary(instruction: WideInstruction) -> bool {
 /// A numeric increment or decrement (`IncDec`), into a register or a numeric local.
 pub fn is_inc_dec(instruction: WideInstruction) -> bool {
     match performed(instruction) {
-        Some(Operation::Number(NumberOperation::IncDec { .. }) | Operation::IncDecLocal { .. }) => {
+        Some(Operation::Number(NumberOperation::IncDec(IncDecOperation { .. })) | Operation::IncDecLocal { .. }) => {
             true
         }
         _ => false,
@@ -84,7 +84,7 @@ pub fn is_inc_dec(instruction: WideInstruction) -> bool {
 /// A conversion to a numeric value (`ToNumeric`).
 pub fn is_to_numeric(instruction: WideInstruction) -> bool {
     match performed(instruction) {
-        Some(Operation::Number(NumberOperation::ToNumeric { .. })) => true,
+        Some(Operation::Number(NumberOperation::ToNumeric(ToNumericOperation { .. }))) => true,
         _ => false,
     }
 }
@@ -266,10 +266,10 @@ pub fn is_get_async_iterator(instruction: WideInstruction) -> bool {
 /// A Number addition (`NumericAdd`): the Number `+` the record's operator field names.
 pub fn is_numeric_add(instruction: WideInstruction) -> bool {
     match performed(instruction) {
-        Some(Operation::Number(NumberOperation::Arithmetic {
+        Some(Operation::Number(NumberOperation::Arithmetic(ArithmeticOperation {
             operation: NumberArithmetic::Add,
             ..
-        })) => means(instruction, Meaning::NumericArithmetic),
+        }))) => means(instruction, Meaning::NumericArithmetic),
         _ => false,
     }
 }
@@ -277,10 +277,10 @@ pub fn is_numeric_add(instruction: WideInstruction) -> bool {
 /// A Number multiplication (`NumericMultiply`): the Number `*` the record's operator field names.
 pub fn is_numeric_multiply(instruction: WideInstruction) -> bool {
     match performed(instruction) {
-        Some(Operation::Number(NumberOperation::Arithmetic {
+        Some(Operation::Number(NumberOperation::Arithmetic(ArithmeticOperation {
             operation: NumberArithmetic::Multiply,
             ..
-        })) => means(instruction, Meaning::NumericArithmetic),
+        }))) => means(instruction, Meaning::NumericArithmetic),
         _ => false,
     }
 }

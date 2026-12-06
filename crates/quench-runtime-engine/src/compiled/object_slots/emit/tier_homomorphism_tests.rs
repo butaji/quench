@@ -278,7 +278,7 @@ fn defined_word(
         staged::Operation::Number(operation),
     );
     match step {
-        staged::Step::Value(predicate) if matches!(operation, NumberOperation::Relation { .. }) => {
+        staged::Step::Value(predicate) if matches!(operation, NumberOperation::Relation(RelationOperation { .. })) => {
             Some((predicate, Domain::Int32))
         }
         staged::Step::Value(_) => Some(frame.values[2].expect("a row defines its destination")),
@@ -295,7 +295,7 @@ fn run_compiled(
     left: NumberWord,
     right: NumberWord,
 ) -> Outcome {
-    let relation = matches!(operation, NumberOperation::Relation { .. });
+    let relation = matches!(operation, NumberOperation::Relation(RelationOperation { .. }));
     // SAFETY: the function reads its word arguments and writes one word through `result`, a live local.
     let row = unsafe {
         std::mem::transmute::<*mut u8, unsafe extern "C" fn(u64, u64, *mut u64) -> u64>(

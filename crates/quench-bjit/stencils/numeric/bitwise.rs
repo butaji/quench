@@ -26,12 +26,12 @@ pub(super) fn bitwise_row<const K: u8, const D: u8, const A: u8>(mut frame: Plac
     );
     let done = staged(
         &mut frame,
-        NumberOperation::Bitwise {
+        NumberOperation::Bitwise(BitwiseOperation {
             destination: DEST,
             left,
             right,
             operation,
-        },
+        }),
         Kind::<{ numeric::kind::BITWISE }>,
     )
     .is_some();

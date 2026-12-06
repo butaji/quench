@@ -67,14 +67,14 @@ const fn value_relation_of(kind: u8) -> NumberRelation {
 // Delete by: decode the Remainder row from the instruction and let its staged step run it; the stencil should only instantiate that row.
 pub(crate) fn remainder_row<const D: u8, const A: u8, const B: u8>(mut frame: Places) -> Out {
     let (left, right) = (Operand::register(LEFT), Operand::register(RIGHT));
-    let remainder = NumberOperation::Remainder {
+    let remainder = NumberOperation::Remainder(RemainderOperation {
         destination: DEST,
         left,
         right,
         domain: Domain::Int32,
         zero: NegativeZero::Exit,
         divisor_nonzero: false,
-    };
+    });
     let done = if const { !any_double(D, A, B) } && frame.prove_ints() {
         number(&mut frame, remainder, Kind::<{ numeric::kind::REMAINDER }>)
     } else {
@@ -97,13 +97,13 @@ pub(crate) fn relation_value_row<const K: u8, const D: u8, const A: u8, const B:
         Operand::register(RIGHT),
         value_relation_of(K),
     );
-    let value = |domain: Domain| NumberOperation::RelationValue {
+    let value = |domain: Domain| NumberOperation::RelationValue(RelationValueOperation {
         destination: DEST,
         left,
         right,
         relation,
         domain,
-    };
+    });
     let domain = if const { any_double(D, A, B) } || !frame.prove_ints() {
         Domain::Float64
     } else {
@@ -126,10 +126,10 @@ pub(crate) fn relation_value_row<const K: u8, const D: u8, const A: u8, const B:
 pub(crate) fn bitwise_not_row(mut frame: Places) -> Out {
     let done = number(
         &mut frame,
-        NumberOperation::BitwiseNot {
+        NumberOperation::BitwiseNot(BitwiseNotOperation {
             destination: DEST,
             source: Operand::register(LEFT),
-        },
+        }),
         Kind::<{ numeric::kind::BITWISE_NOT }>,
     );
     finish(frame, done)

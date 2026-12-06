@@ -42,7 +42,7 @@ impl ProgramStore {
         {
             counters.field_cache_probes = counters.field_cache_probes.saturating_add(1);
             counters.field_cache_hits = counters.field_cache_hits.saturating_add(u64::from(hit));
-            let site = counters.field_cache_sites.entry(cache_site).or_default();
+            let site = grown_slot(&mut counters.field_cache_sites, usize::from(cache_site));
             site.0 = site.0.saturating_add(1);
             site.1 = site.1.saturating_add(u64::from(hit));
         }

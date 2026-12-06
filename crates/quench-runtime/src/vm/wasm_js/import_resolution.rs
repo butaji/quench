@@ -216,7 +216,7 @@ impl Vm {
             .heap
             .environment_slot(view_environment, view_slot)
             .unwrap_or(Value::UNDEFINED);
-        let copy_within_atom = self.intern_atom("copyWithin");
+        let copy_within_atom = self.runtime_atoms.copy_within;
         let direct_copy = self.try_emscripten_memcpy_same_memory(
             view,
             call.current_memory,

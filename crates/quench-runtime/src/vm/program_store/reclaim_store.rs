@@ -28,15 +28,14 @@ impl ProgramStore {
     pub(crate) fn has_unchecked_reclaimable(&self) -> bool {
         self.unchecked_reclaimable > 0
             || self
-                .owned_scripts
-                .values()
-                .any(|script| script.owner.strong_count() == 0)
+                .owned_scripts()
+                .any(|(_, script)| script.owner.strong_count() == 0)
     }
 
     /// Marks the references an owned script keeps: its source, while it is owned or an instance lives,
     /// and its instances, while it is owned.
     fn mark_owned_script_references(&self, referenced: &mut BitSet) {
-        for (&source, script) in &self.owned_scripts {
+        for (source, script) in self.owned_scripts() {
             let owned = script.owner.strong_count() != 0;
             let live_instance = script
                 .instances
@@ -263,10 +262,10 @@ impl ProgramStore {
             wasm_signatures: None,
             constants: Vec::new().into(),
             const_arrays: FxHashMap::default(),
-            function_sources: FxHashMap::default(),
+            function_sources: Vec::new(),
             regexp_literals,
-            regexp_receivers: FxHashMap::default(),
-            regexp_arguments: FxHashMap::default(),
+            regexp_receivers: Vec::new(),
+            regexp_arguments: Vec::new(),
             module_environment: None,
             import_meta: None,
             module_imports: Vec::new(),

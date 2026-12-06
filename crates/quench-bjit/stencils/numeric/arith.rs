@@ -27,7 +27,7 @@ pub(crate) const fn relation_of(kind: u8) -> NumberRelation {
 #[inline(always)]
 fn arithmetic<const K: u8>(frame: &mut Places, domain: Domain) -> bool {
     let (left, right) = (Operand::register(LEFT), Operand::register(RIGHT));
-    let operation = NumberOperation::Arithmetic {
+    let operation = NumberOperation::Arithmetic(ArithmeticOperation {
         destination: DEST,
         left,
         right,
@@ -35,7 +35,7 @@ fn arithmetic<const K: u8>(frame: &mut Places, domain: Domain) -> bool {
         domain,
         overflow: Overflow::Exit,
         zero: NegativeZero::Exit,
-    };
+    });
     staged(frame, operation, Kind::<{ numeric::kind::ARITHMETIC }>).is_some()
 }
 
@@ -63,7 +63,7 @@ fn arith_row<const K: u8, const D: u8, const A: u8, const B: u8, const SPEC: boo
 #[inline(always)]
 fn exact_arith_row<const K: u8>(mut frame: Places) -> Out {
     let (left, right) = (Operand::register(LEFT), Operand::register(RIGHT));
-    let operation = NumberOperation::Arithmetic {
+    let operation = NumberOperation::Arithmetic(ArithmeticOperation {
         destination: DEST,
         left,
         right,
@@ -71,7 +71,7 @@ fn exact_arith_row<const K: u8>(mut frame: Places) -> Out {
         domain: Domain::Int32,
         overflow: Overflow::Impossible,
         zero: NegativeZero::Exit,
-    };
+    });
     let done = staged(&mut frame, operation, Kind::<{ numeric::kind::ARITHMETIC }>).is_some();
     finish(frame, done)
 }

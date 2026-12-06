@@ -31,7 +31,7 @@ pub fn is_move_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
 /// The case slot a dense switch's `IntCase` writes, where `operation` is one.
 pub fn int_case_destination<W, P>(operation: Option<&Operation<W, P>>) -> Option<Register> {
     match operation {
-        Some(Operation::Number(NumberOperation::IntCase { destination, .. })) => Some(*destination),
+        Some(Operation::Number(NumberOperation::IntCase(IntCaseOperation { destination, .. }))) => Some(*destination),
         _ => None,
     }
 }
@@ -40,7 +40,7 @@ pub fn int_case_destination<W, P>(operation: Option<&Operation<W, P>>) -> Option
 pub fn is_number_inc_dec_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
     matches!(
         operation,
-        Some(Operation::Number(NumberOperation::IncDec { .. }))
+        Some(Operation::Number(NumberOperation::IncDec(IncDecOperation { .. })))
     )
 }
 
@@ -48,7 +48,7 @@ pub fn is_number_inc_dec_operation<W, P>(operation: Option<&Operation<W, P>>) ->
 pub fn is_to_numeric_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
     matches!(
         operation,
-        Some(Operation::Number(NumberOperation::ToNumeric { .. }))
+        Some(Operation::Number(NumberOperation::ToNumeric(ToNumericOperation { .. })))
     )
 }
 
@@ -84,12 +84,12 @@ pub fn keeps_object_shape_operation<W, P>(operation: Option<&Operation<W, P>>) -
 /// `operation` is one.
 pub fn decremented_in_place<W, P>(operation: Option<&Operation<W, P>>) -> Option<Register> {
     match operation {
-        Some(Operation::Number(NumberOperation::IncDec {
+        Some(Operation::Number(NumberOperation::IncDec(IncDecOperation {
             destination,
             source,
             decrement: true,
             ..
-        })) if destination == source => Some(*destination),
+        }))) if destination == source => Some(*destination),
         _ => None,
     }
 }
@@ -224,13 +224,13 @@ pub enum ValueStep {
 /// The `ValueStep` the decoded `operation` is; the semantics own every variant it names.
 pub fn value_step(operation: Operation<(), ()>) -> ValueStep {
     match operation {
-        Operation::Number(NumberOperation::Arithmetic {
+        Operation::Number(NumberOperation::Arithmetic(ArithmeticOperation {
             destination,
             left,
             right,
             operation: NumberArithmetic::Add,
             ..
-        }) => ValueStep::Add {
+        })) => ValueStep::Add {
             destination,
             left,
             right,

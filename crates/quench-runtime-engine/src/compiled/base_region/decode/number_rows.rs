@@ -89,7 +89,7 @@ fn staged_row(numbers: Numbers, instruction: WideInstruction) -> Option<Option<D
         Some(Operation::Move { .. }) => Some(plain.then(copy)),
         // A Number operand is its own numeric value: the loop's entry guards and its own rows prove
         // it, and a function's row proves it itself (`checked`).
-        Some(Operation::Number(NumberOperation::ToNumeric { .. })) => {
+        Some(Operation::Number(NumberOperation::ToNumeric(ToNumericOperation { .. }))) => {
             Some(plain.then(|| Decoded {
                 checked: true,
                 ..copy()
@@ -120,12 +120,12 @@ fn number_op_row(op: Option<Operation<(), ()>>, plain: bool) -> Option<Option<De
             )
         })),
         // `++`/`--`: the int32 update by one (the row's overflow leaves, as the staged one does).
-        Some(Operation::Number(NumberOperation::IncDec {
+        Some(Operation::Number(NumberOperation::IncDec(IncDecOperation {
             destination,
             source,
             decrement,
             ..
-        })) => Some(plain.then(|| {
+        }))) => Some(plain.then(|| {
             Decoded::number(
                 if decrement { Kind::Sub } else { Kind::Add },
                 Some(destination),
@@ -148,13 +148,13 @@ fn int_case_row(op: Option<Operation<(), ()>>, plain: bool) -> Option<Option<Dec
         // `IntCaseIndex`: the case slot of the operand among the labels from `minimum` (its immediate) to `maximum`, which
         // the row takes as `Decoded::hole` (the stencil's hole 3).
         // A register operand only: the row reads its operand from a frame slot.
-        Some(Operation::Number(NumberOperation::IntCase {
+        Some(Operation::Number(NumberOperation::IntCase(IntCaseOperation {
             destination,
             source,
             minimum,
             maximum,
             count: _,
-        })) => Some(
+        }))) => Some(
             source
                 .register_index()
                 .filter(|_| plain)

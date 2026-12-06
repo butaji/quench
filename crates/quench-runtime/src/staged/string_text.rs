@@ -61,26 +61,31 @@ pub(crate) fn ascii_case_byte(byte: u8, upper: bool) -> u8 {
     }
 }
 
-/// Whether the ASCII case mapping changes any of `bytes`.
-pub(crate) fn ascii_case_changes(bytes: &[u8], upper: bool) -> bool {
+/// The index of the first of `bytes` that the ASCII case mapping changes, or `bytes.len()` where
+/// it changes none: the staged row (`Stage::case_first_change_span`) on `Concrete`.
+pub(crate) fn ascii_case_first_change(bytes: &[u8], upper: bool) -> usize {
     use super::Stage;
     let mut stage = super::Concrete::new(std::ptr::null());
-    stage.case_changes_span(bytes.as_ptr() as u64, bytes.len() as u64, upper)
+    stage.case_first_change_span(bytes.as_ptr() as u64, bytes.len() as u64, upper) as usize
 }
 
-/// The ASCII case mapping of `bytes` written into `out`, which is as long as `bytes`: the span
-/// primitive (`Stage::case_span`) on `Concrete`.
-pub(crate) fn ascii_case(bytes: &[u8], upper: bool, out: &mut [u8]) {
-    assert_eq!(out.len(), bytes.len());
-    ascii_case_raw(bytes, upper, out.as_mut_ptr());
-}
-
-/// `ascii_case` into the `bytes.len()` bytes at `out`, which may be uninitialized; the caller
-/// proves they are writable and apart from `bytes`.
-pub(crate) fn ascii_case_raw(bytes: &[u8], upper: bool, out: *mut u8) {
+/// The ASCII case mapping of `bytes` into the `bytes.len()` bytes at `out`, which may be
+/// uninitialized, given `from`, the index of its first changed byte (`ascii_case_first_change`):
+/// the bytes before it map to themselves, so they are copied and only the rest is mapped (the
+/// span primitive `Stage::case_span` on `Concrete`). The caller proves `out` is writable and
+/// apart from `bytes`.
+pub(crate) fn ascii_case_from_raw(bytes: &[u8], from: usize, upper: bool, out: *mut u8) {
     use super::Stage;
+    // SAFETY: `from` is within `bytes`, so the prefix is readable; the caller's `out` holds
+    // `bytes.len()` writable bytes apart from `bytes`, so the prefix copy stays inside it.
+    unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), out, from) };
     let mut stage = super::Concrete::new(std::ptr::null());
-    stage.case_span(out as u64, bytes.as_ptr() as u64, bytes.len() as u64, upper);
+    stage.case_span(
+        out.wrapping_add(from) as u64,
+        bytes.as_ptr().wrapping_add(from) as u64,
+        (bytes.len() - from) as u64,
+        upper,
+    );
 }
 
 /// The length of `padStart` or `padEnd` of a `len`-unit receiver to `target` units, or `None`

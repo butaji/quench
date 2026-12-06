@@ -86,12 +86,12 @@ impl Emitter<'_, '_> {
     ) -> Result<Option<ClosedPlans>, String> {
         let (
             Val::Argument,
-            NumberOperation::Unary {
+            NumberOperation::Unary(UnaryOperation {
                 destination,
                 source,
                 operation,
                 ..
-            },
+            }),
         ) = (kinds::register(state, instruction.register_b())?, decoded)
         else {
             return Ok(None);
@@ -104,12 +104,12 @@ impl Emitter<'_, '_> {
         let number = self.edge_call(Edge::StringNumber, &[bytes, length])[0];
         // The int32 domain's row reaches the general arm past its binary64 one (`float` declines the int32 read).
         Ok(Some(ClosedPlans {
-            number: Some(NumberOperation::Unary {
+            number: Some(NumberOperation::Unary(UnaryOperation {
                 destination,
                 source,
                 operation,
                 domain: Domain::Int32,
-            }),
+            })),
             float: true,
             host: Some((number, Rep::Float64)),
             ..ClosedPlans::default()
@@ -188,7 +188,7 @@ impl Emitter<'_, '_> {
         state: &[Val],
         instruction: WideInstruction,
     ) -> Option<NumberOperation> {
-        if let Some(operation @ NumberOperation::IntCase { source, .. }) =
+        if let Some(operation @ NumberOperation::IntCase(IntCaseOperation { source, .. })) =
             Operation::<u64, ()>::number_of(instruction)
         {
             return self.int_case_plan(state, operation, source);
@@ -218,7 +218,7 @@ impl Emitter<'_, '_> {
         let op = instruction.op();
         let arithmetic = matches!(
             Operation::<u64, ()>::number_of(instruction),
-            Some(NumberOperation::Arithmetic { .. })
+            Some(NumberOperation::Arithmetic(ArithmeticOperation { .. }))
         );
         if !arithmetic
             && (op.immediate_role() != ImmediateRole::BinaryOperator
@@ -291,7 +291,7 @@ impl Emitter<'_, '_> {
         let cx = self.context();
         matches!(
             Operation::<u64, ()>::number_of(instruction),
-            Some(NumberOperation::Bitwise { .. })
+            Some(NumberOperation::Bitwise(BitwiseOperation { .. }))
         ) && [instruction.operand_b(), instruction.operand_c()]
             .into_iter()
             .all(|operand| {
@@ -310,30 +310,30 @@ fn domain_operation(
     domain: Domain,
 ) -> Option<NumberOperation> {
     Some(match decoded {
-        NumberOperation::IncDec {
+        NumberOperation::IncDec(IncDecOperation {
             destination,
             source,
             decrement,
             ..
-        } => NumberOperation::IncDec {
+        }) => NumberOperation::IncDec(IncDecOperation {
             destination,
             source,
             decrement,
             overflow: Overflow::Impossible,
-        },
-        NumberOperation::Unary {
+        }),
+        NumberOperation::Unary(UnaryOperation {
             destination,
             source,
             operation,
             ..
-        } => NumberOperation::Unary {
+        }) => NumberOperation::Unary(UnaryOperation {
             destination,
             source,
             operation,
             domain,
-        },
-        NumberOperation::BitwiseNot { .. } if int => decoded,
-        NumberOperation::ToNumeric { .. } => decoded,
+        }),
+        NumberOperation::BitwiseNot(BitwiseNotOperation { .. }) if int => decoded,
+        NumberOperation::ToNumeric(ToNumericOperation { .. }) => decoded,
         _ => return None,
     })
 }

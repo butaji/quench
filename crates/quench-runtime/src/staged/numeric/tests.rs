@@ -168,7 +168,7 @@ fn concrete_arithmetic_zero(
 ) -> Option<NumberWord> {
     let mut stage = Concrete::new(std::ptr::null());
     let mut frame = number_frame(left, right);
-    let operation = Operation::Number(NumberOperation::Arithmetic {
+    let operation = Operation::Number(NumberOperation::Arithmetic(ArithmeticOperation {
         destination: 2,
         left: Operand::register(0),
         right: Operand::register(1),
@@ -176,7 +176,7 @@ fn concrete_arithmetic_zero(
         domain,
         overflow,
         zero,
-    });
+    }));
     match step(&mut stage, &mut frame, operation) {
         Step::Value(_) => Some(frame.values[2]),
         Step::Unresolved => None,
@@ -192,12 +192,12 @@ fn concrete_relation(
 ) -> bool {
     let mut stage = Concrete::new(std::ptr::null());
     let mut frame = number_frame(left, right);
-    let operation = Operation::Number(NumberOperation::Relation {
+    let operation = Operation::Number(NumberOperation::Relation(RelationOperation {
         left: Operand::register(0),
         right: Operand::register(1),
         relation,
         domain,
-    });
+    }));
     match step(&mut stage, &mut frame, operation) {
         Step::Value(word) => word != 0,
         _ => panic!("a relation produces a predicate"),
@@ -208,12 +208,12 @@ fn concrete_relation(
 fn concrete_increment(value: i32, decrement: bool, overflow: Overflow) -> Option<NumberWord> {
     let mut stage = Concrete::new(std::ptr::null());
     let mut frame = number_frame(NumberWord::Int(value), NumberWord::Int(0));
-    let operation = Operation::Number(NumberOperation::IncDec {
+    let operation = Operation::Number(NumberOperation::IncDec(IncDecOperation {
         destination: 2,
         source: 0,
         decrement,
         overflow,
-    });
+    }));
     match step(&mut stage, &mut frame, operation) {
         Step::Value(_) => Some(frame.values[2]),
         Step::Unresolved => None,
@@ -225,14 +225,14 @@ fn concrete_increment(value: i32, decrement: bool, overflow: Overflow) -> Option
 fn concrete_remainder(left: NumberWord, right: NumberWord, domain: Domain) -> Option<NumberWord> {
     let mut stage = Concrete::new(std::ptr::null());
     let mut frame = number_frame(left, right);
-    let operation = Operation::Number(NumberOperation::Remainder {
+    let operation = Operation::Number(NumberOperation::Remainder(RemainderOperation {
         destination: 2,
         left: Operand::register(0),
         right: Operand::register(1),
         domain,
         zero: NegativeZero::Exit,
         divisor_nonzero: false,
-    });
+    }));
     match step(&mut stage, &mut frame, operation) {
         Step::Value(_) => Some(frame.values[2]),
         Step::Unresolved => None,

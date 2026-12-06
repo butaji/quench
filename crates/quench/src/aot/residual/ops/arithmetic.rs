@@ -20,11 +20,11 @@ pub(crate) fn number(
         instruction.operand_c(),
     )?;
     match decoded {
-        NumberOperation::Arithmetic { .. } => {
+        NumberOperation::Arithmetic(ArithmeticOperation { .. }) => {
             arithmetic_number(decoded, kinds, constants, truncated)
         }
-        NumberOperation::Remainder { .. } => remainder_number(decoded, kinds, constants),
-        NumberOperation::Bitwise { .. } => bitwise_number(decoded, kinds, constants),
+        NumberOperation::Remainder(RemainderOperation { .. }) => remainder_number(decoded, kinds, constants),
+        NumberOperation::Bitwise(BitwiseOperation { .. }) => bitwise_number(decoded, kinds, constants),
         _ => None,
     }
 }
@@ -37,19 +37,19 @@ fn arithmetic_number(
     constants: [Option<f64>; 2],
     truncated: bool,
 ) -> Option<(NumberOperation, Val)> {
-    let NumberOperation::Arithmetic {
+    let NumberOperation::Arithmetic(ArithmeticOperation {
         destination,
         left,
         right,
         operation,
         ..
-    } = decoded
+    }) = decoded
     else {
         return None;
     };
     Some(match int32_kind(operation, kinds, constants, truncated) {
         Some((overflow, zero, kind)) => (
-            NumberOperation::Arithmetic {
+            NumberOperation::Arithmetic(ArithmeticOperation {
                 destination,
                 left,
                 right,
@@ -57,7 +57,7 @@ fn arithmetic_number(
                 domain: Domain::Int32,
                 overflow,
                 zero,
-            },
+            }),
             kind,
         ),
         None => (decoded, arithmetic_kind(operation, kinds, constants)),
@@ -70,26 +70,26 @@ fn remainder_number(
     kinds: (&Val, &Val),
     constants: [Option<f64>; 2],
 ) -> Option<(NumberOperation, Val)> {
-    let NumberOperation::Remainder {
+    let NumberOperation::Remainder(RemainderOperation {
         destination,
         left,
         right,
         ..
-    } = decoded
+    }) = decoded
     else {
         return None;
     };
     let (dividend, divisor) = (range(kinds.0, constants[0])?, range(kinds.1, constants[1])?);
     let kind = remainder_kind(dividend, divisor)?;
     Some((
-        NumberOperation::Remainder {
+        NumberOperation::Remainder(RemainderOperation {
             destination,
             left,
             right,
             domain: Domain::Int32,
             zero: NegativeZero::Ignore,
             divisor_nonzero: true,
-        },
+        }),
         kind,
     ))
 }
@@ -112,7 +112,7 @@ fn bitwise_number(
     kinds: (&Val, &Val),
     constants: [Option<f64>; 2],
 ) -> Option<(NumberOperation, Val)> {
-    let NumberOperation::Bitwise { operation, .. } = decoded else {
+    let NumberOperation::Bitwise(BitwiseOperation { operation, .. }) = decoded else {
         return None;
     };
     let kind = match folded_bitwise(operation, kinds, constants) {

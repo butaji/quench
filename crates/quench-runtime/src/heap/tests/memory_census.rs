@@ -62,25 +62,35 @@ fn out_of_line_object_metadata_is_included_in_live_memory_totals() {
     assert!(heap.live_payload_bytes()[CellKind::Object as usize] > 0);
 }
 
+/// The census of a heap whose only array holds no elements.
+fn assert_empty_array_census(heap: &Heap) {
+    let empty = heap.memory_composition();
+    assert_eq!(empty.dense_array_backing_count, 0);
+    assert_eq!(empty.dense_array_elements_bytes, 0);
+    assert_eq!(empty.dense_array_headers_bytes, 0);
+}
+
+/// The census of one array whose backing is still shared with its source elements.
+fn assert_shared_array_census(heap: &Heap, payload_bytes: usize, header_bytes: usize) {
+    let shared = heap.memory_composition();
+    assert_eq!(shared.dense_array_backing_count, 1);
+    assert_eq!(shared.dense_array_elements_bytes, payload_bytes);
+    assert_eq!(shared.dense_array_headers_bytes, header_bytes);
+}
+
 #[test]
 #[cfg(not(feature = "profile-aggregate"))]
 fn memory_census_counts_array_allocations_once_across_storage_and_collection() {
     let mut heap = Heap::new();
     let empty_direct = heap.alloc_array(ArrayObject::new(plain_object(), ArrayElements::new()));
-    let empty = heap.memory_composition();
-    assert_eq!(empty.dense_array_backing_count, 0);
-    assert_eq!(empty.dense_array_elements_bytes, 0);
-    assert_eq!(empty.dense_array_headers_bytes, 0);
+    assert_empty_array_census(&heap);
 
     let source = ArrayElements::from([Value::integer(1), Value::integer(2), Value::integer(3)]);
     let source_payload_bytes = source.capacity() * size_of::<Value>();
     let header_bytes = source.allocated_bytes() - source_payload_bytes;
     let direct = heap.alloc_array(ArrayObject::new(plain_object(), source.clone()));
     assert!(direct.direct_array_index().is_some());
-    let shared = heap.memory_composition();
-    assert_eq!(shared.dense_array_backing_count, 1);
-    assert_eq!(shared.dense_array_elements_bytes, source_payload_bytes);
-    assert_eq!(shared.dense_array_headers_bytes, header_bytes);
+    assert_shared_array_census(&heap, source_payload_bytes, header_bytes);
 
     // A double has no narrow form, so the collection below keeps the grown backing wide.
     heap.array_elements_mut(direct)

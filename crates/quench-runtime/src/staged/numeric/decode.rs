@@ -17,7 +17,7 @@ pub fn binary_operation(
     right: Operand,
 ) -> Option<NumberOperation> {
     if let Some(operation) = NumberArithmetic::from_operator(operator) {
-        return Some(NumberOperation::Arithmetic {
+        return Some(NumberOperation::Arithmetic(ArithmeticOperation {
             destination,
             left,
             right,
@@ -25,17 +25,17 @@ pub fn binary_operation(
             domain: Domain::Float64,
             overflow: Overflow::Widen,
             zero: NegativeZero::Ignore,
-        });
+        }));
     }
     if operator == binary_operator::Remainder {
-        return Some(NumberOperation::Remainder {
+        return Some(NumberOperation::Remainder(RemainderOperation {
             destination,
             left,
             right,
             domain: Domain::Float64,
             zero: NegativeZero::Exit,
             divisor_nonzero: false,
-        });
+        }));
     }
     bitwise_or_relation(operator, destination, left, right)
 }
@@ -49,20 +49,20 @@ fn bitwise_or_relation(
     right: Operand,
 ) -> Option<NumberOperation> {
     if let Some(operation) = NumberBitwise::from_operator(operator) {
-        return Some(NumberOperation::Bitwise {
+        return Some(NumberOperation::Bitwise(BitwiseOperation {
             destination,
             left,
             right,
             operation,
-        });
+        }));
     }
-    NumberRelation::from_operator(operator).map(|relation| NumberOperation::RelationValue {
+    NumberRelation::from_operator(operator).map(|relation| NumberOperation::RelationValue(RelationValueOperation {
         destination,
         left,
         right,
         relation,
         domain: Domain::Float64,
-    })
+    }))
 }
 
 /// The Number `operator`'s `binary_operation` row (an arithmetic, the remainder or a bitwise) computes of two
@@ -78,11 +78,11 @@ pub(crate) fn binary64_value<S: NumericStage>(
     miss: S::Miss,
 ) -> Option<S::Word> {
     let number = match binary_operation(operator, 0, Operand::register(0), Operand::register(1)) {
-        Some(NumberOperation::Arithmetic { operation, .. }) => {
+        Some(NumberOperation::Arithmetic(ArithmeticOperation { operation, .. })) => {
             stage.float_arithmetic(operation, left.word(), right.word())
         }
-        Some(NumberOperation::Remainder { .. }) => stage.float_remainder(left.word(), right.word()),
-        Some(NumberOperation::Bitwise { operation, .. }) => {
+        Some(NumberOperation::Remainder(RemainderOperation { .. })) => stage.float_remainder(left.word(), right.word()),
+        Some(NumberOperation::Bitwise(BitwiseOperation { operation, .. })) => {
             let (left, right) = (
                 Int32::truncating(stage, left, miss)?,
                 Int32::truncating(stage, right, miss)?,
@@ -118,7 +118,7 @@ pub fn int32_binary_operation(
 ) -> Option<NumberOperation> {
     let int32 = match NumberArithmetic::from_operator(operator) {
         Some(NumberArithmetic::Divide) => None,
-        Some(operation) => Some(NumberOperation::Arithmetic {
+        Some(operation) => Some(NumberOperation::Arithmetic(ArithmeticOperation {
             destination,
             left,
             right,
@@ -126,15 +126,15 @@ pub fn int32_binary_operation(
             domain: Domain::Int32,
             overflow: Overflow::Exit,
             zero: NegativeZero::Exit,
-        }),
-        None if operator == binary_operator::Remainder => Some(NumberOperation::Remainder {
+        })),
+        None if operator == binary_operator::Remainder => Some(NumberOperation::Remainder(RemainderOperation {
             destination,
             left,
             right,
             domain: Domain::Int32,
             zero: NegativeZero::Exit,
             divisor_nonzero: false,
-        }),
+        })),
         None => None,
     };
     int32.or_else(|| binary_operation(operator, destination, left, right))

@@ -26,7 +26,7 @@ impl ProgramStore {
             // Compiled code is never in a snapshot: its budgets and memos start over.
             ..
         } = self;
-        if !owned_scripts.is_empty() {
+        if owned_scripts.iter().any(Option::is_some) {
             return Err(SnapshotError::unsupported(
                 "scripts an embedder compiled and holds",
             ));
@@ -126,15 +126,15 @@ impl ProgramEntry {
             writer.len(*start as usize);
             writer.values(&array.values_cow());
         }
-        let mut sources: Vec<(u32, crate::value::Value)> = self
+        let sources: Vec<(usize, crate::value::Value)> = self
             .function_sources
             .iter()
-            .map(|(function, source)| (*function, *source))
+            .enumerate()
+            .filter_map(|(function, source)| Some((function, *source.as_ref()?)))
             .collect();
-        sources.sort_unstable_by_key(|(function, _)| *function);
         writer.len(sources.len());
         for (function, source) in sources {
-            writer.len(function as usize);
+            writer.len(function);
             writer.value(source);
         }
     }
@@ -173,7 +173,7 @@ impl ProgramEntry {
         let (residual, regexp_literal_sites, functions) =
             read_residual_snapshot(reader, bytes, atoms)?;
         let constants = reader.values()?;
-        let (const_arrays, function_sources) = read_code_tables(reader)?;
+        let (const_arrays, function_sources) = read_code_tables(reader, functions)?;
         let module_environment = Snap::unsnap(reader)?;
         let import_meta = Snap::unsnap(reader)?;
         let module_imports = read_module_imports(reader)?;
@@ -207,8 +207,8 @@ impl ProgramEntry {
     fn restored(entry: RestoredEntry) -> Self {
         Self {
             regexp_literals: vec![None; entry.regexp_literal_sites],
-            regexp_receivers: FxHashMap::default(),
-            regexp_arguments: FxHashMap::default(),
+            regexp_receivers: Vec::new(),
+            regexp_arguments: Vec::new(),
             views_in_lane: super::LaneViews::default(),
             raw_masks: Default::default(),
             js_entry_facts: super::JsEntryFactsTable::default(),
@@ -217,7 +217,7 @@ impl ProgramEntry {
             wasm_signatures: None,
             constants: entry.constants.into(),
             const_arrays: entry.const_arrays.into_iter().collect(),
-            function_sources: entry.function_sources.into_iter().collect(),
+            function_sources: entry.function_sources,
             module_environment: entry.module_environment,
             import_meta: entry.import_meta,
             module_imports: entry.module_imports,
@@ -339,7 +339,7 @@ struct RestoredEntry {
     functions: usize,
     constants: Vec<Value>,
     const_arrays: Vec<(u32, crate::heap::ArrayElements)>,
-    function_sources: Vec<(u32, Value)>,
+    function_sources: Vec<Option<Value>>,
     module_environment: Option<Value>,
     import_meta: Option<Value>,
     module_imports: Vec<(u16, ModuleImport)>,
@@ -388,19 +388,26 @@ fn read_residual_snapshot(
 }
 
 /// The constant arrays and the function sources a snapshot records, each sorted by its key on
-/// write.
+/// write. A source's function must be one of the `functions` the entry has.
 fn read_code_tables(
     reader: &mut Reader<'_>,
-) -> SnapshotResult<(Vec<(u32, crate::heap::ArrayElements)>, Vec<(u32, Value)>)> {
+    functions: usize,
+) -> SnapshotResult<(Vec<(u32, crate::heap::ArrayElements)>, Vec<Option<Value>>)> {
     let const_arrays = read_list(reader, |reader| {
         let start = u32::try_from(reader.len()?)
             .map_err(|_| SnapshotError("snapshot constant array start".into()))?;
         Ok((start, crate::heap::ArrayElements::from(reader.values()?)))
     })?;
-    let function_sources = read_list(reader, |reader| {
-        let function = u32::try_from(reader.len()?)
-            .map_err(|_| SnapshotError("snapshot function source".into()))?;
+    let mut function_sources = Vec::new();
+    let sources = read_list(reader, |reader| {
+        let function = reader.len()?;
+        if function >= functions {
+            return Err(SnapshotError("snapshot function source".into()));
+        }
         Ok((function, reader.value()?))
     })?;
+    for (function, source) in sources {
+        *super::grown_slot(&mut function_sources, function) = Some(source);
+    }
     Ok((const_arrays, function_sources))
 }

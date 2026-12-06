@@ -66,7 +66,7 @@ fn arithmetic(
     overflow: Overflow,
     zero: NegativeZero,
 ) -> NumberOperation {
-    NumberOperation::Arithmetic {
+    NumberOperation::Arithmetic(ArithmeticOperation {
         destination: 2,
         left: Operand::register(0),
         right: Operand::register(1),
@@ -74,7 +74,7 @@ fn arithmetic(
         domain,
         overflow,
         zero,
-    }
+    })
 }
 
 /// Every row with its states, in a fixed order that draws the same random states for a given seed.
@@ -126,12 +126,12 @@ fn push_relation_and_bitwise_rows(rng: &mut Rng, cases: usize, rows: &mut Vec<Ro
             rows.push(Row {
                 label: format!("{relation:?} {domain:?}"),
                 states: states_of(rng, cases, domain),
-                operation: NumberOperation::Relation {
+                operation: NumberOperation::Relation(RelationOperation {
                     left: Operand::register(0),
                     right: Operand::register(1),
                     relation,
                     domain,
-                },
+                }),
             });
         }
     }
@@ -139,12 +139,12 @@ fn push_relation_and_bitwise_rows(rng: &mut Rng, cases: usize, rows: &mut Vec<Ro
         rows.push(Row {
             label: format!("{operation:?}"),
             states: int_states(rng, cases),
-            operation: NumberOperation::Bitwise {
+            operation: NumberOperation::Bitwise(BitwiseOperation {
                 destination: 2,
                 left: Operand::register(0),
                 right: Operand::register(1),
                 operation,
-            },
+            }),
         });
     }
 }
@@ -154,14 +154,14 @@ fn push_remainder_and_increment_rows(rng: &mut Rng, cases: usize, rows: &mut Vec
         rows.push(Row {
             label: format!("Remainder {domain:?}"),
             states: states_of(rng, cases, domain),
-            operation: NumberOperation::Remainder {
+            operation: NumberOperation::Remainder(RemainderOperation {
                 destination: 2,
                 left: Operand::register(0),
                 right: Operand::register(1),
                 domain,
                 zero: NegativeZero::Exit,
                 divisor_nonzero: false,
-            },
+            }),
         });
     }
     for decrement in increment_directions() {
@@ -173,12 +173,12 @@ fn push_remainder_and_increment_rows(rng: &mut Rng, cases: usize, rows: &mut Vec
             rows.push(Row {
                 label: format!("IncDec decrement {decrement} overflow {overflow:?}"),
                 states,
-                operation: NumberOperation::IncDec {
+                operation: NumberOperation::IncDec(IncDecOperation {
                     destination: 2,
                     source: 0,
                     decrement,
                     overflow,
-                },
+                }),
             });
         }
     }
@@ -346,7 +346,7 @@ pub(crate) type Outcome = Option<NumberWord>;
 /// result is register 2, or the predicate word a relation returns. The Number arm of the staged
 /// step (`op_kind::NUMBER`), the arm `step` takes for an `Operation::Number`.
 pub(crate) fn run(left: NumberWord, right: NumberWord, operation: NumberOperation) -> Outcome {
-    let is_relation = matches!(operation, NumberOperation::Relation { .. });
+    let is_relation = matches!(operation, NumberOperation::Relation(RelationOperation { .. }));
     let mut stage = Concrete::new(std::ptr::null());
     let mut frame = NumberFrame {
         values: vec![left, right, NumberWord::Int(0)],

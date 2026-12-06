@@ -284,8 +284,12 @@ fn write_call_site(out: &mut impl Write, site: &JsJitCallSiteCounters) -> io::Re
 
 /// The field cache sites by site number, each with its probes, hits and hit rate.
 fn write_field_cache_sites(out: &mut impl Write, counters: &JsJitCounters) -> io::Result<()> {
-    let mut cache_sites: Vec<_> = counters.field_cache_sites.iter().collect();
-    cache_sites.sort_unstable_by_key(|(site, _)| **site);
+    let cache_sites: Vec<_> = counters
+        .field_cache_sites
+        .iter()
+        .enumerate()
+        .filter(|(_, (probes, _))| *probes > 0)
+        .collect();
     write_list(
         out,
         "field_cache_sites",

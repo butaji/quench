@@ -71,7 +71,7 @@ fn binary_arithmetic_cases(left: Operand, right: Operand, destination: Register)
             kinds: [Int32; 2],
             facts: "Add int32, overflow and -0 leave",
             row: "NumberOperation::Arithmetic",
-            operation: NumberOperation::Arithmetic {
+            operation: NumberOperation::Arithmetic(ArithmeticOperation {
                 destination,
                 left,
                 right,
@@ -79,18 +79,18 @@ fn binary_arithmetic_cases(left: Operand, right: Operand, destination: Register)
                 domain: Int32,
                 overflow: Overflow::Exit,
                 zero: NegativeZero::Exit,
-            },
+            }),
         },
         Case {
             kinds: [Int32; 2],
             facts: "LessThan int32",
             row: "NumberOperation::Relation",
-            operation: NumberOperation::Relation {
+            operation: NumberOperation::Relation(RelationOperation {
                 left,
                 right,
                 relation: NumberRelation::LessThan,
                 domain: Int32,
-            },
+            }),
         },
     ]
 }
@@ -103,24 +103,24 @@ fn binary_value_cases(left: Operand, right: Operand, destination: Register) -> V
             kinds: [Float64; 2],
             facts: "LessThan binary64, Boolean value",
             row: "NumberOperation::RelationValue",
-            operation: NumberOperation::RelationValue {
+            operation: NumberOperation::RelationValue(RelationValueOperation {
                 destination,
                 left,
                 right,
                 relation: NumberRelation::LessThan,
                 domain: Float64,
-            },
+            }),
         },
         Case {
             kinds: [Int32; 2],
             facts: "And int32",
             row: "NumberOperation::Bitwise",
-            operation: NumberOperation::Bitwise {
+            operation: NumberOperation::Bitwise(BitwiseOperation {
                 destination,
                 left,
                 right,
                 operation: NumberBitwise::And,
-            },
+            }),
         },
     ]
 }
@@ -133,35 +133,35 @@ fn binary_numeric_cases(left: Operand, right: Operand, destination: Register) ->
             kinds: [Int32; 2],
             facts: "int32, divisor unproven, -0 leaves",
             row: "NumberOperation::Remainder",
-            operation: NumberOperation::Remainder {
+            operation: NumberOperation::Remainder(RemainderOperation {
                 destination,
                 left,
                 right,
                 domain: Int32,
                 zero: NegativeZero::Exit,
                 divisor_nonzero: false,
-            },
+            }),
         },
         Case {
             kinds: [Float64; 2],
             facts: "max binary64",
             row: "NumberOperation::Extreme",
-            operation: NumberOperation::Extreme {
+            operation: NumberOperation::Extreme(ExtremeOperation {
                 destination,
                 left,
                 right,
                 maximum: true,
-            },
+            }),
         },
         Case {
             kinds: [Int32; 2],
             facts: "int32",
             row: "NumberOperation::Imul",
-            operation: NumberOperation::Imul {
+            operation: NumberOperation::Imul(ImulOperation {
                 destination,
                 left,
                 right,
-            },
+            }),
         },
     ]
 }
@@ -182,32 +182,32 @@ fn unary_integer_cases(source: Operand, destination: Register) -> Vec<Case> {
             kinds: [Int32; 2],
             facts: "increment int32, overflow leaves",
             row: "NumberOperation::IncDec",
-            operation: NumberOperation::IncDec {
+            operation: NumberOperation::IncDec(IncDecOperation {
                 destination,
                 source: 0,
                 decrement: false,
                 overflow: Overflow::Exit,
-            },
+            }),
         },
         Case {
             kinds: [Int32; 2],
             facts: "Negate int32",
             row: "NumberOperation::Unary",
-            operation: NumberOperation::Unary {
+            operation: NumberOperation::Unary(UnaryOperation {
                 destination,
                 source,
                 operation: NumberUnary::Negate,
                 domain: Int32,
-            },
+            }),
         },
         Case {
             kinds: [Int32; 2],
             facts: "int32",
             row: "NumberOperation::BitwiseNot",
-            operation: NumberOperation::BitwiseNot {
+            operation: NumberOperation::BitwiseNot(BitwiseNotOperation {
                 destination,
                 source,
-            },
+            }),
         },
     ]
 }
@@ -220,32 +220,32 @@ fn unary_numeric_cases(source: Operand, destination: Register) -> Vec<Case> {
             kinds: [Int32; 2],
             facts: "int32",
             row: "NumberOperation::ToNumeric",
-            operation: NumberOperation::ToNumeric {
+            operation: NumberOperation::ToNumeric(ToNumericOperation {
                 destination,
                 source: 0,
-            },
+            }),
         },
         Case {
             kinds: [Float64; 2],
             facts: "Sqrt binary64",
             row: "NumberOperation::Math",
-            operation: NumberOperation::Math {
+            operation: NumberOperation::Math(MathOperation {
                 destination,
                 source,
                 operation: staged::math::FloatUnary::Sqrt,
-            },
+            }),
         },
         Case {
             kinds: [Int32; 2],
             facts: "int32, labels 0..=7",
             row: "NumberOperation::IntCase",
-            operation: NumberOperation::IntCase {
+            operation: NumberOperation::IntCase(IntCaseOperation {
                 destination,
                 source,
                 minimum: 0,
                 maximum: 7,
                 count: 8,
-            },
+            }),
         },
     ]
 }
@@ -279,7 +279,7 @@ fn defined(
         frame,
         staged::Operation::Number(operation),
     ) {
-        staged::Step::Value(predicate) if matches!(operation, NumberOperation::Relation { .. }) => {
+        staged::Step::Value(predicate) if matches!(operation, NumberOperation::Relation(RelationOperation { .. })) => {
             Ok(predicate)
         }
         staged::Step::Value(_) => frame.values[usize::from(DESTINATION)]

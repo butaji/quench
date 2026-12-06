@@ -49,16 +49,16 @@ fn control_samples() -> Vec<Op> {
             taken: true,
         },
         Op::LoadThis { destination: 0 },
-        Op::Number(NumberOperation::ToNumeric {
+        Op::Number(NumberOperation::ToNumeric(ToNumericOperation {
             destination: 0,
             source: 1,
-        }),
-        Op::Number(NumberOperation::IncDec {
+        })),
+        Op::Number(NumberOperation::IncDec(IncDecOperation {
             destination: 0,
             source: 1,
             decrement: false,
             overflow: crate::staged::Overflow::Exit,
-        }),
+        })),
         Op::RequireObjectCoercible { register: 0 },
         Op::Allocate {
             destination: 0,

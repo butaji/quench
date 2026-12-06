@@ -10,14 +10,14 @@ fn remainder(frame: &mut Places, domain: Domain) -> bool {
     let (left, right) = (Operand::register(LEFT), Operand::register(RIGHT));
     staged(
         frame,
-        NumberOperation::Remainder {
+        NumberOperation::Remainder(RemainderOperation {
             destination: DEST,
             left,
             right,
             domain,
             zero: NegativeZero::Exit,
             divisor_nonzero: false,
-        },
+        }),
         Kind::<{ numeric::kind::REMAINDER }>,
     )
     .is_some()
@@ -44,12 +44,12 @@ fn remainder_row<const SPEC: bool>(mut frame: Places) -> Out {
 /// `Math.min` (`MIN`) or `Math.max` of the two operands, a double.
 #[inline(always)]
 fn extreme_row<const K: u8>(mut frame: Places) -> Out {
-    let operation = NumberOperation::Extreme {
+    let operation = NumberOperation::Extreme(ExtremeOperation {
         destination: DEST,
         left: Operand::register(LEFT),
         right: Operand::register(RIGHT),
         maximum: K == MAX,
-    };
+    });
     let done = staged(&mut frame, operation, Kind::<{ numeric::kind::EXTREME }>).is_some();
     finish(frame, done)
 }
@@ -63,11 +63,11 @@ fn imul_row<const SPEC: bool>(mut frame: Places) -> Out {
     fn product(frame: &mut Places) -> bool {
         staged(
             frame,
-            NumberOperation::Imul {
+            NumberOperation::Imul(ImulOperation {
                 destination: DEST,
                 left: Operand::register(LEFT),
                 right: Operand::register(RIGHT),
-            },
+            }),
             Kind::<{ numeric::kind::IMUL }>,
         )
         .is_some()
@@ -96,11 +96,11 @@ fn math_row<const K: u8>(mut frame: Places) -> Out {
     };
     let done = staged(
         &mut frame,
-        NumberOperation::Math {
+        NumberOperation::Math(MathOperation {
             destination: DEST,
             source: Operand::register(LEFT),
             operation,
-        },
+        }),
         Kind::<{ numeric::kind::MATH }>,
     )
     .is_some();
@@ -138,13 +138,13 @@ fn int_case_row(mut frame: Places) -> Out {
     let minimum = hole::<HOLE_B>() as u32 as i32;
     let maximum = hole64::<HOLE_FOURTH>() as u32 as i32;
     let count = (i64::from(maximum) - i64::from(minimum) + 1) as u16;
-    let operation = NumberOperation::IntCase {
+    let operation = NumberOperation::IntCase(IntCaseOperation {
         destination: DEST,
         source: Operand::register(LEFT),
         minimum,
         maximum,
         count,
-    };
+    });
     let done = staged(&mut frame, operation, Kind::<{ numeric::kind::INT_CASE }>).is_some();
     finish(frame, done)
 }
@@ -153,12 +153,12 @@ fn int_case_row(mut frame: Places) -> Out {
 /// zero negates to): the staged `NumberOperation::Unary`.
 #[inline(always)]
 fn neg_row(mut frame: Places) -> Out {
-    let operation = NumberOperation::Unary {
+    let operation = NumberOperation::Unary(UnaryOperation {
         destination: DEST,
         source: Operand::register(LEFT),
         operation: NumberUnary::Negate,
         domain: Domain::Float64,
-    };
+    });
     let done = staged(&mut frame, operation, Kind::<{ numeric::kind::UNARY }>).is_some();
     finish(frame, done)
 }

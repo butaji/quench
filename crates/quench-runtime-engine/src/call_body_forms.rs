@@ -260,7 +260,7 @@ fn leaf_reads(
             | Operation::JumpIf { .. }
             | Operation::Return { .. }
             | Operation::Nop
-            | Operation::Number(NumberOperation::IncDec { .. })
+            | Operation::Number(NumberOperation::IncDec(IncDecOperation { .. }))
             | Operation::IncDecLocal { .. },
         ) => return Some(PLAIN_LEAF),
         Some(Operation::LoadThis { .. }) => return Some(CONTEXT_LEAF),

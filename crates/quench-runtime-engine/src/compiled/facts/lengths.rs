@@ -450,7 +450,7 @@ impl Model<'_> {
                         | Staged::Nop
                         | Staged::JumpIf { .. }
                         | Staged::CompareJump { .. }
-                        | Staged::Number(quench_runtime::staged::NumberOperation::IncDec { .. })
+                        | Staged::Number(quench_runtime::staged::NumberOperation::IncDec(IncDecOperation { .. }))
                         | Staged::IncDecLocal { .. }
                 )
             ) || quench_runtime::staged::Operation::<(), ()>::decode_constant_load(instruction)

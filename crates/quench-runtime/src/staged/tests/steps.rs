@@ -88,10 +88,10 @@ fn staged_bitwise_not_of_an_int32_is_its_complement() {
             registers: vec![Value::integer(value).to_bits(), 0],
             heap: None,
         };
-        let operation = Operation::Number(NumberOperation::BitwiseNot {
+        let operation = Operation::Number(NumberOperation::BitwiseNot(BitwiseNotOperation {
             destination: 1,
             source: Operand::register(0),
-        });
+        }));
         assert!(matches!(
             step(&mut stage, &mut frame, operation),
             Step::Value(_)
@@ -235,10 +235,10 @@ fn staged_to_numeric_copies_numbers_and_leaves_for_the_rest() {
         match step(
             &mut stage,
             &mut frame,
-            Operation::Number(NumberOperation::ToNumeric {
+            Operation::Number(NumberOperation::ToNumeric(ToNumericOperation {
                 destination: 1,
                 source: 0,
-            }),
+            })),
         ) {
             Step::Value(_) => Some(Value::from_bits(frame.registers[1])),
             Step::Unresolved => {

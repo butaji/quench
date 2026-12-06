@@ -59,12 +59,12 @@ fn number_op_value(
 ) -> Result<Option<Val>, String> {
     match quench_runtime::staged::Operation::<u64, ()>::number_of(instruction) {
         // ToNumeric of a number (a postfix update's old value) is the number, its kind kept.
-        Some(NumberOperation::ToNumeric { source, .. }) => {
+        Some(NumberOperation::ToNumeric(ToNumericOperation { source, .. })) => {
             to_numeric(register(state, source)?).map(Some)
         }
         // The case slot of a dense `switch` (`IntCaseIndex`): an int32 discriminant's slot among the labels, or the
         // no-match slot past them.
-        Some(NumberOperation::IntCase { source, count, .. }) => {
+        Some(NumberOperation::IntCase(IntCaseOperation { source, count, .. })) => {
             case_slot(operand(cx, state, source)?, count).map(Some)
         }
         _ => Ok(None),

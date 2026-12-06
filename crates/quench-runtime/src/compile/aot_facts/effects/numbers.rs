@@ -42,15 +42,15 @@ pub(super) fn number_value(scope: &Scope, state: &[Fact], number: NumberOperatio
 fn number_operands(scope: &Scope, state: &[Fact], number: NumberOperation) -> Vec<Fact> {
     let fact = |operand: Operand| operand_fact(scope, state, operand);
     match number {
-        NumberOperation::Arithmetic { left, right, .. }
-        | NumberOperation::Remainder { left, right, .. }
-        | NumberOperation::Extreme { left, right, .. }
-        | NumberOperation::Bitwise { left, right, .. }
-        | NumberOperation::Imul { left, right, .. } => vec![fact(left), fact(right)],
-        NumberOperation::Unary { source, .. }
-        | NumberOperation::Math { source, .. }
-        | NumberOperation::BitwiseNot { source, .. } => vec![fact(source)],
-        NumberOperation::IncDec { source, .. } | NumberOperation::ToNumeric { source, .. } => {
+        NumberOperation::Arithmetic(ArithmeticOperation { left, right, .. })
+        | NumberOperation::Remainder(RemainderOperation { left, right, .. })
+        | NumberOperation::Extreme(ExtremeOperation { left, right, .. })
+        | NumberOperation::Bitwise(BitwiseOperation { left, right, .. })
+        | NumberOperation::Imul(ImulOperation { left, right, .. }) => vec![fact(left), fact(right)],
+        NumberOperation::Unary(UnaryOperation { source, .. })
+        | NumberOperation::Math(MathOperation { source, .. })
+        | NumberOperation::BitwiseNot(BitwiseNotOperation { source, .. }) => vec![fact(source)],
+        NumberOperation::IncDec(IncDecOperation { source, .. }) | NumberOperation::ToNumeric(ToNumericOperation { source, .. }) => {
             vec![state[usize::from(source)]]
         }
         _ => Vec::new(),
@@ -64,16 +64,16 @@ fn number_result(state: &[Fact], number: NumberOperation, operands: &[Fact]) -> 
         return Fact::UNKNOWN;
     }
     match number {
-        NumberOperation::Arithmetic { .. }
-        | NumberOperation::Remainder { .. }
-        | NumberOperation::Extreme { .. }
-        | NumberOperation::Unary { .. }
-        | NumberOperation::Math { .. }
-        | NumberOperation::IncDec { .. } => Fact::of(Type::NUMBER),
-        NumberOperation::Bitwise { .. }
-        | NumberOperation::Imul { .. }
-        | NumberOperation::BitwiseNot { .. } => Fact::of(Type::INT32),
-        NumberOperation::ToNumeric { source, .. } => state[usize::from(source)],
+        NumberOperation::Arithmetic(ArithmeticOperation { .. })
+        | NumberOperation::Remainder(RemainderOperation { .. })
+        | NumberOperation::Extreme(ExtremeOperation { .. })
+        | NumberOperation::Unary(UnaryOperation { .. })
+        | NumberOperation::Math(MathOperation { .. })
+        | NumberOperation::IncDec(IncDecOperation { .. }) => Fact::of(Type::NUMBER),
+        NumberOperation::Bitwise(BitwiseOperation { .. })
+        | NumberOperation::Imul(ImulOperation { .. })
+        | NumberOperation::BitwiseNot(BitwiseNotOperation { .. }) => Fact::of(Type::INT32),
+        NumberOperation::ToNumeric(ToNumericOperation { source, .. }) => state[usize::from(source)],
         _ => Fact::UNKNOWN,
     }
 }

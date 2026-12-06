@@ -19,15 +19,15 @@ impl<W, P> Operation<W, P> {
                 source,
             }
             | Self::Number(
-                NumberOperation::ToNumeric {
+                NumberOperation::ToNumeric(ToNumericOperation {
                     destination,
                     source,
-                }
-                | NumberOperation::IncDec {
+                })
+                | NumberOperation::IncDec(IncDecOperation {
                     destination,
                     source,
                     ..
-                },
+                }),
             ) => [Some(destination), Some(source)],
             Self::LoadLocalPlain { destination, .. }
             | Self::LoadLocalChecked { destination, .. }
@@ -154,18 +154,18 @@ mod tests {
         let this: Row = Operation::LoadThis { destination: 5 };
         assert_eq!(this.registers(), Some([Some(5), None]));
         assert!(this.leaves() && !this.uses_locals());
-        let numeric: Row = Operation::Number(NumberOperation::ToNumeric {
+        let numeric: Row = Operation::Number(NumberOperation::ToNumeric(ToNumericOperation {
             destination: 6,
             source: 7,
-        });
+        }));
         assert_eq!(numeric.registers(), Some([Some(6), Some(7)]));
         assert!(numeric.leaves());
-        let step: Row = Operation::Number(NumberOperation::IncDec {
+        let step: Row = Operation::Number(NumberOperation::IncDec(IncDecOperation {
             destination: 8,
             source: 8,
             decrement: false,
             overflow: super::super::Overflow::Exit,
-        });
+        }));
         assert_eq!(step.registers(), Some([Some(8), Some(8)]));
         assert_eq!(Row::Jump.registers(), None);
     }

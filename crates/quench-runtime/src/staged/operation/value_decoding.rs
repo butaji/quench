@@ -38,10 +38,10 @@ impl<W, P> Operation<W, P> {
     #[inline]
     fn decode_number_or_capture(instruction: WideInstruction) -> Option<Self> {
         Some(match instruction.op() {
-            Op::ToNumeric => Self::Number(NumberOperation::ToNumeric {
+            Op::ToNumeric => Self::Number(NumberOperation::ToNumeric(ToNumericOperation {
                 destination: instruction.result_register(),
                 source: instruction.register_b(),
-            }),
+            })),
             Op::IncDec => Self::decode_inc_dec(instruction)?,
             Op::LoadCapture if instruction.result_flags() == 0 => Self::LoadCapture {
                 destination: instruction.result_register(),
@@ -58,12 +58,12 @@ impl<W, P> Operation<W, P> {
     fn decode_inc_dec(instruction: WideInstruction) -> Option<Self> {
         let decrement = instruction.boolean_flag()?;
         Some(match instruction.numeric_local_target() {
-            None => Self::Number(NumberOperation::IncDec {
+            None => Self::Number(NumberOperation::IncDec(IncDecOperation {
                 destination: instruction.result_register(),
                 source: instruction.register_b(),
                 decrement,
                 overflow: Overflow::Exit,
-            }),
+            })),
             Some(local) => Self::IncDecLocal {
                 local,
                 source: instruction.register_b(),
@@ -119,10 +119,10 @@ impl<W, P> Operation<W, P> {
         match operator {
             #[cfg(not(stencil_build))]
             _ if operator == crate::vm::operations::unary_operator::BitwiseNot => {
-                Self::Number(NumberOperation::BitwiseNot {
+                Self::Number(NumberOperation::BitwiseNot(BitwiseNotOperation {
                     destination,
                     source: Operand::register(source),
-                })
+                }))
             }
             #[cfg(not(stencil_build))]
             _ if operator == crate::vm::operations::unary_operator::UnaryNegation => {
@@ -160,12 +160,12 @@ impl<W, P> Operation<W, P> {
         source: Register,
         operation: crate::vm::operations::NumberUnary,
     ) -> Self {
-        Self::Number(NumberOperation::Unary {
+        Self::Number(NumberOperation::Unary(UnaryOperation {
             destination,
             source: Operand::register(source),
             operation,
             domain: Domain::Int32,
-        })
+        }))
     }
 
     /// The local-slot operations of `decode`.

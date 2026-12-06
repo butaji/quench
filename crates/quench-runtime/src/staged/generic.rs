@@ -60,13 +60,13 @@ impl<W, P> Operation<W, P> {
         }
         let minimum = instruction.imm() as i32;
         let maximum = minimum.checked_add(i32::from(count) - 1)?;
-        Some(Self::Number(NumberOperation::IntCase {
+        Some(Self::Number(NumberOperation::IntCase(IntCaseOperation {
             destination: instruction.result_register(),
             source: crate::bytecode::Operand::register(instruction.register_c()),
             minimum,
             maximum,
             count,
-        }))
+        })))
     }
 
     /// `Binary` over two registers: equality as its own row, any other operator the VM's.

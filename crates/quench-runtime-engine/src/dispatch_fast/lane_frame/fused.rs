@@ -83,10 +83,10 @@ sharded_handler! { view_handler, fused_rows_shards, fused_rows_handler, [A, B];
                     else { unreachable!("a fixed equality is a Number relation") };
                 // An int32 constant compares int32s: any other left operand leaves at the miss.
                 let number = match number {
-                    quench_runtime::staged::NumberOperation::RelationValue { destination, left, right, relation, .. }
+                    quench_runtime::staged::NumberOperation::RelationValue(RelationValueOperation { destination, left, right, relation, .. })
                         if const { fixed_equality(FAMILY, CMP).1 == 1 } =>
-                        quench_runtime::staged::NumberOperation::RelationValue { destination, left, right, relation,
-                            domain: quench_runtime::staged::Domain::Int32 },
+                        quench_runtime::staged::NumberOperation::RelationValue(RelationValueOperation { destination, left, right, relation,
+                            domain: quench_runtime::staged::Domain::Int32 }),
                     other => other,
                 };
                 quench_runtime::staged::numeric::step_of::<{ quench_runtime::staged::numeric::kind::RELATION_VALUE }, _, _>(&mut stage, &mut frame, number)

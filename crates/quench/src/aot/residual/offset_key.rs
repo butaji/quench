@@ -33,13 +33,13 @@ impl Emitter<'_, '_> {
 
     /// `instruction`, which defines `key`, as a register plus an int32 constant: the register and the constant.
     fn sum_of(&self, state: &[Val], instruction: WideInstruction, key: u16) -> Option<(u16, i32)> {
-        let Some(NumberOperation::Arithmetic {
+        let Some(NumberOperation::Arithmetic(ArithmeticOperation {
             destination,
             left,
             right,
             operation,
             ..
-        }) = Operation::<u64, ()>::number_of(instruction)
+        })) = Operation::<u64, ()>::number_of(instruction)
         else {
             return None;
         };
