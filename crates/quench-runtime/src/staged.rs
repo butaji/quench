@@ -95,7 +95,7 @@ mod operation;
 pub mod protocol_owned;
 pub(crate) mod protocol_wasm;
 mod spread;
-pub use operation::{CheckedLocal, Operation};
+pub use operation::{CheckedLocal, DirectAdmission, Operation};
 pub mod c_twins;
 pub use c_twins::{CKernel, CTwin};
 pub use operation::kind as op_kind;
