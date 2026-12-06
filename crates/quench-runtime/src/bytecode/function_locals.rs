@@ -62,7 +62,6 @@ impl Function {
     // HAND-WRITTEN [dispatches per opcode or row]
     // Why: checks whether the body reads rest arguments by matching the RestGet, RestLength and CallRest ops itself.
     // Delete by: a reads query on the staged row (staged/effects.rs) answers this instead of scanning the op list.
-    #[inline]
     pub fn rest_view(&self) -> bool {
         self.rest
             && self.lazy_flag(LazyFlag::RestView, || {
