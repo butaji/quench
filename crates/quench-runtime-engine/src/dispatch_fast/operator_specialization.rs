@@ -110,11 +110,6 @@ fn specialize_operator_record(
     if let Some(handler) = arithmetic_row(acc, form, instruction.binary_operator()) {
         record.handler = handler as *const ();
         specialize_proven_operator(pc, instruction, record, (form, acc), kinds, speculating);
-    } else if instruction.binary_operator() == oxc_ast::ast::BinaryOperator::StrictEquality as u32 {
-        record.handler = strict_equality_row::<false> as Handler as *const ();
-    } else if instruction.binary_operator() == oxc_ast::ast::BinaryOperator::StrictInequality as u32
-    {
-        record.handler = strict_equality_row::<true> as Handler as *const ();
     }
 }
 

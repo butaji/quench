@@ -4103,15 +4103,6 @@ pub(crate) const fn row_miss<const FLAG: u8>(op: Op) -> Handler {
     if local_result_site(op as u16, FLAG) {
         return general_step_in_lane;
     }
-    // A `Binary` the row leaves tries the lane's pure operation before the general step.
-    if quench_runtime::staged::computes_binary(op)
-        && matches!(
-            quench_runtime::staged::miss(op),
-            quench_runtime::staged::Miss::General
-        )
-    {
-        return super::binary_miss_in_lane;
-    }
     match quench_runtime::staged::miss(op) {
         quench_runtime::staged::Miss::WalkScopes => super::load_capture_walk_miss,
         quench_runtime::staged::Miss::StoreNameFirst => match FLAG {
@@ -6299,8 +6290,8 @@ script_handler! {
                 } else if const { FORM == OPERANDS_INT32 } {
                     operator_row::<OP, ACC, OPERATOR, OPERANDS_ANY> as Handler
                 } else {
-                    // The Number form's operand pair is no Number pair: the operator's own pure operation.
-                    crate::dispatch_fast::binary_operator_miss::<OPERATOR> as Handler
+                    // The Number form's operand pair is no Number pair: the general step's row.
+                    general_step_in_lane as Handler
                 };
                 requicken(ip, widened);
                 sibling!(widened, r, ip, view)
