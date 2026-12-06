@@ -60,9 +60,117 @@ pub fn inputs_key(rustc: &Path, args: &[String], files: &[PathBuf]) -> String {
     }
     for file in files {
         hash.field(file.as_os_str().as_encoded_bytes());
-        hash.field(&fs::read(file).unwrap_or_default());
+        let bytes = fs::read(file).unwrap_or_default();
+        match file.extension().and_then(|extension| extension.to_str()) {
+            Some("rs") => hash.field(&tokens(&bytes)),
+            _ => hash.field(&bytes),
+        }
     }
     format!("{:032x}", hash.0)
+}
+
+/// A Rust source's tokens as text: its comments and runs of whitespace each one space, its literals as written. A
+/// shard's IR depends on its sources only through their tokens (the stencil flags drop panic locations, the one place
+/// a line number reaches IR), so an edit that only moves lines or rewrites comments leaves every shard key, and so
+/// the digest, as it was, and no shard's IR is emitted again.
+pub fn tokens(source: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(source.len());
+    let mut at = 0;
+    while at < source.len() {
+        let rest = &source[at..];
+        let skipped = comment(rest).or_else(|| rest[0].is_ascii_whitespace().then_some(1));
+        if let Some(width) = skipped {
+            if out.last().is_some_and(|last| *last != b' ') {
+                out.push(b' ');
+            }
+            at += width;
+            continue;
+        }
+        let width = literal(source, at).unwrap_or(1);
+        out.extend_from_slice(&source[at..at + width]);
+        at += width;
+    }
+    while out.last() == Some(&b' ') {
+        out.pop();
+    }
+    out
+}
+
+/// The width of the comment `text` starts with: a line comment through its line, a block comment through its
+/// matching close (block comments nest).
+fn comment(text: &[u8]) -> Option<usize> {
+    if text.starts_with(b"//") {
+        return Some(text.iter().position(|&b| b == b'\n').unwrap_or(text.len()));
+    }
+    if !text.starts_with(b"/*") {
+        return None;
+    }
+    let (mut depth, mut at) = (0usize, 0);
+    while at < text.len() {
+        if text[at..].starts_with(b"/*") {
+            (depth, at) = (depth + 1, at + 2);
+        } else if text[at..].starts_with(b"*/") {
+            (depth, at) = (depth - 1, at + 2);
+            if depth == 0 {
+                return Some(at);
+            }
+        } else {
+            at += 1;
+        }
+    }
+    Some(text.len())
+}
+
+/// The width of the string, raw string or character literal at `at` of `source`, if one starts there.
+fn literal(source: &[u8], at: usize) -> Option<usize> {
+    let text = &source[at..];
+    let ident = |i: usize| source[i].is_ascii_alphanumeric() || source[i] == b'_';
+    let prefix_free = at == 0 || !ident(at - 1) || (source[at - 1] == b'b' && (at < 2 || !ident(at - 2)));
+    match text[0] {
+        b'"' => Some(escaped(text, b'"')),
+        b'\'' => character(text),
+        b'r' if prefix_free => raw(text),
+        _ => None,
+    }
+}
+
+/// The width of the literal `text` starts with, closed by the first unescaped `close` past its opening byte.
+fn escaped(text: &[u8], close: u8) -> usize {
+    let mut at = 1;
+    while at < text.len() {
+        match text[at] {
+            b'\\' => at += 2,
+            byte if byte == close => return at + 1,
+            _ => at += 1,
+        }
+    }
+    text.len()
+}
+
+/// The width of the character literal `text` starts with (`'a'`, `'\n'`, `'é'`); `None` for a lifetime (`'a`).
+fn character(text: &[u8]) -> Option<usize> {
+    if text.get(1) == Some(&b'\\') {
+        return Some(escaped(text, b'\''));
+    }
+    let width = match text.get(1)? {
+        byte if *byte < 0x80 => 1,
+        byte if *byte >= 0xf0 => 4,
+        byte if *byte >= 0xe0 => 3,
+        _ => 2,
+    };
+    (text.get(1 + width) == Some(&b'\'')).then_some(2 + width)
+}
+
+/// The width of the raw string `text` starts with (`r"…"`, `r#"…"#`); `None` where `r` starts no raw string.
+fn raw(text: &[u8]) -> Option<usize> {
+    let hashes = text[1..].iter().take_while(|&&b| b == b'#').count();
+    if text.get(1 + hashes) != Some(&b'"') {
+        return None;
+    }
+    let close: Vec<u8> = std::iter::once(b'"').chain(std::iter::repeat_n(b'#', hashes)).collect();
+    let body = 2 + hashes;
+    let end = text[body..].windows(close.len()).position(|window| window == close.as_slice())?;
+    Some(body + end + close.len())
 }
 
 /// `rustc -vV`, read once.

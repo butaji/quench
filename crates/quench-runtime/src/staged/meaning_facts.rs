@@ -51,6 +51,51 @@ pub fn is_to_numeric_operation<W, P>(operation: Option<&Operation<W, P>>) -> boo
     )
 }
 
+/// The register a Number conversion to a numeric value reads (`ToNumeric`), where `operation` is one.
+pub fn to_numeric_source<W, P>(operation: Option<&Operation<W, P>>) -> Option<Register> {
+    match operation {
+        Some(Operation::Number(NumberOperation::ToNumeric { source, .. })) => Some(*source),
+        _ => None,
+    }
+}
+
+/// Whether the decoded `operation` throws its operand (`Throw`).
+pub fn is_throw_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
+    matches!(operation, Some(Operation::Throw { .. }))
+}
+
+/// The register an iterator result check reads (`RequireIteratorResult`), where `operation` is one.
+pub fn iterator_result_checked<W, P>(operation: Option<&Operation<W, P>>) -> Option<Register> {
+    match operation {
+        Some(Operation::RequireIteratorResult { register }) => Some(*register),
+        _ => None,
+    }
+}
+
+/// The iterator a loop's cleanup entry holds (`IteratorCleanupPush`), where `operation` is one.
+pub fn iterator_cleanup_pushed<W, P>(operation: Option<&Operation<W, P>>) -> Option<Register> {
+    match operation {
+        Some(Operation::IteratorCleanupPush { iterator, .. }) => Some(*iterator),
+        _ => None,
+    }
+}
+
+/// Whether the decoded `operation` suspends its activation on an `await`.
+pub fn is_await_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
+    matches!(
+        operation,
+        Some(Operation::Suspend {
+            kind: super::Suspension::Await,
+            ..
+        })
+    )
+}
+
+/// Whether the decoded `operation` drops a loop's iterator cleanup entry (`IteratorCleanupPop`).
+pub fn is_iterator_cleanup_pop_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
+    matches!(operation, Some(Operation::IteratorCleanupPop))
+}
+
 /// Whether the decoded `operation` checks a register is not `null` or `undefined` (`RequireObjectCoercible`).
 pub fn is_require_object_coercible_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
     matches!(operation, Some(Operation::RequireObjectCoercible { .. }))
@@ -244,4 +289,103 @@ pub fn returned_register<W, P>(operation: Option<&Operation<W, P>>) -> Option<Re
         Some(Operation::Return { source }) => Some(*source),
         _ => None,
     }
+}
+
+/// Whether `instruction` is an operator or a comparison jump, whose B and C operands it reads as values
+/// (`Binary`, `CompareJump`): the reads a register-kind flow may prove.
+pub fn reads_operator_operands(instruction: WideInstruction) -> bool {
+    means(instruction, Meaning::Binary) || means(instruction, Meaning::CompareJump)
+}
+
+/// Where the value `instruction` writes to its result register comes from, as a register-kind flow derives its
+/// kind (`result_source`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ResultSource {
+    /// The program constant at this index (`LoadConst`).
+    Constant(usize),
+    /// A copy of this register (`Move`).
+    Copy(Register),
+    /// This register stepped by one (`IncDec`), unless the step targets a numeric local.
+    Step(Register),
+    /// An operator on its operands (`Binary`), unless it targets a numeric local.
+    Operator,
+}
+
+/// The source of the value `instruction` writes to its result register, where it is one a register-kind flow
+/// reads (`ResultSource`); `None` for any other instruction.
+pub fn result_source(instruction: WideInstruction) -> Option<ResultSource> {
+    let local = instruction.numeric_local_target().is_some();
+    if means(instruction, Meaning::LoadConst) {
+        Some(ResultSource::Constant(instruction.constant_index()))
+    } else if means(instruction, Meaning::Move) {
+        Some(ResultSource::Copy(instruction.register_b()))
+    } else if means(instruction, Meaning::IncDec) && !local {
+        Some(ResultSource::Step(instruction.register_b()))
+    } else if means(instruction, Meaning::Binary) && !local {
+        Some(ResultSource::Operator)
+    } else {
+        None
+    }
+}
+
+/// Whether the decoded `operation` reads, writes or initializes a checked local slot (`LoadLocalChecked`,
+/// `StoreLocalChecked`, `InitializeLocal`): the rows a frame runs only over its own locals.
+pub fn is_checked_local_operation<W, P>(operation: &Operation<W, P>) -> bool {
+    matches!(
+        operation,
+        Operation::LoadLocalChecked { .. }
+            | Operation::StoreLocalChecked { .. }
+            | Operation::InitializeLocal { .. }
+    )
+}
+
+/// Whether the decoded `operation` loads a constant into a register (`LoadConst`).
+pub fn is_constant_load_operation<W, P>(operation: &Operation<W, P>) -> bool {
+    matches!(operation, Operation::LoadConst { .. })
+}
+
+/// Whether the decoded `operation` is a register row run on the frame: a register move, a plain local access or a jump.
+pub fn is_register_row_operation<W, P>(operation: &Operation<W, P>) -> bool {
+    matches!(
+        operation,
+        Operation::Move { .. }
+            | Operation::LoadLocalPlain { .. }
+            | Operation::StoreLocalPlain { .. }
+            | Operation::Jump
+            | Operation::JumpIf { .. }
+    )
+}
+
+/// Whether the general loop may run the decoded `operation` as its staged row before its arms
+/// (`InterpreterFrame::step_row`): the register, local, constant, capture, Number, compare, property, name, `typeof`,
+/// `void`, completion and suspension rows the frame may answer. A row it leaves runs the arm the operation's opcode has.
+// AUDIT(TOD-2539 #71b) open work order (do it, then delete this comment; never delete it unfixed): Classify this arm by frame effect (what it does to the frame), not by grouping Move and LoadLocalPlain variant names.
+pub fn is_frame_row_operation<W, P>(operation: &Operation<W, P>) -> bool {
+    matches!(
+        operation,
+        Operation::Move { .. }
+            | Operation::LoadLocalPlain { .. }
+            | Operation::StoreLocalPlain { .. }
+            | Operation::JumpIf { .. }
+            | Operation::LoadConst { .. }
+            | Operation::LoadCapture { .. }
+            | Operation::StoreCapture { .. }
+            | Operation::Number(_)
+            | Operation::CompareJump { .. }
+            | Operation::ElementRead { .. }
+            | Operation::ElementWrite { .. }
+            | Operation::GetField { .. }
+            | Operation::SetField { .. }
+            | Operation::LoadLocalChecked { .. }
+            | Operation::StoreLocalChecked { .. }
+            | Operation::LoadName { .. }
+            | Operation::GlobalTypeof { .. }
+            | Operation::Void { .. }
+            | Operation::Return { .. }
+            | Operation::Throw { .. }
+            | Operation::Suspend {
+                kind: crate::staged::Suspension::Await | crate::staged::Suspension::Yield { .. },
+                ..
+            }
+    )
 }

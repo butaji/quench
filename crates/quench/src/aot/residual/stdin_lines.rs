@@ -118,30 +118,29 @@ fn returns(instruction: WideInstruction) -> bool {
 /// promise resumes with its result (`Some(Some(LineStep))`); the result check of a step and the loop's cleanup entry
 /// for the iterator define nothing (`Some(None)`).
 pub(super) fn transfer(
+    performed: Option<&Operation<u64, ()>>,
     instruction: WideInstruction,
     state: &[Val],
 ) -> Result<Option<Option<Val>>, String> {
     let kind = |register| kinds::register(state, register);
-    if meaning::is_require_iterator_result(instruction) {
-        let register = instruction.register_b();
+    use quench_runtime::staged::meaning_facts as facts;
+    if let Some(register) = facts::iterator_result_checked(performed) {
         return Ok(matches!(kind(register)?, Val::LineStep | Val::Unset).then_some(None));
     }
-    if meaning::is_iterator_cleanup_push(instruction) {
-        let iterator = instruction.register_a();
+    if let Some(iterator) = facts::iterator_cleanup_pushed(performed) {
         return Ok(matches!(kind(iterator)?, Val::LineIterator | Val::Unset).then_some(None));
     }
-    if meaning::is_iterator_cleanup_pop(instruction) {
+    if facts::is_iterator_cleanup_pop_operation(performed) {
         return Ok(Some(None));
     }
-    if meaning::is_await(instruction) {
-        let value = instruction.register_b();
-        return Ok(Some(Some(match kind(value)? {
-            Val::LinePromise => Val::LineStep,
-            Val::Unset => Val::Unset,
-            other => return Err(format!("an await of {other:?}")),
-        })));
+    if !facts::is_await_operation(performed) {
+        return Ok(None);
     }
-    Ok(None)
+    Ok(Some(Some(match kind(instruction.register_b())? {
+        Val::LinePromise => Val::LineStep,
+        Val::Unset => Val::Unset,
+        other => return Err(format!("an await of {other:?}")),
+    })))
 }
 
 /// Forgets every borrow of the current line the frame holds where `instruction` calls `next`: the step may move the
@@ -274,6 +273,9 @@ pub(super) fn call(cx: &Context<'_>, callee: &Val, arguments: &[Val]) -> Result<
 /// it; a finite delay pairs them as Node does wherever the second read comes within it).
 fn interface(cx: &Context<'_>, class: u32) -> Result<Val, String> {
     let fields = cx.facts.classes.get(class as usize).map_or(&[][..], Vec::as_slice);
+    for part in super::reuse::LAYOUT..=fields.len() as u32 {
+        super::reuse::note(|reads| reads.class((class, part)));
+    }
     let infinite = |at: u8| super::ops::FROZEN_NUMBERS[usize::from(at)].1 == f64::INFINITY;
     let mut input = false;
     for (atom, kind) in fields {
@@ -284,7 +286,7 @@ fn interface(cx: &Context<'_>, class: u32) -> Result<Val, String> {
             (name, kind) => return Err(format!("createInterface with {name:?} of {kind:?}")),
         }
     }
-    match input || !cx.facts.settled {
+    match input || !cx.facts.settled() {
         true => Ok(Val::Lines),
         false => Err("createInterface of no standard input".into()),
     }

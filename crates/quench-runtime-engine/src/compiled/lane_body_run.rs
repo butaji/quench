@@ -33,6 +33,10 @@ pub(crate) struct BodyRun<'a> {
     /// (`Vm::run_nested_lane_method`): nothing allocated since that body checked them, so the
     /// entry does not check them again.
     pub(crate) bases_stand: bool,
+    /// The locals the entry already knows its function reads, bound as they are: a lane call's
+    /// cell entry knows its callee's (`enter_cell_body_in_lane`). `None`: the binding resolves them
+    /// from the lane context (`dispatch_fast::body_locals`).
+    pub(crate) locals: Option<crate::dispatch_fast::BodyLocals>,
 }
 
 impl LaneStackEntry {
@@ -165,11 +169,13 @@ impl Vm {
                 "the run's field cache entries stand"
             );
             (*dispatch).native_registers = run.registers;
-            let locals = crate::dispatch_fast::body_locals(
-                run.lane_context,
-                run.registers,
-                crate::dispatch_fast::LocalsOf::Body,
-            );
+            let locals = run.locals.unwrap_or_else(|| {
+                crate::dispatch_fast::body_locals(
+                    run.lane_context,
+                    run.registers,
+                    crate::dispatch_fast::LocalsOf::Body,
+                )
+            });
             (
                 (*dispatch).head.native_locals,
                 (*dispatch).head.local_count,

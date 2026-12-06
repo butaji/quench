@@ -43,8 +43,8 @@ pub(super) fn reserve(bytes: usize) -> *mut u8 {
     }
 }
 
-/// How `grow` extends memory: `sbrk` may hand out memory past another allocator's.
-pub(super) const GROWTH: super::arena::Growth = super::arena::Growth::SharedBreak;
+/// Whether `grow` extends one region: `sbrk` may hand out memory past another allocator's.
+pub(super) const CONTIGUOUS: bool = false;
 
 /// Moves the program break to `end`, `0` asking where it is: the break then.
 pub(super) fn grow(end: usize) -> usize {

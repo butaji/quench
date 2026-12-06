@@ -29,6 +29,7 @@ mod number_text;
 /// The engine's `toFixed` and `toPrecision` texts, which the edge rows write as they are.
 #[path = "../../modules/readline_rules.rs"]
 mod readline_rules;
+use quench_runtime::vm::jit_backend::site_layout;
 /// Where a throw resumes, as the support object resumes it.
 #[path = "unwind.rs"]
 #[allow(dead_code)]
@@ -225,7 +226,6 @@ fn uncaught(error: usize) -> ! {
     }
 }
 
-
 /// The implicit null check of a residual program run in this process (the support object's
 /// `null_fault`): a fault on the first page is a null object's field read, which throws the
 /// TypeError to its handler or ends the run with it uncaught; any other fault goes to the handler
@@ -339,7 +339,7 @@ mod system {
     }
 
     /// The arena grows within one reservation, so memory past a mark stays next to it.
-    pub(super) const GROWTH: super::arena::Growth = super::arena::Growth::Reservation;
+    pub(super) const CONTIGUOUS: bool = true;
 
     pub(super) fn exit(status: i32) -> ! {
         std::process::exit(status)

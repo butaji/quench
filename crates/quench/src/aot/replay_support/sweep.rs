@@ -129,7 +129,7 @@ impl Heap {
                 *(run as *mut usize) = *self.free.as_ptr().add(class);
                 *(run as *mut usize).add(1) = cell;
                 *self.free.as_mut_ptr().add(class) = run;
-                self.taken += cell - run;
+                self.spent += (cell - run) as isize;
             }
             core::ptr::write_bytes(marks, 0, PAGE_MARK_WORDS);
             1

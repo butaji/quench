@@ -36,35 +36,22 @@ pub(super) fn bytes_allocate(bytes: usize) -> *mut u8 {
     allocate_in(bytes, true, false)
 }
 
-/// `bytes` of memory to grow a buffer into, as `arena_allocate`'s but never collecting (`lower::Edge::collects`),
-/// read by the marking where `scanned` (it may hold pointers).
-pub(super) fn grow_allocate(bytes: usize, scanned: bool) -> *mut u8 {
-    allocate_in(bytes, false, scanned)
+/// `bytes` of memory to grow a buffer of pointers into, as `arena_allocate`'s but never collecting
+/// (`lower::Edge::collects`), zeroed for the marking, which reads it.
+pub(super) fn grow_allocate(bytes: usize) -> *mut u8 {
+    allocate_in(bytes, false, true)
 }
 
-/// How a system's `grow` extends memory. Each build's one system names one variant.
-#[allow(dead_code)]
-pub(super) enum Growth {
-    /// The program break moves, and nothing else moves it.
-    ProgramBreak,
-    /// Within one reservation the process holds.
-    Reservation,
-    /// The C library's `sbrk`, which another allocator may also move.
-    SharedBreak,
-}
-
-/// Whether memory `grow` adds stays next to what came before, so the region arena can bump.
-const CONTIGUOUS: bool = !matches!(super::system::GROWTH, Growth::SharedBreak);
-
-/// `bytes` of memory to grow a buffer of pointers into, not zeroed (`grow_allocate`'s): the memory and the bytes of
-/// it the caller writes before anything reads it (the region arena's `bytes`, rounded; a heap cell's own,
-/// `collector::allocate_unzeroed`).
-fn grow_unzeroed(bytes: usize) -> (*mut u8, usize) {
+/// `bytes` of memory to grow a buffer into, not zeroed (`grow_allocate`'s), read by the marking where `scanned`: the
+/// memory and the bytes of it the caller writes before anything reads it (the region arena's `bytes`, rounded; a
+/// heap cell's own, `collector::allocate_unzeroed`). A buffer of bytes (`scanned` false) is read only up to the
+/// length its caller wrote, and the marking never reads it, so it needs no zeroing at all.
+pub(super) fn grow_unzeroed(bytes: usize, scanned: bool) -> (*mut u8, usize) {
     let size = (bytes + ALIGNMENT - 1) & !(ALIGNMENT - 1);
     // SAFETY: the run's one thread owns the arena.
     unsafe {
-        if !CONTIGUOUS || OPEN == 0 {
-            return super::collector::allocate_unzeroed(size, false, true);
+        if !super::system::CONTIGUOUS || OPEN == 0 {
+            return super::collector::allocate_unzeroed(size, false, scanned);
         }
         if TOP + size > END {
             refill(size);
@@ -81,7 +68,7 @@ fn allocate_in(bytes: usize, collects: bool, scanned: bool) -> *mut u8 {
     let size = (bytes + ALIGNMENT - 1) & !(ALIGNMENT - 1);
     // SAFETY: the run's one thread owns the arena.
     unsafe {
-        if !CONTIGUOUS || OPEN == 0 {
+        if !super::system::CONTIGUOUS || OPEN == 0 {
             return super::collector::allocate(size, collects, scanned);
         }
         if TOP + size > END {
@@ -99,8 +86,8 @@ fn allocate_in(bytes: usize, collects: bool, scanned: bool) -> *mut u8 {
 /// contiguously, the collected heap's, without collecting (`grow_allocate`). Never null, and no safepoint.
 #[unsafe(no_mangle)]
 pub extern "C" fn quench_region_allocate(size: usize) -> *mut u8 {
-    if !CONTIGUOUS {
-        return grow_allocate(size, true);
+    if !super::system::CONTIGUOUS {
+        return grow_allocate(size);
     }
     // SAFETY: the run's one thread owns the arena.
     unsafe {
@@ -122,8 +109,8 @@ pub extern "C" fn quench_region_allocate(size: usize) -> *mut u8 {
 pub extern "C" fn quench_arena_bump(bytes: usize, class: usize) -> *mut u8 {
     // SAFETY: the run's one thread owns the arena.
     unsafe {
-        if !CONTIGUOUS || OPEN == 0 {
-            return super::collector::bump(class);
+        if !super::system::CONTIGUOUS || OPEN == 0 {
+            return super::collector::bump(class, bytes);
         }
         let size = (bytes + ALIGNMENT - 1) & !(ALIGNMENT - 1);
         if TOP + size > END {
@@ -184,7 +171,7 @@ const FIRST_CAPACITY: usize = 4;
 unsafe fn move_values(array: *mut usize, room: usize) -> *mut u64 {
     unsafe {
         let (length, values) = (*array, *array.add(1) as *mut u64);
-        let (moved, unwritten) = grow_unzeroed(room * 8);
+        let (moved, unwritten) = grow_unzeroed(room * 8, true);
         let moved = moved as *mut u64;
         // Word by word: the support object links no `memcpy`.
         for at in 0..length {

@@ -400,20 +400,12 @@ impl Vm {
                 .store_env_local(p, owner, usize::from(slot), value, initialize)?
                 .then_some(value)),
             CallOut::ArgumentsLength { slot } => {
-                let frame = self.own_frame();
-                let binding =
-                    self.load_local_binding(p, VarOwner::Frame(frame), usize::from(slot), None)?;
-                self.read_arguments_binding(p, frame, binding, None)
-                    .map(Some)
+                self.owner_arguments_read(p, owner, slot, None).map(Some)
             }
             // The element at `value` (the index operand), as the argument-get row reads it.
-            CallOut::ArgumentGet { slot, .. } => {
-                let frame = self.own_frame();
-                let binding =
-                    self.load_local_binding(p, VarOwner::Frame(frame), usize::from(slot), None)?;
-                self.read_arguments_binding(p, frame, binding, Some(value))
-                    .map(Some)
-            }
+            CallOut::ArgumentGet { slot, .. } => self
+                .owner_arguments_read(p, owner, slot, Some(value))
+                .map(Some),
             CallOut::GlobalWrite {
                 atom,
                 site,
@@ -540,6 +532,54 @@ impl Vm {
             return Err(self.type_error(p, "cannot assign to read-only global binding".into()));
         }
         Ok(())
+    }
+
+    /// The length (`key` `None`) or element of the running activation `owner`'s `arguments`
+    /// binding in local `slot`. A window whose binding is the unmade marker answers from the
+    /// values it kept (`window_kept_argument`); any other binding is the object it holds. An
+    /// unmade binding of a frame or record, and a window key its kept values do not hold, take the frame.
+    fn owner_arguments_read(
+        &mut self,
+        p: &ResidualProgram,
+        owner: VarOwner,
+        slot: u16,
+        key: Option<Value>,
+    ) -> Result<Value, JsError> {
+        let binding = self.load_local_binding(p, owner, usize::from(slot), None)?;
+        match owner {
+            VarOwner::Frame(frame) => self.read_arguments_binding(p, frame, binding, key),
+            VarOwner::Window if binding == Value::UNMATERIALIZED_ARGUMENTS => {
+                match self.window_kept_argument(key) {
+                    Some(value) => Ok(value),
+                    // An index the kept values do not hold, or a key that is no index: the frame's read.
+                    None => {
+                        let frame = self.own_frame();
+                        self.owner_arguments_read(p, VarOwner::Frame(frame), slot, key)
+                    }
+                }
+            }
+            _ if binding == Value::UNMATERIALIZED_ARGUMENTS => {
+                let frame = self.own_frame();
+                self.owner_arguments_read(p, VarOwner::Frame(frame), slot, key)
+            }
+            _ => self.arguments_object_read(p, binding, key),
+        }
+    }
+
+    /// The length (`key` `None`) or element `key` of a window's `arguments` the marker stands for, from the values
+    /// its activation kept after its locals (`EnvironmentWindow::arguments`): `None` where the kept values do not
+    /// hold the key.
+    fn window_kept_argument(&self, key: Option<Value>) -> Option<Value> {
+        let window = self.running_window.as_ref()?;
+        let Some(key) = key else {
+            return Some(Value::integer(i32::from(window.kept)));
+        };
+        let index = self.array_index_key(key)?;
+        if index >= u32::from(window.kept) {
+            return None;
+        }
+        // SAFETY: the window's locals are followed by the `argc` values the environment entry kept.
+        Some(unsafe { *window.locals.add(window.local_count + index as usize) })
     }
 
     /// The running function's own frame, for the steps that read state only a frame has (its

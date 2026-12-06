@@ -147,9 +147,9 @@ pub(super) fn executable_path(buffer: &mut [u8]) -> usize {
     usize::try_from(length).unwrap_or(0)
 }
 
-/// How `grow` extends memory: the program break moves, so memory past a mark stays next to it
-/// and a release may reuse it.
-pub(super) const GROWTH: super::arena::Growth = super::arena::Growth::ProgramBreak;
+/// Whether `grow` extends one region: the program break moves, so memory past a mark stays
+/// next to it and a release may reuse it.
+pub(super) const CONTIGUOUS: bool = true;
 
 /// Ends the process with `status`.
 /// The wall clock (`CLOCK_REALTIME`).

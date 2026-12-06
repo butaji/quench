@@ -19,6 +19,10 @@ pub struct EnvironmentWindow {
     /// parameter `k` below this lives in register `k`, which its call fills
     /// (`call_environment::EnvironmentPassed::in_registers`), and its local stays `undefined`.
     pub parameter_registers: u16,
+    /// The `arguments` local (`Function::arguments_slot`) and whether the window answers its reads from the values
+    /// it kept (`Function::reads_passed_arguments_only`, the local then holds `UNMATERIALIZED_ARGUMENTS`); else the
+    /// entry binds the object made from every value passed.
+    pub arguments: Option<(u16, bool)>,
 }
 
 /// The objects of one activation's `with` chain, kept inline up to the nesting a function usually has.

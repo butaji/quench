@@ -167,7 +167,7 @@ pub(super) fn write_slot(
         }
         (kind, Held::Pointer(value)) if kind.is_pointer() => {
             def(b, vars, Key::Pointer(slot), value);
-            if vars.header(kind) {
+            if vars.header(kind) && vars.holds_headers() {
                 define_header(b, vars, slot, value);
             }
         }
@@ -401,14 +401,24 @@ impl Homes for Registers<'_> {
 
 /// The length word of the growing array in frame slot `slot`, from its header.
 pub(super) fn grown_length_of(b: &mut FunctionBuilder<'_>, vars: &mut Variables, slot: usize) -> ir::Value {
-    let var = vars.get(b, Key::GrownLength(slot));
-    b.use_var(var)
+    header_word(b, vars, slot, Key::GrownLength(slot), sealed::Place::word(GROWN_LENGTH, sealed::Held::Int32))
+}
+
+/// A word of the header of the growing array in frame slot `slot`: inside a loop its variable `key` (`holds_headers`),
+/// elsewhere a load from the array's record, so no header lives across the straight code between loops.
+fn header_word(b: &mut FunctionBuilder<'_>, vars: &mut Variables, slot: usize, key: Key, place: sealed::Place) -> ir::Value {
+    if vars.holds_headers() {
+        let var = vars.get(b, key);
+        return b.use_var(var);
+    }
+    let var = vars.get(b, Key::Pointer(slot));
+    let record = b.use_var(var);
+    closed::field_read(b, record, place)
 }
 
 /// The values pointer of the growing array in frame slot `slot`, from its header.
 pub(super) fn grown_values_of(b: &mut FunctionBuilder<'_>, vars: &mut Variables, slot: usize) -> ir::Value {
-    let var = vars.get(b, Key::GrownValues(slot));
-    b.use_var(var)
+    header_word(b, vars, slot, Key::GrownValues(slot), sealed::Place::word(GROWN_VALUES, sealed::Held::Word))
 }
 
 impl Emitter<'_, '_> {
@@ -582,6 +592,7 @@ impl Emitter<'_, '_> {
         let after = self.after(pc)?;
         self.convert(&after, at)?;
         self.at = at;
+        self.vars.at = at;
         let state = self.state(at)?;
         let branch = self.code[at];
         match self.decided(at, branch) {
