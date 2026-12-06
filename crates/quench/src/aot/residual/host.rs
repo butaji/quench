@@ -25,6 +25,7 @@ mod number_text;
 /// The engine's `toFixed` and `toPrecision` texts, which the edge rows write as they are.
 #[path = "../../modules/readline_rules.rs"]
 mod readline_rules;
+use quench_runtime::vm::jit_backend::site_layout;
 /// Where a throw resumes, as the support object resumes it.
 #[path = "unwind.rs"]
 #[allow(dead_code)]

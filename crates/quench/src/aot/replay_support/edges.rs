@@ -202,7 +202,7 @@ fn text_append(bytes: &[u8]) {
             capacity = (2 * capacity)
                 .max(length + bytes.len())
                 .max(TEXT_FIRST_BYTES);
-            let grown = super::arena::grow_allocate(capacity, false);
+            let (grown, _) = super::arena::grow_unzeroed(capacity, false);
             if length > 0 {
                 core::ptr::copy_nonoverlapping(at, grown, length);
             }

@@ -734,8 +734,8 @@ impl Emitter<'_, '_> {
             Val::Optional(..) | Val::NumberOptional(_) if element.held_rank() == result.held_rank() => {
                 Some(absent_word(element)?)
             }
-            // An int32 element read where its key may name none is the int32-or-absent word: the read sign-extends the
-            // int32 it loads (`closed::Absent::widens`).
+            // An int32 element read where the key may lie past the literal is its sign-extended word, the hole
+            // `ABSENT_INT32` (`closed::held_as_absent`).
             Val::Optional(..) if element.held_rank() == Some(RANK_INT32) => {
                 Some(closed::Absent::Word(ir::types::I64, code::ABSENT_INT32))
             }

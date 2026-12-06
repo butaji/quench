@@ -3,6 +3,7 @@
 
 #[allow(unused_imports)]
 use crate::ext_traits::*;
+mod fold;
 mod leaves;
 mod parallel;
 pub(crate) mod module;
@@ -120,17 +121,13 @@ pub fn emit_native_module_with_sites(
     .map_err(|error| error.to_string())?;
     let mut module = ObjectModule::new(builder);
     leaves::inline_leaves(&mut functions, &*isa)?;
-    let symbols = declare_native_functions(&mut module, &functions)?;
+    let representatives = fold::fold(&mut functions);
+    let symbols = declare_native_functions(&mut module, &functions, &representatives)?;
     let data_symbols = declare_native_data(&mut module, &data)?;
-    let code_sites = define_functions(&mut module, &*isa, functions, &symbols, data_symbols.len())?;
+    let declared = (&symbols[..], &representatives[..]);
+    let code_sites = define_functions(&mut module, &*isa, functions, declared, data_symbols.len())?;
     if let Some(record) = sites.and_then(|at| data.get_mut(at)) {
-        let (bytes, addresses) =
-            quench_runtime::vm::jit_backend::code_sites::site_table(&code_sites);
-        record.bytes = bytes;
-        record.function_addresses = addresses
-            .into_iter()
-            .map(|(offset, function)| NativeFunctionAddress { offset, function })
-            .collect();
+        fill_sites(record, &code_sites);
     }
     let data_ids = data_symbols.clone();
     for (id, item) in data_symbols.into_iter().zip(data) {
@@ -139,13 +136,27 @@ pub fn emit_native_module_with_sites(
     module.finish().emit().map_err(|error| error.to_string())
 }
 
+/// Fills `record` with the defined functions' site table (`jit_backend::code_sites`).
+fn fill_sites(
+    record: &mut NativeData,
+    code_sites: &[(u32, quench_runtime::vm::jit_backend::code_sites::CodeSites)],
+) {
+    let (bytes, addresses) = quench_runtime::vm::jit_backend::code_sites::site_table(code_sites);
+    record.bytes = bytes;
+    record.function_addresses = addresses
+        .into_iter()
+        .map(|(offset, function)| NativeFunctionAddress { offset, function })
+        .collect();
+}
+
 /// Defines each function of `functions` in declaration order: code as it is, and the IR definitions compiled on
-/// workers (`parallel`). The defined functions' site tables, by declaration index.
+/// workers (`parallel`), but a definition that folds into an earlier one (`fold`). The defined functions' site
+/// tables, by declaration index.
 fn define_functions(
     module: &mut ObjectModule,
     isa: &dyn cranelift_codegen::isa::TargetIsa,
     functions: Vec<NativeFunction>,
-    symbols: &[cranelift_module::FuncId],
+    (symbols, representatives): (&[cranelift_module::FuncId], &[usize]),
     data_count: usize,
 ) -> Result<Vec<(u32, quench_runtime::vm::jit_backend::code_sites::CodeSites)>, String> {
     let mut codes = Vec::new();
@@ -153,6 +164,7 @@ fn define_functions(
     for (index, definition) in functions.into_iter().enumerate() {
         match definition {
             NativeFunction::Code(code) => codes.push((index, code)),
+            NativeFunction::Definition { .. } if representatives[index] != index => {}
             NativeFunction::Definition { name, function } => {
                 check_native_references(&name, &function, symbols.len(), data_count)?;
                 definitions.push((index, name, symbols[index], function));
@@ -191,10 +203,16 @@ fn define_compiled(
 fn declare_native_functions(
     module: &mut ObjectModule,
     functions: &[NativeFunction],
+    representatives: &[usize],
 ) -> Result<Vec<cranelift_module::FuncId>, String> {
     let mut symbols = Vec::with_capacity(functions.len());
-    for function in functions {
+    for (index, function) in functions.iter().enumerate() {
         let (name, signature, linkage) = match function {
+            // A folded definition is its representative's symbol (`fold`); its own name stays declared, unreferenced,
+            // so each later index still names its own symbol.
+            NativeFunction::Definition { name, function } if representatives[index] != index => {
+                (name, &function.signature, Linkage::Import)
+            }
             NativeFunction::Definition { name, function } => {
                 (name, &function.signature, Linkage::Export)
             }
@@ -206,11 +224,13 @@ fn declare_native_functions(
         if module.get_name(name).is_some() {
             return Err(format!("duplicate native symbol: {name}"));
         }
-        symbols.push(
-            module
-                .declare_function(name, linkage, signature)
-                .map_err(|error| error.to_string())?,
-        );
+        let declared = module
+            .declare_function(name, linkage, signature)
+            .map_err(|error| error.to_string())?;
+        symbols.push(match representatives[index] == index {
+            true => declared,
+            false => symbols[representatives[index]],
+        });
     }
     Ok(symbols)
 }

@@ -1236,7 +1236,7 @@ pub(super) fn analyze(
     let first = with_constant_copies(program, &clones, first);
     // Capture reads of bindings that hold one constant fold to the constant, and the program is solved again.
     let solved = match super::bodies::Bodies::folded(program, &first) {
-        Some(bodies) => analyze_bodies(program, bodies, &mut Vec::new()).unwrap_or(first),
+        Some(bodies) => super::folded::analysis(program, first, bodies),
         None => first,
     };
     let solved = unfold_rounds(program, solved);
@@ -1318,7 +1318,7 @@ fn reset_uncalled(functions: &mut [Option<FunctionKinds>], entry: u32, called: &
 }
 
 /// The kinds of `program` with its functions' instructions `bodies`.
-fn analyze_bodies(
+pub(super) fn analyze_bodies(
     program: &ResidualProgram,
     bodies: super::bodies::Bodies,
     splits: &mut Vec<super::bodies::Specialized>,
@@ -2009,13 +2009,12 @@ fn propagate(
         targets.push(next)
     });
     for next in targets {
-        let Some(narrowed) = super::heap::narrowed(cx, state, (pc, instruction), next != pc + 1)
-        else {
+        let jumps = next != pc + 1;
+        let Some(narrowed) = super::heap::narrowed(cx, state, (pc, instruction), jumps) else {
             continue;
         };
         // A branch the comparison's int32 ranges leave no value for is never taken: it carries no state to `next`.
-        let Some(bounded) = super::ops::bounded(cx, &narrowed, (pc, instruction), next != pc + 1)
-        else {
+        let Some(bounded) = super::ops::bounded(cx, &narrowed, (pc, instruction), jumps) else {
             continue;
         };
         let state = &*trails::narrowed(&bounded, rels);
@@ -2028,10 +2027,11 @@ fn propagate(
             (pc, next),
             previous.as_ref().map(|_| &tables[next]),
         );
-        let changed = join_into(&mut states[next], state, combine);
-        if changed || tables[next] != table {
-            tables[next] = table;
+        if join_into(&mut states[next], state, combine) | table.is_some() {
             work.push(next);
+        }
+        if let Some(table) = table {
+            tables[next] = table;
         }
     }
     Ok(())

@@ -190,11 +190,6 @@ impl Absent {
         element.held == staged::sealed::Held::Int32 && matches!(self, Absent::Word(ty, _) if ty == ir::types::I64)
     }
 
-    /// The word a read of `element` loaded, as the read defines it (`widens`).
-    fn conformed(self, builder: &mut FunctionBuilder<'_>, element: staged::sealed::Place, word: ir::Value) -> ir::Value {
-        if self.widens(element) { closed_code::sign_extended(builder, word) } else { word }
-    }
-
     fn materialize(self, builder: &mut FunctionBuilder<'_>) -> ir::Value {
         match self {
             Absent::Word(ty, word) => closed_code::constant(builder, ty, word),
@@ -846,15 +841,23 @@ fn optional_element(
     let Some(values) = through else {
         let address = staged::sealed::element(stage, array, index);
         let word = staged::sealed::read_element(stage, address, element);
-        let word = absent.conformed(stage.builder, element, word);
+        let word = held_as_absent(stage, word, absent);
         let absent = absent.materialize(stage.builder);
         return stage.select(present, word, absent);
     };
     element_or_absent(stage, present, absent, |stage| {
         let address = staged::sealed::element(stage, values, index);
         let word = staged::sealed::read_element(stage, address, element);
-        absent.conformed(stage.builder, element, word)
+        held_as_absent(stage, word, absent)
     })
+}
+/// An element `word` in the type of the hole `absent` it meets: an int32 element read as int32-or-absent is its
+/// sign-extended word (`closed_code::ABSENT_INT32`'s encoding); any other element already has the hole's type.
+fn held_as_absent(stage: &mut Emit<'_, '_>, word: ir::Value, absent: Absent) -> ir::Value {
+    match (stage.builder.func.dfg.value_type(word), absent.ty()) {
+        (ir::types::I32, ir::types::I64) => stage.builder.ins().sextend(ir::types::I64, word),
+        _ => word,
+    }
 }
 /// The word a planned read takes where `present` holds, else `absent`: one branch on `present`, the element loaded
 /// on its own block and the hole built on another, the two words meeting at a parameter of the join.
