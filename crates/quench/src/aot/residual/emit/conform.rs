@@ -5,7 +5,7 @@ use super::*;
 impl Emitter<'_, '_> {
     /// `held`, of kind `have`, as kind `want` holds it: a closure or `null` that a closure set joins is the set's
     /// word, its record address (0 for none) tagged with its function's (`Val::Closures`); any other as it is.
-    pub(super) fn conform(&mut self, held: Held, have: &Val, want: &Val) -> Result<Held, String> {
+    pub(in crate::aot::residual) fn conform(&mut self, held: Held, have: &Val, want: &Val) -> Result<Held, String> {
         if let Some(absent) = self.conform_absent(held, have, want) {
             return Ok(absent);
         }
@@ -77,14 +77,14 @@ impl Emitter<'_, '_> {
     }
 
     /// `value` of rank `from` as rank `to` (never narrower).
-    pub(super) fn widen(&mut self, value: ir::Value, from: u8, to: u8) -> ir::Value {
+    pub(in crate::aot::residual) fn widen(&mut self, value: ir::Value, from: u8, to: u8) -> ir::Value {
         register_emit::widen(self.b, value, from, to)
     }
 
     /// The word an int32-or-absent kind holds `undefined` or `null` (`have`, held as `held`) as: `undefined`'s
     /// absent word (`closed_code::ABSENT_INT32`), `null`'s own (`closed_code::NULL_INT32`), which a relation reads as
     /// 0; a value that may be either picks by its word (0 for `null`).
-    pub(super) fn absent_optional(&mut self, held: Held, have: &Val) -> ir::Value {
+    pub(in crate::aot::residual) fn absent_optional(&mut self, held: Held, have: &Val) -> ir::Value {
         let null = code::constant(self.b, types::I64, code::NULL_INT32);
         let undefined = code::constant(self.b, types::I64, code::ABSENT_INT32);
         self.absent_word(held, have, null, undefined)
@@ -93,7 +93,7 @@ impl Emitter<'_, '_> {
     /// The binary64 a Number-or-absent kind holds `undefined` or `null` (`have`, held as `held`) as: `undefined`'s
     /// NaN, `null`'s own NaN (`closed_code::NULL_NUMBER`), which a relation reads as 0; a value that may be either
     /// picks by its word (0 for `null`).
-    pub(super) fn absent_number(&mut self, held: Held, have: &Val) -> ir::Value {
+    pub(in crate::aot::residual) fn absent_number(&mut self, held: Held, have: &Val) -> ir::Value {
         let null = code::number(self.b, f64::from_bits(code::NULL_NUMBER));
         let undefined = code::number(self.b, f64::NAN);
         self.absent_word(held, have, null, undefined)

@@ -4,7 +4,7 @@ use super::*;
 
 impl Emitter<'_, '_> {
     /// How the operator at `instruction` reads an operand that may be absent (`ops::absence`).
-    pub(super) fn absence(&self, state: &[Val], instruction: WideInstruction) -> Absence {
+    pub(in crate::aot::residual) fn absence(&self, state: &[Val], instruction: WideInstruction) -> Absence {
         let cx = self.context();
         let kind = |operand| kinds::operand(&cx, state, operand).unwrap_or(Val::Unset);
         ops::absence(
@@ -17,7 +17,7 @@ impl Emitter<'_, '_> {
     }
 
     /// Whether a binary operator compares two values its kinds hold as numbers or addresses (`ops::comparison`).
-    pub(super) fn compares(&self, state: &[Val], instruction: WideInstruction) -> bool {
+    pub(in crate::aot::residual) fn compares(&self, state: &[Val], instruction: WideInstruction) -> bool {
         let cx = self.context();
         let (Ok(left), Ok(right)) = (
             kinds::operand(&cx, state, instruction.operand_b()),
@@ -32,7 +32,7 @@ impl Emitter<'_, '_> {
 
     /// The plan of a binary64 `%` (`ops::number`'s `Remainder` in `Domain::Float64`): the edge row's remainder of
     /// its operands' binary64s, as the row's general arm, which its declined int32 reads (`float`) reach.
-    pub(super) fn remainder_plan(
+    pub(in crate::aot::residual) fn remainder_plan(
         &mut self,
         state: &[Val],
         number: NumberOperation,
@@ -77,7 +77,7 @@ impl Emitter<'_, '_> {
     /// The plan of a value instruction's Number row (`ops::inc_dec`, `ops::unary`): a host string's conversion, `!x` the
     /// build does not know, else the Number operation the kinds at `pc` specialize (rule 1). Its domain is its result's
     /// rank, so an update that stays int32 cannot overflow and one whose result is binary64 steps binary64.
-    pub(super) fn value_plan(
+    pub(in crate::aot::residual) fn value_plan(
         &mut self,
         pc: usize,
         state: &[Val],
@@ -189,7 +189,7 @@ impl Emitter<'_, '_> {
 
     /// The Number operation a numeric `Binary` at `pc` is on its operands' kinds (`ops::number`, which the
     /// analysis defines its kind by), for its staged row to run (`closed::ClosedPlans::number`).
-    pub(super) fn number_plan(
+    pub(in crate::aot::residual) fn number_plan(
         &self,
         pc: usize,
         state: &[Val],
@@ -229,7 +229,7 @@ impl Emitter<'_, '_> {
 
     /// Whether the bitwise operator at `instruction` converts every binary64 operand by its truncation alone
     /// (`reals::truncates`), so its row needs no range test (`closed::ClosedPlans::truncated`).
-    pub(super) fn truncating(&self, state: &[Val], instruction: WideInstruction) -> bool {
+    pub(in crate::aot::residual) fn truncating(&self, state: &[Val], instruction: WideInstruction) -> bool {
         let cx = self.context();
         matches!(
             Operation::<u64, ()>::number_of(instruction),

@@ -61,7 +61,7 @@ impl Emitter<'_, '_> {
             Allocation::Closure { function } if self.module.analysis.facts.bound(function) => {
                 self.record_of(self.index)
             }
-            Allocation::Concat { window } => return self.concat_plan(pc, state, window),
+            Allocation::Concat { window } => return self.window_concat_plan(pc, state, window),
             _ => return Ok(ClosedPlans::default()),
         };
         Ok(ClosedPlans {
@@ -126,7 +126,7 @@ impl Emitter<'_, '_> {
 
     /// The plan of a concatenation the build holds as Static pieces (`Val::Concat`): each part's value captured as its
     /// piece, as a `+`'s operands are (`Emitter::concat_plan`).
-    fn concat_plan(
+    fn window_concat_plan(
         &mut self,
         pc: usize,
         state: &[Val],

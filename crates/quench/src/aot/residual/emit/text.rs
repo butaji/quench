@@ -5,7 +5,7 @@ use super::*;
 impl Emitter<'_, '_> {
     /// The plan of a `+` whose value is a concatenation the build holds as Static pieces (`Val::Concat`): each
     /// operand's value captured as its piece, and the row's general arm defining the Static value.
-    pub(super) fn concat_plan(
+    pub(in crate::aot::residual) fn concat_plan(
         &mut self,
         pc: usize,
         state: &[Val],
@@ -38,7 +38,7 @@ impl Emitter<'_, '_> {
 
     /// Whether `instruction` is a string chain's part (ToString of a primitive, `ops::unary`) of a string held as its
     /// bytes, which is its own part: the bytes go to the result here, and no row runs.
-    pub(super) fn bytes_part(
+    pub(in crate::aot::residual) fn bytes_part(
         &mut self,
         state: &[Val],
         instruction: WideInstruction,
@@ -58,7 +58,7 @@ impl Emitter<'_, '_> {
 
     /// The plan of a string chain's part (ToString of a primitive, `ops::unary`): the part's own value, which its
     /// piece converts where the concatenation is written, as the row's general arm.
-    pub(super) fn part_plan(
+    pub(in crate::aot::residual) fn part_plan(
         &mut self,
         state: &[Val],
         instruction: WideInstruction,
@@ -80,7 +80,7 @@ impl Emitter<'_, '_> {
 
     /// `Error.prototype.toString` of the error record `error` (`unwind::ERROR_WORDS`): its class's name, then `": "`
     /// and its message where it has one, built by the text rows into arena bytes.
-    pub(super) fn error_text(&mut self, error: ir::Value) -> Held {
+    pub(in crate::aot::residual) fn error_text(&mut self, error: ir::Value) -> Held {
         let pointer = self.module.pointer;
         let word = |at| sealed::Place::word(at, sealed::Held::Word);
         let words: [ir::Value; host::unwind::ERROR_WORDS] =
@@ -114,7 +114,7 @@ impl Emitter<'_, '_> {
 
     /// Captures `held`, of kind `kind`, as the piece `side` of the concatenation at `pc`: an error as its text
     /// (`error_text`).
-    pub(super) fn capture(&mut self, pc: u32, side: u8, held: Held, kind: &Val) {
+    pub(in crate::aot::residual) fn capture(&mut self, pc: u32, side: u8, held: Held, kind: &Val) {
         let held = match (held, kind) {
             (Held::Pointer(error), Val::Failure) => self.error_text(error),
             // A string value's text: its bytes past its length word.
@@ -145,7 +145,7 @@ impl Emitter<'_, '_> {
         }
     }
 
-    pub(super) fn piece(&mut self, key: Key) -> ir::Value {
+    pub(in crate::aot::residual) fn piece(&mut self, key: Key) -> ir::Value {
         let var = self.vars.get(self.b, key);
         self.b.use_var(var)
     }

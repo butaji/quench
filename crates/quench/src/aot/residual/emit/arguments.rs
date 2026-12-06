@@ -4,7 +4,7 @@ use super::*;
 impl Emitter<'_, '_> {
     /// `arguments[index]` where the kinds bound the index within the count: the table of the parameters the entry saved
     /// (`save_argument`), selected by the index (`code::chosen`). The parameters share one held shape.
-    pub(super) fn argument_get(
+    pub(in crate::aot::residual) fn argument_get(
         &mut self,
         state: &[Val],
         instruction: WideInstruction,
@@ -43,7 +43,7 @@ impl Emitter<'_, '_> {
     }
 
     /// The saved parameter at positional argument `slot`, as its held value.
-    pub(super) fn argument_held(&mut self, slot: usize) -> Result<Held, String> {
+    pub(in crate::aot::residual) fn argument_held(&mut self, slot: usize) -> Result<Held, String> {
         let kind = self
             .kinds
             .params

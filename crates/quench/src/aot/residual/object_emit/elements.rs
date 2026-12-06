@@ -6,7 +6,7 @@ impl Emitter<'_, '_> {
     /// The variable an element of the array literal at `site` stays in, where this function builds
     /// the literal at most once per entry: residual arrays are never written after their
     /// definitions, so a read of the element is the value defined (Static binding), no load.
-    pub(super) fn element_key(&self, site: (u32, u32), index: usize, element: &Val) -> Option<Key> {
+    pub(in crate::aot::residual) fn element_key(&self, site: (u32, u32), index: usize, element: &Val) -> Option<Key> {
         let rank = element.held_rank().or_else(|| {
             element
                 .is_pointer()

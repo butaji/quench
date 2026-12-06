@@ -5,7 +5,7 @@ use super::*;
 impl Emitter<'_, '_> {
     /// A call of the closure set the callee register holds: one direct call per function, picked by the tag of
     /// the set's word (`Val::Closures`), each with its record, the word's address, where its maker keeps one.
-    pub(super) fn call_closures(
+    pub(in crate::aot::residual) fn call_closures(
         &mut self,
         state: &[Val],
         instruction: WideInstruction,
@@ -73,7 +73,7 @@ impl Emitter<'_, '_> {
 
     /// The tag and the record of a closure set's `word` of `functions`: a set past the tag bits holds no record (its
     /// members are unbound), so its word is the tag.
-    pub(super) fn decoded(
+    pub(in crate::aot::residual) fn decoded(
         &mut self,
         word: ir::Value,
         functions: &[u32],
@@ -85,7 +85,7 @@ impl Emitter<'_, '_> {
     }
 
     /// One dispatch arm per function but the last: its tag, and the block the arm runs in.
-    pub(super) fn closure_arms(&mut self, tested: &[u32]) -> Result<Vec<(u32, ir::Block)>, String> {
+    pub(in crate::aot::residual) fn closure_arms(&mut self, tested: &[u32]) -> Result<Vec<(u32, ir::Block)>, String> {
         let mut arms = Vec::new();
         for function in tested {
             let tag = self.module.analysis.closure_tag(*function)?;

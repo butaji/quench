@@ -5,7 +5,7 @@ use super::*;
 impl Emitter<'_, '_> {
     /// A method call of `atom` on the union the receiver register holds: one direct call per class, picked by its class
     /// word, each with the receiver as `this`; a class with no method throws (`throw_not_function`).
-    pub(super) fn dispatch(
+    pub(in crate::aot::residual) fn dispatch(
         &mut self,
         pc: usize,
         state: &[Val],
@@ -60,7 +60,7 @@ impl Emitter<'_, '_> {
 
     /// Tests the class word `word` against each class of `classes`, which have no method: each class's arm throws
     /// (`throw_not_function`), and the other classes go on in the block after the tests.
-    pub(super) fn throw_arms(
+    pub(in crate::aot::residual) fn throw_arms(
         &mut self,
         pc: usize,
         word: ir::Value,
@@ -85,7 +85,7 @@ impl Emitter<'_, '_> {
 
     /// Emits each target's arm of a method call at `pc`, in its block: a call of its closure, or the throw of a class
     /// with no method.
-    pub(super) fn target_arms<'t>(
+    pub(in crate::aot::residual) fn target_arms<'t>(
         &mut self,
         pc: usize,
         state: &[Val],
@@ -107,7 +107,7 @@ impl Emitter<'_, '_> {
 
     /// Throws the TypeError of calling the `undefined` the read of the method at `pc` gives a class with no method: the
     /// call site's text (`call_printer::not_function_message`) as the engine names it, at the call's program site.
-    pub(super) fn throw_not_function(&mut self, pc: usize) -> Result<(), String> {
+    pub(in crate::aot::residual) fn throw_not_function(&mut self, pc: usize) -> Result<(), String> {
         let (function, site) = self.module.analysis.bodies.site(self.index, pc);
         let message = quench_runtime::vm::call_printer::function_sites::not_function_message(
             self.module.program,

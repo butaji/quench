@@ -4,7 +4,7 @@ use super::*;
 
 impl Emitter<'_, '_> {
     /// Notes a call the emitter makes at the instruction being emitted: the field table must kill at it.
-    pub(super) fn note_call(&mut self) {
+    pub(in crate::aot::residual) fn note_call(&mut self) {
         // An allocation (a closure, an array, an object literal) runs no guest code and writes only what it makes.
         let allocates =
             quench_runtime::staged::Allocation::decode(self.code[self.at], &[]).is_some();
@@ -15,7 +15,7 @@ impl Emitter<'_, '_> {
 
     /// The call of `site`, which its row decoded (`closed::Stepped::Call`): a construction of a known class, the host's
     /// log edge, a closed function, or a dispatch over a method's union of targets.
-    pub(super) fn called(
+    pub(in crate::aot::residual) fn called(
         &mut self,
         pc: usize,
         state: &[Val],

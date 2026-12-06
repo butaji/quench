@@ -4,7 +4,7 @@ use super::*;
 
 impl Emitter<'_, '_> {
     /// The handler that protects the instruction at `pc`, if one does (`kinds::handler`).
-    pub(super) fn handler(&self, pc: usize) -> Option<quench_runtime::bytecode::Handler> {
+    pub(in crate::aot::residual) fn handler(&self, pc: usize) -> Option<quench_runtime::bytecode::Handler> {
         let function = self
             .module
             .program
@@ -14,7 +14,7 @@ impl Emitter<'_, '_> {
 
     /// Goes to `handler` from the instruction at `pc`, which raised the error record `error`: the kinds before the
     /// instruction, the handler's slot holding the error.
-    pub(super) fn catch(
+    pub(in crate::aot::residual) fn catch(
         &mut self,
         pc: usize,
         handler: quench_runtime::bytecode::Handler,
@@ -68,7 +68,7 @@ impl Emitter<'_, '_> {
     /// The null object a field read or write at `pc` faults on, where its own function catches: the unwinder passes
     /// this frame for a fault (`unwind::from_fault`), so the object is tested and a `null` or `undefined` one goes to
     /// `handler` with the TypeError the signal edge would throw (`unwind::NULL_READ`).
-    pub(super) fn own_fault(
+    pub(in crate::aot::residual) fn own_fault(
         &mut self,
         pc: usize,
         state: &[Val],
@@ -129,7 +129,7 @@ impl Emitter<'_, '_> {
     }
 
     /// Throws what `register` holds at `pc` (`throw`).
-    pub(super) fn raise(&mut self, pc: usize, state: &[Val], register: u16) -> Result<(), String> {
+    pub(in crate::aot::residual) fn raise(&mut self, pc: usize, state: &[Val], register: u16) -> Result<(), String> {
         let kind = kinds::register(state, register)?;
         let Held::Pointer(error) = self.read(usize::from(register), &kind) else {
             return Err(format!("a throw of {kind:?}"));
@@ -139,7 +139,7 @@ impl Emitter<'_, '_> {
 
     /// Throws the error record `error` at `pc`: to the handler that protects it in this function, else through the throw
     /// edge, which resumes at a caller's handler (`unwind::quench_throw`) and never returns here.
-    pub(super) fn throw(&mut self, pc: usize, error: ir::Value) -> Result<(), String> {
+    pub(in crate::aot::residual) fn throw(&mut self, pc: usize, error: ir::Value) -> Result<(), String> {
         if let Some(handler) = self.handler(pc) {
             return self.catch(pc, handler, error);
         }

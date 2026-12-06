@@ -4,14 +4,14 @@ use super::*;
 
 impl Emitter<'_, '_> {
     /// What `function` returns.
-    pub(super) fn returns_of(&self, function: u32) -> Val {
+    pub(in crate::aot::residual) fn returns_of(&self, function: u32) -> Val {
         self.module.analysis.functions[function as usize]
             .as_ref()
             .map_or(Val::Unset, |known| known.returns.clone())
     }
 
     /// The block a dispatch's arms join at, with a parameter for the word `returns` holds its value in.
-    pub(super) fn merge(&mut self, returns: &Val) -> ir::Block {
+    pub(in crate::aot::residual) fn merge(&mut self, returns: &Val) -> ir::Block {
         let param = match (returns.held_rank(), returns.is_pointer(), returns) {
             (Some(rank), ..) => Some(rank_type(rank)),
             (None, true, _) => Some(self.module.pointer),
@@ -30,7 +30,7 @@ impl Emitter<'_, '_> {
     }
 
     /// The value a dispatch's arms joined at `merge`, as `returns` holds it.
-    pub(super) fn merged(&mut self, merge: ir::Block, returns: &Val) -> Held {
+    pub(in crate::aot::residual) fn merged(&mut self, merge: ir::Block, returns: &Val) -> Held {
         self.b.switch_to_block(merge);
         if let [bytes, length] = self.b.block_params(merge)[..] {
             return Held::Bytes(bytes, length);
@@ -45,7 +45,7 @@ impl Emitter<'_, '_> {
     }
 
     /// Goes on to `merge` with an arm's value `held`, of kind `kind`, as `returns` holds it.
-    pub(super) fn join_arm(
+    pub(in crate::aot::residual) fn join_arm(
         &mut self,
         held: Held,
         kind: &Val,
@@ -68,7 +68,7 @@ impl Emitter<'_, '_> {
     }
 
     /// One class's arm of a dispatch: the direct call of `function`, its value as `returns` holds it, then on to `merge`.
-    pub(super) fn arm(
+    pub(in crate::aot::residual) fn arm(
         &mut self,
         state: &[Val],
         function: u32,

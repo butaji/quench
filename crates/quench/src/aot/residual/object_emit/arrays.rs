@@ -20,7 +20,7 @@ impl Emitter<'_, '_> {
     }
 
     /// The address of element `index` of the array literal at `site`, and the element's kind.
-    pub(super) fn element_at(
+    pub(in crate::aot::residual) fn element_at(
         &self,
         site: (u32, u32),
         index: usize,
@@ -39,7 +39,7 @@ impl Emitter<'_, '_> {
     /// it holds (`heap::define_constants` joined their kinds into the site's elements), but a text the build holds,
     /// which every read of it folds to (no word is read). The row then defines the value as the word `allocate_value`
     /// takes.
-    pub(super) fn constant_array(
+    pub(in crate::aot::residual) fn constant_array(
         &mut self,
         pc: usize,
         constant: u32,
@@ -164,7 +164,7 @@ impl Emitter<'_, '_> {
     /// The word a hole of a growing array of `element` holds, which `Edge::ArrayReserve` fills the holes it grows with:
     /// `undefined` among objects (`register_emit::UNDEFINED_WORD`), the absent word of an int32-or-absent
     /// (`Val::Optional`, `closed_code::ABSENT_INT32`), the NaN of a binary64 `undefined` (`Val::NumberOptional`).
-    pub(super) fn hole_word(&mut self, element: &Val) -> Result<ir::Value, String> {
+    pub(in crate::aot::residual) fn hole_word(&mut self, element: &Val) -> Result<ir::Value, String> {
         let bits = match element {
             kind if kind.is_pointer() => super::super::register_emit::UNDEFINED_WORD,
             Val::Optional(..) => code::ABSENT_INT32,
@@ -232,7 +232,7 @@ impl Emitter<'_, '_> {
 
     /// The plan of an indexed read of `process.argv`: the host reads the argument at the edge into the
     /// result's words (its bytes and length), and the row defines the Static value it is to the build.
-    pub(super) fn argument_plan(
+    pub(in crate::aot::residual) fn argument_plan(
         &mut self,
         pc: usize,
         state: &[Val],

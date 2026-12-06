@@ -4,7 +4,7 @@ use super::*;
 
 impl Emitter<'_, '_> {
     /// Returns `held`, of kind `kind`, from the function: `main` returns the exit status 0.
-    pub(super) fn ret(&mut self, held: Held, kind: &Val) -> Result<(), String> {
+    pub(in crate::aot::residual) fn ret(&mut self, held: Held, kind: &Val) -> Result<(), String> {
         let returns = self.kinds.returns.clone();
         let held = self.conform(held, kind, &returns)?;
         if self.kinds.region {
@@ -33,7 +33,7 @@ impl Emitter<'_, '_> {
     }
 
     /// Goes from the instruction at `from` to `to`, widening what `to`'s kinds widen.
-    pub(super) fn jump(&mut self, from: usize, to: usize) -> Result<(), String> {
+    pub(in crate::aot::residual) fn jump(&mut self, from: usize, to: usize) -> Result<(), String> {
         let after = self.after(from)?;
         // The kinds the edge leaves, as the analysis narrowed them where it joined them into `to` (`heap::narrowed`:
         // a maybe-null object is `null` on its falsy edge).
@@ -45,7 +45,7 @@ impl Emitter<'_, '_> {
 
     /// Goes from `from` (`None` at the entry) to the instruction at `to` with the kinds `after`, widening what `to`'s kinds
     /// widen. A leader is entered through its block (`edge_block`); any other instruction goes on in the current one.
-    pub(super) fn enter(
+    pub(in crate::aot::residual) fn enter(
         &mut self,
         after: &[Val],
         from: Option<usize>,
@@ -65,7 +65,7 @@ impl Emitter<'_, '_> {
 
     /// Writes the registers and locals of `after` as the kinds the instruction at `to` holds them (`enter` without the
     /// jump), so a conditional at `to` may be emitted in place.
-    pub(super) fn convert(&mut self, after: &[Val], to: usize) -> Result<(), String> {
+    pub(in crate::aot::residual) fn convert(&mut self, after: &[Val], to: usize) -> Result<(), String> {
         let target = self
             .kinds
             .states
@@ -116,7 +116,7 @@ impl Emitter<'_, '_> {
     /// The one successor a two-way jump at `pc` has where the analysis reaches only it: its test is decided by
     /// what the build knows (a Static input), so it folds to a jump and its operands are not read (Jones: no
     /// residual row computes what the static input determines).
-    pub(super) fn decided(&self, pc: usize, instruction: WideInstruction) -> Option<usize> {
+    pub(in crate::aot::residual) fn decided(&self, pc: usize, instruction: WideInstruction) -> Option<usize> {
         // A guard of a value proved present never fails: it folds to nothing (`kinds::transfer` declines any other).
         if meaning::is_require_object_coercible(instruction) {
             let operand = self
@@ -161,13 +161,13 @@ impl Emitter<'_, '_> {
 
     /// Reloads the headers of the growing arrays the instruction at `self.at` finds in registers, after a call that may
     /// have grown them (`register_emit::reload_headers`).
-    pub(super) fn reload_headers(&mut self) {
+    pub(in crate::aot::residual) fn reload_headers(&mut self) {
         self.reload_headers_at(self.at);
     }
 
     /// Continues at `block`, the leader of the instruction at `pc`. A handler's block is entered only by a throwing
     /// call, which may have grown the arrays a register holds, so it reloads their headers (`reload_headers_at`).
-    pub(super) fn enter_block(&mut self, block: ir::Block, pc: usize) {
+    pub(in crate::aot::residual) fn enter_block(&mut self, block: ir::Block, pc: usize) {
         self.b.switch_to_block(block);
         let handler = self
             .module
@@ -182,7 +182,7 @@ impl Emitter<'_, '_> {
     }
 
     /// `reload_headers` for the instruction at `pc`: a handler's block reloads where its throwing calls may have grown.
-    pub(super) fn reload_headers_at(&mut self, pc: usize) {
+    pub(in crate::aot::residual) fn reload_headers_at(&mut self, pc: usize) {
         if self.vars.looped(pc) {
             self.load_headers(pc);
         }
@@ -217,7 +217,7 @@ fn leaders(code: &[WideInstruction]) -> BitSet {
 }
 
 /// The leaders of the function at `index`: those of its code, and each handler's target (its landing is a block).
-pub(super) fn block_leaders(module: &Module<'_>, index: u32, code: &[WideInstruction]) -> BitSet {
+pub(in crate::aot::residual) fn block_leaders(module: &Module<'_>, index: u32, code: &[WideInstruction]) -> BitSet {
     let bodies = &module.analysis.bodies;
     let mut leaders = leaders(code);
     // A handler starts a block: the landing of each call its range protects jumps there.
@@ -229,7 +229,7 @@ pub(super) fn block_leaders(module: &Module<'_>, index: u32, code: &[WideInstruc
 
 /// The block of each reached leader (`None` for an instruction no block enters), and the loops emitted twice
 /// (`loop_copy`), which take those blocks.
-pub(super) fn lowering_blocks(
+pub(in crate::aot::residual) fn lowering_blocks(
     b: &mut FunctionBuilder<'_>,
     module: &Module<'_>,
     kinds: &FunctionKinds,

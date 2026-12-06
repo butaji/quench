@@ -6,7 +6,7 @@ impl Emitter<'_, '_> {
     /// The plan of an element read at a key that is an int32 or absent (`Val::Optional`): the key's int32 and its tag
     /// (the word's low half, `closed_code::optional_present`), and the word of `undefined` in the result's kind, which the read selects
     /// where the key is absent.
-    pub(super) fn optional_element_plan(
+    pub(in crate::aot::residual) fn optional_element_plan(
         &mut self,
         at: usize,
         instruction: WideInstruction,
@@ -47,7 +47,7 @@ impl Emitter<'_, '_> {
     /// The plan of an element read at an int32 key no fact bounds into the literal (`ops::element`): the key tested
     /// against the literal's length (`closed_code::bounded_index`), its element where it lies inside, else `undefined`
     /// in the result's kind.
-    pub(super) fn unbounded_element_plan(
+    pub(in crate::aot::residual) fn unbounded_element_plan(
         &mut self,
         at: usize,
         instruction: WideInstruction,

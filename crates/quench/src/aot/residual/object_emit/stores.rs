@@ -6,7 +6,7 @@ impl Emitter<'_, '_> {
     /// The plan of an indexed store into an array literal (`heap::store_element` bounded its key into the
     /// literal): the element's place past the word the key's int32 indexes, the value widened where the
     /// elements hold binary64s and it is an int32.
-    pub(super) fn element_store_plan(
+    pub(in crate::aot::residual) fn element_store_plan(
         &mut self,
         at: usize,
         state: &[Val],

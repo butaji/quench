@@ -135,12 +135,7 @@ impl Emitter<'_, '_> {
 
     /// Whether a call of `function` may collect (`collects`): it is then a safepoint.
     pub(super) fn collects(&self, function: u32) -> bool {
-        self.module
-            .collects
-            .borrow()
-            .get(function as usize)
-            .copied()
-            .unwrap_or(true)
+        !self.module.quiet.borrow().contains(function as usize)
     }
 
     /// `function`'s index among the module's functions and its signature.

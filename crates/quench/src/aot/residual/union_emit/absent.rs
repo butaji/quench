@@ -22,7 +22,7 @@ fn undefined_word(kind: &Val) -> i64 {
 impl Emitter<'_, '_> {
     /// The value of a named read of field `atom` through a union whose classes partly lack it (`Analysis::split_field`),
     /// where `result` is the read's kind: `None` where no class lacks it. The holders' load is `absent_field`'s.
-    pub(super) fn absent_union_read(
+    pub(in crate::aot::residual) fn absent_union_read(
         &mut self,
         kind: &Val,
         slot: Option<usize>,
@@ -62,7 +62,7 @@ impl Emitter<'_, '_> {
         }
     }
 
-    pub(super) fn absent_field(
+    pub(in crate::aot::residual) fn absent_field(
         &mut self,
         object: ir::Value,
         holders: &[u32],

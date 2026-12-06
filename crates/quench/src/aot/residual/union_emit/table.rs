@@ -10,7 +10,7 @@ impl Emitter<'_, '_> {
     /// classes with no method are tested first (`throw_arms`), so the table holds only the classes that have one.
     /// `None` where the targets differ or compares cost less, so the dispatch compares.
     /// Where every class's method is one function, the call is that function's direct call: the class needs no table.
-    pub(super) fn table_dispatch(
+    pub(in crate::aot::residual) fn table_dispatch(
         &mut self,
         pc: usize,
         state: &[Val],
@@ -40,7 +40,7 @@ impl Emitter<'_, '_> {
     }
 
     /// One table call of a method call on a union (`table_dispatch`): the table's entries by the class word `word`.
-    pub(super) fn table_call(
+    pub(in crate::aot::residual) fn table_call(
         &mut self,
         state: &[Val],
         (first, entries, lowest): (u32, Vec<u32>, i64),
@@ -109,7 +109,7 @@ impl Emitter<'_, '_> {
     }
 
     /// Whether a call of any of `targets` may collect (`collects`).
-    pub(super) fn targets_collect(&self, targets: &[Target]) -> bool {
+    pub(in crate::aot::residual) fn targets_collect(&self, targets: &[Target]) -> bool {
         targets
             .iter()
             .any(|target| matches!(target, Target::Call(_, function) if self.collects(*function)))
@@ -117,7 +117,7 @@ impl Emitter<'_, '_> {
 
     /// Whether a call of `function` is made as a call of `first` is: the same signature, parameters, object and
     /// return, no record, and no handler a throw of it would land in.
-    pub(super) fn alike(&self, first: u32, function: u32) -> bool {
+    pub(in crate::aot::residual) fn alike(&self, first: u32, function: u32) -> bool {
         let (Ok(a), Ok(b)) = (self.callee(first), self.callee(function)) else {
             return false;
         };

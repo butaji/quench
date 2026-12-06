@@ -3,18 +3,18 @@ use super::*;
 
 impl Emitter<'_, '_> {
     /// The length word of the growing array in frame slot `slot`, from its header.
-    pub(super) fn grown_length(&mut self, slot: usize) -> ir::Value {
+    pub(in crate::aot::residual) fn grown_length(&mut self, slot: usize) -> ir::Value {
         register_emit::grown_length_of(self.b, &mut self.vars, slot)
     }
 
     /// The values pointer of the growing array in frame slot `slot`, from its header.
-    pub(super) fn grown_values(&mut self, slot: usize) -> ir::Value {
+    pub(in crate::aot::residual) fn grown_values(&mut self, slot: usize) -> ir::Value {
         register_emit::grown_values_of(self.b, &mut self.vars, slot)
     }
 
     /// A push of the window's one value onto the growing array in `receiver`: the value as a word of the kind its
     /// values are held in, appended by the push edge, which answers the new length.
-    pub(super) fn push(
+    pub(in crate::aot::residual) fn push(
         &mut self,
         state: &[Val],
         site: (u32, u32),
@@ -104,7 +104,7 @@ impl Emitter<'_, '_> {
 
     /// `array.pop()` of a growing array of pointers (`ops::call`): the pop edge removes its last word and answers it, or
     /// the word the result's kind holds `undefined` as where the array is empty.
-    pub(super) fn pop(
+    pub(in crate::aot::residual) fn pop(
         &mut self,
         pc: usize,
         state: &[Val],
@@ -131,7 +131,7 @@ impl Emitter<'_, '_> {
 
     /// `array.join(separator)` of a growing array of strings (`ops::call`): each string value's bytes, the
     /// separator's before every one past the first, written by the text rows into one string value (`Val::Str`).
-    pub(super) fn join(
+    pub(in crate::aot::residual) fn join(
         &mut self,
         state: &[Val],
         site: (u32, u32),
