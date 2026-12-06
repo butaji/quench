@@ -637,7 +637,7 @@ impl LaneView {
         });
         unsafe { (*self.prologue.get()).handler = *tier_prologue };
         let next = LaneBody::Unspecialized {
-            entries: u32::from(self.tiers.lane_body.warmup()) - 1,
+            entries: u32::from(self.tiers.lane_body.warmup_entries) - 1,
             recompiles: *recompiles,
             stuck: *stuck,
         };

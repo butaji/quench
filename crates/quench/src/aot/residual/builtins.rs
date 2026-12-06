@@ -150,7 +150,7 @@ fn parse_int(arguments: &[Val]) -> Result<Val, String> {
     };
     match text {
         Val::Int(range) if fits_int32(range) => Ok(Val::Int(*range)),
-        Val::Text(text) => int32_of_text(text, radix),
+        Val::Text(text) => int32_of_text(&text.get(), radix),
         other => Err(format!("parseInt of {other:?}")),
     }
 }

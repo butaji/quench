@@ -3,13 +3,14 @@
 //! dynamic edge value (an argument's bytes). Solved forward per function, then across
 //! functions until call sites and returns agree. An instruction outside the forms below
 //! makes the program not residual, and the compile keeps its engine image.
+use super::held::{Held, Ids};
 use super::trails::{self, LeTable};
 use quench_runtime::bytecode::{
     Constant, Operand, OperandKind, Traits, ValueStep, WideInstruction,
 };
 use quench_runtime::staged::Operation;
 use quench_runtime::staged::meaning_residual::{
-    is_argument_get_opcode, is_arguments_length_opcode, is_call_opcode, is_construct_opcode, is_forwarding_call_opcode,
+    is_call_opcode, is_construct_opcode, is_forwarding_call_opcode,
     is_define_array_element_opcode, is_jump_opcode, is_load_const_opcode, is_make_closure_opcode,
     is_return_opcode,
 };
@@ -55,7 +56,7 @@ pub(super) fn index_kind(kind: Val) -> Val {
 }
 
 /// A register's value at one instruction, ordered by `join`.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Val {
     /// No path has defined it yet.
     Unset,
@@ -76,7 +77,7 @@ pub(super) enum Val {
     /// Integral already, its element read tests the key by one conversion and the length's unsigned compare
     /// (`closed_code::integer_index`), with no integrality test.
     Integer(IntRange),
-    Text(Rc<str>),
+    Text(Held<str>),
     Closure(u32),
     Process,
     /// The intrinsic `Math` the global `Math` names: a binding the closed program never writes (a global write is
@@ -109,7 +110,7 @@ pub(super) enum Val {
     /// prototype): its call of a text the build holds at an index it holds is the code unit, Static (`ops::call`).
     CharCodeAt,
     /// A string built of texts and values captured where it was built.
-    Concat(Rc<[Piece]>),
+    Concat(Held<[Piece]>),
     Null,
     /// An error a `new Error(message)` (or `TypeError`, `RangeError`) built, or the TypeError a null object's field
     /// read raises: a pointer to its record, its class word and its message's bytes and length (`unwind::ERROR_WORDS`).
@@ -145,7 +146,7 @@ pub(super) enum Val {
     /// Growing arrays of two or more sites (sorted) that reach one place: a pointer to one of their records. Their
     /// records share one layout (`heap::GROWN_WORDS`), and their values are one join, which `union::link_arrays` keeps
     /// the same at every member, so an element read or store through the union is one place of one representation.
-    Arrays(Rc<[(u32, u32)]>),
+    Arrays(Held<[(u32, u32)]>),
     /// The int32 residue (modulo 2^32) of an integer in this range (within `IntRange::EXACT`, so its
     /// binary64 is exact): an integer operation whose every use applies ToInt32 (`aot_facts::truncated`),
     /// computed wrapping. No other instruction reads it.
@@ -154,7 +155,7 @@ pub(super) enum Val {
     /// (`union::tagged`). Where the flag says so it may also be `null` or `undefined`, the words 0 and
     /// `register_emit::UNDEFINED_WORD` on the first page: only what reads them alike reads it (a field or a method,
     /// whose fault is the TypeError; truthiness; a loose test against `null`; a copy), as for `Nullish`.
-    Union(Rc<[u32]>, bool),
+    Union(Held<[u32]>, bool),
     /// Method `atom` read from a `Union`: the closure is the receiver's class's, which the call
     /// picks by the class word (`union::targets`).
     Method(u32),
@@ -186,7 +187,7 @@ pub(super) enum Val {
     /// One of two or more closures (sorted functions), or of one closure or `null` where the flag says it may be
     /// `null`: a word holding the closure's record address (0 for one with none) tagged in its low bits with the
     /// function's tag (`Analysis::closure_tag`), or 0 for `null`. A call picks its function by the tag.
-    Closures(Rc<[u32]>, bool),
+    Closures(Held<[u32]>, bool),
     /// A boolean the build knows: a test its operand's kind decides (`typeof` of a value the build holds whole).
     Bool(bool),
     /// A string the build does not hold whole (paths that disagree on which text it is): a pointer to its length word,
@@ -529,7 +530,7 @@ impl Val {
             | Self::Log
             | Self::Argv
             | Self::Closures(_, false) => Some(true),
-            Self::Text(text) => Some(!text.is_empty()),
+            Self::Text(text) => Some(!text.get().is_empty()),
             Self::Int(range) if range.min == 0 && range.max == 0 => Some(false),
             Self::Int(range) if range.min > 0 || range.max < 0 => Some(true),
             _ => None,
@@ -568,42 +569,38 @@ impl Val {
     pub(super) fn array_sites(&self) -> Option<Vec<(u32, u32)>> {
         match self {
             Self::Array(function, pc) => Some(vec![(*function, *pc)]),
-            Self::Arrays(sites) => Some(sites.to_vec()),
+            Self::Arrays(sites) => Some(sites.get().to_vec()),
             _ => None,
         }
     }
 
-    pub(super) fn objects(&self) -> Option<&[u32]> {
+    pub(super) fn objects(&self) -> Option<Ids> {
         match self {
-            Self::Object(class) => Some(std::slice::from_ref(class)),
-            Self::Union(classes, false) => Some(classes),
+            Self::Object(class) => Some(Ids::One([*class])),
+            Self::Union(classes, false) => Some(Ids::Held(classes.get())),
             _ => None,
         }
     }
 
     /// The classes an object kind may be of, and whether it may also be `null` or `undefined`: `null`, `undefined`
     /// and a maybe-absent object's absence are of none.
-    pub(super) fn nullable_objects(&self) -> Option<(&[u32], bool)> {
+    pub(super) fn nullable_objects(&self) -> Option<(Ids, bool)> {
         match self {
-            Self::Object(class) => Some((std::slice::from_ref(class), false)),
-            Self::Ref(class) | Self::Nullish(Some(class)) => {
-                Some((std::slice::from_ref(class), true))
-            }
-            Self::Union(classes, nullable) => Some((classes, *nullable)),
-            Self::Null | Self::Undefined | Self::Nullish(None) => Some((&[], true)),
+            Self::Object(class) => Some((Ids::One([*class]), false)),
+            Self::Ref(class) | Self::Nullish(Some(class)) => Some((Ids::One([*class]), true)),
+            Self::Union(classes, nullable) => Some((Ids::Held(classes.get()), *nullable)),
+            Self::Null | Self::Undefined | Self::Nullish(None) => Some((Ids::Empty, true)),
             _ => None,
         }
     }
 
     /// The functions a closure kind may be, and whether it may be absent: `null` or `undefined` itself is none, and
     /// is absent (a closure set's word 0 holds either, as `nullable_objects` reads both alike).
-    pub(super) fn closures(&self) -> Option<(&[u32], bool)> {
+    pub(super) fn closures(&self) -> Option<(Ids, bool)> {
         match self {
-            Self::Closure(function) | Self::Bound(function) => {
-                Some((std::slice::from_ref(function), false))
-            }
-            Self::Closures(functions, absent) => Some((functions, *absent)),
-            Self::Null | Self::Undefined | Self::Nullish(None) => Some((&[], true)),
+            Self::Closure(function) | Self::Bound(function) => Some((Ids::One([*function]), false)),
+            Self::Closures(functions, absent) => Some((Ids::Held(functions.get()), *absent)),
+            Self::Null | Self::Undefined | Self::Nullish(None) => Some((Ids::Empty, true)),
             _ => None,
         }
     }
@@ -665,13 +662,13 @@ impl Val {
                 sites.dedup();
                 match sites.as_slice() {
                     [site] => Self::Array(site.0, site.1),
-                    _ => Self::Arrays(Rc::from(sites)),
+                    _ => Self::Arrays(sites.into()),
                 }
             }
             // Concatenations of one shape stay one, their captures joined; strings that differ otherwise, or one the
             // build does not hold whole, are one word, its pointer.
             (left, right) if left.string() && right.string() => match (left, right) {
-                (Self::Concat(a), Self::Concat(b)) if a.len() == b.len() => match concat(a, b) {
+                (Self::Concat(a), Self::Concat(b)) if a.get().len() == b.get().len() => match concat(&a.get(), &b.get()) {
                     Self::Top => Self::Str,
                     joined => joined,
                 },
@@ -693,12 +690,12 @@ impl Val {
             // Intervals join as their hull: a Number bounded by both (an int32 bounds as its own value).
             (left, right) if let Some(joined) = super::reals::hull(left, right) => joined,
             (left, right) => match (left.objects(), right.objects(), left.rank(), right.rank()) {
-                (Some(a), Some(b), ..) => super::union::union(a, b),
+                (Some(a), Some(b), ..) => super::union::union(&a, &b),
                 (_, _, Some(a), Some(b)) => Self::of_rank(a.max(b)),
                 // Objects of classes that differ, where either may be absent: a union that may be `null` or `undefined`.
                 _ => match (left.nullable_objects(), right.nullable_objects()) {
                     (Some((a, x)), Some((b, y))) if !a.is_empty() || !b.is_empty() => {
-                        super::union::nullable(a, b, x || y)
+                        super::union::nullable(&a, &b, x || y)
                     }
                     _ => Self::Top,
                 },
@@ -782,10 +779,10 @@ const MOST_CLOSURES: usize = 7;
 /// either may be; `Top` past `MOST_CLOSURES`.
 fn closures(left: &Val, right: &Val) -> Val {
     let ((a, a_null), (b, b_null)) = (
-        left.closures().unwrap_or((&[], false)),
-        right.closures().unwrap_or((&[], false)),
+        left.closures().unwrap_or((Ids::Empty, false)),
+        right.closures().unwrap_or((Ids::Empty, false)),
     );
-    let mut functions: Vec<u32> = a.iter().chain(b).copied().collect();
+    let mut functions: Vec<u32> = a.iter().chain(b.iter()).copied().collect();
     functions.sort_unstable();
     functions.dedup();
     if functions.len() > MOST_CLOSURES {
@@ -971,7 +968,7 @@ pub(super) fn called(
         Val::Closure(function) | Val::Bound(function) | Val::Invoke(function) | Val::Apply(function) => {
             Some(vec![*function])
         }
-        Val::Closures(functions, _) => Some(functions.to_vec()),
+        Val::Closures(functions, _) => Some(functions.get().to_vec()),
         Val::Method(atom) => super::union::targets(cx, state, pc, instruction, *atom)
             .ok()
             .map(|targets| super::union::callees(&targets)),
@@ -1003,7 +1000,7 @@ fn closure_sets(
     let mut sets: Vec<(Vec<u32>, bool)> = Vec::new();
     let mut add = |kind: &Val| {
         if let Val::Closures(members, absent) = kind {
-            sets.push((members.to_vec(), *absent));
+            sets.push((members.get().to_vec(), *absent));
         }
     };
     for known in functions.iter().flatten() {
@@ -1087,6 +1084,12 @@ const MOST_ROUNDS: usize = 64;
 const EXACT_ARGUMENT_ROUNDS: usize = 4;
 
 std::thread_local! {
+    /// The state values `analyze`'s solves may still visit before the compile declines
+    /// (`tier_policy::RESIDUAL_WORK_PER_INSTRUCTION`).
+    static WORK_LEFT: std::cell::Cell<u64> = const { std::cell::Cell::new(u64::MAX) };
+    /// The most state values one function's solve may hold, a value per slot per pc
+    /// (`tier_policy::RESIDUAL_STATE_VALUES_PER_INSTRUCTION`).
+    static STATE_LIMIT: std::cell::Cell<u64> = const { std::cell::Cell::new(u64::MAX) };
     /// The thresholds a widening bound stops at (`widened`), sorted, set by `analyze` for its run: every int32
     /// constant of the program, and the ones it compares a value with (`compared_constants`), which the late rounds of
     /// a solve keep (`LATE_WIDENING`).
@@ -1155,6 +1158,15 @@ pub(super) fn analyze(
 ) -> Result<Analysis, String> {
     super::stdin_lines::begin(stdin_alone);
     set_thresholds(program);
+    let instructions: usize = (0..program.function_count())
+        .map(|index| program.function(index).instructions().count())
+        .sum();
+    WORK_LEFT.with(|left| {
+        left.set(instructions as u64 * quench_runtime::vm::tier_policy::RESIDUAL_WORK_PER_INSTRUCTION)
+    });
+    STATE_LIMIT.with(|limit| {
+        limit.set(instructions as u64 * quench_runtime::vm::tier_policy::RESIDUAL_STATE_VALUES_PER_INSTRUCTION)
+    });
     // The names the program reads that the residual does not hold (`ops::host_name`): the engine's realm, asked once
     // at this edge, proves which of them no binding holds.
     let mut read: Vec<u32> = (0..program.function_count())
@@ -1190,6 +1202,7 @@ pub(super) fn analyze(
         let bodies = super::bodies::Bodies::of(program, &clones).unrolled(program);
         match analyze_bodies(program, bodies, &mut splits) {
             Ok(analysis) => break analysis,
+            Err(reason) if exhausted() => return Err(reason),
             Err(reason) => {
                 splits.retain(|split| !clones.contains(split));
                 let copies = super::bodies::copies_of(&clones).len() + super::bodies::copies_of(&splits).len();
@@ -1200,6 +1213,7 @@ pub(super) fn analyze(
             }
         }
     };
+    let first = with_constant_copies(program, &clones, first);
     // Capture reads of bindings that hold one constant fold to the constant, and the program is solved again.
     let solved = match super::bodies::Bodies::folded(program, &first) {
         Some(bodies) => analyze_bodies(program, bodies, &mut Vec::new()).unwrap_or(first),
@@ -1209,6 +1223,18 @@ pub(super) fn analyze(
     // The joins past the solve (the emitter's) stop at thresholds again.
     LATE_WIDENING.with(|cell| cell.set(false));
     Ok(solved)
+}
+
+/// `first` solved again with the copies its sites that pass constants take (`constant_copies`), beside `clones`;
+/// `first` itself where no site takes one, the copies pass `MOST_COPIES`, or the program with them does not solve.
+fn with_constant_copies(program: &mut ResidualProgram, clones: &[super::bodies::Specialized], first: Analysis) -> Analysis {
+    let splits = super::constant_copies::splits(program, &first);
+    let all: Vec<_> = clones.iter().chain(&splits).copied().collect();
+    if splits.is_empty() || super::bodies::copies_of(&all).len() > MOST_COPIES || exhausted() {
+        return first;
+    }
+    let bodies = super::bodies::Bodies::of(program, &all).unrolled(program);
+    analyze_bodies(program, bodies, &mut Vec::new()).unwrap_or(first)
 }
 
 /// `lower` of the analysis of the program `specialized` makes. Where the lowering declines a union whose classes keep
@@ -1301,6 +1327,11 @@ fn analyze_bodies(
         let solved = solve_round((program, &bodies), &mut functions, &facts, &mut out, &mut reuse, (splits, round < EXACT_ARGUMENT_ROUNDS))?;
         let calls = std::mem::take(&mut out.calls);
         let entered = enter_calls((program, &bodies, entry, &out.facts), &mut functions, calls, (splits, round < EXACT_ARGUMENT_ROUNDS), &mut reuse)?;
+        // Past the exact rounds, a clash that names a copy the bodies lack decides the retry over copies (`analyze`):
+        // the rounds left would settle kinds it discards.
+        if round >= EXACT_ARGUMENT_ROUNDS && bodies.lacks_copy(splits) {
+            return Err("calls of a function clash: each site takes a copy".into());
+        }
         let mut changed = solved || entered;
         super::union::link_arrays(&functions, &mut out.facts);
         changed |= out.facts != facts;
@@ -1330,6 +1361,22 @@ fn analyze_bodies(
     // The refusals of the last round, where it holds any, name what kept the kinds from settling as well.
     refused(&functions)?;
     Err("the kinds did not settle".into())
+}
+
+/// Takes `values` from the analysis's work budget, or declines the compile once it is spent.
+fn spend(values: usize) -> Result<(), String> {
+    WORK_LEFT.with(|left| match left.get().checked_sub(values as u64) {
+        Some(rest) => Ok(left.set(rest)),
+        None => {
+            left.set(0);
+            Err("the analysis spent its work budget".into())
+        }
+    })
+}
+
+/// Whether the analysis has spent its work budget (`spend`).
+fn exhausted() -> bool {
+    WORK_LEFT.with(std::cell::Cell::get) == 0
 }
 
 /// Every refusal of the settled `functions` at once (`FunctionKinds::refusals`), so one compile names each blocker.
@@ -1375,7 +1422,7 @@ fn enter_calls(
 }
 
 /// Solves each reached function once, in order, over the round's `facts`: a function none of whose inputs changed
-/// since its last solve takes that solve's kinds and calls (`reuse::Reuse`).
+/// since its last solve takes that solve's kinds and calls (`reuse::Reuse`). Whether any solve changed its function.
 fn solve_round(
     (program, bodies): (&ResidualProgram, &super::bodies::Bodies),
     functions: &mut [Option<FunctionKinds>],
@@ -1530,7 +1577,7 @@ fn enter(
 
 /// Whether a call of `callee` from `caller` may run as a copy of the callee (`Specialized`): a program function that is
 /// not the caller itself, and may be copied (`Bodies::specializable`).
-fn copyable(
+pub(super) fn copyable(
     (program, bodies, facts): (&ResidualProgram, &super::bodies::Bodies, &super::heap::Facts),
     caller: u32,
     callee: u32,
@@ -1583,20 +1630,7 @@ fn join_group(
 
 /// Whether `callee` makes a closure whose prototype two replacements set to different objects (`Facts::clashed`).
 fn makes_clashed_class(bodies: &super::bodies::Bodies, facts: &super::heap::Facts, callee: u32) -> bool {
-    bodies
-        .code(callee)
-        .iter()
-        .any(|instruction| is_make_closure_opcode(*instruction) && facts.clashed.contains(&instruction.imm()))
-}
-
-/// Whether `callee`'s code reads its arguments (`ArgumentsLength`, `ArgumentGet`, a call that forwards them), so its
-/// count is a fact of each copy.
-fn reads_arguments(bodies: &super::bodies::Bodies, callee: u32) -> bool {
-    bodies.code(callee).iter().any(|instruction| {
-        is_arguments_length_opcode(*instruction)
-            || is_argument_get_opcode(*instruction)
-            || is_forwarding_call_opcode(*instruction)
-    })
+    bodies.made(callee).iter().any(|closure| facts.clashed.contains(closure))
 }
 
 /// Regroups the split sites of each callee that needs them this round: one whose parameters or `this` joined to `Top`
@@ -1622,7 +1656,7 @@ fn group_sites(
     let mut grouped: Vec<super::bodies::Specialized> = Vec::new();
     for (callee, arguments, this, site) in calls {
         let Some((caller, pc)) = *site else { continue };
-        let reads = reads_arguments(bodies, *callee);
+        let reads = bodies.reads_arguments(*callee);
         let maker = makes_clashed_class(bodies, facts, *callee);
         let needed = maker || clashing(*callee) || (reads && varies(*callee));
         if !needed || !copyable((program, bodies, facts), caller, *callee) {
@@ -1787,6 +1821,11 @@ fn solve(
                 .store_env(index as u32, usize::from(argument), param);
         }
     }
+    let held = (code.len() * entry.len()) as u64;
+    if held > STATE_LIMIT.with(std::cell::Cell::get) {
+        WORK_LEFT.with(|left| left.set(0));
+        return Err(format!("function {index}'s states would hold {held} values, past the program's budget"));
+    }
     let mut states: Vec<Option<Vec<Val>>> = vec![None; code.len()];
     let mut tables = vec![LeTable::default(); code.len()];
     let mut heads = trails::Heads::new(code, trails::indexed_keys(&cx, code));
@@ -1799,6 +1838,7 @@ fn solve(
     let (mut state, mut before) = (Vec::new(), Vec::new());
     while let Some(pc) = work.pop() {
         state.clone_from(states[pc].as_ref().ok_or("an unreached instruction was queued")?);
+        spend(state.len())?;
         // What the instruction may raise goes to the handler that protects it, with the state before it, or leaves
         // the function.
         // The staged operation the record performs, decoded once for the step (`Operation::of`).
@@ -1902,7 +1942,7 @@ fn solve(
         .flatten()
         .flatten()
         .filter_map(|kind| match kind {
-            Val::Arrays(sites) => Some(Rc::clone(sites)),
+            Val::Arrays(sites) => Some(sites.get()),
             _ => None,
         })
         .collect();
@@ -1934,13 +1974,12 @@ fn propagate(
         targets.push(next)
     });
     for next in targets {
-        let Some(narrowed) = super::heap::narrowed(cx, state, (pc, instruction), next != pc + 1)
-        else {
+        let jumps = next != pc + 1;
+        let Some(narrowed) = super::heap::narrowed(cx, state, (pc, instruction), jumps) else {
             continue;
         };
         // A branch the comparison's int32 ranges leave no value for is never taken: it carries no state to `next`.
-        let Some(bounded) = super::ops::bounded(cx, &narrowed, (pc, instruction), next != pc + 1)
-        else {
+        let Some(bounded) = super::ops::bounded(cx, &narrowed, (pc, instruction), jumps) else {
             continue;
         };
         let state = &*trails::narrowed(&bounded, rels);
@@ -1953,10 +1992,11 @@ fn propagate(
             (pc, next),
             previous.as_ref().map(|_| &tables[next]),
         );
-        let changed = join_into(&mut states[next], state, combine);
-        if changed || tables[next] != table {
-            tables[next] = table;
+        if join_into(&mut states[next], state, combine) | table.is_some() {
             work.push(next);
+        }
+        if let Some(table) = table {
+            tables[next] = table;
         }
     }
     Ok(())
@@ -2021,7 +2061,7 @@ pub(super) fn constant(program: &ResidualProgram, index: usize) -> Val {
             *number,
             *number == 0.0 && number.is_sign_negative(),
         ),
-        Some(Constant::String(text)) => Val::Text(text.clone()),
+        Some(Constant::String(text)) => Val::Text(text.clone().into()),
         Some(Constant::Undefined) => Val::Undefined,
         Some(Constant::Null) => Val::Null,
         Some(Constant::Boolean(value)) => Val::Bool(*value),
@@ -2099,7 +2139,7 @@ pub(super) fn transfer(
             other => Err(format!("a branch on {other:?}")),
         };
     }
-    let compare_jump = matches!(performed, Some(Operation::CompareJump { .. }));
+    let compare_jump = quench_runtime::staged::meaning_facts::is_compare_jump_operation(performed);
     // A constant array's elements are its program constants' kinds, joined as its definitions are (`heap::define_constants`).
     if let Some((_, quench_runtime::staged::Allocation::ConstArray { constant, count })) =
         quench_runtime::staged::Allocation::decode(instruction, &[])
@@ -2108,7 +2148,7 @@ pub(super) fn transfer(
     }
     // RequireObjectCoercible guards its operand and writes no result (its result register is a real register, 0):
     // an operand proved present folds away (`Emitter::decided`); any other may be `null` or `undefined`, which declines.
-    if matches!(performed, Some(Operation::RequireObjectCoercible { .. })) {
+    if quench_runtime::staged::meaning_facts::is_require_object_coercible_operation(performed) {
         return match register(state, instruction.register_b())? {
             Val::Unset => Ok(None),
             kind if present(&kind) => Ok(None),
@@ -2132,7 +2172,7 @@ pub(super) fn transfer(
             return Ok(Some(register(state, instruction.register_a())?));
         }
         // A throw leaves the instruction for its handler, or the function (`raised`): control does not go on.
-        _ if matches!(performed, Some(Operation::Throw { .. })) => return Ok(None),
+        _ if quench_runtime::staged::meaning_facts::is_throw_operation(performed) => return Ok(None),
         _ if is_jump_opcode(instruction) => return Ok(None),
         // A branch table (a dense `switch`) picks its entry by its int32 selector (`ops::value`'s case slot).
         _ if instruction.op().control_flow_layout()
@@ -2307,7 +2347,7 @@ fn raised(
     (instruction, operation): (WideInstruction, Option<&Operation<u64, ()>>),
 ) -> Result<Option<Val>, String> {
     let instruction = instruction.split_return().0;
-    if matches!(operation, Some(Operation::Throw { .. })) {
+    if quench_runtime::staged::meaning_facts::is_throw_operation(operation) {
         return match register(state, instruction.register_a())? {
             Val::Failure => Ok(Some(Val::Failure)),
             Val::Unset => Ok(None),

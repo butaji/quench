@@ -7,11 +7,11 @@
 //!   are still the last solve's;
 //! - the signature (whether it is reached, what it returns and throws) of each function it calls, which its calls
 //!   read: the callees are those of the calls it saw;
-//! - the heap's facts other than the environments, the classes' fields, the array literals' elements and the settled
-//!   flag (`shared`);
+//! - the heap's facts other than the environments, the classes' fields, the array literals' elements and pushed values,
+//!   and the settled flag (`shared`);
 //! - what it read of the rest (`Reads`, which the readers note as the solve runs): the parts of each class (`ClassPart`:
 //!   a field, or the layout), since a counter field climbing its widening steps changes one field a round, which only
-//!   the functions reading that field read; the elements of each array literal, by site, for the same reason; the
+//!   the functions reading that field read; the elements and pushed values of each array literal, by site, for the same reason; the
 //!   settled flag, which only a read of an absent field asks; and late widening, which only a join that widens asks;
 //! - its own environment, which its locals read where its closures share it, and the slot of each environment out
 //!   from it that one of its captures reads (`heap::scopes`).
@@ -126,21 +126,24 @@ impl Reuse {
             }
             bump_classes(&mut self.classes, &seen.classes, &now.classes);
             self.bump_arrays(&seen.arrays, &now.arrays);
+            self.bump_arrays(&seen.grown, &now.grown);
             self.settled += u64::from(seen.settled != now.settled);
             self.late += u64::from(was_late != late);
-            // Every fact but the environments, classes, arrays and the settled flag: compared with those taken out,
-            // then the new ones put back.
+            // Every fact but the environments, classes, arrays, pushed values and the settled flag: compared with
+            // those taken out, then the new ones put back.
             seen.env.clear();
             seen.classes.clear();
             seen.arrays.clear();
+            seen.grown.clear();
             seen.settled = now.settled;
             let env = std::mem::take(&mut now.env);
             let classes = std::mem::take(&mut now.classes);
             let arrays = std::mem::take(&mut now.arrays);
+            let grown = std::mem::take(&mut now.grown);
             if seen != now {
                 self.shared += 1;
             }
-            (now.env, now.classes, now.arrays) = (env, classes, arrays);
+            (now.env, now.classes, now.arrays, now.grown) = (env, classes, arrays, grown);
         }
         self.seen = Some((now, late));
     }
@@ -176,9 +179,9 @@ impl Reuse {
         self.arrays.iter().find(|(at, _)| *at == site).map_or(0, |(_, epoch)| *epoch)
     }
 
-    /// Raises the epoch of each array literal whose elements differ between `old` and `new`, by site.
-    fn bump_arrays(&mut self, old: &[((u32, u32), Vec<Val>)], new: &[((u32, u32), Vec<Val>)]) {
-        fn elements(list: &[((u32, u32), Vec<Val>)], site: (u32, u32)) -> Option<&Vec<Val>> {
+    /// Raises the epoch of each array literal whose elements (or pushed values) differ between `old` and `new`, by site.
+    fn bump_arrays<T: PartialEq>(&mut self, old: &[((u32, u32), T)], new: &[((u32, u32), T)]) {
+        fn elements<T>(list: &[((u32, u32), T)], site: (u32, u32)) -> Option<&T> {
             list.iter().find(|(at, _)| *at == site).map(|(_, values)| values)
         }
         for (site, _) in old.iter().chain(new) {

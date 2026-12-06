@@ -8,11 +8,14 @@ mod bodies;
 mod unroll;
 mod capture_slots;
 mod collects;
+mod constant_copies;
 #[path = "residual/emit.rs"]
 mod emit;
 mod field_cache;
 #[path = "residual/heap.rs"]
 mod heap;
+/// The shared contents analysis values hold, in a per-thread arena.
+mod held;
 #[path = "residual/call_emit.rs"]
 mod call_emit;
 #[path = "residual/heap_emit.rs"]
@@ -62,18 +65,15 @@ pub(super) const BARE: bool = cfg!(all(
     any(target_arch = "x86_64", target_arch = "aarch64")
 ));
 
-/// Compiles the script `entry`, whose path the program sees as `process.argv[1]`, to a
-/// residual image at `output`: whether it did; `report` names why not. `stdin_alone` is the
-/// build-time run's proof that it waited with standard input its sole pending source
-/// (`strict::Outcome::Waits`), which a program that reads standard input's lines needs.
+/// Links the residual object `built` to a residual image at `output`: whether it did; `report`
+/// names why not.
 pub(super) fn compile(
-    entry: &Path,
+    built: Built,
     output: &Path,
     work: &Path,
-    stdin_alone: bool,
     report: &mut Value,
 ) -> Result<bool, String> {
-    match program_object(entry, stdin_alone) {
+    match built {
         Ok((object, provenance)) => {
             super::strict::link_object(&object, output, work)?;
             report["residual"] = json!({"status": "image",
@@ -91,7 +91,13 @@ pub(super) fn compile(
     }
 }
 
-fn program_object(entry: &Path, stdin_alone: bool) -> Result<(Vec<u8>, emit::Provenance), String> {
+/// The residual object of a program with its provenance, or why the residual declines (`program_object`).
+/// A program's script `entry` is the path it sees as `process.argv[1]`; `stdin_alone` is the build-time run's
+/// proof that it waited with standard input its sole pending source (`strict::Outcome::Waits`), which a program
+/// that reads standard input's lines needs.
+pub(super) type Built = Result<(Vec<u8>, emit::Provenance), String>;
+
+pub(super) fn program_object(entry: &Path, stdin_alone: bool) -> Built {
     if !BARE {
         return Err("no bare support object on this target".into());
     }

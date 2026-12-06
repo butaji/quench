@@ -531,7 +531,7 @@ impl Emitter<'_, '_> {
         }
         let (site, shared) = match kinds::operand(&self.context(), state, instruction.operand_b()) {
             Ok(Val::Array(function, pc)) => ((function, pc), false),
-            Ok(Val::Arrays(sites)) => (super::union::union_site(&self.module.analysis.facts, &sites)?, true),
+            Ok(Val::Arrays(sites)) => (super::union::union_site(&self.module.analysis.facts, &sites.get())?, true),
             _ => return self.argument_plan(at, state, instruction),
         };
         let (function, pc) = site;
@@ -733,6 +733,11 @@ impl Emitter<'_, '_> {
             Val::Optional(..) | Val::NumberOptional(_) if element.held_rank() == result.held_rank() => {
                 Some(absent_word(element)?)
             }
+            // An int32 element read where the key may lie past the literal is its sign-extended word, the hole
+            // `ABSENT_INT32` (`closed::held_as_absent`).
+            Val::Optional(..) if element.held_rank() == Some(RANK_INT32) => {
+                Some(closed::Absent::Word(ir::types::I64, code::ABSENT_INT32))
+            }
             _ => None,
         })
     }
@@ -779,7 +784,7 @@ impl Emitter<'_, '_> {
     ) -> Result<ClosedPlans, String> {
         let (site, shared) = match kinds::register(state, instruction.register_b())? {
             Val::Array(function, pc) => ((function, pc), false),
-            Val::Arrays(sites) => (super::union::union_site(&self.module.analysis.facts, &sites)?, true),
+            Val::Arrays(sites) => (super::union::union_site(&self.module.analysis.facts, &sites.get())?, true),
             _ => return Err("an element store into no array literal".into()),
         };
         let element = self.module.analysis.facts.values(site);

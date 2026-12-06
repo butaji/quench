@@ -131,3 +131,29 @@ fn richards_program() -> String {
     ]
     .concat()
 }
+
+/// A bound closure that loops, called with constants its other calls do not pass, runs as a copy per constant
+/// (`residual::constant_copies`) where a product by 1 is its other factor (`reals::unit_factor`): the image prints
+/// what Node prints, `-0` and NaN products included.
+#[test]
+fn constant_copies_print_what_node_prints() {
+    let directory = directory("constant-copies");
+    let entry = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/residual/constant_copies.js");
+    let output = directory.join("program");
+    let report_path = directory.join("report.json");
+    let compile = Command::new(env!("CARGO_BIN_EXE_quench"))
+        .arg("compile")
+        .arg(entry)
+        .arg("-o")
+        .arg(&output)
+        .arg("--report")
+        .arg(&report_path)
+        .output()
+        .unwrap();
+    assert!(compile.status.success(), "{}", String::from_utf8_lossy(&compile.stderr));
+    assert_eq!(report(&report_path)["execution_mode"], "residual");
+    let run = Command::new(&output).output().unwrap();
+    let printed = "1.5\n-1\n9\n-Infinity\n-Infinity\n1.5\n-1\n-3\n-Infinity\nInfinity\n";
+    assert_eq!(String::from_utf8_lossy(&run.stdout), printed);
+    fs::remove_dir_all(directory).unwrap();
+}
