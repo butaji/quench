@@ -180,17 +180,19 @@ pub(super) fn integer_digits(value: i64, put_digits: impl FnOnce(&[u8])) {
     put_digits(digits.get(at..).unwrap_or_default());
 }
 
-/// The text an error's message is built in (`quench_text_*`): arena bytes, its length and capacity, moved to a
-/// larger block as it fills. The collector reads its block's word as a root.
+/// The text a message or a string is built in (`quench_text_*`): its bytes, their length and capacity. It starts in
+/// `TEXT_FIRST`, so building a short text allocates nothing, and moves to a larger arena block as it fills. The
+/// collector reads its block's word as a root.
 pub(super) static mut TEXT: (*mut u8, usize, usize) = (core::ptr::null_mut(), 0, 0);
-/// The capacity of a message's first block.
-const TEXT_FIRST_BYTES: usize = 64;
+/// The capacity of a text's first block: a static one, reused by every text.
+const TEXT_FIRST_BYTES: usize = 256;
+static mut TEXT_FIRST: [u8; TEXT_FIRST_BYTES] = [0; TEXT_FIRST_BYTES];
 
-/// Starts an error's message.
+/// Starts a text.
 #[unsafe(no_mangle)]
 pub extern "C" fn quench_text_begin() {
-    // SAFETY: the run's one thread owns the text.
-    unsafe { TEXT = (core::ptr::null_mut(), 0, 0) };
+    // SAFETY: the run's one thread owns the text and its first block.
+    unsafe { TEXT = (core::ptr::addr_of_mut!(TEXT_FIRST).cast::<u8>(), 0, TEXT_FIRST_BYTES) };
 }
 
 /// Appends `bytes` to the message.
@@ -199,9 +201,7 @@ fn text_append(bytes: &[u8]) {
     unsafe {
         let (mut at, length, mut capacity) = TEXT;
         if length + bytes.len() > capacity {
-            capacity = (2 * capacity)
-                .max(length + bytes.len())
-                .max(TEXT_FIRST_BYTES);
+            capacity = (2 * capacity).max(length + bytes.len());
             let (grown, _) = super::arena::grow_unzeroed(capacity, false);
             if length > 0 {
                 core::ptr::copy_nonoverlapping(at, grown, length);
@@ -239,11 +239,20 @@ pub extern "C" fn quench_text_integer(value: i64) {
 /// `length` must be writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn quench_text_end(length: *mut usize) -> *const u8 {
-    // SAFETY: the run's one thread owns the text; the caller's contract.
+    // SAFETY: the run's one thread owns the text; the caller's contract. A text still in the static first block, which
+    // the next text reuses, moves to an arena block of its own.
     unsafe {
         let (at, written, _) = TEXT;
         *length = written;
-        at
+        match (written, at == core::ptr::addr_of_mut!(TEXT_FIRST).cast::<u8>()) {
+            (0, _) => core::ptr::null(),
+            (_, false) => at,
+            (_, true) => {
+                let (kept, _) = super::arena::grow_unzeroed(written, false);
+                core::ptr::copy_nonoverlapping(at, kept, written);
+                kept
+            }
+        }
     }
 }
 
