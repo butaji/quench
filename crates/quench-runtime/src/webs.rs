@@ -90,7 +90,7 @@ pub struct Reaching {
     /// Per leaf PC (by its index in `leaf_pcs`), the definitions reaching it.
     pub leaves: BitRows,
     /// Per row, whether control from the first row reaches it.
-    pub reached: Vec<bool>,
+    pub reached: BitSet,
 }
 
 impl Reaching {
@@ -171,7 +171,7 @@ fn empty_reaching(
         rows: BitRows::new(count, bits),
         leaves: BitRows::new(leaf_pcs.len(), bits),
         leaf_pcs,
-        reached: vec![false; count],
+        reached: BitSet::new(count),
     }
 }
 
@@ -211,7 +211,7 @@ fn propagate(
     while let Some(row) = work.pop() {
         visited.insert(row);
         if first {
-            flow.reached[row] = true;
+            flow.reached.insert(row);
         }
         out.copy_from_slice(flow.rows.row(row));
         transfer(row, out);

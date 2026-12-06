@@ -7,6 +7,9 @@ use quench_runtime::bytecode::OperandKind;
 #[path = "graph/unstaged.rs"]
 mod unstaged;
 
+#[path = "graph/paths.rs"]
+mod paths;
+
 /// The share of a path each side of a compare-and-jump takes: a branch halves its path's share.
 const BRANCH_SPLIT: f64 = 2.0;
 
@@ -47,8 +50,8 @@ fn trace_unmodeled(instruction: WideInstruction) {
 pub(super) struct Graph<'a> {
     constants: &'a [Value],
     /// Inductions found so far (every register in the first pass).
-    induction: &'a [bool],
-    written: &'a [bool],
+    induction: &'a BitSet,
+    written: &'a BitSet,
     pub(super) nodes: Vec<(SymOp, Sym, Sym)>,
     pub(super) stores: Vec<(u16, (u16, i32), Sym, u16)>,
     pub(super) loads: Vec<(u16, u16)>,
@@ -56,7 +59,7 @@ pub(super) struct Graph<'a> {
 }
 
 impl<'a> Graph<'a> {
-    pub(super) fn new(constants: &'a [Value], induction: &'a [bool], written: &'a [bool]) -> Self {
+    pub(super) fn new(constants: &'a [Value], induction: &'a BitSet, written: &'a BitSet) -> Self {
         Self {
             constants,
             induction,
@@ -101,7 +104,7 @@ impl<'a> Graph<'a> {
     fn arith_operand(&mut self, sym: Sym) -> Option<Sym> {
         match sym {
             Sym::Affine(register, offset)
-                if self.induction[usize::from(register)] || offset != 0 =>
+                if self.induction.contains(usize::from(register)) || offset != 0 =>
             {
                 self.node(
                     SymOp::Iota {
@@ -118,7 +121,9 @@ impl<'a> Graph<'a> {
     /// A base register: unwritten, with no offset.
     fn base(&self, sym: Sym) -> Option<u16> {
         match sym {
-            Sym::Affine(register, 0) if !self.written[usize::from(register)] => Some(register),
+            Sym::Affine(register, 0) if !self.written.contains(usize::from(register)) => {
+                Some(register)
+            }
             _ => None,
         }
     }
@@ -129,7 +134,8 @@ impl<'a> Graph<'a> {
         let (written, other, negative) = match (kind, a, b) {
             (SymOp::Arith(NumberArithmetic::Add), Sym::Affine(r, 0), Sym::Affine(h, 0))
             | (SymOp::Arith(NumberArithmetic::Add), Sym::Affine(h, 0), Sym::Affine(r, 0))
-                if self.written[usize::from(r)] && !self.written[usize::from(h)] =>
+                if self.written.contains(usize::from(r))
+                    && !self.written.contains(usize::from(h)) =>
             {
                 (r, h, false)
             }
@@ -138,7 +144,7 @@ impl<'a> Graph<'a> {
             }
             _ => return None,
         };
-        (self.written[usize::from(written)] && !self.written[usize::from(other)])
+        (self.written.contains(usize::from(written)) && !self.written.contains(usize::from(other)))
             .then_some(Sym::Strided(written, other, negative))
     }
 
@@ -178,9 +184,9 @@ impl<'a> Graph<'a> {
         let a = self.operand(file, instruction.operand_b())?;
         let b = self.operand(file, instruction.operand_c())?;
         // An induction stepped by a constant (`i += 4`) stays affine, as `inc_dec` steps it.
-        if let Some(affine) = shifted(kind, a, b)
-            .filter(|&sym| matches!(sym, Sym::Affine(r, _) if self.written[usize::from(r)]))
-        {
+        if let Some(affine) = shifted(kind, a, b).filter(
+            |&sym| matches!(sym, Sym::Affine(r, _) if self.written.contains(usize::from(r))),
+        ) {
             return Some(affine);
         }
         if let Some(strided) = self.strided(kind, a, b) {
@@ -198,7 +204,9 @@ impl<'a> Graph<'a> {
             return None;
         };
         let register = base.register_index()?;
-        (!*self.written.get(usize::from(register))?).then_some(Sym::Field(register, atom))
+        let index = usize::from(register);
+        (index < self.written.len() && !self.written.contains(index))
+            .then_some(Sym::Field(register, atom))
     }
 
     /// `base[key]` (`ElementRead` of the staged row).
@@ -439,44 +447,6 @@ impl<'a> Graph<'a> {
             holds,
         )?;
         Some((holds, fails))
-    }
-
-    /// Poisons the registers written under a predicate other than `path`.
-    fn poison(guards: &mut Vec<(u16, Sym)>, file: &mut [Sym], path: Sym) -> Option<()> {
-        let mut result = Some(());
-        guards.retain(|&(register, written)| {
-            if written == path {
-                return true;
-            }
-            match file.get_mut(usize::from(register)) {
-                Some(slot) => *slot = Sym::Poison,
-                None => result = None,
-            }
-            false
-        });
-        result
-    }
-
-    /// `path && condition` of two 1-or-0 values.
-    fn and(&mut self, path: Sym, condition: Sym) -> Option<Sym> {
-        if path == Sym::Const(1.0) {
-            Some(condition)
-        } else {
-            self.node(SymOp::Arith(NumberArithmetic::Multiply), path, condition)
-        }
-    }
-
-    /// Adds the exclusive path `path`, with its share, into a join.
-    fn join(&mut self, slot: &mut Option<(Sym, f64)>, (path, share): (Sym, f64)) -> Option<()> {
-        *slot = Some(match *slot {
-            None => (path, share),
-            Some((_, other)) if other + share == 1.0 => (Sym::Const(1.0), 1.0),
-            Some((other, other_share)) => (
-                self.node(SymOp::Arith(NumberArithmetic::Add), other, path)?,
-                other_share + share,
-            ),
-        });
-        Some(())
     }
 
     /// `(register, k)` for an instruction that is `register = register ± k`, `k` a finite

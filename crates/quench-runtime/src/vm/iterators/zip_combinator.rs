@@ -1,6 +1,7 @@
 //! iterator protocol: zip combinator.
 
 use super::*;
+use crate::bitset::BitSet;
 
 /// The roots of a zip helper: the helper itself, then its inputs' iterators, their padding and,
 /// for a keyed zip, their keys, each in input order.
@@ -16,7 +17,7 @@ struct ZipRoots {
 struct ZipState {
     mode: IteratorZipMode,
     done: bool,
-    opened: Vec<bool>,
+    opened: BitSet,
     values: Vec<Value>,
     value_roots: Vec<RootId>,
     ended_count: usize,
@@ -68,7 +69,7 @@ impl Vm {
         mode: IteratorZipMode,
         keys: Option<Vec<Value>>,
     ) -> Result<Value, JsError> {
-        let opened = std::iter::repeat_n(true, iterators.len()).collect::<Vec<_>>();
+        let opened = BitSet::from_fn(iterators.len(), |_| true);
         self.iterator_helper(
             p,
             Value::UNDEFINED,
@@ -124,7 +125,7 @@ impl Vm {
         padding: Vec<Value>,
         mode: IteratorZipMode,
         keys: Option<Vec<Value>>,
-        opened: Vec<bool>,
+        opened: BitSet,
         done: bool,
     ) -> Result<Value, JsError> {
         let roots = self.zip_roots(helper, &iterators, &padding, keys.as_deref());
@@ -223,7 +224,7 @@ impl Vm {
         index: usize,
         state: &mut ZipState,
     ) -> Result<bool, JsError> {
-        if !state.opened.get(index).copied().unwrap_or(false) {
+        if !state.opened.contains(index) {
             let padding_value = self.zip_padding_value(roots, index);
             self.zip_push(state, padding_value);
             return Ok(false);
@@ -257,7 +258,7 @@ impl Vm {
     ) -> Result<bool, JsError> {
         let padding_value = self.zip_padding_value(roots, index);
         self.zip_push(state, padding_value);
-        state.opened[index] = false;
+        state.opened.remove(index);
         state.ended_count += 1;
         if matches!(state.mode, IteratorZipMode::Shortest) {
             return Ok(true);
@@ -279,7 +280,7 @@ impl Vm {
         state: &mut ZipState,
         error: JsError,
     ) -> JsError {
-        state.opened[index] = false;
+        state.opened.remove(index);
         let _ = self.zip_close_open(p, helper, roots, &state.opened);
         let value_roots = std::mem::take(&mut state.value_roots);
         self.zip_release_roots(value_roots);
@@ -300,7 +301,7 @@ impl Vm {
         let padding = self.zip_collect_roots(&roots.padding);
         let keys = roots.keys.as_ref().map(|keys| self.zip_collect_roots(keys));
         let helper = self.zip_helper_value(roots, helper);
-        if state.opened.iter().all(|is_open| !is_open) {
+        if state.opened.is_empty() {
             return self.zip_finish_done(helper, iterators, padding, keys, state);
         }
         if state.ended_count > 0
@@ -416,7 +417,7 @@ impl Vm {
         p: &ResidualProgram,
         helper: Value,
         roots: &ZipRoots,
-        opened: &[bool],
+        opened: &BitSet,
     ) -> Result<(), JsError> {
         let helper = self.zip_helper_value(roots, helper);
         self.mark_iterator_done(helper);
@@ -439,12 +440,11 @@ impl Vm {
     }
 
     /// The iterators of the inputs still open.
-    fn zip_active(&self, iterators: &[RootId], opened: &[bool]) -> Vec<Value> {
-        iterators
+    fn zip_active(&self, iterators: &[RootId], opened: &BitSet) -> Vec<Value> {
+        opened
             .iter()
-            .copied()
-            .zip(opened.iter().copied())
-            .filter_map(|(root, is_open)| is_open.then(|| self.heap.root_value(root)).flatten())
+            .filter_map(|index| iterators.get(index).copied())
+            .filter_map(|root| self.heap.root_value(root))
             .collect()
     }
 

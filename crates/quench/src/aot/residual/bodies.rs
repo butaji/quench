@@ -125,7 +125,7 @@ impl Bodies {
             exposes_calls: false,
             argc,
             literals: literals(&code),
-            truncated: code.iter().map(|code| truncation_set(code)).collect(),
+            truncated: code.iter().map(|code| truncated(code)).collect(),
             index: code.iter().map(|code| Index::of(code)).collect(),
             initialized: functions
                 .clone()
@@ -289,11 +289,7 @@ impl Bodies {
             }
         }
         if any {
-            bodies.truncated = bodies
-                .code
-                .iter()
-                .map(|code| truncation_set(code))
-                .collect();
+            bodies.truncated = bodies.code.iter().map(|code| truncated(code)).collect();
             bodies.index = bodies.code.iter().map(|code| Index::of(code)).collect();
         }
         any.then_some(bodies)
@@ -311,7 +307,7 @@ impl Bodies {
                 shape,
             );
             if let Some((code, sites)) = unrolled {
-                self.truncated[function] = truncation_set(&code);
+                self.truncated[function] = truncated(&code);
                 self.index[function] = Index::of(&code);
                 self.code[function] = code;
                 self.sites[function] = sites;
@@ -351,7 +347,7 @@ impl Bodies {
             if let Some((code, sites, registers, exposes)) =
                 splice(program, analysis, &facts, function)
             {
-                bodies.truncated[function as usize] = truncation_set(&code);
+                bodies.truncated[function as usize] = truncated(&code);
                 bodies.index[function as usize] = Index::of(&code);
                 bodies.code[function as usize] = code;
                 bodies.sites[function as usize] = sites;
@@ -426,12 +422,6 @@ pub(super) fn is_literal(instruction: WideInstruction) -> bool {
             allocation,
             Allocation::ObjectPair { .. } | Allocation::ObjectLiteral { .. }
         )
-}
-
-/// The instructions of `code` whose integer value every use truncates (`aot_facts::truncated`), as a set of pcs.
-fn truncation_set(code: &[WideInstruction]) -> BitSet {
-    let flags = truncated(code);
-    BitSet::from_fn(code.len(), |pc| flags[pc])
 }
 
 /// The site (function, pc) of each object literal of `code`, in program order (`is_literal`).

@@ -3,6 +3,7 @@
 use super::super::kinds::Val;
 use super::super::ops;
 use super::FIELD_BYTES;
+use quench_runtime::bitset::BitSet;
 
 /// What the analysis knows of the heap, joined over a round's stores.
 #[derive(Clone, Debug, PartialEq)]
@@ -55,7 +56,7 @@ pub(in crate::aot::residual) struct Facts {
     /// differs between activations, or writes one. The entry's (the module body's, which runs once) is a static
     /// record; any other function's is allocated at its entry, and a closure it makes holds its address
     /// (`Val::Bound`).
-    pub(in crate::aot::residual) boxed: Vec<bool>,
+    pub(in crate::aot::residual) boxed: BitSet,
     /// The entry function, the module body.
     pub(in crate::aot::residual) entry: u32,
     /// Whether the stores have settled: a round reached the fixpoint with every store the program makes joined, so a
@@ -81,7 +82,7 @@ impl Facts {
             compared: Vec::new(),
             popped: Vec::new(),
             sized: Vec::new(),
-            boxed: vec![false; functions],
+            boxed: BitSet::new(functions),
             entry,
             settled: false,
         }
@@ -263,15 +264,13 @@ impl Facts {
     /// Makes each environment of `scopes` a shared record.
     pub(super) fn box_scopes(&mut self, scopes: &[u32]) {
         for scope in scopes {
-            if let Some(boxed) = self.boxed.get_mut(*scope as usize) {
-                *boxed = true;
-            }
+            self.boxed.checked_insert(*scope as usize);
         }
     }
 
     /// Whether `function` allocates its environment record at its entry (boxed, and not the entry's static one).
     pub(in crate::aot::residual) fn records(&self, function: u32) -> bool {
-        function != self.entry && self.boxed.get(function as usize) == Some(&true)
+        function != self.entry && self.boxed.contains(function as usize)
     }
 
     /// Whether a closure of `function` holds its maker's environment record (`Val::Bound`): its maker records one.

@@ -1,6 +1,7 @@
 //! Compiling a Wasm program: roots, plans, builds and the installed code.
 
 use super::*;
+use quench_runtime::bitset::BitSet;
 
 mod diagnostics;
 mod placement;
@@ -96,7 +97,7 @@ impl Vm {
         let allowed =
             self.selected_wasm_functions(program, env, code, root, root_only, diagnostics_enabled)?;
         let mut analysis = wasm_analysis(self, program, code, env, root, root_only, rejections);
-        let plans = self.settle_wasm_plans(&mut analysis, env, count, &allowed);
+        let plans = self.settle_wasm_plans(&mut analysis, env, &allowed);
         analysis.grows_memory = wasm_growth::growing_functions(
             code,
             count,
@@ -186,15 +187,15 @@ impl Vm {
         root: Option<usize>,
         root_only: bool,
         diagnostics_enabled: bool,
-    ) -> Option<Vec<bool>> {
+    ) -> Option<BitSet> {
         let count = code.functions.len();
         let Some(root) = root else {
-            return Some(vec![true; count]);
+            return Some(BitSet::from_fn(count, |_| true));
         };
         if root_only {
             return root_only_selection(code, root, count, diagnostics_enabled);
         }
-        let mut selected = vec![false; count];
+        let mut selected = BitSet::new(count);
         let mut pending = vec![root];
         close_selection(code, root, &mut selected, &mut pending, diagnostics_enabled)?;
         self.close_profiled_targets(
@@ -224,7 +225,7 @@ impl Vm {
         env: Value,
         code: &ResidualProgram,
         root: usize,
-        selected: &mut Vec<bool>,
+        selected: &mut BitSet,
         pending: &mut Vec<usize>,
         diagnostics_enabled: bool,
     ) -> Option<()> {
@@ -234,7 +235,7 @@ impl Vm {
         let count = code.functions.len();
         let profiled_targets = baseline.profiled_indirect_targets(self, program, env, &*selected);
         for target in profiled_targets {
-            if target >= count || selected[target] {
+            if target >= count || selected.contains(target) {
                 continue;
             }
             if diagnostics_enabled {
@@ -251,17 +252,12 @@ impl Vm {
         &self,
         analysis: &mut Analysis<'_>,
         env: Value,
-        count: usize,
-        allowed: &[bool],
+        allowed: &BitSet,
     ) -> WasmPlans {
         loop {
             // Each callable function's full plan, which its compilation reads, and the
             // interfaces its callers read.
-            let (full_plans, memory_slot) =
-                analysis
-                    .settle_callable(&quench_runtime::bitset::BitSet::from_fn(count, |index| {
-                        allowed[index]
-                    }));
+            let (full_plans, memory_slot) = analysis.settle_callable(allowed);
             let plans: Vec<Option<Plan>> = full_plans
                 .iter()
                 .map(|plan| plan.as_ref().map(Plan::interface))

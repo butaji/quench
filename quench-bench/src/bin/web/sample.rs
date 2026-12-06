@@ -9,11 +9,8 @@ use std::{
     path::Path,
     process::Command,
     thread,
-    time::Instant,
+    time::{Duration, Instant},
 };
-
-/// Milliseconds in one second, to report wall time in milliseconds.
-const MILLIS_PER_SECOND: f64 = 1e3;
 
 /// The workloads measured after verification: name, route and open connections.
 const WORKLOADS: [(&str, &str, &str); 4] = [
@@ -34,7 +31,7 @@ pub(super) fn sample(
     seconds: u64,
 ) -> Result<Value> {
     let (server, start) = start_server(suite, dir, binary, runtime, mode, entry)?;
-    let startup_ms = start.elapsed().as_secs_f64() * MILLIS_PER_SECOND;
+    let startup_ms = start.elapsed().as_secs_f64() / Duration::from_millis(1).as_secs_f64();
     let memory_before = proc_status(&server);
     let checks = validate(suite, dir);
     let mut samples = Vec::new();

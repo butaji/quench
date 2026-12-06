@@ -123,7 +123,7 @@ pub(crate) fn resume_stubs(
         })
         // A row a body-established receiver proof reaches stands on the access that proved it, which a resume skips.
         // An entry-seeded proof is re-established by `entry_rows`, which runs every declared guard (`layout.guards`).
-        .filter(|&&(_, row)| !layout.relies.get(row as usize).copied().unwrap_or(false))
+        .filter(|&&(_, row)| !layout.relies.contains(row as usize))
         .map(|&(pc, row)| {
             let rows = entry_rows(
                 layout,

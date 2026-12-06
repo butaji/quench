@@ -65,7 +65,7 @@ impl Webs {
 
     /// Whether control from the header reaches the instruction at `offset`.
     pub(crate) fn reachable(&self, offset: usize) -> bool {
-        self.flow.reached[offset]
+        self.flow.reached.contains(offset)
     }
 
     /// The definitions of `register` reaching the instruction at `offset`, ascending.

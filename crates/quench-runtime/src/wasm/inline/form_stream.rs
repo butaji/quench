@@ -90,7 +90,7 @@ impl<'m, 'a, I: Operators<'a>> LeafPlan<'m, 'a, I> {
         let form = Form {
             counts: vec![declared.len()],
             assigned_first: Vec::new(),
-            memories: Vec::new(),
+            memories: BitSet::default(),
             globals: Vec::new(),
             locals: declared,
             length: 0,
@@ -99,7 +99,7 @@ impl<'m, 'a, I: Operators<'a>> LeafPlan<'m, 'a, I> {
         };
         let read = Read {
             first_use: FirstUse::new(params, form.locals.len()),
-            memories: vec![false; self.bindings.memories.len()],
+            memories: BitSet::new(self.bindings.memories.len()),
             ..Read::default()
         };
         Ok((form, Some(read)))
@@ -261,9 +261,7 @@ fn absorb_copies(form: &mut Form, copied: Copies) -> bool {
     form.locals.extend(copied.locals);
     form.counts.push(form.locals.len());
     form.assigned_first.extend(copied.assigned_first);
-    for (memory, accessed) in copied.memories.iter().enumerate() {
-        form.memories[memory] |= *accessed;
-    }
+    form.memories.union_with(&copied.memories);
     union(&mut form.globals, &copied.globals);
     later
 }

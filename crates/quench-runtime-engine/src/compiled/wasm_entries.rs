@@ -1,6 +1,7 @@
 //! Wasm entries: the native-entry ABI, stitched entries and the compiled target of an indirect call.
 
 use super::*;
+use quench_runtime::bitset::BitSet;
 
 /// The native-entry ABI of compiled Wasm functions: (context, memory base or locals, memory
 /// length or local count, arguments or registers, result word) -> status.
@@ -31,7 +32,7 @@ pub(super) enum CompiledArgs<'a> {
 pub(super) fn stitched_entry(
     analysis: &Analysis<'_>,
     index: usize,
-    (plans, cells, callable): (&[Option<Plan>], &[std::cell::Cell<usize>], &[bool]),
+    (plans, cells, callable): (&[Option<Plan>], &[std::cell::Cell<usize>], &BitSet),
     memory_slot: Option<u32>,
     (full_plan, sites): (&Plan, &[(usize, usize)]),
 ) -> Option<Vec<u8>> {
@@ -67,13 +68,12 @@ pub(super) fn stitched_entry(
 /// through the VM (`CALL_VM`), so its callers stitch all the same.
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 fn callee_target(
-    callable: &[bool],
+    callable: &BitSet,
     cells: &[std::cell::Cell<usize>],
     callee: usize,
 ) -> Option<u64> {
     callable
-        .get(callee)
-        .copied()?
+        .contains(callee)
         .then(|| cells[callee].as_ptr() as u64)
 }
 
@@ -102,7 +102,7 @@ fn memory_base_stable(vm: &Vm, env: Value, memory_slot: Option<u32>) -> bool {
 pub(super) fn stitched_entry(
     _: &Analysis<'_>,
     _: usize,
-    _: (&[Option<Plan>], &[std::cell::Cell<usize>], &[bool]),
+    _: (&[Option<Plan>], &[std::cell::Cell<usize>], &BitSet),
     _: Option<u32>,
     _: (&Plan, &[(usize, usize)]),
 ) -> Option<Vec<u8>> {

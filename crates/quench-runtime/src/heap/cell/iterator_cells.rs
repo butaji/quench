@@ -1,6 +1,7 @@
 //! Iterator and async-iterator cells: their kinds, helper state and protocol caches.
 
 use super::*;
+use crate::bitset::BitSet;
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum ArrayFromAsyncAwait {
@@ -116,7 +117,7 @@ pub enum IteratorHelper {
         padding: Vec<Value>,
         mode: IteratorZipMode,
         keys: Option<Vec<Value>>,
-        opened: Vec<bool>,
+        opened: BitSet,
         done: bool,
     },
 }

@@ -12,6 +12,7 @@ use quench_layers::engine::{
     NATIVE_FUNCTION_NAMESPACE, NativeData, NativeFunction, emit_native_module_with_sites,
 };
 use quench_runtime::ResidualProgram;
+use quench_runtime::bitset::BitSet;
 use quench_runtime::vm::jit_backend::NativeTarget;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -37,8 +38,8 @@ pub(super) struct Module<'a> {
     pub(super) pointer: ir::Type,
     pub(super) entry_path: Vec<u8>,
     pub(super) frontend: ir::TargetFrontendConfig,
-    /// Per function, whether it may collect (`collects`): true until it is emitted and found not to.
-    pub(super) collects: std::cell::RefCell<Vec<bool>>,
+    /// The functions found not to collect (`collects`): every other function may, until it is emitted.
+    pub(super) non_collecting: std::cell::RefCell<BitSet>,
 }
 
 impl Module<'_> {
@@ -162,7 +163,7 @@ pub(super) fn functions(
         pointer: isa.pointer_type(),
         entry_path: entry_path.as_bytes().to_vec(),
         frontend: isa.frontend_config(),
-        collects: std::cell::RefCell::new(vec![true; analysis.functions.len()]),
+        non_collecting: std::cell::RefCell::new(BitSet::new(analysis.functions.len())),
     };
     let reached = declare_reached(&mut module, analysis)?;
     let mut functions = edge_imports(&module);
@@ -406,8 +407,11 @@ fn emit_with(
     }
     let provenance = emitter.run()?;
     quench_layers::engine::closed_code::declare_roots(&mut builder, module.pointer);
-    if let Some(collects) = module.collects.borrow_mut().get_mut(index as usize) {
-        *collects = builder.has_safepoint();
+    let mut non_collecting = module.non_collecting.borrow_mut();
+    if builder.has_safepoint() {
+        non_collecting.remove(index as usize);
+    } else {
+        non_collecting.checked_insert(index as usize);
     }
     builder.finalize(module.frontend);
     Ok((function, provenance))

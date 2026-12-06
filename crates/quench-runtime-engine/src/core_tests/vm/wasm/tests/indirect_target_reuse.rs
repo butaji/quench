@@ -106,7 +106,7 @@ fn assert_artifact_target_unprofiled(
         .root_value(instance.environment)
         .expect("live Wasm instance environment");
     // Only function 2 makes the indirect call.
-    let indirect_callers = [false, false, true, false];
+    let indirect_callers = quench_runtime::bitset::BitSet::from_fn(4, |function| function == 2);
     let compiled = vm
         .programs
         .compiled(program)

@@ -4,6 +4,7 @@ use super::super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 use graph::Graph;
+use quench_runtime::bitset::BitSet;
 use quench_runtime::vm::operations::{NumberArithmetic, NumberBitwise, NumberRelation};
 use symbolic::{Sym, SymOp, flipped, identity, recurrence_starts};
 
@@ -189,11 +190,11 @@ impl Scalar {
 }
 
 /// The registers `body` writes.
-fn written(body: &[WideInstruction], registers: usize) -> Option<Vec<bool>> {
-    let mut written = vec![false; registers];
+fn written(body: &[WideInstruction], registers: usize) -> Option<BitSet> {
+    let mut written = BitSet::new(registers);
     for instruction in body {
         for register in instruction.written_registers() {
-            *written.get_mut(usize::from(register))? = true;
+            written.checked_insert(usize::from(register))?;
         }
     }
     Some(written)
@@ -224,17 +225,15 @@ fn writes_local(instruction: WideInstruction) -> bool {
 
 /// Which registers pass 1 found inductions: written, and their value at the end is the register
 /// itself plus a step (`i += 1`, `i -= h`).
-fn inductions_found(file: &[Sym], written: &[bool]) -> Vec<bool> {
-    (0..file.len())
-        .map(|register| {
-            written[register]
-                && match file[register] {
-                    Sym::Affine(r, step) => usize::from(r) == register && step != 0,
-                    Sym::Strided(r, _, _) => usize::from(r) == register,
-                    _ => false,
-                }
-        })
-        .collect()
+fn inductions_found(file: &[Sym], written: &BitSet) -> BitSet {
+    BitSet::from_fn(file.len(), |register| {
+        written.contains(register)
+            && match file[register] {
+                Sym::Affine(r, step) => usize::from(r) == register && step != 0,
+                Sym::Strided(r, _, _) => usize::from(r) == register,
+                _ => false,
+            }
+    })
 }
 
 impl Shape {
@@ -260,7 +259,7 @@ impl Shape {
         let relation = NumberRelation::from_operator(jump.binary_operator_field())?;
         let written = written(&decoded[header..backedge], registers)?;
         // Pass 1: every register as its own start value finds the inductions.
-        let all = vec![true; registers];
+        let all = BitSet::from_fn(registers, |_| true);
         let mut first = Graph::new(constants, &all, &written);
         let mut file = identity(registers);
         first.pass(pre, header, &mut file)?;
@@ -279,8 +278,8 @@ impl Shape {
 
 /// Lowers a pass's graph to a `Shape`: symbolic values to slots.
 struct Lowering<'a> {
-    induction: &'a [bool],
-    written: &'a [bool],
+    induction: &'a BitSet,
+    written: &'a BitSet,
     scalars: Vec<Scalar>,
     affines: Vec<Affine>,
     bases: Vec<u16>,
@@ -290,7 +289,7 @@ struct Lowering<'a> {
 }
 
 impl<'a> Lowering<'a> {
-    fn new(induction: &'a [bool], written: &'a [bool]) -> Self {
+    fn new(induction: &'a BitSet, written: &'a BitSet) -> Self {
         Self {
             induction,
             written,
@@ -316,9 +315,9 @@ impl<'a> Lowering<'a> {
     }
 
     fn affine(&mut self, (register, offset): (u16, i32)) -> Option<u8> {
-        let step = if self.induction[usize::from(register)] {
+        let step = if self.induction.contains(usize::from(register)) {
             Stride::Const(0) // filled from the inductions in `lower`
-        } else if self.written[usize::from(register)] {
+        } else if self.written.contains(usize::from(register)) {
             return None;
         } else {
             Stride::Const(0)
@@ -353,7 +352,7 @@ impl<'a> Lowering<'a> {
                         .filter(|&i| usize::from(i) < MAX_SLOTS)?,
                 )
             }
-            Sym::Affine(register, 0) if !self.written[usize::from(register)] => {
+            Sym::Affine(register, 0) if !self.written.contains(usize::from(register)) => {
                 let index = self
                     .scalars
                     .iter()
@@ -443,7 +442,7 @@ impl<'a> Lowering<'a> {
         (left, relation, right): (Sym, NumberRelation, Sym),
     ) -> Option<(u8, NumberRelation, u8)> {
         let is_counter =
-            |sym: Sym| matches!(sym, Sym::Affine(r, _) if self.induction[usize::from(r)]);
+            |sym: Sym| matches!(sym, Sym::Affine(r, _) if self.induction.contains(usize::from(r)));
         let (counter, relation, bound) = if is_counter(left) {
             (left, relation, right)
         } else if is_counter(right) {

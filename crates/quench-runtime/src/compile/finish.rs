@@ -277,8 +277,8 @@ impl Compiler<'_> {
         &mut self,
         functions: &mut [Option<BcFunction>],
         released: &mut ReleasedFunctions,
-        dynamic: &[bool],
-        reachable: &[bool],
+        dynamic: &crate::bitset::BitSet,
+        reachable: &crate::bitset::BitSet,
         layout_inputs: &[capture_layout::LayoutInputs],
     ) -> FxHashMap<u32, replay::FunctionReplay> {
         // A replayable function resolves every name statically and no dynamic lookup reaches

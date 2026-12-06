@@ -2,7 +2,6 @@
 use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use quench_runtime::bitset::BitSet;
 
 impl Lowering<'_> {
     /// The shape of `graph`, whose pass ended with the register file `file`.
@@ -76,7 +75,7 @@ impl Lowering<'_> {
 
     fn inductions(&self, file: &[Sym]) -> Option<Vec<(u16, Stride)>> {
         (0..file.len())
-            .filter(|&register| self.induction[register])
+            .filter(|&register| self.induction.contains(register))
             .map(|register| match file[register] {
                 Sym::Affine(r, step) if usize::from(r) == register => {
                     Some((r, Stride::Const(step)))
@@ -102,7 +101,10 @@ impl Lowering<'_> {
         let mut guarded = Vec::new();
         for register in 0..file.len() as u16 {
             let index = usize::from(register);
-            if self.written[index] && !self.induction[index] && !self.phis.contains(&register) {
+            if self.written.contains(index)
+                && !self.induction.contains(index)
+                && !self.phis.contains(&register)
+            {
                 if file[index] == Sym::Poison {
                     guarded.push(register);
                 } else {

@@ -11,12 +11,12 @@ pub(super) fn baseline_stitches(
     if !base_only {
         return Vec::new();
     }
-    let mut callable: Vec<bool> = settled.plans.iter().map(Option::is_some).collect();
+    let mut callable = BitSet::from_fn(settled.plans.len(), |index| settled.plans[index].is_some());
     loop {
         let codes: Vec<Option<Vec<u8>>> = (0..settled.count)
             .map(|index| baseline_rows(analysis, code, settled, &callable, index))
             .collect();
-        let kept: Vec<bool> = codes.iter().map(Option::is_some).collect();
+        let kept = BitSet::from_fn(codes.len(), |index| codes[index].is_some());
         if kept == callable {
             break codes;
         }
@@ -29,10 +29,10 @@ pub(super) fn baseline_rows(
     analysis: &Analysis<'_>,
     code: &ResidualProgram,
     settled: &WasmSettled,
-    callable: &[bool],
+    callable: &BitSet,
     index: usize,
 ) -> Option<Vec<u8>> {
-    if !callable[index] {
+    if !callable.contains(index) {
         return None;
     }
     let full_plan = settled.full_plans[index].as_ref()?;

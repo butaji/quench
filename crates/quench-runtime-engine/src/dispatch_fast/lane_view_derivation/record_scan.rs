@@ -1,5 +1,6 @@
 //! The record scan of `derive_lane_view`: one record per instruction, with its handler and operand.
 use super::*;
+use quench_runtime::bitset::BitSet;
 
 #[cfg(feature = "jit")]
 #[path = "record_scan/selection.rs"]
@@ -15,7 +16,7 @@ pub(super) struct Scanned {
     pub(super) selected: Vec<*const ()>,
     /// Per instruction: the general path executes it, and its record reads
     /// the accumulator.
-    pub(super) exits: Vec<bool>, // AUDIT(TOD-2539 #14) open work order (do it, then delete this comment; never delete it unfixed): Store exits as a bitset, one bit per record, instead of Vec<bool>.
+    pub(super) exits: BitSet,
     /// Per instruction: the register whose value a record reading the accumulator reads
     /// there, `NO_ACCUMULATOR` for a record that reads none; a record reads the accumulator
     /// exactly when this is not `NO_ACCUMULATOR`.
@@ -50,7 +51,7 @@ pub(super) fn scan_records<'live>(scan: Scan<'_, 'live>) -> Scanned {
     let mut out = Scanned {
         records: Vec::with_capacity(count),
         selected: Vec::new(),
-        exits: Vec::with_capacity(count),
+        exits: BitSet::new(count),
         accumulator_registers: Vec::with_capacity(count),
         produced: Vec::with_capacity(count),
     };
@@ -86,7 +87,9 @@ fn scan_record<'live>(
         .map(|_| instruction.a());
     let reads = selected.is_some() && acc != ACC_NONE;
     out.produced.push(*producer);
-    out.exits.push(selected.is_none());
+    if selected.is_none() {
+        out.exits.insert(pc);
+    }
     out.accumulator_registers
         .push(carried.filter(|_| reads).unwrap_or(NO_ACCUMULATOR));
     let handler = selected.map_or(exit_lane as Handler, |selected| selected.handler) as *const ();

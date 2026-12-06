@@ -167,7 +167,7 @@ fn named_symbols(named: Vec<(usize, u64)>, symbols: Vec<Symbol>) -> Option<Vec<(
 fn patch_wasm_relocation(
     image: &crate::aot_image::AotImage,
     relocation: &quench_runtime::vm::jit_backend::relocatable_code::Relocation,
-    (cells, callable): (&[std::cell::Cell<usize>], &[bool]),
+    (cells, callable): (&[std::cell::Cell<usize>], &BitSet),
     code: &mut [u8],
 ) -> Option<()> {
     let Some(Symbol::EntryCell(callee)) =
@@ -176,7 +176,7 @@ fn patch_wasm_relocation(
         return None;
     };
     if relocation.kind != cranelift_codegen::binemit::Reloc::Abs8
-        || !callable.get(callee as usize).copied().unwrap_or(false)
+        || !callable.contains(callee as usize)
     {
         return None;
     }
@@ -194,7 +194,7 @@ pub(crate) fn linked(
     analysis: &Analysis<'_>,
     index: usize,
     memory_slot: Option<u32>,
-    (cells, callable): (&[std::cell::Cell<usize>], &[bool]),
+    (cells, callable): (&[std::cell::Cell<usize>], &BitSet),
 ) -> Option<Vec<u8>> {
     let images = analysis
         .vm

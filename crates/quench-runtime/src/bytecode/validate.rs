@@ -159,20 +159,28 @@ use captures::*;
 mod function_checks;
 mod sites;
 
+/// The functions whose parent chain holds a binding site, so their scope is dynamic too.
+fn inherited_dynamic_scope(functions: &[super::FunctionSlot]) -> crate::bitset::BitSet {
+    let mut inherited = crate::bitset::BitSet::new(functions.len());
+    for (id, function) in functions.iter().enumerate() {
+        if let Some(parent) = function.parent.map(|parent| parent as usize) {
+            let dynamic = inherited.contains(parent) || !functions[parent].binding_sites.is_empty();
+            if dynamic {
+                inherited.insert(id);
+            }
+        }
+    }
+    inherited
+}
+
 fn selective_capture_scope_unsafe(
     functions: &[super::FunctionSlot],
     atoms: &super::AtomTable,
-) -> Vec<bool> {
+) -> crate::bitset::BitSet {
     let is_with_enter =
         |atom: usize| atom < atoms.len() && &atoms[atom] == super::WITH_ENTER_BINDING;
-    let mut inherited_dynamic_scope = vec![false; functions.len()];
-    for (id, function) in functions.iter().enumerate() {
-        if let Some(parent) = function.parent.map(|parent| parent as usize) {
-            inherited_dynamic_scope[id] =
-                inherited_dynamic_scope[parent] || !functions[parent].binding_sites.is_empty();
-        }
-    }
-    let mut unsafe_layout = vec![false; functions.len()];
+    let inherited_dynamic_scope = inherited_dynamic_scope(functions);
+    let mut unsafe_layout = crate::bitset::BitSet::new(functions.len());
     for (id, function) in functions.iter().enumerate() {
         // Scanned unvalidated: an instruction whose wide index is out of range is skipped, and
         // the whole wide table is read, where `Function::has_dynamic_scope_access` decodes only
@@ -183,14 +191,14 @@ fn selective_capture_scope_unsafe(
             .filter_map(|packed| instruction_at(function, *packed))
             .chain(function.wide.iter().copied());
         if !super::dynamic_scope_access_in(function, scanned)
-            && !inherited_dynamic_scope[id]
+            && !inherited_dynamic_scope.contains(id)
             && !function.contains_with_statement(is_with_enter)
         {
             continue;
         }
         let mut current = Some(id);
         while let Some(owner) = current {
-            unsafe_layout[owner] = true;
+            unsafe_layout.insert(owner);
             current = functions[owner].parent.map(|parent| parent as usize);
         }
     }
@@ -256,7 +264,7 @@ impl ResidualProgram {
         source_end: Option<usize>,
     ) -> Result<(), String> {
         let selective_capture_scope_unsafe = if lazy_wasm {
-            vec![false; self.functions.len()]
+            crate::bitset::BitSet::new(self.functions.len())
         } else {
             selective_capture_scope_unsafe(&self.functions, &self.atoms)
         };
@@ -307,7 +315,7 @@ impl ResidualProgram {
         index: usize,
         function: &super::FunctionSlot,
         source_end: Option<usize>,
-        selective_capture_scope_unsafe: &[bool],
+        selective_capture_scope_unsafe: &crate::bitset::BitSet,
         checked_captured_names: &mut rustc_hash::FxHashSet<(usize, u16, Option<u32>)>,
     ) -> Result<(), String> {
         let (module_body, script_root) = self.module_and_script_roots(index, function);

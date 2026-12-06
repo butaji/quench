@@ -1185,14 +1185,18 @@ impl<'a> Compiler<'a> {
     /// (`capture_layout::dynamic_name_scopes`), of every function private member access
     /// resolves through, and of the root; the rest keep their direct bindings, as no lookup
     /// reaches their captured names.
-    fn resolve_name_bindings(&mut self, functions: &mut [Option<BcFunction>], reachable: &[bool]) {
+    fn resolve_name_bindings(
+        &mut self,
+        functions: &mut [Option<BcFunction>],
+        reachable: &crate::bitset::BitSet,
+    ) {
         for (id, function) in functions.iter_mut().enumerate() {
             let Some(function) = function else { continue };
             let Some(deferred) = self.deferred_name_bindings.remove(&(id as u32)) else {
                 continue;
             };
             if id != crate::vm::ROOT_FUNCTION_ID as usize
-                && !reachable[id]
+                && !reachable.contains(id)
                 && !deferred.names_private_members
             {
                 continue;
@@ -2381,14 +2385,14 @@ impl<'a> Compiler<'a> {
     fn add_replayable_calls(
         &mut self,
         mut replays: FxHashMap<u32, replay::FunctionReplay>,
-        dynamic: &[bool],
-        reachable: &[bool],
+        dynamic: &crate::bitset::BitSet,
+        reachable: &crate::bitset::BitSet,
         functions: &[Option<BcFunction>],
         layout_inputs: &[capture_layout::LayoutInputs],
     ) -> FxHashMap<u32, replay::FunctionReplay> {
         if self.replayable_source {
             for (id, (entry, call)) in std::mem::take(&mut self.replay_calls) {
-                if dynamic[id as usize] || reachable[id as usize] {
+                if dynamic.contains(id as usize) || reachable.contains(id as usize) {
                     continue;
                 }
                 let Some(function) = functions[id as usize].as_ref() else {

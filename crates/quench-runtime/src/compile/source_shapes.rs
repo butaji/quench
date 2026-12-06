@@ -18,17 +18,13 @@ pub(super) fn closure_reads_of(
     facts: &[capture_layout::FunctionFacts],
     functions: &[Option<BcFunction>],
     released: &FxHashMap<usize, Box<function_table::ReleasedFunction>>,
-    reachable: &[bool],
+    reachable: &crate::bitset::BitSet,
     names_private_members: bool,
 ) -> Option<std::rc::Rc<crate::bytecode::ClosureReads>> {
     (facts.len() == functions.len()).then(|| {
-        // A function without an entry reads as dynamic (`closure_reads`): an empty table marks
-        // every scope.
-        let dynamic_scopes: &[bool] = if names_private_members {
-            &[]
-        } else {
-            reachable
-        };
+        let every_scope =
+            names_private_members.then(|| crate::bitset::BitSet::from_fn(facts.len(), |_| true));
+        let dynamic_scopes = every_scope.as_ref().unwrap_or(reachable);
         std::rc::Rc::new(capture_layout::closure_reads(
             facts,
             dynamic_scopes,

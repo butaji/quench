@@ -9,8 +9,8 @@ use crate::bitset::BitSet;
 use crate::bytecode::{Op, WideInstruction, for_each_instruction_successor};
 use crate::vm::operations::{NumberArithmetic, NumberBitwise};
 
-/// Per instruction of `code`, whether it is an integer `+`, `-` or `*` (`Binary`) whose every use truncates.
-pub fn truncated(code: &[WideInstruction]) -> Vec<bool> {
+/// The instructions of `code` that are an integer `+`, `-` or `*` (`Binary`) whose every use truncates.
+pub fn truncated(code: &[WideInstruction]) -> BitSet {
     let mut truncated = BitSet::from_fn(code.len(), |pc| integral(code[pc]));
     let uses: Vec<Vec<usize>> = (0..code.len())
         .map(|pc| {
@@ -34,7 +34,7 @@ pub fn truncated(code: &[WideInstruction]) -> Vec<bool> {
             }
         }
         if !changed {
-            return (0..code.len()).map(|pc| truncated.contains(pc)).collect();
+            return truncated;
         }
     }
 }

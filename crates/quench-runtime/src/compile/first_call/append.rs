@@ -433,11 +433,7 @@ impl<'a> Compiler<'a> {
             fact.parent = fact.parent.and_then(|parent| parent.checked_sub(first));
         }
         let dynamic = capture_layout::dynamic_name_resolution(&facts);
-        if dynamic
-            .iter()
-            .chain(&capture_layout::dynamic_name_scopes(&facts, &dynamic))
-            .any(|dynamic| *dynamic)
-        {
+        if !capture_layout::dynamic_name_scopes(&facts, &dynamic).is_empty() {
             return None;
         }
         let layouts = capture_layout::inputs(&facts, &dynamic, |at| {

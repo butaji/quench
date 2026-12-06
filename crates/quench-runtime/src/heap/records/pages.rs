@@ -96,7 +96,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
     /// pages back and clears its `dirty` bit, so the ledger falls with them: the block count
     /// is a high-water mark that a full collection never lowers.
     pub(in crate::heap) fn allocated_bytes(&self) -> usize {
-        let resident_blocks = self.dirty.iter().filter(|&&dirty| dirty).count();
+        let resident_blocks = self.dirty.iter().count();
         self.blocks.len() * size_of::<RecordBlock>()
             + resident_blocks * RECORDS_PER_BLOCK * size_of::<T>()
     }
@@ -184,7 +184,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
                 if kept < reserve {
                     kept += 1;
                 } else {
-                    self.dirty[index] = false;
+                    self.dirty.remove(index);
                     released.push(index);
                 }
             }
@@ -195,7 +195,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
                 if kept < reserve {
                     kept += 1;
                 } else {
-                    self.dirty[index] = false;
+                    self.dirty.remove(index);
                     released.push(index);
                 }
             }

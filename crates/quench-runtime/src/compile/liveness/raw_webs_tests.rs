@@ -114,9 +114,9 @@ fn xorshift_loop() -> Vec<Operator<'static>> {
 fn assert_xorshift_loop_is_raw(webs: &RawWebs, instructions: &[crate::bytecode::WideInstruction]) {
     let raw: Vec<_> = instructions
         .iter()
-        .zip(&webs.raw_ops)
-        .filter(|(_, raw)| **raw)
-        .map(|(instruction, _)| instruction.op())
+        .enumerate()
+        .filter(|(pc, _)| webs.raw_ops.contains(*pc))
+        .map(|(_, instruction)| instruction.op())
         .collect();
     // The lowering switched them to their raw forms, whose webs the analysis finds again.
     assert!(
@@ -181,7 +181,7 @@ fn an_i64_value_passed_to_a_call_stays_boxed() {
         true,
     );
     // The product is a call argument: its web is boxed, so the multiply keeps its boxed form.
-    assert!(!webs.raw_ops.iter().any(|raw| *raw), "{webs:?}");
+    assert!(webs.raw_ops.is_empty(), "{webs:?}");
 }
 
 #[test]

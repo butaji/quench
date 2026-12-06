@@ -8,6 +8,7 @@
 use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
+use quench_runtime::bitset::BitSet;
 use quench_runtime::vm::specializer::Specializer;
 
 /// The tier a Wasm function is specialized for, with the inputs that tier reads.
@@ -25,7 +26,7 @@ pub(crate) enum WasmTierChoice<'s, 'a> {
         analysis: &'s Analysis<'a>,
         memory_slot: Option<u32>,
         entry_cells: &'s [std::cell::Cell<usize>],
-        callable: &'s [bool],
+        callable: &'s BitSet,
     },
 }
 
@@ -128,7 +129,7 @@ fn optimizing_residual(
 fn baseline_residual(
     analysis: &Analysis<'_>,
     index: usize,
-    (plans, entry_cells, callable): (&[Option<Plan>], &[std::cell::Cell<usize>], &[bool]),
+    (plans, entry_cells, callable): (&[Option<Plan>], &[std::cell::Cell<usize>], &BitSet),
     memory_slot: Option<u32>,
     (full_plan, reference_site_ids): (&Plan, &[(usize, usize)]),
 ) -> Result<WasmResidual, String> {

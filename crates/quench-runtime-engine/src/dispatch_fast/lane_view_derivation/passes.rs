@@ -99,10 +99,10 @@ impl<'a, 'live> Lane<'a, 'live> {
         for (pc, &instruction) in self.facts.decoded.iter().enumerate() {
             if quench_runtime::staged::wasm_branch_table(instruction.op())
                 && quench_runtime::bytecode::branch_table_entries(pc, instruction)
-                    .any(|entry| self.scanned.exits[entry])
+                    .any(|entry| self.scanned.exits.contains(entry))
             {
                 self.scanned.records[pc].handler = exit_lane as Handler as *const ();
-                self.scanned.exits[pc] = true;
+                self.scanned.exits.insert(pc);
                 self.scanned.accumulator_registers[pc] = NO_ACCUMULATOR;
             }
         }

@@ -22,6 +22,7 @@ use super::*;
 use crate::ext_traits::*;
 use quench_bjit::call_record::CallRecord;
 use quench_bjit::{HOLES, padded_holes};
+use quench_runtime::bitset::BitSet;
 use quench_runtime::bytecode::Function;
 use quench_runtime::tier_surface::GlobalFact;
 
@@ -293,11 +294,11 @@ pub(crate) fn inlined_exit_key(call: u32, pc: u32) -> usize {
 struct EntryFacts {
     invalidation: Option<usize>,
     realm: Option<RealmProof>,
-    relies: Vec<bool>,
+    relies: BitSet,
     guards: Vec<super::declared::EntryGuard>,
     numbers: Vec<Register>,
     entry_reads: super::numbers::EntryReads,
-    number_held: Vec<bool>,
+    number_held: BitSet,
 }
 
 /// The facts a body keeps once its rows are proved (`EntryFacts`): its invalidation and realm, the entry guards and Numbers
@@ -319,7 +320,7 @@ fn entry_facts(
         .then_some(spec.realm)
         .flatten()
         .or_else(|| held_realm(decoded));
-    let relies: Vec<bool> = decoded.iter().map(|row| row.relies).collect();
+    let relies = BitSet::from_fn(decoded.len(), |row| decoded[row].relies);
     let (guards, numbers) = (
         super::declared::entry_guards(ctx.function),
         super::declared::entry_numbers(ctx.function),
@@ -345,7 +346,7 @@ fn number_proofs(
     (homes, webs): (&Homes, &Webs),
     kinds: &[Option<OperandKinds>],
     numbers: &[Register],
-) -> (super::numbers::EntryReads, Vec<bool>) {
+) -> (super::numbers::EntryReads, BitSet) {
     let kept: Vec<Register> = numbers
         .iter()
         .copied()

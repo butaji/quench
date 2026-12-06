@@ -46,7 +46,7 @@ impl Emitter<'_, '_> {
     /// A function that shares its locals keeps the thrown value in its record, where its local rows read it (`slot_plan`).
     fn record_thrown_local(&mut self, local: u16, error: ir::Value) -> Result<(), String> {
         let facts = &self.module.analysis.facts;
-        if facts.boxed.get(self.index as usize) != Some(&true) {
+        if !facts.boxed.contains(self.index as usize) {
             return Ok(());
         }
         let kind = facts

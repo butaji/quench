@@ -9,8 +9,8 @@ pub(super) fn root_only_selection(
     root: usize,
     count: usize,
     diagnostics_enabled: bool,
-) -> Option<Vec<bool>> {
-    let mut selected = vec![false; count];
+) -> Option<BitSet> {
+    let mut selected = BitSet::new(count);
     let Some(function) = code.function_get(root) else {
         if diagnostics_enabled {
             eprintln!("QUENCH_WASM_JIT_ROOT_REJECTION root={root} invalid-function={root}");
@@ -26,7 +26,7 @@ pub(super) fn root_only_selection(
         }
         return None;
     }
-    selected[root] = true;
+    selected.insert(root);
     Some(selected)
 }
 
@@ -34,18 +34,18 @@ pub(super) fn root_only_selection(
 pub(super) fn close_selection(
     code: &ResidualProgram,
     root: usize,
-    selected: &mut [bool],
+    selected: &mut BitSet,
     pending: &mut Vec<usize>,
     diagnostics_enabled: bool,
 ) -> Option<()> {
     while let Some(index) = pending.pop() {
-        let Some(selected_function) = selected.get_mut(index) else {
+        if index >= selected.len() {
             if diagnostics_enabled {
                 eprintln!("QUENCH_WASM_JIT_ROOT_REJECTION root={root} invalid-function={index}");
             }
             return None;
-        };
-        if *selected_function {
+        }
+        if selected.contains(index) {
             continue;
         }
         let function = code.function_get(index)?;
@@ -58,7 +58,7 @@ pub(super) fn close_selection(
             }
             return None;
         }
-        *selected_function = true;
+        selected.insert(index);
         push_callees(function, pending);
     }
     Some(())

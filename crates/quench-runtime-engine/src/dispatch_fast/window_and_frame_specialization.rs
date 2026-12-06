@@ -1,6 +1,7 @@
 //! dispatch_fast: window and frame specialization.
 #![allow(unused_imports)]
 use super::*;
+use quench_runtime::bitset::BitSet;
 
 /// An environment-window record's own immediate and the window's register count.
 #[inline(always)]
@@ -245,7 +246,7 @@ pub(super) fn may_loop(function: &Function) -> bool {
 /// without the general loop (`Vm::stop_awaits_in_lane`), so a short run to it repays its entry.
 pub(super) fn runs_ahead_in_lane(
     decoded: &[WideInstruction],
-    exits: &[bool],
+    exits: &BitSet,
     cap: usize,
     follows_jumps: bool,
 ) -> Vec<usize> {
@@ -261,7 +262,7 @@ pub(super) fn runs_ahead_in_lane(
         for pc in (0..exits.len()).rev() {
             let run = if quench_runtime::staged::awaits(decoded[pc].op()) {
                 cap
-            } else if exits[pc] {
+            } else if exits.contains(pc) {
                 0
             } else {
                 (1 + runs.get(next(pc)).copied().unwrap_or(0)).min(cap)
@@ -278,10 +279,10 @@ pub(super) fn runs_ahead_in_lane(
 
 /// Whether the straight-line run from the first instruction, through its unconditional jumps,
 /// reaches a `Return` before any record the lane exits at.
-pub(super) fn entry_run_returns(decoded: &[WideInstruction], exits: &[bool]) -> bool {
+pub(super) fn entry_run_returns(decoded: &[WideInstruction], exits: &BitSet) -> bool {
     let mut pc = 0;
     for _ in 0..decoded.len() {
-        if exits.get(pc).is_none_or(|exits| *exits) {
+        if pc >= exits.len() || exits.contains(pc) {
             return false;
         }
         match decoded[pc].op() {
@@ -296,12 +297,12 @@ pub(super) fn entry_run_returns(decoded: &[WideInstruction], exits: &[bool]) -> 
     false
 }
 
-pub(super) fn closes_loop(decoded: &[WideInstruction], exits: &[bool]) -> bool {
+pub(super) fn closes_loop(decoded: &[WideInstruction], exits: &BitSet) -> bool {
     decoded.iter().enumerate().any(|(pc, &instruction)| {
         let target = instruction.imm() as usize;
         instruction.op().immediate_role() == ImmediateRole::JumpTarget
             && target <= pc
-            && !exits[target..=pc].contains(&true)
+            && !(target..=pc).any(|index| exits.contains(index))
     })
 }
 

@@ -41,12 +41,12 @@ pub(super) fn identity(registers: usize) -> Vec<Sym> {
 
 /// Pass 2's start values: a register the body writes and no induction holds starts as a
 /// recurrence (`Phi`); every other one as its own start value.
-pub(super) fn recurrence_starts(written: &[bool], induction: &[bool]) -> Vec<Sym> {
+pub(super) fn recurrence_starts(written: &BitSet, induction: &BitSet) -> Vec<Sym> {
     identity(written.len())
         .into_iter()
         .enumerate()
         .map(|(register, sym)| {
-            if written[register] && !induction[register] {
+            if written.contains(register) && !induction.contains(register) {
                 Sym::Phi(register as u16)
             } else {
                 sym

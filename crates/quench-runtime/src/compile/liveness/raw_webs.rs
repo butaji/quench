@@ -36,7 +36,7 @@ use crate::staged::wasm_operation::{Operand, WasmOperation};
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct RawWebs {
     /// Per pc, whether the instruction runs its raw form.
-    pub(crate) raw_ops: Vec<bool>,
+    pub(crate) raw_ops: BitSet,
     /// Per pc, the registers live on entry whose value there is a raw word.
     pub(crate) raw_live: Vec<RegisterSet>,
 }
@@ -437,10 +437,9 @@ fn raw_results(
     classes: &mut Classes,
     registers: usize,
 ) -> RawWebs {
-    let raw_ops = wide_group
-        .iter()
-        .map(|group| group.is_some_and(|group| !classes.is_boxed(group)))
-        .collect();
+    let raw_ops = BitSet::from_fn(wide_group.len(), |pc| {
+        wide_group[pc].is_some_and(|group| !classes.is_boxed(group))
+    });
     let raw_live = live_in
         .iter()
         .zip(live)
@@ -471,10 +470,7 @@ pub(crate) fn use_raw_forms(
     let transfers = super::transfers(function, no_method_sites, &[], &[])?;
     let live = super::solve::analyze_wide(function, &transfers, &Successors::of_code(function));
     let webs = raw_webs(function, &live, &transfers, constant_neutral, returns_wide);
-    for (pc, raw) in webs.raw_ops.iter().enumerate() {
-        if !raw {
-            continue;
-        }
+    for pc in webs.raw_ops.iter() {
         let packed = function.code[pc];
         let op = function.instruction_at(pc).op();
         let Some(raw_op) = raw_form(op) else { continue };

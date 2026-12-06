@@ -107,7 +107,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
         self.add_blocks_through(block_index);
         let run = end - start;
         self.blocks[block_index].set_occupancy_range(first, first + run, true);
-        self.dirty[block_index] = true;
+        self.dirty.insert(block_index);
         self.cursor = RecordCursor {
             next: start as RecordId,
             limit: end as RecordId,
@@ -231,7 +231,9 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
     #[inline(always)]
     fn claim_block(&mut self, block_index: usize, record_index: usize) -> bool {
         let claimed = self.blocks[block_index].claim(record_index);
-        self.dirty[block_index] |= claimed;
+        if claimed {
+            self.dirty.insert(block_index);
+        }
         claimed
     }
 
@@ -243,14 +245,14 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
                 block.withheld = [u64::MAX; BLOCK_WORDS];
             }
             self.blocks.push(block);
-            self.dirty.push(false);
+            self.dirty.grow(self.blocks.len());
         }
     }
 
     /// Whether the block at `block_index` may give its pages back: no id of it is in use, and a
     /// record was written in it since its pages were last returned.
     pub(super) fn returnable(&self, block_index: usize) -> bool {
-        self.dirty[block_index] && !self.blocks[block_index].in_use()
+        self.dirty.contains(block_index) && !self.blocks[block_index].in_use()
     }
 
     /// Places `value` at `id`, as a snapshot restores it (`crate::snapshot`): ids arrive in
@@ -307,7 +309,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
         let bit = record_index % OCCUPANCY_WORD_BITS;
         let below_and_at = u64::MAX >> (OCCUPANCY_WORD_BITS - 1 - bit);
         // A claim from the loaded word writes the id's record without `claim_block`.
-        self.dirty[block_index] = true;
+        self.dirty.insert(block_index);
         let block = &mut self.blocks[block_index];
         self.free_word = !(block.occupied[word_index] | block.withheld[word_index]) & below_and_at;
         self.free_word_occupied = &raw mut block.occupied[word_index];

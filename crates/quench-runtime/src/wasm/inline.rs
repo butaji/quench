@@ -39,6 +39,7 @@ use wasmparser::{BinaryReaderError, BlockType, Operator, ValType};
 
 use super::{WasmMemory, WasmSignature, WasmSignatures, WasmType};
 use crate::Diagnostic;
+use crate::bitset::BitSet;
 
 /// Operators a leaf callee may have to be copied into each call site when
 /// the interpreter runs the module: a call costs it a frame and a dispatch,
@@ -188,7 +189,7 @@ pub(super) struct Form {
     /// (`FirstUse`).
     pub(super) assigned_first: Vec<bool>,
     /// The Memory32 bindings the body accesses directly, by memory index.
-    pub(super) memories: Vec<bool>,
+    pub(super) memories: BitSet,
     /// The globals the body reads or writes, ascending.
     pub(super) globals: Vec<u32>,
     length: usize,
@@ -403,7 +404,7 @@ struct Read {
     calls: bool,
     disqualified: bool,
     first_use: FirstUse,
-    memories: Vec<bool>,
+    memories: BitSet,
     globals: Vec<u32>,
 }
 
@@ -414,7 +415,7 @@ impl Default for Read {
             calls: false,
             disqualified: false,
             first_use: FirstUse::new(0, 0),
-            memories: Vec::new(),
+            memories: BitSet::default(),
             globals: Vec::new(),
         }
     }
@@ -427,7 +428,7 @@ impl Read {
         self.disqualified |= disqualifies(operator);
         self.first_use.observe(operator);
         if let Some(memory) = super::memory::direct_access_memory(bindings.memories, operator) {
-            self.memories[memory] = true;
+            self.memories.insert(memory);
         }
         if let Operator::GlobalGet { global_index } | Operator::GlobalSet { global_index } =
             operator
@@ -449,7 +450,7 @@ struct Copies {
     length: usize,
     locals: Vec<ValType>,
     assigned_first: Vec<bool>,
-    memories: Vec<bool>,
+    memories: BitSet,
     globals: Vec<u32>,
     /// A call the round keeps, and whether a later round may copy into the body.
     kept_calls: bool,
@@ -476,12 +477,8 @@ impl Copies {
                 .iter()
                 .map(|assigned| !assigned && top),
         );
-        if self.memories.len() < leaf.form.memories.len() {
-            self.memories.resize(leaf.form.memories.len(), false);
-        }
-        for (memory, accessed) in leaf.form.memories.iter().enumerate() {
-            self.memories[memory] |= *accessed;
-        }
+        self.memories.grow(leaf.form.memories.len());
+        self.memories.union_with(&leaf.form.memories);
         union(&mut self.globals, &leaf.form.globals);
     }
 }

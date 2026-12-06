@@ -145,7 +145,10 @@ fn reserve_bindings(
         reserved += Register::from(used);
         register
     };
-    let memory_registers: Vec<_> = form.memories.iter().copied().map(&mut reserve).collect();
+    let memory_registers: Vec<_> = (0..form.memories.len())
+        .map(|memory| form.memories.contains(memory))
+        .map(&mut reserve)
+        .collect();
     // The accessed globals, ascending, with their registers, rather than a slot per global
     // of the module: a module of many globals and functions paid globals x functions.
     let global_registers: Vec<_> = form

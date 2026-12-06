@@ -1,6 +1,7 @@
 //! Planning vector regions: which instructions a region admits, and how its steps are built.
 
 use super::*;
+use quench_runtime::bitset::BitSet;
 use quench_runtime::compile::liveness::{RegisterMasks, register_in};
 use quench_runtime::vm::engine_types::RegionLoop;
 use quench_runtime::wasm::simd::SimdKernel;
@@ -373,13 +374,13 @@ fn admitted_run_end(
     heap: quench_runtime::vm::tier_queries::HeapReads<'_>,
     memory_register: Option<u16>,
     jump_targets: &InstructionSet,
-    exits: &[bool],
+    exits: &BitSet,
     pc: usize,
 ) -> usize {
     let mut end = pc;
     while end < decoded.len()
         && (end == pc || !jump_targets.contains(end))
-        && !exits[end]
+        && !exits.contains(end)
         && let Some(admitted) = admit(decoded[end], constants, heap, memory_register)
         && builder.add(end, decoded[end], admitted).is_some()
     {
@@ -445,7 +446,7 @@ pub(crate) fn vector_regions(
     memory_register: Option<u16>,
     live: &RegisterMasks,
     jump_targets: &InstructionSet,
-    exits: &[bool],
+    exits: &BitSet,
     produced: &[Option<u16>],
 ) -> Vec<VectorRegion> {
     let mut regions = Vec::new();

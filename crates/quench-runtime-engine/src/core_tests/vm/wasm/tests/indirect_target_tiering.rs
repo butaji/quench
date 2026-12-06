@@ -105,7 +105,12 @@ fn caller_profiled_targets(
         .compiled(program)
         .flatten()
         .expect("indirect caller installed the eager artifact");
-    baseline.profiled_indirect_targets(vm, program, env, &[false, true])
+    baseline.profiled_indirect_targets(
+        vm,
+        program,
+        env,
+        &quench_runtime::bitset::BitSet::from_fn(2, |function| function == 1),
+    )
 }
 
 /// Asserts that a table write changes the profiled target before native code enters it, and

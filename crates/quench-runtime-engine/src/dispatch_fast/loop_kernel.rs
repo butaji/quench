@@ -28,6 +28,7 @@
 use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
+use quench_runtime::bitset::BitSet;
 
 pub(crate) mod machine;
 pub(crate) mod recur;
@@ -294,7 +295,7 @@ pub(crate) fn install_loop_kernels(
     decoded: &[WideInstruction],
     constants: &[Value],
     function: &Function,
-    exits: &[bool],
+    exits: &BitSet,
     (records, loops): (&mut [LaneInstruction], &[LoopSite]),
     live: Option<&quench_runtime::compile::liveness::RegisterMasks>,
 ) -> Box<[Box<LoopKernel>]> {
@@ -329,7 +330,7 @@ pub(crate) fn install_loop_kernels(
 // Delete by: a backedge fact minted at publish should name each loop, so a staged Jump row query replaces this decode.
 fn kernel_header(
     decoded: &[WideInstruction],
-    exits: &[bool],
+    exits: &BitSet,
     records: &[LaneInstruction],
     backedge: usize,
 ) -> Option<usize> {
@@ -344,7 +345,9 @@ fn kernel_header(
         return None;
     }
     let header = jump.jump_target() as usize;
-    (header < backedge && !exits[header] && records[header].call_link.get() == NO_CALL_LINK)
+    (header < backedge
+        && !exits.contains(header)
+        && records[header].call_link.get() == NO_CALL_LINK)
         .then_some(header)
 }
 

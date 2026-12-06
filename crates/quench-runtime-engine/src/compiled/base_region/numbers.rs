@@ -91,21 +91,18 @@ pub(crate) fn proven_operands(
     kinds: &[Option<OperandKinds>],
     ending: Ending,
     entries: &[(u32, u32)],
-) -> Vec<bool> {
+) -> quench_runtime::bitset::BitSet {
     let state = operand_states(span, decoded, homes, webs, reads, kinds, ending, entries);
-    decoded
-        .iter()
-        .enumerate()
-        .map(|(k, row)| {
-            let (true, Some(Source::Register(web))) = (reached.contains(k) && row.checked, row.a)
-            else {
-                return false;
-            };
-            state[k]
-                .as_ref()
-                .is_some_and(|held| held.contains(usize::from(homes.orig[usize::from(web)])))
-        })
-        .collect()
+    quench_runtime::bitset::BitSet::from_fn(decoded.len(), |k| {
+        let row = &decoded[k];
+        let (true, Some(Source::Register(web))) = (reached.contains(k) && row.checked, row.a)
+        else {
+            return false;
+        };
+        state[k]
+            .as_ref()
+            .is_some_and(|held| held.contains(usize::from(homes.orig[usize::from(web)])))
+    })
 }
 
 fn operand_states(

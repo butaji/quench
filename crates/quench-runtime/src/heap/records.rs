@@ -10,6 +10,7 @@ mod reservation;
 pub(super) mod sweep_support;
 #[cfg(test)]
 mod vacancy_tests;
+use crate::bitset::BitSet;
 use crate::value::Value;
 use crate::vm::wtf16::JsString;
 use reservation::Reservation;
@@ -238,7 +239,7 @@ pub(super) struct RecordSpace<T, const CAPACITY: usize, const HOLE: usize = 0> {
     /// Per block, whether a record was written in it since its pages were last returned to the
     /// kernel (`return_free_pages`); a block not dirty holds no touched record page. Kept in step
     /// with `blocks`, outside the block so that `RecordBlock` keeps the layout native code reads.
-    dirty: Vec<bool>,
+    dirty: BitSet,
     next_id: u32,
     /// Where the downward scan for reusable IDs continues; 0 once none remain below it.
     free_cursor: RecordId,
@@ -303,7 +304,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> Default for RecordSpace<T, CAP
             reservation: Reservation::Unreserved,
             reserved: 0,
             blocks: Vec::new(),
-            dirty: Vec::new(),
+            dirty: BitSet::default(),
             next_id: 0,
             free_cursor: 0,
             free_word: 0,

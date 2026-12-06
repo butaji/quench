@@ -2,6 +2,7 @@
 //! list a leave writes back (`spill_list`).
 
 use super::*;
+use quench_runtime::bitset::BitSet;
 
 /// What the linker needs of the region: its span, the registers live at a row, and the entry
 /// loads.
@@ -29,10 +30,10 @@ pub(crate) struct Layout<'a> {
     pub(crate) realm: Option<RealmProof>,
     /// Per row, whether a proof the body established reaches it (`Decoded::relies`): no resume stub enters there.
     /// Proofs the entry seed alone reaches get a stub, whose entry rows re-run the declared guards (`guards`).
-    pub(crate) relies: &'a [bool],
+    pub(crate) relies: &'a BitSet,
     /// Per row, whether its checked operand is a Number on every path into it, so its number guard is redundant
     /// (`numbers::proven_operands`).
-    pub(crate) number_held: &'a [bool],
+    pub(crate) number_held: &'a BitSet,
     /// Per caller PC, the mask of the call's arguments proven Numbers (bit `k`: argument `k`, `call_args::proven_arguments`);
     /// empty where none is proven.
     pub(crate) proven_args: &'a super::call_args::ProvenArgs<'a>,

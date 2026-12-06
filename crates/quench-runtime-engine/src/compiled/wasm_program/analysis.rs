@@ -27,11 +27,11 @@ pub(super) fn wasm_plans_admitted(plans: &[Option<Plan>], root: Option<usize>) -
 /// Whether the selected functions are within the root's function limit; a rejection is reported when
 /// diagnostics are recorded.
 pub(super) fn within_function_limit(
-    selected: &[bool],
+    selected: &BitSet,
     root: usize,
     diagnostics_enabled: bool,
 ) -> bool {
-    let selected_count = selected.iter().filter(|selected| **selected).count();
+    let selected_count = selected.iter().count();
     if selected_count > MAX_JIT_ROOT_FUNCTIONS {
         if diagnostics_enabled {
             eprintln!(
