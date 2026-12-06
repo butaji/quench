@@ -56,27 +56,27 @@ pub(super) struct Reads {
 
 impl Reads {
     pub(super) fn class(&mut self, part: ClassPart) {
-        if !self.classes.contains(&part) {
-            self.classes.push(part);
-        }
+        noted(&mut self.classes, part);
     }
 
     pub(super) fn array(&mut self, site: (u32, u32)) {
-        if !self.arrays.contains(&site) {
-            self.arrays.push(site);
-        }
+        noted(&mut self.arrays, site);
     }
 
     pub(super) fn parent(&mut self, function: u32) {
-        if !self.parents.contains(&function) {
-            self.parents.push(function);
-        }
+        noted(&mut self.parents, function);
     }
 
     pub(super) fn boxed(&mut self, function: u32) {
-        if !self.boxed.contains(&function) {
-            self.boxed.push(function);
-        }
+        noted(&mut self.boxed, function);
+    }
+}
+
+/// Logs a read of `key`: a solve rereads one key in a run (a loop's field reads, round after round), so only a repeat of
+/// the last is dropped here, and `stamped` sorts the log once per solve.
+fn noted<K: PartialEq>(log: &mut Vec<K>, key: K) {
+    if log.last() != Some(&key) {
+        log.push(key);
     }
 }
 
@@ -270,9 +270,7 @@ impl Reuse {
         if self.solved.len() <= function {
             self.solved.resize_with(function + 1, || None);
         }
-        let mut callees: Vec<u32> = calls.iter().map(|call| call.0).collect();
-        callees.sort_unstable();
-        callees.dedup();
+        let callees: Vec<u32> = calls.iter().map(|call| call.0).collect();
         self.solved[function] = Some(Solved {
             entry: (output.params.clone(), output.this.clone(), output.argc),
             calls,
@@ -291,8 +289,10 @@ impl Reuse {
     }
 }
 
-/// Each of `keys` with its epoch now.
-fn stamped<K: Copy>(keys: Vec<K>, epoch: impl Fn(K) -> u64) -> Vec<(K, u64)> {
+/// Each of `keys`, once, with its epoch now.
+fn stamped<K: Copy + Ord>(mut keys: Vec<K>, epoch: impl Fn(K) -> u64) -> Vec<(K, u64)> {
+    keys.sort_unstable();
+    keys.dedup();
     keys.into_iter().map(|key| (key, epoch(key))).collect()
 }
 
