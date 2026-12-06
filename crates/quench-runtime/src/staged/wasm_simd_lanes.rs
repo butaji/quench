@@ -19,7 +19,6 @@ const Q15_ROUNDING: i64 = 1 << 14;
 /// The Q15 fraction's bit count: a product's shift back to the i16 scale.
 const Q15_SHIFT: u32 = 15;
 /// Bits in a byte, the width of the byte lanes a shuffle or swizzle selects.
-const BYTE_BITS: u32 = 8;
 /// Bits in a 16-bit lane.
 const I16_BITS: u32 = 16;
 /// Bits in a 32-bit lane.
@@ -226,7 +225,7 @@ fn bitmask(bits: u128, width: u32) -> u128 {
 fn population_count(bits: u128) -> u128 {
     each(
         bits,
-        BYTE_BITS,
+        u8::BITS,
         #[inline(always)]
         |x| u64::from(x.count_ones()),
     )
@@ -420,8 +419,8 @@ fn relaxed_dot(left: u128, right: u128) -> u128 {
         let mut part = 0;
         while part < LANE_RATIO {
             let at = (LANE_RATIO * index + part) as u8;
-            sum += signed(lane(left, BYTE_BITS, at), BYTE_BITS)
-                * signed(lane(right, BYTE_BITS, at), BYTE_BITS);
+            sum += signed(lane(left, u8::BITS, at), u8::BITS)
+                * signed(lane(right, u8::BITS, at), u8::BITS);
             part += 1;
         }
         result = replace(result, I16_BITS, index as u8, saturate(sum, I16_BITS, true));
@@ -436,13 +435,13 @@ pub(crate) fn swizzle(bits: u128, indices: u128) -> u128 {
     let mut result = 0;
     let mut index = 0;
     while index < V128_BYTES {
-        let at = (indices >> (BYTE_BITS * index)) as u8;
+        let at = (indices >> (u8::BITS * index)) as u8;
         let byte = if u32::from(at) < V128_BYTES {
-            (bits >> (BYTE_BITS * u32::from(at))) as u8
+            (bits >> (u8::BITS * u32::from(at))) as u8
         } else {
             0
         };
-        result |= u128::from(byte) << (BYTE_BITS * index);
+        result |= u128::from(byte) << (u8::BITS * index);
         index += 1;
     }
     result
@@ -454,14 +453,14 @@ pub(crate) fn shuffle(left: u128, right: u128, indices: u128) -> u128 {
     let mut result = 0;
     let mut index = 0;
     while index < V128_BYTES {
-        let at = ((indices >> (BYTE_BITS * index)) as u8) & SHUFFLE_INDEX_MASK;
+        let at = ((indices >> (u8::BITS * index)) as u8) & SHUFFLE_INDEX_MASK;
         let source = if u32::from(at) < V128_BYTES {
             left
         } else {
             right
         };
-        let byte = (source >> (BYTE_BITS * u32::from(at & (V128_BYTES as u8 - 1)))) as u8;
-        result |= u128::from(byte) << (BYTE_BITS * index);
+        let byte = (source >> (u8::BITS * u32::from(at & (V128_BYTES as u8 - 1)))) as u8;
+        result |= u128::from(byte) << (u8::BITS * index);
         index += 1;
     }
     result

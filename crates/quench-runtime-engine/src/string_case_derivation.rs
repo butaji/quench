@@ -75,6 +75,7 @@ fn kept_group(group: &[(u64, Case)], cases: &mut Vec<Case>) -> Option<Bucket> {
 impl StringCaseFilter {
     fn new(
         heap: quench_runtime::vm::tier_queries::HeapReads<'_>,
+        start: u32,
         values: &[Value],
     ) -> Option<Self> {
         let Candidates {
@@ -93,6 +94,7 @@ impl StringCaseFilter {
             place(&mut buckets, kept_group(group, &mut kept)?)?;
         }
         Some(Self {
+            start,
             short_lengths,
             max_length,
             buckets,
@@ -108,11 +110,11 @@ fn selector_filter(
     constants: &[Value],
     instruction: &WideInstruction,
 ) -> Option<StringCaseFilter> {
-    let start = instruction.imm() as usize;
-    start
+    let start = instruction.imm();
+    (start as usize)
         .checked_add(usize::from(instruction.b()))
-        .and_then(|end| constants.get(start..end))
-        .and_then(|cases| StringCaseFilter::new(heap, cases))
+        .and_then(|end| constants.get(start as usize..end))
+        .and_then(|cases| StringCaseFilter::new(heap, start, cases))
 }
 
 /// Replaces each string-case selector of `records` (decoded as `decoded`) whose constants

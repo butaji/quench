@@ -5,7 +5,7 @@ use super::lane_activations::LaneActivations;
 use super::*;
 use crate::ext_traits::*;
 use quench_runtime::Engine;
-use crate::dispatch_fast::{KIND_NATIVE, KIND_OFFSET};
+use crate::dispatch_fast::KIND_OFFSET;
 use quench_runtime::staged::frame;
 use quench_runtime::test_host::TestHost;
 use quench_runtime::vm::engine_types::DirectCallee;
@@ -59,7 +59,7 @@ fn native_frames_pushed_through_the_top_word_are_counted_until_linked() {
                 .cast::<*const DirectCallee>()
                 .write(callee);
             top.cast::<u8>().add(frame::BODY).cast::<usize>().write(1);
-            top.cast::<u8>().add(KIND_OFFSET).write(KIND_NATIVE);
+            top.cast::<u8>().add(KIND_OFFSET).write(frame::KIND_NATIVE);
             *activations.top_word() = top.add(1);
         }
         assert!(activations.top_is_native());

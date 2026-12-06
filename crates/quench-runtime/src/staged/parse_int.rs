@@ -25,7 +25,7 @@ const ASCII_MINUS: u64 = 0x2D;
 const ASCII_PLUS: u64 = 0x2B;
 
 /// The radix of the decimal digits.
-const DECIMAL_BASE: u64 = 10;
+pub(crate) const DECIMAL_BASE: u64 = 10;
 
 /// The bit that marks a negative sign in the start word, and its index.
 const SIGN_BIT: u64 = 1 << 63;

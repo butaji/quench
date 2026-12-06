@@ -12,7 +12,7 @@ mod checks;
 mod free_names;
 mod reach;
 pub(in crate::compile) use checks::FreeNameCheck;
-pub(in crate::compile) use free_names::{FreeNames, alone_body_end};
+pub(in crate::compile) use free_names::{FreeNames, alone_body_end, alone_function};
 pub(in crate::compile) use reach::reaches_scopes_by_name;
 
 /// The bindings a stub's function reads from the scopes it closes over, by name: each with the

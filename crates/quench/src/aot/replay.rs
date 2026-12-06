@@ -268,7 +268,7 @@ impl Data {
     }
 
     /// The address of read-only `bytes` at `alignment` at least, one record per distinct bytes over the whole entry.
-    fn aligned(
+    pub(crate) fn aligned(
         &mut self,
         builder: &mut FunctionBuilder<'_>,
         bytes: Vec<u8>,

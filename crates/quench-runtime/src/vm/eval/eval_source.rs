@@ -113,12 +113,8 @@ impl Vm {
 
 /// Whether the compiled eval may serve a later eval of the same text: sloppy and without
 /// tagged templates, whose site identities are per evaluation.
-pub(super) fn is_cacheable(residual: &ResidualProgram, source: &str) -> bool {
-    residual.functions.first().is_some_and(|root| !root.strict)
-        && residual.replay.as_ref().map_or_else(
-            || !crate::Engine::eval_has_tagged_template(source),
-            |replay| replay.template_sites == 0,
-        )
+pub(super) fn is_cacheable(residual: &ResidualProgram) -> bool {
+    residual.functions.first().is_some_and(|root| !root.strict) && residual.template_sites == 0
 }
 
 /// Whether the compiled strict eval's code may serve a later strict eval of the same text, as

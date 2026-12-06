@@ -228,6 +228,10 @@ impl<'a, 'b> FunctionCompiler<'a, 'b> {
     }
 
     pub(in crate::compile) fn scoped_statements(&mut self, body: &[Statement<'_>]) {
+        // An empty block declares nothing and runs nothing.
+        if body.is_empty() {
+            return;
+        }
         let has_using = Self::has_using_declarations(body);
         let disposal_error = has_using.then(|| self.hidden_local("\0quench:using-error"));
         if has_using {
