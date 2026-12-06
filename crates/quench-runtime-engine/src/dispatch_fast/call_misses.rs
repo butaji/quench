@@ -213,24 +213,6 @@ script_handler! {
     }
 }
 
-script_handler! {
-    /// A spread call (`CallArray`), whose window holds the argument array the spread built:
-    /// the callee's activation with its elements, as an applied call's
-    /// (`list_activation_in_lane`); any other call takes the general path.
-    #[inline(never)]
-    pub(super) fn call_array_miss<>(cx, r, ip, i, view) {
-        let list = r.get(ImmediateLayout::call_window_base(i.imm()));
-        let Some(length) = (unsafe { vm(cx) }).dense_list_length(list) else {
-            return exit(ip);
-        };
-        match list_activation_in_lane(cx, r, ip, i, r.get(i.b), r.get(i.c), list, Some(length)) {
-            Some(Ok((registers, base))) => next!(cx, registers, base, Carried::script_in(cx, view)),
-            Some(Err(next)) => next,
-            None => exit(ip),
-        }
-    }
-}
-
 /// Values an applied frame call copies out without allocating their list.
 pub(super) const FRAME_CALL_INLINE_ARGUMENTS: usize = 8;
 

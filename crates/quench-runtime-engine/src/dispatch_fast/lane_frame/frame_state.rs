@@ -1,4 +1,4 @@
-//! The lane frame's state: its constructors, the cached field read and the private-name store.
+//! The lane frame's state: its constructors, the cached field read and the private-name read.
 
 use super::*;
 
@@ -68,12 +68,32 @@ impl<const ACC: u8> LaneFrame<ACC> {
         vacant_frame!(registers, view)
     }
 
+    /// The frame of an instance-state row (`Decoder::WasmState`): it reads and writes the VM's
+    /// globals and the running instance's slots through the lane context.
+    #[inline(always)]
+    pub(crate) fn instance_state(
+        cx: *mut LaneContext,
+        registers: Registers,
+        view: Carried,
+    ) -> Self {
+        let globals = WasmGlobals {
+            context: cx.cast(),
+            load: crate::dispatch_fast::wasm_instance::wasm_global_load,
+            store: crate::dispatch_fast::wasm_instance::wasm_global_store,
+            instance_slot: crate::dispatch_fast::wasm_instance::wasm_instance_slot,
+        };
+        Self {
+            globals: Some(globals),
+            ..Self::new(registers, view)
+        }
+    }
+
     /// A frame whose allocation and deletion rows make their values in the lane context `cx`.
     #[inline(always)]
     pub(super) fn hosted(registers: Registers, view: Carried, cx: *mut LaneContext) -> Self {
         let host = LaneHost {
             cx: cx.cast(),
-            allocate: lane_allocation,
+            allocate: allocation_in_lane,
             define: define_element_in_lane,
             delete: delete_value_in_lane,
             read_name: name_value_in_lane,
@@ -318,25 +338,6 @@ impl<const ACC: u8> LaneFrame<ACC> {
         let slot = Self::private_slot(cx, site, code, object, atom)?;
         let vm = unsafe { vm(cx) };
         vm.heap_reads().property_get(vm.object_data(object)?, slot)
-    }
-
-    /// The store of private field `atom` of `object` at the record address `site`, under its
-    /// brand there (`private_slot`). `false` leaves the store, a private accessor's or method's
-    /// included, to the general path.
-    #[inline(never)]
-    pub(crate) fn private_store(
-        cx: *mut LaneContext,
-        site: usize,
-        code: &ResidualProgram,
-        object: Value,
-        atom: quench_runtime::bytecode::Atom,
-        value: Value,
-    ) -> bool {
-        let Some(slot) = Self::private_slot(cx, site, code, object, atom) else {
-            return false;
-        };
-        (unsafe { vm(cx) }).store_property_slot(object, slot, value);
-        true
     }
 }
 

@@ -5,9 +5,6 @@ use super::*;
 impl<W, P> Operation<W, P> {
     /// The property operations of `decode`: a plain named read, a named store and `delete`.
     #[inline(always)]
-    // HAND-WRITTEN [list GetField; dispatches per opcode or row]
-    // Why: per-opcode match that picks the GetField, Delete and field-store rows by hand.
-    // Delete by: decode the row with Operation decode; a property row query in staged/property.rs should own the field-store family.
     pub fn decode_property(instruction: WideInstruction) -> Option<Self> {
         match instruction.op() {
             Op::GetField => Self::decode_get_field(instruction),

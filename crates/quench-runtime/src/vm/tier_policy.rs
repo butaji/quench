@@ -380,9 +380,6 @@ impl Tiers {
     /// (`body_entry_ns`, the one entry driver's) over the interpretation its code saves per
     /// bytecode (`Priors::repaying_length`): a stencil body keeps `base_body_share` of it, a
     /// Cranelift body `body_share`.
-    // HAND-WRITTEN [branches per tier]
-    // Why: matches each tier by hand to pick the body share that repays its compile.
-    // Delete by: route through tier_model::pick instead of this per-tier match.
     pub fn amortizing_instructions(&self, tier: Tier) -> usize {
         if self.admits_all {
             return 0;

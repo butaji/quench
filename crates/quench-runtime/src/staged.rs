@@ -100,7 +100,7 @@ pub(crate) mod protocol_wasm;
 mod spread;
 #[cfg(not(stencil_build))]
 pub use operation::FieldCacheSites;
-pub use operation::{CheckedLocal, DirectAdmission, Operation};
+pub use operation::{CheckedLocal, Operation};
 pub mod c_twins;
 pub use c_twins::{CKernel, CTwin};
 pub use operation::kind as op_kind;
@@ -120,6 +120,8 @@ pub mod meaning;
 pub(crate) mod meaning_dispatch;
 pub mod meaning_facts;
 pub mod meaning_fast;
+mod meaning_instructions;
+mod meaning_parts;
 pub mod meaning_residual;
 pub use callout::{CallOut, OperandValues};
 #[allow(unused_imports)]
@@ -272,6 +274,7 @@ pub(crate) mod wasm_int;
 pub(crate) mod wasm_jump;
 pub(crate) mod wasm_state;
 pub(crate) use wasm_jump::BranchTable;
+pub use wasm_state::step_instance_binding_of;
 #[cfg(not(stencil_build))]
 pub mod wasm_activation;
 pub mod wasm_atomic;
@@ -367,7 +370,7 @@ pub const STORE_CAPTURE_ROW: u16 = Op::StoreCapture as u16;
 pub(crate) mod emit;
 
 #[doc(hidden)]
-pub mod alias_pins;
+pub mod alias_pin_tests;
 #[cfg(test)]
 mod capture_return_tests;
 #[cfg(test)]

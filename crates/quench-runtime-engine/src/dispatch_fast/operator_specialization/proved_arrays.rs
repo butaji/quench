@@ -9,7 +9,7 @@ pub(crate) fn proved_row(handler: *const ()) -> Option<Handler> {
     if plain_row::<ELEMENT_READ>(handler) {
         return Some(generated_row!(ELEMENT_READ, ACC_NONE, FLAG_SET));
     }
-    // A store keeps its generic record (`set_index_miss`) until a proof names it: the keyed store
+    // A store keeps its generic record (the general step on a miss) until a proof names it: the keyed store
     // has no row of its own in the lane, so this is the one place a store's row is installed.
     if handler
         == protocol_row!(ELEMENT_WRITE, ACC_NONE, {

@@ -277,15 +277,11 @@ fn reads_receiver(instruction: WideInstruction) -> bool {
 
 /// Whether `instruction` is a plain element read of a register (`a[i]`), not returning: the emitter makes it the dense element
 /// row with no entry view (`Heap::Index`), which leaves where the base is no dense array or the index is out of its run.
-// HAND-WRITTEN [Operation ElementRead]
-// Why: matches the ElementRead Operation by hand to decide the plain dense read can inline.
-// Delete by: a query on the staged element row (staged/element_rows.rs) should answer this, replacing the decode match here.
 fn reads_plain_element(instruction: WideInstruction) -> bool {
     instruction.result_flags() == 0
         && !instruction.returns_from_frame()
-        && matches!(
-            crate::compiled::decoded_completed(instruction),
-            Some(quench_runtime::staged::Operation::ElementRead { .. })
+        && quench_runtime::staged::meaning_facts::is_element_read_operation(
+            crate::compiled::decoded_completed(instruction).as_ref(),
         )
         && instruction.operand_b().register_index().is_some()
 }
@@ -300,15 +296,11 @@ fn reads_plain_field(instruction: WideInstruction) -> bool {
 
 /// Whether `instruction` is a named field store (`this.f = x`, `o.f = x`), not returning: the emitter makes it a site store on
 /// the call's receiver or the renamed object register.
-// HAND-WRITTEN [Operation SetField]
-// Why: matches the SetField Operation by hand to decide the call's receiver store is plain and not returning.
-// Delete by: a store query on the staged row (staged/effects.rs) should answer this, so the Operation match is removed.
 fn stores_plain_receiver(instruction: WideInstruction) -> bool {
     instruction.result_flags() == 0
         && !instruction.returns_from_frame()
-        && matches!(
-            crate::compiled::decoded(instruction),
-            Some(quench_runtime::staged::Operation::SetField { .. })
+        && quench_runtime::staged::meaning_facts::is_set_field_operation(
+            crate::compiled::decoded(instruction).as_ref(),
         )
 }
 

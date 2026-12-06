@@ -1,6 +1,6 @@
 //! A function's BaseJIT body (`--b-jit`): the whole function stitched from stencils
 //! (`base_region::function`) and published as a lane body, so the tier prologue enters it and
-//! its leaves resume the interpreter as a Cranelift body's do (`body_entry_in_lane`,
+//! its leaves resume the interpreter as a Cranelift body's do (the body entry row (`PrologueFrame::body_entry`),
 //! `LaneExit`). A call site that recorded a stable callee calls its entry cell (the direct row,
 //! the callee's descriptor owned by the method like a Cranelift body's `direct`), any other call
 //! takes the helper row, and an instruction with no row leaves the body at its PC.
@@ -33,12 +33,14 @@ fn observed(parameters: &[Value]) -> Vec<Type> {
 
 /// Whether `code` indexes a register an entry's parameter holds a typed array in: a body has no row of a typed
 /// element (its loop regions do), so its first access of one would leave, and every entry after it.
+// merge: kept HEAD: decoded_completed sees a result-flagged element access that `Operation::of` declines.
+// A frame local's base (`ElementReadOperand`) is no register an entry parameter holds, so it has no base here.
 fn indexes_typed_parameter(code: &[WideInstruction], is_typed: impl Fn(Register) -> bool) -> bool {
-    // `decoded_completed` sees a result-flagged element access that `Operation::of` declines.
     code.iter().any(|instruction| {
-        crate::compiled::decoded_completed(instruction)
-            .and_then(|operation| operation.element_base())
-            .is_some_and(&is_typed)
+        quench_runtime::staged::meaning_facts::element_access_base(
+            crate::compiled::decoded_completed(instruction).as_ref(),
+        )
+        .is_some_and(&is_typed)
     })
 }
 
@@ -84,9 +86,6 @@ pub(super) unsafe extern "C" fn kernel_step_in_lane(
 /// The `LoadConst` record at `call_pc` of the running body (`LaneHelper::ConstantStep`): the running program's constant as
 /// the VM materialized it (`ProgramStore::constant`), written to the record's register. `LANE_CALL_MISSED` for any other
 /// record, which nothing ran for. A body running as a native callee runs it in its own frame (`in_innermost_frame`).
-// HAND-WRITTEN [Meaning LoadConst]
-// Why: checks by hand that the call row is a LoadConst with no result flags, then fetches the constant word itself.
-// Delete by: the staged LoadConst row should run its own step for the call, so this helper only forwards the row result.
 pub(super) unsafe extern "C" fn constant_step(
     _vm: u64,
     _residual: u64,
@@ -99,10 +98,8 @@ pub(super) unsafe extern "C" fn constant_step(
         let (program, registers) = unsafe { ((*cx).program, (*cx).registers) };
         let body = crate::dispatch_fast::running_body_in_lane(cx);
         let instruction = body.widened(body.code[call_pc as usize]);
-        let loaded = quench_runtime::staged::meaning::means(
-            instruction,
-            quench_runtime::staged::meaning::Meaning::LoadConst,
-        ) && instruction.result_flags() == 0;
+        let loaded = quench_runtime::staged::meaning_facts::is_load_const_instruction(instruction)
+            && instruction.result_flags() == 0;
         // SAFETY: the VM is the running lane's.
         match loaded
             .then(|| {
@@ -125,9 +122,6 @@ pub(super) unsafe extern "C" fn constant_step(
 /// (`Vm::thrown_error`), raised where the record runs (`in_place_in_lane` stashes it for the general path, which the row
 /// then leaves to at the record); `LANE_CALL_MISSED`, or `LANE_CALL_LEFT` for the innermost frame where the raise
 /// made the activations frames (`raised_step_status`), as for any raise.
-// HAND-WRITTEN [Operation Throw]
-// Why: decodes the Throw operation by hand from the call pc to raise the thrown source for the lane.
-// Delete by: decode the Throw row from the instruction with Operation decode and run its staged step, leaving this helper to forward.
 pub(super) unsafe extern "C" fn throw_step(
     _vm: u64,
     _residual: u64,
@@ -140,9 +134,9 @@ pub(super) unsafe extern "C" fn throw_step(
         // SAFETY: the context's records are the running activation's (`in_innermost_frame`).
         let body = crate::dispatch_fast::running_body_in_lane(cx);
         let instruction = body.widened(body.code[call_pc as usize]).without_return();
-        if let Some(quench_runtime::staged::Operation::Throw { source }) =
-            super::decoded(instruction)
-        {
+        if let Some(source) = quench_runtime::staged::meaning_facts::thrown_register(
+            super::decoded(instruction).as_ref(),
+        ) {
             // SAFETY: the running lane's context and a record of its body.
             let (registers, ip) = unsafe { ((*cx).registers, (*cx).base.add(call_pc as usize)) };
             let value = registers.get(source);
@@ -158,9 +152,6 @@ pub(super) unsafe extern "C" fn throw_step(
 /// The element define of an array literal at `call_pc` of the running body (`LaneHelper::DefineElementStep`): the value
 /// into the fresh dense array at its index (`Vm::define_literal_element`), which runs no guest code; where the array is
 /// no such array, the general step.
-// HAND-WRITTEN [Operation DefineElement]
-// Why: decodes the DefineElement literal row by hand to write the array element from the lane context.
-// Delete by: the staged DefineElement row should decode and run itself, so this helper only forwards the call result.
 pub(super) unsafe extern "C" fn define_element_step(
     vm: u64,
     residual: u64,
@@ -186,15 +177,13 @@ fn define_element_in_frame(
 ) -> u64 {
     // SAFETY: the context's records are the running activation's (`in_innermost_frame`).
     let body = crate::dispatch_fast::running_body_in_lane(cx);
-    let Some(quench_runtime::staged::Operation::DefineElement {
-        array,
-        index,
-        value,
-    }) = quench_runtime::staged::Operation::<(), ()>::decode_literal(
-        body.widened(body.code[call_pc as usize]).without_return(),
-        (),
-    )
-    else {
+    let Some((array, index, value)) = quench_runtime::staged::meaning_facts::define_element_parts(
+        quench_runtime::staged::Operation::<(), ()>::decode_literal(
+            body.widened(body.code[call_pc as usize]).without_return(),
+            (),
+        )
+        .as_ref(),
+    ) else {
         return super::LANE_CALL_MISSED;
     };
     // SAFETY: the running lane's context.
@@ -228,7 +217,7 @@ pub(super) unsafe extern "C" fn call_out_step(
 
 /// The value the allocating record at `call_pc` of the running body defines (`LaneHelper::AllocationStep`: an array,
 /// constant array, template or string concatenation, `staged::Allocation`), made by the lane's allocator into its
-/// destination (`dispatch_fast::lane_allocate_step`); where the allocator declines before any effect, the general step.
+/// destination (`dispatch_fast::allocate_step_in_lane`); where the allocator declines before any effect, the general step.
 pub(super) unsafe extern "C" fn allocation_step(
     vm: u64,
     residual: u64,
@@ -236,7 +225,7 @@ pub(super) unsafe extern "C" fn allocation_step(
     call_pc: u64,
 ) -> u64 {
     // SAFETY: the caller's contract, which both steps share.
-    match unsafe { crate::dispatch_fast::lane_allocate_step(vm, residual, context, call_pc) } {
+    match unsafe { crate::dispatch_fast::allocate_step_in_lane(vm, residual, context, call_pc) } {
         super::LANE_CALL_MISSED => unsafe {
             crate::dispatch_fast::body_general_step(vm, residual, context, call_pc)
         },
@@ -369,9 +358,6 @@ pub(crate) struct ImageBody {
 }
 
 /// The base body of `function` for an AOT image, over the program and its closed-world `facts`.
-// HAND-WRITTEN [Meaning BranchTable]
-// Why: matches the BranchTable meaning and the base row cover by hand to reject Wasm opcodes that have no base row.
-// Delete by: a planned query on the staged BranchTable row should answer coverage, so this per-opcode check in the image builder goes.
 pub(crate) fn image_body(program: &ResidualProgram, function: u32) -> Result<ImageBody, String> {
     let _focus = quench_runtime::fallback::focus(program, function, 0);
     let body = program
@@ -411,10 +397,8 @@ pub(crate) fn image_body(program: &ResidualProgram, function: u32) -> Result<Ima
 /// the base body plans as a compare tree (`Step::Switch`); every other Wasm opcode is the Wasm tiers'.
 fn reject_wasm_without_base_row(function: u32, code: &[WideInstruction]) -> Result<(), String> {
     let planned = |instruction: &WideInstruction| {
-        quench_runtime::staged::meaning::means(
-            instruction,
-            quench_runtime::staged::meaning::Meaning::BranchTable,
-        ) || super::base_region::covers(std::slice::from_ref(instruction))
+        quench_runtime::staged::meaning_facts::denotes_branch_table(*instruction)
+            || super::base_region::covers(std::slice::from_ref(instruction))
     };
     if let Some(wasm) = code.iter().find(|instruction| !planned(instruction)) {
         return Err(format!(

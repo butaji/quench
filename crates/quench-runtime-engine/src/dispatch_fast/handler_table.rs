@@ -100,14 +100,6 @@ pub(super) const FOR_OF_DONE_READ: usize = 2;
 
 pub(super) const FOR_OF_DONE_TEST: usize = 3;
 
-/// How a for-of step's records test its `done` read (`for_of_step_in_lane`). As `for_of` emits
-/// it, a `JumpFalse` into the body jumps over the `Jump` that leaves the loop; the rewrite
-/// that threads a jump over a jump makes them one `JumpTrue` that leaves it.
-/// `generator_step_miss`'s `READS` for a for-of step of each `ForOfTest` form.
-pub(super) const STEP_READS_EMITTED: u8 = 1;
-
-pub(super) const STEP_READS_THREADED: u8 = 2;
-
 #[quench_macros::ext(ForOfTestOps1)]
 impl ForOfTest {
     /// The offset of the record that leaves the loop: the `Jump` after the test, or the

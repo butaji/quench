@@ -35,7 +35,7 @@ script_handler! {
                     }
                 }
             }
-            if let Some(slot) = lane_private_field_slot(cx, ip, code, object, i.imm()) {
+            if let Some(slot) = private_field_slot_in_lane(cx, ip, code, object, i.imm()) {
                 let vm = unsafe { vm(cx) };
                 let data = vm.object_data(object)?;
                 hint_private_field(vm, ip, i.imm(), data.shape(), slot);
@@ -72,28 +72,8 @@ script_handler! {
                 Ok((registers, base)) => next!(cx, registers, base, Carried::script_in(cx, view)),
                 Err(next) => next,
             },
-            None => sibling!(row_get_field_general, r, ip, Carried::script_in(cx, view)),
+            None => resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view))),
         }
-    }
-}
-
-script_handler! {
-    /// A store's general write past the generated row (`GENERAL_SITE`, `POLY_SITE`, `ADD_SITE`):
-    /// the activation path of `SetField` and its strict form, on the receiver register.
-    #[inline(never)]
-    pub(super) fn row_set_object_field_miss<>(cx, r, ip, i, view) {
-        resume!(cx, row_set_field_miss_path(cx, r, ip, r.get(i.b), i))
-    }
-}
-
-script_handler! {
-    /// `row_set_object_field_miss` for `SetThisField` and `SetThisFieldStrict`, on `this`.
-    #[inline(never)]
-    pub(super) fn row_set_this_field_miss<>(cx, r, ip, i, view) {
-        let Some(this) = (unsafe { this_in_lane(cx, r) }) else {
-            return exit(ip);
-        };
-        resume!(cx, row_set_field_miss_path(cx, r, ip, this, i))
     }
 }
 
@@ -126,10 +106,7 @@ script_handler! {
         if let Some(handler) = handler {
             requicken(ip, handler);
         }
-        if THIS {
-            sibling!(row_set_this_field_miss, r, ip, Carried::script_in(cx, view))
-        }
-        sibling!(row_set_object_field_miss, r, ip, Carried::script_in(cx, view))
+        resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
     }
 }
 

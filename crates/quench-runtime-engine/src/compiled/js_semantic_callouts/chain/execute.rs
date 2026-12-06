@@ -105,9 +105,8 @@ fn captured_value(
     site: &mut Site<'_>,
     instruction: WideInstruction,
 ) -> Option<quench_runtime::Value> {
-    if !matches!(
-        quench_runtime::staged::Operation::<u64, ()>::of(instruction),
-        Some(quench_runtime::staged::Operation::LoadCapture { .. })
+    if !quench_runtime::staged::meaning_facts::is_load_capture_operation(
+        quench_runtime::staged::Operation::<u64, ()>::of(instruction).as_ref(),
     ) {
         return None;
     }

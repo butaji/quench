@@ -140,6 +140,6 @@ impl super::super::Lowering<'_> {
             memory,
             effective,
         };
-        self.lane_memory_access(access)
+        self.simd_lane_memory_access(access)
     }
 }

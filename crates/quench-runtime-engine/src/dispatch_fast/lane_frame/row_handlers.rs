@@ -18,15 +18,6 @@ pub(crate) const fn row_miss<const FLAG: u8>(op: Op) -> Handler {
     if local_result_site(op as u16, FLAG) {
         return general_step_in_lane;
     }
-    // A `Binary` the row leaves tries the lane's pure operation before the general step.
-    if quench_runtime::staged::computes_binary(op)
-        && matches!(
-            quench_runtime::staged::miss(op),
-            quench_runtime::staged::Miss::General
-        )
-    {
-        return super::super::binary_miss_in_lane;
-    }
     match quench_runtime::staged::miss(op) {
         quench_runtime::staged::Miss::WalkScopes => super::super::load_capture_walk_miss,
         quench_runtime::staged::Miss::StoreNameFirst => match FLAG {

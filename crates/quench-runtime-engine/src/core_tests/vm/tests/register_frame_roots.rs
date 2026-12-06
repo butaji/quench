@@ -211,7 +211,7 @@ fn wasm_retirement_invalidates_register_reuse_after_shrinking() {
 }
 
 /// A function the tier claims stays a frameless lane target: its activations start at the
-/// tier prologue (`tier_prologue_in_lane`), which enters the compiled body and completes the
+/// tier prologue (the tier prologue row (`PrologueFrame::tier_prologue`)), which enters the compiled body and completes the
 /// activation at its `Return`.
 #[test]
 #[cfg(not(quench_profiled))]

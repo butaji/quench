@@ -7,6 +7,7 @@ use crate::compiled::{LANE_CALL_BRANCHED, LANE_CALL_COMPLETED, LANE_CALL_MISSED}
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 use quench_runtime::bytecode::ValueStep;
+use quench_runtime::staged::meaning_fast::{ElementAccess, element_access};
 use quench_runtime::staged::{DecodeContext, Operation};
 
 /// A value step's operands: left and right (a unary step's is its operand twice).
@@ -240,19 +241,13 @@ unsafe fn set_field_in_lane(
 }
 
 /// The named field store `instruction` at `call_pc` of the innermost activation (`SetField` off a register or
-// HAND-WRITTEN [Operation SetField]
-// Why: matches the SetField Operation by hand to pick the lane's field store from the decoded record.
-// Delete by: a field-store query on the staged row (staged/property_write.rs) should decide this, not an Operation match here.
-/// `SetThisField`, `staged::Operation::SetField`), made by the interpreter's own cached store (`Vm::set_field_cached`) over the
+/// `SetThisField`, the staged field store row), made by the interpreter's own cached store (`Vm::set_field_cached`) over the
 /// activation's registers, an add or a setter included: `LANE_CALL_COMPLETED`, `LANE_CALL_LEFT` where a setter it ran
 /// made the activations frames, `LANE_CALL_MISSED` where it raised; `None` for any other record, or a receiver that is
 /// no object (a primitive's store, an unbound `this`, is the frame step's).
 ///
 /// # Safety
 /// As `activation_value_step`.
-// HAND-WRITTEN [Operation SetField]
-// Why: decodes the SetField Operation by hand, checks the receiver is an object, and runs the cached store itself.
-// Delete by: the receiver proof should be an edge fact minted at publish, and the staged SetField row runs the store.
 unsafe fn activation_field_write(
     cx: *mut LaneContext,
     call_pc: u64,
@@ -263,13 +258,9 @@ unsafe fn activation_field_write(
     }
     // SAFETY: the context's program outlives the lane run.
     let code = unsafe { &*(*cx).code };
-    let Some(Operation::SetField {
-        value,
-        base: object,
-        atom,
-        site,
-        strict,
-    }) = Operation::<(), ()>::decode(instruction, DecodeContext::of(code))
+    let decoded = Operation::<(), ()>::decode(instruction, DecodeContext::of(code));
+    let Some((value, object, atom, site, strict)) =
+        quench_runtime::staged::meaning_fast::set_field_store(decoded.as_ref())
     else {
         return None;
     };
@@ -278,7 +269,7 @@ unsafe fn activation_field_write(
 }
 
 /// The array literal record `instruction` at `call_pc` of the innermost activation, made over its registers as the
-/// lane's own allocator and definer make it (`lane_allocation`, `define_element_in_lane`): a `MakeArray` of holes
+/// lane's own allocator and definer make it (`allocation_in_lane`, `define_element_in_lane`): a `MakeArray` of holes
 /// (`Allocation::decode` with no definitions, the definitions after it being records of their own) and a
 /// `DefineArrayElement` into it. Neither runs guest code, so the activations stay the lane's: `LANE_CALL_COMPLETED`
 /// with the value written, `LANE_CALL_MISSED` where the definer declines (the array register holds the array the
@@ -318,7 +309,7 @@ unsafe fn activation_literal_step(
     })
 }
 
-/// The array of holes `allocation` makes into the register `result` over `r` (`lane_allocation`): `LANE_CALL_COMPLETED`
+/// The array of holes `allocation` makes into the register `result` over `r` (`allocation_in_lane`): `LANE_CALL_COMPLETED`
 /// with the array written, `LANE_CALL_MISSED` where the lane's allocator declines.
 ///
 /// # Safety
@@ -329,7 +320,7 @@ unsafe fn hole_array_in_lane(
     result: quench_runtime::bytecode::Register,
     allocation: quench_runtime::staged::Allocation,
 ) -> u64 {
-    let Some(value) = (unsafe { super::lane_frame::lane_allocation(cx.cast(), r, allocation) })
+    let Some(value) = (unsafe { super::lane_frame::allocation_in_lane(cx.cast(), r, allocation) })
     else {
         return LANE_CALL_MISSED;
     };
@@ -394,19 +385,13 @@ unsafe fn element_write_in_lane(
 }
 
 /// The element read or store `instruction` at `call_pc` of the innermost activation (`GetIndex`, `SetIndex`:
-// HAND-WRITTEN [Operation ElementRead]
-// Why: matches the ElementRead Operation by hand to pick the element access from the lane's decoded record.
-// Delete by: an element-access query on the staged element row (staged/element_rows.rs) should decide this, not this match.
-/// `staged::Operation::ElementRead`, `ElementWrite`), made by the interpreter's own element access (`Vm::get_index`,
+/// the staged element row's `ElementAccess`), made by the interpreter's own element access (`Vm::get_index`,
 /// `Vm::set_index_mode`) over the activation's registers: `LANE_CALL_COMPLETED` with its effect made,
 /// `LANE_CALL_LEFT` where guest code it ran (a getter, a setter, a key's conversion) made the activations frames,
 /// `LANE_CALL_MISSED` where it raised; `None` for any other record, or a base that is no object.
 ///
 /// # Safety
 /// As `activation_value_step`.
-// HAND-WRITTEN [Operation ElementRead; Operation ElementWrite]
-// Why: decodes the element Operation by hand and runs the get or set itself, choosing the key and base registers.
-// Delete by: the staged element row should own the key and base registers, and the lane runs whichever row it returns.
 unsafe fn activation_element_step(
     cx: *mut LaneContext,
     call_pc: u64,
@@ -418,18 +403,20 @@ unsafe fn activation_element_step(
     // SAFETY: the context's program outlives the lane run.
     let code = unsafe { &*(*cx).code };
     let (r, ip) = unsafe { ((*cx).registers, (*cx).base.add(call_pc as usize)) };
-    match Operation::<(), ()>::decode(instruction, DecodeContext::of(code))? {
-        Operation::ElementRead {
+    match element_access(Operation::<(), ()>::decode(
+        instruction,
+        DecodeContext::of(code),
+    )?)? {
+        ElementAccess::Read {
             base,
             key,
             destination,
         } => unsafe { element_read_in_lane(cx, ip, r, base, key.0, destination) },
-        Operation::ElementWrite {
+        ElementAccess::Write {
             value,
             base,
             key,
             strict,
         } => unsafe { element_write_in_lane(cx, ip, r, value, base, key, strict) },
-        _ => None,
     }
 }

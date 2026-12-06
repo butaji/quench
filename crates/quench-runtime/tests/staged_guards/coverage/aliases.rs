@@ -47,7 +47,7 @@ pub(super) const ALIAS_SELECTORS: &[&str] = &[
 ];
 
 /// The single-opcode aliases over crate-private operations (the Wasm families), which the crate's
-/// `staged::alias_pins` pins as `alias_selectors_name_one_row` pins the public ones.
+/// `staged::alias_pin_tests` pins as `alias_selectors_name_one_row` pins the public ones.
 pub(super) const CRATE_ALIAS_SELECTORS: &[&str] = &[
     "wasm_branch_table",
     "wasm_simd",
@@ -62,14 +62,14 @@ pub(super) const CRATE_ALIAS_SELECTORS: &[&str] = &[
 
 #[test]
 fn crate_alias_selectors_name_one_row() {
-    let (names, failures) = quench_runtime::staged::alias_pins::crate_alias_failures();
+    let (names, failures) = quench_runtime::staged::alias_pin_tests::crate_alias_failures();
     let pinned: Vec<&str> = names
         .into_iter()
         .filter(|name| !name.starts_with("wasm_array_new"))
         .collect();
     assert_eq!(
         pinned, CRATE_ALIAS_SELECTORS,
-        "staged::alias_pins pins CRATE_ALIAS_SELECTORS, in order"
+        "staged::alias_pin_tests pins CRATE_ALIAS_SELECTORS, in order"
     );
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }

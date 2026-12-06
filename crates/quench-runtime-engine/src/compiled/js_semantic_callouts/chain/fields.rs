@@ -122,9 +122,8 @@ pub(super) fn cached_field_store(
 /// Whether `instruction` is a named store through a register receiver that the callout may take in
 /// place: its result is the frame's own, and it does not return from the frame.
 fn field_store_applies(site: &Site<'_>, instruction: WideInstruction, next_pc: usize) -> bool {
-    matches!(
-        quench_runtime::staged::Operation::<u64, ()>::of(instruction),
-        Some(quench_runtime::staged::Operation::SetField { base: Some(_), .. })
+    quench_runtime::staged::meaning_facts::is_register_set_field_operation(
+        quench_runtime::staged::Operation::<u64, ()>::of(instruction).as_ref(),
     ) && instruction.result_flags() == 0
         && !instruction.returns_from_frame()
         && next_pc < site.body.code.len()

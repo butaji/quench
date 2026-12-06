@@ -69,7 +69,7 @@ script_handler! {
                     Some(value)
                 }
                 RETURNING_FIELD_NESTED => {
-                    let Some(value) = lane_nested_value(cx, r, ip, i) else {
+                    let Some(value) = nested_value_in_lane(cx, r, ip, i) else {
                         sibling!(returning_miss::<RETURNING_FIELD, LEAF>, r, ip, Carried::script_in(cx, view))
                     };
                     Some(value)
@@ -139,7 +139,7 @@ script_handler! {
     /// takes the general step.
     pub(super) fn returning_relation_miss<OP: u32, LEAF: u8>(cx, r, ip, i, view) {
         let Some(holds) = vm_steps::comparison_decision(unsafe { vm(cx) }, OP, r.get(i.b), i.constant()) else {
-            sibling!(general_step_in_lane, r, ip, Carried::script_in(cx, view))
+            resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
         };
         lane_return_value!(cx, ip, if holds { Value::TRUE } else { Value::FALSE }, LEAF)
     }
@@ -172,7 +172,7 @@ script_handler! {
         // SAFETY: the context's program outlives the lane run.
         let handler = returning_field_first_kind::<LEAF>(unsafe { vm(cx) }, unsafe { &*(*cx).code }, i);
         requicken(ip, handler);
-        sibling!(handler, r, ip, Carried::script_in(cx, view))
+        resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
     }
 }
 
@@ -220,7 +220,7 @@ script_handler! {
         if let Some(handler) = handler {
             requicken(ip, handler);
         }
-        sibling!(returning_miss::<RETURNING_FIELD, LEAF>, r, ip, Carried::script_in(cx, view))
+        resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
     }
 }
 

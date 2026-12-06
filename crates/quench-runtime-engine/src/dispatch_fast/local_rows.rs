@@ -5,8 +5,7 @@ use super::*;
 /// Whether the iteration step at `pc` (`iteration_step_in_lane`) is a destructuring step as
 /// `binding_iterator_step` emits it once its test is threaded: a plain read of the result's
 /// `done`, a move of it to another register, a `JumpTrue` of it past the step, and a plain
-/// read of the result's `value`. `iterator_step_binding_miss` then makes the reads and the
-/// move from the step itself; their atoms it tests as it runs.
+/// read of the result's `value`.
 pub(super) fn binding_step_in_lane(decoded: &[WideInstruction], pc: usize) -> bool {
     let result = decoded[pc].result_register();
     let record = |offset: usize| decoded.get(pc + offset).copied();

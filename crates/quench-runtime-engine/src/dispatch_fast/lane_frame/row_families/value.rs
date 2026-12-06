@@ -218,16 +218,7 @@ pub(super) fn wasm_state_frame<const OP: u16, const ACC: u8>(
     }) {
         return None;
     }
-    let globals = WasmGlobals {
-        context: cx.cast(),
-        load: crate::dispatch_fast::wasm_instance::wasm_global_load,
-        store: crate::dispatch_fast::wasm_instance::wasm_global_store,
-        instance_slot: crate::dispatch_fast::wasm_instance::wasm_instance_slot,
-    };
-    Some(LaneFrame::<ACC> {
-        globals: Some(globals),
-        ..LaneFrame::<ACC>::new(r, view)
-    })
+    Some(LaneFrame::<ACC>::instance_state(cx, r, view))
 }
 
 /// A SIMD row reads and defines vector cells through the lane context's heap.

@@ -485,12 +485,12 @@ view_handler! {
             Step::Unresolved if const { matches!(LaneFields::<OP, FLAG>::OPCODE.staged(), Some(quench_runtime::bytecode::Decoder::Element))
                 && matches!(LaneFields::<OP, FLAG>::OPCODE.field_layout(quench_runtime::bytecode::InstructionField::A), quench_runtime::bytecode::FieldLayout::ResultRegister) } => {
                 let script: *mut LaneContext = view.memory.bytes.cast();
-                sibling!(crate::dispatch_fast::row_index_read_miss, r, ip, Carried::script_in(script, view))
+                sibling!(general_step_in_lane, r, ip, Carried::script_in(script, view))
             }
             // A keyed write past its in-place replacement: an append, a hole, a typed array, a key.
             Step::Unresolved if const { matches!(LaneFields::<OP, FLAG>::OPCODE.staged(), Some(quench_runtime::bytecode::Decoder::Element)) } => {
                 let script: *mut LaneContext = view.memory.bytes.cast();
-                sibling!(crate::dispatch_fast::set_index_slot_miss, r, ip, Carried::script_in(script, view))
+                sibling!(general_step_in_lane, r, ip, Carried::script_in(script, view))
             }
             // A transfer (a Wasm return) resumes the register file the frame switched to.
             Step::Control(LaneControl::Resumed(resumed)) => resume!(cx, resumed),

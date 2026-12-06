@@ -66,7 +66,7 @@ impl Vm {
             .filter_map(|(pc, instruction)| {
                 // A strict code's reference (`strict_reference_step`): its store (no register defined) holds the slot as a
                 // `StoreName` does, its resolution reads it.
-                let store = global_store_flag(*instruction)?;
+                let store = quench_runtime::staged::meaning_facts::global_name_store(*instruction)?;
                 let function = unit_function(unit, function, pc);
                 (self.names_resolve_globally(program, self.active.program, function)
                     && !self

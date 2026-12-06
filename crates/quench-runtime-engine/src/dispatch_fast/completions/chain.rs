@@ -5,8 +5,8 @@ use quench_runtime::staged::call_complete::{concrete_side_completion, frame_pack
 use quench_runtime::staged::call_return::ChainCompletion;
 
 /// The lane's primitives of a returning chain and a crossing return (`call_return::ReturningChain`).
-pub(super) struct LaneChain {
-    pub(super) cx: *mut LaneContext,
+pub(in crate::dispatch_fast) struct LaneChain {
+    pub(in crate::dispatch_fast) cx: *mut LaneContext,
 }
 
 impl quench_runtime::staged::call_return::ReturningChain for LaneChain {
@@ -77,14 +77,4 @@ impl quench_runtime::staged::call_return::ReturningChain for LaneChain {
         let (registers, next) = return_from_in_lane::<true, false, false, false>(self.cx, value)?;
         Some(Resumed::At(registers, next, Carried::script(self.cx)))
     }
-}
-
-/// `complete_plain_chain_in_lane` out of line, for the returns past the common one
-/// (`return_general_in_lane`, `return_value_general_in_lane`), whose frames stay small.
-#[inline(never)]
-pub(crate) fn complete_returning_chain_in_lane(
-    cx: *mut LaneContext,
-    value: Value,
-) -> Option<Resumed> {
-    complete_plain_chain_in_lane(cx, value)
 }

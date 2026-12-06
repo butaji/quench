@@ -52,7 +52,7 @@ pub struct LaneView {
     /// The record an activation starts at (`LaneView::start`): its first, or `prologue`
     /// while the JavaScript tier may claim the function (`LaneView::claim_for_tier`).
     pub start: std::cell::Cell<Ip>,
-    /// The tier prologue (`tier_prologue_in_lane`), outside the records so the function's PCs
+    /// The tier prologue (the tier prologue row (`PrologueFrame::tier_prologue`)), outside the records so the function's PCs
     /// stay its records'; written when the tier may claim the function.
     pub prologue: std::cell::UnsafeCell<LaneInstruction>,
     /// The prologue's direct run of the compiled body, once the tier compiled it

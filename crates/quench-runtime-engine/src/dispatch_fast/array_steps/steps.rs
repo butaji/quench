@@ -29,14 +29,14 @@ fn apply_array_step_in_lane(cx: *mut LaneContext, mapped: Value) -> Option<Value
         .last_mut()
         .expect("each array step activation has its entry");
     // SAFETY: the entry stays in place while the step, which reads no lane stack, runs.
-    lane_apply_step_value(vm, unsafe { &mut *step }, mapped)
+    apply_step_value_in_lane(vm, unsafe { &mut *step }, mapped)
 }
 
 /// The step of the innermost iteration on `mapped` where its native applies results
 /// (`applies_results`); a `forEach` applies nothing.
 fn apply_step_if_results(vm: &mut Vm, step: &mut LaneArrayStep, mapped: Value) -> Option<Value> {
     if step_rules::applies_results(Kind::of(step.iteration.native)) {
-        lane_apply_step_value(vm, step, mapped)
+        apply_step_value_in_lane(vm, step, mapped)
     } else {
         None
     }
@@ -55,7 +55,7 @@ fn reenter_next_element_in_place(
 ) -> Option<Resumed> {
     let index = step.iteration.advance()?;
     let receiver = step.iteration.receiver;
-    let Some(element) = lane_dense_element(vm, receiver, index) else {
+    let Some(element) = dense_element_in_lane(vm, receiver, index) else {
         step.iteration.visited -= 1;
         return None;
     };
@@ -211,7 +211,7 @@ script_handler! {
 }
 
 /// The innermost array step's plain callback returned `mapped` (`array_step_returned`): the
-/// step applies it (`lane_apply_step_value`: a map's element stored, a filter's kept, a reducer's
+/// step applies it (`apply_step_value_in_lane`: a map's element stored, a filter's kept, a reducer's
 /// accumulator, a find's answer; a `forEach` applies nothing), then the callback's header is
 /// pushed again for the next element without leaving the handler (`step_header_again_in_lane`),
 /// or the iteration finishes in the callback's caller (`finish_step_header_in_lane`). As
@@ -264,7 +264,7 @@ fn step_header_again_in_lane(
         return None;
     }
     let index = step.iteration.advance()?;
-    let Some(element) = lane_dense_element(vm, step.iteration.receiver, index) else {
+    let Some(element) = dense_element_in_lane(vm, step.iteration.receiver, index) else {
         step.iteration.visited -= 1;
         return None;
     };

@@ -65,16 +65,19 @@ pub(crate) fn proven_compare_jump(
 
 /// The `FORMED_COMPARISONS` entry and the operands of the plain comparison jump `record` (`COMPARE_JUMP_ROW`, its
 /// handler checked by the caller), where its operator is one of those and its record decodes to that comparison.
-// HAND-WRITTEN [Operation CompareJump]
-// Why: decodes a plain comparison-jump record and checks its comparison against the operator field by hand
-// Delete by: a decode or reads query on the staged compare row (staged/effects.rs) should answer whether the record matches
 pub(super) fn formed_compare_of(record: &LaneInstruction) -> Option<(usize, Operand, Operand)> {
     let operator = u32::from(record.a);
     let entry = FORMED_COMPARISONS
         .iter()
         .position(|&formed| formed == operator)?;
-    let decodes_so = matches!(Operation::<u64, ()>::decode_generic(quench_runtime::staged::Fields::wide(LaneFields::<{ quench_runtime::staged::COMPARE_JUMP_ROW }>(record))),
-        Some(Operation::CompareJump { comparison, .. }) if comparison == quench_runtime::staged::Comparison::of_operator(operator));
+    let decodes_so =
+        quench_runtime::staged::meaning_fast::is_compare_jump_of(
+            Operation::<u64, ()>::decode_generic(quench_runtime::staged::Fields::wide(
+                LaneFields::<{ quench_runtime::staged::COMPARE_JUMP_ROW }>(record),
+            ))
+            .as_ref(),
+            operator,
+        );
     decodes_so.then_some((entry, Operand(record.b), Operand(record.c)))
 }
 

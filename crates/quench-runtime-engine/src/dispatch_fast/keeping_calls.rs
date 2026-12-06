@@ -24,31 +24,6 @@ script_handler! {
     }
 }
 
-script_handler! {
-    /// The tier prologue a frameless activation of a function the tier may claim starts at
-    /// (`LaneView::claim_for_tier`): the activation continues where the tier's native run
-    /// completes it (`Vm::js_tier_activation_entry`), else at its first record; claiming never
-    /// changes how a function is called.
-    #[inline(never)]
-    pub(super) fn tier_prologue_in_lane<>(cx, r, ip, i, view) {
-        // The staged row answers the same continuation (`EntryHost::tier`); this is its miss body.
-        let resumed = tier_prologue_resumed(cx, r, view, i.imm(), usize::from(i.a));
-        resume!(cx, resumed)
-    }
-}
-
-script_handler! {
-    /// The prologue record of a function whose lane body specialized (`LaneView::specialize_lane_body`):
-    /// it runs the body on the activation's registers and continues where the body left, testing
-    /// nothing the specialization proved (`body_inlined_activation_in_lane`).
-    #[inline(never)]
-    pub(super) fn body_entry_in_lane<>(cx, r, ip, i, view) {
-        // The staged row answers the same continuation (`EntryHost::body`); this is its miss body.
-        let resumed = body_calls::enter_published_body(cx, ip, r, view, i.imm(), i.b != 0);
-        resume!(cx, resumed)
-    }
-}
-
 #[quench_macros::ext(DispatchFastVm5)]
 impl Vm {
     /// The dense capture slots of `callee`'s environment (`EnvironmentSlots::native_dense_view`),

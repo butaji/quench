@@ -54,11 +54,11 @@ lane_handler! {
     /// A Wasm view's return: the Wasm activation's completion first, which a Wasm callee
     /// returns to far more often than to a script caller; any other takes
     /// `return_general_in_lane`'s order.
-    // HAND-WRITTEN [lane handler]
-    // Why: resumes a finished wasm activation on return by hand, before handing the return to the general path.
-    // Delete by: a return-row query on the staged row (staged/call_return.rs) with a lane protocol step should own the resume.
     pub(super) fn lane_return_wasm<>(cx, r, ip, i, view) {
-        if let Some(resumed) = lane_complete_wasm_activation(cx, r.get(i.a)) {
+        let lane = &mut LaneReturn { cx, ip: std::ptr::null() };
+        if let Some(resumed) =
+            quench_runtime::staged::wasm_activation::step_wasm_return_of(lane, r.get(i.a))
+        {
             resume!(cx, resumed)
         }
         sibling!(return_general_in_lane, r, ip, view)
@@ -75,8 +75,7 @@ return_handler! {
         if let Some(resumed) = complete_plain_activation_in_lane::<LEAF>(cx, value) {
             resume!(cx, resumed)
         }
-        r.set(i.a, value);
-        sibling!(return_general_in_lane, r, following(ip), view)
+        resume!(cx, general_step(cx, r, ip, view))
     }
 }
 
@@ -94,10 +93,16 @@ lane_handler! {
         if let Some(resumed) = lane_complete_wasm_activation(cx, value) {
             resume!(cx, resumed)
         }
-        if let Some(resumed) = complete_cross_activation_in_lane(cx, value) {
+        if let Some(resumed) = quench_runtime::staged::call_return::step_cross_return_of(
+            &mut completions::LaneChain { cx },
+            value,
+        ) {
             resume!(cx, resumed)
         }
-        if let Some(resumed) = complete_returning_chain_in_lane(cx, value) {
+        if let Some(resumed) = quench_runtime::staged::call_return::step_returning_chain_of(
+            &mut completions::LaneChain { cx },
+            value,
+        ) {
             resume!(cx, resumed)
         }
         sibling!(return_other_in_lane, r, ip, view)
@@ -234,7 +239,7 @@ pub(super) const RETURNING_FIELD_HOLDER: u8 = 7;
 pub(super) const RETURNING_FIELD_INHERITED: u8 = 8;
 
 /// `RETURNING_FIELD` of a nested site whose steps hit primary own entries
-/// (`lane_nested_value`).
+/// (`nested_value_in_lane`).
 pub(super) const RETURNING_FIELD_NESTED: u8 = 9;
 
 /// A returning `MakeObjectLiteral` (`return { ... }`): the literal the `MakeObjectLiteral` row

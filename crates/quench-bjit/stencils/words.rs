@@ -139,6 +139,15 @@ pub(crate) fn slot<const H: u8>(s: &S) -> usize {
     s.frame.wrapping_add(hole::<H>())
 }
 
+/// `dead` with a (status, word) for `leave_status` in the first two pinned ints.
+#[inline(always)]
+pub(crate) fn leaving(s: &S, status: u32, word: u64) -> S {
+    S {
+        p: [status as usize, word as usize, 0, 0],
+        ..dead(s)
+    }
+}
+
 /// The state a successor receives where nothing is live: the frame and context, pinned
 /// registers junk (no successor reads them).
 #[inline(always)]

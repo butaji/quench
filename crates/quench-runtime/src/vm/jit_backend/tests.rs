@@ -3,9 +3,6 @@ use super::*;
 use cranelift_codegen::ir::{self, AbiParam, InstBuilder, types};
 use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext};
 
-// HAND-WRITTEN [emits machine code by hand]
-// Why: hand-builds a whole Cranelift function signature and body for the import test, not from a row's emit projection.
-// Delete by: route this test through the emit driver in compiled/emit_machine so the function comes from a staged row's Emit projection.
 fn function(isa: &TargetIsa, calls_import: bool) -> ir::Function {
     let mut signature = ir::Signature::new(isa.default_call_conv());
     signature.returns.push(AbiParam::new(types::I32));

@@ -8,9 +8,6 @@ use quench_runtime::vm::object_get::ordinary_chain::ChainRead;
 /// The values a `get` trap is called with: the target, the key and the receiver.
 const GET_TRAP_ARGUMENTS: usize = 3;
 
-/// The values a `set` trap is called with: the target, the key, the value and the receiver.
-const SET_TRAP_ARGUMENTS: usize = 4;
-
 /// What a read of `atom` of the proxy `object` calls where the trap's call is the whole
 /// read: the `get` trap, a plain data property of an ordinary handler up its chain (so
 /// finding it runs no guest code), the handler it is called on, and the values it is called
@@ -41,16 +38,6 @@ pub(crate) fn get_trap_call(
         handler,
         [target, vm.atom_string(atom), object],
     ))
-}
-
-/// The atom of a computed key a proxy's trap receives as a string: a string's own, or the
-/// canonical decimal text of an array index. `None` for any other key (a symbol, a negative
-/// or fractional number, an object whose ToPropertyKey runs guest code).
-pub(crate) fn keyed_trap_atom(vm: &mut Vm, key: Value) -> Option<quench_runtime::bytecode::Atom> {
-    if let Some(index) = key.as_int().and_then(|index| usize::try_from(index).ok()) {
-        return Some(vm.index_key_atom(index));
-    }
-    vm.string_key_atom(key)
 }
 
 /// Records that the trap activation `activate_keeping_in_lane` just pushed completes as
@@ -107,29 +94,6 @@ pub(crate) fn trap_result_needs_general_path(vm: &Vm, payload: SidePayload, valu
                 && !vm.shape_leaves_atom_unconstrained(check.target, check.atom)
         }
     }
-}
-
-/// The `set` trap's call for a store of `value` to the name `atom` of the proxy `object`, as
-/// `get_trap_call` finds a read's: the trap, the handler it is called on and its values.
-pub(crate) fn set_trap_call(
-    vm: &mut Vm,
-    object: Value,
-    atom: quench_runtime::bytecode::Atom,
-    value: Value,
-) -> Option<(Value, Value, [Value; SET_TRAP_ARGUMENTS])> {
-    let (target, handler) = vm.proxy_parts(object)?;
-    if handler.is_null() || vm.is_private_name(atom) {
-        return None;
-    }
-    let trap = vm.plain_property_lookup(
-        handler,
-        quench_runtime::vm::PropertyKey::string(vm.atom.runtime.set),
-    )??;
-    vm.shape_leaves_atom_unconstrained(target, atom).then_some((
-        trap,
-        handler,
-        [target, vm.atom_string(atom), value, object],
-    ))
 }
 
 #[quench_macros::ext(DispatchFastProxyTrapsVm)]

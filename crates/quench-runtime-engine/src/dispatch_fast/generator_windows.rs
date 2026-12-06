@@ -98,33 +98,6 @@ pub(crate) fn running_generator(vm: &Vm) -> bool {
         .is_some_and(|script| script.completion.is_generator())
 }
 
-/// `generator_step_miss` of a for-of step of a generator's `next` that the lane resumes as an
-/// activation (`resume_generator_in_lane`); `None` leaves any other step, and a step that returns
-/// its result from the frame, to the general ones.
-#[inline(never)]
-pub(crate) fn resume_generator_step_in_lane(
-    cx: *mut LaneContext,
-    r: Registers,
-    ip: Ip,
-    i: &LaneInstruction,
-    method: Value,
-    generator: Value,
-    completion: Completion,
-) -> Option<(Registers, Ip)> {
-    if !quench_runtime::staged::call_iteration::resumes_at_site(i.a) {
-        return None;
-    }
-    resume_generator_in_lane(
-        cx,
-        r,
-        ip,
-        generator,
-        method,
-        Value::UNDEFINED,
-        (completion, super::lane_frames::SidePayload::None),
-    )
-}
-
 /// A `Call` record `i` of `native`, the callee in `b` and the receiver in `c`, that is this realm's
 /// `Generator.prototype.next` of a generator that is not running (`Vm::steps_as_generator`): the
 /// generator resumes as an activation over its record (`resume_generator_in_lane`), sent the call's
@@ -218,7 +191,7 @@ pub(crate) use quench_runtime::vm::engine_types::SHARED_PLANS;
 /// them, are the record's own, bound as a call binds a fresh one; the frame's receiver and
 /// captures run with it. The registers and record the lane continues at, or `None`, before any
 /// effect, where the lane has no room or no view for it. Inlined into each caller, a for-of
-/// step's above all (`resume_generator_step_in_lane`), so a step makes one call.
+/// step's above all (the general step), so a step makes one call.
 #[inline(always)]
 pub(crate) fn resume_generator_in_lane(
     cx: *mut LaneContext,

@@ -79,27 +79,6 @@ impl<W, P> Operation<W, P> {
         }
     }
 
-    /// What a site must show for the packed step helper to run this operation directly (`direct_helper`): the
-    /// row's own admission, which the planner checks against the site's feedback. `None` where the row has no
-    /// direct run to admit (an operation with no direct arm, or a field read by a site lookup).
-    pub fn direct_admission(&self, instruction: WideInstruction) -> Option<DirectAdmission> {
-        match self {
-            Self::Binary { .. } => Some(DirectAdmission::OperandClass),
-            Self::ElementRead { .. } | Self::ElementWrite { .. } => {
-                Some(DirectAdmission::ElementKinds)
-            }
-            Self::GetField {
-                lookup: FieldLookup::Atom { cache_site, .. },
-                ..
-            } => Some(DirectAdmission::FieldCache(*cache_site)),
-            Self::SetField { .. } => {
-                Some(DirectAdmission::FieldCache(instruction.cache_site_index()))
-            }
-            Self::LogicalNot { .. } | Self::TypeofIndex { .. } => Some(DirectAdmission::Always),
-            _ => None,
-        }
-    }
-
     /// The Wasm i32 jumps of `decode` (`Decoder::WasmJump`), from any record's wide fields
     /// (`Fields::wide`).
     #[inline(always)]
@@ -224,9 +203,6 @@ impl<W, P> Operation<W, P> {
     /// The register moves and control transfers of `decode`, from any record a tier holds
     /// (`Fields`): the one flow decoder, the bytecode's and the lane's alike.
     #[inline(always)]
-    // HAND-WRITTEN [list LoadConst; list Nop; dispatches per opcode or row]
-    // Why: a per-opcode match that maps Move, LoadConst, jumps and others to their rows by hand.
-    // Delete by: the opcode-to-row table in staged/decode.rs should own this match; route through Operation decode instead.
     pub fn decode_flow<F: Fields>(instruction: F, context: DecodeContext<'_>) -> Option<Self> {
         Some(match instruction.op() {
             Op::Await | Op::Yield | Op::YieldStar => {

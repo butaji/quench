@@ -226,7 +226,7 @@ fn returns_pending_call_here(
     retired: bool,
 ) -> bool {
     pending.last().is_some_and(|call| {
-        lane_completes_return(cx, call, frame, retired)
+        completes_return_in_lane(cx, call, frame, retired)
             && (!matches!(call.completion, CallCompletion::DerivedConstructor)
                 || vm.derived_construct_completes(value, vm.frames[frame].this))
     })

@@ -1,5 +1,5 @@
 //! The kept operands of an inlined callee: the operands the lowering reads in place where the general
-//! rename does not take them (`lane_kept`).
+//! rename does not take them (`kept_in_lane`).
 
 use super::*;
 
@@ -7,10 +7,7 @@ use super::*;
 /// an exit-only operation (`inlinable`), whose registers rename for the analyses as the lowering leaves at it and
 /// recovery runs the callee's own instruction, a construction, and a nested field lookup, whose site keeps its base
 /// (`site_field_read`) so only its result renames; none for an instruction that returns its result but such a lookup.
-// HAND-WRITTEN [Operation LoadName; lane handler]
-// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
-// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
-pub(super) fn lane_kept(
+pub(super) fn kept_in_lane(
     instruction: WideInstruction,
     register: &dyn Fn(Register) -> Register,
 ) -> Option<WideInstruction> {
@@ -41,10 +38,7 @@ pub(super) fn lane_kept(
 /// Whether `instruction` is a throw or a `LoadName` without a receiver: an exit-only operation the lowering leaves at.
 fn is_exit_or_unreceivered_load(instruction: WideInstruction) -> bool {
     Operation::<u64, ()>::is_throw(instruction)
-        || matches!(
-            Operation::<u64, ()>::decode_load_name(instruction, ()),
-            Some(Operation::LoadName { receiver: None, .. })
-        )
+        || quench_runtime::staged::meaning_facts::is_receiverless_load_name(instruction)
 }
 
 /// The kept field read of a `site_field_read` instruction: a returning lookup renames only its

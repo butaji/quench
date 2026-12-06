@@ -5,7 +5,7 @@ use super::*;
 /// The lane's primitives of a script activation's return (`call_return::ScriptReturn`), for a
 /// record of leaf form `LEAF`: `window` is the running plain frame's, which a returning run moves.
 pub(crate) struct LaneScriptReturn<const LEAF: u8> {
-    pub(crate) cx: *mut LaneContext,
+    pub(in crate::dispatch_fast) cx: *mut LaneContext,
     pub(crate) window: Registers,
 }
 

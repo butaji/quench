@@ -409,7 +409,7 @@ impl<const ACC: u8> quench_runtime::staged::ElementFrame<Concrete> for LaneFrame
     }
 
     /// The typed view of `base` for the element kind the site observed (`TYPED_KIND_SITES`): the view
-    /// proof's loads, which leave to the host path (`row_index_read_miss`, `row_index_write`) where
+    /// proof's loads, which leave to the host path (the general step, `row_index_write`) where
     /// they fail. A row with no typed site keeps no view, as before.
     #[inline(always)]
     fn kept_view(

@@ -385,9 +385,6 @@ impl Relations {
     }
 
     /// The register `instruction` decrements in place, where it is `register--` (no flags).
-    // HAND-WRITTEN [Operation Number]
-    // Why: matches a Number IncDec row by hand to find a register decremented in place.
-    // Delete by: a Number row query (staged/numeric.rs) should report decrement-in-place, replacing this match.
     fn decremented(instruction: WideInstruction) -> Option<Register> {
         if instruction.result_flags() != 0 {
             return None;
@@ -398,9 +395,6 @@ impl Relations {
     }
 
     /// The relations after `instruction` at `pc`.
-    // HAND-WRITTEN [Operation Move]
-    // Why: tests Move and decrement rows by hand to update the relations after each instruction.
-    // Delete by: a staged effects query (staged/effects.rs) should drive the relation update; this opcode test goes.
     pub(crate) fn step(
         &mut self,
         model: &Model<'_>,

@@ -109,7 +109,7 @@ pub(super) fn admits_window_in_lane(vm: &Vm, target: &ScriptCallTarget, argc: u1
         && activation_room_in_lane(vm, target)
 }
 
-/// Where the lane continues after a frameless activation's tier prologue (`tier_prologue_in_lane`): at the record
+/// Where the lane continues after a frameless activation's tier prologue (the tier prologue row (`PrologueFrame::tier_prologue`)): at the record
 /// a compiled body's result completes (`Vm::js_tier_activation_entry`), result in its register, else at its first
 /// record. Shared by the prologue's staged row (`EntryHost`) and its hand body.
 #[inline(always)]
@@ -198,7 +198,7 @@ fn image_prologue_entry(
 }
 
 /// The protocol row of a frameless activation's tier prologue record (`TierPrologue`): the staged prologue
-/// row (`PrologueFrame::tier_prologue`), with `tier_prologue_in_lane` as the body it completes where it leaves.
+/// row (`PrologueFrame::tier_prologue`); a record it leaves takes the general step.
 pub(super) const fn tier_prologue_row() -> Handler {
     protocol_row!(
         { quench_runtime::bytecode::TIER_PROLOGUE as u16 },
@@ -208,7 +208,7 @@ pub(super) const fn tier_prologue_row() -> Handler {
 }
 
 /// The protocol row of a specialized body's prologue record (`BodyEntry`): the staged prologue row
-/// (`PrologueFrame::body_entry`), with `body_entry_in_lane` as the body it completes where it leaves.
+/// (`PrologueFrame::body_entry`); a record it leaves takes the general step.
 pub(super) const fn body_entry_row() -> Handler {
     protocol_row!({ quench_runtime::bytecode::BODY_ENTRY as u16 }, ACC_NONE, {
         protocol_family::ENTRY | protocol_misses::entry::BODY_ENTRY as u16

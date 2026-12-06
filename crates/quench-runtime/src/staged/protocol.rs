@@ -18,9 +18,9 @@
 
 use super::call::admit_room;
 use super::frame;
-use super::layout_offsets::{
-    JS_STEP_BODY_TOP, JS_STEP_LANE_VALUES_TOP, JS_STEP_PLAIN_DEPTH, JS_STEP_RETURNED_PC,
-};
+#[cfg(stencil_build)]
+use super::layout_offsets::JS_STEP_RETURNED_PC;
+use super::layout_offsets::{JS_STEP_BODY_TOP, JS_STEP_LANE_VALUES_TOP, JS_STEP_PLAIN_DEPTH};
 use super::region::Region;
 use super::value::{is_direct_array, is_direct_function, is_direct_object};
 use super::{Invocation, Passed, Stage, Step, word_bytes};
@@ -388,15 +388,31 @@ pub fn push_body_header<S: Stage>(stage: &mut S, window: S::Word, header: BodyHe
 
 /// Records `pc`, the record a raised exception unwinds from, in the dispatch payload
 /// (`JS_STEP_RETURNED_PC`) for the lane to read.
-#[allow(dead_code)] // the b-jit stencils' call rows
+#[cfg(stencil_build)]
 #[inline(always)]
-pub(crate) fn record_raised_pc<S: Stage>(stage: &mut S, payload: S::Word, pc: S::Word) {
+fn record_raised_pc<S: Stage>(stage: &mut S, payload: S::Word, pc: S::Word) {
     stage.store_u64(
         Region::Dispatch.mutable(),
         payload,
         JS_STEP_RETURNED_PC as i32,
         pc,
     );
+}
+
+/// The (status, word) a call row leaves the lane with by `leave` at the call `pc`
+/// (`crate::layout::call_record::Leave`): a raise records `pc` first.
+#[cfg(stencil_build)]
+#[inline(always)]
+pub(crate) fn step_leave_of<S: Stage>(
+    stage: &mut S,
+    leave: crate::layout::call_record::Leave,
+    payload: S::Word,
+    pc: S::Word,
+) -> (u32, u64) {
+    if leave == crate::layout::call_record::Leave::Raised {
+        record_raised_pc(stage, payload, pc);
+    }
+    leave.status()
 }
 
 #[cfg(test)]

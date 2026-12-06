@@ -370,28 +370,6 @@ pub(super) fn settling_body_suspends(cx: *mut LaneContext, target: &ScriptCallTa
         .is_none_or(|body| body.suspends())
 }
 
-/// The realm's atoms an iteration step's `done` and `value` reads name
-/// (`call_iteration::reads_step`).
-#[inline(always)]
-pub(super) fn step_atoms_of(vm: &Vm) -> call_iteration::StepAtoms {
-    call_iteration::StepAtoms {
-        done: u64::from(vm.atom.runtime.done),
-        value: u64::from(vm.atom.runtime.value),
-    }
-}
-
-/// `iterator_step_miss`'s step and result, out of line: the first result allocates.
-#[inline(never)]
-pub(super) fn array_iteration_result_in_lane(vm: &mut Vm, iterator: Value) -> Option<Value> {
-    let step = match vm.step_present_array_value(iterator) {
-        Some(step) => step,
-        None => Some(vm.step_collection_value(iterator)?),
-    };
-    let result = vm.reused_iterator_result(step.unwrap_or(Value::UNDEFINED), step.is_none());
-    note_allocation(vm);
-    Some(result)
-}
-
 /// The `script_call_cross_plain_miss` instantiation of a window of `argc` values, at most
 /// `FIXED_ARGUMENT_COPIES`.
 pub(super) fn cross_plain_handler(argc: u16) -> Handler {

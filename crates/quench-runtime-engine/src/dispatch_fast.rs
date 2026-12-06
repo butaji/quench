@@ -58,7 +58,6 @@ pub(crate) use quench_runtime::vm::engine_types::{
     SkippedForwarder, ToWasmCall, WINDOW_ENVIRONMENT, WINDOW_SLOTS,
 };
 pub(crate) use quench_runtime::vm::engine_types::{WINDOW_LOCALS, WINDOW_STORAGE};
-use quench_runtime::vm::iterators::InPlaceStep;
 use quench_runtime::vm::tier_events::Event;
 #[cfg(feature = "jit")]
 use quench_runtime::wasm::float::F64UnaryOperator;
@@ -152,7 +151,7 @@ pub(crate) mod protocol_misses;
 use protocol_misses::*;
 pub(crate) mod derived_frames;
 pub(crate) mod local_fields;
-use local_fields::{local_field_handler, local_field_miss};
+use local_fields::local_field_handler;
 pub(crate) mod window_bodies;
 pub(crate) use window_bodies::{BodyLocals, LocalsOf, body_locals};
 pub(crate) mod lane_reads;
@@ -180,7 +179,6 @@ use leaf_calls::{
     AdmittedWindow, complete_leaf_in_lane, lane_enter_leaf, leaf_call_handler,
     materialize_running_leaf_in_lane,
 };
-use quench_runtime::staged::call_iteration;
 pub(crate) mod named_keys;
 pub(crate) mod wasm_calls;
 pub(crate) mod wasm_exports;
@@ -209,7 +207,7 @@ use lane_roots::LaneRoot;
 use lane_roots::LaneStart;
 pub(crate) mod async_requests;
 pub(crate) mod generator_windows;
-use generator_windows::{generator_returned_in_lane, resume_generator_step_in_lane};
+use generator_windows::generator_returned_in_lane;
 pub(crate) mod array_steps;
 pub(crate) mod name_probe;
 pub(crate) mod raised_windows;
@@ -219,8 +217,8 @@ pub(crate) mod value_steps;
 #[cfg_attr(not(feature = "jit"), allow(unreachable_code, unused_variables))]
 pub(crate) mod vm_steps;
 pub(crate) use vm_steps::{
-    body_general_step, body_string_concat, lane_allocate_step, lane_body_step_packed, owner_step,
-    vm_operation_step,
+    allocate_step_in_lane, body_general_step, body_step_packed_in_lane, body_string_concat,
+    owner_step, vm_operation_step,
 };
 pub(crate) mod handler_edges;
 use array_steps::*;
@@ -244,7 +242,7 @@ pub(crate) mod instruction_set_tests;
 pub(crate) mod on_demand_metadata;
 #[cfg(test)]
 pub(crate) mod update_fusion_tests;
-use on_demand_metadata::{lane_completes_return, record_late_call};
+use on_demand_metadata::{completes_return_in_lane, record_late_call};
 #[cfg(all(test, feature = "profile-field-primitives"))]
 pub(crate) mod field_pair_census_tests;
 #[cfg(test)]
@@ -381,7 +379,6 @@ mod field_read_rows;
 mod frame_pushes;
 mod handler_table;
 mod instruction_words;
-mod iterator_misses;
 mod keeping_calls;
 mod lane_entry;
 mod lane_plan_report;
@@ -420,12 +417,12 @@ pub use {
 };
 use {
     call_misses::*, cross_call_misses::*, field_define_rows::*, field_read_rows::*,
-    instruction_words::*, iterator_misses::*, leaf_reads::*, name_resolution_misses::*,
+    instruction_words::*, leaf_reads::*, miss_handlers::*, name_resolution_misses::*,
     store_and_loop_rows::*,
 };
 pub(crate) use {
-    lane_returns::*, lane_thread_state::*, miss_handlers::*, read_memo_rows::*, resumption::*,
-    script_call_misses::*, site_ids::*,
+    lane_returns::*, lane_thread_state::*, read_memo_rows::*, resumption::*, script_call_misses::*,
+    site_ids::*,
 };
 
 /// The read a `CallEntry::reads` body answers with, by the state its records quickened to.

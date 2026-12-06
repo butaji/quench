@@ -29,10 +29,7 @@ impl Vm {
 /// 14 MB; babylonjs's module scope: 124K records, each iteration). Where a return already
 /// `retired`, only a caller that loops takes its view here; any other frame returns at its
 /// call record on the general path (`frame_return`).
-// HAND-WRITTEN [lane handler]
-// Why: checks the call record's caller, frame and completion by hand to decide whether a return completes in the lane.
-// Delete by: a completion fact minted at the call's publish should replace these checks, and the staged return row answers the rest.
-pub(crate) fn lane_completes_return(
+pub(crate) fn completes_return_in_lane(
     cx: *mut LaneContext,
     call: &PendingGeneralCall,
     frame: usize,

@@ -348,9 +348,6 @@ pub enum Operation<W, P> {
         destination: Register,
         value: Register,
     },
-    // HAND-WRITTEN [list Nop]
-    // Why: declares the Nop variant by hand for records a rewrite empties, so the row kind itself carries the no-op fact.
-    // Delete by: a reads/writes query on the staged row (staged/effects.rs) reports an empty record, so no Nop variant is needed.
     /// Continue: a record a rewrite emptied (`Op::Nop`), which reads and writes nothing.
     Nop,
     /// The value `base.name` reads through `lookup`'s plan (`property::read_with`); the tier defines the result register.

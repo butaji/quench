@@ -349,7 +349,6 @@ fn inlined_nested_field_uses_callee_register_coordinates() {
     vm.execute(&program).unwrap();
     assert_eq!(output.borrow().as_slice(), ["30000", "70", "true", "1"]);
 }
-
 #[cfg(not(quench_profiled))]
 #[test]
 fn lane_single_activation_hot_loop_keeps_its_result() {

@@ -11,7 +11,7 @@ script_handler! {
         if unsafe { vm(cx) }.field_site_hashed(i.c) {
             requicken(ip, generated_row!(FIELD_LEAF_READ, ACC_NONE, HASHED_SITE));
         }
-        sibling!(generated_row!(FIELD_LEAF_READ, ACC_NONE, HASHED_SITE), r, ip, Carried::script_in(cx, view))
+        resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
     }
 }
 
@@ -30,66 +30,23 @@ script_handler! {
             sibling!(generated_row!(FIELD_LEAF_READ, ACC_NONE, HOLDER_SITE), r, ip, Carried::script_in(cx, view))
         };
         set_prototype_hint(ip, |owned| vm.hold_holder_hint(owned, i.imm(), object, value, NO_CALL_LINK));
-        r.set(i.a, value);
-        next!(cx, r, following(ip), Carried::script_in(cx, view))
-    }
-}
-
-script_handler! {
-    /// `GetField` of a string primitive, which `String.prototype` answers through the
-    /// site's cache (`Vm::string_prototype_field_hit`), a method read as `s.substring`, or
-    /// its chain's data walk for an absent name, at a site `Vm::string_field_site_cacheable`
-    /// admits. A miss moves the record on as `row_get_field_miss` decides.
-    pub(super) fn get_field_string_miss<>(cx, r, ip, i, view) {
-        let vm = unsafe { vm(cx) };
-        // The site checks (`Vm::string_field_site_cacheable`) ran when the handler was
-        // installed, so a hit reads the site's `String.prototype` entry directly; any other
-        // read is `Vm::cached_string_field_hit`'s, whose miss records the site's entry.
-        let Some(value) = (unsafe { single_field_base_in_lane(cx, r, i.b) })
-            .filter(|object| vm.heap_reads().is_string(*object))
-            .and_then(|object| {
-                vm.string_prototype_field_hit(i.c)
-                    .or_else(|| vm.cached_string_field_hit(unsafe { &*(*cx).code }, object, i.imm(), i.c))
-            })
-        else {
-            sibling!(row_get_field_miss, r, ip, Carried::script_in(cx, view))
-        };
-        r.set(i.a, value);
-        next!(cx, r, following(ip), Carried::script_in(cx, view))
-    }
-}
-
-script_handler! {
-    /// The generated number read (`generated_row` at `NUMBER_SITE`) past its hint: the site's `Number.prototype`
-    /// entry (`Vm::number_prototype_field_hit`), whose answer becomes the hint. Any other read
-    /// takes `row_get_field_miss`, which decides the record's tier.
-    #[inline(never)]
-    pub(super) fn row_get_field_number_refresh<>(cx, r, ip, i, view) {
-        let vm = unsafe { vm(cx) };
-        let base = r.get(i.b);
-        let Some(value) = base.as_number().is_some().then(|| vm.number_prototype_field_hit(i.c)).flatten() else {
-            sibling!(row_get_field_miss, r, ip, Carried::script_in(cx, view))
-        };
-        set_prototype_hint(ip, |owned| vm.hold_number_hint(owned, i.imm(), value, NO_CALL_LINK));
-        r.set(i.a, value);
-        next!(cx, r, following(ip), Carried::script_in(cx, view))
+        resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
     }
 }
 
 script_handler! {
     /// The generated string read (`generated_row` at `STRING_SITE`) past its hint: the site's `String.prototype` entry
     /// (`Vm::string_prototype_field_hit`), whose answer becomes the hint. Any other read
-    /// takes `get_field_string_miss`.
+    /// takes the general step.
     #[inline(never)]
     pub(super) fn row_get_field_string_refresh<>(cx, r, ip, i, view) {
         let vm = unsafe { vm(cx) };
         let base = r.get(i.b);
         let Some(value) = vm.heap_reads().is_string(base).then(|| vm.string_prototype_field_hit(i.c)).flatten() else {
-            sibling!(get_field_string_miss, r, ip, Carried::script_in(cx, view))
+            resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
         };
         set_prototype_hint(ip, |owned| vm.hold_string_hint(owned, i.imm(), value, NO_CALL_LINK));
-        r.set(i.a, value);
-        next!(cx, r, following(ip), Carried::script_in(cx, view))
+        resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
     }
 }
 
@@ -102,7 +59,8 @@ script_handler! {
     pub(super) fn refuse_own_constant_row<>(cx, r, ip, i, view) {
         let _ = i;
         unsafe { vm(cx) }.refuse_own_constant(ip.addr());
-        sibling!(row_get_field_miss, r, ip, Carried::script_in(cx, view))
+        requicken(ip, own_formed_handler::<false>(None));
+        resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
     }
 }
 
@@ -120,8 +78,7 @@ script_handler! {
             sibling!(generated_row!(FIELD_LEAF_READ, ACC_NONE, HOLDER_SITE), r, ip, Carried::script_in(cx, view))
         };
         set_prototype_hint(ip, |owned| vm.hold_holder_hint(owned, i.imm(), base, value, NO_CALL_LINK));
-        r.set(i.a, value);
-        next!(cx, r, following(ip), Carried::script_in(cx, view))
+        resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
     }
 }
 
@@ -135,7 +92,7 @@ script_handler! {
             if let Some(handler) = local_field_handler(cx, i) {
                 requicken(ip, handler);
             }
-            sibling!(row_get_field_general, r, ip, Carried::script_in(cx, view))
+            resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
         }
         let vm = unsafe { vm(cx) };
         if vm.is_private_name(i.imm()) && i.b != quench_runtime::bytecode::FieldBase::NESTED {
@@ -145,7 +102,7 @@ script_handler! {
                 generated_row!(FIELD_LEAF_READ, ACC_NONE, PRIVATE_FIELD_REGISTER),
                 protocol_handler::<{ quench_runtime::bytecode::FIELD_READ as u16 }, ACC_NONE, { protocol_family::PRIVATE | protocol_misses::private::GET_PRIVATE_FIELD as u16 }>());
             requicken(ip, private);
-            sibling!(private, r, ip, Carried::script_in(cx, view))
+            resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
         }
         // `name` reads take the own-field handlers: an own hit needs the receiver's exact shape
         // to hold `name` as a data slot the general read recorded, which a function's unprepared
@@ -164,14 +121,14 @@ script_handler! {
                 general_handler(i.b)
             };
             requicken(ip, handler);
-            sibling!(handler, r, ip, Carried::script_in(cx, view))
+            resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
         }
         // The generated own read of the form of no particular hint, which binds the lane's
         // object records on its first miss where they are not yet bound.
         let (this, register) = (own_formed_handler::<true>(None), own_formed_handler::<false>(None));
         let own = single_base_handler(i.b, this, register, row_get_field_miss);
         requicken(ip, own);
-        sibling!(own, r, ip, Carried::script_in(cx, view))
+        resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
     }
 }
 
@@ -180,52 +137,29 @@ script_handler! {
     /// form the row does not read (`Vm::array_length_value`), then a string primitive's length
     /// (`Vm::string_length`), whose site takes the string row. Any other receiver `length_read`
     /// answers (an arguments object's or a user function's own `length`, a typed view's geometry)
-    /// takes the host read row (`TYPED_LENGTH_SITE`); the rest reads `row_length_plain`.
+    /// takes the host read row (`TYPED_LENGTH_SITE`), a plain object's own `length` the own-field row;
+    /// the general step reads it.
     #[inline(never)]
     pub(super) fn row_length_other<>(cx, r, ip, i, view) {
         let vm = unsafe { vm(cx) };
         let receiver = r.get(i.b);
-        if let Some(length) = vm.array_length_value(receiver) {
-            r.set(i.a, length);
-            next!(cx, r, following(ip), Carried::script_in(cx, view))
+        if vm.array_length_value(receiver).is_none() {
+            if vm.string_length(receiver).is_some() {
+                // A site that reads a string's length mostly reads strings, as a scan over one does.
+                requicken(ip, generated_row!(FIELD_LEAF_READ, ACC_NONE, STRING_LENGTH_SITE));
+            } else if length_read(vm, receiver).is_some() {
+                // A site that reads such a `length` mostly reads these receivers, as a loop over a typed array does.
+                requicken(ip, generated_row!(FIELD_LEAF_READ, ACC_NONE, TYPED_LENGTH_SITE));
+            } else if vm.primary_own_field_hit(unsafe { &*(*cx).code }, receiver, i.c).is_some()
+                && quench_runtime::bytecode::FieldBase(i.b).register_index().is_some()
+                && i.b != quench_runtime::bytecode::FieldBase::NESTED
+            {
+                // A plain object's own `length` data slot (`{ length: n }`): a site that read one
+                // mostly reads such objects, so it takes the own-field handler.
+                requicken(ip, own_formed_handler::<false>(None));
+            }
         }
-        if let Some(length) = vm.string_length(receiver) {
-            // A site that reads a string's length mostly reads strings, as a scan over one does.
-            requicken(ip, generated_row!(FIELD_LEAF_READ, ACC_NONE, STRING_LENGTH_SITE));
-            r.set(i.a, Value::length(length));
-            next!(cx, r, following(ip), Carried::script_in(cx, view))
-        }
-        if let Some(length) = length_read(vm, receiver) {
-            // A site that reads such a `length` mostly reads these receivers, as a loop over a typed array does.
-            requicken(ip, generated_row!(FIELD_LEAF_READ, ACC_NONE, TYPED_LENGTH_SITE));
-            r.set(i.a, length);
-            next!(cx, r, following(ip), Carried::script_in(cx, view))
-        }
-        sibling!(row_length_plain, r, ip, Carried::script_in(cx, view))
-    }
-}
-
-script_handler! {
-    /// `row_length_other`'s last read: a plain object's own `length` data slot (`{ length: n }`), as
-    /// the site's primary entry recorded it; a miss takes the general read, which prepares function
-    /// info.
-    #[inline(never)]
-    pub(super) fn row_length_plain<>(cx, r, ip, i, view) {
-        let vm = unsafe { vm(cx) };
-        let receiver = r.get(i.b);
-        // SAFETY: the context's program outlives the lane run.
-        let code = unsafe { &*(*cx).code };
-        let Some(value) = vm.primary_own_field_hit(code, receiver, i.c) else {
-            sibling!(row_get_field_general, r, ip, Carried::script_in(cx, view))
-        };
-        // A site that read a plain object's own `length` mostly reads such objects: it takes the
-        // own-field handler, whose misses still reach the general read.
-        if quench_runtime::bytecode::FieldBase(i.b).register_index().is_some() && i.b != quench_runtime::bytecode::FieldBase::NESTED {
-            let own = own_formed_handler::<false>(None);
-            requicken(ip, own);
-        }
-        r.set(i.a, value);
-        next!(cx, r, following(ip), Carried::script_in(cx, view))
+        resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
     }
 }
 
@@ -245,7 +179,7 @@ script_handler! {
         });
         if let Some(handler) = local_field_handler(cx, i) {
             requicken(ip, handler);
-            sibling!(row_get_field_general, r, ip, Carried::script(cx))
+            resume!(cx, general_step(cx, r, ip, Carried::script(cx)))
         }
         let geometry_base = base.is_some_and(|base| geometry_read_in_lane(unsafe { vm(cx) }, base, i.imm()).is_some());
         let handler: Option<Handler> = match field_site_tier_in_lane(unsafe { vm(cx) }, code, i) {
@@ -363,6 +297,6 @@ script_handler! {
         if let Some(handler) = handler {
             requicken(ip, handler);
         }
-        sibling!(row_get_field_general, r, ip, Carried::script_in(cx, view))
+        resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
     }
 }

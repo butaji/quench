@@ -142,9 +142,6 @@ pub fn signature_ref(
 }
 
 /// The address of symbol `(namespace, key)` as a 64-bit value built at `cursor`.
-// HAND-WRITTEN [emits machine code by hand]
-// Why: builds a symbol address value with Cranelift instructions by hand, picking the namespace and key words itself.
-// Delete by: an emit projection of the row, run through the emit driver in compiled/emit_machine, should build this value instead.
 pub fn symbol_in(
     cursor: &mut cranelift_codegen::cursor::FuncCursor<'_>,
     namespace: u32,

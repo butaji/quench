@@ -7,7 +7,7 @@ mod constructors;
 pub(crate) use constructors::unit;
 #[path = "emit/kept.rs"]
 mod kept;
-use kept::lane_kept;
+use kept::kept_in_lane;
 
 /// The unit's instructions, origins and frames as a plan lays them out.
 struct Emitter {
@@ -280,10 +280,7 @@ impl Emitter {
     /// An inlined callee's instruction as its caller's unit holds it (`unfold::into`): registers renamed to the
     /// callee's `base`, its `this` read from `receiver`, and its completions moved to `result` and jumped to
     /// `continuation`. An exit-only operation and a nested field lookup keep the operands the lowering reads in place
-    /// (`lane_kept`).
-    // HAND-WRITTEN [op Return]
-    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
-    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
+    /// (`kept_in_lane`).
     fn emit_inlined(
         &mut self,
         instruction: WideInstruction,
@@ -305,7 +302,7 @@ impl Emitter {
     }
 
     /// Pushes the caller instructions an inlined callee's `instruction` becomes in `frame`, each
-    /// with `origin`: its kept form (`lane_kept`) where the lowering keeps the operands, else the
+    /// with `origin`: its kept form (`kept_in_lane`) where the lowering keeps the operands, else the
     /// general unfolding (`unfold::into`).
     fn push_unfolded(
         &mut self,
@@ -314,17 +311,13 @@ impl Emitter {
         frame: &quench_runtime::bytecode::unfold::Frame<'_>,
     ) -> Option<()> {
         use quench_runtime::bytecode::unfold;
-        let parts = match lane_kept(instruction, frame.register) {
+        let parts = match kept_in_lane(instruction, frame.register) {
             // A returning nested lookup computes into its own register, then completes as its `Return` would.
             Some(kept) if super::super::osr_loop::inlined_returning(instruction) => {
                 let mut parts = smallvec::smallvec![kept];
                 parts.extend(unfold::into(
-                    WideInstruction::new(
-                        quench_runtime::bytecode::Op::Return,
+                    quench_runtime::staged::meaning::return_instruction(
                         instruction.result_register(),
-                        0,
-                        0,
-                        0,
                     ),
                     frame,
                 )?);

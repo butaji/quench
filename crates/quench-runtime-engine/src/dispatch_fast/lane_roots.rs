@@ -202,7 +202,7 @@ impl Vm {
     #[inline(always)]
     pub(crate) fn context_for_start(&mut self, start: LaneStart<'_>) -> LaneContext {
         self.bind_start_registers(&start);
-        let (views, constants) = self.programs.lane_tables(start.program);
+        let (views, constants) = self.programs.tables_in_lane(start.program);
         LaneContext {
             binding: self.lane_binding(),
             views: std::ptr::from_ref(views),
@@ -338,7 +338,6 @@ impl Vm {
         }
         self.leave_lane_floor(entered);
     }
-
     /// The activation at `depth` of a lane run with `root` becomes a frame whose call is in
     /// frame `caller`, which resumes at `pc` after it. A job's bottom activation has no caller
     /// frame.

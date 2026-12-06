@@ -147,9 +147,6 @@ pub enum Flow {
 
 /// A constant's word and representation by its value alone: an int32 (not -0) as `i32`, any other
 /// number as `f64`, `null` as the word 0; anything else is Static, no word.
-// HAND-WRITTEN [emits machine code by hand]
-// Why: chooses how a constant becomes a machine word by hand, matching number and string values for the emitter.
-// Delete by: a constant projection on the staged row, run through compiled/emit_machine, should give the word; this match goes.
 fn constant_word(stage: &mut Emit<'_, '_>, value: quench_runtime::Value) -> (ir::Value, Rep) {
     match value.as_number() {
         Some(number)
@@ -264,9 +261,6 @@ fn held_rep(held: staged::sealed::Held) -> Rep {
 /// Branches to `taken` where `condition` holds, else to `on` (a `Flow::Branch` the caller realizes). A
 /// condition that is a word's test for zero (`Stage::not`, a row's negation) branches on the word itself
 /// with the targets swapped, so the code keeps the polarity of the word's own test.
-// HAND-WRITTEN [emits machine code by hand]
-// Why: builds the conditional branch by hand, testing for a zero comparison word before choosing the jump form.
-// Delete by: the staged row's emit projection through compiled/emit_machine should emit the branch, so this zero test goes.
 pub fn branch(
     builder: &mut FunctionBuilder<'_>,
     condition: ir::Value,
@@ -281,9 +275,6 @@ pub fn branch(
 }
 
 /// Goes to `entries[index]`, or to the last entry for an index past them (a `Flow::Table` the caller realizes).
-// HAND-WRITTEN [emits machine code by hand]
-// Why: builds the jump table by hand from the blocks of the table's entries.
-// Delete by: the staged row's emit projection through compiled/emit_machine should emit the table, as `branch`.
 pub fn table(builder: &mut FunctionBuilder<'_>, index: ir::Value, entries: &[ir::Block]) {
     let Some((last, cases)) = entries.split_last() else {
         return;

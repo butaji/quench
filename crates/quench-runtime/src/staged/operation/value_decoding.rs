@@ -9,9 +9,6 @@ use crate::staged::numeric::{
 impl<W, P> Operation<W, P> {
     /// The value-level operations of `decode`.
     #[inline(always)]
-    // HAND-WRITTEN [dispatches per opcode or row]
-    // Why: per-opcode match that maps LoadThis, LoadCallee and coercion opcodes to value rows by hand.
-    // Delete by: decode the row with Operation decode; the value rows in staged/decode.rs should own this opcode map.
     pub fn decode_value(instruction: WideInstruction) -> Option<Self> {
         Some(match instruction.op() {
             Op::LoadThis => Self::LoadThis {
@@ -173,9 +170,6 @@ impl<W, P> Operation<W, P> {
 
     /// The local-slot operations of `decode`.
     #[inline(always)]
-    // HAND-WRITTEN [dispatches per opcode or row]
-    // Why: per-opcode match mapping plain and checked local loads and stores to their rows by hand.
-    // Delete by: a slot and register query on the staged row (staged/effects.rs) replaces this opcode match.
     pub fn decode_local(instruction: WideInstruction) -> Option<Self> {
         Some(match instruction.op() {
             Op::LoadLocalPlain => Self::LoadLocalPlain {

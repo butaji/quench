@@ -81,7 +81,6 @@ pub(super) fn after_branches(function: &mut ir::Function) -> bool {
         }
     }
 }
-
 // HAND-WRITTEN [emits machine code by hand]
 // Why: rewrites branch arms into a single head edge by hand, emitting the control flow itself.
 // Delete by: a row's Emit projection through the emit driver (compiled/emit_machine) should own the branch layout.

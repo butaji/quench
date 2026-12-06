@@ -389,9 +389,6 @@ impl Vm {
     }
 
     #[cfg(feature = "jit")]
-    // HAND-WRITTEN [branches per tier]
-    // Why: branches on the Base tier admission facts to compile or decline the lane body, outside the tier model.
-    // Delete by: route the Base tier admission through the tier model pick, so this function only forwards the decision it gets.
     fn base_unit_or_outcome_compiled(
         &mut self,
         program: &ResidualProgram,

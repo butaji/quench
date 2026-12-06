@@ -4,8 +4,7 @@
 
 use super::scan::{ident_at, ident_char};
 use super::stencil_rows::{
-    Reach, lane_handlers_staged, named_function_bodies, staged_stencil_functions,
-    stencil_functions_staged,
+    Reach, staged_stencil_functions, stencil_functions_staged, unstaged_lane_handlers,
 };
 use super::vocabulary::{Vocabulary, vocabulary};
 use super::*;
@@ -87,33 +86,14 @@ fn family_tag_tokens(code: &str, words: &Vocabulary) -> Vec<String> {
     tokens
 }
 
-/// Hand-written lane handlers: a `fn lane_` a macro did not generate. A `#[test]` function is no
-/// handler: it checks the lane, whatever its name. A handler that runs its staged step
-/// (`step_*_of`), itself or through a function of its own file that calls it, is that step's
-/// projection, as a stencil row is (rule (a)).
+/// Hand-written lane handlers: a function that continues the threaded dispatch (`LANE_DISPATCH`),
+/// whatever its name. A handler that runs its staged step (`step_*_of`), itself or through a
+/// function of its own file that calls it, is that step's projection, as a stencil row is (rule (a)).
 fn lane_handler_tokens(code: &str) -> Vec<String> {
-    let bodies = named_function_bodies(code);
-    let lane_staged = lane_handlers_staged(&bodies);
-    let mut tokens = Vec::new();
-    for (at, _) in code.match_indices("fn lane_") {
-        let name = ident_at(code, at + 3);
-        let staged = lane_staged
-            .iter()
-            .any(|(function, staged)| *function == name && *staged);
-        if !code[..at].ends_with(ident_char) && !is_test_fn(code, at) && !staged {
-            tokens.push("fn:lane_*".to_owned());
-        }
-    }
-    tokens
-}
-
-/// Whether the `fn` at `at` in `code` is marked `#[test]` on the line above it.
-fn is_test_fn(code: &str, at: usize) -> bool {
-    code[..at]
-        .trim_end()
-        .rsplit('\n')
-        .next()
-        .is_some_and(|line| line.trim() == "#[test]")
+    unstaged_lane_handlers(code)
+        .into_iter()
+        .map(|_| "fn:lane_*".to_owned())
+        .collect()
 }
 
 /// Hand-written b-jit stencil rows: a function of a `stencils/*_rows.rs` file whose body runs no

@@ -40,7 +40,7 @@ pub(crate) fn private_site_in_lane(cx: *mut LaneContext) -> Option<(Value, u32, 
     })
 }
 
-/// Makes the slot site `ip`'s entry recorded for an object of `shape` (`lane_private_field_slot`)
+/// Makes the slot site `ip`'s entry recorded for an object of `shape` (`private_field_slot_in_lane`)
 /// the hint of its `GetField` or `SetField` record (`lane_get_private_field`,
 /// `lane_private_field_store`), where its private name `atom` belongs to a class evaluated
 /// once: the entry recorded it under that class's home (`SiteHome::unique`), the site's for

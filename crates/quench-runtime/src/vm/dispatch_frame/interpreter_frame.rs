@@ -425,10 +425,7 @@ impl crate::staged::Frame<Concrete> for InterpreterFrame<'_> {
     }
 
     /// The heap value `allocation` makes, defined into `destination`: the VM's own allocation of each literal,
-    // HAND-WRITTEN [Operation Allocate]
-    // Why: builds the Allocate row's value itself and stashes a raise for the runner, with no edge proof.
-    // Delete by: build the value from the decoded Allocate row through the staged step, and let an edge fact mint the proof.
-    /// closure, regexp, template and concatenation (`Operation::Allocate`). A raise is stashed for the runner.
+    /// closure, regexp, template and concatenation (the Allocate row). A raise is stashed for the runner.
     #[inline(always)]
     fn allocate_value(
         &mut self,

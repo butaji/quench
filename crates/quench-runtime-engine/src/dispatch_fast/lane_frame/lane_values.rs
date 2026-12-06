@@ -11,10 +11,7 @@ use super::*;
 /// `LaneHost::allocate`, a constant function pointer in the inlined frame a row builds, so the
 /// call inlines and each handler keeps only its allocation's arm.
 #[inline(always)]
-// HAND-WRITTEN [lane handler]
-// Why: matches every Allocation arm by hand and calls the lane's own allocator for each kind
-// Delete by: the Allocate row's Emit projection through the emit driver should own each allocation, replacing this per-arm match
-pub(crate) unsafe fn lane_allocation(
+pub(crate) unsafe fn allocation_in_lane(
     cx: *mut (),
     r: Registers,
     allocation: Allocation,
@@ -38,7 +35,7 @@ pub(crate) unsafe fn lane_allocation(
     }
 }
 
-/// The object, closure, template and concatenation allocations of `lane_allocation`'s other arms.
+/// The object, closure, template and concatenation allocations of `allocation_in_lane`'s other arms.
 #[inline]
 unsafe fn lane_object_allocation(
     cx: *mut LaneContext,
@@ -62,7 +59,7 @@ unsafe fn lane_object_allocation(
 }
 
 /// A regexp literal of `site`: its fresh object, or, with a `callee` register, the argument form that
-/// `lane_regexp_argument_value` reads from the callee's value.
+/// `regexp_argument_value_in_lane` reads from the callee's value.
 #[inline]
 fn regexp_allocation(
     cx: *mut LaneContext,
@@ -72,7 +69,7 @@ fn regexp_allocation(
 ) -> Option<Value> {
     match callee {
         None => regexp_literal_value_in_lane(cx, site),
-        Some(callee) => lane_regexp_argument_value(cx, r.get(callee), site),
+        Some(callee) => regexp_argument_value_in_lane(cx, r.get(callee), site),
     }
 }
 
@@ -237,33 +234,4 @@ pub(super) fn concat_value_in_lane(
     )?;
     note_allocation(vm);
     Some(value)
-}
-
-/// `delete base[key]` into `destination` by the staged operation, in the lane context `cx`'s own
-/// run; false, writing nothing, where the general path must make it.
-#[inline(always)]
-pub(crate) fn staged_delete(
-    cx: *mut LaneContext,
-    r: Registers,
-    [destination, base, key]: [u16; 3],
-    strict: bool,
-) -> bool {
-    let mut stage = Concrete::new(std::ptr::null());
-    let mut frame = LaneFrame::<ACC_NONE>::hosted(r, Carried::script(cx), cx);
-    matches!(
-        quench_runtime::staged::step_of::<{ quench_runtime::staged::op_kind::DELETE }, _, _>(
-            &mut stage,
-            &mut frame,
-            // HAND-WRITTEN [Operation Delete]
-            // Why: builds the Delete row by hand to run the delete step over this frame, instead of decoding it from the instruction.
-            // Delete by: decode the row with Operation decode from the instruction instead of building it, as staged/operation.rs defines it.
-            Operation::Delete {
-                destination,
-                base,
-                key,
-                strict
-            }
-        ),
-        Step::Value(_)
-    )
 }

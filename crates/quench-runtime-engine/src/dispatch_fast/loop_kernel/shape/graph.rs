@@ -3,6 +3,7 @@
 use super::symbolic::shifted;
 use super::*;
 use quench_runtime::bytecode::OperandKind;
+use quench_runtime::staged::meaning_facts::{self as facts, FileStep};
 
 #[path = "graph/unstaged.rs"]
 mod unstaged;
@@ -255,38 +256,25 @@ impl<'a> Graph<'a> {
 
     /// The value `instruction` writes to its result register, or `Ok(None)` for one that
     /// writes none; `Err` for an instruction a kernel does not run.
-    // HAND-WRITTEN [Operation ElementRead; Operation ElementWrite; Operation GetField; Operation LoadCapture; Operation Move; Operation Number; dispatches per opcode or row]
-    // Why: dispatches per opcode in step, deciding Move, LoadCapture, GetField and Number meaning by hand for file symbols.
-    // Delete by: the staged row (staged/effects.rs) answers each instruction's value, so these opcode arms are deleted.
     fn step(&mut self, instruction: WideInstruction, file: &[Sym]) -> Result<Option<Sym>, ()> {
         if writes_local(instruction) {
             return Err(());
         }
         // The staged row decides an instruction's meaning where it has one; the arms below are
         // the operations the staged decoder does not express yet (`LoadConst`, `Binary`, `Nop`, ...).
-        let value = match staged_operation(instruction) {
-            Some(quench_runtime::staged::Operation::Move { source, .. }) => {
-                file.get(usize::from(source)).copied()
-            }
-            Some(quench_runtime::staged::Operation::LoadCapture { .. }) => {
-                Some(Sym::Capture(instruction.imm()))
-            }
-            Some(quench_runtime::staged::Operation::GetField { .. }) => self.field(instruction),
-            Some(quench_runtime::staged::Operation::Number(
-                quench_runtime::staged::NumberOperation::IncDec(op),
-            )) => self.inc_dec(op.source, op.decrement, file),
-            Some(quench_runtime::staged::Operation::ElementRead { base, key, .. }) => {
-                self.get_index(base, key, file)
-            }
-            Some(quench_runtime::staged::Operation::ElementWrite {
-                value, base, key, ..
-            }) => {
+        let value = match facts::file_step(staged_operation(instruction)) {
+            FileStep::Copy { source } => file.get(usize::from(source)).copied(),
+            FileStep::Capture => Some(Sym::Capture(instruction.imm())),
+            FileStep::Field => self.field(instruction),
+            FileStep::Increment { source, decrement } => self.inc_dec(source, decrement, file),
+            FileStep::ElementRead { base, key } => self.get_index(base, key, file),
+            FileStep::ElementWrite { value, base, key } => {
                 return self
                     .set_index(value, base, key, file)
                     .map(|()| None)
                     .ok_or(());
             }
-            _ => return self.by_opcode(instruction, file),
+            FileStep::Other => return self.by_opcode(instruction, file),
         };
         value.map(Some).ok_or(())
     }
@@ -297,9 +285,6 @@ impl<'a> Graph<'a> {
     /// predicate is their sum). A write under a predicate is `r = r ± k` as a select
     /// (`r - (0 - p * k)`, which keeps `-0` where `p` is 0), or a write to a register only
     /// that path reads (`Sym::Poison` past it).
-    // HAND-WRITTEN [Operation ElementWrite]
-    // Why: matches the ElementWrite record by hand to decide which register a predicated write sets.
-    // Delete by: a writes query on the staged ElementWrite row (staged/effects.rs) answers this, replacing the match.
     pub(super) fn pass(
         &mut self,
         body: &[WideInstruction],
@@ -344,10 +329,7 @@ impl<'a> Graph<'a> {
                 self.select_step(file, step, path)?;
                 return self.join(&mut paths[k + 1], (path, share));
             }
-            if matches!(
-                staged_operation(instruction),
-                Some(quench_runtime::staged::Operation::ElementWrite { .. })
-            ) {
+            if facts::is_element_write_operation(staged_operation(instruction).as_ref()) {
                 trace_unmodeled(instruction);
                 return None;
             }
@@ -393,9 +375,6 @@ impl<'a> Graph<'a> {
     /// The jump at `k` of the body (`(k, start, end)`: its index, the body's first instruction's
     /// index and the body's length): a forward jump to a join, or a compare-and-jump whose two
     /// paths split the share of `path`.
-    // HAND-WRITTEN [Meaning CompareJump; Operation Jump]
-    // Why: matches the Jump record and the CompareJump meaning by hand to pick the join or comparison path.
-    // Delete by: a control query on the staged Jump row (staged/ rows) decides the edge, so this meaning check goes away.
     fn branch(
         &mut self,
         instruction: WideInstruction,
@@ -409,16 +388,10 @@ impl<'a> Graph<'a> {
             trace_unmodeled(instruction);
             return None;
         }
-        if matches!(
-            staged_operation(instruction),
-            Some(quench_runtime::staged::Operation::Jump)
-        ) {
+        if facts::is_jump_operation(staged_operation(instruction).as_ref()) {
             return self.join(&mut paths[target], (path, share));
         }
-        if !quench_runtime::staged::meaning::means(
-            instruction,
-            quench_runtime::staged::meaning::Meaning::CompareJump,
-        ) {
+        if !facts::is_compare_jump(instruction) {
             trace_unmodeled(instruction);
             return None;
         }
@@ -449,16 +422,11 @@ impl<'a> Graph<'a> {
 
     /// `(register, k)` for an instruction that is `register = register ± k`, `k` a finite
     /// constant: an increment, or an add or subtract of a constant into its own operand.
-    // HAND-WRITTEN [Operation Number]
-    // Why: matches an IncDec Number row by hand to read its step as plus or minus one.
-    // Delete by: a delta query on the staged IncDec row (staged/numeric) returns the signed step, replacing this match.
     fn stepped(instruction: WideInstruction, file: &[Sym]) -> Option<(u16, f64)> {
         let _ = file;
-        match staged_operation(instruction) {
-            Some(quench_runtime::staged::Operation::Number(
-                quench_runtime::staged::NumberOperation::IncDec(op),
-            )) => (op.source == instruction.result_register())
-                .then_some((op.source, if op.decrement { -1.0 } else { 1.0 })),
+        match facts::file_step(staged_operation(instruction)) {
+            FileStep::Increment { source, decrement } => (source == instruction.result_register())
+                .then_some((source, if decrement { -1.0 } else { 1.0 })),
             _ => None,
         }
     }

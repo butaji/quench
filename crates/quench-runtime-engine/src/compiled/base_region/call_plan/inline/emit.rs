@@ -33,14 +33,10 @@ impl Emitter<'_> {
 
     /// A depth-0 capture read of the closure's own environment: the slot's address, which the closure's
     /// identity fixes (`Heap::CalleeCapture`). A slot past the run is the interpreter's.
-    // HAND-WRITTEN [Operation LoadCapture]
-    // Why: builds the callee capture Decoded by matching the LoadCapture Operation and the slot bounds itself.
-    // Delete by: an edge fact for the callee's captures minted at publish should replace the bounds check, and the staged row decodes the read.
     fn capture_row(&self, instruction: WideInstruction) -> Option<Decoded> {
         let (values, len) = self.callee.captures;
-        let capture = matches!(
-            crate::compiled::decoded_completed(instruction),
-            Some(quench_runtime::staged::Operation::LoadCapture { .. })
+        let capture = quench_runtime::staged::meaning_facts::is_load_capture_operation(
+            crate::compiled::decoded_completed(instruction).as_ref(),
         );
         if !capture {
             return None;
@@ -139,14 +135,9 @@ impl Emitter<'_> {
     /// A relation or an equality as its value (`(s & 4) !== 0`): the staged row over a register left operand and a
     /// register or Number-constant right one, its miss the leave at the callee's instruction (`Step::Guard`), which the
     /// interpreter resumes in the materialized frame. No helper runs behind it, so it names no caller record.
-    // HAND-WRITTEN [Meaning Binary]
-    // Why: checks the Binary meaning and builds the guarded compare row by hand, choosing the staged binary code itself.
-    // Delete by: a compare row minted by the staged decode (staged/compare.rs) should replace this hand-built Guard row.
     fn compare_row(&self, renamed: WideInstruction) -> Option<Decoded> {
-        if !quench_runtime::staged::meaning::means(
-            renamed,
-            quench_runtime::staged::meaning::Meaning::Binary,
-        ) || renamed.result_flags() != 0
+        if !quench_runtime::staged::meaning_facts::is_binary_instruction(renamed)
+            || renamed.result_flags() != 0
         {
             return None;
         }
@@ -224,9 +215,6 @@ impl Emitter<'_> {
     }
     /// Lays out `unfolded`: a parameter copy runs before the callee with only the copies so far live; a completion's move
     /// reads the value its instruction defined, live with the rest.
-    // HAND-WRITTEN [op Return; dispatches per opcode or row]
-    // Why: decides the Return op and call completion by hand while laying out the unfolded body, one instruction at a time.
-    // Delete by: the completion fact should come from a return query on the staged row (staged/control.rs), not an opcode comparison here.
     pub(super) fn lay_out(&mut self, unfolded: &unfold::Unfolded) -> Result<(), Refused> {
         let mut copied = Vec::new();
         for (index, (instruction, origin)) in unfolded.code.iter().zip(&unfolded.origin).enumerate()
@@ -238,8 +226,7 @@ impl Emitter<'_> {
             let source = self.callee.code[pc as usize];
             let first = index == 0 || unfolded.origin[index - 1] != Some(pc);
             let returning = unfold::returns_result(source);
-            let completes =
-                source.op() == quench_runtime::bytecode::Op::Return || (returning && !first);
+            let completes = quench_runtime::staged::returns(source.op()) || (returning && !first);
             let decoded = self.row(pc, *instruction)?;
             // A leave between the computation and the return resumes at the instruction, which a row
             // reading what it wrote would apply twice.

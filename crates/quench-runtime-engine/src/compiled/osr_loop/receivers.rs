@@ -4,6 +4,7 @@
 use super::{FieldPath, FieldReceiver, Register, RegisterSet, WideInstruction};
 #[allow(unused_imports)]
 use crate::ext_traits::*;
+use quench_runtime::staged::meaning_facts as facts;
 use std::collections::BTreeMap;
 
 /// The registers whose every definition in `instructions` reads one depth-0 capture slot,
@@ -48,13 +49,8 @@ pub(crate) fn captured(
 /// The capture slot of `instruction` when it loads or stores a depth-0 capture into a result
 /// with no flags; `None` for any other instruction.
 fn depth_zero_capture_slot(instruction: &WideInstruction) -> Option<u16> {
-    let captures = matches!(
-        crate::compiled::decoded(instruction),
-        Some(
-            quench_runtime::staged::Operation::LoadCapture { .. }
-                | quench_runtime::staged::Operation::StoreCapture { .. }
-        )
-    );
+    let captures =
+        facts::is_capture_access_operation(crate::compiled::decoded(instruction).as_ref());
     (captures && instruction.capture_depth() == 0 && instruction.result_flags() == 0)
         .then(|| instruction.capture_slot())
 }

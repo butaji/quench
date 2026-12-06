@@ -237,7 +237,7 @@ impl GeneratorRecord {
     }
 
     /// The frame of a windowed run, read in place: what `take_windowed` would give a
-    /// materialization (`Vm::lane_stack_sites`).
+    /// materialization (`Vm::stack_sites_in_lane`).
     pub fn windowed_frame(&self) -> Option<&FrameRecord> {
         if self.life != GeneratorLife::Windowed {
             return None;

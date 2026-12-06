@@ -1,7 +1,7 @@
 //! The source files the derivation debt scans: the exemptions from the walk, the peephole files
 //! that stay scanned, and the staged files that name opcodes without decoding them.
 
-use super::scan::{code_lines, files_under, is_test_file};
+use super::scan::{code_lines, files_under, ident_char, is_test_file};
 use std::path::Path;
 
 /// Directories of this crate's source the scan leaves out: `staged/` holds the rows, `bytecode/` is
@@ -56,10 +56,17 @@ pub(super) fn undecoding_staged_files(root: &Path) -> Vec<String> {
         .collect()
 }
 
+/// Whether `code` names the path `path` (`Op::`) as its own, not as the tail of a longer one (`IcOp::`).
+fn names_path(code: &str, path: &str) -> bool {
+    code.match_indices(path)
+        .any(|(at, _)| !code[..at].ends_with(ident_char))
+}
+
 /// Whether `code` names an opcode or a class but decodes none: no `.op()` match, no `Op::$`
-/// pattern and no `Op::X =>` or `Class::X |` arm.
+/// pattern and no `Op::X =>` or `Class::X |` arm. A path ending in `Op::` (`IcOp::`) names no
+/// opcode: only the catalog's own `Op::` and `Class::` count.
 fn names_opcodes_without_decoding(code: &str) -> bool {
-    let names = code.contains("Op::") || code.contains("Class::");
+    let names = names_path(code, "Op::") || names_path(code, "Class::");
     let decodes = code.contains(".op()")
         || code.contains("Op::$")
         || starts_arm(code, "Op::")

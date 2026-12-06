@@ -171,10 +171,7 @@ impl EngineVm for Vm {
         quench_engine_vm_wasm_table_step(self, f, i)
     }
     #[inline(always)]
-    // HAND-WRITTEN [lane handler]
-    // Why: forwards the lane stack site query to the engine lane function by hand, adding a dispatch layer
-    // Delete by: delete the forwarding and let callers ask the staged row for its sites through its effects query
-    fn lane_stack_sites(&mut self) -> Option<LaneSites> {
+    fn stack_sites_in_lane(&mut self) -> Option<LaneSites> {
         quench_engine_vm_lane_stack_sites(self)
     }
     #[inline(always)]

@@ -29,6 +29,7 @@ use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 use quench_runtime::bitset::BitSet;
+use quench_runtime::staged::meaning_facts as facts;
 
 pub(crate) mod machine;
 pub(crate) mod recur;
@@ -113,26 +114,15 @@ fn drop_dead_temps(
 }
 
 /// The target of the first compare-and-jump in `header..=backedge`: the loop's exit.
-// HAND-WRITTEN [Meaning CompareJump]
-// Why: scans for CompareJump meanings by hand to find loop exits and prune dead temps from the kernel shape.
-// Delete by: a loop exit query on the staged row (staged/control.rs) should give the exits, replacing this scan.
 fn loop_exit(decoded: &[WideInstruction], header: usize, backedge: usize) -> Option<usize> {
     (header..=backedge)
-        .find(|&pc| {
-            quench_runtime::staged::meaning::means(
-                decoded[pc],
-                quench_runtime::staged::meaning::Meaning::CompareJump,
-            )
-        })
+        .find(|&pc| facts::is_compare_jump(decoded[pc]))
         .map(|pc| decoded[pc].jump_target() as usize)
 }
 
 /// A register scalar of `shape` that every definition in the function loads with a non-number
 /// constant (`a === "abc"` in the body): the kernel runs on numbers, so every entry would decline,
 /// and an installed kernel costs the view its int kinds and proven loop step (`int_kinds`).
-// HAND-WRITTEN [Meaning LoadConst]
-// Why: tests each LoadConst record for a non-number constant by hand to reject the register as a scalar.
-// Delete by: a number-kind fact minted at publish should mark the constant, and the staged LoadConst row answers the question.
 fn never_number_scalar(
     shape: &Shape,
     decoded: &[WideInstruction],
@@ -151,10 +141,8 @@ fn never_number_scalar(
             if !register_in(definitions(instruction, &[]), usize::from(register)) {
                 continue;
             }
-            let non_number = quench_runtime::staged::meaning::means(
-                instruction,
-                quench_runtime::staged::meaning::Meaning::LoadConst,
-            ) && instruction.result_flags() == 0
+            let non_number = facts::is_load_const_instruction(instruction)
+                && instruction.result_flags() == 0
                 && constants
                     .get(instruction.constant_index())
                     .is_some_and(|constant| constant.as_number().is_none());
@@ -325,9 +313,6 @@ pub(crate) fn install_loop_kernels(
 
 /// The header of the loop closed at `backedge`, where that record is a jump backward to a header
 /// that is no loop exit and holds no kernel yet.
-// HAND-WRITTEN [Operation Jump]
-// Why: matches the Jump Operation by hand to find each loop's backedge before installing its kernel record.
-// Delete by: a backedge fact minted at publish should name each loop, so a staged Jump row query replaces this decode.
 fn kernel_header(
     decoded: &[WideInstruction],
     exits: &BitSet,
@@ -335,12 +320,12 @@ fn kernel_header(
     backedge: usize,
 ) -> Option<usize> {
     let jump = decoded[backedge];
-    if !matches!(
+    if !facts::is_jump_operation(
         quench_runtime::staged::Operation::<(), ()>::decode(
             jump,
-            quench_runtime::staged::DecodeContext::EMPTY
-        ),
-        Some(quench_runtime::staged::Operation::Jump)
+            quench_runtime::staged::DecodeContext::EMPTY,
+        )
+        .as_ref(),
     ) {
         return None;
     }

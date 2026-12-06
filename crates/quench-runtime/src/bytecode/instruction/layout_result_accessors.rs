@@ -185,6 +185,13 @@ macro_rules! layout_result_accessors {
                 ImmediateLayout::parameter_eval(self.imm())
             }
 
+            /// Whether the record is a call that runs `eval` directly: a call with eval flags whose direct flag is set.
+            #[allow(dead_code)]
+            #[inline(always)]
+            pub fn calls_direct_eval(self) -> bool {
+                self.op().is_call_with_eval_flags() && ImmediateLayout::direct_eval(self.imm())
+            }
+
             #[allow(dead_code)]
             #[inline]
             pub fn known_function_index(self) -> u16 {

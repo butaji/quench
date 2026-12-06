@@ -109,33 +109,18 @@ macro_rules! target_test {
         let fields = LaneFields::<$test, { FLAG_UNREAD }>($test_i);
         let held: Option<u64> = $held;
         let decoded = match ($comparison, row_decode!($test, { FLAG_UNREAD }, fields)) {
-            (
-                Some(comparison),
-                // HAND-WRITTEN [Operation CompareJump]
-                // Why: rewrites a CompareJump row's left operand to a constant zero when a value is held, instead of the decode deciding it.
-                // Delete by: the held operand becomes an edge fact minted at publish, so the CompareJump row decodes with it and needs no rewrite.
-                Some(Operation::CompareJump {
-                    left,
-                    right,
-                    negate,
-                    ..
-                }),
-            ) => {
-                let left = if held.is_some() {
-                    Operand::constant(0).unwrap_or(left)
-                } else {
-                    left
-                };
-                // HAND-WRITTEN [Operation CompareJump]
-                // Why: rebuilds the CompareJump row with the folded left operand, instead of letting the row decode carry it.
-                // Delete by: decode the row once from the instruction with Operation decode and carry the held constant as a staged fact.
-                Some(Operation::CompareJump {
-                    comparison,
-                    left,
-                    right,
-                    negate,
-                })
-            }
+            // A held value reads as the constant zero for the left operand of the comparison.
+            (Some(comparison), decoded) => quench_runtime::staged::meaning_fast::compare_jump_with(
+                decoded,
+                |_, left, right| {
+                    let left = if held.is_some() {
+                        Operand::constant(0).unwrap_or(left)
+                    } else {
+                        left
+                    };
+                    (comparison, left, right)
+                },
+            ),
             (_, decoded) => decoded,
         };
         let Some(operation) = decoded else {

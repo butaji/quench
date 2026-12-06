@@ -230,8 +230,8 @@ impl LaneView {
     }
 
     /// Starts the function's frameless activations at the tier prologue, which enters the
-    /// JavaScript tier with its `params` parameters (`tier_prologue_in_lane`). Its fields: `imm`
-    /// the function, `a` its parameter count, `b` whether it binds `this` (`body_entry_in_lane`).
+    /// JavaScript tier with its `params` parameters (the tier prologue row (`PrologueFrame::tier_prologue`)). Its fields: `imm`
+    /// the function, `a` its parameter count, `b` whether it binds `this` (the body entry row (`PrologueFrame::body_entry`)).
     fn claim_for_tier(&self, handler: Handler, function: u32, params: u16, binds_this: bool) {
         let prologue = self.prologue.get();
         // SAFETY: the lane runs on the view's thread, and nothing reads the prologue while
@@ -254,7 +254,7 @@ impl LaneView {
     /// (a hot loop may start its compile before any call resolves it, `loop_retire_in_lane`)
     /// and nothing claimed it yet. A specialized body's prologue already enters it, and any
     /// other body (declined, retired, or serving native callers only) runs its function in
-    /// the lane; claiming again would take the prologue back to `tier_prologue_in_lane`.
+    /// the lane; claiming again would take the prologue back to the tier prologue row (`PrologueFrame::tier_prologue`).
     fn tier_unclaimed_in_lane(&self) -> bool {
         self.warming() && self.start.get() != self.prologue.get().cast_const()
     }

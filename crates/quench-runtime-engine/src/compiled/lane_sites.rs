@@ -61,9 +61,6 @@ impl Vm {
 
     /// The loads of `unit` that read a global by name, as (PC, atom, cache site): those whose name
     /// resolves in the global scope of the function that holds them.
-    // HAND-WRITTEN [Operation LoadName; dispatches per opcode or row]
-    // Why: filters the unit for LoadName rows and maps each to its global scope read, by hand.
-    // Delete by: a reads query on the staged LoadName row (staged/names.rs) should list global reads, not this filter.
     fn global_name_loads(
         &self,
         program: &ResidualProgram,
@@ -74,13 +71,7 @@ impl Vm {
             .iter()
             .enumerate()
             .filter(|(_, instruction)| {
-                matches!(
-                    quench_runtime::staged::Operation::<u64, ()>::decode_load_name(
-                        **instruction,
-                        ()
-                    ),
-                    Some(quench_runtime::staged::Operation::LoadName { .. })
-                )
+                quench_runtime::staged::meaning_facts::is_load_name(**instruction)
             })
             .filter(|(pc, instruction)| {
                 let function = unit_function(unit, function, *pc);
@@ -108,7 +99,7 @@ impl Vm {
         match table {
             GlobalTable::Lane => loads
                 .into_iter()
-                .map(|(pc, read)| (pc, self.lane_native_read(unit, pc, read)))
+                .map(|(pc, read)| (pc, self.native_read_in_lane(unit, pc, read)))
                 .collect(),
             GlobalTable::Base => {
                 let stores = self.lexical_stores(program, function, unit);
@@ -134,10 +125,7 @@ impl Vm {
     /// The by-name load at `pc` of a global object's own data property that holds a scalar native (`parseInt`), as the
     /// lane reads it: a `NativeSlot` the call guards by identity (`lane_region::native_calls`), where the load is a
     /// `Stable` read of that same function; `read` otherwise.
-    // HAND-WRITTEN [Operation LoadName; lane handler]
-    // Why: checks the LoadName row by hand and rewrites a stable global read into its native slot.
-    // Delete by: a global-read plan from the staged LoadName row (staged/names.rs) replaces this rewrite.
-    fn lane_native_read(
+    fn native_read_in_lane(
         &mut self,
         unit: &lane_unit::Unit,
         pc: usize,
@@ -147,10 +135,7 @@ impl Vm {
             return read;
         };
         let instruction = unit.instructions[pc];
-        if !matches!(
-            quench_runtime::staged::Operation::<u64, ()>::decode_load_name(instruction, ()),
-            Some(quench_runtime::staged::Operation::LoadName { .. })
-        ) {
+        if !quench_runtime::staged::meaning_facts::is_load_name(instruction) {
             return read;
         }
         let atom = instruction.atom_index();
@@ -212,16 +197,10 @@ impl Vm {
     /// The by-name load at `pc` held as a slot of the global object's layout where its read is no
     /// constant and the object owns the name as a data property (`Vm::stable_global_slot`), or as a global lexical
     /// binding's word read live (`Vm::global_lexical_slot`); `read` otherwise.
-    // HAND-WRITTEN [Operation LoadName]
-    // Why: decides by hand which LoadName reads become slot loads, with its own opcode test.
-    // Delete by: a staged names row query (staged/names.rs) should answer slot eligibility; this opcode test goes.
     fn slot_load(&mut self, unit: &lane_unit::Unit, pc: usize, read: GlobalRead) -> GlobalRead {
         let instruction = unit.instructions[pc];
         let loads = matches!(read, GlobalRead::Stable { .. } | GlobalRead::Dynamic)
-            && matches!(
-                quench_runtime::staged::Operation::<u64, ()>::decode_load_name(instruction, ()),
-                Some(quench_runtime::staged::Operation::LoadName { .. })
-            );
+            && quench_runtime::staged::meaning_facts::is_load_name(instruction);
         if !loads {
             return read;
         }
@@ -258,9 +237,6 @@ impl Vm {
     /// is the register's only definition reaching the call and the cell holds the function the site recorded (`recorded`,
     /// by PC); or the body's own depth-0 capture of a declaration nothing writes, which the body's entry checks against
     /// the recorded function (`Held::Captured`). Code that folds the callee holds the fact and tests nothing at the call.
-    // HAND-WRITTEN [Meaning ThrowingNameLoad; Operation LoadCapture]
-    // Why: matches a LoadCapture row at depth zero by hand to find each callee's captured definition.
-    // Delete by: an edge fact minted at publish for captured callees replaces this re-check (see staged/edge.rs).
     pub(crate) fn stable_callees(
         &mut self,
         program: &ResidualProgram,
@@ -289,16 +265,12 @@ impl Vm {
         load: quench_runtime::bytecode::WideInstruction,
         callee: quench_runtime::value::Value,
     ) -> Option<Held> {
-        if matches!(
-            quench_runtime::staged::Operation::<u64, ()>::of(load),
-            Some(quench_runtime::staged::Operation::LoadCapture { depth: 0, .. })
+        if let Some(slot) = quench_runtime::staged::meaning_facts::own_capture_slot(
+            quench_runtime::staged::Operation::<u64, ()>::of(load).as_ref(),
         ) {
-            return captured_callee(program, function, load, callee);
+            return captured_callee(program, function, slot, callee);
         }
-        if !quench_runtime::staged::meaning::means(
-            load,
-            quench_runtime::staged::meaning::Meaning::ThrowingNameLoad,
-        ) {
+        if !quench_runtime::staged::meaning_facts::is_throwing_name_load(load) {
             return None;
         }
         let atom = load.atom_index();
@@ -312,9 +284,6 @@ impl Vm {
     }
 
     /// The native a field read at `member` defines, as `native_callees` names it.
-    // HAND-WRITTEN [Meaning ThrowingNameLoad]
-    // Why: checks the field lookup row by hand to find a native member callee on the same object.
-    // Delete by: a staged field-read row query (staged/property.rs) should return the member holder; this per-row check goes.
     fn native_member_callee(
         &mut self,
         program: &ResidualProgram,
@@ -369,10 +338,8 @@ impl Vm {
             return None;
         }
         let load = code[read];
-        if !quench_runtime::staged::meaning::means(
-            load,
-            quench_runtime::staged::meaning::Meaning::ThrowingNameLoad,
-        ) || !self.reads_global_scope(program, function, load.atom_index())
+        if !quench_runtime::staged::meaning_facts::is_throwing_name_load(load)
+            || !self.reads_global_scope(program, function, load.atom_index())
         {
             return None;
         }
@@ -386,9 +353,6 @@ impl Vm {
 
     /// The field read that follows the global read `read` at `pc` and reads its register, where
     /// the member it names is an own data property holding a native function now.
-    // HAND-WRITTEN [Operation GetField]
-    // Why: tests the next row for a GetField by hand to pair a global object with its native member.
-    // Delete by: a staged GetField row query (staged/property.rs) should pair the member read; this opcode check goes.
     fn native_member(
         &mut self,
         unit: &lane_unit::Unit,
@@ -427,9 +391,8 @@ impl Vm {
 fn member_read_atom(unit: &lane_unit::Unit, pc: usize) -> Option<quench_runtime::bytecode::Atom> {
     let base = unit.instructions.get(pc)?.result_register();
     let member = unit.instructions.get(pc + 1)?;
-    if !matches!(
-        quench_runtime::staged::Operation::<u64, ()>::of(*member),
-        Some(quench_runtime::staged::Operation::GetField { .. })
+    if !quench_runtime::staged::meaning_facts::is_get_field_operation(
+        quench_runtime::staged::Operation::<u64, ()>::of(*member).as_ref(),
     ) {
         return None;
     }
@@ -463,19 +426,19 @@ fn stable_cell(read: GlobalRead) -> Option<StableCell> {
     }
 }
 
-/// The depth-0 capture `load` reads, held as the callee `callee` the site recorded where `function` declares it.
+/// The capture `slot` of the body's own scope, held as the callee `callee` the site recorded where `function` declares it.
 fn captured_callee(
     program: &ResidualProgram,
     function: u32,
-    load: quench_runtime::bytecode::WideInstruction,
+    slot: u16,
     callee: quench_runtime::value::Value,
 ) -> Option<Held> {
     let declared = program
         .function_get(function as usize)?
         .declared_captures
-        .contains(&load.capture_slot());
+        .contains(&slot);
     declared.then_some(Held::Captured {
-        slot: load.capture_slot(),
+        slot,
         callee: callee.to_bits(),
     })
 }

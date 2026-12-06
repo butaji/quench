@@ -139,7 +139,7 @@ pub(crate) fn call_for_each_once_in_lane(
     if vm.scope.with_entered || vm.own_array_length(receiver) != Some(1) {
         return None;
     }
-    let element = lane_dense_element(vm, receiver, 0)?;
+    let element = dense_element_in_lane(vm, receiver, 0)?;
     let (callback, this_arg) = array_callback_arguments(Native::ArrayForEach, args)?;
     let (shape, entry) = array_callback_activation_in_lane(
         cx,
@@ -185,7 +185,7 @@ pub(crate) fn begin_array_iteration_in_lane(
             Some(iteration.completion()),
         ));
     };
-    if let Some(element) = lane_dense_element(vm, receiver, index)
+    if let Some(element) = dense_element_in_lane(vm, receiver, index)
         && let Some(resumed) = push_first_step_in_lane(cx, &shape, entry, iteration, element, index)
     {
         return Some(resumed);
@@ -274,7 +274,7 @@ fn seed_reducer_result(
 ) -> Option<()> {
     iteration.result = match args.get(1) {
         Some(initial) => *initial,
-        None => lane_dense_element(vm, receiver, iteration.advance()?)?,
+        None => dense_element_in_lane(vm, receiver, iteration.advance()?)?,
     };
     Some(())
 }
@@ -295,20 +295,14 @@ pub(crate) fn array_object_in_lane(
 /// The present element at `index` of `receiver`'s dense storage: an own data property,
 /// which HasProperty finds and Get reads observing nothing.
 #[inline(always)]
-// HAND-WRITTEN [lane handler]
-// Why: reads a dense array element at an index by hand for the array step fast path.
-// Delete by: an edge fact minted at publish that the array is dense replaces this per-read check.
-fn lane_dense_element(vm: &Vm, receiver: Value, index: usize) -> Option<Value> {
+fn dense_element_in_lane(vm: &Vm, receiver: Value, index: usize) -> Option<Value> {
     step_rules::present(array_object_in_lane(vm, receiver)?.elements().get(index)?)
 }
 
 /// `apply_array_step_in_lane` of the innermost entry `step` already holds, so the in-place step
 /// does not look the entry up again: the step applied to the callback's `mapped`.
 #[inline(always)]
-// HAND-WRITTEN [lane handler]
-// Why: applies an iteration effect and allocation note by hand to the array step value.
-// Delete by: a staged iteration row (staged/array_iteration.rs) should apply the effect; this hand sequence goes.
-fn lane_apply_step_value(vm: &mut Vm, step: &mut LaneArrayStep, mapped: Value) -> Option<Value> {
+fn apply_step_value_in_lane(vm: &mut Vm, step: &mut LaneArrayStep, mapped: Value) -> Option<Value> {
     let effect = vm.iteration_effect(&mut step.iteration, step.index, step.element, mapped);
     let applied = vm.apply_fresh_effect(&mut step.iteration, effect);
     note_allocation(vm);
@@ -402,7 +396,7 @@ pub(crate) fn body_array_iteration_in_lane(
         array_iteration_setup_in_lane(cx, ip, native, receiver, args)?;
     let vm = unsafe { vm(cx) };
     let index = iteration.advance()?;
-    let element = lane_dense_element(vm, receiver, index)?;
+    let element = dense_element_in_lane(vm, receiver, index)?;
     // A body's iteration keeps its callback off the trampoline: the nested run's boundaries read
     // its completion, which its side record holds (`Completion::ArrayStep`, one-frame-one-call.md F4 (3)).
     let caller_base = unsafe { (*cx).base };

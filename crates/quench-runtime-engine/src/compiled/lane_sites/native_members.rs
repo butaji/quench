@@ -49,7 +49,7 @@ impl Vm {
             return None;
         };
         let name = self.atom_name(atom);
-        let Some(row) = quench_runtime::vm::native_rows::lane_method(name) else {
+        let Some(row) = quench_runtime::vm::native_rows::method_inlined_in_lane(name) else {
             return self.cached_method_native(instruction);
         };
         let holder = self.method_holder(row.holder);

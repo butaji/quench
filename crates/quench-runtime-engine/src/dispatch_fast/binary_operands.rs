@@ -250,10 +250,16 @@ pub(super) fn return_value_general_in_lane(cx: *mut LaneContext, ip: Ip, value: 
     if let Some(resumed) = lane_complete_wasm_activation(cx, value) {
         return resumed;
     }
-    if let Some(resumed) = complete_cross_activation_in_lane(cx, value) {
+    if let Some(resumed) = quench_runtime::staged::call_return::step_cross_return_of(
+        &mut completions::LaneChain { cx },
+        value,
+    ) {
         return resumed;
     }
-    if let Some(resumed) = complete_returning_chain_in_lane(cx, value) {
+    if let Some(resumed) = quench_runtime::staged::call_return::step_returning_chain_of(
+        &mut completions::LaneChain { cx },
+        value,
+    ) {
         return resumed;
     }
     return_value_other_in_lane(cx, ip, value)

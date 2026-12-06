@@ -71,6 +71,34 @@ pub(super) fn lane_handlers_staged<'a>(bodies: &[(&'a str, &'a str)]) -> Vec<(&'
         .collect()
 }
 
+/// The calls by which a lane handler continues the threaded dispatch: its successor (`next!`), a
+/// resumed activation (`resume!`) or another handler of the same record (`sibling!`).
+const LANE_DISPATCH: &[&str] = &["next!(", "resume!(", "sibling!("];
+
+/// The functions of `code` that continue the threaded dispatch (`LANE_DISPATCH`) without running a
+/// staged step (`lane_handlers_staged`).
+pub(super) fn unstaged_lane_handlers(code: &str) -> Vec<&str> {
+    let bodies = named_function_bodies(code);
+    lane_handlers_staged(&bodies)
+        .into_iter()
+        .zip(&bodies)
+        .filter(|((name, staged), (_, body))| {
+            !name.is_empty() && !staged && LANE_DISPATCH.iter().any(|call| body.contains(call))
+        })
+        .map(|((name, _), _)| name)
+        .collect()
+}
+
+#[test]
+fn a_lane_handler_is_known_by_its_dispatch_not_its_name() {
+    let code = "fn wrap() { step_in_place_call_of(a, b) }\n\
+        fn renamed_in_lane() { r.set(a, b); next!(cx, r, ip, view) }\n\
+        fn staged_route() { if wrap().is_none() { sibling!(general, r, ip, view) } next!(cx, r, ip, view) }\n\
+        fn general() { vm.step(code, frame, instruction, &mut next, false); next!(cx, r, ip, view) }\n\
+        fn helper_in_lane() { r.set(a, b) }\n";
+    assert_eq!(unstaged_lane_handlers(code), ["renamed_in_lane"]);
+}
+
 #[test]
 fn lane_handlers_run_their_step_directly_or_through_one_own_wrapper() {
     let code = "fn wrap() { step_in_place_call_of(a, b) }\n\
@@ -84,8 +112,12 @@ fn lane_handlers_run_their_step_directly_or_through_one_own_wrapper() {
     assert_eq!(staged, [true, true, false]);
 }
 
+/// The interpreter's whole-row steps on `Concrete`: the general step (`Vm::step`) and a generated
+/// row's family step (`row_step!`, which selects `staged::step_flow`, `step_local`, ...).
+const ROW_STEPS: &[&str] = &["vm.step(", "row_step!("];
+
 /// Whether `body` calls a staged family step (`step_of`, `step_<family>_of`, with or without a
-/// turbofish) or one of `STAGED_WASM_STEPS` or `STAGED_REGEXP_ROWS`, at an identifier boundary.
+/// turbofish), one of `ROW_STEPS`, `STAGED_WASM_STEPS` or `STAGED_REGEXP_ROWS`, at an identifier boundary.
 fn runs_staged_step(body: &str) -> bool {
     let called = |at: usize, name: &str| {
         let rest = &body[at + name.len()..];
@@ -98,6 +130,7 @@ fn runs_staged_step(body: &str) -> bool {
         name.ends_with("_of") || name == "step_of"
     } && called(at, ident_at(body, at)));
     family
+        || ROW_STEPS.iter().any(|step| body.contains(step))
         || STAGED_WASM_STEPS
             .iter()
             .chain(STAGED_REGEXP_ROWS)
@@ -270,11 +303,22 @@ fn stencil_rows_reach_their_step_through_own_helpers_only_when_every_route_is_st
             Reach::Staged
         ]
     );
+    // A macro's template rows (`fn $name`) are no callees of each other: each runs what it calls.
+    let templates = "fn helper() { step_of::<1, _, _>(a, b, c) }\n\
+        macro_rules! a { () => { fn $name() { helper() } } }\n\
+        macro_rules! b { () => { fn $name() { word_at(1) } } }\n";
+    assert_eq!(
+        stencil_functions_staged(templates, &Default::default()),
+        [Reach::Staged, Reach::Staged, Reach::Hand]
+    );
 }
 
 /// Whether `body` calls the function `name` (`name(`, or `name::<..>(`), at an identifier boundary
-/// and not as a method.
+/// and not as a method. A macro's template function (`fn $name`) has no name to call it by.
 fn calls_function(body: &str, name: &str) -> bool {
+    if name.is_empty() {
+        return false;
+    }
     body.match_indices(name).any(|(at, _)| {
         if body[..at].ends_with(|c: char| ident_char(c) || c == '.') {
             return false;

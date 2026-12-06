@@ -24,7 +24,7 @@ pub(super) const FIELD_LEAF_READ: u16 = {
 /// The site facts of a keyed access of a typed array's element, one per native kind
 /// (`typed_elements::native_kind_at`; `requicken_typed`): the row proves the array's view for
 /// the kind its site fixes (`LaneFrame::kept_view`) and reads or stores the element inline with
-/// no dispatch on the kind; a miss takes the host path (`row_index_read_miss`, `row_index_write`),
+/// no dispatch on the kind; a miss takes the host path (the general step, `row_index_write`),
 /// which records the kind again.
 pub(super) const TYPED_KIND_SITES: [u8; quench_runtime::staged::typed_elements::NATIVE_KINDS] = {
     const FORMS: [usize; quench_runtime::staged::typed_elements::NATIVE_KINDS] =
@@ -198,7 +198,7 @@ pub(crate) const NESTED_INLINE_INLINE: u8 = own_site(false, NESTED_PAIR_BASE + 3
 /// The site facts of the general read (`FieldPlan::Host`): the record names no plan the row
 /// runs, so its hit is the VM's cached read of the atom through the site's cache
 /// (`general_field_read`, the value `lane_get_field` made), of `this` and of a register. Its miss
-/// is `row_get_field_general`, the general read's activation path.
+/// is `general_step_in_lane`, the general read's activation path.
 pub(crate) const GENERAL_THIS: u8 = own_site(true, OWN_FORMS.len() + 18);
 
 pub(crate) const GENERAL_REGISTER: u8 = own_site(false, OWN_FORMS.len() + 18);
