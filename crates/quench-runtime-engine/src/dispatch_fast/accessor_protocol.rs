@@ -2,7 +2,7 @@
 //! that meets a getter, a setter or a proxy trap answers it or runs it as an activation of the
 //! lane. The rows call these through `AccessorCall`.
 use super::getters::{GetterMemo, LaneGetterAnswer, lane_read_getter, set_getter_hint};
-use super::proxy_traps::{get_trap_call, keyed_trap_atom, owe_invariants, set_trap_call};
+use super::proxy_traps::{get_trap_call, owe_invariants, set_trap_call};
 use super::setters::{met_setter, stored_setter};
 use super::*;
 #[allow(unused_imports)]
@@ -275,38 +275,6 @@ impl AccessorCall {
         } else {
             activate_keeping_in_lane::<false>(self.cx, r, ip, &target, passed, this, false, None)
         }
-    }
-
-    /// A lane `GetIndex` of `base[key]` at the record `ip` where `base` is a proxy whose `get`
-    /// trap a named read would activate (`read_get_trap`): the same activation with the
-    /// key's string. `None`, before any effect, for any other read, which goes on along its
-    /// path; `Err` carries the record to continue at.
-    pub(crate) fn keyed_get_trap(
-        &self,
-        r: Registers,
-        ip: Ip,
-        base: Value,
-        key: Value,
-    ) -> Option<Result<(Registers, Ip), Ip>> {
-        let vm = unsafe { vm(self.cx) };
-        vm.proxy_parts(base)?;
-        let atom = keyed_trap_atom(vm, key)?;
-        let (trap, handler, arguments) = get_trap_call(vm, base, atom)?;
-        materialize_running_leaf_in_lane(self.cx);
-        let target = self.trap_target(trap)?;
-        Some(
-            self.activate_trap(r, ip, target, handler, &arguments)
-                .map(|activated| {
-                    owe_invariants(
-                        vm,
-                        Completion::ReadsTrapped,
-                        arguments[0],
-                        atom,
-                        TrapAccess::Read,
-                    );
-                    activated
-                }),
-        )
     }
 
     /// A lane store of `value` to the name `atom` of the proxy `object` at the record `ip` whose

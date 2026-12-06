@@ -43,16 +43,6 @@ pub(crate) fn get_trap_call(
     ))
 }
 
-/// The atom of a computed key a proxy's trap receives as a string: a string's own, or the
-/// canonical decimal text of an array index. `None` for any other key (a symbol, a negative
-/// or fractional number, an object whose ToPropertyKey runs guest code).
-pub(crate) fn keyed_trap_atom(vm: &mut Vm, key: Value) -> Option<quench_runtime::bytecode::Atom> {
-    if let Some(index) = key.as_int().and_then(|index| usize::try_from(index).ok()) {
-        return Some(vm.index_key_atom(index));
-    }
-    vm.string_key_atom(key)
-}
-
 /// Records that the trap activation `activate_keeping_in_lane` just pushed completes as
 /// `completion` says and owes `target` its invariants for `atom` (`TrapCheck`).
 pub(crate) fn owe_invariants(

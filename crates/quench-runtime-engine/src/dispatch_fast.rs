@@ -2769,78 +2769,6 @@ enum InPlaceMade {
 }
 
 script_handler! {
-    /// A present dense array element; any other read takes the general path.
-    fn get_index_miss<>(cx, r, ip, i, view) {
-        let (Some(base), Some(key)) =
-            (operand_value_in_lane(cx, r, i.b), operand_value_in_lane(cx, r, i.c))
-        else {
-            return exit(ip);
-        };
-        let vm = unsafe { vm(cx) };
-        let key = vm.canonical_index_key(key);
-        // A register-operand read (the element row's form) that found a typed element switches to
-        // the typed row of its kind (`row_typed_element`), so the next read makes no protocol miss.
-        let registers = i.a <= quench_runtime::bytecode::REGISTER_MASK
-            && i.b <= quench_runtime::bytecode::REGISTER_MASK
-            && i.c <= quench_runtime::bytecode::REGISTER_MASK;
-        let Some(value) = vm
-            .dense_array_element(base, key)
-            // An array's hole (`new Array(n)` read where nothing was written): the typed and string
-            // probes below only decline an array, so it is asked before them.
-            .or_else(|| vm.array_hole_element(base, key))
-            // A BigInt kind's element has no typed row, so its record misses here each read: asked first.
-            .or_else(|| allocated_element_in_lane(vm, base, key, Vm::bigint_typed_element))
-            .or_else(|| if registers { row_typed_element(ip, vm, base, key) } else { vm.plain_typed_element(base, key) })
-            .or_else(|| allocated_element_in_lane(vm, base, key, Vm::string_element))
-            .or_else(|| vm.absent_array_element(base, key))
-            .or_else(|| vm.plain_keyed_get(base, key))
-            .or_else(|| vm.keyed_array_length(base, key))
-        else {
-            return exit(ip);
-        };
-        r.set(i.a, value);
-        next!(cx, r, following(ip), view)
-    }
-}
-
-script_handler! {
-    /// The element row's read past its in-place arms (a hole, a string or symbol key, a typed or
-    /// string element): the VM's read at the site (`row_index_read`), else the getter's
-    /// activation (`row_index_getter_miss`). Apart, so the row's fast path makes no call.
-    #[inline(never)]
-    fn row_index_read_miss<>(cx, r, ip, i, view) {
-        let Some(value) = row_index_read(cx.cast(), ip, r.get(i.b), r.get(i.c)) else {
-            sibling!(row_index_getter_miss, r, ip, Carried::script_in(cx, view))
-        };
-        r.set(i.a, value);
-        next!(cx, r, following(ip), Carried::script_in(cx, view))
-    }
-}
-
-script_handler! {
-    /// The element row's refused read (`row_index_read` found nothing): an index getter's
-    /// activation (`index_getter_activation_in_lane`), else the general path. Apart, since the
-    /// activation's result is a stack temporary of the handler that makes it.
-    #[inline(never)]
-    fn row_index_getter_miss<>(cx, r, ip, i, view) {
-        let (base, key) = (r.get(i.b), r.get(i.c));
-        match AccessorCall::of(cx).keyed_get_trap(r, ip, base, key) {
-            Some(Ok((registers, base))) => next!(cx, registers, base, Carried::script_in(cx, view)),
-            Some(Err(next)) => return next,
-            None => {}
-        }
-        let vm = unsafe { vm(cx) };
-        if vm.lane_stack.has_frames() && vm.proved_symbol_getter(base, key).is_none() {
-            resume!(cx, get_index_beside_activations_in_lane(cx, ip, i, base, key));
-        }
-        match index_getter_activation_in_lane(cx, r, ip, base, key) {
-            Ok((registers, base)) => next!(cx, registers, base, Carried::script_in(cx, view)),
-            Err(next) => next,
-        }
-    }
-}
-
-script_handler! {
     /// `delete base[key]` by the staged row: a string key on an ordinary object runs no guest
     /// code (`delete_value_in_lane`); any other deletion takes the general path.
     #[inline(never)]
@@ -2849,35 +2777,6 @@ script_handler! {
             return exit(ip);
         }
         next!(cx, r, following(ip), Carried::script_in(cx, view))
-    }
-}
-
-script_handler! {
-    /// Replacing a present dense element; any other write takes the general path.
-    /// An array whose object is a record runs here, saving no registers; any other object
-    /// takes `set_index_slot_miss`.
-    fn set_index_miss<>(cx, r, ip, i, view) {
-        let (object, key) = (r.get(i.b), r.get(i.c));
-        if !(unsafe { vm(cx) }).try_replace_record_element(object, key, r.get(i.a)) {
-            sibling!(set_index_slot_miss, r, ip, Carried::script_in(cx, view))
-        }
-        next!(cx, r, following(ip), Carried::script_in(cx, view))
-    }
-}
-
-script_handler! {
-    /// `set_index_miss` past a record array, appending to a dense array at its length,
-    /// filling one of its holes, a Number stored into a typed array
-    /// (`Vm::typed_array_set_number`), or a plain symbol-, string- or integer-keyed write. A
-    /// symbol write repeats the step its site recorded for the receiver's shape first
-    /// (`Vm::site_symbol_set`).
-    #[inline(never)]
-    fn set_index_slot_miss<>(cx, r, ip, i, view) {
-        let vm = unsafe { vm(cx) };
-        if !vm.lane_stack.has_frames() {
-            return exit(ip);
-        }
-        resume!(cx, row_set_index_activation(cx, r, ip, i));
     }
 }
 
@@ -2976,7 +2875,7 @@ const FIELD_LEAF_READ: u16 = {
 /// The site facts of a keyed access of a typed array's element, one per native kind
 /// (`typed_elements::native_kind_at`; `requicken_typed`): the row proves the array's view for
 /// the kind its site fixes (`LaneFrame::kept_view`) and reads or stores the element inline with
-/// no dispatch on the kind; a miss takes the host path (`row_index_read_miss`, `row_index_write`),
+/// no dispatch on the kind; a miss takes the host path (the general step, `row_index_write`),
 /// which records the kind again.
 const TYPED_KIND_SITES: [u8; quench_runtime::staged::typed_elements::NATIVE_KINDS] = {
     const FORMS: [usize; quench_runtime::staged::typed_elements::NATIVE_KINDS] =
@@ -3257,30 +3156,6 @@ script_handler! {
 }
 
 script_handler! {
-    /// `GetField` of a string primitive, which `String.prototype` answers through the
-    /// site's cache (`Vm::string_prototype_field_hit`), a method read as `s.substring`, or
-    /// its chain's data walk for an absent name, at a site `Vm::string_field_site_cacheable`
-    /// admits. A miss moves the record on as `row_get_field_miss` decides.
-    fn get_field_string_miss<>(cx, r, ip, i, view) {
-        let vm = unsafe { vm(cx) };
-        // The site checks (`Vm::string_field_site_cacheable`) ran when the handler was
-        // installed, so a hit reads the site's `String.prototype` entry directly; any other
-        // read is `Vm::cached_string_field_hit`'s, whose miss records the site's entry.
-        let Some(value) = (unsafe { single_field_base_in_lane(cx, r, i.b) })
-            .filter(|object| vm.heap_reads().is_string(*object))
-            .and_then(|object| {
-                vm.string_prototype_field_hit(i.c)
-                    .or_else(|| vm.cached_string_field_hit(unsafe { &*(*cx).code }, object, i.imm(), i.c))
-            })
-        else {
-            sibling!(row_get_field_miss, r, ip, Carried::script_in(cx, view))
-        };
-        r.set(i.a, value);
-        next!(cx, r, following(ip), Carried::script_in(cx, view))
-    }
-}
-
-script_handler! {
     /// The generated number read (`generated_row` at `NUMBER_SITE`) past its hint: the site's `Number.prototype`
     /// entry (`Vm::number_prototype_field_hit`), whose answer becomes the hint. Any other read
     /// takes `row_get_field_miss`, which decides the record's tier.
@@ -3300,13 +3175,13 @@ script_handler! {
 script_handler! {
     /// The generated string read (`generated_row` at `STRING_SITE`) past its hint: the site's `String.prototype` entry
     /// (`Vm::string_prototype_field_hit`), whose answer becomes the hint. Any other read
-    /// takes `get_field_string_miss`.
+    /// takes the general step.
     #[inline(never)]
     fn row_get_field_string_refresh<>(cx, r, ip, i, view) {
         let vm = unsafe { vm(cx) };
         let base = r.get(i.b);
         let Some(value) = vm.heap_reads().is_string(base).then(|| vm.string_prototype_field_hit(i.c)).flatten() else {
-            sibling!(get_field_string_miss, r, ip, Carried::script_in(cx, view))
+            sibling!(general_step_in_lane, r, ip, Carried::script_in(cx, view))
         };
         set_prototype_hint(ip, |owned| vm.hold_string_hint(owned, i.imm(), value, NO_CALL_LINK));
         r.set(i.a, value);
@@ -3849,75 +3724,6 @@ script_handler! {
         }
         // Guest code the definition ran made the activations frames, whose registers these are.
         let r = unsafe { (*cx).registers };
-        next!(cx, r, following(ip), Carried::script_in(cx, view))
-    }
-}
-
-script_handler! {
-    /// `CheckPrivate` of an object holding the private field under the name's brand at this
-    /// record (`private_brand_in_lane`), which proves the check; any other check takes
-    /// `general_step_in_lane`.
-    #[inline(never)]
-    fn check_private_miss<>(cx, r, ip, i, view) {
-        // SAFETY: the context's program outlives the lane run.
-        let code = unsafe { &*(*cx).code };
-        let present = lane_frame::LaneFrame::<ACC_NONE>::private_slot(cx, ip.addr(), code, r.get(i.a), i.imm()).is_some();
-        if !present {
-            sibling!(general_step_in_lane, r, ip, Carried::script_in(cx, view))
-        }
-        next!(cx, r, following(ip), Carried::script_in(cx, view))
-    }
-}
-
-script_handler! {
-    /// `CopyDataProperties` (an object spread or rest) that a plain copy answers
-    /// (`Vm::copy_plain_data_properties`), which runs no guest code and cannot throw, so it
-    /// runs beside activations; any other copy takes `general_step_in_lane`.
-    #[inline(never)]
-    fn copy_data_properties_miss<>(cx, r, ip, i, view) {
-        let vm = unsafe { vm(cx) };
-        if !vm.copy_plain_data_properties(r.get(i.a), r.get(i.b), r.get(i.c)) {
-            sibling!(general_step_in_lane, r, ip, Carried::script_in(cx, view))
-        }
-        // The copy can allocate property storage.
-        note_allocation(vm);
-        next!(cx, r, following(ip), Carried::script_in(cx, view))
-    }
-}
-
-script_handler! {
-    /// `PrivateIn` (`#x in object`) of an object with its own data (`Vm::object_data`): whether
-    /// it carries the name's brand at this record (`private_brand_in_lane`), a field's or a
-    /// method's. Any other operand, which may raise, takes `general_step_in_lane`.
-    #[inline(never)]
-    fn private_in_miss<>(cx, r, ip, i, view) {
-        // SAFETY: the context's program outlives the lane run.
-        let code = unsafe { &*(*cx).code };
-        let object = r.get(i.b);
-        let atom = i.imm();
-        // A site whose name belongs to a class evaluated once answers a shape it saw carry the
-        // name from the shape alone (`PrivateSiteHomes::unique_carrier`).
-        let known = {
-            let vm = unsafe { vm(cx) };
-            vm.private_classes.unique_name(atom)
-                && vm.object_data(object).is_some_and(|data| vm.private_site_homes.unique_carrier(ip.addr(), data.shape()))
-        };
-        let carries = if known { Some(true) } else { private_brand_in_lane(cx, ip, code, atom).and_then(|brand| {
-            let vm = unsafe { vm(cx) };
-            let shape = vm.object_data(object)?.shape();
-            let carries = vm.has_private_name(object, brand);
-            if carries && vm.private_shape_cacheable(shape) && vm.private_classes.register(atom, brand.home) {
-                match vm.private_field_slot(object, brand) {
-                    Some(slot) => vm.private_site_homes.record_field_slot(ip.addr(), brand.home, shape, slot, true),
-                    None => vm.private_site_homes.record_brand_shape(ip.addr(), brand.home, shape),
-                }
-            }
-            Some(carries)
-        }) };
-        let Some(carries) = carries else {
-            sibling!(general_step_in_lane, r, ip, Carried::script_in(cx, view))
-        };
-        r.set(i.a, Value::boolean(carries));
         next!(cx, r, following(ip), Carried::script_in(cx, view))
     }
 }
