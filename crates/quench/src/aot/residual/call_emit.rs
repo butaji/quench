@@ -24,10 +24,29 @@ impl Emitter<'_, '_> {
     /// The entry's first calls: SIGPIPE ignored, then the site table, which a throw reads for the handler (`unwind`)
     /// and the collector for each frame's roots, with the image's root table (`collector`).
     pub(super) fn entry_edges(&mut self) {
+        // An image whose fields' stores check what the analysis assumed withholds its output until it ends
+        // (`fallback`).
+        if !self.module.analysis.facts.checked.is_empty() {
+            self.edge_call(Edge::Withhold, &[]);
+        }
         self.edge_call(Edge::IgnoreSigpipe, &[]);
         let table = self.data.sites(self.b, self.module.pointer);
         let roots = self.data.roots(self.b, self.module.pointer);
         self.edge_call(Edge::Sites, &[table, roots]);
+    }
+
+    /// Goes on where `branch` takes its first block, else restarts the run as the engine's (`fallback`): a fact the
+    /// analysis assumed failed its check.
+    pub(super) fn restart_unless(
+        &mut self,
+        branch: impl FnOnce(&mut code::frontend::FunctionBuilder<'_>, ir::Block, ir::Block),
+    ) {
+        let (held, restart) = (self.b.create_block(), self.b.create_block());
+        branch(self.b, held, restart);
+        self.b.switch_to_block(restart);
+        self.edge_call(Edge::Restart, &[]);
+        code::unreachable(self.b);
+        self.b.switch_to_block(held);
     }
 
     /// The address of a frame slot an edge row writes a text's length into (an out parameter).

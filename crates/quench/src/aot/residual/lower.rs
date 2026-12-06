@@ -27,7 +27,7 @@ pub(super) enum T {
 }
 
 /// The support object's edge rows the lowering may call, in declaration order (`Edge`).
-pub(super) const EDGES: [(&str, &[T], &[T]); 36] = [
+pub(super) const EDGES: [(&str, &[T], &[T]); 38] = [
     ("quench_ignore_sigpipe", &[], &[]),
     ("quench_argument_count", &[], &[T::I32]),
     ("quench_argument", &[T::F64, T::P, T::P, T::P], &[T::P]),
@@ -62,6 +62,8 @@ pub(super) const EDGES: [(&str, &[T], &[T]); 36] = [
     ("quench_array_pop", &[T::P, T::I64], &[T::I64]),
     ("quench_array_reserve", &[T::P, T::I64, T::I64], &[]),
     ("quench_input_line", &[], &[T::P, T::I64]),
+    ("quench_withhold", &[], &[]),
+    ("quench_restart", &[], &[]),
     ("quench_input_read", &[T::P, T::I64], &[T::I64]),
     (
         "quench_input_line_end",
@@ -118,6 +120,12 @@ pub(super) enum Edge {
     ArrayReserve,
     /// Standard input's next line: its UTF-16 units' address (null past the last) and count (`input::quench_input_line`).
     InputLine,
+    /// Withholds the image's output until it ends (`fallback::quench_withhold`): the entry's first call where the image
+    /// checks a fact its analysis assumed.
+    Withhold,
+    /// Starts the process again as the engine's run (`fallback::quench_restart`): an assumed fact failed its check.
+    /// It never returns.
+    Restart,
 }
 
 impl Edge {

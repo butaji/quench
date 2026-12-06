@@ -1208,16 +1208,23 @@ fn set_thresholds(program: &ResidualProgram) {
     THRESHOLDS.with(|cell| *cell.borrow_mut() = thresholds);
 }
 
+/// What runs a residual image.
+#[derive(Clone, Copy)]
+pub(super) enum Host {
+    /// An image of its own (`quench compile`), after which nothing runs; `stdin_alone` is the build-time proof that
+    /// standard input is the program's sole pending source (`stdin_lines`).
+    Image { stdin_alone: bool },
+    /// This process, whose engine runs the program again where a fact the analysis assumed fails its check
+    /// (`fallback`).
+    Engine,
+}
+
 /// The kinds of `program`, or why it is not residual: solved over its own instructions, then again
 /// over them with every call of a small leaf closure the first solution names unfolded
-/// (`splice::unfolded`), where that solution holds. `stdin_alone` is the build-time proof
-/// that standard input is the program's sole pending source (`stdin_lines`). `aligned` reorders the fields of
-/// unions' classes so they share places (`union::align_fields`).
-pub(super) fn analyze(
-    program: &mut ResidualProgram,
-    stdin_alone: bool,
-) -> Result<Analysis, String> {
-    super::stdin_lines::begin(stdin_alone);
+/// (`splice::unfolded`), where that solution holds, for the run `host` makes of its image.
+pub(super) fn analyze(program: &mut ResidualProgram, host: Host) -> Result<Analysis, String> {
+    super::stdin_lines::begin(matches!(host, Host::Image { stdin_alone: true }));
+    super::heap::begin(matches!(host, Host::Engine));
     set_thresholds(program);
     let instructions: usize = (0..program.function_count())
         .map(|index| program.function(index).instructions().count())
@@ -1326,11 +1333,11 @@ fn proved_enumerations(enumerations: &mut Vec<super::enumerate::Enumeration>) ->
 /// layout.
 pub(super) fn lowered<T>(
     specialized: impl FnOnce() -> Result<ResidualProgram, String>,
-    stdin_alone: bool,
+    host: Host,
     lower: impl Fn(&ResidualProgram, &Analysis) -> Result<T, String>,
 ) -> Result<T, String> {
     let mut program = specialized()?;
-    let mut analysis = analyze(&mut program, stdin_alone)?;
+    let mut analysis = analyze(&mut program, host)?;
     match lower(&program, &analysis) {
         // A lowering that found a split field (`Analysis::split_fields`) asks for aligned layouts.
         Err(_) if analysis.split_fields.get() => {

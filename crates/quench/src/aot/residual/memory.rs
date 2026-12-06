@@ -41,7 +41,9 @@ const CACHE_NAME: &str = "residual-image";
 /// Runs the script `entry` with `arguments` (`process.argv.slice(2)`) as its residual program:
 /// its exit status, or `None` where the analysis does not keep it (the engine runs it then).
 pub(crate) fn run(entry: &Path, arguments: &[String]) -> Option<i32> {
-    if !cfg!(target_arch = "x86_64") {
+    // The engine's run after a failed check (`fallback::quench_restart`) runs the program itself.
+    if !cfg!(target_arch = "x86_64") || std::env::var_os(super::fallback::RESTARTED).is_some() {
+        std::env::remove_var(super::fallback::RESTARTED);
         return None;
     }
     let source = std::fs::read_to_string(entry).ok()?;
@@ -73,7 +75,9 @@ pub(crate) fn run(entry: &Path, arguments: &[String]) -> Option<i32> {
     release_compiler_pages();
     host::set_arguments(arguments);
     // SAFETY: `main` is a linked entry, `() -> i32` on this ISA's calling convention.
-    Some(unsafe { std::mem::transmute::<usize, unsafe extern "C" fn() -> i32>(main)() })
+    let status = unsafe { std::mem::transmute::<usize, unsafe extern "C" fn() -> i32>(main)() };
+    super::fallback::release();
+    Some(status)
 }
 
 /// Returns the compiler's freed heap and code pages before the image runs: the image never touches
@@ -89,10 +93,11 @@ fn release_compiler_pages() {
 fn build(source: &str, path: &str) -> Result<Mapping, String> {
     let module = crate::host::shared_vm::commonjs::source_kind(Path::new(path))?
         == quench_runtime::SourceKind::Module;
-    // No build-time run proves standard input the sole pending source here (`strict::Outcome::Waits`).
+    // No build-time run proves standard input the sole pending source here (`strict::Outcome::Waits`), and the engine
+    // runs the program again where an assumed fact fails (`fallback`).
     let (functions, records, sites, isa) = super::kinds::lowered(
         || super::specialized_source(source, path, module),
-        false,
+        super::kinds::Host::Engine,
         |program, analysis| {
             // The analysis's code pages are not run again: they leave before code generation's come in.
             release_compiler_pages();

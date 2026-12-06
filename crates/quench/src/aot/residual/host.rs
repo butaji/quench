@@ -67,7 +67,7 @@ pub(super) fn set_arguments(arguments: &[String]) {
 
 /// The address of the edge row `name` (`lower::EDGES`).
 pub(super) fn edge(name: &str) -> Option<usize> {
-    let rows: [(&str, usize); 36] = [
+    let rows: [(&str, usize); 38] = [
         (
             "quench_ignore_sigpipe",
             quench_ignore_sigpipe as *const () as usize,
@@ -206,6 +206,14 @@ pub(super) fn edge(name: &str) -> Option<usize> {
             "quench_input_line_end",
             edges::quench_input_line_end as *const () as usize,
         ),
+        (
+            "quench_withhold",
+            super::fallback::quench_withhold as *const () as usize,
+        ),
+        (
+            "quench_restart",
+            super::fallback::quench_restart as *const () as usize,
+        ),
     ];
     rows.iter()
         .find(|(row, _)| *row == name)
@@ -232,6 +240,7 @@ fn uncaught(error: usize) -> ! {
     // SAFETY: writing the line to standard error, then ending the process.
     unsafe {
         quench_put(libc::STDERR_FILENO, line.as_ptr(), line.len());
+        super::fallback::release();
         libc::_exit(unwind::UNCAUGHT_STATUS)
     }
 }
@@ -281,11 +290,24 @@ mod null_check {
     }
 }
 
-/// Writes all of `bytes` to `fd`, as the support object's `quench_put` does.
+/// Writes all of `bytes` to `fd`, as the support object's `quench_put` does, unless the image withholds its output
+/// (`fallback`).
 ///
 /// # Safety
 /// `bytes` must address `length` readable bytes.
 unsafe fn quench_put(fd: i32, bytes: *const u8, length: usize) {
+    // SAFETY: the caller's contract.
+    if !super::fallback::withheld(fd, unsafe { core::slice::from_raw_parts(bytes, length) }) {
+        // SAFETY: the caller's contract.
+        unsafe { write_all(fd, bytes, length) }
+    }
+}
+
+/// Writes all of `bytes` to `fd`: a closed or failing descriptor ends the write.
+///
+/// # Safety
+/// `bytes` must address `length` readable bytes.
+pub(super) unsafe fn write_all(fd: i32, bytes: *const u8, length: usize) {
     let mut at = 0;
     while at < length {
         // SAFETY: `at < length`, inside the caller's bytes.
@@ -352,6 +374,7 @@ mod system {
     pub(super) const CONTIGUOUS: bool = true;
 
     pub(super) fn exit(status: i32) -> ! {
+        super::super::fallback::release();
         std::process::exit(status)
     }
 
