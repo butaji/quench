@@ -41,16 +41,14 @@ mod val;
 
 use analyze::*;
 use calls::*;
-use fixpoint::*;
-use join::*;
 use propagate::*;
 use raise::*;
 use solve::*;
 use tags::*;
-use transfer::*;
-use val::*;
 
-pub(super) use analyze::{analyze, exhausted, lowered};
+#[cfg(test)]
+pub(super) use analyze::analyze;
+pub(super) use analyze::{exhausted, lowered};
 pub(super) use calls::copy_target;
 pub(super) use fixpoint::analyze_bodies;
 pub(super) use join::{total_max, total_min};
