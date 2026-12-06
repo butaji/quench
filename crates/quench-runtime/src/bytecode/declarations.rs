@@ -89,15 +89,15 @@ pub struct SourceSpan {
 /// scanned, where a box of sets per called function held 9.6 MB of jsdom-d3-startup's peak.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct DeclaredAtomSets {
-    pub(super) global_lexical: rustc_hash::FxHashSet<Atom>,
-    pub(super) global_var: rustc_hash::FxHashSet<Atom>,
-    pub(super) global_immutable: rustc_hash::FxHashSet<Atom>,
-    pub(super) environment: rustc_hash::FxHashSet<Atom>,
+    pub(super) global_lexical: crate::vm::atom_set::AtomSet,
+    pub(super) global_var: crate::vm::atom_set::AtomSet,
+    pub(super) global_immutable: crate::vm::atom_set::AtomSet,
+    pub(super) environment: crate::vm::atom_set::AtomSet,
     /// Per local slot: whether its name is a global var or global lexical declaration.
     pub(super) slots: Box<[SlotDeclaration]>,
     /// Each local name's first slot, for a function with more than `LOCAL_SLOT_SCAN` locals
     /// (a script root declaring thousands of globals); a smaller one scans its names.
-    pub(super) local_slots: Option<rustc_hash::FxHashMap<Atom, u32>>,
+    pub(super) local_slots: Option<crate::dense_map::DenseMap<u32>>,
 }
 
 /// Locals a name's slot is found among by a scan (`Function::local_slot`).

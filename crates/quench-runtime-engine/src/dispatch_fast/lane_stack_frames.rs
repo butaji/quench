@@ -336,7 +336,7 @@ fn plain_header(
     activation: &Activation,
     script: &ScriptActivation,
     flags: u64,
-) -> quench_runtime::staged::protocol::PlainHeader {
+) -> quench_runtime::staged::protocol::PlainHeader<u64> {
     quench_runtime::staged::protocol::PlainHeader::new(
         activation.call().expose_provenance() as u64,
         activation.caller_registers().0.expose_provenance() as u64,
