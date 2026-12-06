@@ -2,7 +2,11 @@
 
 use super::*;
 
-/// A Number operation `step` runs, with the operands a tier decoded.
+/// A Number operation `step` runs, with the operands a tier decoded. Each payload is word-aligned
+/// (`repr(C, align(8))`): a row moves its payload by value into the step, and a payload copied
+/// at the decode's own word offsets stays forwarded from its stores, so the operator, domain and
+/// operand kinds fold into the row; a 10-byte payload at two-byte alignment was copied across
+/// two stores and reloaded from memory (crypto's int pair rows 19 -> 79 instructions).
 #[derive(Clone, Copy)]
 pub enum NumberOperation {
     Arithmetic(ArithmeticOperation),
@@ -25,6 +29,7 @@ pub enum NumberOperation {
 
 /// Number x Number arithmetic with both operands in `domain`.
 #[derive(Clone, Copy)]
+#[repr(C, align(8))]
 pub struct ArithmeticOperation {
     pub destination: Register,
     pub left: Operand,
@@ -37,6 +42,7 @@ pub struct ArithmeticOperation {
 
 /// Number x Number relation, producing its predicate word.
 #[derive(Clone, Copy)]
+#[repr(C, align(8))]
 pub struct RelationOperation {
     pub left: Operand,
     pub right: Operand,
@@ -47,6 +53,7 @@ pub struct RelationOperation {
 /// Number x Number relation of two operands in `domain`, defining its Boolean in `destination`
 /// (a `Binary` of a relation operator, whose value is the Boolean the relation answers).
 #[derive(Clone, Copy)]
+#[repr(C, align(8))]
 pub struct RelationValueOperation {
     pub destination: Register,
     pub left: Operand,
@@ -59,6 +66,7 @@ pub struct RelationValueOperation {
 /// (a `Binary` of a bitwise operator). A zero-fill shift of a negative dividend by a zero count
 /// is above `i32::MAX`, which no int32 holds: it leaves.
 #[derive(Clone, Copy)]
+#[repr(C, align(8))]
 pub struct BitwiseOperation {
     pub destination: Register,
     pub left: Operand,
@@ -71,6 +79,7 @@ pub struct BitwiseOperation {
 /// zero (`divisor_nonzero`) skips that test, and one whose consumers read no sign of a zero
 /// (`zero: Ignore`) keeps the int32 zero of a negative dividend.
 #[derive(Clone, Copy)]
+#[repr(C, align(8))]
 pub struct RemainderOperation {
     pub destination: Register,
     pub left: Operand,
@@ -82,6 +91,7 @@ pub struct RemainderOperation {
 
 /// `source ± 1` (`++`, or `--` where `decrement`) of an int32 `source`.
 #[derive(Clone, Copy)]
+#[repr(C, align(8))]
 pub struct IncDecOperation {
     pub destination: Register,
     pub source: Register,
@@ -91,6 +101,7 @@ pub struct IncDecOperation {
 
 /// `+source` or `-source` of a Number `source`, in `domain`; any other value leaves.
 #[derive(Clone, Copy)]
+#[repr(C, align(8))]
 pub struct UnaryOperation {
     pub destination: Register,
     pub source: Operand,
@@ -100,6 +111,7 @@ pub struct UnaryOperation {
 
 /// `~source` of an int32 `source`; any other value leaves.
 #[derive(Clone, Copy)]
+#[repr(C, align(8))]
 pub struct BitwiseNotOperation {
     pub destination: Register,
     pub source: Operand,
@@ -107,6 +119,7 @@ pub struct BitwiseNotOperation {
 
 /// ToNumeric of a Number `source` into `destination`; any other value leaves.
 #[derive(Clone, Copy)]
+#[repr(C, align(8))]
 pub struct ToNumericOperation {
     pub destination: Register,
     pub source: Register,
@@ -116,6 +129,7 @@ pub struct ToNumericOperation {
 /// double: `staged::math::float_unary`, the one definition the natives run. Any other value leaves.
 /// The b-jit's stencils run it; the runtime's natives call `float_unary` itself.
 #[derive(Clone, Copy)]
+#[repr(C, align(8))]
 pub struct MathOperation {
     pub destination: Register,
     pub source: Operand,
@@ -124,6 +138,7 @@ pub struct MathOperation {
 
 /// `Math.max` (`maximum`) or `Math.min` of two Numbers, a double: `staged::math::float_extreme`.
 #[derive(Clone, Copy)]
+#[repr(C, align(8))]
 pub struct ExtremeOperation {
     pub destination: Register,
     pub left: Operand,
@@ -133,6 +148,7 @@ pub struct ExtremeOperation {
 
 /// `Math.imul` of two int32s: `staged::math::multiply`, the wrapping product. Any other value leaves.
 #[derive(Clone, Copy)]
+#[repr(C, align(8))]
 pub struct ImulOperation {
     pub destination: Register,
     pub left: Operand,
@@ -143,6 +159,7 @@ pub struct ImulOperation {
 /// slot of label `i` at `i - minimum`): the slot of `source` where it is an int32 or an integral
 /// double in the run (`===` of that label), else `count`. Every value is decided: none leaves.
 #[derive(Clone, Copy)]
+#[repr(C, align(8))]
 pub struct IntCaseOperation {
     pub destination: Register,
     pub source: Operand,
