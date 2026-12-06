@@ -330,7 +330,7 @@ fn define_functions(
         provenance += emitted;
         let name = match index == module.analysis.entry {
             true => "main".to_owned(),
-            false => format!("quench_residual_function_{index}"),
+            false => super::symbol_name(module, index),
         };
         defined[at] = Some(NativeFunction::Definition { name, function });
     }

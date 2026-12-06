@@ -411,3 +411,54 @@ fn store_to_other_region_keeps_both_untagged_loads(isa: &OwnedTargetIsa) {
         "an untagged load was reused across a tagged store:\n{text}"
     );
 }
+
+/// A loop whose header loads its bound: the load leaves the loop when the loop writes another region, and
+/// stays in the header when the loop writes the load's own region (`loop_loads.rs`).
+#[test]
+fn loop_invariant_header_load_moves_to_the_preheader() {
+    let isa = isa(false);
+    for (stored, hoisted) in [(2, true), (1, false)] {
+        let text = optimized(&isa, bounded_loop(&isa, stored));
+        assert_eq!(
+            !header_loads(&text),
+            hoisted,
+            "store to region {stored}:\n{text}"
+        );
+    }
+}
+
+/// `for (i = 0; i < *p; i++) *q = i`, the bound read from region 1 and the store tagged region `stored`.
+fn bounded_loop(isa: &OwnedTargetIsa, stored: u32) -> ir::Function {
+    build(isa, CallConv::SystemV, &[types::I64, types::I64], &[], |b, p| {
+        let [bound, store] = [1, stored].map(|user_id| {
+            let region = b.func.dfg.alias_regions.insert(AliasRegionData {
+                user_id,
+                description: "region".into(),
+            });
+            MemFlagsData::new().with_notrap().with_aligned().with_alias_region(Some(region))
+        });
+        let (header, body, exit) = (b.create_block(), b.create_block(), b.create_block());
+        let counter = b.append_block_param(header, types::I64);
+        let zero = b.ins().iconst(types::I64, 0);
+        b.ins().jump(header, &[zero.into()]);
+        b.switch_to_block(header);
+        let length = b.ins().load(types::I64, bound, p[0], 0);
+        let more = b.ins().icmp(IntCC::SignedLessThan, counter, length);
+        b.ins().brif(more, body, &[], exit, &[]);
+        b.switch_to_block(body);
+        b.ins().store(store, counter, p[1], 0);
+        let one = b.ins().iconst(types::I64, 1);
+        let next = b.ins().iadd(counter, one);
+        b.ins().jump(header, &[next.into()]);
+        b.switch_to_block(exit);
+        b.ins().return_(&[]);
+        b.seal_all_blocks();
+    })
+}
+
+/// Whether the block holding the loop's comparison loads.
+fn header_loads(text: &str) -> bool {
+    text.split("\n\n")
+        .find(|block| block.contains("icmp"))
+        .is_some_and(|block| block.contains("load"))
+}

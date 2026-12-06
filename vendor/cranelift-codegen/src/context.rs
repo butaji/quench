@@ -396,6 +396,9 @@ impl Context {
         );
         let fisa = fisa.into();
         self.compute_loop_analysis();
+        // QUENCH: invariant header loads leave their loops before the egraph, so its LICM hoists
+        // their pure users and its alias analysis sees one load per entry (`loop_loads`).
+        crate::loop_loads::run(&mut self.func, &self.cfg, &self.loop_analysis);
         let mut alias_analysis = AliasAnalysis::new(&self.func, &self.domtree);
         let mut pass = EgraphPass::new(
             &mut self.func,
