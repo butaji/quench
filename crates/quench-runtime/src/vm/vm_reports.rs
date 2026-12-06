@@ -100,7 +100,7 @@ impl Vm {
 
     /// Every program's profile, each announced by its own JSON line.
     #[cfg(feature = "profile-aggregate")]
-    fn report_all_programs(&self) {
+    fn report_all_programs(&mut self) {
         for index in 0..self.programs.len() {
             let id = ProgramId::from_raw(index as u32);
             if let Some(residual) = self.programs.get(id) {

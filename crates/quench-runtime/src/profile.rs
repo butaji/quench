@@ -162,7 +162,7 @@ fn object_literal_site(
             crate::bytecode::SUPER_CONST_ARRAY_OBJECT => {
                 (instruction.op(), instruction.superinstruction_index())
             }
-            op if op.traits().has(crate::bytecode::Traits::OBJECT_LITERAL) => {
+            op if op.traits().has(crate::bytecode::Traits::RETURNING_OBJECT_LITERAL) => {
                 (op, instruction.object_site_index())
             }
             _ => return None,
@@ -172,7 +172,7 @@ fn object_literal_site(
             crate::bytecode::SUPER_CONST_ARRAY_OBJECT => {
                 (encoded.op(), encoded.superinstruction_index())
             }
-            op if op.traits().has(crate::bytecode::Traits::OBJECT_LITERAL) => {
+            op if op.traits().has(crate::bytecode::Traits::RETURNING_OBJECT_LITERAL) => {
                 (op, encoded.object_site_index())
             }
             _ => return None,
