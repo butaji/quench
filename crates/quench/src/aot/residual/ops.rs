@@ -293,8 +293,8 @@ fn bitwise(operation: NumberBitwise, constants: [Option<f64>; 2]) -> Option<Val>
 /// The comparison codes a residual jump keeps: the relations and the equalities, which on
 /// Numbers agree whether strict or loose.
 /// The answer of an equality the kinds decide without any value: `null` against a value never absent (a Number that is
-/// an int or a binary64, never `undefined` nor an `Optional` that may hold it; a text; a boolean), and two texts the
-/// build holds. Null equals only `null` and `undefined`, and two strings are equal where their units are, so `==` and
+/// an int or a binary64, never `undefined` nor an `Optional` that may hold it; a text; a boolean), two texts the
+/// build holds, and two int32s whose ranges decide it. Null equals only `null` and `undefined`, and two strings are equal where their units are, so `==` and
 /// `===` answer alike; the relations convert `null` to 0 and are left to their own rows.
 pub(super) fn decided_comparison(operator: u32, left: &Val, right: &Val) -> Option<bool> {
     let equal = [B::Equality, B::StrictEquality]
@@ -309,6 +309,9 @@ pub(super) fn decided_comparison(operator: u32, left: &Val, right: &Val) -> Opti
     let same = match (left, right) {
         (Val::Null, other) | (other, Val::Null) if never_absent(other) => false,
         (Val::Text(a), Val::Text(b)) => a.get() == b.get(),
+        // Two int32s (never NaN) are unequal where their ranges are disjoint, equal where both are one int.
+        (Val::Int(a), Val::Int(b)) if a.max < b.min || b.max < a.min => false,
+        (Val::Int(a), Val::Int(b)) if a.min == a.max && a == b => true,
         _ => return None,
     };
     Some(same != unequal)

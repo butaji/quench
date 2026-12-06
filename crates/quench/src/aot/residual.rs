@@ -15,6 +15,8 @@ mod constant_copies;
 #[path = "residual/emit.rs"]
 mod emit;
 mod enumerate;
+#[path = "residual/fallback.rs"]
+mod fallback;
 mod field_cache;
 mod folded;
 mod fresh_this;
@@ -114,7 +116,7 @@ pub(super) fn program_object(entry: &Path, stdin_alone: bool) -> Built {
     let path = std::fs::canonicalize(entry).map_err(|error| error.to_string())?;
     kinds::lowered(
         || specialized(entry),
-        stdin_alone,
+        kinds::Host::Image { stdin_alone },
         |program, analysis| {
             lower::object(
                 program,
@@ -240,7 +242,9 @@ fn symbol_name(module: &lower::Module<'_>, index: u32) -> String {
     if !quench_runtime::vm::switches::keep_symbols() {
         return symbol;
     }
-    let function = module.program.function(module.analysis.bodies.origin(index));
+    let function = module
+        .program
+        .function(module.analysis.bodies.origin(index));
     let atom = function.name.or(function.inferred_name);
     match atom.and_then(|atom| module.program.atoms.get(atom as usize)) {
         Some(name) => format!("{symbol}_{name}"),

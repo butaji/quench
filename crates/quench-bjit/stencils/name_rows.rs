@@ -5,9 +5,9 @@
 //! `Places` methods (`places_names.rs`).
 
 use crate::codes::{
-    ADD_AFTER_AT, ADD_ARENA_ROW, ADD_EITHER_ROW, ADD_LINK_AT, ADD_LINK_BITS, ADD_OBJECT_AT,
-    ADD_PACKED_ROW, ADD_SLOT_BITS, MEM, NAME_EITHER_ROW, NAME_FUNCTION_AT, THIS_ADD_ARENA_ROW,
-    THIS_ADD_EITHER_ROW, THIS_ADD_PACKED_ROW,
+    ADD_ARENA_ROW, ADD_EITHER_ROW, ADD_LINK_AT, ADD_LINK_BITS, ADD_OBJECT_AT, ADD_PACKED_ROW, MEM,
+    NAME_EITHER_ROW, NAME_FUNCTION_AT, THIS_ADD_ARENA_ROW, THIS_ADD_EITHER_ROW,
+    THIS_ADD_PACKED_ROW, site_edge,
 };
 use crate::heap_rows::{context_word, word_at};
 use crate::layout::{CONTEXT_THIS, JS_STEP_PROPERTY_BUFFER, PROPERTY_BUFFER_BASE};
@@ -18,17 +18,6 @@ use crate::staged::object::Form;
 use crate::staged::stencil_rows::{step_add_site_of, step_naming_site_of};
 use crate::staged::{Frame, add, op_kind};
 use crate::words::hole64;
-
-/// The shape edge a site names: the before-shape in the low half of `shapes`, the after-shape above `ADD_AFTER_AT`,
-/// and the slot in the low `ADD_SLOT_BITS` of `site`.
-#[inline(always)]
-fn site_edge(shapes: u64, site: u64) -> add::Edge<u64> {
-    add::Edge {
-        before: shapes & u64::from(u32::MAX),
-        after: shapes >> ADD_AFTER_AT,
-        slot: site & ((1 << ADD_SLOT_BITS) - 1),
-    }
-}
 
 /// The add row of `form`: the value operand (hole 1) is added to `object` by the transition hole 0
 /// (before-shape below `ADD_AFTER_AT`, after-shape above) and hole 2 (slot, and with `CHAINED` the
@@ -44,7 +33,12 @@ fn add_row<const A: u8, const CHAINED: bool>(
     let mut stage = StencilStage::storing(HOLE_B, word_at(header, PROPERTY_BUFFER_BASE), payload);
     let mut frame = Places::new::<MEM, A, MEM>(s);
     let (shapes, site) = (hole64::<0>(), hole64::<HOLE_B>());
-    let edge = site_edge(shapes, site);
+    let [before, after, slot] = site_edge(shapes, site);
+    let edge = add::Edge {
+        before,
+        after,
+        slot,
+    };
     let link = CHAINED.then(|| (site >> ADD_LINK_AT) & ((1 << ADD_LINK_BITS) - 1));
     let records = frame.object_records();
     let object = object(site >> ADD_OBJECT_AT);
@@ -78,7 +72,12 @@ fn name_row(s: S, payload: usize, form: Form) -> Out {
     let mut stage = StencilStage::storing(HOLE_B, word_at(header, PROPERTY_BUFFER_BASE), payload);
     let mut frame = Places::new::<MEM, MEM, MEM>(s);
     let (shapes, site) = (hole64::<0>(), hole64::<HOLE_B>());
-    let edge = site_edge(shapes, site);
+    let [before, after, slot] = site_edge(shapes, site);
+    let edge = add::Edge {
+        before,
+        after,
+        slot,
+    };
     let function = word_at(frame.s.frame, (site >> NAME_FUNCTION_AT) as usize);
     let records = frame.function_records();
     let naming = (edge, frame.empty_string());

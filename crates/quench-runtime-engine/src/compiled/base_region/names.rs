@@ -99,7 +99,7 @@ pub(crate) fn plan(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use numeric::site_bits::{ADD_AFTER_AT, NAME_FUNCTION_AT};
+    use numeric::site_bits::{NAME_FUNCTION_AT, site_edge};
 
     /// The holes carry what `heap_rows::name_row` unpacks: shapes, the name word, the slot and the function offset.
     #[test]
@@ -115,15 +115,8 @@ mod tests {
         };
         let [shapes, word, site, ..] = name.holes(24);
         assert_eq!(
-            (shapes & u64::from(u32::MAX), shapes >> ADD_AFTER_AT, word),
-            (5, 9, 0xABCD)
-        );
-        assert_eq!(
-            (
-                site & ((1 << numeric::site_bits::ADD_SLOT_BITS) - 1),
-                site >> NAME_FUNCTION_AT
-            ),
-            (1, 24)
+            (site_edge(shapes, site), word, site >> NAME_FUNCTION_AT),
+            ([5, 9, 1], 0xABCD, 24)
         );
     }
 

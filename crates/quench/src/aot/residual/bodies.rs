@@ -250,8 +250,9 @@ impl Bodies {
     }
 
     /// Whether the capture `instruction` of `function` reads is static: its slot holds one closure, joined over every
-    /// store the analysis made, and no capture store anywhere writes that slot (a store past the declaration). Its
-    /// load is then that closure in every activation, so a copy reads it without the environment.
+    /// store the analysis made, and no capture store anywhere writes that slot (a store past the declaration), or one
+    /// int32 every store holds. Its load is then that value in every activation, so a copy reads it without the
+    /// environment.
     fn static_capture(
         &self,
         function: u32,
@@ -272,7 +273,12 @@ impl Bodies {
                 stored == slot && super::heap::scopes(facts, other, depth).last() == Some(&owner)
             })
         });
-        matches!(closure, Some(super::kinds::Val::Closure(_))) && !stored
+        match closure {
+            Some(super::kinds::Val::Closure(_)) => !stored,
+            // An int32 that every store holds: each copy's read of it folds to the constant (`Bodies::folded`).
+            Some(super::kinds::Val::Int(range)) => range.min == range.max,
+            _ => false,
+        }
     }
 
     pub(super) fn code(&self, function: u32) -> &[WideInstruction] {

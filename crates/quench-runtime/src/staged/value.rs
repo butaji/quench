@@ -212,9 +212,17 @@ pub fn is_direct_function<S: Stage>(stage: &mut S, bits: S::Word) -> S::Cond {
 /// machine it is a flag word.
 #[inline(always)]
 pub fn is_double<T: TagOps>(ops: &mut T, bits: T::Word) -> T::Flag {
+    past_tag_fields(ops, bits, ValueLayout::TAG_FIELD_SPAN + 1)
+}
+
+/// Whether `bits` lies past the first `fields` tag fields (from `FIRST_TAG_FIELD`): past all of
+/// them, a binary64 Number (`is_double`); past fewer, also the tags a narrower test admits (a
+/// tested store's `site_bits::STORE_ADMITS_*`). `fields` is at least one.
+#[inline(always)]
+pub fn past_tag_fields<T: TagOps>(ops: &mut T, bits: T::Word, fields: u64) -> T::Flag {
     let field = ops.shr_imm(bits, u64::from(ValueLayout::TAG_SHIFT));
     let offset = ops.add_imm(field, ValueLayout::FIRST_TAG_FIELD.wrapping_neg());
-    ops.ugt_imm(offset, ValueLayout::TAG_FIELD_SPAN)
+    ops.ugt_imm(offset, fields - 1)
 }
 
 /// Both Number classes of `bits` from one shifted tag field, as `Value::as_number` reads them:

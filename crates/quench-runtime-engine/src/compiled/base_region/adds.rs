@@ -153,7 +153,7 @@ pub(crate) fn plan(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use numeric::site_bits::{ADD_AFTER_AT, ADD_LINK_AT, ADD_OBJECT_AT};
+    use numeric::site_bits::{ADD_LINK_AT, ADD_OBJECT_AT, site_edge};
     use quench_runtime::staged::add_plan::Transition;
 
     fn add(link: Option<u32>) -> Add {
@@ -177,19 +177,11 @@ mod tests {
     #[test]
     fn the_holes_pack_the_transition_the_row_unpacks() {
         let [shapes, value, site, ..] = add(Some(0xABC)).holes(24, 16);
-        assert_eq!(
-            (shapes & u64::from(u32::MAX), shapes >> ADD_AFTER_AT, value),
-            (5, 9, 16)
-        );
-        let slot_mask = (1 << numeric::site_bits::ADD_SLOT_BITS) - 1;
+        assert_eq!((site_edge(shapes, site), value), ([5, 9, 2], 16));
         let link_mask = (1 << numeric::site_bits::ADD_LINK_BITS) - 1;
         assert_eq!(
-            (
-                site & slot_mask,
-                (site >> ADD_LINK_AT) & link_mask,
-                site >> ADD_OBJECT_AT
-            ),
-            (2, 0xABC, 24)
+            ((site >> ADD_LINK_AT) & link_mask, site >> ADD_OBJECT_AT),
+            (0xABC, 24)
         );
     }
 

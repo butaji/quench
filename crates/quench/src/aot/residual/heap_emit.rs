@@ -627,7 +627,10 @@ impl Emitter<'_, '_> {
         let place = super::object_emit::property_place(offset, &field, instruction.atom_index())?;
         let value = kinds::register(state, instruction.register_a())?;
         let holds = match (value.held_rank(), field.held_rank()) {
-            (Some(from), Some(to)) => from <= to,
+            // An integer in a field of int32s is its checked int32 (`converted_store`).
+            (Some(from), Some(to)) => {
+                from <= to || matches!((&value, &field), (Val::Integer(_), Val::Int(_)))
+            }
             (None, None) => {
                 (value.is_pointer() && field.is_pointer())
                     || (value == Val::Undefined && field.holds_undefined())
@@ -661,15 +664,17 @@ impl Emitter<'_, '_> {
             return Ok(None);
         }
         let value = kinds::register(state, instruction.register_a())?;
-        let int32 = value.held_rank() == Some(kinds::RANK_INT32);
+        // An int32 or an integer may go to a field that holds the other form (`heap::held_integer`).
+        let integer =
+            value.held_rank() == Some(kinds::RANK_INT32) || matches!(value, Val::Integer(_));
         if !super::emit::absent(&value)
             && !(value.string() && value != Val::Str)
-            && !int32
+            && !integer
             && !one_closure(&value)
         {
             return Ok(None);
         }
-        let Some(field) = self.converted_field(state, instruction, int32)? else {
+        let Some(field) = self.converted_field(state, instruction, integer)? else {
             return Ok(None);
         };
         let slot = usize::from(instruction.register_a());
@@ -688,6 +693,9 @@ impl Emitter<'_, '_> {
     ) -> Result<Option<(ir::Value, Rep)>, String> {
         Ok(match field {
             Val::Optional(..) => Some((self.optional_word(slot, value), Rep::Optional)),
+            Val::Int(_) if matches!(value, Val::Integer(_)) => {
+                Some((self.checked_int32(slot, value)?, Rep::Int32))
+            }
             _ if value.held_rank() == Some(kinds::RANK_INT32) => None,
             Val::NumberOptional(_) => {
                 let held = self.read(slot, value);
@@ -733,6 +741,20 @@ impl Emitter<'_, '_> {
             Err(_) if int32 => Ok(None),
             Err(error) => Err(error),
         }
+    }
+
+    /// The int32 a field of int32s holds the `Integer` at `slot` as (`heap::held_integer`). A value no int32 holds
+    /// exactly (past int32, or `-0`, whose IEEE bits differ from `+0`'s) restarts the run as the engine's
+    /// (`fallback`): the field's readers rely on its int32s.
+    fn checked_int32(&mut self, slot: usize, value: &Val) -> Result<ir::Value, String> {
+        let Held::Number(number, kinds::RANK_NUMBER) = self.read(slot, value) else {
+            return Err(format!(
+                "an integer field store of {value:?} held as no binary64"
+            ));
+        };
+        let (int32, exact) = code::exact_int32(self.b, number);
+        self.restart_unless(|b, held, restart| code::branch(b, exact, held, restart));
+        Ok(int32)
     }
 
     /// The word an int32-or-absent field holds for the register's value at `slot`: an int32 sign-extended,

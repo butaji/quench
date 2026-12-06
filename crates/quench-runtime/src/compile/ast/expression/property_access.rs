@@ -39,7 +39,9 @@ impl FunctionCompiler<'_, '_> {
 
     /// The base a field of `this` is read through: the frame's own `this`, or the register an override holds it in.
     pub(in crate::compile::ast) fn this_field_base(&self) -> FieldBase {
-        self.this_override.map(FieldBase::register).unwrap_or(FieldBase::THIS)
+        self.this_override
+            .map(FieldBase::register)
+            .unwrap_or(FieldBase::THIS)
     }
 
     /// `this.first.key`: one read of `key` from the object `this.first` (a nested field site

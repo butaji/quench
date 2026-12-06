@@ -25,13 +25,17 @@ impl FunctionCompiler<'_, '_> {
                 }
             }
             AssignmentReference::ThisField(atom) => self.load_field(self.this_field_base(), atom),
-            AssignmentReference::Field { object, atom, .. } => self.load_field(FieldBase::register(object), atom),
+            AssignmentReference::Field { object, atom, .. } => {
+                self.load_field(FieldBase::register(object), atom)
+            }
             AssignmentReference::SuperField {
                 base,
                 key,
                 receiver,
             } => self.super_get(base, key, receiver),
-            AssignmentReference::PrivateField { object, atom } => self.load_field(FieldBase::register(object), atom),
+            AssignmentReference::PrivateField { object, atom } => {
+                self.load_field(FieldBase::register(object), atom)
+            }
             AssignmentReference::Index { object, key } => {
                 let value = self.reg();
                 self.emit(Op::GetIndex, value, object, key, 0);

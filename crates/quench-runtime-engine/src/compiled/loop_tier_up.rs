@@ -36,8 +36,7 @@ pub(crate) fn left_for_tier_up(cx: *mut LaneContext, site: &LoopSite, pc: u32) -
             let body = program.function(site.function() as usize);
             body.code.get(pc as usize).is_some_and(|packed| {
                 quench_runtime::staged::meaning_facts::is_jump_operation(
-                    crate::compiled::decoded(body.widened(*packed))
-                    .as_ref(),
+                    crate::compiled::decoded(body.widened(*packed)).as_ref(),
                 )
             })
         })

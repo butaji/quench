@@ -32,8 +32,8 @@ fn control<M: Machine<Test = UnitTest>>(machine: &mut M, inst: Inst, at: At<M>) 
         }
         Inst::Dispatch { table } => m::dispatch(machine, table, at),
         Inst::Jump(target) => Step::Continue(at.jump(target)),
-        Inst::Look { negative, end } => machine.lookaround((negative, end), at),
-        Inst::LookSucceed => machine.look_succeed(at),
+        Inst::Look { negative, end } => m::look(machine, (negative, end), at),
+        Inst::LookSucceed => m::look_succeed(machine, at),
         Inst::Match => Step::Accept,
         inst => registers(machine, inst, at),
     }

@@ -201,6 +201,7 @@ pub(crate) mod date_fields;
 pub mod forms;
 pub mod frame;
 pub(crate) mod holder;
+pub mod inlined_call;
 pub(crate) mod iteration;
 pub mod naming;
 pub(crate) mod native_frame;

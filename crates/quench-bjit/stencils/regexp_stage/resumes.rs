@@ -1,0 +1,57 @@
+//! The frames a backtrack pops, as the stencil keeps them: a resume of a repeat or a choice,
+//! which the shared row (`machine::resume`) runs, or the mark of a lookahead whose body failed
+//! (`Machine::lookaround` pushed it).
+
+use super::*;
+
+impl Stencil {
+    /// The entry of a resume of kind `A` (its test's kind `B`) at `pc`, from the popped frame's
+    /// words; `None` for the lookahead's mark, which is no resume the machine runs.
+    #[inline(always)]
+    pub(crate) fn resumed<const A: u8, const B: u8>(
+        pc: u32,
+        first: usize,
+        second: usize,
+    ) -> Option<Resumed<usize, UnitTest>> {
+        match A {
+            RESUME_CHOICE => Some(Resumed::Choice {
+                pc,
+                position: second,
+            }),
+            RESUME_GREEDY => Some(Resumed::Greedy {
+                pc,
+                floor: first,
+                position: second,
+            }),
+            RESUME_LAZY => Some(Resumed::Lazy {
+                pc,
+                test: test::<B, HOLE_FIRST>(),
+                ceiling: first,
+                position: second,
+            }),
+            RESUME_GREEDY_BACK => Some(Resumed::GreedyBack {
+                pc,
+                ceiling: first,
+                position: second,
+            }),
+            RESUME_LAZY_BACK => Some(Resumed::LazyBack {
+                pc,
+                test: test::<B, HOLE_FIRST>(),
+                floor: first,
+                position: second,
+            }),
+            _ => None,
+        }
+    }
+
+    /// A lookahead's mark: its body found no match. A positive lookahead (`NEGATIVE` 0) fails; a
+    /// negative one goes on taken from `start`, where it began.
+    #[inline(always)]
+    pub(crate) fn look_failed<const NEGATIVE: u8>(mut self, start: usize) -> Way {
+        if NEGATIVE == 0 {
+            return Way::Fail(self.s);
+        }
+        self.s.p[0] = start;
+        Way::Taken(self.s)
+    }
+}

@@ -10,12 +10,12 @@
 //! hand row read them, so the hole order of every row is unchanged.
 
 use crate::bytecode::{FieldLookup, Operand, Register};
-use crate::codes::CHAIN_SECOND_AT;
+use crate::codes::{CHAIN_SECOND_AT, HELD_LINK_AT};
 use crate::heap_rows::{context_word, payload, stage_site, word_at};
 use crate::layout::{
     CONTEXT_THIS, JS_STEP_FIELD_ENTRIES, JS_STEP_LOOP_ENTRY, JS_STEP_OBJECT_RECORD_BASE,
 };
-use crate::places::{LEFT, Places};
+use crate::places::{LEFT, Places, site_object};
 use crate::staged::ic::IcOp;
 use crate::staged::object::direct_object_record;
 use crate::staged::property::{FieldPlan, PlanSource, PrototypeProof, StorePlan};
@@ -26,7 +26,7 @@ use crate::staged::{
     Operation, PropertyFrame, Stage, Step, entry, lexical_read, step_names_of,
 };
 use crate::typed_ir::Representation;
-use crate::words::{HOLE_B, S, hole64, is_double, is_int};
+use crate::words::{HOLE_A, HOLE_B, S, hole64, is_double, is_int};
 
 /// Bits in a method-cache bitset word, as a shift.
 
@@ -57,6 +57,27 @@ pub(crate) struct HeldRead {
     pub(crate) link: u32,
     /// The held value, paired with `link` as the plan's constant.
     pub(crate) constant: [(u32, u64); 1],
+}
+
+impl HeldRead {
+    /// The held read of a `HELD_ROW`: the object (the activation's receiver for an `ENTRY` row, else
+    /// the site's), with its shape and prototype link (hole 1) and the link's constant (hole 2).
+    #[inline(always)]
+    pub(crate) fn of<const ENTRY: bool>(s: &S) -> Self {
+        let object = if ENTRY {
+            context_word(s.frame, CONTEXT_THIS)
+        } else {
+            site_object(s)
+        };
+        let receiver = hole64::<HOLE_A>();
+        let link = (receiver >> HELD_LINK_AT) as u32;
+        Self {
+            object,
+            shape: receiver as u32,
+            link,
+            constant: [(link, hole64::<HOLE_B>())],
+        }
+    }
 }
 
 /// The plan a row's holes name, copied out of the frame for one staged read or store.

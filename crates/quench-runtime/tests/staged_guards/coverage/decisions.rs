@@ -9,9 +9,15 @@ use super::stencil_rows::{
 use super::vocabulary::{Vocabulary, vocabulary};
 use super::*;
 
-/// Adds each opcode decision in `code` to `debt` under `file`.
-pub(super) fn count_decisions(code: &str, file: &str, words: &Vocabulary, debt: &mut DebtMap) {
-    for token in decision_tokens(code, file, words) {
+/// Adds each opcode decision in `code` to `debt` under `file`, whose module family (`family`, the
+/// staged step wrappers of the module files it was split from or into) a lane handler may call.
+pub(super) fn count_decisions(
+    (code, family): (&str, &[String]),
+    file: &str,
+    words: &Vocabulary,
+    debt: &mut DebtMap,
+) {
+    for token in decision_tokens(code, family, file, words) {
         *debt.entry((file.to_owned(), token)).or_insert(0) += 1;
     }
 }
@@ -19,11 +25,11 @@ pub(super) fn count_decisions(code: &str, file: &str, words: &Vocabulary, debt: 
 /// The tokens of every opcode decision in `code`: a file's own spellings of opcodes, predicates
 /// and families, its hand-written lane handlers, and, in a b-jit stencils rows file, its
 /// hand-written rows.
-fn decision_tokens(code: &str, file: &str, words: &Vocabulary) -> Vec<String> {
+fn decision_tokens(code: &str, family: &[String], file: &str, words: &Vocabulary) -> Vec<String> {
     let mut tokens = opcode_identity_tokens(code, words);
     tokens.extend(predicate_tokens(code, words));
     tokens.extend(family_tag_tokens(code, words));
-    tokens.extend(lane_handler_tokens(code));
+    tokens.extend(lane_handler_tokens(code, family));
     if file.contains("quench-bjit/stencils/") && file.ends_with("_rows.rs") {
         tokens.extend(stencil_hand_tokens(code));
     }
@@ -88,9 +94,10 @@ fn family_tag_tokens(code: &str, words: &Vocabulary) -> Vec<String> {
 
 /// Hand-written lane handlers: a function that continues the threaded dispatch (`LANE_DISPATCH`),
 /// whatever its name. A handler that runs its staged step (`step_*_of`), itself or through a
-/// function of its own file that calls it, is that step's projection, as a stencil row is (rule (a)).
-fn lane_handler_tokens(code: &str) -> Vec<String> {
-    unstaged_lane_handlers(code)
+/// function of its own module family that calls it, is that step's projection, as a stencil row is
+/// (rule (a)).
+fn lane_handler_tokens(code: &str, family: &[String]) -> Vec<String> {
+    unstaged_lane_handlers(code, family)
         .into_iter()
         .map(|_| "fn:lane_*".to_owned())
         .collect()
@@ -121,7 +128,7 @@ fn opcode_and_family_names_count_per_file() {
         "fn f() {{ a == Op::{op} || b == Op::{op} || c == Class::{class} || Op::COUNT == 0 || WordOp::{op} == d }}"
     );
     let mut debt = BTreeMap::new();
-    count_decisions(&code, "tier.rs", &words, &mut debt);
+    count_decisions((&code, &[]), "tier.rs", &words, &mut debt);
     assert_eq!(
         debt.get(&("tier.rs".to_owned(), format!("op:{op}"))),
         Some(&2)
