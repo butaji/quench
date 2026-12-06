@@ -93,6 +93,7 @@ fn inlined_unit(
 
 /// Derives the view of the unit's records as `function`'s second record array, stores it with its
 /// program, and makes its call markers (`mark_call`).
+#[cfg(feature = "jit")]
 fn store_inlined_view(
     vm: &mut Vm,
     program: ProgramId,

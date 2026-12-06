@@ -265,6 +265,7 @@ pub(crate) mod ext_traits {
     pub use crate::dispatch_fast::CallbackTrampolineOps1 as _;
     pub use crate::dispatch_fast::CompletionOps1 as _;
     pub use crate::dispatch_fast::DispatchFastCallTargets as _;
+    pub use crate::dispatch_fast::DispatchFastNativeCallbacks as _;
     pub use crate::dispatch_fast::DispatchFastScriptCalls as _;
     pub use crate::dispatch_fast::DispatchFastStackAccess as _;
     pub use crate::dispatch_fast::DispatchFastVm as _;

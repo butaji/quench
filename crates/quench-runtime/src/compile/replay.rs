@@ -35,7 +35,9 @@ pub(crate) use contexts::{
     ArrowContext, ClassMethodContext, ObjectMethodContext, PlainFunctionContext, ReplayCall,
 };
 use recompiled::replay_entries;
-pub(crate) use recompiled::{Recompiled, recompile};
+pub(crate) use recompiled::Recompiled;
+#[cfg(any(feature = "jit", feature = "verify-replay", test))]
+pub(crate) use recompiled::recompile;
 pub(crate) use rewrites::{FunctionReplay, Rewrite, RewriteRanges, RewriteStart};
 use setup::{
     ReplayAtoms, ReplaySnippet, configure_replay, configure_sites, finish_replayed, parse_wrapped,

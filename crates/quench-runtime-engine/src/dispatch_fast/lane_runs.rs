@@ -104,6 +104,7 @@ impl Vm {
     /// The start of a lane run entering `frame` of `code` at `view`: its `this`, the calls the run may
     /// make in the lane (`script_calls`, `script_constructs`), and the floor it entered.
     #[allow(clippy::too_many_arguments)]
+#[cfg(feature = "jit")]
     fn frame_lane_start<'a>(
         &mut self,
         code: &'a ResidualProgram,
