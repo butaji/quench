@@ -375,11 +375,11 @@ impl Vm {
         let Some(row) = quench_runtime::vm::native_rows::lane_method(name) else {
             return self.cached_method_native(instruction);
         };
-        self.lane_method_read(atom, row.holder, row.native)
+        self.native_method_read(atom, row.holder, row.native)
     }
 
     /// The read of the lane method `atom` where `kind`'s prototype holds `native` as an own data property now.
-    fn lane_method_read(
+    fn native_method_read(
         &mut self,
         atom: quench_runtime::bytecode::Atom,
         kind: Holder,
