@@ -3,7 +3,7 @@
 use super::super::capture_scope::{
     BaseBindings, CaptureBase, CaptureLayer, CaptureScope, ScopeChain,
 };
-use super::{FunctionCompiler, LexicalBindingKind};
+use super::{FunctionCompiler, LexicalBinding, LexicalBindingKind};
 use crate::bytecode::Atom;
 use std::rc::Rc;
 
@@ -179,7 +179,13 @@ impl FunctionCompiler<'_, '_> {
             .map(Some)
             .into_iter()
             .chain([None])
-            .filter_map(|kind| self.owner.capture_markers.get(&(kind, source)).copied())
+            .filter_map(|kind| {
+                self.owner
+                    .names
+                    .capture_markers
+                    .get(&(kind, source))
+                    .copied()
+            })
         {
             layer.insert(marker, None);
         }
@@ -191,25 +197,26 @@ impl FunctionCompiler<'_, '_> {
     fn capture_layer(&mut self, index: usize, outer: &CaptureScope) -> Rc<CaptureLayer> {
         let mut layer = CaptureLayer::default();
         let private = self.hide_stale_private_names(index, outer, &mut layer);
-        let lexical = &self.lexical_scopes[index];
-        for (source, target) in &lexical.bindings {
-            let Some(slot) = self.local_slots.get(target).copied() else {
+        let catch_parameter = self.lexical_scopes[index].catch_parameter;
+        for at in self.lexical_scopes[index].bindings.clone() {
+            let &LexicalBinding {
+                source,
+                target,
+                kind,
+                ..
+            } = self.lexical_binding(at);
+            let Some(slot) = self.local_slots.get(&target).copied() else {
                 self.capture_memo
                     .unslotted_targets
-                    .insert_growing(*target as usize);
+                    .insert_growing(target as usize);
                 continue;
             };
-            layer.insert(*source, Some(slot));
-            let kind = lexical
-                .kinds
-                .get(source)
-                .copied()
-                .unwrap_or(LexicalBindingKind::Mutable);
+            layer.insert(source, Some(slot));
             // Markers exist only as `capture_marker` made them, which records each.
-            self.hide_source_markers(&mut layer, *source);
-            layer.insert(self.owner.capture_marker(Some(kind), *source), Some(slot));
-            if lexical.catch_parameter {
-                layer.insert(self.owner.capture_marker(None, *source), Some(slot));
+            self.hide_source_markers(&mut layer, source);
+            layer.insert(self.owner.capture_marker(Some(kind), source), Some(slot));
+            if catch_parameter {
+                layer.insert(self.owner.capture_marker(None, source), Some(slot));
             }
         }
         let layer = Rc::new(layer);
@@ -230,19 +237,19 @@ impl FunctionCompiler<'_, '_> {
         outer: &CaptureScope,
         layer: &mut CaptureLayer,
     ) -> bool {
-        let lexical = &self.lexical_scopes[index];
+        let bindings = self.scope_bindings(index);
         let atoms = &self.owner.atoms;
-        let mut labels = lexical
-            .bindings
-            .keys()
-            .filter(|source| lexical.kinds.get(*source) == Some(&LexicalBindingKind::PrivateName))
-            .filter_map(|source| crate::bytecode::private_identity_label(&atoms[*source as usize]))
+        let mut labels = bindings
+            .iter()
+            .filter(|binding| binding.kind == LexicalBindingKind::PrivateName)
+            .filter_map(|binding| {
+                crate::bytecode::private_identity_label(&atoms[binding.source as usize])
+            })
             .collect::<Vec<_>>();
         if labels.is_empty() {
-            return lexical
-                .kinds
-                .values()
-                .any(|kind| *kind == LexicalBindingKind::PrivateName);
+            return bindings
+                .iter()
+                .any(|binding| binding.kind == LexicalBindingKind::PrivateName);
         }
         labels.sort_unstable();
         for atom in outer.keys() {

@@ -107,23 +107,29 @@ impl Vm {
                 };
                 Ok(Value::boolean(removed))
             }
-            Native::WeakRefDeref => {
-                let Some(Cell::WeakRef { target, .. }) = self.heap.get(this) else {
-                    return Err(self.type_error(
-                        p,
-                        "WeakRef.prototype.deref called on incompatible receiver".into(),
-                    ));
-                };
-                let value = target
-                    .and_then(|target| self.heap.weak_value(target))
-                    .unwrap_or(Value::UNDEFINED);
-                if !value.is_undefined() {
-                    self.keep_alive(value);
-                }
-                Ok(value)
-            }
+            Native::WeakRefDeref => self.collection_weak_ref_deref(p, this),
             _ => unreachable!("collection_weak_set_and_ref dispatch is exhaustive"),
         }
+    }
+
+    fn collection_weak_ref_deref(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+    ) -> Result<Value, JsError> {
+        let Some(Cell::WeakRef { target, .. }) = self.heap.get(this) else {
+            return Err(self.type_error(
+                p,
+                "WeakRef.prototype.deref called on incompatible receiver".into(),
+            ));
+        };
+        let value = target
+            .and_then(|target| self.heap.weak_value(target))
+            .unwrap_or(Value::UNDEFINED);
+        if !value.is_undefined() {
+            self.keep_alive(value);
+        }
+        Ok(value)
     }
 
     pub(super) fn collection_weak_native(

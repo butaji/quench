@@ -1,22 +1,24 @@
 //! The value each residual instruction defines (`kinds::transfer`), and the numeric operators'
 //! kinds, which the lowering emits by the same rules (`lower`).
 use super::builtins;
-use super::kinds::{
-    Argc, Bound, Context, INT32, Intrinsic, Piece, RANK_INT32, Val, constant, operand, register,
-};
 use super::integral;
+use super::kinds::{
+    constant, operand, register, Argc, Bound, Context, Intrinsic, Piece, Val, INT32, RANK_INT32,
+};
 use super::reals;
 use super::trails::{self, LeTable};
 use oxc_ast::ast::{BinaryOperator as B, UnaryOperator as U};
-use quench_runtime::bytecode::{ImmediateRole, Operand, OperandKind, Register, Traits, WideInstruction};
 use quench_layers::engine::closed::Absence;
+use quench_runtime::bytecode::{
+    ImmediateRole, Operand, OperandKind, Register, Traits, WideInstruction,
+};
 use quench_runtime::staged::meaning_residual::{
     is_argument_get_opcode, is_arguments_length_opcode, is_binary_opcode, is_get_field_opcode,
     is_get_index_opcode, is_inc_dec_opcode, is_load_const_opcode, is_load_this_opcode,
     is_move_opcode, is_unary_opcode,
 };
 use quench_runtime::staged::{
-    Allocation, Domain, NegativeZero, NumberOperation, Operation, Overflow, numeric,
+    numeric, Allocation, Domain, NegativeZero, NumberOperation, Operation, Overflow,
 };
 use quench_runtime::tier_surface::Native;
 use quench_runtime::typed_ir::IntRange;
@@ -44,24 +46,31 @@ pub(super) fn number(
         instruction.operand_c(),
     )?;
     match decoded {
-        NumberOperation::Arithmetic {
+        NumberOperation::Arithmetic(numeric::ArithmeticOperation {
             destination,
             left,
             right,
             operation,
             ..
-        } => {
-            if let Some(identity) = reals::unit_factor((operation, destination), [left, right], [kinds.0, kinds.1], constants) {
+        }) => {
+            if let Some(identity) = reals::unit_factor(
+                (operation, destination),
+                [left, right],
+                [kinds.0, kinds.1],
+                constants,
+            ) {
                 return Some(identity);
             }
-            let integral = |domain, overflow, zero| NumberOperation::Arithmetic {
-                destination,
-                left,
-                right,
-                operation,
-                domain,
-                overflow,
-                zero,
+            let integral = |domain, overflow, zero| {
+                NumberOperation::Arithmetic(numeric::ArithmeticOperation {
+                    destination,
+                    left,
+                    right,
+                    operation,
+                    domain,
+                    overflow,
+                    zero,
+                })
             };
             // A product of an int32 and a positive constant is never -0; a truncated one's sign is never read.
             let zero = if truncated || constants.iter().flatten().all(|constant| *constant > 0.0) {
@@ -91,13 +100,16 @@ pub(super) fn number(
         }
         // `a % b` of a dividend in `0..` and a divisor in `1..`: an int32 below both, never `-0` nor NaN. Any other
         // pair of Numbers takes the binary64 row, which never leaves.
-        NumberOperation::Remainder {
+        NumberOperation::Remainder(numeric::RemainderOperation {
             destination,
             left,
             right,
             ..
-        } => Some(integral_remainder(destination, (left, right), kinds, constants).unwrap_or((decoded, Val::Number))),
-        NumberOperation::Bitwise { operation, .. } => {
+        }) => Some(
+            integral_remainder(destination, (left, right), kinds, constants)
+                .unwrap_or((decoded, Val::Number)),
+        ),
+        NumberOperation::Bitwise(numeric::BitwiseOperation { operation, .. }) => {
             let kind = match folded_bitwise(operation, kinds, constants) {
                 Some(value) => Val::Int(IntRange::singleton(value)),
                 None => reals::bitwise_range(operation, kinds, constants)
@@ -117,16 +129,17 @@ fn integral_remainder(
     constants: [Option<f64>; 2],
 ) -> Option<(NumberOperation, Val)> {
     let (dividend, divisor) = (range(kinds.0, constants[0])?, range(kinds.1, constants[1])?);
-    (dividend.min >= 0 && divisor.min >= 1 && dividend.fits_int32() && divisor.fits_int32()).then_some(())?;
+    (dividend.min >= 0 && divisor.min >= 1 && dividend.fits_int32() && divisor.fits_int32())
+        .then_some(())?;
     let kind = Val::Int(IntRange::bounds(0, dividend.max.min(divisor.max - 1))?);
-    let remainder = NumberOperation::Remainder {
+    let remainder = NumberOperation::Remainder(numeric::RemainderOperation {
         destination,
         left,
         right,
         domain: Domain::Int32,
         zero: NegativeZero::Ignore,
         divisor_nonzero: true,
-    };
+    });
     Some((remainder, kind))
 }
 
@@ -146,7 +159,9 @@ fn quotient(
     let dividend = range(left, constants[0])?;
     let (low, high) = match constants[1] {
         Some(divisor) => (divisor, divisor),
-        None => right.range().map(|divisor| (divisor.min as f64, divisor.max as f64))?,
+        None => right
+            .range()
+            .map(|divisor| (divisor.min as f64, divisor.max as f64))?,
     };
     if !(low.is_finite() && high.is_finite() && (low > 0.0 || high < 0.0)) {
         return None;
@@ -159,9 +174,21 @@ fn quotient(
     ];
     let negative_zero = high < 0.0 && dividend.min <= 0 && dividend.max >= 0;
     // A corner's 0 is `+0` unless a negative divisor makes `-0` a quotient (`0 / -y`, the corner then `-0` already).
-    let zero = |value: f64| if value == 0.0 && !negative_zero { 0.0 } else { value };
-    let low = corners.iter().map(|corner| zero(*corner)).fold(f64::INFINITY, super::kinds::total_min);
-    let high = corners.iter().map(|corner| zero(*corner)).fold(f64::NEG_INFINITY, super::kinds::total_max);
+    let zero = |value: f64| {
+        if value == 0.0 && !negative_zero {
+            0.0
+        } else {
+            value
+        }
+    };
+    let low = corners
+        .iter()
+        .map(|corner| zero(*corner))
+        .fold(f64::INFINITY, super::kinds::total_min);
+    let high = corners
+        .iter()
+        .map(|corner| zero(*corner))
+        .fold(f64::NEG_INFINITY, super::kinds::total_max);
     Some(Val::real(low, high, negative_zero))
 }
 
@@ -189,7 +216,10 @@ fn exact_integer(
     (left, right): (&Val, &Val),
     constants: [Option<f64>; 2],
 ) -> Option<Val> {
-    let (a, b) = (integer_operand(left, constants[0])?, integer_operand(right, constants[1])?);
+    let (a, b) = (
+        integer_operand(left, constants[0])?,
+        integer_operand(right, constants[1])?,
+    );
     integral::arithmetic(operation, a, b).map(Val::Integer)
 }
 
@@ -266,8 +296,12 @@ fn bitwise(operation: NumberBitwise, constants: [Option<f64>; 2]) -> Option<Val>
 /// build holds. Null equals only `null` and `undefined`, and two strings are equal where their units are, so `==` and
 /// `===` answer alike; the relations convert `null` to 0 and are left to their own rows.
 pub(super) fn decided_comparison(operator: u32, left: &Val, right: &Val) -> Option<bool> {
-    let equal = [B::Equality, B::StrictEquality].iter().any(|op| *op as u32 == operator);
-    let unequal = [B::Inequality, B::StrictInequality].iter().any(|op| *op as u32 == operator);
+    let equal = [B::Equality, B::StrictEquality]
+        .iter()
+        .any(|op| *op as u32 == operator);
+    let unequal = [B::Inequality, B::StrictInequality]
+        .iter()
+        .any(|op| *op as u32 == operator);
     if !equal && !unequal {
         return None;
     }
@@ -283,7 +317,14 @@ pub(super) fn decided_comparison(operator: u32, left: &Val, right: &Val) -> Opti
 fn never_absent(kind: &Val) -> bool {
     matches!(
         kind,
-        Val::Number | Val::Real(..) | Val::Integer(_) | Val::Int(_) | Val::Text(_) | Val::Concat(_) | Val::Bool(_) | Val::Boolean
+        Val::Number
+            | Val::Real(..)
+            | Val::Integer(_)
+            | Val::Int(_)
+            | Val::Text(_)
+            | Val::Concat(_)
+            | Val::Bool(_)
+            | Val::Boolean
     )
 }
 
@@ -308,7 +349,12 @@ pub(super) fn null_relation(operator: u32, left: &Val, right: &Val) -> bool {
 }
 
 /// The equality operators, which tell `undefined` and `null` from a Number by identity.
-const EQUALITIES: [B; 4] = [B::StrictEquality, B::StrictInequality, B::Equality, B::Inequality];
+const EQUALITIES: [B; 4] = [
+    B::StrictEquality,
+    B::StrictInequality,
+    B::Equality,
+    B::Inequality,
+];
 
 /// Whether a numeric kind may hold `undefined` or `null` (`Val::Optional`, `Val::NumberOptional`).
 fn may_be_absent(kind: &Val) -> bool {
@@ -320,8 +366,12 @@ fn may_be_absent(kind: &Val) -> bool {
 /// absent as NaN.
 pub(super) fn absence(instruction: WideInstruction, operands: [&Val; 2]) -> Absence {
     let equality = instruction.op().immediate_role() == ImmediateRole::BinaryOperator
-        && EQUALITIES.iter().any(|op| *op as u32 == instruction.binary_operator());
-    let null = operands.iter().any(|kind| matches!(kind, Val::NumberOptional(true) | Val::Optional(_, true)));
+        && EQUALITIES
+            .iter()
+            .any(|op| *op as u32 == instruction.binary_operator());
+    let null = operands
+        .iter()
+        .any(|kind| matches!(kind, Val::NumberOptional(true) | Val::Optional(_, true)));
     match equality {
         true if operands.iter().all(|kind| may_be_absent(kind)) => Absence::Equal,
         false if null => Absence::NullZero,
@@ -345,7 +395,11 @@ pub(super) fn compared_rank(operator: u32, left: &Val, right: &Val) -> Option<u8
         let (left, right) = numeric_pair(operator, left, right);
         return left.rank().zip(right.rank()).map(|(a, b)| a.max(b));
     }
-    if left.is_pointer() || right.is_pointer() || *left == Val::Undefined || *right == Val::Undefined {
+    if left.is_pointer()
+        || right.is_pointer()
+        || *left == Val::Undefined
+        || *right == Val::Undefined
+    {
         return super::heap::pointer_rank(operator, left, right);
     }
     let (left, right) = &numeric_pair(operator, left, right);
@@ -360,7 +414,10 @@ pub(super) fn compared_rank(operator: u32, left: &Val, right: &Val) -> Option<u8
         B::Equality,
         B::Inequality,
     ];
-    known.iter().any(|op| *op as u32 == operator).then_some(rank)
+    known
+        .iter()
+        .any(|op| *op as u32 == operator)
+        .then_some(rank)
 }
 
 /// The kind binary operator `operator` reads an operand of kind `kind` as: a Date's time value, a Number, where the
@@ -504,7 +561,7 @@ pub(super) fn value(
     }
     // The case slot of a dense `switch` (`IntCaseIndex`): an int32 discriminant's slot among the labels, or the
     // no-match slot past them.
-    if let Some(NumberOperation::IntCase { source, count, .. }) =
+    if let Some(NumberOperation::IntCase(numeric::IntCaseOperation { source, count, .. })) =
         quench_runtime::staged::Operation::<u64, ()>::number_of(instruction)
     {
         return match operand(cx, state, source)? {
@@ -570,9 +627,16 @@ pub(super) fn value(
 
 /// The argument count of the function `cx` is in (`Argc`): `None` where no call has reached it.
 fn argument_count(cx: &Context<'_>) -> Result<Option<usize>, String> {
-    match cx.functions.get(cx.function as usize).and_then(Option::as_ref).map(|kinds| kinds.argc) {
+    match cx
+        .functions
+        .get(cx.function as usize)
+        .and_then(Option::as_ref)
+        .map(|kinds| kinds.argc)
+    {
         Some(Argc::Count(count)) => Ok(Some(count)),
-        Some(Argc::Varies) => Err("an arguments read of a function its calls pass several counts to".into()),
+        Some(Argc::Varies) => {
+            Err("an arguments read of a function its calls pass several counts to".into())
+        }
         Some(Argc::Unset) | None => Ok(None),
     }
 }
@@ -600,22 +664,41 @@ pub(super) fn forwarding_call(
         (true, 0) => return Err("a forwarding call with no receiver".into()),
         (true, _) => register(state, window.base)?,
     };
-    out.calls.push((function, arguments, this, Some((cx.function, pc as u32))));
-    Ok(cx.functions.get(function as usize).and_then(Option::as_ref).map_or(Val::Unset, |known| known.returns.clone()))
+    out.calls
+        .push((function, arguments, this, Some((cx.function, pc as u32))));
+    Ok(cx
+        .functions
+        .get(function as usize)
+        .and_then(Option::as_ref)
+        .map_or(Val::Unset, |known| known.returns.clone()))
 }
 
 /// The kinds a forwarding call in the function `cx` is in passes `function` (`FunctionKinds::forwarded_count`): its
 /// parameters at the count it forwards; `None` where no call has reached it.
 fn forwarded_arguments(cx: &Context<'_>, function: u32) -> Result<Option<Vec<Val>>, String> {
-    let Some(known) = cx.functions.get(cx.function as usize).and_then(Option::as_ref) else {
+    let Some(known) = cx
+        .functions
+        .get(cx.function as usize)
+        .and_then(Option::as_ref)
+    else {
         return Ok(None);
     };
     let count = match (known.argc, known.forwarded_count(cx.bodies, function)) {
         (Argc::Unset, _) => return Ok(None),
         (_, Some(count)) => count,
-        (_, None) => return Err("a forwarding call of a function that reads arguments at several counts".into()),
+        (_, None) => {
+            return Err(
+                "a forwarding call of a function that reads arguments at several counts".into(),
+            );
+        }
     };
-    Ok(Some(known.params.get(..count).ok_or("an argument past the parameters")?.to_vec()))
+    Ok(Some(
+        known
+            .params
+            .get(..count)
+            .ok_or("an argument past the parameters")?
+            .to_vec(),
+    ))
 }
 
 /// `ArgumentsLength`: the count the function's calls pass, a constant of each copy (`group_by_count`).
@@ -628,7 +711,11 @@ fn arguments_length(cx: &Context<'_>) -> Result<Val, String> {
 
 /// `ArgumentGet` at an index the analysis bounds within the count: the join of the parameters it may read (each
 /// positional argument is one of the function's parameters).
-fn argument_get(cx: &Context<'_>, state: &[Val], instruction: WideInstruction) -> Result<Val, String> {
+fn argument_get(
+    cx: &Context<'_>,
+    state: &[Val],
+    instruction: WideInstruction,
+) -> Result<Val, String> {
     let Some(count) = argument_count(cx)? else {
         return Ok(Val::Unset);
     };
@@ -640,9 +727,14 @@ fn argument_get(cx: &Context<'_>, state: &[Val], instruction: WideInstruction) -
     if index.min < 0 || index.max >= count as i64 {
         return Err("an argument index the analysis does not bound by the count".into());
     }
-    let params = &cx.functions[cx.function as usize].as_ref().ok_or("an argument read of no function")?.params;
+    let params = &cx.functions[cx.function as usize]
+        .as_ref()
+        .ok_or("an argument read of no function")?
+        .params;
     (index.min..=index.max).try_fold(Val::Unset, |joined, at| {
-        let param = params.get(at as usize).ok_or("an argument past the parameters")?;
+        let param = params
+            .get(at as usize)
+            .ok_or("an argument past the parameters")?;
         Ok(joined.join(param))
     })
 }
@@ -665,9 +757,7 @@ fn union_element(cx: &Context<'_>, sites: &[(u32, u32)], key: Val) -> Result<Val
 fn local(cx: &Context<'_>, state: &[Val], instruction: WideInstruction) -> Result<Val, String> {
     let slot = usize::from(quench_runtime::staged::window_slot(instruction.imm()));
     // A shared record's slot holds what any store wrote, its closures' too: the join of every store to it.
-    if instruction.op().traits().has(Traits::ENV_LOCAL_LOAD)
-        && cx.facts.is_boxed(cx.function)
-    {
+    if instruction.op().traits().has(Traits::ENV_LOCAL_LOAD) && cx.facts.is_boxed(cx.function) {
         return Ok(cx
             .facts
             .env
@@ -693,7 +783,9 @@ fn host_value(
 ) -> Result<Val, String> {
     match instruction.op() {
         _ if instruction.op().loads_name() => load_name(cx, instruction),
-        _ if is_get_field_opcode(instruction) => field(cx, pc, instruction, state).map(|value| held(cx, pc, instruction, value)),
+        _ if is_get_field_opcode(instruction) => {
+            field(cx, pc, instruction, state).map(|value| held(cx, pc, instruction, value))
+        }
         _ if is_get_index_opcode(instruction) => element(cx, pc, state, rels, instruction),
         _ if quench_runtime::staged::meaning_residual::is_for_in_start_opcode(instruction) => {
             super::enumerate::request(cx, pc, state, instruction)
@@ -743,9 +835,24 @@ pub(super) const MATH_CONSTANTS: [(&str, f64); 8] = [
 /// argument it takes (`toFixed` takes 0..=100 fraction digits, `toPrecision` 1..=100 significant ones, `toString` a
 /// radix of 2..=36; outside that they throw a RangeError, which the residual declines).
 pub(super) const NUMBER_METHODS: [(&str, super::lower::Edge, i64, i64); 3] = [
-    ("toFixed", super::lower::Edge::NumberFixed, 0, MOST_FORMAT_DIGITS),
-    ("toPrecision", super::lower::Edge::NumberPrecision, 1, MOST_FORMAT_DIGITS),
-    ("toString", super::lower::Edge::NumberRadix, LEAST_RADIX, MOST_RADIX),
+    (
+        "toFixed",
+        super::lower::Edge::NumberFixed,
+        0,
+        MOST_FORMAT_DIGITS,
+    ),
+    (
+        "toPrecision",
+        super::lower::Edge::NumberPrecision,
+        1,
+        MOST_FORMAT_DIGITS,
+    ),
+    (
+        "toString",
+        super::lower::Edge::NumberRadix,
+        LEAST_RADIX,
+        MOST_RADIX,
+    ),
 ];
 /// The radixes `toString` takes.
 const LEAST_RADIX: i64 = 2;
@@ -838,7 +945,8 @@ fn intrinsic(name: &str) -> Option<Intrinsic> {
 }
 
 /// The Numbers the non-writable, non-configurable globals name (`Val::Frozen`).
-pub(super) const FROZEN_NUMBERS: [(&str, f64); 2] = [("Infinity", f64::INFINITY), ("NaN", f64::NAN)];
+pub(super) const FROZEN_NUMBERS: [(&str, f64); 2] =
+    [("Infinity", f64::INFINITY), ("NaN", f64::NAN)];
 
 /// The value a name the residual holds reads: an import binding's (`stdin_lines::import`), or a global host object's.
 pub(super) fn host_name(name: &str) -> Option<Val> {
@@ -876,16 +984,30 @@ fn load_name(cx: &Context<'_>, instruction: WideInstruction) -> Result<Val, Stri
 /// construction just made holds no own field, so the read is its prototype chain's closure, Static. Only where every
 /// call constructs (`FunctionKinds::plain`), so `this` is that new object.
 fn fresh_method(cx: &Context<'_>, pc: usize, base: &Val, atom: u32) -> Option<Val> {
-    let Val::Object(class) = base else { return None };
-    let constructed = cx.functions.get(cx.function as usize)?.as_ref().is_some_and(|known| !known.plain);
+    let Val::Object(class) = base else {
+        return None;
+    };
+    let constructed = cx
+        .functions
+        .get(cx.function as usize)?
+        .as_ref()
+        .is_some_and(|known| !known.plain);
     if !constructed || !cx.bodies.reads_fresh_this(cx.function, pc) {
         return None;
     }
-    cx.facts.inherited(*class, atom).filter(|kind| matches!(kind, Val::Closure(_))).cloned()
+    cx.facts
+        .inherited(*class, atom)
+        .filter(|kind| matches!(kind, Val::Closure(_)))
+        .cloned()
 }
 
 /// The host object or number a field read names.
-fn field(cx: &Context<'_>, pc: usize, instruction: WideInstruction, state: &[Val]) -> Result<Val, String> {
+fn field(
+    cx: &Context<'_>,
+    pc: usize,
+    instruction: WideInstruction,
+    state: &[Val],
+) -> Result<Val, String> {
     let Some(quench_runtime::bytecode::FieldLookup::Atom { atom, base, .. }) =
         instruction.field_lookup()
     else {
@@ -916,7 +1038,9 @@ fn field(cx: &Context<'_>, pc: usize, instruction: WideInstruction, state: &[Val
         // A closure's prototype: its own, or the class's whose prototype replaced it (`heap::Facts::prototype`).
         (Val::Closure(class), Some("prototype")) => Val::Prototype(cx.facts.prototype(class)),
         // A text the build holds: its length in UTF-16 code units, Static.
-        (Val::Text(text), Some("length")) => Val::Int(IntRange::singleton(text.get().encode_utf16().count() as i64)),
+        (Val::Text(text), Some("length")) => {
+            Val::Int(IntRange::singleton(text.get().encode_utf16().count() as i64))
+        }
         // A closure's own field: the kind its stores joined (`heap::Facts::statics`); else `call` of
         // `Function.prototype`, which no program writes; else a method the program stored on `Object.prototype`
         // (the next link of `Function.prototype`'s chain); nothing before any store.
@@ -980,7 +1104,10 @@ fn text_unit(text: &str, index: Option<&Val>) -> Result<Val, String> {
         Some(kind) if kind.rank() == Some(RANK_INT32) => kind.range().unwrap_or(IntRange::FULL),
         Some(kind) => return Err(format!("charCodeAt of {text:?} at {kind:?}")),
     };
-    let within = usize::try_from(range.min).ok().zip(usize::try_from(range.max).ok()).filter(|(_, max)| *max < units.len());
+    let within = usize::try_from(range.min)
+        .ok()
+        .zip(usize::try_from(range.max).ok())
+        .filter(|(_, max)| *max < units.len());
     Ok(match within {
         Some((min, max)) => {
             let held = &units[min..=max];
@@ -1002,7 +1129,10 @@ fn text_char(text: &str, index: Option<&Val>) -> Result<Val, String> {
         Some(kind) => return Err(format!("charAt of {text:?} at {kind:?}")),
     };
     if range.min != range.max {
-        return text.is_ascii().then_some(Val::Str).ok_or_else(|| format!("charAt of {text:?} at {range:?}"));
+        return text
+            .is_ascii()
+            .then_some(Val::Str)
+            .ok_or_else(|| format!("charAt of {text:?} at {range:?}"));
     }
     let units: Vec<u16> = text.encode_utf16().collect();
     match usize::try_from(range.min).ok().and_then(|at| units.get(at)) {
@@ -1020,7 +1150,10 @@ fn held(cx: &Context<'_>, pc: usize, instruction: WideInstruction, value: Val) -
         _ => None,
     };
     match (value, base) {
-        (Val::Length(bound), Some(base)) => Val::Length(super::kinds::Bound { holder: holder(cx, pc, base), ..bound }),
+        (Val::Length(bound), Some(base)) => Val::Length(super::kinds::Bound {
+            holder: holder(cx, pc, base),
+            ..bound
+        }),
         (value, _) => value,
     }
 }
@@ -1032,7 +1165,10 @@ pub(super) fn holder(cx: &Context<'_>, pc: usize, register: u16) -> u16 {
     let slot = loaded_local(cx, pc, register)
         .or_else(|| super::paths::first_read(cx, pc, register).map(usize::from))
         .unwrap_or(usize::from(register));
-    u16::try_from(slot).ok().filter(|slot| *slot != super::kinds::UNHELD).unwrap_or(super::kinds::UNHELD)
+    u16::try_from(slot)
+        .ok()
+        .filter(|slot| *slot != super::kinds::UNHELD)
+        .unwrap_or(super::kinds::UNHELD)
 }
 
 /// The element of `process.argv` a numeric index reads.
@@ -1052,9 +1188,15 @@ fn element(
     // An index the relations bound below the literal's length reads one of its values, as a `Below` index does.
     let array = instruction.register_b();
     let bounded = match (&base, instruction.operand_c().register_index()) {
-        (Val::Array(function, site_pc), Some(key)) => {
-            trails::in_bounds(state, rels, key, Bound { site: (*function, *site_pc), holder: holder(cx, pc, array) })
-        }
+        (Val::Array(function, site_pc), Some(key)) => trails::in_bounds(
+            state,
+            rels,
+            key,
+            Bound {
+                site: (*function, *site_pc),
+                holder: holder(cx, pc, array),
+            },
+        ),
         _ => false,
     };
     match (base, key) {
@@ -1088,9 +1230,16 @@ fn element(
         (Val::Array(function, pc), Val::Int(range)) => {
             // A key the kinds fix names its element; one the build holds whole loads nothing (`element_plan`), but a
             // hole's `undefined`, which the masked read joins with the int32s beside it (`Val::Optional`).
-            let fixed = (range.min == range.max).then(|| cx.facts.element((function, pc), usize::try_from(range.min).ok()?)).flatten();
+            let fixed = (range.min == range.max)
+                .then(|| {
+                    cx.facts
+                        .element((function, pc), usize::try_from(range.min).ok()?)
+                })
+                .flatten();
             match static_index(cx, instruction.operand_c()) {
-                None if fixed.is_some_and(|element| element.whole() && *element != Val::Undefined) => {
+                None if fixed
+                    .is_some_and(|element| element.whole() && *element != Val::Undefined) =>
+                {
                     Ok(fixed.cloned().unwrap_or(Val::Unset))
                 }
                 Some(index) => Ok(cx
@@ -1355,7 +1504,8 @@ pub(super) fn loaded_local(cx: &Context<'_>, pc: usize, register: u16) -> Option
             return (!rewritten).then_some(home);
         }
         // A read of `this`'s field is kept in its home (`heap::this_home`) until a store of the field or a call.
-        if instruction.defined_register() == Some(register) && !traits.has(Traits::OWN_FIELD_WRITE) {
+        if instruction.defined_register() == Some(register) && !traits.has(Traits::OWN_FIELD_WRITE)
+        {
             if let Some(atom) = super::heap::this_atom(instruction) {
                 let home = super::heap::this_home(cx, atom)?;
                 let rewritten = code[at + 1..pc].iter().any(|later| {
@@ -1372,7 +1522,9 @@ pub(super) fn loaded_local(cx: &Context<'_>, pc: usize, register: u16) -> Option
             });
             return (!rewritten).then_some(cx.registers + slot);
         }
-        if instruction.written_registers().any(|written| written == register)
+        if instruction
+            .written_registers()
+            .any(|written| written == register)
             || instruction.op().control_flow_layout()
                 != quench_runtime::bytecode::ControlFlowLayout::Fallthrough
         {
@@ -1415,7 +1567,11 @@ pub(super) fn inc_dec(state: &[Val], instruction: WideInstruction) -> Result<Val
 /// An update's integer result past int32, as an `Integer`: a binary64 step of an `Integer` rounds to one
 /// (`integral::arithmetic`), so a counter's range settles where rounding stops it instead of leaving the integers.
 fn integer_step(range: IntRange, decrement: bool) -> Val {
-    let operation = if decrement { NumberArithmetic::Subtract } else { NumberArithmetic::Add };
+    let operation = if decrement {
+        NumberArithmetic::Subtract
+    } else {
+        NumberArithmetic::Add
+    };
     integral::arithmetic(operation, range, IntRange::singleton(1)).map_or(Val::Number, Val::Integer)
 }
 
@@ -1548,9 +1704,16 @@ fn binary(
 /// The string `+` at `pc` builds of `left` and `right`, where ToPrimitive leaves a string on a side; else it adds
 /// (`undefined + 1` is NaN), which the build does not hold.
 fn concatenation(pc: usize, operator: u32, left: Val, right: Val) -> Result<Val, String> {
-    let stringy = |kind: &Val| matches!(kind, Val::Text(_) | Val::Concat(_) | Val::Str | Val::Argument | Val::Bytes | Val::Failure);
+    let stringy = |kind: &Val| {
+        matches!(
+            kind,
+            Val::Text(_) | Val::Concat(_) | Val::Str | Val::Argument | Val::Bytes | Val::Failure
+        )
+    };
     if operator != B::Addition as u32 || !(stringy(&left) || stringy(&right)) {
-        return Err(format!("binary operator {operator} of {left:?} and {right:?}"));
+        return Err(format!(
+            "binary operator {operator} of {left:?} and {right:?}"
+        ));
     }
     let mut pieces = pieces_of(pc, 0, left)?;
     pieces.extend(pieces_of(pc, 1, right)?);
@@ -1688,9 +1851,7 @@ pub(super) fn call(
             match (receiver, arguments.first()) {
                 (Val::Unset, _) | (_, Some(Val::Unset)) => Ok(Val::Unset),
                 (receiver, Some(Val::Int(digits)))
-                    if receiver.rank().is_some()
-                        && digits.min >= least
-                        && digits.max <= most =>
+                    if receiver.rank().is_some() && digits.min >= least && digits.max <= most =>
                 {
                     Ok(Val::Bytes)
                 }
@@ -1717,21 +1878,33 @@ pub(super) fn call(
             (Val::Text(text), index) => text_unit(&text.get(), index),
             // A line's unit at an index a comparison proved below its length (`stdin_lines::LINE_SITE`).
             (Val::Line, Some(Val::Below(bound, _)))
-                if *bound == (Bound { site: super::stdin_lines::LINE_SITE, holder: holder(cx, pc, instruction.register_c()) }) =>
+                if *bound
+                    == (Bound {
+                        site: super::stdin_lines::LINE_SITE,
+                        holder: holder(cx, pc, instruction.register_c()),
+                    }) =>
             {
                 Ok(Val::Int(super::stdin_lines::UNITS))
             }
             (receiver, _) => Err(format!("charCodeAt of {receiver:?}")),
         },
-        Val::CharAt => match (register(state, instruction.register_c())?, arguments.first()) {
+        Val::CharAt => match (
+            register(state, instruction.register_c())?,
+            arguments.first(),
+        ) {
             (Val::Unset, _) | (_, Some(Val::Unset)) => Ok(Val::Unset),
             (Val::Text(text), index) => text_char(&text.get(), index),
             (receiver, _) => Err(format!("charAt of {receiver:?}")),
         },
         // `substr(start)` of an edge row's ASCII string from a Static start at least 0: the bytes past it.
-        Val::Substr => match (register(state, instruction.register_c())?, arguments.as_slice()) {
+        Val::Substr => match (
+            register(state, instruction.register_c())?,
+            arguments.as_slice(),
+        ) {
             (Val::Unset, _) | (_, [Val::Unset]) => Ok(Val::Unset),
-            (Val::Bytes, [Val::Int(start)]) if start.min == start.max && start.min >= 0 => Ok(Val::Bytes),
+            (Val::Bytes, [Val::Int(start)]) if start.min == start.max && start.min >= 0 => {
+                Ok(Val::Bytes)
+            }
             (receiver, arguments) => Err(format!("substr of {receiver:?} at {arguments:?}")),
         },
         // A builtin of the global object answers from its argument kinds (`builtins::call`).

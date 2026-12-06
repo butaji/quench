@@ -277,29 +277,42 @@ impl Vm {
             unsafe { &*arguments },
             destination,
         );
-        Some(match pushed {
+        self.settle_pushed_call(p, f, destination, root, pushed)
+    }
+
+    /// The outcome of `try_settling_call`'s push: a pushed frame completes the promise
+    /// `root` roots, a failed push rejects it, and no frame leaves the call to the general
+    /// path, which makes its own promise.
+    fn settle_pushed_call(
+        &mut self,
+        p: &ResidualProgram,
+        f: usize,
+        destination: crate::bytecode::Register,
+        root: crate::heap::RootId,
+        pushed: Option<Result<StepResult, JsError>>,
+    ) -> Option<Result<StepResult, JsError>> {
+        match pushed {
             Some(Ok(StepResult::PushFrame {
                 destination,
                 call_guard,
                 ..
-            })) => Ok(StepResult::PushFrame {
+            })) => Some(Ok(StepResult::PushFrame {
                 destination,
                 call_guard,
                 completion: CallCompletion::Promise(root),
-            }),
+            })),
             Some(Err(error)) => {
                 let promise = self.release_settled_call_root(root);
-                self.reject_settled_call(p, promise, error).map(|()| {
+                Some(self.reject_settled_call(p, promise, error).map(|()| {
                     self.write(f, destination, promise);
                     StepResult::Continue
-                })
+                }))
             }
             _ => {
-                // No frame was pushed: the general call makes its own promise.
                 self.release_settled_call_root(root);
-                return None;
+                None
             }
-        })
+        }
     }
 
     /// Suspends the activation `kind` holds on `source`: one `AwaitState` cell holds it and
@@ -356,7 +369,7 @@ impl Vm {
     /// it (`keep_spare_await_state`), so arming it is indistinguishable from allocating.
     fn armed_await_state(&mut self, kind: AwaitKind, promise: Value) -> Value {
         let realm = self.realm.globals;
-        let spare = std::mem::replace(&mut self.spare_await_state, Value::UNDEFINED);
+        let spare = std::mem::replace(&mut self.reuse.await_state, Value::UNDEFINED);
         if !spare.is_undefined()
             && let Some(state) = self.heap.await_state_mut(spare)
         {
@@ -382,21 +395,21 @@ impl Vm {
     /// hold it until the job ends, only keep it alive. A host that observes promise lifecycles
     /// keeps its fresh states, which its resources may be tied to.
     pub(super) fn keep_spare_await_state(&mut self, state: Value) {
-        if self.spare_await_state.is_undefined()
+        if self.reuse.await_state.is_undefined()
             && !self.host.observes_promise_lifecycle()
             && self
                 .heap
                 .await_state(state)
                 .is_some_and(|state| matches!(state, AwaitState::Spent))
         {
-            self.spare_await_state = state;
+            self.reuse.await_state = state;
         }
     }
 
     /// Lets the spare await state go (`spare_await_state`), so the collection before a
     /// snapshot frees it: a snapshot holds no await state.
     pub(crate) fn forget_spare_await_state(&mut self) {
-        self.spare_await_state = Value::UNDEFINED;
+        self.reuse.await_state = Value::UNDEFINED;
     }
 
     /// `enqueue_async_resume` of an activation that awaits again from the reaction of its last

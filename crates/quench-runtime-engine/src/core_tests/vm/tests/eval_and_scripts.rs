@@ -13,45 +13,53 @@ fn script_directive_completion_survives_declarations_and_preserves_string_units(
         .unwrap(),
         Engine::specialize("", "directive-completion.js").unwrap(),
     ] {
-        for (source, expected) in [
-            ("'first'; const x=1;", Some("first")),
-            ("'use strict'; let x;", Some("use strict")),
-            ("'a'; 'b'; var x;", Some("b")),
-            ("'first'; function f(){}", Some("first")),
-            ("'first'; if(false){2}", None),
-            ("'first'; ; debugger;", Some("first")),
-        ] {
-            let mut vm = Vm::new(TestHost::default());
-            vm.execute(&program).unwrap();
-            let value = vm
-                .eval_global_script_named(&program, source, false, "directive-completion.js")
-                .unwrap();
-            match expected {
-                Some(expected) => assert!(
-                    vm.heap
-                        .string(value)
-                        .is_some_and(|text| text.host_string() == expected),
-                    "{source}"
-                ),
-                None => assert!(value.is_undefined(), "{source}"),
-            }
-        }
-        let mut vm = Vm::new(TestHost::default());
-        vm.execute(&program).unwrap();
-        let value = vm
-            .eval_global_script_named(
-                &program,
-                r"'\ud800'; var x;",
-                false,
-                "directive-completion.js",
-            )
-            .unwrap();
-        assert!(
-            vm.heap
-                .string(value)
-                .is_some_and(|text| text.units().wide().as_ref() == [0xd800])
-        );
+        check_directive_completions(&program);
+        check_directive_string_units(&program);
     }
+}
+
+fn check_directive_completions(program: &quench_runtime::ResidualProgram) {
+    for (source, expected) in [
+        ("'first'; const x=1;", Some("first")),
+        ("'use strict'; let x;", Some("use strict")),
+        ("'a'; 'b'; var x;", Some("b")),
+        ("'first'; function f(){}", Some("first")),
+        ("'first'; if(false){2}", None),
+        ("'first'; ; debugger;", Some("first")),
+    ] {
+        let mut vm = Vm::new(TestHost::default());
+        vm.execute(program).unwrap();
+        let value = vm
+            .eval_global_script_named(program, source, false, "directive-completion.js")
+            .unwrap();
+        match expected {
+            Some(expected) => assert!(
+                vm.heap
+                    .string(value)
+                    .is_some_and(|text| text.host_string() == expected),
+                "{source}"
+            ),
+            None => assert!(value.is_undefined(), "{source}"),
+        }
+    }
+}
+
+fn check_directive_string_units(program: &quench_runtime::ResidualProgram) {
+    let mut vm = Vm::new(TestHost::default());
+    vm.execute(program).unwrap();
+    let value = vm
+        .eval_global_script_named(
+            program,
+            r"'\ud800'; var x;",
+            false,
+            "directive-completion.js",
+        )
+        .unwrap();
+    assert!(
+        vm.heap
+            .string(value)
+            .is_some_and(|text| text.units().wide().as_ref() == [0xd800])
+    );
 }
 
 #[test]

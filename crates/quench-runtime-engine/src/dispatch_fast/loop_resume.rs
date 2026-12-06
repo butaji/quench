@@ -50,11 +50,29 @@ pub(crate) fn resume_loop(
     if matches!(continuation, LoopContinuation::Jump) {
         site.note_decline();
     }
+    Some(continuation_left(
+        cx,
+        r,
+        (site, region),
+        pc as u32,
+        continuation,
+    ))
+}
+
+/// The body's leave for the continuation `continuation` of the loop `(site, region)`, whose
+/// backward jump at `pc` (`resume_loop`).
+fn continuation_left(
+    cx: *mut LaneContext,
+    r: Registers,
+    (site, region): (&LoopSite, &crate::compiled::LoopRegion),
+    pc: u32,
+    continuation: LoopContinuation,
+) -> LaneBodyLeft {
     // SAFETY: the running activation's records start at the context's base, and the region's PCs are the function's.
     let at = |pc: u32| unsafe { (*cx).base.add(pc as usize) };
     let script = |next| LaneBodyLeft::Resume(r, next, Carried::script(cx));
-    Some(match continuation {
-        LoopContinuation::Jump | LoopContinuation::Compiling => script(at(pc as u32)),
+    match continuation {
+        LoopContinuation::Jump | LoopContinuation::Compiling => script(at(pc)),
         LoopContinuation::Resume(next) => script(at(next)),
         LoopContinuation::Exit(next) => {
             count_arithmetic_leave(cx, site, next, region.header..=region.backedge);
@@ -68,12 +86,12 @@ pub(crate) fn resume_loop(
         LoopContinuation::Callee => {
             let mut carried = Carried::script(cx);
             // SAFETY: `body_call_helper` set both before the region left.
-            let (registers, resume) = unsafe { ((*cx).registers, (*cx).callee_resume) };
-            carried.acc = Slot::of(unsafe { (*cx).callee_acc });
+            let (registers, resume) = unsafe { ((*cx).registers, (*cx).callee.callee_resume) };
+            carried.acc = Slot::of(unsafe { (*cx).callee.callee_acc });
             LaneBodyLeft::Resume(registers, resume, carried)
         }
         LoopContinuation::Inlined { .. } => {
             unreachable!("a region without inlining makes no inlined leave")
         }
-    })
+    }
 }

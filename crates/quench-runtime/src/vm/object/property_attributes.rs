@@ -15,7 +15,7 @@ impl Vm {
             if current == Some(attributes) {
                 return;
             }
-            let recorded = ShapeAttributes::record(attributes, &mut self.shape_accessors);
+            let recorded = ShapeAttributes::record(attributes, &mut self.shape.accessors);
             let next_id = self.append_cached_shape_transition(
                 shape,
                 ShapeTransition::Descriptor {
@@ -64,7 +64,7 @@ impl Vm {
         current: PropertyAttributes,
         attributes: PropertyAttributes,
     ) -> u32 {
-        let recorded = ShapeAttributes::record(attributes, &mut self.shape_accessors);
+        let recorded = ShapeAttributes::record(attributes, &mut self.shape.accessors);
         let next = self.append_cached_shape_transition(
             shape,
             ShapeTransition::Descriptor {

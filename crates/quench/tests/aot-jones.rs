@@ -4,7 +4,8 @@ use std::{fs, path::PathBuf, process::Command};
 
 /// A fresh directory for one test's files.
 fn directory(name: &str) -> PathBuf {
-    let directory = std::env::temp_dir().join(format!("quench-jones-{}-{name}", std::process::id()));
+    let directory =
+        std::env::temp_dir().join(format!("quench-jones-{}-{name}", std::process::id()));
     let _ = fs::remove_dir_all(&directory);
     fs::create_dir_all(&directory).unwrap();
     directory
@@ -113,7 +114,10 @@ fn pure_richards_program_writes_its_image() {
     let report = report(&report_path);
     assert_eq!(report["status"], "compiled");
     assert!(
-        matches!(report["execution_mode"].as_str(), Some("replay" | "residual")),
+        matches!(
+            report["execution_mode"].as_str(),
+            Some("replay" | "residual")
+        ),
         "{}",
         report["execution_mode"]
     );
@@ -122,7 +126,10 @@ fn pure_richards_program_writes_its_image() {
 
 /// The richards benchmark as one program: the suite's base, the benchmark, and the stock runner.
 fn richards_program() -> String {
-    let suite = concat!(env!("CARGO_MANIFEST_DIR"), "/../../quench-bench/js-engine-benchmark/v8-v7");
+    let suite = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../quench-bench/js-engine-benchmark/v8-v7"
+    );
     let runner = "var r=[];BenchmarkSuite.RunSuites({NotifyResult:function(n,s){r.push(n+\": \"+s)},NotifyError:function(n,e){r.push(\"ERR \"+n+\" \"+e)},NotifyScore:function(s){r.push(\"Score \"+s)}});console.log(r.join(\"\\n\"));\n";
     [
         fs::read_to_string(format!("{suite}/base.js")).unwrap(),
@@ -215,7 +222,10 @@ fn text_units_print_what_node_prints() {
 /// `charAt` of a constant text at indices only the run knows: one-unit strings joined into text, `""` past either end.
 #[test]
 fn text_chars_print_what_node_prints() {
-    residual_prints("text_chars", "07e5c3a18f6d4b2907e5c3a18f6d4b2907e [][][0][k][] 0 []\n");
+    residual_prints(
+        "text_chars",
+        "07e5c3a18f6d4b2907e5c3a18f6d4b2907e [][][0][k][] 0 []\n",
+    );
 }
 
 /// A text's `!= null` and an equality of two texts the kinds decide, and `parseInt` of a text in a radix the build holds.
@@ -227,7 +237,10 @@ fn text_null_print_what_node_prints() {
 /// `Number.prototype.toString(radix)` of run-time numbers: the engine's radix text, shared with the image's edge row.
 #[test]
 fn number_radix_print_what_node_prints() {
-    residual_prints("number_radix", "ff -1000000000000 0.3lllllllllm\n1e+21 3.6 NaN\n");
+    residual_prints(
+        "number_radix",
+        "ff -1000000000000 0.3lllllllllm\n1e+21 3.6 NaN\n",
+    );
 }
 
 /// `substr` of a Number's radix text from a Static start, joined into text: the bytes past the start, none past the end.
@@ -239,7 +252,10 @@ fn bytes_suffix_print_what_node_prints() {
 /// Compiles `tests/fixtures/residual/{name}.js` as a residual program and checks that it prints `printed`.
 fn residual_prints(name: &str, printed: &str) {
     let directory = directory(name);
-    let entry = format!("{}/tests/fixtures/residual/{name}.js", env!("CARGO_MANIFEST_DIR"));
+    let entry = format!(
+        "{}/tests/fixtures/residual/{name}.js",
+        env!("CARGO_MANIFEST_DIR")
+    );
     let output = directory.join("program");
     let report_path = directory.join("report.json");
     let compile = Command::new(env!("CARGO_BIN_EXE_quench"))
@@ -251,7 +267,11 @@ fn residual_prints(name: &str, printed: &str) {
         .arg(&report_path)
         .output()
         .unwrap();
-    assert!(compile.status.success(), "{}", String::from_utf8_lossy(&compile.stderr));
+    assert!(
+        compile.status.success(),
+        "{}",
+        String::from_utf8_lossy(&compile.stderr)
+    );
     assert_eq!(report(&report_path)["execution_mode"], "residual");
     let run = Command::new(&output).output().unwrap();
     assert_eq!(String::from_utf8_lossy(&run.stdout), printed);

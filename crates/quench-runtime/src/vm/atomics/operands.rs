@@ -60,30 +60,44 @@ impl Vm {
         if native == Native::AtomicsNotify {
             operands.count = self.atomic_notify_count_arg(p, args)?;
         } else if native != Native::AtomicsLoad {
-            let (first, stored) = self.atomic_operand(
-                p,
-                kind,
-                args.get(ATOMIC_VALUE_ARGUMENT)
-                    .copied()
-                    .unwrap_or(Value::UNDEFINED),
-            )?;
-            operands.first = first;
-            operands.stored = Some(stored);
-            if native == Native::AtomicsCompareExchange {
-                let (replacement, _) = self.atomic_operand(
-                    p,
-                    kind,
-                    args.get(ATOMIC_REPLACEMENT_ARGUMENT)
-                        .copied()
-                        .unwrap_or(Value::UNDEFINED),
-                )?;
-                operands.replacement = replacement;
-            }
+            self.atomic_write_operands(p, native, kind, args, &mut operands)?;
         }
         if waits(native) {
             operands.timeout = self.atomic_wait_timeout(p, args)?;
         }
         Ok(operands)
+    }
+
+    /// The converted value a write-like access stores (`first` and `stored`), and for a
+    /// compare-exchange the converted replacement.
+    fn atomic_write_operands(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        kind: TypedArrayKind,
+        args: &[Value],
+        operands: &mut AtomicOperands,
+    ) -> Result<(), JsError> {
+        let (first, stored) = self.atomic_operand(
+            p,
+            kind,
+            args.get(ATOMIC_VALUE_ARGUMENT)
+                .copied()
+                .unwrap_or(Value::UNDEFINED),
+        )?;
+        operands.first = first;
+        operands.stored = Some(stored);
+        if native == Native::AtomicsCompareExchange {
+            let (replacement, _) = self.atomic_operand(
+                p,
+                kind,
+                args.get(ATOMIC_REPLACEMENT_ARGUMENT)
+                    .copied()
+                    .unwrap_or(Value::UNDEFINED),
+            )?;
+            operands.replacement = replacement;
+        }
+        Ok(())
     }
 
     /// The waiter count `Atomics.notify` reads from its count argument; every waiter when the

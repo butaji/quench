@@ -27,14 +27,15 @@ impl JsString {
 /// ASCII maps to ASCII unit for unit, straight into the result's storage; `None` where
 /// nothing changes.
 fn ascii_case(bytes: &[u8], upper: bool) -> Option<JsString> {
-    if !string_text::ascii_case_changes(bytes, upper) {
+    let from = string_text::ascii_case_first_change(bytes, upper);
+    if from == bytes.len() {
         return None;
     }
     Some(JsString::from_flat(FlatUnits::ascii_with(
         bytes.len(),
         |output| {
-            // The case map writes every byte of the output (`Stage::case_span`).
-            string_text::ascii_case_raw(bytes, upper, output.as_mut_ptr().cast());
+            // The case map writes every byte of the output (`string_text::ascii_case_from_raw`).
+            string_text::ascii_case_from_raw(bytes, from, upper, output.as_mut_ptr().cast());
         },
     )))
 }

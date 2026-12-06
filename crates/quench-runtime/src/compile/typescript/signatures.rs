@@ -19,7 +19,7 @@ use crate::bytecode::{DeclaredSignature, DeclaredTypes};
 use crate::compile::class::class_method_source_span;
 use crate::typed_ir::language_bit;
 
-use crate::bytecode::declared_types::TOP_LEVEL;
+use crate::bytecode::TOP_LEVEL;
 
 /// Record each declared signature and annotated local of `program`, keyed by the source span
 /// start each function's bytecode header begins at. Run before admission, so the annotations

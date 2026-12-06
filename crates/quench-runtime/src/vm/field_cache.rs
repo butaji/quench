@@ -193,7 +193,7 @@ impl Vm {
         atom: Atom,
         class: AtomClass,
     ) -> Option<&'a Object> {
-        if atom == self.length_atom || class.contains(AtomClass::RESTRICTED_FUNCTION_PROPERTY) {
+        if atom == self.atom.length || class.contains(AtomClass::RESTRICTED_FUNCTION_PROPERTY) {
             return None;
         }
         self.shape_answers(&function.object, class, ReceiverKind::Ordinary)
@@ -284,7 +284,8 @@ impl Vm {
     pub fn field_cache_filled(&self, site: u16) -> bool {
         // SAFETY: the active layout reserves every compiler-emitted site, as `cached_field_store_hit` reads it.
         let cache = unsafe {
-            self.field_caches
+            self.field
+                .caches
                 .get_unchecked(self.field_cache_index(site))
         };
         cache.receiver != EMPTY_CACHE.receiver

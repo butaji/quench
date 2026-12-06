@@ -39,8 +39,8 @@ const fn load_bytes(operator: u32) -> usize {
     }
 }
 
-/// The operator a vector load of `OP` extends or splats its bytes with, when one does (`memory.rs`).
-const fn load_operator(operator: u32) -> Option<SimdOperator> {
+/// The operator a vector load of `OP` extends its bytes with, when it extends (`memory.rs`).
+const fn load_extension_operator(operator: u32) -> Option<SimdOperator> {
     match operator {
         SIMD_V128_LOAD8X8_S => Some(SimdOperator::I16x8ExtendLowI8x16S),
         SIMD_V128_LOAD8X8_U => Some(SimdOperator::I16x8ExtendLowI8x16U),
@@ -48,11 +48,26 @@ const fn load_operator(operator: u32) -> Option<SimdOperator> {
         SIMD_V128_LOAD16X4_U => Some(SimdOperator::I32x4ExtendLowI16x8U),
         SIMD_V128_LOAD32X2_S => Some(SimdOperator::I64x2ExtendLowI32x4S),
         SIMD_V128_LOAD32X2_U => Some(SimdOperator::I64x2ExtendLowI32x4U),
+        _ => None,
+    }
+}
+
+/// The operator a vector load of `OP` splats its bytes with, when it splats (`memory.rs`).
+const fn load_splat_operator(operator: u32) -> Option<SimdOperator> {
+    match operator {
         SIMD_V128_LOAD8_SPLAT => Some(SimdOperator::I8x16Splat),
         SIMD_V128_LOAD16_SPLAT => Some(SimdOperator::I16x8Splat),
         SIMD_V128_LOAD32_SPLAT => Some(SimdOperator::I32x4Splat),
         SIMD_V128_LOAD64_SPLAT => Some(SimdOperator::I64x2Splat),
         _ => None,
+    }
+}
+
+/// The operator a vector load of `OP` extends or splats its bytes with, when one does (`memory.rs`).
+const fn load_operator(operator: u32) -> Option<SimdOperator> {
+    match load_extension_operator(operator) {
+        None => load_splat_operator(operator),
+        extension => extension,
     }
 }
 

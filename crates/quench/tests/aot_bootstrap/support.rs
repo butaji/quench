@@ -98,7 +98,7 @@ pub(super) fn assert_jit_modes_match(entry: &std::path::PathBuf, oracle: &std::p
     }
 }
 
-/// The native image ran as the Node oracle did: the same exit status, standard output and error.
+/// A native binary's run matches the Node oracle's: exit status, stdout and stderr.
 pub(super) fn assert_native_matches(native: &std::process::Output, oracle: &std::process::Output) {
     assert_eq!(
         native.status.code(),
@@ -110,9 +110,9 @@ pub(super) fn assert_native_matches(native: &std::process::Output, oracle: &std:
     assert_eq!(native.stderr, oracle.stderr);
 }
 
-/// The compile report at `report` names a reduced payload for `binary`.
-pub(super) fn assert_report(report: std::path::PathBuf, binary: &std::path::PathBuf) {
+/// The compile report at `report` shows the reduced payload of `binary`.
+pub(super) fn assert_report_payload(report: std::path::PathBuf, binary: &std::path::PathBuf) {
     let report: serde_json::Value =
         serde_json::from_slice(&std::fs::read(report).unwrap()).unwrap();
-    super::assert_reduced_payload(&report, &binary);
+    super::assert_reduced_payload(&report, binary);
 }

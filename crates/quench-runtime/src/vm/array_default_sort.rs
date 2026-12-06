@@ -22,17 +22,8 @@ impl Vm {
                 Ok(left.order(&right))
             });
         }
-        // Integers order by their decimal text without making it: one key each
-        // (`int_string_key`), then a stable sort of the keys.
         if values.iter().all(|value| value.as_int().is_some()) {
-            let mut keyed: Vec<(u64, Value)> = values
-                .iter()
-                .map(|value| (int_string_key(value.as_int().unwrap_or(0)), *value))
-                .collect();
-            keyed.sort_by_key(|(key, _)| *key);
-            for (slot, (_, value)) in values.iter_mut().zip(keyed) {
-                *slot = value;
-            }
+            sort_int_values_by_text(values);
             return Ok(());
         }
         let keys = values
@@ -45,6 +36,19 @@ impl Vm {
         })?;
         *values = order.iter().map(|index| values[*index]).collect();
         Ok(())
+    }
+}
+
+/// Orders all-integer `values` by their decimal text, without making it: one `int_string_key`
+/// each, then a stable sort of the keys.
+fn sort_int_values_by_text(values: &mut [Value]) {
+    let mut keyed: Vec<(u64, Value)> = values
+        .iter()
+        .map(|value| (int_string_key(value.as_int().unwrap_or(0)), *value))
+        .collect();
+    keyed.sort_by_key(|(key, _)| *key);
+    for (slot, (_, value)) in values.iter_mut().zip(keyed) {
+        *slot = value;
     }
 }
 

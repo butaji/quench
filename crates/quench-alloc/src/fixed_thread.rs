@@ -9,7 +9,6 @@ pub const STACK_BASE: usize = 0x0e00_0000_0000;
 /// The guard below the stack, never mapped readable, so an overflow faults.
 const GUARD_BYTES: usize = 64 << 10;
 
-
 /// The stack stays mapped once its thread ends, for the next call: unmapping 34 MiB of mostly
 /// untouched reservation cost 0.1-0.18 ms at the end of every run that exits after its entry (P0,
 /// 2026-11-29), where the exit's own teardown of the whole address space takes it for free.

@@ -2,59 +2,60 @@
 
 use super::*;
 
+const SORT_CASES: [(&str, bool, bool); 8] = [
+    (
+        "var source = [3, 1, 2]; var comparator = (left, right) => left - right;",
+        false,
+        false,
+    ),
+    (
+        "var source = null; var comparator = (left, right) => left - right;",
+        true,
+        true,
+    ),
+    (
+        "var source = [3, 1, 2]; var comparator = undefined; \
+  Object.defineProperty(source, '1', {get() {throw new Error('getter')}});",
+        true,
+        true,
+    ),
+    (
+        "var source = [3, 1, 2]; var comparator = () => {throw new Error('compare')};",
+        true,
+        true,
+    ),
+    (
+        "var source = [3, 1, 2]; var comparator = () => \
+  ({valueOf() {throw new Error('coercion')}});",
+        true,
+        true,
+    ),
+    (
+        "var source = [{toString() {throw new Error('string')}}, {}]; var comparator = undefined;",
+        true,
+        true,
+    ),
+    (
+        "var source = [3, 1, 2]; var comparator = undefined; \
+  Object.defineProperty(source, '0', {get() {return 3}, set() {throw new Error('setter')}});",
+        true,
+        false,
+    ),
+    (
+        "var source = [3, , 1]; var comparator = undefined; \
+  Object.defineProperty(source, '2', {configurable: false});",
+        true,
+        false,
+    ),
+];
+
 #[test]
 fn sort_snapshot_roots_release_after_guest_failures_and_writeback() {
-    let cases = [
-        (
-            "var source = [3, 1, 2]; var comparator = (left, right) => left - right;",
-            false,
-            false,
-        ),
-        (
-            "var source = null; var comparator = (left, right) => left - right;",
-            true,
-            true,
-        ),
-        (
-            "var source = [3, 1, 2]; var comparator = undefined; \
-          Object.defineProperty(source, '1', {get() {throw new Error('getter')}});",
-            true,
-            true,
-        ),
-        (
-            "var source = [3, 1, 2]; var comparator = () => {throw new Error('compare')};",
-            true,
-            true,
-        ),
-        (
-            "var source = [3, 1, 2]; var comparator = () => \
-          ({valueOf() {throw new Error('coercion')}});",
-            true,
-            true,
-        ),
-        (
-            "var source = [{toString() {throw new Error('string')}}, {}]; var comparator = undefined;",
-            true,
-            true,
-        ),
-        (
-            "var source = [3, 1, 2]; var comparator = undefined; \
-          Object.defineProperty(source, '0', {get() {return 3}, set() {throw new Error('setter')}});",
-            true,
-            false,
-        ),
-        (
-            "var source = [3, , 1]; var comparator = undefined; \
-          Object.defineProperty(source, '2', {configurable: false});",
-            true,
-            false,
-        ),
-    ];
     for compile in [
         Engine::specialize as fn(&str, &str) -> _,
         Engine::specialize_unspecialized,
     ] {
-        for (source, sort_fails, copy_fails) in cases {
+        for (source, sort_fails, copy_fails) in SORT_CASES {
             for (native, fails) in [
                 (Native::ArraySort, sort_fails),
                 (Native::ArrayToSorted, copy_fails),
@@ -82,27 +83,29 @@ fn sort_snapshot_roots_release_after_guest_failures_and_writeback() {
     }
 }
 
+const COPY_CASES: [(&str, bool, bool); 3] = [
+    ("var source = [1, 2, 3]; var index = 1;", false, false),
+    (
+        "var source = [1, 2, 3]; var index = 1; \
+  for (var key of [0, 1, 2]) Object.defineProperty(source, key, \
+  {get() {throw new Error('getter')}});",
+        true,
+        false,
+    ),
+    (
+        "var source = [1, 2, 3]; var index = {valueOf() {throw new Error('coercion')}};",
+        false,
+        true,
+    ),
+];
+
 #[test]
 fn array_copy_roots_release_after_success_getters_and_coercion_errors() {
     for compile in [
         Engine::specialize as fn(&str, &str) -> _,
         Engine::specialize_unspecialized,
     ] {
-        for (source, getters_fail, coercion_fails) in [
-            ("var source = [1, 2, 3]; var index = 1;", false, false),
-            (
-                "var source = [1, 2, 3]; var index = 1; \
-              for (var key of [0, 1, 2]) Object.defineProperty(source, key, \
-              {get() {throw new Error('getter')}});",
-                true,
-                false,
-            ),
-            (
-                "var source = [1, 2, 3]; var index = {valueOf() {throw new Error('coercion')}};",
-                false,
-                true,
-            ),
-        ] {
+        for (source, getters_fail, coercion_fails) in COPY_CASES {
             for native in [
                 Native::ArrayWith,
                 Native::ArrayToReversed,
@@ -205,44 +208,45 @@ fn reduction_cases() -> [(&'static str, bool, bool); 5] {
     ]
 }
 
+const FLATTEN_CASES: [(&str, bool, bool); 5] = [
+    (
+        "var source = [1]; var mapper = value => [value];",
+        false,
+        false,
+    ),
+    (
+        "var source = [1]; var mapper = value => [value]; \
+  Object.defineProperty(source, '0', {get() {throw new Error('source')}});",
+        true,
+        true,
+    ),
+    (
+        "var nested = [1]; Object.defineProperty(nested, '0', \
+  {get() {throw new Error('nested')}}); var source = [nested]; var mapper = value => value;",
+        true,
+        true,
+    ),
+    (
+        "var source = [1]; var mapper = value => [value]; \
+  source.constructor = {[Symbol.species]: function() { \
+  return new Proxy({}, {defineProperty() {return false}})}};",
+        true,
+        true,
+    ),
+    (
+        "var source = [1]; var mapper = value => {throw new Error('mapper')};",
+        false,
+        true,
+    ),
+];
+
 #[test]
 fn flattening_roots_release_after_success_and_abrupt_completion() {
-    let cases = [
-        (
-            "var source = [1]; var mapper = value => [value];",
-            false,
-            false,
-        ),
-        (
-            "var source = [1]; var mapper = value => [value]; \
-          Object.defineProperty(source, '0', {get() {throw new Error('source')}});",
-            true,
-            true,
-        ),
-        (
-            "var nested = [1]; Object.defineProperty(nested, '0', \
-          {get() {throw new Error('nested')}}); var source = [nested]; var mapper = value => value;",
-            true,
-            true,
-        ),
-        (
-            "var source = [1]; var mapper = value => [value]; \
-          source.constructor = {[Symbol.species]: function() { \
-          return new Proxy({}, {defineProperty() {return false}})}};",
-            true,
-            true,
-        ),
-        (
-            "var source = [1]; var mapper = value => {throw new Error('mapper')};",
-            false,
-            true,
-        ),
-    ];
     for compile in [
         Engine::specialize as fn(&str, &str) -> _,
         Engine::specialize_unspecialized,
     ] {
-        for (source, flat_fails, flat_map_fails) in cases {
+        for (source, flat_fails, flat_map_fails) in FLATTEN_CASES {
             for (native, fails) in [
                 (Native::ArrayFlat, flat_fails),
                 (Native::ArrayFlatMap, flat_map_fails),

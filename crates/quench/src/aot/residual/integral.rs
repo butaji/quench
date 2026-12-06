@@ -27,7 +27,11 @@ pub(super) fn bounds(range: IntRange) -> (f64, f64) {
 /// in each operand (antitone in a subtrahend, by sign in a factor), so the box's corners bound every result, and the
 /// saturating conversion of a corner bounds the result's. `None` for another operator or where the result may be NaN:
 /// `∞ - ∞` lies at a corner, `0 × ∞` wherever a factor may be 0 and the other infinite.
-pub(super) fn arithmetic(operation: NumberArithmetic, a: IntRange, b: IntRange) -> Option<IntRange> {
+pub(super) fn arithmetic(
+    operation: NumberArithmetic,
+    a: IntRange,
+    b: IntRange,
+) -> Option<IntRange> {
     let apply: fn(f64, f64) -> f64 = match operation {
         NumberArithmetic::Add => |x, y| x + y,
         NumberArithmetic::Subtract => |x, y| x - y,
@@ -38,7 +42,9 @@ pub(super) fn arithmetic(operation: NumberArithmetic, a: IntRange, b: IntRange) 
     let zero = IntRange::singleton(0);
     let infinite = |(low, high): (f64, f64)| low.is_infinite() || high.is_infinite();
     let multiply = matches!(operation, NumberArithmetic::Multiply);
-    if multiply && (a.contains(zero) && infinite((b0, b1)) || b.contains(zero) && infinite((a0, a1))) {
+    if multiply
+        && (a.contains(zero) && infinite((b0, b1)) || b.contains(zero) && infinite((a0, a1)))
+    {
         return None;
     }
     let corners = [apply(a0, b0), apply(a0, b1), apply(a1, b0), apply(a1, b1)];
@@ -58,18 +64,34 @@ pub(super) fn arithmetic(operation: NumberArithmetic, a: IntRange, b: IntRange) 
 pub(super) fn widened(widened: IntRange, a: IntRange, b: IntRange) -> IntRange {
     let join = a.join(b);
     IntRange {
-        min: if widened.min <= join.min { widened.min } else { INTEGRAL.min },
-        max: if widened.max >= join.max { widened.max } else { INTEGRAL.max },
+        min: if widened.min <= join.min {
+            widened.min
+        } else {
+            INTEGRAL.min
+        },
+        max: if widened.max >= join.max {
+            widened.max
+        } else {
+            INTEGRAL.max
+        },
     }
 }
 
 /// The bound a member strictly below (`gap` 1) or at most (`gap` 0) an `Integer` whose range's maximum is `max` has:
 /// below a saturated bound a member may still be saturated. Mirrored by `above`.
 pub(super) fn below(max: i64, gap: i64) -> i64 {
-    if max == i64::MAX { max } else { max.saturating_sub(gap) }
+    if max == i64::MAX {
+        max
+    } else {
+        max.saturating_sub(gap)
+    }
 }
 
 /// The bound a member strictly above (`gap` 1) or at least (`gap` 0) an `Integer` whose range's minimum is `min` has.
 pub(super) fn above(min: i64, gap: i64) -> i64 {
-    if min == i64::MIN { min } else { min.saturating_add(gap) }
+    if min == i64::MIN {
+        min
+    } else {
+        min.saturating_add(gap)
+    }
 }

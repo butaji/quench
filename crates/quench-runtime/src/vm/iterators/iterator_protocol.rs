@@ -54,7 +54,7 @@ impl Vm {
     /// `iterator_close`); `None` for any other, which may call guest code or throw.
     pub fn iterator_close_in_place(&self, iterator: Value) -> Option<Value> {
         let current = self.iterator_close_target(iterator);
-        let key = PropertyKey::string(self.runtime_atoms.iterator_return);
+        let key = PropertyKey::string(self.atom.runtime.iterator_return);
         self.iterator_lacks_property(current, key)
             .then_some(Value::UNDEFINED)
     }
@@ -71,7 +71,7 @@ impl Vm {
             if target != iterator {
                 return vm.iterator_close(p, target);
             }
-            let atom = vm.runtime_atoms.iterator_return;
+            let atom = vm.atom.runtime.iterator_return;
             // GetMethod of an absent `return` yields undefined and the close ends (ECMA-262
             // 7.4.11 steps 3-5); the shapes of a built-in iterator's chain decide that without
             // the general lookup.
@@ -182,7 +182,7 @@ impl Vm {
             return Err(self.type_error(p, "value is not iterable".into()));
         };
         Ok(self.heap.alloc_iterator(IteratorRecord {
-            object: Self::empty_object(self.iterator_proto),
+            object: Self::empty_object(self.proto.iterator),
             source,
             kind,
             index: 0,
@@ -200,7 +200,7 @@ impl Vm {
         let value = args.first().copied().unwrap_or(Value::UNDEFINED);
         let iterator =
             self.iterator_flattenable_source(p, value, IteratorPrimitiveHandling::IterateStrings)?;
-        let next_atom = self.runtime_atoms.next;
+        let next_atom = self.atom.runtime.next;
         let next_method = self.get_property(p, iterator, next_atom)?;
         self.with_call_roots([iterator, next_method], |vm| {
             let constructor_atom = vm.intern_atom("Iterator");
@@ -266,7 +266,7 @@ impl Vm {
             .copied();
         let prototype = prototypes
             .map(|prototypes| prototypes.wrapper)
-            .unwrap_or(self.wrap_for_valid_iterator_proto);
+            .unwrap_or(self.proto.wrap_for_valid_iterator);
         Ok(self.with_call_roots([source, next_method], |vm| {
             vm.heap.alloc_iterator(IteratorRecord {
                 object: Self::empty_object(prototype),
@@ -300,7 +300,7 @@ impl Vm {
         if !self.is_object_like(receiver) {
             return Err(self.type_error(p, "Iterator prototype setter requires an object".into()));
         }
-        if receiver == self.iterator_proto {
+        if receiver == self.proto.iterator {
             return Err(self.type_error(p, "Cannot assign to Iterator.prototype intrinsic".into()));
         }
         let value = args.first().copied().unwrap_or(Value::UNDEFINED);

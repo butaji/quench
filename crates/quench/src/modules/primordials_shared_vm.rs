@@ -94,21 +94,7 @@ impl Copier {
         let Some(value) = descriptor.value else {
             return Err(RootedError::host("a data descriptor has a value"));
         };
-        let wrapped = if c.is_callable_rooted(value)? {
-            match self.kind {
-                CopyKind::Renamed => value,
-                CopyKind::RenamedBound => {
-                    let bind = c.get_named_property_rooted(value, "bind")?;
-                    c.call_rooted(bind, value, &[self.src])?
-                }
-                CopyKind::Prototype => {
-                    let undefined = c.undefined();
-                    c.call_rooted(self.uncurry_this, undefined, &[value])?
-                }
-            }
-        } else {
-            value
-        };
+        let wrapped = self.wrap_value(c, value)?;
         let name = [self.prefix.as_slice(), &new_key].concat();
         self.define(
             c,
@@ -119,24 +105,52 @@ impl Copier {
             },
         )?;
         if self.varargs.contains(&name) {
-            let undefined = c.undefined();
-            let applied = match self.kind {
-                CopyKind::Renamed | CopyKind::RenamedBound => {
-                    c.call_rooted(self.apply_bind, undefined, &[value, self.src])?
-                }
-                CopyKind::Prototype => c.call_rooted(self.apply_bind, undefined, &[value])?,
-            };
-            let name = [name.as_slice(), &units("Apply")].concat();
-            self.define(
-                c,
-                &name,
-                DescriptorFields {
-                    value: Some(applied),
-                    ..DescriptorFields::default()
-                },
-            )?;
+            self.define_apply_variant(c, &name, value)?;
         }
         Ok(())
+    }
+
+    /// The copied value of a data property: a callable is wrapped as its copy declaration says.
+    fn wrap_value(&self, c: &mut Context<'_>, value: RootId) -> Result<RootId, RootedError> {
+        if !c.is_callable_rooted(value)? {
+            return Ok(value);
+        }
+        match self.kind {
+            CopyKind::Renamed => Ok(value),
+            CopyKind::RenamedBound => {
+                let bind = c.get_named_property_rooted(value, "bind")?;
+                c.call_rooted(bind, value, &[self.src])
+            }
+            CopyKind::Prototype => {
+                let undefined = c.undefined();
+                c.call_rooted(self.uncurry_this, undefined, &[value])
+            }
+        }
+    }
+
+    /// The `Apply` variant of a `varargsMethods` name: `applyBind` of the original value.
+    fn define_apply_variant(
+        &self,
+        c: &mut Context<'_>,
+        name: &[u16],
+        value: RootId,
+    ) -> Result<(), RootedError> {
+        let undefined = c.undefined();
+        let applied = match self.kind {
+            CopyKind::Renamed | CopyKind::RenamedBound => {
+                c.call_rooted(self.apply_bind, undefined, &[value, self.src])?
+            }
+            CopyKind::Prototype => c.call_rooted(self.apply_bind, undefined, &[value])?,
+        };
+        let name = [name, &units("Apply")].concat();
+        self.define(
+            c,
+            &name,
+            DescriptorFields {
+                value: Some(applied),
+                ..DescriptorFields::default()
+            },
+        )
     }
 
     /// `copyAccessor(dest, prefix, key, { enumerable, get, set })`.

@@ -23,12 +23,11 @@ pub(crate) struct RolesPass<'a, 'c> {
     /// Whether the region makes a call the region continues past, which may write any field.
     pub(crate) calls: bool,
     pub(crate) admission: Admission<'c>,
-    pub(crate) field_reads: std::collections::BTreeMap<u32, usize>,
-    pub(crate) dynamic_field_reads: std::collections::BTreeMap<u32, usize>,
-    pub(crate) field_stores: std::collections::BTreeMap<u32, usize>,
+    pub(crate) field_reads: Vec<Option<usize>>,
+    pub(crate) dynamic_field_reads: Vec<Option<usize>>,
+    pub(crate) field_stores: Vec<Option<usize>>,
     pub(crate) field_store_sites: Vec<FieldStore>,
-    pub(crate) dynamic_field_stores:
-        std::collections::BTreeMap<u32, (quench_runtime::bytecode::Atom, u16)>,
+    pub(crate) dynamic_field_stores: Vec<Option<(quench_runtime::bytecode::Atom, u16)>>,
 }
 
 impl<'a, 'c> RolesPass<'a, 'c> {
@@ -63,11 +62,11 @@ impl<'a, 'c> RolesPass<'a, 'c> {
                 .iter()
                 .any(|instruction| quench_runtime::staged::calls_ordinary(instruction.op())),
             admission: empty_admission(constants, instructions),
-            field_reads: std::collections::BTreeMap::new(),
-            dynamic_field_reads: std::collections::BTreeMap::new(),
-            field_stores: std::collections::BTreeMap::new(),
+            field_reads: empty_table(instructions.len()),
+            dynamic_field_reads: empty_table(instructions.len()),
+            field_stores: empty_table(instructions.len()),
             field_store_sites: Vec::new(),
-            dynamic_field_stores: std::collections::BTreeMap::new(),
+            dynamic_field_stores: empty_table(instructions.len()),
         }
     }
 
@@ -127,7 +126,7 @@ impl<'a, 'c> RolesPass<'a, 'c> {
             &path,
             self.tagged.contains(&instruction.result_register()),
         );
-        self.field_reads.insert(offset as u32, index);
+        self.field_reads[offset] = Some(index);
         if path.steps.len() == 1
             && let FieldReceiver::Register(receiver) = path.root
             && self.defined_registers.contains(&receiver)
@@ -135,11 +134,11 @@ impl<'a, 'c> RolesPass<'a, 'c> {
             // array lowering, so leave that combination on the conservative path.
             && !self.feeds_array_base(instruction.result_register())
         {
-            self.dynamic_field_reads.insert(offset as u32, index);
+            self.dynamic_field_reads[offset] = Some(index);
         } else if path.steps.len() == 1
             && (self.calls || self.stored_fixed.contains(&(path.steps[0].0, path.root)))
         {
-            self.dynamic_field_reads.insert(offset as u32, index);
+            self.dynamic_field_reads[offset] = Some(index);
             if path.root == FieldReceiver::This && !self.admission.captures.contains(&THIS_CAPTURE)
             {
                 self.admission.captures.push(THIS_CAPTURE);
@@ -208,8 +207,7 @@ impl<'a, 'c> RolesPass<'a, 'c> {
                 offset,
             ));
         }
-        self.dynamic_field_stores
-            .insert(offset as u32, (atom, cache_site));
+        self.dynamic_field_stores[offset] = Some((atom, cache_site));
         Ok(())
     }
 
@@ -249,7 +247,7 @@ impl<'a, 'c> RolesPass<'a, 'c> {
                 self.field_store_sites.push(site);
                 self.field_store_sites.len() - 1
             });
-        self.field_stores.insert(offset as u32, index);
+        self.field_stores[offset] = Some(index);
         Ok(())
     }
 

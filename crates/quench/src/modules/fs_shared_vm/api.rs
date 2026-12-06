@@ -3,7 +3,7 @@
 //! function is one host function whose data names its operation and face.
 
 use super::ops::Op;
-use crate::modules::js::{Context, Outcome, arg};
+use crate::modules::js::{arg, Context, Outcome};
 use crate::modules::stream_shared_vm::attempt;
 use quench_runtime::{RootId, RootedError};
 

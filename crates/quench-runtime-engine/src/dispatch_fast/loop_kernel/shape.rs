@@ -4,7 +4,9 @@ use super::super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 use graph::Graph;
+use quench_runtime::bitset::BitSet;
 use quench_runtime::vm::operations::{NumberArithmetic, NumberBitwise, NumberRelation};
+use symbolic::{Sym, SymOp, flipped, identity, recurrence_starts};
 
 /// Most operations a kernel keeps (columns of scratch).
 const MAX_NODES: usize = 96;
@@ -24,6 +26,14 @@ pub(crate) enum Arg {
     Scalar(u8),
     /// An affine value (`Affine`).
     Affine(u8),
+}
+
+impl Arg {
+    /// Whether the operand is a column or a scalar: read from storage, not a recurrence or an
+    /// affine value.
+    pub(crate) fn is_column_or_scalar(self) -> bool {
+        matches!(self, Self::Col(_) | Self::Scalar(_))
+    }
 }
 
 /// `register + offset + step * k` at iteration `k`, `register` an induction (with its step)
@@ -69,6 +79,14 @@ pub(crate) enum NodeOp {
     /// A relation of two Numbers as 1 (holds) or 0: a branch's condition in the body, which
     /// the body's predicated writes read (`Graph::pass`).
     Cmp(NumberRelation),
+}
+
+impl NodeOp {
+    /// Whether the node is an operator over its two operands (arithmetic, bitwise or a
+    /// relation), as opposed to a load or an affine column.
+    pub(crate) fn is_operator(self) -> bool {
+        matches!(self, Self::Arith(_) | Self::Bits(_) | Self::Cmp(_))
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -171,80 +189,15 @@ impl Scalar {
     }
 }
 
-/// A value during the symbolic passes.
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum Sym {
-    Node(u16),
-    Phi(u16),
-    Const(f64),
-    Affine(u16, i32),
-    /// An induction stepped by an unwritten register (`Stride::Register`).
-    Strided(u16, u16, bool),
-    /// A captured binding's value (a `LoadCapture` immediate): the body runs no code that
-    /// could assign it.
-    Capture(u32),
-    /// A field of an unwritten register, by atom: read once at entry, which holds only for an
-    /// array's or a string's `length` (`Scalar::Length`).
-    Field(u16, u32),
-    /// A register written on one path of the body only, read past that path: its value there is
-    /// the register's on the other path, which no column holds.
-    Poison,
-}
-
-/// A symbolic pass's operation, before lowering.
-#[derive(Clone, Copy, Debug, PartialEq)] // AUDIT(TOD-2539 #49) open work order (do it, then delete this comment; never delete it unfixed): Replace SymOp with the one number-op type derived from staged BinaryClass; delete its converter to and from NodeOp.
-enum SymOp {
-    Arith(NumberArithmetic),
-    Bits(NumberBitwise),
-    Load { base: u16, index: (u16, i32) },
-    Iota { index: (u16, i32) },
-    Cmp(NumberRelation),
-}
-
-/// Which registers pass 1 found inductions: written, and their value at the end is the register
-/// itself plus a step (`i += 1`, `i -= h`).
-fn inductions_found(file: &[Sym], written: &[bool]) -> Vec<bool> {
-    (0..file.len())
-        .map(|register| {
-            written[register]
-                && match file[register] {
-                    Sym::Affine(r, step) => usize::from(r) == register && step != 0,
-                    Sym::Strided(r, _, _) => usize::from(r) == register,
-                    _ => false,
-                }
-        })
-        .collect()
-}
-
-/// An affine value plus or minus an integer constant, as the staged int32 row computes it: the
-/// row's checked result stays affine, and an overflowing one leaves the form.
-fn shifted(kind: SymOp, a: Sym, b: Sym) -> Option<Sym> {
-    let integer = |sym: Sym| match sym {
-        Sym::Const(value) if value.fract() == 0.0 && value.abs() <= MAX_AFFINE_STEP => {
-            Some(value as i32)
+/// The registers `body` writes.
+fn written(body: &[WideInstruction], registers: usize) -> Option<BitSet> {
+    let mut written = BitSet::new(registers);
+    for instruction in body {
+        for register in instruction.written_registers() {
+            written.checked_insert(usize::from(register))?;
         }
-        _ => None,
-    };
-    let (register, offset, other, operation) = match (kind, a, b) {
-        (SymOp::Arith(operation @ NumberArithmetic::Add), Sym::Affine(register, offset), other)
-        | (SymOp::Arith(operation @ NumberArithmetic::Add), other, Sym::Affine(register, offset)) => {
-            (register, offset, other, operation)
-        }
-        (
-            SymOp::Arith(operation @ NumberArithmetic::Subtract),
-            Sym::Affine(register, offset),
-            other,
-        ) => (register, offset, other, operation),
-        _ => return None,
-    };
-    let mut stage = quench_runtime::staged::Concrete::new(std::ptr::null());
-    let (word, overflowed) = quench_runtime::staged::NumericStage::int_arithmetic(
-        &mut stage,
-        operation,
-        u64::from(offset as u32),
-        u64::from(integer(other)? as u32),
-    );
-    (!overflowed).then(|| Sym::Affine(register, word as u32 as i32))
+    }
+    Some(written)
 }
 
 /// The staged operation `instruction` denotes, if its decoder has one (`Operation::decode`).
@@ -267,25 +220,16 @@ fn writes_local(instruction: WideInstruction) -> bool {
         && instruction.numeric_local_target().is_some()
 }
 
-/// The registers `body` writes.
-fn written(body: &[WideInstruction], registers: usize) -> Option<Vec<bool>> {
-    let mut written = vec![false; registers];
-    for instruction in body {
-        for register in instruction.written_registers() {
-            *written.get_mut(usize::from(register))? = true;
-        }
-    }
-    Some(written)
-}
-
-/// The relation with its operands swapped.
-fn flipped(relation: NumberRelation) -> Option<NumberRelation> {
-    Some(match relation {
-        NumberRelation::LessThan => NumberRelation::GreaterThan,
-        NumberRelation::LessEqual => NumberRelation::GreaterEqual,
-        NumberRelation::GreaterThan => NumberRelation::LessThan,
-        NumberRelation::GreaterEqual => NumberRelation::LessEqual,
-        _ => return None,
+/// Which registers pass 1 found inductions: written, and their value at the end is the register
+/// itself plus a step (`i += 1`, `i -= h`).
+fn inductions_found(file: &[Sym], written: &BitSet) -> BitSet {
+    BitSet::from_fn(file.len(), |register| {
+        written.contains(register)
+            && match file[register] {
+                Sym::Affine(r, step) => usize::from(r) == register && step != 0,
+                Sym::Strided(r, _, _) => usize::from(r) == register,
+                _ => false,
+            }
     })
 }
 
@@ -312,27 +256,14 @@ impl Shape {
         let relation = NumberRelation::from_operator(jump.binary_operator_field())?;
         let written = written(&decoded[header..backedge], registers)?;
         // Pass 1: every register as its own start value finds the inductions.
-        let identity: Vec<Sym> = (0..registers as u16)
-            .map(|register| Sym::Affine(register, 0))
-            .collect();
-        let all = vec![true; registers];
+        let all = BitSet::from_fn(registers, |_| true);
         let mut first = Graph::new(constants, &all, &written);
-        let mut file = identity.clone();
+        let mut file = identity(registers);
         first.pass(pre, header, &mut file)?;
         first.pass(body, test + 1, &mut file)?;
         let induction = inductions_found(&file, &written);
         // Pass 2: recurrences start as `Phi`.
-        let mut file: Vec<Sym> = identity
-            .iter()
-            .enumerate()
-            .map(|(register, &sym)| {
-                if written[register] && !induction[register] {
-                    Sym::Phi(register as u16)
-                } else {
-                    sym
-                }
-            })
-            .collect();
+        let mut file = recurrence_starts(&written, &induction);
         let mut graph = Graph::new(constants, &induction, &written);
         graph.pass(pre, header, &mut file)?;
         let left = graph.operand(&file, jump.operand_b())?;
@@ -344,8 +275,8 @@ impl Shape {
 
 /// Lowers a pass's graph to a `Shape`: symbolic values to slots.
 struct Lowering<'a> {
-    induction: &'a [bool],
-    written: &'a [bool],
+    induction: &'a BitSet,
+    written: &'a BitSet,
     scalars: Vec<Scalar>,
     affines: Vec<Affine>,
     bases: Vec<u16>,
@@ -355,7 +286,7 @@ struct Lowering<'a> {
 }
 
 impl<'a> Lowering<'a> {
-    fn new(induction: &'a [bool], written: &'a [bool]) -> Self {
+    fn new(induction: &'a BitSet, written: &'a BitSet) -> Self {
         Self {
             induction,
             written,
@@ -381,9 +312,9 @@ impl<'a> Lowering<'a> {
     }
 
     fn affine(&mut self, (register, offset): (u16, i32)) -> Option<u8> {
-        let step = if self.induction[usize::from(register)] {
+        let step = if self.induction.contains(usize::from(register)) {
             Stride::Const(0) // filled from the inductions in `lower`
-        } else if self.written[usize::from(register)] {
+        } else if self.written.contains(usize::from(register)) {
             return None;
         } else {
             Stride::Const(0)
@@ -418,7 +349,7 @@ impl<'a> Lowering<'a> {
                         .filter(|&i| usize::from(i) < MAX_SLOTS)?,
                 )
             }
-            Sym::Affine(register, 0) if !self.written[usize::from(register)] => {
+            Sym::Affine(register, 0) if !self.written.contains(usize::from(register)) => {
                 let index = self
                     .scalars
                     .iter()
@@ -457,6 +388,14 @@ impl<'a> Lowering<'a> {
         ))
     }
 
+    /// The slot of an operation over two scalars, computed once at entry.
+    fn computed_scalar(&mut self, op: NodeOp, a: u8, b: u8) -> Option<u8> {
+        self.scalars.push(Scalar::Computed { op, a, b });
+        u8::try_from(self.scalars.len() - 1)
+            .ok()
+            .filter(|&slot| usize::from(slot) < MAX_SLOTS)
+    }
+
     fn node(&mut self, (op, a, b): (SymOp, Sym, Sym)) -> Option<Node> {
         let op = match op {
             SymOp::Arith(arith) => NodeOp::Arith(arith),
@@ -480,14 +419,7 @@ impl<'a> Lowering<'a> {
                 NodeOp::Arith(_) | NodeOp::Bits(_) | NodeOp::Cmp(_),
                 Arg::Scalar(a),
                 Arg::Scalar(b),
-            ) => {
-                self.scalars.push(Scalar::Computed { op, a, b });
-                Some(
-                    u8::try_from(self.scalars.len() - 1)
-                        .ok()
-                        .filter(|&slot| usize::from(slot) < MAX_SLOTS)?,
-                )
-            }
+            ) => Some(self.computed_scalar(op, a, b)?),
             _ => None,
         };
         self.hoisted.push(hoisted);
@@ -507,7 +439,7 @@ impl<'a> Lowering<'a> {
         (left, relation, right): (Sym, NumberRelation, Sym),
     ) -> Option<(u8, NumberRelation, u8)> {
         let is_counter =
-            |sym: Sym| matches!(sym, Sym::Affine(r, _) if self.induction[usize::from(r)]);
+            |sym: Sym| matches!(sym, Sym::Affine(r, _) if self.induction.contains(usize::from(r)));
         let (counter, relation, bound) = if is_counter(left) {
             (left, relation, right)
         } else if is_counter(right) {
@@ -527,3 +459,4 @@ impl<'a> Lowering<'a> {
 
 mod graph;
 pub(crate) mod lower;
+mod symbolic;

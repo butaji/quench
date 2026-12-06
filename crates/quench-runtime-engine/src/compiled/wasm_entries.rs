@@ -1,6 +1,7 @@
 //! Wasm entries: the native-entry ABI, stitched entries and the compiled target of an indirect call.
 
 use super::*;
+use quench_runtime::bitset::BitSet;
 
 /// The native-entry ABI of compiled Wasm functions: (context, memory base or locals, memory
 /// length or local count, arguments or registers, result word) -> status.
@@ -31,7 +32,7 @@ pub(super) enum CompiledArgs<'a> {
 pub(super) fn stitched_entry(
     analysis: &Analysis<'_>,
     index: usize,
-    (plans, cells, callable): (&[Option<Plan>], &[std::cell::Cell<usize>], &[bool]),
+    (plans, cells, callable): (&[Option<Plan>], &[std::cell::Cell<usize>], &BitSet),
     memory_slot: Option<u32>,
     (full_plan, sites): (&Plan, &[(usize, usize)]),
 ) -> Option<Vec<u8>> {
@@ -46,34 +47,14 @@ pub(super) fn stitched_entry(
         return Some(rows);
     }
     let function = analysis.code.function_get(index)?;
-    // A callee has an entry cell while it is `callable` (it has a plan and its stitch succeeded);
-    // the cell holds the entry once placed. A callee that is not callable is called through the
-    // VM (`CALL_VM`), so its callers stitch all the same.
-    let callee = |callee: usize| {
-        callable
-            .get(callee)
-            .copied()?
-            .then(|| cells[callee].as_ptr() as u64)
-    };
-    let canonical = |index: u32| {
-        vm.programs
-            .wasm_signatures(program)?
-            .type_canonical(index)
-            .map(|canonical| canonical.word())
-    };
+    let callee = |callee: usize| callee_target(callable, cells, callee);
+    let canonical = |index: u32| canonical_word(vm, program, index);
     let indirect = |pc: usize| wasm_stitch::indirect::site(full_plan, sites, &canonical, pc);
-    // A growth leaves the base in place only for a reserved (guarded) memory.
-    let memory_stable = memory_slot.is_none_or(|slot| {
-        vm.heap_reads()
-            .environment_slot(env, slot as usize)
-            .and_then(|binding| guarded_memory(vm, binding))
-            .is_some()
-    });
     let naming = wasm_world::Naming {
         constant: &|_| true,
         callee: &callee,
         indirect: &indirect,
-        memory_stable,
+        memory_stable: memory_base_stable(vm, env, memory_slot),
         callouts: wasm_world::Callouts::live(),
     };
     let returns = plans[index].as_ref()?.result.is_some();
@@ -82,11 +63,46 @@ pub(super) fn stitched_entry(
     })
 }
 
+/// The cell a callee's direct call targets while it is `callable` (it has a plan and its stitch
+/// succeeded): the cell holds the entry once placed. A callee that is not callable is called
+/// through the VM (`CALL_VM`), so its callers stitch all the same.
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+fn callee_target(
+    callable: &BitSet,
+    cells: &[std::cell::Cell<usize>],
+    callee: usize,
+) -> Option<u64> {
+    callable
+        .contains(callee)
+        .then(|| cells[callee].as_ptr() as u64)
+}
+
+/// The canonical type word of type `index` of `program`, which indirect sites compare.
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+fn canonical_word(vm: &Vm, program: ProgramId, index: u32) -> Option<u64> {
+    vm.programs
+        .wasm_signatures(program)?
+        .type_canonical(index)
+        .map(|canonical| canonical.word())
+}
+
+/// Whether a growth leaves the base of the memory in `memory_slot` in place: only a reserved
+/// (guarded) memory does.
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+fn memory_base_stable(vm: &Vm, env: Value, memory_slot: Option<u32>) -> bool {
+    memory_slot.is_none_or(|slot| {
+        vm.heap_reads()
+            .environment_slot(env, slot as usize)
+            .and_then(|binding| guarded_memory(vm, binding))
+            .is_some()
+    })
+}
+
 #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
 pub(super) fn stitched_entry(
     _: &Analysis<'_>,
     _: usize,
-    _: (&[Option<Plan>], &[std::cell::Cell<usize>], &[bool]),
+    _: (&[Option<Plan>], &[std::cell::Cell<usize>], &BitSet),
     _: Option<u32>,
     _: (&Plan, &[(usize, usize)]),
 ) -> Option<Vec<u8>> {

@@ -77,19 +77,8 @@ impl Vm {
         {
             return self.error_description(value);
         }
-        if native_function_is(self, to_string, Native::ObjectPrototypeToString) {
-            let constructor = self
-                .data_property(value, "constructor")
-                .filter(|constructor| self.is_function(*constructor));
-            let name = constructor.and_then(|constructor| {
-                self.original_debug_name(constructor)
-                    .or_else(|| self.debug_function_name(constructor))
-            });
-            if let Some(name) = name
-                && !name.units().is_empty()
-            {
-                return format!("#<{name}>");
-            }
+        if let Some(description) = self.constructor_description(value, to_string) {
+            return description;
         }
         let tag = self
             .well_known_symbols
@@ -100,6 +89,26 @@ impl Vm {
             "[object {}]",
             tag.unwrap_or_else(|| self.class_name(value).to_owned())
         )
+    }
+
+    /// `#<Name>` for an object still using `Object.prototype.toString`, when its constructor
+    /// has a name.
+    fn constructor_description(
+        &mut self,
+        value: Value,
+        to_string: Option<Value>,
+    ) -> Option<String> {
+        if !native_function_is(self, to_string, Native::ObjectPrototypeToString) {
+            return None;
+        }
+        let constructor = self
+            .data_property(value, "constructor")
+            .filter(|constructor| self.is_function(*constructor));
+        let name = constructor.and_then(|constructor| {
+            self.original_debug_name(constructor)
+                .or_else(|| self.debug_function_name(constructor))
+        })?;
+        (!name.units().is_empty()).then(|| format!("#<{name}>"))
     }
 
     /// A function's source text, or V8's native-code stub when no source is kept.
@@ -192,7 +201,7 @@ impl Vm {
         let message_value = self.heap.alloc_string(message.into());
         let error = self
             .construct_error_native(program, Native::Error, &[message_value])
-            .unwrap_or_else(|_| self.heap.alloc_object(Object::error(self.object_proto)));
+            .unwrap_or_else(|_| self.heap.alloc_object(Object::error(self.proto.object)));
         let name = self.heap.alloc_string("DataCloneError".into());
         let _ = self.set_builtin_value_named(error, "name", name);
         JsError::data_clone(error, message)

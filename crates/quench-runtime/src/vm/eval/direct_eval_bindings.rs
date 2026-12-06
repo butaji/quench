@@ -113,7 +113,7 @@ impl Vm {
         p: &ResidualProgram,
         source: &str,
     ) -> Result<(), JsError> {
-        if self.direct_eval
+        if self.eval.direct
             && self.in_class_initializer(p)
             && crate::Engine::class_eval_references_arguments(source)
         {
@@ -133,13 +133,13 @@ impl Vm {
     }
 
     pub(super) fn direct_eval_function_context(&self, p: &ResidualProgram) -> bool {
-        if !self.direct_eval {
+        if !self.eval.direct {
             return false;
         }
         if self.in_class_initializer(p) {
             return true;
         }
-        let new_target = self.runtime_atoms.new_target;
+        let new_target = self.atom.runtime.new_target;
         self.eval_caller()
             .is_some_and(|caller| self.dynamic_binding(caller, new_target).is_some())
     }
@@ -159,7 +159,7 @@ impl Vm {
         // it through `active_roots` (`store_global_var_binding`), so it must sit at the index
         // pushed here, with no deferred lane activations materializing above it later.
         self.materialize_deferred_lane();
-        self.active_roots.push(self.frames.len());
+        self.active.roots.push(self.frames.len());
         let result = self.with_call_roots([callee, this], |vm| {
             vm.call_user(
                 program,
@@ -174,7 +174,7 @@ impl Vm {
                 },
             )
         });
-        self.active_roots.pop();
+        self.active.roots.pop();
         result
     }
 
@@ -186,13 +186,13 @@ impl Vm {
         &mut self,
         p: &ResidualProgram,
     ) -> Option<crate::compile::EvalContext> {
-        if !self.direct_eval {
+        if !self.eval.direct {
             return None;
         }
         let caller = self.eval_caller()?;
         let home_atom = p.function_get(caller.function() as usize)?.super_home_atom;
         let class_initializer = self.in_class_initializer(p);
-        let atom = self.runtime_atoms.lexical_this;
+        let atom = self.atom.runtime.lexical_this;
         let super_calls = home_atom.is_some()
             && !class_initializer
             && self
@@ -241,7 +241,7 @@ impl Vm {
             .iter()
             .copied()
             .filter(|atom| {
-                (self.parameter_eval || self.activation_binding_slot(caller, *atom).is_none())
+                (self.eval.parameter || self.activation_binding_slot(caller, *atom).is_none())
                     && !bindings.iter().any(|(candidate, _)| candidate == atom)
             })
             .map(|atom| (atom, Value::UNDEFINED))

@@ -102,26 +102,9 @@ impl NameAtomMemo {
     }
 }
 
+/// Names whose memo slots collide: the second, at its index, takes the slot of the first.
 #[cfg(all(test, feature = "profile-memory"))]
-#[test]
-fn query_census_tracks_real_fallbacks_without_changing_atoms() {
-    let mut vm = super::Vm::new(crate::test_host::TestHost::default());
-    let program = crate::Engine::specialize("", "name-query-census.js").unwrap();
-    vm.execute(&program).unwrap();
-    vm.name_atom_memo.clear();
-    vm.name_atom_memo.query_counts.set([0; QueryOutcome::COUNT]);
-    let mut text = String::from("before");
-    let address = text.as_ptr();
-    let original = vm.intern_atom(&text);
-    assert_eq!(vm.intern_atom(&text), original);
-    text.replace_range(.., "after!");
-    assert_eq!(text.as_ptr(), address);
-    let changed = vm.intern_atom(&text);
-    assert_ne!(changed, original);
-    assert_eq!(vm.lookup_atom("before"), Some(original));
-    assert_eq!(vm.lookup_atom("after!"), Some(changed));
-    assert_eq!(vm.name_atom_memo.query_counts.get(), [1, 0, 1, 1]);
-
+fn colliding_query_names() -> (Vec<String>, [usize; 2]) {
     let names: Vec<_> = (0..=NAME_ATOM_MEMO_ENTRIES)
         .map(|index| format!("query-census-{index}"))
         .collect();
@@ -134,13 +117,37 @@ fn query_census_tracks_real_fallbacks_without_changing_atoms() {
             slots[slot].replace(index).map(|previous| [previous, index])
         })
         .unwrap();
-    vm.name_atom_memo.clear();
+    (names, pair)
+}
+
+#[cfg(all(test, feature = "profile-memory"))]
+#[test]
+fn query_census_tracks_real_fallbacks_without_changing_atoms() {
+    let mut vm = super::Vm::new(crate::test_host::TestHost::default());
+    let program = crate::Engine::specialize("", "name-query-census.js").unwrap();
+    vm.execute(&program).unwrap();
+    vm.atom.name_memo.clear();
+    vm.atom.name_memo.query_counts.set([0; QueryOutcome::COUNT]);
+    let mut text = String::from("before");
+    let address = text.as_ptr();
+    let original = vm.intern_atom(&text);
+    assert_eq!(vm.intern_atom(&text), original);
+    text.replace_range(.., "after!");
+    assert_eq!(text.as_ptr(), address);
+    let changed = vm.intern_atom(&text);
+    assert_ne!(changed, original);
+    assert_eq!(vm.lookup_atom("before"), Some(original));
+    assert_eq!(vm.lookup_atom("after!"), Some(changed));
+    assert_eq!(vm.atom.name_memo.query_counts.get(), [1, 0, 1, 1]);
+
+    let (names, pair) = colliding_query_names();
+    vm.atom.name_memo.clear();
     let first = vm.intern_atom(&names[pair[0]]);
     let second = vm.intern_atom(&names[pair[1]]);
     assert_ne!(first, second);
     assert_eq!(vm.intern_atom(&names[pair[0]]), first);
-    assert_eq!(vm.name_atom_memo.query_counts.get(), [2, 2, 1, 1]);
-    vm.name_atom_memo.clear();
-    assert_eq!(vm.name_atom_memo.candidate(&names[pair[0]]), None);
-    assert_eq!(vm.name_atom_memo.query_counts.get(), [2, 2, 1, 1]);
+    assert_eq!(vm.atom.name_memo.query_counts.get(), [2, 2, 1, 1]);
+    vm.atom.name_memo.clear();
+    assert_eq!(vm.atom.name_memo.candidate(&names[pair[0]]), None);
+    assert_eq!(vm.atom.name_memo.query_counts.get(), [2, 2, 1, 1]);
 }

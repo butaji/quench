@@ -198,7 +198,8 @@ fn record_receivers_cache_virtual_names_and_inherited_fields_like_ordinary_cells
     expected.push("changed".to_owned());
     assert_eq!(*output.borrow(), expected);
     assert!(
-        vm.field_caches
+        vm.field
+            .caches
             .iter()
             .any(|cache| cache.holder != NO_FIELD_HOLDER),
         "a prototype-held `size` read on a record receiver filled a holder entry"
@@ -236,11 +237,13 @@ fn method_site_serves_colliding_receiver_shapes_and_reads_a_redefined_method_liv
 }
 
 fn names_atom(vm: &Vm, atom: quench_runtime::bytecode::Atom) -> bool {
-    vm.method_caches
+    vm.method
+        .caches
         .iter()
         .flatten()
         .chain(
-            vm.megamorphic_methods
+            vm.method
+                .megamorphic
                 .iter()
                 .flat_map(|set| set.entries[..usize::from(set.len)].iter()),
         )
@@ -250,7 +253,7 @@ fn names_atom(vm: &Vm, atom: quench_runtime::bytecode::Atom) -> bool {
 #[test]
 fn atom_invalidation_drops_only_the_entries_naming_the_atom() {
     let mut vm = Vm::new(TestHost::default());
-    vm.method_caches = super::super::method_cache::MethodCacheTable::with_empty(6);
+    vm.method.caches = super::super::method_cache::MethodCacheTable::with_empty(6);
     // Sites 0 and 1 name atom 7; site 2 names atoms 7 and 8; site 3 names only 8; site 4
     // grows a megamorphic set naming both.
     vm.record_method_cache(0, method_entry_for_test(1, 7));
@@ -268,9 +271,9 @@ fn atom_invalidation_drops_only_the_entries_naming_the_atom() {
         "every entry for the invalidated atom is gone"
     );
     assert!(names_atom(&vm, 8), "entries for other atoms stay");
-    assert_eq!(vm.method_caches[3][0].atom, 8);
+    assert_eq!(vm.method.caches[3][0].atom, 8);
     assert_eq!(
-        vm.megamorphic_methods[0].len, 1,
+        vm.method.megamorphic[0].len, 1,
         "the set keeps its entry for atom 8"
     );
     // The atom caches again afterwards, and a second invalidation finds it.

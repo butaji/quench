@@ -61,15 +61,17 @@ impl Vm {
     /// The first entry retires every target resolved before, on the running lane stack, the
     /// parked ones and the spares.
     pub(crate) fn enter_with_scope(&mut self) {
-        if self.with_scope_entered {
+        if self.scope.with_entered {
             return;
         }
-        self.with_scope_entered = true;
+        self.scope.with_entered = true;
         self.lane_stack.advance_generation();
-        self.lane_roots
+        self.lane
+            .roots
             .iter_mut()
             .for_each(|parked| parked.stack.advance_generation());
-        self.spare_lane_stacks
+        self.lane
+            .spare_stacks
             .iter_mut()
             .for_each(|spare| spare.advance_generation());
     }
@@ -85,7 +87,7 @@ pub(crate) fn native_with_scope(
     args: &[Value],
 ) -> Option<Value> {
     let vm = unsafe { vm(cx) };
-    if vm.lane_deferred.is_some() || vm.lane_stack.native_boundary.is_some() {
+    if vm.lane.deferred.is_some() || vm.lane_stack.native_boundary.is_some() {
         return None;
     }
     let depth = vm.lane_stack.activation_count().checked_sub(1)?;

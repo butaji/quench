@@ -1,4 +1,5 @@
 use super::*;
+use crate::temporal_instant_difference::TEMPORAL_DURATION_FIELDS;
 
 pub(super) mod from;
 use from::TemporalPlainYearMonthFromVm;
@@ -35,7 +36,7 @@ impl Vm {
         };
         self.validate_plain_year_month_range(p, year, month, reference)?;
         let prototype =
-            self.constructor_prototype(p, new_target, self.temporal_plain_year_month_proto)?;
+            self.constructor_prototype(p, new_target, self.proto.temporal_plain_year_month)?;
         Ok(self.allocate_cell(Cell::TemporalPlainYearMonth {
             object: Box::new(Self::empty_object(prototype)),
             year,
@@ -80,29 +81,15 @@ impl Vm {
             Native::TemporalPlainYearMonthEquals => {
                 self.year_month_equals(p, args, (year, month, calendar, reference_day))
             }
-            Native::TemporalPlainYearMonthAdd | Native::TemporalPlainYearMonthSubtract => self
-                .temporal_plain_year_month_add(
-                    p,
-                    native,
-                    args,
-                    year,
-                    month,
-                    reference_day,
-                    calendar,
-                ),
+            Native::TemporalPlainYearMonthAdd
+            | Native::TemporalPlainYearMonthSubtract
+            | Native::TemporalPlainYearMonthUntil
+            | Native::TemporalPlainYearMonthSince => {
+                self.year_month_arithmetic(p, native, args, (year, month, reference_day, calendar))
+            }
             Native::TemporalPlainYearMonthWith => {
                 self.year_month_with(p, args, calendar_fields, (year, month), calendar)
             }
-            Native::TemporalPlainYearMonthUntil | Native::TemporalPlainYearMonthSince => self
-                .temporal_plain_year_month_difference_native(
-                    p,
-                    native,
-                    args,
-                    year,
-                    month,
-                    reference_day,
-                    calendar,
-                ),
             Native::TemporalPlainYearMonthToPlainDate => {
                 self.year_month_to_plain_date(p, args, (year, month, reference_day, calendar))
             }
@@ -309,7 +296,7 @@ impl Vm {
         let date = checked_iso_date(iso.0, iso.1 as i32, iso.2 as i32)
             .ok_or_else(|| self.range_error(p, "Invalid PlainDate".into()))?;
         Ok(self.allocate_cell(Cell::TemporalPlainDate {
-            object: Box::new(Self::empty_object(self.temporal_plain_date_proto)),
+            object: Box::new(Self::empty_object(self.proto.temporal_plain_date)),
             year: date.year,
             month: date.month,
             day: date.day,
@@ -317,16 +304,13 @@ impl Vm {
         }))
     }
 
-    fn temporal_plain_year_month_add(
+    /// The years and months a PlainYearMonth add or subtract moves by, and whether the day constrains.
+    fn year_month_add_span(
         &mut self,
         p: &ResidualProgram,
         native: Native,
         args: &[Value],
-        year: i32,
-        month: u32,
-        reference_day: u32,
-        calendar: String,
-    ) -> Result<Value, JsError> {
+    ) -> Result<([f64; TEMPORAL_DURATION_FIELDS], bool), JsError> {
         let mut duration =
             self.duration_record(p, args.first().copied().unwrap_or(Value::UNDEFINED))?;
         self.validate_duration_fields(p, &duration)?;
@@ -342,6 +326,51 @@ impl Vm {
             duration[0] = -duration[0];
             duration[1] = -duration[1];
         }
+        Ok((duration, constrain))
+    }
+
+    /// Dispatches the PlainYearMonth methods that move the value or measure it against another.
+    fn year_month_arithmetic(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        args: &[Value],
+        (year, month, reference_day, calendar): (i32, u32, u32, String),
+    ) -> Result<Value, JsError> {
+        match native {
+            Native::TemporalPlainYearMonthAdd | Native::TemporalPlainYearMonthSubtract => self
+                .temporal_plain_year_month_add(
+                    p,
+                    native,
+                    args,
+                    year,
+                    month,
+                    reference_day,
+                    calendar,
+                ),
+            _ => self.temporal_plain_year_month_difference_native(
+                p,
+                native,
+                args,
+                year,
+                month,
+                reference_day,
+                calendar,
+            ),
+        }
+    }
+
+    fn temporal_plain_year_month_add(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        args: &[Value],
+        year: i32,
+        month: u32,
+        reference_day: u32,
+        calendar: String,
+    ) -> Result<Value, JsError> {
+        let (duration, constrain) = self.year_month_add_span(p, native, args)?;
         if checked_iso_date(year, month as i32, reference_day as i32).is_none() {
             return Err(self.range_error(p, "Invalid PlainYearMonth".into()));
         }
@@ -354,7 +383,7 @@ impl Vm {
         .ok_or_else(|| self.range_error(p, "Invalid PlainYearMonth".into()))?;
         self.validate_plain_year_month_range(p, result.0, result.1 as i32, result.2)?;
         Ok(self.allocate_cell(Cell::TemporalPlainYearMonth {
-            object: Box::new(Self::empty_object(self.temporal_plain_year_month_proto)),
+            object: Box::new(Self::empty_object(self.proto.temporal_plain_year_month)),
             year: result.0,
             month: result.1,
             calendar: Box::new(calendar),

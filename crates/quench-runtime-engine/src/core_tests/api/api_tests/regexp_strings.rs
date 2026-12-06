@@ -67,10 +67,7 @@ fn regression_string_raw_preserves_utf16_and_conversion_order() {
     );
 }
 
-#[test]
-fn regression_regexp_replace_observes_each_result_before_next_callback() {
-    assert_output_in_execution_modes(
-        r#"
+const REPLACE_OBSERVES_EACH_RESULT_SOURCE: &str = r#"
             var log=[],calls=0,second={0:'a',length:2,index:2,1:'old',groups:undefined};
             var first={0:'a',length:2,index:0,get 1(){log.push('capture:first');return {[Symbol.toPrimitive](hint){$262.gc();log.push('convert:'+hint);return 'C';}};},groups:undefined};
             var pattern={flags:'g',exec(){log.push('exec');return calls++===0?first:calls===2?second:null;}};
@@ -89,30 +86,34 @@ fn regression_regexp_replace_observes_each_result_before_next_callback() {
             Object.defineProperty(Boolean.prototype,'x',{configurable:true,get:function(){'use strict';$262.gc();print(typeof this);return 'B';}});
             var pattern={flags:'',exec(){return {0:'a',length:1,index:0,groups:true};}};
             print(RegExp.prototype[Symbol.replace].call(pattern,'a','$<x>'));delete Boolean.prototype.x;
-        "#,
-        &[
-            "X-X",
-            "exec,exec,exec,capture:first,convert:string,call:0:C,call:2:new",
-            "$<x>a",
-            "groups,named",
-            "Xa",
-            "call:0,groups,call:1",
-            "true",
-            "X",
-            "capture:string",
-            "true",
-            "X😀X",
-            "Y",
-            "object",
-            "B",
-        ],
+        "#;
+
+const REPLACE_OBSERVES_EACH_RESULT_OUTPUT: &[&str] = &[
+    "X-X",
+    "exec,exec,exec,capture:first,convert:string,call:0:C,call:2:new",
+    "$<x>a",
+    "groups,named",
+    "Xa",
+    "call:0,groups,call:1",
+    "true",
+    "X",
+    "capture:string",
+    "true",
+    "X😀X",
+    "Y",
+    "object",
+    "B",
+];
+
+#[test]
+fn regression_regexp_replace_observes_each_result_before_next_callback() {
+    assert_output_in_execution_modes(
+        REPLACE_OBSERVES_EACH_RESULT_SOURCE,
+        REPLACE_OBSERVES_EACH_RESULT_OUTPUT,
     );
 }
 
-#[test]
-fn regression_string_split_conversion_order_and_utf16() {
-    assert_output_in_execution_modes(
-        r#"
+const SPLIT_CONVERSION_ORDER_UTF16_SOURCE: &str = r#"
             for(var n of [0,2,4294967296,4294967298]){
                 var log=[],input={[Symbol.toPrimitive](hint){log.push('input:'+hint);$262.gc();return 'a-a-a';}},limit={[Symbol.toPrimitive](hint){log.push('limit:'+hint);$262.gc();return n;}},separator={get [Symbol.split](){log.push('method');return null;},[Symbol.toPrimitive](hint){log.push('separator:'+hint);$262.gc();return '-';}};
                 print(String.prototype.split.call(input,separator,limit).join('|'));print(log.join(','));
@@ -126,28 +127,35 @@ fn regression_string_split_conversion_order_and_utf16() {
             function units(parts){return parts.map(function(part){var result=[];for(var i=0;i<part.length;i++)result.push(part.charCodeAt(i));return result.join(',');}).join('|');}
             print(units(('\ud800a\ud801').split('a')));print(units(('\ud800a').split('\ufffd')));
             print(units(('\ud83d\ude00x').split('',2)));print(''.split('').length);print(''.split('x').length);print('abc'.split(undefined,0).length);
-        "#,
-        &[
-            "",
-            "method,input:string,limit:number,separator:string",
-            "a|a",
-            "method,input:string,limit:number,separator:string",
-            "",
-            "method,input:string,limit:number,separator:string",
-            "a|a",
-            "method,input:string,limit:number,separator:string",
-            "true",
-            "true",
-            "0",
-            "true",
-            "true",
-            "55296|55297",
-            "55296,97",
-            "55357|56832",
-            "0",
-            "1",
-            "0",
-        ],
+        "#;
+
+const SPLIT_CONVERSION_ORDER_UTF16_OUTPUT: &[&str] = &[
+    "",
+    "method,input:string,limit:number,separator:string",
+    "a|a",
+    "method,input:string,limit:number,separator:string",
+    "",
+    "method,input:string,limit:number,separator:string",
+    "a|a",
+    "method,input:string,limit:number,separator:string",
+    "true",
+    "true",
+    "0",
+    "true",
+    "true",
+    "55296|55297",
+    "55296,97",
+    "55357|56832",
+    "0",
+    "1",
+    "0",
+];
+
+#[test]
+fn regression_string_split_conversion_order_and_utf16() {
+    assert_output_in_execution_modes(
+        SPLIT_CONVERSION_ORDER_UTF16_SOURCE,
+        SPLIT_CONVERSION_ORDER_UTF16_OUTPUT,
     );
 }
 

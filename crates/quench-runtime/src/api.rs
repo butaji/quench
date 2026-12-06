@@ -147,7 +147,7 @@ impl<H: Host> Runtime<H> {
     /// Choose how JavaScript and Wasm functions execute; see [`ExecutionMode`].
     pub fn set_execution_mode(&mut self, mode: crate::ExecutionMode) {
         self.vm.set_execution_mode(mode);
-        if mode == crate::ExecutionMode::Compiled {
+        if mode.compiles() {
             self.vm.enable_lane_methods();
         }
     }

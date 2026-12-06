@@ -124,12 +124,28 @@ impl Vm {
             &[local],
             crate::bytecode::Resets::listed(&[]),
         )?;
+        self.point_window_at_environment(entries, environment)?;
+        *self
+            .heap
+            .environment_slot_mut(environment, slot)
+            .ok_or_else(|| JsError("invalid handler binding".into()))? = value;
+        Ok(())
+    }
+
+    /// Records the fresh environment copy `environment` in the window `entries`: its environment
+    /// entry, and the slot storage of the copy as the window's slots entry.
+    fn point_window_at_environment(
+        &mut self,
+        entries: *mut Value,
+        environment: Value,
+    ) -> Result<(), JsError> {
         let Some(crate::heap::EnvironmentRecord { slots, .. }) = self.heap.environment(environment)
         else {
             return Err(JsError("invalid handler binding".into()));
         };
         let storage = std::ptr::from_ref(slots);
-        // SAFETY: as above; the copy's slot storage never moves while it lives.
+        // SAFETY: `entries` is the window's entries (`bind_window_local`), and the copy's slot
+        // storage never moves while it lives.
         unsafe {
             entries
                 .add(usize::from(WINDOW_ENVIRONMENT))
@@ -138,10 +154,6 @@ impl Vm {
                 .add(usize::from(WINDOW_SLOTS))
                 .write(std::mem::transmute::<u64, Value>(storage as u64));
         }
-        *self
-            .heap
-            .environment_slot_mut(environment, slot)
-            .ok_or_else(|| JsError("invalid handler binding".into()))? = value;
         Ok(())
     }
 }

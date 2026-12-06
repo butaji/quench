@@ -4,40 +4,37 @@ use super::*;
 use crate::compiled::CompiledProgramOps1 as _;
 use crate::compiled::WasmDriverVm as _;
 
+/// Lowers `name` as a module whose entry 0 is the first body. Every body takes no
+/// parameters and no locals and returns one i32.
+fn lower_i32_result_bodies<const N: usize>(
+    name: &str,
+    bodies: [Vec<Operator<'static>>; N],
+) -> quench_runtime::WasmI32Function {
+    quench_runtime::Engine::lower_wasm_i32_module(
+        name,
+        0,
+        bodies
+            .into_iter()
+            .map(|operators| (0, 0, true, operators.into_iter().map(Ok))),
+    )
+    .unwrap()
+}
+
 #[test]
 fn compiled_wasm_root_selection_leaves_unselected_functions_interpreted() {
-    let module = quench_runtime::Engine::lower_wasm_i32_module(
+    let module = lower_i32_result_bodies(
         "compiled-wasm-root-closure",
-        0,
         [
-            (
-                0,
-                0,
-                true,
-                vec![
-                    Operator::Call { function_index: 1 },
-                    Operator::I32Const { value: 0 },
-                    Operator::I32Add,
-                    Operator::End,
-                ],
-            ),
-            (
-                0,
-                0,
-                true,
-                vec![Operator::I32Const { value: 42 }, Operator::End],
-            ),
-            (
-                0,
-                0,
-                true,
-                vec![Operator::I32Const { value: 7 }, Operator::End],
-            ),
-        ]
-        .into_iter()
-        .map(|(params, locals, result, ops)| (params, locals, result, ops.into_iter().map(Ok))),
-    )
-    .unwrap();
+            vec![
+                Operator::Call { function_index: 1 },
+                Operator::I32Const { value: 0 },
+                Operator::I32Add,
+                Operator::End,
+            ],
+            vec![Operator::I32Const { value: 42 }, Operator::End],
+            vec![Operator::I32Const { value: 7 }, Operator::End],
+        ],
+    );
     let function = module.select_function(0).unwrap();
     let mut vm = Vm::new(quench_runtime::SystemHost);
     assert_eq!(vm.execute_wasm_i32(&function, &[]).unwrap(), Some(42));
@@ -61,38 +58,19 @@ fn compiled_wasm_root_selection_leaves_unselected_functions_interpreted() {
 
 #[test]
 fn compiled_wasm_root_only_calls_unselected_known_callees_in_the_vm() {
-    let module = quench_runtime::Engine::lower_wasm_i32_module(
+    let module = lower_i32_result_bodies(
         "compiled-wasm-root-only-callout",
-        0,
         [
-            (
-                0,
-                0,
-                true,
-                vec![
-                    Operator::Call { function_index: 1 },
-                    Operator::I32Const { value: 2 },
-                    Operator::I32Add,
-                    Operator::End,
-                ],
-            ),
-            (
-                0,
-                0,
-                true,
-                vec![Operator::I32Const { value: 40 }, Operator::End],
-            ),
-            (
-                0,
-                0,
-                true,
-                vec![Operator::I32Const { value: 7 }, Operator::End],
-            ),
-        ]
-        .into_iter()
-        .map(|(params, locals, result, ops)| (params, locals, result, ops.into_iter().map(Ok))),
-    )
-    .unwrap();
+            vec![
+                Operator::Call { function_index: 1 },
+                Operator::I32Const { value: 2 },
+                Operator::I32Add,
+                Operator::End,
+            ],
+            vec![Operator::I32Const { value: 40 }, Operator::End],
+            vec![Operator::I32Const { value: 7 }, Operator::End],
+        ],
+    );
     let function = module.select_function(0).unwrap();
     let mut vm = Vm::new(quench_runtime::SystemHost);
     assert_eq!(vm.execute_wasm_i32(&function, &[]).unwrap(), Some(42));
@@ -140,7 +118,27 @@ fn compiled_wasm_root_only_rejects_an_invalid_selected_function() {
 #[test]
 fn compiled_wasm_root_first_promotes_a_hot_fallback_callee() {
     let module = root_first_hot_fallback_fixture();
-    let function = module.select_function(0).unwrap();
+    assert_root_calls_fallback_callee(&module);
+    let expected = 1_680;
+    let (root_first_vm, program) = run_root_first_hot_fallback(&module, expected);
+    assert_root_first_initial_artifact(&root_first_vm, program);
+    assert!(matches!(
+        root_first_vm.programs.wasm_tier_state(program, 1),
+        Some(
+            quench_runtime::vm::program_store::WasmTierState::Attempted
+                | quench_runtime::vm::program_store::WasmTierState::Compiled(_)
+        )
+    ));
+    let tier = root_first_vm
+        .programs
+        .wasm_tier(program, 1)
+        .expect("hot fallback callee is promoted");
+    assert_eq!(tier.native_entries(1), Some(9));
+    assert_strict_root_only_leaves_callee_interpreted(&module, expected);
+}
+
+/// Asserts that the root (function 0) of `module` calls function 1 as a known callee.
+fn assert_root_calls_fallback_callee(module: &quench_runtime::WasmI32Function) {
     let program_code = &module.module.program;
     let root_code = &program_code.function(0);
     let root_instructions = root_code
@@ -154,8 +152,16 @@ fn compiled_wasm_root_first_promotes_a_hot_fallback_callee() {
         }),
         "root instructions: {root_instructions:?}"
     );
-    let expected = 1_680;
+}
 
+/// Runs the hot fallback fixture in a root-first compiled VM, asserts its result, and
+/// returns the VM with the fixture's program.
+fn run_root_first_hot_fallback(
+    module: &quench_runtime::WasmI32Function,
+    expected: i32,
+) -> (Vm, quench_runtime::vm::program_store::ProgramId) {
+    let function = module.select_function(0).unwrap();
+    let program_code = &module.module.program;
     let mut root_first_vm = Vm::new(quench_runtime::SystemHost);
     assert_eq!(
         root_first_vm.execute_wasm_i32(&function, &[]).unwrap(),
@@ -172,20 +178,17 @@ fn compiled_wasm_root_first_promotes_a_hot_fallback_callee() {
     })
     .unwrap();
     assert_eq!(result, Some(expected));
-    assert_root_first_initial_artifact(&root_first_vm, program);
-    assert!(matches!(
-        root_first_vm.programs.wasm_tier_state(program, 1),
-        Some(
-            quench_runtime::vm::program_store::WasmTierState::Attempted
-                | quench_runtime::vm::program_store::WasmTierState::Compiled(_)
-        )
-    ));
-    let tier = root_first_vm
-        .programs
-        .wasm_tier(program, 1)
-        .expect("hot fallback callee is promoted");
-    assert_eq!(tier.native_entries(1), Some(9));
+    (root_first_vm, program)
+}
 
+/// Asserts that root-only admission of the hot fallback fixture keeps its callee
+/// interpreted while still returning `expected`.
+fn assert_strict_root_only_leaves_callee_interpreted(
+    module: &quench_runtime::WasmI32Function,
+    expected: i32,
+) {
+    let function = module.select_function(0).unwrap();
+    let program_code = &module.module.program;
     let mut strict_root_only_vm = Vm::new(quench_runtime::SystemHost);
     assert_eq!(
         strict_root_only_vm

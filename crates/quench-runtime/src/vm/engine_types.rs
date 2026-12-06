@@ -24,6 +24,7 @@ use crate::folded_roots::{FoldedRoots, RootedCode};
 use crate::heap::InlineObjectHeader;
 use crate::heap::PlainPropertyStorage;
 use crate::heap::TableWords;
+use crate::staged::frame::KIND_NATIVE;
 use crate::staged::frame::{
     CONTEXT_CALL, CONTEXT_CALLEE, CONTEXT_CALLER_BASE, CONTEXT_CALLER_REGISTERS, CONTEXT_PACKED,
 };
@@ -37,7 +38,6 @@ use crate::wasm::integer::I32BinaryOperator;
 use crate::wasm::simd::SimdKernel;
 use quench_bjit::call_record::CallRecord;
 use quench_bjit::call_record::LANE_BODY_NOT_ENTERED;
-use crate::staged::frame::KIND_NATIVE;
 use smallvec::SmallVec;
 use std::cell::{RefCell, UnsafeCell};
 use std::ops::{Deref, DerefMut};

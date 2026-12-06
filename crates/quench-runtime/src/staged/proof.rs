@@ -12,6 +12,14 @@
 use super::{NumericStage, Stage};
 use crate::typed_ir::{Representation, Type};
 
+#[path = "proof/arrays.rs"]
+mod arrays;
+#[path = "proof/numeric_guards.rs"]
+mod numeric_guards;
+#[path = "proof/word_guards.rs"]
+mod word_guards;
+pub use arrays::ArrayRecord;
+
 /// The low 32 bits of an int32, proved; the stage's word otherwise.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(transparent)]
@@ -138,32 +146,7 @@ impl<W: Copy> Float64<W> {
         miss: S::Miss,
     ) -> Option<Self> {
         if S::ORDERED_FIRST {
-            let number = stage.f64_from_bits(tagged);
-            let ordered = stage.float_eq(number, number);
-            return stage
-                .choose_leaving(
-                    ordered,
-                    #[inline(always)]
-                    move |_| Some(number),
-                    #[inline(always)]
-                    move |stage| {
-                        let (double, int) = super::value::number_classes(stage, tagged);
-                        stage.choose_leaving(
-                            int,
-                            #[inline(always)]
-                            move |stage| {
-                                let low = stage.narrow(tagged);
-                                Some(stage.i32_to_f64(low))
-                            },
-                            #[inline(always)]
-                            move |stage| {
-                                stage.guard(double, miss)?;
-                                Some(number)
-                            },
-                        )
-                    },
-                )
-                .map(Float64);
+            return Self::guard_ordered_first(stage, tagged, miss);
         }
         let (double, int) = super::value::number_classes(stage, tagged);
         stage
@@ -184,97 +167,6 @@ impl<W: Copy> Float64<W> {
     #[inline(always)]
     pub fn constant<S: NumericStage<Word = W>>(stage: &mut S, value: f64) -> Self {
         Float64(stage.f64_constant(value))
-    }
-}
-
-#[cfg(not(stencil_build))]
-impl Int32<u64> {
-    /// `guard` at the interpreter's stage: a tagged value's int32; `None` where it holds none.
-    #[inline(always)]
-    pub fn checked(value: crate::Value) -> Option<Self> {
-        Self::guard(
-            &mut super::Concrete::new(core::ptr::null()),
-            value.to_bits(),
-            (),
-        )
-    }
-}
-
-#[cfg(not(stencil_build))]
-impl Int32<u64> {
-    /// `guard` lowered to a value's two dwords, for a frame that reads them in memory: the tag
-    /// dword compared alone (`cmp dword [..+4], imm`), the value dword loaded only past it. An int
-    /// word's high dword is exactly `INT_TAG_HIGH` (its payload is 32 bits), so this is `guard`.
-    #[inline]
-    pub fn guard_halves(high: u32, low: impl FnOnce() -> u32) -> Option<Self> {
-        (high == crate::value::INT_TAG_HIGH).then(|| Int32(u64::from(low())))
-    }
-}
-
-/// The guards lowered to the machine word, for a frame that holds plain `u64`s (a stencil's places).
-impl Int32<u64> {
-    /// `guard` of two tagged words in one test: their high dwords are both exactly the int tag's
-    /// (an int word's payload is 32 bits), tested as `(x ^ tag) | (y ^ tag)` shifted, for a row
-    /// that takes both operands as int32s.
-    #[inline(always)]
-    pub fn guard_pair(x: u64, y: u64) -> Option<(Self, Self)> {
-        let tag = crate::value::ValueLayout::INT_TAG;
-        (((x ^ tag) | (y ^ tag)) >> u32::BITS == 0)
-            .then(|| (Int32(u64::from(x as u32)), Int32(u64::from(y as u32))))
-    }
-    /// The int32 a proved binary64 is exactly, by the projection's own truncation `truncate` (a
-    /// stencil's `cvttsd2si`): its value converted back has the same bits (no fraction, no -0, in
-    /// range). The round trip is the test, so any `truncate` gives a sound answer.
-    #[inline(always)]
-    pub fn exact_by(number: Float64<u64>, truncate: impl FnOnce(f64) -> i32) -> Option<Self> {
-        let int = truncate(f64::from_bits(number.0));
-        (f64::from(int).to_bits() == number.0).then_some(Int32(u64::from(int as u32)))
-    }
-    /// ToInt32 of a proved binary64 whose truncation is exact (`value::exact_uint32`), else `None`.
-    #[inline(always)]
-    pub fn exact_truncation(number: Float64<u64>) -> Option<Self> {
-        crate::value::exact_uint32(f64::from_bits(number.0)).map(|uint32| Int32(u64::from(uint32)))
-    }
-}
-
-#[cfg(not(stencil_build))]
-impl Float64<u64> {
-    /// `guard` at the interpreter's stage: a tagged value's Number; `None` where it is none.
-    #[inline(always)]
-    pub fn checked(value: crate::Value) -> Option<Self> {
-        Self::guard(
-            &mut super::Concrete::new(core::ptr::null()),
-            value.to_bits(),
-            (),
-        )
-    }
-}
-
-/// The guards a machine-word stage (a specializer's) runs on numbers it holds unboxed.
-impl<W: Copy> Int32<W> {
-    /// The int32 a proved binary64 is exactly (`value::exact_int32`: no fraction, no -0, in
-    /// range), else leave at `miss`.
-    #[inline]
-    pub fn exact<S>(stage: &mut S, number: Float64<W>, miss: <S as Stage>::Miss) -> Option<Self>
-    where
-        S: NumericStage<Word = W, Cond = W> + super::machine::MachineScalar<Word = W>,
-    {
-        let (int, exact) = super::value::exact_int32(stage, number.0);
-        stage.guard(exact, miss)?;
-        Some(Int32(int))
-    }
-    /// The int32 a signed 64-bit integer word is, where the word fits one, else leave at `miss`.
-    #[inline]
-    pub fn of_long<S>(stage: &mut S, word: W, miss: <S as Stage>::Miss) -> Option<Self>
-    where
-        S: NumericStage<Word = W, Cond = W> + super::machine::MachineScalar<Word = W>,
-    {
-        use super::machine::{Lane, Relation, Unary};
-        let int = stage.raw_unary(Unary::Narrow(Lane::I32), word);
-        let widened = stage.raw_unary(Unary::SignExtend(Lane::I64), int);
-        let fits = stage.raw_compare(Relation::Equal, widened, word);
-        stage.guard(fits, miss)?;
-        Some(Int32(int))
     }
 }
 
@@ -303,31 +195,15 @@ impl<W: Copy> Int32<W> {
                     stage.choose_leaving(
                         boolean,
                         #[inline(always)]
-                        |stage| {
-                            let bit = stage.and_imm(tagged, 1u64);
-                            Some(stage.narrow(bit))
-                        },
+                        |stage| Self::truncating_bit(stage, tagged),
                         #[inline(always)]
                         |stage| {
-                            // `undefined` and `null` are 0 (ToNumber gives NaN and +0): `x | 0` of a hole.
                             let (undefined, null) = (
                                 super::value::is_undefined(stage, tagged),
                                 super::value::is_null(stage, tagged),
                             );
                             let nullish = stage.any(undefined, null);
-                            stage.choose_leaving(
-                                nullish,
-                                #[inline(always)]
-                                |stage| {
-                                    let zero = stage.constant(0);
-                                    Some(stage.narrow(zero))
-                                },
-                                #[inline(always)]
-                                |stage| {
-                                    let number = Float64::guard(stage, tagged, miss)?;
-                                    stage.to_int32(number.0, miss)
-                                },
-                            )
+                            Self::truncating_nullish(stage, tagged, nullish, miss)
                         },
                     )
                 },
@@ -341,7 +217,11 @@ impl<W: Copy> Float64<W> {
     /// spill wrote canonical): an int-tagged word widens, any other is its own double. The decode reads the
     /// representation only; the proof is the fact's, so no word leaves, unlike `guard`.
     #[inline(always)]
-    pub fn of_number<S: NumericStage<Word = W>>(stage: &mut S, tagged: W, _fact: NumberFact) -> Self {
+    pub fn of_number<S: NumericStage<Word = W>>(
+        stage: &mut S,
+        tagged: W,
+        _fact: NumberFact,
+    ) -> Self {
         let int = super::value::is_int(stage, tagged);
         let low = stage.narrow(tagged);
         let widened = stage.i32_to_f64(low);
@@ -417,11 +297,8 @@ impl HeldShapes {
         ShapeFact(())
     }
     /// The held shapes, leaving none.
-    pub fn take(&mut self) -> Box<[u32]> {
+    pub fn take(&mut self) -> crate::bitset::BitSet {
         std::mem::take(&mut self.0)
-            .iter()
-            .map(|shape| shape as u32)
-            .collect()
     }
 }
 
@@ -441,8 +318,8 @@ impl HeldLayouts {
         ShapeFact(())
     }
     /// The held layouts, leaving none.
-    pub fn take(&mut self) -> Box<[crate::heap::GlobalLayoutFact]> {
-        std::mem::take(&mut self.0).into_iter().collect()
+    pub fn take(&mut self) -> std::collections::BTreeSet<crate::heap::GlobalLayoutFact> {
+        std::mem::take(&mut self.0)
     }
 }
 
@@ -593,55 +470,5 @@ impl HeldViews {
     /// Whether the code holds them, leaving it not.
     pub fn take(&mut self) -> bool {
         std::mem::take(&mut self.0)
-    }
-}
-
-/// A direct array's record, proved once (`guard`): the value's tag names a direct array and the
-/// record table it indexes is present. Every array row (`elements::flagged_backing`,
-/// `elements::array_length`, `builtins::is_plain_array`, ...) starts from one, so the two tests
-/// live here alone. The field is private: a record is addressed only past this proof.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(transparent)]
-pub struct ArrayRecord<W>(W);
-
-impl<W: Copy> ArrayRecord<W> {
-    /// The single direct-array proof: `base` is a direct array among the records at
-    /// `record_base` (which is present), else leave at `miss`; its record.
-    #[inline(always)]
-    pub fn guard<S: Stage<Word = W>>(
-        stage: &mut S,
-        record_base: W,
-        base: W,
-        miss: S::Miss,
-    ) -> Option<Self> {
-        let is_array = super::value::is_direct_array(stage, base);
-        stage.guard(is_array, miss)?;
-        let present = stage.ne_imm(record_base, 0u32);
-        stage.guard(present, miss)?;
-        Some(ArrayRecord(super::elements::array_record(
-            stage,
-            record_base,
-            base,
-        )))
-    }
-    /// The proved record.
-    #[inline(always)]
-    pub fn record(self) -> W {
-        self.0
-    }
-    /// The backing's header of the proved array where its record holds no extras (the plain
-    /// payload word is the header, `elements::array_header`), else leave at `miss`: one load
-    /// gives the plain test and the header.
-    #[inline(always)]
-    pub fn plain_header<S: Stage<Word = W>>(self, stage: &mut S, miss: S::Miss) -> Option<W> {
-        use crate::heap::NATIVE_ARRAY_LAYOUT as ARRAY;
-        let header = stage.load_u64(
-            super::region::Region::Payload.mutable(),
-            self.0,
-            (ARRAY.elements_offset + ARRAY.elements_header_offset) as i32,
-        );
-        let plain = super::object::plain_payload(stage, header);
-        stage.guard(plain, miss)?;
-        Some(header)
     }
 }

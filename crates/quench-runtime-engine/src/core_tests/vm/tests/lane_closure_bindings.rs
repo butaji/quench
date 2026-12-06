@@ -215,14 +215,8 @@ fn lane_outer_captures_read_like_the_interpreter() {
     assert_eq!(run.outcome.answer_number(), Some(168662875.0));
 }
 
-#[test]
-fn lane_capture_leaf_calls_keep_binding_semantics() {
-    // Leaves reading and storing captures (`CallEntry::CaptureLeaf`, a store followed by a
-    // read of its capture as one record): shared captures, per-iteration and wide per-iteration
-    // bindings, TDZ and constant stores, sloppy `this`, `arguments` and direct eval beside
-    // them, closures recreated after warm-up, and a throw's frames and receiver (expected
-    // values from Node).
-    let source = r#"
+/// The `source` text of `lane_capture_leaf_calls_keep_binding_semantics`.
+const LANE_CAPTURE_LEAF_CALLS_SOURCE: &str = r#"
       function frames(e) {
         return e.stack.split("\n").slice(1, 3).map(function (l) { return l.trim().split(" ")[1].split(".").pop(); }).join(",");
       }
@@ -312,8 +306,16 @@ fn lane_capture_leaf_calls_keep_binding_semantics() {
       }
       print(wide());
     "#;
+
+#[test]
+fn lane_capture_leaf_calls_keep_binding_semantics() {
+    // Leaves reading and storing captures (`CallEntry::CaptureLeaf`, a store followed by a
+    // read of its capture as one record): shared captures, per-iteration and wide per-iteration
+    // bindings, TDZ and constant stores, sloppy `this`, `arguments` and direct eval beside
+    // them, closures recreated after warm-up, and a throw's frames and receiver (expected
+    // values from Node).
     assert_eq!(
-        leaf_call_output(source, "capture-leaves.js").0,
+        leaf_call_output(LANE_CAPTURE_LEAF_CALLS_SOURCE, "capture-leaves.js").0,
         [
             "33741000:7500",
             "3384000:2253/2254/2255/2256",

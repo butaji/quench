@@ -76,10 +76,7 @@ pub(crate) unsafe fn direct(cx: *mut LaneContext, first: u64, imm: u64) -> Optio
     if let Some((value, base, ..)) = direct_run::set_field_store(Some(&operation)) {
         return unsafe { set_field(cx, program, instruction, value, base) };
     }
-    if !vm.lane_stack.activations().is_empty() || !unsafe { (*cx).leaf.call }.is_null() {
-        return None;
-    }
-    if instruction.op().binds_this() || instruction.writes_current_this() {
+    if !frame_is_direct(cx, vm, instruction) {
         return None;
     }
     let mut arms = DirectFrame {
@@ -89,6 +86,15 @@ pub(crate) unsafe fn direct(cx: *mut LaneContext, first: u64, imm: u64) -> Optio
         program,
     };
     direct_run::run_direct(&operation, &mut arms).then_some(LANE_CALL_COMPLETED)
+}
+
+/// Whether the direct run may read the running frame: the lane holds no activation past it, no leaf call is pending,
+/// and the instruction neither binds `this` nor writes the current `this`.
+fn frame_is_direct(cx: *mut LaneContext, vm: &Vm, instruction: WideInstruction) -> bool {
+    // SAFETY: the running lane's context.
+    let leaf_called = !unsafe { (*cx).leaf.call }.is_null();
+    let binds = instruction.op().binds_this() || instruction.writes_current_this();
+    vm.lane_stack.activations().is_empty() && !leaf_called && !binds
 }
 
 /// The running frame as the direct arms read and write it: the VM, the frame's index, the packed record that

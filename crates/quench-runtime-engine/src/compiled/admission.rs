@@ -192,21 +192,11 @@ fn code_ceiling(kind: UnitKind) -> usize {
     }
 }
 
-/// The one specializer entry: whether the request's unit may compile, under the process's JIT
-/// mode and memory policy. Every compile entry obtains its unit here.
-pub(crate) fn specialize(request: UnitRequest) -> Decision<CompiledUnit> {
-    let UnitRequest { kind, facts } = request;
-    // Each kind's gates run in the order its entry always ran them; the first that refuses decides.
-    let cleared = match kind {
-        UnitKind::Base => {
-            if !facts.covers {
-                return Decision::Declined;
-            }
-            if !facts.amortizes && !facts.called_by_bodies {
-                return Decision::Short;
-            }
-            !facts.indexes_typed
-        }
+/// Whether the gates of `kind` clear it, each in the order its entry always ran them. A base
+/// unit the base gates refuse early is `Err` with that refusal.
+fn gates_clear(kind: UnitKind, facts: &UnitFacts) -> Result<bool, Decision<CompiledUnit>> {
+    Ok(match kind {
+        UnitKind::Base => base_gates(facts)?,
         UnitKind::WasmEager => facts.wasm_first_entry,
         UnitKind::Claim => facts.base_lane_allowed && !facts.wasm_program,
         UnitKind::Entry => false,
@@ -216,6 +206,28 @@ pub(crate) fn specialize(request: UnitRequest) -> Decision<CompiledUnit> {
         | UnitKind::Ahead(_)
         | UnitKind::Wasm
         | UnitKind::Regexp => may_compile(kind),
+    })
+}
+
+/// The base unit's gates: a function it does not cover is declined, one too short to amortize
+/// its compile is short, and the rest clear unless their typed indexes refuse.
+fn base_gates(facts: &UnitFacts) -> Result<bool, Decision<CompiledUnit>> {
+    if !facts.covers {
+        return Err(Decision::Declined);
+    }
+    if !facts.amortizes && !facts.called_by_bodies {
+        return Err(Decision::Short);
+    }
+    Ok(!facts.indexes_typed)
+}
+
+/// The one specializer entry: whether the request's unit may compile, under the process's JIT
+/// mode and memory policy. Every compile entry obtains its unit here.
+pub(crate) fn specialize(request: UnitRequest) -> Decision<CompiledUnit> {
+    let UnitRequest { kind, facts } = request;
+    let cleared = match gates_clear(kind, &facts) {
+        Ok(cleared) => cleared,
+        Err(refusal) => return refusal,
     };
     if cleared && bisected_out() {
         return Decision::Declined;

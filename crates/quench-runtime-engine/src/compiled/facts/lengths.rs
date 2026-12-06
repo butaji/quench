@@ -10,6 +10,7 @@ use crate::ext_traits::*;
 use quench_runtime::bytecode::{FieldLookup, Operand, Register, ResidualProgram, WideInstruction};
 use quench_runtime::compile::liveness::RegisterSet;
 use quench_runtime::staged::Operation;
+use quench_runtime::staged::numeric::IncDecOperation;
 use quench_runtime::typed_ir::IntRange;
 use quench_runtime::vm::operations::{NumberArithmetic, NumberBitwise, NumberRelation};
 
@@ -440,7 +441,9 @@ impl Model<'_> {
                         | Staged::Nop
                         | Staged::JumpIf { .. }
                         | Staged::CompareJump { .. }
-                        | Staged::Number(quench_runtime::staged::NumberOperation::IncDec { .. })
+                        | Staged::Number(quench_runtime::staged::NumberOperation::IncDec(
+                            IncDecOperation { .. }
+                        ))
                         | Staged::IncDecLocal { .. }
                 )
             ) || quench_runtime::staged::Operation::<(), ()>::decode_constant_load(instruction)

@@ -55,7 +55,8 @@ fn copyable_callee(
     let bodies = &analysis.bodies;
     let copyable = match state.get(usize::from(instruction.register_b()))? {
         Val::Closure(callee) => {
-            let target = super::kinds::copy_target((program, bodies, &analysis.facts), caller, *callee);
+            let target =
+                super::kinds::copy_target((program, bodies, &analysis.facts), caller, *callee);
             (target == Some((*callee, None))).then_some(*callee)
         }
         Val::Bound(callee) => (caller != *callee

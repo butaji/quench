@@ -1,14 +1,22 @@
 //! The lane-method and base-body entry points of a base body: the body's inlinable callees, its site facts and the lane method it installs.
 
 use super::*;
+use crate::compiled::entry_cell::RowEntries;
+use crate::dispatch_fast::LaneRecoverySpace;
 
 #[path = "lane_methods/data.rs"]
 mod data;
 use self::data::*;
 
-#[path = "lane_methods/folds.rs"]
-mod folds;
-use self::folds::*;
+#[path = "lane_methods/class_protos.rs"]
+mod class_protos;
+use self::class_protos::*;
+
+#[cfg(feature = "jit")]
+#[path = "lane_methods/folded.rs"]
+mod folded;
+#[cfg(feature = "jit")]
+use self::folded::*;
 
 #[quench_macros::ext(LaneMethodOps2)]
 impl LaneMethod {
@@ -28,95 +36,119 @@ impl LaneMethod {
         (closed, realm_bound): (bool, bool),
         invalidation: Invalidation,
     ) -> Option<Self> {
-        // Each inlined callee's registers are the frame slots from the caller's end (`Frame::base`).
-        let scratch_width = window_width(&body.frames, registers);
-        let memory = Self::publish_body_code(&body, function)?;
-        // SAFETY: `base_region::function` links its code behind `entry_body`, of the lane body ABI.
-        let entry = unsafe { std::mem::transmute::<*mut u8, BodyEntry>(memory.pointer()) };
-        // `entry_rows` follows `entry_body` (`base_region::rows_entry_offset`).
-        let rows = super::base_region::row_entries(
-            memory.pointer().addr(),
-            body.number_guards,
-            body.uses_this,
+        let placed = place_base_body(function, &body)?;
+        let amortizes = base_amortizes(tiers, &body, &direct);
+        Some(base_lane_method(
+            body,
+            placed,
+            registers,
+            direct,
+            amortizes,
+            (closed, realm_bound),
+            invalidation,
+        ))
+    }
+}
+
+/// The lane method of a base body placed as `placed`: its folded Stable facts, its entry and its calls.
+fn base_lane_method(
+    mut body: Body,
+    placed: (CodeMemory, BodyEntry, Option<RowEntries>),
+    registers: u16,
+    direct: Box<[DirectCallee]>,
+    amortizes: bool,
+    (closed, realm_bound): (bool, bool),
+    invalidation: Invalidation,
+) -> LaneMethod {
+    let (memory, entry, rows) = placed;
+    LaneMethod {
+        dependencies: super::lane_compile::LaneDependencies::of(std::iter::empty(), &direct),
+        stable: base_stable(&mut body),
+        invalidation,
+        _code: Some(memory),
+        entry,
+        recovery_space: LaneRecoverySpace::inlined(&body.frames).reaching(body.scratch),
+        fault_poll: base_fault_poll(&direct),
+        names_shapes: body.names_shapes || !direct.is_empty(),
+        exits: ExitTable::default(),
+        scratch_width: window_width(&body.frames, registers),
+        framed: true,
+        caller_registers: registers,
+        frame_reach: body.scratch,
+        amortizes,
+        direct,
+        proven_calls: false,
+        closed,
+        _records: body.records,
+        constructors: body.constructors,
+        inlined: body.frames,
+        scalar: None,
+        rows,
+        realm_bound,
+        proven: None,
+        summary: None,
+        withdrawn: Default::default(),
+    }
+}
+
+/// `body`'s code placed as executable memory for `function` (dumped where native code is dumped), with its lane entry
+/// and its row entries.
+fn place_base_body(
+    function: u32,
+    body: &Body,
+) -> Option<(CodeMemory, BodyEntry, Option<RowEntries>)> {
+    let memory = super::code_heap::publishing("b-jit-body", function as usize, || {
+        CodeMemory::new(&body.code)
+    })?;
+    if let Some(directory) = native_dump_directory() {
+        dump_native_code(
+            directory,
+            DumpSite::Body {
+                function,
+                scalar: None,
+            },
+            &memory,
+            "",
+            &body.rows,
         );
-        let method = Self {
-            _code: Some(memory),
-            rows,
-            scratch_width,
-            ..Self::bare_entry(entry, registers, body.scratch, invalidation)
-        };
-        Some(
-            method
-                .with_callees(tiers, &body, direct, (closed, realm_bound))
-                .with_body(body),
-        )
     }
+    // SAFETY: `base_region::function` links its code behind `entry_body`, of the lane body ABI.
+    let entry = unsafe { std::mem::transmute::<*mut u8, BodyEntry>(memory.pointer()) };
+    // `entry_rows` follows `entry_body` (`base_region::rows_entry_offset`).
+    let rows = super::base_region::row_entries(
+        memory.pointer().addr(),
+        body.number_guards,
+        body.uses_this,
+    );
+    Some((memory, entry, rows))
+}
 
-    /// The code memory of `body`, published for `function`, dumped to the native dump directory where one is set.
-    fn publish_body_code(body: &Body, function: u32) -> Option<CodeMemory> {
-        let memory = super::code_heap::publishing("b-jit-body", function as usize, || {
-            CodeMemory::new(&body.code)
-        })?;
-        if let Some(directory) = native_dump_directory() {
-            dump_native_code(
-                directory,
-                DumpSite::Body {
-                    function,
-                    scalar: None,
-                },
-                &memory,
-                "",
-                &body.rows,
-            );
-        }
-        Some(memory)
+/// The Stable facts a base body folded, taken out of the body, which its publication subscribes.
+fn base_stable(body: &mut Body) -> StableFacts {
+    StableFacts {
+        globals: std::mem::take(&mut body.stable),
+        holders: std::mem::take(&mut body.holders),
+        chains: std::mem::take(&mut body.chains),
+        atoms: std::mem::take(&mut body.atoms),
+        instanceofs: std::mem::take(&mut body.instanceofs),
+        layouts: std::mem::take(&mut body.layouts),
+        slots: std::mem::take(&mut body.slot_types),
+        ..Default::default()
     }
+}
 
-    /// `self` with the callees `direct` the body calls by their entries: the dependencies they subscribe, the entry costs
-    /// they make the body pay for (`amortizes`), and whether their faults poll.
-    fn with_callees(
-        mut self,
-        tiers: &Tiers,
-        body: &Body,
-        direct: Box<[DirectCallee]>,
-        (closed, realm_bound): (bool, bool),
-    ) -> Self {
-        self.dependencies = super::lane_compile::LaneDependencies::of(std::iter::empty(), &direct);
-        self.fault_poll = direct
-            .iter()
-            .any(|callee| callee.body.as_ref().is_some_and(|body| body.fault_poll));
-        self.names_shapes = body.names_shapes || !direct.is_empty();
-        self.amortizes = body.loops
-            || body.covered
-                >= tiers.amortizing_instructions(crate::compiled::admission::Tier::Base)
-            || !direct.is_empty();
-        self.direct = direct;
-        self.closed = closed;
-        self.realm_bound = realm_bound;
-        self
-    }
+/// Whether a base body of `body` pays for its entry: it loops, covers enough instructions, or makes direct calls.
+fn base_amortizes(tiers: &Tiers, body: &Body, direct: &[DirectCallee]) -> bool {
+    body.loops
+        || body.covered >= tiers.amortizing_instructions(crate::compiled::admission::Tier::Base)
+        || !direct.is_empty()
+}
 
-    /// `self` with the frames `body` inlines and the Stable facts, records and constructors it holds: the recovery room of
-    /// its inlined frames reaches the scratch its rows name (`LaneRecoverySpace::reaching`).
-    fn with_body(mut self, body: Body) -> Self {
-        self.recovery_space =
-            crate::dispatch_fast::LaneRecoverySpace::inlined(&body.frames).reaching(body.scratch);
-        self.frame_reach = body.scratch;
-        self.stable = StableFacts {
-            globals: body.stable,
-            holders: body.holders,
-            chains: body.chains,
-            atoms: body.atoms,
-            instanceofs: body.instanceofs,
-            layouts: body.layouts,
-            slots: body.slot_types,
-            ..Default::default()
-        };
-        self._records = body.records;
-        self.constructors = body.constructors;
-        self.inlined = body.frames;
-        self
-    }
+/// Whether any direct callee of a base body is a body that polls by fault.
+fn base_fault_poll(direct: &[DirectCallee]) -> bool {
+    direct
+        .iter()
+        .any(|callee| callee.body.as_ref().is_some_and(|body| body.fault_poll))
 }
 
 #[quench_macros::ext(LaneMethodOps3)]
@@ -131,17 +163,7 @@ impl LaneMethod {
         scratch: usize,
         invalidation: Invalidation,
     ) -> Self {
-        Self::bare_entry(Self::linked_entry(entry), registers, scratch, invalidation)
-    }
-
-    /// A lane method that runs `entry` with no code of its own, no callees and no Stable facts: the base every base body
-    /// is built over (`LaneMethod::of_base_body`), whose fields it then sets.
-    fn bare_entry(
-        entry: BodyEntry,
-        registers: u16,
-        scratch: usize,
-        invalidation: Invalidation,
-    ) -> Self {
+        let entry = Self::linked_entry(entry);
         Self {
             dependencies: super::lane_compile::LaneDependencies::of(std::iter::empty(), &[]),
             stable: StableFacts::default(),
@@ -179,6 +201,13 @@ impl LaneMethod {
     }
 }
 
+/// The facts of a program's sites that its code folds (`Vm::site_facts`).
+pub(super) struct SiteFacts {
+    pub(super) constructors: Vec<Option<Value>>,
+    pub(super) presences: Vec<Option<quench_runtime::vm::in_presence::InPresence>>,
+    pub(super) globals: Option<quench_runtime::vm::global_facts::GlobalReads>,
+}
+
 #[quench_macros::ext(CompiledBaseBodyVm)]
 impl Vm {
     /// The body of `function`, which a call site recorded `callee` running, where a body may inline it:
@@ -194,7 +223,7 @@ impl Vm {
         InlineBody::of(
             program.function_get(function as usize)?,
             program.shared_register_root_masks(function),
-            self.programs.constants(self.active_program),
+            self.programs.constants(self.active.program),
         )
     }
 
@@ -228,6 +257,36 @@ impl Vm {
         RealmProof {
             offset: u64::from(Self::realm_globals_offset().unsigned_abs()),
             global: self.realm.globals.to_bits(),
+        }
+    }
+
+    /// The facts of the program's sites the code folds, where it `folds`: the constructors its
+    /// `instanceof` rows name, its membership tests, and its global names' accesses, which read the
+    /// global object's slots under its layout.
+    fn site_facts(
+        &mut self,
+        folds: bool,
+        program: &ResidualProgram,
+        function: u32,
+        (code, parameters): (&[WideInstruction], &[Value]),
+        body: &quench_runtime::bytecode::Function,
+    ) -> SiteFacts {
+        if !folds {
+            return SiteFacts {
+                constructors: Vec::new(),
+                presences: Vec::new(),
+                globals: None,
+            };
+        }
+        SiteFacts {
+            constructors: self.instanceof_constructors(program, code, parameters),
+            presences: self.membership_facts(code),
+            globals: Some(self.global_table(
+                program,
+                function,
+                &super::osr_compile::loop_unit(body),
+                GlobalTable::Base,
+            )),
         }
     }
 
@@ -376,36 +435,6 @@ impl Vm {
         self.base_body_work_compiled(unit, program, function, generic, parameters, caller, direct)
     }
 
-    /// The trace mark of `function`'s body compile, which lives until the body is published or declined.
-    #[cfg(feature = "jit")]
-    fn body_compile_mark(
-        program: &ResidualProgram,
-        function: u32,
-    ) -> quench_runtime::trace::CompileMark {
-        quench_runtime::trace::CompileMark::begin("b-jit", "body", function, 0, || {
-            program
-                .function_get(function as usize)
-                .map_or(0, |body| body.instructions().count())
-        })
-    }
-
-    /// The loop region spanning all of `function`'s code, with the masks of its shared register roots, which the rest of the
-    /// body reads back (the function's span is all of its code).
-    #[cfg(feature = "jit")]
-    fn body_region<'p>(
-        &self,
-        program: &'p ResidualProgram,
-        function: u32,
-    ) -> Option<(&'p quench_runtime::bytecode::Function, LoopRegion)> {
-        let body = program.function_get(function as usize)?;
-        let masks: Option<&std::rc::Rc<RegisterMasks>> =
-            program.shared_register_root_masks(function);
-        let code: Vec<_> = body.instructions().collect();
-        let region =
-            LoopRegion::of_function(code, self.programs.constants(self.active_program), masks)?;
-        Some((body, region))
-    }
-
     #[cfg(feature = "jit")]
     fn base_body_work_compiled(
         &mut self,
@@ -418,68 +447,30 @@ impl Vm {
         direct: &dyn Fn(&Self) -> Vec<DirectCandidates>,
     ) -> LaneBodyOutcome {
         let _ = unit;
-        let _mark = Self::body_compile_mark(program, function);
+        let _mark = quench_runtime::trace::CompileMark::begin("b-jit", "body", function, 0, || {
+            program
+                .function_get(function as usize)
+                .map_or(0, |body| body.instructions().count())
+        });
         // What the body's rows leave to helpers is noted at this function's instructions (`quench_runtime::fallback`).
         let _focus = quench_runtime::fallback::focus(program, function, 0);
-        let Some((body, region)) = self.body_region(program, function) else {
+        let Some(body) = program.function_get(function as usize) else {
             return LaneBodyOutcome::Declined;
         };
-        let callees = self.stitch_callees(program, function, region.instructions(), &direct(self));
-        let invalidation = Invalidation::default();
-        let Ok(built) = self.build_region_body(
-            program,
-            (function, body),
-            &region,
-            &callees,
-            (generic, parameters),
-            &invalidation,
-        ) else {
+        let Some(inputs) = self.folded_inputs(program, function, body, parameters, direct) else {
+            return LaneBodyOutcome::Declined;
+        };
+        let Ok(built) =
+            self.build_folded_body(program, &inputs, (function, body.registers), generic)
+        else {
             return LaneBodyOutcome::Declined;
         };
         self.publish_base_body(
             built,
             (function, body.registers),
-            callees,
-            (region.instructions(), invalidation),
+            inputs.callees,
+            (inputs.region.instructions(), inputs.invalidation),
             caller,
         )
-    }
-
-    /// The body of `region`, the loop region of `function`'s `body`, built over `callees` and the facts its code folds
-    /// (`site_facts`, `class_prototypes`), where the code `folds` them under the invalidation word `invalidation`.
-    #[cfg(feature = "jit")]
-    fn build_region_body(
-        &mut self,
-        program: &ResidualProgram,
-        (function, body): (u32, &quench_runtime::bytecode::Function),
-        region: &LoopRegion,
-        callees: &Callees,
-        (generic, parameters): (&[LaneExit], &[Value]),
-        invalidation: &Invalidation,
-    ) -> Result<Body, String> {
-        // Where the VM and the program run specialized, the code holds Stable facts: stores run in place for the atoms no method cache names, prototype-held reads fold.
-        let folds = self.specialized && program.specialized;
-        let sites = self.site_facts(
-            folds,
-            program,
-            function,
-            (region.instructions(), parameters),
-            body,
-        );
-        let classes = self.class_prototypes(program, function, region.instructions(), parameters);
-        self.with_fold_hooks(program, folds, &sites, &classes, invalidation, |known| {
-            let spec = BodySpec {
-                function,
-                registers: body.registers,
-                known,
-                realm: Some(self.realm_proof()),
-                widened: &widened(generic),
-                seen: &observed(parameters),
-                kinds: &[],
-                typed: &self.typed_element_kinds(function, region),
-            };
-            // SAFETY: the callees' views and entry cells outlive the body that owns them (`DirectCallee`).
-            unsafe { build_body(region, &spec, callees, super::process_lane_helpers()) }
-        })
     }
 }

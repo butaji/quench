@@ -18,8 +18,8 @@ impl Vm {
                         vm.type_error(p, "RegExp.prototype[@@search] called on non-object".into())
                     );
                 }
-                let input =
-                    vm.coerce_js_string(p, args.first().copied().unwrap_or(Value::UNDEFINED))?;
+                let argument = args.first().copied().unwrap_or(Value::UNDEFINED);
+                let input = vm.coerce_js_string(p, argument)?;
                 let atom = vm.intern_atom("lastIndex");
                 let previous = vm.get_property(p, receiver, atom)?;
                 vm.with_call_roots([previous], |vm| {
@@ -32,10 +32,7 @@ impl Vm {
                             true,
                         )?;
                     }
-                    let input = vm.string_value_from(
-                        args.first().copied().unwrap_or(Value::UNDEFINED),
-                        &input,
-                    );
+                    let input = vm.string_value_from(argument, &input);
                     let result = vm.regexp_exec_value(p, receiver, input)?;
                     vm.with_call_roots([result], |vm| {
                         vm.search_restore_index(p, receiver, atom, previous, result)
@@ -128,7 +125,7 @@ impl Vm {
         self.set_property_with_program_mode(p, matcher, atom, Value::number(index as f64), true)?;
         let flags = flags.host_string();
         Ok(self.heap.alloc_iterator(IteratorRecord {
-            object: Self::empty_object(self.regexp_string_iterator_proto),
+            object: Self::empty_object(self.proto.regexp_string_iterator),
             source: matcher,
             kind: IteratorKind::RegExpStringMatchAll,
             index: 0,

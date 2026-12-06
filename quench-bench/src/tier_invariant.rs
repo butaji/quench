@@ -6,11 +6,11 @@
 //! shared fixture runner rotates their order each round), so host noise
 //! lands on every mode alike.
 
-use super::{EngineSpec, Options, Suite};
 use super::{
-    JitMode, fail, host_identity, now_ns, parse_options_from, run_fixture, selected_fixtures, spec,
-    usage, write_new_report,
+    fail, host_identity, now_ns, parse_options_from, run_fixture, selected_fixtures, spec, usage,
+    write_new_report, JitMode,
 };
+use super::{EngineSpec, Options, Suite};
 use crate::subcommand::reject_exec_trace;
 use serde::Serialize;
 use std::{collections::BTreeMap, path::Path};

@@ -103,8 +103,8 @@ impl Vm {
     /// agents are started it also serves every access: they make progress only when an access
     /// yields to them.
     fn test262_agent_owns_atomic(&self, native: Native) -> bool {
-        self.test262_agent.installed
-            && (self.test262_agent.emulates_agents() || waits_or_notifies(native))
+        self.job.test262_agent.installed
+            && (self.job.test262_agent.emulates_agents() || waits_or_notifies(native))
     }
 
     fn atomic_shared_backing(
@@ -367,7 +367,8 @@ impl Vm {
             ),
             AsyncStart::Pending(token) => {
                 let promise = self.promise_object()?;
-                self.shared_async_waiters
+                self.job
+                    .shared_async_waiters
                     .push(SharedAsyncWaiter { promise, token });
                 (true, promise)
             }
@@ -409,14 +410,14 @@ impl Vm {
     }
     pub(super) fn poll_shared_async_waiters(&mut self, p: &ResidualProgram) -> Result<(), JsError> {
         use crate::shared_backing::WaitResult;
-        let waits = std::mem::take(&mut self.shared_async_waiters);
+        let waits = std::mem::take(&mut self.job.shared_async_waiters);
         let mut ready = Vec::new();
         for waiter in waits {
             if let Some(result) = waiter.token.poll() {
                 let promise = self.heap.root(waiter.promise);
                 ready.push((promise, result))
             } else {
-                self.shared_async_waiters.push(waiter)
+                self.job.shared_async_waiters.push(waiter)
             }
         }
         let result = (|| {

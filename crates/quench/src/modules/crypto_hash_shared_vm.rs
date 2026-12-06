@@ -6,9 +6,9 @@ use super::{
     crypto_digest_error::{self as errors, Operation},
     crypto_digest_state::{HashState, HmacState},
 };
+use crate::host::shared_vm::{marked_operation, MarkedOperation};
 use crate::host::NodeHost;
-use crate::host::shared_vm::{MarkedOperation, marked_operation};
-use crate::modules::js::{Context, define, node_state};
+use crate::modules::js::{define, node_state, Context};
 use quench_runtime::{CollectionContext, HostWeakRoot, RootId, RootedError, Runtime};
 use std::sync::Arc;
 #[derive(Default)]

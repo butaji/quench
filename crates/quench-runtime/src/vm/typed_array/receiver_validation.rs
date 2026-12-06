@@ -10,11 +10,29 @@ impl Vm {
         this: Value,
     ) -> Result<Value, JsError> {
         let Some(Cell::TypedArray { buffer, .. }) = self.heap.get(this) else {
-            let method = super::super::native_rows::method_name(
-                super::super::native_rows::Holder::TypedArrayPrototype,
-                native,
-            );
-            let message = if matches!(native, Native::Uint8ArrayJoin | Native::Uint8ArraySlice) {
+            let message = self.non_typed_array_receiver_message(p, native, this)?;
+            return Err(self.type_error(p, message));
+        };
+        let buffer = *buffer;
+        if self.typed_array_out_of_bounds(this) || self.array_buffer_detached(buffer) {
+            return Err(self.type_error(p, detached_method_message(native)));
+        }
+        Ok(buffer)
+    }
+
+    /// The TypeError text of method `native` called on `this`, which is not a typed array.
+    fn non_typed_array_receiver_message(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        this: Value,
+    ) -> Result<String, JsError> {
+        let method = super::super::native_rows::method_name(
+            super::super::native_rows::Holder::TypedArrayPrototype,
+            native,
+        );
+        Ok(
+            if matches!(native, Native::Uint8ArrayJoin | Native::Uint8ArraySlice) {
                 let receiver = self.typed_array_receiver_diagnostic(p, this)?;
                 format!(
                     "Method %TypedArray%.prototype.{} called on incompatible receiver {receiver}",
@@ -24,28 +42,8 @@ impl Vm {
                 "this is not a typed array.".to_owned()
             } else {
                 "typed array receiver is invalid".to_owned()
-            };
-            return Err(self.type_error(p, message));
-        };
-        let buffer = *buffer;
-        if self.typed_array_out_of_bounds(this) || self.array_buffer_detached(buffer) {
-            let method = super::super::native_rows::method_name(
-                super::super::native_rows::Holder::TypedArrayPrototype,
-                native,
-            );
-            let message = if let Some(method) = method {
-                let state = if native == Native::Uint8ArrayKeys {
-                    "detached"
-                } else {
-                    "detached or out-of-bounds"
-                };
-                format!("Cannot perform %TypedArray%.prototype.{method} on a {state} ArrayBuffer")
-            } else {
-                "typed array receiver is invalid".to_owned()
-            };
-            return Err(self.type_error(p, message));
-        }
-        Ok(buffer)
+            },
+        )
     }
 
     pub(super) fn typed_array_receiver_diagnostic(
@@ -88,5 +86,23 @@ impl Vm {
             }
             _ => self.diagnostic_object_receiver(this),
         })
+    }
+}
+
+/// The TypeError text of method `native` on a typed array whose buffer is detached or out of bounds.
+fn detached_method_message(native: Native) -> String {
+    let method = super::super::native_rows::method_name(
+        super::super::native_rows::Holder::TypedArrayPrototype,
+        native,
+    );
+    if let Some(method) = method {
+        let state = if native == Native::Uint8ArrayKeys {
+            "detached"
+        } else {
+            "detached or out-of-bounds"
+        };
+        format!("Cannot perform %TypedArray%.prototype.{method} on a {state} ArrayBuffer")
+    } else {
+        "typed array receiver is invalid".to_owned()
     }
 }

@@ -16,9 +16,9 @@ pub(crate) fn drop_environment_caches(cx: *mut LaneContext) {
     // SAFETY: the running lane's context.
     unsafe {
         (*cx).registers.set_capture(std::ptr::null());
-        (*cx).outer = NO_OUTER_WALK;
-        (*cx).root_walk = NO_OUTER_WALK;
-        (*cx).frame_storage = NO_FRAME_STORAGE;
+        (*cx).walks.outer = NO_OUTER_WALK;
+        (*cx).walks.root_walk = NO_OUTER_WALK;
+        (*cx).walks.frame_storage = NO_FRAME_STORAGE;
     }
 }
 
@@ -57,7 +57,7 @@ script_handler! {
         let vm = unsafe { vm(cx) };
         let value = r.get(i.a);
         let error = vm.thrown_error(value);
-        vm.lane_completion.raise(error);
+        vm.lane.completion.raise(error);
         unwind_raised(cx, ip)
     }
 }
@@ -70,7 +70,7 @@ pub(crate) fn unwind_raised(cx: *mut LaneContext, ip: Ip) -> Ip {
     let vm = unsafe { vm(cx) };
     // SAFETY: the record lies in the running view.
     let pc = unsafe { record_pc(cx, ip) } as u32;
-    vm.lane_raise_site = crate::compiled::raise_site(running_function_in_lane(cx), pc);
+    vm.lane.raise_site = crate::compiled::raise_site(running_function_in_lane(cx), pc);
     match catch_raised(cx, ip) {
         Unwound::Caught(target) => target,
         Unwound::Uncaught(record) => raised_exit_in_lane(cx, record),
@@ -127,10 +127,11 @@ fn catchable_value(cx: *mut LaneContext) -> Option<Value> {
             (*(*cx).code).kind == quench_runtime::bytecode::ProgramKind::Wasm,
         )
     };
-    if leaf || wasm || vm.lane_deferred.is_some() || vm.lane_stack.native_boundary.is_some() {
+    if leaf || wasm || vm.lane.deferred.is_some() || vm.lane_stack.native_boundary.is_some() {
         return None;
     }
-    vm.lane_completion
+    vm.lane
+        .completion
         .raised_mut()
         .filter(|error| unwinds_in_lane(error))?
         .thrown_value()
@@ -172,20 +173,34 @@ fn enter_covering(cx: *mut LaneContext, record: Ip, value: Value) -> Covered {
     else {
         return Covered::Declined;
     };
-    vm.lane_completion.take_raised();
+    vm.lane.completion.take_raised();
     vm.unwind_handler_scopes(home, handler);
     if let Some(slot) = handler.slot {
-        vm.bind_thrown_value(code, home, slot, value)
-            .expect("a handler's binding is valid");
-        note_allocation(vm);
-        if local && matches!(home, HandlerHome::Frame(_)) {
-            drop_environment_caches(cx);
-        }
+        bind_covering_slot(cx, vm, code, home, slot, local, value);
     }
     // SAFETY: the running lane's context; a handler's target is a record of the running view.
     unsafe {
         (*cx).resumed_acc = carried_at_in_lane(cx, view, (*cx).registers, handler.target).acc;
         Covered::By((*cx).base.add(handler.target as usize))
+    }
+}
+
+/// Stores the thrown `value` in the handler's `slot` of `home` (`Vm::bind_thrown_value`); a local
+/// binding of a frame's environment drops the lane's caches of that environment (`drop_environment_caches`).
+fn bind_covering_slot(
+    cx: *mut LaneContext,
+    vm: &mut Vm,
+    code: &ResidualProgram,
+    home: HandlerHome,
+    slot: ThrownValueSlot,
+    local: bool,
+    value: Value,
+) {
+    vm.bind_thrown_value(code, home, slot, value)
+        .expect("a handler's binding is valid");
+    note_allocation(vm);
+    if local && matches!(home, HandlerHome::Frame(_)) {
+        drop_environment_caches(cx);
     }
 }
 

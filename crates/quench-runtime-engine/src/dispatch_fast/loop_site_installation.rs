@@ -1,6 +1,8 @@
 //! dispatch_fast: loop site installation.
 #![allow(unused_imports)]
 use super::*;
+use quench_runtime::bitset::BitSet;
+use quench_runtime::vm::engine_types::{LoopRefusal, LoopSiteCounters};
 
 /// The records a move pair spans: its jump is two records after the move (`install_loop_sites`).
 const MOVE_PAIR_SPAN: usize = 2;
@@ -78,14 +80,11 @@ pub(super) fn install_loop_sites<'live>(
     Box<[LoopSite]>,
     Vec<(crate::compiled::RegionRejection, usize)>,
 ) {
-    let backward = jump_row::<JUMP>(true) as *const ();
-    let table_entries = branch_table_entry_records(decoded);
     // The masks are derived for the first loop site only: a body without a backward jump
     // needs none, and every view under a loop tier had derived them (npm scenarios under
     // --jit: axios -3.6%, playwright -2.5% instructions).
     let masks = std::cell::OnceCell::new();
     let live = || *masks.get_or_init(live);
-    let mut rejections = Vec::new();
     let ctx = SiteContext {
         function_id,
         function,
@@ -96,37 +95,60 @@ pub(super) fn install_loop_sites<'live>(
         diagnostics,
         tiers,
     };
-    let sites: Vec<(usize, LoopSite)> = (0..records.len())
+    let (sites, rejections) = collect_loop_sites(&ctx, &live);
+    let parked = parked_sites(&ctx, &sites, &live);
+    let sites = finish_sites(records, sites, &parked);
+    (sites, rejections)
+}
+
+/// The loop site of each backward jump that the jump row and the fusion rules admit (`site_record`),
+/// with the rejections the region analysis counts where diagnostics run.
+fn collect_loop_sites<'live>(
+    ctx: &SiteContext<'_>,
+    live: &dyn Fn() -> Option<&'live std::rc::Rc<quench_runtime::compile::liveness::RegisterMasks>>,
+) -> (
+    Vec<(usize, LoopSite)>,
+    Vec<(crate::compiled::RegionRejection, usize)>,
+) {
+    let backward = jump_row::<JUMP>(true) as *const ();
+    let table_entries = branch_table_entry_records(ctx.decoded);
+    let mut rejections = Vec::new();
+    let sites: Vec<(usize, LoopSite)> = (0..ctx.records.len())
         .filter(|pc| {
-            records[*pc].handler == backward
+            ctx.records[*pc].handler == backward
                 && quench_runtime::staged::meaning_facts::is_jump_operation(
                     quench_runtime::staged::Operation::<(), ()>::decode(
-                        decoded[*pc],
+                        ctx.decoded[*pc],
                         quench_runtime::staged::DecodeContext::EMPTY,
                     )
                     .as_ref(),
                 )
-                && !fused_into(records, &table_entries, *pc)
+                && !fused_into(ctx.records, &table_entries, *pc)
         })
-        .map(|pc| (pc, site_record(&ctx, &live, pc, &mut rejections)))
+        .map(|pc| (pc, site_record(ctx, live, pc, &mut rejections)))
         .collect();
-    // The tiers run a loop the interpreter's kernel takes slower than the kernel does (`Recurrence::beats_rows`): in
-    // every mode that loop's site is parked, its jump a plain jump, so its kernel runs it (`install_loop_kernels`).
-    // The kernel places the site where it stands down (`LoopKernel::stand_down`), and the tiers take the loop from there.
-    let parked: Vec<bool> = sites
-        .iter()
-        .map(|(pc, site)| {
-            loop_kernel::LoopKernel::beats_rows(
-                decoded,
-                constants,
-                function,
-                (site.header as usize, *pc),
-                live().map(|masks| &**masks),
-            )
-        })
-        .collect();
-    let sites = finish_sites(records, sites, &parked);
     (sites, rejections)
+}
+
+/// Which of `sites` are parked. The tiers run a loop the interpreter's kernel takes slower than the
+/// kernel does (`Recurrence::beats_rows`): in every mode that loop's site is parked, its jump a plain
+/// jump, so its kernel runs it (`install_loop_kernels`). The kernel places the site where it stands
+/// down (`LoopKernel::stand_down`), and the tiers take the loop from there.
+fn parked_sites<'live>(
+    ctx: &SiteContext<'_>,
+    sites: &[(usize, LoopSite)],
+    live: &dyn Fn() -> Option<&'live std::rc::Rc<quench_runtime::compile::liveness::RegisterMasks>>,
+) -> BitSet {
+    BitSet::from_fn(sites.len(), |index| {
+        let (pc, site) = &sites[index];
+        loop_kernel::LoopKernel::beats_rows(
+            ctx.decoded,
+            ctx.constants,
+            ctx.function,
+            (site.header as usize, *pc),
+            live().map(|masks| &**masks),
+        )
+    })
 }
 
 fn fused_into(records: &[LaneInstruction], table_entries: &InstructionSet, pc: usize) -> bool {
@@ -147,14 +169,14 @@ fn fused_into(records: &[LaneInstruction], table_entries: &InstructionSet, pc: u
 fn finish_sites(
     records: &mut [LaneInstruction],
     mut sites: Vec<(usize, LoopSite)>,
-    parked: &[bool],
+    parked: &BitSet,
 ) -> Box<[LoopSite]> {
     settle_hookable(&mut sites);
     let sites: Box<[LoopSite]> = sites.into_iter().map(|(_, site)| site).collect();
     set_enclosing(&sites);
-    for (site, &parked) in sites.iter().zip(parked) {
+    for (index, site) in sites.iter().enumerate() {
         let (head, tail) = records.split_at_mut(site.backedge as usize);
-        if parked {
+        if parked.contains(index) {
             park_loop_site(&mut tail[0], site);
         } else {
             place_loop_site(&mut tail[0], &head[site.header as usize], site);
@@ -277,26 +299,24 @@ fn new_loop_site(
         skipped_entries: std::cell::Cell::new(0),
         diagnostics,
         tiers,
-        lane_backedge_count: std::cell::Cell::new(0),
-        native_entry_attempts: std::cell::Cell::new(0),
-        native_region_runs: std::cell::Cell::new(0),
-        tier_ups: std::cell::Cell::new(0),
-        body_runs: std::cell::Cell::new(0),
-        entry_guard_misses: std::cell::Cell::new(0),
-        native_exits: std::cell::Cell::new(0),
-        widenings: std::cell::Cell::new(0),
-        compile_attempts: std::cell::Cell::new(0),
-        compile_successes: std::cell::Cell::new(0),
+        counters: LoopSiteCounters::default(),
         tier: std::cell::RefCell::default(),
         body: std::cell::RefCell::new(LoopBody::initial(tiers)),
         body_seen: std::cell::Cell::new(0),
         body_wait: std::cell::Cell::new(0),
         body_offered: std::cell::Cell::new(false),
-        refused_epoch: std::cell::Cell::new(loop_runs::NO_REFUSAL),
-        refused_view: std::cell::Cell::new(std::ptr::null()),
-        refused_wait: std::cell::Cell::new(0),
-        refused_span: std::cell::Cell::new(0),
+        refusal: no_refusal(),
         enclosed: std::cell::Cell::new(true),
+    }
+}
+
+/// The refusal of a site no compile has refused: the epoch none is, and no view or wait.
+fn no_refusal() -> LoopRefusal {
+    LoopRefusal {
+        epoch: std::cell::Cell::new(loop_runs::NO_REFUSAL),
+        view: std::cell::Cell::new(std::ptr::null()),
+        wait: std::cell::Cell::new(0),
+        span: std::cell::Cell::new(0),
     }
 }
 

@@ -139,6 +139,18 @@ impl Vm {
             | Native::IteratorConcat
             | Native::IteratorZip
             | Native::IteratorZipKeyed => self.collection_iterator_helpers(p, native, this, args),
+            _ => self.collection_iterator_prototype_or_generator_native(p, native, this, args),
+        }
+    }
+
+    fn collection_iterator_prototype_or_generator_native(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        this: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
+        match native {
             Native::IteratorPrototypeConstructorGetter
             | Native::IteratorPrototypeToStringTagGetter
             | Native::IteratorPrototypeConstructorSetter

@@ -37,6 +37,42 @@ impl<M: RegexpMachine> Emit<'_, M> {
             Step::Branched => {}
         }
     }
+
+    /// Whether the units `left` and `right` are one character: equal, or, when folding, case
+    /// partners where the folding says so.
+    fn unit_equal(
+        &mut self,
+        (left, right): (M::Word, M::Word),
+        (ignore_case, unicode): (bool, bool),
+    ) -> M::Word {
+        let equal = self.compare(Relation::Equal, left, right);
+        if !ignore_case {
+            return equal;
+        }
+        // An ASCII unit and its case partner are one character where folding says so.
+        let differ = self.b.raw_binary(Binary::Xor, left, right);
+        let partners = self.compare_constant(Relation::Equal, differ, i64::from(CASE_BIT));
+        let folds = self.in_mask(self.plan.folds[usize::from(unicode)], left);
+        let folded = self.b.raw_binary(Binary::And, partners, folds);
+        self.b.raw_binary(Binary::Or, equal, folded)
+    }
+
+    /// Pushes the choice frames of a class run's shorter matches, which `ends` counts, from
+    /// the stack `top`; returns whether the run matched at all.
+    fn push_class_choices(&mut self, ends: M::Word, top: M::Word) -> M::Word {
+        let found = self.compare_constant(Relation::NotEqual, ends, CLASS_NONE as i64);
+        let count = self.b.raw_binary_imm(
+            Binary::ShiftRightUnsigned,
+            ends,
+            i64::from(CLASS_COUNT_SHIFT),
+        );
+        let zero = self.constant(0);
+        let count = self.b.raw_select(found, count, zero);
+        let pushed = self.b.raw_binary_imm(Binary::Mul, count, FRAME_BYTES);
+        let top = self.b.raw_binary(Binary::Add, top, pushed);
+        self.b.define_variable(self.top, top);
+        found
+    }
 }
 
 impl<M: RegexpMachine> Machine for Emit<'_, M> {
@@ -162,15 +198,7 @@ impl<M: RegexpMachine> Machine for Emit<'_, M> {
         self.b.branch_if(inside, (body, &[]), (done, &[held]));
         self.b.enter_open(body);
         let (left, right) = (self.unit_at(expected), self.unit_at(actual));
-        let mut equal = self.compare(Relation::Equal, left, right);
-        if ignore_case {
-            // An ASCII unit and its case partner are one character where folding says so.
-            let differ = self.b.raw_binary(Binary::Xor, left, right);
-            let partners = self.compare_constant(Relation::Equal, differ, i64::from(CASE_BIT));
-            let folds = self.in_mask(self.plan.folds[usize::from(unicode)], left);
-            let folded = self.b.raw_binary(Binary::And, partners, folds);
-            equal = self.b.raw_binary(Binary::Or, equal, folded);
-        }
+        let equal = self.unit_equal((left, right), (ignore_case, unicode));
         self.b.branch_if(equal, (step, &[]), (done, &[failed]));
         self.b.enter_open(step);
         let (expected, actual) = (
@@ -272,17 +300,7 @@ impl<M: RegexpMachine> Machine for Emit<'_, M> {
         let fits = self.b.new_block();
         self.branch(overflowed, self.overflow, fits);
         self.b.enter_open(fits);
-        let found = self.compare_constant(Relation::NotEqual, ends, CLASS_NONE as i64);
-        let count = self.b.raw_binary_imm(
-            Binary::ShiftRightUnsigned,
-            ends,
-            i64::from(CLASS_COUNT_SHIFT),
-        );
-        let zero = Emit::constant(self, 0);
-        let count = self.b.raw_select(found, count, zero);
-        let pushed = self.b.raw_binary_imm(Binary::Mul, count, FRAME_BYTES);
-        let top = self.b.raw_binary(Binary::Add, top, pushed);
-        self.b.define_variable(self.top, top);
+        let found = self.push_class_choices(ends, top);
         let end = self
             .b
             .raw_binary_imm(Binary::And, ends, i64::from(u32::MAX));

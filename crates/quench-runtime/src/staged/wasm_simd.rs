@@ -97,7 +97,7 @@ pub mod operation {
     use crate::staged::register_frame::WasmRep;
     use crate::staged::wasm_simd_concrete::{ConcreteSimd, execute};
     use crate::staged::wasm_simd_rules::WasmSimd;
-    use crate::staged::{Concrete, Constant, DecodeContext, Fields, Frame, Operation, Step};
+    use crate::staged::{Concrete, Constant, DecodeContext, Fields, Operation, Step, WasmFrame};
     use crate::wasm::simd::SimdKernel;
     use crate::{WasmType, WasmValue};
 
@@ -164,7 +164,7 @@ pub mod operation {
     /// result (an extract, a bitmask) and an operand of another representation are left to the
     /// general step, which computes or raises them.
     #[inline(always)]
-    pub fn step<F: Frame<Concrete>>(
+    pub fn step<F: WasmFrame<Concrete>>(
         stage: &mut Concrete,
         frame: &mut F,
         operation: VectorOperation,
@@ -175,51 +175,74 @@ pub mod operation {
                 left,
                 right,
                 selector,
-            } => {
-                let Some((kernel, _)) = SimdKernel::of(selector) else {
-                    return Step::Unresolved;
-                };
-                let Some(left) = vector_operand(stage, frame, left, kernel.left) else {
-                    return Step::Unresolved;
-                };
-                let right = match kernel.right {
-                    None => None,
-                    Some(ty) => match vector_operand(stage, frame, right, ty) {
-                        Some(right) => Some(right),
-                        None => return Step::Unresolved,
-                    },
-                };
-                match execute(kernel, selector, left, right) {
-                    WasmValue::V128(bits) => store_vector(stage, frame, destination, bits),
-                    _ => Step::Unresolved,
-                }
-            }
+            } => operator_step(stage, frame, destination, left, right, selector),
             VectorOperation::Shuffle {
                 destination,
                 left,
                 right,
                 indices,
-            } => {
-                let (Some(indices), Some(left), Some(right)) = (
-                    frame.vector_constant(stage, indices),
-                    frame.vector(stage, left),
-                    frame.vector(stage, right),
-                ) else {
-                    return Step::Unresolved;
-                };
-                let shuffled = ConcreteSimd.vector_shuffle(
-                    indices,
-                    u128::from_le_bytes(left),
-                    u128::from_le_bytes(right),
-                );
-                store_vector(stage, frame, destination, shuffled)
-            }
+            } => shuffle_step(stage, frame, destination, left, right, indices),
         }
+    }
+
+    /// A SIMD operator on its operands: the kernel's operands are read at its static types, then
+    /// the operator's vector is defined in `destination`.
+    #[inline(always)]
+    fn operator_step<F: WasmFrame<Concrete>>(
+        stage: &mut Concrete,
+        frame: &mut F,
+        destination: Register,
+        left: Register,
+        right: Register,
+        selector: u32,
+    ) -> Step<u64, F::Control> {
+        let Some((kernel, _)) = SimdKernel::of(selector) else {
+            return Step::Unresolved;
+        };
+        let Some(left) = vector_operand(stage, frame, left, kernel.left) else {
+            return Step::Unresolved;
+        };
+        let right = match kernel.right {
+            None => None,
+            Some(ty) => match vector_operand(stage, frame, right, ty) {
+                Some(right) => Some(right),
+                None => return Step::Unresolved,
+            },
+        };
+        match execute(kernel, selector, left, right) {
+            WasmValue::V128(bits) => store_vector(stage, frame, destination, bits),
+            _ => Step::Unresolved,
+        }
+    }
+
+    /// A byte shuffle of two vectors by the lane indices of the constant `indices`.
+    #[inline(always)]
+    fn shuffle_step<F: WasmFrame<Concrete>>(
+        stage: &mut Concrete,
+        frame: &mut F,
+        destination: Register,
+        left: Register,
+        right: Register,
+        indices: Constant,
+    ) -> Step<u64, F::Control> {
+        let (Some(indices), Some(left), Some(right)) = (
+            frame.vector_constant(stage, indices),
+            frame.vector(stage, left),
+            frame.vector(stage, right),
+        ) else {
+            return Step::Unresolved;
+        };
+        let shuffled = ConcreteSimd.vector_shuffle(
+            indices,
+            u128::from_le_bytes(left),
+            u128::from_le_bytes(right),
+        );
+        store_vector(stage, frame, destination, shuffled)
     }
 
     /// A SIMD operand of static type `ty` read from `register`: a vector, or an i32 read as the frame
     /// holds it; any other scalar type is `None`, which leaves the row to its miss.
-    fn vector_operand<F: Frame<Concrete>>(
+    fn vector_operand<F: WasmFrame<Concrete>>(
         stage: &mut Concrete,
         frame: &mut F,
         register: Register,
@@ -237,7 +260,7 @@ pub mod operation {
     }
 
     /// Define `destination` with the vector `bits` in a fresh cell, answering its word.
-    fn store_vector<F: Frame<Concrete>>(
+    fn store_vector<F: WasmFrame<Concrete>>(
         stage: &mut Concrete,
         frame: &mut F,
         destination: Register,

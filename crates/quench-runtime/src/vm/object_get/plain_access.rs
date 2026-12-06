@@ -34,7 +34,7 @@ impl Vm {
             | AtomClass::ARRAY_INDEX
             | AtomClass::TYPED_ARRAY_INDEX
             | AtomClass::RESTRICTED_FUNCTION_PROPERTY;
-        atom != self.length_atom && !self.atom_class(atom).intersects(GENERAL_KEYS)
+        atom != self.atom.length && !self.atom_class(atom).intersects(GENERAL_KEYS)
     }
 
     /// `[[Set]]` of a string key on its own receiver along a chain of extensible plain
@@ -117,7 +117,8 @@ impl Vm {
     pub fn site_keyed_own_read(&self, site: usize, object: Value, key: Value) -> Option<Value> {
         let data = self.heap.ordinary_object(object)?;
         let slot = self
-            .symbol_load_proofs
+            .proof
+            .symbol_load
             .site_own_slot(site, data.layout_id(), key)?;
         if data.is_arguments_object() {
             return None;
@@ -142,7 +143,8 @@ impl Vm {
             None => return,
         };
         if let Some(data) = self.heap.ordinary_object(object) {
-            self.symbol_load_proofs
+            self.proof
+                .symbol_load
                 .record_site_own_slot(site, data.layout_id(), key, property);
         }
     }
@@ -189,7 +191,7 @@ impl Vm {
         match key {
             PropertyKey::Symbol(_) => true,
             PropertyKey::String(atom) => {
-                atom != self.length_atom && !self.atom_class(atom).contains(AtomClass::ARRAY_INDEX)
+                atom != self.atom.length && !self.atom_class(atom).contains(AtomClass::ARRAY_INDEX)
             }
             PropertyKey::Private(..) => false,
         }

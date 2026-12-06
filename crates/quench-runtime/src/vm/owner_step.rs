@@ -111,7 +111,7 @@ impl Vm {
         statics: bool,
     ) -> Option<Value> {
         let (atom, slot) = global_lexical_declaration(p, declaration);
-        if !statics || self.scope_names.declared(atom) {
+        if !statics || self.scope.names.declared(atom) {
             return None;
         }
         self.global_lexical_at(atom, slot.get())
@@ -130,7 +130,7 @@ impl Vm {
     ) -> bool {
         let (atom, slot) = global_lexical_declaration(p, declaration);
         statics
-            && !self.scope_names.declared(atom)
+            && !self.scope.names.declared(atom)
             && self.global_lexical_store_at(atom, slot.get(), value)
     }
 

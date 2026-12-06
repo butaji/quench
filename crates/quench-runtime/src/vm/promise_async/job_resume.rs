@@ -56,9 +56,9 @@ impl Vm {
         rejected: bool,
         value: Value,
     ) -> Result<Value, JsError> {
-        let chainable = std::mem::take(&mut self.chainable_job);
+        let chainable = std::mem::take(&mut self.job.chainable);
         let run = match (
-            !self.job_queue_programs.is_empty() && !self.host.observes_promise_lifecycle(),
+            !self.job.queue_programs.is_empty() && !self.host.observes_promise_lifecycle(),
             chainable,
         ) {
             (false, _) => QueuedRun::RestoresProgram,
@@ -88,14 +88,7 @@ impl Vm {
             rejected,
         };
         let previous_global = self.switch_realm_global(realm);
-        let run = match run {
-            QueuedRun::Chains
-                if previous_global != realm || !matches!(role, AwaitRole::AsyncFunction) =>
-            {
-                QueuedRun::KeepsProgram
-            }
-            run => run,
-        };
+        let run = Self::resumption_run(run, previous_global != realm, role);
         // The caller roots `state` and `value` (the queue its job's values, `start_root_job` the
         // state) and has run any due collection; the run may detach the promise and the
         // generator from the state it spends or arms again.
@@ -111,6 +104,18 @@ impl Vm {
         );
         self.switch_realm_global(previous_global);
         settled.map(|()| Value::UNDEFINED)
+    }
+
+    /// The run an await resumption makes: an async function's activation keeps its chain only
+    /// when it resumes in the realm its job runs in (`in_other_realm` is false); other
+    /// resumptions keep the program alone.
+    fn resumption_run(run: QueuedRun, in_other_realm: bool, role: AwaitRole) -> QueuedRun {
+        match run {
+            QueuedRun::Chains if in_other_realm || !matches!(role, AwaitRole::AsyncFunction) => {
+                QueuedRun::KeepsProgram
+            }
+            run => run,
+        }
     }
 
     /// The first run of the async function `state` holds unstarted (`Vm::start_async_call`), in
@@ -278,12 +283,12 @@ impl Vm {
         (how, run): (JobResume, QueuedRun),
     ) -> Stop {
         let previous_program = self.replace_active_program(program);
-        let resumed = if self.native_microtask_running && job.kind == SuspendKind::AsyncFunction {
+        let resumed = if self.native.microtask_running && job.kind == SuspendKind::AsyncFunction {
             job.object
         } else {
             Value::UNDEFINED
         };
-        let outer = std::mem::replace(&mut self.queue_resumed, resumed);
+        let outer = std::mem::replace(&mut self.job.queue_resumed, resumed);
         let settled = match owner {
             StopOwner::Async(resume) if run == QueuedRun::Chains && self.job_chain_admits(job) => {
                 self.run_job_chain(
@@ -316,7 +321,7 @@ impl Vm {
         outer: Value,
     ) -> Stop {
         let end = self.run_job(code, job, frame, how);
-        self.queue_resumed = outer;
+        self.job.queue_resumed = outer;
         // An async generator's await state is spent once its reaction ran, as an async
         // function's was armed again or spent with its continuation.
         if let StopOwner::Async(AwaitResume {

@@ -95,6 +95,16 @@ impl ScalarConversionOperator {
     }
 }
 
+/// The smallest and largest integers of a `bits`-wide signed or unsigned result.
+#[cfg(test)]
+fn integer_range(bits: u32, signed: bool) -> (i128, i128) {
+    if signed {
+        (-(1_i128 << (bits - 1)), (1_i128 << (bits - 1)) - 1)
+    } else {
+        (0, (1_i128 << bits) - 1)
+    }
+}
+
 /// The declared float-to-integer conversion, trapping or saturating, written from the spec alone:
 /// the oracle the staged rules (`staged::wasm_float::convert`, `saturated`) are tested against.
 #[cfg(test)]
@@ -104,11 +114,7 @@ fn trunc_to_integer(
     signed: bool,
     saturating: bool,
 ) -> Result<i64, WasmTrap> {
-    let (min, max): (i128, i128) = if signed {
-        (-(1_i128 << (bits - 1)), (1_i128 << (bits - 1)) - 1)
-    } else {
-        (0, (1_i128 << bits) - 1)
-    };
+    let (min, max) = integer_range(bits, signed);
     if value.is_nan() {
         return if saturating {
             Ok(0)

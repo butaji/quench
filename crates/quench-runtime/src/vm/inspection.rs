@@ -151,17 +151,7 @@ impl Vm {
     }
 
     fn intrinsic_class_name(&self, value: Value, object: &Object) -> &'static str {
-        if object.is_arguments_object() {
-            return "Arguments";
-        }
-        // Arrays may live in the direct-record arena rather than a legacy Cell.
-        if self.heap.array(value).is_some() {
-            return "Array";
-        }
-        if self.error_is_error(value) {
-            return "Error";
-        }
-        if let Some(name) = self.boxed_primitive_class_name(value) {
+        if let Some(name) = self.kind_class_name(value, object) {
             return name;
         }
         // Explicit construction/prototype roles have a physical-class fallback.
@@ -187,6 +177,21 @@ impl Vm {
             return "Set";
         }
         self.cell_class_name(value, uncaptured_factory)
+    }
+
+    /// The class name that the value's own kind fixes, ahead of any prototype or factory role.
+    fn kind_class_name(&self, value: Value, object: &Object) -> Option<&'static str> {
+        if object.is_arguments_object() {
+            return Some("Arguments");
+        }
+        // Arrays may live in the direct-record arena rather than a legacy Cell.
+        if self.heap.array(value).is_some() {
+            return Some("Array");
+        }
+        if self.error_is_error(value) {
+            return Some("Error");
+        }
+        self.boxed_primitive_class_name(value)
     }
 
     /// The class name of a boxed primitive object, or `None` for any other value.

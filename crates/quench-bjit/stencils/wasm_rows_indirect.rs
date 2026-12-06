@@ -50,6 +50,50 @@ struct Words {
     length: u64,
 }
 
+/// The table `table`'s words, read from the context: a stage over its mirror's base and length.
+#[inline(always)]
+unsafe fn table_stage(ctx: usize, table: usize) -> TableStage {
+    unsafe {
+        let array = *((ctx + CONTEXT_TABLE_WORDS_AT) as *const *const *const Words);
+        let words = *array.add(table);
+        TableStage {
+            base: (*words).base,
+            length: (*words).length,
+        }
+    }
+}
+
+/// The fast path's hit test: the row's compiled body, when the row's instance is the running one.
+/// A body of 0 (no entry) never hits.
+#[inline(always)]
+unsafe fn same_instance_body(ctx: usize, row: usize) -> Option<usize> {
+    unsafe {
+        let body = *((row + TARGET_BODY_AT) as *const usize);
+        (body != 0
+            && *((row + TARGET_INSTANCE_AT) as *const usize)
+                == *((ctx + CONTEXT_INSTANCE_AT) as *const usize))
+            .then_some(body)
+    }
+}
+
+/// The fast path's call: the compiled body entered as `call()` does, the memory length reloaded.
+#[inline(always)]
+unsafe fn call_body(mut s: S, body: usize, window: usize, destination: usize) -> Out {
+    unsafe {
+        let result = {
+            let mut stage = CallStage { s: &mut s };
+            call_entry::<_, true>(
+                &mut stage,
+                body,
+                window,
+                destination,
+                CONTEXT_MEMORY_LENGTH_AT,
+            )
+        };
+        leave_with(s, result)
+    }
+}
+
 /// `D = call_indirect(index B) of the signature the holes name`, as the module's table `T`
 /// holds it (see the header for the holes). The arguments are the registers from the window on.
 #[inline(always)]
@@ -69,45 +113,16 @@ pub(crate) unsafe fn call_indirect(mut s: S) -> Out {
         let expected = u64::from(low(h2));
         // The index is an i32, zero-extended in its frame word.
         let index = *(index_at as *const u64);
-        // `table_words` is the array of the words per binding; the table's words are its `table`th.
-        let array = *((s.ctx + CONTEXT_TABLE_WORDS_AT) as *const *const *const Words);
-        let words = *array.add(table);
-        let mut stage = TableStage {
-            base: (*words).base,
-            length: (*words).length,
-        };
-        let row = match indirect_target_word(&mut stage, index, expected, u64::from(NULL_SIGNATURE))
-        {
-            Ok((_, row)) => row as usize,
-            Err(Leave::Trap(error)) => return trap(s, error),
-            // A related or uninitialized element, or a target the rule defers: the VM's callout.
-            Err(_) => {
-                return slow(
-                    s,
-                    (table, index),
-                    (high(h2), low(h3)),
-                    (window, destination),
-                );
-            }
-        };
-        // The fast path, one compare and branch each: a compiled body (0 also for an element with
-        // no entry), and this instance.
-        let body = *((row + TARGET_BODY_AT) as *const usize);
-        if body != 0
-            && *((row + TARGET_INSTANCE_AT) as *const usize)
-                == *((s.ctx + CONTEXT_INSTANCE_AT) as *const usize)
-        {
-            let result = {
-                let mut stage = CallStage { s: &mut s };
-                call_entry::<_, true>(
-                    &mut stage,
-                    body,
-                    window,
-                    destination,
-                    CONTEXT_MEMORY_LENGTH_AT,
-                )
+        let mut stage = table_stage(s.ctx, table);
+        let target =
+            match indirect_target_word(&mut stage, index, expected, u64::from(NULL_SIGNATURE)) {
+                Ok((_, row)) => same_instance_body(s.ctx, row as usize),
+                Err(Leave::Trap(error)) => return trap(s, error),
+                // A related or uninitialized element, or a target the rule defers: the VM's callout.
+                Err(_) => None,
             };
-            return leave_with(s, result);
+        if let Some(body) = target {
+            return call_body(s, body, window, destination);
         }
         slow(
             s,

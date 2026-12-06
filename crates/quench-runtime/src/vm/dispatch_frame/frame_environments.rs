@@ -6,7 +6,10 @@ impl Vm {
     /// A frame from the pool, or a fresh one; its fields are set by activation.
     #[quench_macros::test_visible]
     pub(in crate::vm) fn pooled_frame(&mut self) -> Box<Frame> {
-        self.frame_pool.pop().unwrap_or_else(|| self.empty_frame())
+        self.reuse
+            .frames
+            .pop()
+            .unwrap_or_else(|| self.empty_frame())
     }
 
     pub fn promote_frame_environment(&mut self, frame: usize) -> Value {
@@ -83,14 +86,11 @@ impl Vm {
         Ok(())
     }
 
-    /// The copy of `source`, the captured environment of an activation of `function` of
-    /// `program`, that a `CloneEnv` of a loop iteration makes: its `fresh` slots own their
-    /// current values, its `reset` slots own `undefined`, and every other slot stays shared
-    /// with the binding's owner, so closures of earlier iterations and the activation keep
-    /// seeing one binding (`EnvironmentSlots::iteration_copy`). A frame's and an environment
-    /// activation's window's clones (`clone_environment_of`) are this one copy.
     /// The environment whose dynamic bindings a copy of `source` shares: `None` when `source` holds none
     /// and its function's names all resolve statically (so the copy keeps an unboxed scope of its own).
+    /// A copy shares the activation's dynamic bindings with it: its implicit `this` and `new.target` and
+    /// any a direct eval declares. A function whose names all resolve statically has no direct eval, so an
+    /// activation holding none now never will, and its copies keep an unboxed scope of their own.
     fn copy_binding_owner(
         &self,
         source: Value,
@@ -114,6 +114,12 @@ impl Vm {
             .ok_or_else(|| JsError("invalid environment clone owner".into()))
     }
 
+    /// The copy of `source`, the captured environment of an activation of `function` of
+    /// `program`, that a `CloneEnv` of a loop iteration makes: its `fresh` slots own their
+    /// current values, its `reset` slots own `undefined`, and every other slot stays shared
+    /// with the binding's owner, so closures of earlier iterations and the activation keep
+    /// seeing one binding (`EnvironmentSlots::iteration_copy`). A frame's and an environment
+    /// activation's window's clones (`clone_environment_of`) are this one copy.
     pub fn iteration_environment(
         &mut self,
         source: Value,
@@ -126,31 +132,12 @@ impl Vm {
             .heap
             .clone_environment_slots(source, fresh, reset)
             .ok_or_else(|| JsError("invalid environment clone slots".into()))?;
-        // A copy shares the activation's dynamic bindings with it: its implicit `this` and
-        // `new.target` and any a direct eval declares. A function whose names all resolve
-        // statically has no direct eval, so an activation holding none now never will, and
-        // its copies keep an unboxed scope of their own.
         let owner = self.copy_binding_owner(source, program, function)?;
-        let Some(crate::heap::EnvironmentRecord {
-            parent,
-            function,
-            scope,
-            ..
-        }) = self.heap.environment(source)
-        else {
+        let Some(record) = self.heap.environment(source) else {
             return Err(JsError("invalid environment clone".into()));
         };
-        let (parent, function) = (*parent, *function);
-        let scope_ref = crate::heap::EnvironmentScopeRef::new(crate::heap::EnvironmentScope {
-            program: scope.program(),
-            root_eval_scope: scope.root_eval_scope(),
-            binding_site_pc: scope.binding_site_pc(),
-            dynamic_bindings: owner.map_or_else(
-                || crate::heap::EnvironmentBindings::Owned(Vec::new()),
-                crate::heap::EnvironmentBindings::Shared,
-            ),
-            with_objects: scope.with_objects().into(),
-        });
+        let (parent, function) = (record.parent, record.function);
+        let scope_ref = iteration_scope(&record.scope, owner);
         Ok(self
             .heap
             .alloc_environment(parent, function, slots, scope_ref)
@@ -219,7 +206,7 @@ impl Vm {
     pub fn pool_frame(&mut self, frame: impl Into<Box<Frame>>) {
         let mut frame = frame.into();
         Self::recycle_frame(&mut frame);
-        self.frame_pool.push(frame);
+        self.reuse.frames.push(frame);
     }
 
     /// Empties a finished frame's appendable buffers and drops its callee for reuse, bounding
@@ -261,4 +248,44 @@ impl Vm {
         frame.initialized_registers = frame.initialized_registers.min(frame.registers.len());
         frame.dynamic_bindings.shrink_to(RETAINED_FRAME_VALUES);
     }
+}
+
+/// The scope of an iteration copy of the environment whose scope is `source`, sharing the dynamic
+/// bindings of `owner` (owning none when `None`). A scope that names only its program stays the
+/// one word it was, with nothing built.
+fn iteration_scope(
+    source: &crate::heap::EnvironmentScopeRef,
+    owner: Option<Value>,
+) -> crate::heap::EnvironmentScopeRef {
+    if let (None, Some(program)) = (owner, source.program())
+        && names_only_program(source)
+    {
+        return crate::heap::EnvironmentScopeRef::of_program(program);
+    }
+    general_iteration_scope(source, owner)
+}
+
+/// Whether `scope` holds nothing but its program and dynamic bindings: no root eval scope, no
+/// binding site and no `with` object.
+fn names_only_program(scope: &crate::heap::EnvironmentScopeRef) -> bool {
+    !scope.root_eval_scope() && scope.binding_site_pc().is_none() && scope.with_objects().is_empty()
+}
+
+/// `iteration_scope` of a scope that carries more than its program: cold, since only a loop under
+/// a `with`, a direct eval's scope or an activation holding dynamic bindings makes one.
+#[cold]
+fn general_iteration_scope(
+    source: &crate::heap::EnvironmentScopeRef,
+    owner: Option<Value>,
+) -> crate::heap::EnvironmentScopeRef {
+    crate::heap::EnvironmentScopeRef::new(crate::heap::EnvironmentScope {
+        program: source.program(),
+        root_eval_scope: source.root_eval_scope(),
+        binding_site_pc: source.binding_site_pc(),
+        dynamic_bindings: owner.map_or_else(
+            || crate::heap::EnvironmentBindings::Owned(Vec::new()),
+            crate::heap::EnvironmentBindings::Shared,
+        ),
+        with_objects: source.with_objects().into(),
+    })
 }

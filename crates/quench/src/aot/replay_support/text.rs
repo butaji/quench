@@ -28,7 +28,11 @@ pub(super) fn text_append(bytes: &[u8]) {
     // so the append ends in a jump to `memcpy`.
     unsafe {
         let (at, length, capacity) = TEXT;
-        let at = if length + bytes.len() > capacity { grown(length + bytes.len()) } else { at };
+        let at = if length + bytes.len() > capacity {
+            grown(length + bytes.len())
+        } else {
+            at
+        };
         TEXT.1 = length + bytes.len();
         core::ptr::copy_nonoverlapping(bytes.as_ptr(), at.add(length), bytes.len());
     }

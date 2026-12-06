@@ -75,6 +75,10 @@ fn staged_int32_overflow_leaves_wraps_or_widens() {
         Some(NumberWord::Float(f64::from(max) + 1.0))
     );
     check_staged_int32_overflow_leaves_wraps_or_widens();
+}
+
+#[test]
+fn staged_int32_zero_product_widens_to_negative_zero() {
     let widened = concrete_arithmetic(
         NumberWord::Int(0),
         NumberWord::Int(-1),

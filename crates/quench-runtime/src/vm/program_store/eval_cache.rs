@@ -45,6 +45,10 @@ impl ProgramStore {
         self.global_eval_programs.retain(|_, id| live(id));
         self.direct_eval_programs.retain(|_, id| live(id));
         self.strict_direct_eval_code.retain(|_, id| live(id));
-        self.owned_scripts.retain(|source, _| live(source));
+        for (index, slot) in self.owned_scripts.iter_mut().enumerate() {
+            if ProgramId::from_index(index).is_some_and(|source| !live(&source)) {
+                *slot = None;
+            }
+        }
     }
 }

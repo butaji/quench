@@ -205,41 +205,11 @@ fn loader_payload<'a>(file: &object::File<'a>) -> Result<LoaderPayload<'a>, Stri
 fn verify_runtime_payload(before: &[u8], after: &[u8]) -> Result<PayloadReduction, String> {
     let original = object::File::parse(before).map_err(|error| error.to_string())?;
     let stripped = object::File::parse(after).map_err(|error| error.to_string())?;
-    if (
-        original.format(),
-        original.architecture(),
-        original.is_little_endian(),
-        original.entry(),
-        original.flags(),
-    ) != (
-        stripped.format(),
-        stripped.architecture(),
-        stripped.is_little_endian(),
-        stripped.entry(),
-        stripped.flags(),
-    ) {
-        return Err("symbol removal changed the native image identity or entry".into());
-    }
+    verify_image_identity(&original, &stripped)?;
     let sections = runtime_sections(&original)?;
     let loader = loader_payload(&original)?;
     let after_sections = runtime_sections(&stripped)?;
-    if sections.len() != after_sections.len() {
-        return Err(
-            "symbol removal changed native runtime code, data or loader records: section inventory"
-                .into(),
-        );
-    }
-    for (before, after) in sections.iter().zip(&after_sections) {
-        if before != after {
-            return Err(format!(
-                "symbol removal changed native runtime code, data or loader records: section {} (layout {}, bytes {})",
-                String::from_utf8_lossy(before.name),
-                (before.address, before.size, before.align, before.flags)
-                    == (after.address, after.size, after.align, after.flags),
-                before.data == after.data
-            ));
-        }
-    }
+    verify_runtime_sections(&sections, &after_sections)?;
     if runtime_segments(&original)? != runtime_segments(&stripped)? {
         return Err(
             "symbol removal changed native runtime code, data or loader records: segment mappings"
@@ -247,40 +217,8 @@ fn verify_runtime_payload(before: &[u8], after: &[u8]) -> Result<PayloadReductio
         );
     }
     let after_loader = loader_payload(&stripped)?;
-    if loader.len() != after_loader.len() {
-        return Err(format!(
-            "symbol removal changed native runtime code, data or loader records: loader inventory {:?} -> {:?}",
-            loader
-                .iter()
-                .map(|(kind, bytes)| (kind, bytes.len()))
-                .collect::<Vec<_>>(),
-            after_loader
-                .iter()
-                .map(|(kind, bytes)| (kind, bytes.len()))
-                .collect::<Vec<_>>()
-        ));
-    }
-    for (before, after) in loader.iter().zip(&after_loader) {
-        if before != after {
-            return Err(format!(
-                "symbol removal changed native runtime code, data or loader records: {:?} ({} -> {} bytes)",
-                before.0,
-                before.1.len(),
-                after.1.len()
-            ));
-        }
-    }
-    let imports = |file: &object::File<'_>| -> Result<Vec<_>, String> {
-        let mut imports: Vec<_> = file
-            .imports()
-            .map_err(|error| error.to_string())?
-            .into_iter()
-            .map(|import| (import.name().to_vec(), import.library().to_vec()))
-            .collect();
-        imports.sort();
-        Ok(imports)
-    };
-    if imports(&original)? != imports(&stripped)? {
+    verify_loader_records(&loader, &after_loader)?;
+    if imported_symbols(&original)? != imported_symbols(&stripped)? {
         return Err("symbol removal changed native dynamic imports".into());
     }
     let symbols_before = original.symbols().count();
@@ -300,6 +238,97 @@ fn verify_runtime_payload(before: &[u8], after: &[u8]) -> Result<PayloadReductio
         preserved_runtime_sections: sections.len(),
         preserved_loader_records: loader.len(),
     })
+}
+
+/// Symbol removal keeps the image's format, architecture, byte order, entry and flags.
+fn verify_image_identity(
+    original: &object::File<'_>,
+    stripped: &object::File<'_>,
+) -> Result<(), String> {
+    if (
+        original.format(),
+        original.architecture(),
+        original.is_little_endian(),
+        original.entry(),
+        original.flags(),
+    ) != (
+        stripped.format(),
+        stripped.architecture(),
+        stripped.is_little_endian(),
+        stripped.entry(),
+        stripped.flags(),
+    ) {
+        return Err("symbol removal changed the native image identity or entry".into());
+    }
+    Ok(())
+}
+
+/// Symbol removal keeps every runtime section, with its layout and bytes, in order.
+fn verify_runtime_sections<'a>(
+    sections: &[RuntimeSection<'a>],
+    after_sections: &[RuntimeSection<'a>],
+) -> Result<(), String> {
+    if sections.len() != after_sections.len() {
+        return Err(
+            "symbol removal changed native runtime code, data or loader records: section inventory"
+                .into(),
+        );
+    }
+    for (before, after) in sections.iter().zip(after_sections) {
+        if before != after {
+            return Err(format!(
+                "symbol removal changed native runtime code, data or loader records: section {} (layout {}, bytes {})",
+                String::from_utf8_lossy(before.name),
+                (before.address, before.size, before.align, before.flags)
+                    == (after.address, after.size, after.align, after.flags),
+                before.data == after.data
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Symbol removal keeps every loader record, in order, with its bytes.
+fn verify_loader_records<'a>(
+    loader: &[(LoaderRecord, &'a [u8])],
+    after_loader: &[(LoaderRecord, &'a [u8])],
+) -> Result<(), String> {
+    if loader.len() != after_loader.len() {
+        return Err(format!(
+            "symbol removal changed native runtime code, data or loader records: loader inventory {:?} -> {:?}",
+            loader
+                .iter()
+                .map(|(kind, bytes)| (kind, bytes.len()))
+                .collect::<Vec<_>>(),
+            after_loader
+                .iter()
+                .map(|(kind, bytes)| (kind, bytes.len()))
+                .collect::<Vec<_>>()
+        ));
+    }
+    for (before, after) in loader.iter().zip(after_loader) {
+        if before != after {
+            return Err(format!(
+                "symbol removal changed native runtime code, data or loader records: {:?} ({} -> {} bytes)",
+                before.0,
+                before.1.len(),
+                after.1.len()
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// The file's dynamic imports as (name, library) pairs, sorted.
+fn imported_symbols(file: &object::File<'_>) -> Result<Vec<(Vec<u8>, Vec<u8>)>, String> {
+    let mut imports: Vec<_> = file
+        .imports()
+        .map_err(|error| error.to_string())?
+        .into_iter()
+        .map(|import| (import.name().to_vec(), import.library().to_vec()))
+        .collect();
+    imports.sort();
+    Ok(imports)
 }
 
 #[cfg(test)]
@@ -357,11 +386,8 @@ mod tests {
         );
     }
 
-    #[test]
-    fn stripping_preserves_runtime_payload_and_execution() {
-        let directory =
-            std::env::temp_dir().join(format!("quench symbol removal, {}", std::process::id()));
-        fs::create_dir(&directory).unwrap();
+    /// Compiles the fixture with its symbols and debug info, returning the executable.
+    fn compile_fixture(directory: &Path) -> std::path::PathBuf {
         let source = directory.join("program.rs");
         fs::write(&source, r#"fn main() { println!("payload: {:?}", std::env::args().skip(1).collect::<Vec<_>>()); }"#).unwrap();
         let original = directory.join("original");
@@ -376,17 +402,16 @@ mod tests {
             "{}",
             String::from_utf8_lossy(&compiled.stderr)
         );
-        let stripped = directory.join("program");
-        fs::copy(&original, &stripped).unwrap();
-        let reduction = remove_offline_symbols(&stripped).unwrap();
-        assert!(reduction.binary_bytes < reduction.unstripped_bytes);
-        assert!(reduction.symbols_after < reduction.symbols_before);
-        assert!(reduction.preserved_runtime_sections > 0);
+        original
+    }
+
+    /// The stripped program runs exactly as the unstripped one does: status, stdout and stderr.
+    fn assert_same_execution(original: &Path, stripped: &Path) {
         let oracle = Command::new(original)
             .args(["λ", "with spaces"])
             .output()
             .unwrap();
-        let actual = Command::new(&stripped)
+        let actual = Command::new(stripped)
             .args(["λ", "with spaces"])
             .output()
             .unwrap();
@@ -398,6 +423,21 @@ mod tests {
         assert_eq!(actual.status, oracle.status);
         assert_eq!(actual.stdout, oracle.stdout);
         assert_eq!(actual.stderr, oracle.stderr);
+    }
+
+    #[test]
+    fn stripping_preserves_runtime_payload_and_execution() {
+        let directory =
+            std::env::temp_dir().join(format!("quench symbol removal, {}", std::process::id()));
+        fs::create_dir(&directory).unwrap();
+        let original = compile_fixture(&directory);
+        let stripped = directory.join("program");
+        fs::copy(&original, &stripped).unwrap();
+        let reduction = remove_offline_symbols(&stripped).unwrap();
+        assert!(reduction.binary_bytes < reduction.unstripped_bytes);
+        assert!(reduction.symbols_after < reduction.symbols_before);
+        assert!(reduction.preserved_runtime_sections > 0);
+        assert_same_execution(&original, &stripped);
         fs::remove_dir_all(directory).unwrap();
     }
 }

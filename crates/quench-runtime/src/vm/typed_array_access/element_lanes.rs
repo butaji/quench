@@ -154,21 +154,31 @@ impl Vm {
         else {
             return None;
         };
-        let (base, byte_length) = if writable {
-            if *immutable {
+        let (base, byte_length) = Self::data_view_store(bytes, *immutable, writable)?;
+        (end <= byte_length).then(|| (base.wrapping_add(offset), length))
+    }
+
+    /// The first byte and the length of a buffer's store, for a view that writes it (`writable`, which
+    /// needs a mutable store owned alone) or reads it; `None` where the view may not reach it.
+    fn data_view_store(
+        bytes: &mut crate::heap::BufferBytes,
+        immutable: bool,
+        writable: bool,
+    ) -> Option<(*mut u8, usize)> {
+        if writable {
+            if immutable {
                 return None;
             }
             let store = bytes.mut_in_lane()?;
-            (store.as_mut_ptr(), store.len())
+            Some((store.as_mut_ptr(), store.len()))
         } else {
             match bytes.read() {
                 crate::heap::BufferRead::Borrowed(store) => {
-                    (store.as_ptr().cast_mut(), store.len())
+                    Some((store.as_ptr().cast_mut(), store.len()))
                 }
-                _ => return None,
+                _ => None,
             }
-        };
-        (end <= byte_length).then(|| (base.wrapping_add(offset), length))
+        }
     }
 
     /// `get_index` of a BigInt typed array at an index key (the BigInt it allocates); `None` for any other read.

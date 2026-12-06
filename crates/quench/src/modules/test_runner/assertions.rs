@@ -1,7 +1,7 @@
 //! `t.assert`: the assertion methods bound to a test's plan, each counting itself in the node.
 
-use super::{NodeId, function, with_state};
-use crate::modules::js::{Context, define, get};
+use super::{function, with_state, NodeId};
+use crate::modules::js::{define, get, Context};
 use quench_runtime::{RootId, RootedError};
 
 /// The assertion methods `t.assert` binds to the test's plan.

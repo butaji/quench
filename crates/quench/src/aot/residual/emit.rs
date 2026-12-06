@@ -1,9 +1,9 @@
 //! One residual function's Cranelift code (`lower`): a block per reached instruction, its
 //! registers as variables of the kind each holds there (`kinds`), and on every edge the
 //! widening its target's kinds ask for (an int32 that joins a Number).
-use super::kinds::{self, Argc, Context, FunctionKinds, RANK_INT32, RANK_NUMBER, Val};
-use super::lower::{EDGES, Edge, Key, Module, Variables};
 use super::builtins;
+use super::kinds::{self, Argc, Context, FunctionKinds, Val, RANK_INT32, RANK_NUMBER};
+use super::lower::{Edge, Key, Module, Variables, EDGES};
 use super::ops;
 use quench_layers::engine::closed::{self, Absence, ClosedPlans, Rep};
 use quench_layers::engine::closed_code::{
@@ -14,13 +14,14 @@ use quench_layers::engine::closed_code::{
 use quench_runtime::bytecode::{
     ControlFlowLayout, ImmediateRole, Op, Operand, OperandKind, RegisterWindow, WideInstruction,
 };
-use quench_runtime::tier_surface::Native;
 use quench_runtime::staged::meaning;
 use quench_runtime::staged::meaning_residual;
 use quench_runtime::staged::sealed;
 use quench_runtime::staged::{
-    Arguments, Callee, Domain, Invocation, NegativeZero, NumberOperation, Operation, Overflow, Receiver,
+    Arguments, Callee, Domain, Invocation, NegativeZero, NumberOperation, Operation, Overflow,
+    Receiver,
 };
+use quench_runtime::tier_surface::Native;
 
 /// A value as the code holds it: nothing for a value the build knows, a number of a rank, or
 /// an argument's bytes and length (a null pointer for `undefined`).
@@ -93,7 +94,11 @@ impl<'a, 'f> Emitter<'a, 'f> {
         let bodies = &module.analysis.bodies;
         let code: Vec<WideInstruction> = bodies.code(index).to_vec();
         let mut leaders = leaders(&code);
-        let catches = !module.program.function(bodies.origin(index)).handlers.is_empty();
+        let catches = !module
+            .program
+            .function(bodies.origin(index))
+            .handlers
+            .is_empty();
         let this_object = matches!(kinds.this, Val::Object(_) | Val::Ref(_));
         let fields = super::field_cache::FieldCache::of(&code, &kinds.states, this_object, catches);
         // A handler starts a block: the landing of each call its range protects jumps there.
@@ -121,7 +126,13 @@ impl<'a, 'f> Emitter<'a, 'f> {
             blocks,
             vars: Variables::new(
                 module.pointer,
-                module.analysis.facts.grown.iter().map(|(site, _)| *site).collect(),
+                module
+                    .analysis
+                    .facts
+                    .grown
+                    .iter()
+                    .map(|(site, _)| *site)
+                    .collect(),
                 loops,
             ),
             fields,
@@ -171,16 +182,20 @@ impl<'a, 'f> Emitter<'a, 'f> {
             }
             // A refusal names where it is, unless the row that refused named it already.
             let index = self.index;
-            self.instruction(pc).map_err(|refusal| match refusal.contains(" pc ") {
-                true => refusal,
-                false => format!("{refusal} (function {index} pc {pc})"),
-            })?;
+            self.instruction(pc)
+                .map_err(|refusal| match refusal.contains(" pc ") {
+                    true => refusal,
+                    false => format!("{refusal} (function {index} pc {pc})"),
+                })?;
         }
         for copy in 0..self.copies.len() {
             self.emit_copy(copy)?;
         }
         if self.call_unkilled {
-            return Err(format!("function {} calls where its field table does not kill", self.index));
+            return Err(format!(
+                "function {} calls where its field table does not kill",
+                self.index
+            ));
         }
         self.b.seal_all_blocks();
         Ok(self.provenance)
@@ -214,7 +229,10 @@ impl<'a, 'f> Emitter<'a, 'f> {
         kinds::transfer(
             &self.context(),
             pc,
-            (self.code[pc], Operation::<u64, ()>::of(self.code[pc].split_return().0).as_ref()),
+            (
+                self.code[pc],
+                Operation::<u64, ()>::of(self.code[pc].split_return().0).as_ref(),
+            ),
             &mut state,
             &self.kinds.relations[pc],
             &mut scratch,
@@ -531,7 +549,11 @@ impl<'a, 'f> Emitter<'a, 'f> {
         // cannot tell, since a target the body also reaches is reached whichever edge the comparison takes.
         if meaning::is_jump_binary_false(instruction) {
             if let Some(holds) = self.decided_comparison(pc, instruction) {
-                return Some(if holds { pc + 1 } else { instruction.jump_target() as usize });
+                return Some(if holds {
+                    pc + 1
+                } else {
+                    instruction.jump_target() as usize
+                });
             }
         }
         let reached = |to: usize| self.kinds.states.get(to).is_some_and(Option::is_some);
@@ -580,10 +602,13 @@ impl<'a, 'f> Emitter<'a, 'f> {
             )));
         }
         match want {
-            Val::Optional(..) if absent(have) => {
-                Some(Held::Number(self.absent_optional(held, have), super::kinds::RANK_OPTIONAL))
+            Val::Optional(..) if absent(have) => Some(Held::Number(
+                self.absent_optional(held, have),
+                super::kinds::RANK_OPTIONAL,
+            )),
+            Val::NumberOptional(_) if absent(have) => {
+                Some(Held::Number(self.absent_number(held, have), RANK_NUMBER))
             }
-            Val::NumberOptional(_) if absent(have) => Some(Held::Number(self.absent_number(held, have), RANK_NUMBER)),
             // `undefined`, like `null`, is a closure set's absent member, its word 0: a set that may be absent is
             // called only where a test has cleared it (`Val::closures`), and a strict equality declines
             // (`heap::pointer_comparison`).
@@ -621,7 +646,8 @@ impl<'a, 'f> Emitter<'a, 'f> {
     /// Notes a call the emitter makes at the instruction being emitted: the field table must kill at it.
     pub(super) fn note_call(&mut self) {
         // An allocation (a closure, an array, an object literal) runs no guest code and writes only what it makes.
-        let allocates = quench_runtime::staged::Allocation::decode(self.code[self.at], &[]).is_some();
+        let allocates =
+            quench_runtime::staged::Allocation::decode(self.code[self.at], &[]).is_some();
         if !allocates && !self.fields.kills_at(self.at) {
             self.call_unkilled = true;
         }
@@ -737,30 +763,56 @@ impl<'a, 'f> Emitter<'a, 'f> {
 
     /// `f.apply(t, arguments)` (`ops::forwarding_call`): `f`'s call with `t`, the window's first register, as `this`
     /// and the function's own arguments, its saved parameters at its count.
-    fn forwarded(&mut self, pc: usize, state: &[Val], function: u32, window: RegisterWindow) -> Result<Held, String> {
+    fn forwarded(
+        &mut self,
+        pc: usize,
+        state: &[Val],
+        function: u32,
+        window: RegisterWindow,
+    ) -> Result<Held, String> {
         let function = self.module.analysis.bodies.callee(self.index, pc, function);
-        let Some(count) = self.kinds.forwarded_count(&self.module.analysis.bodies, function) else {
+        let Some(count) = self
+            .kinds
+            .forwarded_count(&self.module.analysis.bodies, function)
+        else {
             return Err("a forwarding call of a function no single count reaches".into());
         };
         let this = self.receiver_word(state, window.base);
-        self.call_passing(state, function, (None, this), super::call_emit::Passed::Forwarded(count))
+        self.call_passing(
+            state,
+            function,
+            (None, this),
+            super::call_emit::Passed::Forwarded(count),
+        )
     }
 
     /// `arguments[index]` where the kinds bound the index within the count: the table of the parameters the entry saved
     /// (`save_argument`), selected by the index (`code::chosen`). The parameters share one held shape.
-    fn argument_get(&mut self, state: &[Val], instruction: WideInstruction) -> Result<Held, String> {
+    fn argument_get(
+        &mut self,
+        state: &[Val],
+        instruction: WideInstruction,
+    ) -> Result<Held, String> {
         let Argc::Count(count) = self.kinds.argc else {
             return Err("an argument read of a function no single count reaches".into());
         };
         // An index the analysis holds as one int (an unrolled loop's counter): the argument it names, read directly.
-        if let Some(slot) = static_index(state, instruction.operand_b()).filter(|slot| *slot < count) {
+        if let Some(slot) =
+            static_index(state, instruction.operand_b()).filter(|slot| *slot < count)
+        {
             return self.argument_held(slot);
         }
-        let (Held::Number(index, RANK_INT32), _) = self.operand(state, instruction.operand_b())? else {
+        let (Held::Number(index, RANK_INT32), _) = self.operand(state, instruction.operand_b())?
+        else {
             return Err("an argument index that is no int32".into());
         };
-        let helds = (0..count).map(|slot| self.argument_held(slot)).collect::<Result<Vec<_>, _>>()?;
-        let shape = helds.first().copied().ok_or("an argument read of a function with no arguments")?;
+        let helds = (0..count)
+            .map(|slot| self.argument_held(slot))
+            .collect::<Result<Vec<_>, _>>()?;
+        let shape = helds
+            .first()
+            .copied()
+            .ok_or("an argument read of a function with no arguments")?;
         let table = helds
             .iter()
             .map(|held| same_shape(shape, *held))
@@ -776,7 +828,11 @@ impl<'a, 'f> Emitter<'a, 'f> {
 
     /// The saved parameter at positional argument `slot`, as its held value.
     pub(super) fn argument_held(&mut self, slot: usize) -> Result<Held, String> {
-        let kind = self.kinds.params.get(slot).ok_or("an argument past the parameters")?;
+        let kind = self
+            .kinds
+            .params
+            .get(slot)
+            .ok_or("an argument past the parameters")?;
         // A text constant is known to its kind, as a text load is (`operand`'s `Held::Known`).
         if matches!(kind, Val::Text(_)) {
             return Ok(Held::Known);
@@ -830,12 +886,12 @@ impl<'a, 'f> Emitter<'a, 'f> {
         // `+` of a host string (an argument) is the host's conversion at the edge, the row's general arm.
         if let (
             Val::Argument,
-            NumberOperation::Unary {
+            NumberOperation::Unary(quench_runtime::staged::numeric::UnaryOperation {
                 destination,
                 source,
                 operation,
                 ..
-            },
+            }),
         ) = (kinds::register(state, instruction.register_b())?, decoded)
         {
             let Held::Bytes(bytes, length) =
@@ -846,12 +902,14 @@ impl<'a, 'f> Emitter<'a, 'f> {
             let number = self.edge_call(Edge::StringNumber, &[bytes, length])[0];
             // The int32 domain's row reaches the general arm past its binary64 one (`float` declines the int32 read).
             return Ok(ClosedPlans {
-                number: Some(NumberOperation::Unary {
-                    destination,
-                    source,
-                    operation,
-                    domain: Domain::Int32,
-                }),
+                number: Some(NumberOperation::Unary(
+                    quench_runtime::staged::numeric::UnaryOperation {
+                        destination,
+                        source,
+                        operation,
+                        domain: Domain::Int32,
+                    },
+                )),
                 float: true,
                 host: Some((number, Rep::Float64)),
                 ..ClosedPlans::default()
@@ -868,32 +926,36 @@ impl<'a, 'f> Emitter<'a, 'f> {
         let int = source == RANK_INT32 && result == RANK_INT32;
         let domain = if int { Domain::Int32 } else { Domain::Float64 };
         let number = match decoded {
-            NumberOperation::IncDec {
+            NumberOperation::IncDec(quench_runtime::staged::numeric::IncDecOperation {
                 destination,
                 source,
                 decrement,
                 ..
-            } => NumberOperation::IncDec {
+            }) => NumberOperation::IncDec(quench_runtime::staged::numeric::IncDecOperation {
                 destination,
                 source,
                 decrement,
                 overflow: Overflow::Impossible,
-            },
-            NumberOperation::Unary {
+            }),
+            NumberOperation::Unary(quench_runtime::staged::numeric::UnaryOperation {
                 destination,
                 source,
                 operation,
                 ..
-            } => NumberOperation::Unary {
+            }) => NumberOperation::Unary(quench_runtime::staged::numeric::UnaryOperation {
                 destination,
                 source,
                 operation,
                 domain,
-            },
+            }),
             // `~` of an int32 (`ops::unary` defines no other) is the row as decoded.
-            NumberOperation::BitwiseNot { .. } if int => decoded,
+            NumberOperation::BitwiseNot(quench_runtime::staged::numeric::BitwiseNotOperation {
+                ..
+            }) if int => decoded,
             // ToNumeric of a number (a postfix update's old value) is the number, as decoded.
-            NumberOperation::ToNumeric { .. } => decoded,
+            NumberOperation::ToNumeric(quench_runtime::staged::numeric::ToNumericOperation {
+                ..
+            }) => decoded,
             _ => return Ok(ClosedPlans::default()),
         };
         Ok(ClosedPlans {
@@ -916,7 +978,13 @@ impl<'a, 'f> Emitter<'a, 'f> {
     pub(super) fn absence(&self, state: &[Val], instruction: WideInstruction) -> Absence {
         let cx = self.context();
         let kind = |operand| kinds::operand(&cx, state, operand).unwrap_or(Val::Unset);
-        ops::absence(instruction, [&kind(instruction.operand_b()), &kind(instruction.operand_c())])
+        ops::absence(
+            instruction,
+            [
+                &kind(instruction.operand_b()),
+                &kind(instruction.operand_c()),
+            ],
+        )
     }
 
     /// Whether a binary operator compares two values its kinds hold as numbers or addresses (`ops::comparison`).
@@ -944,7 +1012,10 @@ impl<'a, 'f> Emitter<'a, 'f> {
         let Some(result) = instruction.defined_register() else {
             return Ok(None);
         };
-        if !matches!(self.after(pc)?.get(usize::from(result)), Some(Val::Concat(_))) {
+        if !matches!(
+            self.after(pc)?.get(usize::from(result)),
+            Some(Val::Concat(_))
+        ) {
             return Ok(None);
         }
         for (side, operand) in [
@@ -965,15 +1036,34 @@ impl<'a, 'f> Emitter<'a, 'f> {
 
     /// The plan of a binary64 `%` (`ops::number`'s `Remainder` in `Domain::Float64`): the edge row's remainder of
     /// its operands' binary64s, as the row's general arm, which its declined int32 reads (`float`) reach.
-    pub(super) fn remainder_plan(&mut self, state: &[Val], number: NumberOperation) -> Result<ClosedPlans, String> {
-        let NumberOperation::Remainder { destination, left, right, .. } = number else {
+    pub(super) fn remainder_plan(
+        &mut self,
+        state: &[Val],
+        number: NumberOperation,
+    ) -> Result<ClosedPlans, String> {
+        let NumberOperation::Remainder(quench_runtime::staged::numeric::RemainderOperation {
+            destination,
+            left,
+            right,
+            ..
+        }) = number
+        else {
             return Err("a remainder plan of no remainder".into());
         };
         let operands = [self.binary64(state, left)?, self.binary64(state, right)?];
         let value = self.edge_call(Edge::NumberRemainder, &operands)[0];
         let (domain, zero, divisor_nonzero) = (Domain::Int32, NegativeZero::Exit, false);
         Ok(ClosedPlans {
-            number: Some(NumberOperation::Remainder { destination, left, right, domain, zero, divisor_nonzero }),
+            number: Some(NumberOperation::Remainder(
+                quench_runtime::staged::numeric::RemainderOperation {
+                    destination,
+                    left,
+                    right,
+                    domain,
+                    zero,
+                    divisor_nonzero,
+                },
+            )),
             float: true,
             host: Some((value, Rep::Float64)),
             ..ClosedPlans::default()
@@ -990,7 +1080,11 @@ impl<'a, 'f> Emitter<'a, 'f> {
 
     /// Whether `instruction` is a string chain's part (ToString of a primitive, `ops::unary`) of a string held as its
     /// bytes, which is its own part: the bytes go to the result here, and no row runs.
-    pub(super) fn bytes_part(&mut self, state: &[Val], instruction: WideInstruction) -> Result<bool, String> {
+    pub(super) fn bytes_part(
+        &mut self,
+        state: &[Val],
+        instruction: WideInstruction,
+    ) -> Result<bool, String> {
         if !string_part(instruction) {
             return Ok(false);
         }
@@ -1036,8 +1130,11 @@ impl<'a, 'f> Emitter<'a, 'f> {
     ) -> Option<NumberOperation> {
         let op = instruction.op();
         // A dense `switch`'s case slot of an int32 discriminant: the int32 arm of the row.
-        if let Some(operation @ NumberOperation::IntCase { source, .. }) =
-            Operation::<u64, ()>::number_of(instruction)
+        if let Some(
+            operation @ NumberOperation::IntCase(
+                quench_runtime::staged::numeric::IntCaseOperation { source, .. },
+            ),
+        ) = Operation::<u64, ()>::number_of(instruction)
         {
             let cx = self.context();
             return (kinds::operand(&cx, state, source).ok()?.rank() == Some(RANK_INT32))
@@ -1047,7 +1144,9 @@ impl<'a, 'f> Emitter<'a, 'f> {
         // analysis types by the same `ops::number` (`ops::value`).
         let arithmetic = matches!(
             Operation::<u64, ()>::number_of(instruction),
-            Some(NumberOperation::Arithmetic { .. })
+            Some(NumberOperation::Arithmetic(
+                quench_runtime::staged::numeric::ArithmeticOperation { .. }
+            ))
         );
         if !arithmetic
             && (op.immediate_role() != ImmediateRole::BinaryOperator
@@ -1081,7 +1180,9 @@ impl<'a, 'f> Emitter<'a, 'f> {
         let cx = self.context();
         matches!(
             Operation::<u64, ()>::number_of(instruction),
-            Some(NumberOperation::Bitwise { .. })
+            Some(NumberOperation::Bitwise(
+                quench_runtime::staged::numeric::BitwiseOperation { .. }
+            ))
         ) && [instruction.operand_b(), instruction.operand_c()]
             .into_iter()
             .all(|operand| {
@@ -1129,7 +1230,11 @@ impl<'a, 'f> Emitter<'a, 'f> {
             (Held::Pointer(error), Val::Failure) => self.error_text(error),
             // A string value's text: its bytes past its length word.
             (Held::Pointer(string), Val::Str) => {
-                let length = quench_layers::engine::closed::field_read(self.b, string, sealed::Place::word(0, sealed::Held::Word));
+                let length = quench_layers::engine::closed::field_read(
+                    self.b,
+                    string,
+                    sealed::Place::word(0, sealed::Held::Word),
+                );
                 Held::Bytes(code::string_bytes(self.b, string), length)
             }
             (held, _) => held,
@@ -1197,7 +1302,9 @@ impl<'a, 'f> Emitter<'a, 'f> {
                 let function = self.module.analysis.bodies.callee(self.index, pc, function);
                 self.call_method(state, function, Some(record), receiver, window)
             }
-            Val::Closures(functions, false) => self.call_closures(state, instruction, &functions.get()),
+            Val::Closures(functions, false) => {
+                self.call_closures(state, instruction, &functions.get())
+            }
             // `f.call(receiver, ...)`: `f`'s call, its first argument `this` and the rest its arguments.
             Val::Invoke(function) if window.count > 0 => {
                 let function = self.module.analysis.bodies.callee(self.index, pc, function);
@@ -1208,7 +1315,9 @@ impl<'a, 'f> Emitter<'a, 'f> {
                 self.call_method(state, function, None, window.base, arguments)
             }
             // `f.apply(t, arguments)`: `f`'s call, `t` its `this` and the function's own arguments its arguments.
-            Val::Apply(function) if site.forwards && window.count > 0 => self.forwarded(pc, state, function, window),
+            Val::Apply(function) if site.forwards && window.count > 0 => {
+                self.forwarded(pc, state, function, window)
+            }
             Val::Method(atom) => self.dispatch(pc, state, instruction, atom),
             Val::Push(site) => self.push(state, site, receiver, window),
             Val::Pop(array) => self.pop(pc, state, array, receiver, site.result),
@@ -1220,7 +1329,9 @@ impl<'a, 'f> Emitter<'a, 'f> {
             },
             Val::NumberMethod(index) => self.number_method(state, index, receiver, window),
             // `charCodeAt` of a line at an index below its length: its unit (`stdin_lines`).
-            Val::CharCodeAt if kinds::register(state, receiver)? == Val::Line && window.count > 0 => {
+            Val::CharCodeAt
+                if kinds::register(state, receiver)? == Val::Line && window.count > 0 =>
+            {
                 self.line_unit(state, receiver, window.base)
             }
             // `charCodeAt` of a Static text at a Static index: the code unit the analysis folded (`ops::call`).
@@ -1335,9 +1446,10 @@ impl<'a, 'f> Emitter<'a, 'f> {
         window: RegisterWindow,
     ) -> Result<Held, String> {
         match self.after(pc)?.get(result.into()) {
-            Some(Val::Int(value)) if value.min == value.max => {
-                Ok(Held::Number(code::constant(self.b, types::I32, value.min), RANK_INT32))
-            }
+            Some(Val::Int(value)) if value.min == value.max => Ok(Held::Number(
+                code::constant(self.b, types::I32, value.min),
+                RANK_INT32,
+            )),
             Some(Val::Int(_)) => {
                 let argument = kinds::register(state, window.base)?;
                 Ok(self.read(usize::from(window.base), &argument))
@@ -1410,7 +1522,10 @@ impl<'a, 'f> Emitter<'a, 'f> {
         let kind = kinds::register(state, window.base)?;
         let held = self.read(usize::from(window.base), &kind);
         let (edge, word) = self.pushed_word(held, &kind, &values)?;
-        Ok(Held::Number(self.pushed(array, edge, word), kinds::RANK_INT32))
+        Ok(Held::Number(
+            self.pushed(array, edge, word),
+            kinds::RANK_INT32,
+        ))
     }
 
     /// Appends `word` to the growing array `array` and answers its new length: in place where its values have room
@@ -1420,7 +1535,11 @@ impl<'a, 'f> Emitter<'a, 'f> {
         let int32 = |at| sealed::Place::word(at, sealed::Held::Int32);
         let length = closed::field_read(self.b, array, int32(super::heap::GROWN_LENGTH));
         let capacity = closed::field_read(self.b, array, int32(super::heap::GROWN_CAPACITY));
-        let (room, full, done) = (self.b.create_block(), self.b.create_block(), self.b.create_block());
+        let (room, full, done) = (
+            self.b.create_block(),
+            self.b.create_block(),
+            self.b.create_block(),
+        );
         let grown = self.b.append_block_param(done, types::I32);
         code::branch_below(self.b, length, capacity, room, full);
         self.b.switch_to_block(room);
@@ -1446,7 +1565,12 @@ impl<'a, 'f> Emitter<'a, 'f> {
     /// The word of a pushed value of kind `kind`, held as `held`, that an array of `values` takes, and the push edge
     /// that takes it: an int32 sign-extended, an int32-or-absent its word, an address as it is, a string its string
     /// value (`print::string`); a binary64 by the edge that takes one.
-    fn pushed_word(&mut self, held: Held, kind: &Val, values: &Val) -> Result<(Edge, ir::Value), String> {
+    fn pushed_word(
+        &mut self,
+        held: Held,
+        kind: &Val,
+        values: &Val,
+    ) -> Result<(Edge, ir::Value), String> {
         Ok(match (held, values.held_rank()) {
             (Held::Number(value, from), Some(RANK_INT32)) if from == RANK_INT32 => {
                 (Edge::ArrayPush, code::sign_extended(self.b, value))
@@ -1594,7 +1718,9 @@ impl Emitter<'_, '_> {
         let undefined = code::constant(self.b, types::I64, code::ABSENT_INT32);
         match (have, held) {
             (Val::Null, _) => null,
-            (Val::Nullish(None), Held::Pointer(word)) => code::nonzero_or(self.b, word, undefined, null),
+            (Val::Nullish(None), Held::Pointer(word)) => {
+                code::nonzero_or(self.b, word, undefined, null)
+            }
             _ => undefined,
         }
     }
@@ -1607,7 +1733,9 @@ impl Emitter<'_, '_> {
         let undefined = code::number(self.b, f64::NAN);
         match (have, held) {
             (Val::Null, _) => null,
-            (Val::Nullish(None), Held::Pointer(word)) => code::nonzero_or(self.b, word, undefined, null),
+            (Val::Nullish(None), Held::Pointer(word)) => {
+                code::nonzero_or(self.b, word, undefined, null)
+            }
             _ => undefined,
         }
     }
@@ -1640,6 +1768,9 @@ fn static_index(state: &[Val], operand: Operand) -> Option<usize> {
 /// Whether `instruction` is a string chain's part: ToString of a primitive (`ops::unary`).
 fn string_part(instruction: WideInstruction) -> bool {
     instruction.op().immediate_role() == ImmediateRole::UnaryOperator
-        && [quench_runtime::bytecode::UNARY_ADD_OPERAND_STRING, quench_runtime::bytecode::UNARY_TO_STRING_PRIMITIVE]
-            .contains(&instruction.unary_operator())
+        && [
+            quench_runtime::bytecode::UNARY_ADD_OPERAND_STRING,
+            quench_runtime::bytecode::UNARY_TO_STRING_PRIMITIVE,
+        ]
+        .contains(&instruction.unary_operator())
 }

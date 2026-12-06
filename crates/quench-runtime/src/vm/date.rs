@@ -30,9 +30,23 @@ use crate::staged::date_fields::{self, DateParts, date_parts_utc, days_from_civi
 
 mod constructors;
 mod conversions;
+mod formatting;
 mod installation;
+mod local_offsets;
+mod parsing;
 mod prototype_getters;
 mod setters;
+mod time_values;
+use formatting::{
+    format_date_date_string, format_date_iso, format_date_string, format_date_time_string,
+};
+pub use local_offsets::date_local;
+use local_offsets::{
+    date_parts_local, date_utc, local_offset_cached, local_offset_now, local_timezone_abbreviation,
+};
+use parsing::{parse_date_digits, parse_date_fraction, parse_date_string};
+pub use time_values::date_reads;
+use time_values::date_utc_constructor_value;
 const LEGACY_DATE_YEAR_MIN: f64 = 0.0;
 const LEGACY_DATE_YEAR_MAX: f64 = 99.0;
 const LEGACY_DATE_YEAR_MAX_INT: i32 = 99;
@@ -74,68 +88,6 @@ const DATE_WEEKDAYS: [&str; 7] = crate::units::WEEKDAY_ABBREVIATIONS;
 const DATE_MONTHS: [&str; 12] = crate::units::MONTH_ABBREVIATIONS;
 const DEFAULT_DATE_COMPONENTS: [f64; DATE_COMPONENT_COUNT] =
     [0.0, 0.0, FIRST_DAY_OF_MONTH, 0.0, 0.0, 0.0, 0.0];
-
-impl DateParts {
-    fn as_components(&self) -> [f64; DATE_COMPONENT_COUNT] {
-        [
-            f64::from(self.year),
-            f64::from(self.month),
-            f64::from(self.day),
-            f64::from(self.hour),
-            f64::from(self.minute),
-            f64::from(self.second),
-            f64::from(self.millisecond),
-        ]
-    }
-}
-
-fn date_utc_constructor_value(
-    vm: &mut Vm,
-    p: &ResidualProgram,
-    args: &[Value],
-) -> Result<f64, JsError> {
-    if args.is_empty() {
-        return Ok(f64::NAN);
-    }
-    let mut components = DEFAULT_DATE_COMPONENTS;
-    for (index, value) in args.iter().copied().take(DATE_COMPONENT_COUNT).enumerate() {
-        components[index] = vm.to_number(p, value)?;
-    }
-    components[YEAR_COMPONENT] = components[YEAR_COMPONENT].trunc();
-    if (LEGACY_DATE_YEAR_MIN..=LEGACY_DATE_YEAR_MAX).contains(&components[YEAR_COMPONENT]) {
-        components[YEAR_COMPONENT] += f64::from(LEGACY_DATE_YEAR_OFFSET);
-    }
-    Ok(make_date_milliseconds(components, true))
-}
-
-/// Whether `native` is a Date getter (`date_getter`): it reads its receiver's time value and
-/// the host's time zone rules, and runs no guest code.
-#[inline]
-pub const fn date_reads(native: Native) -> bool {
-    matches!(
-        native,
-        Native::DateGetTime
-            | Native::DateValueOf
-            | Native::DateGetTimezoneOffset
-            | Native::DateGetFullYear
-            | Native::DateGetMonth
-            | Native::DateGetDate
-            | Native::DateGetDay
-            | Native::DateGetHours
-            | Native::DateGetMinutes
-            | Native::DateGetSeconds
-            | Native::DateGetMilliseconds
-            | Native::DateGetUTCFullYear
-            | Native::DateGetUTCMonth
-            | Native::DateGetUTCDate
-            | Native::DateGetUTCDay
-            | Native::DateGetUTCHours
-            | Native::DateGetUTCMinutes
-            | Native::DateGetUTCSeconds
-            | Native::DateGetUTCMilliseconds
-            | Native::DateGetYear
-    )
-}
 
 fn date_getter(native: Native, milliseconds: f64) -> Option<f64> {
     if !date_reads(native) {
@@ -185,87 +137,6 @@ fn date_getter(native: Native, milliseconds: f64) -> Option<f64> {
         Native::DateGetYear => f64::from(parts.year - LEGACY_DATE_YEAR_OFFSET),
         _ => return None,
     })
-}
-
-/// The local fields of `milliseconds`, in the host's zone (`date_fields::date_parts_local`).
-fn date_parts_local(milliseconds: f64) -> Option<DateParts> {
-    date_fields::date_parts_local(milliseconds, |timestamp| {
-        date_offset_seconds(local_offset_cached(timestamp).unwrap_or_else(local_offset_now))
-    })
-}
-
-fn date_utc(milliseconds: f64) -> Option<DateTime<Utc>> {
-    milliseconds
-        .is_finite()
-        .then(|| {
-            Utc.timestamp_millis_opt(milliseconds.trunc() as i64)
-                .single()
-        })
-        .flatten()
-}
-
-pub fn date_local(milliseconds: f64) -> Option<DateTime<FixedOffset>> {
-    if !milliseconds.is_finite() || milliseconds.abs() > DATE_TIME_CLIP_LIMIT_MS {
-        return None;
-    }
-    let timestamp = milliseconds.trunc() as i64;
-    let offset_seconds = local_offset_cached(timestamp).unwrap_or_else(local_offset_now);
-    let offset = FixedOffset::east_opt(date_offset_seconds(offset_seconds))?;
-    Utc.timestamp_millis_opt(timestamp)
-        .single()
-        .map(|date| date.with_timezone(&offset))
-}
-
-/// `local_offset_at` through the span of timestamps it was last found constant over
-/// (`local_zone::cached_offset`).
-fn local_offset_cached(timestamp: i64) -> Option<i32> {
-    local_zone::cached_offset(timestamp, local_offset_at)
-}
-
-fn local_offset_at(timestamp: i64) -> Option<i32> {
-    #[cfg(feature = "tzdb")]
-    if let Some(zone) = local_timezone() {
-        return zone
-            .timestamp_millis_opt(timestamp)
-            .single()
-            .map(|date| date.offset().fix().local_minus_utc());
-    }
-    Local
-        .timestamp_millis_opt(timestamp)
-        .single()
-        .map(|date| date.offset().fix().local_minus_utc())
-}
-
-fn local_offset_now() -> i32 {
-    #[cfg(feature = "tzdb")]
-    if let Some(offset) = local_timezone()
-        .and_then(|zone| {
-            zone.timestamp_millis_opt(Utc::now().timestamp_millis())
-                .single()
-        })
-        .map(|date| date.offset().fix().local_minus_utc())
-    {
-        return offset;
-    }
-    Local::now().offset().fix().local_minus_utc()
-}
-
-#[cfg(feature = "tzdb")]
-fn local_timezone_abbreviation(milliseconds: f64) -> Option<String> {
-    let timestamp = milliseconds.trunc() as i64;
-    let zone = local_timezone()?;
-    let instant = Utc.timestamp_millis_opt(timestamp).single()?;
-    zone.offset_from_utc_datetime(&instant.naive_utc())
-        .abbreviation()
-        .map(str::to_owned)
-}
-
-/// Without the time zone database, the C library names no zone (`chrono::Local` has no
-/// abbreviation), so `Date.prototype.toString` omits the parenthesized name.
-#[cfg(not(feature = "tzdb"))]
-fn local_timezone_abbreviation(milliseconds: f64) -> Option<String> {
-    let _ = milliseconds;
-    None
 }
 
 fn resolve_local_date_time(date_time: NaiveDateTime) -> Option<DateTime<Utc>> {
@@ -502,126 +373,6 @@ pub(super) fn time_clip(value: f64) -> f64 {
     }
 }
 
-fn format_date_iso(milliseconds: f64) -> Option<String> {
-    let parts = date_parts_utc(milliseconds)?;
-    Some(format!(
-        "{}-{:02}-{:02}T{:02}:{:02}:{:02}.{:03}Z",
-        format_iso_year(i64::from(parts.year)),
-        parts.month + 1,
-        parts.day,
-        parts.hour,
-        parts.minute,
-        parts.second,
-        parts.millisecond,
-    ))
-}
-
-fn format_iso_year(year: i64) -> String {
-    if (0..=ISO_YEAR_MAX).contains(&year) {
-        format!("{year:04}")
-    } else if year < 0 {
-        format!(
-            "-{:0width$}",
-            year.unsigned_abs(),
-            width = ISO_EXTENDED_YEAR_WIDTH
-        )
-    } else {
-        format!("+{year:0width$}", width = ISO_EXTENDED_YEAR_WIDTH)
-    }
-}
-
-pub(super) fn format_date_string(milliseconds: f64) -> String {
-    let Some(date) = date_local(milliseconds) else {
-        return "Invalid Date".into();
-    };
-    let offset = date.offset().fix().local_minus_utc() / SECONDS_PER_MINUTE;
-    let offset_sign = if offset < 0 { '-' } else { '+' };
-    let time_zone_name = local_timezone_abbreviation(milliseconds)
-        .map(|name| format!(" ({name})"))
-        .unwrap_or_default();
-    format!(
-        "{} {} {:0day_width$} {} {:0time_width$}:{:0time_width$}:{:0time_width$} GMT{}{:0offset_width$}{:0offset_width$}{}",
-        DATE_WEEKDAYS[date.weekday().num_days_from_sunday() as usize],
-        DATE_MONTHS[date.month0() as usize],
-        date.day(),
-        display_date_year(date.year()),
-        date.hour(),
-        date.minute(),
-        date.second(),
-        offset_sign,
-        offset.unsigned_abs() / DATE_MINUTES_PER_HOUR,
-        offset.unsigned_abs() % DATE_MINUTES_PER_HOUR,
-        time_zone_name,
-        day_width = DATE_DAY_FIELD_WIDTH,
-        time_width = DATE_TIME_FIELD_WIDTH,
-        offset_width = DATE_OFFSET_FIELD_WIDTH,
-    )
-}
-
-fn format_date_date_string(milliseconds: f64) -> String {
-    let Some(date) = date_local(milliseconds) else {
-        return "Invalid Date".into();
-    };
-    format!(
-        "{} {} {:02} {}",
-        DATE_WEEKDAYS[date.weekday().num_days_from_sunday() as usize],
-        DATE_MONTHS[date.month0() as usize],
-        date.day(),
-        display_date_year(date.year()),
-    )
-}
-
-fn format_date_time_string(milliseconds: f64) -> String {
-    let Some(date) = date_local(milliseconds) else {
-        return "Invalid Date".into();
-    };
-    let offset = date.offset().fix().local_minus_utc() / SECONDS_PER_MINUTE;
-    let sign = if offset < 0 { '-' } else { '+' };
-    format!(
-        "{:02}:{:02}:{:02} GMT{sign}{:02}{:02}",
-        date.hour(),
-        date.minute(),
-        date.second(),
-        offset.unsigned_abs() / DATE_MINUTES_PER_HOUR,
-        offset.unsigned_abs() % DATE_MINUTES_PER_HOUR,
-    )
-}
-
-fn parse_date_string(text: &str) -> f64 {
-    // Only an ISO date (digits and signs) before the time separator commits
-    // to the strict ISO time form; a 't' inside a word such as "August" does not.
-    let iso_date = |date: &str| {
-        !date.is_empty()
-            && date
-                .bytes()
-                .all(|byte| byte.is_ascii_digit() || matches!(byte, b'+' | b'-'))
-    };
-    let (date, time, strict) = if let Some((date, time)) = text
-        .split_once(['T', 't'])
-        .filter(|(date, _)| iso_date(date))
-    {
-        (date, Some(time), true)
-    } else if let Some((date, time)) = text.split_once(' ') {
-        (date, Some(time), false)
-    } else {
-        (text, None, false)
-    };
-    if let Some(milliseconds) = parse_numeric_date_parts(date, time, strict) {
-        return milliseconds;
-    }
-    // An ISO time form cannot fall back to permissive legacy parsing.
-    if strict {
-        return f64::NAN;
-    }
-    let Some((components, utc_offset)) = legacy_parse::parse_legacy_date(text) else {
-        return f64::NAN;
-    };
-    match utc_offset {
-        Some(offset) => time_clip(make_date_milliseconds(components, true) - offset as f64),
-        None => make_date_milliseconds(components, false),
-    }
-}
-
 fn parse_numeric_date_parts(date: &str, time: Option<&str>, strict: bool) -> Option<f64> {
     let year_width = if date.starts_with('+') || date.starts_with('-') {
         DATE_EXPANDED_YEAR_DIGITS + 1
@@ -703,34 +454,6 @@ fn parse_numeric_date_parts(date: &str, time: Option<&str>, strict: bool) -> Opt
     Some(make_date_milliseconds(components, utc))
 }
 
-fn parse_date_digits(text: &str, maximum_width: usize, exact_width: bool) -> Option<f64> {
-    if text.is_empty()
-        || text.len() > maximum_width
-        || (exact_width && text.len() != maximum_width)
-        || !text.bytes().all(|byte| byte.is_ascii_digit())
-    {
-        return None;
-    }
-    text.parse().ok()
-}
-
-fn parse_date_fraction(text: &str) -> Option<f64> {
-    if text.is_empty() || !text.bytes().all(|byte| byte.is_ascii_digit()) {
-        return None;
-    }
-    let value = text
-        .bytes()
-        .take(DATE_MILLISECOND_DIGITS)
-        .fold(0.0, |value, byte| {
-            value * DATE_FRACTION_RADIX + f64::from(byte - b'0')
-        });
-    Some(
-        value
-            * DATE_FRACTION_RADIX
-                .powi((DATE_MILLISECOND_DIGITS - text.len().min(DATE_MILLISECOND_DIGITS)) as i32),
-    )
-}
-
 fn parse_date_offset(text: &str, strict: bool) -> Option<f64> {
     let sign = if text.starts_with('-') { -1.0 } else { 1.0 };
     let digits = text.get(1..)?;
@@ -767,16 +490,4 @@ fn parse_date_offset(text: &str, strict: bool) -> Option<f64> {
         return None;
     }
     Some(sign * (hour * f64::from(DATE_MINUTES_PER_HOUR) + minute))
-}
-
-fn display_date_year(year: i32) -> String {
-    if year < 0 {
-        format!(
-            "-{:0width$}",
-            year.unsigned_abs(),
-            width = DATE_YEAR_MINIMUM_WIDTH
-        )
-    } else {
-        format!("{:0width$}", year, width = DATE_YEAR_MINIMUM_WIDTH)
-    }
 }

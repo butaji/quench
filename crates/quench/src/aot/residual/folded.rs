@@ -9,8 +9,8 @@
 use super::bodies::Bodies;
 use super::heap::{self, Facts};
 use super::kinds::{Analysis, FunctionKinds};
-use quench_runtime::ResidualProgram;
 use quench_runtime::bytecode::{Traits, WideInstruction};
+use quench_runtime::ResidualProgram;
 
 /// The analysis of `bodies`, the folding of `first`'s.
 pub(super) fn analysis(program: &ResidualProgram, first: Analysis, bodies: Bodies) -> Analysis {
@@ -34,7 +34,8 @@ fn projected(
     let mut functions = first.functions.clone();
     for (function, slot) in functions.iter_mut().enumerate() {
         let function = function as u32;
-        let (Some(kinds), Some(columns)) = (slot, columns(program, first, bodies, function)?) else {
+        let (Some(kinds), Some(columns)) = (slot, columns(program, first, bodies, function)?)
+        else {
             continue;
         };
         for state in kinds.states.iter_mut().flatten() {
@@ -74,10 +75,13 @@ fn columns(
         .and_then(|kinds| kinds.states.iter().flatten().next())
         .map_or(homes + old.len(), Vec::len);
     let home = |at: usize| at.checked_sub(homes).and_then(|capture| old.get(capture));
-    let states = renaming((0..width).map(|at| home(at).is_none_or(|capture| new.contains(capture))));
+    let states =
+        renaming((0..width).map(|at| home(at).is_none_or(|capture| new.contains(capture))));
     let rows = (0..width)
         .zip(&states)
-        .map(|(at, column)| column.filter(|_| home(at).is_none_or(|capture| !folded.contains(capture))))
+        .map(|(at, column)| {
+            column.filter(|_| home(at).is_none_or(|capture| !folded.contains(capture)))
+        })
         .collect();
     Some(Some(Columns { states, rows }))
 }
@@ -94,7 +98,10 @@ fn folded(first: &Analysis, bodies: &Bodies, function: u32) -> Option<Vec<(u16, 
         .map(|(was, _)| capture(*was))
         .collect();
     let read = |instruction: &&WideInstruction| instruction.op().traits().has(Traits::CAPTURE_LOAD);
-    let stays = code.iter().filter(read).any(|read| folded.contains(&capture(*read)));
+    let stays = code
+        .iter()
+        .filter(read)
+        .any(|read| folded.contains(&capture(*read)));
     (!stays).then_some(folded)
 }
 
@@ -113,7 +120,11 @@ fn boxes_alike(facts: &Facts, bodies: &Bodies, functions: &[Option<FunctionKinds
             continue;
         };
         let code = bodies.code(function as u32);
-        for (instruction, _) in code.iter().zip(&kinds.states).filter(|(_, state)| state.is_some()) {
+        for (instruction, _) in code
+            .iter()
+            .zip(&kinds.states)
+            .filter(|(_, state)| state.is_some())
+        {
             let traits = instruction.op().traits();
             let stores = traits.has(Traits::CAPTURE_STORE);
             if !stores && !traits.has(Traits::CAPTURE_LOAD) {

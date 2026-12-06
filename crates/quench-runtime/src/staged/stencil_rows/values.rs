@@ -88,12 +88,12 @@ pub(crate) fn step_relation_value_of<const KIND: u8, S: NumericStage, F: Numeric
     number_step_of::<KIND, _, _>(
         stage,
         frame,
-        NumberOperation::RelationValue {
+        NumberOperation::RelationValue(crate::staged::numeric::RelationValueOperation {
             destination,
             left: Operand::register(left),
             right: Operand::register(right),
             relation: relation_value_of(kind),
             domain,
-        },
+        }),
     )
 }

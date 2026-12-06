@@ -436,40 +436,54 @@ impl Stage for StencilStage {
         passed: Passed<'_, u64>,
         registers: u16,
     ) {
-        let store = |index: usize, value: u64| {
-            // SAFETY: as above; `index` is below `registers`.
-            unsafe {
-                (top.wrapping_add((index * WORD_BYTES) as u64) as *mut u64).write_volatile(value)
-            }
-        };
         let mut next = 0_usize;
         for bits in prefix.iter().take(usize::from(registers)) {
-            store(next, *bits);
+            store_window_word(top, next, *bits);
             next += 1;
         }
-        for index in 0..passed.count().min(usize::from(registers) - next) {
-            let value = match passed {
-                Passed::Window { arguments, .. } => self.load_u64(
-                    Region::Frame.mutable(),
-                    arguments,
-                    (index * WORD_BYTES) as i32,
-                ),
-                Passed::List {
-                    file,
-                    registers: indices,
-                } => self.load_u64(
-                    Region::Frame.mutable(),
-                    file,
-                    i32::from(indices[index]) * WORD_BYTES_I32,
-                ),
-            };
-            store(next, value);
-            next += 1;
-        }
+        next = store_passed(self, top, passed, registers, next);
         for register in next..usize::from(registers) {
-            store(register, undefined);
+            store_window_word(top, register, undefined);
         }
     }
+}
+
+/// Writes `value` to the window's word `index` (bytes from `top`), volatile as `fill_window` needs.
+#[inline(always)]
+fn store_window_word(top: u64, index: usize, value: u64) {
+    // SAFETY: as `fill_window`; `index` is below `registers`.
+    unsafe { (top.wrapping_add((index * WORD_BYTES) as u64) as *mut u64).write_volatile(value) }
+}
+
+/// The arguments the window holds room for, stored from word `next` on; returns the next free word.
+#[inline(always)]
+fn store_passed(
+    stage: &mut StencilStage,
+    top: u64,
+    passed: Passed<'_, u64>,
+    registers: u16,
+    mut next: usize,
+) -> usize {
+    for index in 0..passed.count().min(usize::from(registers) - next) {
+        let value = match passed {
+            Passed::Window { arguments, .. } => stage.load_u64(
+                Region::Frame.mutable(),
+                arguments,
+                (index * WORD_BYTES) as i32,
+            ),
+            Passed::List {
+                file,
+                registers: indices,
+            } => stage.load_u64(
+                Region::Frame.mutable(),
+                file,
+                i32::from(indices[index]) * WORD_BYTES_I32,
+            ),
+        };
+        store_window_word(top, next, value);
+        next += 1;
+    }
+    next
 }
 
 const _: fn(Access, Type) = |_, _| {};

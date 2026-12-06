@@ -106,13 +106,13 @@ pub mod fallback;
 pub mod host;
 #[doc(hidden)]
 pub mod integer_conversion;
+mod line_terminators;
 #[cfg(any(feature = "profile-memory", feature = "profile-allocator"))]
 #[doc(hidden)]
 pub mod memory_edge;
 #[doc(hidden)]
 pub mod module_identity;
 /// `toFixed` and `toPrecision` text, shared with the AOT image.
-mod line_terminators;
 mod number_format;
 /// `Number::toString(number, radix)` text, shared with the AOT image.
 mod number_radix;

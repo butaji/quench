@@ -185,7 +185,7 @@ impl Vm {
                 break;
             }
             results.push(result);
-            self.active_call_roots.push(result);
+            self.active.call_roots.push(result);
             if !global {
                 break;
             }
@@ -238,7 +238,7 @@ impl Vm {
         result: Value,
         input_length: usize,
     ) -> Result<ProtocolMatch, JsError> {
-        let atom = self.length_atom;
+        let atom = self.atom.length;
         let length = self.get_property(p, result, atom)?;
         let length = self.regexp_to_length_value(p, length)?;
         let matched = self.protocol_matched_text(p, result)?;
@@ -288,7 +288,7 @@ impl Vm {
                 self.heap.alloc_string(string)
             };
             captures.push(capture);
-            self.active_call_roots.push(capture);
+            self.active.call_roots.push(capture);
         }
         Ok(captures)
     }
@@ -362,11 +362,9 @@ impl Vm {
         }
     }
 
-    /// `RegExp.prototype[@@replace]` for a receiver whose exec, flags and lastIndex are its
-    /// builtins (`regexp_builtin_receiver_matcher`). The spec runs every exec before computing
-    /// any replacement; with the builtin exec those execs run no guest code, so matching
-    /// collects the results directly. A replacer then observes the same state: lastIndex
-    /// reset by the final failed exec of a global match, and the last match's legacy statics.
+    /// `RegExp.prototype[@@replace]` for a builtin receiver: the spec runs every exec before any
+    /// replacement, and builtin execs run no guest code, so matching collects every result directly.
+    /// A replacer sees lastIndex reset by the final failed exec and the last match's legacy statics.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn regexp_symbol_replace_fast(
         &mut self,
@@ -401,10 +399,7 @@ impl Vm {
         }
         let matches =
             self.fast_replacement_matches(p, receiver, input, &subject, matcher, flags)?;
-        if let Some(last) = matches.last() {
-            let owner = self.regexp_legacy_owner(receiver)?;
-            self.record_regexp_legacy_match(owner, input.clone(), last.clone());
-        }
+        self.record_fast_last_match(receiver, input, &matches)?;
         self.fast_replacement_string(p, input, input_value, replacement, matches)
     }
 

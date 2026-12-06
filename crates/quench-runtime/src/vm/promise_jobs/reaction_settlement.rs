@@ -57,18 +57,23 @@ impl Vm {
             // The job's call roots hold the handler and its argument (`Vm::run_pending_job`).
             None => self.call_value_from_frame(p, reaction.handler, Value::UNDEFINED, &[value]),
         };
-        let (state, result) = match called {
-            Ok(result) => (PromiseState::Fulfilled, result),
+        let (state, result) = Self::handler_outcome(called)?;
+        self.settle_reaction(p, reaction.next, state, result)
+    }
+
+    /// The state and value a reaction's handler call settles its derived promise with.
+    fn handler_outcome(called: Result<Value, JsError>) -> Result<(PromiseState, Value), JsError> {
+        match called {
+            Ok(result) => Ok((PromiseState::Fulfilled, result)),
             // Host execution termination is not a guest throw. Return
             // through the outer realm/context cleanup, without
             // rejecting the result capability with undefined.
-            Err(error) if error.is_execution_terminated() => return Err(error),
-            Err(error) => (
+            Err(error) if error.is_execution_terminated() => Err(error),
+            Err(error) => Ok((
                 PromiseState::Rejected,
                 error.thrown_value().unwrap_or(Value::UNDEFINED),
-            ),
-        };
-        self.settle_reaction(p, reaction.next, state, result)
+            )),
+        }
     }
 
     pub(in crate::vm) fn release_job_context(&mut self, context: HostExecutionContext) {

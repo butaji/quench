@@ -2533,8 +2533,8 @@ mod jit_wasm_selective_ab_tests;
 #[cfg(test)]
 mod fixed_work_tests {
     use super::{
-        FIXED_WORK_PLANS, FIXTURES, FixedWorkPlan, HostSnapshot, LoadAverage, Sample, contention,
-        fixed_work_marker, fixed_work_runner, parse_cpu_consumers, parse_load_average,
+        contention, fixed_work_marker, fixed_work_runner, parse_cpu_consumers, parse_load_average,
+        FixedWorkPlan, HostSnapshot, LoadAverage, Sample, FIXED_WORK_PLANS, FIXTURES,
     };
     use std::collections::BTreeMap;
 
@@ -2746,9 +2746,9 @@ mod fixed_work_tests {
 #[cfg(all(test, unix, not(target_os = "macos")))]
 mod tests {
     use super::{
-        CorpusRecord, FixtureRecord, HostRecord, SuiteRecord, artifact, fixture_artifact,
-        is_release_build, measurement_environment_from, now_ns, peak_rss_bytes, read_checkpoint,
-        resume_metadata_matches, validate_resume, wait_child, write_checkpoint,
+        artifact, fixture_artifact, is_release_build, measurement_environment_from, now_ns,
+        peak_rss_bytes, read_checkpoint, resume_metadata_matches, validate_resume, wait_child,
+        write_checkpoint, CorpusRecord, FixtureRecord, HostRecord, SuiteRecord,
     };
     use std::process::Command;
     use std::{

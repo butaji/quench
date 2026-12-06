@@ -112,18 +112,29 @@ impl OldGenerationSizing {
         let cycle = allocated
             .saturating_mul(WORK_MUTATOR_PER_ALLOCATED)
             .saturating_add(full);
+        self.adapt_growth(state, full, cycle);
+        self.adapt_headroom(state, full, cycle);
+    }
+
+    /// Widens the growth one eighth at a time from the share of `cycle` the full collection's
+    /// work `full` takes, and tightens it while that share is small.
+    fn adapt_growth(&self, state: &mut OldGenerationState, full: usize, cycle: usize) {
         let range = self.widest_eighths.saturating_sub(self.tightest_eighths);
         if full >= self.widen_from.of(cycle) {
             state.tightened = state.tightened.saturating_sub(1);
         } else if full < self.tighten_below.of(cycle) {
             state.tightened = (state.tightened + 1).min(range);
         }
-        let headroom_range = self
+    }
+
+    /// Moves the full-only headroom one step from the share of `cycle` that `full` takes.
+    fn adapt_headroom(&self, state: &mut OldGenerationState, full: usize, cycle: usize) {
+        let range = self
             .headroom_widest_eighths
             .saturating_sub(self.headroom_tightest_eighths);
         if full >= self.headroom_widen_from.of(cycle) {
             state.headroom_widened =
-                (state.headroom_widened + self.headroom_step_eighths).min(headroom_range);
+                (state.headroom_widened + self.headroom_step_eighths).min(range);
         } else if full < self.headroom_tighten_below.of(cycle) {
             state.headroom_widened = state
                 .headroom_widened

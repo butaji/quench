@@ -38,7 +38,7 @@ const PAGE: usize = 4096;
 const ARENA_BASE: u64 = quench_alloc::DUMP_BASE as u64;
 /// The bytes of a word of the dump: its header's fields and its patches' and foreign names'
 /// lengths are little-endian words of this size.
-const DUMP_WORD_BYTES: usize = 8;
+const DUMP_WORD_BYTES: usize = size_of::<u64>();
 /// The bytes of a dump's prefix: its magic and its header's length.
 const HEADER_PREFIX_BYTES: usize = 2 * DUMP_WORD_BYTES;
 /// Where the header's length lies, after the magic.

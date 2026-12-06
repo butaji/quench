@@ -5,7 +5,7 @@ use super::api::Reply;
 use super::args::{self, Encoding, UTF8};
 use super::classes::{self, Root};
 use super::failure::{self, Syscall};
-use crate::modules::js::{Context, Outcome, arg, get, is_undefined, put};
+use crate::modules::js::{arg, get, is_undefined, put, Context, Outcome};
 use quench_runtime::{RootId, RootedError};
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;

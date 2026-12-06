@@ -15,7 +15,7 @@ pub mod shared_run;
 
 pub use host::{NodeHost, NodeOutputSink};
 pub use quench_layers::engine::{
-    LANE_ROW_GROUP, LaneRow, install_all_lane_rows, install_lane_rows, lane_rows,
+    install_all_lane_rows, install_lane_rows, lane_rows, LaneRow, LANE_ROW_GROUP,
 };
 
 /// The environment variable naming the file a `quench-node-test` case process writes its result to.

@@ -21,16 +21,7 @@ impl Lowering<'_> {
         let (counter, relation, bound) = traced(self.test(test), "the loop test")?;
         let inductions = traced(self.inductions(file), "an induction")?;
         let (phis, temps, guarded) = traced(self.finals(file), "a written register's final value")?;
-        for affine in &mut self.affines {
-            affine.step = inductions
-                .iter()
-                .find(|(register, _)| *register == affine.register)
-                .map_or(Stride::Const(0), |&(_, step)| step);
-        }
-        traced(
-            disjoint_stores(&stores, &self.affines).then_some(()),
-            "stores into one array",
-        )?;
+        self.affine_steps(&inductions, &stores)?;
         mark_dead(&mut nodes, &phis, &temps, &stores);
         let seq = sequential(&mut nodes, &phis);
         Some(Shape {
@@ -51,6 +42,21 @@ impl Lowering<'_> {
         })
     }
 
+    /// Gives each affine value its induction's step, then checks that the stores write disjoint
+    /// elements.
+    fn affine_steps(&mut self, inductions: &[(u16, Stride)], stores: &[Store]) -> Option<()> {
+        for affine in &mut self.affines {
+            affine.step = inductions
+                .iter()
+                .find(|(register, _)| *register == affine.register)
+                .map_or(Stride::Const(0), |&(_, step)| step);
+        }
+        traced(
+            disjoint_stores(stores, &self.affines).then_some(()),
+            "stores into one array",
+        )
+    }
+
     /// The body's stores.
     fn stores(&mut self, graph: &Graph) -> Option<Vec<Store>> {
         graph
@@ -69,7 +75,7 @@ impl Lowering<'_> {
 
     fn inductions(&self, file: &[Sym]) -> Option<Vec<(u16, Stride)>> {
         (0..file.len())
-            .filter(|&register| self.induction[register])
+            .filter(|&register| self.induction.contains(register))
             .map(|register| match file[register] {
                 Sym::Affine(r, step) if usize::from(r) == register => {
                     Some((r, Stride::Const(step)))
@@ -95,7 +101,10 @@ impl Lowering<'_> {
         let mut guarded = Vec::new();
         for register in 0..file.len() as u16 {
             let index = usize::from(register);
-            if self.written[index] && !self.induction[index] && !self.phis.contains(&register) {
+            if self.written.contains(index)
+                && !self.induction.contains(index)
+                && !self.phis.contains(&register)
+            {
                 if file[index] == Sym::Poison {
                     guarded.push(register);
                 } else {
@@ -115,7 +124,7 @@ impl Lowering<'_> {
 
 /// Marks the operators no recurrence, temp or store reads, directly or through other nodes.
 fn mark_dead(nodes: &mut [Node], phis: &[(u16, Arg)], temps: &[(u16, Arg)], stores: &[Store]) {
-    let mut live = vec![false; nodes.len()];
+    let mut live = BitSet::new(nodes.len());
     let mut work: Vec<u16> = phis
         .iter()
         .chain(temps)
@@ -124,7 +133,7 @@ fn mark_dead(nodes: &mut [Node], phis: &[(u16, Arg)], temps: &[(u16, Arg)], stor
         .filter_map(|arg| if let Arg::Col(n) = arg { Some(n) } else { None })
         .collect();
     while let Some(n) = work.pop() {
-        if std::mem::replace(&mut live[usize::from(n)], true) {
+        if !live.insert(usize::from(n)) {
             continue;
         }
         let node = nodes[usize::from(n)];
@@ -134,8 +143,8 @@ fn mark_dead(nodes: &mut [Node], phis: &[(u16, Arg)], temps: &[(u16, Arg)], stor
                 .filter_map(|arg| if let Arg::Col(m) = arg { Some(m) } else { None }),
         );
     }
-    for (node, live) in nodes.iter_mut().zip(live) {
-        node.dead = !live
+    for (index, node) in nodes.iter_mut().enumerate() {
+        node.dead = !live.contains(index)
             && matches!(
                 node.op,
                 NodeOp::Arith(_) | NodeOp::Bits(_) | NodeOp::Cmp(_) | NodeOp::Iota { .. }
@@ -192,9 +201,7 @@ fn reads_recurrence(nodes: &[Node], lagged: &[Option<(u16, u8)>], id: usize) -> 
         Arg::Col(n) => nodes[usize::from(n)].seq,
         _ => false,
     };
-    !node.dead
-        && matches!(node.op, NodeOp::Arith(_) | NodeOp::Bits(_) | NodeOp::Cmp(_))
-        && (reads(node.a) || reads(node.b))
+    !node.dead && node.op.is_operator() && (reads(node.a) || reads(node.b))
 }
 
 /// The lags of the recurrences after one more round of `sequential`: each recurrence whose value

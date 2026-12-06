@@ -89,6 +89,8 @@ mod class_private;
 pub(crate) mod data_literal;
 mod early;
 mod frame_registers;
+mod function_assembly;
+use function_assembly::FunctionSource;
 mod lowering_passes;
 use lowering_passes::{
     final_rewrites_and_solve, lower_numeric, promote_plain_slots, promote_specialized,
@@ -104,8 +106,13 @@ pub mod liveness;
 mod locals;
 mod promotion;
 use promotion::{parameters_only_promotion, promotable_local_slots};
+mod finish;
 mod numeric;
+mod program_parts;
 mod program_shape;
+mod source_analysis;
+mod source_emit;
+mod source_parse;
 pub(crate) mod source_syntax;
 mod syntax_message;
 pub(crate) use program_shape::EvalContext;
@@ -202,6 +209,56 @@ pub(crate) fn eval_context_source(
     let heritage = if super_calls { " extends null" } else { "" };
     let method = if super_calls { "constructor" } else { "__eval" };
     format!("(class{heritage} {{\n{declarations}\n{method}() {{\n{source}\n}}\n}})")
+}
+
+/// The text an eval compiles and its source type: wrapped in its method (`eval_method_source`)
+/// where its context needs one, else as it is.
+fn eval_text_and_type<'s>(
+    source: &'s str,
+    inherited_strict: bool,
+    private_names: &[(String, String)],
+    context: &EvalContext,
+    ordinary_private_context: bool,
+) -> (std::borrow::Cow<'s, str>, SourceType) {
+    if context.home_atom.is_some() || ordinary_private_context {
+        let method = eval_method_source(
+            source,
+            inherited_strict,
+            private_names,
+            context.super_calls,
+            ordinary_private_context,
+        );
+        (std::borrow::Cow::Owned(method), SourceType::script())
+    } else {
+        let source_type = if context.in_function {
+            SourceType::cjs()
+        } else {
+            SourceType::script()
+        };
+        (std::borrow::Cow::Borrowed(source), source_type)
+    }
+}
+
+/// The span of an eval's body inside the method wrapper `wrapped` (`eval_text_and_type`).
+fn eval_body_span(
+    wrapped: &str,
+    raw_source_len: usize,
+    private_names: &[(String, String)],
+    super_calls: bool,
+    ordinary_private_context: bool,
+) -> Span {
+    let suffix = if ordinary_private_context {
+        "\n});\n}\n})"
+    } else if private_names.is_empty() && !super_calls {
+        "\n}})"
+    } else {
+        "\n}\n})"
+    };
+    let body_start = wrapped.len() - suffix.len() - raw_source_len - "{\n".len();
+    Span::new(
+        body_start as u32,
+        (body_start + "{\n".len() + raw_source_len + "\n}".len()) as u32,
+    )
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -425,48 +482,27 @@ impl Engine {
         provided_text: Option<crate::bytecode::SourceText>,
     ) -> Result<ResidualProgram, Vec<Diagnostic>> {
         let normalized = early::normalize_hashbang(source);
-        let source = normalized.as_ref();
-        let method_source;
-        let raw_source_len = source.len();
+        let raw_source_len = normalized.len();
         let ordinary_private_context =
             context.home_atom.is_none() && context.in_function && !private_names.is_empty();
-        let (source, source_type) = if context.home_atom.is_some() || ordinary_private_context {
-            method_source = eval_method_source(
-                source,
-                inherited_strict,
+        let (text, source_type) = eval_text_and_type(
+            &normalized,
+            inherited_strict,
+            private_names,
+            &context,
+            ordinary_private_context,
+        );
+        let body_span = (context.home_atom.is_some() || ordinary_private_context).then(|| {
+            eval_body_span(
+                text.as_ref(),
+                raw_source_len,
                 private_names,
                 context.super_calls,
                 ordinary_private_context,
-            );
-            (method_source.as_str(), SourceType::script())
-        } else {
-            (
-                source,
-                if context.in_function {
-                    SourceType::cjs()
-                } else {
-                    SourceType::script()
-                },
             )
-        };
-        let body_span = if context.home_atom.is_some() || ordinary_private_context {
-            let suffix = if ordinary_private_context {
-                "\n});\n}\n})"
-            } else if private_names.is_empty() && !context.super_calls {
-                "\n}})"
-            } else {
-                "\n}\n})"
-            };
-            let body_start = source.len() - suffix.len() - raw_source_len - "{\n".len();
-            Some(Span::new(
-                body_start as u32,
-                (body_start + "{\n".len() + raw_source_len + "\n}".len()) as u32,
-            ))
-        } else {
-            None
-        };
+        });
         Self::specialize_with_mode_and_private_names(
-            source,
+            text.as_ref(),
             name,
             SpecializationMode::of(atom_prefix),
             atom_prefix,
@@ -661,505 +697,6 @@ impl Engine {
             )]),
         }
     }
-
-    pub(crate) fn specialize_source(
-        source: &str,
-        name: &str,
-        mode: SpecializationMode,
-        atom_prefix: &dyn AtomPrefix,
-        source_type: SourceType,
-        module_goal: bool,
-        capture_script_completion: bool,
-        inherited_strict: bool,
-        private_name_overrides: &[(String, String)],
-        annex_b_forbidden_names: &[String],
-        expected_shape: ParsedProgramShape<'_>,
-        released: ReleasedRecords,
-        provided_text: Option<crate::bytecode::SourceText>,
-    ) -> Result<ResidualProgram, Vec<Diagnostic>> {
-        // Without the front end (a static image's support) no source compiles: nothing links the parser.
-        #[cfg(not(feature = "source"))]
-        {
-            let _ = (
-                source,
-                mode,
-                atom_prefix,
-                source_type,
-                module_goal,
-                capture_script_completion,
-                inherited_strict,
-                private_name_overrides,
-                annex_b_forbidden_names,
-                expected_shape,
-                released,
-                provided_text,
-            );
-            return Err(vec![Diagnostic::unsupported(
-                name,
-                "native guest code required: source compilation is unavailable",
-            )]);
-        }
-        #[cfg(feature = "source")]
-        let compile = |lazy| {
-            Self::specialize_parsing(
-                source,
-                name,
-                mode,
-                atom_prefix,
-                source_type,
-                module_goal,
-                capture_script_completion,
-                inherited_strict,
-                private_name_overrides,
-                annex_b_forbidden_names,
-                expected_shape,
-                lazy,
-                released,
-                DataLiterals::Admitted,
-                provided_text.clone(),
-            )
-        };
-        // Lazy function bodies apply to source a replay can parse again; a program that does
-        // not compile with them compiles eagerly, which reports its own diagnostics.
-        // A TypeScript body is checked alone as it is released, and admitted again where it
-        // compiles (`lazy_bodies::parse`): a construct admission must reject is found by that
-        // check, which fails the lazy compilation so the eager one reports it at load
-        // (`BodyFacts::check`). Its declarations are collected where it compiles, against the
-        // program's type names (`compile_parsed_again`).
-        // A streamed body's first run parses the body lazily, to compile one run of it.
-        #[cfg(feature = "source")]
-        {
-            let first_run = matches!(expected_shape, ParsedProgramShape::FirstCallChunk(window) if window.first_run());
-            if (expected_shape.lazy_functions(
-                expected_shape.replayable(private_name_overrides, annex_b_forbidden_names),
-                source.len(),
-            ) || first_run)
-                && let Ok(program) = compile(true)
-            {
-                return Ok(program);
-            }
-            compile(false)
-        }
-    }
-
-    /// `specialize_with_mode_and_private_names`, with the function bodies parsed lazily when
-    /// `lazy` (`lazy_bodies`).
-    #[allow(clippy::too_many_arguments)]
-    fn specialize_parsing(
-        source: &str,
-        name: &str,
-        mode: SpecializationMode,
-        atom_prefix: &dyn AtomPrefix,
-        source_type: SourceType,
-        module_goal: bool,
-        capture_script_completion: bool,
-        inherited_strict: bool,
-        private_name_overrides: &[(String, String)],
-        annex_b_forbidden_names: &[String],
-        expected_shape: ParsedProgramShape<'_>,
-        lazy: bool,
-        released: ReleasedRecords,
-        data_literals: DataLiterals,
-        provided_text: Option<crate::bytecode::SourceText>,
-    ) -> Result<ResidualProgram, Vec<Diagnostic>> {
-        let normalized = early::normalize_hashbang(source);
-        // A data script's literal is parsed as an empty one (`data_literal`). Replay
-        // verification compares the tree with one parsed from the text, so it keeps it.
-        let located = (data_literals == DataLiterals::Admitted
-            && !source_type.is_typescript()
-            && !cfg!(feature = "verify-replay"))
-        .then(|| data_literal::locate(&normalized))
-        .flatten();
-        let parsed_text = located
-            .as_ref()
-            .map_or(&*normalized, |literal| literal.substituted.as_str());
-        let allocator = lazy_bodies::sized_arena(parsed_text);
-        let stubbing = expected_shape.stubbing(
-            expected_shape.replayable(private_name_overrides, annex_b_forbidden_names),
-            source.len(),
-            source_type.is_module(),
-        );
-        // A recognized body's check needs its call-only facts deferred, or none to find
-        // (`BodyFacts::check`): only bodies with no function inside are recognized then.
-        // A module checks every body alone (`BodyFacts::checks_every_body`), so a body is never
-        // recognized without its tree: a check that declined one would parse it whole again.
-        let recognize = if module_goal {
-            annex_b_targets::Recognize::No
-        } else if stubbing.functions {
-            annex_b_targets::Recognize::All
-        } else {
-            annex_b_targets::Recognize::Flat
-        };
-        let facts =
-            std::cell::RefCell::new(lazy_bodies::BodyFacts::deferring(stubbing, module_goal));
-        {
-            facts.borrow_mut().native_source_requests = atom_prefix
-                .native_source_requests()
-                .map(|_| (atom_prefix.specialized(), Vec::new()));
-        }
-        // A first-call chunk's annotations resolve against its program's top-level names.
-        let saved_names = match expected_shape {
-            ParsedProgramShape::FirstCallChunk(window) => window.saved_names(),
-            _ => None,
-        };
-        let mut declared_types = crate::bytecode::DeclaredTypes {
-            type_names: saved_names,
-            ..Default::default()
-        };
-        let mut parsed = lazy_bodies::parse_collecting(
-            &allocator,
-            parsed_text,
-            source_type,
-            &mut declared_types,
-            lazy.then(|| expected_shape.lazy_from()),
-            &facts,
-            inherited_strict,
-            recognize,
-            atom_prefix.native_global_script_calls(),
-        );
-        lazy_bodies::release_parsed_free_pages(&allocator);
-        let mut facts = facts.into_inner();
-        // A first-call chunk's declarations are its program's, for its function (`ChunkWindow::declared`),
-        // with the chunk's own admitted ones, in the chunk's positions, moved to the program's
-        // (`shift`). Its annotations resolve against the names its admission saved.
-        let chunk = matches!(expected_shape, ParsedProgramShape::FirstCallChunk(_));
-        let chunk_names = declared_types.type_names.clone();
-        if let ParsedProgramShape::FirstCallChunk(window) = expected_shape {
-            let mut admitted = std::mem::take(&mut declared_types);
-            admitted.shift(window.start());
-            let mut declared = window.declared();
-            declared.append(admitted);
-            declared_types = declared;
-        }
-        let data_literal = match &located {
-            Some(literal)
-                if parsed.diagnostics.is_empty()
-                    && data_literal::is_top_level_value(&parsed.program, literal.start) =>
-            {
-                Some(literal.start)
-            }
-            Some(_) => {
-                drop(parsed);
-                return Self::specialize_parsing(
-                    source,
-                    name,
-                    mode,
-                    atom_prefix,
-                    source_type,
-                    module_goal,
-                    capture_script_completion,
-                    inherited_strict,
-                    private_name_overrides,
-                    annex_b_forbidden_names,
-                    expected_shape,
-                    lazy,
-                    released,
-                    DataLiterals::Parsed,
-                    provided_text,
-                );
-            }
-            None => None,
-        };
-        #[cfg(feature = "verify-replay")]
-        if !lazy {
-            lazy_bodies::verify(name, &normalized, &parsed.program);
-        }
-        if parsed.stack_exhausted {
-            return Err(vec![Diagnostic::stack_exhausted(name)]);
-        }
-        if !parsed.diagnostics.is_empty() {
-            return Err(parsed
-                .diagnostics
-                .iter()
-                .map(|error| Diagnostic::parse_failure(name, &normalized, error))
-                .collect());
-        }
-        // One walk serves the checks below; each is read in the order the compiler reports them.
-        let findings = checks::walk(
-            &parsed.program,
-            checks::Passes {
-                depth: true,
-                decorators: source_type.is_typescript(),
-                eval_return: capture_script_completion && source_type.is_commonjs(),
-                targets: parsed.has_call_assignment_targets,
-            },
-        );
-        if findings.stack_exhausted {
-            return Err(vec![Diagnostic::stack_exhausted(name)]);
-        }
-        if let Some((span, message)) = findings.decorator {
-            let mut diagnostic = Diagnostic::unsupported(name, message);
-            diagnostic.span = span;
-            return Err(vec![diagnostic]);
-        }
-        if let Some(error) = early::regexp_early_error(&parsed) {
-            return Err(vec![match error {
-                early::RegExpEarlyError::StackExhausted => Diagnostic::stack_exhausted(name),
-                early::RegExpEarlyError::Syntax(message) => Diagnostic {
-                    kind: DiagnosticKind::Syntax,
-                    source: name.into(),
-                    message,
-                    span: Span::default(),
-                },
-            }]);
-        }
-        if let Some(span) = findings.eval_return {
-            return Err(vec![Diagnostic {
-                kind: DiagnosticKind::Syntax,
-                source: name.into(),
-                message: RETURN_OUTSIDE_FUNCTION_IN_EVAL.into(),
-                span,
-            }]);
-        }
-        if capture_script_completion {
-            // CommonJS provides OXC's inherited new.target parsing context;
-            // eval still has Script semantics for declarations and scopes.
-            parsed.program.source_type =
-                SourceType::script().with_typescript(source_type.is_typescript());
-        }
-        if let Some(span) = findings.invalid_target {
-            return Err(vec![Diagnostic {
-                kind: DiagnosticKind::Syntax,
-                source: name.into(),
-                message: "SyntaxError: invalid assignment target".into(),
-                span,
-            }]);
-        }
-        let ordinary_private_context = matches!(expected_shape, ParsedProgramShape::Eval(context, _)
-            if context.home_atom.is_none() && context.in_function && !private_name_overrides.is_empty());
-        let wrapped_eval = matches!(expected_shape, ParsedProgramShape::Eval(context, _)
-            if context.home_atom.is_some())
-            || ordinary_private_context;
-        let dynamic_function_shape = dynamic_function_source_shape(
-            &mut parsed.program,
-            expected_shape,
-            wrapped_eval,
-            ordinary_private_context,
-        );
-        if !dynamic_function_shape {
-            return Err(vec![Diagnostic {
-                kind: DiagnosticKind::Syntax,
-                source: name.into(),
-                message: "SyntaxError: invalid dynamic Function source shape".into(),
-                span: Span::default(),
-            }]);
-        }
-        // Parsing is done; the semantic analysis starts here.
-        compile_phase_boundary(CompilePhase::Analysis);
-        let inherited_directive = add_use_strict(&mut parsed.program, &allocator, inherited_strict);
-        let semantic = semantic_stats::checked_semantic(
-            &parsed.program,
-            name,
-            expected_shape.checked_at_load(),
-        )?;
-        let mut private_name_ids = private_name_ids(&semantic.semantic);
-        let mut private_name_labels = private_name_labels(&semantic.semantic);
-        let mut prototype_unobservable = call_only::prototype_unobservable_functions(
-            &semantic.semantic,
-            &parsed.program,
-            &Default::default(),
-        );
-        #[cfg(feature = "verify-replay")]
-        let free_names = free_names::free_names(&semantic.semantic, &parsed.program);
-        let inherited_private_ids = if wrapped_eval {
-            let mut ids = FxHashSet::default();
-            if let [Statement::ExpressionStatement(statement)] = parsed.program.body.as_slice()
-                && let Expression::ClassExpression(class) =
-                    statement.expression.without_parentheses()
-            {
-                for element in &class.body.body {
-                    if let ClassElement::PropertyDefinition(field) = element {
-                        let span = field.key.span();
-                        if let Some(id) = private_name_ids.get(&(span.start, span.end)) {
-                            ids.insert(*id);
-                        }
-                    }
-                }
-            }
-            Some(ids)
-        } else {
-            None
-        };
-        let private_aliases = private_name_ids
-            .iter()
-            .filter_map(|(span, id)| {
-                if inherited_private_ids
-                    .as_ref()
-                    .is_some_and(|ids| !ids.contains(id))
-                {
-                    return None;
-                }
-                let label = private_name_labels.get(span)?;
-                let (_, identity) = private_name_overrides
-                    .iter()
-                    .find(|(name, _)| name == label)?;
-                Some((*id, identity.clone()))
-            })
-            .collect();
-        // Validate in method grammar, then remove the context wrapper. Original
-        // spans still address `normalized`, retaining exact nested function source.
-        let native_requests = atom_prefix.native_source_requests().map(|pending| {
-            (
-                pending,
-                Self::native_source_requests(
-                    &parsed.program,
-                    semantic.semantic.scoping(),
-                    atom_prefix.specialized(),
-                    atom_prefix.native_global_script_calls(),
-                ),
-            )
-        });
-        let type_only_imports = if module_goal {
-            typescript::type_only_imports(&parsed.program, semantic.semantic.scoping(), &|name| {
-                facts.free_names.reads(name)
-            })
-        } else {
-            Vec::new()
-        };
-        drop(semantic);
-        parsed
-            .program
-            .directives
-            .drain(..usize::from(inherited_directive));
-        typescript::elide_type_only_imports(
-            &mut parsed.program,
-            &type_only_imports,
-            &mut declared_types,
-        );
-        let mut native_requests = native_requests;
-        if lazy {
-            // The lazily parsed bodies, checked and analyzed one at a time as the parser
-            // released them (`lazy_bodies::BodyFacts::check`).
-            if facts.failed || parsed.lazy_methods_kept {
-                return Err(vec![Diagnostic::unsupported(
-                    name,
-                    "SyntaxError: a lazily parsed function body does not check alone",
-                )]);
-            }
-            let first_private_id = private_name_ids.values().max().map_or(0, |id| id + 1);
-            if let Some((_, requests)) = facts.native_source_requests
-                && let Some((_, pending)) = &mut native_requests
-            {
-                pending.extend(requests);
-            }
-            private_name_ids.extend(
-                facts
-                    .private_name_ids
-                    .into_iter()
-                    .map(|(span, id)| (span, first_private_id + id)),
-            );
-            private_name_labels.extend(facts.private_name_labels);
-            prototype_unobservable.extend(facts.prototype_unobservable);
-        }
-        // Parsing and analysis are done; the code generator's work starts here.
-        compile_phase_boundary(CompilePhase::CodeGeneration);
-        let eval_context = eval_context_of(
-            &mut parsed.program,
-            &allocator,
-            name,
-            expected_shape,
-            wrapped_eval,
-            ordinary_private_context,
-        )?;
-        let mut compiler = match expected_shape {
-            ParsedProgramShape::FirstCallChunk(window) => window.compiler(
-                name,
-                mode,
-                atom_prefix,
-                &mut parsed.program,
-                private_name_ids,
-                &mut private_name_labels,
-                &mut prototype_unobservable,
-            ),
-            _ => Compiler::new(name, &normalized, mode, atom_prefix, private_name_ids),
-        };
-        compiler.data_literal = data_literal;
-        compiler.provided_text = provided_text;
-        compiler.declared_types = declared_types;
-        compiler.type_names = if chunk { chunk_names } else { None };
-        compiler.prototype_unobservable = prototype_unobservable;
-        #[cfg(feature = "verify-replay")]
-        {
-            compiler.free_names = free_names;
-        }
-        compiler.source_type = source_type;
-        // Eval code in its caller's context and dynamic functions compile from a wrapper, or a
-        // tree changed after parsing, that their text alone does not give back. A released
-        // function compiles again from its replay on first call (`ResidualProgram::function`).
-        compiler.replayable_source =
-            expected_shape.replayable(private_name_overrides, annex_b_forbidden_names);
-        compiler.first_call.plan(
-            expected_shape,
-            compiler.replayable_source,
-            &parsed.program,
-            inherited_strict,
-            (
-                std::mem::take(&mut facts.free_names),
-                std::mem::take(&mut facts.call_only_found),
-            ),
-        );
-        compiler.streamed = std::mem::take(&mut facts.streamed);
-        compiler.stream_candidates = std::mem::take(&mut facts.stream_candidates);
-        compiler.checked_bodies = std::mem::take(&mut facts.checked);
-        if let ParsedProgramShape::FirstCallChunk(window) = expected_shape {
-            // The chunk's text parsed alone; its functions now lie at their place.
-            let delta = window.start();
-            compiler.streamed = compiler
-                .streamed
-                .iter()
-                .map(|start| start + delta)
-                .collect();
-            compiler.stream_candidates = compiler
-                .stream_candidates
-                .iter()
-                .map(|start| start + delta)
-                .collect();
-            compiler.first_call.free_names =
-                std::mem::take(&mut compiler.first_call.free_names).shifted(delta);
-            compiler
-                .first_call
-                .call_only_found
-                .iter_mut()
-                .for_each(|(start, end)| (*start, *end) = (*start + delta, *end + delta));
-        }
-        compiler.load_encoding = (compiler.replayable_source
-            && released == ReleasedRecords::Encoded)
-            .then(Default::default);
-        compiler.private_name_labels = private_name_labels;
-        compiler.private_name_overrides = private_aliases;
-        compiler.capture_script_completion = capture_script_completion;
-        compiler.eval_context = eval_context;
-        // Only an eval's caller forbids names (its lexical bindings); without one no function
-        // collides, and the walk would find nothing to keep.
-        if !annex_b_forbidden_names.is_empty() {
-            compiler.eval_annex_b_collisions = early::annex_b_function_names(&parsed.program.body)
-                .into_iter()
-                .filter_map(|(span, name)| annex_b_forbidden_names.contains(&name).then_some(span))
-                .collect();
-        }
-        let emitted = compiler.program(&parsed.program, module_goal, inherited_strict);
-        #[cfg(feature = "profile-memory")]
-        program_profile::report_parse_arena(&allocator);
-        // The tree is the largest structure of a compilation; the passes that finish the
-        // program do not read it, nor the text it was parsed from when that was a copy.
-        drop(parsed);
-        drop(allocator);
-        drop(located);
-        let (compiler, module) = emitted?;
-        let program = compiler.finish(module)?;
-        // Lazy parsing releases function-body ASTs. A native-only build freezes complete
-        // diagnostic facts once from source without forcing their bytecode replay; a
-        // dynamic one defers that parse to the first diagnostic or write that reads them.
-        if !crate::DYNAMIC_EXECUTION_ENABLED {
-            crate::vm::freeze_call_sites(&program);
-        }
-        if let Some((pending, requests)) = native_requests {
-            pending.borrow_mut().extend(requests);
-        }
-        #[cfg(feature = "verify-replay")]
-        replay::verify(&program);
-        Ok(program)
-    }
 }
 
 /// A point in compilation where the code about to run differs from the code that ran, which
@@ -1239,9 +776,6 @@ type NameSharedSiteMap = FxHashMap<(NamedAccess, u32), u16>;
 struct Compiler<'a> {
     source: &'a str,
     text: &'a str,
-    source_comments: Vec<Span>,
-    /// The TypeScript declared environment its parse admitted (`typescript::admit`).
-    declared_types: crate::bytecode::DeclaredTypes,
     /// The type names the annotations of the code being compiled resolve against, where that code is a
     /// lazily parsed body or a first-call chunk: its program's saved names, shadowed by its own
     /// declarations (`with_type_names`). `None` reads the names the way the program's own code does,
@@ -1251,27 +785,73 @@ struct Compiler<'a> {
     checked_parameters: Option<std::sync::Arc<typescript::CheckedParameters>>,
     mode: SpecializationMode,
     root_strict: bool,
-    module_goal: bool,
-    capture_script_completion: bool,
     eval_context: Option<EvalContext>,
-    /// The text the caller already holds in shared storage, which the program keeps in place
-    /// of a copy of `text` (`source_text::kept_or_provided`).
-    provided_text: Option<crate::bytecode::SourceText>,
-    eval_annex_b_collisions: early::AnnexBCollisions,
     /// The script's own global lexical names, in declaration order: a nested function's read or write
     /// of one names it by that index (`LoadGlobalLexical`). Empty for a module or an eval.
-    root_lexical_atoms: Vec<Atom>,
+    root_lexical_atoms: std::borrow::Cow<'a, [Atom]>,
     atoms: CompilerAtoms<'a>,
-    /// The capture markers made so far by binding kind (`None` for a catch parameter's) and
-    /// source atom (`capture_marker`).
-    capture_markers: FxHashMap<(Option<crate::bytecode::LexicalBindingKind>, Atom), Atom>,
+    private_name_ids: FxHashMap<(u32, u32), u32>,
+    sites: CompileSites<'a>,
+    lazy: LazyBodyState<'a>,
+    replays: ReplayState<'a>,
+    names: NameState,
     /// Private names resolved so far (`private_name_atom`): private member access resolves
     /// through name bindings, so functions resolving one keep theirs.
     private_name_references: u64,
-    private_name_ids: FxHashMap<(u32, u32), u32>,
+    /// Resolved captured scopes keyed by (scope, enclosing chain) addresses; see `captured_names`.
+    captured_name_scopes: FxHashMap<
+        (usize, Option<usize>),
+        (
+            std::rc::Rc<capture_scope::CaptureScope>,
+            std::rc::Rc<crate::bytecode::CapturedNames>,
+        ),
+    >,
     /// The source starts of the function expressions whose `prototype` no program text
     /// observes (`call_only`); empty where the source was not analyzed.
     prototype_unobservable: FxHashSet<u32>,
+    script: ScriptFacts,
+    constants: SiteTable<'a, Constant>,
+    functions: replay::FunctionTable<'a>,
+    errors: Vec<Diagnostic>,
+    /// Each function's free names (`free_names`), which `verify_predicted_captures` checks
+    /// against what the function's compilation captured.
+    #[cfg(feature = "verify-replay")]
+    free_names: free_names::FreeNames,
+    /// The instructions of the functions whose rewrites the load left to their first compile
+    /// (`Compiler::defers_rewrites`), which bound the sites those add.
+    deferred_rewrite_code: usize,
+    /// The kept functions whose rewrites wait for their first read, in id order
+    /// (`Compiler::defers_kept_rewrites`); the program's `RewriteRanges::deferred`.
+    kept_rewrites: Vec<u32>,
+    scratch: CompileScratch,
+    source_type: oxc_span::SourceType,
+    /// What the compilation knows of first-call stubs (`first_call`).
+    first_call: first_call::Stubs<'a>,
+}
+
+/// The site tables of the code being compiled, each numbered by the index it hands out next.
+#[derive(Default)]
+struct CompileSites<'a> {
+    cache_sites: u16,
+    template_sites: u32,
+    /// The name-shared cache sites (`NAME_SHARED_CACHE_SITES`) by access and atom: given out
+    /// at load, with the next one to give, and read in a replay, which keeps the load's.
+    name_shared_sites: NameSharedSites<'a>,
+    constant_index: replay::ConstantIndex<'a>,
+    method_sites: SiteTable<'a, MethodSiteSpec>,
+    field_sites: SiteTable<'a, FieldSite>,
+    object_sites: SiteTable<'a, ObjectSite>,
+    regexp_literal_sites: SiteTable<'a, crate::bytecode::RegExpLiteralSite>,
+    literal_templates: SiteTable<'a, Box<[crate::bytecode::LiteralStep]>>,
+    superinstructions: SiteTable<'a, Superinstruction>,
+    /// The source start of a data script's literal, which the tree holds as an empty one
+    /// (`data_literal`).
+    data_literal: Option<u32>,
+}
+
+/// The lazily parsed and streamed function bodies of the load, by their source start.
+#[derive(Default)]
+struct LazyBodyState<'a> {
     /// In a replay, the starts of the function bodies the load released
     /// (`ProgramReplay::lazy_bodies`), which the replay releases too (`Nesting::Recorded`).
     lazy_bodies: FxHashSet<u32>,
@@ -1286,82 +866,81 @@ struct Compiler<'a> {
     /// the program's long-lived records, and the heap kept the holes between them.
     lazy_arenas: Vec<Allocator>,
     /// The starts of the lazily parsed functions whose bodies compile as a stream of statement
-    /// runs (`statement_stream`), and the body the next function compiled streams.
+    /// runs (`statement_stream`), and the body the next function compiles streams.
     streamed: FxHashSet<u32>,
     stream_candidates: FxHashSet<u32>,
     body_stream: Option<statement_stream::StreamedBody>,
     /// The run of a streamed function's body this chunk compiles (`StreamRun`).
     stream_run: Option<&'a statement_stream::StreamRun>,
-    /// Each function's free names (`free_names`), which `verify_predicted_captures` checks
-    /// against what the function's compilation captured.
-    #[cfg(feature = "verify-replay")]
-    free_names: free_names::FreeNames,
-    private_name_labels: FxHashMap<(u32, u32), String>,
-    private_name_overrides: FxHashMap<u32, String>,
-    constants: SiteTable<'a, Constant>,
-    constant_index: replay::ConstantIndex<'a>,
-    functions: replay::FunctionTable<'a>,
-    errors: Vec<Diagnostic>,
-    cache_sites: u16,
-    name_shared_sites: NameSharedSites<'a>,
-    template_sites: u32,
-    method_sites: SiteTable<'a, MethodSiteSpec>,
-    field_sites: SiteTable<'a, FieldSite>,
-    object_sites: SiteTable<'a, ObjectSite>,
-    regexp_literal_sites: SiteTable<'a, crate::bytecode::RegExpLiteralSite>,
-    literal_templates: SiteTable<'a, Box<[crate::bytecode::LiteralStep]>>,
-    /// The source start of a data script's literal, which the tree holds as an empty one
-    /// (`data_literal`).
-    data_literal: Option<u32>,
-    superinstructions: SiteTable<'a, Superinstruction>,
-    /// Distinct `name_bindings` lists: sibling functions that see the same bindings,
-    /// such as every function declared in one module scope, share one list.
-    /// The captured scopes and declared names of each function's name bindings, resolved
-    /// in `finish` for the functions dynamic name resolution can reach.
-    deferred_name_bindings: FxHashMap<u32, DeferredNameBindings>,
-    /// Resolved captured scopes keyed by (scope, enclosing chain) addresses; see `captured_names`.
-    captured_name_scopes: FxHashMap<
-        (usize, Option<usize>),
-        (
-            std::rc::Rc<capture_scope::CaptureScope>,
-            std::rc::Rc<crate::bytecode::CapturedNames>,
-        ),
-    >,
-    /// The tables' cursors once each function, its nested ones included, is compiled.
-    function_exits: replay::FunctionRecords<replay::TableCursors>,
-    /// What the program-wide layout analyses read of each compiled function.
-    function_facts: replay::FunctionRecords<capture_layout::FunctionFacts>,
-    /// Functions being compiled whose bodies may give nested functions binding sites
-    /// (`early::DirectEvalFacts::binds_dynamically`). While any is open, a function finished inside
-    /// it may still resolve names dynamically, so none is released early.
-    dynamic_binding_scopes: u32,
-    /// The replays of functions finished and released during the load.
-    early_replays: FxHashMap<u32, replay::FunctionReplay>,
-    /// The source starts of function expressions called where they are made or marked as
-    /// about to run, which keep their records (`note_invoked_callee`).
-    invoked_functions: FxHashSet<u32>,
-    /// The buffers every function's lowering passes share (`CompileScratch`).
-    scratch: CompileScratch,
+}
+
+/// What a replay of the program's functions carries over from the load.
+#[derive(Default)]
+struct ReplayState<'a> {
     /// How each replayable function was compiled, with the cursors it started from.
-    replay_calls: FxHashMap<u32, (replay::TableCursors, replay::ReplayCall)>,
+    replay_calls: crate::dense_map::DenseMap<(replay::TableCursors, replay::ReplayCall)>,
     /// In a replay, the function it recompiles and where the load left each function.
     replay_target: Option<(u32, &'a [replay::TableCursors])>,
-    source_type: oxc_span::SourceType,
     /// In a replay, the finished program whose function it compiles.
     replay_program: Option<&'a ResidualProgram>,
     /// Whether the program's functions compile again from their text alone.
     replayable_source: bool,
-    /// What the compilation knows of first-call stubs (`first_call`).
-    first_call: first_call::Stubs<'a>,
+    /// The replays of functions finished and released during the load.
+    early_replays: crate::dense_map::DenseMap<replay::FunctionReplay>,
+    /// The tables' cursors once each function, its nested ones included, is compiled.
+    function_exits: replay::FunctionRecords<replay::TableCursors>,
+    /// What the program-wide layout analyses read of each compiled function.
+    function_facts: replay::FunctionRecords<capture_layout::FunctionFacts>,
     /// The compile-cache records of the functions released during the load, when its
     /// program will be encoded (`ReleasedRecords::Encoded`).
     load_encoding: Option<crate::bytecode::LoadEncoding>,
-    /// The instructions of the functions whose rewrites the load left to their first compile
-    /// (`Compiler::defers_rewrites`), which bound the sites those add.
-    deferred_rewrite_code: usize,
-    /// The kept functions whose rewrites wait for their first read, in id order
-    /// (`Compiler::defers_kept_rewrites`); the program's `RewriteRanges::deferred`.
-    kept_rewrites: Vec<u32>,
+}
+
+impl ReplayState<'_> {
+    /// The replay call recorded for function `id`, which an early finish takes.
+    fn take_call(&mut self, id: u32) -> (replay::TableCursors, replay::ReplayCall) {
+        self.replay_calls
+            .remove(&id)
+            .expect("an early-finished function has a replay call")
+    }
+}
+
+/// The names a compilation binds and resolves, and the private names it resolves: capture markers,
+/// deferred name bindings and resolved scopes, and the facts that reach them.
+#[derive(Default)]
+struct NameState {
+    /// The capture markers made so far by binding kind (`None` for a catch parameter's) and
+    /// source atom (`capture_marker`).
+    capture_markers: FxHashMap<(Option<crate::bytecode::LexicalBindingKind>, Atom), Atom>,
+    /// The captured scopes and declared names of each function's name bindings, resolved
+    /// in `finish` for the functions dynamic name resolution can reach.
+    deferred_name_bindings: crate::dense_map::DenseMap<DeferredNameBindings>,
+    /// Functions being compiled whose bodies may give nested functions binding sites
+    /// (`early::DirectEvalFacts::binds_dynamically`). While any is open, a function finished inside
+    /// it may still resolve names dynamically, so none is released early.
+    dynamic_binding_scopes: u32,
+    /// The source starts of function expressions called where they are made or marked as
+    /// about to run, which keep their records (`note_invoked_callee`).
+    invoked_functions: FxHashSet<u32>,
+    private_name_labels: FxHashMap<(u32, u32), String>,
+    private_name_overrides: crate::dense_map::DenseMap<String>,
+    /// The lexical bindings of the functions being compiled (`ast::LexicalNames`).
+    lexical: ast::LexicalNames,
+}
+
+/// The facts of the script or module being compiled that its code reads: its goal, its
+/// declared types and comments, and the text its caller already holds.
+#[derive(Default)]
+struct ScriptFacts {
+    module_goal: bool,
+    capture_script_completion: bool,
+    /// The text the caller already holds in shared storage, which the program keeps in place
+    /// of a copy of `text` (`source_text::kept_or_provided`).
+    provided_text: Option<crate::bytecode::SourceText>,
+    eval_annex_b_collisions: early::AnnexBCollisions,
+    /// The TypeScript declared environment its parse admitted (`typescript::admit`).
+    declared_types: crate::bytecode::DeclaredTypes,
+    source_comments: Vec<Span>,
 }
 
 /// Whether a compilation may parse a data script's literal as an empty one
@@ -1594,12 +1173,21 @@ fn promotes_plain_locals(
         && !dynamic_eval
 }
 
+/// A function's frame bindings as `FunctionCompiler::new` takes them: its locals in slot order,
+/// those its environment holds, how many of them its parameters bind and the Annex B
+/// function-in-block names that collide with its bindings.
+struct FunctionLocals {
+    locals: Vec<Atom>,
+    function_scope: FxHashSet<Atom>,
+    parameter_local_count: usize,
+    annex_b_collisions: early::AnnexBCollisions,
+}
+
 /// The slot that materializes `arguments` in a function: its parameter-arguments slot when it has
 /// one, else the binding it already declares, else a new binding it adds. `without_binding` marks a
 /// field initializer or static block (or the root), which cannot name `arguments`.
 fn arguments_binding_slot(
-    locals: &mut Vec<Atom>,
-    function_scope: &mut FxHashSet<Atom>,
+    layout: &mut FunctionLocals,
     arguments: Atom,
     parameter_arguments_slot: Option<u16>,
     without_binding: bool,
@@ -1615,14 +1203,15 @@ fn arguments_binding_slot(
     } else if parameter_shadows_arguments {
         None
     } else if has_arguments_binding {
-        locals
+        layout
+            .locals
             .iter()
             .position(|atom| *atom == arguments)
             .map(|slot| slot as u16)
     } else {
-        locals.push(arguments);
-        function_scope.insert(arguments);
-        Some((locals.len() - 1) as u16)
+        layout.locals.push(arguments);
+        layout.function_scope.insert(arguments);
+        Some((layout.locals.len() - 1) as u16)
     }
 }
 
@@ -1650,14 +1239,18 @@ impl<'a> Compiler<'a> {
     /// (`capture_layout::dynamic_name_scopes`), of every function private member access
     /// resolves through, and of the root; the rest keep their direct bindings, as no lookup
     /// reaches their captured names.
-    fn resolve_name_bindings(&mut self, functions: &mut [Option<BcFunction>], reachable: &[bool]) {
+    fn resolve_name_bindings(
+        &mut self,
+        functions: &mut [Option<BcFunction>],
+        reachable: &crate::bitset::BitSet,
+    ) {
         for (id, function) in functions.iter_mut().enumerate() {
             let Some(function) = function else { continue };
-            let Some(deferred) = self.deferred_name_bindings.remove(&(id as u32)) else {
+            let Some(deferred) = self.names.deferred_name_bindings.remove(&(id as u32)) else {
                 continue;
             };
             if id != crate::vm::ROOT_FUNCTION_ID as usize
-                && !reachable[id]
+                && !reachable.contains(id)
                 && !deferred.names_private_members
             {
                 continue;
@@ -1782,7 +1375,7 @@ impl<'a> Compiler<'a> {
     }
 
     fn annex_b_collisions(&self, body: &[Statement<'_>]) -> early::AnnexBCollisions {
-        early::annex_b_lexical_collisions(body, &self.eval_annex_b_collisions)
+        early::annex_b_lexical_collisions(body, &self.script.eval_annex_b_collisions)
     }
 
     fn new(
@@ -1796,66 +1389,32 @@ impl<'a> Compiler<'a> {
         Self {
             source,
             text,
-            source_comments: Vec::new(),
-            declared_types: crate::bytecode::DeclaredTypes::default(),
             type_names: None,
             checked_parameters: typescript::checked_parameters(text),
             mode,
             root_strict: false,
-            module_goal: false,
-            capture_script_completion: false,
             eval_context: None,
-            provided_text: None,
-            eval_annex_b_collisions: early::AnnexBCollisions::default(),
-            root_lexical_atoms: Vec::new(),
+            root_lexical_atoms: std::borrow::Cow::Borrowed(&[]),
             atoms,
-            capture_markers: FxHashMap::default(),
-            private_name_references: 0,
             private_name_ids,
+            sites: Default::default(),
+            lazy: Default::default(),
+            replays: Default::default(),
+            names: Default::default(),
+            private_name_references: 0,
+            captured_name_scopes: FxHashMap::default(),
             prototype_unobservable: FxHashSet::default(),
-            lazy_bodies: FxHashSet::default(),
-            lazy_compiled: Vec::new(),
-            checked_bodies: Vec::new(),
-            lazy_arenas: Vec::new(),
-            streamed: FxHashSet::default(),
-            stream_candidates: FxHashSet::default(),
-            body_stream: None,
-            stream_run: None,
+            script: Default::default(),
+            constants: SiteTable::default(),
+            functions: replay::FunctionTable::default(),
+            errors: vec![],
             #[cfg(feature = "verify-replay")]
             free_names: FxHashMap::default(),
-            private_name_labels: FxHashMap::default(),
-            private_name_overrides: FxHashMap::default(),
-            constants: SiteTable::default(),
-            constant_index: replay::ConstantIndex::default(),
-            functions: replay::FunctionTable::default(),
             deferred_rewrite_code: 0,
             kept_rewrites: Vec::new(),
-            errors: vec![],
-            cache_sites: 0,
-            name_shared_sites: NameSharedSites::default(),
-            template_sites: 0,
-            method_sites: SiteTable::default(),
-            field_sites: SiteTable::default(),
-            object_sites: SiteTable::default(),
-            regexp_literal_sites: SiteTable::default(),
-            literal_templates: SiteTable::default(),
-            data_literal: None,
-            superinstructions: SiteTable::default(),
-            deferred_name_bindings: FxHashMap::default(),
-            captured_name_scopes: FxHashMap::default(),
-            function_exits: Default::default(),
-            function_facts: Default::default(),
-            dynamic_binding_scopes: 0,
-            early_replays: FxHashMap::default(),
-            invoked_functions: FxHashSet::default(),
             scratch: CompileScratch::default(),
-            replay_calls: FxHashMap::default(),
-            replay_target: None,
             source_type: oxc_span::SourceType::default(),
-            replay_program: None,
-            replayable_source: false,
             first_call: first_call::Stubs::default(),
-            load_encoding: None,
         }
     }
 
@@ -1864,13 +1423,13 @@ impl<'a> Compiler<'a> {
         replay::TableCursors {
             functions: self.functions.len() as u32,
             constants: self.constants.len() as u32,
-            cache_sites: self.cache_sites,
-            template_sites: self.template_sites,
-            method_sites: self.method_sites.len() as u32,
-            field_sites: self.field_sites.len() as u32,
-            object_sites: self.object_sites.len() as u32,
-            regexp_literal_sites: self.regexp_literal_sites.len() as u32,
-            literal_templates: self.literal_templates.len() as u32,
+            cache_sites: self.sites.cache_sites,
+            template_sites: self.sites.template_sites,
+            method_sites: self.sites.method_sites.len() as u32,
+            field_sites: self.sites.field_sites.len() as u32,
+            object_sites: self.sites.object_sites.len() as u32,
+            regexp_literal_sites: self.sites.regexp_literal_sites.len() as u32,
+            literal_templates: self.sites.literal_templates.len() as u32,
         }
     }
 
@@ -1878,21 +1437,27 @@ impl<'a> Compiler<'a> {
     fn seek(&mut self, cursors: replay::TableCursors) {
         self.functions.seek(cursors.functions);
         self.constants.skip_to(cursors.constants as usize);
-        self.cache_sites = cursors.cache_sites;
-        self.template_sites = cursors.template_sites;
-        self.method_sites.skip_to(cursors.method_sites as usize);
-        self.field_sites.skip_to(cursors.field_sites as usize);
-        self.object_sites.skip_to(cursors.object_sites as usize);
-        self.regexp_literal_sites
+        self.sites.cache_sites = cursors.cache_sites;
+        self.sites.template_sites = cursors.template_sites;
+        self.sites
+            .method_sites
+            .skip_to(cursors.method_sites as usize);
+        self.sites.field_sites.skip_to(cursors.field_sites as usize);
+        self.sites
+            .object_sites
+            .skip_to(cursors.object_sites as usize);
+        self.sites
+            .regexp_literal_sites
             .skip_to(cursors.regexp_literal_sites as usize);
-        self.literal_templates
+        self.sites
+            .literal_templates
             .skip_to(cursors.literal_templates as usize);
     }
 
     /// In a replay, the id of a function nested in the replayed one, past whose compilation
     /// the replay moves: the load compiled it, and it keeps that record.
     fn skip_replayed_child(&mut self) -> Option<u32> {
-        let (target, exits) = self.replay_target?;
+        let (target, exits) = self.replays.replay_target?;
         let id = self.functions.len() as u32;
         if id == target {
             return None;
@@ -1903,7 +1468,7 @@ impl<'a> Compiler<'a> {
 
     /// Notes where the tables stand once function `id` and those nested in it are compiled.
     fn record_function_exit(&mut self, id: u32) {
-        if self.replay_target.is_some() {
+        if self.replays.replay_target.is_some() {
             return;
         }
         let facts = self
@@ -1912,8 +1477,8 @@ impl<'a> Compiler<'a> {
             .map(|function| capture_layout::FunctionFacts::of(function, &self.atoms))
             .expect("a function's record exists once it is compiled");
         let cursors = self.cursors();
-        self.function_exits.set(id, cursors);
-        self.function_facts.set(id, facts);
+        self.replays.function_exits.set(id, cursors);
+        self.replays.function_facts.set(id, facts);
     }
 
     /// Notes a function expression called where it is made: `(function () {})()`, an arrow
@@ -1931,10 +1496,10 @@ impl<'a> Compiler<'a> {
         };
         match callee {
             Expression::FunctionExpression(function) => {
-                self.invoked_functions.insert(function.span.start);
+                self.names.invoked_functions.insert(function.span.start);
             }
             Expression::ArrowFunctionExpression(arrow) => {
-                self.invoked_functions.insert(arrow.span.start);
+                self.names.invoked_functions.insert(arrow.span.start);
             }
             _ => {}
         }
@@ -1953,14 +1518,14 @@ impl<'a> Compiler<'a> {
             .functions
             .get(id)
             .and_then(|function| function.source_span)
-            .is_some_and(|span| self.invoked_functions.remove(&span.start));
-        if self.replay_target.is_none()
-            && self.replayable_source
+            .is_some_and(|span| self.names.invoked_functions.remove(&span.start));
+        if self.replays.replay_target.is_none()
+            && self.replays.replayable_source
             && !invoked
-            && !self.encloses_nested_stub(id, self.function_exits.at(id).functions)
+            && !self.encloses_nested_stub(id, self.replays.function_exits.at(id).functions)
             && private_names == (self.private_name_references, self.private_name_ids.len())
         {
-            self.replay_calls.insert(id, (entry, call));
+            self.replays.replay_calls.insert(id, (entry, call));
             self.finish_early(id);
         }
     }
@@ -1971,11 +1536,11 @@ impl<'a> Compiler<'a> {
     /// give it binding sites: its layout then depends on nothing compiled after it.
     /// Adds a function that finished early to the load encoding, when one is kept.
     fn add_load_encoding(&mut self, id: u32, function: &BcFunction) {
-        if let Some(encoding) = &mut self.load_encoding {
+        if let Some(encoding) = &mut self.replays.load_encoding {
             let tables = LoadTables {
                 atoms: &self.atoms,
                 functions: &self.functions,
-                superinstructions: self.superinstructions.as_slice(),
+                superinstructions: self.sites.superinstructions.as_slice(),
             };
             encoding.add(id, function, &tables);
         }
@@ -1984,11 +1549,12 @@ impl<'a> Compiler<'a> {
     /// Whether the function `id` may not finish early: the bindings around it are dynamic, or
     /// its code has a dynamic access, a `with`, or binding sites.
     fn early_finish_blocked(&self, id: u32) -> bool {
-        if !self.replayable_source || self.dynamic_binding_scopes != 0 {
+        if !self.replays.replayable_source || self.names.dynamic_binding_scopes != 0 {
             return true;
         }
-        let exit = self.function_exits.at(id).functions as usize;
-        self.function_facts
+        let exit = self.replays.function_exits.at(id).functions as usize;
+        self.replays
+            .function_facts
             .range(id, exit as u32)
             .iter()
             .any(|facts| facts.dynamic_access || facts.contains_with || facts.binding_sites)
@@ -2004,7 +1570,7 @@ impl<'a> Compiler<'a> {
     ) -> capture_layout::LayoutInputs {
         let captured = capture_layout::captured_by(
             id as usize,
-            self.function_facts.as_slice(),
+            self.replays.function_facts.as_slice(),
             id as usize + 1..exit,
         );
         capture_layout::LayoutInputs {
@@ -2027,21 +1593,18 @@ impl<'a> Compiler<'a> {
         if self.early_finish_blocked(id) {
             return;
         }
-        let exit = self.function_exits.at(id).functions as usize;
+        let exit = self.replays.function_exits.at(id).functions as usize;
         let Some(mut function) = self.functions.take(id) else {
             return;
         };
-        let (entry, call) = self
-            .replay_calls
-            .remove(&id)
-            .expect("an early-finished function has a replay call");
+        let (entry, call) = self.replays.take_call(id);
         let layout = self.early_capture_layout(id, &function, exit);
         let arguments_slot = function.arguments_slot;
         capture_layout::apply_function(&mut function, id as usize, &layout, &self.atoms);
         let rewrite = self.start_rewrite(&mut function);
         self.settle_early(&rewrite, &mut function);
         self.add_load_encoding(id, &function);
-        self.early_replays.insert(
+        self.replays.early_replays.insert(
             id,
             replay::FunctionReplay {
                 entry,
@@ -2052,11 +1615,11 @@ impl<'a> Compiler<'a> {
             },
         );
         // Name bindings are resolved only for functions a dynamic lookup reaches.
-        self.deferred_name_bindings.remove(&id);
+        self.names.deferred_name_bindings.remove(&id);
         self.functions.release(id, function);
         // Its rewrites and the `undefined` constant may have added sites: a replay of the
         // function making it skips past them too.
-        *self.function_exits.at_mut(id) = self.cursors();
+        *self.replays.function_exits.at_mut(id) = self.cursors();
     }
 
     /// A function declaration or expression, compiled from its syntax and `context`, which
@@ -2077,7 +1640,7 @@ impl<'a> Compiler<'a> {
         {
             return self.compile_released_function(function, body.span.start, context);
         }
-        if self.replayable_source {
+        if self.replays.replayable_source {
             context.scopes = context.scopes.recording();
         }
         let entry = self.cursors();
@@ -2161,9 +1724,9 @@ impl<'a> Compiler<'a> {
         function: &oxc_ast::ast::Function<'_>,
         context: replay::PlainFunctionContext,
     ) -> u32 {
-        if self.replay_target.is_none()
-            && (self.streamed.contains(&function.span.start)
-                || self.stream_candidates.contains(&function.span.start)
+        if self.replays.replay_target.is_none()
+            && (self.lazy.streamed.contains(&function.span.start)
+                || self.lazy.stream_candidates.contains(&function.span.start)
                     && self.body_streams(function, &context))
             && let Some(id) = self.compile_streamed_function(function, &context)
         {
@@ -2177,12 +1740,13 @@ impl<'a> Compiler<'a> {
             self.source_type,
         );
         let mut allocator = self
+            .lazy
             .lazy_arenas
             .pop()
             .unwrap_or_else(|| lazy_bodies::arena(&text));
         let id = self.compile_parsed_again(&allocator, &text, offset, function, context);
         lazy_bodies::release_after(&mut allocator);
-        self.lazy_arenas.push(allocator);
+        self.lazy.lazy_arenas.push(allocator);
         id
     }
 
@@ -2197,7 +1761,7 @@ impl<'a> Compiler<'a> {
         parent: Option<u32>,
         span: Option<crate::bytecode::SourceSpan>,
     ) -> Option<statement_stream::StreamedBody> {
-        let run = self.stream_run?;
+        let run = self.lazy.stream_run?;
         let (from, body) = run.from?;
         (parent.is_some() && span?.start == run.start).then(|| {
             run.found.set(Some((body, None)));
@@ -2212,7 +1776,7 @@ impl<'a> Compiler<'a> {
 
     /// Where the run after the one a chunk compiled starts, if any.
     fn found_next_run(&self, next: Option<u32>) {
-        if let Some(run) = self.stream_run
+        if let Some(run) = self.lazy.stream_run
             && let Some((body, _)) = run.found.get()
         {
             run.found.set(Some((body, next)));
@@ -2272,10 +1836,19 @@ impl<'a> Compiler<'a> {
             .filter(|again| again.span.start == function.span.start)?;
         again.span.end = function.span.end;
         again.body.as_mut()?.span = body;
+        self.stream_body(function.span.start, body, strict);
+        let again = reparsed.function().expect("checked above");
+        Some(self.compile_plain_function(again, context.clone()))
+    }
+
+    /// Streams the body `body` of the function starting at `start`. Its run is the stream's one
+    /// run when the stream's own run is that function's whole body (`stream_run`).
+    fn stream_body(&mut self, start: u32, body: Span, strict: bool) {
         let one_run = self
+            .lazy
             .stream_run
-            .is_some_and(|run| run.start == function.span.start && run.from.is_none());
-        if one_run && let Some(run) = self.stream_run {
+            .is_some_and(|run| run.start == start && run.from.is_none());
+        if one_run && let Some(run) = self.lazy.stream_run {
             run.found.set(Some((
                 statement_stream::StreamedRun {
                     open: body.start,
@@ -2285,14 +1858,12 @@ impl<'a> Compiler<'a> {
                 None,
             )));
         }
-        self.body_stream = Some(statement_stream::StreamedBody {
+        self.lazy.body_stream = Some(statement_stream::StreamedBody {
             start: body.start + 1,
             end: body.end - 1,
             strict,
             one_run,
         });
-        let again = reparsed.function().expect("checked above");
-        Some(self.compile_plain_function(again, context.clone()))
     }
 
     /// `compile_lazy_function`, with `text` (the function's source at `offset`, wrapped)
@@ -2305,46 +1876,68 @@ impl<'a> Compiler<'a> {
         function: &oxc_ast::ast::Function<'_>,
         context: replay::PlainFunctionContext,
     ) -> u32 {
-        let saved_names = self.body_type_names();
-        let nesting = if self.replay_target.is_some() {
-            lazy_bodies::Nesting::Recorded(&self.lazy_bodies)
-        } else {
-            lazy_bodies::Nesting::Parse(&mut self.first_call.free_names, self.first_call.direct)
-        };
-        let reparsed = lazy_bodies::reparse(
+        let (source_type, saved_names, nesting) = self.reparse_nesting();
+        let Some(mut reparsed) = (match lazy_bodies::reparse(
             allocator,
             text,
             offset,
             function.span.start.wrapping_sub(offset),
-            self.source_type,
+            source_type,
             nesting,
             saved_names,
-        );
-        let reparsed = match reparsed {
-            Ok(reparsed) => Some(reparsed),
+        ) {
+            Ok(reparsed)
+                if reparsed
+                    .function()
+                    .is_some_and(|again| again.span == function.span) =>
+            {
+                Some(reparsed)
+            }
+            Ok(_) | Err(lazy_bodies::ReparseFailure::Diagnostics) => None,
             Err(lazy_bodies::ReparseFailure::StackExhausted) => {
                 self.errors.push(Diagnostic::stack_exhausted(self.source));
                 return self.compile_plain_function(function, context);
             }
-            Err(lazy_bodies::ReparseFailure::Diagnostics) => None,
-        };
-        let Some(mut reparsed) = reparsed.filter(|reparsed| {
-            reparsed
-                .function()
-                .is_some_and(|again| again.span == function.span)
         }) else {
             self.reject(function.span, LAZY_FUNCTION_BODY_NOT_ALONE);
             return self.compile_plain_function(function, context);
         };
-        // The body's declarations, admitted with the program's names, join the program's declared
-        // environment at its positions; its annotations resolve against the names they were admitted with.
-        let names = reparsed.declared.type_names.clone();
-        self.declared_types
-            .append(std::mem::take(&mut reparsed.declared));
-        #[cfg(test)]
-        REPARSED_BODIES.with(|count| count.set(count.get() + 1));
+        let names = self.admit_body_declarations(&mut reparsed.declared);
         let again = reparsed.function().expect("checked above");
         self.with_type_names(names, |this| this.compile_plain_function(again, context))
+    }
+
+    /// Admits a lazily parsed body's declarations, which were admitted with the program's names:
+    /// they join the program's declared environment at their positions, and the names they were
+    /// admitted with are those the body's annotations resolve against.
+    fn admit_body_declarations(
+        &mut self,
+        declared: &mut crate::bytecode::DeclaredTypes,
+    ) -> Option<std::rc::Rc<[crate::bytecode::SavedTypeName]>> {
+        let names = declared.type_names.clone();
+        self.script.declared_types.append(std::mem::take(declared));
+        #[cfg(test)]
+        REPARSED_BODIES.with(|count| count.set(count.get() + 1));
+        names
+    }
+
+    /// The source type, type names and nesting a lazily parsed body is parsed again with: the
+    /// nesting is a replay's recorded starts, or a load's free names.
+    fn reparse_nesting(
+        &mut self,
+    ) -> (
+        SourceType,
+        Option<std::rc::Rc<[crate::bytecode::SavedTypeName]>>,
+        lazy_bodies::Nesting<'_>,
+    ) {
+        let source_type = self.source_type;
+        let saved_names = self.body_type_names();
+        let nesting = if self.replays.replay_target.is_some() {
+            lazy_bodies::Nesting::Recorded(&self.lazy.lazy_bodies)
+        } else {
+            lazy_bodies::Nesting::Parse(&mut self.first_call.free_names, self.first_call.direct)
+        };
+        (source_type, saved_names, nesting)
     }
 
     /// Runs `compile` with `names` as the type names its annotations resolve against (`type_names`):
@@ -2366,13 +1959,14 @@ impl<'a> Compiler<'a> {
     pub(super) fn body_type_names(&self) -> Option<std::rc::Rc<[crate::bytecode::SavedTypeName]>> {
         self.type_names
             .clone()
-            .or_else(|| self.declared_types.type_names.clone())
+            .or_else(|| self.script.declared_types.type_names.clone())
     }
 
     /// The JSDoc comment that types the function starting at `start` from outside its text
     /// (`DeclaredTypes::leading_doc`), or nothing.
     pub(super) fn leading_doc(&self, start: u32) -> &str {
-        self.declared_types
+        self.script
+            .declared_types
             .leading_doc(start)
             .and_then(|(from, to)| self.text.get(from as usize..to as usize))
             .unwrap_or("")
@@ -2393,8 +1987,8 @@ impl<'a> Compiler<'a> {
     fn verify_predicted_captures(&self, id: u32, start: u32, scopes: &capture_scope::ScopeChain) {
         // Only a replayable source's functions can compile lazily.
         if !crate::trace::Channel::LazyFacts.on()
-            || self.replay_target.is_some()
-            || !self.replayable_source
+            || self.replays.replay_target.is_some()
+            || !self.replays.replayable_source
         {
             return;
         }
@@ -2412,7 +2006,27 @@ impl<'a> Compiler<'a> {
         predicted.sort_unstable();
         predicted.dedup();
         let id = id as usize;
-        let exit = self.function_exits.at(id as u32).functions as usize;
+        let exit = self.replays.function_exits.at(id as u32).functions as usize;
+        let actual = self.actual_captures(id, exit);
+        let verdict = capture_verdict(&predicted, &actual);
+        let unpredicted = self.unpredicted_capture_names(&actual, &predicted, &chain);
+        let unasked = self.unasked_free_names(scopes, names);
+        let verdict = if unasked.is_empty() {
+            verdict
+        } else {
+            "unasked"
+        };
+        eprintln!(
+            "lazy-facts {verdict} source={} start={start} functions={} unpredicted={unpredicted:?} unasked={unasked:?} predicted={predicted:?} actual={actual:?}",
+            self.source,
+            exit - id
+        );
+    }
+
+    /// The captures the functions `id` (below `exit`) made of bindings outside each, by their
+    /// distance from `id`'s own scopes.
+    #[cfg(feature = "verify-replay")]
+    fn actual_captures(&self, id: usize, exit: usize) -> Vec<(u32, u16)> {
         let depth_below = |mut function: usize| {
             let mut depth = 0u32;
             while function != id {
@@ -2428,7 +2042,8 @@ impl<'a> Compiler<'a> {
         let mut actual: Vec<(u32, u16)> = (id..exit)
             .flat_map(|function| {
                 let depth = depth_below(function);
-                self.function_facts
+                self.replays
+                    .function_facts
                     .at(function as u32)
                     .captures
                     .iter()
@@ -2438,15 +2053,18 @@ impl<'a> Compiler<'a> {
             .collect();
         actual.sort_unstable();
         actual.dedup();
-        let verdict = if predicted == actual {
-            "same"
-        } else if actual.iter().all(|capture| predicted.contains(capture)) {
-            "superset"
-        } else {
-            "missing"
-        };
-        // The names of captures the prediction lacks, from the scope level holding each slot.
-        let unpredicted: Vec<String> = actual
+        actual
+    }
+
+    /// The names of the captures the prediction lacks, from the scope level holding each slot.
+    #[cfg(feature = "verify-replay")]
+    fn unpredicted_capture_names(
+        &self,
+        actual: &[(u32, u16)],
+        predicted: &[(u32, u16)],
+        chain: &capture_scope::ScopeChain,
+    ) -> Vec<String> {
+        actual
             .iter()
             .filter(|capture| !predicted.contains(capture))
             .map(|&(distance, slot)| {
@@ -2461,32 +2079,32 @@ impl<'a> Compiler<'a> {
                     })
                     .unwrap_or_else(|| format!("?{distance}:{slot}"))
             })
-            .collect();
-        // Bindings the compilation found that the free names do not name: a memo built
-        // from the free names would answer such a lookup "unbound".
-        // A capture marker (`capture_marker`) is asked for by the name it marks.
+            .collect()
+    }
+
+    /// The free names the compilation asked for that its scopes do not record, and the other way
+    /// round. Bindings the compilation found that the free names do not name: a memo built from
+    /// the free names would answer such a lookup "unbound". A capture marker (`capture_marker`)
+    /// is asked for by the name it marks.
+    #[cfg(feature = "verify-replay")]
+    fn unasked_free_names(
+        &self,
+        scopes: &capture_scope::ScopeChain,
+        names: &[String],
+    ) -> Vec<String> {
         let source_of = |atom: Atom| {
-            self.capture_markers
+            self.names
+                .capture_markers
                 .iter()
                 .find_map(|(&(_, source), &marker)| (marker == atom).then_some(source))
                 .unwrap_or(atom)
         };
-        let unasked: Vec<String> = scopes
+        scopes
             .recorded_atoms()
             .into_iter()
             .map(|atom| self.atoms[source_of(atom) as usize].to_string())
             .filter(|name| !names.iter().any(|free| **free == **name))
-            .collect();
-        let verdict = if unasked.is_empty() {
-            verdict
-        } else {
-            "unasked"
-        };
-        eprintln!(
-            "lazy-facts {verdict} source={} start={start} functions={} unpredicted={unpredicted:?} unasked={unasked:?} predicted={predicted:?} actual={actual:?}",
-            self.source,
-            exit - id
-        );
+            .collect()
     }
 
     /// A method of an object literal, compiled from its syntax and `context`.
@@ -2497,7 +2115,7 @@ impl<'a> Compiler<'a> {
     ) -> u32 {
         // A class method's chunk compiles it as an object literal's (`ChunkText::of`).
         self.adopt_outer_method(&mut context);
-        if self.replayable_source {
+        if self.replays.replayable_source {
             context.scopes = context.scopes.recording();
         }
         let entry = self.cursors();
@@ -2564,7 +2182,7 @@ impl<'a> Compiler<'a> {
         method: &oxc_ast::ast::MethodDefinition<'_>,
         mut context: replay::ClassMethodContext,
     ) -> u32 {
-        if self.replayable_source {
+        if self.replays.replayable_source {
             context.scopes = context.scopes.recording();
         }
         let entry = self.cursors();
@@ -2603,7 +2221,7 @@ impl<'a> Compiler<'a> {
         self.take_outer(arrow.span.start, |scopes, strict| {
             (context.scopes, context.inherited_strict, context.with_depth) = (scopes, strict, 0)
         });
-        if self.replayable_source {
+        if self.replays.replayable_source {
             context.scopes = context.scopes.recording();
         }
         let entry = self.cursors();
@@ -2621,7 +2239,13 @@ impl<'a> Compiler<'a> {
     /// Locate a delimiter between OXC-owned expression boundaries. Comment text
     /// is excluded using OXC's own spans, including comments containing delimiters.
     fn source_delimiter(&self, start: u32, end: u32, delimiter: char) -> u32 {
-        source_syntax::delimiter(self.text, &self.source_comments, start, end, delimiter)
+        source_syntax::delimiter(
+            self.text,
+            &self.script.source_comments,
+            start,
+            end,
+            delimiter,
+        )
     }
 
     /// The source offset a position records: a byte of the text, clamped to its end. Its line
@@ -2723,541 +2347,48 @@ impl<'a> Compiler<'a> {
         module_goal: bool,
         inherited_strict: bool,
     ) -> Result<(Self, ModuleParts), Vec<Diagnostic>> {
-        self.source_comments = program
+        self.script.source_comments = program
             .comments
             .iter()
             .map(|comment| comment.span)
             .collect();
-        self.module_goal = module_goal;
-        let module_requests = if module_goal {
-            module_requests(&program.body)
-        } else {
-            Vec::new()
-        };
-        let module_imports = if module_goal {
-            module_import_bindings(&program.body)
-        } else {
-            Vec::new()
-        };
-        let module_link_plan = module_goal
-            .then(|| Engine::module_link_plan(&program.body, self.source))
-            .flatten();
-        self.root_strict = module_goal
-            || inherited_strict
-            || program
-                .directives
-                .iter()
-                .any(|directive| directive.directive == "use strict");
+        self.script.module_goal = module_goal;
+        let module_parts = self.module_parts(program, module_goal);
+        let use_strict = program
+            .directives
+            .iter()
+            .any(|directive| directive.directive == "use strict");
+        self.root_strict = module_goal || inherited_strict || use_strict;
         let async_module = module_goal && has_top_level_await(&program.body);
-        let (functions, errors) = early::program_early_errors(program, self.root_strict);
-        // One slot per source function and the root, reserved once: grown by doubling, the
-        // slots of a large script stood up to twice its functions beside its tree.
-        self.functions.reserve_exact(functions + 1);
-        for error in errors {
-            self.reject(Span::default(), error);
-        }
-        let (global_lexical_names, global_immutable_names) =
-            Self::global_declaration_names(&program.body);
-        let global_lexical_atoms: Vec<_> = global_lexical_names
-            .iter()
-            .map(|name| self.atom(name))
-            .collect();
-        let global_immutable_atoms: Vec<_> = global_immutable_names
-            .iter()
-            .map(|name| self.atom(name))
-            .collect();
-        // The root's lexicals are known before its nested functions compile, which read them by
-        // declaration index (`LoadGlobalLexical`). Only a script's own are global.
-        self.root_lexical_atoms = if module_goal || self.eval_context.is_some() {
-            Vec::new()
-        } else {
-            global_lexical_atoms.clone()
-        };
+        self.reserve_early_errors(program);
+        let (lexical, immutable) = self.global_declaration_atoms(program, module_goal);
+        let options = self.root_options(program, async_module);
         self.compile_function(
             None,
             &[],
             FunctionBody::Statements(&program.body),
             &capture_scope::ScopeChain::new(Vec::new()),
             None,
-            FunctionOptions {
-                defaults: None,
-                directive_completion: program
-                    .directives
-                    .last()
-                    .map(|directive| &directive.expression),
-                source_span: None,
-                name_binding: None,
-                async_function: async_module,
-                generator: false,
-                class_constructor: false,
-                derived_constructor: false,
-                non_constructible: false,
-                prototype_unobservable: false,
-                class_initializer: self
-                    .eval_context
-                    .is_some_and(|context| context.class_initializer),
-                instance_fields: None,
-                instance_private_methods: None,
-                super_static: false,
-                super_home: self
-                    .eval_context
-                    .is_some_and(|context| context.home_atom.is_some()),
-                super_home_atom: self.eval_context.and_then(|context| context.home_atom),
-                rest_override: false,
-                implicit_body: None,
-                strict: self.root_strict,
-                with_depth: 0,
-            },
+            options,
         );
-        let global_function_names: Vec<_> = program
-            .body
-            .iter()
-            .filter_map(|statement| match statement {
-                Statement::FunctionDeclaration(function) => function
-                    .id
-                    .as_ref()
-                    .map(|identifier| identifier.name.to_string()),
-                _ => None,
-            })
-            .collect();
-        let global_function_atoms = global_function_names
-            .iter()
-            .map(|name| self.atom(name))
-            .collect();
-        let mut global_var_names = early::collect_var_names(&program.body);
-        let mut global_annex_b_var_names = Vec::new();
-        for statement in &program.body {
-            if let Statement::FunctionDeclaration(function) = statement
-                && let Some(identifier) = &function.id
-            {
-                global_var_names.push(identifier.name.to_string());
-            }
-        }
-        let strict_script = inherited_strict
-            || program
-                .directives
-                .iter()
-                .any(|directive| directive.directive == "use strict");
-        if !strict_script {
-            let collisions = self.annex_b_collisions(&program.body);
-            let direct_functions: FxHashSet<_> = program
-                .body
-                .iter()
-                .filter_map(|statement| match statement {
-                    Statement::FunctionDeclaration(function) => Some(function.span.start),
-                    _ => None,
-                })
-                .collect();
-            global_annex_b_var_names = early::annex_b_function_names(&program.body)
-                .into_iter()
-                .filter(|(span, _)| !direct_functions.contains(span) && !collisions.contains(*span))
-                .map(|(_, name)| name)
-                .collect();
-            global_var_names.extend(global_annex_b_var_names.iter().cloned());
-        }
-        global_var_names.sort();
-        global_var_names.dedup();
-        let global_var_atoms = global_var_names
-            .iter()
-            .map(|name| self.atom(name))
-            .collect();
-        let global_annex_b_var_atoms = global_annex_b_var_names
-            .iter()
-            .map(|name| self.atom(name))
-            .collect();
-        if let Some(root) = self.functions.first_mut() {
-            root.set_global_declarations(
-                crate::bytecode::GlobalDeclarations::new(
-                    global_lexical_atoms,
-                    global_var_atoms,
-                    global_function_atoms,
-                    global_annex_b_var_atoms,
-                    global_immutable_atoms,
-                )
-                .boxed(),
-            );
-            // A strict eval's vars are its own bindings, not the global object's.
-            if !self.module_goal && !(self.eval_context.is_some() && strict_script) {
-                fn lower_global_var(
-                    op: Op,
-                    slot: impl FnOnce() -> usize,
-                    local_atoms: &[Atom],
-                    global_var_atoms: &[Atom],
-                ) -> Option<Op> {
-                    let replacement = if op == LOCAL_LOAD_OP {
-                        ENV_LOAD_OP
-                    } else if op == LOCAL_STORE_OP {
-                        ENV_STORE_OP
-                    } else {
-                        return None;
-                    };
-                    local_atoms
-                        .get(slot())
-                        .is_some_and(|atom| global_var_atoms.contains(atom))
-                        .then_some(replacement)
-                }
-                let global_var_atoms = root.global_var_atoms().to_vec();
-                for instruction in &mut root.code {
-                    if let Some(op) = lower_global_var(
-                        instruction.op(),
-                        || instruction.local_slot(),
-                        &root.local_atoms,
-                        &global_var_atoms,
-                    ) {
-                        instruction.set_op(op);
-                    }
-                }
-                for instruction in &mut root.wide {
-                    if let Some(op) = lower_global_var(
-                        instruction.op(),
-                        || instruction.local_slot(),
-                        &root.local_atoms,
-                        &global_var_atoms,
-                    ) {
-                        instruction.set_op(op);
-                    }
-                }
-            }
-        }
+        self.install_global_declarations(
+            program,
+            lexical,
+            immutable,
+            inherited_strict || use_strict,
+        );
         if !self.errors.is_empty() {
             return Err(self.errors);
         }
         #[cfg(feature = "profile-memory")]
-        if crate::trace::Channel::Memory.on() {
-            // Per-function-count structures, at the point the whole module has been lowered:
-            // the tables that grow with the number of functions rather than with the source.
-            let records = self.functions.len();
-            eprintln!(
-                "{{\"kind\":\"quench-compiler-memory\",\"name\":{:?},\"functions\":{},\"early_replays\":{},\"early_replay_capacity\":{},\"function_exits\":{},\"function_facts\":{},\"atoms_added\":{},\"atom_index\":{},\"atom_index_capacity\":{},\"deferred_name_bindings\":{}}}",
-                self.source,
-                records,
-                self.early_replays.len(),
-                self.early_replays.capacity(),
-                self.function_exits.capacity() * std::mem::size_of::<replay::TableCursors>(),
-                self.function_facts.capacity()
-                    * std::mem::size_of::<capture_layout::FunctionFacts>(),
-                self.atoms.len(),
-                self.atoms.index_len(),
-                self.atoms.index_capacity(),
-                self.deferred_name_bindings.len(),
-            );
-        }
-        Ok((
-            self,
-            ModuleParts {
-                requests: module_requests,
-                imports: module_imports,
-                link_plan: module_link_plan,
-            },
-        ))
+        self.report_program_tables();
+        Ok((self, module_parts))
     }
 
     /// The residual program of the functions `program` emitted.
     fn finish(mut self, module: ModuleParts) -> Result<ResidualProgram, Vec<Diagnostic>> {
-        let ModuleParts {
-            requests: module_requests,
-            imports: module_imports,
-            link_plan: module_link_plan,
-        } = module;
-        // A function finished during the load has only its header left; the passes below
-        // finish the others.
-        let mut released = FxHashMap::default();
-        let mut functions: Vec<Option<BcFunction>> = std::mem::take(&mut self.functions)
-            .into_entries()
-            .into_iter()
-            .enumerate()
-            .map(|(id, entry)| match entry {
-                replay::FunctionEntry::Compiled(function) => Some(*function),
-                replay::FunctionEntry::Released(function) => {
-                    released.insert(id, function);
-                    None
-                }
-                replay::FunctionEntry::Reserved => unreachable!("function {id} was never compiled"),
-            })
-            .collect();
-        let facts = std::mem::take(&mut self.function_facts).into_vec();
-        let dynamic = capture_layout::dynamic_name_resolution(&facts);
-        let reachable = capture_layout::dynamic_name_scopes(&facts, &dynamic);
-        // A replay compiles one function and records no facts; it keeps no program. A class
-        // constructor runs its instance initializer on its own environment
-        // (`Vm::initialize_this_binding`); a released constructor's link is not at hand.
-        // A private name is found by walking the environment chain from the activation that
-        // uses it (`Vm::private_home`), and no capture records that walk, so a program that names
-        // any private member reads each closure's whole chain.
-        let names_private_members = self.private_name_references != 0;
-        let closure_reads = closure_reads_of(
-            &facts,
-            &functions,
-            &released,
-            &reachable,
-            names_private_members,
-        );
-        self.resolve_name_bindings(&mut functions, &reachable);
-        let mut layout_inputs = capture_layout::inputs(&facts, &dynamic, |id| {
-            functions[id]
-                .as_ref()
-                .and_then(capture_layout::mapped_arguments)
-        });
-        // A module body splits around the bindings its link plan addresses; one without a
-        // plan keeps every binding in its environment.
-        if self.module_goal
-            && let (Some(plan), Some(inputs), Some(Some(root))) = (
-                &module_link_plan,
-                layout_inputs.first_mut(),
-                functions.first(),
-            )
-        {
-            inputs.split_root = true;
-            inputs.captured.extend(
-                root.module_environment_slots(plan, &module_imports, |atom| {
-                    self.atoms.get(atom as usize)
-                }),
-            );
-            inputs.captured.sort_unstable();
-            inputs.captured.dedup();
-        } else if !self.module_goal
-            && let (Some(inputs), Some(Some(root))) = (layout_inputs.first_mut(), functions.first())
-            && !inputs.dynamic_descendant
-            && !root.has_dynamic_scope_access()
-            && root.binding_sites.is_empty()
-        {
-            // A Script's or eval's root splits around its global declarations; without
-            // dynamic name resolution nothing else names its block bindings.
-            inputs.split_root = true;
-            inputs
-                .captured
-                .extend(root.global_declaration_slots(self.eval_context.is_some()));
-            inputs.captured.sort_unstable();
-            inputs.captured.dedup();
-        }
-        // A replayable function resolves every name statically and no dynamic lookup reaches
-        // its bindings, so nothing outside its own compilation and layout decides its code.
-        let early_replays = std::mem::take(&mut self.early_replays);
-        let mut replays = self.add_replayable_calls(
-            early_replays,
-            &dynamic,
-            &reachable,
-            &functions,
-            &layout_inputs,
-        );
-        for (id, function) in functions.iter_mut().enumerate() {
-            if let Some(function) = function {
-                capture_layout::apply_function(function, id, &layout_inputs[id], &self.atoms);
-            }
-        }
-        for (id, slot) in functions.iter_mut().enumerate() {
-            let replay = replays
-                .get_mut(&(id as u32))
-                .filter(|_| !released.contains_key(&id));
-            if let Some(function) = self.rewrite_replayable(id, slot, replay) {
-                released.insert(id, function);
-            }
-        }
-        #[cfg(feature = "profile-memory")]
-        if crate::trace::Channel::Memory.on() && released.is_empty() {
-            let records: Vec<BcFunction> = functions.iter().flatten().cloned().collect();
-            capture_profile::report(&records);
-        }
-        // Lowering adds no table entries, so a record waits for it until its first read
-        // (`ResidualProgram::function`), which most of a bundle's functions never have; the
-        // header's dispatch class is settled here. The root, which runs as soon as the program
-        // does, lowers here, and every record does under `verify-replay`, as each replay it
-        // compares with is lowered.
-        self.declared_types.apply_parameters(&mut functions);
-        let undefined_constant = self.constant(Constant::Undefined);
-        let lower_at_load = lowers_at_load();
-        let lowered_here = |id: usize| lower_at_load || id == crate::vm::ROOT_FUNCTION_ID as usize;
-        self.lower_program_functions(&mut functions, undefined_constant, &lowered_here);
-        #[cfg(feature = "profile-memory")]
-        if crate::trace::Channel::Memory.on() && released.is_empty() {
-            let records: Vec<BcFunction> = functions
-                .iter()
-                .enumerate()
-                .filter_map(|(id, function)| Some((id, function.clone()?)))
-                .map(|(id, mut function)| {
-                    if !lowered_here(id) {
-                        lower_settled(
-                            &mut function,
-                            &LoweringTables {
-                                object_sites: self.object_sites.as_slice(),
-                                methods: self.method_arguments(),
-                                field_sites: self.field_sites.as_slice(),
-                                superinstructions: self.superinstructions.as_slice(),
-                                specialized: self.mode == SpecializationMode::Enabled,
-                                undefined_constant,
-                            },
-                            |atom| self.atoms.get(atom),
-                            &mut CompileScratch::default(),
-                        );
-                    }
-                    function
-                })
-                .collect();
-            register_profile::report(
-                &records,
-                self.method_sites.as_slice(),
-                self.field_sites.as_slice(),
-                self.superinstructions.as_slice(),
-            );
-        }
-        let room = std::mem::take(&mut self.first_call.room);
-        let rewrites_pend = self.rewrites_pend(&room);
-        let code = self.deferred_rewrite_code + room.code();
-        let cache_capacity = room.cache_capacity(self.cache_sites);
-        // `AppendVec::with_headroom` takes each table's exact length, so these need no shrinking first.
-        let (method_sites, method_arguments) =
-            Self::flatten_method_sites(self.method_sites.into_vec());
-        let atoms = self.atoms.table();
-        let replay_atoms = self
-            .first_call
-            .keep_replay(replays.is_empty())
-            .then(|| replay::ProgramAtomIndex::new(self.atoms.interned(), &atoms));
-        let constants = self.constants.into_vec();
-        let field_sites = self.field_sites.into_vec();
-        // Built by pushes, so each may hold doubling slack the program would keep for good.
-        let mut module_requests = module_requests;
-        module_requests.shrink_to_fit();
-        let mut module_imports = module_imports;
-        module_imports.shrink_to_fit();
-        let mut declared_types = std::mem::take(&mut self.declared_types);
-        declared_types.declared.shrink_to_fit();
-        declared_types.enum_constants.shrink_to_fit();
-        let program = ResidualProgram {
-            specialized: self.mode == SpecializationMode::Enabled,
-            // Eval code is code compiled for an eval; a host script that only captures its
-            // completion value keeps Script declaration semantics.
-            kind: if self.module_goal {
-                crate::bytecode::ProgramKind::Module
-            } else if self.eval_context.is_some() {
-                crate::bytecode::ProgramKind::Eval
-            } else {
-                crate::bytecode::ProgramKind::Script
-            },
-            module_requests,
-            module_imports,
-            module_link_plan,
-            declared_types: (!declared_types.is_empty()).then(|| Box::new(declared_types)),
-            source_name: self.source.to_owned(),
-            source: Some(self.first_call.kept_source.cloned().unwrap_or_else(|| {
-                crate::bytecode::ProgramSource {
-                    text: source_text::kept_or_provided(
-                        self.text,
-                        self.eval_context.is_some(),
-                        self.provided_text.take(),
-                    ),
-                    typescript: self.source_type.is_typescript(),
-                    base: 0,
-                    line_offset: 0,
-                    column_offset: 0,
-                    call_sites: Default::default(),
-                    layout: Default::default(),
-                }
-            })),
-            atoms,
-            constants: crate::bytecode::append_vec::AppendVec::with_headroom(
-                constants,
-                room.constants(),
-            ),
-            // Collected into a table of its own size: an in-place collect would keep the
-            // records' larger allocation.
-            functions: {
-                let mut slots = Vec::with_capacity(functions.len());
-                slots.extend(functions.into_iter().enumerate().map(
-                    |(id, function)| match function {
-                        Some(function) if lowered_here(id) => FunctionSlot::compiled(function),
-                        Some(function) => self.first_call.templates.unlowered(id, function),
-                        None => FunctionSlot::released(released[&id].header),
-                    },
-                ));
-                crate::bytecode::append_vec::AppendVec::with_headroom(slots, room.functions())
-            },
-            cache_sites: crate::bytecode::SiteCount::with_capacity(
-                self.cache_sites,
-                cache_capacity,
-            ),
-            method_sites: crate::bytecode::append_vec::AppendVec::with_headroom(
-                method_sites,
-                room.method_sites(),
-            ),
-            method_arguments: crate::bytecode::append_vec::AppendVec::with_headroom(
-                method_arguments,
-                room.method_arguments(),
-            ),
-            field_sites: crate::bytecode::append_vec::AppendVec::with_headroom(
-                field_sites,
-                code / FIELD_SITE_WINDOW + room.field_sites() + 1,
-            ),
-            object_sites: crate::bytecode::append_vec::AppendVec::with_headroom(
-                self.object_sites.into_vec(),
-                room.object_sites(),
-            ),
-            regexp_literal_sites: crate::bytecode::append_vec::AppendVec::with_headroom(
-                self.regexp_literal_sites.into_vec(),
-                room.regexp_literal_sites(),
-            ),
-            literal_templates: crate::bytecode::append_vec::AppendVec::with_headroom(
-                self.literal_templates.into_vec(),
-                room.literal_templates(),
-            ),
-            superinstructions: crate::bytecode::append_vec::AppendVec::with_headroom(
-                self.superinstructions.into_vec(),
-                code / SUPERINSTRUCTION_WINDOW + 1,
-            ),
-            rewrite_ranges: replay::RewriteRanges::new(
-                rewrites_pend,
-                std::mem::take(&mut self.kept_rewrites),
-            ),
-            template_sites: self.template_sites,
-            replay: replay_atoms.map(|atoms| {
-                std::rc::Rc::new(replay::ProgramReplay {
-                    source_type: self.source_type,
-                    root_strict: self.root_strict,
-                    module_goal: self.module_goal,
-                    lazy_bodies: lazy_bodies::sorted(std::mem::take(&mut self.lazy_compiled)),
-                    checked_bodies: lazy_bodies::sorted(std::mem::take(&mut self.checked_bodies)),
-                    specialized: self.mode == SpecializationMode::Enabled,
-                    atoms,
-                    exits: std::mem::take(&mut self.function_exits)
-                        .into_vec()
-                        .into_boxed_slice(),
-                    direct_stubs: self.first_call.direct,
-                    chunk_name_sites: replay::ChunkNameSites::new(match &self.name_shared_sites {
-                        NameSharedSites::Load { next, .. } => *next,
-                        _ => crate::bytecode::SHARED_UNCACHED_SITE,
-                    }),
-                    name_shared_sites: match &mut self.name_shared_sites {
-                        NameSharedSites::Load { sites, .. } => std::mem::take(sites),
-                        NameSharedSites::Replay(sites) | NameSharedSites::Chunk(sites, _) => {
-                            (*sites).clone()
-                        }
-                    },
-                    functions: replays,
-                    #[cfg(feature = "verify-replay")]
-                    released: released
-                        .iter()
-                        .map(|(id, function)| (*id as u32, function.record.clone()))
-                        .collect(),
-                    views: replay::ReplayViews::default(),
-                })
-            }),
-            first_call_scopes: crate::bytecode::append_vec::AppendVec::with_headroom(
-                std::mem::take(&mut self.first_call.nested),
-                room.nested_stubs(),
-            ),
-            encoded_records: None,
-            validated: Default::default(),
-            undefined_constant: Default::default(),
-            closure_reads,
-            wasm_lazy: None,
-            load_encoding: crate::bytecode::LoadRecords::new(self.load_encoding.take()),
-        };
-        #[cfg(feature = "profile-aggregate")]
-        debug_assert!(crate::profile::instruction_word_domains_fit(&program));
-        #[cfg(feature = "profile-memory")]
-        if crate::trace::Channel::Memory.on() {
-            program_profile::ProgramFootprint::report(&program);
-        }
-        Ok(program)
+        let lowered = self.lower_program(module);
+        Ok(self.assemble_program(lowered))
     }
 
     /// Lowers the functions `lowered_here` selects and settles the dispatch of the rest.
@@ -3273,9 +2404,9 @@ impl<'a> Compiler<'a> {
                 let solved = self.lower_function(function, undefined_constant);
                 function.register_roots = liveness::register_roots_from(
                     function,
-                    self.method_sites.as_slice(),
-                    self.field_sites.as_slice(),
-                    self.superinstructions.as_slice(),
+                    self.sites.method_sites.as_slice(),
+                    self.sites.field_sites.as_slice(),
+                    self.sites.superinstructions.as_slice(),
                     solved,
                 );
             } else {
@@ -3288,15 +2419,15 @@ impl<'a> Compiler<'a> {
     /// Adds the replayable functions' calls to `replays`, which holds the early ones.
     fn add_replayable_calls(
         &mut self,
-        mut replays: FxHashMap<u32, replay::FunctionReplay>,
-        dynamic: &[bool],
-        reachable: &[bool],
+        mut replays: crate::dense_map::DenseMap<replay::FunctionReplay>,
+        dynamic: &crate::bitset::BitSet,
+        reachable: &crate::bitset::BitSet,
         functions: &[Option<BcFunction>],
         layout_inputs: &[capture_layout::LayoutInputs],
-    ) -> FxHashMap<u32, replay::FunctionReplay> {
-        if self.replayable_source {
-            for (id, (entry, call)) in std::mem::take(&mut self.replay_calls) {
-                if dynamic[id as usize] || reachable[id as usize] {
+    ) -> crate::dense_map::DenseMap<replay::FunctionReplay> {
+        if self.replays.replayable_source {
+            for (id, (entry, call)) in std::mem::take(&mut self.replays.replay_calls) {
+                if dynamic.contains(id as usize) || reachable.contains(id as usize) {
                     continue;
                 }
                 let Some(function) = functions[id as usize].as_ref() else {
@@ -3331,12 +2462,12 @@ impl<'a> Compiler<'a> {
         kind: Option<crate::bytecode::LexicalBindingKind>,
         source: Atom,
     ) -> Atom {
-        if let Some(marker) = self.capture_markers.get(&(kind, source)) {
+        if let Some(marker) = self.names.capture_markers.get(&(kind, source)) {
             return *marker;
         }
         let prefix = kind.map_or(CATCH_CAPTURE_PREFIX, |kind| kind.capture_prefix());
         let marker = self.atom(&format!("{prefix}{}", &self.atoms[source as usize]));
-        self.capture_markers.insert((kind, source), marker);
+        self.names.capture_markers.insert((kind, source), marker);
         marker
     }
 
@@ -3346,7 +2477,7 @@ impl<'a> Compiler<'a> {
             Some(id) => {
                 let label = self.private_name_label(span, *id);
                 let identity = format!("\0quench:private:{}:{id}:{label}", self.source);
-                if let Some(override_name) = self.private_name_overrides.get(id) {
+                if let Some(override_name) = self.names.private_name_overrides.get(id) {
                     override_name.clone()
                 } else {
                     identity
@@ -3361,7 +2492,8 @@ impl<'a> Compiler<'a> {
     }
 
     fn private_name_is_overridden(&self, atom: Atom) -> bool {
-        self.private_name_overrides
+        self.names
+            .private_name_overrides
             .values()
             .any(|name| self.atoms.find(name) == Some(atom))
     }
@@ -3375,7 +2507,7 @@ impl<'a> Compiler<'a> {
     }
 
     fn private_name_label(&self, span: Span, id: u32) -> String {
-        if let Some(label) = self.private_name_labels.get(&(span.start, span.end)) {
+        if let Some(label) = self.names.private_name_labels.get(&(span.start, span.end)) {
             return label.clone();
         }
         let label = |span: Span| {
@@ -3406,7 +2538,8 @@ impl<'a> Compiler<'a> {
         self.private_name_ids.insert((span.start, span.end), id);
         // Auto-accessor storage has an identity but no source-visible private
         // identifier. Direct eval must not project it into its lexical names.
-        self.private_name_labels
+        self.names
+            .private_name_labels
             .insert((span.start, span.end), String::new());
     }
 
@@ -3417,6 +2550,7 @@ impl<'a> Compiler<'a> {
 
     fn constant(&mut self, value: Constant) -> u32 {
         if let Some(index) = self
+            .sites
             .constant_index
             .get(ConstantKey::from(&value), &self.constants)
         {
@@ -3427,7 +2561,9 @@ impl<'a> Compiler<'a> {
             return index;
         }
         let index = self.constants.len() as u32;
-        self.constant_index.insert(ConstantKey::from(&value), index);
+        self.sites
+            .constant_index
+            .insert(ConstantKey::from(&value), index);
         self.constants.push(value);
         index
     }
@@ -3438,8 +2574,9 @@ impl<'a> Compiler<'a> {
         flags_constant: u32,
         receiver: bool,
     ) -> u32 {
-        let index = self.regexp_literal_sites.len() as u32;
-        self.regexp_literal_sites
+        let index = self.sites.regexp_literal_sites.len() as u32;
+        self.sites
+            .regexp_literal_sites
             .push(crate::bytecode::RegExpLiteralSite {
                 pattern_constant,
                 flags_constant,
@@ -3454,11 +2591,14 @@ impl<'a> Compiler<'a> {
             let index = self.constants.len() as u32;
             // A replay's index already holds every constant, so it is only read.
             if self
+                .sites
                 .constant_index
                 .get(ConstantKey::from(&value), &self.constants)
                 .is_none()
             {
-                self.constant_index.insert(ConstantKey::from(&value), index);
+                self.sites
+                    .constant_index
+                    .insert(ConstantKey::from(&value), index);
             }
             self.constants.push(value);
         }
@@ -3466,13 +2606,13 @@ impl<'a> Compiler<'a> {
     }
 
     fn cache_site(&mut self) -> u16 {
-        if self.cache_sites < crate::bytecode::UNIQUE_CACHE_SITES {
-            self.cache_sites += 1;
-            return self.cache_sites - 1;
+        if self.sites.cache_sites < crate::bytecode::UNIQUE_CACHE_SITES {
+            self.sites.cache_sites += 1;
+            return self.sites.cache_sites - 1;
         }
         // Past the unique sites the program spans the whole site space: the name-shared
         // sites and the shared uncached one.
-        self.cache_sites = crate::bytecode::SHARED_UNCACHED_SITE + 1;
+        self.sites.cache_sites = crate::bytecode::SHARED_UNCACHED_SITE + 1;
         crate::bytecode::SHARED_UNCACHED_SITE
     }
 
@@ -3482,7 +2622,7 @@ impl<'a> Compiler<'a> {
     /// all keeps the shared uncached site.
     fn name_shared_cache_site(&mut self, access: NamedAccess, atom: u32) -> u16 {
         const SHARED: u16 = crate::bytecode::SHARED_UNCACHED_SITE;
-        match &mut self.name_shared_sites {
+        match &mut self.sites.name_shared_sites {
             NameSharedSites::Replay(sites) => sites.get(&(access, atom)).copied().unwrap_or(SHARED),
             NameSharedSites::Chunk(load, chunks) => load
                 .get(&(access, atom))
@@ -3524,8 +2664,8 @@ impl<'a> Compiler<'a> {
     }
 
     fn template_site(&mut self) -> u32 {
-        let site = self.template_sites;
-        self.template_sites = site
+        let site = self.sites.template_sites;
+        self.sites.template_sites = site
             .checked_add(1)
             .expect("template-site address space exhausted");
         site
@@ -3791,398 +2931,31 @@ impl<'a> Compiler<'a> {
             FunctionBody::Expression(expression) => (&[][..], Some(expression)),
         };
         let streamed = self
+            .lazy
             .body_stream
             .take()
             .or_else(|| self.later_run(parent, options.source_span));
         if let Some(id) = self.skip_replayed_child() {
             return id;
         }
-        let id = self.functions.reserve();
-        let body_lexicals = self.collect_body_lexical_bindings(body);
-        let lexical_atoms: Vec<_> = body_lexicals.iter().map(|(atom, _)| *atom).collect();
-        let rest_alias = rest_alias::rest_alias(
-            &options,
-            (
-                parent.is_none(),
-                streamed.is_some(),
-                expression_body.is_some(),
-            ),
-            body,
-        );
-        let params: Vec<Atom> = params[..params
-            .len()
-            .saturating_sub(usize::from(rest_alias.is_some()))]
-            .iter()
-            .map(|name| self.atom(name))
-            .collect();
-        let mut locals = params.clone();
-        if let Some(formal) = options.defaults {
-            for name in FunctionCompiler::parameter_bound_names(formal) {
-                let atom = self.atom(&name);
-                if !locals.contains(&atom) {
-                    locals.push(atom);
-                }
-            }
-        }
-        let parameter_local_count = locals.len();
-        let root_strict = self.root_strict || options.strict;
-        let annex_b_collisions = self.annex_b_collisions(body);
-        let mut function_scope = self.collect_locals(
-            body,
-            &mut locals,
-            root_strict,
-            parent.is_some(),
-            &annex_b_collisions,
-        );
-        // A script's own top-level lexicals are the realm's global lexical bindings, which the root
-        // and its nested functions reach by declaration index (`LoadGlobalLexical`,
-        // `StoreGlobalLexical`). The root keeps no local slot or environment slot for them, so no
-        // closure captures them. `root_lexical_atoms` is empty for a module and for an eval.
-        if parent.is_none() && !self.root_lexical_atoms.is_empty() {
-            locals.retain(|atom| !self.root_lexical_atoms.contains(atom));
-            function_scope.retain(|atom| !self.root_lexical_atoms.contains(atom));
-        }
-        // Only a function-scope binding (a parameter, `var`, top-level declaration) shadows
-        // the expression's own name; a block's or a catch clause's binding does not.
-        let name_binding =
-            self.self_name_binding(options.name_binding, &function_scope, &mut locals, id);
-        let self_binding_slot = name_binding.as_ref().and_then(|(_, binding)| {
-            locals
-                .iter()
-                .position(|atom| atom == binding)
-                .and_then(|slot| u16::try_from(slot).ok())
-        });
-        let declared_functions = if parent.is_some() {
-            self.declared_function_slots(body, &locals, params.len())
-        } else {
-            Vec::new()
-        };
-        let arguments = self.atom("arguments");
-        let parameter_shadows_arguments = locals[..parameter_local_count].contains(&arguments);
-        let has_arguments_binding = locals.contains(&arguments);
-        let parameter_arguments_slot = options
-            .defaults
-            .filter(|parameters| {
-                has_arguments_binding
-                    && !parameter_shadows_arguments
-                    && !FunctionCompiler::binds_parameters_directly(parameters)
-            })
-            .map(|_| {
-                let slot = locals.len() as u16;
-                locals.push(self.atom("\0quench:parameter-arguments"));
-                slot
-            });
-        let module_goal = self.module_goal;
-        let capture_script_completion = parent.is_none() && self.capture_script_completion;
-        if capture_script_completion && !root_strict {
-            function_scope.retain(|atom| lexical_atoms.contains(atom));
-        }
-        let module_source = self.source;
-        let arguments_slot = arguments_binding_slot(
-            &mut locals,
-            &mut function_scope,
-            arguments,
-            parameter_arguments_slot,
-            parent.is_none() || options.class_initializer,
-            parameter_shadows_arguments,
-            has_arguments_binding,
-        );
-        let environment_atoms = locals
-            .iter()
-            .copied()
-            .filter(|atom| function_scope.contains(atom))
-            .collect();
-        let direct_eval = early::direct_eval_facts(options.defaults, body, expression_body);
-        let dynamic_eval = direct_eval.eval;
-        let simple_parameters = !options.rest_override
-            && options
-                .defaults
-                .is_none_or(|formal| !FunctionCompiler::has_non_simple_parameters(formal));
-        let direct_parameters = !options.rest_override
-            && options
-                .defaults
-                .is_none_or(FunctionCompiler::binds_parameters_directly);
-        // A list binding its names apart through patterns or defaults that reach no parameter
-        // scope promotes just its hidden argument slots; its bindings, which open dead zones,
-        // stay plain locals for the later promotion that tracks them (`frame_registers`).
-        let hidden_parameters = !direct_parameters
-            && !options.rest_override
-            && options
-                .defaults
-                .is_some_and(FunctionCompiler::arguments_promotable_apart);
-        let promote_plain_locals = promotes_plain_locals(
-            parent,
-            &options,
-            direct_parameters,
-            hidden_parameters,
-            dynamic_eval,
-        );
-        let PromotedLocalPlan {
-            promoted_local_slots,
-            clobbered_local_slots,
-            unaliased_arguments,
-        } = self.promoted_local_plan(
-            promote_plain_locals,
-            options.async_function || options.generator,
-            hidden_parameters.then_some(params.len()),
-            Some((root_strict, &params)),
+        let source = FunctionSource {
+            name,
             body,
             expression_body,
-            &locals,
-            &function_scope,
-            &lexical_atoms,
-            self_binding_slot,
-        );
-        let binds_dynamically = direct_eval.binds_dynamically();
-        self.dynamic_binding_scopes += u32::from(binds_dynamically);
-        let names = self.formal_type_names();
-        let declared_parameters = options.defaults.map_or_else(Vec::new, |formals| {
-            typescript::declared_parameters(
-                formals,
-                self.checked_parameters.as_deref(),
-                names.as_ref(),
-            )
-        });
-        let mut function = FunctionCompiler::new(
-            self,
-            locals,
-            function_scope,
-            annex_b_collisions,
-            scopes.clone(),
-            id,
-            (options.super_static, options.super_home),
-            options.async_function,
-            options.generator,
-            parameter_arguments_slot,
-            parameter_local_count,
-            options.with_depth,
-            &promoted_local_slots,
-            &clobbered_local_slots,
-        );
-        function
-            .code
-            .reserve(code_capacity_hint(options.source_span));
-        if let Some((name, binding)) = name_binding {
-            function.push_function_name_binding(name, binding);
-        }
-        function.super_home_atom = options.super_home_atom;
-        function.declared_key = if parent.is_none() {
-            Some(u32::MAX)
-        } else {
-            options.source_span.map(|span| span.start)
-        };
-        function.super_call_binds_this = options.derived_constructor
-            || (parent.is_none()
-                && function
-                    .owner
-                    .eval_context
-                    .is_some_and(|context| context.super_calls));
-        function.strict = root_strict;
-        function.class_initializer = options.class_initializer;
-        if capture_script_completion {
-            track_script_completion(&mut function, options.directive_completion);
-        }
-        function.dynamic_eval = dynamic_eval;
-        function.literal_singletons = literal_singletons::Owner {
             parent,
-            binds_dynamically,
+            id: self.functions.reserve(),
             options: &options,
-        }
-        .declarations(&function.owner.atoms, &params, body);
-        if arguments_slot.is_some() && parameter_arguments_slot.is_none() {
-            function.arguments_alias = rest_alias
-                .clone()
-                .or_else(|| early::arguments_alias(options.defaults, body));
-        }
-        let mut lexical_slots: Vec<_> = lexical_atoms
-            .iter()
-            .filter_map(|atom| function.local_slots.get(atom).copied())
-            .collect();
-        if parent.is_none() && module_goal {
-            for statement in body {
-                if let Statement::ExportDefaultDeclaration(export) = statement
-                    && let Some(binding) =
-                        default_export_binding(&export.declaration, module_source)
-                    && let Some(slot) = function.local_slots.get(&function.owner.atom(&binding))
-                {
-                    lexical_slots.push(*slot);
-                }
-            }
-        }
-        function.initialize_tdz_slots(lexical_slots);
-        if let Some(fields) = options
-            .instance_fields
-            .filter(|_| !options.derived_constructor)
-        {
-            // A base class constructor's receiver is its own [[Construct]]'s, fresh; a derived
-            // class's fields run in their initializer on the receiver `super()` returned.
-            function.emit_instance_fields(
-                fields,
-                options.instance_private_methods.unwrap_or_default(),
-                options.class_constructor,
-            );
-        }
-        if let Some(defaults) = options.defaults {
-            function.emit_parameter_bindings(defaults);
-        }
-        if let Some(slot) = parameter_arguments_slot
-            && !lexical_atoms.contains(&arguments)
-        {
-            let value = function.reg();
-            function.emit(LOCAL_LOAD_OP, value, 0, 0, u32::from(slot));
-            function.store_atom(arguments, value);
-        }
-        let parameter_end_pc = function.code.len() as u32;
-        function.push_body_lexical_bindings(&body_lexicals);
-        function.emit_hoisted(body);
-        if let Some(body) = options.implicit_body {
-            function.emit_implicit_body(body);
-        }
-        match streamed {
-            Some(streamed) => {
-                if !function.streamed_body(streamed) {
-                    function.owner.reject(
-                        Span::new(streamed.start, streamed.end),
-                        "SyntaxError: a streamed function body does not parse as checked",
-                    );
-                }
-            }
-            None => function.function_body_statements(body),
-        }
-        let result = if let Some(expression) = expression_body {
-            function.expression(expression)
-        } else {
-            function
-                .statement_completion
-                .register()
-                .unwrap_or_else(|| function.literal(Constant::Undefined))
         };
-        function.emit(RETURN_OP, result, 0, 0, 0);
-        // Block scopes add locals after the function's own were counted (`FunctionCompiler::new`):
-        // a frame's local count is 16-bit, so one more would wrap it to an empty frame.
-        if function.locals.len() > usize::from(u16::MAX) {
-            function
-                .owner
-                .reject(Span::default(), "function exceeds the local-slot limit");
-        }
-        let captures_locals = function
-            .code
-            .iter()
-            .any(|instruction| instruction.op().traits().has(Traits::MAKES_CLOSURE))
-            || function
-                .wide
-                .iter()
-                .any(|instruction| instruction.op().traits().has(Traits::MAKES_CLOSURE));
-        let reads_binding = |op: Op| op.traits().has(Traits::FRAME_SLOT_READ);
-        let arguments_slot = arguments_slot.filter(|slot| {
-            (captures_locals && function.owner.arrows_reach_arguments(id, *slot))
-                || function.dynamic_eval
-                || function.code.iter().any(|instruction| {
-                    reads_binding(instruction.op())
-                        && instruction.local_slot() == usize::from(*slot)
-                })
-                || function.wide.iter().any(|instruction| {
-                    reads_binding(instruction.op())
-                        && instruction.local_slot() == usize::from(*slot)
-                })
-        });
-        let parameter_atoms = options.defaults.map_or_else(Vec::new, |formal| {
-            FunctionCompiler::parameter_bound_names(formal)
-                .iter()
-                .map(|name| function.owner.atom(name))
-                .collect()
-        });
-        // Grown by doubling, these would keep their slack beside the syntax tree until the
-        // whole program has compiled.
-        trim_slack(&mut function.code);
-        let name_bindings = function.name_bindings();
-        let undefined_register = function.used_undefined_register();
-        let environment_clones = function.per_site_environment_clones();
-        let result = BcFunction {
-            parent,
-            name: name.map(|value| function.owner.atom(value)),
-            inferred_name: None,
-            is_arrow: false,
-            self_binding_slot,
-            source_span: options.source_span,
-            params: params.len() as u16,
-            length: options.defaults.map_or_else(
-                || {
-                    params
-                        .len()
-                        .saturating_sub(usize::from(options.rest_override))
-                },
-                Self::formal_length,
-            ) as u16,
-            parameter_end_pc: if options.generator {
-                parameter_end_pc
-            } else {
-                0
-            },
-            parameter_atoms: parameter_atoms.into(),
-            rare: crate::bytecode::FunctionRare {
-                declared_parameters: declared_parameters.into(),
-                ..Default::default()
-            }
-            .boxed(),
-            // A rest alias's list is no rest list of the function's own (`rest_alias`).
-            rest: options.rest_override
-                || options.defaults.is_some_and(|value| value.rest.is_some())
-                    != rest_alias.is_some(),
-            is_async: options.async_function,
-            is_generator: options.generator,
-            is_class_constructor: options.class_constructor,
-            derived_constructor: options.derived_constructor,
-            // Only a base class constructor's receiver is made by its own [[Construct]].
-            constant_fields: if options.class_constructor && !options.derived_constructor {
-                std::mem::take(&mut function.constant_fields).into()
-            } else {
-                Default::default()
-            },
-            super_home_atom: options.super_home_atom,
-            constructible: !options.non_constructible
-                && !options.async_function
-                && !options.generator,
-            prototype_unobservable: options.prototype_unobservable,
-            class_initializer: options.class_initializer,
-            parameter_eval_arguments_error: function.parameter_eval_arguments_error,
-            unaliased_arguments,
-            rest_alias: rest_alias.as_ref().and(arguments_slot).is_some(),
-            arguments_slot,
-            simple_parameters,
-            strict: root_strict,
-            locals: function.locals.len() as u16,
-            local_atoms: function.locals.clone().into(),
-            environment_atoms,
-            selective_capture_slots: None,
-            declared_functions: crate::heap::ThinBoxSlice::from_slice(&declared_functions),
-            declared_captures: Default::default(),
-            local_registers: function.promoted_local_layout().into(),
-            inherited_with_scope: options.with_depth != 0,
-            lexical_atoms: lexical_atoms.into(),
-            name_bindings,
-            binding_sites: function.binding_sites.into(),
-            source_positions: function.source_positions.freeze(),
-            environment_clones,
-            code: function.code,
-            wide: function.wide,
-            registers: function.max_reg,
-            dispatch: DispatchClass::General,
-            decoded: Default::default(),
-            plain_locals: Default::default(),
-            caches: Default::default(),
-            lazy_flags: Default::default(),
-            call_plan: Default::default(),
-            handlers: function.handlers.into(),
-            register_roots: Default::default(),
-            undefined_register,
-            parameter_registers: None,
-            initial_register: Default::default(),
-        };
-        self.functions.set(id, result);
-        self.dynamic_binding_scopes -= u32::from(binds_dynamically);
-        self.record_function_exit(id);
-        id
+        let (layout, plan) = self.plan_function(&source, params, streamed.is_some());
+        let binds_dynamically = plan.parameters.direct_eval.binds_dynamically();
+        let mut function = function_assembly::open_function(self, &source, layout, &plan, scopes);
+        let parameter_end_pc = function_assembly::emit_prologue(&mut function, &source, &plan);
+        function_assembly::emit_function_body(&mut function, &source, &plan, streamed);
+        let result = function_assembly::function_record(function, &source, plan, parameter_end_pc);
+        self.functions.set(source.id, result);
+        self.names.dynamic_binding_scopes -= u32::from(binds_dynamically);
+        self.record_function_exit(source.id);
+        source.id
     }
 
     /// Makes the anonymous function definition `id` with `name`, when it has none of its own
@@ -4201,7 +2974,7 @@ impl<'a> Compiler<'a> {
         let Some(header) = self.functions.header_without_record(id) else {
             return false;
         };
-        if self.replay_target.is_some() {
+        if self.replays.replay_target.is_some() {
             // A replay skipped the definition, which the load named exactly when it could.
             return header.name.is_none()
                 && !header.is_class_constructor
@@ -4212,7 +2985,7 @@ impl<'a> Compiler<'a> {
             header.name.is_none() && header.inferred_name.is_none() && !header.is_class_constructor;
         if nameable {
             self.functions.name_released(id, name);
-            if let Some(encoding) = &mut self.load_encoding {
+            if let Some(encoding) = &mut self.replays.load_encoding {
                 encoding.name(id, name);
             }
         }
@@ -4225,7 +2998,7 @@ impl<'a> Compiler<'a> {
     /// through arrows alone captures the slot, or resolves names at run time (direct eval, a
     /// `with` statement or an enclosing one), which may denote it.
     fn arrows_reach_arguments(&self, owner: u32, slot: u16) -> bool {
-        let facts = &self.function_facts;
+        let facts = &self.replays.function_facts;
         // Ids are reserved in pre-order, so only later ids nest in `owner`; uncompiled ones name no arrow.
         facts.after(owner + 1).iter().any(|function| {
             // The function levels between `function` and `owner`, along arrows alone.
@@ -4265,24 +3038,24 @@ impl<'a> Compiler<'a> {
     /// The argument registers of each method site: at load the compiler's own sites; in a
     /// replay, which adds none, the finished program's.
     fn method_arguments(&self) -> &dyn liveness::MethodArguments {
-        match self.replay_program {
+        match self.replays.replay_program {
             Some(program) => program,
-            None => &self.method_sites,
+            None => &self.sites.method_sites,
         }
     }
 
     /// The specializing rewrites of one function, the only finishing pass that adds sites.
     fn rewrite_function(&mut self, function: &mut BcFunction) {
         if self.mode == SpecializationMode::Enabled {
-            let methods: &dyn liveness::MethodArguments = match self.replay_program {
+            let methods: &dyn liveness::MethodArguments = match self.replays.replay_program {
                 Some(program) => program,
-                None => &self.method_sites,
+                None => &self.sites.method_sites,
             };
             rewrite::apply(
                 function,
                 methods,
-                &mut self.field_sites,
-                &mut self.superinstructions,
+                &mut self.sites.field_sites,
+                &mut self.sites.superinstructions,
                 &mut self.scratch,
             );
         }
@@ -4297,17 +3070,17 @@ impl<'a> Compiler<'a> {
     ) -> Option<Vec<liveness::RegisterSet>> {
         self.settle_dispatch(function);
         // Field borrows, not `method_arguments()`, so the scratch borrows alongside the tables.
-        let methods: &dyn liveness::MethodArguments = match self.replay_program {
+        let methods: &dyn liveness::MethodArguments = match self.replays.replay_program {
             Some(program) => program,
-            None => &self.method_sites,
+            None => &self.sites.method_sites,
         };
         lower_settled(
             function,
             &LoweringTables {
-                object_sites: self.object_sites.as_slice(),
+                object_sites: self.sites.object_sites.as_slice(),
                 methods,
-                field_sites: self.field_sites.as_slice(),
-                superinstructions: self.superinstructions.as_slice(),
+                field_sites: self.sites.field_sites.as_slice(),
+                superinstructions: self.sites.superinstructions.as_slice(),
                 specialized: self.mode == SpecializationMode::Enabled,
                 undefined_constant,
             },
@@ -4377,3 +3150,16 @@ impl<'a> Compiler<'a> {
 }
 #[cfg(test)]
 mod tests;
+
+/// How a lazily compiled function's predicted captures compare with the captures it made
+/// (`verify_predicted_captures`): `same`, a `superset` of the prediction, or `missing` from it.
+#[cfg(feature = "verify-replay")]
+fn capture_verdict(predicted: &[(u32, u16)], actual: &[(u32, u16)]) -> &'static str {
+    if predicted == actual {
+        "same"
+    } else if actual.iter().all(|capture| predicted.contains(capture)) {
+        "superset"
+    } else {
+        "missing"
+    }
+}

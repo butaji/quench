@@ -70,9 +70,10 @@ pub(crate) fn async_generator_throw_in_lane(
     resume_request_in_lane(cx, r, ip, i, generator, Value::UNDEFINED)?;
     // The error raises at the `yield` the frame suspended at, the record before its resume point.
     let suspended = pc.saturating_sub(1);
-    vm.lane_completion
+    vm.lane
+        .completion
         .raise(JsError::thrown(thrown, "async generator throw".into()));
-    vm.lane_raise_site = crate::compiled::raise_site(function, suspended as u32);
+    vm.lane.raise_site = crate::compiled::raise_site(function, suspended as u32);
     // SAFETY: the resumed function's view is the running one, whose records start at `base`.
     Some(Resumed::Exit(raised_exit_in_lane(cx, unsafe {
         (*cx).base.add(suspended)
@@ -185,7 +186,7 @@ fn request_settled(
     match settled {
         Ok(()) => resume_after_call_in_lane(activation, memory, promise),
         Err(error) => {
-            vm.lane_completion.raise(error);
+            vm.lane.completion.raise(error);
             Resumed::Exit(exit(activation.call()))
         }
     }

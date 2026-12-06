@@ -30,7 +30,7 @@ impl Vm {
                 let constructor = self.native_value(native);
                 let atom = self.prototype_atom();
                 self.own_property(constructor, atom)
-                    .unwrap_or(self.object_proto)
+                    .unwrap_or(self.proto.object)
             })
     }
 

@@ -13,7 +13,8 @@ impl Vm {
         let Some(atom) = key.key32() else {
             return false;
         };
-        self.iterator_absence_proof
+        self.proof
+            .iterator_absence
             .get()
             .is_some_and(|(held, held_atom, cell)| {
                 held == proto && held_atom == atom && cell.holds()
@@ -47,7 +48,7 @@ impl Vm {
     /// finding holds under the cell made after it.
     fn prove_iterator_absence(&mut self, proto: Value, atom: u32) {
         if let Some(cell) = self.chain_cell_to_end(proto) {
-            self.iterator_absence_proof.set(Some((proto, atom, cell)));
+            self.proof.iterator_absence.set(Some((proto, atom, cell)));
         }
     }
 
@@ -59,7 +60,7 @@ impl Vm {
         let Some(IteratorRecord { object, .. }) = self.heap.iterator(target) else {
             return false;
         };
-        let key = PropertyKey::string(self.runtime_atoms.iterator_return);
+        let key = PropertyKey::string(self.atom.runtime.iterator_return);
         // An iterator with no own property (the empty shape, no side table) above a proved
         // prototype: the proof alone answers, without the lookup of `key` in its shape.
         if object.shape() == 0
@@ -85,8 +86,8 @@ impl Vm {
         {
             return false;
         }
-        let key = PropertyKey::string(self.runtime_atoms.iterator_return);
-        let proto = self.array_iterator_proto;
+        let key = PropertyKey::string(self.atom.runtime.iterator_return);
+        let proto = self.proto.array_iterator;
         if self.iterator_absence_proved(proto, key) {
             return true;
         }
@@ -101,8 +102,8 @@ impl Vm {
         if !self.fresh_array_iteration_intact() {
             return false;
         }
-        let key = PropertyKey::string(self.runtime_atoms.iterator_return);
-        let proto = self.array_iterator_proto;
+        let key = PropertyKey::string(self.atom.runtime.iterator_return);
+        let proto = self.proto.array_iterator;
         self.iterator_absence_proved(proto, key) || self.prove_array_iterator_lacks(key)
     }
 
@@ -111,7 +112,7 @@ impl Vm {
     #[cold]
     #[inline(never)]
     fn prove_array_iterator_lacks(&mut self, key: PropertyKey) -> bool {
-        let proto = self.array_iterator_proto;
+        let proto = self.proto.array_iterator;
         let Some(atom) = key.key32() else {
             return false;
         };
@@ -164,18 +165,18 @@ impl Vm {
     /// the proof holds the cell of the chain to its end (`chain_cell_to_end`), which a later
     /// layout change of any link retires.
     fn then_absence_proved(&mut self, prototype: Value) -> bool {
-        if let Some((proved, cell)) = self.then_absence_proof
+        if let Some((proved, cell)) = self.proof.then_absence
             && proved == prototype
             && cell.holds()
         {
             return true;
         }
-        let key = PropertyKey::string(self.runtime_atoms.then);
+        let key = PropertyKey::string(self.atom.runtime.then);
         if self.plain_property_lookup(prototype, key) != Some(None) {
             return false;
         }
         // Marking a link changes no layout, so a cell made after the lookup holds its answer.
-        self.then_absence_proof = self
+        self.proof.then_absence = self
             .chain_cell_to_end(prototype)
             .map(|cell| (prototype, cell));
         true
@@ -185,7 +186,7 @@ impl Vm {
     /// and its kin make one.
     pub fn array_iterator_of(&mut self, kind: IteratorKind, source: Value) -> Value {
         self.heap.alloc_iterator(IteratorRecord {
-            object: Self::empty_object(self.array_iterator_proto),
+            object: Self::empty_object(self.proto.array_iterator),
             source,
             kind,
             index: 0,

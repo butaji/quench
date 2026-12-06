@@ -57,8 +57,23 @@ fn fast_arm(instruction: WideInstruction, known: Known) -> Option<Heap> {
         }
         Some(FastArm::Unary) => staged_unary_arm(instruction),
         Some(FastArm::TypeofWord) => typeof_arm(instruction.unary_operator()),
-        None => meaning_arm(instruction, known),
+        None => meaning_arm(instruction, known).or_else(|| empty_array_arm(instruction)),
     }
+}
+
+/// The inline row of a zero-length array (`Allocation::Array` of length 0, `Heap::EmptyArray`), made from the array
+/// space's cursor and the captured template: the fast arm of its helper step. A double backing the literal's binding
+/// declares (`numbers`) is no other array's until its first Number that is no int32, so the row makes it as any.
+fn empty_array_arm(instruction: WideInstruction) -> Option<Heap> {
+    let decoded = quench_runtime::staged::Allocation::decode(instruction, &[]);
+    matches!(
+        decoded,
+        Some((
+            _,
+            quench_runtime::staged::Allocation::Array { length: 0, .. }
+        ))
+    )
+    .then_some(Heap::EmptyArray)
 }
 
 /// The fast arm of an instruction the staged operation does not name: a function name's (`names`) or a binary's, which a
@@ -74,19 +89,36 @@ fn meaning_arm(instruction: WideInstruction, known: Known) -> Option<Heap> {
     }
 }
 
-/// The immediate word of a staged binary's constant right operand (`x !== 0`, `s === 2`): the program's constant
-/// as it is, where it is an immediate (`facts::immediate`), which the row reads from its hole (`Place::Imm`, `Place::Const`).
+/// The word of a staged binary's constant right operand (`x !== null`, `i < 2`), which the row reads from its hole
+/// (`Place::Imm`, `Place::Const`). An equality row compares words (`equality_row`), so any immediate constant is
+/// its operand as it is (`facts::immediate`); a remainder or relation row reads the hole as a Number, so it takes a
+/// Number constant alone: `null`, a Boolean and `undefined` convert (`x <= null` is `x <= 0`), which the
+/// instruction's own step makes.
 fn constant_right(instruction: WideInstruction, known: Known) -> Option<Value> {
+    let constants = &known.program.constants;
     let operand = instruction.operand_c();
-    let index = usize::from(
-        (operand.kind() == Some(quench_runtime::bytecode::OperandKind::Constant))
-            .then_some(operand.payload())?,
-    );
-    known
-        .program
-        .constants
-        .get(index)
-        .and_then(crate::compiled::facts::immediate)
+    if compares_words(instruction.binary_operator()) {
+        let index = (operand.kind() == Some(quench_runtime::bytecode::OperandKind::Constant))
+            .then_some(operand.payload())?;
+        constants
+            .get(usize::from(index))
+            .and_then(crate::compiled::facts::immediate)
+    } else {
+        crate::compiled::facts::constant_number(constants, operand).map(Value::number)
+    }
+}
+
+/// Whether the staged row of binary `operator` compares its operands as words (an equality), not as Numbers.
+fn compares_words(operator: u32) -> bool {
+    use oxc_ast::ast::BinaryOperator;
+    [
+        BinaryOperator::Equality,
+        BinaryOperator::Inequality,
+        BinaryOperator::StrictEquality,
+        BinaryOperator::StrictInequality,
+    ]
+    .iter()
+    .any(|candidate| *candidate as u32 == operator)
 }
 
 /// The staged fast arm of a `Binary` no numeric row takes (`staged_binary`), over a register left operand and a register
@@ -122,7 +154,7 @@ fn fast_operands(instruction: WideInstruction, fast: Heap) -> (Option<Source>, O
             instruction.optional_register_b().map(Source::Register),
             Some(instruction.register_a()),
         ),
-        Heap::Staged(numeric::row_names::STAGED_VOID) => (None, None),
+        Heap::Staged(numeric::row_names::STAGED_VOID) | Heap::EmptyArray => (None, None),
         Heap::Staged(
             numeric::row_names::STAGED_BITWISE_NOT | numeric::row_names::STAGED_COERCIBLE,
         ) => (Some(Source::Register(instruction.register_b())), None),

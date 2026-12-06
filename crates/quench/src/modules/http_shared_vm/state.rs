@@ -1,8 +1,8 @@
 //! The host side of `http`: the message parsers its connections read with, by id, and the
 //! module's intrinsics.
 
-use super::Intrinsics;
 use super::parser::Parser;
+use super::Intrinsics;
 use rustc_hash::FxHashMap;
 
 #[derive(Default)]
@@ -28,7 +28,7 @@ impl State {
         &self,
         writer: &mut quench_runtime::SnapshotWriter<'_>,
     ) -> Result<(), String> {
-        use crate::host::startup_snapshot::{HostSnap, require_quiescent};
+        use crate::host::startup_snapshot::{require_quiescent, HostSnap};
         let Self {
             next_parser,
             parsers,

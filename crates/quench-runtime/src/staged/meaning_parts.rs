@@ -8,7 +8,9 @@ use crate::bytecode::Register;
 /// The case slot a dense switch's `IntCase` writes, where `operation` is one.
 pub fn int_case_destination<W, P>(operation: Option<&Operation<W, P>>) -> Option<Register> {
     match operation {
-        Some(Operation::Number(NumberOperation::IntCase { destination, .. })) => Some(*destination),
+        Some(Operation::Number(NumberOperation::IntCase(
+            crate::staged::numeric::IntCaseOperation { destination, .. },
+        ))) => Some(*destination),
         _ => None,
     }
 }
@@ -17,12 +19,14 @@ pub fn int_case_destination<W, P>(operation: Option<&Operation<W, P>>) -> Option
 /// `operation` is one.
 pub fn decremented_in_place<W, P>(operation: Option<&Operation<W, P>>) -> Option<Register> {
     match operation {
-        Some(Operation::Number(NumberOperation::IncDec {
-            destination,
-            source,
-            decrement: true,
-            ..
-        })) if destination == source => Some(*destination),
+        Some(Operation::Number(NumberOperation::IncDec(
+            crate::staged::numeric::IncDecOperation {
+                destination,
+                source,
+                decrement: true,
+                ..
+            },
+        ))) if destination == source => Some(*destination),
         _ => None,
     }
 }
@@ -109,13 +113,15 @@ pub fn value_step(operation: Operation<(), ()>) -> ValueStep {
             atom,
             base,
         },
-        Operation::Number(NumberOperation::Arithmetic {
-            destination,
-            left,
-            right,
-            operation: NumberArithmetic::Add,
-            ..
-        }) => ValueStep::Add {
+        Operation::Number(NumberOperation::Arithmetic(
+            crate::staged::numeric::ArithmeticOperation {
+                destination,
+                left,
+                right,
+                operation: NumberArithmetic::Add,
+                ..
+            },
+        )) => ValueStep::Add {
             destination,
             left,
             right,
@@ -147,7 +153,9 @@ pub fn number_arithmetic_operator<W, P>(
     operation: Option<&Operation<W, P>>,
 ) -> Option<crate::vm::operations::NumberArithmetic> {
     match operation {
-        Some(Operation::Number(NumberOperation::Arithmetic { operation, .. })) => Some(*operation),
+        Some(Operation::Number(NumberOperation::Arithmetic(
+            crate::staged::numeric::ArithmeticOperation { operation, .. },
+        ))) => Some(*operation),
         _ => None,
     }
 }
@@ -157,7 +165,9 @@ pub fn number_bitwise_operator<W, P>(
     operation: Option<&Operation<W, P>>,
 ) -> Option<crate::vm::operations::NumberBitwise> {
     match operation {
-        Some(Operation::Number(NumberOperation::Bitwise { operation, .. })) => Some(*operation),
+        Some(Operation::Number(NumberOperation::Bitwise(
+            crate::staged::numeric::BitwiseOperation { operation, .. },
+        ))) => Some(*operation),
         _ => None,
     }
 }
@@ -213,9 +223,10 @@ pub fn file_step(operation: Option<Operation<(), ()>>) -> FileStep {
         Some(Operation::Move { source, .. }) => FileStep::Copy { source },
         Some(Operation::LoadCapture { .. }) => FileStep::Capture,
         Some(Operation::GetField { .. }) => FileStep::Field,
-        Some(Operation::Number(NumberOperation::IncDec {
-            source, decrement, ..
-        })) => FileStep::Increment { source, decrement },
+        Some(Operation::Number(NumberOperation::IncDec(op))) => FileStep::Increment {
+            source: op.source,
+            decrement: op.decrement,
+        },
         Some(Operation::ElementRead { base, key, .. }) => FileStep::ElementRead { base, key },
         Some(Operation::ElementWrite {
             value, base, key, ..
@@ -287,12 +298,14 @@ pub fn inc_dec_parts<W, P>(
     operation: Option<&Operation<W, P>>,
 ) -> Option<(Register, Register, bool)> {
     match operation {
-        Some(Operation::Number(NumberOperation::IncDec {
-            destination,
-            source,
-            decrement,
-            ..
-        })) => Some((*destination, *source, *decrement)),
+        Some(Operation::Number(NumberOperation::IncDec(
+            crate::staged::numeric::IncDecOperation {
+                destination,
+                source,
+                decrement,
+                ..
+            },
+        ))) => Some((*destination, *source, *decrement)),
         _ => None,
     }
 }
@@ -302,13 +315,15 @@ pub fn int_case_parts<W, P>(
     operation: Option<&Operation<W, P>>,
 ) -> Option<(Register, crate::bytecode::Operand, i32, i32)> {
     match operation {
-        Some(Operation::Number(NumberOperation::IntCase {
-            destination,
-            source,
-            minimum,
-            maximum,
-            ..
-        })) => Some((*destination, *source, *minimum, *maximum)),
+        Some(Operation::Number(NumberOperation::IntCase(
+            crate::staged::numeric::IntCaseOperation {
+                destination,
+                source,
+                minimum,
+                maximum,
+                ..
+            },
+        ))) => Some((*destination, *source, *minimum, *maximum)),
         _ => None,
     }
 }

@@ -37,9 +37,16 @@ fn static_const_reads_fold_at_parse() {
     );
 }
 
+/// Each `source` prints its `expected` answer, interpreted and compiled alike.
+fn assert_answers(cases: &[(&str, &str)]) {
+    for &(source, expected) in cases {
+        assert_eq!(answer(source), expected, "{source}");
+    }
+}
+
 #[test]
 fn static_const_folding_keeps_scoping_and_temporal_dead_zones() {
-    for (source, expected) in [
+    assert_answers(&[
         // A case entered past the declaration reads the binding uninitialized.
         (
             "function f(v){ switch(v){ case 0: const x = 1; case 1: return x + 1; } } \
@@ -67,6 +74,12 @@ fn static_const_folding_keeps_scoping_and_temporal_dead_zones() {
             "function f(){ const x = 3; return eval('x') * 2 } print(f());",
             "6",
         ),
+    ]);
+}
+
+#[test]
+fn static_const_folding_keeps_literal_singleton_reads() {
+    assert_answers(&[
         // Literal singletons: a hoisted closure reads the binding before its declaration
         // ran, a later one the literal; reassigned, shadowed or evaled names stay reads.
         (
@@ -82,7 +95,5 @@ fn static_const_folding_keeps_scoping_and_temporal_dead_zones() {
             "function f(){ var Y = 1; return function(){ return eval('var Y = 7'), Y }() } print(f());",
             "7",
         ),
-    ] {
-        assert_eq!(answer(source), expected, "{source}");
-    }
+    ]);
 }

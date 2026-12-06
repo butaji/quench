@@ -35,8 +35,13 @@ fn load(instruction: WideInstruction, holders: &mut BitSet) -> Option<bool> {
     let held = |register: u16| holders.contains(usize::from(register));
     let (reads, holds) = match () {
         _ if is_get_field_opcode(instruction) => {
-            let reads_this = |base: FieldBase| base == FieldBase::THIS || base.register_index().is_some_and(held);
-            (matches!(instruction.field_lookup(), Some(FieldLookup::Atom { base, .. }) if reads_this(base)), false)
+            let reads_this = |base: FieldBase| {
+                base == FieldBase::THIS || base.register_index().is_some_and(held)
+            };
+            (
+                matches!(instruction.field_lookup(), Some(FieldLookup::Atom { base, .. }) if reads_this(base)),
+                false,
+            )
         }
         _ if is_load_this_opcode(instruction) => (false, true),
         _ if is_move_opcode(instruction) => (false, held(instruction.register_b())),

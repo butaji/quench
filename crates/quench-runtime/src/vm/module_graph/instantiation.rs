@@ -253,9 +253,20 @@ impl Vm {
                 }
             }
         }
+        self.link_module_imports(p, module, program, &residual)
+    }
+
+    /// Resolves a module's import bindings and stores them with its program.
+    fn link_module_imports(
+        &mut self,
+        p: &ResidualProgram,
+        module: &ModuleSource,
+        program: ProgramId,
+        residual: &ResidualProgram,
+    ) -> Result<(), JsError> {
         let imports = self.resolve_module_import_values(
             p,
-            &residual,
+            residual,
             &module.name,
             &residual.module_imports,
             &mut ActiveModuleExports::default(),

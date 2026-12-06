@@ -6,6 +6,8 @@ use oxc_ast::ast::UnaryOperator;
 mod strict_equality;
 #[path = "switch_selection.rs"]
 mod switch_selection;
+#[path = "coercion/unary_operators.rs"]
+mod unary_operators;
 
 /// V8's TypeError for ToNumber of a BigInt, unary plus included.
 const BIGINT_TO_NUMBER: &str = "Cannot convert a BigInt value to a number";
@@ -26,7 +28,7 @@ pub fn numeric_unary(op: u32) -> bool {
 impl Vm {
     pub fn typeof_value(&mut self, value: Value) -> Value {
         let mut stage = crate::staged::Concrete::new(std::ptr::null());
-        let names = self.typeof_names.as_ptr() as u64;
+        let names = self.atom.typeof_names.as_ptr() as u64;
         match crate::staged::value::immediate_typeof_string(&mut stage, value.to_bits(), names, ())
         {
             Some(name) => Value::from_bits(name),
@@ -71,18 +73,18 @@ impl Vm {
     /// constant spelling one (`Vm::materialize_constant`) is this value, so `===` between two
     /// of them is identity. `null` and objects share the object's.
     fn typeof_name(&self, kind: crate::ValueType) -> Value {
-        self.typeof_names[typeof_name_index(kind)]
+        self.atom.typeof_names[typeof_name_index(kind)]
     }
 
     /// Interns the eight `typeof` result strings of a fresh heap, in the order of `bytecode::TYPEOF_NAMES`.
     pub(super) fn intern_typeof_names(&mut self) {
-        self.typeof_names =
+        self.atom.typeof_names =
             crate::bytecode::TYPEOF_NAMES.map(|text| self.intern_dynamic_ascii(text));
     }
 
     /// The `typeof` name spelled by `text`, if it spells one (`Vm::typeof_name`).
     pub(super) fn typeof_constant(&self, text: &str) -> Option<Value> {
-        crate::bytecode::typeof_name_index(text).map(|index| self.typeof_names[index])
+        crate::bytecode::typeof_name_index(text).map(|index| self.atom.typeof_names[index])
     }
 
     #[expect(
@@ -221,58 +223,6 @@ impl Vm {
         }
     }
 
-    pub fn unary(&mut self, p: &ResidualProgram, op: u32, value: Value) -> Result<Value, JsError> {
-        let numeric = numeric_unary(op);
-        let value = if numeric && self.is_object_like(value) {
-            self.to_primitive(p, value, "number")?
-        } else {
-            value
-        };
-        if numeric && let Some(Cell::BigInt(value)) = self.heap.get(value) {
-            if op == UNARY_PLUS {
-                return Err(self.type_error(p, BIGINT_TO_NUMBER.into()));
-            }
-            if op == UNARY_NEGATION {
-                let negated = value.negate();
-                return Ok(self.heap.alloc_bigint(negated));
-            }
-            if op == BITWISE_NOT {
-                let complement = value.not();
-                return Ok(self.heap.alloc_bigint(complement));
-            }
-        }
-        Ok(match op {
-            op if super::operations::NumberUnary::from_operator(op).is_some() => {
-                let number = self.to_number(p, value)?;
-                Value::number(
-                    super::operations::number_unary_result(op, number)
-                        .expect("selected Number unary operation"),
-                )
-            }
-            LOGICAL_NOT => self.logical_not(value),
-            BITWISE_NOT => {
-                Value::number((!(number_to_u32(self.to_number(p, value)?) as i32)) as f64)
-            }
-            TYPEOF => return Ok(self.typeof_value(value)),
-            VOID => Value::UNDEFINED,
-            op if let Some((index, negated)) = crate::bytecode::typeof_test(op) => {
-                self.typeof_test_value(value, index, negated)
-            }
-            crate::bytecode::UNARY_TYPEOF_INDEX => self.typeof_index_value(value),
-            op if let Some(elements) = crate::bytecode::array_pattern_test(op) => {
-                Value::boolean(self.array_pattern_fits(value, elements))
-            }
-            crate::bytecode::UNARY_FRESH_ARRAY_PATTERN => {
-                Value::boolean(self.fresh_array_pattern_fits())
-            }
-            op @ (crate::bytecode::UNARY_TO_STRING_PRIMITIVE
-            | crate::bytecode::UNARY_ADD_OPERAND_STRING) => {
-                return self.string_primitive(p, op, value);
-            }
-            _ => return Err(JsError("unsupported unary operator".into())),
-        })
-    }
-
     /// ToNumber of `value` where it runs no guest code and raises nothing: an immediate
     /// primitive or a string. `None` for any other value.
     #[inline]
@@ -308,7 +258,7 @@ impl Vm {
             }
             _ => {}
         }
-        let function = self.get_property(program, value, self.runtime_atoms.value_of)?;
+        let function = self.get_property(program, value, self.atom.runtime.value_of)?;
         if !function.is_undefined() {
             let result = self.call_value(program, function, value, &[])?;
             return self.to_number(program, result);
@@ -353,12 +303,12 @@ impl Vm {
         if let Some(result) = self.heap_value_to_string(program, value) {
             return result;
         }
-        let function = self.get_property(program, value, self.runtime_atoms.to_string)?;
+        let function = self.get_property(program, value, self.atom.runtime.to_string)?;
         if self.is_function(function) {
             let result = self.call_value(program, function, value, &[])?;
             return self.to_string(program, result);
         }
-        let function = self.get_property(program, value, self.runtime_atoms.value_of)?;
+        let function = self.get_property(program, value, self.atom.runtime.value_of)?;
         if self.is_function(function) {
             let result = self.call_value(program, function, value, &[])?;
             if !result.is_heap() || self.heap.is_string(result) {

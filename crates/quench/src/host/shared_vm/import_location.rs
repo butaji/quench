@@ -3,7 +3,7 @@
 //! the process's, the resolver, real paths and the directory probe are the effects, each read
 //! once at the edge of `NodeHost::import_location`.
 
-use super::{ImportLocation, NodeHost, commonjs, esm_errors, with_import_resolver};
+use super::{commonjs, esm_errors, with_import_resolver, ImportLocation, NodeHost};
 use quench_runtime::{ModuleLoadError, ModuleLoadErrorKind};
 use std::path::{Path, PathBuf};
 use url::Url;
@@ -79,13 +79,9 @@ fn specifier_url(
         Specifier::Absolute => Ok(Some(
             base()?.join(specifier).map_err(|error| error.to_string())?,
         )),
-        Specifier::Relative
-            if specifier.starts_with("./") || specifier.starts_with("../") =>
-        {
-            Ok(Some(
-                base()?.join(specifier).map_err(|error| error.to_string())?,
-            ))
-        }
+        Specifier::Relative if specifier.starts_with("./") || specifier.starts_with("../") => Ok(
+            Some(base()?.join(specifier).map_err(|error| error.to_string())?),
+        ),
         Specifier::Relative | Specifier::Bare => Ok(None),
     }
 }

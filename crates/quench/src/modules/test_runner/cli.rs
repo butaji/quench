@@ -2,9 +2,9 @@
 //! streams its completed reports back as JSON lines; the coordinator renumbers, renders and
 //! counts them, and reports a file whose process failed outside any test.
 use super::report::{Directive, Failure, Kind, Location, Reporter, Style, TestReport, Yaml};
-use std::io::{BufRead, Read, Write};
+use std::io::{BufRead, Read, Stdout, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode, Stdio};
+use std::process::{Child, Command, ExitCode, ExitStatus, Stdio};
 use std::time::Instant;
 
 /// Node's environment marker for a test file run by the coordinator.
@@ -106,24 +106,38 @@ pub(crate) fn run(
     let mut top_level = 0;
     for file in &files {
         execute(file, &arguments, |event| {
-            let text = match event {
-                Event::Report(mut report) => {
-                    top_level += 1;
-                    report.number = top_level;
-                    reporter.test(&report)
-                }
-                Event::Output(text) => reporter.output(&text),
-            };
-            let _ = stdout.write_all(text.as_bytes());
-            let _ = stdout.flush();
+            let text = render_event(&mut reporter, &mut top_level, event);
+            write_flushed(&mut stdout, &text);
         });
     }
+    summarize(&mut reporter, started, &mut stdout)
+}
+
+/// One child event as the coordinator prints it; each top-level test is numbered across the run.
+fn render_event(reporter: &mut Reporter, top_level: &mut usize, event: Event) -> String {
+    match event {
+        Event::Report(mut report) => {
+            *top_level += 1;
+            report.number = *top_level;
+            reporter.test(&report)
+        }
+        Event::Output(text) => reporter.output(&text),
+    }
+}
+
+/// Writes `text` to standard output and flushes it.
+fn write_flushed(stdout: &mut Stdout, text: &str) {
+    let _ = stdout.write_all(text.as_bytes());
+    let _ = stdout.flush();
+}
+
+/// Prints the run's summary, and returns the exit status its counters decide.
+fn summarize(reporter: &mut Reporter, started: Instant, stdout: &mut Stdout) -> ExitCode {
     let summary = reporter.summary(
         &[],
         started.elapsed().as_secs_f64() * MILLISECONDS_PER_SECOND,
     );
-    let _ = stdout.write_all(summary.as_bytes());
-    let _ = stdout.flush();
+    write_flushed(stdout, &summary);
     if reporter.counters().success() {
         ExitCode::SUCCESS
     } else {
@@ -170,48 +184,15 @@ fn executable() -> PathBuf {
 /// failing test becomes a failing test named after the file.
 fn execute(file: &str, arguments: &[String], mut deliver: impl FnMut(Event)) {
     let started = Instant::now();
-    let child = Command::new(executable())
-        .args(arguments)
-        .arg(file)
-        .env(CHILD_CONTEXT_VARIABLE, CHILD_CONTEXT)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn();
-    let mut child = match child {
+    let mut child = match spawn_child(file, arguments) {
         Ok(child) => child,
         Err(error) => {
             deliver(Event::Output(format!("{error}\n")));
             return;
         }
     };
-    let stderr = child.stderr.take().map(|mut stderr| {
-        std::thread::spawn(move || {
-            let mut text = Vec::new();
-            let _ = stderr.read_to_end(&mut text);
-            String::from_utf8_lossy(&text).into_owned()
-        })
-    });
-    let mut failed = false;
-    if let Some(stdout) = child.stdout.take() {
-        let mut stdout = std::io::BufReader::new(stdout);
-        let mut line = Vec::new();
-        while stdout.read_until(b'\n', &mut line).unwrap_or(0) > 0 {
-            let text = String::from_utf8_lossy(&line).into_owned();
-            line.clear();
-            let report = text
-                .strip_prefix(REPORT_PREFIX)
-                .and_then(|json| serde_json::from_str::<TestReport>(json.trim_end()).ok());
-            match report {
-                Some(report) => {
-                    failed |=
-                        !report.passed && !matches!(report.directive, Some(Directive::Todo(_)));
-                    deliver(Event::Report(Box::new(report)));
-                }
-                None => deliver(Event::Output(text)),
-            }
-        }
-    }
+    let stderr = read_stderr(&mut child);
+    let failed = relay_stdout(&mut child, &mut deliver);
     let status = child.wait();
     if let Some(text) = stderr
         .and_then(|thread| thread.join().ok())
@@ -219,13 +200,7 @@ fn execute(file: &str, arguments: &[String], mut deliver: impl FnMut(Event)) {
     {
         deliver(Event::Output(text));
     }
-    let (code, signal) = match &status {
-        Ok(status) => (
-            status.code(),
-            crate::modules::child_process_shared_vm::signal_name(status).map(str::to_owned),
-        ),
-        Err(_) => (None, None),
-    };
+    let (code, signal) = exit_status(&status);
     if failed || (code == Some(0) && signal.is_none()) {
         return;
     }
@@ -234,18 +209,73 @@ fn execute(file: &str, arguments: &[String], mut deliver: impl FnMut(Event)) {
     ))));
 }
 
+/// Starts this executable on one test file, with the child's arguments and environment.
+fn spawn_child(file: &str, arguments: &[String]) -> std::io::Result<Child> {
+    Command::new(executable())
+        .args(arguments)
+        .arg(file)
+        .env(CHILD_CONTEXT_VARIABLE, CHILD_CONTEXT)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+}
+
+/// Drains the child's stderr on a thread, so that it cannot block while stdout is read.
+fn read_stderr(child: &mut Child) -> Option<std::thread::JoinHandle<String>> {
+    child.stderr.take().map(|mut stderr| {
+        std::thread::spawn(move || {
+            let mut text = Vec::new();
+            let _ = stderr.read_to_end(&mut text);
+            String::from_utf8_lossy(&text).into_owned()
+        })
+    })
+}
+
+/// Delivers each line of the child's stdout, as a report or as the file's own output. Returns
+/// whether a test failed.
+fn relay_stdout(child: &mut Child, deliver: &mut impl FnMut(Event)) -> bool {
+    let Some(stdout) = child.stdout.take() else {
+        return false;
+    };
+    let mut stdout = std::io::BufReader::new(stdout);
+    let mut line = Vec::new();
+    let mut failed = false;
+    while stdout.read_until(b'\n', &mut line).unwrap_or(0) > 0 {
+        let text = String::from_utf8_lossy(&line).into_owned();
+        line.clear();
+        let report = text
+            .strip_prefix(REPORT_PREFIX)
+            .and_then(|json| serde_json::from_str::<TestReport>(json.trim_end()).ok());
+        match report {
+            Some(report) => {
+                failed |= !report.passed && !matches!(report.directive, Some(Directive::Todo(_)));
+                deliver(Event::Report(Box::new(report)));
+            }
+            None => deliver(Event::Output(text)),
+        }
+    }
+    failed
+}
+
+/// The exit code and signal name of a finished child.
+fn exit_status(status: &std::io::Result<ExitStatus>) -> (Option<i32>, Option<String>) {
+    match status {
+        Ok(status) => (
+            status.code(),
+            crate::modules::child_process_shared_vm::signal_name(status).map(str::to_owned),
+        ),
+        Err(_) => (None, None),
+    }
+}
+
 fn quoted(text: &str) -> String {
     format!("'{}'", text.replace('\'', "\\'"))
 }
 
-fn file_failure(
-    file: &str,
-    code: Option<i32>,
-    signal: Option<String>,
-    started: Instant,
-) -> TestReport {
-    let name = relative(file);
-    let fields = vec![
+/// The YAML fields of a file failure: its exit code, its signal and the error it names.
+fn failure_fields(code: Option<i32>, signal: Option<String>) -> Vec<(String, Yaml)> {
+    vec![
         (
             "failureType".to_owned(),
             Yaml::Scalar(quoted("testCodeFailure")),
@@ -265,7 +295,16 @@ fn file_failure(
             "code".to_owned(),
             Yaml::Scalar(quoted(crate::modules::codes::TEST_FAILURE)),
         ),
-    ];
+    ]
+}
+
+fn file_failure(
+    file: &str,
+    code: Option<i32>,
+    signal: Option<String>,
+    started: Instant,
+) -> TestReport {
+    let name = relative(file);
     TestReport {
         name,
         nesting: 0,
@@ -283,7 +322,7 @@ fn file_failure(
         failure: Some(Failure {
             failure_type: "testCodeFailure".to_owned(),
             message: String::new(),
-            fields,
+            fields: failure_fields(code, signal),
             inspected: quoted(FILE_FAILURE),
             inspected_colored: Some(format!("\x1b[32m{}\x1b[39m", quoted(FILE_FAILURE))),
         }),

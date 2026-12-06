@@ -1,0 +1,307 @@
+//! The binding steps of `call_out`: environment locals, arguments and global names, by the binding
+//! rules of the running activation.
+
+use super::*;
+
+impl Vm {
+    /// The name, environment and arguments steps of `call_out`, by the binding rules of the
+    /// running activation; `value` is the operand a store takes.
+    pub(super) fn name_step(
+        &mut self,
+        p: &ResidualProgram,
+        site: CallSite,
+        operation: CallOut,
+        value: Option<Value>,
+    ) -> Result<Option<Value>, JsError> {
+        let value = value.unwrap_or(Value::UNDEFINED);
+        match operation {
+            CallOut::LoadEnvLocal { .. }
+            | CallOut::StoreEnvLocal { .. }
+            | CallOut::CloneEnv { .. } => self.env_name_step(p, site, operation, value),
+            CallOut::ArgumentsLength { .. } | CallOut::ArgumentGet { .. } => {
+                self.arguments_name_step(p, site.owner, operation, value)
+            }
+            CallOut::GlobalLexicalLoad { .. } | CallOut::GlobalLexicalStore { .. } => {
+                self.lexical_name_step(p, site, operation, value)
+            }
+            _ => self.global_name_step(p, site, operation, value),
+        }
+    }
+
+    /// The environment steps of `name_step`: a local's load or store, and an iteration's clone of
+    /// its environment. The frame's own clone, as the environment-clone row makes it and the lane's clone
+    /// did: the frame's environment becomes its iteration copy where a closure captured it. Defines no register.
+    fn env_name_step(
+        &mut self,
+        p: &ResidualProgram,
+        site: CallSite,
+        operation: CallOut,
+        value: Value,
+    ) -> Result<Option<Value>, JsError> {
+        let owner = site.owner;
+        match operation {
+            CallOut::LoadEnvLocal { slot } => self
+                .load_local_binding(p, owner, usize::from(slot), None)
+                .map(Some),
+            CallOut::StoreEnvLocal {
+                slot, initialize, ..
+            } => Ok(self
+                .store_env_local(p, owner, usize::from(slot), value, initialize)?
+                .then_some(value)),
+            CallOut::CloneEnv { plan } => {
+                let frame = self.owner_frame(owner).expect("a clone names its frame");
+                let body = p.function(self.frames[frame].function as usize);
+                let clones = &body.environment_clones;
+                let clone = clones
+                    .get(plan as usize)
+                    .expect("a clone's plan belongs to the running function");
+                self.clone_frame_environment(frame, &clone.fresh, clones.resets(clone))?;
+                Ok(None)
+            }
+            _ => unreachable!("{operation:?} is no environment step"),
+        }
+    }
+
+    /// The arguments steps of `name_step`: the length of the running activation `owner`'s
+    /// `arguments`, and the element at `value` (the index operand), as the argument-get row reads it.
+    fn arguments_name_step(
+        &mut self,
+        p: &ResidualProgram,
+        owner: VarOwner,
+        operation: CallOut,
+        value: Value,
+    ) -> Result<Option<Value>, JsError> {
+        match operation {
+            CallOut::ArgumentsLength { slot } => {
+                self.owner_arguments_read(p, owner, slot, None).map(Some)
+            }
+            CallOut::ArgumentGet { slot, .. } => self
+                .owner_arguments_read(p, owner, slot, Some(value))
+                .map(Some),
+            _ => unreachable!("{operation:?} is no arguments step"),
+        }
+    }
+
+    /// The length (`key` `None`) or element of the running activation `owner`'s `arguments`
+    /// binding in local `slot`. A window whose binding is the unmade marker answers from the
+    /// values it kept (`window_kept_argument`); any other binding is the object it holds. An
+    /// unmade binding of a frame or record, and a window key its kept values do not hold, take the frame.
+    fn owner_arguments_read(
+        &mut self,
+        p: &ResidualProgram,
+        owner: VarOwner,
+        slot: u16,
+        key: Option<Value>,
+    ) -> Result<Value, JsError> {
+        let binding = self.load_local_binding(p, owner, usize::from(slot), None)?;
+        match owner {
+            VarOwner::Frame(frame) => self.read_arguments_binding(p, frame, binding, key),
+            _ if binding != Value::UNMATERIALIZED_ARGUMENTS => {
+                self.arguments_object_read(p, binding, key)
+            }
+            VarOwner::Window => match self.window_kept_argument(key) {
+                Some(value) => Ok(value),
+                None => self.own_frame_arguments_read(p, slot, key),
+            },
+            _ => self.own_frame_arguments_read(p, slot, key),
+        }
+    }
+
+    /// `owner_arguments_read` by the running function's own frame, where the activation keeps no
+    /// arguments the read can answer from.
+    fn own_frame_arguments_read(
+        &mut self,
+        p: &ResidualProgram,
+        slot: u16,
+        key: Option<Value>,
+    ) -> Result<Value, JsError> {
+        let frame = self.own_frame();
+        self.owner_arguments_read(p, VarOwner::Frame(frame), slot, key)
+    }
+
+    /// The length (`key` `None`) or element `key` of a window's `arguments` the marker stands for, from the values
+    /// its activation kept after its locals (`EnvironmentWindow::arguments`): `None` where the kept values do not
+    /// hold the key.
+    fn window_kept_argument(&self, key: Option<Value>) -> Option<Value> {
+        let window = self.lane.running_window.as_ref()?;
+        let Some(key) = key else {
+            return Some(Value::integer(i32::from(window.kept)));
+        };
+        let index = self.array_index_key(key)?;
+        if index >= u32::from(window.kept) {
+            return None;
+        }
+        // SAFETY: the window's locals are followed by the `argc` values the environment entry kept.
+        Some(unsafe { *window.locals.add(window.local_count + index as usize) })
+    }
+
+    /// The lexical global steps of `name_step`: a read of a global lexical binding and its store.
+    fn lexical_name_step(
+        &mut self,
+        p: &ResidualProgram,
+        site: CallSite,
+        operation: CallOut,
+        value: Value,
+    ) -> Result<Option<Value>, JsError> {
+        let CallSite { owner, resume, .. } = site;
+        match operation {
+            CallOut::GlobalLexicalLoad { declaration, site } => self
+                .global_lexical_load(p, owner, (declaration, site), resume)
+                .map(Some),
+            CallOut::GlobalLexicalStore {
+                declaration,
+                site,
+                initialize,
+                ..
+            } => {
+                self.global_lexical_store(
+                    p,
+                    owner,
+                    (declaration, site, initialize),
+                    value,
+                    resume,
+                )?;
+                Ok(None)
+            }
+            _ => unreachable!("{operation:?} is no lexical name step"),
+        }
+    }
+
+    /// The global name steps of `name_step`: a global write, a typeof, a lexical binding and a name read.
+    fn global_name_step(
+        &mut self,
+        p: &ResidualProgram,
+        site: CallSite,
+        operation: CallOut,
+        value: Value,
+    ) -> Result<Option<Value>, JsError> {
+        let CallSite { owner, resume, .. } = site;
+        match operation {
+            CallOut::GlobalWrite {
+                atom,
+                site,
+                initialize,
+                ..
+            } => {
+                self.at_binding_site(owner, resume, |vm| {
+                    vm.store_name(p, owner, atom, value, site, initialize)
+                })?;
+                Ok(None)
+            }
+            CallOut::GlobalTypeof { atom, site } => self
+                .at_binding_site(owner, resume, |vm| {
+                    vm.load_name_typeof(p, owner, atom, site)
+                })
+                .map(Some),
+            CallOut::LoadName { atom, site } => self
+                .at_binding_site(owner, resume, |vm| vm.load_name(p, owner, atom, Some(site)))
+                .map(Some),
+            _ => unreachable!("{operation:?} is no global name step"),
+        }
+    }
+
+    /// The store of `value` to environment local `slot` of the activation `owner` names: a `with`
+    /// scope's binding first, then the initialization, constant and function-name rules, a global
+    /// `var`'s property, and at last the activation's binding. Whether the store
+    /// defines the instruction's result: a sloppy assignment to a function's own name does not.
+    pub(in crate::vm) fn store_env_local(
+        &mut self,
+        p: &ResidualProgram,
+        owner: VarOwner,
+        slot: usize,
+        value: Value,
+        initialize: bool,
+    ) -> Result<bool, JsError> {
+        let (program, running) = (
+            self.owner_view(owner).program(),
+            self.owner_view(owner).function(),
+        );
+        let function = p.function(running as usize);
+        let atom = function.local_atoms.get(slot).copied();
+        if let Some(atom) = atom
+            && self.store_with_binding(p, owner, atom, value, function.strict)?
+        {
+            return Ok(true);
+        }
+        self.check_local_assignment_initialized(p, owner, slot, initialize)?;
+        if let Some(atom) = atom {
+            self.refuse_immutable_store(p, function, atom, initialize)?;
+        }
+        if function.is_self_binding_slot(slot) {
+            return self.store_self_binding(p, function);
+        }
+        if let Some(atom) = self.root_global_var_atom(p, program, running, slot) {
+            self.store_global_var(p, atom, value, function.strict)?;
+            return Ok(true);
+        }
+        *self
+            .owner_binding_mut(p, owner, slot)
+            .ok_or_else(|| JsError("invalid local environment".into()))? = value;
+        self.mapped_argument_store(p, owner, slot, value);
+        Ok(true)
+    }
+
+    /// The store to a function's own name binding: an error in strict code, else no store.
+    fn store_self_binding(
+        &mut self,
+        p: &ResidualProgram,
+        function: &crate::bytecode::Function,
+    ) -> Result<bool, JsError> {
+        if function.strict {
+            Err(self.type_error(p, "assignment to function name binding".into()))
+        } else {
+            Ok(false)
+        }
+    }
+
+    /// The refusal of a store to a global immutable binding after its initialization.
+    fn refuse_immutable_store(
+        &mut self,
+        p: &ResidualProgram,
+        function: &crate::bytecode::Function,
+        atom: Atom,
+        initialize: bool,
+    ) -> Result<(), JsError> {
+        if function.declares_global_immutable(atom) && !initialize {
+            return Err(self.type_error(p, "Assignment to constant variable.".into()));
+        }
+        Ok(())
+    }
+
+    /// The store of `value` to the global `var` `atom`, which is the global object's property.
+    fn store_global_var(
+        &mut self,
+        p: &ResidualProgram,
+        atom: Atom,
+        value: Value,
+        strict: bool,
+    ) -> Result<(), JsError> {
+        let globals = self.realm.globals;
+        let written = self.set_property_with_receiver(p, globals, atom, value, globals)?;
+        if !written && strict {
+            return Err(self.type_error(p, "cannot assign to read-only global binding".into()));
+        }
+        Ok(())
+    }
+
+    /// The running function's own frame, for the steps that read state only a frame has (its
+    /// `arguments` object). A step made beside frameless activations (`in_place_in_lane`) has the
+    /// caller's frame innermost: the activations become frames first, as guest code would make them.
+    pub(in crate::vm) fn own_frame(&mut self) -> usize {
+        self.materialize_deferred_lane();
+        self.frames.len() - 1
+    }
+
+    /// `action` with `resume` as the activation's binding-site PC, restored after.
+    pub(in crate::vm) fn at_binding_site<T>(
+        &mut self,
+        owner: VarOwner,
+        resume: usize,
+        action: impl FnOnce(&mut Self) -> T,
+    ) -> T {
+        let previous = self.replace_binding_site(owner, Some(resume as u32));
+        let result = action(self);
+        self.replace_binding_site(owner, previous);
+        result
+    }
+}

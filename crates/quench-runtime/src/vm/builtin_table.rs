@@ -139,23 +139,14 @@ impl Vm {
         program: &ResidualProgram,
     ) -> Result<(), JsError> {
         if self.builtins.collections.is_some() {
-            let native_map = self.native_value(Native::Map);
-            let native_set = self.native_value(Native::Set);
-            self.install_collection_symbols(
-                native_map,
-                self.map_proto,
-                native_set,
-                self.set_proto,
-                self.weak_map_proto,
-                self.weak_set_proto,
-            )?;
+            self.install_collection_family_symbols()?;
         }
         if self.builtins.typed_memory.is_some() {
             self.install_typed_array_iterator_symbol(program)?;
             let native_typed_array = self.native_value(Native::TypedArray);
             self.install_typed_array_species(
                 native_typed_array,
-                self.typed_array_proto,
+                self.proto.typed_array,
                 self.realm.globals,
             )?;
             self.install_array_buffer_species()?;
@@ -164,16 +155,30 @@ impl Vm {
             let native_reg_exp = self.native_value(Native::RegExp);
             self.install_regexp_symbol_properties(
                 native_reg_exp,
-                self.regexp_proto,
+                self.proto.regexp,
                 self.realm.globals,
             )?;
         }
         if self.builtins.shadow_realm.is_some() {
-            self.install_shadow_realm_tag(self.shadow_realm_proto)?;
+            self.install_shadow_realm_tag(self.proto.shadow_realm)?;
         }
         if self.builtins.date.is_some() {
             self.install_date_to_primitive(program)?;
         }
         Ok(())
+    }
+
+    /// The `Map`, `Set` and weak collection symbols, once the collections family is installed.
+    fn install_collection_family_symbols(&mut self) -> Result<(), JsError> {
+        let native_map = self.native_value(Native::Map);
+        let native_set = self.native_value(Native::Set);
+        self.install_collection_symbols(
+            native_map,
+            self.proto.map,
+            native_set,
+            self.proto.set,
+            self.proto.weak_map,
+            self.proto.weak_set,
+        )
     }
 }

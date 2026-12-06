@@ -19,7 +19,7 @@ impl Vm {
             .copied();
         let prototype = prototypes
             .map(|prototypes| prototypes.helper)
-            .unwrap_or(self.iterator_helper_proto);
+            .unwrap_or(self.proto.iterator_helper);
         let iterator = self.heap.alloc_iterator(IteratorRecord {
             object: Self::empty_object(prototype),
             source,
@@ -216,7 +216,7 @@ impl Vm {
         {
             return self.iterator_step_with_method(p, *iterator, next, args);
         }
-        let next_atom = self.runtime_atoms.next;
+        let next_atom = self.atom.runtime.next;
         self.with_call_roots([source], |vm| {
             let next = vm.get_property(p, source, next_atom)?;
             vm.with_call_roots([next], |vm| {
@@ -272,11 +272,9 @@ fn helper_open_iterators(helper: &IteratorHelper, source: Value) -> Vec<Value> {
         IteratorHelper::Concat { active, .. } => active.iter().copied().collect(),
         IteratorHelper::Zip {
             iterators, opened, ..
-        } => iterators
+        } => opened
             .iter()
-            .copied()
-            .zip(opened.iter().copied())
-            .filter_map(|(iterator, is_open)| is_open.then_some(iterator))
+            .filter_map(|index| iterators.get(index).copied())
             .collect(),
         IteratorHelper::FlatMap {
             inner: Some(inner), ..

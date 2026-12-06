@@ -1,0 +1,185 @@
+//! One shard compile's job (`Shard`, `shard_job`): its rustc arguments (`base_args`, `unoptimized_args`),
+//! the key of its object from its unoptimized IR (`Shard::key`), and the command its rustc runs under
+//! (`shard_command`).
+
+use super::*;
+
+/// The rustc that builds the stencil objects: cargo's, else the one on the path.
+pub(super) fn rustc() -> PathBuf {
+    env::var_os("RUSTC").map_or_else(|| "rustc".into(), PathBuf::from)
+}
+
+/// One shard compile for one cpu: the arguments of its optimized compile (`args`, beyond its output and source), its
+/// instance files, and where its object's key and IR go. Its object is `OUT_DIR/objects/<key>.o` (`object`), the key
+/// read from its rows' unoptimized IR (`ir_key`) on every run.
+pub(super) struct Shard {
+    pub(super) cpu: Option<&'static str>,
+    pub(super) family: Family,
+    pub(super) args: Vec<String>,
+    pub(super) envs: [(&'static str, PathBuf); 2],
+    /// Its rows' compile weight together (`shards::SHARD_WEIGHT`): the heaviest shards start first.
+    pub(super) weight: usize,
+    /// `OUT_DIR/rows_<cpu>_<shard>`: the stem of its IR, its key and its rustc's peak memory.
+    pub(super) stem: PathBuf,
+}
+
+impl Shard {
+    /// Emits the shard's unoptimized LLVM IR (its own arguments less the optimization, no LLVM pass, so every function
+    /// a row runs is a definition of its own) and returns the key of the object those rows make (`ir_key`, `cache`).
+    /// This is the shard's type check too: a source error fails here, in seconds, before any optimized compile.
+    pub(super) fn key(&self, shard: usize) -> String {
+        if inputs_unchanged()
+            && let Ok(key) = fs::read_to_string(self.stem.with_extension("key"))
+        {
+            let key = key.trim().to_string();
+            BUILT_KEYS.lock().unwrap().insert(key.clone());
+            return key;
+        }
+        let ll = self.stem.with_extension("ll");
+        let args = unoptimized_args(&self.args);
+        let status = self.emit_ir(&args, &ll);
+        assert!(
+            status.success(),
+            "rustc failed on {SOURCE} (shard {shard}, {:?} rows): {status}",
+            self.family
+        );
+        let text = fs::read_to_string(&ll).unwrap_or_else(|e| panic!("read {}: {e}", ll.display()));
+        let _ = fs::remove_file(&ll);
+        let key = cache::object_key(
+            &rustc(),
+            &self.args,
+            &ir_key::closure(&text, bytes::is_row_name),
+        );
+        BUILT_KEYS.lock().unwrap().insert(key.clone());
+        key
+    }
+
+    /// Runs rustc on the shard's source with `args` to write its unoptimized LLVM IR to `ll`, holding
+    /// `MEMORY` for reading, and returns its status.
+    fn emit_ir(&self, args: &[&str], ll: &Path) -> std::process::ExitStatus {
+        let _shared = MEMORY
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        shard_command()
+            .args(args)
+            .args([
+                "--emit=llvm-ir",
+                "-C",
+                "opt-level=0",
+                "-C",
+                "no-prepopulate-passes",
+                "-o",
+            ])
+            .arg(ll)
+            .arg(SOURCE)
+            .envs(self.envs.iter().map(|(name, path)| (*name, path)))
+            .status()
+            .expect("run rustc")
+    }
+
+    /// Whether the store holds the object of the key this shard had on its last run: likely cached now too.
+    pub(super) fn was_built(&self) -> bool {
+        let out = self.stem.parent().expect("OUT_DIR");
+        fs::read_to_string(self.stem.with_extension("key"))
+            .is_ok_and(|key| object(out, key.trim()).is_file())
+    }
+}
+
+/// The shard's arguments without the optimization flags that its IR build sets itself, and
+/// without its `--emit` flags.
+fn unoptimized_args(all: &[String]) -> Vec<&str> {
+    let mut args = Vec::new();
+    let mut at = 0;
+    while at < all.len() {
+        let arg = &all[at];
+        let value = all.get(at + 1).map(String::as_str).unwrap_or_default();
+        if arg == "-C"
+            && (value.starts_with("opt-level=")
+                || value.starts_with("passes=")
+                || value.starts_with("codegen-units="))
+        {
+            at += FLAG_VALUE_STRIDE;
+        } else {
+            if !arg.starts_with("--emit") {
+                args.push(arg.as_str());
+            }
+            at += 1;
+        }
+    }
+    args
+}
+
+/// The arguments of every shard compile beyond its instances and output: the target, the flags file's flags, and
+/// the stencil cfgs.
+pub(super) fn base_args() -> Vec<String> {
+    let mut args = vec![
+        "--target".to_string(),
+        env::var("TARGET").expect("cargo sets TARGET"),
+    ];
+    // Every AArch64 target has NEON (ASIMD) in its architectural baseline, and an Apple one has no
+    // other vector unit: the stencil words name `vreg` operands for it, which rustc admits only
+    // where the feature is enabled for the crate it compiles.
+    if args[1].starts_with("aarch64") {
+        args.extend(["-C".to_string(), "target-feature=+neon".to_string()]);
+    }
+    args.extend(rustc_flags());
+    args.extend(
+        [
+            "--check-cfg",
+            "cfg(fixed_rows)",
+            "--check-cfg",
+            "cfg(stencil_build)",
+            "--check-cfg",
+            "cfg(stencil_family, values(\"js\", \"wasm\", \"regexp\"))",
+            "--cfg",
+            "stencil_build",
+        ]
+        .map(String::from),
+    );
+    args
+}
+
+pub(super) fn shard_job(
+    out: &Path,
+    shard: usize,
+    family: Family,
+    cpu: Option<&'static str>,
+    weight: usize,
+) -> Shard {
+    let name = cpu.unwrap_or("native");
+    let mut args = base_args();
+    if let Some(cpu) = cpu {
+        args.extend(["-C".to_string(), format!("target-cpu={cpu}")]);
+    }
+    debug_assert_eq!(shard == FIXED_ROWS_SHARD, family == Family::Fixed);
+    args.extend(family.args());
+    // Not `-C incremental`: rustc's incremental mode partitions and inlines differently (with one codegen unit
+    // or 16, and with `-Z inline-mir=yes`), so 116 of 303 sampled rows came out changed and 61 kept relocations
+    // that are not holes. A shard is reused whole, by its key, or compiled whole.
+    let envs = [
+        (INSTANCES_VAR, instance_file(out, shard)),
+        (CALL_ROWS_VAR, call_rows_file(out, shard)),
+    ];
+    Shard {
+        cpu,
+        family,
+        args,
+        envs,
+        weight,
+        stem: out.join(format!("rows_{name}_{shard}")),
+    }
+}
+
+/// The command a shard's rustc runs under: at the lowest CPU priority where `nice` is on the path (Unix), so the
+/// runtime crates, which compile beside the stencils and are the build's critical path, take the cores first and the
+/// shards fill the cores they leave idle.
+pub(super) fn shard_command() -> Command {
+    let nice = Path::new("/usr/bin/nice");
+    if cfg!(unix) && nice.is_file() {
+        let mut command = Command::new(nice);
+        command.arg("-n19").arg(rustc());
+        command
+    } else {
+        Command::new(rustc())
+    }
+}

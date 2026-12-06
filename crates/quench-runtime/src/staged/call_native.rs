@@ -16,6 +16,11 @@ use crate::Value;
 use crate::bytecode::Register;
 use crate::vm::operations::{NumberArithmetic, NumberRelation};
 
+#[path = "call_native/number_natives.rs"]
+mod number_natives;
+pub use number_natives::{MathCall, NumberNative, concrete_math_call};
+use number_natives::{number_predicate_of, same_value_of};
+
 /// `guard::same_word` on machine words, for the interpreter's native call handlers.
 #[inline(always)]
 pub fn concrete_admit_identity(callee: u64, expected: u64) -> bool {
@@ -80,58 +85,8 @@ pub fn step_in_place_call_of<S: Stage, B: InPlaceBody<S>>(
     Some(value)
 }
 
-/// A Math function of Number arguments: the one table of them (`vm::number::math_call`), from which
-/// each tier derives its dispatch.
-// No equality: it holds function pointers, whose addresses name no function uniquely.
 /// The arguments a binary math function reads.
 pub(super) const MATH_BINARY_ARITY: u16 = 2;
-
-#[derive(Clone, Copy, Debug)]
-pub enum MathCall {
-    /// A machine operation of one Number (`staged::math::float_unary`), `Math.sign` included.
-    Unary(FloatUnary),
-    /// `Math.max` (true) or `Math.min` (false) of any count of Numbers.
-    Extreme(bool),
-    /// `Math.imul`: the wrapping product of the arguments' ToInt32.
-    Imul,
-    /// `Math.clz32`: the leading zero bits of the argument's ToUint32, as an int32.
-    LeadingZeros,
-    /// A libm function of one Number, or a body the stages do not run (`Math.atanh`, `Math.cos`, ...).
-    Libm(fn(f64) -> f64),
-    /// `Math.pow` or `Math.atan2`: a function of two Numbers, which no stage runs.
-    Binary(fn(f64, f64) -> f64),
-}
-
-impl MathCall {
-    /// The value `Math.max` (`maximum`) or `Math.min` folds its arguments from, and returns for
-    /// none: the identity of the extreme, which a NaN argument still overrides.
-    pub(crate) const fn extreme_start(maximum: bool) -> f64 {
-        if maximum {
-            f64::NEG_INFINITY
-        } else {
-            f64::INFINITY
-        }
-    }
-
-    /// Whether a stage runs the function as a row (`math_call`), which native code lowers inline:
-    /// every function but the libm and two-Number bodies.
-    pub const fn is_row(self) -> bool {
-        !matches!(self, Self::Libm(_) | Self::Binary(_))
-    }
-
-    /// Whether the function takes one Number (`Math.sqrt`, `Math.clz32`, `Math.sin`, ...).
-    pub(crate) const fn reads_one_number(self) -> bool {
-        matches!(self, Self::Unary(_) | Self::LeadingZeros | Self::Libm(_))
-    }
-
-    /// The number of arguments the function's operation reads: two for the binary functions, else one.
-    pub const fn arity(self) -> u16 {
-        match self {
-            Self::Extreme(_) | Self::Imul | Self::Binary(_) => MATH_BINARY_ARITY,
-            Self::Unary(_) | Self::LeadingZeros | Self::Libm(_) => 1,
-        }
-    }
-}
 
 /// The binary64 word of the Number value word `bits`: an int32 widened, a double as it is. `None`
 /// (leaving at `miss`) for any other value, which the native converts.
@@ -368,25 +323,6 @@ fn imul_pair<S: NumericStage>(
     )
 }
 
-/// A native whose value is a function of Number value words: a Math function (`math_call`) or
-/// `Number.isInteger`. The interpreter (`concrete_math_call`, `builtins::concrete_is_integral`) and
-/// the b-jit's builtin rows run it through the one step, `step_number_native_of`.
-#[derive(Clone, Copy, Debug)]
-pub enum NumberNative {
-    /// A Math function of Numbers.
-    Math(MathCall),
-    /// `Number.isInteger` of its one argument.
-    IsInteger,
-    /// `Number.isSafeInteger` of its one argument.
-    IsSafeInteger,
-    /// `Number.isNaN` of its one argument.
-    IsNaN,
-    /// `Number.isFinite` of its one argument.
-    IsFinite,
-    /// SameValue of its two Number arguments (`Object.is`): NaN is itself, `+0` is not `-0`.
-    SameValue,
-}
-
 /// The value word `native` answers for the value words `args`: the one step of a native of
 /// Numbers, on any numeric stage. `None` (leaving at `miss`) for any case the native's own steps
 /// decide (`math_call`; for `Number.isInteger`, an argument that is no Number).
@@ -399,107 +335,11 @@ pub fn step_number_native_of<S: NumericStage>(
 ) -> Option<S::Word> {
     match native {
         NumberNative::Math(call) => math_call(stage, call, args, miss),
-        NumberNative::SameValue => {
-            let &[left, right] = args else { return None };
-            let (a, b) = (
-                number_word(stage, left, miss)?,
-                number_word(stage, right, miss)?,
-            );
-            let equal = stage.relation(NumberRelation::Equal, Domain::Float64, a, b);
-            Some(stage.choose(
-                equal,
-                #[inline(always)]
-                |stage| {
-                    // Equal zeros differ in sign exactly where their reciprocals are opposite infinities.
-                    let zero = stage.f64_constant(0.0);
-                    let zeros = stage.relation(NumberRelation::Equal, Domain::Float64, a, zero);
-                    stage.choose(
-                        zeros,
-                        #[inline(always)]
-                        |stage| {
-                            let one = stage.f64_constant(1.0);
-                            let (left, right) = (
-                                stage.float_arithmetic(NumberArithmetic::Divide, one, a),
-                                stage.float_arithmetic(NumberArithmetic::Divide, one, b),
-                            );
-                            let same =
-                                stage.relation(NumberRelation::Equal, Domain::Float64, left, right);
-                            boolean_word(stage, same)
-                        },
-                        #[inline(always)]
-                        |stage| stage.constant(Value::boolean(true).to_bits()),
-                    )
-                },
-                #[inline(always)]
-                |stage| {
-                    let (ordered_a, ordered_b) = (
-                        stage.relation(NumberRelation::Equal, Domain::Float64, a, a),
-                        stage.relation(NumberRelation::Equal, Domain::Float64, b, b),
-                    );
-                    let either = stage.any(ordered_a, ordered_b);
-                    let both_nan = stage.not(either);
-                    boolean_word(stage, both_nan)
-                },
-            ))
-        }
+        NumberNative::SameValue => same_value_of(stage, args, miss),
         NumberNative::IsInteger
         | NumberNative::IsSafeInteger
         | NumberNative::IsNaN
-        | NumberNative::IsFinite => {
-            let &[value] = args else { return None };
-            let int = is_int(stage, value);
-            stage.choose_leaving(
-                int,
-                #[inline(always)]
-                |stage| {
-                    // Every int32 is a finite, safe integer and no NaN.
-                    let payload = stage.narrow(value);
-                    let integral = super::builtins::is_integral(stage, Domain::Int32, payload);
-                    let answer = if matches!(native, NumberNative::IsNaN) {
-                        stage.not(integral)
-                    } else {
-                        integral
-                    };
-                    Some(boolean_word(stage, answer))
-                },
-                #[inline(always)]
-                |stage| {
-                    let number = number_word(stage, value, miss)?;
-                    let answer = match native {
-                        NumberNative::IsNaN => {
-                            let ordered = stage.relation(
-                                NumberRelation::Equal,
-                                Domain::Float64,
-                                number,
-                                number,
-                            );
-                            stage.not(ordered)
-                        }
-                        NumberNative::IsFinite => {
-                            // Only an infinity or a NaN differs from itself by something other than zero.
-                            let spread =
-                                stage.float_arithmetic(NumberArithmetic::Subtract, number, number);
-                            stage.relation(NumberRelation::Equal, Domain::Float64, spread, spread)
-                        }
-                        NumberNative::IsSafeInteger => {
-                            let integral =
-                                super::builtins::is_integral(stage, Domain::Float64, number);
-                            let magnitude = stage.float_unary(FloatUnary::Abs, number);
-                            let limit = stage.f64_constant(MAX_SAFE_INTEGER);
-                            let safe = stage.relation(
-                                NumberRelation::LessEqual,
-                                Domain::Float64,
-                                magnitude,
-                                limit,
-                            );
-                            stage.all(integral, safe)
-                        }
-                        _ => super::builtins::is_integral(stage, Domain::Float64, number),
-                    };
-                    Some(boolean_word(stage, answer))
-                },
-            )
-        }
+        | NumberNative::IsFinite => number_predicate_of(stage, native, args, miss),
     }
 }
 
@@ -514,42 +354,6 @@ fn boolean_word<S: Stage>(stage: &mut S, cond: S::Cond) -> S::Word {
         stage.constant(Value::boolean(false).to_bits()),
     );
     stage.select(cond, yes, no)
-}
-
-/// `math_call` of `call` on the interpreter's values, and the bodies no stage runs: a libm function
-/// of one Number, or a two-Number function, whose missing argument is `undefined`, a NaN.
-/// `None` for any argument or count the row leaves at its miss.
-#[inline(always)]
-pub fn concrete_math_call(call: MathCall, args: &[Value]) -> Option<Value> {
-    match (call, args) {
-        (MathCall::Libm(operation), &[only]) => Some(Value::number(operation(only.as_number()?))),
-        (MathCall::Binary(operation), _) if args.len() <= MATH_BINARY_ARITY as usize => {
-            let argument = |index: usize| {
-                args.get(index)
-                    .map_or(Some(f64::NAN), |value| value.as_number())
-            };
-            Some(Value::number(operation(argument(0)?, argument(1)?)))
-        }
-        _ => concrete_row(call, args),
-    }
-}
-
-/// `math_call` of `call` on the interpreter's values, for the stage rows.
-#[inline(always)]
-fn concrete_row(call: MathCall, args: &[Value]) -> Option<Value> {
-    let stage = &mut Concrete::new(std::ptr::null());
-    match *args {
-        [] => step_number_native_of(stage, NumberNative::Math(call), &[], ()),
-        [only] => step_number_native_of(stage, NumberNative::Math(call), &[only.to_bits()], ()),
-        [left, right] => step_number_native_of(
-            stage,
-            NumberNative::Math(call),
-            &[left.to_bits(), right.to_bits()],
-            (),
-        ),
-        _ => None,
-    }
-    .map(Value::from_bits)
 }
 
 #[cfg(test)]

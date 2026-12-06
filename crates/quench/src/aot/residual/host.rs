@@ -19,11 +19,11 @@ mod input;
 mod line_terminators;
 /// Standard input's descriptor, which the support's input reads.
 use libc::STDIN_FILENO as STANDARD_INPUT;
-#[path = "../../../../quench-runtime/src/number_radix.rs"]
-mod number_radix;
 #[path = "../../../../quench-runtime/src/number_format.rs"]
 #[allow(dead_code)]
 mod number_format;
+#[path = "../../../../quench-runtime/src/number_radix.rs"]
+mod number_radix;
 #[path = "../../../../quench-runtime/src/number_shortest.rs"]
 mod number_shortest;
 #[path = "../replay_support/number_text.rs"]
@@ -152,7 +152,10 @@ pub(super) fn edge(name: &str) -> Option<usize> {
             "quench_number_precision",
             frames::quench_number_precision as *const () as usize,
         ),
-        ("quench_number_radix", frames::quench_number_radix as *const () as usize),
+        (
+            "quench_number_radix",
+            frames::quench_number_radix as *const () as usize,
+        ),
         ("quench_sites", frames::quench_sites as *const () as usize),
         ("quench_throw", unwind::quench_throw as *const () as usize),
         (

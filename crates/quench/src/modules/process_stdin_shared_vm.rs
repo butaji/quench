@@ -229,18 +229,8 @@ mod platform {
         matches!(state.phase, Stdin::Wanted) && state.referenced
     }
 
-    pub(crate) fn poll(runtime: &mut Runtime<NodeHost>) -> Result<bool, String> {
-        let state = runtime.host_mut().shared_state();
-        let callback = {
-            let state = state.borrow();
-            if !matches!(state.stdin.phase, Stdin::Wanted) {
-                return Ok(false);
-            }
-            state.stdin.pump
-        };
-        let Some(callback) = callback else {
-            return Ok(false);
-        };
+    /// Whether stdin is readable now, without blocking; an interrupted poll is not readable.
+    fn stdin_ready() -> Result<bool, String> {
         let mut descriptor = libc::pollfd {
             fd: STDIN_FD,
             events: libc::POLLIN,
@@ -254,14 +244,14 @@ mod platform {
             }
             return Err(error.to_string());
         }
-        if ready == 0 {
-            return Ok(false);
-        }
-        // One queued read per readiness notification. Callbacks and errors are
-        // routed by the same checkpoint authority as timers and network callbacks.
-        // Read into spare capacity: zeroing the whole chunk first costs more than a typical read.
+        Ok(ready != 0)
+    }
+
+    /// One read into spare capacity, after a readiness notification. `None` when the
+    /// descriptor would block. Zeroing the whole chunk first costs more than a typical read.
+    fn read_stdin_chunk() -> Option<std::io::Result<Vec<u8>>> {
         let mut bytes = Vec::<u8>::with_capacity(READ_CHUNK_BYTES);
-        let pending = loop {
+        loop {
             // SAFETY: `read` writes at most `READ_CHUNK_BYTES` into the vector's spare capacity.
             let length =
                 unsafe { libc::read(STDIN_FD, bytes.as_mut_ptr().cast(), READ_CHUNK_BYTES) };
@@ -269,16 +259,38 @@ mod platform {
                 // SAFETY: `read` initialized the first `length` bytes.
                 unsafe { bytes.set_len(length as usize) };
                 bytes.shrink_to_fit();
-                break Ok(bytes);
+                return Some(Ok(bytes));
             }
             let error = std::io::Error::last_os_error();
             if error.kind() == std::io::ErrorKind::Interrupted {
                 continue;
             }
             if error.kind() == std::io::ErrorKind::WouldBlock {
+                return None;
+            }
+            return Some(Err(error));
+        }
+    }
+
+    pub(crate) fn poll(runtime: &mut Runtime<NodeHost>) -> Result<bool, String> {
+        let state = runtime.host_mut().shared_state();
+        let callback = {
+            let state = state.borrow();
+            if !matches!(state.stdin.phase, Stdin::Wanted) {
                 return Ok(false);
             }
-            break Err(error);
+            state.stdin.pump
+        };
+        let Some(callback) = callback else {
+            return Ok(false);
+        };
+        if !stdin_ready()? {
+            return Ok(false);
+        }
+        // One queued read per readiness notification. Callbacks and errors are
+        // routed by the same checkpoint authority as timers and network callbacks.
+        let Some(pending) = read_stdin_chunk() else {
+            return Ok(false);
         };
         state.borrow_mut().stdin.phase = Stdin::InFlight(pending);
         let callback = runtime.root(

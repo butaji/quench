@@ -131,7 +131,8 @@ fn parse_duration_number(number: &str) -> Option<(f64, f64)> {
 fn add_fractional_time(fields: &mut [f64; DURATION_FIELD_COUNT], field: usize, fraction: f64) {
     let time_unit = field - HOURS_FIELD;
     let mut nanoseconds =
-        (fraction * TIME_UNIT_NANOSECOND_SCALES[time_unit] * NANOSECONDS_PER_SECOND_F64).round() as i64;
+        (fraction * TIME_UNIT_NANOSECOND_SCALES[time_unit] * NANOSECONDS_PER_SECOND_F64).round()
+            as i64;
     if field == HOURS_FIELD {
         fields[MINUTES_FIELD] += (nanoseconds / NANOSECONDS_PER_MINUTE) as f64;
         nanoseconds %= NANOSECONDS_PER_MINUTE;

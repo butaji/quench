@@ -192,49 +192,32 @@ impl LaneView {
             plain_backward_jump_sites: self.plain_backward_jump_sites,
             admitted_sites: self.loops.iter().filter(|site| site.is_admitted()).count(),
             promotion_only_sites: self.loops.iter().filter(|site| site.promotion_only).count(),
-            compile_attempts: self
-                .loops
-                .iter()
-                .map(|site| site.compile_attempts.get())
-                .sum(),
-            compile_successes: self
-                .loops
-                .iter()
-                .map(|site| site.compile_successes.get())
-                .sum(),
+            compile_attempts: self.loop_total(|site| site.counters.compile_attempts.get()),
+            compile_successes: self.loop_total(|site| site.counters.compile_successes.get()),
             currently_compiled_sites: self
                 .loops
                 .iter()
                 .filter(|site| site.tier.borrow().is_published())
                 .count(),
             native_entry_attempts: self
-                .loops
-                .iter()
-                .map(|site| site.native_entry_attempts.get())
-                .sum(),
-            native_region_runs: self
-                .loops
-                .iter()
-                .map(|site| site.native_region_runs.get())
-                .sum(),
-            entry_guard_misses: self
-                .loops
-                .iter()
-                .map(|site| site.entry_guard_misses.get())
-                .sum(),
-            tier_ups: self.loops.iter().map(|site| site.tier_ups.get()).sum(),
-            body_runs: self.loops.iter().map(|site| site.body_runs.get()).sum(),
-            exits: self.loops.iter().map(|site| site.native_exits.get()).sum(),
-            widenings: self.loops.iter().map(|site| site.widenings.get()).sum(),
+                .loop_total(|site| site.counters.native_entry_attempts.get()),
+            native_region_runs: self.loop_total(|site| site.counters.native_region_runs.get()),
+            entry_guard_misses: self.loop_total(|site| site.counters.entry_guard_misses.get()),
+            tier_ups: self.loop_total(|site| site.counters.tier_ups.get()),
+            body_runs: self.loop_total(|site| site.counters.body_runs.get()),
+            exits: self.loop_total(|site| site.counters.native_exits.get()),
+            widenings: self.loop_total(|site| site.counters.widenings.get()),
             declines: std::array::from_fn(|index| {
-                self.loops
-                    .iter()
-                    .map(|site| site.declines[index].get())
-                    .sum()
+                self.loop_total(|site| site.declines[index].get())
             }),
             analysis_rejections: self.osr_rejections.as_deref().unwrap_or_default().to_vec(),
             sites,
         }
+    }
+
+    /// The sum of `count` over every loop site.
+    fn loop_total<T: std::iter::Sum>(&self, count: impl Fn(&LoopSite) -> T) -> T {
+        self.loops.iter().map(count).sum()
     }
 }
 
@@ -265,15 +248,15 @@ fn osr_site_diagnostics(site: &LoopSite) -> OsrSiteDiagnostics {
         admitted: site.is_admitted(),
         deferred_call,
         tier_threshold_reached: site.is_hot(),
-        lane_backedge_count: site.lane_backedge_count.get(),
+        lane_backedge_count: site.counters.lane_backedge_count.get(),
         analysis_rejection: site.analysis_failure.map(|failure| failure.reason),
-        compile_attempts: site.compile_attempts.get(),
-        compile_successes: site.compile_successes.get(),
-        native_entry_attempts: site.native_entry_attempts.get(),
-        native_region_runs: site.native_region_runs.get(),
-        entry_guard_misses: site.entry_guard_misses.get(),
-        exits: site.native_exits.get(),
-        widenings: site.widenings.get(),
+        compile_attempts: site.counters.compile_attempts.get(),
+        compile_successes: site.counters.compile_successes.get(),
+        native_entry_attempts: site.counters.native_entry_attempts.get(),
+        native_region_runs: site.counters.native_region_runs.get(),
+        entry_guard_misses: site.counters.entry_guard_misses.get(),
+        exits: site.counters.native_exits.get(),
+        widenings: site.counters.widenings.get(),
         declines: std::array::from_fn(|index| site.declines[index].get()),
     }
 }

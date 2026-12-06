@@ -1,6 +1,6 @@
 //! Durable outcome views and comparisons; case outcomes are the report authority.
 use crate::ratchet::RATCHET_ENGINE;
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
 pub fn variant_report_path(
@@ -305,11 +305,9 @@ mod tests {
         // A lost failure used to disappear from the pass-set-only comparison.
         assert!(compare_reports(&with_failure, &before).is_err());
         assert!(compare_reports(&before, &with_failure).is_err());
-        assert!(
-            compare_reports(&with_failure, &with_failure)
-                .unwrap()
-                .is_empty()
-        );
+        assert!(compare_reports(&with_failure, &with_failure)
+            .unwrap()
+            .is_empty());
         let mut wrong_count = before.clone();
         wrong_count["passed"] = json!(1);
         assert!(compare_reports(&before, &wrong_count).is_err());

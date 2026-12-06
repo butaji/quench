@@ -166,10 +166,7 @@ fn regression_regexp_search_returns_index_without_conversion() {
     );
 }
 
-#[test]
-fn regression_regexp_search_restores_index_before_reading_fresh_result() {
-    assert_output_in_execution_modes(
-        r#"
+const SEARCH_RESTORES_INDEX_SOURCE: &str = r#"
             var log=[],reads=0;
             function previous(){return {tag:41};}
             function result(){return {get index(){$262.gc();log.push('index');return {tag:43};}};}
@@ -194,20 +191,24 @@ fn regression_regexp_search_restores_index_before_reading_fresh_result() {
             Object.defineProperty(throwing,'lastIndex',{get(){return 7;},set(v){writesOnThrow++;}});
             try{RegExp.prototype[Symbol.search].call(throwing,'a');}catch(error){print(error===marker);}
             print(writesOnThrow);
-        "#,
-        &[
-            "43",
-            "input:string,previous,reset,exec:get,exec:55296,current,restore:41,index",
-            "-1",
-            "2",
-            "0",
-            "1",
-            "1",
-            "1",
-            "true",
-            "1",
-        ],
-    );
+        "#;
+
+const SEARCH_RESTORES_INDEX_OUTPUT: &[&str] = &[
+    "43",
+    "input:string,previous,reset,exec:get,exec:55296,current,restore:41,index",
+    "-1",
+    "2",
+    "0",
+    "1",
+    "1",
+    "1",
+    "true",
+    "1",
+];
+
+#[test]
+fn regression_regexp_search_restores_index_before_reading_fresh_result() {
+    assert_output_in_execution_modes(SEARCH_RESTORES_INDEX_SOURCE, SEARCH_RESTORES_INDEX_OUTPUT);
 }
 
 #[test]
@@ -367,10 +368,7 @@ fn regression_regexp_source_escapes_line_terminators_and_preserves_classes() {
     );
 }
 
-#[test]
-fn regression_regexp_preserves_raw_utf16_patterns_across_entry_points() {
-    assert_output_in_execution_modes(
-        r#"
+const RAW_UTF16_PATTERNS_SOURCE: &str = r#"
             var lone = '\uD83D';
             var pair = '\uD83D\uDC38';
             print(new RegExp(lone, 'u').exec(lone)[0].charCodeAt(0));
@@ -391,25 +389,29 @@ fn regression_regexp_preserves_raw_utf16_patterns_across_entry_points() {
             expression.compile('[' + lone + ']', 'u');
             print(expression.exec(lone)[0].charCodeAt(0));
             print(new RegExp(expression).exec(lone)[0].charCodeAt(0));
-            "#,
-        &[
-            "55357",
-            "55357",
-            "55357",
-            "55357",
-            "2",
-            "true",
-            "true",
-            "false",
-            "false",
-            "true",
-            "true",
-            "true",
-            "SyntaxError",
-            "55357",
-            "55357",
-        ],
-    );
+            "#;
+
+const RAW_UTF16_PATTERNS_OUTPUT: &[&str] = &[
+    "55357",
+    "55357",
+    "55357",
+    "55357",
+    "2",
+    "true",
+    "true",
+    "false",
+    "false",
+    "true",
+    "true",
+    "true",
+    "SyntaxError",
+    "55357",
+    "55357",
+];
+
+#[test]
+fn regression_regexp_preserves_raw_utf16_patterns_across_entry_points() {
+    assert_output_in_execution_modes(RAW_UTF16_PATTERNS_SOURCE, RAW_UTF16_PATTERNS_OUTPUT);
 }
 
 #[test]

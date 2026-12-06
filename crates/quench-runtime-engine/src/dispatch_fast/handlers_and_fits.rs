@@ -1,6 +1,12 @@
 //! dispatch_fast: handlers and fits.
 #![allow(unused_imports)]
 use super::*;
+#[path = "handlers_and_fits/groups.rs"]
+mod groups;
+use groups::{
+    call_and_delete_handler, construction_and_return_handler, element_and_step_handler,
+    record_handler,
+};
 
 /// The liveness mask the record two past the call's `pc` reads (`call_awaited_marked_in_lane`).
 const MASK_AHEAD: usize = 2;
@@ -39,9 +45,8 @@ pub(super) const fn handler_for<const OP: u16, const BACKWARD: bool, const ACC: 
             produces: row_produces(op),
         });
     }
-    let handler: Handler = match other_handler(op) {
-        Some(handler) => handler,
-        None => return None,
+    let Some(handler) = other_handler(op) else {
+        return None;
     };
     Some(LaneHandler {
         handler,
@@ -82,86 +87,22 @@ pub(super) const fn private_element_handler(opcode: Op) -> Option<Handler> {
 }
 
 /// Handlers that neither produce nor read the accumulator, apart from the
-/// branch tests, which read it.
+/// branch tests, which read it. Its record groups (`groups`) are tried in this order.
 pub(super) const fn other_handler(opcode: Op) -> Option<Handler> {
     match opcode {
         // The lane's synthetic prologue records: their staged rows, which the lane's activations start at.
         quench_runtime::bytecode::TIER_PROLOGUE => Some(tier_prologue_row()),
         quench_runtime::bytecode::BODY_ENTRY => Some(body_entry_row()),
-        // A raising record unwinds in the lane where a handler takes it (`handler_edges::throw_record`).
-        _ if opcode.raises() => Some(handler_edges::throw_record),
-        // A derived constructor's `this` binding in its own frame (`derived_frames`).
-        _ if opcode.binds_this() => Some(derived_frames::bind_this_in_frame),
-        _ if quench_runtime::staged::field_read_family(opcode) => Some(row_get_field_first),
-        // merge: theirs' `lane_set_object_field_own` / `lane_set_this_field_own` are undefined; HEAD's `field_store_row` serves both receivers.
-        _ if opcode.field_store().is_some() => match opcode.field_store() {
-            Some(store) => Some(field_store_row(store)),
-            None => None,
+        _ => match record_handler(opcode) {
+            Some(handler) => Some(handler),
+            None => match element_and_step_handler(opcode) {
+                Some(handler) => Some(handler),
+                None => match call_and_delete_handler(opcode) {
+                    Some(handler) => Some(handler),
+                    None => construction_and_return_handler(opcode),
+                },
+            },
         },
-        _ if quench_runtime::staged::property_record_family(opcode) => Some(protocol_row!(
-            { quench_runtime::bytecode::PROPERTY_RECORD_DEFINE as u16 },
-            ACC_NONE,
-            { protocol_family::PRIVATE | protocol_misses::private::DEFINE_PROPERTY_RECORD as u16 }
-        ) as Handler),
-        _ if quench_runtime::staged::field_definition_family(opcode) => Some(protocol_row!(
-            { quench_runtime::bytecode::FIELD_DEFINE as u16 },
-            ACC_NONE,
-            { protocol_family::PRIVATE | protocol_misses::private::DEFINE_FIELD as u16 }
-        ) as Handler),
-        _ if private_element_handler(opcode).is_some() => private_element_handler(opcode),
-        _ if quench_runtime::staged::copy_properties_family(opcode) => Some(protocol_row!(
-            { quench_runtime::bytecode::COPY_DATA_PROPERTIES as u16 },
-            ACC_NONE,
-            { protocol_family::PRIVATE | protocol_misses::private::COPY_DATA_PROPERTIES as u16 }
-        ) as Handler),
-        _ if opcode.steps_in_lane() => Some(general_step_in_lane),
-        _ if quench_runtime::staged::element_read_family(opcode) => {
-            Some(protocol_row!(ELEMENT_READ, ACC_NONE, {
-                protocol_family::ELEMENT | protocol_misses::element::GET_INDEX as u16
-            }) as Handler)
-        }
-        _ if quench_runtime::staged::element_write_family(opcode) => {
-            Some(protocol_row!(ELEMENT_WRITE, ACC_NONE, {
-                protocol_family::ELEMENT | protocol_misses::element::SET_INDEX as u16
-            }) as Handler)
-        }
-        _ if quench_runtime::staged::known_call_family(opcode) => Some(known_call_handler()),
-        _ if quench_runtime::staged::call_family(opcode) => {
-            Some(script_call_row(ANY_ARGC, false, false))
-        }
-        _ if quench_runtime::staged::call_array_family(opcode) => Some(protocol_row!(
-            { quench_runtime::bytecode::CALL_ARRAY as u16 },
-            ACC_NONE,
-            { protocol_family::NATIVE_CALL | protocol_misses::native_call::CALL_ARRAY as u16 }
-        ) as Handler),
-        _ if quench_runtime::staged::call_spread_family(opcode) => Some(protocol_row!(
-            { quench_runtime::bytecode::CALL_SPREAD as u16 },
-            ACC_NONE,
-            { protocol_family::NATIVE_CALL | protocol_misses::native_call::CALL_SPREAD as u16 }
-        ) as Handler),
-        _ if quench_runtime::staged::delete_family(opcode) => Some(protocol_row!(
-            { quench_runtime::bytecode::DELETE_ROW as u16 },
-            ACC_NONE,
-            { protocol_family::ELEMENT | protocol_misses::element::DELETE as u16 }
-        ) as Handler),
-        _ if quench_runtime::staged::construction_family(opcode) => Some(protocol_handler::<
-            { quench_runtime::bytecode::CONSTRUCT_ROW as u16 },
-            ACC_NONE,
-            { protocol_family::CONSTRUCT | protocol_misses::construct::SCRIPT_CONSTRUCT as u16 },
-        >()),
-        _ if quench_runtime::staged::forwarded_call_family(opcode) => Some(protocol_row!(
-            { quench_runtime::bytecode::FORWARDED_CALL as u16 },
-            ACC_NONE,
-            { protocol_family::ENTRY | protocol_misses::entry::FORWARD_CALL as u16 }
-        )),
-        _ if quench_runtime::staged::return_family(opcode) => Some(return_row!(
-            quench_runtime::bytecode::RETURN_ROW,
-            returning_code(RETURN_KIND, NOT_LEAF)
-        )),
-        _ if generator_yields::suspend_handler(opcode).is_some() => {
-            generator_yields::suspend_handler(opcode)
-        }
-        _ => None,
     }
 }
 
@@ -267,25 +208,15 @@ pub(crate) fn operand_in_lane(
     pc: usize,
     constants: &[Value],
 ) -> Option<LaneOperand> {
-    let record = std::mem::size_of::<LaneInstruction>() as isize;
     Some(match instruction.op().immediate_role() {
-        ImmediateRole::JumpTarget => {
-            let distance = isize::try_from(instruction.imm()).ok()? - isize::try_from(pc).ok()?;
-            LaneOperand {
-                jump: distance.checked_mul(record)?,
-            }
-        }
+        ImmediateRole::JumpTarget => jump_operand(instruction, pc)?,
         // A case selector reads its run of constants from the context by index, as a constant
         // array reads its elements' (the `MakeConstArray` row).
         ImmediateRole::ConstantIndex
             if quench_runtime::staged::selects_string_case(instruction.op())
                 || quench_runtime::staged::const_array_family(instruction.op()) =>
         {
-            let start = instruction.imm() as usize;
-            constants.get(start..start.checked_add(usize::from(instruction.b()))?)?;
-            LaneOperand {
-                imm: instruction.imm(),
-            }
+            constant_run_operand(instruction, constants)?
         }
         ImmediateRole::ConstantIndex => LaneOperand {
             constant: *constants.get(instruction.imm() as usize)?,
@@ -308,6 +239,24 @@ pub(crate) fn operand_in_lane(
     })
 }
 
+/// The jump operand of a record at `pc` whose immediate is its target: the distance to it in records.
+fn jump_operand(instruction: WideInstruction, pc: usize) -> Option<LaneOperand> {
+    let record = std::mem::size_of::<LaneInstruction>() as isize;
+    let distance = isize::try_from(instruction.imm()).ok()? - isize::try_from(pc).ok()?;
+    Some(LaneOperand {
+        jump: distance.checked_mul(record)?,
+    })
+}
+
+/// The run of `b` constants from `imm` that a case selector or constant array reads, which must lie in `constants`.
+fn constant_run_operand(instruction: WideInstruction, constants: &[Value]) -> Option<LaneOperand> {
+    let start = instruction.imm() as usize;
+    constants.get(start..start.checked_add(usize::from(instruction.b()))?)?;
+    Some(LaneOperand {
+        imm: instruction.imm(),
+    })
+}
+
 /// A `Call` runs in the lane only as the general loop pushes one in place: it evaluates no
 /// direct or parameter-scope `eval`, which a window activation's call record runs apart (`lane_eval`). It, `GetField`, `Unary` and `Binary` may return their
 /// result from the frame (`returns_in_lane`, `returning_miss`); a returning record runs no
@@ -325,15 +274,28 @@ pub(super) fn call_fits_in_lane(instruction: WideInstruction) -> bool {
         _ if quench_runtime::staged::forwarded_call_family(instruction.op()) => {
             returns_in_lane(instruction)
         }
-        // `super(...)` takes either argument form (`derived_frames::super_construct_in_frame`).
         _ if quench_runtime::staged::construction_family(instruction.op()) => {
-            returns_in_lane(instruction)
-                && (instruction.is_super_construct()
-                    || !ImmediateLayout::construct_array_arguments(instruction.imm()))
+            construction_fits_in_lane(instruction)
         }
         _ if quench_runtime::staged::field_read_family(instruction.op()) => {
             returns_in_lane(instruction) || sinks_field_in_lane(instruction)
         }
+        _ => returned_value_fits(instruction),
+    }
+}
+
+/// A construction returns from the frame, and `super(...)` takes either argument form
+/// (`derived_frames::super_construct_in_frame`).
+fn construction_fits_in_lane(instruction: WideInstruction) -> bool {
+    returns_in_lane(instruction)
+        && (instruction.is_super_construct()
+            || !ImmediateLayout::construct_array_arguments(instruction.imm()))
+}
+
+/// Whether a record that neither calls, constructs nor reads a field fits: a unary, object or binary
+/// record returning from the frame, and a rest-spread call, return theirs (`returns_in_lane`).
+fn returned_value_fits(instruction: WideInstruction) -> bool {
+    match instruction.op() {
         _ if quench_runtime::staged::unary_family(instruction.op())
             || quench_runtime::staged::object_pair_family(instruction.op())
             || quench_runtime::staged::super_const_array_family(instruction.op())

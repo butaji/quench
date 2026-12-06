@@ -42,9 +42,10 @@ pub(super) fn place_proven<'a>(
     Ok(())
 }
 
-/// Puts the placed rows into code: the exits and symbols that go with them, then `place_rows`.
+/// Puts the placed rows into code: the exits and symbols that go with them, then `place_rows`; the linked body they make.
 pub(super) fn place_linked(
     layout: &Layout,
+    (planned, starts, labels): (&[Planned], &[usize], &[String]),
     entry: &[EntryRow],
     body: &[&Planned],
     (body_exits, routines): (Vec<Vec<Target>>, Vec<Vec<u8>>),
@@ -54,18 +55,27 @@ pub(super) fn place_linked(
     rows: &[Placed],
     jumps: &[Jump],
     (failed_row, proven_row): (usize, usize),
-) -> Result<(Vec<u8>, Vec<usize>, usize, Vec<SymbolSite>), String> {
+) -> Result<Linked, String> {
     let exits = row_exits(entry, body_exits, leaves, stubs, proven, failed_row);
     debug_assert_eq!(exits.len(), rows.len());
     let mut symbols = vec![NO_SYMBOLS; entry.len()];
     symbols.extend(body.iter().map(|row| row.symbolic));
     symbols.resize(rows.len(), NO_SYMBOLS);
-    place_rows(
+    let (code, offsets, thunk, sites) = place_rows(
         layout.ending,
         rows,
         (&exits, &routines),
         jumps,
         proven_row,
         &symbols,
-    )
+    )?;
+    let g = entry.len();
+    Ok(Linked {
+        code,
+        resumes: ResumeTable::of(thunk, stubs, jumps, &offsets)?,
+        entries: linked_entries(layout, planned, starts, &offsets, g),
+        symbols: sites,
+        number_guards: proven.as_ref().map_or(u64::MAX, |_| guard_mask(entry)),
+        rows: row_map(layout, planned, labels, (&offsets, g), body),
+    })
 }

@@ -128,9 +128,9 @@ impl Vm {
             self.set_builtin_function_name(constructor, name)?;
             let prototype = self.object();
             if is_month_day {
-                self.temporal_plain_month_day_proto = prototype;
+                self.proto.temporal_plain_month_day = prototype;
             } else {
-                self.temporal_plain_year_month_proto = prototype;
+                self.proto.temporal_plain_year_month = prototype;
             }
             self.link_constructor(constructor, prototype)?;
             self.set_builtin_named(p, constructor, "from", from)?;

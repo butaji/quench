@@ -12,10 +12,10 @@ use std::sync::{Mutex, OnceLock};
 pub mod code_sites;
 mod isa;
 pub mod relocatable_code;
-pub mod site_layout;
 #[quench_macros::test_visible]
 #[cfg(feature = "jit")]
 mod select;
+pub mod site_layout;
 mod worker;
 pub use isa::{IsaBaseline, NativeTarget};
 pub mod builder;
@@ -371,31 +371,38 @@ pub fn compile_function_reading<T>(
     {
         context.after_branches = Some(select::after_branches);
     }
+    let outcome = compile_held_context(&mut context, isa, max_code_bytes, consume);
+    // One context per compiling thread keeps its scratch for the next compile, as Cranelift
+    // means a `Context` to be reused: `clear` keeps every table's capacity, so the next
+    // compile of a body of the same size allocates nothing anew (lane bodies are 8k to 17k
+    // instructions, and dropping their scratch after each compile reallocated all of it).
+    context.clear();
+    COMPILE_CONTEXT.with(|held| held.set(Some(context)));
+    outcome
+}
+
+/// Compiles the function `context` holds and hands its code to `consume`, unless Cranelift rejects it or
+/// its code exceeds `max_code_bytes`.
+fn compile_held_context<T>(
+    context: &mut cranelift_codegen::Context,
+    isa: &dyn cranelift_codegen::isa::TargetIsa,
+    max_code_bytes: Option<usize>,
+    consume: impl FnOnce(
+        &cranelift_codegen::CompiledCode,
+        &cranelift_codegen::ir::Function,
+    ) -> Result<T, NativeCompileRejection>,
+) -> Result<T, NativeCompileRejection> {
     let compiled = context
         .compile(
             isa,
             &mut cranelift_codegen::control::ControlPlane::default(),
         )
         .map(|compiled| compiled.code_buffer().len());
-    let outcome = match compiled {
-        Err(_error) => {
+    match compiled {
+        Err(error) => {
             #[cfg(test)]
-            eprintln!("shared native compile rejected by Cranelift: {_error:?}");
-            if crate::trace::Channel::AotLanes.on() {
-                let text = match &_error.inner {
-                    cranelift_codegen::CodegenError::Verifier(errors) => errors
-                        .0
-                        .first()
-                        .map(|error| format!("{}: {}", error.location, error.message))
-                        .unwrap_or_default(),
-                    other => format!("{other}"),
-                }
-                .replace('\n', " ");
-                eprintln!(
-                    "aot-lanes: Cranelift error: {}",
-                    text.chars().take(240).collect::<String>()
-                );
-            }
+            eprintln!("shared native compile rejected by Cranelift: {error:?}");
+            trace_cranelift_rejection(&error);
             Err(NativeCompileRejection::Cranelift)
         }
         Ok(0) => Err(NativeCompileRejection::EmptyCode),
@@ -406,14 +413,29 @@ pub fn compile_function_reading<T>(
             context.compiled_code().expect("successful compilation"),
             &context.func,
         ),
-    };
-    // One context per compiling thread keeps its scratch for the next compile, as Cranelift
-    // means a `Context` to be reused: `clear` keeps every table's capacity, so the next
-    // compile of a body of the same size allocates nothing anew (lane bodies are 8k to 17k
-    // instructions, and dropping their scratch after each compile reallocated all of it).
-    context.clear();
-    COMPILE_CONTEXT.with(|held| held.set(Some(context)));
-    outcome
+    }
+}
+
+/// Writes a rejected compile's first verifier error, or its Cranelift error, to the AOT-lane trace.
+fn trace_cranelift_rejection(error: &cranelift_codegen::CompileError<'_>) {
+    if !crate::trace::Channel::AotLanes.on() {
+        return;
+    }
+    let text = match &error.inner {
+        cranelift_codegen::CodegenError::Verifier(errors) => errors
+            .0
+            .first()
+            .map(|verifier_error| {
+                format!("{}: {}", verifier_error.location, verifier_error.message)
+            })
+            .unwrap_or_default(),
+        other => format!("{other}"),
+    }
+    .replace('\n', " ");
+    eprintln!(
+        "aot-lanes: Cranelift error: {}",
+        text.chars().take(240).collect::<String>()
+    );
 }
 
 thread_local! {
@@ -434,90 +456,8 @@ mod vendor_patch_tests;
 mod branch_shape_tests;
 
 #[cfg(all(test, feature = "jit"))]
-mod tests {
-    use super::*;
-    use cranelift_codegen::ir::{self, AbiParam, InstBuilder, types};
-    use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext};
-
-    fn function(isa: &TargetIsa, calls_import: bool) -> ir::Function {
-        let mut signature = ir::Signature::new(isa.default_call_conv());
-        signature.returns.push(AbiParam::new(types::I32));
-        let mut function =
-            ir::Function::with_name_signature(ir::UserFuncName::user(0, 0), signature.clone());
-        let mut context = FunctionBuilderContext::new();
-        let mut builder = FunctionBuilder::new(&mut function, &mut context);
-        let block = builder.create_block();
-        builder.switch_to_block(block);
-        builder.seal_block(block);
-        let result = if calls_import {
-            let signature = builder.import_signature(signature);
-            let name = builder
-                .func
-                .declare_imported_user_function(ir::UserExternalName::new(0, 1));
-            let callee = builder.import_function(ir::ExtFuncData {
-                name: ir::ExternalName::user(name),
-                signature,
-                colocated: false,
-                patchable: false,
-            });
-            let call = builder.ins().call(callee, &[]);
-            builder.inst_results(call)[0]
-        } else {
-            builder.ins().iconst(types::I32, 0)
-        };
-        builder.ins().return_(&[result]);
-        builder.finalize(isa.frontend_config());
-        function
-    }
-
-    #[test]
-    fn symbolic_calls_survive_compilation() {
-        let isa = target_isa().expect("host target");
-        compile_function(function(&*isa, true), &*isa, None, |compiled, function| {
-            assert!(!compiled.buffer.relocs().is_empty());
-            assert!(compiled.buffer.relocs().iter().any(|relocation| {
-                let cranelift_codegen::RelocTarget::ExternalName(ir::ExternalName::User(name)) =
-                    &relocation.target
-                else {
-                    return false;
-                };
-                function
-                    .params
-                    .user_named_funcs()
-                    .get(*name)
-                    .is_some_and(|name| name.namespace == 0 && name.index == 1)
-            }));
-            Ok(())
-        })
-        .unwrap();
-    }
-
-    #[test]
-    fn code_budget_is_checked_before_publication_and_admits_exact_size() {
-        let isa = target_isa().expect("host target");
-        let size = compile_function(function(&*isa, false), &*isa, None, |code, _| {
-            Ok(code.code_buffer().len())
-        })
-        .unwrap();
-        let rejected = compile_function(function(&*isa, false), &*isa, Some(size - 1), |_, _| {
-            panic!("oversized code must not be published")
-        });
-        assert_eq!(
-            rejected,
-            Err::<(), _>(NativeCompileRejection::CodeSizeBudget)
-        );
-        compile_function(function(&*isa, false), &*isa, Some(size), |_, _| Ok(())).unwrap();
-    }
-
-    #[test]
-    fn publication_failure_is_preserved() {
-        let isa = target_isa().expect("host target");
-        let result = compile_function(function(&*isa, false), &*isa, None, |_, _| {
-            Err::<(), _>(NativeCompileRejection::Publish)
-        });
-        assert_eq!(result, Err(NativeCompileRejection::Publish));
-    }
-}
+#[path = "jit_backend/tests.rs"]
+mod tests;
 
 #[cfg(all(test, not(feature = "jit")))]
 mod execution_only_tests {

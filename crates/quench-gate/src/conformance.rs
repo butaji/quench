@@ -32,7 +32,7 @@ const TIMED_OUT: &str = "timed_out";
 /// The Wasm runner's summary of a run with no failure.
 const WASM_CLEAN: &str = " 0 failed";
 
-fn report_path(config: &Config, name: &str) -> PathBuf {
+pub(crate) fn report_path(config: &Config, name: &str) -> PathBuf {
     config.target.join(REPORT_DIRECTORY).join(name)
 }
 

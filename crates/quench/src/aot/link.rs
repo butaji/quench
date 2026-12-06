@@ -1,6 +1,6 @@
 use super::NativeImageInputs;
 pub use native_link::NativeLinkAudit;
-use quench_runtime::{NativeImageSupport, native_link};
+use quench_runtime::{native_link, NativeImageSupport};
 use std::{collections::BTreeSet, path::Path};
 
 /// The linker driver arguments `quench`'s own binaries link with (`link_layout.rs`):

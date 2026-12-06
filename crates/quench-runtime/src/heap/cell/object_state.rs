@@ -1,6 +1,7 @@
 //! The object record's state: its brand, structured-serialization policy, boxed and stack data, and its constant marks.
 
 use super::*;
+use crate::bitset::BitSet;
 
 impl Object {
     /// Presence of [[ErrorData]] is the unforgeable Error brand.
@@ -237,10 +238,10 @@ impl Object {
         self.set_meta((self.meta() & !VALUE_VEC_INTEGRITY_BITS) | properties.into_parts().0);
     }
     #[inline]
-    pub(crate) fn arguments_map(&self) -> Option<&[u16]> {
-        self.extras()?.rare()?.arguments_map.as_deref()
+    pub(crate) fn arguments_map(&self) -> Option<&BitSet> {
+        self.extras()?.rare()?.arguments_map.as_ref()
     }
-    pub(crate) fn arguments_map_mut(&mut self) -> Option<&mut Vec<u16>> {
+    pub(crate) fn arguments_map_mut(&mut self) -> Option<&mut BitSet> {
         self.extras_mut_existing()?
             .rare_mut_existing()?
             .arguments_map
@@ -260,16 +261,14 @@ impl Object {
             rare.window_depth = u32::try_from(depth).ok();
         }
     }
+    /// The parameter argument `index` aliases, which is `index` itself while it stays mapped.
     pub(crate) fn mapped_argument_slot(&self, index: usize) -> Option<usize> {
-        self.arguments_map()?
-            .get(index)
-            .copied()
-            .filter(|slot| *slot != u16::MAX)
-            .map(usize::from)
+        self.arguments_map()?.contains(index).then_some(index)
     }
-    pub(crate) fn set_arguments_map(&mut self, mapping: Vec<u16>) {
+    /// Maps the first `count` arguments to the parameters of the same index.
+    pub(crate) fn set_arguments_map(&mut self, count: usize) {
         super::array_proofs::retire_array_storage_proofs();
-        self.extras_mut().rare_mut().arguments_map = Some(mapping);
+        self.extras_mut().rare_mut().arguments_map = Some(BitSet::from_fn(count, |_| true));
     }
     pub(crate) fn set_arguments_object(&mut self) {
         self.extras_mut().rare_mut().brand = ObjectBrand::Arguments;

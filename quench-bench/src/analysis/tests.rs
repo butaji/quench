@@ -1,9 +1,9 @@
 use super::{
-    ArtifactInput, CorpusInput, DiagnosticAbConfig, DiagnosticFixtureAnalysis, EngineInput,
-    FixtureInput, HostInput, MINIMUM_SCORE_RATIO, RoundInput, SELECTIVE_HANDOFF_CONFIG,
-    SampleInput, SuiteInput, analyze_diagnostic_ab_fixture, maximum_rss_ratio, median,
-    median_log_ratio, paired_bootstrap_log_ratio_interval, rss_ratio_qualifies,
-    score_ratio_qualifies, validate_diagnostic_ab, validate_engine, validate_suite,
+    analyze_diagnostic_ab_fixture, maximum_rss_ratio, median, median_log_ratio,
+    paired_bootstrap_log_ratio_interval, rss_ratio_qualifies, score_ratio_qualifies,
+    validate_diagnostic_ab, validate_engine, validate_suite, ArtifactInput, CorpusInput,
+    DiagnosticAbConfig, DiagnosticFixtureAnalysis, EngineInput, FixtureInput, HostInput,
+    RoundInput, SampleInput, SuiteInput, MINIMUM_SCORE_RATIO, SELECTIVE_HANDOFF_CONFIG,
 };
 use crate::{JitMode, Suite};
 use std::collections::BTreeMap;
@@ -167,6 +167,27 @@ fn diagnostic_ab_test_fixture(config: &DiagnosticAbConfig, fixture_path: &str) -
     }
 }
 
+fn diagnostic_ab_test_host() -> HostInput {
+    HostInput {
+        uname: "Linux".into(),
+        rustc: "rustc test".into(),
+        model: None,
+        memory_bytes: None,
+        memory_limit_bytes: None,
+        cpu_quota: None,
+        process_metrics_backend: "test".into(),
+    }
+}
+
+fn diagnostic_ab_test_corpus() -> CorpusInput {
+    CorpusInput {
+        pinned_revision: Some("b".repeat(40)),
+        checkout_revision: Some("b".repeat(40)),
+        checkout_clean: true,
+        fixture_set_matches: false,
+    }
+}
+
 fn diagnostic_ab_input_for(config: &DiagnosticAbConfig) -> SuiteInput {
     let fixture_path = format!("quench-bench/jetstream/{}", config.fixture_name);
     let fixture = diagnostic_ab_test_fixture(config, &fixture_path);
@@ -185,21 +206,8 @@ fn diagnostic_ab_input_for(config: &DiagnosticAbConfig) -> SuiteInput {
         timeout_ms: 1_000,
         source_revision: "a".repeat(40),
         source_dirty: false,
-        host: HostInput {
-            uname: "Linux".into(),
-            rustc: "rustc test".into(),
-            model: None,
-            memory_bytes: None,
-            memory_limit_bytes: None,
-            cpu_quota: None,
-            process_metrics_backend: "test".into(),
-        },
-        corpus: CorpusInput {
-            pinned_revision: Some("b".repeat(40)),
-            checkout_revision: Some("b".repeat(40)),
-            checkout_clean: true,
-            fixture_set_matches: false,
-        },
+        host: diagnostic_ab_test_host(),
+        corpus: diagnostic_ab_test_corpus(),
         engines: diagnostic_ab_test_engines(config),
         suite_inputs: vec![ArtifactInput {
             path: "quench-bench/jetstream/cli.js".into(),
@@ -355,16 +363,12 @@ fn assert_paired_comparisons_are_nonqualifying(analysis: &DiagnosticFixtureAnaly
     );
     assert!((on_vs_off.score.median_ratio - 1.1).abs() < 1e-12);
     assert!((on_vs_off.max_rss.median_ratio - 0.9).abs() < 1e-12);
-    assert!(
-        analysis
-            .comparisons
-            .contains_key("quench_selective_handoff_on_vs_bun")
-    );
-    assert!(
-        analysis
-            .comparisons
-            .contains_key("quench_selective_handoff_on_vs_node")
-    );
+    assert!(analysis
+        .comparisons
+        .contains_key("quench_selective_handoff_on_vs_bun"));
+    assert!(analysis
+        .comparisons
+        .contains_key("quench_selective_handoff_on_vs_node"));
 }
 
 fn assert_mutated_diagnostic_inputs_are_rejected() {
@@ -383,15 +387,13 @@ fn assert_mutated_diagnostic_inputs_are_rejected() {
         .get_mut("bun")
         .unwrap()
         .stdout = "different semantic output\n".into();
-    assert!(
-        analyze_diagnostic_ab_fixture(
-            "quench-bench/jetstream/gcc-loops-wasm",
-            mismatched_output.fixtures.values().next().unwrap(),
-            SELECTIVE_HANDOFF_CONFIG.minimum_rounds,
-            SELECTIVE_HANDOFF_CONFIG,
-        )
-        .is_err()
-    );
+    assert!(analyze_diagnostic_ab_fixture(
+        "quench-bench/jetstream/gcc-loops-wasm",
+        mismatched_output.fixtures.values().next().unwrap(),
+        SELECTIVE_HANDOFF_CONFIG.minimum_rounds,
+        SELECTIVE_HANDOFF_CONFIG,
+    )
+    .is_err());
 }
 
 fn set_on_engine_switch_to_off(input: &mut SuiteInput) {
@@ -428,26 +430,22 @@ fn selective_handoff_ab_accepts_gcc_screen_and_is_never_qualifying() {
 
     assert!(!analysis.qualified);
     assert_eq!(analysis.paired_rounds, 3);
-    assert!(
-        analysis
-            .comparisons
-            .contains_key("quench_selective_handoff_on_vs_quench_selective_handoff_off")
-    );
-    assert!(
-        analysis
-            .comparisons
-            .contains_key("quench_selective_handoff_on_vs_bun")
-    );
-    assert!(
-        analysis
-            .comparisons
-            .contains_key("quench_selective_handoff_on_vs_node")
-    );
+    assert_selective_handoff_comparisons(&analysis);
     assert_selective_handoff_config_is_pinned();
 
     let mut invalid_switch = diagnostic_ab_input_for(&SELECTIVE_HANDOFF_CONFIG);
     set_on_engine_switch_to_off(&mut invalid_switch);
     assert!(validate_diagnostic_ab(&invalid_switch, SELECTIVE_HANDOFF_CONFIG).is_err());
+}
+
+fn assert_selective_handoff_comparisons(analysis: &DiagnosticFixtureAnalysis) {
+    for key in [
+        "quench_selective_handoff_on_vs_quench_selective_handoff_off",
+        "quench_selective_handoff_on_vs_bun",
+        "quench_selective_handoff_on_vs_node",
+    ] {
+        assert!(analysis.comparisons.contains_key(key));
+    }
 }
 
 fn assert_selective_handoff_config_is_pinned() {

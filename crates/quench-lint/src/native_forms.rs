@@ -37,7 +37,7 @@ use crate::shape::{Measures, is_test};
 
 const CATALOG: &str = "bytecode/op_catalog.rs";
 /// The file of the `opcodes!` table.
-const TABLE: &str = "quench-runtime/src/bytecode.rs";
+const TABLE: &str = "quench-runtime/src/bytecode/opcode_rows.rs";
 const LANE_LOWERING: &str = "quench-runtime-engine/src/compiled/lane_region";
 /// Where a tier builds native code: the JIT's directory and the file beside it, and the residual
 /// (AOT) compiler's directory and its module root.

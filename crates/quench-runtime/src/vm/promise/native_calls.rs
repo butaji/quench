@@ -105,15 +105,7 @@ impl Vm {
         body: impl FnOnce(&mut Self) -> Result<R, JsError>,
     ) -> Result<R, JsError> {
         let previous_global = self.switch_realm_global(self.native_realm(callee));
-        let boundary = match native {
-            Native::FunctionCall
-            | Native::FunctionApply
-            | Native::FunctionBoundCall
-            | Native::ReflectApply
-            | Native::ReflectConstruct => super::activation::NativeCallBoundary::Forward,
-            Native::Eval if self.direct_eval => super::activation::NativeCallBoundary::Forward,
-            _ => super::activation::NativeCallBoundary::Opaque,
-        };
+        let boundary = self.native_call_boundary(native);
         self.push_host_frame(callee, Value::UNDEFINED, self.frames.len(), boundary);
         let result = (|| {
             // Within the lane's bounds the call needs no guard of its own; outside them (or
@@ -130,6 +122,22 @@ impl Vm {
         result
     }
 
+    /// The boundary a native call of kind `native` presents to stack traces: the natives that
+    /// forward their caller's arguments, and a direct `eval`, pass the caller's frames through;
+    /// any other native is opaque.
+    #[inline]
+    fn native_call_boundary(&self, native: Native) -> super::activation::NativeCallBoundary {
+        match native {
+            Native::FunctionCall
+            | Native::FunctionApply
+            | Native::FunctionBoundCall
+            | Native::ReflectApply
+            | Native::ReflectConstruct => super::activation::NativeCallBoundary::Forward,
+            Native::Eval if self.eval.direct => super::activation::NativeCallBoundary::Forward,
+            _ => super::activation::NativeCallBoundary::Opaque,
+        }
+    }
+
     /// `call_value(method, receiver, args)` of the protocol method a String method found
     /// (`@@match`, `@@replace`, `@@search` or `@@split`), whose receiver and arguments the
     /// caller roots. A RegExp builtin of the running realm runs as `call_native_guarded`
@@ -143,7 +151,32 @@ impl Vm {
         receiver: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        let native = match self.heap.function(method) {
+        let Some(native) = self.regexp_protocol_native(method) else {
+            return self.call_value(p, method, receiver, args);
+        };
+        self.profile.call_target(0, args.len());
+        self.push_host_frame(
+            method,
+            Value::UNDEFINED,
+            self.frames.len(),
+            super::activation::NativeCallBoundary::Opaque,
+        );
+        let result = (|| {
+            let _stack = self.enter_stack()?;
+            self.check_execution_interrupt()?;
+            self.with_call_roots([method], |vm| {
+                vm.regexp_protocol_call(p, native, receiver, args)
+            })
+        })();
+        self.pop_host_frame();
+        // String natives make text on demand; charge it before the caller's next safepoint.
+        self.heap.charge_materialized_text();
+        result
+    }
+
+    /// The RegExp builtin of the running realm that a protocol method names, if it is one.
+    fn regexp_protocol_native(&self, method: Value) -> Option<Native> {
+        match self.heap.function(method) {
             Some(
                 record @ FunctionRecord {
                     kind: FunctionKind::Native(native),
@@ -158,31 +191,25 @@ impl Vm {
                         | Native::RegExpSymbolSplit
                 ) =>
             {
-                *native
+                Some(*native)
             }
-            _ => return self.call_value(p, method, receiver, args),
-        };
-        self.profile.call_target(0, args.len());
-        self.push_host_frame(
-            method,
-            Value::UNDEFINED,
-            self.frames.len(),
-            super::activation::NativeCallBoundary::Opaque,
-        );
-        let result = (|| {
-            let _stack = self.enter_stack()?;
-            self.check_execution_interrupt()?;
-            self.with_call_roots([method], |vm| match native {
-                Native::RegExpSymbolMatch => vm.regexp_symbol_match(p, receiver, args),
-                Native::RegExpSymbolReplace => vm.regexp_symbol_replace(p, receiver, args),
-                Native::RegExpSymbolSearch => vm.regexp_symbol_search(p, receiver, args),
-                _ => vm.regexp_symbol_split(p, receiver, args),
-            })
-        })();
-        self.pop_host_frame();
-        // String natives make text on demand; charge it before the caller's next safepoint.
-        self.heap.charge_materialized_text();
-        result
+            _ => None,
+        }
+    }
+
+    fn regexp_protocol_call(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        receiver: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
+        match native {
+            Native::RegExpSymbolMatch => self.regexp_symbol_match(p, receiver, args),
+            Native::RegExpSymbolReplace => self.regexp_symbol_replace(p, receiver, args),
+            Native::RegExpSymbolSearch => self.regexp_symbol_search(p, receiver, args),
+            _ => self.regexp_symbol_split(p, receiver, args),
+        }
     }
 
     #[quench_macros::test_visible]
@@ -199,22 +226,8 @@ impl Vm {
         let function_prototype = self.realm_function_prototype(realm);
         // Every promise makes two resolving functions, whose own `length` (1) and `name` ("")
         // reach the shape the first one's adds recorded: the next ones are made finished there.
-        if promise_resolver && let Some(shape) = self.resolver_function_shape {
-            let name = self.atom_string(self.runtime_atoms.empty);
-            let object = self.finished_closure_object(
-                function_prototype,
-                shape,
-                [Value::number(1.0), name],
-                None,
-            );
-            return self.alloc_function_in(
-                FunctionRecord {
-                    object,
-                    kind: FunctionKind::Native(kind),
-                    env,
-                },
-                realm,
-            );
+        if promise_resolver && let Some(shape) = self.shape.resolver_function {
+            return self.finished_resolver_function(kind, env, realm, function_prototype, shape);
         }
         let function = self.alloc_function_in(
             FunctionRecord {
@@ -224,6 +237,50 @@ impl Vm {
             },
             realm,
         );
+        self.define_native_function_attributes(function, kind, env, promise_resolver);
+        if promise_resolver {
+            self.shape.resolver_function = self
+                .object_data(function)
+                .map(crate::heap::Object::shape)
+                .filter(|&shape| !self.shape_is_dictionary(shape));
+        }
+        function
+    }
+
+    fn finished_resolver_function(
+        &mut self,
+        kind: Native,
+        env: Value,
+        realm: Value,
+        function_prototype: Value,
+        shape: u32,
+    ) -> Value {
+        let name = self.atom_string(self.atom.runtime.empty);
+        let object = self.finished_closure_object(
+            function_prototype,
+            shape,
+            [Value::number(1.0), name],
+            None,
+        );
+        self.alloc_function_in(
+            FunctionRecord {
+                object,
+                kind: FunctionKind::Native(kind),
+                env,
+            },
+            realm,
+        )
+    }
+
+    /// The `length` and `name` a native function of kind `kind` carries; a promise resolver, an
+    /// anonymous capability executor and an anonymous proxy revoker have an empty `name`.
+    fn define_native_function_attributes(
+        &mut self,
+        function: Value,
+        kind: Native,
+        env: Value,
+        promise_resolver: bool,
+    ) {
         let anonymous_capability_executor =
             !env.is_null() && kind == Native::PromiseCapabilityExecutor;
         let anonymous_proxy_revoke = !env.is_null() && kind == Native::ProxyRevoke;
@@ -231,45 +288,47 @@ impl Vm {
             .then_some(1.0)
             .or_else(|| native_length(kind));
         if let Some(length) = length {
-            let atom = self.length_atom;
-            let _ = self.set_property_with_attributes(
-                function,
-                atom,
-                Value::number(length),
-                PropertyAttributes {
-                    writable: false,
-                    enumerable: false,
-                    configurable: true,
-                    accessor: false,
-                    getter: None,
-                    setter: None,
-                },
-            );
+            self.define_native_length(function, length);
         }
         if promise_resolver || anonymous_capability_executor || anonymous_proxy_revoke {
-            let atom = self.runtime_atoms.name;
-            let empty_name = self.atom_string(self.runtime_atoms.empty);
-            let _ = self.set_property_with_attributes(
-                function,
-                atom,
-                empty_name,
-                PropertyAttributes {
-                    writable: false,
-                    enumerable: false,
-                    configurable: true,
-                    accessor: false,
-                    getter: None,
-                    setter: None,
-                },
-            );
+            self.define_native_empty_name(function);
         }
-        if promise_resolver {
-            self.resolver_function_shape = self
-                .object_data(function)
-                .map(crate::heap::Object::shape)
-                .filter(|&shape| !self.shape_is_dictionary(shape));
-        }
-        function
+    }
+
+    /// Defines `function`'s `length` as a native function's: read-only, not enumerable.
+    pub(in crate::vm) fn define_native_length(&mut self, function: Value, length: f64) {
+        let atom = self.atom.length;
+        let _ = self.set_property_with_attributes(
+            function,
+            atom,
+            Value::number(length),
+            PropertyAttributes {
+                writable: false,
+                enumerable: false,
+                configurable: true,
+                accessor: false,
+                getter: None,
+                setter: None,
+            },
+        );
+    }
+
+    fn define_native_empty_name(&mut self, function: Value) {
+        let atom = self.atom.runtime.name;
+        let empty_name = self.atom_string(self.atom.runtime.empty);
+        let _ = self.set_property_with_attributes(
+            function,
+            atom,
+            empty_name,
+            PropertyAttributes {
+                writable: false,
+                enumerable: false,
+                configurable: true,
+                accessor: false,
+                getter: None,
+                setter: None,
+            },
+        );
     }
 
     pub(in crate::vm) fn active_native_env(&self) -> Option<Value> {

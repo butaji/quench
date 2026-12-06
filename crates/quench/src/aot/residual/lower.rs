@@ -7,12 +7,12 @@ use super::kinds::{Analysis, FunctionKinds, Val};
 use quench_layers::engine::closed_code::frontend::{
     FunctionBuilder, FunctionBuilderContext, Variable,
 };
-use quench_layers::engine::closed_code::ir::{self, AbiParam, TargetIsa, types};
+use quench_layers::engine::closed_code::ir::{self, types, AbiParam, TargetIsa};
 use quench_layers::engine::{
-    NATIVE_FUNCTION_NAMESPACE, NativeData, NativeFunction, emit_native_module_with_sites,
+    emit_native_module_with_sites, NativeData, NativeFunction, NATIVE_FUNCTION_NAMESPACE,
 };
-use quench_runtime::ResidualProgram;
 use quench_runtime::vm::jit_backend::NativeTarget;
+use quench_runtime::ResidualProgram;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The ABI types an edge row takes: `P` a pointer.
@@ -63,7 +63,11 @@ pub(super) const EDGES: [(&str, &[T], &[T]); 36] = [
     ("quench_array_reserve", &[T::P, T::I64, T::I64], &[]),
     ("quench_input_line", &[], &[T::P, T::I64]),
     ("quench_input_read", &[T::P, T::I64], &[T::I64]),
-    ("quench_input_line_end", &[T::P, T::I64, T::I64, T::P, T::P], &[T::I32]),
+    (
+        "quench_input_line_end",
+        &[T::P, T::I64, T::I64, T::P, T::P],
+        &[T::I32],
+    ),
 ];
 
 /// An edge row by its index in `EDGES`.
@@ -121,7 +125,14 @@ impl Edge {
     /// safepoint. A row that only grows a buffer (an array's values, a message's text) allocates without collecting:
     /// what growth leaves behind is at most what the buffer holds, and the next new object collects it.
     pub(super) const fn collects(self) -> bool {
-        matches!(self, Edge::ArenaAllocate | Edge::NumberFixed | Edge::NumberPrecision | Edge::NumberRadix | Edge::TextString)
+        matches!(
+            self,
+            Edge::ArenaAllocate
+                | Edge::NumberFixed
+                | Edge::NumberPrecision
+                | Edge::NumberRadix
+                | Edge::TextString
+        )
     }
 }
 
@@ -389,7 +400,11 @@ pub(super) struct Variables {
 }
 
 impl Variables {
-    pub(super) fn new(pointer: ir::Type, grown: BTreeSet<(u32, u32)>, loops: Vec<(usize, usize)>) -> Self {
+    pub(super) fn new(
+        pointer: ir::Type,
+        grown: BTreeSet<(u32, u32)>,
+        loops: Vec<(usize, usize)>,
+    ) -> Self {
         Self {
             map: BTreeMap::new(),
             pointer,
@@ -404,7 +419,9 @@ impl Variables {
     /// entered (`enters_loop`) and after each call in it; anywhere else a read loads it from the record, so straight code
     /// keeps no header live across it.
     pub(super) fn looped(&self, pc: usize) -> bool {
-        self.loops.iter().any(|&(head, latch)| (head..=latch).contains(&pc))
+        self.loops
+            .iter()
+            .any(|&(head, latch)| (head..=latch).contains(&pc))
     }
 
     /// `looped` at the instruction being emitted.

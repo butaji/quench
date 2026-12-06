@@ -193,27 +193,19 @@ fn split_parameters<'h>(
 
 /// The registers still unwritten at a pc once `incoming` joins what is known there, or `None` when
 /// nothing new is known.
-fn join_unwritten(known: Option<&[bool]>, incoming: Vec<bool>) -> Option<Vec<bool>> {
-    match known {
-        Some(known) if incoming.iter().zip(known).all(|(new, old)| !new || *old) => None,
-        Some(known) => Some(
-            known
-                .iter()
-                .zip(&incoming)
-                .map(|(old, new)| *old || *new)
-                .collect(),
-        ),
-        None => Some(incoming),
-    }
+fn join_unwritten(known: Option<&BitSet>, incoming: BitSet) -> Option<BitSet> {
+    let Some(known) = known else {
+        return Some(incoming);
+    };
+    let mut joined = known.clone();
+    joined.union_with(&incoming).then_some(joined)
 }
 
 /// The registers unwritten after `instruction` runs from the unwritten set `merged`.
-fn unwritten_after(merged: &[bool], instruction: WideInstruction) -> Vec<bool> {
-    let mut out = merged.to_vec();
+fn unwritten_after(merged: &BitSet, instruction: WideInstruction) -> BitSet {
+    let mut out = merged.clone();
     for register in instruction.written_registers() {
-        if let Some(slot) = out.get_mut(usize::from(register)) {
-            *slot = false;
-        }
+        out.remove(usize::from(register));
     }
     out
 }
@@ -303,22 +295,22 @@ impl Unfolding {
         registers: u16,
     ) -> Result<(), Refused> {
         let size = usize::from(registers);
-        let entry: Vec<bool> = (0..size)
-            .map(|register| !homes.iter().any(|(_, home)| usize::from(*home) == register))
-            .collect();
-        let mut unwritten: Vec<Option<Vec<bool>>> = vec![None; code.len()];
+        let entry = BitSet::from_fn(size, |register| {
+            !homes.iter().any(|(_, home)| usize::from(*home) == register)
+        });
+        let mut unwritten: Vec<Option<BitSet>> = vec![None; code.len()];
         let mut work = vec![(0usize, entry)];
         while let Some((pc, incoming)) = work.pop() {
             let Some(instruction) = code.get(pc).copied() else {
                 continue;
             };
-            let Some(merged) = join_unwritten(unwritten[pc].as_deref(), incoming) else {
+            let Some(merged) = join_unwritten(unwritten[pc].as_ref(), incoming) else {
                 continue;
             };
-            if reads(instruction)
-                .into_iter()
-                .any(|register| merged.get(usize::from(register)).copied().unwrap_or(true))
-            {
+            if reads(instruction).into_iter().any(|register| {
+                let index = usize::from(register);
+                index >= merged.len() || merged.contains(index)
+            }) {
                 return Err(Refused::Uninitialized);
             }
             let out = unwritten_after(&merged, instruction);

@@ -16,7 +16,7 @@ impl FunctionCompiler<'_, '_> {
     /// evaluation would.
     pub(super) fn literal_template(&mut self, value: &Expression<'_>) -> Option<Register> {
         let start = value.span().start;
-        let steps = if self.owner.data_literal == Some(start) {
+        let steps = if self.owner.sites.data_literal == Some(start) {
             vec![LiteralStep::Json(start)]
         } else {
             if Self::literal_containers(value)? < MIN_TEMPLATE_CONTAINERS {
@@ -26,8 +26,11 @@ impl FunctionCompiler<'_, '_> {
             self.literal_steps(value, &mut steps);
             steps
         };
-        let index = self.owner.literal_templates.len() as u32;
-        self.owner.literal_templates.push(steps.into_boxed_slice());
+        let index = self.owner.sites.literal_templates.len() as u32;
+        self.owner
+            .sites
+            .literal_templates
+            .push(steps.into_boxed_slice());
         let dst = self.reg();
         self.emit(Op::MakeLiteralTemplate, dst, 0, 0, index);
         Some(dst)
@@ -77,8 +80,8 @@ impl FunctionCompiler<'_, '_> {
                 for (property, _) in &properties {
                     self.literal_steps(&property.value, steps);
                 }
-                let site = self.owner.object_sites.len() as u32;
-                self.owner.object_sites.push(ObjectSite { atoms });
+                let site = self.owner.sites.object_sites.len() as u32;
+                self.owner.sites.object_sites.push(ObjectSite { atoms });
                 steps.push(LiteralStep::Object(site));
             }
             value => steps.push(

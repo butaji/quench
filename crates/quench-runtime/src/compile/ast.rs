@@ -51,17 +51,39 @@ struct IteratorClosure {
 }
 
 struct LexicalScope {
-    bindings: FxHashMap<Atom, Atom>,
-    kinds: FxHashMap<Atom, LexicalBindingKind>,
-    /// The static values of its initialized `const` bindings; `None` where control can enter
-    /// past a declaration (a switch's cases), so no read folds (`static_constants`).
-    constants: Option<FxHashMap<Atom, Constant>>,
+    /// Its bindings' positions in `LexicalNames::bindings`.
+    bindings: std::ops::Range<u32>,
+    /// Whether its initialized `const` bindings keep their static values; not where control can
+    /// enter past a declaration (a switch's cases), so no read folds (`static_constants`).
+    folds_constants: bool,
     catch_parameter: bool,
     pub(super) with_depth: u16,
     /// Its capture layer as of the unslotted epoch (`capture::CaptureMemos`).
     capture_layer: Option<(u32, Rc<super::capture_scope::CaptureLayer>)>,
     /// Its bindings' local slots as of the same epoch (`ClonePlans::scope_slots`).
     slots: Option<(u32, u32)>,
+}
+
+/// One binding a lexical scope declares (`LexicalNames`).
+struct LexicalBinding {
+    source: Atom,
+    target: Atom,
+    kind: LexicalBindingKind,
+    /// Its static value once its `const` initialization ran, in a scope that folds constants.
+    constant: Option<Constant>,
+    /// Its scope's index in its function's `lexical_scopes`.
+    scope: u32,
+    /// The binding of `source` that was innermost before it, innermost again once it closes.
+    shadowed: Option<u32>,
+}
+
+/// The lexical bindings of the function compilers open on a compilation, innermost scope last,
+/// and each name's innermost binding among them (deep binding): resolving a name reads its slot
+/// instead of searching the scopes, and closing a scope restores the bindings it shadowed.
+#[derive(Default)]
+pub(super) struct LexicalNames {
+    bindings: Vec<LexicalBinding>,
+    innermost: crate::dense_map::DenseMap<u32>,
 }
 
 pub(super) struct FinallyContext {
@@ -86,6 +108,16 @@ pub(super) struct FinallyAbrupt {
 struct SharedUndefined {
     register: Register,
     used: bool,
+}
+
+impl SharedUndefined {
+    /// The shared `undefined` register at `register`, not yet read by any call.
+    fn unused(register: Register) -> Self {
+        Self {
+            register,
+            used: false,
+        }
+    }
 }
 
 /// A for-in loop whose body is being compiled (`FunctionCompiler::enumerations`).
@@ -164,6 +196,9 @@ pub(super) struct FunctionCompiler<'a, 'b> {
     pub(super) parameter_local_count: usize,
     pub(super) super_call_binds_this: bool,
     lexical_scopes: Vec<LexicalScope>,
+    /// `LexicalNames::bindings`' length when this function began: those below are enclosing
+    /// functions'.
+    lexical_base: u32,
     lexical_scope_pushes: usize,
     /// What capture scopes and lexical slot sets are derived from (`capture::CaptureMemos`).
     capture_memo: capture::CaptureMemos,
@@ -215,6 +250,21 @@ fn promoted_local_registers(
     local_registers
 }
 
+/// Rejects a function whose locals do not fit the local-slot limit.
+fn reject_past_slot_limit(owner: &mut Compiler<'_>, locals: &[Atom]) {
+    if locals.len() > usize::from(u16::MAX) {
+        owner.reject(Span::default(), "function exceeds the local-slot limit");
+    }
+}
+
+/// The `(local, slot)` pairs of `locals`: each local's slot is its position.
+fn local_slot_entries(locals: &[Atom]) -> impl Iterator<Item = (Atom, u16)> + '_ {
+    locals
+        .iter()
+        .enumerate()
+        .map(|(slot, atom)| (*atom, slot as u16))
+}
+
 impl<'a, 'b> FunctionCompiler<'a, 'b> {
     pub(super) fn new(
         owner: &'a mut Compiler<'b>,
@@ -232,16 +282,8 @@ impl<'a, 'b> FunctionCompiler<'a, 'b> {
         promoted_local_slots: &[u16],
         clobbered_local_slots: &[u16],
     ) -> Self {
-        if locals.len() > usize::from(u16::MAX) {
-            owner.reject(Span::default(), "function exceeds the local-slot limit");
-        }
-        let local_slots = Rc::new(
-            locals
-                .iter()
-                .enumerate()
-                .map(|(slot, atom)| (*atom, slot as u16))
-                .collect(),
-        );
+        reject_past_slot_limit(owner, &locals);
+        let local_slots = Rc::new(local_slot_entries(&locals).collect());
         let local_registers = promoted_local_registers(owner, locals.len(), promoted_local_slots);
         let mut clobbered_locals = vec![false; locals.len()];
         for &slot in clobbered_local_slots {
@@ -253,6 +295,7 @@ impl<'a, 'b> FunctionCompiler<'a, 'b> {
         let shared_undefined = promoted_local_slots.len() as Register;
         let local_register_count = shared_undefined + 1;
         let private_name_references = owner.private_name_references;
+        let lexical_base = owner.names.lexical.end();
         Self {
             owner,
             locals,
@@ -268,10 +311,7 @@ impl<'a, 'b> FunctionCompiler<'a, 'b> {
             enumerations: Vec::new(),
             last_operand: false,
             temporary_floor: local_register_count,
-            shared_undefined: SharedUndefined {
-                register: shared_undefined,
-                used: false,
-            },
+            shared_undefined: SharedUndefined::unused(shared_undefined),
             function_scope,
             annex_b_collisions,
             scopes,
@@ -307,6 +347,7 @@ impl<'a, 'b> FunctionCompiler<'a, 'b> {
             parameter_local_count,
             super_call_binds_this: false,
             lexical_scopes: Vec::new(),
+            lexical_base,
             lexical_scope_pushes: 0,
             capture_memo: Default::default(),
             disposal_scopes: vec![DisposalScope::default()],

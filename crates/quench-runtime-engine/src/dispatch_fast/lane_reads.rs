@@ -129,7 +129,7 @@ fn capture_slot_read(cx: *mut LaneContext, depth: u16, slot: u16, root: bool) ->
     if let Some(value) = linked_capture(vm, env, depth, slot) {
         return Some(value);
     }
-    let memo = unsafe { (*cx).outer };
+    let memo = unsafe { (*cx).walks.outer };
     let slots = if memo.env == env && memo.depth == depth {
         memo.slots
     } else {
@@ -141,7 +141,7 @@ fn capture_slot_read(cx: *mut LaneContext, depth: u16, slot: u16, root: bool) ->
     let value = unsafe { &*slots }
         .dense()
         .and_then(|dense| dense.dense_plain(usize::from(slot)))?;
-    unsafe { (*cx).outer = OuterWalk { env, depth, slots } };
+    unsafe { (*cx).walks.outer = OuterWalk { env, depth, slots } };
     Some(value)
 }
 
@@ -194,7 +194,9 @@ fn linked_capture(vm: &Vm, env: Value, depth: u16, slot: u16) -> Option<Value> {
     let epoch = heap.collection_epoch();
     for _ in 0..depth {
         // SAFETY: a dense storage of a live heap environment; no collection runs in the lane.
-        storage = unsafe { quench_runtime::tier_surface::EnvironmentSlots::linked_parent(storage, epoch) }?;
+        storage = unsafe {
+            quench_runtime::tier_surface::EnvironmentSlots::linked_parent(storage, epoch)
+        }?;
     }
     // SAFETY: as above; the link names a live environment's storage in this collection.
     unsafe { quench_runtime::tier_surface::EnvironmentSlots::read_storage(storage, slot) }

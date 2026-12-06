@@ -25,12 +25,12 @@ pub(crate) fn get_trap_call(
     }
     // The handler's `get` through the fact table (`Vm::ordinary_chain_read_proved`), else
     // the plain walk, which declines an accessor.
-    let trap = match vm.ordinary_chain_read_proved(handler, vm.runtime_atoms.get) {
+    let trap = match vm.ordinary_chain_read_proved(handler, vm.atom.runtime.get) {
         Some(ChainRead::Value(trap)) => trap,
         Some(ChainRead::Absent) => return None,
         _ => vm.plain_property_lookup(
             handler,
-            quench_runtime::vm::PropertyKey::string(vm.runtime_atoms.get),
+            quench_runtime::vm::PropertyKey::string(vm.atom.runtime.get),
         )??,
     };
     vm.shape_leaves_atom_unconstrained(target, atom).then_some((
@@ -52,7 +52,7 @@ pub(crate) fn owe_invariants(
     // An array's `length` and elements are answered by its element facts too, which its
     // layout does not name; any other name by its shape, which its layout does.
     let by_layout = vm.heap_reads().array(target).is_none()
-        || (atom != vm.length_atom
+        || (atom != vm.atom.length
             && !vm
                 .atom_class(atom)
                 .contains(quench_runtime::vm::object::AtomClass::ARRAY_INDEX));

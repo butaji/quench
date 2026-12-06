@@ -91,13 +91,16 @@ mod staged_rows;
 #[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
 mod supernode_rows;
 mod wasm;
+/// The status of a Wasm call past the context's stack limit (its first word), which the entry
+/// returns before it touches the stack, as the u-jit's entry does.
 #[cfg(all(
     fixed_rows,
-    any(target_arch = "x86_64", all(target_arch = "aarch64", not(target_vendor = "apple")))
+    any(
+        target_arch = "x86_64",
+        all(target_arch = "aarch64", not(target_vendor = "apple"))
+    )
 ))]
-/// The status of a call past the context's stack limit (its first word), which the entry
-/// returns before it touches the stack, as the u-jit's entry does.
-const EXHAUSTED: u32 = match crate::WasmTrap::CallStackExhausted.compiled_status() {
+pub(crate) const EXHAUSTED: u32 = match crate::WasmTrap::CallStackExhausted.compiled_status() {
     Some(status) => status,
     None => 0,
 };
@@ -106,6 +109,9 @@ mod wasm_entry;
 #[cfg(all(fixed_rows, target_arch = "aarch64", not(target_vendor = "apple")))]
 #[path = "wasm_entry_a64.rs"]
 mod wasm_entry;
+#[macro_use]
+#[path = "../../quench-runtime/src/staged/wasm_lists.rs"]
+mod wasm_lists;
 mod wasm_kinds;
 mod wasm_layout;
 #[cfg(not(any(stencil_family = "js", stencil_family = "regexp")))]

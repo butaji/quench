@@ -148,6 +148,20 @@ pub(crate) fn connection(
 ) -> Result<RootId, RootedError> {
     let api = super::facade::install(context)?;
     let constructor = get(context, api, "socketConstructor")?;
+    let options = connection_options(context, server)?;
+    let socket = context.construct_rooted(constructor, constructor, &[args[0], options])?;
+    super::sessions::set_purpose(context, socket, super::sessions::Purpose::Server)?;
+    forward_socket_events(context, api, server, socket)?;
+    let undefined = context.undefined();
+    super::socket::start(context, undefined, &[socket])?;
+    Ok(context.undefined())
+}
+
+/// The options of a server-side socket, copied from the server's TLS settings.
+fn connection_options(
+    context: &mut NativeContext<'_>,
+    server: RootId,
+) -> Result<RootId, RootedError> {
     let options = context.object_rooted()?;
     let secure = get(context, server, "_sharedCreds")?;
     set(context, options, "secureContext", secure)?;
@@ -166,8 +180,16 @@ pub(crate) fn connection(
     let slot = handshake_timeout_slot(context)?;
     let handshake_timeout = context.get_property_rooted(server, slot)?;
     set(context, options, "handshakeTimeout", handshake_timeout)?;
-    let socket = context.construct_rooted(constructor, constructor, &[args[0], options])?;
-    super::sessions::set_purpose(context, socket, super::sessions::Purpose::Server)?;
+    Ok(options)
+}
+
+/// Forwards a server socket's TLS errors and, when the server listens for them, its keylog events.
+fn forward_socket_events(
+    context: &mut NativeContext<'_>,
+    api: RootId,
+    server: RootId,
+    socket: RootId,
+) -> Result<(), RootedError> {
     // `onSocketTLSError` hears the TLS errors of a socket that has not released control;
     // once released, its unestablished socket's errors still reach the server.
     for (event, controlled) in [("_tlsError", true), ("error", false)] {
@@ -185,9 +207,7 @@ pub(crate) fn connection(
         let forward = get(context, api, super::surface::SERVER_SOCKET_KEYLOG)?;
         call_method(context, socket, "on", &[event, forward])?;
     }
-    let undefined = context.undefined();
-    super::socket::start(context, undefined, &[socket])?;
-    Ok(context.undefined())
+    Ok(())
 }
 pub(crate) fn socket_error(
     context: &mut NativeContext<'_>,

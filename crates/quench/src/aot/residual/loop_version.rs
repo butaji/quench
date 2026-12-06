@@ -42,10 +42,19 @@ pub(super) fn summarize_all(
                 this: &known.this,
                 facts,
             };
-            Some(loop_access::summarize(&cx, program.function(bodies.origin(function)), bodies.code(function), &known.states))
+            Some(loop_access::summarize(
+                &cx,
+                program.function(bodies.origin(function)),
+                bodies.code(function),
+                &known.states,
+            ))
         })
         .collect();
-    for (known, table) in functions.iter_mut().flatten().zip(tables.into_iter().flatten()) {
+    for (known, table) in functions
+        .iter_mut()
+        .flatten()
+        .zip(tables.into_iter().flatten())
+    {
         known.loops = table;
     }
 }

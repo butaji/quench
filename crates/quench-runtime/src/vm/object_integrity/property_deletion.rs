@@ -4,23 +4,24 @@ use super::*;
 use std::ops::ControlFlow;
 
 impl Vm {
+    /// `delete atom` in the activation `owner` (`DeleteName`): its result.
     pub(in crate::vm) fn delete_name(
         &mut self,
         p: &ResidualProgram,
+        owner: VarOwner,
         atom: Atom,
     ) -> Result<Value, JsError> {
         if self.atom_name(atom).starts_with('\0') {
             return Ok(Value::TRUE);
         }
-        let frame = self.frames.len().saturating_sub(1);
         let key = self.heap.alloc_string(self.atom_name(atom).into());
-        let with_objects = self.with_objects_before_binding(self.frame_caller(frame), atom);
+        let with_objects = self.with_objects_before_binding(self.owner_view(owner), atom);
         for object in with_objects.into_iter().rev() {
             if self.with_binding(p, object, key, atom)? {
                 return self.object_delete_property(p, &[object, key]);
             }
         }
-        if let Some(deleted) = self.delete_environment_binding(p, frame, atom) {
+        if let Some(deleted) = self.delete_environment_binding(p, owner, atom) {
             return Ok(if deleted { Value::TRUE } else { Value::FALSE });
         }
         if self.realm.global_lexical_bindings.contains_key(&atom) {
@@ -68,6 +69,13 @@ impl Vm {
             ControlFlow::Break(answer) => return Ok(answer),
             ControlFlow::Continue(property_key) => property_key,
         };
+        Ok(self.delete_ordinary_property(target, property_key))
+    }
+
+    /// The ordinary deletion of `property_key` from `target`: an own data slot that is configurable
+    /// is removed, an absent one deletes trivially except a string wrapper's index, and a
+    /// non-configurable one stays.
+    fn delete_ordinary_property(&mut self, target: Value, property_key: PropertyKey) -> Value {
         let Some((_, slot)) =
             self.object_property_slot(target, property_key)
                 .filter(|(_, slot)| {
@@ -76,19 +84,17 @@ impl Vm {
                         .is_some()
                 })
         else {
-            return Ok(Value::boolean(
-                self.string_wrapper_index(target, property_key).is_none(),
-            ));
+            return Value::boolean(self.string_wrapper_index(target, property_key).is_none());
         };
         if !self
             .property_attributes(target, property_key)
             .unwrap_or(DEFAULT_PROPERTY_ATTRIBUTES)
             .configurable
         {
-            return Ok(Value::FALSE);
+            return Value::FALSE;
         }
         self.delete_shape_slot(target, slot, property_key);
-        Ok(Value::TRUE)
+        Value::TRUE
     }
 
     /// The `deleteProperty` of the proxy `target` with its handler and `key`, rooted: the trap is

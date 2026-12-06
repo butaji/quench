@@ -50,7 +50,7 @@ impl Vm {
             return false;
         };
         let (target_shape, target_proto) = (target_data.shape(), target_data.proto());
-        if target_proto != self.object_proto || !self.is_fresh_empty(target_data) {
+        if target_proto != self.proto.object || !self.is_fresh_empty(target_data) {
             return false;
         }
         let Some(source_data) = self.heap.object_record(source) else {
@@ -60,10 +60,12 @@ impl Vm {
             return false;
         };
         let memoized = self
-            .plain_assign_shapes
+            .shape
+            .plain_assign
             .get(target_shape, (source_shape, target_proto))
             .filter(|entry| entry.cell.holds());
-        let (Some(entry), Some(slots)) = (memoized, self.enumerable_keys.get(source_shape)) else {
+        let (Some(entry), Some(slots)) = (memoized, self.shape.enumerable_keys.get(source_shape))
+        else {
             return false;
         };
         // The memo's word proof makes the source's contiguous words the target's: one run copy.

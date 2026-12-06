@@ -1,5 +1,6 @@
 //! VM regressions: gc survivor roots.
 
+use super::super::{DEFAULT_PROPERTY_ATTRIBUTES, property_key::PropertyKey};
 use super::*;
 
 /// The `source` text of `promoted_locals_preserve_order_and_survive_collection`.
@@ -65,10 +66,14 @@ fn promoted_locals_preserve_order_and_survive_collection() {
 
 #[test]
 fn shape_roots_keep_symbols_and_active_accessors_alive() {
-    use super::super::{DEFAULT_PROPERTY_ATTRIBUTES, property_key::PropertyKey};
-
     let program = Engine::specialize("", "shape-roots.js").unwrap();
     let mut vm = Vm::new(TestHost::default());
+    symbol_shape_roots_follow_their_objects(&mut vm, &program);
+    active_accessor_roots_follow_the_property(&mut vm, &program);
+}
+
+/// A symbol held only by the shape of two objects dies once both objects are released.
+fn symbol_shape_roots_follow_their_objects(vm: &mut Vm, program: &quench_runtime::ResidualProgram) {
     let symbol = vm
         .heap
         .alloc_symbol(quench_runtime::heap::SymbolData::public(None));
@@ -83,13 +88,20 @@ fn shape_roots_keep_symbols_and_active_accessors_alive() {
     let first_root = vm.heap.root(first);
     let second_root = vm.heap.root(second);
 
-    vm.collect_now(&program);
+    vm.collect_now(program);
     assert_eq!(vm.heap.weak_value(symbol_weak), Some(symbol));
     assert!(vm.heap.release_root(first_root));
     assert!(vm.heap.release_root(second_root));
-    vm.collect_now(&program);
+    vm.collect_now(program);
     assert!(vm.heap.weak_value(symbol_weak).is_none());
+}
 
+/// The getter of an accessor property stays alive while the property is active, and dies
+/// once the property is replaced by a data property.
+fn active_accessor_roots_follow_the_property(
+    vm: &mut Vm,
+    program: &quench_runtime::ResidualProgram,
+) {
     let atom = vm.intern_atom("field");
     let data_shape = vm.transition_shape(0, atom);
     let owner = vm
@@ -107,7 +119,7 @@ fn shape_roots_keep_symbols_and_active_accessors_alive() {
         },
     );
     let owner_root = vm.heap.root(owner);
-    vm.collect_now(&program);
+    vm.collect_now(program);
     assert_eq!(vm.heap.weak_value(getter_weak), Some(getter));
 
     vm.set_property_attributes(
@@ -115,7 +127,7 @@ fn shape_roots_keep_symbols_and_active_accessors_alive() {
         PropertyKey::string(atom),
         DEFAULT_PROPERTY_ATTRIBUTES,
     );
-    vm.collect_now(&program);
+    vm.collect_now(program);
     assert!(vm.heap.weak_value(getter_weak).is_none());
     assert!(vm.heap.release_root(owner_root));
 }
@@ -202,49 +214,43 @@ fn alloc_empty_environment(vm: &mut Vm) -> Value {
         .0
 }
 
+/// A method cache entry at `shape` calling function `function` of the main program, which
+/// closes over `environment`.
+fn user_method_cache(shape: u32, function: u32, environment: Value) -> MethodCache {
+    MethodCache {
+        shape,
+        atom: 0,
+        proto: quench_runtime::Value::NULL,
+        callee: quench_runtime::Value::NULL,
+        guard: super::super::EMPTY_METHOD_GUARD,
+        target: Some(CallTarget::User(
+            super::super::program_store::ProgramId::MAIN,
+            function,
+            environment,
+        )),
+    }
+}
+
 #[test]
 fn method_cache_gc_retains_live_and_rejects_reused_handles() {
     let mut vm = Vm::new(TestHost::default());
     let live = alloc_empty_environment(&mut vm);
     let dead = alloc_empty_environment(&mut vm);
-    vm.method_caches.push([
-        MethodCache {
-            shape: 1,
-            atom: 0,
-            proto: quench_runtime::Value::NULL,
-            callee: quench_runtime::Value::NULL,
-            guard: super::super::EMPTY_METHOD_GUARD,
-            target: Some(CallTarget::User(
-                super::super::program_store::ProgramId::MAIN,
-                1,
-                live,
-            )),
-        },
-        MethodCache {
-            shape: 2,
-            atom: 0,
-            proto: quench_runtime::Value::NULL,
-            callee: quench_runtime::Value::NULL,
-            guard: super::super::EMPTY_METHOD_GUARD,
-            target: Some(CallTarget::User(
-                super::super::program_store::ProgramId::MAIN,
-                2,
-                dead,
-            )),
-        },
-    ]);
-    vm.method_cache_sites.entry(0).or_default().push(0);
+    vm.method
+        .caches
+        .push([user_method_cache(1, 1, live), user_method_cache(2, 2, dead)]);
+    vm.method.cache_sites.entry(0).or_default().push(0);
     vm.heap.collect([live]);
     vm.retain_live_method_caches();
     assert!(matches!(
-        vm.method_caches[0][0].target,
+        vm.method.caches[0][0].target,
         Some(CallTarget::User(_, 1, env)) if env == live
     ));
-    assert!(vm.method_caches[0][1].target.is_none());
+    assert!(vm.method.caches[0][1].target.is_none());
 
     let reused = alloc_empty_environment(&mut vm);
     assert_eq!(reused, dead);
-    assert!(vm.method_caches[0][1].target.is_none());
+    assert!(vm.method.caches[0][1].target.is_none());
 }
 
 #[cfg(not(quench_profiled))]
@@ -415,12 +421,7 @@ fn young_array_elements_keep_array_semantics_across_collections() {
     }
 }
 
-/// A proof keyed on a chain's cell (`Vm::iterator_absence_proof`) survives a change to an
-/// unrelated, watched prototype and retires at a change on its chain.
-#[test]
-fn a_proof_survives_an_unrelated_prototype_change() {
-    let program = Engine::specialize(
-        r#"
+const PROTOTYPE_VALIDITY_SOURCE: &str = r#"
         class Other {}
         globalThis.other = new Other();
         globalThis.pair = [1, 2];
@@ -428,24 +429,32 @@ fn a_proof_survives_an_unrelated_prototype_change() {
         globalThis.patchIterator = () => {
             Object.getPrototypeOf(Object.getPrototypeOf([][Symbol.iterator]())).marker = 1;
         };
-    "#,
-        "prototype-validity-proofs.js",
-    )
-    .unwrap();
+    "#;
+
+/// The global binding `name` of `vm`'s realm.
+fn global_binding(vm: &mut Vm, name: &str) -> Value {
+    let atom = vm.intern_atom(name);
+    vm.own_property(vm.realm.globals, atom).unwrap()
+}
+
+/// Calls the global function `name` of `program` with no arguments.
+fn call_global_function(vm: &mut Vm, program: &quench_runtime::ResidualProgram, name: &str) {
+    let function = global_binding(vm, name);
+    vm.call_value(program, function, Value::UNDEFINED, &[])
+        .unwrap();
+}
+
+/// A proof keyed on a chain's cell (`Vm::iterator_absence_proof`) survives a change to an
+/// unrelated, watched prototype and retires at a change on its chain.
+#[test]
+fn a_proof_survives_an_unrelated_prototype_change() {
+    let program =
+        Engine::specialize(PROTOTYPE_VALIDITY_SOURCE, "prototype-validity-proofs.js").unwrap();
     let mut vm = Vm::new(TestHost::default());
     vm.execute(&program).unwrap();
-    let global = |vm: &mut Vm, name: &str| {
-        let atom = vm.intern_atom(name);
-        vm.own_property(vm.realm.globals, atom).unwrap()
-    };
-    let call = |vm: &mut Vm, name: &str| {
-        let function = global(vm, name);
-        vm.call_value(&program, function, Value::UNDEFINED, &[])
-            .unwrap();
-    };
-    let pair = global(&mut vm, "pair");
-    let key = super::super::property_key::PropertyKey::string(vm.runtime_atoms.iterator_return);
-    let proto = vm.array_iterator_proto;
+    let pair = global_binding(&mut vm, "pair");
+    let key = PropertyKey::string(vm.atom.runtime.iterator_return);
+    let proto = vm.proto.array_iterator;
     assert!(
         vm.array_pattern_fits(pair, 1),
         "an intact pair fits a one-element pattern"
@@ -454,12 +463,12 @@ fn a_proof_survives_an_unrelated_prototype_change() {
         vm.iterator_absence_proved(proto, key),
         "the fit proves the array iterator lacks `return`"
     );
-    call(&mut vm, "growOther");
+    call_global_function(&mut vm, &program, "growOther");
     assert!(
         vm.iterator_absence_proved(proto, key),
         "a change off the chain keeps the proof"
     );
-    call(&mut vm, "patchIterator");
+    call_global_function(&mut vm, &program, "patchIterator");
     assert!(
         !vm.iterator_absence_proved(proto, key),
         "a change to %IteratorPrototype% retires it"

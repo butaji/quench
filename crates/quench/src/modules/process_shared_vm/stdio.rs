@@ -104,30 +104,53 @@ pub(crate) fn stdio_end(
         (chunk, encoding) => (chunk, encoding, args.get(2).copied()),
     };
     if let Some(chunk) = chunk {
-        let present = context
-            .rooted_value(chunk)
-            .is_some_and(|value| !value.is_undefined() && !value.is_null());
-        if present {
-            let key = context.string_rooted("write");
-            let write = context.get_property_rooted(stream, key)?;
-            let encoding = match encoding {
-                Some(encoding) => encoding,
-                None => context.undefined(),
-            };
-            context.call_rooted(write, stream, &[chunk, encoding])?;
-        }
+        write_end_chunk(context, stream, chunk, encoding)?;
     }
     if let Some(callback) = callback {
-        if context.is_callable_rooted(callback)? {
-            let pair = context.array_rooted(&[callback, stream])?;
-            let call = context.host_function_with_data(
-                crate::host::shared_vm::operation!("processStdioEndCallback"),
-                pair,
-            )?;
-            context.queue_microtask_rooted(call, &[])?;
-        }
+        queue_end_callback(context, stream, callback)?;
     }
     Ok(stream)
+}
+
+/// The final chunk of `end`, written through the stream's own `write`; nullish chunks are skipped.
+fn write_end_chunk(
+    context: &mut NativeContext<'_>,
+    stream: RootId,
+    chunk: RootId,
+    encoding: Option<RootId>,
+) -> Result<(), RootedError> {
+    let present = context
+        .rooted_value(chunk)
+        .is_some_and(|value| !value.is_undefined() && !value.is_null());
+    if !present {
+        return Ok(());
+    }
+    let key = context.string_rooted("write");
+    let write = context.get_property_rooted(stream, key)?;
+    let encoding = match encoding {
+        Some(encoding) => encoding,
+        None => context.undefined(),
+    };
+    context.call_rooted(write, stream, &[chunk, encoding])?;
+    Ok(())
+}
+
+/// Queues `stdio_end`'s callback as a microtask when it is callable.
+fn queue_end_callback(
+    context: &mut NativeContext<'_>,
+    stream: RootId,
+    callback: RootId,
+) -> Result<(), RootedError> {
+    if !context.is_callable_rooted(callback)? {
+        return Ok(());
+    }
+    let pair = context.array_rooted(&[callback, stream])?;
+    let call = context.host_function_with_data(
+        crate::host::shared_vm::operation!("processStdioEndCallback"),
+        pair,
+    )?;
+    context.queue_microtask_rooted(call, &[])?;
+    Ok(())
 }
 
 /// Calls `stdio_end`'s callback with its stream as `this`.
@@ -158,21 +181,46 @@ pub(crate) fn stream_write(
     _: RootId,
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
+    let fd = stream_write_descriptor(context)?;
+    let Some(chunk) = args.first().copied() else {
+        return invalid_stream_chunk(context);
+    };
+    let (encoding, callback) = write_options(context, args)?;
+    let bytes = chunk_bytes(context, chunk, encoding)?;
+    deliver_stream_bytes(context, fd, bytes)?;
+    // Stdio writes complete synchronously; Writable reports that on the next tick.
+    if let Some(callback) = callback {
+        let undefined = context.undefined();
+        let null = context.null();
+        super::super::shared_event_loop::queue_next_tick(context, callback, undefined, &[null])?;
+    }
+    Ok(context.boolean(true))
+}
+
+/// The descriptor (stdout or stderr) a stream's write function was created for.
+fn stream_write_descriptor(context: &mut NativeContext<'_>) -> Result<i32, RootedError> {
     let fd_root = context.host_function_data()?;
     let fd = context
         .rooted_value(fd_root)
         .and_then(|value| value.as_number())
         .filter(|fd| *fd == STDOUT_FD as f64 || *fd == STDERR_FD as f64)
         .ok_or_else(|| RootedError::host("invalid process stream descriptor"))? as i32;
-    let Some(chunk) = args.first().copied() else {
-        return invalid_stream_chunk(context);
-    };
-    // Writable.write(chunk[, encoding][, callback]).
+    Ok(fd)
+}
+
+/// The argument position of `write`'s callback when an encoding is given.
+const WRITE_CALLBACK_POSITION: usize = 2;
+
+/// `Writable.write(chunk[, encoding][, callback])`: a callable second argument is the
+/// callback; a falsy encoding selects the stream's default.
+fn write_options(
+    context: &mut NativeContext<'_>,
+    args: &[RootId],
+) -> Result<(Option<RootId>, Option<RootId>), RootedError> {
     let (encoding, callback) = match args.get(1).copied() {
         Some(value) if context.is_callable_rooted(value)? => (None, Some(value)),
-        encoding => (encoding, args.get(2).copied()),
+        encoding => (encoding, args.get(WRITE_CALLBACK_POSITION).copied()),
     };
-    // A falsy encoding selects the stream's default.
     let encoding = match encoding {
         Some(value) if context.truthy_rooted(value)? => Some(value),
         _ => None,
@@ -181,15 +229,19 @@ pub(crate) fn stream_write(
         Some(value) if context.is_callable_rooted(value)? => Some(value),
         _ => None,
     };
-    let bytes = if context.string_text(chunk)?.is_some() {
-        crate::modules::buffer_shared_vm::encode_bytes(context, chunk, encoding)?
-    } else if context
-        .has_builtin_brand_rooted(chunk, quench_runtime::BuiltinBrand::ArrayBufferView)?
-    {
-        context
-            .view_bytes_rooted(chunk)
-            .ok_or_else(|| RootedError::host("process stream byte view unavailable"))?
-    } else {
+    Ok((encoding, callback))
+}
+
+/// The bytes of a write chunk: a string encoded with `encoding`, or the bytes of a view.
+fn chunk_bytes(
+    context: &mut NativeContext<'_>,
+    chunk: RootId,
+    encoding: Option<RootId>,
+) -> Result<Vec<u8>, RootedError> {
+    if context.string_text(chunk)?.is_some() {
+        return crate::modules::buffer_shared_vm::encode_bytes(context, chunk, encoding);
+    }
+    if !context.has_builtin_brand_rooted(chunk, quench_runtime::BuiltinBrand::ArrayBufferView)? {
         return Err(
             super::super::util_shared_vm::argument_type_error_with_expected(
                 context,
@@ -198,7 +250,19 @@ pub(crate) fn stream_write(
                 "of type string or an instance of Buffer, TypedArray, or DataView",
             )?,
         );
-    };
+    }
+    context
+        .view_bytes_rooted(chunk)
+        .ok_or_else(|| RootedError::host("process stream byte view unavailable"))
+}
+
+/// Routes stdio bytes to the active sink: a build-time prefix, a worker's parent, or the
+/// process's own descriptor.
+fn deliver_stream_bytes(
+    context: &mut NativeContext<'_>,
+    fd: i32,
+    bytes: Vec<u8>,
+) -> Result<(), RootedError> {
     let worker = node_state(context)
         .borrow()
         .messaging
@@ -217,28 +281,27 @@ pub(crate) fn stream_write(
             .write_all(&bytes)
             .map_err(|error| RootedError::host(error.to_string()))?;
     } else {
-        let shared = node_state(context);
-        let state = shared.borrow();
-        let output = state.stdout_output.clone().or_else(|| state.output.clone());
-        drop(state);
-        if let Some(output) = output {
-            // Preserve the embedding API's existing text-only sink contract.
-            output(&String::from_utf8_lossy(&bytes));
-        } else {
-            let mut stdout = std::io::stdout().lock();
-            stdout
-                .write_all(&bytes)
-                .and_then(|()| stdout.flush())
-                .map_err(|error| RootedError::host(error.to_string()))?;
-        }
+        write_stdout(context, &bytes)?;
     }
-    // Stdio writes complete synchronously; Writable reports that on the next tick.
-    if let Some(callback) = callback {
-        let undefined = context.undefined();
-        let null = context.null();
-        super::super::shared_event_loop::queue_next_tick(context, callback, undefined, &[null])?;
+    Ok(())
+}
+
+/// Stdout bytes go to the embedding sink when one is installed, else to the process's stdout.
+fn write_stdout(context: &mut NativeContext<'_>, bytes: &[u8]) -> Result<(), RootedError> {
+    let shared = node_state(context);
+    let state = shared.borrow();
+    let output = state.stdout_output.clone().or_else(|| state.output.clone());
+    drop(state);
+    if let Some(output) = output {
+        // Preserve the embedding API's existing text-only sink contract.
+        output(&String::from_utf8_lossy(bytes));
+        return Ok(());
     }
-    Ok(context.boolean(true))
+    let mut stdout = std::io::stdout().lock();
+    stdout
+        .write_all(bytes)
+        .and_then(|()| stdout.flush())
+        .map_err(|error| RootedError::host(error.to_string()))
 }
 
 fn invalid_stream_chunk(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {

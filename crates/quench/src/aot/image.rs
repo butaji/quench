@@ -3,10 +3,10 @@
 
 use super::cli::{BOOTSTRAP_WORKER_OPTION, WAIT_WORKER_OPTION};
 use super::{CompiledSources, DependencyGraph, NativeSupport, SourceManifest};
+use quench_runtime::bitset::BitSet;
 use quench_runtime::native_link::{NativeImageInputs, NativeLinkAudit};
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use std::{
-    collections::BTreeSet,
     fs,
     io::Write,
     path::{Path, PathBuf},
@@ -68,7 +68,7 @@ pub(super) fn stage_image(
     inputs: NativeImageInputs,
     waits: &[super::strict::Answers],
     report: &mut Value,
-) -> Result<(NativeImageInputs, Option<BTreeSet<u32>>, Vec<SavedWait>), String> {
+) -> Result<(NativeImageInputs, Option<BitSet>, Vec<SavedWait>), String> {
     if core {
         return Ok(core_stage(inputs, report));
     }
@@ -84,18 +84,30 @@ pub(super) fn stage_image(
     let restored = strict && startup_held.is_some();
     // The heaps the image starts from: each saved run's, else the startup snapshot's.
     let heaps = start_heaps(startup_held, &saved);
-    // An image with saved runs installs the lane rows of the opcodes its saved heaps hold: the set of
-    // the opcodes each heap recorded where it was saved (`prefix::HeldOperations`).
-    let lane_opcodes = (!saved.is_empty()).then(|| {
-        heaps.iter().flat_map(|heap| heap.2.iter().copied()).collect::<std::collections::BTreeSet<u16>>()
-            .into_iter().collect::<Vec<u16>>()
-    });
+    let lane_opcodes = saved_lane_opcodes(&saved, &heaps);
     append_image_flags(&inputs, &saved, lane_opcodes.as_deref(), restored, graph)?;
     // An image that starts from a saved heap (a saved run's, or the startup snapshot's) starts
     // from the operations that heap holds, and the builders of the builtins its program may
     // name only as it runs (`require`, a lazy global's module): every one the graph names.
     let held = (!heaps.is_empty()).then(|| kept_operations(&heaps, graph, report));
     Ok((inputs, held, saved))
+}
+
+/// The lane rows an image with saved runs installs: the opcodes each saved heap recorded where it
+/// was saved (`prefix::HeldOperations`), sorted and distinct; none for an image without saved runs.
+fn saved_lane_opcodes(
+    saved: &[SavedWait],
+    heaps: &[super::prefix::HeldOperations],
+) -> Option<Vec<u16>> {
+    (!saved.is_empty()).then(|| {
+        let mut opcodes: Vec<u16> = heaps
+            .iter()
+            .flat_map(|heap| heap.2.iter().copied())
+            .collect();
+        opcodes.sort_unstable();
+        opcodes.dedup();
+        opcodes
+    })
 }
 
 /// Appends the image's build flags to its catalog: whether it makes code, runs WebAssembly,
@@ -119,7 +131,7 @@ fn kept_operations(
     heaps: &[super::prefix::HeldOperations],
     graph: &DependencyGraph,
     report: &mut Value,
-) -> BTreeSet<u32> {
+) -> BitSet {
     // What the global object holds only for globals no loaded code names (a pending lazy
     // global's initializer, an accessor's getter) runs only when code reads one of those
     // names: code the program holds names it, code it loads may, and so may a computed read
@@ -143,13 +155,14 @@ fn kept_operations(
         .flat_map(|heap| &heap.1)
         .filter(|(names, _)| kept(names))
         .flat_map(|(_, operations)| operations.iter().copied());
-    heaps
-        .iter()
-        .flat_map(|heap| heap.0.iter().copied())
-        .chain(lazy)
-        .chain(builtin_builders(graph, names_any, compresses))
-        .chain(bound_operations(graph))
-        .collect()
+    super::host_operations::kept_set(
+        heaps
+            .iter()
+            .flat_map(|heap| heap.0.iter().copied())
+            .chain(lazy)
+            .chain(builtin_builders(graph, names_any, compresses))
+            .chain(bound_operations(graph)),
+    )
 }
 
 /// The operations of the builtins the program may name as it runs, by name.
@@ -182,15 +195,13 @@ fn record_unnamed_globals(
     heaps: &[super::prefix::HeldOperations],
     kept: &dyn Fn(&Vec<String>) -> bool,
 ) {
-    report["unnamed_globals"] = json!(
-        heaps
-            .iter()
-            .flat_map(|heap| &heap.1)
-            .map(|(names, operations)| json!({
-                "names": names, "operations": operations.len(), "kept": kept(names),
-            }))
-            .collect::<Vec<_>>()
-    );
+    report["unnamed_globals"] = json!(heaps
+        .iter()
+        .flat_map(|heap| &heap.1)
+        .map(|(names, operations)| json!({
+            "names": names, "operations": operations.len(), "kept": kept(names),
+        }))
+        .collect::<Vec<_>>());
 }
 
 /// The worker: runs the native entry's residual `program` with the build-time gate armed
@@ -215,6 +226,14 @@ pub(super) fn build_rest(
     );
     let execution = runtime.execute_deferred_jobs(&program);
     let completion = crate::shared_run::finish_shared_execution(&mut runtime, &program, execution);
+    finish_wait_gate(output, completion)
+}
+
+/// Writes the wait the build-time run reached, or says why that run could not be saved there.
+fn finish_wait_gate(
+    output: &Path,
+    completion: Result<crate::shared_run::SharedCompletion, String>,
+) -> Result<(), String> {
     match super::prefix::finish() {
         super::prefix::Residual::Waiting(effects, Ok(rest), held, _) => {
             write_wait_files(output, rest, &held, &effects)
@@ -367,7 +386,7 @@ pub(super) fn link_image(
     work: &Path,
     staged: &Path,
     graph: &DependencyGraph,
-    held: Option<BTreeSet<u32>>,
+    held: Option<BitSet>,
     report: &mut Value,
 ) -> Result<NativeLinkAudit, String> {
     let driver = work.join("driver.rs");

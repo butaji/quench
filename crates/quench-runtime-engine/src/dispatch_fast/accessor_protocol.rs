@@ -112,6 +112,22 @@ impl AccessorCall {
             getter,
             base,
         )?;
+        self.hold_field_hint(vm, ip, i, site, getter, base);
+        Some(value)
+    }
+
+    /// The hint of the `GetField` record `ip` for `getter`, which answers `base` with its own field
+    /// (`getter_field_slot`): `set_getter_hint` holds it, else the record moves to
+    /// `get_field_getter_miss` for good.
+    fn hold_field_hint(
+        &self,
+        vm: &mut Vm,
+        ip: Ip,
+        i: &LaneInstruction,
+        site: usize,
+        getter: Value,
+        base: Value,
+    ) {
         let slot = self.getter_field_slot(getter, base).filter(|_| {
             !vm.is_private_name(i.imm()) && vm.cached_accessor_on_prototype(base, i.imm(), site)
         });
@@ -127,7 +143,6 @@ impl AccessorCall {
                 >(),
             );
         }
-        Some(value)
     }
 
     /// The own slot of `base` that `getter`, a frameless read body, returns (`return this.field`),
@@ -275,5 +290,4 @@ impl AccessorCall {
             activate_keeping_in_lane::<false>(self.cx, r, ip, &target, passed, this, false, None)
         }
     }
-
 }

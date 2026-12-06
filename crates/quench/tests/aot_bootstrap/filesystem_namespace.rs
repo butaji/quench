@@ -51,7 +51,7 @@ fn compile_command_freezes_fs_namespace_directory_and_glob_policies() {
         compile_report_first_entry(&entry, &sdk, &binary, &report);
         fs::remove_dir_all(&sources).unwrap();
         assert_fs_native_matches(&binary, &data, &directory, &oracle, extension);
-        assert_report(report, &binary);
+        assert_report_payload(report, &binary);
         eprintln!(
             "Filesystem directory/glob policies ({extension}) matched Node in interpreter, JIT and source-deleted native image: {}",
             binary.display()
@@ -142,4 +142,3 @@ fn assert_fs_native_matches(
     assert_eq!(actual.stdout, oracle.stdout, "{extension}");
     assert_eq!(actual.stderr, oracle.stderr);
 }
-

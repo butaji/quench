@@ -268,8 +268,11 @@ impl Invocation {
             && matches!(self.arguments, Arguments::Window { .. })
     }
 
-    /// The registers the call names outside its arguments.
-    fn named(&self) -> impl Iterator<Item = Register> {
+    /// Whether `facts` holds every register the call names outside its arguments: the callee's
+    /// and the receiver's where they are registers, and the result.
+    fn names_held(&self, facts: CallFacts) -> bool {
+        let held =
+            |register: Option<Register>| register.is_none_or(|register| facts.holds(register));
         let callee = match self.callee {
             Callee::Register(register) => Some(register),
             _ => None,
@@ -278,7 +281,7 @@ impl Invocation {
             Receiver::Register(register) => Some(register),
             _ => None,
         };
-        [callee, receiver, Some(self.result)].into_iter().flatten()
+        held(callee) && held(receiver) && facts.holds(self.result)
     }
 
     /// Whether a tier of `facts` lowers the call: it completes by status, holds the registers
@@ -289,7 +292,7 @@ impl Invocation {
             && (facts.forwarding || !self.forwards)
             && (facts.forms || self.in_registers())
             && self.window_end() <= u32::from(facts.registers)
-            && self.named().all(|register| facts.holds(register))
+            && self.names_held(facts)
     }
 }
 

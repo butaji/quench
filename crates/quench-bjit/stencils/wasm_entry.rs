@@ -22,33 +22,61 @@ unsafe extern "C" {
 
 use super::EXHAUSTED;
 
+/// The entry's stack-limit check, its callee-saved pushes, the frame's reservation and header words,
+/// and the first parameter's address (`rdi`) before the arguments are copied (shared by every entry).
+macro_rules! wasm_entry_prologue {
+    () => {
+        concat!(
+            "cmp rsp, [rdi]\n",
+            "jae 2f\n",
+            "mov eax, {exhausted}\n",
+            "ret\n",
+            "2:\n",
+            "push rbp\n",
+            "push rbx\n",
+            "push r12\n",
+            "push r13\n",
+            "push r14\n",
+            "push r15\n",
+            "movabs rax, offset {frame}\n",
+            "sub rsp, rax\n",
+            "mov r12, rsp\n",
+            "mov r13, rdi\n",
+            "mov r15, rsi\n",
+            "mov rbx, rdx\n",
+            "mov [r12], r8\n",
+            "mov [r12 + 8], rsi\n",
+            "mov [r12 + 16], rdx\n",
+            "movabs rdi, offset {first_parameter}\n",
+            "add rdi, r12",
+        )
+    };
+}
+
+/// The entry's exit after the first row returns: the frame released, the callee-saved registers
+/// restored, and the status left in eax (shared by every entry).
+macro_rules! wasm_entry_epilogue {
+    () => {
+        concat!(
+            "movabs rcx, offset {frame}\n",
+            "add rsp, rcx\n",
+            "pop r15\n",
+            "pop r14\n",
+            "pop r13\n",
+            "pop r12\n",
+            "pop rbx\n",
+            "pop rbp\n",
+            "ret",
+        )
+    };
+}
+
 /// Enters the function: frame, arguments, then the first row.
 #[unsafe(naked)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn entry_wasm() {
     core::arch::naked_asm!(
-        "cmp rsp, [rdi]",
-        "jae 2f",
-        "mov eax, {exhausted}",
-        "ret",
-        "2:",
-        "push rbp",
-        "push rbx",
-        "push r12",
-        "push r13",
-        "push r14",
-        "push r15",
-        "movabs rax, offset {frame}",
-        "sub rsp, rax",
-        "mov r12, rsp",
-        "mov r13, rdi",
-        "mov r15, rsi",
-        "mov rbx, rdx",
-        "mov [r12], r8",
-        "mov [r12 + 8], rsi",
-        "mov [r12 + 16], rdx",
-        "movabs rdi, offset {first_parameter}",
-        "add rdi, r12",
+        wasm_entry_prologue!(),
         "mov rsi, rcx",
         "movabs rcx, offset {count}",
         "rep movsq",
@@ -57,15 +85,7 @@ pub unsafe extern "C" fn entry_wasm() {
         "rep stosq",
         "mov rdi, rbx",
         "call {first}",
-        "movabs rcx, offset {frame}",
-        "add rsp, rcx",
-        "pop r15",
-        "pop r14",
-        "pop r13",
-        "pop r12",
-        "pop rbx",
-        "pop rbp",
-        "ret",
+        wasm_entry_epilogue!(),
         frame = sym HOLE_V0,
         count = sym HOLE_V1,
         rest = sym HOLE_V2,
@@ -85,28 +105,7 @@ macro_rules! entry_variant {
         #[unsafe(no_mangle)]
         pub unsafe extern "C" fn $name() {
             core::arch::naked_asm!(
-                "cmp rsp, [rdi]",
-                "jae 2f",
-                "mov eax, {exhausted}",
-                "ret",
-                "2:",
-                "push rbp",
-                "push rbx",
-                "push r12",
-                "push r13",
-                "push r14",
-                "push r15",
-                "movabs rax, offset {frame}",
-                "sub rsp, rax",
-                "mov r12, rsp",
-                "mov r13, rdi",
-                "mov r15, rsi",
-                "mov rbx, rdx",
-                "mov [r12], r8",
-                "mov [r12 + 8], rsi",
-                "mov [r12 + 16], rdx",
-                "movabs rdi, offset {first_parameter}",
-                "add rdi, r12",
+                wasm_entry_prologue!(),
                 $($copy,)*
                 "add rdi, {bytes}",
                 "xor eax, eax",
@@ -114,15 +113,7 @@ macro_rules! entry_variant {
                 "rep stosq",
                 "mov rdi, rbx",
                 "call {first}",
-                "movabs rcx, offset {frame}",
-                "add rsp, rcx",
-                "pop r15",
-                "pop r14",
-                "pop r13",
-                "pop r12",
-                "pop rbx",
-                "pop rbp",
-                "ret",
+                wasm_entry_epilogue!(),
                 frame = sym HOLE_V0,
                 rest = sym HOLE_V2,
                 first_parameter = sym HOLE_V3,
@@ -137,40 +128,11 @@ macro_rules! entry_variant {
         #[unsafe(no_mangle)]
         pub unsafe extern "C" fn $name() {
             core::arch::naked_asm!(
-                "cmp rsp, [rdi]",
-                "jae 2f",
-                "mov eax, {exhausted}",
-                "ret",
-                "2:",
-                "push rbp",
-                "push rbx",
-                "push r12",
-                "push r13",
-                "push r14",
-                "push r15",
-                "movabs rax, offset {frame}",
-                "sub rsp, rax",
-                "mov r12, rsp",
-                "mov r13, rdi",
-                "mov r15, rsi",
-                "mov rbx, rdx",
-                "mov [r12], r8",
-                "mov [r12 + 8], rsi",
-                "mov [r12 + 16], rdx",
-                "movabs rdi, offset {first_parameter}",
-                "add rdi, r12",
+                wasm_entry_prologue!(),
                 $($copy,)*
                 "mov rdi, rbx",
                 "call {first}",
-                "movabs rcx, offset {frame}",
-                "add rsp, rcx",
-                "pop r15",
-                "pop r14",
-                "pop r13",
-                "pop r12",
-                "pop rbx",
-                "pop rbp",
-                "ret",
+                wasm_entry_epilogue!(),
                 frame = sym HOLE_V0,
                 first_parameter = sym HOLE_V3,
                 exhausted = const EXHAUSTED,

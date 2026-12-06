@@ -131,7 +131,7 @@ impl Vm {
         unwrapped: Value,
     ) -> Result<Value, JsError> {
         let env = self.heap.alloc_array(crate::heap::ArrayObject::new(
-            Self::empty_object(self.array_proto),
+            Self::empty_object(self.proto.array),
             vec![
                 generator,
                 Value::number(f64::from(destination)),
@@ -157,7 +157,7 @@ impl Vm {
         generator: Value,
         result: Value,
     ) -> Result<Value, JsError> {
-        let done_atom = self.runtime_atoms.done;
+        let done_atom = self.atom.runtime.done;
         let done = match self.get_property(p, result, done_atom) {
             Ok(done) => done,
             Err(error) => return self.resume_generator(p, generator, &[], Some(error)),
@@ -165,7 +165,7 @@ impl Vm {
         if !self.truthy(done) {
             return Ok(result);
         }
-        let value_atom = self.runtime_atoms.value;
+        let value_atom = self.atom.runtime.value;
         let value = match self.get_property(p, result, value_atom) {
             Ok(value) => value,
             Err(error) => return self.resume_generator(p, generator, &[], Some(error)),
@@ -235,7 +235,7 @@ impl Vm {
             let error = self.type_error(p, "iterator throw result is not an object".into());
             return self.resume_generator(p, generator, &[], Some(error));
         }
-        let done_atom = self.runtime_atoms.done;
+        let done_atom = self.atom.runtime.done;
         let done = match self.get_property(p, result, done_atom) {
             Ok(done) => self.truthy(done),
             Err(error) => return self.resume_generator(p, generator, &[], Some(error)),
@@ -255,7 +255,7 @@ impl Vm {
         destination: u16,
         result: Value,
     ) -> Result<Value, JsError> {
-        let value_atom = self.runtime_atoms.value;
+        let value_atom = self.atom.runtime.value;
         let value = match self.get_property(p, result, value_atom) {
             Ok(value) => value,
             Err(error) => return self.resume_generator(p, generator, &[], Some(error)),

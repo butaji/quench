@@ -152,8 +152,8 @@ pub(super) fn frames_resumed_in_lane(
         crate::compiled::LaneExit::Callee => {
             let mut carried = Carried::script(cx);
             // SAFETY: `body_call_helper` set both before the body left.
-            let (registers, resume) = unsafe { ((*cx).registers, (*cx).callee_entry) };
-            carried.acc = Slot::of(unsafe { (*cx).callee_acc });
+            let (registers, resume) = unsafe { ((*cx).registers, (*cx).callee.callee_entry) };
+            carried.acc = Slot::of(unsafe { (*cx).callee.callee_acc });
             LaneBodyLeft::Resume(registers, resume, carried)
         }
         // SAFETY: the record that completes the activation is one of its function's.
@@ -230,10 +230,10 @@ pub(crate) unsafe fn refresh_region_bases_of(context: u64) {
 /// activations become first (`in_place_in_lane`).
 pub(super) fn raised_exit_in_lane(cx: *mut LaneContext, record: Ip) -> Ip {
     let vm = unsafe { vm(cx) };
-    let (function, throw_pc) = crate::compiled::raise_site_parts(vm.lane_raise_site);
+    let (function, throw_pc) = crate::compiled::raise_site_parts(vm.lane.raise_site);
     // SAFETY: the context's program outlives the lane run.
     let code = unsafe { &*(*cx).code };
-    if let Some(error) = vm.lane_completion.raised_mut() {
+    if let Some(error) = vm.lane.completion.raised_mut() {
         error.capture_source_location(code, function, throw_pc);
     }
     if let Some(settled) = raised_windows::settle_raised_window(cx, record) {
@@ -242,7 +242,7 @@ pub(super) fn raised_exit_in_lane(cx: *mut LaneContext, record: Ip) -> Ip {
     if vm.lane_stack.has_frames() {
         // SAFETY: `record` is one of the running function's records.
         let call_pc = unsafe { record_pc(cx, record) } as usize;
-        vm.lane_deferred = Some(DeferredLaneCall {
+        vm.lane.deferred = Some(DeferredLaneCall {
             cx: cx.cast(),
             call_pc,
             frames: vm.frames.len(),
@@ -280,7 +280,7 @@ pub(super) fn body_resume_at_in_lane(
 }
 
 /// Whether activating `target` leaves the running program. A target from
-/// `LaneStack::script_targets` never does: `Vm::script_call_holds` admitted it for the VM's
+/// `LaneStack::resolved.script_targets` never does: `Vm::script_call_holds` admitted it for the VM's
 /// active program, which is the lane's (`enter_program_in_lane` sets both), so the fast call
 /// forms take that fact as proven (`MAY_CROSS` false) and only the general activation asks.
 #[inline(always)]

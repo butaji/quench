@@ -20,13 +20,15 @@ impl Vm {
             .filter(|value| !value.is_undefined())
             .map(|value| self.heap.root(*value));
         let outcome = self.fill_typed_array_outcome(p, source, value, start, end, length);
-        for root in [Some(source), Some(value), start, end]
-            .into_iter()
-            .flatten()
-        {
+        self.release_optional_roots([Some(source), Some(value), start, end]);
+        outcome
+    }
+
+    /// Releases each root of `roots` that is present (`Heap::release_root`).
+    fn release_optional_roots<const N: usize>(&mut self, roots: [Option<RootId>; N]) {
+        for root in roots.into_iter().flatten() {
             self.heap.release_root(root);
         }
-        outcome
     }
 
     /// The writes of `fill` once its arguments are rooted: converts the value, then fills the range.
@@ -95,17 +97,12 @@ impl Vm {
             offset_root,
             &mut object_root,
         );
-        for root in [
+        self.release_optional_roots([
             Some(target_root),
             Some(source_root),
             offset_root,
             object_root,
-        ]
-        .into_iter()
-        .flatten()
-        {
-            self.heap.release_root(root);
-        }
+        ]);
         outcome
     }
 
@@ -123,6 +120,25 @@ impl Vm {
         let start = if start.is_nan() { 0.0 } else { start.trunc() };
         if start < 0.0 {
             return Err(self.range_error(p, "typed array set offset is invalid".into()));
+        }
+        Ok(start)
+    }
+
+    /// The index a `set` copies from, once its `source_length` elements are known to fit a target of
+    /// `current_length` from offset `start`.
+    fn checked_set_start(
+        &mut self,
+        p: &ResidualProgram,
+        start: f64,
+        current_length: usize,
+        source_length: usize,
+    ) -> Result<usize, JsError> {
+        if start.is_infinite() {
+            return Err(self.range_error(p, "typed array set offset is invalid".into()));
+        }
+        let start = start as usize;
+        if start > current_length || source_length > current_length - start {
+            return Err(self.range_error(p, "typed array set source is too large".into()));
         }
         Ok(start)
     }
@@ -186,13 +202,7 @@ impl Vm {
         };
         *object_root = Some(self.heap.root(source_object));
         let source_length = self.set_source_length(p, source, source_object, typed_source)?;
-        if start.is_infinite() {
-            return Err(self.range_error(p, "typed array set offset is invalid".into()));
-        }
-        let start = start as usize;
-        if start > current_length || source_length > current_length - start {
-            return Err(self.range_error(p, "typed array set source is too large".into()));
-        }
+        let start = self.checked_set_start(p, start, current_length, source_length)?;
         if typed_source {
             self.typed_array_copy_elements(p, source, this, start, source_length)?;
         } else {

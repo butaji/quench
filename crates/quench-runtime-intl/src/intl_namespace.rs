@@ -205,7 +205,7 @@ impl Vm {
         {
             return Ok(());
         }
-        let object_prototype = self.object_proto;
+        let object_prototype = self.proto.object;
         self.install_intl_intrinsics(program, global, object_prototype)
             .map(|_| ())
     }

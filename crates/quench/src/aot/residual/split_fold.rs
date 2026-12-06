@@ -5,7 +5,9 @@
 //! no path past the call reads before it writes it again).
 use quench_runtime::bitset::BitSet;
 use quench_runtime::bytecode::unfold::{constant_array, constant_load};
-use quench_runtime::bytecode::{Constant, Register, ResidualProgram, WideInstruction, for_each_instruction_successor};
+use quench_runtime::bytecode::{
+    for_each_instruction_successor, Constant, Register, ResidualProgram, WideInstruction,
+};
 use quench_runtime::staged::meaning_residual::{
     is_call_opcode, is_get_field_opcode, is_load_const_opcode, reads_register,
 };
@@ -23,7 +25,10 @@ const METHOD: usize = 1;
 const SEPARATOR_ONLY: u16 = 1;
 
 /// `code` with each `split` of constants folded; `None` where none folds.
-pub(super) fn folded(program: &mut ResidualProgram, code: &[WideInstruction]) -> Option<Vec<WideInstruction>> {
+pub(super) fn folded(
+    program: &mut ResidualProgram,
+    code: &[WideInstruction],
+) -> Option<Vec<WideInstruction>> {
     let mut folded = code.to_vec();
     let mut any = false;
     for pc in 0..code.len() {
@@ -36,25 +41,47 @@ pub(super) fn folded(program: &mut ResidualProgram, code: &[WideInstruction]) ->
 }
 
 /// The method read's pc and replacement, and the call's, where `code[pc]` calls `split` of constants.
-fn fold(program: &mut ResidualProgram, code: &[WideInstruction], pc: usize) -> Option<(usize, WideInstruction, WideInstruction)> {
+fn fold(
+    program: &mut ResidualProgram,
+    code: &[WideInstruction],
+    pc: usize,
+) -> Option<(usize, WideInstruction, WideInstruction)> {
     let start = pc.checked_sub(PRELUDE)?;
-    let [receiver, method, separator] = <[WideInstruction; PRELUDE]>::try_from(code.get(start..pc)?).ok()?;
+    let [receiver, method, separator] =
+        <[WideInstruction; PRELUDE]>::try_from(code.get(start..pc)?).ok()?;
     let call = *code.get(pc)?;
-    let named = program.atoms.get(method.atom_index() as usize).is_some_and(|name| name == SPLIT);
-    if !shaped([receiver, method, separator], call) || !named || !dead_after(code, pc, method.result_register()) {
+    let named = program
+        .atoms
+        .get(method.atom_index() as usize)
+        .is_some_and(|name| name == SPLIT);
+    if !shaped([receiver, method, separator], call)
+        || !named
+        || !dead_after(code, pc, method.result_register())
+    {
         return None;
     }
-    let pieces: Vec<String> = text(program, receiver)?.split(text(program, separator)?.as_str()).map(str::to_string).collect();
+    let pieces: Vec<String> = text(program, receiver)?
+        .split(text(program, separator)?.as_str())
+        .map(str::to_string)
+        .collect();
     let separated = !text(program, separator)?.is_empty();
-    let constant = separated.then(|| program.string_run(&pieces.iter().map(String::as_str).collect::<Vec<_>>()))??;
+    let constant = separated
+        .then(|| program.string_run(&pieces.iter().map(String::as_str).collect::<Vec<_>>()))??;
     let count = u16::try_from(pieces.len()).ok()?;
     let array = constant_array(call.result_register(), count, constant);
-    Some((start + METHOD, constant_load(method.result_register(), receiver.imm()), array))
+    Some((
+        start + METHOD,
+        constant_load(method.result_register(), receiver.imm()),
+        array,
+    ))
 }
 
 /// Whether `call` calls the method `method` reads of the constant `receiver` loads, with the constant `separator`
 /// loads its one argument.
-fn shaped([receiver, method, separator]: [WideInstruction; PRELUDE], call: WideInstruction) -> bool {
+fn shaped(
+    [receiver, method, separator]: [WideInstruction; PRELUDE],
+    call: WideInstruction,
+) -> bool {
     let window = call.call_window();
     is_call_opcode(call)
         && is_load_const_opcode(receiver)
@@ -79,7 +106,9 @@ fn dead_after(code: &[WideInstruction], pc: usize, register: Register) -> bool {
     let mut seen = BitSet::new(code.len());
     let mut work = vec![pc + 1];
     while let Some(at) = work.pop() {
-        let Some(instruction) = code.get(at).copied() else { continue };
+        let Some(instruction) = code.get(at).copied() else {
+            continue;
+        };
         if !seen.insert(at) || writes_first(instruction, register) {
             continue;
         }
@@ -93,5 +122,8 @@ fn dead_after(code: &[WideInstruction], pc: usize, register: Register) -> bool {
 
 /// Whether `instruction` writes `register` without reading it.
 fn writes_first(instruction: WideInstruction, register: Register) -> bool {
-    !reads_register(instruction, register) && instruction.written_registers().any(|written| written == register)
+    !reads_register(instruction, register)
+        && instruction
+            .written_registers()
+            .any(|written| written == register)
 }

@@ -14,7 +14,7 @@ use std::ops::Range;
 #[derive(Clone, Debug, Default)]
 pub struct WasmGcFields(crate::heap::thin_slice::ThinBoxSlice<u8>);
 
-use crate::wasm::gc::layout::WORD;
+use crate::wasm::gc::WORD;
 
 /// The word at byte `at` of `bytes`, little-endian.
 fn read_word(bytes: &[u8], at: usize) -> u64 {

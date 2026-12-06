@@ -58,8 +58,9 @@ fn canonical_number_commutativity_covers_signed_zero_nan_and_boundaries() {
     }
 }
 
+const REGISTERS: u16 = 3;
+
 fn alias_states<const OP: u32>() {
-    const REGISTERS: u16 = 3;
     let initial = [Value::integer(2), Value::number(3.5), Value::UNDEFINED];
     for update in 0..REGISTERS {
         for read in 0..REGISTERS {
@@ -68,7 +69,6 @@ fn alias_states<const OP: u32>() {
                     if left != read && right != read {
                         continue;
                     }
-                    let other = if left == read { right } else { left };
                     for destination in 0..REGISTERS {
                         let op = operator(destination, left, right);
                         for element in [
@@ -80,38 +80,47 @@ fn alias_states<const OP: u32>() {
                             Value::NULL,
                             Value::boolean(true),
                         ] {
-                            let mut expected = initial;
-                            let mut actual = initial;
-                            let baseline = Registers(expected.as_mut_ptr());
-                            let candidate = Registers(actual.as_mut_ptr());
-                            for registers in [baseline, candidate] {
-                                registers.set(update, Value::integer(1));
-                                registers.set(read, element);
-                            }
-                            let operands =
-                                read_number_operands::<OP>(candidate, &op, other, element);
-                            let before = number_value_operator::<OP>(
-                                baseline.get(left),
-                                baseline.get(right),
-                            );
-                            let after = number_value_operator::<OP>(operands.0, operands.1);
-                            assert_eq!(before, after);
-                            if !number_result_is_commutative(OP) {
-                                assert_eq!(operands, (baseline.get(left), baseline.get(right)));
-                            }
-                            if let Some(value) = before {
-                                baseline.set(destination, value);
-                            }
-                            if let Some(value) = after {
-                                candidate.set(destination, value);
-                            }
-                            assert_eq!(expected, actual);
+                            check_alias_state::<OP>(&op, initial, update, read, element);
                         }
                     }
                 }
             }
         }
     }
+}
+
+/// Checks one alias state: `element` is read through register `read` while `update` is written,
+/// and `op` forwards its operands to the same result and register state as the baseline.
+fn check_alias_state<const OP: u32>(
+    op: &LaneInstruction,
+    initial: [Value; REGISTERS as usize],
+    update: u16,
+    read: u16,
+    element: Value,
+) {
+    let other = if op.b == read { op.c } else { op.b };
+    let mut expected = initial;
+    let mut actual = initial;
+    let baseline = Registers(expected.as_mut_ptr());
+    let candidate = Registers(actual.as_mut_ptr());
+    for registers in [baseline, candidate] {
+        registers.set(update, Value::integer(1));
+        registers.set(read, element);
+    }
+    let operands = read_number_operands::<OP>(candidate, op, other, element);
+    let before = number_value_operator::<OP>(baseline.get(op.b), baseline.get(op.c));
+    let after = number_value_operator::<OP>(operands.0, operands.1);
+    assert_eq!(before, after);
+    if !number_result_is_commutative(OP) {
+        assert_eq!(operands, (baseline.get(op.b), baseline.get(op.c)));
+    }
+    if let Some(value) = before {
+        baseline.set(op.a, value);
+    }
+    if let Some(value) = after {
+        candidate.set(op.a, value);
+    }
+    assert_eq!(expected, actual);
 }
 
 #[test]

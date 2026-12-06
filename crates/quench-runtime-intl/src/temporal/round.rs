@@ -38,15 +38,27 @@ impl Vm {
             return Err(self.range_error(p, "largestUnit or smallestUnit is required".into()));
         }
         let largest = round_largest_unit(&fields, round.largest, smallest);
-        let increment = round.increment;
         self.validate_round_units(
             p,
             &fields,
             largest,
             smallest,
-            increment,
+            round.increment,
             round.relative_to.as_ref(),
         )?;
+        self.round_duration_units(p, fields, largest, smallest, round)
+    }
+
+    /// Rounds a duration by its units: through the calendar path when a unit needs `relativeTo`.
+    fn round_duration_units(
+        &mut self,
+        p: &ResidualProgram,
+        fields: [f64; TEMPORAL_DURATION_FIELDS],
+        largest: usize,
+        smallest: usize,
+        round: DurationRoundOptions,
+    ) -> Result<Value, JsError> {
+        let increment = round.increment;
         let zoned = round
             .relative_to
             .as_ref()

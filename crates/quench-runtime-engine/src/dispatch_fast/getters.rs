@@ -8,8 +8,10 @@ use quench_runtime::staged::call_getter::{
     GetterAnswer, GetterCall, GetterKind, step_getter_call_of, step_getter_invoke_of,
 };
 use quench_runtime::staged::{Concrete, Step};
-use quench_runtime::vm::AccessorForward;
 use quench_runtime::vm::accessor_cache::GetterEntryRead;
+#[path = "getters/forward.rs"]
+mod forward;
+use forward::memoize_getter;
 
 /// The lane's primitives of a getter's answer without its call (`call_getter::step_getter_answer_of`),
 /// memoized at the field cache site `memo` names.
@@ -99,73 +101,6 @@ impl GetterAnswer<Concrete> for LaneGetterAnswer<'_> {
             _ => return,
         };
         memoize_getter(unsafe { vm(self.cx) }, site, getter, base);
-    }
-}
-
-/// `LaneGetterAnswer::memoize` at the site operand `site`, out of line.
-#[inline(never)]
-fn memoize_getter(vm: &mut Vm, site: u16, getter: Value, base: Value) {
-    let site = vm.field_cache_index(site);
-    // SAFETY: as `Vm::script_call_entry`; nothing below resolves a target or collects. The
-    // entry is a cached target of the running program.
-    if let Some(entry) = vm.script_call_entry(getter).map(|entry| unsafe { *entry })
-        && let Some(answer) = unsafe { getter_forward(vm, &entry, base) }
-    {
-        vm.memoize_getter_answer(base, site, getter, answer);
-    }
-}
-
-/// What the getter `target` returns for `object` and every receiver of its layout, as a
-/// forward (getters-as-calls.md, trivial accessors), recognized from its body:
-/// - `return k` of a primitive constant that is no heap value (`constant_body_value`);
-/// - `return this` (`CallEntry::ReadsThis`) of a getter that binds `object` itself;
-/// - `return this.f` (`CallEntry::Reads`) whose returning `GetField` of `this` hits an own or
-///   holder entry: that entry, which proves the receiver's shape itself;
-/// - `return this.#f`: the private field's own slot its site recorded for `object`'s exact
-///   shape under the getter's home (`Vm::site_private_field_entry`): the getter's identity
-///   fixes its environment and so its home, and the shape fixes where the field is.
-///
-/// None of these can throw or run guest code for a receiver the forward admits: the data
-/// field reads have no getter to call, so the call's absence is not observable.
-///
-/// # Safety
-/// `target` is a cached target of the running program.
-unsafe fn getter_forward(
-    vm: &Vm,
-    target: &ScriptCallTarget,
-    object: Value,
-) -> Option<AccessorForward> {
-    if let Some(value) = unsafe { constant_body_value(target) } {
-        return (!value.is_heap()).then_some(AccessorForward::Constant(value));
-    }
-    if direct_call_this_in_lane(vm, target, object) != Some(object) {
-        return None;
-    }
-    match target.entry {
-        CallEntry::ReadsThis => Some(AccessorForward::Receiver),
-        // SAFETY: a `Reads` target of the running program holds its returning record first.
-        CallEntry::Reads => match unsafe { LeafRead::of(target) }? {
-            LeafRead::Field {
-                base,
-                kind: RETURNING_FIELD_OWN | RETURNING_FIELD_HOLDER,
-                cache,
-            } if base == quench_runtime::bytecode::FieldBase::THIS.0 => {
-                Some(AccessorForward::Field(vm.field_cache_entry(cache)))
-            }
-            LeafRead::Private {
-                base,
-                site,
-                environment,
-                ..
-            } if base == quench_runtime::bytecode::FieldBase::THIS.0 => {
-                let answer = vm.site_private_field_entry(site, environment)?;
-                let receiver = vm.heap_reads().object_record(object)?;
-                (answer.receiver == receiver.exact_shape())
-                    .then_some(AccessorForward::Field(answer))
-            }
-            _ => None,
-        },
-        _ => None,
     }
 }
 
@@ -398,7 +333,21 @@ unsafe fn getter_activation(
     {
         return Resumed::At(registers, base, Carried::script(cx));
     }
-    // No values: every parameter `undefined` (a dangling, aligned pointer, never read for a count of 0).
+    plain_getter_activation(cx, vm, r, ip, target, depth, this)
+}
+
+/// The plain header of the getter `target` pushed at `depth` (`getter_activation`), with no values:
+/// every parameter `undefined` (a dangling, aligned pointer, never read for a count of 0).
+#[inline]
+fn plain_getter_activation(
+    cx: *mut LaneContext,
+    vm: &mut Vm,
+    r: Registers,
+    ip: Ip,
+    target: &ScriptCallTarget,
+    depth: usize,
+    this: Value,
+) -> Resumed {
     let none: &[Value] = &[];
     let callee_registers = fill_window_in_lane(vm, target, none.as_ptr(), 0);
     let (registers, base) = enter_plain_window(
@@ -448,11 +397,28 @@ unsafe fn leaf_getter(
     {
         return None;
     }
-    // SAFETY: as `lane_run_leaf`'s window: `plain_room` proved the admitted room, which the
-    // stack's length covers only once the leaf is materialized; no collection runs before.
+    Some(unsafe { enter_getter_leaf(cx, vm, r, ip, entry, form, this) })
+}
+
+/// `leaf_getter`'s leaf call of the cached `entry` in the window at the top of the lane's stack, the
+/// read record at `ip` its call.
+///
+/// # Safety
+/// As `leaf_getter`'s: `plain_room` proved the admitted room, which the stack's length covers only once
+/// the leaf is materialized; no collection runs before.
+#[inline]
+unsafe fn enter_getter_leaf(
+    cx: *mut LaneContext,
+    vm: &mut Vm,
+    r: Registers,
+    ip: Ip,
+    entry: &ScriptCallTarget,
+    form: LeafForm,
+    this: Value,
+) -> (Registers, Ip) {
     unsafe {
         let window = Registers(vm.lane_stack.values.top());
-        Some(lane_enter_leaf(
+        lane_enter_leaf(
             cx,
             AdmittedWindow::of(entry, std::ptr::null(), 0),
             window,
@@ -464,7 +430,7 @@ unsafe fn leaf_getter(
             this,
             None,
             false,
-        ))
+        )
     }
 }
 

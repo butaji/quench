@@ -1,5 +1,10 @@
 use super::*;
 
+#[path = "format/sign.rs"]
+mod sign;
+
+use sign::apply_sign_display;
+
 /// The factor that turns a fraction into a percentage.
 const PERCENT_SCALE: f64 = 100.0;
 /// The bound a fraction digit count is clamped to after scaling.
@@ -174,68 +179,6 @@ fn decorate_number_text(
     }
 }
 
-fn unsigned_text(text: &str) -> String {
-    text.trim_start_matches('-')
-        .trim_start_matches('(')
-        .trim_end_matches(')')
-        .to_owned()
-}
-
-/// Whether a formatted number's digits are all zero.
-fn has_only_zero_digits(text: &str) -> bool {
-    let digits = text
-        .chars()
-        .filter(|character| character.is_ascii_digit())
-        .collect::<String>();
-    !digits.is_empty() && digits.chars().all(|character| character == '0')
-}
-
-/// Whether `signDisplay` drops the sign of a formatted number.
-fn strips_sign(sign_display: &str, negative: bool, rounded_zero: bool) -> bool {
-    match sign_display {
-        "never" => true,
-        "negative" => negative && rounded_zero,
-        "exceptZero" => rounded_zero && negative,
-        _ => false,
-    }
-}
-
-/// Whether `signDisplay` adds a plus sign to a formatted number.
-fn adds_plus(
-    sign_display: &str,
-    negative: bool,
-    nan: bool,
-    rounded_zero: bool,
-    signed: bool,
-) -> bool {
-    match sign_display {
-        "always" => !negative && !signed,
-        "exceptZero" => !nan && !rounded_zero && !negative,
-        _ => false,
-    }
-}
-
-/// The sign a formatted number shows under the `signDisplay` option.
-fn apply_sign_display(formatted: String, sign_display: &str) -> String {
-    let negative = formatted.starts_with('-') || formatted.starts_with('(');
-    let nan = formatted.ends_with("NaN") || formatted == "非數值";
-    let rounded_zero = has_only_zero_digits(&formatted);
-    if strips_sign(sign_display, negative, rounded_zero) {
-        return unsigned_text(&formatted);
-    }
-    if adds_plus(
-        sign_display,
-        negative,
-        nan,
-        rounded_zero,
-        formatted.starts_with('+'),
-    ) {
-        return format!("+{formatted}");
-    }
-    formatted
-}
-
-/// The power of ten a number is scaled by for scientific or engineering notation.
 /// The exponent or compact suffix a number's text takes for its notation.
 fn notation_text(
     text: String,
@@ -375,7 +318,6 @@ impl Vm {
     }
 
     /// Reads the formatter's hidden slots that shape the digits, with their defaults.
-    /// Reads the formatter's hidden slots that shape the digits, with their defaults.
     fn format_settings(&self, this: Value) -> FormatSettings {
         FormatSettings {
             minimum_fraction_digits: self
@@ -511,13 +453,7 @@ impl Vm {
         let plan = digit_plan(scaled, style, settings);
         let rounded = rounded_text(scaled, &plan, settings, negative);
         let (integer, fraction) = rounded.split_once('.').unwrap_or((&rounded, ""));
-        let integer = format!(
-            "{:0>width$}",
-            integer,
-            width = settings.minimum_integer_digits
-        );
-        let integer =
-            group_integer_for_notation(integer, absolute, compact_scale, locale, settings);
+        let integer = notation_integer(integer, absolute, compact_scale, locale, settings);
         let text = signed_number_text(&integer, fraction, negative, locale);
         let text = notation_text(
             text,
@@ -529,4 +465,19 @@ impl Vm {
         let text = decorate_number_text(text, style, locale, settings);
         quench_intl::localize_digits(text, &settings.numbering_system)
     }
+}
+
+/// The integer digits of a rounded number, padded to the minimum and grouped for its notation.
+fn notation_integer(
+    integer: &str,
+    absolute: f64,
+    compact_scale: i32,
+    locale: &str,
+    settings: &FormatSettings,
+) -> String {
+    let padded = format!(
+        "{integer:0>width$}",
+        width = settings.minimum_integer_digits
+    );
+    group_integer_for_notation(padded, absolute, compact_scale, locale, settings)
 }

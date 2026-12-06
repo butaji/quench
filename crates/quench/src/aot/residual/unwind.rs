@@ -4,7 +4,7 @@
 //! record (the saved frame pointer, then the return address), so the path that throws nothing pays nothing.
 //! Shared by the support object (`replay_support`) and the process's own residual run (`host`): one definition.
 
-use super::site_layout::{FRAME_BITS, FRAMED, HEADER_BYTES, NO_HANDLER, SITE_BYTES, SPAN_BYTES};
+use super::site_layout::{FRAMED, FRAME_BITS, HEADER_BYTES, NO_HANDLER, SITE_BYTES, SPAN_BYTES};
 
 /// The exit status of a process an uncaught throw ends.
 pub(crate) const UNCAUGHT_STATUS: i32 = 1;
@@ -75,7 +75,11 @@ impl Table {
     /// A non-zero `address` must be a site table the build wrote, live for the run.
     pub(crate) unsafe fn at(address: usize) -> Self {
         if address == 0 {
-            return Self { spans: &[], sites: &[], roots: &[] };
+            return Self {
+                spans: &[],
+                sites: &[],
+                roots: &[],
+            };
         }
         // SAFETY: the caller's contract: the two counts, then the spans, the sites and their roots.
         unsafe {
@@ -85,7 +89,14 @@ impl Table {
             let first_site = first.add(spans.len()) as *const Site;
             let sites = core::slice::from_raw_parts(first_site, sites as usize);
             let roots = sites.iter().map(Site::root_words).sum();
-            Self { spans, sites, roots: core::slice::from_raw_parts(first_site.add(sites.len()) as *const u32, roots) }
+            Self {
+                spans,
+                sites,
+                roots: core::slice::from_raw_parts(
+                    first_site.add(sites.len()) as *const u32,
+                    roots,
+                ),
+            }
         }
     }
 
@@ -99,9 +110,16 @@ impl Table {
     /// The index of the call site whose return address is `pc` in the function whose code holds it, with the span.
     fn site(&self, pc: usize) -> Option<(Option<usize>, &Span)> {
         let (at, span) = self.span(pc)?;
-        let start = at.checked_sub(1).and_then(|before| self.spans.get(before)).map_or(0, |before| before.end as usize);
+        let start = at
+            .checked_sub(1)
+            .and_then(|before| self.spans.get(before))
+            .map_or(0, |before| before.end as usize);
         let offset = (pc - span.function) as u32;
-        let found = self.sites.get(start..span.end as usize)?.iter().position(|site| site.ret == offset);
+        let found = self
+            .sites
+            .get(start..span.end as usize)?
+            .iter()
+            .position(|site| site.ret == offset);
         Some((found.map(|index| start + index), span))
     }
 
@@ -117,7 +135,10 @@ impl Table {
         let index = self.site(pc)?.0?;
         let start: usize = self.sites.get(..index)?.iter().map(Site::root_words).sum();
         let site = self.sites.get(index)?;
-        Some((site.frame(), self.roots.get(start..start + site.root_words())?))
+        Some((
+            site.frame(),
+            self.roots.get(start..start + site.root_words())?,
+        ))
     }
 
     /// Where a throw from the call whose return address is `pc`, in the frame whose frame pointer is `fp`, resumes:
@@ -128,8 +149,15 @@ impl Table {
     pub(crate) unsafe fn from_call(&self, mut pc: usize, mut fp: usize) -> Option<Resume> {
         loop {
             let (index, span) = self.site(pc)?;
-            if let Some(site) = index.and_then(|at| self.sites.get(at)).filter(|site| site.handler != NO_HANDLER) {
-                return Some(Resume { pc: span.function + site.handler as usize, sp: fp - site.frame(), fp });
+            if let Some(site) = index
+                .and_then(|at| self.sites.get(at))
+                .filter(|site| site.handler != NO_HANDLER)
+            {
+                return Some(Resume {
+                    pc: span.function + site.handler as usize,
+                    sp: fp - site.frame(),
+                    fp,
+                });
             }
             // SAFETY: a frame that calls keeps its frame record at its frame pointer: the caller's frame pointer,
             // then the return address into the caller.

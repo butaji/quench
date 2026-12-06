@@ -60,17 +60,33 @@ impl LaneBodyStats {
     ) {
         let index = Event::ended(exit).end_index();
         self.ends[index].set(self.ends[index].get() + 1);
-        // Prefixed by the compile that left there, the first being `c1`.
+        let Some(at) = self.leave_at(exit, exits, frames, line) else {
+            return;
+        };
+        let mut leaves = self.leaves.borrow_mut();
+        match leaves.iter_mut().find(|(leave, _)| *leave == at) {
+            Some((_, count)) => *count += 1,
+            None => leaves.push((at, 1)),
+        }
+    }
+
+    /// The leave's entry in `leaves`, or `None` for a leave with no place to name: the compile that
+    /// left there (the first being `c1`), the lowering line of a guard that made it
+    /// (`JsStepDispatch::exit_line`), and the function and PC it left in.
+    fn leave_at(
+        &self,
+        exit: crate::compiled::LaneExit,
+        exits: &crate::compiled::ExitTable,
+        frames: &[crate::compiled::InlinedCall],
+        line: u64,
+    ) -> Option<String> {
         let compile = self.compiles.get();
-        // Each with the function it left in and its PC there, which the report names the
-        // instruction of: `#function@pc`.
-        // A guard's leave names the lowering line that made it (`JsStepDispatch::exit_line`).
         let compile = if line == 0 {
             format!("c{compile}")
         } else {
             format!("c{compile} L{line}")
         };
-        let at = match exit {
+        Some(match exit {
             crate::compiled::LaneExit::At(pc) => format!(
                 "{compile} {pc}{}#{}@{pc}",
                 exits.describe(exit),
@@ -85,13 +101,8 @@ impl LaneBodyStats {
                 ),
                 None => format!("{compile} {frame}:{pc}"),
             },
-            _ => return,
-        };
-        let mut leaves = self.leaves.borrow_mut();
-        match leaves.iter_mut().find(|(leave, _)| *leave == at) {
-            Some((_, count)) => *count += 1,
-            None => leaves.push((at, 1)),
-        }
+            _ => return None,
+        })
     }
 }
 

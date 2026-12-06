@@ -1,5 +1,6 @@
 //! The dependency table's and the fuses' own tests.
 use super::*;
+use crate::{Value, value_vec::ValueArena};
 use std::cell::Cell;
 
 #[test]
@@ -94,7 +95,6 @@ fn readers_are_weak_selective_deduplicated_and_recycled() {
 
 #[test]
 fn slot_widening_and_census_reset_retire_owner_readers() {
-    use crate::{Value, value_vec::ValueArena};
     let mut arena = ValueArena::default();
     arena.track();
     arena.register_derived_shape(1, 1, None);
@@ -131,6 +131,14 @@ fn slot_widening_and_census_reset_retire_owner_readers() {
         !newer.is_published(),
         "raw-writer admission retires before exposing storage"
     );
+    census_reset_retires_old_readers(&mut arena, dependency);
+}
+
+/// A fresh census cannot retain the readers that the previous census observed.
+fn census_reset_retires_old_readers(
+    arena: &mut crate::value_vec::ValueArena,
+    dependency: SlotDependency,
+) {
     let reset: Rc<dyn DependentCode> = Rc::new(Code(Cell::new(true)));
     assert!(arena.subscribe_slot(
         SlotDependency {

@@ -7,7 +7,10 @@ fn run(binary: &str, jit: bool) -> Output {
         command.arg("--no-jit");
     }
     command
-        .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/captured_arguments.cjs"))
+        .arg(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/captured_arguments.cjs"
+        ))
         .env_remove("NODE_OPTIONS")
         .env("QUENCH_STARTUP_SNAPSHOT", "off")
         .env("QUENCH_COMPILE_CACHE", "")

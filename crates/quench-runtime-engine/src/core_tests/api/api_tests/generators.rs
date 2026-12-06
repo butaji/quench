@@ -2,6 +2,27 @@
 
 use super::*;
 
+fn assert_output_after_serialization(source: &str, stem: &str, expected: &[&str]) {
+    for compile in [
+        Engine::specialize as fn(&str, &str) -> _,
+        Engine::specialize_unspecialized,
+    ] {
+        let name = format!("{stem}.js");
+        let program = compile(source, &name).unwrap();
+        let path = std::env::temp_dir().join(format!("quench-{stem}-{}", std::process::id()));
+        program.write_binary(&path).unwrap();
+        let decoded = ResidualProgram::read_binary(&path).unwrap();
+        std::fs::remove_file(path).unwrap();
+        for program in [program, decoded] {
+            let host = TestHost::default().with_test262();
+            let output = host.clone();
+            let mut runtime = Runtime::new(host);
+            runtime.execute(&program).unwrap();
+            assert_eq!(output.lines().as_slice(), expected);
+        }
+    }
+}
+
 #[test]
 fn regression_generator_loop_return_closes_before_finally_and_awaits_async_cleanup() {
     assert_output_in_execution_modes(
@@ -61,10 +82,7 @@ fn regression_async_delegated_return_unwinds_outer_finally() {
     );
 }
 
-#[test]
-fn regression_generator_activation_binds_this_and_new_target() {
-    assert_output_in_execution_modes(
-        r#"
+const GENERATOR_ACTIVATION_BINDS_THIS_AND_NEW_TARGET_SCRIPT: &str = r#"
             function Owner() {
                 print((() => eval('new.target'))() === Owner);
                 this.sync = function* (read = () => new.target) {
@@ -100,7 +118,12 @@ fn regression_generator_activation_binds_this_and_new_target() {
                     print(read()[0] === owner);
                 });
             });
-            "#,
+            "#;
+
+#[test]
+fn regression_generator_activation_binds_this_and_new_target() {
+    assert_output_in_execution_modes(
+        GENERATOR_ACTIVATION_BINDS_THIS_AND_NEW_TARGET_SCRIPT,
         &[
             "true", "true", "true", "true", "true", "true", "true", "true", "true", "true", "true",
             "true",
@@ -149,9 +172,7 @@ fn regression_dynamic_eval_bindings_survive_yield_and_await() {
     );
 }
 
-#[test]
-fn regression_async_disposal_sync_fallback_discards_return_and_rejects_throw() {
-    let source = r#"async function checkDisposal(){
+const DISPOSAL_FALLBACK_SCRIPT: &str = r#"async function checkDisposal(){
   var reads=0, calls=0, receiver, reason={}, poison={get then(){reads++;throw reason;}};
   for(var absent of [undefined,null]){
     var stack=new AsyncDisposableStack(), resource={[Symbol.asyncDispose]:absent,[Symbol.dispose](){calls++;receiver=this;$262.gc();return poison;}};
@@ -185,31 +206,15 @@ fn regression_async_disposal_sync_fallback_discards_return_and_rejects_throw() {
 }
 checkDisposal().then(()=>print('done'), e=>{print('unexpected');print(e);});
 "#;
-    for compile in [
-        Engine::specialize as fn(&str, &str) -> _,
-        Engine::specialize_unspecialized,
-    ] {
-        let program = compile(source, "disposal-fallback.js").unwrap();
-        let path =
-            std::env::temp_dir().join(format!("quench-disposal-fallback-{}", std::process::id()));
-        program.write_binary(&path).unwrap();
-        let decoded = ResidualProgram::read_binary(&path).unwrap();
-        std::fs::remove_file(path).unwrap();
-        for program in [program, decoded] {
-            let host = TestHost::default().with_test262();
-            let output = host.clone();
-            let mut runtime = Runtime::new(host);
-            runtime.execute(&program).unwrap();
-            let mut expected = vec!["true"; 35];
-            expected.push("done");
-            assert_eq!(output.lines().as_slice(), expected.as_slice());
-        }
-    }
-}
 
 #[test]
-fn regression_generator_start_abrupt_completion_skips_body_handlers() {
-    let source = r#"var log=[], reason={token:7};
+fn regression_async_disposal_sync_fallback_discards_return_and_rejects_throw() {
+    let mut expected = vec!["true"; 35];
+    expected.push("done");
+    assert_output_after_serialization(DISPOSAL_FALLBACK_SCRIPT, "disposal-fallback", &expected);
+}
+
+const GENERATOR_START_ABRUPT_COMPLETION_SCRIPT: &str = r#"var log=[], reason={token:7};
 function* source(){try {log.push('body');yield 11;}catch(e){log.push('catch');return e;}finally{log.push('finally');}}
 var g=source();$262.gc();try {g.throw(reason);print(false);}catch(e){print(e===reason);}print(log.length===0);print(g.next().done===true);
 var g=source(), result=g.return(19);print(result.done===true && result.value===19);print(log.length===0);print(g.next().value===undefined);
@@ -225,33 +230,17 @@ async function check(){
 }
 check();
 "#;
-    for compile in [
-        Engine::specialize as fn(&str, &str) -> _,
-        Engine::specialize_unspecialized,
-    ] {
-        let program = compile(source, "generator-completion.js").unwrap();
-        let path = std::env::temp_dir().join(format!(
-            "quench-generator-completion-{}",
-            std::process::id()
-        ));
-        program.write_binary(&path).unwrap();
-        let decoded = ResidualProgram::read_binary(&path).unwrap();
-        std::fs::remove_file(path).unwrap();
-        for program in [program, decoded] {
-            let host = TestHost::default().with_test262();
-            let output = host.clone();
-            let mut runtime = Runtime::new(host);
-            runtime.execute(&program).unwrap();
-            assert_eq!(
-                output.lines().as_slice(),
-                &[
-                    "true", "true", "true", "true", "true", "true", "true", "true", "true", "true",
-                    "true", "true", "true", "true", "true", "true", "true", "true", "true", "true",
-                    "true", "true"
-                ]
-            );
-        }
-    }
+
+#[test]
+fn regression_generator_start_abrupt_completion_skips_body_handlers() {
+    assert_output_after_serialization(
+        GENERATOR_START_ABRUPT_COMPLETION_SCRIPT,
+        "generator-completion",
+        &[
+            "true", "true", "true", "true", "true", "true", "true", "true", "true", "true", "true",
+            "true", "true", "true", "true", "true", "true", "true", "true", "true", "true", "true",
+        ],
+    );
 }
 
 #[test]

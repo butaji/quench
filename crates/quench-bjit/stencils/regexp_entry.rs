@@ -26,12 +26,7 @@ const SAVED: usize = 7 * 8;
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn entry_regexp() {
     core::arch::naked_asm!(
-        "push rbp",
-        "push rbx",
-        "push r12",
-        "push r13",
-        "push r14",
-        "push r15",
+        "push rbp\npush rbx\npush r12\npush r13\npush r14\npush r15",
         "movabs rax, offset {frame}",
         "sub rsp, rax",
         "mov r13, rsp",
@@ -47,13 +42,7 @@ pub unsafe extern "C" fn entry_regexp() {
         "call {first}",
         "movabs rcx, offset {frame}",
         "add rsp, rcx",
-        "pop r15",
-        "pop r14",
-        "pop r13",
-        "pop r12",
-        "pop rbx",
-        "pop rbp",
-        "ret",
+        "pop r15\npop r14\npop r13\npop r12\npop rbx\npop rbp\nret",
         frame = sym HOLE_V0,
         first = sym HOLE_NEXT,
         stack_end = const CONTEXT_STACK_END,

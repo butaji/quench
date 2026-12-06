@@ -145,5 +145,16 @@ fn stable_epoch_reads_count_method_and_path_calls_outside_tests() {
          fn f() { self.heap.prototype_layout_epoch(); crate::heap::cell::intrinsic_epoch(); prototype_layout_epoch(); x.intrinsic_epochs(); }
          #[cfg(test)] mod tests { fn g() { x.prototype_layout_epoch(); intrinsic_epoch(); } }",
     );
-    assert_eq!(stable_epoch_reads(&file), 3);
+    assert_eq!(stable_epoch_reads(&file), 2);
+}
+
+#[test]
+fn mode_reads_count_reader_calls_and_execution_mode_comparisons() {
+    let file = parse(
+        "fn f() { JitMode::process(); quench_runtime::JitMode::process(); jit_mode::tiers_allowed(t);
+                  if vm.execution_mode == ExecutionMode::Compiled {} if m != crate::ExecutionMode::Interpreted {}
+                  vm.set_execution_mode(ExecutionMode::Compiled); process(); }
+         #[cfg(test)] mod tests { fn g() { JitMode::process(); } }",
+    );
+    assert_eq!(mode_reads(&file), 5);
 }

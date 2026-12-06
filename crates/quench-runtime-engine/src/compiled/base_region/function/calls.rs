@@ -114,7 +114,7 @@ pub(crate) fn math_call(
     else {
         return None;
     };
-    let operation = math_row(native, shape)?;
+    let operation = fold::math_row(native, shape)?;
     Some(member_call_rows(
         region, defined, shape, value, holder, cell, operation,
     ))
@@ -156,21 +156,6 @@ fn identity_guard(value: quench_runtime::Value, holder: u32, callee: Register) -
         ..Decoded::heap(Heap::Identity, None, Some(Source::Register(callee)), None)
     };
     guard
-}
-
-fn math_row(native: quench_runtime::tier_surface::Native, shape: &CallShape) -> Option<Decoded> {
-    let kind = fold::math_kind(native)?;
-    let binary = matches!(kind, Kind::Min | Kind::Max | Kind::Imul);
-    (u16::from(binary) + 1 == shape.argc as u16).then_some(())?;
-    let second = binary.then(|| Source::Register(shape.window + 1));
-    let operation = Decoded::number(
-        kind,
-        Some(shape.result),
-        Some(Source::Register(shape.window)),
-        second,
-        None,
-    );
-    Some(operation)
 }
 
 /// Whether the read at the local index `defined` of `region` is the only definition of `callee` that reaches the call at `local`:

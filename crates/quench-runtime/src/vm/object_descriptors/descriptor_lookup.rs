@@ -35,7 +35,7 @@ impl Vm {
         &mut self,
         descriptor: Value,
     ) -> PropertyDescriptorRecord {
-        let atoms = &self.runtime_atoms;
+        let atoms = &self.atom.runtime;
         let fields = [
             atoms.value,
             atoms.writable,

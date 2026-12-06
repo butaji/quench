@@ -2,7 +2,7 @@
 
 /// The flag that runs the interpreter alone.
 pub const INTERPRETER: &str = "--no-jit";
-/// The name of the mode that runs with every tier on.
+/// The shipped mode's name where a mode needs one: no tier flag, every tier on.
 pub const DEFAULT_MODE: &str = "default";
 
 /// The modes trunk must pass whole suites in: the interpreter, b-jit alone, and the default

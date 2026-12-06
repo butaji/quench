@@ -60,7 +60,7 @@ pub(super) fn global_lexical_sites(
             let access = quench_runtime::staged::global_lexical_access(*instruction)
                 .filter(|access| !access.initialize)?;
             let function = unit_function(unit, function, pc);
-            vm.names_resolve_globally(program, vm.active_program, function)
+            vm.names_resolve_globally(program, vm.active.program, function)
                 .then(|| program.global_lexical_atom(access.declaration))
                 .flatten()
                 .map(|atom| (pc, atom, access.store))

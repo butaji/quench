@@ -14,19 +14,24 @@ const SOURCE: &str =
     "function f(n) { let s = 0; for (let i = 0; i < n; i++) { const g = () => i; s = (s + i) | 0; } return s; }
     let t = 0; for (let k = 0; k < 64; k++) { t = (t + f(500)) | 0; } globalThis.answer = t;";
 
-/// `f`'s loop sites, how many of them retired, and the handlers of its updates, after the program ran
-/// under `mode`.
-fn after_run(mode: JitMode) -> (usize, usize, Vec<*const ()>) {
-    let program = Engine::specialize(SOURCE, "update-fusion.js").unwrap();
-    let function = program
+/// The index in `program` of the function named `name`.
+fn function_named(program: &ResidualProgram, name: &str) -> usize {
+    program
         .functions
         .iter()
         .position(|body| {
             body.header()
                 .name
-                .is_some_and(|atom| &program.atoms[atom as usize] == "f")
+                .is_some_and(|atom| &program.atoms[atom as usize] == name)
         })
-        .unwrap();
+        .unwrap()
+}
+
+/// `f`'s loop sites, how many of them retired, and the handlers of its updates, after the program ran
+/// under `mode`.
+fn after_run(mode: JitMode) -> (usize, usize, Vec<*const ()>) {
+    let program = Engine::specialize(SOURCE, "update-fusion.js").unwrap();
+    let function = function_named(&program, "f");
     let mut vm = quench_runtime::test_support::vm(TestHost::default());
     vm.set_execution_mode(ExecutionMode::Compiled);
     quench_runtime::jit_mode::with_mode(mode, || {

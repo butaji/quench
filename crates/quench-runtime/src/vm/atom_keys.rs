@@ -13,14 +13,14 @@ impl Vm {
 
     /// The name of `index`, an atom the VM appended after its program's (`atom_text`).
     pub(super) fn dynamic_atom(&self, index: usize) -> &JsString {
-        self.atom_sequence.appended(index - self.atom_text.len())
+        self.atom.sequence.appended(index - self.atom.text.len())
     }
 
     pub fn atom_units_equal_str(&self, atom: Atom, text: &str) -> bool {
         let index = atom as usize;
-        if index < self.atom_text.len() {
+        if index < self.atom.text.len() {
             // Both are UTF-8 text, whose UTF-16 forms are equal exactly when they are.
-            &self.atom_text[index] == text
+            &self.atom.text[index] == text
         } else {
             match self.dynamic_atom(index).units() {
                 Units::Ascii(bytes) => bytes == text.as_bytes(),
@@ -88,8 +88,8 @@ impl Vm {
     /// The text of `atom` as it is held: a host string, or the units of an atom added later.
     pub(super) fn atom_text(&self, atom: Atom) -> AtomText<'_> {
         let index = atom as usize;
-        if index < self.atom_text.len() {
-            AtomText::Host(&self.atom_text[index])
+        if index < self.atom.text.len() {
+            AtomText::Host(&self.atom.text[index])
         } else {
             AtomText::Js(self.dynamic_atom(index))
         }
@@ -98,8 +98,8 @@ impl Vm {
     #[quench_macros::test_visible]
     pub(super) fn atom_value(&self, atom: Atom) -> JsString {
         let index = atom as usize;
-        if index < self.atom_text.len() {
-            JsString::from_str(&self.atom_text[index])
+        if index < self.atom.text.len() {
+            JsString::from_str(&self.atom.text[index])
         } else {
             self.dynamic_atom(index).clone()
         }
@@ -107,10 +107,10 @@ impl Vm {
 
     pub(super) fn atom_units_equal(&self, atom: Atom, units: Units<'_>) -> bool {
         let index = atom as usize;
-        if index < self.atom_text.len() {
+        if index < self.atom.text.len() {
             match units {
-                Units::Ascii(bytes) => self.atom_text[index].as_bytes() == bytes,
-                units => self.atom_text[index].encode_utf16().eq(units.iter()),
+                Units::Ascii(bytes) => self.atom.text[index].as_bytes() == bytes,
+                units => self.atom.text[index].encode_utf16().eq(units.iter()),
             }
         } else {
             self.dynamic_atom(index).units() == units
@@ -122,7 +122,7 @@ impl Vm {
 /// VM's, read through the shared sequence instead of copied.
 impl crate::compile::AtomPrefix for Vm {
     fn len(&self) -> usize {
-        self.atom_sequence.len()
+        self.atom.sequence.len()
     }
 
     fn name(&self, atom: Atom) -> &str {
@@ -135,7 +135,7 @@ impl crate::compile::AtomPrefix for Vm {
 
     fn table(&self) -> crate::bytecode::AtomTable {
         crate::bytecode::AtomTable::shared(
-            self.atom_sequence.clone(),
+            self.atom.sequence.clone(),
             crate::compile::AtomPrefix::len(self),
         )
     }

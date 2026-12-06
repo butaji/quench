@@ -264,43 +264,44 @@ const PLAIN_POINT_MIN: i32 = -6;
 /// fraction, `0.` and zeros, or exponential, each piece passed to `put` in order.
 pub(crate) fn lay_out(digits: &[u8], point: i32, put: &mut impl FnMut(&[u8])) {
     let count = digits.len() as i32;
-    // Read without a panic path: an image links no formatting (`aot::replay_support`).
-    let at = point.max(0).min(count) as usize;
-    let (head, tail) = (
-        digits.get(..at).unwrap_or_default(),
-        digits.get(at..).unwrap_or_default(),
-    );
     if count <= point && point <= PLAIN_POINT_MAX {
         put(digits);
         (count..point).for_each(|_| put(b"0"));
     } else if 0 < point && point <= PLAIN_POINT_MAX {
-        put(head);
+        // Read without a panic path: an image links no formatting (`aot::replay_support`).
+        let at = point.max(0).min(count) as usize;
+        put(digits.get(..at).unwrap_or_default());
         put(b".");
-        put(tail);
+        put(digits.get(at..).unwrap_or_default());
     } else if PLAIN_POINT_MIN < point && point <= 0 {
         put(b"0.");
         (point..0).for_each(|_| put(b"0"));
         put(digits);
     } else {
-        let (first, rest) = (
-            digits.get(..1).unwrap_or_default(),
-            digits.get(1..).unwrap_or_default(),
-        );
-        put(first);
-        if !rest.is_empty() {
-            put(b".");
-            put(rest);
-        }
-        let exponent = point - 1;
-        put(if exponent < 0 { b"e-" } else { b"e+" });
-        let magnitude = exponent.unsigned_abs();
-        let mut divisor = 1;
-        while divisor * TEN <= magnitude {
-            divisor *= TEN;
-        }
-        while divisor > 0 {
-            put(&[b'0' + (magnitude / divisor % TEN) as u8]);
-            divisor /= TEN;
-        }
+        put_exponential(digits, point, put);
+    }
+}
+
+/// Writes the exponential form `d.ddd e+x` of `digits` whose point position is `point`.
+fn put_exponential(digits: &[u8], point: i32, put: &mut impl FnMut(&[u8])) {
+    let (first, rest) = (
+        digits.get(..1).unwrap_or_default(),
+        digits.get(1..).unwrap_or_default(),
+    );
+    put(first);
+    if !rest.is_empty() {
+        put(b".");
+        put(rest);
+    }
+    let exponent = point - 1;
+    put(if exponent < 0 { b"e-" } else { b"e+" });
+    let magnitude = exponent.unsigned_abs();
+    let mut divisor = 1;
+    while divisor * TEN <= magnitude {
+        divisor *= TEN;
+    }
+    while divisor > 0 {
+        put(&[b'0' + (magnitude / divisor % TEN) as u8]);
+        divisor /= TEN;
     }
 }

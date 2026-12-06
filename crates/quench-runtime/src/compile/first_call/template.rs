@@ -114,8 +114,8 @@ impl Compiler<'_> {
     /// cursors, and the stub is no streamed body's run (`later_run`).
     fn stub_copies_apply(&self, parent: Option<u32>, span: Option<SourceSpan>) -> bool {
         parent.is_some()
-            && self.replay_target.is_none()
-            && self.body_stream.is_none()
+            && self.replays.replay_target.is_none()
+            && self.lazy.body_stream.is_none()
             && self.later_run(parent, span).is_none()
     }
 }

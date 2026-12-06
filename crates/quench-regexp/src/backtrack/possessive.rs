@@ -2,7 +2,7 @@
 //! the repeat's test rejects can never use a unit it gives back, so it keeps no frame to give
 //! units back. A static fact of the program, so every tier that runs it gains: `[\w.]+@`,
 //! `(\w+)\s`, `\d{4}-`, `\w+(?=@)` backtrack nothing.
-use super::{ASCII_UNITS, Beyond, ClassItem, ClassKind, Inst, MatchSet, UNBOUNDED, UnitTest};
+use super::{Beyond, ClassItem, ClassKind, Inst, MatchSet, UnitTest, ASCII_UNITS, UNBOUNDED};
 
 /// The test of the repeat a run begins with (past the openings of groups) where a failed run
 /// from a start fails from each later start the repeat's units cover, and at their end: the

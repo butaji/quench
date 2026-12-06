@@ -1,0 +1,280 @@
+//! Timeout scheduling: delay normalization, duration warnings and `setTimeout`/`setInterval`.
+
+use super::*;
+use quench_runtime::NativeArithmetic;
+use std::time::Duration;
+
+pub(crate) fn set_timeout(
+    context: &mut NativeContext<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
+    schedule_timer(context, args, false, true)
+}
+
+pub(crate) fn set_interval(
+    context: &mut NativeContext<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
+    schedule_timer(context, args, true, true)
+}
+
+pub(crate) fn schedule_timer(
+    context: &mut NativeContext<'_>,
+    args: &[RootId],
+    repeating: bool,
+    initially_refed: bool,
+) -> Result<RootId, RootedError> {
+    let Some(callback) = args.first().copied() else {
+        return invalid_callback(context, "undefined");
+    };
+    if !context.is_callable_rooted(callback)? {
+        return invalid_callback(context, "non-function");
+    }
+    let delay = timer_delay(context, args.get(1).copied())?;
+    let id = node_state(context)
+        .borrow_mut()
+        .scheduler
+        .reserve_shared_timer_id()
+        .ok_or_else(|| RootedError::host("shared timer identifier space exhausted"))?;
+    let api = timer_handle_api(context)?;
+    let handle = new_timeout_handle(context, api, id, initially_refed)?;
+    install_timeout_fields(context, handle, callback, args, &delay, repeating)?;
+    let async_id = init_timeout_async(context, api, handle)?;
+    queue_timeout(context, api, id, handle, async_id, &delay, repeating)?;
+    Ok(handle)
+}
+
+/// A fresh `Timeout` object: destroyed-flag, id, prototype and initial reference state.
+fn new_timeout_handle(
+    context: &mut NativeContext<'_>,
+    api: TimerHandleApi,
+    id: u64,
+    initially_refed: bool,
+) -> Result<RootId, RootedError> {
+    let handle = context.object_rooted()?;
+    let live = context.boolean(false);
+    install(context, handle, TIMER_DESTROYED, live)?;
+    let id_value = context.string_rooted(&id.to_string());
+    let id_key = context.string_rooted(TIMER_ID);
+    if !context.set_property_rooted(handle, id_key, id_value, handle)? {
+        return Err(RootedError::host("cannot initialize Timeout handle"));
+    }
+    if !context.set_prototype_rooted(handle, api.timeout_prototype)? {
+        return Err(RootedError::host("cannot install Timeout prototype"));
+    }
+    let refed = context.boolean(initially_refed);
+    if !context.define_data_property_rooted(handle, api.refed_key, refed, true, false, true)? {
+        return Err(RootedError::host(
+            "cannot initialize Timeout reference state",
+        ));
+    }
+    Ok(handle)
+}
+
+/// Index of the first extra argument `setTimeout(callback, delay, ...args)` passes on.
+const TIMER_CALLBACK_ARGS_START: usize = 2;
+
+/// The callback, its extra arguments, the delay and the repeat slots of a `Timeout`.
+fn install_timeout_fields(
+    context: &mut NativeContext<'_>,
+    handle: RootId,
+    callback: RootId,
+    args: &[RootId],
+    delay: &TimerDelay,
+    repeating: bool,
+) -> Result<(), RootedError> {
+    install(context, handle, TIMER_CALLBACK, callback)?;
+    let callback_args = if args.len() > TIMER_CALLBACK_ARGS_START {
+        context.array_rooted(&args[TIMER_CALLBACK_ARGS_START..])?
+    } else {
+        context.undefined()
+    };
+    install(context, handle, TIMER_ARGS, callback_args)?;
+    install(context, handle, TIMER_DELAY, delay.number)?;
+    let repeat = if repeating {
+        delay.number
+    } else {
+        context.null()
+    };
+    install(context, handle, TIMER_REPEAT, repeat)
+}
+
+/// Allocates the async identity of a `Timeout` and emits its `init` hook.
+fn init_timeout_async(
+    context: &mut NativeContext<'_>,
+    api: TimerHandleApi,
+    handle: RootId,
+) -> Result<u64, RootedError> {
+    let async_id = crate::modules::async_hooks_shared_vm::create_context(&node_state(context));
+    let async_id_value = context.number(async_id as f64);
+    context.define_data_property_rooted(
+        handle,
+        api.async_id_key,
+        async_id_value,
+        true,
+        true,
+        true,
+    )?;
+    let primitive = context.boolean(false);
+    context.define_data_property_rooted(handle, api.primitive_key, primitive, true, true, true)?;
+    crate::modules::async_hooks_shared_vm::emit_init(context, handle, "Timeout", async_id)?;
+    Ok(async_id)
+}
+
+/// Queues the scheduler entry of a `Timeout` and records its reference state.
+fn queue_timeout(
+    context: &mut NativeContext<'_>,
+    api: TimerHandleApi,
+    id: u64,
+    handle: RootId,
+    async_id: u64,
+    delay: &TimerDelay,
+    repeating: bool,
+) -> Result<(), RootedError> {
+    // The public callback/argument slots are canonical; the scheduler retains
+    // only an invocation view and the original handle.
+    let callback = SharedCallback {
+        execution: Some(crate::modules::shared_event_loop::CallbackExecution {
+            lifetime: crate::modules::shared_event_loop::CallbackLifetime::Operation,
+            optional_callback: None,
+            id: async_id,
+            resource: context.retain(handle)?,
+        }),
+        callback: context.retain(api.timer_callback)?,
+        receiver: context.retain(handle)?,
+        args: Vec::new(),
+    };
+    let interval = repeating.then_some(delay.duration);
+    node_state(context)
+        .borrow_mut()
+        .scheduler
+        .queue_shared_timer(id, delay.duration, interval, callback);
+    let refed = context.get_property_rooted(handle, api.refed_key)?;
+    let refed = context.truthy_rooted(refed)?;
+    node_state(context)
+        .borrow_mut()
+        .scheduler
+        .set_shared_timer_ref(id, refed);
+    Ok(())
+}
+
+#[derive(Default)]
+pub(crate) struct TimerDurationWarnings {
+    negative: bool,
+    not_number: bool,
+}
+
+#[derive(Clone, Copy)]
+enum TimerDurationWarning {
+    Overflow,
+    Negative,
+    NotNumber,
+}
+
+/// Each warning's name and how its message describes the duration, in
+/// [`TimerDurationWarning`] order.
+const TIMER_DURATION_WARNINGS: [(&str, &str); 3] = [
+    (
+        "TimeoutOverflowWarning",
+        "does not fit into a 32-bit signed integer.",
+    ),
+    ("TimeoutNegativeWarning", "is a negative number."),
+    ("TimeoutNaNWarning", "is not a number."),
+];
+
+impl TimerDurationWarning {
+    fn name(self) -> &'static str {
+        TIMER_DURATION_WARNINGS[self as usize].0
+    }
+    fn detail(self) -> &'static str {
+        TIMER_DURATION_WARNINGS[self as usize].1
+    }
+}
+
+struct TimerDelay {
+    duration: Duration,
+    number: RootId,
+}
+
+fn timer_delay(
+    context: &mut NativeContext<'_>,
+    delay: Option<RootId>,
+) -> Result<TimerDelay, RootedError> {
+    let one = context.number(DEFAULT_TIMER_DELAY_MS as f64);
+    let delay = delay.filter(|value| {
+        !context
+            .rooted_value(*value)
+            .is_some_and(|value| value.is_undefined())
+    });
+    // Node's `after *= 1`: Core owns conversion hooks, Symbol/BigInt errors and NaN.
+    let numeric = match delay {
+        Some(delay) => context.arithmetic_rooted(NativeArithmetic::Multiply, delay, one)?,
+        None => one,
+    };
+    let after = context
+        .rooted_value(numeric)
+        .and_then(|value| value.as_number())
+        .ok_or_else(|| RootedError::host("timer multiplication did not return a Number"))?;
+    if after >= DEFAULT_TIMER_DELAY_MS as f64 && after <= MAX_TIMER_DELAY_MS as f64 {
+        return Ok(TimerDelay {
+            duration: Duration::from_millis(after.trunc() as u64),
+            number: numeric,
+        });
+    }
+    if let Some(warning) = duration_warning(context, after) {
+        emit_duration_warning(context, warning, numeric)?;
+    }
+    Ok(TimerDelay {
+        duration: Duration::from_millis(DEFAULT_TIMER_DELAY_MS),
+        number: one,
+    })
+}
+
+/// The warning an out-of-range delay raises, unless that warning was already raised.
+fn duration_warning(context: &mut NativeContext<'_>, after: f64) -> Option<TimerDurationWarning> {
+    let state = node_state(context);
+    let mut state = state.borrow_mut();
+    let warnings = &mut state.timer_duration_warnings;
+    if after > MAX_TIMER_DELAY_MS as f64 {
+        Some(TimerDurationWarning::Overflow)
+    } else if after < 0.0 && !warnings.negative {
+        warnings.negative = true;
+        Some(TimerDurationWarning::Negative)
+    } else if after.is_nan() && !warnings.not_number {
+        warnings.not_number = true;
+        Some(TimerDurationWarning::NotNumber)
+    } else {
+        None
+    }
+}
+
+/// Emits the process warning of a duration warning, naming the coerced delay.
+fn emit_duration_warning(
+    context: &mut NativeContext<'_>,
+    warning: TimerDurationWarning,
+    numeric: RootId,
+) -> Result<(), RootedError> {
+    let api = timer_handle_api(context)?;
+    let undefined = context.undefined();
+    let number = context.call_rooted(api.number_string, undefined, &[numeric])?;
+    let number = context
+        .string_text(number)?
+        .ok_or_else(|| RootedError::host("Number string conversion failed"))?;
+    let message = context.string_rooted(&format!(
+        "{number} {}\nTimeout duration was set to 1.",
+        warning.detail()
+    ));
+    let kind = context.string_rooted(warning.name());
+    let global = context.global_root()?;
+    let process = get(context, global, "process")?;
+    let emit = get(context, process, "emitWarning")?;
+    context.call_rooted(emit, process, &[message, kind])?;
+    Ok(())
+}
+
+crate::host::startup_snapshot::host_snap_struct!(TimerDurationWarnings {
+    negative,
+    not_number
+});

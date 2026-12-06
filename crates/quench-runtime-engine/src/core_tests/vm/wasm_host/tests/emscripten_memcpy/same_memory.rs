@@ -373,9 +373,9 @@ fn same_memory_tail(
     hits: u64,
 ) {
     assert!(vm.host_frame_count() == 0);
-    assert!(vm.active_call_roots.is_empty());
+    assert!(vm.active.call_roots.is_empty());
     assert!(vm.frames.is_empty());
-    assert_eq!(vm.active_program, quench_runtime::vm::ProgramId::MAIN);
+    assert_eq!(vm.active.program, quench_runtime::vm::ProgramId::MAIN);
 
     same_memory_interrupted_import(
         vm, interrupt, module, program, imported, helper, signature, view, memory,
@@ -418,7 +418,7 @@ fn same_memory_interrupted_import(
         .unwrap_err();
     assert!(error.is_execution_terminated());
     assert!(vm.host_frame_count() == 0);
-    assert!(vm.active_call_roots.is_empty());
+    assert!(vm.active.call_roots.is_empty());
     assert!(vm.frames.is_empty());
-    assert_eq!(vm.active_program, quench_runtime::vm::ProgramId::MAIN);
+    assert_eq!(vm.active.program, quench_runtime::vm::ProgramId::MAIN);
 }

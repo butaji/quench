@@ -42,6 +42,17 @@ macro_rules! beside_flag {
     };
 }
 
+/// `callbacks`, each linked (`Some`): the operation table of a host that keeps every operation.
+const fn linked_all<const N: usize>(callbacks: &[HostCallback]) -> [Option<HostCallback>; N] {
+    let mut table = [None; N];
+    let mut index = 0;
+    while index < N {
+        table[index] = Some(callbacks[index]);
+        index += 1;
+    }
+    table
+}
+
 /// The host-operation catalog's projections. Each `family ROOT { .. }` names the module its
 /// operations' callbacks live in once; an entry is
 /// `SCOPE "NAME" (LENGTH[, beside]) => CALLBACK [row ..]`, with its callback path relative
@@ -75,6 +86,11 @@ macro_rules! node_bindings {
         pub const OPERATION_CALLBACKS: &[HostCallback] = &[
             $($($(#[$attribute])* { use $root as family; family::$($callback)::+ as HostCallback }),*),*
         ];
+
+        /// Every operation linked: the operation table of a host that keeps them all
+        /// (`HostCapabilities::all`).
+        pub const ALL_OPERATIONS: &[Option<HostCallback>] =
+            &linked_all::<{ OPERATION_CALLBACKS.len() }>(OPERATION_CALLBACKS);
 
         /// The operations the runtime installs as globals, each marked (`marked_operation!`).
         pub(in crate::host::shared_vm) fn global_operations() -> Vec<quench_runtime::HostFunctionId> {

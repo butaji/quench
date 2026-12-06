@@ -60,20 +60,7 @@ pub(crate) fn nested_construct_in_lane(
     construct: &NestedConstruct,
 ) -> Option<(Value, NestedField)> {
     let root = capture_value(vm, env, construct.capture)?;
-    let mut held = [Value::UNDEFINED; NESTED_CHAIN];
-    let mut constructor = root;
-    for (slot, atom) in held
-        .iter_mut()
-        .zip(&construct.chain[..usize::from(construct.depth)])
-    {
-        *slot = constructor;
-        // A read the plan keeps is of own data properties, whose slots its watch holds.
-        constructor = if construct.constructs {
-            vm.plain_named_get(constructor, *atom)
-        } else {
-            vm.plain_own_data(constructor, *atom)
-        }?;
-    }
+    let (constructor, held) = nested_chain_in_lane(vm, root, construct)?;
     let field = NestedField {
         field: 0,
         constructor,
@@ -88,6 +75,41 @@ pub(crate) fn nested_construct_in_lane(
     if !construct.constructs {
         return Some((constructor, field));
     }
+    let arguments = nested_arguments_in_lane(vm, construct)?;
+    let built = nested_construction(vm, constructor, &arguments)?;
+    Some((built, NestedField { arguments, ..field }))
+}
+
+/// The constructor a nested construction's chain reads from `root`, with the objects it read
+/// through (`NestedField::held`): own data properties, or named gets for a constructing chain.
+fn nested_chain_in_lane(
+    vm: &mut Vm,
+    root: Value,
+    construct: &NestedConstruct,
+) -> Option<(Value, [Value; NESTED_CHAIN])> {
+    let mut held = [Value::UNDEFINED; NESTED_CHAIN];
+    let mut constructor = root;
+    for (slot, atom) in held
+        .iter_mut()
+        .zip(&construct.chain[..usize::from(construct.depth)])
+    {
+        *slot = constructor;
+        // A read the plan keeps is of own data properties, whose slots its watch holds.
+        constructor = if construct.constructs {
+            vm.plain_named_get(constructor, *atom)
+        } else {
+            vm.plain_own_data(constructor, *atom)
+        }?;
+    }
+    Some((constructor, held))
+}
+
+/// The constant arguments a nested construction passes its constructor, read in the initializer's
+/// running program.
+fn nested_arguments_in_lane(
+    vm: &mut Vm,
+    construct: &NestedConstruct,
+) -> Option<[Value; NESTED_ARGUMENTS]> {
     let mut arguments = [Value::UNDEFINED; NESTED_ARGUMENTS];
     for (argument, constant) in arguments
         .iter_mut()
@@ -95,8 +117,7 @@ pub(crate) fn nested_construct_in_lane(
     {
         *argument = constant.value(|index| vm.active_constant(index))?;
     }
-    let built = nested_construction(vm, constructor, &arguments)?;
-    Some((built, NestedField { arguments, ..field }))
+    Some(arguments)
 }
 
 /// The forwarded initializer's adds on `this`, which a construction completes in the lane when

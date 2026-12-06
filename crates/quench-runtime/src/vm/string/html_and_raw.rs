@@ -71,7 +71,7 @@ impl Vm {
         raw: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        let atom = self.length_atom;
+        let atom = self.atom.length;
         let length = self.get_property(p, raw, atom)?;
         let length = self.regexp_to_length_value(p, length)?;
         let mut output = JsString::from_str("");

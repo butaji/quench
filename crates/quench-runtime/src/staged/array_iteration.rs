@@ -141,45 +141,39 @@ pub(crate) fn apply(
             value: mapped,
         },
         Kind::Reduce | Kind::ReduceRight => Effect::Accumulate(mapped),
-        Kind::Filter => {
-            if !truthy() {
-                return Effect::Nothing;
-            }
-            let slot = *kept;
-            *kept += 1;
-            Effect::Store {
-                slot,
-                value: element,
-            }
-        }
-        Kind::Some => {
-            if truthy() {
-                Effect::End(Value::TRUE)
-            } else {
-                Effect::Nothing
-            }
-        }
-        Kind::Every => {
-            if truthy() {
-                Effect::Nothing
-            } else {
-                Effect::End(Value::FALSE)
-            }
-        }
-        Kind::Find | Kind::FindLast => {
-            if truthy() {
-                Effect::End(element)
-            } else {
-                Effect::Nothing
-            }
-        }
-        Kind::FindIndex | Kind::FindLastIndex => {
-            if truthy() {
-                Effect::EndIndex(index)
-            } else {
-                Effect::Nothing
-            }
-        }
+        Kind::Filter => keep_step(element, kept, truthy()),
+        Kind::Some
+        | Kind::Every
+        | Kind::Find
+        | Kind::FindLast
+        | Kind::FindIndex
+        | Kind::FindLastIndex => search_step(kind, index, element, truthy()),
+    }
+}
+
+/// The step of `filter`: a truthy result keeps `element` at the count kept before it.
+#[inline(always)]
+fn keep_step(element: Value, kept: &mut usize, truthy: bool) -> Effect {
+    if !truthy {
+        return Effect::Nothing;
+    }
+    let slot = *kept;
+    *kept += 1;
+    Effect::Store {
+        slot,
+        value: element,
+    }
+}
+
+/// The step of a search method (`some`, `every` and the finds): the result that ends it.
+#[inline(always)]
+fn search_step(kind: Kind, index: usize, element: Value, truthy: bool) -> Effect {
+    match (kind, truthy) {
+        (Kind::Some, true) => Effect::End(Value::TRUE),
+        (Kind::Every, false) => Effect::End(Value::FALSE),
+        (Kind::Find | Kind::FindLast, true) => Effect::End(element),
+        (Kind::FindIndex | Kind::FindLastIndex, true) => Effect::EndIndex(index),
+        _ => Effect::Nothing,
     }
 }
 

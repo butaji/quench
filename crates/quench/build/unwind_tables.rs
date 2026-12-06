@@ -30,14 +30,20 @@ pub fn drop_unwind_tables(path: &Path) {
         return;
     }
     let field = |object: &[u8], at: usize, width: usize| {
-        object[at..at + width].iter().rev().fold(0, |value, byte| value << 8 | usize::from(*byte))
+        object[at..at + width]
+            .iter()
+            .rev()
+            .fold(0, |value, byte| value << 8 | usize::from(*byte))
     };
     let (table, entry) = (field(&object, SHOFF, 8), field(&object, SHENTSIZE, 2));
     let header = |index: usize| table + index * entry;
     let names = field(&object, header(field(&object, SHSTRNDX, 2)) + SH_OFFSET, 8);
     for index in 0..field(&object, SHNUM, 2) {
         let name = &object[names + field(&object, header(index) + SH_NAME, 4)..];
-        let name = &name[..name.iter().position(|byte| *byte == 0).unwrap_or(name.len())];
+        let name = &name[..name
+            .iter()
+            .position(|byte| *byte == 0)
+            .unwrap_or(name.len())];
         if UNWIND_SECTIONS.contains(&name) {
             let at = header(index) + SH_TYPE;
             object[at..at + 4].copy_from_slice(&SHT_NULL.to_le_bytes());

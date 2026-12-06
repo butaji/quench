@@ -31,7 +31,7 @@ fn compiled_shared_entry_observes_live_termination() {
                 .with_state(Rc::new(ready));
             let mut vm = quench_runtime::test_support::vm(host);
             vm.set_execution_mode(ExecutionMode::Compiled);
-            send_handle.send(vm.execution_interrupt.clone()).unwrap();
+            send_handle.send(vm.execution.interrupt.clone()).unwrap();
             let budget = quench_runtime::stack::GuestCallGuard::remaining();
             let error = quench_runtime::test_support::execute(&mut vm, &program).unwrap_err();
             assert!(error.is_execution_terminated(), "{error}");
@@ -51,7 +51,7 @@ fn compiled_shared_entry_observes_live_termination() {
 }
 
 /// The `started` native of the termination test: it signals `ready` once the guest starts.
-fn started(
+pub(crate) fn started(
     context: &mut quench_runtime::NativeContext<'_>,
     _: quench_runtime::RootId,
     _: &[quench_runtime::RootId],
@@ -92,7 +92,7 @@ fn reset_realm_binding(vm: &mut Vm, other: &mut Vm, other_base: usize) {
         .resize(usize::from(body.locals), Value::UNDEFINED);
     frame.initialized_registers = frame.registers.len();
     vm.frames.push(frame);
-    vm.active_registers = vm.frames[0].registers.as_mut_ptr();
+    vm.active.registers = vm.frames[0].registers.as_mut_ptr();
     let reset_base = vm.heap_reads().object_record_base().unwrap() as usize;
     assert_binding(vm, reset_base);
     assert_binding(other, other_base);

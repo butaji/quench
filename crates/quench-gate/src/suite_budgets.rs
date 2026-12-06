@@ -48,8 +48,8 @@ use judge::*;
 use parse::{
     finished, header, parse_comparators, parse_debt, parse_ir, parse_sweep_scores, render_debt,
 };
-use report::*;
 pub use report::run_js3;
+use report::*;
 
 mod bench;
 mod judge;
@@ -252,10 +252,15 @@ fn run(config: &Config, suite: &Suite) -> Verdict {
     }
 }
 
+/// Whether this run rewrites the debt lists (`QUENCH_DEBT_WRITE=1`).
+pub(crate) fn debt_write() -> bool {
+    env::var(DEBT_WRITE).as_deref() == Ok("1")
+}
+
 /// The debt list at `path` and whether this run rewrites it (`QUENCH_DEBT_WRITE=1`): a missing
 /// list is empty where the run writes it, and an input error otherwise.
 fn recorded_debt(path: &Path) -> Result<(String, bool), String> {
-    let write = env::var(DEBT_WRITE).as_deref() == Ok("1");
+    let write = debt_write();
     match read(path) {
         Ok(text) => Ok((text, write)),
         Err(_) if write => Ok((String::new(), write)),

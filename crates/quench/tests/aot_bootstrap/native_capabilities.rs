@@ -181,39 +181,14 @@ fn run_native_bootstrap(
     cwd: &Path,
     directory: &Path,
 ) -> serde_json::Value {
-    use std::{
-        process::{Command, Stdio},
-        time::{SystemTime, UNIX_EPOCH},
-    };
-    let mut command = Command::new(binary);
-    command
-        .env_clear()
-        .env("TZ", "UTC")
-        .env("QUENCH_BOOTSTRAP_TEST_MARKER", "fresh-runtime-value")
-        .current_dir(&cwd)
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    if configuration != Configuration::Neutral {
-        command.env("HOME", directory.join("runtime-home"));
-    }
-    if configuration == Configuration::Options {
-        command.env("NODE_OPTIONS", "--expose-gc --no-warnings");
-    }
-    if let Some(script) = script {
-        command.arg(script);
-    }
-    command.args(["fresh-argv", "λ"]);
-    let before = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap()
-        .as_millis() as f64;
+    use std::process::Stdio;
+    let mut command = native_bootstrap_command(binary, script, configuration, cwd, directory);
+    command.stdout(Stdio::piped()).stderr(Stdio::piped());
+    let before = unix_millis_now();
     let child = command.spawn().unwrap();
     let pid = child.id();
     let output = child.wait_with_output().unwrap();
-    let after = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap()
-        .as_millis() as f64;
+    let after = unix_millis_now();
     assert!(
         output.status.success(),
         "{}",
@@ -225,6 +200,50 @@ fn run_native_bootstrap(
         String::from_utf8_lossy(&output.stderr)
     );
     let mut value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_bootstrap_process_identity(&value, pid, before, after);
+    assert_bootstrap_gc_and_paths(&mut value, configuration);
+    for key in ["pid", "ppid", "now", "origin", "execPath"] {
+        value.as_object_mut().unwrap().remove(key);
+    }
+    value
+}
+
+fn native_bootstrap_command(
+    binary: &Path,
+    script: Option<&Path>,
+    configuration: Configuration,
+    cwd: &Path,
+    directory: &Path,
+) -> std::process::Command {
+    use std::process::Command;
+    let mut command = Command::new(binary);
+    command
+        .env_clear()
+        .env("TZ", "UTC")
+        .env("QUENCH_BOOTSTRAP_TEST_MARKER", "fresh-runtime-value")
+        .current_dir(&cwd);
+    if configuration != Configuration::Neutral {
+        command.env("HOME", directory.join("runtime-home"));
+    }
+    if configuration == Configuration::Options {
+        command.env("NODE_OPTIONS", "--expose-gc --no-warnings");
+    }
+    if let Some(script) = script {
+        command.arg(script);
+    }
+    command.args(["fresh-argv", "λ"]);
+    command
+}
+
+fn unix_millis_now() -> f64 {
+    use std::time::{SystemTime, UNIX_EPOCH};
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as f64
+}
+
+fn assert_bootstrap_process_identity(value: &serde_json::Value, pid: u32, before: f64, after: f64) {
     assert_eq!(value["pid"], pid);
     #[cfg(unix)]
     assert_eq!(value["ppid"], std::process::id());
@@ -233,6 +252,9 @@ fn run_native_bootstrap(
         (before..=after).contains(&value["origin"].as_f64().unwrap()),
         "{value}"
     );
+}
+
+fn assert_bootstrap_gc_and_paths(value: &mut serde_json::Value, configuration: Configuration) {
     assert_eq!(
         value["gc"],
         if configuration == Configuration::Options {
@@ -253,10 +275,6 @@ fn run_native_bootstrap(
         value["paths"].as_array_mut().unwrap().pop().unwrap(),
         prefix.to_string_lossy().as_ref()
     );
-    for key in ["pid", "ppid", "now", "origin", "execPath"] {
-        value.as_object_mut().unwrap().remove(key);
-    }
-    value
 }
 
 fn assert_bootstrap_matches(

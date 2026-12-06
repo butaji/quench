@@ -2,14 +2,16 @@
 //! that runs those rows in place. The lane's helper (`dispatch_fast::vm_operation_step`) makes the same
 //! step by `Vm::call_out`, so every tier shares the one definition.
 
+mod access_steps;
+mod binding_steps;
 mod host_frame;
 pub(super) use host_frame::*;
 
 use super::*;
 use crate::bytecode::{FieldLookup, Operand, Register, WideInstruction};
 use crate::staged::{
-    CallOut, Concrete, Constant, Edge, Frame, GlobalFrame, NoPlans, NumericFrame, OperandValues,
-    Operation, PropertyFrame, Protocol, Step,
+    CallOut, Concrete, Constant, Edge, EnvironmentFrame, Frame, GlobalFrame, NoPlans, NumericFrame,
+    OperandValues, Operation, PropertyFrame, Protocol, Step,
 };
 
 /// `result`'s value, or `None` with its error kept in `raised`: how a VM frame's row (`HostFrame`,
@@ -83,7 +85,6 @@ impl Vm {
             fixed: [first, second],
             list,
         } = operands;
-        let operand = second.unwrap_or(Value::UNDEFINED);
         #[cfg(any(test, feature = "test-support"))]
         if matches!(
             operation,
@@ -91,6 +92,46 @@ impl Vm {
         ) {
             counts::bump(&counts::GLOBAL_CALL_OUTS);
         }
+        self.call_out_step(p, site, operation, (first, second), &list)
+    }
+
+    /// `call_out`'s route by operation family: a property read or for-in step, a store, a call's
+    /// protocol step, else the conversions, operators and names (`operand_step`).
+    fn call_out_step(
+        &mut self,
+        p: &ResidualProgram,
+        site: CallSite,
+        operation: CallOut,
+        (first, second): (Option<Value>, Option<Value>),
+        list: &[Value],
+    ) -> Result<Option<Value>, JsError> {
+        let operand = second.unwrap_or(Value::UNDEFINED);
+        match operation {
+            CallOut::LoadField { .. } | CallOut::LoadElement { .. } => {
+                self.frame_read_step(p, site, operation, first, operand)
+            }
+            CallOut::EnumeratedGet { .. }
+            | CallOut::Accessor { .. }
+            | CallOut::ForInNext { .. } => self.read_step(p, operation, first, operand),
+            CallOut::StoreField { .. } | CallOut::StoreElement { .. } => {
+                self.store_step(p, site, operation, first, operand, list)
+            }
+            CallOut::Protocol { .. } | CallOut::Spread { .. } | CallOut::SuperCall { .. } => {
+                self.call_step(p, site, operation, (first, second), list)
+            }
+            _ => self.operand_step(p, site, operation, first, operand),
+        }
+    }
+
+    /// The conversion and operator steps of `call_out` over its operand, else the name steps.
+    fn operand_step(
+        &mut self,
+        p: &ResidualProgram,
+        site: CallSite,
+        operation: CallOut,
+        first: Option<Value>,
+        operand: Value,
+    ) -> Result<Option<Value>, JsError> {
         match operation {
             CallOut::PropertyKey { .. } => self.to_property_key(p, operand).map(Some),
             CallOut::ToNumeric { .. } => self.to_numeric(p, operand).map(Some),
@@ -98,63 +139,6 @@ impl Vm {
                 self.inc_dec_value(p, operand, decrement).map(Some)
             }
             CallOut::Unary { operator, .. } => self.unary(p, operator, operand).map(Some),
-            // A read without a destination inlines no getter (`Loaded::Pushed` is the interpreter's own).
-            CallOut::LoadField { lookup } => {
-                let frame = self
-                    .owner_frame(site.owner)
-                    .expect("a field read names its frame");
-                match self.load_field_step(p, frame, site.resume, lookup, None, false)? {
-                    Loaded::Value(value) => Ok(Some(value)),
-                    Loaded::Pushed(_) => {
-                        unreachable!("a read with no destination inlines no getter")
-                    }
-                }
-            }
-            CallOut::LoadElement { .. } => {
-                let frame = self
-                    .owner_frame(site.owner)
-                    .expect("an element read names its frame");
-                let base = first.expect("an element read names its base");
-                match self.load_element_step(p, frame, site.resume, (base, operand), None, false)? {
-                    Loaded::Value(value) => Ok(Some(value)),
-                    Loaded::Pushed(_) => {
-                        unreachable!("a read with no destination inlines no getter")
-                    }
-                }
-            }
-            // A named store is the field store the row names, or the store to the frame's `this`: strict where the row
-            // says so (no function's strictness).
-            CallOut::StoreField {
-                object,
-                atom,
-                site: cache,
-                strict,
-                ..
-            } => {
-                let object = match object {
-                    Some(_) => first.expect("a store names its object"),
-                    None => {
-                        let frame = self
-                            .owner_frame(site.owner)
-                            .expect("a store to this names its frame");
-                        self.checked_this_binding(p, frame)?
-                    }
-                };
-                self.set_field_cached(p, object, atom, operand, cache, strict)
-                    .map(|()| None)
-            }
-            // A keyed store: the value is the operand list's register, and strict where the row or the function is.
-            CallOut::StoreElement { strict, .. } => {
-                let (object, value) = (
-                    first.expect("a keyed store names its object"),
-                    list.first()
-                        .copied()
-                        .expect("a keyed store names its value"),
-                );
-                let strict = strict || p.function(site.function as usize).strict;
-                self.set_index_mode(p, object, operand, value, strict)
-                    .map(|()| None)
-            }
             CallOut::Equality { .. }
             | CallOut::Binary { .. }
             | CallOut::Delete { .. }
@@ -162,16 +146,20 @@ impl Vm {
             | CallOut::DecideOperand { .. } => {
                 self.operator_step(p, site, operation, (first, operand))
             }
-            CallOut::ForInNext { .. } => Ok(Some(
-                self.for_in_next(p, operand)?.unwrap_or(Value::DELETED),
-            )),
-            CallOut::EnumeratedGet { .. } => self
-                .get_index(
-                    p,
-                    first.expect("an enumerated read names its base"),
-                    operand,
-                )
-                .map(Some),
+            _ => self.name_step(p, site, operation, first),
+        }
+    }
+
+    /// The protocol, rest view, spread and super call steps of `call_out`.
+    fn call_step(
+        &mut self,
+        p: &ResidualProgram,
+        site: CallSite,
+        operation: CallOut,
+        (first, second): (Option<Value>, Option<Value>),
+        list: &[Value],
+    ) -> Result<Option<Value>, JsError> {
+        match operation {
             CallOut::Protocol {
                 step: Protocol::RestView { get, fixed, rest },
                 ..
@@ -186,22 +174,12 @@ impl Vm {
                 .map(Some),
             CallOut::Protocol { step, .. } => self.protocol_step(p, site, step, first, second),
             CallOut::Spread { passing, .. } => self
-                .spread_call(p, site, passing, [first, second], &list)
+                .spread_call(p, site, passing, [first, second], list)
                 .map(Some),
             CallOut::SuperCall { passing, .. } => {
-                self.super_call(p, passing, first, &list).map(Some)
+                self.super_call(p, passing, first, list).map(Some)
             }
-            CallOut::Accessor {
-                atom, site: cache, ..
-            } => self
-                .get_field_cached(
-                    p,
-                    first.expect("an accessor read names its receiver"),
-                    atom,
-                    cache,
-                )
-                .map(Some),
-            _ => self.name_step(p, site, operation, first),
+            _ => unreachable!("{operation:?} is no call step"),
         }
     }
 
@@ -227,74 +205,6 @@ impl Vm {
                 self.resolve_operand(p, frame, operand)
             }
         }
-    }
-
-    /// The named read `lookup` of frame `frame` at resume PC `pc`: a nested chain's value, or the atom's value
-    /// through its base. Where `destination` names the register the read writes and `allow_inline_calls` holds,
-    /// a cached getter runs as an in-place activation (`try_inline_getter`), which pushes.
-    pub(super) fn load_field_step(
-        &mut self,
-        p: &ResidualProgram,
-        frame: usize,
-        pc: usize,
-        lookup: FieldLookup,
-        destination: Option<Register>,
-        allow_inline_calls: bool,
-    ) -> Result<Loaded, JsError> {
-        let (atom, base, cache_site) = match lookup {
-            FieldLookup::Site(site) => {
-                return self.resolve_field(p, frame, site).map(Loaded::Value);
-            }
-            FieldLookup::Atom {
-                atom,
-                base,
-                cache_site,
-            } => (atom, base, cache_site),
-        };
-        let base = self.resolve_field_base(p, frame, base)?;
-        // A read fused with its frame's return pushes the getter as a call whose completion returns from the frame
-        // (`PendingGeneralCall::returns`); a getter is no tail call, so a strict frame pushes it too.
-        if allow_inline_calls
-            && let Some(destination) = destination
-            && let Some(getter) =
-                self.cached_field_getter(base, atom, self.field_cache_index(cache_site))
-            && let Some(result) = self.try_inline_getter(p, frame, pc, getter, base, destination)
-        {
-            return result.map(Loaded::Pushed);
-        }
-        // A private field reads straight from the object's private elements; methods, accessors and a missing
-        // brand take the ordinary [[Get]].
-        match self
-            .is_private_name(atom)
-            .then(|| self.private_field_value(p, base, atom))
-            .flatten()
-        {
-            Some(value) => Ok(Loaded::Value(value)),
-            None => self
-                .get_field_cached(p, base, atom, cache_site)
-                .map(Loaded::Value),
-        }
-    }
-
-    /// `base[key]` at resume PC `pc` of frame `frame`: a proved symbol key's getter runs in place where
-    /// `destination` and `allow_inline_calls` hold (`load_field_step`), else the VM's indexed read.
-    pub(super) fn load_element_step(
-        &mut self,
-        p: &ResidualProgram,
-        frame: usize,
-        pc: usize,
-        (base, key): (Value, Value),
-        destination: Option<Register>,
-        allow_inline_calls: bool,
-    ) -> Result<Loaded, JsError> {
-        if allow_inline_calls
-            && let Some(destination) = destination
-            && let Some(getter) = self.proved_symbol_getter(base, key)
-            && let Some(result) = self.try_inline_getter(p, frame, pc, getter, base, destination)
-        {
-            return result.map(Loaded::Pushed);
-        }
-        self.get_index(p, base, key).map(Loaded::Value)
     }
 
     /// `++` (or `--`) of `input`: the Number step, else ToNumeric and the step of the converted value
@@ -379,241 +289,6 @@ impl Vm {
         }
     }
 
-    /// The name, environment and arguments steps of `call_out`, by the binding rules of the
-    /// running activation; `value` is the operand a store takes.
-    fn name_step(
-        &mut self,
-        p: &ResidualProgram,
-        site: CallSite,
-        operation: CallOut,
-        value: Option<Value>,
-    ) -> Result<Option<Value>, JsError> {
-        let CallSite { owner, resume, .. } = site;
-        let value = value.unwrap_or(Value::UNDEFINED);
-        match operation {
-            CallOut::LoadEnvLocal { slot } => self
-                .load_local_binding(p, owner, usize::from(slot), None)
-                .map(Some),
-            CallOut::StoreEnvLocal {
-                slot, initialize, ..
-            } => Ok(self
-                .store_env_local(p, owner, usize::from(slot), value, initialize)?
-                .then_some(value)),
-            CallOut::ArgumentsLength { slot } => {
-                self.owner_arguments_read(p, owner, slot, None).map(Some)
-            }
-            // The element at `value` (the index operand), as the argument-get row reads it.
-            CallOut::ArgumentGet { slot, .. } => self
-                .owner_arguments_read(p, owner, slot, Some(value))
-                .map(Some),
-            CallOut::GlobalWrite {
-                atom,
-                site,
-                initialize,
-                ..
-            } => {
-                self.at_binding_site(owner, resume, |vm| {
-                    vm.store_name(p, owner, atom, value, site, initialize)
-                })?;
-                Ok(None)
-            }
-            CallOut::GlobalTypeof { atom, site } => self
-                .at_binding_site(owner, resume, |vm| {
-                    vm.load_name_typeof(p, owner, atom, site)
-                })
-                .map(Some),
-            CallOut::GlobalLexicalLoad { declaration, site } => self
-                .global_lexical_load(p, owner, (declaration, site), resume)
-                .map(Some),
-            CallOut::GlobalLexicalStore {
-                declaration,
-                site,
-                initialize,
-                ..
-            } => {
-                self.global_lexical_store(
-                    p,
-                    owner,
-                    (declaration, site, initialize),
-                    value,
-                    resume,
-                )?;
-                Ok(None)
-            }
-            CallOut::LoadName { atom, site } => self
-                .at_binding_site(owner, resume, |vm| vm.load_name(p, owner, atom, Some(site)))
-                .map(Some),
-            // The frame's own clone, as the environment-clone row makes it and the lane's clone did: the frame's
-            // environment becomes its iteration copy where a closure captured it. Defines no register.
-            CallOut::CloneEnv { plan } => {
-                let frame = self.owner_frame(owner).expect("a clone names its frame");
-                let body = p.function(self.frames[frame].function as usize);
-                let clones = &body.environment_clones;
-                let clone = clones
-                    .get(plan as usize)
-                    .expect("a clone's plan belongs to the running function");
-                self.clone_frame_environment(frame, &clone.fresh, clones.resets(clone))?;
-                Ok(None)
-            }
-            _ => unreachable!("{operation:?} is no name step"),
-        }
-    }
-
-    /// The store of `value` to environment local `slot` of the activation `owner` names: a `with`
-    /// scope's binding first, then the initialization, constant and function-name rules, a global
-    /// `var`'s property, and at last the activation's binding. Whether the store
-    /// defines the instruction's result: a sloppy assignment to a function's own name does not.
-    pub(super) fn store_env_local(
-        &mut self,
-        p: &ResidualProgram,
-        owner: VarOwner,
-        slot: usize,
-        value: Value,
-        initialize: bool,
-    ) -> Result<bool, JsError> {
-        let (program, running) = (
-            self.owner_view(owner).program(),
-            self.owner_view(owner).function(),
-        );
-        let function = p.function(running as usize);
-        let atom = function.local_atoms.get(slot).copied();
-        if let Some(atom) = atom
-            && self.store_with_binding(p, owner, atom, value, function.strict)?
-        {
-            return Ok(true);
-        }
-        self.check_local_assignment_initialized(p, owner, slot, initialize)?;
-        if let Some(atom) = atom {
-            self.refuse_immutable_store(p, function, atom, initialize)?;
-        }
-        if function.is_self_binding_slot(slot) {
-            return if function.strict {
-                Err(self.type_error(p, "assignment to function name binding".into()))
-            } else {
-                Ok(false)
-            };
-        }
-        if let Some(atom) = self.root_global_var_atom(p, program, running, slot) {
-            self.store_global_var(p, atom, value, function.strict)?;
-            return Ok(true);
-        }
-        *self
-            .owner_binding_mut(p, owner, slot)
-            .ok_or_else(|| JsError("invalid local environment".into()))? = value;
-        self.mapped_argument_store(p, owner, slot, value);
-        Ok(true)
-    }
-
-    /// The refusal of a store to a global immutable binding after its initialization.
-    fn refuse_immutable_store(
-        &mut self,
-        p: &ResidualProgram,
-        function: &crate::bytecode::Function,
-        atom: Atom,
-        initialize: bool,
-    ) -> Result<(), JsError> {
-        if function.declares_global_immutable(atom) && !initialize {
-            return Err(self.type_error(p, "Assignment to constant variable.".into()));
-        }
-        Ok(())
-    }
-
-    /// The store of `value` to the global `var` `atom`, which is the global object's property.
-    fn store_global_var(
-        &mut self,
-        p: &ResidualProgram,
-        atom: Atom,
-        value: Value,
-        strict: bool,
-    ) -> Result<(), JsError> {
-        let globals = self.realm.globals;
-        let written = self.set_property_with_receiver(p, globals, atom, value, globals)?;
-        if !written && strict {
-            return Err(self.type_error(p, "cannot assign to read-only global binding".into()));
-        }
-        Ok(())
-    }
-
-    /// The length (`key` `None`) or element of the running activation `owner`'s `arguments`
-    /// binding in local `slot`. A window whose binding is the unmade marker answers from the
-    /// values it kept (`window_kept_argument`); any other binding is the object it holds. An
-    /// unmade binding of a frame or record, and a window key its kept values do not hold, take the frame.
-    fn owner_arguments_read(
-        &mut self,
-        p: &ResidualProgram,
-        owner: VarOwner,
-        slot: u16,
-        key: Option<Value>,
-    ) -> Result<Value, JsError> {
-        let binding = self.load_local_binding(p, owner, usize::from(slot), None)?;
-        match owner {
-            VarOwner::Frame(frame) => self.read_arguments_binding(p, frame, binding, key),
-            VarOwner::Window if binding == Value::UNMATERIALIZED_ARGUMENTS => {
-                match self.window_kept_argument(key) {
-                    Some(value) => Ok(value),
-                    // An index the kept values do not hold, or a key that is no index: the frame's read.
-                    None => {
-                        let frame = self.own_frame();
-                        self.owner_arguments_read(p, VarOwner::Frame(frame), slot, key)
-                    }
-                }
-            }
-            _ if binding == Value::UNMATERIALIZED_ARGUMENTS => {
-                let frame = self.own_frame();
-                self.owner_arguments_read(p, VarOwner::Frame(frame), slot, key)
-            }
-            _ => self.arguments_object_read(p, binding, key),
-        }
-    }
-
-    /// The length (`key` `None`) or element `key` of a window's `arguments` the marker stands for, from the values
-    /// its activation kept after its locals (`EnvironmentWindow::arguments`): `None` where the kept values do not
-    /// hold the key.
-    fn window_kept_argument(&self, key: Option<Value>) -> Option<Value> {
-        let window = self.running_window.as_ref()?;
-        let Some(key) = key else {
-            return Some(Value::integer(i32::from(window.kept)));
-        };
-        let index = self.array_index_key(key)?;
-        if index >= u32::from(window.kept) {
-            return None;
-        }
-        // SAFETY: the window's locals are followed by the `argc` values the environment entry kept.
-        Some(unsafe { *window.locals.add(window.local_count + index as usize) })
-    }
-
-    /// The running function's own frame, for the steps that read state only a frame has (its
-    /// `arguments` object). A step made beside frameless activations (`in_place_in_lane`) has the
-    /// caller's frame innermost: the activations become frames first, as guest code would make them.
-    pub(super) fn own_frame(&mut self) -> usize {
-        self.materialize_deferred_lane();
-        self.frames.len() - 1
-    }
-
-    /// The owner a call-out of `operation` made by a lane's helper runs for: the running
-    /// activation where the step reads its names or locals (`CallOut::names_activation`), else
-    /// the innermost frame.
-    pub fn call_out_owner(&mut self, operation: CallOut) -> VarOwner {
-        if operation.names_activation() {
-            self.running_owner()
-        } else {
-            VarOwner::Frame(self.frames.len().saturating_sub(1))
-        }
-    }
-
-    /// `action` with `resume` as the activation's binding-site PC, restored after.
-    pub(super) fn at_binding_site<T>(
-        &mut self,
-        owner: VarOwner,
-        resume: usize,
-        action: impl FnOnce(&mut Self) -> T,
-    ) -> T {
-        let previous = self.replace_binding_site(owner, Some(resume as u32));
-        let result = action(self);
-        self.replace_binding_site(owner, previous);
-        result
-    }
-
     /// An iteration or spread `step` of its operand values, or a receiver's constant fields
     /// test: the value it defines, if any (`AppendArray` defines none).
     fn protocol_step(
@@ -626,32 +301,61 @@ impl Vm {
     ) -> Result<Option<Value>, JsError> {
         let source = operand.unwrap_or(Value::UNDEFINED);
         match step {
-            Protocol::GetIterator => self.get_iterator(p, source).map(Some),
-            Protocol::ForInStart => self.for_in_start(p, source).map(Some),
-            Protocol::IteratorClose => self.iterator_close(p, source).map(Some),
+            Protocol::GetIterator
+            | Protocol::ForInStart
+            | Protocol::IteratorClose
+            | Protocol::ConstantFieldsHeld { .. } => self.source_protocol_step(p, step, source),
             Protocol::RestView { .. } => {
                 unreachable!("a rest view's step reads its activation (`rest_view_step`)")
             }
-            Protocol::ConstantFieldsHeld { site } => Ok(Some(Value::boolean(
-                self.constant_fields_held(source, site),
-            ))),
             Protocol::Literal(step) => self.literal_step(p, site, step, array, operand),
             Protocol::Class(step) => self.class_step(p, site, step, array, operand),
             Protocol::Value(step) => self.value_step(p, site, step, array, operand),
             Protocol::Owned(step) => self.owned_var_step(p, site, step, array, operand),
             Protocol::Wasm(step) => self.wasm_host_step(p, site, step, array, operand),
             Protocol::AppendArray { length, spread } => {
-                let array = array.expect("AppendArray names its array");
-                self.append_array_literal_holes(array, length)?;
-                match operand {
-                    Some(value) if spread => self.spread_into_array(p, array, value)?,
-                    Some(value) if self.appends_in_room(array, value, length) => {}
-                    Some(value) => self.append_array_literal_elements(p, array, [value])?,
-                    None => {}
-                }
-                Ok(None)
+                self.append_array_step(p, array, length, spread, operand)
             }
         }
+    }
+
+    /// The protocol steps that read only their source value: an iterator's start or close, a for-in
+    /// start, and a receiver's constant fields test.
+    fn source_protocol_step(
+        &mut self,
+        p: &ResidualProgram,
+        step: Protocol,
+        source: Value,
+    ) -> Result<Option<Value>, JsError> {
+        match step {
+            Protocol::GetIterator => self.get_iterator(p, source).map(Some),
+            Protocol::ForInStart => self.for_in_start(p, source).map(Some),
+            Protocol::IteratorClose => self.iterator_close(p, source).map(Some),
+            Protocol::ConstantFieldsHeld { site } => Ok(Some(Value::boolean(
+                self.constant_fields_held(source, site),
+            ))),
+            _ => unreachable!("a source protocol step reads its source alone"),
+        }
+    }
+
+    /// `AppendArray` of `length` elisions, then the operand: a spread into the array, or one element.
+    fn append_array_step(
+        &mut self,
+        p: &ResidualProgram,
+        array: Option<Value>,
+        length: usize,
+        spread: bool,
+        operand: Option<Value>,
+    ) -> Result<Option<Value>, JsError> {
+        let array = array.expect("AppendArray names its array");
+        self.append_array_literal_holes(array, length)?;
+        match operand {
+            Some(value) if spread => self.spread_into_array(p, array, value)?,
+            Some(value) if self.appends_in_room(array, value, length) => {}
+            Some(value) => self.append_array_literal_elements(p, array, [value])?,
+            None => {}
+        }
+        Ok(None)
     }
 
     /// An `AppendArray` of one element after no elisions (`holes`) made by the staged row the b-jit
@@ -662,6 +366,17 @@ impl Vm {
             && self.heap.array_record_base().is_some_and(|records| {
                 crate::staged::elements::concrete_append_in_room(records, array, value)
             })
+    }
+
+    /// The owner a call-out of `operation` made by a lane's helper runs for: the running
+    /// activation where the step reads its names or locals (`CallOut::names_activation`), else
+    /// the innermost frame.
+    pub fn call_out_owner(&mut self, operation: CallOut) -> VarOwner {
+        if operation.names_activation() {
+            self.running_owner()
+        } else {
+            VarOwner::Frame(self.frames.len().saturating_sub(1))
+        }
     }
 
     /// The call-out row `i` (`ToPropertyKey`, `GetIterator`, `ForInStart`, `IteratorClose`,

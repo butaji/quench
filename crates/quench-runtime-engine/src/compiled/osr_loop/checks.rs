@@ -57,8 +57,7 @@ pub(crate) fn empty_admission<'c>(
         roles: std::collections::BTreeMap::new(),
         captures: Vec::new(),
         fields: Vec::new(),
-        numbers: std::collections::BTreeMap::new(),
-        values: std::collections::BTreeMap::new(),
+        numbers: empty_table(constants.len()),
         field_arrays: std::collections::BTreeMap::new(),
     }
 }
@@ -163,12 +162,12 @@ pub(crate) fn held_fields(
 pub(crate) fn check_field_stores(
     admission: &Admission<'_>,
     instructions: &[WideInstruction],
-    field_stores: &std::collections::BTreeMap<u32, usize>,
+    field_stores: &[Option<usize>],
     field_store_sites: &[FieldStore],
     stored_fixed: &std::collections::BTreeSet<(quench_runtime::bytecode::Atom, FieldReceiver)>,
     header: u32,
 ) -> Result<(), RegionAnalysisFailure> {
-    for (offset, index) in field_stores {
+    for (offset, index) in table_entries(field_stores) {
         let store = &field_store_sites[*index];
         // A read through another receiver the name is stored on is that store's to check.
         let reads = admission.fields.iter().filter(|field| {
@@ -179,15 +178,13 @@ pub(crate) fn check_field_stores(
         for field in reads {
             if !store.matches(field)
                 || field.tagged
-                || admission
-                    .roles
-                    .get(&instructions[*offset as usize].register_a())
+                || admission.roles.get(&instructions[offset].register_a())
                     != Some(&Role::Scalar(Representation::Float64))
             {
                 return Err(RegionAnalysisFailure::at(
                     RegionRejection::FieldMutation,
                     header,
-                    *offset as usize,
+                    offset,
                 ));
             }
         }
@@ -195,20 +192,15 @@ pub(crate) fn check_field_stores(
     Ok(())
 }
 
-/// The identity branches of the region's instructions, by their PC.
+/// The identity branches of the region's instructions, by their offset from the header.
 pub(crate) fn identity_branch_map(
     instructions: &[WideInstruction],
     constants: &[Value],
-    header: u32,
-) -> std::collections::BTreeMap<u32, IdentityBranch> {
-    let mut identity_branches = std::collections::BTreeMap::new();
-    for (offset, instruction) in instructions.iter().copied().enumerate() {
-        let Some(branch) = identity_branch(instruction, constants) else {
-            continue;
-        };
-        identity_branches.insert(header + offset as u32, branch);
-    }
-    identity_branches
+) -> Vec<Option<IdentityBranch>> {
+    instructions
+        .iter()
+        .map(|instruction| identity_branch(*instruction, constants))
+        .collect()
 }
 
 /// The field limits of the region: its fields and its field stores.
@@ -237,8 +229,8 @@ pub(crate) fn check_field_limits(
 pub(crate) fn check_read_receivers(
     admission: &Admission<'_>,
     instructions: &[WideInstruction],
-    field_reads: &std::collections::BTreeMap<u32, usize>,
-    dynamic_field_reads: &std::collections::BTreeMap<u32, usize>,
+    field_reads: &[Option<usize>],
+    dynamic_field_reads: &[Option<usize>],
     header: u32,
 ) -> Result<(), RegionAnalysisFailure> {
     if let Some((index, write_offset)) =
@@ -265,8 +257,8 @@ pub(crate) fn check_read_receivers(
 fn redefined_read_receiver(
     admission: &Admission<'_>,
     instructions: &[WideInstruction],
-    field_reads: &std::collections::BTreeMap<u32, usize>,
-    dynamic_field_reads: &std::collections::BTreeMap<u32, usize>,
+    field_reads: &[Option<usize>],
+    dynamic_field_reads: &[Option<usize>],
 ) -> Option<(usize, usize)> {
     admission
         .fields
@@ -279,15 +271,9 @@ fn redefined_read_receiver(
             let write_offset = instructions
                 .iter()
                 .position(|instruction| instruction.defined_register() == Some(register))?;
-            let uses: Vec<u32> = field_reads
-                .iter()
-                .filter_map(|(offset, used)| (*used == index).then_some(*offset))
-                .collect();
-            (!uses.is_empty()
-                && uses
-                    .iter()
-                    .any(|offset| !dynamic_field_reads.contains_key(offset)))
-            .then_some((index, write_offset))
+            table_entries(field_reads)
+                .any(|(offset, used)| *used == index && dynamic_field_reads[offset].is_none())
+                .then_some((index, write_offset))
         })
 }
 

@@ -24,6 +24,7 @@ use crate::codes::{
 use crate::numeric::{Kind, any_double};
 use crate::places::{DEST, LEFT, Places, RIGHT, finish};
 use crate::stage::StencilStage;
+use crate::staged::numeric::{BitwiseNotOperation, RemainderOperation};
 use crate::staged::stencil_rows::{
     step_coercible_of, step_equality_of, step_initialize_local_of, step_relation_value_of,
     step_void_of,
@@ -48,14 +49,14 @@ fn number<const KIND: u8>(frame: &mut Places, operation: NumberOperation, _: Kin
 #[inline(always)]
 pub(crate) fn remainder_row<const D: u8, const A: u8, const B: u8>(mut frame: Places) -> Out {
     let (left, right) = (Operand::register(LEFT), Operand::register(RIGHT));
-    let remainder = NumberOperation::Remainder {
+    let remainder = NumberOperation::Remainder(RemainderOperation {
         destination: DEST,
         left,
         right,
         domain: Domain::Int32,
         zero: NegativeZero::Exit,
         divisor_nonzero: false,
-    };
+    });
     let done = if const { !any_double(D, A, B) } && frame.prove_ints() {
         number(&mut frame, remainder, Kind::<{ numeric::kind::REMAINDER }>)
     } else {
@@ -97,10 +98,10 @@ pub(crate) fn relation_value_row<const K: u8, const D: u8, const A: u8, const B:
 pub(crate) fn bitwise_not_row(mut frame: Places) -> Out {
     let done = number(
         &mut frame,
-        NumberOperation::BitwiseNot {
+        NumberOperation::BitwiseNot(BitwiseNotOperation {
             destination: DEST,
             source: Operand::register(LEFT),
-        },
+        }),
         Kind::<{ numeric::kind::BITWISE_NOT }>,
     );
     finish(frame, done)
@@ -175,7 +176,15 @@ pub(crate) fn run<const KIND: u8, const D: u8, const A: u8, const B: u8>(s: S) -
         relation_value_row::<KIND, D, A, B>(Places::new::<D, A, B>(s))
     } else if const { KIND == STAGED_BITWISE_NOT } {
         bitwise_not_row(Places::new::<D, A, B>(s))
-    } else if const { KIND == STAGED_INIT_LOCAL } {
+    } else {
+        state_run::<KIND, D, A, B>(s)
+    }
+}
+
+/// The rows of the local, guard, `void` and equality operations, the kinds `run` routes after the Number rows.
+#[inline(always)]
+fn state_run<const KIND: u8, const D: u8, const A: u8, const B: u8>(s: S) -> Out {
+    if const { KIND == STAGED_INIT_LOCAL } {
         initialize_local_row(Places::new::<D, A, B>(s))
     } else if const { KIND == STAGED_COERCIBLE } {
         coercible_row(Places::new::<D, A, B>(s))

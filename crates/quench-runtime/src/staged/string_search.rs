@@ -68,46 +68,67 @@ pub fn search_row<S: Stage>(
     needle: UnitSpan<S::Word>,
     position: S::Word,
 ) -> S::Word {
-    let (one, none) = (stage.constant(1), stage.constant(0));
     match method {
         SearchMethod::IndexOf => stage.find_span(text, needle, position).1,
         SearchMethod::LastIndexOf => stage.rfind_span(text, needle, position).1,
         SearchMethod::Includes => {
             let found = stage.find_span(text, needle, position).0;
-            stage.select(found, one, none)
+            truth_word(stage, found)
         }
-        SearchMethod::StartsWith => {
-            let left = stage.sub(text.length, position);
-            let short = stage.ult(left, needle.length);
-            let word = stage.choose(
-                short,
-                #[inline(always)]
-                |stage| stage.constant(0),
-                #[inline(always)]
-                |stage| {
-                    let same = stage.span_equal_at(text, needle, position);
-                    let (one, none) = (stage.constant(1), stage.constant(0));
-                    stage.select(same, one, none)
-                },
-            );
-            word
-        }
-        SearchMethod::EndsWith => {
-            let short = stage.ult(position, needle.length);
-            stage.choose(
-                short,
-                #[inline(always)]
-                |stage| stage.constant(0),
-                #[inline(always)]
-                |stage| {
-                    let start = stage.sub(position, needle.length);
-                    let same = stage.span_equal_at(text, needle, start);
-                    let (one, none) = (stage.constant(1), stage.constant(0));
-                    stage.select(same, one, none)
-                },
-            )
-        }
+        SearchMethod::StartsWith => starts_with_word(stage, text, needle, position),
+        SearchMethod::EndsWith => ends_with_word(stage, text, needle, position),
     }
+}
+
+/// The word of a condition as the boolean 1 or 0.
+#[inline(always)]
+fn truth_word<S: Stage>(stage: &mut S, holds: S::Cond) -> S::Word {
+    let (one, none) = (stage.constant(1), stage.constant(0));
+    stage.select(holds, one, none)
+}
+
+/// `StartsWith`: whether `needle` is at `position` of `text`, where it fits; 0 where it does not.
+#[inline(always)]
+fn starts_with_word<S: Stage>(
+    stage: &mut S,
+    text: UnitSpan<S::Word>,
+    needle: UnitSpan<S::Word>,
+    position: S::Word,
+) -> S::Word {
+    let left = stage.sub(text.length, position);
+    let short = stage.ult(left, needle.length);
+    stage.choose(
+        short,
+        #[inline(always)]
+        |stage| stage.constant(0),
+        #[inline(always)]
+        |stage| {
+            let same = stage.span_equal_at(text, needle, position);
+            truth_word(stage, same)
+        },
+    )
+}
+
+/// `EndsWith`: whether `needle` ends at `position` of `text`, where it fits; 0 where it does not.
+#[inline(always)]
+fn ends_with_word<S: Stage>(
+    stage: &mut S,
+    text: UnitSpan<S::Word>,
+    needle: UnitSpan<S::Word>,
+    position: S::Word,
+) -> S::Word {
+    let short = stage.ult(position, needle.length);
+    stage.choose(
+        short,
+        #[inline(always)]
+        |stage| stage.constant(0),
+        #[inline(always)]
+        |stage| {
+            let start = stage.sub(position, needle.length);
+            let same = stage.span_equal_at(text, needle, start);
+            truth_word(stage, same)
+        },
+    )
 }
 
 /// The result of a string search method at `position` (already clamped by `clamped_position`)

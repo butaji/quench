@@ -23,7 +23,7 @@ impl Vm {
                     }
                 };
                 let environment = vm.heap.alloc_array(crate::heap::ArrayObject::new(
-                    Self::empty_object(vm.array_proto),
+                    Self::empty_object(vm.proto.array),
                     vec![generator, iterator, Value::number(f64::from(destination))],
                 ));
                 let start =
@@ -64,7 +64,7 @@ impl Vm {
                 }
             };
             let environment = vm.heap.alloc_array(crate::heap::ArrayObject::new(
-                Self::empty_object(vm.array_proto),
+                Self::empty_object(vm.proto.array),
                 vec![generator, promise],
             ));
             let natives = [

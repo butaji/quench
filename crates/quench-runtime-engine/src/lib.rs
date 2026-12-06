@@ -235,6 +235,8 @@ pub(crate) mod ext_traits {
     pub use crate::compiled::lane_compile::PendingLaneMethodOps1 as _;
     pub use crate::compiled::lane_compile::dependencies::LaneDependenciesOps1 as _;
     pub use crate::compiled::lane_sites::CompiledLaneSitesVm as _;
+    pub(crate) use crate::compiled::lane_sites::LaneSitesGlobalStores as _;
+    pub(crate) use crate::compiled::lane_sites::LaneSitesNativeMembers as _;
     pub use crate::compiled::lane_storage::JsStepDispatchOps2 as _;
     pub use crate::compiled::lane_unit::CallTargetOps1 as _;
     pub use crate::compiled::lane_unit::InlinedCallOps1 as _;
@@ -262,6 +264,9 @@ pub(crate) mod ext_traits {
     pub use crate::dispatch_fast::AdmissionOps1 as _;
     pub use crate::dispatch_fast::CallbackTrampolineOps1 as _;
     pub use crate::dispatch_fast::CompletionOps1 as _;
+    pub use crate::dispatch_fast::DispatchFastCallTargets as _;
+    pub use crate::dispatch_fast::DispatchFastScriptCalls as _;
+    pub use crate::dispatch_fast::DispatchFastStackAccess as _;
     pub use crate::dispatch_fast::DispatchFastVm as _;
     pub use crate::dispatch_fast::DispatchFastVm2 as _;
     pub use crate::dispatch_fast::DispatchFastVm3 as _;

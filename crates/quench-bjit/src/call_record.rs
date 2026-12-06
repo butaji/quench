@@ -13,9 +13,9 @@ mod lane_protocol;
 pub use lane_protocol::{
     CALLEE_EXIT, GENERAL_DISPATCH_BLOCKS, GENERAL_RETURN_STATUS_BASE, LANE_BODY_NOT_ENTERED,
     LANE_BODY_RETURNED, LANE_BODY_THREW, LANE_CALL_BRANCHED, LANE_CALL_COMPLETED, LANE_CALL_HOLDS,
-    LANE_CALL_LEFT, LANE_CALL_MISSED, LANE_CALL_RAISED, LANE_CALL_TERMINATED, LaneCall, LaneStatus, Leave,
-    NATIVE_JS_STOPPED, Outcome, RETURN_PC_MASK, TERMINATED_STATUS, helper_outcome, return_status,
-    return_status_pc,
+    LANE_CALL_LEFT, LANE_CALL_MISSED, LANE_CALL_RAISED, LANE_CALL_TERMINATED, LaneCall, LaneStatus,
+    Leave, NATIVE_JS_STOPPED, Outcome, RETURN_PC_MASK, TERMINATED_STATUS, helper_outcome,
+    return_status, return_status_pc,
 };
 
 /// The most arguments a direct-call row passes (`call_direct_a0` .. `call_direct_a6`); a call

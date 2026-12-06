@@ -2,12 +2,16 @@
 //! The instruction queries read `meaning::means`, the operation queries test a decoded `Operation` the
 //! tier already holds, so the semantics own every variant the facts tier looks at.
 
+use super::meaning::{Meaning, means};
 pub use super::meaning_instructions::*;
 pub use super::meaning_parts::*;
-use super::meaning::{Meaning, means};
 use super::protocol_classes::ClassStep;
 use super::{NumberOperation, Operation, Passing, Protocol};
-use crate::bytecode::{Register, WideInstruction};
+use crate::bytecode::{FieldLookup, Register, WideInstruction};
+use crate::staged::numeric::{
+    ArithmeticOperation, IncDecOperation, IntCaseOperation, ToNumericOperation,
+};
+use crate::vm::operations::NumberArithmetic;
 
 /// Whether `instruction` denotes a comparison jump (`CompareJump`, `JumpBinaryFalse`).
 pub fn is_compare_jump(instruction: WideInstruction) -> bool {
@@ -32,7 +36,9 @@ pub fn is_move_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
 /// The case slot a dense switch's `IntCase` writes, where `operation` is one.
 pub fn int_case_destination<W, P>(operation: Option<&Operation<W, P>>) -> Option<Register> {
     match operation {
-        Some(Operation::Number(NumberOperation::IntCase { destination, .. })) => Some(*destination),
+        Some(Operation::Number(NumberOperation::IntCase(IntCaseOperation {
+            destination, ..
+        }))) => Some(*destination),
         _ => None,
     }
 }
@@ -41,7 +47,9 @@ pub fn int_case_destination<W, P>(operation: Option<&Operation<W, P>>) -> Option
 pub fn is_number_inc_dec_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
     matches!(
         operation,
-        Some(Operation::Number(NumberOperation::IncDec { .. }))
+        Some(Operation::Number(NumberOperation::IncDec(
+            IncDecOperation { .. }
+        )))
     )
 }
 
@@ -49,14 +57,18 @@ pub fn is_number_inc_dec_operation<W, P>(operation: Option<&Operation<W, P>>) ->
 pub fn is_to_numeric_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
     matches!(
         operation,
-        Some(Operation::Number(NumberOperation::ToNumeric { .. }))
+        Some(Operation::Number(NumberOperation::ToNumeric(
+            ToNumericOperation { .. }
+        )))
     )
 }
 
 /// The register a Number conversion to a numeric value reads (`ToNumeric`), where `operation` is one.
 pub fn to_numeric_source<W, P>(operation: Option<&Operation<W, P>>) -> Option<Register> {
     match operation {
-        Some(Operation::Number(NumberOperation::ToNumeric { source, .. })) => Some(*source),
+        Some(Operation::Number(NumberOperation::ToNumeric(ToNumericOperation {
+            source, ..
+        }))) => Some(*source),
         _ => None,
     }
 }
@@ -130,12 +142,12 @@ pub fn keeps_object_shape_operation<W, P>(operation: Option<&Operation<W, P>>) -
 /// `operation` is one.
 pub fn decremented_in_place<W, P>(operation: Option<&Operation<W, P>>) -> Option<Register> {
     match operation {
-        Some(Operation::Number(NumberOperation::IncDec {
+        Some(Operation::Number(NumberOperation::IncDec(IncDecOperation {
             destination,
             source,
             decrement: true,
             ..
-        })) if destination == source => Some(*destination),
+        }))) if destination == source => Some(*destination),
         _ => None,
     }
 }
@@ -235,15 +247,30 @@ pub enum ValueStep {
     /// `Nop`.
     Nop,
     /// A register copy (`Move`).
-    Move { destination: Register, source: Register },
+    Move {
+        destination: Register,
+        source: Register,
+    },
     /// A frame-local read, plain or checked.
     LoadLocal { destination: Register, slot: u16 },
     /// A non-root capture read.
-    LoadCapture { destination: Register, depth: u16, slot: u16 },
+    LoadCapture {
+        destination: Register,
+        depth: u16,
+        slot: u16,
+    },
     /// A field read by atom.
-    FieldRead { destination: Register, atom: crate::bytecode::Atom, base: crate::bytecode::FieldBase },
+    FieldRead {
+        destination: Register,
+        atom: crate::bytecode::Atom,
+        base: crate::bytecode::FieldBase,
+    },
     /// A number addition.
-    Add { destination: Register, left: crate::bytecode::Operand, right: crate::bytecode::Operand },
+    Add {
+        destination: Register,
+        left: crate::bytecode::Operand,
+        right: crate::bytecode::Operand,
+    },
     /// A call site.
     Call(super::Invocation),
     /// A return of `source`.
@@ -254,28 +281,59 @@ pub enum ValueStep {
 
 /// The `ValueStep` the decoded `operation` is; the semantics own every variant it names.
 pub fn value_step(operation: Operation<(), ()>) -> ValueStep {
-    use crate::bytecode::FieldLookup;
-    use crate::vm::operations::NumberArithmetic;
     match operation {
-        Operation::Nop => ValueStep::Nop,
-        Operation::Move { destination, source } => ValueStep::Move { destination, source },
-        Operation::LoadLocalPlain { destination, slot }
-        | Operation::LoadLocalChecked { destination, slot, .. } => ValueStep::LoadLocal { destination, slot },
-        Operation::LoadCapture { destination, depth, slot, root: false } => {
-            ValueStep::LoadCapture { destination, depth, slot }
-        }
-        Operation::GetField { lookup: FieldLookup::Atom { atom, base, .. }, destination, .. } => {
-            ValueStep::FieldRead { destination, atom, base }
-        }
-        Operation::Number(NumberOperation::Arithmetic {
+        Operation::Number(NumberOperation::Arithmetic(ArithmeticOperation {
             destination,
             left,
             right,
             operation: NumberArithmetic::Add,
             ..
-        }) => ValueStep::Add { destination, left, right },
+        })) => ValueStep::Add {
+            destination,
+            left,
+            right,
+        },
         Operation::Call(super::CallOperation::Site(call)) => ValueStep::Call(call),
         Operation::Return { source } => ValueStep::Return(source),
+        other => frame_value_step(other),
+    }
+}
+
+/// The register and frame reads of a value body (`Nop`, `Move`, local and capture loads, field reads); any other
+/// operation is `Other`.
+fn frame_value_step(operation: Operation<(), ()>) -> ValueStep {
+    match operation {
+        Operation::Nop => ValueStep::Nop,
+        Operation::Move {
+            destination,
+            source,
+        } => ValueStep::Move {
+            destination,
+            source,
+        },
+        Operation::LoadLocalPlain { destination, slot }
+        | Operation::LoadLocalChecked {
+            destination, slot, ..
+        } => ValueStep::LoadLocal { destination, slot },
+        Operation::LoadCapture {
+            destination,
+            depth,
+            slot,
+            root: false,
+        } => ValueStep::LoadCapture {
+            destination,
+            depth,
+            slot,
+        },
+        Operation::GetField {
+            lookup: FieldLookup::Atom { atom, base, .. },
+            destination,
+            ..
+        } => ValueStep::FieldRead {
+            destination,
+            atom,
+            base,
+        },
         _ => ValueStep::Other,
     }
 }

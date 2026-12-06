@@ -111,9 +111,39 @@ impl Vm {
             .map(|binding| (binding.name, binding.length))
             .ok_or_else(|| JsError("unknown host function index".into()))?;
         let name = name_override.unwrap_or(name);
+        let environment = self.host_function_environment(id, data, constructible);
+        let function = self.native_with_env(Native::HostFunction, environment);
+        // A fresh function holds neither key and no cache can name it yet, so its `length`
+        // and `name` are plain shape additions.
+        let length_key = PropertyKey::string(self.atom.length);
+        self.create_shape_data_property(
+            function,
+            length_key,
+            Value::number(f64::from(length)),
+            FUNCTION_INFO_ATTRIBUTES,
+        )?;
+        let name_key = PropertyKey::string(self.intern_atom("name"));
+        let name_atom = self.intern_atom(name);
+        let name_value = self.heap.alloc_string(self.atom_value(name_atom));
+        self.create_shape_data_property(function, name_key, name_value, FUNCTION_INFO_ATTRIBUTES)?;
+        self.capture_function_name_for_atom(function, name_atom);
+        if constructible {
+            self.install_constructor_prototype(function)?;
+        }
+        Ok(function)
+    }
+
+    /// The environment of a host function that runs operation `id`: the operation number alone for a
+    /// plain callback, else the traced slots of its operation, data and constructibility.
+    fn host_function_environment(
+        &mut self,
+        id: HostFunctionId,
+        data: Option<Value>,
+        constructible: bool,
+    ) -> Value {
         // Plain callbacks need only the exact numeric operation index. A captured
         // callback adds ordinary traced environment slots, not a side registry.
-        let environment = match (data, constructible) {
+        match (data, constructible) {
             (None, false) => Value::number(f64::from(id.0)),
             (data, constructible) => {
                 let count = if constructible {
@@ -129,49 +159,35 @@ impl Vm {
                 }
                 self.native_environment(&slots[..count])
             }
-        };
-        let function = self.native_with_env(Native::HostFunction, environment);
-        // A fresh function holds neither key and no cache can name it yet, so its `length`
-        // and `name` are plain shape additions.
-        let length_key = PropertyKey::string(self.length_atom);
-        self.create_shape_data_property(
-            function,
-            length_key,
-            Value::number(f64::from(length)),
-            FUNCTION_INFO_ATTRIBUTES,
-        )?;
-        let name_key = PropertyKey::string(self.intern_atom("name"));
-        let name_atom = self.intern_atom(name);
-        let name_value = self.heap.alloc_string(self.atom_value(name_atom));
-        self.create_shape_data_property(function, name_key, name_value, FUNCTION_INFO_ATTRIBUTES)?;
-        self.capture_function_name_for_atom(function, name_atom);
-        if constructible {
-            let prototype = self
-                .heap
-                .alloc_object(Self::empty_object(self.object_proto));
-            let constructor_atom = self.runtime_atoms.constructor;
-            self.set_property_with_attributes(
-                prototype,
-                constructor_atom,
-                function,
-                PropertyAttributes {
-                    enumerable: false,
-                    ..DEFAULT_PROPERTY_ATTRIBUTES
-                },
-            )?;
-            let prototype_atom = self.prototype_atom();
-            self.set_property_with_attributes(
-                function,
-                prototype_atom,
-                prototype,
-                PropertyAttributes {
-                    enumerable: false,
-                    configurable: false,
-                    ..DEFAULT_PROPERTY_ATTRIBUTES
-                },
-            )?;
         }
-        Ok(function)
+    }
+
+    /// Gives the constructor `function` its `prototype` object, whose `constructor` is `function`.
+    fn install_constructor_prototype(&mut self, function: Value) -> Result<(), JsError> {
+        let prototype = self
+            .heap
+            .alloc_object(Self::empty_object(self.proto.object));
+        let constructor_atom = self.atom.runtime.constructor;
+        self.set_property_with_attributes(
+            prototype,
+            constructor_atom,
+            function,
+            PropertyAttributes {
+                enumerable: false,
+                ..DEFAULT_PROPERTY_ATTRIBUTES
+            },
+        )?;
+        let prototype_atom = self.prototype_atom();
+        self.set_property_with_attributes(
+            function,
+            prototype_atom,
+            prototype,
+            PropertyAttributes {
+                enumerable: false,
+                configurable: false,
+                ..DEFAULT_PROPERTY_ATTRIBUTES
+            },
+        )
     }
 
     pub(super) fn host_function_constructible(&self, environment: Value) -> bool {
@@ -315,31 +331,14 @@ impl Vm {
                         .push(function.env);
                 }
             });
-        let operations = |environments: Vec<Value>| {
-            let mut operations = Vec::new();
-            for index in environments
-                .into_iter()
-                .filter_map(|environment| self.host_operation_index(environment))
-            {
-                operations.push(index);
-                if let Some(crate::staged::host_rows::HostRow::PlainText { plain, .. }) =
-                    self.host.function_row(index as usize)
-                {
-                    operations.push(plain);
-                }
-            }
-            operations.sort_unstable();
-            operations.dedup();
-            operations
-        };
-        let held = operations(held);
+        let held = self.operations_of_environments(held);
         let lazy = unnamed
             .into_iter()
             .zip(lazy)
             .map(|((names, _), environments)| {
                 (
                     names,
-                    operations(environments)
+                    self.operations_of_environments(environments)
                         .into_iter()
                         .filter(|index| held.binary_search(index).is_err())
                         .collect(),
@@ -347,6 +346,26 @@ impl Vm {
             })
             .collect();
         (held, lazy)
+    }
+
+    /// The host operations of the host functions among `environments`, each with its plain
+    /// forwarding operation, ascending and without repeats.
+    fn operations_of_environments(&self, environments: Vec<Value>) -> Vec<u32> {
+        let mut operations = Vec::new();
+        for index in environments
+            .into_iter()
+            .filter_map(|environment| self.host_operation_index(environment))
+        {
+            operations.push(index);
+            if let Some(crate::staged::host_rows::HostRow::PlainText { plain, .. }) =
+                self.host.function_row(index as usize)
+            {
+                operations.push(plain);
+            }
+        }
+        operations.sort_unstable();
+        operations.dedup();
+        operations
     }
 
     fn run_host_function(&mut self, receiver: Value, args: &[Value]) -> Result<Value, JsError> {
@@ -379,6 +398,7 @@ impl Vm {
             .ok_or_else(|| JsError("unknown host function index".into()))?;
         let callee = self.active_native_callable();
         let new_target = self
+            .call
             .construct_target
             .filter(|target| Some(target.callee) == callee)
             .map(|target| target.new_target);

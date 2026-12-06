@@ -101,7 +101,7 @@ impl Vm {
         let Some((id, env)) = known.as_known_closure() else {
             return Ok(known);
         };
-        let program = self.active_program;
+        let program = self.active.program;
         let Some(code) = self.programs.get(program) else {
             return Ok(Value::NULL);
         };

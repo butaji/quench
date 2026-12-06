@@ -29,7 +29,8 @@ impl Family {
         Family::Call,
     ];
 
-    /// The cfgs that select the family's modules in `rows.rs` and `stencils/staged.rs`.
+    /// The cfgs that select the family's modules in `rows.rs` and `stencils/staged.rs`: the fixed
+    /// rows' own cfg, or the family's name as `stencil_family`.
     pub(super) fn args(self) -> Vec<String> {
         let cfg = match self {
             Family::Fixed => "fixed_rows".to_string(),

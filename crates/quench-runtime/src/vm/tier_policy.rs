@@ -8,6 +8,7 @@
 use crate::jit_mode::Tier;
 
 mod limits;
+mod modes;
 mod tables;
 pub use limits::*;
 use tables::*;
@@ -96,10 +97,14 @@ impl ResidualDispatch {
     pub fn cost(self, classes: u64, functions: u64) -> u64 {
         match self {
             Self::Compares => {
-                let reached: u64 = (0..classes).map(|i| (i + 1).min(classes.saturating_sub(1))).sum();
+                let reached: u64 = (0..classes)
+                    .map(|i| (i + 1).min(classes.saturating_sub(1)))
+                    .sum();
                 2_000 * reached / classes.max(1)
             }
-            Self::Table => 2_000 + INDIRECT_MISS_MILLI_IR * functions.saturating_sub(1) / functions.max(1),
+            Self::Table => {
+                2_000 + INDIRECT_MISS_MILLI_IR * functions.saturating_sub(1) / functions.max(1)
+            }
         }
     }
 

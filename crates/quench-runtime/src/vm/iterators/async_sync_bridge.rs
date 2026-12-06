@@ -28,7 +28,7 @@ impl Vm {
         }
         let iterator = self.get_iterator(p, source)?;
         Ok(self.heap.alloc_iterator(IteratorRecord {
-            object: Self::empty_object(self.async_from_sync_iterator_proto),
+            object: Self::empty_object(self.proto.async_from_sync_iterator),
             source: iterator,
             kind: IteratorKind::AsyncFromSync,
             index: 0,
@@ -49,17 +49,8 @@ impl Vm {
                 self.type_error(p, "async-from-sync iterator result is not an object".into());
             return self.async_from_sync_reject(p, iterator, error, close_on_rejection);
         }
-        let value_atom = self.runtime_atoms.value;
-        let done_atom = self.runtime_atoms.done;
-        let done = match self.get_property(p, result, done_atom) {
-            Ok(done) => done,
-            Err(error) => {
-                return self.async_from_sync_reject(p, iterator, error, close_on_rejection);
-            }
-        };
-        let done = self.truthy(done);
-        let value = match self.get_property(p, result, value_atom) {
-            Ok(value) => value,
+        let (done, value) = match self.sync_result_parts(p, result) {
+            Ok(parts) => parts,
             Err(error) => {
                 return self.async_from_sync_reject(p, iterator, error, close_on_rejection);
             }
@@ -84,6 +75,20 @@ impl Vm {
         )
     }
 
+    /// The `done` flag and the `value` of a sync iterator result, read in that order.
+    fn sync_result_parts(
+        &mut self,
+        p: &ResidualProgram,
+        result: Value,
+    ) -> Result<(bool, Value), JsError> {
+        let done_atom = self.atom.runtime.done;
+        let done = self.get_property(p, result, done_atom)?;
+        let done = self.truthy(done);
+        let value_atom = self.atom.runtime.value;
+        let value = self.get_property(p, result, value_atom)?;
+        Ok((done, value))
+    }
+
     fn async_from_sync_env(
         &mut self,
         done: bool,
@@ -91,7 +96,7 @@ impl Vm {
         close_on_rejection: bool,
     ) -> Value {
         self.heap.alloc_array(crate::heap::ArrayObject::new(
-            Self::empty_object(self.array_proto),
+            Self::empty_object(self.proto.array),
             vec![
                 if done { Value::TRUE } else { Value::FALSE },
                 iterator,

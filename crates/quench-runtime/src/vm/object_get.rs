@@ -331,7 +331,11 @@ impl Vm {
         }
     }
 
-    /// The error of a named read from `undefined` or `null`, naming the property.
+    /// The error of a named read from `undefined` or `null`, naming the property. Only a read
+    /// that fails on a nullish base builds it, so its name and message allocations stay off the
+    /// successful read path.
+    #[cold]
+    #[inline(never)]
     fn nullish_read_error(&mut self, p: &ResidualProgram, object: Value, atom: Atom) -> JsError {
         let property = self.atom_name(atom).to_owned();
         self.nullish_property_error(p, object, Some(&property))

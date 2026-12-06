@@ -62,92 +62,138 @@ pub(crate) fn list_activation_in_lane(
 ) -> Option<Result<(Registers, Ip), Ip>> {
     let vm = unsafe { vm(cx) };
     let length = listed.unwrap_or(0);
-    // A bound function or `Function.prototype.call` forwards the list to the function it
-    // names (`Vm::forwarded_call`), which a forwarded call activates; the elements are copied
-    // out first, as a frame call's are.
-    if matches!(
-        vm.function_record(callee),
-        Some(FunctionRecord {
-            kind: FunctionKind::Native(Native::FunctionBoundCall | Native::FunctionCall),
-            ..
-        })
-    ) {
-        let elements: smallvec::SmallVec<[Value; FRAME_CALL_INLINE_ARGUMENTS]> = vm
-            .heap_reads()
-            .array_elements(list)
-            .map_or_else(smallvec::SmallVec::new, |elements| {
-                elements.range(0..length).collect()
-            });
-        let Some(super::function::Forwarded {
-            callee: target,
-            receiver,
-            args,
-            kind,
-            ..
-        }) = vm.forwarded_call(callee, receiver, elements)
-        else {
-            return None;
-        };
-        let args = args.as_slice();
-        if !matches!(kind, Some(FunctionKind::User(..))) {
-            return None;
-        }
-        let Some(activated) = passed_target_in_lane(cx, target, args.len()) else {
-            return Some(Err(passed_frame_call_in_lane(
-                cx,
-                r,
-                ip,
-                i,
-                target,
-                receiver,
-                FrameCallArguments::List(args),
-            )
-            .into_loop()));
-        };
-        let Some(this) = call_this_in_lane(vm, &activated, receiver) else {
-            return Some(Err(exit(ip)));
-        };
-        return Some(activate_passed_in_lane(cx, r, ip, &activated, args, this));
+    if forwards_list(vm, callee) {
+        let elements = listed_arguments(vm, list, length);
+        return forwarded_list_activation_in_lane(cx, r, ip, i, callee, receiver, elements);
     }
     // The site's memo slot links the callee's target (`forwarded_target_in_lane`).
     let mut resolved = None;
     let Some(target) = forwarded_target_in_lane(cx, ip, callee, length, &mut resolved).copied()
     else {
-        // A user function that needs a frame takes it in place (`passed_frame_call_in_lane`), with
-        // the elements copied out first: making the caller's
-        // activations frames moves no heap array, but the callee may change the list.
-        let elements: smallvec::SmallVec<[Value; FRAME_CALL_INLINE_ARGUMENTS]> = vm
-            .heap_reads()
-            .array_elements(list)
-            .map_or_else(smallvec::SmallVec::new, |elements| {
-                elements.range(0..length).collect()
-            });
+        return passed_frame_list_call_in_lane(cx, r, ip, i, callee, receiver, list, length);
+    };
+    resolved_list_activation_in_lane(cx, r, ip, &target, receiver, list, listed)
+}
+
+/// Whether `callee` forwards the list it is applied to: a bound function or `Function.prototype.call`,
+/// which `Vm::forwarded_call` names the function of.
+fn forwards_list(vm: &Vm, callee: Value) -> bool {
+    matches!(
+        vm.function_record(callee),
+        Some(FunctionRecord {
+            kind: FunctionKind::Native(Native::FunctionBoundCall | Native::FunctionCall),
+            ..
+        })
+    )
+}
+
+/// The first `length` elements of the dense array `list`, copied out: a forwarded or a frame call
+/// may change the list, so its elements are read before the callee runs.
+fn listed_arguments(
+    vm: &Vm,
+    list: Value,
+    length: usize,
+) -> smallvec::SmallVec<[Value; FRAME_CALL_INLINE_ARGUMENTS]> {
+    vm.heap_reads()
+        .array_elements(list)
+        .map_or_else(smallvec::SmallVec::new, |elements| {
+            elements.range(0..length).collect()
+        })
+}
+
+/// `list_activation_in_lane` of a list-forwarding callee (`forwards_list`) over its `elements`.
+fn forwarded_list_activation_in_lane(
+    cx: *mut LaneContext,
+    r: Registers,
+    ip: Ip,
+    i: &LaneInstruction,
+    callee: Value,
+    receiver: Value,
+    elements: smallvec::SmallVec<[Value; FRAME_CALL_INLINE_ARGUMENTS]>,
+) -> Option<Result<(Registers, Ip), Ip>> {
+    use super::function::Forwarded;
+    let vm = unsafe { vm(cx) };
+    let Forwarded {
+        callee: target,
+        receiver,
+        args,
+        kind,
+        ..
+    } = vm.forwarded_call(callee, receiver, elements)?;
+    let args = args.as_slice();
+    if !matches!(kind, Some(FunctionKind::User(..))) {
+        return None;
+    }
+    let Some(activated) = passed_target_in_lane(cx, target, args.len()) else {
         return Some(Err(passed_frame_call_in_lane(
             cx,
             r,
             ip,
             i,
-            callee,
+            target,
             receiver,
-            FrameCallArguments::List(&elements),
+            FrameCallArguments::List(args),
         )
         .into_loop()));
     };
-    let Some(this) = call_this_in_lane(vm, &target, receiver) else {
+    let Some(this) = call_this_in_lane(vm, &activated, receiver) else {
         return Some(Err(exit(ip)));
     };
-    // Read after the resolution above, which runs no guest code but may allocate.
+    Some(activate_passed_in_lane(cx, r, ip, &activated, args, this))
+}
+
+/// `list_activation_in_lane` of a callee that needs a frame (`passed_frame_call_in_lane`), with the
+/// list's elements copied out first: making the caller's activations frames moves no heap array,
+/// but the callee may change the list.
+#[allow(clippy::too_many_arguments)]
+fn passed_frame_list_call_in_lane(
+    cx: *mut LaneContext,
+    r: Registers,
+    ip: Ip,
+    i: &LaneInstruction,
+    callee: Value,
+    receiver: Value,
+    list: Value,
+    length: usize,
+) -> Option<Result<(Registers, Ip), Ip>> {
+    let elements = listed_arguments(unsafe { vm(cx) }, list, length);
+    Some(Err(passed_frame_call_in_lane(
+        cx,
+        r,
+        ip,
+        i,
+        callee,
+        receiver,
+        FrameCallArguments::List(&elements),
+    )
+    .into_loop()))
+}
+
+/// `list_activation_in_lane` of the resolved callee `target`: its activation with `receiver` and the
+/// first `listed` elements of `list`, read after the resolution, which runs no guest code but may allocate.
+fn resolved_list_activation_in_lane(
+    cx: *mut LaneContext,
+    r: Registers,
+    ip: Ip,
+    target: &ScriptCallTarget,
+    receiver: Value,
+    list: Value,
+    listed: Option<usize>,
+) -> Option<Result<(Registers, Ip), Ip>> {
+    let vm = unsafe { vm(cx) };
+    let Some(this) = call_this_in_lane(vm, target, receiver) else {
+        return Some(Err(exit(ip)));
+    };
     let held = if listed.is_some() {
         vm.heap_reads().array_elements(list)?.values_cow()
     } else {
         std::borrow::Cow::Borrowed(&[][..])
     };
-    let elements: &[Value] = if listed.is_some() {
-        &held[..length]
-    } else {
-        &[]
+    let elements: &[Value] = match listed {
+        Some(length) => &held[..length],
+        None => &[],
     };
-    Some(activate_passed_in_lane(cx, r, ip, &target, elements, this))
+    Some(activate_passed_in_lane(cx, r, ip, target, elements, this))
 }
 
 /// `call_spread_miss` of a native other than a forwarding one or `eval`: the native's call

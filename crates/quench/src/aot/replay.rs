@@ -9,11 +9,11 @@ use super::prefix::Question;
 use quench_layers::engine::closed_code::frontend::{FunctionBuilder, FunctionBuilderContext};
 use quench_layers::engine::closed_code::{
     self as code,
-    ir::{self, AbiParam, types},
+    ir::{self, types, AbiParam},
 };
 use quench_layers::engine::{
-    NATIVE_DATA_NAMESPACE, NATIVE_FUNCTION_NAMESPACE, NativeData, NativeDataAddress, NativeFunction, NativeFunctionAddress,
-    emit_native_module_for,
+    emit_native_module_for, NativeData, NativeDataAddress, NativeFunction, NativeFunctionAddress,
+    NATIVE_DATA_NAMESPACE, NATIVE_FUNCTION_NAMESPACE,
 };
 use quench_runtime::vm::jit_backend::NativeTarget;
 use std::collections::BTreeMap;
@@ -308,25 +308,28 @@ impl Data {
     ) -> ir::Value {
         let records = &mut self.records;
         let word = pointer.bytes() as usize;
-        let index = *self.tables.entry(functions).or_insert_with_key(|functions| {
-            let function_addresses = functions
-                .iter()
-                .enumerate()
-                .map(|(at, function)| NativeFunctionAddress {
-                    offset: (at * word) as u32,
-                    function: *function,
-                })
-                .collect();
-            records.push(NativeData {
-                name: format!("quench_strict_table_{}", records.len()),
-                bytes: vec![0; functions.len().max(1) * word],
-                alignment: word as u64,
-                writable: false,
-                function_addresses,
-                data_addresses: Vec::new(),
+        let index = *self
+            .tables
+            .entry(functions)
+            .or_insert_with_key(|functions| {
+                let function_addresses = functions
+                    .iter()
+                    .enumerate()
+                    .map(|(at, function)| NativeFunctionAddress {
+                        offset: (at * word) as u32,
+                        function: *function,
+                    })
+                    .collect();
+                records.push(NativeData {
+                    name: format!("quench_strict_table_{}", records.len()),
+                    bytes: vec![0; functions.len().max(1) * word],
+                    alignment: word as u64,
+                    writable: false,
+                    function_addresses,
+                    data_addresses: Vec::new(),
+                });
+                (records.len() - 1) as u32
             });
-            (records.len() - 1) as u32
-        });
         self.symbol(builder, index, pointer)
     }
 
@@ -359,7 +362,11 @@ impl Data {
 
     /// The address of the image's root table: a count, then each writable record's start and end
     /// (`collector::quench_heap_start`), which `finish_roots` fills once the entry's functions name every cell.
-    pub(crate) fn roots(&mut self, builder: &mut FunctionBuilder<'_>, pointer: ir::Type) -> ir::Value {
+    pub(crate) fn roots(
+        &mut self,
+        builder: &mut FunctionBuilder<'_>,
+        pointer: ir::Type,
+    ) -> ir::Value {
         let records = &mut self.records;
         let index = *self.roots.get_or_insert_with(|| {
             records.push(NativeData {
@@ -393,8 +400,16 @@ impl Data {
         let mut addresses = Vec::new();
         for (at, (data, length)) in cells.into_iter().enumerate() {
             let offset = (word * (1 + RANGE_WORDS * at)) as u32;
-            addresses.push(NativeDataAddress { offset, data, addend: 0 });
-            addresses.push(NativeDataAddress { offset: offset + word as u32, data, addend: length as i64 });
+            addresses.push(NativeDataAddress {
+                offset,
+                data,
+                addend: 0,
+            });
+            addresses.push(NativeDataAddress {
+                offset: offset + word as u32,
+                data,
+                addend: length as i64,
+            });
         }
         if let Some(record) = self.records.get_mut(table as usize) {
             record.bytes = bytes;
@@ -404,7 +419,11 @@ impl Data {
 
     /// The address of the image's site table (`jit_backend::code_sites`), a record the link fills once every function
     /// is compiled: one per image.
-    pub(crate) fn sites(&mut self, builder: &mut FunctionBuilder<'_>, pointer: ir::Type) -> ir::Value {
+    pub(crate) fn sites(
+        &mut self,
+        builder: &mut FunctionBuilder<'_>,
+        pointer: ir::Type,
+    ) -> ir::Value {
         let records = &mut self.records;
         let index = *self.sites.get_or_insert_with(|| {
             records.push(NativeData {
@@ -429,7 +448,12 @@ impl Data {
         self.symbols.clear();
     }
 
-    fn symbol(&mut self, builder: &mut FunctionBuilder<'_>, index: u32, pointer: ir::Type) -> ir::Value {
+    fn symbol(
+        &mut self,
+        builder: &mut FunctionBuilder<'_>,
+        index: u32,
+        pointer: ir::Type,
+    ) -> ir::Value {
         if self.symbols_of.as_ref() != Some(&builder.func.name) {
             self.symbols_of = Some(builder.func.name.clone());
             self.symbols.clear();

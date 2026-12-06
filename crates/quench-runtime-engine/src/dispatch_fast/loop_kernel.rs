@@ -28,6 +28,8 @@
 use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
+use quench_runtime::bitset::BitSet;
+use quench_runtime::staged::meaning_facts as facts;
 
 pub(crate) mod machine;
 pub(crate) mod recur;
@@ -35,7 +37,6 @@ pub(crate) mod run;
 pub(crate) mod shape;
 pub(crate) mod typed;
 
-use quench_runtime::staged::meaning_facts as facts;
 use recur::Recurrence;
 use run::State;
 pub(crate) use shape::Shape;
@@ -97,11 +98,7 @@ fn drop_dead_temps(
     let Some(width) = super::int_kinds::covered(masks) else {
         return guarded;
     };
-    let exits: Vec<usize> = (header..=backedge)
-        .filter(|&pc| facts::is_compare_jump(decoded[pc]))
-        .map(|pc| decoded[pc].jump_target() as usize)
-        .collect();
-    let Some(&exit) = exits.first() else {
+    let Some(exit) = loop_exit(decoded, header, backedge) else {
         return guarded;
     };
     if exit != backedge + 1 {
@@ -114,6 +111,13 @@ fn drop_dead_temps(
         |register: u16| usize::from(register) >= width || after.contains(usize::from(register));
     shape.temps.retain(|&(register, _)| live(register));
     !shape.guarded.iter().any(|&register| live(register))
+}
+
+/// The target of the first compare-and-jump in `header..=backedge`: the loop's exit.
+fn loop_exit(decoded: &[WideInstruction], header: usize, backedge: usize) -> Option<usize> {
+    (header..=backedge)
+        .find(|&pc| facts::is_compare_jump(decoded[pc]))
+        .map(|pc| decoded[pc].jump_target() as usize)
 }
 
 /// A register scalar of `shape` that every definition in the function loads with a non-number
@@ -279,26 +283,15 @@ pub(crate) fn install_loop_kernels(
     decoded: &[WideInstruction],
     constants: &[Value],
     function: &Function,
-    exits: &[bool],
+    exits: &BitSet,
     (records, loops): (&mut [LaneInstruction], &[LoopSite]),
     live: Option<&quench_runtime::compile::liveness::RegisterMasks>,
 ) -> Box<[Box<LoopKernel>]> {
     let mut kernels = Vec::new();
     for backedge in 0..decoded.len() {
-        let jump = decoded[backedge];
-        if !facts::is_jump_operation(
-            quench_runtime::staged::Operation::<(), ()>::decode(
-                jump,
-                quench_runtime::staged::DecodeContext::EMPTY,
-            )
-            .as_ref(),
-        ) {
+        let Some(header) = kernel_header(decoded, exits, records, backedge) else {
             continue;
-        }
-        let header = jump.jump_target() as usize;
-        if header >= backedge || exits[header] || records[header].call_link.get() != NO_CALL_LINK {
-            continue;
-        }
+        };
         let Some(kernel) = LoopKernel::of(
             decoded,
             constants,
@@ -316,6 +309,31 @@ pub(crate) fn install_loop_kernels(
     }
     place_unkerneled_sites(records, loops, &kernels);
     kernels.into_boxed_slice()
+}
+
+/// The header of the loop closed at `backedge`, where that record is a jump backward to a header
+/// that is no loop exit and holds no kernel yet.
+fn kernel_header(
+    decoded: &[WideInstruction],
+    exits: &BitSet,
+    records: &[LaneInstruction],
+    backedge: usize,
+) -> Option<usize> {
+    let jump = decoded[backedge];
+    if !facts::is_jump_operation(
+        quench_runtime::staged::Operation::<(), ()>::decode(
+            jump,
+            quench_runtime::staged::DecodeContext::EMPTY,
+        )
+        .as_ref(),
+    ) {
+        return None;
+    }
+    let header = jump.jump_target() as usize;
+    (header < backedge
+        && !exits.contains(header)
+        && records[header].call_link.get() == NO_CALL_LINK)
+        .then_some(header)
 }
 
 /// The parked site of the loop closed at `backedge` (`loop_site_installation::site_parked`), null where

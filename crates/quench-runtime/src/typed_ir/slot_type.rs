@@ -133,19 +133,17 @@ impl SlotType {
             Self::None => false,
             Self::Int32 => value.as_int().is_some(),
             Self::Number => value.as_number().is_some(),
-            Self::Null => value.is_null(),
-            Self::Undefined => value.is_undefined(),
-            Self::Nullish => value.is_null() || value.is_undefined(),
-            Self::DirectObject => value.direct_object_index().is_some(),
-            Self::DirectObjectOrNull => value.is_null() || value.direct_object_index().is_some(),
-            Self::DirectObjectOrUndefined => {
-                value.is_undefined() || value.direct_object_index().is_some()
-            }
-            Self::DirectObjectOrNullish => {
-                value.is_null() || value.is_undefined() || value.direct_object_index().is_some()
-            }
             Self::String => value.direct_string_index().is_some(),
             Self::Boolean => value.as_bool().is_some(),
+            Self::Null
+            | Self::Undefined
+            | Self::Nullish
+            | Self::DirectObject
+            | Self::DirectObjectOrNull
+            | Self::DirectObjectOrUndefined
+            | Self::DirectObjectOrNullish => {
+                (CLASSES[self as usize] & non_numbers_class(value)) != 0
+            }
         }
     }
 
@@ -240,6 +238,21 @@ const NON_NUMBERS: [SlotType; 8] = [
     SlotType::DirectObjectOrUndefined,
     SlotType::DirectObjectOrNullish,
 ];
+
+/// The null, undefined or direct-object class `value` holds, as its `CLASSES` bit; zero for any
+/// other value.
+#[inline]
+fn non_numbers_class(value: Value) -> u8 {
+    if value.is_null() {
+        NULL
+    } else if value.is_undefined() {
+        UNDEFINED
+    } else if value.direct_object_index().is_some() {
+        DIRECT_OBJECT
+    } else {
+        0
+    }
+}
 
 const _: () = assert!(std::mem::size_of::<SlotType>() == std::mem::size_of::<u8>());
 const _: () = assert!(CLASSES.len() == SlotType::ALL.len());

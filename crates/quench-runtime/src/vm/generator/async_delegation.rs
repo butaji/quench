@@ -86,20 +86,9 @@ impl Vm {
             return Err(self.type_error(p, "delegated iterator method is not callable".into()));
         }
         let result = self.call_value(p, method, receiver, &[argument])?;
-        // Async-from-sync iteration awaits both the synchronous iterator
-        // result and its `value` before async-generator delegation sees it.
-        // Reuse the same adapter operation as ordinary `for await` steps.
-        let (result, adapter) = if adapter {
-            (
-                self.async_from_sync_result(p, iterator, result, throwing)?,
-                false,
-            )
-        } else {
-            (result, false)
-        };
-        let promise = self.promise_for_value(p, result)?;
+        let promise = self.delegation_promise(p, iterator, result, throwing, adapter)?;
         let env =
-            self.alloc_delegate_state(generator, destination, throwing, adapter, async_from_sync);
+            self.alloc_delegate_state(generator, destination, throwing, false, async_from_sync);
         self.then_with_natives(
             p,
             promise,
@@ -107,6 +96,25 @@ impl Vm {
             env,
             ThenCapability::Species,
         )
+    }
+
+    /// The promise a delegation step's `result` settles. Async-from-sync iteration awaits both
+    /// the synchronous iterator result and its `value` before async-generator delegation sees it,
+    /// with the same adapter operation as ordinary `for await` steps.
+    fn delegation_promise(
+        &mut self,
+        p: &ResidualProgram,
+        iterator: Value,
+        result: Value,
+        throwing: bool,
+        adapter: bool,
+    ) -> Result<Value, JsError> {
+        let result = if adapter {
+            self.async_from_sync_result(p, iterator, result, throwing)?
+        } else {
+            result
+        };
+        self.promise_for_value(p, result)
     }
 
     /// A delegation whose iterator has no method of the operation's name: a `return` completes the
@@ -210,7 +218,7 @@ impl Vm {
         async_from_sync: bool,
     ) -> Value {
         self.heap.alloc_array(crate::heap::ArrayObject::new(
-            Self::empty_object(self.array_proto),
+            Self::empty_object(self.proto.array),
             vec![
                 generator,
                 Value::number(f64::from(destination)),
@@ -271,13 +279,13 @@ impl Vm {
             let error = self.type_error(p, "iterator result is not an object".into());
             return self.resume_async_generator_with_throw(p, generator, error);
         }
-        let done_atom = self.runtime_atoms.done;
+        let done_atom = self.atom.runtime.done;
         let done_value = match self.get_property(p, result, done_atom) {
             Ok(value) => value,
             Err(error) => return self.resume_async_generator_with_throw(p, generator, error),
         };
         let done = self.truthy(done_value);
-        let value_atom = self.runtime_atoms.value;
+        let value_atom = self.atom.runtime.value;
         let value = match self.get_property(p, result, value_atom) {
             Ok(value) => value,
             Err(error) => return self.resume_async_generator_with_throw(p, generator, error),

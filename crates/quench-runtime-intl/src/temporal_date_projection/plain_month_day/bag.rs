@@ -104,13 +104,7 @@ impl Vm {
         let month_atom = self.intern_atom("month");
         let month_value = self.get_property(p, bag, month_atom)?;
         let month = self.plain_date_optional_integer(p, month_value)?;
-        let month_code_atom = self.intern_atom("monthCode");
-        let month_code = self.get_property(p, bag, month_code_atom)?;
-        let month_code_text = if month_code.is_undefined() {
-            None
-        } else {
-            Some(self.to_string(p, month_code)?)
-        };
+        let month_code_text = self.read_bag_month_code_text(p, bag)?;
         let month_code = self.parse_bag_month_code(p, month_code_text.as_deref())?;
         let year_atom = self.intern_atom("year");
         let year_value = self.get_property(p, bag, year_atom)?;
@@ -125,6 +119,21 @@ impl Vm {
             year,
             year_supplied: !year_value.is_undefined(),
         })
+    }
+
+    /// The text of a bag's `monthCode` property, when the bag supplies one.
+    fn read_bag_month_code_text(
+        &mut self,
+        p: &ResidualProgram,
+        bag: Value,
+    ) -> Result<Option<String>, JsError> {
+        let month_code_atom = self.intern_atom("monthCode");
+        let month_code = self.get_property(p, bag, month_code_atom)?;
+        if month_code.is_undefined() {
+            Ok(None)
+        } else {
+            Ok(Some(self.to_string(p, month_code)?))
+        }
     }
 
     /// The ISO month code that a bag's monthCode text names, where it names one.

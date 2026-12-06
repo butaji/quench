@@ -37,6 +37,17 @@ impl Vm {
         if largest_unit == "day" || smallest_unit == "day" || largest_scale < smallest_scale {
             return Err(self.range_error(p, "Invalid time unit relationship".into()));
         }
+        self.round_plain_time_difference(p, delta, &options, (largest_scale, smallest_scale))
+    }
+
+    /// Rounds a PlainTime difference of `delta` nanoseconds to its smallest unit, as a duration.
+    fn round_plain_time_difference(
+        &mut self,
+        p: &ResidualProgram,
+        delta: i128,
+        options: &PlainTimeDifferenceOptions,
+        (largest_scale, smallest_scale): (i128, i128),
+    ) -> Result<Value, JsError> {
         let increment = crate::temporal_instant_round::validate_increment(
             self,
             p,

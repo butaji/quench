@@ -167,35 +167,7 @@ impl ValueArena {
             && length > 0
             && self.narrows_to_fewer_words(*vector, length)
         {
-            let mut narrow = *vector;
-            narrow.auxiliary |= NARROW_FORM;
-            let capacity = Self::ordered_capacity(narrow, length);
-            // Words are written in order, each from values at or past it: word `k` reads
-            // values `2k` and `2k + 1` of a source at or past the target.
-            for word in 0..narrow_words(length) {
-                let low = self.values[source + NARROW_VALUES_PER_WORD * word]
-                    .to_narrow()
-                    .expect("checked narrow");
-                let high = if NARROW_VALUES_PER_WORD * word + 1 < length {
-                    self.values[source + NARROW_VALUES_PER_WORD * word + 1]
-                        .to_narrow()
-                        .expect("checked narrow")
-                } else {
-                    0
-                };
-                let (first, second) = if cfg!(target_endian = "little") {
-                    (low, high)
-                } else {
-                    (high, low)
-                };
-                self.values[target + word] =
-                    Value::from_bits(u64::from(first) | u64::from(second) << u32::BITS);
-            }
-            self.values[target + narrow_words(length)..target + capacity].fill(Value::UNDEFINED);
-            narrow.relocate(target);
-            *vector = narrow;
-            self.narrowed_words += capacity;
-            return capacity;
+            return self.compact_narrow(vector, source, target, length);
         }
         let capacity = self.capacity(*vector);
         let words = if vector.is_narrow() {
@@ -209,6 +181,46 @@ impl ValueArena {
         self.values.copy_within(source..source + words, target);
         self.values[target + words..target + capacity].fill(Value::UNDEFINED);
         vector.relocate(target);
+        capacity
+    }
+
+    /// Slides the plain run of `length` values at `source` down to `target` as a narrow run
+    /// (`narrow_words`), its words written in order from values at or past them, and answers
+    /// its capacity. `vector` becomes the narrow run.
+    fn compact_narrow(
+        &mut self,
+        vector: &mut ValueVec,
+        source: usize,
+        target: usize,
+        length: usize,
+    ) -> usize {
+        let mut narrow = *vector;
+        narrow.auxiliary |= NARROW_FORM;
+        let capacity = Self::ordered_capacity(narrow, length);
+        // Word `k` reads values `2k` and `2k + 1` of a source at or past the target.
+        for word in 0..narrow_words(length) {
+            let low = self.values[source + NARROW_VALUES_PER_WORD * word]
+                .to_narrow()
+                .expect("checked narrow");
+            let high = if NARROW_VALUES_PER_WORD * word + 1 < length {
+                self.values[source + NARROW_VALUES_PER_WORD * word + 1]
+                    .to_narrow()
+                    .expect("checked narrow")
+            } else {
+                0
+            };
+            let (first, second) = if cfg!(target_endian = "little") {
+                (low, high)
+            } else {
+                (high, low)
+            };
+            self.values[target + word] =
+                Value::from_bits(u64::from(first) | u64::from(second) << u32::BITS);
+        }
+        self.values[target + narrow_words(length)..target + capacity].fill(Value::UNDEFINED);
+        narrow.relocate(target);
+        *vector = narrow;
+        self.narrowed_words += capacity;
         capacity
     }
 

@@ -66,7 +66,8 @@ pub(crate) const fn frame_arm(op: Op) -> FrameArm {
     }
 }
 
-/// `frame_arm` past its local, jump and field rows: the arithmetic, index, control and call rows.
+/// `frame_arm` past its local, jump and field rows: the arithmetic and index rows, then the
+/// control and call rows.
 const fn frame_arm_past_fields(op: Op) -> FrameArm {
     match op {
         Op::Binary => FrameArm::Binary,
@@ -76,6 +77,13 @@ const fn frame_arm_past_fields(op: Op) -> FrameArm {
         Op::SetIndex => FrameArm::SetIndex,
         Op::IncDec => FrameArm::IncDec,
         Op::ToNumeric => FrameArm::ToNumeric,
+        _ => frame_arm_control(op),
+    }
+}
+
+/// `frame_arm` of the jump, return and call rows; every other opcode is `Other`.
+const fn frame_arm_control(op: Op) -> FrameArm {
+    match op {
         Op::Jump => FrameArm::Jump,
         Op::Return => FrameArm::Return,
         Op::Call => FrameArm::Call,

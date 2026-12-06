@@ -5,7 +5,7 @@ use super::*;
 #[test]
 fn third_method_receiver_promotes_site_to_megamorphic() {
     let mut vm = Vm::new(TestHost::default());
-    vm.method_caches.push([super::super::EMPTY_METHOD_CACHE; 2]);
+    vm.method.caches.push([super::super::EMPTY_METHOD_CACHE; 2]);
     for shape in 1..=4 {
         vm.record_method_cache(
             0,
@@ -23,7 +23,7 @@ fn third_method_receiver_promotes_site_to_megamorphic() {
             },
         );
     }
-    assert_eq!(vm.megamorphic_methods[0].len, 4);
+    assert_eq!(vm.method.megamorphic[0].len, 4);
 }
 
 #[test]

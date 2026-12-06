@@ -2,41 +2,28 @@
 //! their AOT option. Each pass count is held to its ratchet (`aot-test262.txt`, `aot-wasm.txt`):
 //! a count below its ratchet fails; a higher one raises the ratchet.
 
-use std::{
-    fs,
-    path::{Path, PathBuf},
-};
+use std::{fs, path::Path};
 
 use super::fresh;
+use crate::COMMENT;
+use crate::conformance::{
+    TEST262_RATCHET_VARIABLE, TEST262_REPORT_VARIABLE, TEST262_ROOT, TEST262_ROOT_VARIABLE,
+    TEST262_TIMEOUT_MS, TEST262_TIMEOUT_VARIABLE, WASM_ROOT, WASM_TIMEOUT_MS,
+    WASM_TIMEOUT_VARIABLE, report_path,
+};
 use crate::{
     build::{TEST262_SUITE, WASM_SUITE},
     config::Config,
     process,
 };
 
-use crate::conformance::TEST262_ROOT;
-use crate::conformance::WASM_ROOT;
 const RATCHET_DIRECTORY: &str = "crates/quench-tier-corpus";
 const TEST262_RATCHET: &str = "aot-test262.txt";
 const WASM_RATCHET: &str = "aot-wasm.txt";
 const AOT_OPTION: &str = "--aot";
 const REPORT_OPTION: &str = "--report";
-use crate::conformance::REPORT_DIRECTORY;
-use crate::ratchet::COMMENT;
 const PASSED_KEY: &str = "passed";
-use crate::conformance::TEST262_ROOT_VARIABLE;
-use crate::conformance::TEST262_REPORT_VARIABLE;
 const TEST262_CASE_VARIABLE: &str = "TEST262_CASE_REPORT_DIR";
-use crate::conformance::TEST262_RATCHET_VARIABLE;
-use crate::conformance::TEST262_TIMEOUT_VARIABLE;
-use crate::conformance::WASM_TIMEOUT_VARIABLE;
-use crate::conformance::TEST262_TIMEOUT_MS;
-use crate::conformance::WASM_TIMEOUT_MS;
-
-/// A file under the gate's report directory in the target directory.  // AUDIT(TOD-2545 #4) open work order (do it, then delete this comment; never delete it unfixed): move to one quench-gate common report_path shared with conformance.rs:35 and delete both copies.
-fn report_path(config: &Config, name: &str) -> PathBuf {
-    config.target.join(REPORT_DIRECTORY).join(name)
-}
 
 /// The `passed` count of a runner's JSON report. A failing runner's exit status is not a failure:
 /// its report says what passed.

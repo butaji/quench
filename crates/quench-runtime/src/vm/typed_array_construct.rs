@@ -1,6 +1,7 @@
 use super::*;
 
 mod buffer_views;
+mod species;
 
 const BYTE_OFFSET_ARGUMENT: usize = 1;
 const LENGTH_ARGUMENT: usize = 2;
@@ -309,120 +310,6 @@ impl Vm {
             self.typed_array_set(p, target, index, value)?;
         }
         Ok(())
-    }
-
-    #[quench_macros::test_visible]
-    pub(super) fn typed_array_proto(&self, kind: TypedArrayKind) -> Value {
-        let native = kind.native();
-        if let Some(prototype) = self
-            .realm
-            .intrinsics
-            .builtin_prototypes
-            .get(&(self.realm.globals, native))
-        {
-            return *prototype;
-        }
-        self.typed_array_protos[kind as usize]
-    }
-
-    pub(super) fn install_typed_array_species(
-        &mut self,
-        constructor: Value,
-        prototype: Value,
-        realm: Value,
-    ) -> Result<(), JsError> {
-        let to_string_tag =
-            self.native_with_realm(Native::TypedArrayToStringTag, Value::NULL, realm);
-        self.set_builtin_function_name(to_string_tag, "get [Symbol.toStringTag]")?;
-        let tag_symbol = self
-            .well_known_symbols
-            .get(WellKnownSymbol::ToStringTag)
-            .unwrap();
-        self.set_symbol_property(prototype, tag_symbol, Value::UNDEFINED)?;
-        self.set_property_attributes(
-            prototype,
-            PropertyKey::symbol(tag_symbol),
-            PropertyAttributes {
-                writable: false,
-                enumerable: false,
-                configurable: true,
-                accessor: true,
-                getter: Some(to_string_tag),
-                setter: None,
-            },
-        );
-        self.install_species(constructor, |vm| {
-            vm.native_with_realm(Native::ArraySpecies, realm, realm)
-        })?;
-        self.install_realm_native_rows(
-            constructor,
-            super::native_rows::Holder::TypedArrayConstructor,
-            realm,
-        )?;
-        Ok(())
-    }
-
-    pub(super) fn typed_array_species_create(
-        &mut self,
-        p: &ResidualProgram,
-        source: Value,
-        length: usize,
-    ) -> Result<Value, JsError> {
-        self.typed_array_species_create_with_args(
-            p,
-            source,
-            &[Value::number(length as f64)],
-            length,
-        )
-    }
-
-    pub(super) fn typed_array_species_create_with_args(
-        &mut self,
-        p: &ResidualProgram,
-        source: Value,
-        args: &[Value],
-        minimum_length: usize,
-    ) -> Result<Value, JsError> {
-        let kind = self
-            .typed_array_kind(source)
-            .ok_or_else(|| self.type_error(p, "typed array species source is invalid".into()))?;
-        let constructor_atom = self.runtime_atoms.constructor;
-        let mut constructor = self.get_property(p, source, constructor_atom)?;
-        if self.is_object_like(constructor) {
-            constructor = self.species_of(p, constructor)?;
-            if constructor.is_null() {
-                constructor = Value::UNDEFINED;
-            }
-        }
-        if constructor.is_undefined() {
-            let native = kind.native();
-            constructor = self.native_value(native);
-        }
-        if !self.is_constructable(constructor) {
-            return Err(self.type_error(p, "typed array species is not a constructor".into()));
-        }
-        let target = self.construct_value(p, constructor, args)?;
-        let Some(target_kind) = self.typed_array_kind(target) else {
-            return Err(
-                self.type_error(p, "typed array species result is not a typed array".into())
-            );
-        };
-        if kind.is_bigint() != target_kind.is_bigint() {
-            return Err(self.type_error(p, "typed array species content type differs".into()));
-        }
-        self.validate_typed_array_result(p, target, minimum_length, false)?;
-        Ok(target)
-    }
-
-    pub(super) fn typed_array_species_create_for_writing(
-        &mut self,
-        p: &ResidualProgram,
-        source: Value,
-        length: usize,
-    ) -> Result<Value, JsError> {
-        let target = self.typed_array_species_create(p, source, length)?;
-        self.validate_typed_array_result(p, target, length, true)?;
-        Ok(target)
     }
 
     fn typed_array_initialization(

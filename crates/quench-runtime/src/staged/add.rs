@@ -85,12 +85,42 @@ fn admitted_gated<S: Stage, const HELD: bool>(
     Some(payload)
 }
 
+/// Writes `value` at the slot of `edge` in the admitted object `record` (whose payload is
+/// `payload`) and moves it to the edge's after-shape. The value is written before the shape, so no
+/// reader sees a shape without its slot; the transition retires no shape reader because only an
+/// object with extras, which a prototype or holder has, is read through one.
+#[inline(always)]
+fn write_added<S: Stage>(
+    stage: &mut S,
+    record: S::Word,
+    payload: S::Word,
+    edge: Edge<S::Word>,
+    form: Form,
+    value: S::Word,
+    miss: S::Miss,
+) -> Option<()> {
+    store_slot(
+        stage,
+        record,
+        payload,
+        edge.slot,
+        form,
+        (value, Representation::Tagged),
+        miss,
+    )?;
+    stage.store_u32(
+        Region::ShapeWord.mutable(),
+        record,
+        OBJECT.layout_offset as i32,
+        edge.after,
+    );
+    Some(())
+}
+
 /// Adds `value` at the slot of `edge` to the object record at `record` (id `record_id`) and moves
 /// it to the edge's after-shape, where it holds the before-shape, is extensible and plain, the
 /// store gate admits the write and `form` holds its values; `None` (leaving at `miss`, before any
-/// write) otherwise. The value is written before the shape, so no reader sees a shape without its
-/// slot; the transition retires no shape reader because only an object with extras, which a
-/// prototype or holder has, is read through one.
+/// write) otherwise.
 #[inline(always)]
 pub(crate) fn add_property<S: Stage>(
     stage: &mut S,
@@ -110,22 +140,7 @@ pub(crate) fn add_property<S: Stage>(
         value,
         miss,
     )?;
-    store_slot(
-        stage,
-        record,
-        payload,
-        edge.slot,
-        form,
-        (value, Representation::Tagged),
-        miss,
-    )?;
-    stage.store_u32(
-        Region::ShapeWord.mutable(),
-        record,
-        OBJECT.layout_offset as i32,
-        edge.after,
-    );
-    Some(())
+    write_added(stage, record, payload, edge, form, value, miss)
 }
 
 /// `add_property` of a value the after-shape's slot observation already holds
@@ -149,22 +164,7 @@ pub(crate) fn add_property_held<S: Stage>(
         value,
         miss,
     )?;
-    store_slot(
-        stage,
-        record,
-        payload,
-        edge.slot,
-        form,
-        (value, Representation::Tagged),
-        miss,
-    )?;
-    stage.store_u32(
-        Region::ShapeWord.mutable(),
-        record,
-        OBJECT.layout_offset as i32,
-        edge.after,
-    );
-    Some(())
+    write_added(stage, record, payload, edge, form, value, miss)
 }
 
 /// `add_property` for the object word `object` of the record table at `records`, the way a

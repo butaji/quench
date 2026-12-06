@@ -129,16 +129,7 @@ fn body_runs(source: &str, names: &[&str]) -> Vec<BodyRuns> {
     names
         .iter()
         .map(|name| {
-            let id = program
-                .functions
-                .iter()
-                .position(|function| {
-                    function
-                        .header()
-                        .name
-                        .is_some_and(|atom| &program.atoms[atom as usize] == *name)
-                })
-                .unwrap();
+            let id = program.function_named(name).unwrap();
             let view = views
                 .get(id)
                 .and_then(super::program_store::derived_lane_view)

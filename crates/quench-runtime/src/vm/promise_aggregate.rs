@@ -10,7 +10,7 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let Some(keys) = keys else {
             return Ok(self.heap.alloc_array(crate::heap::ArrayObject::new(
-                Self::empty_object(self.array_proto),
+                Self::empty_object(self.proto.array),
                 values,
             )));
         };
@@ -108,7 +108,7 @@ impl Vm {
         let aggregate_root = self.heap.root(aggregate);
         let mut then_root = None;
         let outcome = (|| {
-            let then_atom = self.runtime_atoms.then;
+            let then_atom = self.atom.runtime.then;
             let then =
                 self.get_property(p, self.heap.root_value(input_root).unwrap(), then_atom)?;
             if !self.is_function(then) {
@@ -118,28 +118,7 @@ impl Vm {
             }
             then_root = Some(self.heap.root(then));
             let aggregate = self.heap.root_value(aggregate_root).unwrap();
-            let (mode, resolve, reject) = self
-                .realm
-                .promise
-                .aggregates
-                .get(&aggregate)
-                .map(|record| (record.mode, record.resolve, record.reject))
-                .ok_or_else(|| JsError("invalid Promise aggregate".into()))?;
-            let (fulfilled, rejected) = match mode {
-                AggregateMode::Race => (resolve, reject),
-                AggregateMode::All | AggregateMode::AllKeyed => (
-                    self.aggregate_element_function(aggregate, index, false),
-                    reject,
-                ),
-                AggregateMode::Any => (
-                    resolve,
-                    self.aggregate_element_function(aggregate, index, true),
-                ),
-                AggregateMode::AllSettled | AggregateMode::AllSettledKeyed => (
-                    self.aggregate_element_function(aggregate, index, false),
-                    self.aggregate_element_function(aggregate, index, true),
-                ),
-            };
+            let (fulfilled, rejected) = self.aggregate_input_handlers(aggregate, index)?;
             let then = self.heap.root_value(then_root.unwrap()).unwrap();
             let input = self.heap.root_value(input_root).unwrap();
             self.aggregate_then(p, input, then, fulfilled, rejected)
@@ -150,6 +129,37 @@ impl Vm {
             self.heap.release_root(root);
         }
         outcome
+    }
+
+    /// The fulfilled and rejected handlers that settle input `index` of `aggregate`, by the
+    /// aggregate's mode.
+    fn aggregate_input_handlers(
+        &mut self,
+        aggregate: Value,
+        index: usize,
+    ) -> Result<(Value, Value), JsError> {
+        let (mode, resolve, reject) = self
+            .realm
+            .promise
+            .aggregates
+            .get(&aggregate)
+            .map(|record| (record.mode, record.resolve, record.reject))
+            .ok_or_else(|| JsError("invalid Promise aggregate".into()))?;
+        Ok(match mode {
+            AggregateMode::Race => (resolve, reject),
+            AggregateMode::All | AggregateMode::AllKeyed => (
+                self.aggregate_element_function(aggregate, index, false),
+                reject,
+            ),
+            AggregateMode::Any => (
+                resolve,
+                self.aggregate_element_function(aggregate, index, true),
+            ),
+            AggregateMode::AllSettled | AggregateMode::AllSettledKeyed => (
+                self.aggregate_element_function(aggregate, index, false),
+                self.aggregate_element_function(aggregate, index, true),
+            ),
+        })
     }
 
     fn aggregate_element_function(

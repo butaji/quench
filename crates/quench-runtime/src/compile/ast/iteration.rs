@@ -186,7 +186,7 @@ impl FunctionCompiler<'_, '_> {
             label,
         );
         if scoped {
-            self.lexical_scopes.pop();
+            self.pop_lexical_scope();
         }
     }
 
@@ -237,7 +237,7 @@ impl FunctionCompiler<'_, '_> {
             label,
         );
         if scoped {
-            self.lexical_scopes.pop();
+            self.pop_lexical_scope();
         }
     }
 

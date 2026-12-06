@@ -31,7 +31,8 @@ pub(super) fn string_to_number_units(units: Units<'_>) -> f64 {
 
 /// StringToNumber of `text`, where it is ASCII (a constant the residual build folds); `None` past ASCII.
 pub fn ascii_string_number(text: &str) -> Option<f64> {
-    text.is_ascii().then(|| string_to_number_bytes(text.as_bytes()))
+    text.is_ascii()
+        .then(|| string_to_number_bytes(text.as_bytes()))
 }
 
 /// StringToNumber of ASCII `bytes`: the text with its whitespace trimmed, as a

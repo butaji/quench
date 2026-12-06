@@ -46,9 +46,10 @@ pub(super) fn checked_row(arch: Arch, row: &ObjectRow, counts: &mut Counts) -> (
     } else {
         None
     };
-    let (code, relocs, hot_len) = laid.map_or((row.code.clone(), relocs, row.code.len()), |l| {
-        (l.code, l.relocs, l.hot_len)
-    });
+    let (code, relocs, hot_len) = laid.map_or_else(
+        || (row.code.clone(), relocs, row.code.len()),
+        |l| (l.code, l.relocs, l.hot_len),
+    );
     counts.framed += usize::from(is_row && checks::has_stack_frame(&code));
     counts.unchained +=
         usize::from(is_row && !checks::ends_in_continuation(&code[..hot_len], &relocs));

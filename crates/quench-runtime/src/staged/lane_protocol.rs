@@ -85,12 +85,16 @@ impl LaneStatus {
     ];
 
     /// The named status `status` is, or `None` where it is a return status naming a PC
-    /// (`>= GENERAL_RETURN_STATUS_BASE`) or no status at all.  // AUDIT(TOD-2542 #24) open work order (do it, then delete this comment; never delete it unfixed): remove this linear find over ALL; the one boundary decoder into the payload enum replaces it.
+    /// (`>= GENERAL_RETURN_STATUS_BASE`) or no status at all.
     pub fn of(status: u32) -> Option<Self> {
-        Self::ALL
-            .iter()
-            .copied()
-            .find(|named| *named as u32 == status)
+        match status {
+            NATIVE_JS_STOPPED => Some(Self::NativeJsStopped),
+            TERMINATED_STATUS => Some(Self::Terminated),
+            LANE_BODY_RETURNED => Some(Self::Returned),
+            LANE_BODY_NOT_ENTERED => Some(Self::NotEntered),
+            LANE_BODY_THREW => Some(Self::Threw),
+            _ => None,
+        }
     }
 }
 

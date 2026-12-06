@@ -1,7 +1,7 @@
 //! The supernode list, generated from `supernodes.txt` (`stencils/supernodes.rs` includes the
 //! generated `FAMILIES` and `SUPERNODES`). Each line is read and validated here: every opcode name
 //! a label or a family line names must be an opcode of the runtime's table (the `opcodes!` entries
-//! of `quench-runtime/src/bytecode.rs`), every pattern must be one the rules build, and its feeds,
+//! of `quench-runtime/src/bytecode/opcode_rows.rs`), every pattern must be one the rules build, and its feeds,
 //! place sets and evidence must be named. A bad line is a build error, with the line in the message.
 //! The rules (`stencils/supernode_rules.rs`) decide what a pattern means; this file only reads the
 //! data and writes the list's Rust text.
@@ -14,7 +14,7 @@ use std::{fs, path::Path};
 /// The checked-in list.
 const LIST: &str = include_str!("../supernodes.txt");
 /// The runtime's opcode table, relative to the crate directory.
-const OPCODE_TABLE: &str = "../quench-runtime/src/bytecode.rs";
+const OPCODE_TABLE: &str = "../quench-runtime/src/bytecode/opcode_rows.rs";
 /// The line that opens the table's `opcodes!` invocation, and the line that closes it.
 const TABLE_START: &str = "opcodes!($;";
 const TABLE_END: &str = ");";
@@ -112,12 +112,10 @@ fn opcode_names(table: &str) -> Vec<String> {
             inside,
             line.strip_prefix(TABLE_INDENT)
                 .and_then(|rest| rest.split_once(TABLE_ARROW)),
-        ) {
-            if name.starts_with(|c: char| c.is_ascii_uppercase())
-                && name.chars().all(|c| c.is_ascii_alphanumeric())
-            {
-                names.push(name.to_string());
-            }
+        ) && name.starts_with(|c: char| c.is_ascii_uppercase())
+            && name.chars().all(|c| c.is_ascii_alphanumeric())
+        {
+            names.push(name.to_string());
         }
     }
     assert!(

@@ -286,7 +286,7 @@ pub(super) fn field_storage_fallback_kind(
         "inline-storage"
     } else if object.plain_storage_start().is_none() {
         "extras-storage"
-    } else if vm.active_program != vm.frames[frame].program {
+    } else if vm.active.program != vm.frames[frame].program {
         "inactive-program"
     } else {
         cached_field_fallback_kind(vm, object, vm.field_cache_entry(cache_site))

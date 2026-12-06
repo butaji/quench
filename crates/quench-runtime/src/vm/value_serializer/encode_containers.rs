@@ -3,6 +3,7 @@
 use super::*;
 
 mod buffers;
+mod errors;
 
 /// The receiver kinds `wire_other_receiver` dispatches on, past arrays and ordinary objects.
 enum ReceiverKind {
@@ -246,45 +247,56 @@ impl Vm {
     ) -> Result<Vec<RootId>, JsError> {
         let object_root = self.heap.root(object);
         let keys = self.object_own_key_values(program, object);
-        let mut selected = Vec::new();
         let result = keys.and_then(|keys| {
             let keys: Vec<RootId> = keys.into_iter().map(|key| self.heap.root(key)).collect();
-            let mut outcome = Ok(());
-            for key_root in &keys {
-                let key = self.heap.root_value(*key_root).unwrap();
-                let Some(name) = self.heap.string(key).cloned() else {
-                    continue;
-                };
-                let atom = self.intern_js_atom(&name);
-                if outcome.is_err()
-                    || self.is_private_name(atom)
-                    || (skip_indices
-                        && super::super::object_static::array_index(&name.to_string()).is_some())
-                {
-                    continue;
-                }
-                let object = self.heap.root_value(object_root).unwrap();
-                match self.ordinary_own_property(program, object, key) {
-                    Ok(Some((_, attributes))) if attributes.enumerable => {
-                        selected.push(self.heap.root(key))
-                    }
-                    Ok(_) => {}
-                    Err(error) => outcome = Err(error),
-                }
-            }
+            let selected = self.select_enumerable_keys(program, object_root, &keys, skip_indices);
             for key in keys {
                 self.heap.release_root(key);
             }
-            outcome
+            selected
         });
         self.heap.release_root(object_root);
-        match result {
-            Ok(()) => Ok(selected),
-            Err(error) => {
-                self.release_wire_roots(&mut selected);
-                Err(error)
+        result
+    }
+
+    /// The keys of `wire_enumerable_keys` that are still enumerable own properties of the
+    /// object, rooted; on failure the roots taken so far are released.
+    fn select_enumerable_keys(
+        &mut self,
+        program: &ResidualProgram,
+        object_root: RootId,
+        keys: &[RootId],
+        skip_indices: bool,
+    ) -> Result<Vec<RootId>, JsError> {
+        let mut selected = Vec::new();
+        let mut outcome = Ok(());
+        for key_root in keys {
+            let key = self.heap.root_value(*key_root).unwrap();
+            let Some(name) = self.heap.string(key).cloned() else {
+                continue;
+            };
+            let atom = self.intern_js_atom(&name);
+            if outcome.is_err()
+                || self.is_private_name(atom)
+                || (skip_indices
+                    && super::super::object_static::array_index(&name.to_string()).is_some())
+            {
+                continue;
+            }
+            let object = self.heap.root_value(object_root).unwrap();
+            match self.ordinary_own_property(program, object, key) {
+                Ok(Some((_, attributes))) if attributes.enumerable => {
+                    selected.push(self.heap.root(key))
+                }
+                Ok(_) => {}
+                Err(error) => outcome = Err(error),
             }
         }
+        if let Err(error) = outcome {
+            self.release_wire_roots(&mut selected);
+            return Err(error);
+        }
+        Ok(selected)
     }
 
     /// `WriteJSObjectPropertiesSlow`: each key still present, then its value; the count
@@ -422,28 +434,8 @@ impl Vm {
         for index in 0..length {
             // Writing earlier elements can run getters that change this array.
             let array = self.heap.root_value(array_root).unwrap();
-            let element = self
-                .heap
-                .array_elements(array)
-                .and_then(|elements| elements.get(index))
-                .filter(|element| !element.is_deleted());
-            result = match element {
-                None if !self.has_own_array_index(array, index) => {
-                    put_tag(output, tag::THE_HOLE);
-                    Ok(())
-                }
-                None => {
-                    let key = self.heap.alloc_string(index.to_string().as_str().into());
-                    self.get_index(program, array, key)
-                        .and_then(|element| self.wire_write(program, serializer, hooks, element))
-                }
-                Some(element) if doubles && element.as_number().is_some() => {
-                    put_tag(output, tag::DOUBLE);
-                    put_double(output, element.as_number().unwrap());
-                    Ok(())
-                }
-                Some(element) => self.wire_write(program, serializer, hooks, element),
-            };
+            result =
+                self.wire_dense_element(program, serializer, hooks, output, array, index, doubles);
             if result.is_err() {
                 break;
             }
@@ -454,73 +446,39 @@ impl Vm {
         Ok(array)
     }
 
-    /// `WriteJSError`: prototype, message and stack, then a cause that may refer back.
-    pub(super) fn wire_error<D: WriteHooks + ?Sized>(
-        &mut self,
-        program: &ResidualProgram,
-        serializer: &mut ValueSerializer,
-        hooks: &mut D,
-        error: Value,
-    ) -> Result<(), JsError> {
-        let output = serializer.output.clone();
-        let error_root = self.heap.root(error);
-        let mut fields = [None, None];
-        for (index, name) in ["message", "cause"].into_iter().enumerate() {
-            let key = self.heap.alloc_string(name.into());
-            let error = self.heap.root_value(error_root).unwrap();
-            if let Some((value, attributes)) = self.ordinary_own_property(program, error, key)?
-                && !attributes.accessor
-            {
-                fields[index] = Some(self.heap.root(value));
-            }
-        }
-        let result = self.wire_error_body(program, serializer, hooks, &output, error_root, &fields);
-        for root in fields.into_iter().flatten().chain([error_root]) {
-            self.heap.release_root(root);
-        }
-        result
-    }
-
-    /// The written form of `WriteJSError` once its message and cause are rooted.
-    fn wire_error_body<D: WriteHooks + ?Sized>(
+    /// One element of a dense array: a hole, an absent element read through the array, or
+    /// the element itself (written as a double when the array holds doubles).
+    fn wire_dense_element<D: WriteHooks + ?Sized>(
         &mut self,
         program: &ResidualProgram,
         serializer: &mut ValueSerializer,
         hooks: &mut D,
         output: &WireOutput,
-        error_root: RootId,
-        fields: &[Option<RootId>; 2],
+        array: Value,
+        index: usize,
+        doubles: bool,
     ) -> Result<(), JsError> {
-        put_tag(output, tag::ERROR);
-        let name_atom = self.intern_atom("name");
-        let error = self.heap.root_value(error_root).unwrap();
-        let name = self.get_property(program, error, name_atom)?;
-        let name = self.to_string(program, name)?;
-        if let Some((_, _, prototype)) = ERROR_PROTOTYPES
-            .iter()
-            .find(|(candidate, _, _)| *candidate == name)
-        {
-            put_varint(output, u64::from(*prototype));
+        let element = self
+            .heap
+            .array_elements(array)
+            .and_then(|elements| elements.get(index))
+            .filter(|element| !element.is_deleted());
+        match element {
+            None if !self.has_own_array_index(array, index) => {
+                put_tag(output, tag::THE_HOLE);
+                Ok(())
+            }
+            None => {
+                let key = self.heap.alloc_string(index.to_string().as_str().into());
+                self.get_index(program, array, key)
+                    .and_then(|element| self.wire_write(program, serializer, hooks, element))
+            }
+            Some(element) if doubles && element.as_number().is_some() => {
+                put_tag(output, tag::DOUBLE);
+                put_double(output, element.as_number().unwrap());
+                Ok(())
+            }
+            Some(element) => self.wire_write(program, serializer, hooks, element),
         }
-        if let Some(message) = fields[0] {
-            let message = self.heap.root_value(message).unwrap();
-            let message = self.coerce_js_string(program, message)?;
-            put_varint(output, u64::from(error_tag::MESSAGE));
-            put_string(output, message.units());
-        }
-        let stack_atom = self.intern_atom("stack");
-        let error = self.heap.root_value(error_root).unwrap();
-        let stack = self.get_property(program, error, stack_atom)?;
-        if let Some(stack) = self.heap.string(stack).cloned() {
-            put_varint(output, u64::from(error_tag::STACK));
-            put_string(output, stack.units());
-        }
-        if let Some(cause) = fields[1] {
-            put_varint(output, u64::from(error_tag::CAUSE));
-            let cause = self.heap.root_value(cause).unwrap();
-            self.wire_write(program, serializer, hooks, cause)?;
-        }
-        put_varint(output, u64::from(error_tag::END));
-        Ok(())
     }
 }

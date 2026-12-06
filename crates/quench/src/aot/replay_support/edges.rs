@@ -10,7 +10,7 @@ use super::readline_rules;
 mod text;
 use text::text_append;
 pub(super) use text::{
-    TEXT, quench_text_begin, quench_text_bytes, quench_text_end, quench_text_integer, text_string,
+    quench_text_begin, quench_text_bytes, quench_text_end, quench_text_integer, text_string, TEXT,
 };
 /// The line feed and carriage return as bytes (`readline_rules::line_ending` over bytes).
 const BYTE_LINE_FEED: u8 = b'\n';
@@ -65,7 +65,6 @@ pub unsafe extern "C" fn quench_argument(
     unsafe { *length = bytes.len() };
     bytes.as_ptr()
 }
-
 
 /// Reads up to `capacity` bytes of standard input into `buffer` with one `read` call: the byte count,
 /// 0 at end of input, negative on error. The program scans the bytes for line endings (`readline_rules`).

@@ -11,7 +11,7 @@ impl Vm {
     /// (`CallPlan::suspended_registers`, `CallPlan::suspended_environment`).
     pub fn window_layout(&self, frame: &FrameRecord, code: &ResidualProgram) -> Option<bool> {
         let plan = code.function_get(frame.function as usize)?.call_plan(code);
-        (frame.program == self.active_program
+        (frame.program == self.active.program
             && (plan.suspended_registers || plan.suspended_environment))
             .then_some(plan.suspended_environment)
     }
@@ -237,7 +237,7 @@ impl Vm {
     /// delegate step's result, which no code has seen. `None` for any other object, whose
     /// fields `[[Get]]` reads.
     pub fn own_iterator_result_parts(&self, result: Value) -> Option<(Value, bool)> {
-        let (prototype, header) = self.iterator_result_header?;
+        let (prototype, header) = self.shape.iterator_result_header?;
         let object = self.heap.object_record(result)?;
         if object.shape() != header.shape() || object.proto() != prototype {
             return None;

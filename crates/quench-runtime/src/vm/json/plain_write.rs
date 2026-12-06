@@ -9,6 +9,8 @@
 
 use super::*;
 
+mod member_plans;
+
 /// The most text capacity `Vm::json_plain` keeps between calls: enough for a multi-megabyte
 /// payload's serialization, bounded so one huge result does not stay resident.
 const JSON_RETAINED_OUTPUT_BYTES: usize = 16 * 1024 * 1024;
@@ -76,7 +78,7 @@ impl Vm {
     /// The kept writer (`JsonPlainCache`), or a new one, set up for a run under `options`.
     fn json_writer(&mut self, options: JsonOptions) -> Box<JsonWriter> {
         let epoch = self.json_epoch();
-        let mut writer = match self.json_plain.write.take() {
+        let mut writer = match self.shape.json_plain.write.take() {
             Some(writer) => writer,
             None => {
                 let to_json = self.intern_atom("toJSON");
@@ -101,7 +103,7 @@ impl Vm {
         if writer.key_text.len() > JSON_RETAINED_KEY_BYTES {
             writer.forget_plans();
         }
-        self.json_plain.write = Some(writer);
+        self.shape.json_plain.write = Some(writer);
     }
 
     /// SerializeJSONProperty of the root value under the key "" of its wrapper object, which
@@ -432,62 +434,6 @@ impl Vm {
         }
         let key = (data.shape(), data.proto());
         self.json_plain_members(value, key, w)
-    }
-
-    /// The members of `value`'s (shape, prototype), derived on the first object of it: its
-    /// enumerable string-keyed data properties in order, when it lacks `toJSON` and no
-    /// property may be an accessor (whose kind a shape alone does not decide). The plan, or its
-    /// refusal, is held while the chain cell of the prototype holds (`JsonPlanProof`); where
-    /// that cell cannot be made, it is not kept.
-    fn json_plain_members(
-        &mut self,
-        value: Value,
-        key: (u32, Value),
-        w: &mut JsonWriter,
-    ) -> Option<std::rc::Rc<[JsonMember]>> {
-        let shape = key.0 as usize;
-        if let Some(Some((prototype, proof))) = w.plans.get(shape)
-            && *prototype == key.1
-            && proof.cell.holds()
-        {
-            return proof.plan.clone();
-        }
-        // `json_plain_plan` decided that `value` is not a boxed primitive.
-        let plan = (!self.shape_may_have_accessors(key.0)
-            && self.json_chain_lacks_to_json(value, w.to_json))
-        .then(|| self.shape_enumerable_slots(value))
-        .flatten()
-        .and_then(|slots| {
-            slots
-                .iter()
-                .map(|&(atom, slot)| {
-                    self.plain_named_key(atom).then(|| {
-                        let start = w.key_text.len() as u32;
-                        w.key_text.push(b',');
-                        self.write_json_key(atom, &mut w.key_text);
-                        w.key_text.push(b':');
-                        JsonMember {
-                            atom,
-                            slot,
-                            key: (start, w.key_text.len() as u32),
-                        }
-                    })
-                })
-                .collect::<Option<std::rc::Rc<[JsonMember]>>>()
-        });
-        if let Some(cell) = self.json_chain_cell(key.1) {
-            if w.plans.len() <= shape {
-                w.plans.resize(shape + 1, None);
-            }
-            w.plans[shape] = Some((
-                key.1,
-                JsonPlanProof {
-                    cell,
-                    plan: plan.clone(),
-                },
-            ));
-        }
-        plan
     }
 }
 

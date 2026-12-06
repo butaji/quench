@@ -1,6 +1,7 @@
 //! Interpreter frames: general loop unwind.
 
 use super::*;
+use std::ops::ControlFlow;
 
 impl Vm {
     /// Share the ordinary loop across direct entry and lane exits. Parameter initialization
@@ -34,6 +35,7 @@ impl Vm {
     }
 
     /// Records a rejected native execution and builds the error for guest code at `pc` that native tiers may not run.
+    /// Cold: the message is formatted only on this refusal path.
     #[cold]
     #[inline(never)]
     pub(super) fn native_execution_rejected(
@@ -79,60 +81,105 @@ impl Vm {
     /// Out of line and cold, so the dispatch loop keeps registers for its hot paths.
     #[cold]
     #[inline(never)]
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn unwind_general_loop(
         &mut self,
         entry_program: &ResidualProgram,
-        mut frame: usize,
-        mut pc: usize,
-        mut throwing_pc: u32,
-        mut error: JsError,
+        frame: usize,
+        pc: usize,
+        throwing_pc: u32,
+        error: JsError,
         pending_calls: &mut Vec<PendingGeneralCall>,
         cursor: &mut GeneralCodeCursor,
         executing: &mut ExecutingProgram,
         fast_lane: bool,
     ) -> Result<(usize, usize), JsError> {
+        let mut state = (frame, pc, throwing_pc, error);
         loop {
-            // The clone keeps the residual alive for the whole iteration, past any switch of `executing`.
-            let retained = executing.retained.clone();
-            let p = retained.as_deref().unwrap_or(entry_program);
-            match self.exception_handler_target(
-                p,
-                frame,
-                self.frames[frame].function as usize,
-                throwing_pc,
-                error,
-            ) {
-                Ok(target) => return Ok((frame, target)),
-                Err(unhandled) => {
-                    self.frames[frame].pc = pc;
-                    self.frames[frame].pc_is_resume = true;
-                    let (mut pending, unhandled) =
-                        Self::pop_abandoned_call(pending_calls, frame, unhandled)?;
-                    error = self.abandon_failed_frame(unhandled);
-                    (frame, pc, throwing_pc) = self.resume_abandoned_caller(
-                        entry_program,
-                        &mut pending,
-                        executing,
-                        cursor,
-                        fast_lane,
-                    );
-                    // An async callee's or in-place request's abrupt completion settles its
-                    // promise, which the call yields; the caller resumes after the call.
-                    match self.settle_abandoned_pending(
-                        entry_program,
-                        executing,
-                        frame,
-                        pending.destination,
-                        &mut pending.completion,
-                        error,
-                    ) {
-                        Ok(()) => return Ok((frame, pc)),
-                        Err(next) => error = next,
-                    }
-                }
+            match self.unwind_step(
+                entry_program,
+                pending_calls,
+                cursor,
+                executing,
+                fast_lane,
+                state,
+            )? {
+                ControlFlow::Break(resumed) => return Ok(resumed),
+                ControlFlow::Continue(next) => state = next,
             }
         }
+    }
+
+    /// One step of `unwind_general_loop` for the error `error` thrown at `throwing_pc` in frame `frame`
+    /// (resuming at `pc`): the handler's frame and target, or the abandoned frame's unwinding
+    /// (`unwind_unhandled_frame`).
+    fn unwind_step(
+        &mut self,
+        entry_program: &ResidualProgram,
+        pending_calls: &mut Vec<PendingGeneralCall>,
+        cursor: &mut GeneralCodeCursor,
+        executing: &mut ExecutingProgram,
+        fast_lane: bool,
+        (frame, pc, throwing_pc, error): (usize, usize, u32, JsError),
+    ) -> Result<ControlFlow<(usize, usize), (usize, usize, u32, JsError)>, JsError> {
+        // The clone keeps the residual alive for the step, past any switch of `executing`.
+        let retained = executing.retained.clone();
+        let p = retained.as_deref().unwrap_or(entry_program);
+        let unhandled = match self.exception_handler_target(
+            p,
+            frame,
+            self.frames[frame].function as usize,
+            throwing_pc,
+            error,
+        ) {
+            Ok(target) => return Ok(ControlFlow::Break((frame, target))),
+            Err(unhandled) => unhandled,
+        };
+        self.frames[frame].pc = pc;
+        self.frames[frame].pc_is_resume = true;
+        self.unwind_unhandled_frame(
+            entry_program,
+            frame,
+            pending_calls,
+            unhandled,
+            executing,
+            cursor,
+            fast_lane,
+        )
+    }
+
+    /// Abandons the frame `frame` that `unhandled` escaped, with its pending call: its caller resumes as the
+    /// call records it, and the abandoned call's completion settles. `Break` where the settled promise lets the
+    /// caller resume at `(frame, pc)`; `Continue` gives the caller's frame, throwing pc and the error to unwind on.
+    #[allow(clippy::too_many_arguments)]
+    fn unwind_unhandled_frame(
+        &mut self,
+        entry_program: &ResidualProgram,
+        frame: usize,
+        pending_calls: &mut Vec<PendingGeneralCall>,
+        unhandled: JsError,
+        executing: &mut ExecutingProgram,
+        cursor: &mut GeneralCodeCursor,
+        fast_lane: bool,
+    ) -> Result<ControlFlow<(usize, usize), (usize, usize, u32, JsError)>, JsError> {
+        let (mut pending, unhandled) = Self::pop_abandoned_call(pending_calls, frame, unhandled)?;
+        let error = self.abandon_failed_frame(unhandled);
+        let (frame, pc, throwing_pc) =
+            self.resume_abandoned_caller(entry_program, &mut pending, executing, cursor, fast_lane);
+        // An async callee's or in-place request's abrupt completion settles its
+        // promise, which the call yields; the caller resumes after the call.
+        Ok(
+            match self.settle_abandoned_pending(
+                entry_program,
+                executing,
+                frame,
+                pending.destination,
+                &mut pending.completion,
+                error,
+            ) {
+                Ok(()) => ControlFlow::Break((frame, pc)),
+                Err(next) => ControlFlow::Continue((frame, pc, throwing_pc, next)),
+            },
+        )
     }
 
     /// The pending call that the frame `frame` returns to, popped: `Err(unhandled)` when there is none.
@@ -173,7 +220,7 @@ impl Vm {
         let frame = pending.caller;
         let pc = self.frames[frame].pc;
         self.restore_caller_program(entry_program, frame, pending, executing, cursor, fast_lane);
-        self.active_registers = self.frames[frame].registers.as_mut_ptr();
+        self.active.registers = self.frames[frame].registers.as_mut_ptr();
         drop(pending.call_guard.take());
         (frame, pc, pending.call_pc)
     }
@@ -276,10 +323,12 @@ impl Vm {
         Ok(handler.target as usize)
     }
 
+    /// The `with` objects of the scopes on `env`'s chain, outermost scope first. Only reached once a
+    /// `with` statement has been entered (`captured_with_objects_for_function`), and a `with` scope is
+    /// rare, so the walk and its copies stay off the hot path.
+    #[cold]
+    #[inline(never)]
     pub(in crate::vm) fn captured_with_objects(&self, mut env: Value) -> Vec<Value> {
-        if !self.with_scope_entered {
-            return Vec::new();
-        }
         let mut layers = Vec::new();
         while let Some(crate::heap::EnvironmentRecord { parent, scope, .. }) =
             self.heap.environment(env)
@@ -296,19 +345,21 @@ impl Vm {
         layers.into_iter().flatten().collect()
     }
 
+    /// The `with` objects an activation inherits from `env`, or `None` where it inherits no `with`
+    /// scope, so the common activation builds no list.
     #[inline(always)]
     pub(in crate::vm) fn captured_with_objects_for_function(
         &self,
         env: Value,
         inherited_with_scope: bool,
         program_kind: crate::bytecode::ProgramKind,
-    ) -> Vec<Value> {
-        if !self.with_scope_entered
+    ) -> Option<Vec<Value>> {
+        if !self.scope.with_entered
             || !inherited_with_scope && program_kind != crate::bytecode::ProgramKind::Eval
         {
-            return Vec::new();
+            return None;
         }
-        self.captured_with_objects(env)
+        Some(self.captured_with_objects(env))
     }
 
     /// The contiguous argument registers of a call window.
@@ -319,7 +370,7 @@ impl Vm {
         window: crate::bytecode::RegisterWindow,
     ) -> &[Value] {
         debug_assert!(std::ptr::eq(
-            self.active_registers,
+            self.active.registers,
             self.frames[f].registers.as_ptr()
         ));
         debug_assert!(
@@ -329,7 +380,7 @@ impl Vm {
         // `active_registers` names.
         unsafe {
             std::slice::from_raw_parts(
-                self.active_registers.add(usize::from(window.base)),
+                self.active.registers.add(usize::from(window.base)),
                 usize::from(window.count),
             )
         }
@@ -357,25 +408,25 @@ impl Vm {
     #[inline(always)]
     pub fn read(&self, f: usize, r: u16) -> Value {
         debug_assert!(std::ptr::eq(
-            self.active_registers,
+            self.active.registers,
             self.frames[f].registers.as_ptr()
         ));
         debug_assert!(usize::from(r) < self.frames[f].registers.len());
         // SAFETY: register access happens only while dispatching frame `f`, whose register file
         // `active_registers` names (see `run_general_loop`); compiler-issued registers are below
         // the verified register count the file was sized to.
-        unsafe { *self.active_registers.add(usize::from(r)) }
+        unsafe { *self.active.registers.add(usize::from(r)) }
     }
 
     #[inline(always)]
     pub fn write(&mut self, f: usize, r: u16, v: Value) {
         debug_assert!(std::ptr::eq(
-            self.active_registers,
+            self.active.registers,
             self.frames[f].registers.as_ptr()
         ));
         debug_assert!(usize::from(r) < self.frames[f].registers.len());
         // SAFETY: same active-frame invariant as `read`; mutation stays here.
-        unsafe { *self.active_registers.add(usize::from(r)) = v };
+        unsafe { *self.active.registers.add(usize::from(r)) = v };
     }
 
     #[inline(always)]

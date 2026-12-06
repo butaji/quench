@@ -1,20 +1,17 @@
 use super::*;
 
 fn check_integer_operator<const OP: u32>(left: i32, right: i32) {
-    let actual = integer_operator::<OP>(Value::integer(left), Value::integer(right)).unwrap();
     let expected = Value::number(number_operator::<OP>(f64::from(left), f64::from(right)).unwrap());
-    assert_eq!(actual, expected, "operator={OP} left={left} right={right}");
-    if let Some(raw) = int32_operator::<OP>(left, right) {
-        assert_eq!(
+    match int32_operator::<OP>(left, right) {
+        Some(raw) => assert_eq!(
             Value::integer(raw),
-            actual,
+            expected,
             "int32 operator={OP} left={left} right={right}"
-        );
-    } else {
-        assert!(
-            actual.as_int().is_none(),
+        ),
+        None => assert!(
+            expected.as_int().is_none(),
             "int32 declined operator={OP} left={left} right={right}"
-        );
+        ),
     }
 }
 

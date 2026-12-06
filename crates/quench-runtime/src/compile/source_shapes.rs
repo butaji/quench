@@ -17,38 +17,45 @@ pub(super) struct PromotedLocalPlan {
 pub(super) fn closure_reads_of(
     facts: &[capture_layout::FunctionFacts],
     functions: &[Option<BcFunction>],
-    released: &FxHashMap<usize, Box<function_table::ReleasedFunction>>,
-    reachable: &[bool],
+    released: &super::finish::ReleasedFunctions,
+    reachable: &crate::bitset::BitSet,
     names_private_members: bool,
 ) -> Option<std::rc::Rc<crate::bytecode::ClosureReads>> {
     (facts.len() == functions.len()).then(|| {
-        let initializers: Vec<capture_layout::InstanceInitializer> = functions
-            .iter()
-            .enumerate()
-            .map(|(id, function)| match function {
-                Some(function) => {
-                    capture_layout::InstanceInitializer::Known(function.instance_initializer())
-                }
-                None if released
-                    .get(&id)
-                    .is_some_and(|released| released.header.is_class_constructor) =>
-                {
-                    capture_layout::InstanceInitializer::Unknown
-                }
-                None => capture_layout::InstanceInitializer::Known(None),
-            })
-            .collect();
-        let dynamic_scopes = if names_private_members {
-            vec![true; facts.len()]
-        } else {
-            reachable.to_vec()
-        };
+        let every_scope =
+            names_private_members.then(|| crate::bitset::BitSet::from_fn(facts.len(), |_| true));
+        let dynamic_scopes = every_scope.as_ref().unwrap_or(reachable);
         std::rc::Rc::new(capture_layout::closure_reads(
             facts,
-            &dynamic_scopes,
-            &initializers,
+            dynamic_scopes,
+            &instance_initializers(functions, |id| {
+                released
+                    .get(&(id as u32))
+                    .is_some_and(|released| released.header.is_class_constructor)
+            }),
         ))
     })
+}
+
+/// Each function's instance initializer; a released class constructor's is unknown, its record
+/// not being at hand (`is_released_class_constructor`).
+fn instance_initializers(
+    functions: &[Option<BcFunction>],
+    is_released_class_constructor: impl Fn(usize) -> bool,
+) -> Vec<capture_layout::InstanceInitializer> {
+    functions
+        .iter()
+        .enumerate()
+        .map(|(id, function)| match function {
+            Some(function) => {
+                capture_layout::InstanceInitializer::Known(function.instance_initializer())
+            }
+            None if is_released_class_constructor(id) => {
+                capture_layout::InstanceInitializer::Unknown
+            }
+            None => capture_layout::InstanceInitializer::Known(None),
+        })
+        .collect()
 }
 
 /// Whether a dynamic function's or an eval's parsed tree has the shape its `expected_shape` requires.

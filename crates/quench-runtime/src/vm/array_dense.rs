@@ -72,23 +72,30 @@ impl Vm {
             let part = unsafe { std::slice::from_raw_parts(base, len) };
             return Some(
                 self.heap
-                    .alloc_literal_array_from_parts(self.array_proto, &[part]),
+                    .alloc_literal_array_from_parts(self.proto.array, &[part]),
             );
         }
         if let Some(words) = elements.narrow_words() {
             let words = &words[range];
-            let (base, len) = (words.as_ptr(), words.len());
             // SAFETY: as for a wide backing.
-            return Some(
-                self.heap
-                    .alloc_literal_array(self.array_proto, len, |index| {
-                        Value::from_narrow(unsafe { *base.add(index) })
-                    }),
-            );
+            return Some(unsafe { self.array_of_narrow_words(words.as_ptr(), words.len()) });
         }
         let mut values = smallvec::SmallVec::<[Value; 16]>::new();
         self.extend_present_dense(source, range, &mut values)
             .then(|| self.array_of(&values))
+    }
+
+    /// A new array of the `len` narrow words at `words`, read at once: the narrow backing's run
+    /// `array_of_dense_range` copies.
+    ///
+    /// # Safety
+    /// `words` starts `len` live narrow words that the copy neither moves nor frees.
+    unsafe fn array_of_narrow_words(&mut self, words: *const u32, len: usize) -> Value {
+        self.heap
+            .alloc_literal_array(self.proto.array, len, |index| {
+                // SAFETY: as the caller guarantees, `index` is below `len`.
+                Value::from_narrow(unsafe { *words.add(index) })
+            })
     }
 
     /// `concat` when no step of it can be observed: ArraySpeciesCreate is this realm's
@@ -127,7 +134,7 @@ impl Vm {
             parts.extend(segments.iter().filter_map(|segment| segment.values()));
             return self
                 .heap
-                .alloc_literal_array_from_parts(self.array_proto, &parts);
+                .alloc_literal_array_from_parts(self.proto.array, &parts);
         }
         let mut reader = ConcatReader {
             segments,
@@ -135,7 +142,7 @@ impl Vm {
             offset: 0,
         };
         self.heap
-            .alloc_literal_array(self.array_proto, total, |_| reader.next_value())
+            .alloc_literal_array(self.proto.array, total, |_| reader.next_value())
     }
 
     /// `item`'s segment of a `concat` result in one look at its record: an ordinary Array of
@@ -150,7 +157,7 @@ impl Vm {
             || array.is_arguments_object()
             || array.has_indexed_descriptors()
             || array.has_side_descriptors()
-            || array.proto() != self.array_proto
+            || array.proto() != self.proto.array
         {
             return None;
         }
@@ -242,7 +249,7 @@ impl Vm {
         };
         if array.is_arguments_object()
             || array.has_side_descriptors()
-            || array.proto() != self.array_proto
+            || array.proto() != self.proto.array
         {
             return false;
         }
@@ -254,7 +261,8 @@ impl Vm {
     /// shape (`concat_spreadable_proof`) answers while its cell holds, else the proof is made.
     #[inline(always)]
     fn concat_spreadable_absent_shape(&mut self, shape: u32, symbol: Value) -> bool {
-        self.concat_spreadable_proof
+        self.proof
+            .concat_spreadable
             .is_some_and(|(proved, cell)| proved == shape && cell.holds())
             || self.prove_concat_spreadable_absent(shape, symbol)
     }
@@ -266,7 +274,7 @@ impl Vm {
         if self.shape_is_dictionary(shape) || self.property_shape_slot(shape, key).is_some() {
             return false;
         }
-        let (array_proto, object_proto) = (self.array_proto, self.object_proto);
+        let (array_proto, object_proto) = (self.proto.array, self.proto.object);
         let lacks = |vm: &Self, holder: Value, parent: Value| {
             vm.object_data(holder).is_some_and(|data| {
                 data.proto() == parent
@@ -281,7 +289,7 @@ impl Vm {
         // under the cell of the two made after it: `Array.prototype`, then `Object.prototype`,
         // its prototype.
         if let Some(cell) = self.chain_cell(array_proto, OBJECT_PROTOTYPE_CHAIN_DEPTH) {
-            self.concat_spreadable_proof = Some((shape, cell));
+            self.proof.concat_spreadable = Some((shape, cell));
         }
         true
     }

@@ -61,7 +61,7 @@ impl Vm {
         list: &[Value],
     ) -> Result<Value, JsError> {
         let callee = callee.expect("a super construction names its callee");
-        if self.lane_deferred.is_some() {
+        if self.lane.deferred.is_some() {
             self.materialize_deferred_lane();
         }
         let args = match passing {
@@ -113,7 +113,7 @@ impl Vm {
         let frame = match site.owner {
             VarOwner::Frame(frame) => frame,
             _ => {
-                if self.lane_deferred.is_some() {
+                if self.lane.deferred.is_some() {
                     self.materialize_deferred_lane();
                 }
                 self.frames
@@ -168,7 +168,7 @@ impl Vm {
         if get {
             self.get_index(p, held, key)
         } else {
-            self.get_property(p, held, self.length_atom)
+            self.get_property(p, held, self.atom.length)
         }
     }
 

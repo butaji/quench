@@ -2,7 +2,7 @@
 //! only what the evaluation left. A program that reads no dynamic input leaves its effects
 //! alone, which an image of a few kilobytes replays with no engine linked.
 use super::prefix::Residual;
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use std::{fs, path::Path, process::Command};
 
 /// The compile worker option that evaluates an entry at build time.
@@ -78,9 +78,13 @@ fn waiting(
         Ok(rest) => {
             let path = journal.with_extension("rest");
             fs::write(&path, &rest).map_err(|error| format!("{}: {error}", path.display()))?;
-            Ok(json!({"status": "waiting", "effects": effects, "rest": path, "rest_bytes": rest.len(), "stdin_alone": alone}))
+            Ok(
+                json!({"status": "waiting", "effects": effects, "rest": path, "rest_bytes": rest.len(), "stdin_alone": alone}),
+            )
         }
-        Err(why) => Ok(json!({"status": "waiting", "effects": effects, "rest": null, "unsaved": why, "stdin_alone": alone})),
+        Err(why) => Ok(
+            json!({"status": "waiting", "effects": effects, "rest": null, "unsaved": why, "stdin_alone": alone}),
+        ),
     }
 }
 
@@ -97,12 +101,10 @@ fn entry_input(entry: &Path) -> (crate::shared_run::SharedInput, Vec<String>) {
 
 /// Writes the worker's `report` to `journal`, with the questions it left unasked.
 fn write_journal(mut report: Value, journal: &Path) -> Result<(), String> {
-    report["unasked"] = json!(
-        super::prefix::unasked()
-            .iter()
-            .map(super::prefix::Question::key)
-            .collect::<Vec<_>>()
-    );
+    report["unasked"] = json!(super::prefix::unasked()
+        .iter()
+        .map(super::prefix::Question::key)
+        .collect::<Vec<_>>());
     fs::write(journal, report.to_string())
         .map_err(|error| format!("{}: {error}", journal.display()))
 }
@@ -265,25 +267,11 @@ fn record_status(
 ) -> Result<Option<String>, String> {
     match left["status"].as_str() {
         Some("effects") => {
-            let effects = serde_json::from_value(left["effects"].clone())
-                .map_err(|error| error.to_string())?;
-            variants.push(Variant {
-                answers: assumed.clone(),
-                waits: false,
-                alone: false,
-                effects,
-                exit: left["exit"].as_i64().unwrap_or(0) as i32,
-            });
+            variants.push(effects_variant(left, assumed)?);
             Ok(None)
         }
         Some("waiting") => {
-            variants.push(Variant {
-                answers: assumed.clone(),
-                waits: true,
-                alone: left["stdin_alone"].as_bool() == Some(true),
-                effects: Vec::new(),
-                exit: 0,
-            });
+            variants.push(waiting_variant(left, assumed));
             Ok(None)
         }
         Some("dynamic") => Ok(Some(
@@ -296,6 +284,29 @@ fn record_status(
             "build-time evaluation journal: unknown status {}",
             left["status"]
         )),
+    }
+}
+
+/// The variant of an `effects` journal entry: the effects it ran to, and its exit, under `assumed`.
+fn effects_variant(left: &Value, assumed: &Answers) -> Result<Variant, String> {
+    Ok(Variant {
+        answers: assumed.clone(),
+        waits: false,
+        alone: false,
+        effects: serde_json::from_value(left["effects"].clone())
+            .map_err(|error| error.to_string())?,
+        exit: left["exit"].as_i64().unwrap_or(0) as i32,
+    })
+}
+
+/// The variant of a `waiting` journal entry: it reads its standard input under `assumed`.
+fn waiting_variant(left: &Value, assumed: &Answers) -> Variant {
+    Variant {
+        answers: assumed.clone(),
+        waits: true,
+        alone: left["stdin_alone"].as_bool() == Some(true),
+        effects: Vec::new(),
+        exit: 0,
     }
 }
 
@@ -382,8 +393,8 @@ fn strip_section_headers(output: &Path) {
     }
 }
 
-/// ELF identification: the magic, then the class and data encoding bytes.
-const ELF_MAGIC: &[u8] = b"\x7fELF";
+use object::elf::ELFMAG as ELF_MAGIC;
+/// ELF identification: after the magic (`ELF_MAGIC`), the class and data encoding bytes.
 const EI_CLASS_AT: usize = 4;
 const EI_DATA_AT: usize = 5;
 const ELFCLASS64: u8 = 2;
@@ -405,7 +416,7 @@ const PHDR_FILESZ_AT: usize = 0x20;
 
 /// Whether `image` is a little-endian ELF64 file.
 fn is_elf64_le(image: &[u8]) -> bool {
-    image.starts_with(ELF_MAGIC)
+    image.starts_with(&ELF_MAGIC)
         && image.get(EI_CLASS_AT) == Some(&ELFCLASS64)
         && image.get(EI_DATA_AT) == Some(&ELFDATA2LSB)
 }

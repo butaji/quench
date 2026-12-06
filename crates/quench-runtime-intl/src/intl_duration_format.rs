@@ -290,7 +290,7 @@ impl Vm {
             let kind_atom = self.intern_atom("type");
             let kind = self.allocate_string(part.kind.into());
             self.set_property(object, kind_atom, kind)?;
-            let value_atom = self.runtime_atoms.value;
+            let value_atom = self.atom.runtime.value;
             let value = self.allocate_string(part.value.into());
             self.set_property(object, value_atom, value)?;
             if let Some(unit) = part.unit {
@@ -302,7 +302,7 @@ impl Vm {
         }
         Ok(
             self.allocate_array(quench_runtime::library_surface::ArrayObject::new(
-                Self::empty_object(self.array_proto),
+                Self::empty_object(self.proto.array),
                 values,
             )),
         )

@@ -66,20 +66,7 @@ impl Vm {
         value: Value,
         strict: bool,
     ) -> Result<(), JsError> {
-        let with_base = self
-            .frames
-            .last()
-            .map_or(self.with_stack.len(), |frame| frame.with_base)
-            .min(self.with_stack.len());
-        let with_objects = self.with_stack[with_base..].to_vec();
-        let mut is_with_binding = false;
-        for candidate in with_objects.into_iter().rev() {
-            if candidate == object && self.with_binding(p, candidate, key, atom)? {
-                is_with_binding = true;
-                break;
-            }
-        }
-        if is_with_binding {
+        if self.with_binding_holds(p, object, key, atom)? {
             return self.set_property_with_program_mode(p, object, atom, value, strict);
         }
 
@@ -107,6 +94,29 @@ impl Vm {
             );
         }
         self.store_resolved_global(p, atom, value, strict)
+    }
+
+    /// Whether one of the `with` objects of the running frame, innermost first, holds `atom` for
+    /// the reference's `object` (`with_binding`).
+    fn with_binding_holds(
+        &mut self,
+        p: &ResidualProgram,
+        object: Value,
+        key: Value,
+        atom: Atom,
+    ) -> Result<bool, JsError> {
+        let with_base = self
+            .frames
+            .last()
+            .map_or(self.with_stack.len(), |frame| frame.with_base)
+            .min(self.with_stack.len());
+        let with_objects = self.with_stack[with_base..].to_vec();
+        for candidate in with_objects.into_iter().rev() {
+            if candidate == object && self.with_binding(p, candidate, key, atom)? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     /// The frame-local arm of `store_global_name`: a name the running frame's function declares,
@@ -152,15 +162,11 @@ impl Vm {
         value: Value,
         strict: bool,
     ) -> Result<bool, JsError> {
+        let function = self.frames[frame_index].function;
         let mirrors_global_var = self
-            .root_global_var_atom(
-                p,
-                self.frames[frame_index].program,
-                self.frames[frame_index].function,
-                slot,
-            )
+            .root_global_var_atom(p, self.frames[frame_index].program, function, slot)
             .is_some();
-        if p.function(self.frames[frame_index].function as usize)
+        if p.function(function as usize)
             .declares_global_immutable(atom)
         {
             return Err(self.type_error(p, "Assignment to constant variable.".into()));

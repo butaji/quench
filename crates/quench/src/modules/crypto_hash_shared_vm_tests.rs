@@ -179,6 +179,44 @@ fn reclaim_at_collection(
     replacements
 }
 
+/// A live target still yields its Node digests across collection, and a wrong receiver throws.
+fn assert_survivor_and_rejected_receiver(
+    runtime: &mut Runtime<NodeHost>,
+    survivor: RootId,
+    handle: RootId,
+    algorithm: RootId,
+    expected: &serde_json::Value,
+) {
+    update(runtime, survivor, " collection");
+    assert_eq!(
+        hex_digest(runtime, survivor),
+        expected[DIGEST_GROUPS].as_str().unwrap()
+    );
+    assert_eq!(
+        hex_digest(runtime, handle),
+        expected[0][1].as_str().unwrap()
+    );
+    let update_method = runtime.get_named_property_rooted(handle, "update").unwrap();
+    let wrong = runtime.object_rooted().unwrap();
+    let error = runtime
+        .call_rooted(update_method, wrong, &[algorithm])
+        .unwrap_err();
+    let exception = error.exception.expect("a rejected receiver throws");
+    runtime.release_root(exception);
+}
+
+/// Releases everything still rooted and checks that the final collection empties the slots.
+fn release_all_and_collect(binding: &mut Binding, kept: Vec<RootId>, survivor: RootId) {
+    let runtime = &mut binding.runtime;
+    for value in kept.into_iter().chain([survivor]) {
+        runtime.release_root(value);
+    }
+    runtime.collect(&binding.program).unwrap();
+    let shared = runtime.host_mut().shared_state();
+    assert!(shared.borrow().crypto_hashes.handles.is_empty());
+    assert!(shared.borrow().crypto_hashes.free.is_empty());
+}
+
 #[test]
 fn native_hash_slots_match_node_and_reclaim_at_collection() {
     let expected = oracle();
@@ -198,36 +236,19 @@ fn native_hash_slots_match_node_and_reclaim_at_collection() {
     update(&mut binding.runtime, survivor, "live across");
     let algorithm = binding.runtime.string_rooted("sha256");
     let replacements = reclaim_at_collection(&mut binding, &handles, algorithm);
-    // A live target remains usable across collection, while wrong receivers are rejected.
-    let runtime = &mut binding.runtime;
-    update(runtime, survivor, " collection");
-    assert_eq!(
-        hex_digest(runtime, survivor),
-        expected[DIGEST_GROUPS].as_str().unwrap()
+    assert_survivor_and_rejected_receiver(
+        &mut binding.runtime,
+        survivor,
+        handles[1],
+        algorithm,
+        &expected,
     );
-    assert_eq!(
-        hex_digest(runtime, handles[1]),
-        expected[0][1].as_str().unwrap()
-    );
-    let update_method = runtime
-        .get_named_property_rooted(handles[1], "update")
-        .unwrap();
-    let wrong = runtime.object_rooted().unwrap();
-    let error = runtime
-        .call_rooted(update_method, wrong, &[algorithm])
-        .unwrap_err();
-    let exception = error.exception.expect("a rejected receiver throws");
-    runtime.release_root(exception);
     let kept = handles
         .into_iter()
         .enumerate()
         .filter(|(index, _)| index % RELEASE_STRIDE != 0)
-        .map(|(_, value)| value);
-    for value in kept.chain(replacements).chain([survivor]) {
-        runtime.release_root(value);
-    }
-    runtime.collect(&binding.program).unwrap();
-    let shared = runtime.host_mut().shared_state();
-    assert!(shared.borrow().crypto_hashes.handles.is_empty());
-    assert!(shared.borrow().crypto_hashes.free.is_empty());
+        .map(|(_, value)| value)
+        .chain(replacements)
+        .collect();
+    release_all_and_collect(&mut binding, kept, survivor);
 }

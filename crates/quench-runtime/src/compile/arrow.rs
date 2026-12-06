@@ -32,19 +32,7 @@ impl Compiler<'_> {
             Vec::new()
         };
         let lexical_atoms: Vec<_> = body_lexicals.iter().map(|(atom, _)| *atom).collect();
-        let params = FunctionCompiler::params_from_formals(&value.params, self);
-        let params: Vec<Atom> = params.iter().map(|name| self.atom(name)).collect();
-        let mut locals = params.clone();
-        for name in FunctionCompiler::parameter_bound_names(&value.params) {
-            let atom = self.atom(&name);
-            if !locals.contains(&atom) {
-                locals.push(atom);
-            }
-        }
-        let parameter_atoms = FunctionCompiler::parameter_bound_names(&value.params)
-            .iter()
-            .map(|name| self.atom(name))
-            .collect();
+        let (param_count, mut locals, parameter_atoms) = self.arrow_parameter_locals(&value.params);
         let parameter_local_count = locals.len();
         let strict = inherited_strict
             || matches!(&value.body, oxc_ast::ast::ArrowFunctionBody::FunctionBody(body) if body.directives.iter().any(|directive| directive.directive == "use strict"));
@@ -104,7 +92,7 @@ impl Compiler<'_> {
             None,
         );
         let binds_dynamically = direct_eval.binds_dynamically();
-        self.dynamic_binding_scopes += u32::from(binds_dynamically);
+        self.names.dynamic_binding_scopes += u32::from(binds_dynamically);
         let names = self.formal_type_names();
         let declared_parameters = super::typescript::declared_parameters(
             &value.params,
@@ -146,19 +134,7 @@ impl Compiler<'_> {
         function.initialize_tdz_slots(lexical_slots);
         function.emit_parameter_bindings(&value.params);
         function.push_body_lexical_bindings(&body_lexicals);
-        match &value.body {
-            oxc_ast::ast::ArrowFunctionBody::FunctionBody(body) => {
-                function.emit_hoisted(&body.statements);
-                function.function_body_statements(&body.statements);
-                let undefined = function.literal(Constant::Undefined);
-                function.emit(RETURN_OP, undefined, 0, 0, 0);
-            }
-            body => {
-                let expression = body.as_expression().expect("arrow expression body");
-                let result = function.expression(expression);
-                function.emit(RETURN_OP, result, 0, 0, 0);
-            }
-        }
+        emit_arrow_body(&mut function, &value.body);
         // As in `Compiler::compile_function`: no doubling slack beside the syntax tree.
         super::trim_slack(&mut function.code);
         let name_bindings = function.name_bindings();
@@ -171,7 +147,7 @@ impl Compiler<'_> {
             is_arrow: true,
             self_binding_slot: None,
             source_span,
-            params: params.len() as u16,
+            params: param_count as u16,
             length: value
                 .params
                 .items
@@ -179,7 +155,7 @@ impl Compiler<'_> {
                 .take_while(|item| item.initializer.is_none())
                 .count() as u16,
             parameter_end_pc: 0,
-            parameter_atoms,
+            parameter_atoms: parameter_atoms.into_iter().collect(),
             rare: crate::bytecode::FunctionRare {
                 declared_parameters: declared_parameters.into(),
                 ..Default::default()
@@ -231,8 +207,49 @@ impl Compiler<'_> {
             initial_register: Default::default(),
         };
         self.functions.set(id, result);
-        self.dynamic_binding_scopes -= u32::from(binds_dynamically);
+        self.names.dynamic_binding_scopes -= u32::from(binds_dynamically);
         self.record_function_exit(id);
         id
+    }
+
+    /// An arrow's parameter count, its locals (its parameters' names, then its other bound names, each
+    /// once) and the atoms its bound names take in order (`parameter_atoms`).
+    fn arrow_parameter_locals(
+        &mut self,
+        params: &oxc_ast::ast::FormalParameters<'_>,
+    ) -> (usize, Vec<Atom>, Vec<Atom>) {
+        let names = FunctionCompiler::params_from_formals(params, self);
+        let mut locals: Vec<Atom> = names.iter().map(|name| self.atom(name)).collect();
+        let parameter_atoms: Vec<Atom> = FunctionCompiler::parameter_bound_names(params)
+            .iter()
+            .map(|name| self.atom(name))
+            .collect();
+        for &atom in &parameter_atoms {
+            if !locals.contains(&atom) {
+                locals.push(atom);
+            }
+        }
+        (names.len(), locals, parameter_atoms)
+    }
+}
+
+/// Emits an arrow's body into `function`: its statements then an `undefined` return, or the
+/// expression's value returned.
+fn emit_arrow_body(
+    function: &mut FunctionCompiler<'_, '_>,
+    body: &oxc_ast::ast::ArrowFunctionBody<'_>,
+) {
+    match body {
+        oxc_ast::ast::ArrowFunctionBody::FunctionBody(body) => {
+            function.emit_hoisted(&body.statements);
+            function.function_body_statements(&body.statements);
+            let undefined = function.literal(Constant::Undefined);
+            function.emit(RETURN_OP, undefined, 0, 0, 0);
+        }
+        body => {
+            let expression = body.as_expression().expect("arrow expression body");
+            let result = function.expression(expression);
+            function.emit(RETURN_OP, result, 0, 0, 0);
+        }
     }
 }

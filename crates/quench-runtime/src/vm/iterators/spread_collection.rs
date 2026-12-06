@@ -168,13 +168,13 @@ impl Vm {
     /// shape as the one checked when it is not a dictionary (`collection_iteration_shape`).
     fn collection_shape_intact(&mut self, source: Value) -> Option<()> {
         let shape = self.object_data(source)?.shape();
-        if self.collection_iteration_shape != Some(shape) {
+        if self.shape.collection_iteration != Some(shape) {
             let symbol = self.iterator_symbol_key()?;
             if self.property_shape_slot(shape, symbol).is_some() {
                 return None;
             }
             if !self.shape_is_dictionary(shape) {
-                self.collection_iteration_shape = Some(shape);
+                self.shape.collection_iteration = Some(shape);
             }
         }
         Some(())
@@ -198,9 +198,9 @@ impl Vm {
         }
         match kind {
             IteratorKind::MapKeys | IteratorKind::MapValues | IteratorKind::MapEntries => {
-                Ok(self.map_iterator_proto)
+                Ok(self.proto.map_iterator)
             }
-            IteratorKind::SetValues | IteratorKind::SetEntries => Ok(self.set_iterator_proto),
+            IteratorKind::SetValues | IteratorKind::SetEntries => Ok(self.proto.set_iterator),
             _ => Err(JsError("collection iterator kind is invalid".into())),
         }
     }

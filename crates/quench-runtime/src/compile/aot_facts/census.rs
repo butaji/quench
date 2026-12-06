@@ -3,10 +3,15 @@
 
 use super::flow::FunctionFlow;
 use super::value::{Fact, Key, Origin, PrototypeBase};
-use std::collections::{BTreeMap, BTreeSet};
+use crate::bitset::BitSet;
+use crate::dense_map::DenseMap;
+use std::collections::BTreeMap;
 
 /// The most closures a method read's closed set may hold (`candidates`): a test per arm.
 pub(crate) const MAX_CANDIDATES: usize = 8;
+
+/// The fewest closures a method read's closed set holds (`candidates`): one is a proof (`target`), not a set.
+const MIN_CANDIDATES: usize = 2;
 
 /// Every binding write of the program, counted.
 pub(super) struct Census {
@@ -14,12 +19,13 @@ pub(super) struct Census {
     writes: BTreeMap<Key, (u32, Fact)>,
     /// Whether a write the analysis cannot follow reaches the globals.
     global_wild: bool,
-    /// Per function, whether a write it cannot follow reaches its own slots.
-    wild_owner: Vec<bool>,
+    /// The functions no write it cannot follow reaches the slots of; any other function is wild.
+    calm_owners: BitSet,
     /// Whether a store through a key the analysis cannot name may write a named property.
     member_wild: bool,
-    /// Per named property, the closures its stores of closures write: a method read's closed set of callees.
-    members: BTreeMap<u32, BTreeSet<u32>>,
+    /// Per named property, the closures its stores of closures write, ascending and each once: a method read's
+    /// closed set of callees.
+    members: DenseMap<Vec<u32>>,
     /// Per class and property (static or prototype), the one closure every store of it writes.
     members_on: BTreeMap<(u32, bool, u32), Option<u32>>,
 }
@@ -32,8 +38,21 @@ impl Census {
             entry.0 += 1;
             entry.1 = fact;
         }
-        let mut members: BTreeMap<u32, BTreeSet<u32>> = BTreeMap::new();
-        let mut members_on: BTreeMap<(u32, bool, u32), Option<u32>> = BTreeMap::new();
+        let mut census = Self {
+            member_wild: flows.iter().any(|flow| flow.member_wild),
+            members: DenseMap::default(),
+            members_on: BTreeMap::new(),
+            writes,
+            global_wild: flows.iter().any(|flow| flow.global_wild),
+            calm_owners: BitSet::from_fn(flows.len(), |owner| !flows[owner].wild_owner),
+        };
+        census.record_method_stores(flows);
+        census
+    }
+
+    /// Fills `members` (the closures each named property's stores write) and `members_on` (the one closure
+    /// every store of a class's static or prototype property writes, `None` where the stores disagree).
+    fn record_method_stores(&mut self, flows: &[FunctionFlow]) {
         for &(key, fact) in flows.iter().flat_map(|flow| &flow.writes) {
             let stored = fact.ty.body_index();
             match key {
@@ -42,7 +61,10 @@ impl Census {
                 // call's record guards the callee it does reach (`target`).
                 Key::Member(atom) => {
                     if let Some(closure) = stored {
-                        members.entry(atom).or_default().insert(closure);
+                        let closures = self.members.entry_or_default(atom);
+                        if let Err(at) = closures.binary_search(&closure) {
+                            closures.insert(at, closure);
+                        }
                     }
                 }
                 Key::MemberOn {
@@ -50,21 +72,16 @@ impl Census {
                     instance,
                     atom,
                 } => {
-                    let entry = members_on.entry((class, instance, atom)).or_insert(stored);
+                    let entry = self
+                        .members_on
+                        .entry((class, instance, atom))
+                        .or_insert(stored);
                     if *entry != stored {
                         *entry = None;
                     }
                 }
                 _ => {}
             }
-        }
-        Self {
-            member_wild: flows.iter().any(|flow| flow.member_wild),
-            members,
-            members_on,
-            writes,
-            global_wild: flows.iter().any(|flow| flow.global_wild),
-            wild_owner: flows.iter().map(|flow| flow.wild_owner).collect(),
         }
     }
 
@@ -79,9 +96,10 @@ impl Census {
 
     /// The closures stored under name `atom` (`members`): the closed set a method call of that name may
     /// reach, where it holds at least one and at most `MAX_CANDIDATES`.
-    pub(super) fn method_closures(&self, atom: u32) -> Option<&BTreeSet<u32>> {
+    pub(super) fn method_closures(&self, atom: u32) -> Option<&[u32]> {
         self.members
             .get(&atom)
+            .map(Vec::as_slice)
             .filter(|set| (1..=MAX_CANDIDATES).contains(&set.len()))
     }
 
@@ -99,7 +117,7 @@ impl Census {
     fn single(&self, key: Key) -> Option<u32> {
         let wild = match key {
             Key::Global(_) => self.global_wild,
-            Key::Slot { owner, .. } => self.wild_owner.get(owner as usize).copied().unwrap_or(true),
+            Key::Slot { owner, .. } => !self.calm_owners.contains(owner as usize),
             Key::Member(_) => self.member_wild,
             Key::MemberOn { .. } | Key::Return(_) | Key::Element(_) => return None,
         };
@@ -154,7 +172,7 @@ impl Census {
     /// The closed set of functions a method read's callee may be, where it is more than one: every closure stored
     /// under its name (`members`), as `target`'s one closure is. The call's records still guard the callee each
     /// arm reaches, and a callee none names takes the VM's call.
-    pub(super) fn candidates(&self, callee: Fact) -> Option<&BTreeSet<u32>> {
+    pub(super) fn candidates(&self, callee: Fact) -> Option<&[u32]> {
         if callee.ty.body_index().is_some() {
             return None;
         }
@@ -163,7 +181,8 @@ impl Census {
         };
         self.members
             .get(&atom)
-            .filter(|set| (2..=MAX_CANDIDATES).contains(&set.len()))
+            .map(Vec::as_slice)
+            .filter(|set| (MIN_CANDIDATES..=MAX_CANDIDATES).contains(&set.len()))
     }
 
     /// The function whose `prototype` a `prototype` read off `base` takes.

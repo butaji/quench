@@ -15,7 +15,6 @@ pub const DUMP_BASE: usize = 0x0f00_0000_0000;
 /// The arena's reservation; only what a dump uses is ever touched.
 const DUMP_BYTES: usize = 1 << 34;
 
-
 /// One bit per `GRANULE` of the arena, set where the run freed the block that held it: the
 /// dump leaves those bytes out (`freed_granules`), which no live state reads. Mapped beside the
 /// arena while dumping.
@@ -24,7 +23,7 @@ const GRANULE: usize = 16;
 /// Bits in a byte.
 const BITS_PER_BYTE: usize = 8;
 /// Bytes in the `u64` words `freed_granules` reads the bitmap in.
-const BITMAP_WORD_BYTES: usize = 8;
+const BITMAP_WORD_BYTES: usize = size_of::<u64>();
 /// The words of a page's bitmap: a page of `GRANULE` granules has 256 of them, one bit each.
 const PAGE_BITMAP_WORDS: usize = 4;
 /// The smallest alignment of an arena block.
@@ -54,7 +53,10 @@ pub fn begin_dump() -> bool {
             DUMP_BASE as *mut libc::c_void,
             DUMP_BYTES,
             libc::PROT_READ | libc::PROT_WRITE,
-            libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE | libc::MAP_FIXED_NOREPLACE,
+            libc::MAP_PRIVATE
+                | libc::MAP_ANONYMOUS
+                | libc::MAP_NORESERVE
+                | libc::MAP_FIXED_NOREPLACE,
             -1,
             0,
         )
@@ -78,7 +80,10 @@ fn map_freed_bitmap(mapped: *mut libc::c_void) -> bool {
             FREED_BASE as *mut libc::c_void,
             DUMP_BYTES / GRANULE / BITS_PER_BYTE,
             libc::PROT_READ | libc::PROT_WRITE,
-            libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE | libc::MAP_FIXED_NOREPLACE,
+            libc::MAP_PRIVATE
+                | libc::MAP_ANONYMOUS
+                | libc::MAP_NORESERVE
+                | libc::MAP_FIXED_NOREPLACE,
             -1,
             0,
         )

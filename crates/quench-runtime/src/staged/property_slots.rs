@@ -41,17 +41,32 @@ pub(super) fn formed_slot<S: Stage, F: PropertyFrame<S>>(
     stage.guard(same, miss)?;
     let shaped = super::super::Shaped::of_guard(at.record);
     frame.prove_shape(stage, owner, (shape, shaped), direct);
+    let layout = keep_arena_layout(stage, frame, owner, (shape, shaped), at.record, storage_len);
+    Some(read_slot_value(stage, layout, slot, rep))
+}
+
+/// Keeps `owner`'s object under `key` as the plain arena run of its payload, which the record's
+/// proof `shaped` covers, and returns that layout for the read.
+#[inline(always)]
+fn keep_arena_layout<S: Stage, F: PropertyFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    owner: Owner,
+    (key, shaped): (u32, super::super::Shaped<S::Word>),
+    record: S::Word,
+    storage_len: usize,
+) -> Layout<S::Word, S::Cond> {
     let payload = stage.load_u64(
         super::super::region::Region::Payload.mutable(),
-        at.record,
+        record,
         crate::heap::NATIVE_OBJECT_LAYOUT.payload_offset as i32,
     );
     let layout = Layout {
         slots: super::super::object::Slots::Flat(super::super::object::arena_run(stage, payload)),
         storage_len,
     };
-    frame.keep_layout(owner, (shape, shaped.fact()), layout);
-    Some(read_slot_value(stage, layout, slot, rep))
+    frame.keep_layout(owner, (key, shaped.fact()), layout);
+    layout
 }
 
 /// The value at `slot` of `owner`'s object of exact `shape`, through the layout the frame kept
@@ -170,15 +185,6 @@ pub(super) fn image_layout_slot<S: Stage, F: PropertyFrame<S>>(
         return Some(read_slot_value(stage, layout, slot, rep));
     }
     let shaped = guard_receiver_layout(stage, frame, owned, at, id, miss)?;
-    let payload = stage.load_u64(
-        super::super::region::Region::Payload.mutable(),
-        at.record,
-        crate::heap::NATIVE_OBJECT_LAYOUT.payload_offset as i32,
-    );
-    let layout = Layout {
-        slots: super::super::object::Slots::Flat(super::super::object::arena_run(stage, payload)),
-        storage_len,
-    };
-    frame.keep_layout(owner, (id, shaped.fact()), layout);
+    let layout = keep_arena_layout(stage, frame, owner, (id, shaped), at.record, storage_len);
     Some(read_slot_value(stage, layout, slot, rep))
 }

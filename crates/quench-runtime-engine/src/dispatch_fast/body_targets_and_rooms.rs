@@ -20,15 +20,33 @@ pub(crate) fn site_targets_in_lane(
     };
     let history = vm.lane_stack.call_sites.borrow();
     // The callees the site resolved or memoized, in the order first seen (`LaneStack::note_site_callee`).
-    let recorded = history.get(&std::ptr::from_ref(&record.call_link).addr());
+    let recorded = history
+        .get(&std::ptr::from_ref(&record.call_link).addr())
+        .map(|recorded| recorded.as_slice());
+    match linked_site_target(vm, &record.call_link, recorded) {
+        Some(latest) => latest_first_targets(latest, recorded),
+        None => match recorded {
+            Some(recorded) => recorded.iter().rev().copied().collect(),
+            None => inlined_site_targets(view, pc),
+        },
+    }
+}
+
+/// The entry of the callee the call record linked at `link` names now, where it is still a plain
+/// target of the active program that `recorded` admits (`site_targets_in_lane`).
+fn linked_site_target<'a>(
+    vm: &'a Vm,
+    link: &std::cell::Cell<u16>,
+    recorded: Option<&[crate::compiled::CallTarget]>,
+) -> Option<&'a ScriptCallTarget> {
     // A collection since the site linked retires its entry; the callee's own entry of this
     // generation, where a call resolved it again, is the same target. A linked entry another
     // site's callee took since names no callee of this site.
-    let latest = vm
-        .lane_stack
+    vm.lane_stack
+        .resolved
         .script_targets
         .entries
-        .get(link_index(record.call_link.get()))
+        .get(link_index(link.get()))
         .and_then(|linked| {
             if linked.admission.of_generation(vm.lane_stack.admission) {
                 Some(linked)
@@ -39,7 +57,7 @@ pub(crate) fn site_targets_in_lane(
             }
         })
         .filter(|target| {
-            target.program() == vm.active_program
+            target.program() == vm.active.program
                 && target.entry.activates_registers_only()
                 && target.this_binding.binds_receiver()
                 && recorded.is_none_or(|recorded| {
@@ -47,30 +65,30 @@ pub(crate) fn site_targets_in_lane(
                         .iter()
                         .any(|site| site.identity() == Some(target.callee))
                 })
-        });
-    match latest {
-        Some(latest) => {
-            let latest = crate::compiled::CallTarget {
-                callee: crate::compiled::CalleeBinding::Identity(latest.callee),
-                function: latest.function,
-            };
-            std::iter::once(latest)
-                .chain(
-                    recorded
-                        .into_iter()
-                        .flatten()
-                        .rev()
-                        .copied()
-                        .filter(|target| *target != latest),
-                )
-                .take(crate::compiled::tier_policy::POLYMORPHISM)
-                .collect()
-        }
-        None => match recorded {
-            Some(recorded) => recorded.iter().rev().copied().collect(),
-            None => inlined_site_targets(view, pc),
-        },
-    }
+        })
+}
+
+/// `latest`, the site's current callee, then the callees `recorded` holds newest first, at most
+/// `POLYMORPHISM` of them (`site_targets_in_lane`).
+fn latest_first_targets(
+    latest: &ScriptCallTarget,
+    recorded: Option<&[crate::compiled::CallTarget]>,
+) -> Vec<crate::compiled::CallTarget> {
+    let latest = crate::compiled::CallTarget {
+        callee: crate::compiled::CalleeBinding::Identity(latest.callee),
+        function: latest.function,
+    };
+    std::iter::once(latest)
+        .chain(
+            recorded
+                .into_iter()
+                .flatten()
+                .rev()
+                .copied()
+                .filter(|target| *target != latest),
+        )
+        .take(crate::compiled::tier_policy::POLYMORPHISM)
+        .collect()
 }
 
 // A site that runs only in its function's lane body, or that a read memo answers,
@@ -151,8 +169,8 @@ pub(crate) fn direct_calls_in_lane(cx: *mut LaneContext) -> bool {
     // A direct callee's registers follow the caller's window, where an activation that keeps its
     // locals there (`context_locals_in_window_in_lane`) has them: such a run calls through the lane.
     script_calls
-        && !vm.with_scope_entered
-        && vm.construct_target.is_none()
+        && !vm.scope.with_entered
+        && vm.call.construct_target.is_none()
         && !unsafe { context_locals_in_window_in_lane(cx as usize) }
 }
 
@@ -191,7 +209,7 @@ pub(super) fn room_admits_in_lane(
             >= room.activations
             && vm.lane_stack.values.room() >= room.values
             && unsafe { (*cx).script_calls }
-            && !vm.with_scope_entered)
+            && !vm.scope.with_entered)
 }
 
 /// A compiled region's recovery demand may exceed the calls the lane has observed.
@@ -213,7 +231,7 @@ pub(super) fn body_prepare_recovery_in_lane(
 #[inline(never)]
 pub(super) fn room_prepare_in_lane(cx: *mut LaneContext, room: LaneRecoverySpace) -> bool {
     let vm = unsafe { vm(cx) };
-    if !unsafe { (*cx).script_calls } || vm.with_scope_entered {
+    if !unsafe { (*cx).script_calls } || vm.scope.with_entered {
         return false;
     }
     let values = vm.lane_stack.values.room() < room.values;
@@ -256,25 +274,7 @@ pub(super) fn body_inlined_activation_in_lane(
             crate::compiled::window_width(frames, run.caller_registers),
         );
     }
-    let mut chain = vec![frame];
-    while let Some(parent) = frames[*chain.last().expect("a chain has a frame")].parent {
-        chain.push(parent);
-    }
-    let (mut registers, mut records) = (r, base);
-    let mut view = std::ptr::null::<LaneView>();
-    // SAFETY: the context's program outlives the lane run.
-    let code = unsafe { &*(*cx).code };
-    for (depth, &index) in chain.iter().enumerate().rev() {
-        (registers, records, view) = enter_inlined_frame(
-            cx,
-            code,
-            &run,
-            &chain,
-            (depth, index),
-            (registers, records),
-            pc,
-        );
-    }
+    let (registers, records, view) = enter_inlined_chain(cx, &run, frame, (r, base), pc);
     // SAFETY: the innermost activation's view holds a record for each of its function's PCs.
     let resume = unsafe { records.add(pc as usize) };
     (
@@ -283,6 +283,39 @@ pub(super) fn body_inlined_activation_in_lane(
         carried_at_in_lane(cx, view, registers, pc),
     )
 }
+
+/// Enters the chain of inlined frames from the outermost frame of `frame`'s chain down to `frame`,
+/// each from the registers and records of the frame it is inlined into (`enter_inlined_frame`),
+/// starting at `(registers, records)`; the innermost's registers, records and view are returned.
+fn enter_inlined_chain(
+    cx: *mut LaneContext,
+    run: &InlinedRun<'_>,
+    frame: usize,
+    (registers, records): (Registers, Ip),
+    pc: u32,
+) -> (Registers, Ip, *const LaneView) {
+    let frames = run.frames;
+    let mut chain = vec![frame];
+    while let Some(parent) = frames[*chain.last().expect("a chain has a frame")].parent {
+        chain.push(parent);
+    }
+    // SAFETY: the context's program outlives the lane run.
+    let code = unsafe { &*(*cx).code };
+    let mut state = (registers, records, std::ptr::null::<LaneView>());
+    for (depth, &index) in chain.iter().enumerate().rev() {
+        state = enter_inlined_frame(
+            cx,
+            code,
+            run,
+            &chain,
+            (depth, index),
+            (state.0, state.1),
+            pc,
+        );
+    }
+    state
+}
+
 /// Enters the frame `index` of `chain` (at `depth`) from the registers and records of the frame it
 /// is inlined into: its callee is pushed, and the registers, records and view it runs with are
 /// returned (`body_inlined_activation_in_lane`).
@@ -310,7 +343,32 @@ fn enter_inlined_frame(
         .unwrap_or_else(|| registers.get(call.callee_register - parent));
     let target = resolve_inlined_target(vm, code, callee, index, parent, call, frames);
     // SAFETY: the record is the call's in its parent's view.
-    let (target, record) = (&target, unsafe { records.add(call.call as usize) });
+    let record = unsafe { records.add(call.call as usize) };
+    let callee = push_inlined_callee(cx, vm, registers, record, &target, call, parent);
+    // The frame's registers live where it stands, the leave's PC or its inner frame's
+    // call; the exit wrote only those (`lane_region`), the rest keep the activation's.
+    let at = match depth.checked_sub(1) {
+        Some(inner) => frames[chain[inner]].call,
+        None => pc,
+    };
+    restore_frame_registers(code, call, at, run.caller_registers, callee);
+    // The activation's records start at the context's base, past any tier prologue its
+    // entry record is.
+    (callee, unsafe { (*cx).base }, target.view)
+}
+
+/// Pushes the activation of the resolved `target` of inlined `call`, its `record` in the parent's
+/// view and its window in `registers` (the frame's parent `parent` past it), and returns the
+/// callee's registers (`enter_inlined_frame`).
+fn push_inlined_callee(
+    cx: *mut LaneContext,
+    vm: &mut Vm,
+    registers: Registers,
+    record: Ip,
+    target: &ScriptCallTarget,
+    call: crate::compiled::InlinedCall,
+    parent: u16,
+) -> Registers {
     let this = call_this_in_lane(vm, target, registers.get(call.receiver - parent))
         .expect("a direct-object receiver binds itself");
     // The frame's own window and count: a call through `call` passes past its receiver
@@ -332,16 +390,7 @@ fn enter_inlined_frame(
         this,
         false,
     );
-    // The frame's registers live where it stands, the leave's PC or its inner frame's
-    // call; the exit wrote only those (`lane_region`), the rest keep the activation's.
-    let at = match depth.checked_sub(1) {
-        Some(inner) => frames[chain[inner]].call,
-        None => pc,
-    };
-    restore_frame_registers(code, call, at, run.caller_registers, callee);
-    // The activation's records start at the context's base, past any tier prologue its
-    // entry record is.
-    (callee, unsafe { (*cx).base }, target.view)
+    callee
 }
 
 /// The cache row of the callee `callee` of frame `index`, resolved when the cache has none

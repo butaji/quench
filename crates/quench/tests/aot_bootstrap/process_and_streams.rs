@@ -59,7 +59,7 @@ fn compile_command_preserves_lazy_process_and_fs_stream_policies() {
         for (path, oracle) in [&data, &missing].into_iter().zip(oracles) {
             assert_lazy_native_matches(&binary, &directory, extension, path, oracle);
         }
-        assert_report(report, &binary);
+        assert_report_payload(report, &binary);
         eprintln!(
             "Lazy process/fs stream policies ({extension}) matched Node after source removal: {}",
             binary.display()
@@ -123,4 +123,3 @@ fn assert_lazy_native_matches(
     );
     assert_eq!(native.stderr, oracle.stderr);
 }
-

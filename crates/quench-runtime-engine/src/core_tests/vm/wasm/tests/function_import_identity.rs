@@ -281,7 +281,7 @@ fn identity_third(
         vm.invoke_wasm(&second, 5, &[WasmValue::FuncRef(wrong_signature)])
             .is_err()
     );
-    assert_eq!(vm.active_program, ProgramId::MAIN);
+    assert_eq!(vm.active.program, ProgramId::MAIN);
     let reference = vm.wasm_function(&second, 2).unwrap();
     let imported_handle = vm.root(reference);
     let third = vm

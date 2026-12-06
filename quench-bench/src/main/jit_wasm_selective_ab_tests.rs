@@ -1,6 +1,6 @@
 use super::{
-    JitMode, SELECTIVE_HANDOFF_CONFIG, Suite, jit_wasm_selective_ab_error, parse_options_from,
-    quench_selective_ab_pair,
+    jit_wasm_selective_ab_error, parse_options_from, quench_selective_ab_pair, JitMode, Suite,
+    SELECTIVE_HANDOFF_CONFIG,
 };
 
 fn gcc_selective_options() -> super::Options {
@@ -70,10 +70,8 @@ fn quench_arms_share_binary_and_differ_only_by_selective_handoff_switch() {
         Some(SELECTIVE_HANDOFF_CONFIG.on_value)
     );
     assert_eq!(off_environment, on_environment);
-    assert!(
-        selective_off
-            .jit_proof
-            .contains("selective CallKnown handoff A/B arm")
-    );
+    assert!(selective_off
+        .jit_proof
+        .contains("selective CallKnown handoff A/B arm"));
     assert!(selective_on.jit_proof.contains("not for qualification"));
 }

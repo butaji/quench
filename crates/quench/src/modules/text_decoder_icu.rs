@@ -1,7 +1,7 @@
 //! ICU converters with Node's streaming, error and BOM lifecycle.
 //! Converter ownership stays in Rust; each successful open is closed exactly once.
 use std::{
-    ffi::{CString, c_char, c_void},
+    ffi::{c_char, c_void, CString},
     ptr,
 };
 type Callback = unsafe extern "C" fn(*const c_void, *mut c_void, *const c_char, i32, i32, *mut i32);
