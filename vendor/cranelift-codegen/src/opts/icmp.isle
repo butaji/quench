@@ -72,6 +72,14 @@
                       (iconst_u _ 1)))
       (subsume (fcmp ty (floatcc_complement cc) x y)))
 
+;; Quench: band(fcmp(ne, x, y), fcmp(eq, x, x)) == fcmp(one, x, y): x differs from y and is
+;; not NaN. A Number's ToBoolean (nonzero and not NaN) is then one ucomisd against zero and a
+;; jne, since an unordered compare sets the zero flag as an equal one does.
+(rule (simplify (band ty (fcmp ty (FloatCC.NotEqual) x y) (fcmp ty (FloatCC.Equal) x x)))
+      (subsume (fcmp ty (FloatCC.OrderedNotEqual) x y)))
+(rule (simplify (band ty (fcmp ty (FloatCC.Equal) x x) (fcmp ty (FloatCC.NotEqual) x y)))
+      (subsume (fcmp ty (FloatCC.OrderedNotEqual) x y)))
+
 ;; eq(icmp(ty, cc, x, y), 0) == icmp(ty, cc_complement, x, y)
 ;; e.g. eq(ugt(x, y), 0) == ule(x, y)
 (rule (simplify (eq ty
