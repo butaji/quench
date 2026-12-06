@@ -146,6 +146,7 @@ impl Vm {
             lane_context,
             pending: NO_PENDING_ACTIVATIONS,
             bases_stand: false,
+            locals: None,
         })
     }
 
@@ -214,6 +215,7 @@ impl Vm {
             // An entry from outside any body (`saved.residual == 0`) checks them as any entry does.
             pending: NO_PENDING_ACTIVATIONS,
             bases_stand: saved.residual != 0,
+            locals: None,
         });
         // SAFETY: as above.
         unsafe {
