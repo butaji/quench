@@ -24,7 +24,8 @@ Lit.prototype = extend(new Base(), {
   initialize: function (g) { this.g = g; this.k = 3; },
   color: function (x) { return x - this.g + this.k; }
 });
-var a = new Plain(4), b = new Lit(5);
+var n = process.argv.length > 2 ? 9 : 4;
+var a = new Plain(n), b = new Lit(5);
 var sum = 0;
 for (var i = 0; i < 3; i++) sum += a.color(i) + b.color(i);
 console.log(sum);
