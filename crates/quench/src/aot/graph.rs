@@ -9,6 +9,7 @@ use oxc_ast::ast::{
 };
 use oxc_ast_visit::{walk, Visit};
 use oxc_span::GetSpan;
+use quench_runtime::compile::SourceOffset;
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::{Path, PathBuf},
@@ -245,9 +246,9 @@ impl Requests<'_> {
     fn classify_binding_call(&mut self, call: &CallExpression<'_>) {
         let loader = match call.callee.get_inner_expression() {
             Expression::StaticMemberExpression(member) => {
-                Some((member.property.name.as_str(), member.span.start))
+                Some((member.property.name.as_str(), SourceOffset(member.span.start)))
             }
-            Expression::Identifier(name) => Some((name.name.as_str(), name.span.start)),
+            Expression::Identifier(name) => Some((name.name.as_str(), SourceOffset(name.span.start))),
             _ => None,
         };
         let Some((_, offset)) = loader.filter(|(name, _)| BINDING_LOADERS.contains(name)) else {
@@ -271,7 +272,7 @@ impl Requests<'_> {
 
     /// A read of a binding loader no literal call classified loads bindings by names first
     /// known as the program runs.
-    fn note_binding_loader(&mut self, name: &str, offset: u32) {
+    fn note_binding_loader(&mut self, name: &str, offset: SourceOffset) {
         if BINDING_LOADERS.contains(&name) && !self.classified_bindings.contains(&offset) {
             self.dynamic_bindings = true;
         }
@@ -325,7 +326,7 @@ impl<'a> Visit<'a> for Requests<'_> {
         };
         let global = reference.symbol_id().is_none();
         if global {
-            self.note_binding_loader(name.name.as_str(), name.span.start);
+            self.note_binding_loader(name.name.as_str(), SourceOffset(name.span.start));
             self.record_host_global(name.name.as_str());
         }
         if global

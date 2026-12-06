@@ -301,7 +301,7 @@ impl Discovery<'_> {
                 .requirements
                 .push(GraphRequirement::DynamicRequire {
                     from: name.into(),
-                    offset: offset + base,
+                    offset: offset.0 + base,
                 });
         }
         self.graph.imports_at_run_time |=
@@ -311,7 +311,7 @@ impl Discovery<'_> {
                 .requirements
                 .push(GraphRequirement::DynamicImport {
                     from: name.into(),
-                    offset: offset + base,
+                    offset: offset.0 + base,
                 });
         }
     }
