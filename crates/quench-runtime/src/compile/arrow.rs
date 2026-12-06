@@ -23,7 +23,9 @@ impl Compiler<'_> {
             return id;
         }
         let id = self.functions.reserve();
-        let call_only = self.prototype_unobservable.contains(&value.span.start);
+        let call_only = self
+            .prototype_unobservable
+            .contains(&SourceOffset(value.span.start));
         let source_span = self.source_span(value.span);
         let body_lexicals = if let oxc_ast::ast::ArrowFunctionBody::FunctionBody(body) = &value.body
         {

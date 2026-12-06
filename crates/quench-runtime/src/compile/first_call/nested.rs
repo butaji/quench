@@ -235,7 +235,10 @@ impl Compiler<'_> {
         let span = arrow.span.start..arrow.span.end;
         let plain = context.lexical_this_atom.is_none()
             && !context.class_initializer
-            && !self.names.invoked_functions.contains(&arrow.span.start)
+            && !self
+                .names
+                .invoked_functions
+                .contains(&SourceOffset(arrow.span.start))
             && !self
                 .private_name_ids
                 .keys()
@@ -359,7 +362,10 @@ impl Compiler<'_> {
         !function.r#async
             && !function.generator
             && !(context.expression && function.id.is_some())
-            && !self.names.invoked_functions.contains(&function.span.start)
+            && !self
+                .names
+                .invoked_functions
+                .contains(&SourceOffset(function.span.start))
             && !self
                 .private_name_ids
                 .keys()

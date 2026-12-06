@@ -154,13 +154,13 @@ fn shift_chunk_positions(compiler: &mut Compiler<'_>, delta: u32) {
         .lazy
         .streamed
         .iter()
-        .map(|start| start + delta)
+        .map(|SourceOffset(start)| SourceOffset(start + delta))
         .collect();
     compiler.lazy.stream_candidates = compiler
         .lazy
         .stream_candidates
         .iter()
-        .map(|start| start + delta)
+        .map(|SourceOffset(start)| SourceOffset(start + delta))
         .collect();
     compiler.first_call.free_names =
         std::mem::take(&mut compiler.first_call.free_names).shifted(delta);

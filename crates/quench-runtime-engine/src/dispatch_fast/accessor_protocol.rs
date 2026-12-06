@@ -52,7 +52,7 @@ impl AccessorCall {
         };
         let mut answer = LaneGetterAnswer {
             cx: self.cx,
-            memo: GetterMemo::Site(site),
+            memo_site: GetterMemo::Site(site),
         };
         Some(step_getter_answer_of(
             &mut Concrete::new(std::ptr::null()),
@@ -105,7 +105,7 @@ impl AccessorCall {
         let getter = vm.cached_field_getter(base, i.imm(), site)?;
         let mut answer = LaneGetterAnswer {
             cx: self.cx,
-            memo: GetterMemo::Off,
+            memo_site: GetterMemo::Off,
         };
         let value = step_getter_answer_of(
             &mut Concrete::new(std::ptr::null()),

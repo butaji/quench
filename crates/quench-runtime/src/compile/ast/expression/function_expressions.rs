@@ -17,7 +17,7 @@ impl FunctionCompiler<'_, '_> {
             prototype_unobservable: self
                 .owner
                 .prototype_unobservable
-                .contains(&value.span.start),
+                .contains(&SourceOffset(value.span.start)),
         };
         let function = self.owner.compile_plain_function(value, context);
         let dst = self.reg();

@@ -35,8 +35,8 @@ impl JsStepDispatch {
     ) -> bool {
         self.bases_vm == (vm as *const Vm).addr()
             && self.layout_seen == layout
-            && self.method_cache_atoms == atoms.as_ptr() as usize
-            && self.method_cache_atom_words == atoms.len()
+            && self.method_cache_site_atoms == atoms.as_ptr() as usize
+            && self.method_cache_site_atom_words == atoms.len()
             && self.typed_view_directory == directory.addr()
             && self.typed_view_pages == pages
             && self.store_watch == vm.heap_reads().store_watch_word()
@@ -65,7 +65,7 @@ impl JsStepDispatch {
         self.empty_string = vm.empty_string_word().to_bits();
         self.store_watch = vm.heap_reads().store_watch_word();
         let atoms = vm.method.cache_atoms.words();
-        (self.method_cache_atoms, self.method_cache_atom_words) =
+        (self.method_cache_site_atoms, self.method_cache_site_atom_words) =
             (atoms.as_ptr() as usize, atoms.len());
     }
 

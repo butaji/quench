@@ -1647,7 +1647,7 @@ impl<'a> Compiler<'a> {
         if let Some(body) = &function.body
             && lazy_bodies::is_stand_in(body)
         {
-            return self.compile_released_function(function, body.span.start, context);
+            return self.compile_released_function(function, SourceOffset(body.span.start), context);
         }
         if self.replays.replayable_source {
             context.scopes = context.scopes.recording();

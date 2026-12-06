@@ -346,7 +346,9 @@ impl<'a> Compiler<'a> {
             with_depth: 0,
             inherited_strict: false,
             prototype_unobservable: expression
-                && self.prototype_unobservable.contains(&node.span.start),
+                && self
+                    .prototype_unobservable
+                    .contains(&SourceOffset(node.span.start)),
         };
         self.compile_plain_function(node, context)
     }

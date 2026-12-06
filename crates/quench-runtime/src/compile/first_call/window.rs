@@ -99,7 +99,7 @@ impl<'a> ChunkWindow<'a> {
             .collect();
         *prototype_unobservable = std::mem::take(prototype_unobservable)
             .into_iter()
-            .map(|start| start + delta)
+            .map(|SourceOffset(start)| SourceOffset(start + delta))
             .collect();
     }
 
