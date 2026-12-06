@@ -5474,7 +5474,7 @@ view_handler! {
         }
         if const { crate::dispatch_fast::general_site(FLAG) } {
             // The general read the host path did not answer: its activation path, as `lane_get_field` made it.
-            sibling!(crate::dispatch_fast::row_get_field_general, r, ip, Carried::script_in(script, view))
+            sibling!(general_step_in_lane, r, ip, Carried::script_in(script, view))
         }
         if const { crate::dispatch_fast::sink_site(FLAG) } {
             // The general read and store, which repeats the side-effect-free reads.
@@ -5487,7 +5487,7 @@ view_handler! {
                 sibling!(crate::dispatch_fast::row_polymorphic_miss, r, ip, Carried::script_in(script, view))
             }
             if const { FLAG == crate::dispatch_fast::HASHED_SITE } {
-                sibling!(crate::dispatch_fast::row_get_field_general, r, ip, Carried::script_in(script, view))
+                sibling!(general_step_in_lane, r, ip, Carried::script_in(script, view))
             }
             sibling!(crate::dispatch_fast::row_get_field_miss, r, ip, Carried::script_in(script, view))
         }
@@ -5501,7 +5501,7 @@ view_handler! {
         }
         if const { crate::dispatch_fast::cached_field_site(FLAG) } {
             // A read the cache does not answer: the general read, which runs the getter.
-            sibling!(crate::dispatch_fast::row_get_field_general, r, ip, Carried::script_in(script, view))
+            sibling!(general_step_in_lane, r, ip, Carried::script_in(script, view))
         }
         if const { crate::dispatch_fast::held_site(FLAG) && !crate::dispatch_fast::held_other_site(FLAG) } {
             // A direct object's miss; the read of any other receiver's object part.
@@ -5536,7 +5536,7 @@ view_handler! {
         }
         if const { FLAG == crate::dispatch_fast::GEOMETRY_SITE } {
             // A name the view's geometry does not answer (a shadowed or ordinary one): the general read.
-            sibling!(crate::dispatch_fast::row_get_field_general, r, ip, Carried::script_in(script, view))
+            sibling!(general_step_in_lane, r, ip, Carried::script_in(script, view))
         }
         if const { crate::dispatch_fast::cell_own_site(FLAG) } {
             // The record moves on as the site's tier decides, which rebinds the hint.

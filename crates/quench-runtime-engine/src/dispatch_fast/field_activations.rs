@@ -2,29 +2,6 @@
 #![allow(unused_imports)]
 use super::*;
 
-/// The base of a `GetField` of a register or `this` that a frameless activation makes in
-/// place (`row_get_field_beside_activations`): a public name whose site caches no getter,
-/// which `getter_activation_in_lane` would run as an activation. `None` for a frame's run, a
-/// nested or local base, a private name or such a getter.
-#[inline(never)]
-pub(super) fn field_read_beside_activations_in_lane(
-    cx: *mut LaneContext,
-    r: Registers,
-    i: &LaneInstruction,
-) -> Option<Value> {
-    let vm = unsafe { vm(cx) };
-    if !vm.lane_stack.has_frames()
-        || i.b == quench_runtime::bytecode::FieldBase::NESTED
-        || vm.is_private_name(i.imm())
-    {
-        return None;
-    }
-    let base = unsafe { field_base_in_lane(cx, r, quench_runtime::bytecode::FieldBase(i.b)) }?;
-    vm.cached_field_getter(base, i.imm(), vm.field_cache_index(i.c))
-        .is_none()
-        .then_some(base)
-}
-
 /// A lane `GetField` whose read meets the accessor its site cached
 /// (`Vm::cached_field_getter`): the getter runs as a frameless activation of the read's
 /// record, as `script_call_prove_miss` runs a call, with the base as receiver and no arguments,
