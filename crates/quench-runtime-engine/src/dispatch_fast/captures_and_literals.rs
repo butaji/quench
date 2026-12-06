@@ -150,10 +150,7 @@ pub(crate) unsafe fn context_this_in_lane(context: usize) -> Value {
 /// which the general path makes it for, and where the site raises, which `Vm::lane_raised`
 /// reports at the record.
 #[inline(never)]
-// HAND-WRITTEN [lane handler]
-// Why: a lane handler that evaluates the regexp literal argument by hand, outside the staged row.
-// Delete by: the staged regexp literal row runs this step; the lane handler and its error path move into that row.
-pub(super) fn lane_regexp_argument_value(
+pub(super) fn regexp_argument_value_in_lane(
     cx: *mut LaneContext,
     callee: Value,
     site: u32,
@@ -169,7 +166,7 @@ pub(super) fn lane_regexp_argument_value(
     match result {
         Ok(value) => Some(value),
         Err(error) => {
-            vm.lane_completion.raise(error);
+            vm.lane.completion.raise(error);
             None
         }
     }
@@ -221,7 +218,7 @@ pub(super) fn closure_in_lane(
     function: u32,
     env: Value,
 ) -> Option<Value> {
-    if !vm.with_scope_entered
+    if !vm.scope.with_entered
         && code
             .functions
             .get(function as usize)
@@ -249,7 +246,7 @@ pub(super) fn regexp_literal_value_in_lane(cx: *mut LaneContext, site: u32) -> O
         Ok(value) => Some(value),
         Err(error) => {
             if !vm.lane_stack.has_frames() {
-                vm.lane_completion.raise(error);
+                vm.lane.completion.raise(error);
             }
             None
         }
@@ -284,7 +281,7 @@ pub(super) fn object_literal_value_in_lane(
     let properties = unsafe {
         std::slice::from_raw_parts(r.0.add(usize::from(window.base)), usize::from(window.count))
     };
-    let value = vm.allocate_object_with_properties(vm.object_proto, shape, properties);
+    let value = vm.allocate_object_with_properties(vm.proto.object, shape, properties);
     note_allocation(vm);
     value
 }
@@ -379,26 +376,8 @@ pub(super) unsafe fn literal_value_in_lane(
     let parts = &code.superinstructions.get(i.imm() as usize)?.wide;
     let [array, first, second, object] =
         [parts[0], parts[1], parts[WIDE_SECOND], parts[WIDE_OBJECT]];
-    let start = array.constant_index();
-    let elements = vm.programs.const_array(
-        unsafe { (*cx).program },
-        start,
-        usize::from(array.element_count()),
-    )?;
-    let array_value = vm.allocate_array(quench_runtime::tier_surface::ArrayObject::new(
-        Vm::empty_object(vm.array_proto),
-        elements,
-    ));
-    r.set(array.result_register(), array_value);
-    for part in [first, second] {
-        let left = operand_value_in_lane(cx, r, part.operand_b().0)?;
-        let right = operand_value_in_lane(cx, r, part.operand_c().0)?;
-        if vm.is_object_like(left) || vm.is_object_like(right) {
-            return None;
-        }
-        let value = vm.binary(code, part.binary_operator(), left, right).ok()?;
-        r.set(part.result_register(), value);
-    }
+    const_array_in_lane(cx, vm, r, array)?;
+    fused_binary_parts_in_lane(cx, vm, r, code, [first, second])?;
     let value = vm.object_pair(
         code,
         object.object_site_index(),
@@ -407,4 +386,47 @@ pub(super) unsafe fn literal_value_in_lane(
     );
     note_allocation(vm);
     Some(value)
+}
+
+/// The array of the constant elements `array` names, set in its result register
+/// (`literal_value_in_lane`); `None` where the program has no such constant run.
+fn const_array_in_lane(
+    cx: *mut LaneContext,
+    vm: &mut Vm,
+    r: Registers,
+    array: WideInstruction,
+) -> Option<()> {
+    let start = array.constant_index();
+    let elements = vm.programs.const_array(
+        unsafe { (*cx).program },
+        start,
+        usize::from(array.element_count()),
+    )?;
+    let array_value = vm.allocate_array(quench_runtime::tier_surface::ArrayObject::new(
+        Vm::empty_object(vm.proto.array),
+        elements,
+    ));
+    r.set(array.result_register(), array_value);
+    Some(())
+}
+
+/// The two fused `Binary` parts of a `SuperConstArrayObject2` record, each result in its register
+/// (`literal_value_in_lane`); `None` where an operand is an object or the operation throws.
+fn fused_binary_parts_in_lane(
+    cx: *mut LaneContext,
+    vm: &mut Vm,
+    r: Registers,
+    code: &ResidualProgram,
+    parts: [WideInstruction; 2],
+) -> Option<()> {
+    for part in parts {
+        let left = operand_value_in_lane(cx, r, part.operand_b().0)?;
+        let right = operand_value_in_lane(cx, r, part.operand_c().0)?;
+        if vm.is_object_like(left) || vm.is_object_like(right) {
+            return None;
+        }
+        let value = vm.binary(code, part.binary_operator(), left, right).ok()?;
+        r.set(part.result_register(), value);
+    }
+    Some(())
 }

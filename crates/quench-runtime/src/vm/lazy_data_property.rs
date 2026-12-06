@@ -117,42 +117,50 @@ impl Vm {
         completes_keys: bool,
         initializer: Value,
     ) -> Result<(), JsError> {
-        let flag = |set: bool| if set { Value::TRUE } else { Value::FALSE };
         let mut slots = [Value::UNDEFINED; GroupSlot::COUNT];
         slots[GroupSlot::Holder as usize] = holder;
         slots[GroupSlot::Initializer as usize] = initializer;
         slots[GroupSlot::State as usize] = GroupState::Pending.value();
-        slots[GroupSlot::CompletesKeys as usize] = flag(completes_keys);
-        slots[GroupSlot::Redefines as usize] = flag(members.iter().any(|member| member.redefined));
+        slots[GroupSlot::CompletesKeys as usize] = Value::boolean(completes_keys);
+        slots[GroupSlot::Redefines as usize] =
+            Value::boolean(members.iter().any(|member| member.redefined));
         let group = self.native_environment(&slots);
         self.with_call_roots([group], |vm| {
-            for &LazyMember {
-                key,
-                enumerable,
-                redefined,
-            } in members
-            {
-                let mut slots = [Value::UNDEFINED; MemberSlot::COUNT];
-                slots[MemberSlot::Group as usize] = group;
-                slots[MemberSlot::Key as usize] = key;
-                slots[MemberSlot::Redefined as usize] = flag(redefined);
-                vm.lazy_member_key(key)?;
-                let member = vm.native_environment(&slots);
-                let accessor = vm.native_with_env(Native::LazyDataProperty, member);
-                let record = PropertyDescriptorRecord {
-                    value: None,
-                    writable: None,
-                    enumerable: Some(enumerable),
-                    configurable: Some(true),
-                    getter: Some(accessor),
-                    setter: Some(accessor),
-                };
-                if !vm.define_own_property_record(p, holder, key, record)? {
-                    return Err(vm.type_error(p, "cannot define lazy data property".into()));
-                }
+            for &member in members {
+                vm.define_lazy_member(p, holder, group, member)?;
             }
             Ok(())
         })
+    }
+
+    /// Defines `member` on `holder` as the lazy accessor of `group`, whose environment holds the
+    /// member's key and its redefinition.
+    fn define_lazy_member(
+        &mut self,
+        p: &ResidualProgram,
+        holder: Value,
+        group: Value,
+        member: LazyMember,
+    ) -> Result<(), JsError> {
+        let mut slots = [Value::UNDEFINED; MemberSlot::COUNT];
+        slots[MemberSlot::Group as usize] = group;
+        slots[MemberSlot::Key as usize] = member.key;
+        slots[MemberSlot::Redefined as usize] = Value::boolean(member.redefined);
+        self.lazy_member_key(member.key)?;
+        let environment = self.native_environment(&slots);
+        let accessor = self.native_with_env(Native::LazyDataProperty, environment);
+        let record = PropertyDescriptorRecord {
+            value: None,
+            writable: None,
+            enumerable: Some(member.enumerable),
+            configurable: Some(true),
+            getter: Some(accessor),
+            setter: Some(accessor),
+        };
+        if !self.define_own_property_record(p, holder, member.key, record)? {
+            return Err(self.type_error(p, "cannot define lazy data property".into()));
+        }
+        Ok(())
     }
 
     fn lazy_data_properties(
@@ -187,13 +195,8 @@ impl Vm {
         let member = self
             .active_native_env()
             .ok_or_else(|| JsError("lazy data property requires its environment".into()))?;
-        let slot = |vm: &Self, slot: MemberSlot| {
-            vm.heap
-                .environment_slot(member, slot as usize)
-                .unwrap_or(Value::UNDEFINED)
-        };
-        let group = slot(self, MemberSlot::Group);
-        let key = self.lazy_member_key(slot(self, MemberSlot::Key))?;
+        let group = self.member_slot(member, MemberSlot::Group);
+        let key = self.lazy_member_key(self.member_slot(member, MemberSlot::Key))?;
         let holder = self.group_slot(group, GroupSlot::Holder);
         let still_lazy = |vm: &Self| vm.lazy_data_group(holder, key) == Some(group);
         let watched = self.watched_lazy_member(holder, key);
@@ -204,17 +207,7 @@ impl Vm {
             }
             Some(&value) => {
                 self.materialize_lazy_group(p, group)?;
-                match key {
-                    PropertyKey::String(atom) => {
-                        self.set_property_with_receiver(p, holder, atom, value, receiver)?;
-                    }
-                    PropertyKey::Symbol(symbol) => {
-                        self.set_symbol_property_with_receiver(p, holder, symbol, value, receiver)?;
-                    }
-                    PropertyKey::Private(..) => {
-                        return Err(JsError("lazy data property key is not private".into()));
-                    }
-                }
+                self.set_materialized_lazy_member(p, holder, key, value, receiver)?;
                 Ok(Value::UNDEFINED)
             }
             None => {
@@ -227,5 +220,28 @@ impl Vm {
                 self.get_lazy_key(p, holder, key, receiver)
             }
         }
+    }
+
+    /// Assigns `value` to the materialized member `key` of `holder`, as a set with `receiver`.
+    fn set_materialized_lazy_member(
+        &mut self,
+        p: &ResidualProgram,
+        holder: Value,
+        key: PropertyKey,
+        value: Value,
+        receiver: Value,
+    ) -> Result<(), JsError> {
+        match key {
+            PropertyKey::String(atom) => {
+                self.set_property_with_receiver(p, holder, atom, value, receiver)?;
+            }
+            PropertyKey::Symbol(symbol) => {
+                self.set_symbol_property_with_receiver(p, holder, symbol, value, receiver)?;
+            }
+            PropertyKey::Private(..) => {
+                return Err(JsError("lazy data property key is not private".into()));
+            }
+        }
+        Ok(())
     }
 }

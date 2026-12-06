@@ -5,9 +5,7 @@
 
 use super::emscripten_memcpy::EMSCRIPTEN_MEMCPY_ARITY;
 use super::*;
-use crate::bytecode::{
-    Atom, FieldBase, Operand, OperandKind, RETURN_REGISTER, Register,
-};
+use crate::bytecode::{Atom, FieldBase, Operand, OperandKind, RETURN_REGISTER, Register};
 use crate::staged::meaning_facts::{ValueStep, value_step};
 use crate::staged::{Arguments, Callee, DecodeContext, Invocation, Operation, Receiver};
 
@@ -43,8 +41,9 @@ const COPY_WITHIN_ARGUMENTS: [BodyValue; 3] = [
 /// load, one `copyWithin` read of the view, one addition of parameters 1 and 2, one call of the method on
 /// the view with the arguments above, and a return of that call's result. Moves and loads of the
 /// parameters may appear around them; nothing else may.
-struct CopyWithinBody<'a> {
-    program: &'a ResidualProgram,
+struct CopyWithinBody {
+    /// The atom of `copyWithin` (`RuntimeAtoms::copy_within`).
+    copy_within: Atom,
     /// The frame local each of the three parameters arrives in.
     locals: [usize; 3],
     /// What each register holds, `Other` past the end.
@@ -59,7 +58,7 @@ struct CopyWithinBody<'a> {
     returned: bool,
 }
 
-impl CopyWithinBody<'_> {
+impl CopyWithinBody {
     fn value(&self, register: Register) -> BodyValue {
         self.registers
             .get(usize::from(register))
@@ -107,15 +106,30 @@ impl CopyWithinBody<'_> {
     fn data(&mut self, step: ValueStep) -> bool {
         match step {
             ValueStep::Nop => true,
-            ValueStep::Move { destination, source } => {
+            ValueStep::Move {
+                destination,
+                source,
+            } => {
                 let value = self.value(source);
                 self.define(destination, value);
                 true
             }
             ValueStep::LoadLocal { destination, slot } => self.load_local(destination, slot),
-            ValueStep::LoadCapture { destination, depth, slot } => self.load_capture(destination, depth, slot),
-            ValueStep::FieldRead { destination, atom, base } => self.read_method(destination, atom, base),
-            ValueStep::Add { destination, left, right } => self.sum(destination, left, right),
+            ValueStep::LoadCapture {
+                destination,
+                depth,
+                slot,
+            } => self.load_capture(destination, depth, slot),
+            ValueStep::FieldRead {
+                destination,
+                atom,
+                base,
+            } => self.read_method(destination, atom, base),
+            ValueStep::Add {
+                destination,
+                left,
+                right,
+            } => self.sum(destination, left, right),
             _ => false,
         }
     }
@@ -143,8 +157,7 @@ impl CopyWithinBody<'_> {
         let on_view = base
             .register_index()
             .is_some_and(|register| self.value(register) == BodyValue::View);
-        let named_copy_within = self.program.atoms.get(atom as usize) == Some("copyWithin");
-        if self.method_read || !on_view || !named_copy_within {
+        if self.method_read || !on_view || atom != self.copy_within {
             return false;
         }
         self.method_read = true;
@@ -213,7 +226,7 @@ impl CopyWithinBody<'_> {
 /// `(p0, p1, p2) => V.copyWithin(p0, p1, p1 + p2)` over that one capture. Parameters are proved by the
 /// local each arrives in, or by the register it is promoted to; names play no part.
 fn copy_within_capture(
-    program: &ResidualProgram,
+    copy_within: Atom,
     function: &crate::bytecode::Function,
 ) -> Option<(u16, u16)> {
     let atoms: [Atom; 3] = function
@@ -224,7 +237,7 @@ fn copy_within_capture(
     let [first, second, third] = atoms.map(|atom| function.local_slot(atom));
     let locals = [first?, second?, third?];
     let mut body = CopyWithinBody {
-        program,
+        copy_within,
         locals,
         registers: Vec::new(),
         capture: None,
@@ -241,6 +254,15 @@ fn copy_within_capture(
             body.define(register, BodyValue::Parameter(index));
         }
     }
+    step_copy_within_body(&mut body, function)?;
+    body.capture.filter(|_| body.returned)
+}
+
+/// Runs each instruction of `function` through `body`; `None` at the first one the body does not admit.
+fn step_copy_within_body(
+    body: &mut CopyWithinBody,
+    function: &crate::bytecode::Function,
+) -> Option<()> {
     for instruction in function.instructions() {
         let (operation, flags) =
             Operation::<(), ()>::decode_completed(instruction, DecodeContext::EMPTY)?;
@@ -248,7 +270,7 @@ fn copy_within_capture(
             return None;
         }
     }
-    body.capture.filter(|_| body.returned)
+    Some(())
 }
 
 impl Vm {
@@ -284,7 +306,7 @@ impl Vm {
         {
             return None;
         }
-        let (depth, slot) = copy_within_capture(&program, metadata)?;
+        let (depth, slot) = copy_within_capture(self.atom.runtime.copy_within, metadata)?;
         let owner_environment = self.environment_capture_env(*env, false, depth)?;
         let view_atom = self.captured_binding_atom(owner_environment, slot)?;
         self.lexical_capture_owner(*env, owner_environment, view_atom, slot)

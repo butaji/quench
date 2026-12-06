@@ -38,7 +38,7 @@ fn dummy_child_process(root: RootId) -> SharedChildProcess {
 }
 
 fn seed_net_and_process_roots(state: &mut SharedNodeState, root: RootId) {
-    state.net_sockets.insert(
+    state.net.sockets.insert(
         TEST_HANDLE_ID,
         NetSocket {
             root,
@@ -47,9 +47,9 @@ fn seed_net_and_process_roots(state: &mut SharedNodeState, root: RootId) {
             write_callbacks: Default::default(),
         },
     );
-    state.net_closing_sockets.insert(TEST_HANDLE_ID, root);
-    state.net_socket_close_completed = Some(root);
-    state.net_servers.insert(
+    state.net.closing_sockets.insert(TEST_HANDLE_ID, root);
+    state.net.socket_close_completed = Some(root);
+    state.net.servers.insert(
         TEST_HANDLE_ID,
         NetServer {
             root,
@@ -64,7 +64,7 @@ fn seed_net_and_process_roots(state: &mut SharedNodeState, root: RootId) {
 }
 
 fn seed_vm_roots(state: &mut SharedNodeState, root: RootId, trace_log_path: &std::path::Path) {
-    state.util_intrinsics = Some(UtilIntrinsics {
+    state.intrinsics.util = Some(UtilIntrinsics {
         module: root,
         inspect: root,
         formatters: root,
@@ -94,12 +94,12 @@ fn seed_vm_roots(state: &mut SharedNodeState, root: RootId, trace_log_path: &std
 }
 
 fn assert_vm_roots_cleared(state: &SharedNodeState) {
-    assert!(state.util_intrinsics.is_none());
+    assert!(state.intrinsics.util.is_none());
     assert!(state.node_error_api.is_none());
-    assert!(state.net_sockets.is_empty());
-    assert!(state.net_closing_sockets.is_empty());
-    assert!(state.net_socket_close_completed.is_none());
-    assert!(state.net_servers.is_empty());
+    assert!(state.net.sockets.is_empty());
+    assert!(state.net.closing_sockets.is_empty());
+    assert!(state.net.socket_close_completed.is_none());
+    assert!(state.net.servers.is_empty());
     assert!(state.child_processes.is_empty());
     assert!(state.hmr.is_none());
     assert!(state.trace.enabled.is_empty());
@@ -141,7 +141,7 @@ fn reset_cached_vm_roots_clears_vm_handles_and_preserves_host_config() {
     assert!(state.async_hooks.has_visible_store());
 
     let cwd_before = state.cwd.path();
-    let expose_gc_before = state.cli_options.expose_gc;
+    let expose_gc_before = state.config.cli.expose_gc;
     let exec_argv_before = state.exec_argv.clone();
     let next_async_id_before = state.async_hooks.identity().allocate_async_id();
     let immediate_id_before = state.scheduler.reserve_shared_immediate_id().unwrap();
@@ -150,7 +150,7 @@ fn reset_cached_vm_roots_clears_vm_handles_and_preserves_host_config() {
 
     assert_vm_roots_cleared(&state);
     assert_eq!(state.cwd.path(), cwd_before);
-    assert_eq!(state.cli_options.expose_gc, expose_gc_before);
+    assert_eq!(state.config.cli.expose_gc, expose_gc_before);
     assert_eq!(state.exec_argv, exec_argv_before);
     assert_eq!(
         state.trace.enabled_categories().as_deref(),

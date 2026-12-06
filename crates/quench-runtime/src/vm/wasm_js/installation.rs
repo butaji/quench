@@ -44,7 +44,7 @@ impl Vm {
             self.set_enumerable(prototype, name);
         }
         self.install_wasm_accessors(prototype, interface.getters)?;
-        if let Some(slot) = self.wasm_js.prototype_slot(interface.constructor) {
+        if let Some(slot) = self.module.wasm_js.prototype_slot(interface.constructor) {
             *slot = prototype;
         }
         self.set_builtin_value_named(namespace, interface.name, constructor)
@@ -84,10 +84,10 @@ impl Vm {
 
     /// The namespace's `JSTag`: the tag of JavaScript exceptions, a non-writable, configurable value.
     fn install_wasm_js_tag(&mut self, namespace: Value) -> Result<(), JsError> {
-        let js_tag = self
-            .heap
-            .alloc(js_tag_cell(Box::new(Self::empty_object(self.wasm_js.tag))));
-        self.wasm_js.js_tag = js_tag;
+        let js_tag = self.heap.alloc(js_tag_cell(Box::new(Self::empty_object(
+            self.module.wasm_js.tag,
+        ))));
+        self.module.wasm_js.js_tag = js_tag;
         let atom = self.intern_atom("JSTag");
         self.set_property_with_attributes(
             namespace,

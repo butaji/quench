@@ -8,6 +8,11 @@
 
 use smallvec::SmallVec;
 
+use super::numeric::{
+    ArithmeticOperation, BitwiseNotOperation, BitwiseOperation, ExtremeOperation, ImulOperation,
+    IncDecOperation, IntCaseOperation, MathOperation, RelationOperation, RelationValueOperation,
+    RemainderOperation, ToNumericOperation, UnaryOperation,
+};
 use super::{GlobalBinding, NumberOperation, Operation};
 use crate::bytecode::Operand;
 use crate::typed_ir::{BindingTime, Division};
@@ -74,7 +79,7 @@ const SITE: BindingTime = BindingTime::Site;
 fn number(operation: &NumberOperation) -> OperandTimes {
     use NumberOperation::*;
     match operation {
-        Arithmetic { left, right, .. } => SmallVec::from_slice(&[
+        Arithmetic(ArithmeticOperation { left, right, .. }) => SmallVec::from_slice(&[
             ("destination", REGISTER),
             ("left", operand(*left)),
             ("right", operand(*right)),
@@ -82,41 +87,49 @@ fn number(operation: &NumberOperation) -> OperandTimes {
             ("domain", BYTECODE),
             ("overflow", BYTECODE),
         ]),
-        Relation { left, right, .. } => SmallVec::from_slice(&[
+        Relation(RelationOperation { left, right, .. }) => SmallVec::from_slice(&[
             ("left", operand(*left)),
             ("right", operand(*right)),
             ("relation", BYTECODE),
             ("domain", BYTECODE),
         ]),
-        Remainder { left, right, .. } => SmallVec::from_slice(&[
+        Remainder(RemainderOperation { left, right, .. }) => SmallVec::from_slice(&[
             ("destination", REGISTER),
             ("left", operand(*left)),
             ("right", operand(*right)),
             ("domain", BYTECODE),
         ]),
-        IntCase { source, .. } => SmallVec::from_slice(&[
+        _ => number_unary(operation),
+    }
+}
+
+/// `number`'s operands for the integer-case, increment, unary and ToNumeric operations.
+fn number_unary(operation: &NumberOperation) -> OperandTimes {
+    use NumberOperation::*;
+    match operation {
+        IntCase(IntCaseOperation { source, .. }) => SmallVec::from_slice(&[
             ("destination", REGISTER),
             ("source", operand(*source)),
             ("minimum", BYTECODE),
             ("maximum", BYTECODE),
             ("count", BYTECODE),
         ]),
-        IncDec { .. } => SmallVec::from_slice(&[
+        IncDec(IncDecOperation { .. }) => SmallVec::from_slice(&[
             ("destination", REGISTER),
             ("source", REGISTER),
             ("decrement", BYTECODE),
             ("overflow", BYTECODE),
         ]),
-        Unary { source, .. } => SmallVec::from_slice(&[
+        Unary(UnaryOperation { source, .. }) => SmallVec::from_slice(&[
             ("destination", REGISTER),
             ("source", operand(*source)),
             ("operation", BYTECODE),
             ("domain", BYTECODE),
         ]),
-        BitwiseNot { source, .. } => {
+        BitwiseNot(BitwiseNotOperation { source, .. }) => {
             SmallVec::from_slice(&[("destination", REGISTER), ("source", operand(*source))])
         }
-        ToNumeric { .. } => {
+        ToNumeric(ToNumericOperation { .. }) => {
             SmallVec::from_slice(&[("destination", REGISTER), ("source", REGISTER)])
         }
         _ => number_rest(operation),
@@ -127,31 +140,31 @@ fn number(operation: &NumberOperation) -> OperandTimes {
 fn number_rest(operation: &NumberOperation) -> OperandTimes {
     use NumberOperation::*;
     match operation {
-        RelationValue { left, right, .. } => SmallVec::from_slice(&[
+        RelationValue(RelationValueOperation { left, right, .. }) => SmallVec::from_slice(&[
             ("destination", REGISTER),
             ("left", operand(*left)),
             ("right", operand(*right)),
             ("relation", BYTECODE),
             ("domain", BYTECODE),
         ]),
-        Bitwise { left, right, .. } => SmallVec::from_slice(&[
+        Bitwise(BitwiseOperation { left, right, .. }) => SmallVec::from_slice(&[
             ("destination", REGISTER),
             ("left", operand(*left)),
             ("right", operand(*right)),
             ("operation", BYTECODE),
         ]),
-        Math { source, .. } => SmallVec::from_slice(&[
+        Math(MathOperation { source, .. }) => SmallVec::from_slice(&[
             ("destination", REGISTER),
             ("source", operand(*source)),
             ("operation", BYTECODE),
         ]),
-        Extreme { left, right, .. } => SmallVec::from_slice(&[
+        Extreme(ExtremeOperation { left, right, .. }) => SmallVec::from_slice(&[
             ("destination", REGISTER),
             ("left", operand(*left)),
             ("right", operand(*right)),
             ("maximum", BYTECODE),
         ]),
-        Imul { left, right, .. } => SmallVec::from_slice(&[
+        Imul(ImulOperation { left, right, .. }) => SmallVec::from_slice(&[
             ("destination", REGISTER),
             ("left", operand(*left)),
             ("right", operand(*right)),
@@ -278,6 +291,20 @@ impl<W, P> Operation<W, P> {
                 ("site", SITE),
                 ("value", VALUE),
             ]),
+            Self::FieldStoreMiss { .. } => SmallVec::from_slice(&[
+                ("object", VALUE),
+                ("atom", BYTECODE),
+                ("site", SITE),
+                ("value", VALUE),
+                ("proof", PROOF),
+            ]),
+            _ => self.binding_operand_times(),
+        }
+    }
+
+    /// The name and global binding operations' operands (`heap_operand_times`).
+    fn binding_operand_times(&self) -> OperandTimes {
+        match self {
             Self::GlobalLexicalLoad { .. } => SmallVec::from_slice(&[
                 ("destination", REGISTER),
                 ("declaration", BYTECODE),
@@ -294,13 +321,6 @@ impl<W, P> Operation<W, P> {
                 ("atom", BYTECODE),
                 ("site", SITE),
                 ("receiver", REGISTER),
-                ("proof", PROOF),
-            ]),
-            Self::FieldStoreMiss { .. } => SmallVec::from_slice(&[
-                ("object", VALUE),
-                ("atom", BYTECODE),
-                ("site", SITE),
-                ("value", VALUE),
                 ("proof", PROOF),
             ]),
             _ => self.keyed_operand_times(),

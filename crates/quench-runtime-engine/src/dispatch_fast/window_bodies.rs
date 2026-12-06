@@ -93,6 +93,23 @@ unsafe fn osr_locals(cx: *mut LaneContext, registers: *mut Value) -> BodyLocals 
             _ => none,
         };
     }
+    // SAFETY: as the caller's contract.
+    unsafe { osr_frame_locals(cx, vm, code, registers, none) }
+}
+
+/// `osr_locals` where no environment activation is on top: the VM frame's own storage where it
+/// covers the function's locals, else the window past the register file, or nothing where no
+/// record addresses a local.
+///
+/// # Safety
+/// As `body_locals`.
+unsafe fn osr_frame_locals(
+    cx: *mut LaneContext,
+    vm: &mut Vm,
+    code: &ResidualProgram,
+    registers: *mut Value,
+    none: BodyLocals,
+) -> BodyLocals {
     // SAFETY: its frame is the running one.
     let Some(frame) = vm.frames.get_mut(unsafe { (*cx).frame() }) else {
         return none;
@@ -102,7 +119,7 @@ unsafe fn osr_locals(cx: *mut LaneContext, registers: *mut Value) -> BodyLocals 
         Some(body) if frame.locals.len() >= usize::from(body.locals) => BodyLocals {
             locals: frame.locals.as_mut_ptr(),
             count: frame.locals.len(),
-            environment: absent,
+            environment: none.environment,
         },
         // No record of the function addresses a local (`context_locals_in_window_in_lane`).
         Some(body) if !body.call_plan(code).addresses_locals => none,

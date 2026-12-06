@@ -62,13 +62,18 @@ pub(super) fn promotable_local_slots(
         .collect()
 }
 
-/// The slot each atom of `locals` holds at its latest position.
-fn latest_local_slots(locals: &[Atom]) -> FxHashMap<Atom, u16> {
-    let mut latest_local_slot = FxHashMap::default();
-    for (slot, atom) in locals.iter().copied().enumerate() {
-        if let Ok(slot) = u16::try_from(slot) {
-            latest_local_slot.insert(atom, slot);
-        }
-    }
-    latest_local_slot
+/// The slot each atom of `locals` holds at its latest position: the pairs sorted by atom, latest
+/// slot first, keep the first of each atom.
+fn latest_local_slots(locals: &[Atom]) -> Vec<(Atom, u16)> {
+    let mut latest: Vec<(Atom, u16)> = locals
+        .iter()
+        .copied()
+        .enumerate()
+        .filter_map(|(slot, atom)| Some((atom, u16::try_from(slot).ok()?)))
+        .collect();
+    latest.sort_unstable_by(|(atom, slot), (other, other_slot)| {
+        atom.cmp(other).then(other_slot.cmp(slot))
+    });
+    latest.dedup_by_key(|(atom, _)| *atom);
+    latest
 }

@@ -2,10 +2,7 @@
 
 use super::*;
 
-#[test]
-fn regression_error_results_survive_collecting_message_and_cause() {
-    assert_output_in_execution_modes(
-        r#"
+const ERROR_RESULTS_SURVIVE_COLLECTING_MESSAGE_AND_CAUSE_PROGRAM: &str = r#"
             for (var Constructor of [Error, EvalError, RangeError, ReferenceError, SyntaxError, TypeError, URIError]) {
                 for (var mode of ['call', 'construct']) {
                     var marker = {rank: 7};
@@ -23,60 +20,65 @@ fn regression_error_results_survive_collecting_message_and_cause() {
             print(error.message);
             print(error.error === marker);
             print(error.suppressed === suppressed);
-            "#,
-        &[
-            "message",
-            "true",
-            "false",
-            "message",
-            "true",
-            "false",
-            "message",
-            "true",
-            "false",
-            "message",
-            "true",
-            "false",
-            "message",
-            "true",
-            "false",
-            "message",
-            "true",
-            "false",
-            "message",
-            "true",
-            "false",
-            "message",
-            "true",
-            "false",
-            "message",
-            "true",
-            "false",
-            "message",
-            "true",
-            "false",
-            "message",
-            "true",
-            "false",
-            "message",
-            "true",
-            "false",
-            "message",
-            "true",
-            "false",
-            "message",
-            "true",
-            "false",
-            "suppressed",
-            "true",
-            "true",
-        ],
+            "#;
+
+const ERROR_RESULTS_SURVIVE_COLLECTING_MESSAGE_AND_CAUSE_OUTPUT: &[&str] = &[
+    "message",
+    "true",
+    "false",
+    "message",
+    "true",
+    "false",
+    "message",
+    "true",
+    "false",
+    "message",
+    "true",
+    "false",
+    "message",
+    "true",
+    "false",
+    "message",
+    "true",
+    "false",
+    "message",
+    "true",
+    "false",
+    "message",
+    "true",
+    "false",
+    "message",
+    "true",
+    "false",
+    "message",
+    "true",
+    "false",
+    "message",
+    "true",
+    "false",
+    "message",
+    "true",
+    "false",
+    "message",
+    "true",
+    "false",
+    "message",
+    "true",
+    "false",
+    "suppressed",
+    "true",
+    "true",
+];
+
+#[test]
+fn regression_error_results_survive_collecting_message_and_cause() {
+    assert_output_in_execution_modes(
+        ERROR_RESULTS_SURVIVE_COLLECTING_MESSAGE_AND_CAUSE_PROGRAM,
+        ERROR_RESULTS_SURVIVE_COLLECTING_MESSAGE_AND_CAUSE_OUTPUT,
     );
 }
 
-#[test]
-fn regression_error_constructors_resolve_prototype_before_message_and_cause() {
-    let source = r#"var constructors=[Error,EvalError,RangeError,ReferenceError,SyntaxError,TypeError,URIError,SuppressedError,AggregateError];
+const ERROR_CONSTRUCTORS_RESOLVE_PROTOTYPE_BEFORE_MESSAGE_AND_CAUSE_PROGRAM: &str = r#"var constructors=[Error,EvalError,RangeError,ReferenceError,SyntaxError,TypeError,URIError,SuppressedError,AggregateError];
 function argumentsFor(C, message, options, errors){return C===AggregateError?[errors,message,options]:C===SuppressedError?[17,19,message,options]:[message,options];}
 for(var C of constructors){
  var log=[], marker={}, options=new Proxy({cause:marker},{has(t,k){log.push('has:'+k);return Reflect.has(t,k);},get(t,k,r){log.push('cause');$262.gc();return Reflect.get(t,k,r);}});
@@ -102,6 +104,10 @@ var value=Reflect.construct(Error,['foreign'],Target);print(Object.getPrototypeO
 var value=Reflect.construct(TypeError,['foreign'],Target.bind(null));print(Object.getPrototypeOf(value)===foreignType);
 var cause={}, E=Error;Error=function(){throw 'replaced';};try{null.x;}catch(e){print(e instanceof TypeError);}Error=E;
 "#;
+
+#[test]
+fn regression_error_constructors_resolve_prototype_before_message_and_cause() {
+    let source = ERROR_CONSTRUCTORS_RESOLVE_PROTOTYPE_BEFORE_MESSAGE_AND_CAUSE_PROGRAM;
     for compile in [
         Engine::specialize as fn(&str, &str) -> _,
         Engine::specialize_unspecialized,
@@ -137,10 +143,7 @@ var cause={}, E=Error;Error=function(){throw 'replaced';};try{null.x;}catch(e){p
     }
 }
 
-#[test]
-fn regression_error_brand_is_not_a_guest_property() {
-    assert_output_in_execution_modes(
-        r#"
+const ERROR_BRAND_IS_NOT_A_GUEST_PROPERTY_PROGRAM: &str = r#"
             var marker = '\0quench:error-brand';
             var forged = {[marker]: true};
             print(Error.isError(forged));
@@ -170,7 +173,12 @@ fn regression_error_brand_is_not_a_guest_property() {
             print(Error.isError(new AggregateError([], 'aggregate')));
             print(Error.isError(new SuppressedError(1, 2, 'suppressed')));
             try {null.value;} catch (caught) {print(Error.isError(caught));}
-            "#,
+            "#;
+
+#[test]
+fn regression_error_brand_is_not_a_guest_property() {
+    assert_output_in_execution_modes(
+        ERROR_BRAND_IS_NOT_A_GUEST_PROPERTY_PROGRAM,
         &[
             "false",
             "[object Object]",
@@ -289,10 +297,7 @@ fn regression_error_stack_setter_ignores_uncaptured_receivers() {
     );
 }
 
-#[test]
-fn regression_aggregate_error_preserves_effect_order() {
-    assert_output_in_execution_modes(
-        r#"
+const AGGREGATE_ERROR_PRESERVES_EFFECT_ORDER_PROGRAM: &str = r#"
             var log = [];
             var prototype = {};
             var target = new Proxy(function Other() {}, {get(object, key, receiver) {
@@ -341,7 +346,12 @@ fn regression_aggregate_error_preserves_effect_order() {
                     print(closed);
                 }
             }
-            "#,
+            "#;
+
+#[test]
+fn regression_aggregate_error_preserves_effect_order() {
+    assert_output_in_execution_modes(
+        AGGREGATE_ERROR_PRESERVES_EFFECT_ORDER_PROGRAM,
         &[
             "prototype,message,has,cause,iterator,next,next",
             "true",
@@ -375,14 +385,7 @@ fn regression_error_bootstrap_preserves_global_binding_order() {
     );
 }
 
-#[test]
-fn regression_stack_errors_preserve_realm_intrinsics_through_collection() {
-    std::thread::Builder::new()
-        .name("recursion-realm-regression".into())
-        .stack_size(quench_runtime::WORKER_STACK_SIZE)
-        .spawn(|| {
-            assert_output_in_execution_modes(
-                r#"
+const STACK_ERRORS_PRESERVE_REALM_INTRINSICS_THROUGH_COLLECTION_PROGRAM: &str = r#"
                     print($262.gc.name);
                     print($262.gc.length);
                     var retained = [{ answer: 42 }, /x/];
@@ -409,10 +412,25 @@ fn regression_stack_errors_preserve_realm_intrinsics_through_collection() {
                       print(Object.getPrototypeOf(error) === foreignRangeError.prototype);
                       print(error.message);
                     }
-                    "#,
+                    "#;
+
+#[test]
+fn regression_stack_errors_preserve_realm_intrinsics_through_collection() {
+    std::thread::Builder::new()
+        .name("recursion-realm-regression".into())
+        .stack_size(quench_runtime::WORKER_STACK_SIZE)
+        .spawn(|| {
+            assert_output_in_execution_modes(
+                STACK_ERRORS_PRESERVE_REALM_INTRINSICS_THROUGH_COLLECTION_PROGRAM,
                 &[
-                    "gc", "0", "42", "true", "true",
-                    "Maximum call stack size exceeded", "true", "true",
+                    "gc",
+                    "0",
+                    "42",
+                    "true",
+                    "true",
+                    "Maximum call stack size exceeded",
+                    "true",
+                    "true",
                     "Maximum call stack size exceeded",
                 ],
             );

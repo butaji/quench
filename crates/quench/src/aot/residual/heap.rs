@@ -3,10 +3,12 @@
 //! constructor and later stores write, in the order of their first store, each a word of the
 //! kind joined over every store to it. A function that hands no object to its caller owns the
 //! objects it allocates, which die when it returns (`mark_regions`).
-use super::kinds::{Call, Context, Intrinsic, Val, operand, register};
+use super::kinds::{operand, register, Call, Context, Intrinsic, Val};
 use super::trails::{self, LeTable};
 use oxc_ast::ast::BinaryOperator as B;
-use quench_runtime::bytecode::{ConstructArguments, Operand, RegisterWindow, Traits, WideInstruction};
+use quench_runtime::bytecode::{
+    ConstructArguments, Operand, RegisterWindow, Traits, WideInstruction,
+};
 use quench_runtime::typed_ir::IntRange;
 use std::borrow::Cow;
 
@@ -40,6 +42,10 @@ pub(super) struct Facts {
     /// (`Class.create`'s), whose calls the analysis then copies per site so each makes a class of its own
     /// (`kinds::group_sites`).
     pub(super) clashed: Vec<u32>,
+    /// Each class an object of which some store set as a class's prototype (`store_prototype`), in the order first
+    /// seen: a call passing objects of two such classes takes a copy per class (`kinds::enter`), so each replacement
+    /// stays an object of one class.
+    pub(super) prototype_objects: Vec<u32>,
     /// Each class's fields its prototype holds `null` for (`C.prototype.f = null`): a field of the class whose
     /// every object starts with `null` there, which its construction writes, until its own store shadows it.
     pub(super) defaults: Vec<Vec<u32>>,
@@ -98,6 +104,7 @@ impl Facts {
             methods: vec![Vec::new(); classes + 1],
             protos: vec![Val::Unset; classes + 1],
             clashed: Vec::new(),
+            prototype_objects: Vec::new(),
             defaults: vec![Vec::new(); classes],
             arrays: Vec::new(),
             statics: vec![Vec::new(); functions + super::ops::INTRINSICS.len() + 1],
@@ -199,28 +206,45 @@ impl Facts {
         }
     }
 
-    /// The closure method `atom` of `class` is, where its prototype chain holds one: its prototype's own methods, then
-    /// each next link's (`protos`), ending at `Object.prototype`'s. A link that is an object (a prototype replaced by
-    /// a literal, `C.prototype = { m: function () {} }`) holds its own fields first: a closure there is the method.
+    /// The closure method `atom` of `class` is, where the first link of its prototype chain holding `atom`
+    /// (`inherited`) holds one closure: its prototype's own methods, then each next link's (`protos`), ending at
+    /// `Object.prototype`'s. A link that is an object (a prototype replaced by a literal, `C.prototype = { m: function
+    /// () {} }`) holds its own fields first, which answer whatever their kind: a later link's method is not read past
+    /// them.
     pub(super) fn method(&self, class: u32, atom: u32) -> Option<&Val> {
+        self.inherited(class, atom)
+            .filter(|kind| matches!(kind, Val::Closure(_)))
+    }
+
+    /// What an object of `class` that holds no own field `atom` reads: the first link of its prototype chain that holds
+    /// it, as a field of a replacing object or a method.
+    pub(super) fn inherited(&self, class: u32, atom: u32) -> Option<&Val> {
         self.find_link(class, |at, object| {
-            let own = object.then(|| self.field(at, atom)).flatten().map(|(_, kind)| kind);
-            own.filter(|kind| matches!(kind, Val::Closure(_))).or_else(|| {
-                self.methods.get(at as usize)?.iter().find(|(method, _)| *method == atom).map(|(_, kind)| kind)
+            let own = object
+                .and_then(|object| self.field(object, atom))
+                .map(|(_, kind)| kind);
+            own.or_else(|| {
+                self.methods
+                    .get(at as usize)?
+                    .iter()
+                    .find(|(method, _)| *method == atom)
+                    .map(|(_, kind)| kind)
             })
         })
     }
 
     /// Whether a link of `class`'s prototype chain holds field `atom` (`field`), which an object of `class` reads.
     pub(super) fn inherits_field(&self, class: u32, atom: u32) -> bool {
-        self.find_link(class, |at, _| self.field(at, atom)).is_some()
+        self.find_link(class, |at, object| self.field(object.unwrap_or(at), atom))
+            .is_some()
     }
 
     /// The first link of `class`'s prototype chain `find` answers for: each link is a prototype (`prototype`), then the
-    /// next link (`protos`), ending at `Object.prototype`'s. `find` learns whether the link is an object (another
-    /// link's replacement), whose own fields it holds. A chain is at most every class long.
-    fn find_link<T>(&self, class: u32, find: impl Fn(u32, bool) -> Option<T>) -> Option<T> {
-        let (mut at, mut object) = (class, false);
+    /// next link (`protos`), ending at `Object.prototype`'s. `find` learns the class of the object the link is (another
+    /// link's replacement), whose own fields it holds: that class itself, a copy's apart from its original's, whose
+    /// prototype the link's `prototype` aliases. A chain is at most every class long.
+    fn find_link<T>(&self, class: u32, find: impl Fn(u32, Option<u32>) -> Option<T>) -> Option<T> {
+        let (mut at, mut object) = (class, None);
         for _ in 0..self.methods.len() {
             at = self.prototype(at);
             if let Some(found) = find(at, object) {
@@ -228,11 +252,21 @@ impl Facts {
             }
             (at, object) = match self.protos.get(at as usize)? {
                 _ if at == self.object_prototype() => return None,
-                Val::Object(next) => (*next, true),
-                _ => (self.object_prototype(), false),
+                Val::Object(next) => (*next, Some(*next)),
+                _ => (self.object_prototype(), None),
             };
         }
         None
+    }
+
+    /// Whether objects of `class` replace the prototypes of two classes or more: one layout would join the fields
+    /// each replacement holds of its own, so each construction of `class` takes a copy (`kinds::group_sites`).
+    pub(super) fn replaces_prototypes(&self, class: u32) -> bool {
+        self.protos
+            .iter()
+            .filter(|proto| **proto == Val::Object(class))
+            .nth(1)
+            .is_some()
     }
 
     /// The class whose prototype `class`'s prototype is: its own, or the one its replacement aliases.
@@ -254,6 +288,16 @@ impl Facts {
 
     /// Joins a replacement of `class`'s prototype (`C.prototype = value`): an object, or another class's prototype.
     fn store_prototype(&mut self, class: u32, value: &Val) -> Result<(), String> {
+        let objects = match value {
+            Val::Object(object) => vec![*object],
+            Val::Union(classes, _) => classes.get().to_vec(),
+            _ => Vec::new(),
+        };
+        for object in objects {
+            if !self.prototype_objects.contains(&object) {
+                self.prototype_objects.push(object);
+            }
+        }
         let Some(proto) = self.protos.get_mut(class as usize) else {
             return Err("a prototype of no class".into());
         };
@@ -300,7 +344,8 @@ impl Facts {
 
     /// Whether a closure of `function` holds its maker's environment record (`Val::Bound`): its maker records one.
     pub(super) fn bound(&self, function: u32) -> bool {
-        self.parent(function).is_some_and(|maker| self.records(maker))
+        self.parent(function)
+            .is_some_and(|maker| self.records(maker))
     }
 
     /// Joins `value` into the values the array literal at `site` grows by.
@@ -359,7 +404,12 @@ impl Facts {
             .enumerate()
             .find(|(_, (field, _))| *field == atom)
             .map(|(at, (_, kind))| (at, kind));
-        super::reuse::note(|reads| reads.class((class, found.map_or(super::reuse::LAYOUT, |(at, _)| at as u32 + 1))));
+        super::reuse::note(|reads| {
+            reads.class((
+                class,
+                found.map_or(super::reuse::LAYOUT, |(at, _)| at as u32 + 1),
+            ))
+        });
         found
     }
 
@@ -518,7 +568,9 @@ pub(super) fn called_out(cx: &Context<'_>, state: &mut [Val], facts: &mut Facts)
     // A call may pop any array a `pop` shrinks (`Facts::popped`): no bound of one holds past it.
     for kind in state.iter_mut() {
         let holder = match kind {
-            Val::Below(bound, _) | Val::Length(bound) if facts.popped.contains(&bound.site) => bound.holder,
+            Val::Below(bound, _) | Val::Length(bound) if facts.popped.contains(&bound.site) => {
+                bound.holder
+            }
             _ => continue,
         };
         super::kinds::unbind(std::slice::from_mut(kind), usize::from(holder));
@@ -717,7 +769,9 @@ pub(super) fn construct(
             }
             return Ok(Val::Array(site.0, site.1));
         }
-        Val::Constructor(intrinsic) if ERRORS.contains(&intrinsic) => return failure(state, window),
+        Val::Constructor(intrinsic) if ERRORS.contains(&intrinsic) => {
+            return failure(state, window)
+        }
         Val::Constructor(Intrinsic::Object) if window.count == 0 => {
             return cx
                 .bodies
@@ -740,7 +794,11 @@ pub(super) fn construct(
 }
 
 /// The error constructors whose record the residual builds (`Emitter::failure`).
-pub(super) const ERRORS: [Intrinsic; 3] = [Intrinsic::Error, Intrinsic::TypeError, Intrinsic::RangeError];
+pub(super) const ERRORS: [Intrinsic; 3] = [
+    Intrinsic::Error,
+    Intrinsic::TypeError,
+    Intrinsic::RangeError,
+];
 
 /// `new Error(message)`, and `Error(message)`, which constructs as `new` does (ECMA-262 §20.5.1.1): an error record
 /// whose message is the message's text (`Emitter::failure`).
@@ -807,7 +865,7 @@ pub(super) fn object_literal(instruction: WideInstruction) -> Option<(usize, Vec
 }
 
 /// An object literal of keys: an object of its site's class (`Bodies::literal_class`), each key a field its
-/// value joins, as a construction's stores would.
+/// value joins, as a construction's stores would, but a default a callee overwrites first (`Bodies::overwritten`).
 pub(super) fn define_literal(
     cx: &Context<'_>,
     pc: usize,
@@ -824,7 +882,11 @@ pub(super) fn define_literal(
         .bodies
         .literal_class(cx.function, pc)
         .ok_or("an object literal at no site")?;
-    for (atom, value) in atoms.iter().zip(&values) {
+    for (atom, value) in atoms
+        .iter()
+        .zip(&values)
+        .filter(|(atom, _)| !cx.bodies.overwritten(cx.function, site, **atom))
+    {
         let value = register(state, *value)?;
         if matches!(value, Val::Method(_)) {
             return Err("a literal of a union's method".into());
@@ -909,7 +971,10 @@ pub(super) fn load_field(cx: &Context<'_>, base: &Val, atom: u32) -> Result<Val,
         {
             match cx.facts.field(*class, atom) {
                 None => Ok(cx.facts.method(*class, atom).cloned().unwrap_or(Val::Unset)),
-                Some(_) => Err("a field that shadows a method".into()),
+                Some(_) => Err(format!(
+                    "the field {:?} that shadows a method",
+                    cx.program.atoms.get(atom as usize)
+                )),
             }
         }
         // A null object faults on its first page (fields lie under `NULL_FAULT_BYTES`): the
@@ -919,10 +984,12 @@ pub(super) fn load_field(cx: &Context<'_>, base: &Val, atom: u32) -> Result<Val,
         {
             Ok(match cx.facts.field(*class, atom) {
                 Some((_, kind)) => kind.clone(),
-                // A non-null object's field no store writes, once every store is joined, and that `Object.prototype`
-                // does not hold: absent, so `undefined` (no load; a maybe-null object's read keeps its fault).
+                // A non-null object's field no store writes, once every store is joined, and that neither a link of its
+                // prototype chain (`inherited`) nor `Object.prototype` holds: absent, so `undefined` (no load; a
+                // maybe-null object's read keeps its fault).
                 None if cx.facts.settled()
                     && matches!(base, Val::Object(_))
+                    && cx.facts.inherited(*class, atom).is_none()
                     && cx.program.atoms.get(atom as usize).is_some_and(|name| {
                         !quench_runtime::vm::native_rows::object_prototype_has(name)
                     }) =>
@@ -932,15 +999,18 @@ pub(super) fn load_field(cx: &Context<'_>, base: &Val, atom: u32) -> Result<Val,
                 None => Val::Unset,
             })
         }
-        Val::Union(classes, _) => {
-            super::union::load_field(cx.facts, &classes.get(), atom, cx.program.atoms.get(atom as usize))
-                .map_err(|reason| {
-                    format!(
-                        "{reason} {:?} {classes:?}",
-                        cx.program.atoms.get(atom as usize)
-                    )
-                })
-        }
+        Val::Union(classes, _) => super::union::load_field(
+            cx.facts,
+            &classes.get(),
+            atom,
+            cx.program.atoms.get(atom as usize),
+        )
+        .map_err(|reason| {
+            format!(
+                "{reason} {:?} {classes:?}",
+                cx.program.atoms.get(atom as usize)
+            )
+        }),
         // A union of growing arrays' length is any member's record's length word, an int32 at least 0 (no bound of one
         // member's length holds for another's, so it is not a `Length`).
         Val::Arrays(sites) => match cx.program.atoms.get(atom as usize) {
@@ -954,7 +1024,10 @@ pub(super) fn load_field(cx: &Context<'_>, base: &Val, atom: u32) -> Result<Val,
         },
         // An array literal's length, and its `push`, a Static method of the array.
         Val::Array(function, pc) => match cx.program.atoms.get(atom as usize) {
-            Some("length") => Ok(Val::Length(super::kinds::Bound { site: (*function, *pc), holder: super::kinds::UNHELD })),
+            Some("length") => Ok(Val::Length(super::kinds::Bound {
+                site: (*function, *pc),
+                holder: super::kinds::UNHELD,
+            })),
             Some("push") => Ok(Val::Push((*function, *pc))),
             Some("pop") => Ok(Val::Pop((*function, *pc))),
             Some("join") => Ok(Val::Join((*function, *pc))),
@@ -1022,7 +1095,10 @@ pub(super) fn store_element(
         Val::Unset => return Ok(()),
         other => return Err(format!("an element store into {other:?}")),
     };
-    let array = super::kinds::Bound { site, holder: super::ops::holder(cx, pc, instruction.register_b()) };
+    let array = super::kinds::Bound {
+        site,
+        holder: super::ops::holder(cx, pc, instruction.register_b()),
+    };
     // A store into a growing array (or a literal of no elements, which a store grows as a push does) joins its value
     // into the array's values; at a key no comparison bounded below its length, it may land past the end, whose edge
     // grows the array with holes (`Edge::ArrayReserve`), each `undefined`.
@@ -1361,7 +1437,11 @@ fn null_narrowed<'s>(
                 );
             }
             (Val::Ref(class), _) => {
-                let kind = if not_null { Val::Object(*class) } else { Val::Null };
+                let kind = if not_null {
+                    Val::Object(*class)
+                } else {
+                    Val::Null
+                };
                 state = with_kind(state, usize::from(side.register_index()?), kind);
             }
             _ => {}
@@ -1379,4 +1459,3 @@ fn with_kind<'s>(state: Cow<'s, [Val]>, slot: usize, kind: Val) -> Cow<'s, [Val]
     owned[slot] = kind;
     Cow::Owned(owned)
 }
-

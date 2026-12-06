@@ -135,7 +135,7 @@ pub(super) struct ShapeMemo<K: Copy + Eq + Hash, V: Copy> {
 }
 
 /// The slot a property key has in a shape, or `None` for its absence.
-pub(super) type ShapeSlotMemo = ShapeMemo<super::property_key::PropertyKey, Option<u32>>;  // AUDIT(TOD-2538 #68) open work order (do it, then delete this comment; never delete it unfixed): build each shape's slot index at shape creation from the parent shape's index, then delete this memo and its use in vm.rs.
+pub(super) type ShapeSlotMemo = ShapeMemo<super::property_key::PropertyKey, Option<u32>>; // AUDIT(TOD-2538 #68) open work order (do it, then delete this comment; never delete it unfixed): build each shape's slot index at shape creation from the parent shape's index, then delete this memo and its use in vm.rs.
 /// The attributes a slot has in a shape, as its transition chain gives them.
 pub(super) type ShapeAttributeMemo = ShapeMemo<u32, Option<super::ShapeAttributes>>;
 /// The shape an empty object of a shape reaches by a plain copy (`Vm::copy_plain_properties`)

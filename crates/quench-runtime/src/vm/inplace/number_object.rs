@@ -9,13 +9,11 @@ use smallvec::SmallVec;
 const MAX_FIXED_DIGITS: usize = 20;
 /// Inline capacity of a Number's decimal text (`number_to_string::write`).
 const NUMBER_INLINE_LEN: usize = 32;
-/// The radix of `Number.prototype.toString` with no argument, and of its decimal text.
-const DECIMAL_RADIX: i32 = 10;
 /// The smallest radix `toString` takes here.
 const MIN_RADIX: i32 = 2;
 /// The largest radix `toString` takes here.
 const MAX_RADIX: i32 = 36;
-use super::super::string_extra::with_radix_text;
+use crate::number_radix::{DECIMAL_RADIX, with_radix_text};
 
 impl Vm {
     /// `Number.prototype.toFixed(digits)` of a Number receiver (a double or an int32) with

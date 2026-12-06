@@ -10,28 +10,27 @@ use quench_runtime::vm::engine_types::{LaneContext, LoopBody};
 /// The running regions leave at their next backward jump (`left_for_tier_up`), and the header
 /// dispatch (`enter_loop_body`) takes the body that published.
 pub(crate) fn raise_tier_up(vm: &Vm, site: &LoopSite) {
-    vm.execution_interrupt.request_tier_up();
+    vm.execution.interrupt.request_tier_up();
     if site.diagnostics {
-        site.tier_ups.set(site.tier_ups.get().saturating_add(1));
+        site.counters
+            .tier_ups
+            .set(site.counters.tier_ups.get().saturating_add(1));
     }
 }
 
 /// Whether a region's exit at `pc` is its poll's tier-up leave: at the loop's unconditional
 /// backward jump (no guard of it can fail) while a tier-up is requested and no termination,
 /// which the jump's own safepoint ends. The lane resumes at the header, which dispatches.
-// HAND-WRITTEN [Operation Jump]
-// Why: decides by hand whether a loop left for tier up at this pc, reading the loop site and vm itself.
-// Delete by: a tier query on the staged Jump row, routed through the tier model pick, should answer this instead of this check.
 pub(crate) fn left_for_tier_up(cx: *mut LaneContext, site: &LoopSite, pc: u32) -> bool {
     let vm = unsafe { vm(cx) };
     if pc != site.backedge
-        || !vm.execution_interrupt.tier_up_requested()
-        || vm.execution_interrupt.is_termination_requested()
+        || !vm.execution.interrupt.tier_up_requested()
+        || vm.execution.interrupt.is_termination_requested()
     {
         return false;
     }
     vm.programs
-        .get(vm.active_program)
+        .get(vm.active.program)
         .as_deref()
         .is_some_and(|program| {
             let body = program.function(site.function() as usize);

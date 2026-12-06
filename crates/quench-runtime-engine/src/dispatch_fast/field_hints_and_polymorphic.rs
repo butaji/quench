@@ -116,23 +116,35 @@ pub(super) fn polymorphic_entry(cx: *mut LaneContext, ip: Ip, object: Value) -> 
             }
         }
         PolymorphicHit::Holder(_) => {
-            // A live hint another receiver of this site answers stays: rewriting it at every
-            // receiver switch re-marked and re-watched the prototype each time (V8-v7 Richards:
-            // 0.71M rewrites, 5% of its run).
-            if !(holds_holder && vm.holder_hint_live(i.call_link.get())) {
-                set_prototype_hint(ip, |owned| {
-                    if owned.is_some_and(|index| vm.holder_hint_live(index)) {
-                        return None;
-                    }
-                    vm.hold_holder_hint(owned, i.imm(), object, value, NO_CALL_LINK)
-                });
-            } else {
-                hold_holder_arm(vm, ip, object, value);
-            }
+            hold_prototype_answer(vm, ip, i, holds_holder, (object, value));
         }
         PolymorphicHit::Hint => {}
     }
     Some(value)
+}
+
+/// Holds the prototype's answer `value` of `object`, which the polymorphic record at `ip` read past its own entries:
+/// the record's prototype hint, unless a live hint another receiver of this site answers stays.
+fn hold_prototype_answer(
+    vm: &mut Vm,
+    ip: Ip,
+    i: &LaneInstruction,
+    holds_holder: bool,
+    (object, value): (Value, Value),
+) {
+    // A live hint another receiver of this site answers stays: rewriting it at every
+    // receiver switch re-marked and re-watched the prototype each time (V8-v7 Richards:
+    // 0.71M rewrites, 5% of its run).
+    if !(holds_holder && vm.holder_hint_live(i.call_link.get())) {
+        set_prototype_hint(ip, |owned| {
+            if owned.is_some_and(|index| vm.holder_hint_live(index)) {
+                return None;
+            }
+            vm.hold_holder_hint(owned, i.imm(), object, value, NO_CALL_LINK)
+        });
+    } else {
+        hold_holder_arm(vm, ip, object, value);
+    }
 }
 
 /// Holds the prototype's answer `value` for `object`, a receiver the record's own prototype hint

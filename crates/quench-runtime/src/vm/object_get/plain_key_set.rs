@@ -133,15 +133,8 @@ impl Vm {
         if !self.heap.is_string(key) {
             return None;
         }
-        // A name no atom spells names no property of any shape.
         let Some(atom) = self.lookup_string_atom(key) else {
-            return self
-                .heap
-                .string(key)?
-                .host_string()
-                .parse::<u32>()
-                .is_err()
-                .then_some(Value::TRUE);
+            return self.delete_unspelled_name(key);
         };
         if !self.plain_named_key(atom) {
             return None;
@@ -153,15 +146,25 @@ impl Vm {
         else {
             return Some(Value::TRUE);
         };
-        let attributes = self.slot_attributes(data, slot)?;
-        if attributes.accessor {
-            return None;
-        }
+        let attributes = self
+            .slot_attributes(data, slot)
+            .filter(|found| !found.accessor)?;
         if !attributes.configurable {
             return Some(Value::FALSE);
         }
         self.delete_shape_slot(object, slot, key);
         Some(Value::TRUE)
+    }
+
+    /// The delete of a string key that no atom spells: it names no property of any shape, unless
+    /// it is an array index, which the general path answers.
+    fn delete_unspelled_name(&self, key: Value) -> Option<Value> {
+        self.heap
+            .string(key)?
+            .host_string()
+            .parse::<u32>()
+            .is_err()
+            .then_some(Value::TRUE)
     }
 
     /// Whether `object`'s shape alone holds and describes all its properties: no global

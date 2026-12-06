@@ -3,6 +3,14 @@
 
 use super::*;
 
+#[path = "heap/arrays.rs"]
+mod arrays;
+#[path = "heap/sites.rs"]
+mod sites;
+
+use arrays::array_step_of;
+use sites::site_step_of;
+
 /// The heap operations: literal allocation, the host helpers and element access. A frame with
 /// no heap for the operation leaves it `Unresolved` for its host path.
 #[inline(always)]
@@ -13,96 +21,26 @@ pub(super) fn heap_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>
 ) -> Step<S::Word, F::Control> {
     match operation {
         allocate @ Operation::Allocate { .. } => {
-            if const { super::op_kind::admits(KIND, &[super::op_kind::ALLOCATE]) } {
-                allocation_step_of::<KIND, _, _>(stage, frame, allocate)
-            } else {
-                unreachable!()
-            }
+            allocation_step_of::<KIND, _, _>(stage, frame, allocate)
         }
         define @ Operation::DefineElement { .. } => {
-            if const { super::op_kind::admits(KIND, &[super::op_kind::DEFINE_ELEMENT]) } {
+            if const { op_kind::admits(KIND, &[op_kind::DEFINE_ELEMENT]) } {
                 element_define_step_of::<KIND, _, _>(stage, frame, define)
             } else {
                 unreachable!()
             }
         }
         helper @ (Operation::IndexSetHelper { .. } | Operation::FieldStoreMiss { .. }) => {
-            if const {
-                super::op_kind::admits(
-                    KIND,
-                    &[
-                        super::op_kind::INDEX_SET_HELPER,
-                        super::op_kind::FIELD_STORE_MISS,
-                    ],
-                )
-            } {
-                helper_step_of::<KIND, _, _>(stage, frame, helper)
-            } else {
-                unreachable!()
-            }
+            helper_step_of::<KIND, _, _>(stage, frame, helper)
         }
         site @ (Operation::AddSite { .. }
         | Operation::NamingSite { .. }
-        | Operation::InstanceOf { .. }) => {
-            if const {
-                super::op_kind::admits(
-                    KIND,
-                    &[
-                        super::op_kind::ADD_SITE,
-                        super::op_kind::NAMING_SITE,
-                        super::op_kind::INSTANCE_OF,
-                    ],
-                )
-            } {
-                site_step_of::<KIND, _, _>(stage, frame, site)
-            } else {
-                unreachable!()
-            }
-        }
+        | Operation::InstanceOf { .. }) => site_step_of::<KIND, _, _>(stage, frame, site),
         array @ (Operation::DirectArray { .. }
         | Operation::ArrayLength { .. }
         | Operation::TypedLength { .. }
-        | Operation::ArrayAppend { .. }) => {
-            if const {
-                super::op_kind::admits(
-                    KIND,
-                    &[
-                        super::op_kind::DIRECT_ARRAY,
-                        super::op_kind::ARRAY_LENGTH,
-                        super::op_kind::TYPED_LENGTH,
-                        super::op_kind::ARRAY_APPEND,
-                    ],
-                )
-            } {
-                array_step_of::<KIND, _, _>(stage, frame, array)
-            } else {
-                unreachable!()
-            }
-        }
-        index => {
-            if const {
-                super::op_kind::outside(
-                    KIND,
-                    &[
-                        super::op_kind::ALLOCATE,
-                        super::op_kind::DEFINE_ELEMENT,
-                        super::op_kind::INDEX_SET_HELPER,
-                        super::op_kind::FIELD_STORE_MISS,
-                        super::op_kind::ADD_SITE,
-                        super::op_kind::NAMING_SITE,
-                        super::op_kind::INSTANCE_OF,
-                        super::op_kind::DIRECT_ARRAY,
-                        super::op_kind::ARRAY_LENGTH,
-                        super::op_kind::TYPED_LENGTH,
-                        super::op_kind::ARRAY_APPEND,
-                    ],
-                )
-            } {
-                index_step_of::<KIND, _, _>(stage, frame, index)
-            } else {
-                unreachable!()
-            }
-        }
+        | Operation::ArrayAppend { .. }) => array_step_of::<KIND, _, _>(stage, frame, array),
+        index => index_routed_step_of::<KIND, _, _>(stage, frame, index),
     }
 }
 
@@ -113,205 +51,47 @@ pub(super) fn heap_step<S: NumericStage, F: NumericFrame<S>>(
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
 ) -> Step<S::Word, F::Control> {
-    heap_step_of::<{ super::op_kind::ANY }, S, F>(stage, frame, operation)
+    heap_step_of::<{ op_kind::ANY }, S, F>(stage, frame, operation)
 }
 
-/// The property-add and naming sites over the frame's miss edge: a hit defines the written word, a
-/// decline leaves the record to the VM (`add::site_add`, `naming::site_name`).
+/// The step of an operation whose frame answer defined `word`; a declined answer leaves the row.
 #[inline(always)]
-fn site_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
-    stage: &mut S,
-    frame: &mut F,
-    operation: Operation<S::Word, S::Proof>,
-) -> Step<S::Word, F::Control> {
-    let (word, done) = match operation {
-        Operation::AddSite {
-            records,
-            object,
-            edge,
-            link,
-            form,
-            value,
-        } => {
-            if const { super::op_kind::admits(KIND, &[super::op_kind::ADD_SITE]) } {
-                (
-                    value,
-                    add::site_add(
-                        stage,
-                        records,
-                        object,
-                        (edge, link),
-                        form,
-                        value,
-                        frame.miss(),
-                    ),
-                )
-            } else {
-                unreachable!()
-            }
-        }
-        Operation::NamingSite {
-            records,
-            function,
-            naming,
-            form,
-            name,
-        } => {
-            if const { super::op_kind::admits(KIND, &[super::op_kind::NAMING_SITE]) } {
-                (
-                    name,
-                    naming::site_name(stage, records, function, naming, form, name, frame.miss()),
-                )
-            } else {
-                unreachable!()
-            }
-        }
-        Operation::InstanceOf {
-            destination,
-            value,
-            constructor,
-        } => {
-            if const { super::op_kind::admits(KIND, &[super::op_kind::INSTANCE_OF]) } {
-                {
-                    let (value, constructor) =
-                        (frame.tagged(stage, value), frame.tagged(stage, constructor));
-                    let Some(holds) = frame.instance_of(stage, value, constructor) else {
-                        return Step::Unresolved;
-                    };
-                    let (boolean, fact) = frame.boolean(stage, holds);
-                    frame.write(stage, destination, boolean, fact);
-                    (boolean, Some(()))
-                }
-            } else {
-                unreachable!()
-            }
-        }
-        _ => {
-            if const {
-                super::op_kind::outside(
-                    KIND,
-                    &[
-                        super::op_kind::ADD_SITE,
-                        super::op_kind::NAMING_SITE,
-                        super::op_kind::INSTANCE_OF,
-                    ],
-                )
-            } {
-                return Step::Unresolved;
-            } else {
-                unreachable!()
-            }
-        }
-    };
+fn defined_step<W, C>(word: W, done: Option<()>) -> Step<W, C> {
     match done {
         Some(()) => Step::Value(word),
         None => Step::Unresolved,
     }
 }
 
-/// `site_step_of` for any operation.
+/// The dense element write's route: the operations no other family takes.
 #[inline(always)]
-fn site_step<S: NumericStage, F: NumericFrame<S>>(
+fn index_routed_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
 ) -> Step<S::Word, F::Control> {
-    site_step_of::<{ super::op_kind::ANY }, S, F>(stage, frame, operation)
-}
-
-/// The array and typed-array operations over a frame's heap: each answer is the frame's
-/// (`Frame::direct_array`, `array_length`, `typed_length`, `array_append`), and the default leaves
-/// the row to the VM.
-#[inline(always)]
-fn array_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
-    stage: &mut S,
-    frame: &mut F,
-    operation: Operation<S::Word, S::Proof>,
-) -> Step<S::Word, F::Control> {
-    match operation {
-        Operation::DirectArray { source } => {
-            if const { super::op_kind::admits(KIND, &[super::op_kind::DIRECT_ARRAY]) } {
-                match frame.direct_array(stage, source) {
-                    Some(()) => Step::Value(stage.constant(0)),
-                    None => Step::Unresolved,
-                }
-            } else {
-                unreachable!()
-            }
-        }
-        Operation::ArrayLength {
-            destination,
-            source,
-        } => {
-            if const { super::op_kind::admits(KIND, &[super::op_kind::ARRAY_LENGTH]) } {
-                match frame.array_length(stage, source) {
-                    Some((value, fact)) => {
-                        frame.write(stage, destination, value, fact);
-                        Step::Value(value)
-                    }
-                    None => Step::Unresolved,
-                }
-            } else {
-                unreachable!()
-            }
-        }
-        Operation::TypedLength {
-            destination,
-            source,
-        } => {
-            if const { super::op_kind::admits(KIND, &[super::op_kind::TYPED_LENGTH]) } {
-                match frame.typed_length(stage, source) {
-                    Some((value, fact)) => {
-                        frame.write(stage, destination, value, fact);
-                        Step::Value(value)
-                    }
-                    None => Step::Unresolved,
-                }
-            } else {
-                unreachable!()
-            }
-        }
-        Operation::ArrayAppend { array, value } => {
-            if const { super::op_kind::admits(KIND, &[super::op_kind::ARRAY_APPEND]) } {
-                {
-                    let word = frame.tagged(stage, value);
-                    match frame.array_append(stage, array, word) {
-                        Some(()) => Step::Value(word),
-                        None => Step::Unresolved,
-                    }
-                }
-            } else {
-                unreachable!()
-            }
-        }
-        _ => {
-            if const {
-                super::op_kind::outside(
-                    KIND,
-                    &[
-                        super::op_kind::DIRECT_ARRAY,
-                        super::op_kind::ARRAY_LENGTH,
-                        super::op_kind::TYPED_LENGTH,
-                        super::op_kind::ARRAY_APPEND,
-                    ],
-                )
-            } {
-                Step::Unresolved
-            } else {
-                unreachable!()
-            }
-        }
+    if const {
+        op_kind::outside(
+            KIND,
+            &[
+                op_kind::ALLOCATE,
+                op_kind::DEFINE_ELEMENT,
+                op_kind::INDEX_SET_HELPER,
+                op_kind::FIELD_STORE_MISS,
+                op_kind::ADD_SITE,
+                op_kind::NAMING_SITE,
+                op_kind::INSTANCE_OF,
+                op_kind::DIRECT_ARRAY,
+                op_kind::ARRAY_LENGTH,
+                op_kind::TYPED_LENGTH,
+                op_kind::ARRAY_APPEND,
+            ],
+        )
+    } {
+        index_step_of::<KIND, _, _>(stage, frame, operation)
+    } else {
+        unreachable!()
     }
-}
-
-/// `array_step_of` for any operation.
-#[inline(always)]
-fn array_step<S: NumericStage, F: NumericFrame<S>>(
-    stage: &mut S,
-    frame: &mut F,
-    operation: Operation<S::Word, S::Proof>,
-) -> Step<S::Word, F::Control> {
-    array_step_of::<{ super::op_kind::ANY }, S, F>(stage, frame, operation)
 }
 
 /// An allocation row over a frame's heap.
@@ -327,14 +107,14 @@ fn allocation_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
             allocation,
             proof,
         } => {
-            if const { super::op_kind::admits(KIND, &[super::op_kind::ALLOCATE]) } {
+            if const { op_kind::admits(KIND, &[op_kind::ALLOCATE]) } {
                 frame.allocate_value(stage, destination, allocation, proof)
             } else {
                 unreachable!()
             }
         }
         _ => {
-            if const { super::op_kind::outside(KIND, &[super::op_kind::ALLOCATE]) } {
+            if const { op_kind::outside(KIND, &[op_kind::ALLOCATE]) } {
                 None
             } else {
                 unreachable!()
@@ -354,7 +134,7 @@ fn allocation_step<S: NumericStage, F: NumericFrame<S>>(
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
 ) -> Step<S::Word, F::Control> {
-    allocation_step_of::<{ super::op_kind::ANY }, S, F>(stage, frame, operation)
+    allocation_step_of::<{ op_kind::ANY }, S, F>(stage, frame, operation)
 }
 
 /// An array literal's element definition over a frame's definer (`Frame::define_element`).
@@ -374,10 +154,7 @@ fn element_define_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
     };
     let array = frame.tagged(stage, array);
     let value = frame.tagged(stage, value);
-    match frame.define_element(stage, array, index, value) {
-        Some(()) => Step::Value(value),
-        None => Step::Unresolved,
-    }
+    defined_step(value, frame.define_element(stage, array, index, value))
 }
 
 /// `element_define_step_of` for any operation.
@@ -387,7 +164,7 @@ fn element_define_step<S: NumericStage, F: NumericFrame<S>>(
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
 ) -> Step<S::Word, F::Control> {
-    element_define_step_of::<{ super::op_kind::ANY }, S, F>(stage, frame, operation)
+    element_define_step_of::<{ op_kind::ANY }, S, F>(stage, frame, operation)
 }
 
 /// A host helper callout (the element store's helper) over the frame's proof.
@@ -398,52 +175,66 @@ fn helper_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
     operation: Operation<S::Word, S::Proof>,
 ) -> Step<S::Word, F::Control> {
     match operation {
-        Operation::IndexSetHelper {
-            base,
-            key,
+        store @ Operation::IndexSetHelper { .. } => {
+            index_set_helper_step_of::<KIND, _, _>(stage, frame, store)
+        }
+        store @ Operation::FieldStoreMiss { .. } => {
+            field_store_miss_step_of::<KIND, _, _>(stage, frame, store)
+        }
+        _ => unreachable!(),
+    }
+}
+
+/// The element store's index-set helper: the stored value is the word it defines.
+#[inline(always)]
+fn index_set_helper_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    operation: Operation<S::Word, S::Proof>,
+) -> Step<S::Word, F::Control> {
+    let Operation::IndexSetHelper {
+        base,
+        key,
+        value,
+        proof,
+    } = operation
+    else {
+        unreachable!()
+    };
+    if const { op_kind::admits(KIND, &[op_kind::INDEX_SET_HELPER]) } {
+        defined_step(
             value,
-            proof,
-        } => {
-            if const { super::op_kind::admits(KIND, &[super::op_kind::INDEX_SET_HELPER]) } {
-                match frame.index_set_helper(stage, base, key, value, proof) {
-                    Some(()) => Step::Value(value),
-                    None => Step::Unresolved,
-                }
-            } else {
-                unreachable!()
-            }
-        }
-        Operation::FieldStoreMiss {
-            object,
-            atom,
-            site,
+            frame.index_set_helper(stage, base, key, value, proof),
+        )
+    } else {
+        unreachable!()
+    }
+}
+
+/// A field store that missed its shape: the stored value is the word it defines.
+#[inline(always)]
+fn field_store_miss_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    operation: Operation<S::Word, S::Proof>,
+) -> Step<S::Word, F::Control> {
+    let Operation::FieldStoreMiss {
+        object,
+        atom,
+        site,
+        value,
+        proof,
+    } = operation
+    else {
+        unreachable!()
+    };
+    if const { op_kind::admits(KIND, &[op_kind::FIELD_STORE_MISS]) } {
+        defined_step(
             value,
-            proof,
-        } => {
-            if const { super::op_kind::admits(KIND, &[super::op_kind::FIELD_STORE_MISS]) } {
-                match frame.field_store_miss(stage, object, atom, site, value, proof) {
-                    Some(()) => Step::Value(value),
-                    None => Step::Unresolved,
-                }
-            } else {
-                unreachable!()
-            }
-        }
-        _ => {
-            if const {
-                super::op_kind::outside(
-                    KIND,
-                    &[
-                        super::op_kind::INDEX_SET_HELPER,
-                        super::op_kind::FIELD_STORE_MISS,
-                    ],
-                )
-            } {
-                Step::Unresolved
-            } else {
-                unreachable!()
-            }
-        }
+            frame.field_store_miss(stage, object, atom, site, value, proof),
+        )
+    } else {
+        unreachable!()
     }
 }
 
@@ -454,7 +245,7 @@ fn helper_step<S: NumericStage, F: NumericFrame<S>>(
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
 ) -> Step<S::Word, F::Control> {
-    helper_step_of::<{ super::op_kind::ANY }, S, F>(stage, frame, operation)
+    helper_step_of::<{ op_kind::ANY }, S, F>(stage, frame, operation)
 }
 
 /// A dense element write over a frame's view proof.
@@ -470,17 +261,14 @@ fn index_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
             value,
             proof,
         } => {
-            if const { super::op_kind::admits(KIND, &[super::op_kind::INDEX_WRITE]) } {
-                match frame.index_write(stage, index, value, proof) {
-                    Some(()) => Step::Value(value),
-                    None => Step::Unresolved,
-                }
+            if const { op_kind::admits(KIND, &[op_kind::INDEX_WRITE]) } {
+                defined_step(value, frame.index_write(stage, index, value, proof))
             } else {
                 unreachable!()
             }
         }
         _ => {
-            if const { super::op_kind::outside(KIND, &[super::op_kind::INDEX_WRITE]) } {
+            if const { op_kind::outside(KIND, &[op_kind::INDEX_WRITE]) } {
                 Step::Unresolved
             } else {
                 unreachable!()
@@ -496,5 +284,5 @@ fn index_step<S: NumericStage, F: NumericFrame<S>>(
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
 ) -> Step<S::Word, F::Control> {
-    index_step_of::<{ super::op_kind::ANY }, S, F>(stage, frame, operation)
+    index_step_of::<{ op_kind::ANY }, S, F>(stage, frame, operation)
 }

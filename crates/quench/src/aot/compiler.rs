@@ -1,7 +1,7 @@
 use super::{DependencyGraph, ModuleAssetState, ModuleAssets, PreparedModuleSource};
 use crate::NodeHost;
 use quench_layers::engine::{emit_native_module_for, lower_native_js_module_for};
-use quench_runtime::native_link::{CATALOG_FILENAME, NativeImageInputs, REQUIRED_EXPORTS_FILENAME};
+use quench_runtime::native_link::{NativeImageInputs, CATALOG_FILENAME, REQUIRED_EXPORTS_FILENAME};
 use quench_runtime::{
     Engine, NativeJsCompiler, NativeSourceCompilation, NativeSourceKey, NativeTarget,
     ResidualProgram, Runtime,
@@ -34,7 +34,11 @@ pub enum ImageHost {
 
 impl ImageHost {
     pub const fn of(core: bool) -> Self {
-        if core { Self::Core } else { Self::Node }
+        if core {
+            Self::Core
+        } else {
+            Self::Node
+        }
     }
 
     pub const fn crate_path(self) -> &'static str {

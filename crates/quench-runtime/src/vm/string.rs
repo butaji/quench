@@ -1,8 +1,12 @@
 use super::*;
 use crate::staged::string_replace::{self, Piece};
 use crate::staged::strings::{ConcreteString, concrete_char_at, concrete_char_code_at};
+use html_methods::{
+    HTML_ATTRIBUTE_QUOTE, HTML_QUOTE_ENTITY, STRING_HTML_METHODS, string_html_method,
+};
 
 mod html_and_raw;
+mod html_methods;
 mod installation;
 mod regexp_dispatch;
 
@@ -17,98 +21,8 @@ const MATCH_ALL_FLAGS: &str = "g";
 /// rows of `native_rows`.
 const STRING_METHODS: &[(&str, Native, f64)] = super::native_rows::STRING_METHODS;
 
-struct StringHtmlMethod {
-    name: &'static str,
-    native: Native,
-    tag: &'static str,
-    attribute: Option<&'static str>,
-}
-
-const STRING_HTML_METHODS: &[StringHtmlMethod] = &[
-    StringHtmlMethod {
-        name: "anchor",
-        native: Native::StringAnchor,
-        tag: "a",
-        attribute: Some("name"),
-    },
-    StringHtmlMethod {
-        name: "big",
-        native: Native::StringBig,
-        tag: "big",
-        attribute: None,
-    },
-    StringHtmlMethod {
-        name: "blink",
-        native: Native::StringBlink,
-        tag: "blink",
-        attribute: None,
-    },
-    StringHtmlMethod {
-        name: "bold",
-        native: Native::StringBold,
-        tag: "b",
-        attribute: None,
-    },
-    StringHtmlMethod {
-        name: "fixed",
-        native: Native::StringFixed,
-        tag: "tt",
-        attribute: None,
-    },
-    StringHtmlMethod {
-        name: "fontcolor",
-        native: Native::StringFontcolor,
-        tag: "font",
-        attribute: Some("color"),
-    },
-    StringHtmlMethod {
-        name: "fontsize",
-        native: Native::StringFontsize,
-        tag: "font",
-        attribute: Some("size"),
-    },
-    StringHtmlMethod {
-        name: "italics",
-        native: Native::StringItalics,
-        tag: "i",
-        attribute: None,
-    },
-    StringHtmlMethod {
-        name: "link",
-        native: Native::StringLink,
-        tag: "a",
-        attribute: Some("href"),
-    },
-    StringHtmlMethod {
-        name: "small",
-        native: Native::StringSmall,
-        tag: "small",
-        attribute: None,
-    },
-    StringHtmlMethod {
-        name: "strike",
-        native: Native::StringStrike,
-        tag: "strike",
-        attribute: None,
-    },
-    StringHtmlMethod {
-        name: "sub",
-        native: Native::StringSub,
-        tag: "sub",
-        attribute: None,
-    },
-    StringHtmlMethod {
-        name: "sup",
-        native: Native::StringSup,
-        tag: "sup",
-        attribute: None,
-    },
-];
-
 const STRING_METHOD_ALIASES: &[(&str, &str)] =
     &[("trimLeft", "trimStart"), ("trimRight", "trimEnd")];
-const HTML_ATTRIBUTE_QUOTE: u16 = b'"' as u16;
-const HTML_QUOTE_ENTITY: &str = "&quot;";
 
 pub(super) const fn string_native_length(native: Native) -> Option<f64> {
     let mut index = 0;
@@ -179,12 +93,6 @@ pub(super) fn is_string_html_method(native: Native) -> bool {
     string_html_method(native).is_some()
 }
 
-fn string_html_method(native: Native) -> Option<&'static StringHtmlMethod> {
-    STRING_HTML_METHODS
-        .iter()
-        .find(|method| method.native == native)
-}
-
 impl Vm {
     pub(super) fn string_build_result(
         &mut self,
@@ -233,26 +141,7 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         if matches!(native, Native::StringAt | Native::StringCodePointAt) {
-            let raw = self
-                .to_number(p, args.first().copied().unwrap_or(Value::UNDEFINED))?
-                .trunc() as i64;
-            // Strings are immutable: the receiver's units are read in place.
-            let Some(receiver) = self.heap.string(this) else {
-                return Err(JsError("string method receiver is not a string".into()));
-            };
-            let units = receiver.units();
-            let from_end = native == Native::StringAt;
-            let Some(index) = crate::staged::strings::relative_unit(units, raw, from_end) else {
-                return Ok(Value::UNDEFINED);
-            };
-            if from_end {
-                let first = units.at(index);
-                return self.string_from_units(&[first]);
-            }
-            let Some(code_point) = crate::staged::strings::code_point_at(units, index) else {
-                return Ok(Value::UNDEFINED);
-            };
-            return Ok(Value::number(f64::from(code_point)));
+            return self.string_position_native(p, native, this, args);
         }
         let Some(receiver) = self.heap.string(this).cloned() else {
             return Err(JsError("string method receiver is not a string".into()));
@@ -262,88 +151,159 @@ impl Vm {
             | Native::StringToLowerCase
             | Native::StringToLocaleUpperCase
             | Native::StringToLocaleLowerCase => {
-                let upper = matches!(
-                    native,
-                    Native::StringToUpperCase | Native::StringToLocaleUpperCase
-                );
-                // Without locale tailoring, only a capital sigma's lowercase needs the
-                // run-wise host mapping; an unchanged string is its own result.
-                if matches!(
-                    native,
-                    Native::StringToUpperCase | Native::StringToLowerCase
-                ) && let Some(mapped) = receiver.default_case(upper)
-                {
-                    return Ok(match mapped {
-                        std::borrow::Cow::Borrowed(_) => this,
-                        std::borrow::Cow::Owned(text) => self.heap.alloc_string(text),
-                    });
-                }
-                let text = if matches!(
-                    native,
-                    Native::StringToLocaleUpperCase | Native::StringToLocaleLowerCase
-                ) {
-                    let locale =
-                        layer_hooks::canonical_locale_list(self, p, args.first().copied())?
-                            .into_iter()
-                            .next()
-                            .unwrap_or_else(|| "en-US".into());
-                    #[cfg(feature = "intl")]
-                    let text = map_case(receiver.units(), |text| {
-                        quench_intl::locale_case(text, &locale, upper)
-                    });
-                    // Without Intl's locale tailoring, a locale case mapping is the default one.
-                    #[cfg(not(feature = "intl"))]
-                    let text = {
-                        let _ = &locale;
-                        map_case(
-                            receiver.units(),
-                            if upper {
-                                str::to_uppercase
-                            } else {
-                                str::to_lowercase
-                            },
-                        )
-                    };
-                    text
-                } else {
-                    map_case(receiver.units(), str::to_lowercase)
-                };
-                Ok(self.heap.alloc_string(text))
+                self.string_case_native(p, native, this, &receiver, args)
             }
-            Native::StringLocaleCompare => {
-                let other =
-                    self.coerce_js_string(p, args.first().copied().unwrap_or(Value::UNDEFINED))?;
-                let collation = layer_hooks::locale_compare_collation(
-                    self,
-                    p,
-                    args.get(1).copied().unwrap_or(Value::UNDEFINED),
-                    args.get(LOCALE_COMPARE_OPTIONS_ARGUMENT)
-                        .copied()
-                        .unwrap_or(Value::UNDEFINED),
-                )?;
-                Ok(Value::number(
-                    collation.compare(receiver.host_string(), other.host_string()),
-                ))
-            }
+            Native::StringLocaleCompare => self.string_locale_compare_native(p, &receiver, args),
             // The receiver then each argument, converted in order: the one StringConcat step of
             // `+` and template literals (`string_concat`).
             Native::StringConcat => self.string_concat(p, 1 + args.len(), |_, part| {
                 if part == 0 { this } else { args[part - 1] }
             }),
-            Native::StringNormalize => {
-                use unicode_normalization::UnicodeNormalization;
-                let form = self.to_string(p, args.first().copied().unwrap_or(Value::UNDEFINED))?;
-                let text = match form.as_str() {
-                    "NFC" | "undefined" => receiver.host_string().nfc().collect(),
-                    "NFD" => receiver.host_string().nfd().collect(),
-                    "NFKC" => receiver.host_string().nfkc().collect(),
-                    "NFKD" => receiver.host_string().nfkd().collect(),
-                    _ => return Err(self.range_error(p, "invalid normalization form".into())),
-                };
-                Ok(self.heap.alloc_string(text))
-            }
+            Native::StringNormalize => self.string_normalize_native(p, &receiver, args),
             _ => unreachable!(),
         }
+    }
+
+    /// `String.prototype.at` and `codePointAt`: the unit or code point of `this` at a position
+    /// counted from the end (`at`) or the start (`codePointAt`), `undefined` outside the string.
+    fn string_position_native(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        this: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
+        let raw = self
+            .to_number(p, args.first().copied().unwrap_or(Value::UNDEFINED))?
+            .trunc() as i64;
+        // Strings are immutable: the receiver's units are read in place.
+        let Some(receiver) = self.heap.string(this) else {
+            return Err(JsError("string method receiver is not a string".into()));
+        };
+        let units = receiver.units();
+        let from_end = native == Native::StringAt;
+        let Some(index) = crate::staged::strings::relative_unit(units, raw, from_end) else {
+            return Ok(Value::UNDEFINED);
+        };
+        if from_end {
+            let first = units.at(index);
+            return self.string_from_units(&[first]);
+        }
+        let Some(code_point) = crate::staged::strings::code_point_at(units, index) else {
+            return Ok(Value::UNDEFINED);
+        };
+        Ok(Value::number(f64::from(code_point)))
+    }
+
+    /// The case mappings of `receiver`, the string `this` holds: the default one, or the
+    /// locale's for the `toLocale…Case` methods.
+    fn string_case_native(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        this: Value,
+        receiver: &JsString,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
+        let upper = matches!(
+            native,
+            Native::StringToUpperCase | Native::StringToLocaleUpperCase
+        );
+        // Without locale tailoring, only a capital sigma's lowercase needs the
+        // run-wise host mapping; an unchanged string is its own result.
+        if matches!(
+            native,
+            Native::StringToUpperCase | Native::StringToLowerCase
+        ) && let Some(mapped) = receiver.default_case(upper)
+        {
+            return Ok(match mapped {
+                std::borrow::Cow::Borrowed(_) => this,
+                std::borrow::Cow::Owned(text) => self.heap.alloc_string(text),
+            });
+        }
+        let text = if matches!(
+            native,
+            Native::StringToLocaleUpperCase | Native::StringToLocaleLowerCase
+        ) {
+            self.locale_case_text(p, receiver, args, upper)?
+        } else {
+            map_case(receiver.units(), str::to_lowercase)
+        };
+        Ok(self.heap.alloc_string(text))
+    }
+
+    /// The locale-tailored case mapping of `receiver` for the first requested locale: Intl's
+    /// when it is built, else the default mapping.
+    fn locale_case_text(
+        &mut self,
+        p: &ResidualProgram,
+        receiver: &JsString,
+        args: &[Value],
+        upper: bool,
+    ) -> Result<JsString, JsError> {
+        let locale = layer_hooks::canonical_locale_list(self, p, args.first().copied())?
+            .into_iter()
+            .next()
+            .unwrap_or_else(|| "en-US".into());
+        #[cfg(feature = "intl")]
+        let text = map_case(receiver.units(), |text| {
+            quench_intl::locale_case(text, &locale, upper)
+        });
+        // Without Intl's locale tailoring, a locale case mapping is the default one.
+        #[cfg(not(feature = "intl"))]
+        let text = {
+            let _ = &locale;
+            map_case(
+                receiver.units(),
+                if upper {
+                    str::to_uppercase
+                } else {
+                    str::to_lowercase
+                },
+            )
+        };
+        Ok(text)
+    }
+
+    /// `String.prototype.localeCompare` of `receiver` with the first argument, under the
+    /// collation the locales and options arguments name.
+    fn string_locale_compare_native(
+        &mut self,
+        p: &ResidualProgram,
+        receiver: &JsString,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
+        let other = self.coerce_js_string(p, args.first().copied().unwrap_or(Value::UNDEFINED))?;
+        let collation = layer_hooks::locale_compare_collation(
+            self,
+            p,
+            args.get(1).copied().unwrap_or(Value::UNDEFINED),
+            args.get(LOCALE_COMPARE_OPTIONS_ARGUMENT)
+                .copied()
+                .unwrap_or(Value::UNDEFINED),
+        )?;
+        Ok(Value::number(
+            collation.compare(receiver.host_string(), other.host_string()),
+        ))
+    }
+
+    /// `String.prototype.normalize` of `receiver` to the form the first argument names.
+    fn string_normalize_native(
+        &mut self,
+        p: &ResidualProgram,
+        receiver: &JsString,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
+        use unicode_normalization::UnicodeNormalization;
+        let form = self.to_string(p, args.first().copied().unwrap_or(Value::UNDEFINED))?;
+        let text = match form.as_str() {
+            "NFC" | "undefined" => receiver.host_string().nfc().collect(),
+            "NFD" => receiver.host_string().nfd().collect(),
+            "NFKC" => receiver.host_string().nfkc().collect(),
+            "NFKD" => receiver.host_string().nfkd().collect(),
+            _ => return Err(self.range_error(p, "invalid normalization form".into())),
+        };
+        Ok(self.heap.alloc_string(text))
     }
 
     pub(super) fn string_iterator_native(
@@ -360,7 +320,7 @@ impl Vm {
             }
         };
         Ok(self.heap.alloc_iterator(IteratorRecord {
-            object: Self::empty_object(self.string_iterator_proto),
+            object: Self::empty_object(self.proto.string_iterator),
             source,
             kind: IteratorKind::String,
             index: 0,
@@ -490,6 +450,14 @@ impl Vm {
         {
             return Some(character);
         }
+        self.char_at_general(receiver, index)
+    }
+
+    /// `charAt` past the shared rows: the one-unit string of `receiver` at `index`, made by the
+    /// general steps, which may run guest code through `ToNumber`.
+    #[cold]
+    #[inline(never)]
+    fn char_at_general(&mut self, receiver: Value, index: Value) -> Option<Value> {
         let position = string_unit_index(index)?;
         let unit = {
             let text = self.heap.string(receiver)?;

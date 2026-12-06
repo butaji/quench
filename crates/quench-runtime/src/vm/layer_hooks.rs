@@ -36,28 +36,41 @@ pub(crate) use engine_hooks;
 /// What an engine entry does in the core's library tests (`engine_hooks!`).
 #[cfg(test)]
 pub(crate) fn engine_absent(name: &str) -> ! {
-    panic!("`{name}`: the core's library tests link no engine; a test that runs a program belongs in quench-runtime-engine's core_tests")
+    panic!(
+        "`{name}`: the core's library tests link no engine; a test that runs a program belongs in quench-runtime-engine's core_tests"
+    )
 }
 
 macro_rules! layer_hooks {
-    ($($(#[$meta:meta])* fn $name:ident => $symbol:ident($($arg:ident: $ty:ty),* $(,)?) -> $ret:ty;)*) => {
+    ($($(#[$meta:meta])* $safety:ident fn $name:ident => $symbol:ident($($arg:ident: $ty:ty),* $(,)?) -> $ret:ty;)*) => {
         unsafe extern "Rust" {
-            $(safe fn $symbol($($arg: $ty),*) -> $ret;)*
+            $($safety fn $symbol($($arg: $ty),*) -> $ret;)*
         }
-        $(
-            $(#[$meta])*
-            #[inline(always)]
-            pub fn $name($($arg: $ty),*) -> $ret {
-                $symbol($($arg),*)
-            }
-        )*
+        $(layer_hooks!(@entry $safety [$(#[$meta])*] $name $symbol ($($arg: $ty),*) $ret);)*
         /// The type of each layer entry, which its definition is checked against.
         pub mod signatures {
             #[allow(unused_imports)]
             use super::*;
-            $(#[allow(non_camel_case_types)] pub type $name = fn($($ty),*) -> $ret;)*
+            $(#[allow(non_camel_case_types)] pub type $name = layer_hooks!(@type $safety ($($ty),*) $ret);)*
         }
     };
+    (@entry safe [$($meta:tt)*] $name:ident $symbol:ident ($($arg:ident: $ty:ty),*) $ret:ty) => {
+        $($meta)*
+        #[inline(always)]
+        pub fn $name($($arg: $ty),*) -> $ret {
+            $symbol($($arg),*)
+        }
+    };
+    (@entry unsafe [$($meta:tt)*] $name:ident $symbol:ident ($($arg:ident: $ty:ty),*) $ret:ty) => {
+        $($meta)*
+        #[inline(always)]
+        pub unsafe fn $name($($arg: $ty),*) -> $ret {
+            // SAFETY: the caller's contract is the entry's.
+            unsafe { $symbol($($arg),*) }
+        }
+    };
+    (@type safe ($($ty:ty),*) $ret:ty) => { fn($($ty),*) -> $ret };
+    (@type unsafe ($($ty:ty),*) $ret:ty) => { unsafe fn($($ty),*) -> $ret };
 }
 
 /// The Intl and Temporal entries, called through the layer the binary installs
@@ -99,7 +112,23 @@ macro_rules! intl_hooks {
 layer_hooks! {
     /// Installs the JIT's compile routes (the engine's `jit_routes`) and every lane handler, as
     /// `Vm::new` makes a runtime: a VM only restored at rest (`Vm::new_at_rest`) names neither.
-    fn enable_jit => quench_layer_enable_jit() -> ();
+    safe fn enable_jit => quench_layer_enable_jit() -> ();
+    /// Releases a compiled body's code memory (the engine's code heap), as `CodeMemory` drops.
+    safe fn drop_code_memory => quench_engine_drop_code_memory(memory: &mut engine_types::CodeMemory) -> ();
+    /// Forgets the lane's inlined views (N7) among `views`, as the program arena holding them drops:
+    /// a later program's views may take their addresses.
+    safe fn forget_lane_views => quench_engine_forget_lane_views(views: &[engine_types::LaneView]) -> ();
+    /// Ends the lane run this thread's lane frame is bound to, as a VM's programs drop: a later VM
+    /// may take their addresses and the VM's own.
+    safe fn end_lane_run => quench_engine_end_lane_run() -> ();
+    /// The engine build an ahead image is lowered for (`AHEAD_BUILD_ID_MARK`).
+    safe fn engine_build_id => quench_engine_build_id() -> u64;
+    /// Adopts a statically linked image table (`NativeJsProgram::from_linked_image`).
+    ///
+    /// # Safety
+    /// `image` must be the aligned entry-table symbol for this exact program, emitted by this
+    /// build's object linker; its code, image file and records must live for the process's lifetime.
+    unsafe fn native_from_linked_image => quench_engine_native_from_linked_image(program: ResidualProgram, image: *const u8) -> Result<engine_types::NativeJsProgram, String>;
 }
 
 intl_hooks! {

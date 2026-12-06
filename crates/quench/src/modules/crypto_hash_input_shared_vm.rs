@@ -1,6 +1,6 @@
 //! Argument validation and normalization of the public Hash/Hmac policy: what Node's
 //! hash.js checks before a value reaches the canonical native digest binding.
-use crate::modules::js::{Context, get, is_nullish, is_undefined};
+use crate::modules::js::{get, is_nullish, is_undefined, Context};
 use quench_runtime::{BuiltinBrand, RootId, RootedError, ValueType};
 
 const DATA_TYPES: &str = "of type string or an instance of Buffer, TypedArray, or DataView";

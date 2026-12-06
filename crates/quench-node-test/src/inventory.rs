@@ -269,17 +269,13 @@ mod tests {
         assert_eq!(selected, [root.join("case.js"), root.join("case-two.js")]);
         assert!(inventory.validate_execution(&root, &selected).is_ok());
         assert!(inventory.validate_execution(&root, &selected[..1]).is_err());
-        assert!(
-            inventory
-                .validate_subset_execution(&root, &selected[..1])
-                .is_ok()
-        );
+        assert!(inventory
+            .validate_subset_execution(&root, &selected[..1])
+            .is_ok());
         assert!(inventory.validate_subset_execution(&root, &[]).is_err());
-        assert!(
-            inventory
-                .validate_subset_execution(&root, &[root.join("outside.js")])
-                .is_err()
-        );
+        assert!(inventory
+            .validate_subset_execution(&root, &[root.join("outside.js")])
+            .is_err());
 
         for (label, changed) in [
             ("duplicate", {
@@ -337,22 +333,18 @@ mod tests {
             pending["entries"][0]["role"] = json!(role);
             fs::write(&inventory_path, pending.to_string()).unwrap();
             let inventory = NodeInventory::read(&inventory_path, &root).unwrap();
-            assert!(
-                inventory
-                    .validate_execution(&root, &inventory.included_paths(&root))
-                    .is_err()
-            );
+            assert!(inventory
+                .validate_execution(&root, &inventory.included_paths(&root))
+                .is_err());
             pending["state"] = json!(FROZEN_MEMBERSHIP_STATE);
             if role == "assertion_case" {
                 pending["entries"][0]["implementation"] = json!(null);
             }
             fs::write(&inventory_path, pending.to_string()).unwrap();
             let inventory = NodeInventory::read(&inventory_path, &root).unwrap();
-            assert!(
-                inventory
-                    .validate_execution(&root, &inventory.included_paths(&root))
-                    .is_err()
-            );
+            assert!(inventory
+                .validate_execution(&root, &inventory.included_paths(&root))
+                .is_err());
         }
         fs::remove_dir_all(root).unwrap();
     }

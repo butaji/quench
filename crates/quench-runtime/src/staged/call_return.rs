@@ -64,30 +64,34 @@ pub fn step_return_past_header_of<S: ScriptReturn>(
 }
 
 /// The return with `value` of a record past its one op (`step_return_one_op_of`): a leaf's record
-/// completes the running leaf in full, which also crosses programs where the one op declines; any
-/// other returns past its header.
+/// returns as the running activation does (`step_activation_return_of`), whose one op was the leaf
+/// header's; any other returns past its header, whose one op was its plain header.
 #[inline(always)]
 pub fn step_return_past_op_of<S: ScriptReturn>(
     stage: &mut S,
     value: S::Value,
 ) -> Option<S::Returned> {
     if stage.leaf() {
-        stage.complete_leaf(value)
+        step_activation_return_of(stage, value)
     } else {
         step_return_past_header_of(stage, value)
     }
 }
 
 /// The return with `value` of the running script activation: a leaf's record completes the running
-/// leaf; any other returns its header plainly, else past it (`step_return_past_header_of`).
-/// `None`, which changes nothing, leaves the completion to the general returns.
+/// leaf in full, which also crosses programs; else (any other record, or a leaf's records run by an
+/// activation a call that took no leaf entry made, so no leaf runs) the activation returns its header
+/// plainly, else past it (`step_return_past_header_of`). `None`, which changes nothing, leaves the
+/// completion to the general returns.
 #[inline(always)]
 pub fn step_activation_return_of<S: ScriptReturn>(
     stage: &mut S,
     value: S::Value,
 ) -> Option<S::Returned> {
-    if stage.leaf() {
-        return stage.complete_leaf(value);
+    if stage.leaf()
+        && let Some(returned) = stage.complete_leaf(value)
+    {
+        return Some(returned);
     }
     if let Some(returned) = stage.plain_header(value) {
         return Some(returned);
@@ -284,5 +288,14 @@ mod tests {
         };
         assert_eq!(step_return_past_op_of(&mut past, 1), Some(4));
         assert_eq!(past.log, ["complete_leaf"]);
+
+        // A leaf's record in an activation no leaf entry made: no leaf runs, so its header returns.
+        let mut entered = Rules {
+            leaf: true,
+            header: Some(5),
+            ..Rules::default()
+        };
+        assert_eq!(step_return_past_op_of(&mut entered, 1), Some(5));
+        assert_eq!(entered.log, ["complete_leaf", "plain_header"]);
     }
 }

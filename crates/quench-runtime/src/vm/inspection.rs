@@ -80,6 +80,36 @@ impl Vm {
         Some(JsString::from_str(self.intrinsic_class_name(value, object)))
     }
 
+    /// V8's name for an object whose `toString` is `Object.prototype.toString` in a refusal
+    /// message (`#<Name>`): the constructor that made it, else the first specific `constructor`
+    /// along its chain, never its `Symbol.toStringTag` (`Math` is `#<Object>`).
+    pub(super) fn receiver_constructor_name(&self, value: Value) -> Option<JsString> {
+        if let Some(name) = self.constructed_name(value)
+            && constructor_name_is_specific(&name)
+        {
+            return Some(name);
+        }
+        let key = self.lookup_atom("constructor")?;
+        let mut current = value;
+        while let Some(data) = self.object_data(current) {
+            if self.proxy_parts(current).is_some() {
+                return None;
+            }
+            if let Some(name) = self.named_constructor_on(current, key) {
+                return Some(name);
+            }
+            current = data.proto();
+        }
+        None
+    }
+
+    /// The builtin class tag of `value` (`Array`, `String` for a boxed string, `Object`), as
+    /// `Object.prototype.toString` reads it without `Symbol.toStringTag`.
+    pub(super) fn builtin_class_tag(&self, value: Value) -> &'static str {
+        self.object_data(value)
+            .map_or("Object", |object| self.intrinsic_class_name(value, object))
+    }
+
     /// The display name of a proxy: `Function` for a callable one, `Object` otherwise.
     fn proxy_constructor_name(&self, value: Value) -> Option<JsString> {
         if self.proxy_parts(value).is_some() {
@@ -121,17 +151,7 @@ impl Vm {
     }
 
     fn intrinsic_class_name(&self, value: Value, object: &Object) -> &'static str {
-        if object.is_arguments_object() {
-            return "Arguments";
-        }
-        // Arrays may live in the direct-record arena rather than a legacy Cell.
-        if self.heap.array(value).is_some() {
-            return "Array";
-        }
-        if self.error_is_error(value) {
-            return "Error";
-        }
-        if let Some(name) = self.boxed_primitive_class_name(value) {
+        if let Some(name) = self.kind_class_name(value, object) {
             return name;
         }
         // Explicit construction/prototype roles have a physical-class fallback.
@@ -157,6 +177,21 @@ impl Vm {
             return "Set";
         }
         self.cell_class_name(value, uncaptured_factory)
+    }
+
+    /// The class name that the value's own kind fixes, ahead of any prototype or factory role.
+    fn kind_class_name(&self, value: Value, object: &Object) -> Option<&'static str> {
+        if object.is_arguments_object() {
+            return Some("Arguments");
+        }
+        // Arrays may live in the direct-record arena rather than a legacy Cell.
+        if self.heap.array(value).is_some() {
+            return Some("Array");
+        }
+        if self.error_is_error(value) {
+            return Some("Error");
+        }
+        self.boxed_primitive_class_name(value)
     }
 
     /// The class name of a boxed primitive object, or `None` for any other value.

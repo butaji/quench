@@ -20,11 +20,24 @@ fn a_replay_short_of_reserved_site_room_runs_unrewritten_code_and_later_replays_
         .position(|slot| slot.is_released())
         .expect("a released function") as u32;
     assert!(normal.functions[id as usize].is_released());
+    assert_short_replays_skip_and_agree(&short, id);
+    let run = |program: &crate::bytecode::ResidualProgram| {
+        let output = Rc::new(RefCell::new(Vec::new()));
+        let mut vm = Vm::new(TestHost::writing_to(output.clone()));
+        vm.execute(program).unwrap();
+        output.take()
+    };
+    assert_eq!(run(&short), run(&normal));
+}
+
+/// Recompiling released function `id` twice over a short program records the skip, adds no site,
+/// and both replays agree.
+fn assert_short_replays_skip_and_agree(short: &crate::bytecode::ResidualProgram, id: u32) {
     let (fields, supers) = (short.field_sites.len(), short.superinstructions.len());
-    let first = crate::compile::replay::recompile(&short, id)
+    let first = crate::compile::replay::recompile(short, id)
         .unwrap()
         .function;
-    let second = crate::compile::replay::recompile(&short, id)
+    let second = crate::compile::replay::recompile(short, id)
         .unwrap()
         .function;
     assert!(
@@ -44,13 +57,6 @@ fn a_replay_short_of_reserved_site_room_runs_unrewritten_code_and_later_replays_
         format!("{second:?}"),
         "later replays agree"
     );
-    let run = |program: &crate::bytecode::ResidualProgram| {
-        let output = Rc::new(RefCell::new(Vec::new()));
-        let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-        vm.execute(program).unwrap();
-        output.take()
-    };
-    assert_eq!(run(&short), run(&normal));
 }
 
 /// Atoms numbered from zero, for programs that run specialized, as a host's do.

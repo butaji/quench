@@ -19,16 +19,16 @@ pub(crate) const LANE_VIEW_LOOP_PAYBACK: u32 = 8;
 
 /// The entries and the milliseconds of warming past which a function specializes by its
 /// recurrence alone (`LaneView::recurrent`).
-pub(crate) const RECURRENT_ENTRIES: u32 = 16;
+pub const RECURRENT_ENTRIES: u32 = 16;
 
 /// The completed handler runs of a body per credit to the callees it calls natively: a callee's
 /// completions inside those runs are bounded by the caller's, so the credit lags by fewer than this.
-pub(crate) const NATIVE_CREDIT_RUNS: u64 = 64;
+pub const NATIVE_CREDIT_RUNS: u64 = 64;
 
-pub(crate) const RECURRENT_TICKS: u32 = 256;
+pub const RECURRENT_TICKS: u32 = 256;
 
 /// The most times a dropped body doubles the warm-up of the next.
-pub(crate) const MAX_DOUBLINGS: u8 = 7;
+pub const MAX_DOUBLINGS: u8 = 7;
 
 /// The runs a function makes on the general path before it derives its lane view, which costs
 /// about a thousand instructions per bytecode instruction, so a function that runs fewer times
@@ -102,7 +102,7 @@ pub const WASM_COMPILE_INSTRUCTIONS_IN_FLIGHT: [Option<usize>; crate::MemoryPoli
 /// `compiled`'s body run directly on `arguments`, its parameters, when each is a Number
 /// its guards admit: the call a known callee makes without a frame (`js_jit_compiled_call`).
 /// The lane records a loop-free body runs below which a frameless activation is cheaper than
-/// the JavaScript tier's native entry of it. A direct native entry (`tier_prologue_in_lane`,
+/// the JavaScript tier's native entry of it. A direct native entry (the tier prologue row (`PrologueFrame::tier_prologue`),
 /// `direct_call`, the shared entry) costs about 380 machine instructions past the
 /// activation, and a lane record about 20 (callgrind, typescript-lib under `--jit`,
 /// 2026-10-28: 9.7M native entries of 3- to 12-instruction predicates such as

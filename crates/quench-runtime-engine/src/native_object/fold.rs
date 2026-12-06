@@ -16,9 +16,11 @@ const ENTRY_SYMBOL: &str = "main";
 /// counts another definition shares are printed (`shape`), the printing being the fold's cost.
 fn counts(function: &NativeFunction) -> Option<(usize, usize, usize)> {
     match function {
-        NativeFunction::Definition { name, function } if name != ENTRY_SYMBOL => {
-            Some((function.dfg.num_insts(), function.dfg.num_blocks(), function.dfg.num_values()))
-        }
+        NativeFunction::Definition { name, function } if name != ENTRY_SYMBOL => Some((
+            function.dfg.num_insts(),
+            function.dfg.num_blocks(),
+            function.dfg.num_values(),
+        )),
         _ => None,
     }
 }
@@ -31,7 +33,12 @@ fn shape(function: &NativeFunction) -> Option<(String, Vec<u32>)> {
     let mut body = function.clone();
     body.name = ir::UserFuncName::default();
     let mut callees = Vec::new();
-    let names: Vec<_> = body.params.user_named_funcs().iter().map(|(at, name)| (at, name.clone())).collect();
+    let names: Vec<_> = body
+        .params
+        .user_named_funcs()
+        .iter()
+        .map(|(at, name)| (at, name.clone()))
+        .collect();
     for (at, mut name) in names {
         if name.namespace == NATIVE_FUNCTION_NAMESPACE {
             callees.push(name.index);
@@ -47,11 +54,20 @@ fn shape(function: &NativeFunction) -> Option<(String, Vec<u32>)> {
 pub(super) fn fold(functions: &mut [NativeFunction]) -> Vec<usize> {
     let representatives = representatives(functions);
     // A name past the declarations stays as it is, for the reference check to report (`check_native_references`).
-    let folded = |index: u32| representatives.get(index as usize).map_or(index, |at| *at as u32);
+    let folded = |index: u32| {
+        representatives
+            .get(index as usize)
+            .map_or(index, |at| *at as u32)
+    };
     for function in functions.iter_mut() {
         match function {
             NativeFunction::Definition { function, .. } => {
-                let names: Vec<_> = function.params.user_named_funcs().iter().map(|(at, name)| (at, name.clone())).collect();
+                let names: Vec<_> = function
+                    .params
+                    .user_named_funcs()
+                    .iter()
+                    .map(|(at, name)| (at, name.clone()))
+                    .collect();
                 for (at, mut name) in names {
                     if name.namespace == NATIVE_FUNCTION_NAMESPACE {
                         name.index = folded(name.index);
@@ -74,11 +90,17 @@ pub(super) fn fold(functions: &mut [NativeFunction]) -> Vec<usize> {
 fn shapes(functions: &[NativeFunction]) -> Vec<Option<(String, Vec<u32>)>> {
     let counts: Vec<_> = functions.iter().map(counts).collect();
     let mut seen: HashMap<(usize, usize, usize), usize> = HashMap::new();
-    counts.iter().flatten().for_each(|key| *seen.entry(*key).or_default() += 1);
+    counts
+        .iter()
+        .flatten()
+        .for_each(|key| *seen.entry(*key).or_default() += 1);
     functions
         .iter()
         .zip(&counts)
-        .map(|(function, key)| key.filter(|key| seen[key] > 1).and_then(|_| shape(function)))
+        .map(|(function, key)| {
+            key.filter(|key| seen[key] > 1)
+                .and_then(|_| shape(function))
+        })
         .collect()
 }
 
@@ -87,9 +109,13 @@ fn refined(shapes: &[Option<(String, Vec<u32>)>], class: &[usize]) -> Vec<usize>
     let mut first: HashMap<(usize, Vec<usize>), usize> = HashMap::new();
     (0..shapes.len())
         .map(|at| {
-            let callees = shapes[at].as_ref().map_or(&[][..], |(_, callees)| &callees[..]);
+            let callees = shapes[at]
+                .as_ref()
+                .map_or(&[][..], |(_, callees)| &callees[..]);
             // A callee past the declarations is no class: the reference check reports it.
-            let classes = callees.iter().map(|callee| class.get(*callee as usize).copied().unwrap_or(usize::MAX));
+            let classes = callees
+                .iter()
+                .map(|callee| class.get(*callee as usize).copied().unwrap_or(usize::MAX));
             *first.entry((class[at], classes.collect())).or_insert(at)
         })
         .collect()

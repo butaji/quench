@@ -1,7 +1,7 @@
 //! Native messaging primitives consumed by Node's `internal/worker` library.
 
 use crate::host::shared_vm::marked_operation;
-use crate::modules::js::{Context, functions};
+use crate::modules::js::{functions, Context};
 use quench_runtime::{RootId, RootedError};
 
 pub(crate) fn binding(context: &mut Context<'_>) -> Result<RootId, RootedError> {

@@ -169,33 +169,19 @@ fn named_load(instruction: WideInstruction) -> bool {
     quench_runtime::staged::Operation::<(), ()>::decode_load_name(instruction, ()).is_some()
 }
 
-/// Whether `instruction` loads a global name's value: a by-name read (`named_load`), or the load a
-// HAND-WRITTEN [Operation GlobalTypeof]
-// Why: tests for a GlobalTypeof row by hand so a typeof read counts as a global load
-// Delete by: a reads query on the staged row (staged/effects.rs) should report the global load, so the typeof row is not named here
-/// `typeof` reads (`Operation::GlobalTypeof`).
-// HAND-WRITTEN [Operation GlobalTypeof]
-// Why: matches the decoded GlobalTypeof row by its variant to decide the instruction loads a global name
-// Delete by: fold this into the same reads query on the staged row so the variant match here is removed
+/// Whether `instruction` loads a global name's value: a by-name read (`named_load`), or a `typeof` read
+/// of a global name (`GlobalTypeof`).
 fn loads_global(instruction: WideInstruction) -> bool {
     named_load(instruction)
-        || matches!(
-            crate::compiled::decoded(instruction),
-            Some(quench_runtime::staged::Operation::GlobalTypeof { .. })
+        || quench_runtime::staged::meaning_facts::is_global_typeof_operation(
+            crate::compiled::decoded(instruction).as_ref(),
         )
 }
 
 /// The register a name call's `undefined` receiver is defined in.
-// HAND-WRITTEN [Operation LoadName]
-// Why: matches the LoadName row with a receiver to pick the register holding the undefined receiver
-// Delete by: a reads query on the staged row (staged/effects.rs) should name the receiver register, not this variant match
 fn receiver(instruction: WideInstruction) -> Option<Register> {
-    matches!(
-        quench_runtime::staged::Operation::<(), ()>::decode_load_name(instruction, ()),
-        Some(quench_runtime::staged::Operation::LoadName {
-            receiver: Some(_),
-            ..
-        })
+    quench_runtime::staged::meaning_facts::is_receiver_load_operation(
+        quench_runtime::staged::Operation::<(), ()>::decode_load_name(instruction, ()).as_ref(),
     )
     .then(|| instruction.register_b())
 }

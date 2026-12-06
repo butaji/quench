@@ -2,7 +2,7 @@
 use super::async_hooks_public::{new_only, private, set_private};
 use super::async_local_storage_shared_vm as engine;
 use super::host_members::leading;
-use crate::modules::js::{Context, arg, call_method, get, put};
+use crate::modules::js::{arg, call_method, get, put, Context};
 use quench_runtime::{RootId, RootedError, ValueType};
 
 pub(crate) fn storage(

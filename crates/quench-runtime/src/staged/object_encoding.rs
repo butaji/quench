@@ -75,7 +75,7 @@ pub(crate) const BIASED: u32 = 1 << 31;
 pub(crate) const KEEP_WIDE: u32 = 1 << 30;
 pub(crate) const HEADER_CAPACITY_MASK: u32 = !(BIASED | KEEP_WIDE);
 
-/// The records of one block (`heap::records::RECORDS_PER_BLOCK`), and the bits of one occupancy word.
+/// The records of one block of a record space, and the bits of one occupancy word.
 pub(crate) const RECORDS_PER_BLOCK: usize = 1_024;
 pub(crate) const OCCUPANCY_WORD_BITS: usize = u64::BITS as usize;
 /// The words of each of a block's bit sets.

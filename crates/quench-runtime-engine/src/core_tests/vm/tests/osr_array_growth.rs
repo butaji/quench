@@ -46,17 +46,7 @@ fn shared_osr_array_alias_lifetimes_preserve_coercion_throw_and_collection() {
     let function_id = function_named(&program, "expandWords");
     let expected = interpreted_alias_outputs(&program);
     let mut vm = compiled_alias_outputs(&program, &expected);
-    let native_runs = |vm: &Vm| {
-        vm.programs
-            .views_in_lane(super::super::program_store::ProgramId::MAIN)
-            .unwrap()
-            .get(function_id)
-            .and_then(super::super::program_store::derived_lane_view)
-            .unwrap()
-            .osr_diagnostics()
-            .native_region_runs
-    };
-    let before = native_runs(&vm);
+    let before = native_region_runs(&vm, function_id);
     assert!(
         before > 0,
         "array/numeric lifetime loop must execute a native body"
@@ -69,12 +59,25 @@ fn shared_osr_array_alias_lifetimes_preserve_coercion_throw_and_collection() {
         Value::number(expected.borrow().last().unwrap().parse().unwrap())
     );
     assert!(
-        native_runs(&vm) > before,
+        native_region_runs(&vm, function_id) > before,
         "native entry must recover after collection"
     );
     // Check native recovery before growth exits exhaust the unchanged tier budget,
     // then exercise that budget and its interpreter continuation without resetting it.
     assert_repeated_calls(&mut vm, &program, function, seed, result);
+}
+
+/// The native region runs recorded for the function `function_id` of the main program.
+#[cfg(not(quench_profiled))]
+fn native_region_runs(vm: &Vm, function_id: usize) -> u64 {
+    vm.programs
+        .views_in_lane(super::super::program_store::ProgramId::MAIN)
+        .unwrap()
+        .get(function_id)
+        .and_then(super::super::program_store::derived_lane_view)
+        .unwrap()
+        .osr_diagnostics()
+        .native_region_runs
 }
 
 /// Runs the program in the interpreter and checks its recorded outputs.
@@ -180,17 +183,7 @@ fn shared_osr_append_growth_refreshes_aliases_and_recovers_gc_debt() {
     let program = Engine::specialize(source, "osr-append-alias-gc.js").unwrap();
     let function_id = function_named(&program, "growAliases");
     let (mut vm, _) = run_interpreted_and_compiled(&program);
-    let native_runs = |vm: &Vm| {
-        vm.programs
-            .views_in_lane(super::super::program_store::ProgramId::MAIN)
-            .unwrap()
-            .get(function_id)
-            .and_then(super::super::program_store::derived_lane_view)
-            .unwrap()
-            .osr_diagnostics()
-            .native_region_runs
-    };
-    let before_runs = native_runs(&vm);
+    let before_runs = native_region_runs(&vm, function_id);
     assert!(before_runs > 0, "aliasing growth must execute natively");
     vm.collect_now(&program);
     let (function, seed) = growth_seed_values(&mut vm);
@@ -201,7 +194,7 @@ fn shared_osr_append_growth_refreshes_aliases_and_recovers_gc_debt() {
         .sum();
     assert_eq!(result, Value::integer(expected_sum));
     assert!(
-        native_runs(&vm) > before_runs,
+        native_region_runs(&vm, function_id) > before_runs,
         "growth after debt must retain native reachability"
     );
     assert!(

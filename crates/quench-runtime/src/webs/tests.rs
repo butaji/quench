@@ -36,9 +36,9 @@ fn a_loop_reaches_its_header_with_both_definitions() {
         (flow.leaf_pcs.as_slice(), flow.leaves.row(0)),
         (&[10][..], &[0b100][..])
     );
-    assert_eq!(flow.reached, [true, true, true, false]);
+    assert_eq!(flow.reached, BitSet::from_fn(4, |row| row < 3));
     let reseeded = solve(4, 3, &[1], &transfer, &successors, true);
     assert_eq!(reseeded.row(3), &[1]);
-    assert!(!reseeded.reached[3]);
+    assert!(!reseeded.reached.contains(3));
     assert_eq!(members(reseeded.row(0)).collect::<Vec<_>>(), [0, 2]);
 }

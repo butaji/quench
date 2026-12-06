@@ -219,6 +219,38 @@ fn render_debt(found: &BTreeMap<String, usize>) -> String {
     out
 }
 
+/// The debt lines of `debt`: each file with the driver count it is allowed.
+fn allowed_debt(debt: &str) -> BTreeMap<String, usize> {
+    debt.lines()
+        .filter(|line| !line.starts_with('#') && !line.trim().is_empty())
+        .map(|line| {
+            let (file, count) = line
+                .rsplit_once(' ')
+                .unwrap_or_else(|| panic!("malformed fixpoint debt line: {line}"));
+            (
+                file.to_owned(),
+                count
+                    .parse()
+                    .unwrap_or_else(|_| panic!("malformed fixpoint debt count: {line}")),
+            )
+        })
+        .collect()
+}
+
+/// The files whose driver count in `found` exceeds the count `allowed` permits, with both counts.
+fn grown_files(found: &BTreeMap<String, usize>, allowed: &BTreeMap<String, usize>) -> Vec<String> {
+    found
+        .iter()
+        .filter(|(file, count)| **count > allowed.get(*file).copied().unwrap_or(0))
+        .map(|(file, count)| {
+            format!(
+                "{file}: {count} (allowed {})",
+                allowed.get(file).copied().unwrap_or(0)
+            )
+        })
+        .collect()
+}
+
 /// One fixpoint driver: a worklist loop beside `dataflow::solve` only goes away, and a new one fails.
 #[test]
 fn analyses_run_to_their_fixpoint_through_dataflow_solve() {
@@ -233,31 +265,8 @@ fn analyses_run_to_their_fixpoint_through_dataflow_solve() {
         .unwrap();
         return;
     }
-    let allowed: BTreeMap<String, usize> = DEBT_FILE
-        .lines()
-        .filter(|line| !line.starts_with('#') && !line.trim().is_empty())
-        .map(|line| {
-            let (file, count) = line
-                .rsplit_once(' ')
-                .unwrap_or_else(|| panic!("malformed fixpoint debt line: {line}"));
-            (
-                file.to_owned(),
-                count
-                    .parse()
-                    .unwrap_or_else(|_| panic!("malformed fixpoint debt count: {line}")),
-            )
-        })
-        .collect();
-    let grew: Vec<String> = found
-        .iter()
-        .filter(|(file, count)| **count > allowed.get(*file).copied().unwrap_or(0))
-        .map(|(file, count)| {
-            format!(
-                "{file}: {count} (allowed {})",
-                allowed.get(file).copied().unwrap_or(0)
-            )
-        })
-        .collect();
+    let allowed = allowed_debt(DEBT_FILE);
+    let grew = grown_files(&found, &allowed);
     assert!(
         grew.is_empty(),
         "new fixpoint driver beside `dataflow::solve`; implement `dataflow::Dataflow` and call `solve` instead:\n{}",

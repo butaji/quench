@@ -2,8 +2,6 @@
 
 use super::*;
 
-
-
 #[test]
 fn jit_loop_slots_preserve_widening_and_reentry() {
     let source = concat!(

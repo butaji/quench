@@ -106,21 +106,35 @@ impl Vm {
         if !store.stateful && !captures && regex.matches_at_every_start() {
             return None;
         }
+        let found =
+            self.steady_ascii_subject_find(intrinsics, meta, regex, subject, exec, captures)?;
+        Some(Planned::Ready(found, store))
+    }
+
+    /// `steady_ascii_find` of the flat ASCII `subject`'s bytes, the search of `steady_ascii_plan`.
+    /// `None` where the subject is not flat ASCII.
+    #[inline]
+    fn steady_ascii_subject_find(
+        &self,
+        intrinsics: &RegExpIntrinsics,
+        meta: &crate::heap::RegExpMeta,
+        regex: &Rc<quench_regexp::Regex>,
+        subject: Value,
+        exec: ExecStart,
+        captures: bool,
+    ) -> Option<AsciiFound> {
         let input = self.heap.string(subject)?;
         let Some(crate::vm::wtf16::Units::Ascii(bytes)) = input.existing_units() else {
             return None;
         };
         let search = AsciiSearch {
-            meta: &**meta,
+            meta,
             regex,
             input,
             bytes,
             exec,
         };
-        Some(Planned::Ready(
-            steady_ascii_find(intrinsics, search, captures)?,
-            store,
-        ))
+        steady_ascii_find(intrinsics, search, captures)
     }
 
     /// Whether a RegExp of prototype `proto` and `shape` finds this realm's builtin `exec`,
@@ -160,7 +174,8 @@ impl Vm {
         flags: RegExpFlags,
     ) -> Option<(IndexStore, ExecStart)> {
         let slot = self
-            .regexp_last_index_layouts
+            .regexp
+            .last_index_layouts
             .iter()
             .find(|(cached, _)| *cached == shape)?
             .1 as usize;
@@ -171,7 +186,7 @@ impl Vm {
         }?;
         let index = last_index.as_int()?;
         let exec = exec_start_int(flags, index);
-        if exec.stateful && self.method_caches_may_name(self.runtime_atoms.last_index) {
+        if exec.stateful && self.method_caches_may_name(self.atom.runtime.last_index) {
             return None;
         }
         let store = IndexStore {

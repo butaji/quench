@@ -4,7 +4,7 @@ use super::*;
 pub(super) fn core_stage(
     inputs: NativeImageInputs,
     report: &mut Value,
-) -> (NativeImageInputs, Option<BTreeSet<u32>>, Vec<SavedWait>) {
+) -> (NativeImageInputs, Option<BitSet>, Vec<SavedWait>) {
     report["unlinked_host_operations"] = json!(0);
     report["bootstrap"] =
         json!({"status": "not_required", "reason": "Variant::Core runs on the runtime's own host"});

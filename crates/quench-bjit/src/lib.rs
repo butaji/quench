@@ -29,6 +29,9 @@ mod projection;
 /// The regexp rows' codes and program record (`stencils/regexp_layout.rs`), which the stitcher reads.
 #[path = "../stencils/regexp_layout.rs"]
 pub mod regexp;
+#[macro_use]
+#[path = "../../quench-runtime/src/staged/wasm_lists.rs"]
+mod wasm_lists;
 #[path = "../stencils/wasm_families.rs"]
 mod wasm_families;
 #[path = "../stencils/wasm_kinds.rs"]
@@ -126,7 +129,7 @@ fn layout(rows: &[Row]) -> Layout {
         .chain((0..n).filter(|&k| rows[k].cold))
         .collect();
     let mut follows = vec![None; n];
-    for pair in order.windows(PAIR_LEN) {
+    for pair in order.windows(ORDER_WINDOW) {
         follows[pair[0]] = Some(pair[1]);
     }
     let (mut hot, mut hot_sizes, mut len) = (vec![0; n], vec![0; n], 0);
@@ -222,7 +225,7 @@ impl Layout {
 /// Bytes a 32-bit immediate or pc-relative patch writes.
 pub const IMM32_WIDTH: usize = 4;
 /// The consecutive pairs of a row order (`layout`'s windows).
-const PAIR_LEN: usize = 2;
+const ORDER_WINDOW: usize = 2;
 /// A branch26 instruction's top byte (little-endian): its index in the code, the bits of its opcode field, and the
 /// value those bits take for a `b` or `bl`.
 const BRANCH26_TOP_BYTE: usize = 3;
@@ -291,6 +294,83 @@ unsafe fn copy_parts(layout: &Layout, stencil: &Stencil, k: usize, out: *mut u8)
     }
 }
 
+/// The bytes of row `k`'s part that holds code offset `offset`, and the offset that part starts at.
+///
+/// # Safety
+/// `out` must hold `layout`, as [`copy_parts`] requires.
+unsafe fn patch_part<'a>(
+    layout: &Layout,
+    rows: &[Row],
+    k: usize,
+    out: *mut u8,
+    offset: usize,
+) -> (&'a mut [u8], usize) {
+    let (start, size, base) = layout.part(rows, k, offset);
+    // SAFETY: as the caller guarantees; the part is `size` bytes at `start`.
+    (
+        unsafe { std::slice::from_raw_parts_mut(out.add(start), size) },
+        base,
+    )
+}
+
+/// Write row `k`'s absolute immediates, with its hole values, into the parts that were kept.
+///
+/// # Safety
+/// `out` must hold `layout`, as [`copy_parts`] requires.
+unsafe fn patch_immediates(layout: &Layout, rows: &[Row], k: usize, out: *mut u8) {
+    let row = &rows[k];
+    for field in row
+        .stencil
+        .imm32
+        .iter()
+        .filter(|f| layout.kept(rows, k, f.offset as usize))
+    {
+        // SAFETY: as the caller guarantees.
+        let (code, base) = unsafe { patch_part(layout, rows, k, out, field.offset as usize) };
+        let at = field.offset as usize - base;
+        patch_ends_inside(at as u32, IMM32_WIDTH, code.len(), "an immediate");
+        code[at..at + IMM32_WIDTH].copy_from_slice(
+            &field
+                .value(row.hole[field.index as usize] as u32)
+                .to_le_bytes(),
+        );
+    }
+}
+
+/// Write row `k`'s relocations into the parts that were kept: value holes directly, successor
+/// edges as branch displacements to their target rows or exit stubs.
+///
+/// # Safety
+/// `out` must hold `layout`, as [`copy_parts`] requires.
+unsafe fn patch_relocations(
+    layout: &Layout,
+    rows: &[Row],
+    k: usize,
+    out: *mut u8,
+    exit: &impl Fn(usize, u32) -> usize,
+) {
+    let row = &rows[k];
+    for r in row
+        .stencil
+        .relocs
+        .iter()
+        .filter(|r| layout.kept(rows, k, r.offset as usize))
+    {
+        // SAFETY: as the caller guarantees.
+        let (code, base) = unsafe { patch_part(layout, rows, k, out, r.offset as usize) };
+        let at = r.offset as usize - base;
+        patch_ends_inside(at as u32, reloc_width(r.class), code.len(), "a relocation");
+        if !class::is_successor(r.class) {
+            patch_value(code, at, r.class, row.hole[r.index as usize]);
+            continue;
+        }
+        let place = out as usize + layout.address(rows, k, r.offset as usize);
+        let (target, addend) = successor_target(layout, rows, out as usize, k, r, exit);
+        patch_successor(code, at, r.class, target as i64 + addend - place as i64)
+            .expect("a successor within branch reach");
+    }
+}
+
 /// Copy `rows` into `out`, every hot part back to back and then every cold part, and patch
 /// their holes; `exit` gives each row's exit stub address for an exit kind. Returns the code
 /// length and each row's start offset.
@@ -304,48 +384,12 @@ pub unsafe fn copy_patch(
 ) -> (usize, Vec<usize>) {
     let layout = layout(rows);
     for (k, row) in rows.iter().enumerate() {
-        let stencil = row.stencil;
         // SAFETY: the caller guarantees `out` holds the layout computed above.
-        unsafe { copy_parts(&layout, stencil, k, out) };
-        let part_slice = |at: usize| {
-            let (start, size, base) = layout.part(rows, k, at);
-            // SAFETY: as above; the part is `size` bytes at `start`.
-            (
-                unsafe { std::slice::from_raw_parts_mut(out.add(start), size) },
-                base,
-            )
-        };
-        for field in stencil
-            .imm32
-            .iter()
-            .filter(|f| layout.kept(rows, k, f.offset as usize))
-        {
-            let (code, base) = part_slice(field.offset as usize);
-            let at = field.offset as usize - base;
-            patch_ends_inside(at as u32, IMM32_WIDTH, code.len(), "an immediate");
-            code[at..at + IMM32_WIDTH].copy_from_slice(
-                &field
-                    .value(row.hole[field.index as usize] as u32)
-                    .to_le_bytes(),
-            );
-        }
-        for r in stencil
-            .relocs
-            .iter()
-            .filter(|r| layout.kept(rows, k, r.offset as usize))
-        {
-            let (code, base) = part_slice(r.offset as usize);
-            let at = r.offset as usize - base;
-            patch_ends_inside(at as u32, reloc_width(r.class), code.len(), "a relocation");
-            if !class::is_successor(r.class) {
-                patch_value(code, at, r.class, row.hole[r.index as usize]);
-                continue;
-            }
-            let place = out as usize + layout.address(rows, k, r.offset as usize);
-            let (target, addend) = successor_target(&layout, rows, out as usize, k, r, &exit);
-            patch_successor(code, at, r.class, target as i64 + addend - place as i64)
-                .expect("a successor within branch reach");
-        }
+        unsafe { copy_parts(&layout, row.stencil, k, out) };
+        // SAFETY: as above.
+        unsafe { patch_immediates(&layout, rows, k, out) };
+        // SAFETY: as above.
+        unsafe { patch_relocations(&layout, rows, k, out, &exit) };
     }
     (layout.len, layout.hot)
 }

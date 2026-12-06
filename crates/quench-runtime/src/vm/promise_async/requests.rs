@@ -140,7 +140,17 @@ impl Vm {
             role: AwaitRole::AsyncGeneratorAwait(generator),
             rejected: false,
         };
-        let outcome = match stop {
+        let result = Ok(Self::materialized_outcome(value, stop));
+        self.deactivate_frame(&mut frame, &result);
+        self.settle_stop(p, StopOwner::Async(resume), Some(frame), result)?;
+        self.resume_async_generator_queue(p, generator)?;
+        Ok(promise)
+    }
+
+    /// The frame outcome of a materialized request's run that stopped at `stop` with `value`:
+    /// a return where there is no stop, an await or a yield suspends the frame.
+    fn materialized_outcome(value: Value, stop: Option<MaterializedStop>) -> super::FrameOutcome {
+        match stop {
             None | Some(MaterializedStop::Returned) => super::FrameOutcome::Complete(value),
             Some(MaterializedStop::Awaited { destination }) => {
                 super::FrameOutcome::Suspend(super::Suspended::Await { value, destination }, None)
@@ -156,12 +166,7 @@ impl Vm {
                 },
                 None,
             ),
-        };
-        let result = Ok(outcome);
-        self.deactivate_frame(&mut frame, &result);
-        self.settle_stop(p, StopOwner::Async(resume), Some(frame), result)?;
-        self.resume_async_generator_queue(p, generator)?;
-        Ok(promise)
+        }
     }
 
     /// The request rooted at `root`, whose in-place activation became a frame that threw `error`:

@@ -5,8 +5,8 @@ use super::{
     regexp::RegExpIntrinsics,
 };
 use crate::ext_traits::*;
-use quench_runtime::test_host::TestHost;
 use crate::test_oracle::{Expect, Tier, assert_outcomes_agree_after, assert_tier_agrees};
+use quench_runtime::test_host::TestHost;
 use quench_runtime::vm::tier_events::Event;
 use quench_runtime::{Engine, Value};
 use std::cell::RefCell;
@@ -131,19 +131,7 @@ fn main_osr(vm: &Vm, function: usize) -> quench_runtime::vm::engine_types::OsrDi
 }
 
 #[cfg(not(quench_profiled))]
-/// The index of the function named `name` in `program`.
-pub(in crate::core_tests::vm) fn function_named(program: &quench_runtime::ResidualProgram, name: &str) -> usize {
-    program
-        .functions
-        .iter()
-        .position(|function| {
-            function
-                .header()
-                .name
-                .is_some_and(|atom| &program.atoms[atom as usize] == name)
-        })
-        .unwrap()
-}
+pub(in crate::core_tests::vm) use quench_runtime::test_support::function_named;
 
 fn global_text(source: &str, name: &str) -> String {
     global_text_under(quench_runtime::MemoryPolicy::default(), source, name)
@@ -213,7 +201,7 @@ fn assert_lane_matches_interpreter(source: &str, name: &str, globals: &[&str]) {
 /// evaluated once (`PrivateClasses::unique_name`), so its warm sites answer from shapes alone.
 fn private_name_unique(vm: &Vm, label: &str) -> bool {
     let suffix = format!(":{label}");
-    let count = vm.atom_text.len() + vm.atom_sequence.appended_len();
+    let count = vm.atom.text.len() + vm.atom.sequence.appended_len();
     let names = (0..count as quench_runtime::bytecode::Atom)
         .filter(|atom| {
             let name = vm.atom_name(*atom);
@@ -221,12 +209,16 @@ fn private_name_unique(vm: &Vm, label: &str) -> bool {
         })
         .collect::<Vec<_>>();
     assert_eq!(names.len(), 1, "one identity for #{label}");
-    vm.private_classes.unique_name(names[0])
+    vm.private.classes.unique_name(names[0])
 }
 
 /// Asserts that the lane body of `drive`, run in `vm`, never left at a method call.
 #[cfg(not(quench_profiled))]
-fn assert_drive_leaves_no_method_call(vm: &Vm, program: &quench_runtime::ResidualProgram, drive: usize) {
+fn assert_drive_leaves_no_method_call(
+    vm: &Vm,
+    program: &quench_runtime::ResidualProgram,
+    drive: usize,
+) {
     let view = vm
         .programs
         .views_in_lane(quench_runtime::vm::program_store::ProgramId::MAIN)
@@ -260,7 +252,10 @@ fn compiled_loop_diagnostics(
     file: &str,
     name: &str,
     expected: &[&str],
-) -> Vec<(quench_runtime::MemoryPolicy, quench_runtime::vm::engine_types::OsrDiagnostics)> {
+) -> Vec<(
+    quench_runtime::MemoryPolicy,
+    quench_runtime::vm::engine_types::OsrDiagnostics,
+)> {
     let program = Engine::specialize(source, file).unwrap();
     let function_id = function_named(&program, name);
     let mut diagnostics = Vec::new();

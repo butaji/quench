@@ -2,42 +2,28 @@
 //! their AOT option. Each pass count is held to its ratchet (`aot-test262.txt`, `aot-wasm.txt`):
 //! a count below its ratchet fails; a higher one raises the ratchet.
 
-use std::{
-    fs,
-    path::{Path, PathBuf},
-};
+use std::{fs, path::Path};
 
 use super::fresh;
+use crate::COMMENT;
+use crate::conformance::{
+    TEST262_RATCHET_VARIABLE, TEST262_REPORT_VARIABLE, TEST262_ROOT, TEST262_ROOT_VARIABLE,
+    TEST262_TIMEOUT_MS, TEST262_TIMEOUT_VARIABLE, WASM_ROOT, WASM_TIMEOUT_MS,
+    WASM_TIMEOUT_VARIABLE, report_path,
+};
 use crate::{
     build::{TEST262_SUITE, WASM_SUITE},
     config::Config,
     process,
 };
 
-const TEST262_ROOT: &str = "tests/test262";
-const WASM_ROOT: &str = "crates/quench-wasm-test/testsuite";
 const RATCHET_DIRECTORY: &str = "crates/quench-tier-corpus";
 const TEST262_RATCHET: &str = "aot-test262.txt";
 const WASM_RATCHET: &str = "aot-wasm.txt";
 const AOT_OPTION: &str = "--aot";
 const REPORT_OPTION: &str = "--report";
-const REPORT_DIRECTORY: &str = "quench-gate";
-const COMMENT: char = '#';
 const PASSED_KEY: &str = "passed";
-const TEST262_ROOT_VARIABLE: &str = "TEST262_DIR";
-const TEST262_REPORT_VARIABLE: &str = "TEST262_REPORT";
 const TEST262_CASE_VARIABLE: &str = "TEST262_CASE_REPORT_DIR";
-const TEST262_RATCHET_VARIABLE: &str = "TEST262_RATCHET";
-const TEST262_TIMEOUT_VARIABLE: &str = "TEST262_TEST_TIMEOUT_MS";
-const WASM_TIMEOUT_VARIABLE: &str = "WASM_FILE_TIMEOUT_MS";
-/// The deadline of one test262 test and of one Wasm file, as the conformance step sets them.
-const TEST262_TIMEOUT_MS: &str = "10000";
-const WASM_TIMEOUT_MS: &str = "60000";
-
-/// A file under the gate's report directory in the target directory.  // AUDIT(TOD-2545 #4) open work order (do it, then delete this comment; never delete it unfixed): move to one quench-gate common report_path shared with conformance.rs:35 and delete both copies.
-fn report_path(config: &Config, name: &str) -> PathBuf {
-    config.target.join(REPORT_DIRECTORY).join(name)
-}
 
 /// The `passed` count of a runner's JSON report. A failing runner's exit status is not a failure:
 /// its report says what passed.

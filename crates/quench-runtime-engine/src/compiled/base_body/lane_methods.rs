@@ -1,10 +1,22 @@
 //! The lane-method and base-body entry points of a base body: the body's inlinable callees, its site facts and the lane method it installs.
 
 use super::*;
+use crate::compiled::entry_cell::RowEntries;
+use crate::dispatch_fast::LaneRecoverySpace;
 
 #[path = "lane_methods/data.rs"]
 mod data;
 use self::data::*;
+
+#[path = "lane_methods/class_protos.rs"]
+mod class_protos;
+use self::class_protos::*;
+
+#[cfg(feature = "jit")]
+#[path = "lane_methods/folded.rs"]
+mod folded;
+#[cfg(feature = "jit")]
+use self::folded::*;
 
 #[quench_macros::ext(LaneMethodOps2)]
 impl LaneMethod {
@@ -24,75 +36,119 @@ impl LaneMethod {
         (closed, realm_bound): (bool, bool),
         invalidation: Invalidation,
     ) -> Option<Self> {
-        // Each inlined callee's registers are the frame slots from the caller's end (`Frame::base`).
-        let scratch_width = window_width(&body.frames, registers);
-        let memory = super::code_heap::publishing("b-jit-body", function as usize, || {
-            CodeMemory::new(&body.code)
-        })?;
-        if let Some(directory) = native_dump_directory() {
-            dump_native_code(
-                directory,
-                DumpSite::Body {
-                    function,
-                    scalar: None,
-                },
-                &memory,
-                "",
-                &body.rows,
-            );
-        }
-        // SAFETY: `base_region::function` links its code behind `entry_body`, of the lane body ABI.
-        let entry = unsafe { std::mem::transmute::<*mut u8, BodyEntry>(memory.pointer()) };
-        // `entry_rows` follows `entry_body` (`base_region::rows_entry_offset`).
-        let rows = super::base_region::row_entries(
-            memory.pointer().addr(),
-            body.number_guards,
-            body.uses_this,
-        );
-        Some(Self {
-            dependencies: super::lane_compile::LaneDependencies::of(std::iter::empty(), &direct),
-            stable: StableFacts {
-                globals: body.stable,
-                holders: body.holders,
-                chains: body.chains,
-                atoms: body.atoms,
-                instanceofs: body.instanceofs,
-                layouts: body.layouts,
-                slots: body.slot_types,
-                ..Default::default()
-            },
-            invalidation,
-            _code: Some(memory),
-            entry,
-            recovery_space: crate::dispatch_fast::LaneRecoverySpace::inlined(&body.frames)
-                .reaching(body.scratch),
-            fault_poll: direct
-                .iter()
-                .any(|callee| callee.body.as_ref().is_some_and(|body| body.fault_poll)),
-            names_shapes: body.names_shapes || !direct.is_empty(),
-            exits: ExitTable::default(),
-            scratch_width,
-            framed: true,
-            caller_registers: registers,
-            frame_reach: body.scratch,
-            amortizes: body.loops
-                || body.covered
-                    >= tiers.amortizing_instructions(crate::compiled::admission::Tier::Base)
-                || !direct.is_empty(),
+        let placed = place_base_body(function, &body)?;
+        let amortizes = base_amortizes(tiers, &body, &direct);
+        Some(base_lane_method(
+            body,
+            placed,
+            registers,
             direct,
-            proven_calls: false,
-            closed,
-            _records: body.records,
-            constructors: body.constructors,
-            inlined: body.frames,
-            scalar: None,
-            rows,
-            realm_bound,
-            proven: None,
-            summary: None,
-            withdrawn: Default::default(),
-        })
+            amortizes,
+            (closed, realm_bound),
+            invalidation,
+        ))
     }
+}
+
+/// The lane method of a base body placed as `placed`: its folded Stable facts, its entry and its calls.
+fn base_lane_method(
+    mut body: Body,
+    placed: (CodeMemory, BodyEntry, Option<RowEntries>),
+    registers: u16,
+    direct: Box<[DirectCallee]>,
+    amortizes: bool,
+    (closed, realm_bound): (bool, bool),
+    invalidation: Invalidation,
+) -> LaneMethod {
+    let (memory, entry, rows) = placed;
+    LaneMethod {
+        dependencies: super::lane_compile::LaneDependencies::of(std::iter::empty(), &direct),
+        stable: base_stable(&mut body),
+        invalidation,
+        _code: Some(memory),
+        entry,
+        recovery_space: LaneRecoverySpace::inlined(&body.frames).reaching(body.scratch),
+        fault_poll: base_fault_poll(&direct),
+        names_shapes: body.names_shapes || !direct.is_empty(),
+        exits: ExitTable::default(),
+        scratch_width: window_width(&body.frames, registers),
+        framed: true,
+        caller_registers: registers,
+        frame_reach: body.scratch,
+        amortizes,
+        direct,
+        proven_calls: false,
+        closed,
+        _records: body.records,
+        constructors: body.constructors,
+        inlined: body.frames,
+        scalar: None,
+        rows,
+        realm_bound,
+        proven: None,
+        summary: None,
+        withdrawn: Default::default(),
+    }
+}
+
+/// `body`'s code placed as executable memory for `function` (dumped where native code is dumped), with its lane entry
+/// and its row entries.
+fn place_base_body(
+    function: u32,
+    body: &Body,
+) -> Option<(CodeMemory, BodyEntry, Option<RowEntries>)> {
+    let memory = super::code_heap::publishing("b-jit-body", function as usize, || {
+        CodeMemory::new(&body.code)
+    })?;
+    if let Some(directory) = native_dump_directory() {
+        dump_native_code(
+            directory,
+            DumpSite::Body {
+                function,
+                scalar: None,
+            },
+            &memory,
+            "",
+            &body.rows,
+        );
+    }
+    // SAFETY: `base_region::function` links its code behind `entry_body`, of the lane body ABI.
+    let entry = unsafe { std::mem::transmute::<*mut u8, BodyEntry>(memory.pointer()) };
+    // `entry_rows` follows `entry_body` (`base_region::rows_entry_offset`).
+    let rows = super::base_region::row_entries(
+        memory.pointer().addr(),
+        body.number_guards,
+        body.uses_this,
+    );
+    Some((memory, entry, rows))
+}
+
+/// The Stable facts a base body folded, taken out of the body, which its publication subscribes.
+fn base_stable(body: &mut Body) -> StableFacts {
+    StableFacts {
+        globals: std::mem::take(&mut body.stable),
+        holders: std::mem::take(&mut body.holders),
+        chains: std::mem::take(&mut body.chains),
+        atoms: std::mem::take(&mut body.atoms),
+        instanceofs: std::mem::take(&mut body.instanceofs),
+        layouts: std::mem::take(&mut body.layouts),
+        slots: std::mem::take(&mut body.slot_types),
+        ..Default::default()
+    }
+}
+
+/// Whether a base body of `body` pays for its entry: it loops, covers enough instructions, or makes direct calls.
+fn base_amortizes(tiers: &Tiers, body: &Body, direct: &[DirectCallee]) -> bool {
+    body.loops
+        || body.covered >= tiers.amortizing_instructions(crate::compiled::admission::Tier::Base)
+        || !direct.is_empty()
+}
+
+/// Whether any direct callee of a base body is a body that polls by fault.
+fn base_fault_poll(direct: &[DirectCallee]) -> bool {
+    direct
+        .iter()
+        .any(|callee| callee.body.as_ref().is_some_and(|body| body.fault_poll))
 }
 
 #[quench_macros::ext(LaneMethodOps3)]
@@ -167,7 +223,7 @@ impl Vm {
         InlineBody::of(
             program.function_get(function as usize)?,
             program.shared_register_root_masks(function),
-            self.programs.constants(self.active_program),
+            self.programs.constants(self.active.program),
         )
     }
 
@@ -333,9 +389,6 @@ impl Vm {
     }
 
     #[cfg(feature = "jit")]
-    // HAND-WRITTEN [branches per tier]
-    // Why: branches on the Base tier admission facts to compile or decline the lane body, outside the tier model.
-    // Delete by: route the Base tier admission through the tier model pick, so this function only forwards the decision it gets.
     fn base_unit_or_outcome_compiled(
         &mut self,
         program: &ResidualProgram,
@@ -404,196 +457,20 @@ impl Vm {
         let Some(body) = program.function_get(function as usize) else {
             return LaneBodyOutcome::Declined;
         };
-        let masks: Option<&std::rc::Rc<RegisterMasks>> =
-            program.shared_register_root_masks(function);
-        let code: Vec<_> = body.instructions().collect();
-        // The region keeps the function's whole code (a function's span is all of it), which the rest reads back.
-        let Some(region) =
-            LoopRegion::of_function(code, self.programs.constants(self.active_program), masks)
-        else {
+        let Some(inputs) = self.folded_inputs(program, function, body, parameters, direct) else {
             return LaneBodyOutcome::Declined;
         };
-        let seen = observed(parameters);
-        let callees = self.stitch_callees(program, function, region.instructions(), &direct(self));
-        let invalidation = Invalidation::default();
-        // Where the VM and the program run specialized, the code holds Stable facts: stores run in place for the atoms no method cache names, prototype-held reads fold.
-        let folds = self.specialized && program.specialized;
-        let SiteFacts {
-            constructors,
-            presences,
-            globals,
-        } = self.site_facts(
-            folds,
-            program,
-            function,
-            (region.instructions(), parameters),
-            body,
-        );
-        let classes = self.class_prototypes(program, function, region.instructions(), parameters);
-        let reads = |site: u16| self.native_field_read_descriptors(site);
-        let instanceofs = |pc: usize| {
-            constructors
-                .get(pc)
-                .copied()
-                .flatten()
-                .and_then(|constructor| {
-                    self.held_instanceof_fact(constructor)
-                        .map(|fact| (constructor, fact))
-                })
-        };
-        let adds = |site: u16, atom, chained| self.native_field_add(site, atom, chained);
-        let names = |site: u16, atom| self.native_function_name(site, atom);
-        let fields = |site: u16| self.field_cache_filled(site);
-        let known = Known {
-            program,
-            stitch: &self.programs.tiers().stitch,
-            stores: folds.then(|| self.method_cache_atoms.bits()),
-            reads: folds.then_some(&reads as &dyn Fn(u16) -> Vec<NativeFieldLoad>),
-            adds: folds.then_some(
-                &adds
-                    as &dyn Fn(
-                        u16,
-                        quench_runtime::bytecode::Atom,
-                        bool,
-                    )
-                        -> Option<quench_runtime::staged::add_plan::AddSite>,
-            ),
-            names: folds.then_some(
-                &names
-                    as &dyn Fn(
-                        u16,
-                        quench_runtime::bytecode::Atom,
-                    )
-                        -> Option<(quench_runtime::staged::add_plan::Transition, u64)>,
-            ),
-            invalidation: Some(invalidation.address()),
-            constants: self.programs.constants(self.active_program),
-            typeof_names: &self.typeof_names,
-            instanceofs: folds
-                .then_some(&instanceofs as &dyn Fn(usize) -> Option<(Value, InstanceofFact)>),
-            presences: folds.then_some(presences.as_slice()),
-            fields: folds.then_some(&fields as &dyn Fn(u16) -> bool),
-            globals: globals.as_ref(),
-            classes: if folds { classes.as_slice() } else { &[] },
-            shapes: &[],
-        };
-        let speculated = widened(generic);
-        // The typed kind each element record observed (`dispatch_fast::typed_element_kind`), from the region's header.
-        let typed: Vec<_> = self
-            .programs
-            .views_in_lane(self.active_program)
-            .and_then(|views| views.get(function as usize))
-            .and_then(quench_runtime::vm::program_store::derived_lane_view)
-            .map(|view| {
-                (region.header as usize..=region.backedge as usize)
-                    .map(|pc| crate::dispatch_fast::typed_element_kind(view, pc))
-                    .collect()
-            })
-            .unwrap_or_default();
-        let spec = BodySpec {
-            function,
-            registers: body.registers,
-            known,
-            realm: Some(self.realm_proof()),
-            widened: &speculated,
-            seen: &seen,
-            kinds: &[],
-            typed: &typed,
-        };
-        // SAFETY: the callees' views and entry cells outlive the body that owns them (`DirectCallee`).
         let Ok(built) =
-            (unsafe { build_body(&region, &spec, &callees, super::process_lane_helpers()) })
+            self.build_folded_body(program, &inputs, (function, body.registers), generic)
         else {
             return LaneBodyOutcome::Declined;
         };
         self.publish_base_body(
             built,
             (function, body.registers),
-            callees,
-            (region.instructions(), invalidation),
+            inputs.callees,
+            (inputs.region.instructions(), inputs.invalidation),
             caller,
         )
-    }
-
-    /// The prototypes `function`'s class-typed parameters enter with (`DeclaredTypes::parameter_classes`), each resolved
-    /// from the value the entry observed in its register (`class_prototype_of`), with the named reads `code` makes of it.
-    fn class_prototypes(
-        &self,
-        program: &ResidualProgram,
-        function: u32,
-        code: &[WideInstruction],
-        parameters: &[Value],
-    ) -> Vec<ClassProto> {
-        let (Some(declared), Some(body)) = (
-            program.declared_types.as_deref(),
-            program.function_get(function as usize),
-        ) else {
-            return Vec::new();
-        };
-        let Some(start) = body.source_span.map(|span| span.start) else {
-            return Vec::new();
-        };
-        declared
-            .parameter_classes
-            .iter()
-            .filter(|entry| entry.function == start)
-            .filter_map(|entry| {
-                let register =
-                    super::region_facts::parameter_register(body, usize::from(entry.parameter))?;
-                let value = *parameters.get(usize::from(register))?;
-                self.class_prototype_of(program, code, (register, value), entry.class)
-            })
-            .collect()
-    }
-
-    /// The class prototype the instance `value` in `register` enters with, where it is a direct object whose prototype's
-    /// `constructor` is the class constructor (`is_class_constructor`) whose source span starts at `class`. Its members are
-    /// the prototype's own data values of the names `code` reads of the register that the instance does not own (its exact
-    /// shape holds no such name, else the prototype's value would not be the read's). Which prototype is a choice of what to
-    /// fold: the entry checks the receiver's exact shape and link.
-    fn class_prototype_of(
-        &self,
-        program: &ResidualProgram,
-        code: &[WideInstruction],
-        (register, instance): (Register, Value),
-        class: u32,
-    ) -> Option<ClassProto> {
-        instance.direct_object_index()?;
-        let receiver = self.object_data(instance)?;
-        let shape = receiver.exact_shape();
-        let link = receiver.proto_link();
-        let prototype = Value::direct_object(link.object_record_id()?);
-        let data = self.object_data(prototype)?;
-        let slot = self.shape_slot(data.shape(), self.lookup_atom("constructor")?)?;
-        let constructor = self.heap_reads().property_get(data, slot)?;
-        let Some(quench_runtime::tier_surface::FunctionRecord {
-            kind: quench_runtime::tier_surface::FunctionKind::User(_, index),
-            ..
-        }) = self.function_record(constructor)
-        else {
-            return None;
-        };
-        let body = program.function_get(*index as usize)?;
-        if !body.is_class_constructor || body.source_span.map(|span| span.start) != Some(class) {
-            return None;
-        }
-        let members = code
-            .iter()
-            .filter_map(|instruction| match instruction.field_lookup()? {
-                FieldLookup::Atom { atom, base, .. } if base.register_index() == Some(register) => {
-                    Some(atom)
-                }
-                _ => None,
-            })
-            .filter(|atom| self.shape_slot(shape, *atom).is_none())
-            .filter_map(|atom| Some((atom, self.own_data_bits(prototype, atom)?)))
-            .collect();
-        Some(ClassProto {
-            register,
-            shape,
-            link: link.bits(),
-            holder: data.exact_shape(),
-            members,
-        })
     }
 }

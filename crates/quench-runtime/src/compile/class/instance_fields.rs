@@ -43,7 +43,10 @@ impl FunctionCompiler<'_, '_> {
         // patch, the first define's own cache site, which the test reads (`Op::ConstantFieldsHeld`),
         // and the PC after the last define it covers.
         let mut skip: Option<(usize, u16, u32)> = None;
+        // A field's key, value and skip test are dead once its define runs.
+        let temporaries = self.next_reg;
         for (index, field) in fields.iter().enumerate() {
+            self.next_reg = temporaries;
             let next = fields.get(index + 1).copied();
             self.emit_instance_field(
                 *field,
@@ -55,6 +58,7 @@ impl FunctionCompiler<'_, '_> {
                 &mut skip,
             );
         }
+        self.next_reg = temporaries;
         self.end_constant_skip(&mut skip);
     }
 
@@ -293,18 +297,7 @@ impl FunctionCompiler<'_, '_> {
         atom: Atom,
     ) -> Option<crate::bytecode::ConstantField> {
         use crate::bytecode::ConstantField;
-        let ClassField::Property(property) = field else {
-            return None;
-        };
-        if property.computed || property.r#static || !property.decorators.is_empty() {
-            return None;
-        }
-        if !matches!(
-            property.key,
-            PropertyKey::StaticIdentifier(_) | PropertyKey::StringLiteral(_)
-        ) {
-            return None;
-        }
+        plain_named_property(field)?;
         let key = &self.owner.atoms[atom as usize];
         if key == "__proto__"
             || numeric_like_key(key)
@@ -337,23 +330,31 @@ impl FunctionCompiler<'_, '_> {
     }
 }
 
-/// Whether `field` may extend a run of leading constant fields (`leading_constant_field`), judged
-/// by its syntax alone: a public, non-computed, undecorated property of a plain key whose
-/// initializer is absent or folds to a constant. Only whether the run's skip is emitted rests on
-/// it; what the run holds is `leading_constant_field`'s, as each field is reached.
-fn may_extend_constant_run(field: ClassField<'_>) -> bool {
+/// `field` when it is a public, non-computed, undecorated instance property of a plain key
+/// (an identifier or a string), the syntax a leading constant field has.
+fn plain_named_property<'a>(field: ClassField<'a>) -> Option<&'a PropertyDefinition<'a>> {
     let ClassField::Property(property) = field else {
-        return false;
+        return None;
     };
-    !property.computed
+    (!property.computed
         && !property.r#static
         && property.decorators.is_empty()
         && matches!(
             property.key,
             PropertyKey::StaticIdentifier(_) | PropertyKey::StringLiteral(_)
-        )
-        && property
+        ))
+    .then_some(property)
+}
+
+/// Whether `field` may extend a run of leading constant fields (`leading_constant_field`), judged
+/// by its syntax alone: a `plain_named_property` whose initializer is absent or folds to a
+/// constant. Only whether the run's skip is emitted rests on it; what the run holds is
+/// `leading_constant_field`'s, as each field is reached.
+fn may_extend_constant_run(field: ClassField<'_>) -> bool {
+    plain_named_property(field).is_some_and(|property| {
+        property
             .value
             .as_ref()
             .is_none_or(|value| binding_time::expression(value).is_some())
+    })
 }

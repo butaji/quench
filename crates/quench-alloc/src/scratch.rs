@@ -24,7 +24,7 @@ use std::ptr;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, PoisonError};
 
-use super::MAX_SMALL_BYTES;
+use super::{MAX_SMALL_BYTES, PAGE_BYTES};
 
 /// log2 of the smallest scratch class: the first power of two above `MAX_SMALL_BYTES`.
 const MIN_SHIFT: u32 = MAX_SMALL_BYTES.trailing_zeros() + 1;
@@ -34,8 +34,6 @@ const MAX_SHIFT: u32 = 20;
 const CLASSES: usize = (MAX_SHIFT - MIN_SHIFT + 1) as usize;
 /// The largest request served: its alignment is the smallest class's, which every block has.
 const MAX_ALIGN: usize = 1 << MIN_SHIFT;
-/// The system page, the unit `release` returns.
-const PAGE_BYTES: usize = 4096;
 /// Address space reserved for the arena, faulted by first touch: a compile's scratch peaked
 /// near 100 MB on the largest bodies; past this the system allocator serves the rest.
 const ARENA_BYTES: usize = 1 << 30;

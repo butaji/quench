@@ -144,7 +144,7 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let program = self
             .programs
-            .get(self.active_program)
+            .get(self.active.program)
             .ok_or_else(|| JsError::validation("missing host caller program".into()))?;
         let declarations = self.wasm_import_declarations(signature);
         let arguments =
@@ -182,7 +182,7 @@ impl Vm {
             .iter()
             .chain(&signature.results)
             .any(|ty| ty.requires_declarations())
-            .then(|| self.programs.wasm_signatures(self.active_program))
+            .then(|| self.programs.wasm_signatures(self.active.program))
             .flatten()
             .map(|signatures| signatures.declarations.clone())
     }
@@ -216,7 +216,7 @@ impl Vm {
             .heap
             .environment_slot(view_environment, view_slot)
             .unwrap_or(Value::UNDEFINED);
-        let copy_within_atom = self.intern_atom("copyWithin");
+        let copy_within_atom = self.atom.runtime.copy_within;
         let direct_copy = self.try_emscripten_memcpy_same_memory(
             view,
             call.current_memory,

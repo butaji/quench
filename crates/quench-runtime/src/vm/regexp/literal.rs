@@ -73,20 +73,7 @@ impl Vm {
         program: ProgramId,
         site_index: usize,
     ) -> Result<Value, JsError> {
-        let site = p
-            .regexp_literal_sites
-            .get(site_index)
-            .ok_or_else(|| JsError::validation("RegExp literal site is outside program".into()))?;
-        let source = self
-            .programs
-            .constant(program, site.pattern_constant as usize)
-            .and_then(|value| self.heap.string(value).cloned())
-            .ok_or_else(|| JsError::validation("RegExp literal pattern is not a string".into()))?;
-        let flags_text = self
-            .programs
-            .constant(program, site.flags_constant as usize)
-            .filter(|value| self.heap.string(*value).is_some())
-            .ok_or_else(|| JsError::validation("RegExp literal flags are not a string".into()))?;
+        let (source, flags_text) = self.regexp_literal_source_and_flags(p, program, site_index)?;
         let (prototype, constructor) = self
             .realm
             .intrinsics
@@ -112,6 +99,31 @@ impl Vm {
             })
         };
         self.regexp_from_meta(prototype, meta)
+    }
+
+    /// The pattern source and the flags value of literal site `site_index` of `program`, the
+    /// residual `p`, each checked to be a string.
+    fn regexp_literal_source_and_flags(
+        &self,
+        p: &ResidualProgram,
+        program: ProgramId,
+        site_index: usize,
+    ) -> Result<(JsString, Value), JsError> {
+        let site = p
+            .regexp_literal_sites
+            .get(site_index)
+            .ok_or_else(|| JsError::validation("RegExp literal site is outside program".into()))?;
+        let source = self
+            .programs
+            .constant(program, site.pattern_constant as usize)
+            .and_then(|value| self.heap.string(value).cloned())
+            .ok_or_else(|| JsError::validation("RegExp literal pattern is not a string".into()))?;
+        let flags_text = self
+            .programs
+            .constant(program, site.flags_constant as usize)
+            .filter(|value| self.heap.string(*value).is_some())
+            .ok_or_else(|| JsError::validation("RegExp literal flags are not a string".into()))?;
+        Ok((source, flags_text))
     }
 
     /// The record of literal site `site_index` of `program`, made from its `source` and flags
@@ -210,6 +222,19 @@ impl Vm {
             // The object goes to an unknown callee; the shared one, if any, stays unexposed.
             return Ok(object);
         }
+        self.regexp_argument_share_record(program, frame, site_index, object);
+        Ok(object)
+    }
+
+    /// Records `object` as the share of literal site `site_index` in `frame` where the builtin
+    /// conditions of `regexp_literal_argument_of` hold, and forgets the site's share otherwise.
+    fn regexp_argument_share_record(
+        &mut self,
+        program: ProgramId,
+        frame: usize,
+        site_index: usize,
+        object: Value,
+    ) {
         match self.regexp_argument_share_proof(object) {
             Some((constructor, watch)) => {
                 let realm = self.realm.globals;
@@ -227,7 +252,6 @@ impl Vm {
                 .programs
                 .forget_regexp_literal_argument(program, site_index),
         }
-        Ok(object)
     }
 
     /// Whether `callee` is this realm's `String.prototype.replace`, `match`, `search` or

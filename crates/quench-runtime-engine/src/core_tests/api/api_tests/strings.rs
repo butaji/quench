@@ -52,9 +52,7 @@ fn regression_foreign_intrinsic_prototypes_survive_global_replacement() {
     );
 }
 
-#[test]
-fn regression_replacement_length_errors_preserve_effects_and_utf16() {
-    let source = r#"var large='x'.repeat(1<<20), template='$1'.repeat(1<<15);
+const REPLACEMENT_LENGTH_SOURCE: &str = r#"var large='x'.repeat(1<<20), template='$1'.repeat(1<<15);
 function throwsRange(action){try{action();return false;}catch(error){return error instanceof RangeError;}}
 print(throwsRange(()=>large.replace(/(.+)/g,template)));
 print(throwsRange(()=>large.replaceAll(/(.+)/g,template)));
@@ -76,11 +74,14 @@ print('abc'.replace(/b/g,(value,index,input)=>{calls++;$262.gc();return value+in
 var namedGets=0,ng={get z(){namedGets++;$262.gc();return '\ud800';}}, custom={flags:'',exec(){return {0:'b',length:1,index:1,groups:ng};}};
 print(RegExp.prototype[Symbol.replace].call(custom,'abc','$<z>$<z>')==='a\ud800\ud800c' && namedGets===2);
 "#;
+
+#[test]
+fn regression_replacement_length_errors_preserve_effects_and_utf16() {
     for compile in [
         Engine::specialize as fn(&str, &str) -> _,
         Engine::specialize_unspecialized,
     ] {
-        let program = compile(source, "string-growth.js").unwrap();
+        let program = compile(REPLACEMENT_LENGTH_SOURCE, "string-growth.js").unwrap();
         let path =
             std::env::temp_dir().join(format!("quench-string-growth-{}", std::process::id()));
         program.write_binary(&path).unwrap();
@@ -126,10 +127,7 @@ for(var source of ['"\\u{}"','"\\u{110000}"','"\\xG0"']){try{eval(source);print(
     }
 }
 
-#[test]
-fn regression_proxy_set_shares_string_and_symbol_semantics() {
-    assert_output_in_execution_modes(
-        r#"
+const PROXY_SET_SHARES_STRING_AND_SYMBOL_SEMANTICS_SOURCE: &str = r#"
             function outcome(action) {
                 try {return String(action());} catch (error) {return error instanceof TypeError ? 'TypeError' : 'other error';}
             }
@@ -161,51 +159,58 @@ fn regression_proxy_set_shares_string_and_symbol_semantics() {
                 var revoked = Proxy.revocable({}, {}); revoked.revoke();
                 print(outcome(function() {return Reflect.set(revoked.proxy, key, 42);}));
             }
-            "#,
-        &[
-            "false",
-            "sloppy",
-            "TypeError",
-            "TypeError",
-            "TypeError",
-            "true",
-            "TypeError",
-            "TypeError",
-            "true",
-            "true,42",
-            "true",
-            "value,writable,enumerable,configurable",
-            "true",
-            "44",
-            "1",
-            "true",
-            "value",
-            "true",
-            "45",
-            "2",
-            "TypeError",
-            "false",
-            "sloppy",
-            "TypeError",
-            "TypeError",
-            "TypeError",
-            "true",
-            "TypeError",
-            "TypeError",
-            "true",
-            "true,42",
-            "true",
-            "value,writable,enumerable,configurable",
-            "true",
-            "44",
-            "1",
-            "true",
-            "value",
-            "true",
-            "45",
-            "2",
-            "TypeError",
-        ],
+            "#;
+
+const PROXY_SET_SHARES_STRING_AND_SYMBOL_SEMANTICS_EXPECTED: &[&str] = &[
+    "false",
+    "sloppy",
+    "TypeError",
+    "TypeError",
+    "TypeError",
+    "true",
+    "TypeError",
+    "TypeError",
+    "true",
+    "true,42",
+    "true",
+    "value,writable,enumerable,configurable",
+    "true",
+    "44",
+    "1",
+    "true",
+    "value",
+    "true",
+    "45",
+    "2",
+    "TypeError",
+    "false",
+    "sloppy",
+    "TypeError",
+    "TypeError",
+    "TypeError",
+    "true",
+    "TypeError",
+    "TypeError",
+    "true",
+    "true,42",
+    "true",
+    "value,writable,enumerable,configurable",
+    "true",
+    "44",
+    "1",
+    "true",
+    "value",
+    "true",
+    "45",
+    "2",
+    "TypeError",
+];
+
+#[test]
+fn regression_proxy_set_shares_string_and_symbol_semantics() {
+    assert_output_in_execution_modes(
+        PROXY_SET_SHARES_STRING_AND_SYMBOL_SEMANTICS_SOURCE,
+        PROXY_SET_SHARES_STRING_AND_SYMBOL_SEMANTICS_EXPECTED,
     );
 }
 

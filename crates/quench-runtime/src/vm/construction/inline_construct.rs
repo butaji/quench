@@ -1,6 +1,7 @@
 //! Function construction: inline construct.
 
 use super::*;
+use crate::vm::dispatch::ApplyValues;
 
 impl Vm {
     /// A function's own data `prototype`, read without the generic [[Get]]. Functions are
@@ -49,7 +50,7 @@ impl Vm {
         frame: usize,
         parent: Value,
     ) -> Option<SuperConstruction> {
-        let new_target_atom = self.runtime_atoms.new_target;
+        let new_target_atom = self.atom.runtime.new_target;
         let new_target = self
             .dynamic_binding(self.frame_caller(frame), new_target_atom)
             .filter(|value| !value.is_undefined() && self.is_constructable(*value))?;
@@ -80,7 +81,7 @@ impl Vm {
     /// dense array's elements, as CreateListFromArrayLike reads them (`dense_apply_arguments`).
     /// `None` leaves the construction to `construct_super_value`, which reads them in full and
     /// rejects a non-array as the general step does.
-    pub fn dense_super_arguments(&self, array: Value) -> Option<Vec<Value>> {
+    pub fn dense_super_arguments(&self, array: Value) -> Option<ApplyValues> {
         self.heap.array(array)?;
         self.dense_apply_arguments(array)
     }
@@ -100,9 +101,9 @@ impl Vm {
         if frame + 1 != self.frames.len()
             || caller.function == super::super::ROOT_FUNCTION_ID
             || p.kind == crate::bytecode::ProgramKind::Wasm
-            || self.construct_target.is_some()
-            || self.direct_eval
-            || self.parameter_eval
+            || self.call.construct_target.is_some()
+            || self.eval.direct
+            || self.eval.parameter
             || p.function_get(caller.function as usize)?.dispatch != DispatchClass::General
         {
             return None;

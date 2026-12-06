@@ -1,6 +1,6 @@
 use super::{
-    Flags, NEW_UNICODE_SCRIPTS, Regex, Subject, code_unit_bytes, contains_code_unit_bytes,
-    literal_finder, normalize_new_unicode_scripts,
+    code_unit_bytes, contains_code_unit_bytes, literal_finder, normalize_new_unicode_scripts,
+    Flags, Regex, Subject, NEW_UNICODE_SCRIPTS,
 };
 
 /// The wide search's required-literal check: an empty literal occurs everywhere, one with a
@@ -143,12 +143,10 @@ fn lookbehind_sticky_prefix() {
 fn empty_match_search_past_input_end_terminates() {
     let regex = Regex::with_flags("(?:)", Flags::default()).unwrap();
     let input = "A😀B".encode_utf16().collect::<Vec<_>>();
-    assert!(
-        regex
-            .find_from_utf16(&input, input.len() + 1)
-            .next()
-            .is_none()
-    );
+    assert!(regex
+        .find_from_utf16(&input, input.len() + 1)
+        .next()
+        .is_none());
     assert!(regex.find_from("A😀B", "A😀B".len() + 1).next().is_none());
 }
 #[test]

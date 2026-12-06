@@ -2,10 +2,7 @@
 
 use super::*;
 
-#[test]
-fn regression_dynamic_name_lookup_retains_lexical_fallbacks() {
-    assert_output_in_execution_modes(
-        r#"
+const DYNAMIC_NAME_LOOKUP_FALLBACKS_SOURCE: &str = r#"
                 function factory() {
                     var reads = [];
                     for (let i = 0; i < 2; i++) {
@@ -44,42 +41,49 @@ fn regression_dynamic_name_lookup_retains_lexical_fallbacks() {
                     };
                 }
                 parameterFactory(1)();
-            "#,
-        &[
-            "number",
-            "0",
-            "3",
-            "false",
-            "true",
-            "9",
-            "10",
-            "true",
-            "3",
-            "number",
-            "1",
-            "4",
-            "false",
-            "true",
-            "9",
-            "10",
-            "true",
-            "4",
-            "7",
-            "TypeError",
-            "10",
-            "true",
-            "7",
-            "function",
-            "4",
-            "5",
-            "true",
-            "function",
-            "boolean",
-            "true",
-            "true",
-            "number",
-            "1",
-        ],
+            "#;
+
+const DYNAMIC_NAME_LOOKUP_FALLBACKS_OUTPUT: &[&str] = &[
+    "number",
+    "0",
+    "3",
+    "false",
+    "true",
+    "9",
+    "10",
+    "true",
+    "3",
+    "number",
+    "1",
+    "4",
+    "false",
+    "true",
+    "9",
+    "10",
+    "true",
+    "4",
+    "7",
+    "TypeError",
+    "10",
+    "true",
+    "7",
+    "function",
+    "4",
+    "5",
+    "true",
+    "function",
+    "boolean",
+    "true",
+    "true",
+    "number",
+    "1",
+];
+
+#[test]
+fn regression_dynamic_name_lookup_retains_lexical_fallbacks() {
+    assert_output_in_execution_modes(
+        DYNAMIC_NAME_LOOKUP_FALLBACKS_SOURCE,
+        DYNAMIC_NAME_LOOKUP_FALLBACKS_OUTPUT,
     );
 }
 
@@ -120,10 +124,7 @@ fn regression_scope_clones_preserve_catch_bindings_and_residual_plans() {
     assert_eq!(view.lines().as_slice(), ["0,0", "1,1", "true"]);
 }
 
-#[test]
-fn regression_iteration_slots_preserve_enclosing_binding_identity() {
-    assert_output_in_execution_modes(
-        r#"
+const ITERATION_SLOTS_BINDING_IDENTITY_SOURCE: &str = r#"
                 function counter(value) {
                     var readers = [];
                     for (let i = 0; i < 2; i++) {
@@ -165,17 +166,21 @@ fn regression_iteration_slots_preserve_enclosing_binding_identity() {
                 readers = blocks();
                 $262.gc();
                 print(readers[0]().join(',')); print(readers[1]().join(','));
-            "#,
-        &[
-            "0,2,2", "1,2,2", "1,0", "1,1", "1,0", "1,1", "2", "0,2", "2,2",
-        ],
+            "#;
+
+const ITERATION_SLOTS_BINDING_IDENTITY_OUTPUT: &[&str] = &[
+    "0,2,2", "1,2,2", "1,0", "1,1", "1,0", "1,1", "2", "0,2", "2,2",
+];
+
+#[test]
+fn regression_iteration_slots_preserve_enclosing_binding_identity() {
+    assert_output_in_execution_modes(
+        ITERATION_SLOTS_BINDING_IDENTITY_SOURCE,
+        ITERATION_SLOTS_BINDING_IDENTITY_OUTPUT,
     );
 }
 
-#[test]
-fn regression_iteration_views_share_function_dynamic_bindings() {
-    assert_output_in_execution_modes(
-        r#"
+const ITERATION_VIEWS_DYNAMIC_BINDINGS_SOURCE: &str = r#"
                 var readers = [], initialize, instance = {}, calls = 0;
                 class Base {
                     constructor() { calls++; $262.gc(); return instance; }
@@ -218,26 +223,33 @@ fn regression_iteration_views_share_function_dynamic_bindings() {
                 for (var read of dynamicReaders) {
                     try { read(); } catch (error) { print(error.name); }
                 }
-                "#,
-        &[
-            "ReferenceError",
-            "ReferenceError",
-            "ReferenceError",
-            "true",
-            "0",
-            "true",
-            "true",
-            "1",
-            "true",
-            "true",
-            "ReferenceError",
-            "2",
-            "0,2",
-            "1,2",
-            "true",
-            "ReferenceError",
-            "ReferenceError",
-        ],
+                "#;
+
+const ITERATION_VIEWS_DYNAMIC_BINDINGS_OUTPUT: &[&str] = &[
+    "ReferenceError",
+    "ReferenceError",
+    "ReferenceError",
+    "true",
+    "0",
+    "true",
+    "true",
+    "1",
+    "true",
+    "true",
+    "ReferenceError",
+    "2",
+    "0,2",
+    "1,2",
+    "true",
+    "ReferenceError",
+    "ReferenceError",
+];
+
+#[test]
+fn regression_iteration_views_share_function_dynamic_bindings() {
+    assert_output_in_execution_modes(
+        ITERATION_VIEWS_DYNAMIC_BINDINGS_SOURCE,
+        ITERATION_VIEWS_DYNAMIC_BINDINGS_OUTPUT,
     );
 }
 
@@ -275,9 +287,7 @@ fn regression_with_binding_key_survives_collecting_unscopables() {
     );
 }
 
-#[test]
-fn regression_let_labels_share_identifier_syntax_and_strictness() {
-    let source = r#"for(var label of ['let','l\\u0065t','l\\u{65}t']){
+const LET_LABEL_SOURCE: &str = r#"for(var label of ['let','l\\u0065t','l\\u{65}t']){
   var block=label+':{marker=43;break '+label+';marker=99;}';
   print(Function('var marker=0;'+block+'return marker;')()===43);
   print((function(){var marker=0;eval(block);return marker;})()===43);
@@ -302,11 +312,14 @@ print((function(){'use strict';try{eval('let:42');return false;}catch(e){return 
 try{Function('let: let x=3;');print(false);}catch(e){print(e instanceof SyntaxError);}
 print(Function('var let=2; let.foo=3; let( );') instanceof Function);
 "#;
+
+#[test]
+fn regression_let_labels_share_identifier_syntax_and_strictness() {
     for compile in [
         Engine::specialize as fn(&str, &str) -> _,
         Engine::specialize_unspecialized,
     ] {
-        let program = compile(source, "let-label.js").unwrap();
+        let program = compile(LET_LABEL_SOURCE, "let-label.js").unwrap();
         let path = std::env::temp_dir().join(format!("quench-let-label-{}", std::process::id()));
         program.write_binary(&path).unwrap();
         let decoded = ResidualProgram::read_binary(&path).unwrap();

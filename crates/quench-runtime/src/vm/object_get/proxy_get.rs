@@ -77,7 +77,7 @@ impl Vm {
             return Err(self.type_error(p, "cannot access a revoked proxy".into()));
         }
         self.with_call_roots([target, handler, receiver, key], |vm| {
-            let trap = vm.proxy_trap(p, handler, vm.runtime_atoms.get)?;
+            let trap = vm.proxy_trap(p, handler, vm.atom.runtime.get)?;
             if trap.is_null() || trap.is_undefined() {
                 return vm.proxy_get_target(p, target, receiver, property, key);
             }
@@ -200,28 +200,7 @@ impl Vm {
     /// shape lookup excludes) or a collection. `false` for an index key, an arguments
     /// object, a dictionary-shaped target or any other exotic one.
     pub fn shape_leaves_atom_unconstrained(&self, target: Value, atom: Atom) -> bool {
-        // The fact table's word for the target's layout says whether its shape holds the name
-        // and in which slot, without a shape lookup, ahead of the array and index checks: a
-        // plain named key is no index, and a non-arguments ordinary object names its own keys
-        // on its shape.
-        // A collection, date, regexp, promise or iterator holds its own names on its shape as
-        // an ordinary object does (`Heap::ordinary_builtin_object`).
-        let facts = self
-            .heap
-            .ordinary_object(target)
-            .or_else(|| self.heap.ordinary_builtin_object(target))
-            .filter(|data| {
-                !data.is_arguments_object()
-                    && !data.has_side_descriptors()
-                    && self.plain_named_key(atom)
-            })
-            .and_then(|data| {
-                Some((
-                    data.layout_id(),
-                    super::super::PropertyKey::string(atom).key32()?,
-                    data,
-                ))
-            });
+        let facts = self.word_fact_receiver(target, atom);
         if let Some((layout, key32, data)) = facts
             && let Some(answer) = self.cached_word_answer(layout, key32, data)
         {
@@ -241,7 +220,7 @@ impl Vm {
         match self.shape_slot(data.shape(), atom) {
             None => {
                 if let Some((layout, key32, _)) = facts {
-                    self.symbol_load_proofs.record_absent_own(layout, key32);
+                    self.proof.symbol_load.record_absent_own(layout, key32);
                 }
                 true
             }
@@ -249,6 +228,34 @@ impl Vm {
                 .shape_slot_attributes(data.shape(), slot)
                 .is_some_and(|attributes| attributes.configurable),
         }
+    }
+
+    /// The layout, 32-bit key and object data under which the fact table records a word for
+    /// `atom` on `target`, or `None` where no such word can exist. The fact table's word for the
+    /// target's layout says whether its shape holds the name and in which slot, without a shape
+    /// lookup: a plain named key is no index, and a non-arguments ordinary object names its own
+    /// keys on its shape. A collection, date, regexp, promise or iterator holds its own names on
+    /// its shape as an ordinary object does (`Heap::ordinary_builtin_object`).
+    fn word_fact_receiver(
+        &self,
+        target: Value,
+        atom: Atom,
+    ) -> Option<(u32, u32, &crate::heap::Object)> {
+        self.heap
+            .ordinary_object(target)
+            .or_else(|| self.heap.ordinary_builtin_object(target))
+            .filter(|data| {
+                !data.is_arguments_object()
+                    && !data.has_side_descriptors()
+                    && self.plain_named_key(atom)
+            })
+            .and_then(|data| {
+                Some((
+                    data.layout_id(),
+                    super::super::PropertyKey::string(atom).key32()?,
+                    data,
+                ))
+            })
     }
 
     /// The answer the recorded fact word for `key32` on receivers of `layout` gives about the shape
@@ -263,7 +270,7 @@ impl Vm {
             KIND_ABSENT, KIND_ABSENT_OWN, KIND_GETTER, KIND_GETTER_PAIR, KIND_GETTER_SLOT,
             KIND_INHERITED, KIND_OWN,
         };
-        let word = self.symbol_load_proofs.word(layout, key32)?;
+        let word = self.proof.symbol_load.word(layout, key32)?;
         match word.kind() {
             KIND_OWN => Some(
                 self.shape_slot_attributes(data.shape(), word.slot())
@@ -286,7 +293,7 @@ impl Vm {
             .filter(|array| !array.is_arguments_object())?;
         // An array's `length` is non-configurable and writable unless a descriptor says
         // otherwise; its elements are configurable unless a descriptor was recorded.
-        if atom == self.length_atom {
+        if atom == self.atom.length {
             return Some(!array.has_length_descriptor());
         }
         if self.atom_class(atom).contains(AtomClass::ARRAY_INDEX) {

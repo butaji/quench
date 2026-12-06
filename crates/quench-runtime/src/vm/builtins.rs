@@ -6,6 +6,7 @@ mod atom_interning;
 mod builtin_properties;
 mod intrinsic_installers;
 mod lazy_namespace;
+mod symbol_install;
 
 /// Marks a cached atom field that has not been interned since the last program reset.
 pub(super) const NO_CACHED_ATOM: Atom = Atom::MAX;
@@ -116,9 +117,9 @@ impl Vm {
         self.install_prototypes();
         #[cfg(feature = "profile-memory")]
         self.report_memory_if_enabled("runtime_prototypes");
-        self.natives.reset(self.realm.globals);
+        self.native.table.reset(self.realm.globals);
         // A shared native proved before is no longer in the table (`RealmNativeProofs`).
-        self.realm_native_proofs.forget();
+        self.proof.realm_native.forget();
         #[cfg(feature = "profile-memory")]
         self.report_memory_if_enabled("runtime_native_function_table");
         // Error intrinsics must exist before any guarded initialization step.
@@ -176,6 +177,27 @@ impl Vm {
             crate::bytecode::ITERATOR_CLOSE_BINDING,
             native_iterator_close,
         )?;
+        self.install_immutable_globals(program)?;
+        let native_print = self.native_value(Native::Print);
+        self.global(program, "print", native_print)?;
+        self.set_builtin_named(program, self.realm.globals, "eval", Native::Eval)?;
+        let native_with_enter = self.native_value(Native::WithEnter);
+        self.global(
+            program,
+            crate::bytecode::WITH_ENTER_BINDING,
+            native_with_enter,
+        )?;
+        let native_with_exit = self.native_value(Native::WithExit);
+        self.global(
+            program,
+            crate::bytecode::WITH_EXIT_BINDING,
+            native_with_exit,
+        )?;
+        Ok(())
+    }
+
+    /// The global value properties of `immutable_globals`: read-only and non-configurable.
+    fn install_immutable_globals(&mut self, program: &ResidualProgram) -> Result<(), JsError> {
         for (name, value) in immutable_globals() {
             self.global(program, name, value)?;
             let atom = self.intern_atom(name);
@@ -192,21 +214,6 @@ impl Vm {
                 },
             );
         }
-        let native_print = self.native_value(Native::Print);
-        self.global(program, "print", native_print)?;
-        self.set_builtin_named(program, self.realm.globals, "eval", Native::Eval)?;
-        let native_with_enter = self.native_value(Native::WithEnter);
-        self.global(
-            program,
-            crate::bytecode::WITH_ENTER_BINDING,
-            native_with_enter,
-        )?;
-        let native_with_exit = self.native_value(Native::WithExit);
-        self.global(
-            program,
-            crate::bytecode::WITH_EXIT_BINDING,
-            native_with_exit,
-        )?;
         Ok(())
     }
 
@@ -227,112 +234,6 @@ impl Vm {
         Ok(())
     }
 
-    fn install_symbol_constructor(&mut self, program: &ResidualProgram) -> Result<Value, JsError> {
-        let symbol = self.native_value(Native::Symbol);
-        self.set_builtin_function_name(symbol, "Symbol")?;
-        self.install_native_rows(
-            program,
-            symbol,
-            super::native_rows::Holder::SymbolConstructor,
-        )?;
-        for well_known in WellKnownSymbol::ALL {
-            let name = well_known.name();
-            let value = self
-                .heap
-                .alloc_symbol(crate::heap::SymbolData::public(Some(format!(
-                    "Symbol.{name}"
-                ))));
-            self.well_known_symbols.insert(well_known, value);
-            self.set_named_constant(program, symbol, name, value)?;
-        }
-        Ok(symbol)
-    }
-
-    fn install_symbol_prototype(
-        &mut self,
-        program: &ResidualProgram,
-        symbol: Value,
-    ) -> Result<(), JsError> {
-        let symbol_prototype_atom = self.prototype_atom();
-        let symbol_prototype = self.get_property(program, symbol, symbol_prototype_atom)?;
-        self.realm
-            .intrinsics
-            .builtin_prototypes
-            .insert((self.realm.globals, Native::Symbol), symbol_prototype);
-        let symbol_to_primitive = self.native_value(Native::SymbolToPrimitive);
-        self.set_builtin_function_name(symbol_to_primitive, "[Symbol.toPrimitive]")?;
-        let to_primitive = self.well_known_symbols[WellKnownSymbol::ToPrimitive];
-        self.set_symbol_property(symbol_prototype, to_primitive, symbol_to_primitive)?;
-        self.set_property_attributes(
-            symbol_prototype,
-            PropertyKey::symbol(to_primitive),
-            PropertyAttributes {
-                writable: false,
-                enumerable: false,
-                configurable: true,
-                accessor: false,
-                getter: None,
-                setter: None,
-            },
-        );
-        let to_string_tag = self.well_known_symbols[WellKnownSymbol::ToStringTag];
-        let symbol_tag = self.heap.alloc_string(JsString::from_str("Symbol"));
-        self.set_symbol_property(symbol_prototype, to_string_tag, symbol_tag)?;
-        self.set_property_attributes(
-            symbol_prototype,
-            PropertyKey::symbol(to_string_tag),
-            PropertyAttributes {
-                writable: false,
-                enumerable: false,
-                configurable: true,
-                accessor: false,
-                getter: None,
-                setter: None,
-            },
-        );
-        Ok(())
-    }
-
-    fn install_function_prototype_has_instance(&mut self) -> Result<(), JsError> {
-        let has_instance_symbol = self.well_known_symbols[WellKnownSymbol::HasInstance];
-        let has_instance = self.native_value(Native::FunctionPrototypeHasInstance);
-        self.set_builtin_function_name(has_instance, "[Symbol.hasInstance]")?;
-        self.set_symbol_property(self.function_proto, has_instance_symbol, has_instance)?;
-        self.set_property_attributes(
-            self.function_proto,
-            property_key::PropertyKey::symbol(has_instance_symbol),
-            PropertyAttributes {
-                writable: false,
-                enumerable: false,
-                configurable: false,
-                accessor: false,
-                getter: None,
-                setter: None,
-            },
-        );
-        Ok(())
-    }
-
-    fn install_symbol_globals(
-        &mut self,
-        program: &ResidualProgram,
-        symbol: Value,
-    ) -> Result<(), JsError> {
-        if self.builtins.collections.is_some() {
-            self.install_lazy_builtin_namespace(
-                program,
-                "FinalizationRegistry",
-                Native::FinalizationRegistryInitialize,
-            )?;
-        }
-        self.install_array_species()?;
-        self.install_array_unscopables(self.array_proto)?;
-        self.install_abstract_module_source(program)?;
-        self.global(program, "Symbol", symbol)?;
-        self.install_family_symbols(program)?;
-        Ok(())
-    }
-
     fn install_disposable_stacks_with_string(
         &mut self,
         program: &ResidualProgram,
@@ -342,7 +243,7 @@ impl Vm {
         self.install_disposable_stacks(
             program,
             self.realm.globals,
-            self.object_proto,
+            self.proto.object,
             native_disposable_stack,
             native_async_disposable_stack,
         )?;
@@ -429,15 +330,15 @@ impl Vm {
     }
     /// The shared function of a `NATIVES` entry, built in the table's realm on first read.
     pub fn native_value(&mut self, kind: Native) -> Value {
-        if let Some(function) = self.natives.get(kind) {
+        if let Some(function) = self.native.table.get(kind) {
             return function;
         }
         debug_assert!(
             super::native_rows::row_name(kind).is_some() || NATIVES.contains(&kind),
             "{kind:?} has no shared function"
         );
-        let function = self.native_with_realm(kind, Value::NULL, self.natives.realm);
-        self.natives.insert(kind, function);
+        let function = self.native_with_realm(kind, Value::NULL, self.native.table.realm);
+        self.native.table.insert(kind, function);
         function
     }
 
@@ -446,7 +347,7 @@ impl Vm {
     /// function. The table enters only `native`'s own function under it (`native_value`).
     #[inline(always)]
     pub(super) fn is_shared_native_of(&self, value: Value, native: Native) -> bool {
-        self.natives.get(native) == Some(value)
+        self.native.table.get(native) == Some(value)
     }
 
     /// Whether `value` is the function every realm shares for its native: one native serves
@@ -455,7 +356,7 @@ impl Vm {
         matches!(
             self.heap.function(value),
             Some(FunctionRecord { kind: FunctionKind::Native(kind), .. })
-                if self.natives.get(*kind) == Some(value)
+                if self.native.table.get(*kind) == Some(value)
         )
     }
     pub(super) fn throw_type_error_for_current_realm(&mut self) -> Value {

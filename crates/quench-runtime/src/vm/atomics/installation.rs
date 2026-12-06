@@ -84,10 +84,10 @@ impl Vm {
         current: Value,
     ) -> bool {
         native == Native::AtomicsLoad
-            && self.test262_agent.active_callback
+            && self.job.test262_agent.active_callback
             && kind.is_waitable()
             && self.atomic_is_zero(kind, current)
-            && (!self.test262_agent.waiters.is_empty() || self.agent_spin_escape())
+            && (!self.job.test262_agent.waiters.is_empty() || self.agent_spin_escape())
     }
 
     pub(in crate::vm) fn atomics_native(

@@ -17,8 +17,6 @@ const SHARED_OSR_GIVES_A_LOOP_STORING_A_CAPTURED_BINDING_EACH_ITERATION_TO_THE_L
       print(result);
     "#;
 
-/// The index of the function named `name` in `program`.
-
 #[test]
 #[cfg(not(quench_profiled))]
 fn shared_osr_gives_a_loop_storing_a_captured_binding_each_iteration_to_the_lane_body() {
@@ -161,27 +159,7 @@ fn shared_osr_projected_capture_observes_aliasing_global_field_stores() {
 fn shared_osr_captured_array_replacement_preserves_reads_and_stores_after_gc() {
     for writing in [false, true] {
         let store = if writing { "values[0] = index;" } else { "" };
-        let source = format!(
-            r#"
-            let values = [1];
-            const original = values;
-            function replace(index) {{
-                if (index === 1500) {{ values = [7]; $262.gc(); }}
-            }}
-            function run(callback) {{
-                let total = 0;
-                for (let index = 0; index < 3000; index++) {{
-                    total += values[0];
-                    {store}
-                    callback(index);
-                }}
-                return total;
-            }}
-            print(run(replace));
-            print(original[0]);
-            print(values[0]);
-        "#
-        );
+        let source = captured_array_replacement_source(store);
         let program = Engine::specialize(&source, "osr-captured-array-replacement.js").unwrap();
         let interpreted = Rc::new(RefCell::new(Vec::new()));
         Vm::new(TestHost::writing_to(interpreted.clone()).with_test262())
@@ -203,6 +181,33 @@ fn shared_osr_captured_array_replacement_preserves_reads_and_stores_after_gc() {
             "writing={writing}"
         );
     }
+}
+
+/// The captured array program: `run` reads `values[0]` each step and calls `replace`, which swaps
+/// the array after a GC, with `store` run between the read and the callback.
+#[cfg(not(quench_profiled))]
+fn captured_array_replacement_source(store: &str) -> String {
+    format!(
+        r#"
+            let values = [1];
+            const original = values;
+            function replace(index) {{
+                if (index === 1500) {{ values = [7]; $262.gc(); }}
+            }}
+            function run(callback) {{
+                let total = 0;
+                for (let index = 0; index < 3000; index++) {{
+                    total += values[0];
+                    {store}
+                    callback(index);
+                }}
+                return total;
+            }}
+            print(run(replace));
+            print(original[0]);
+            print(values[0]);
+        "#
+    )
 }
 
 /// The loop's one OSR site was never admitted: each iteration leaves at the captured store.

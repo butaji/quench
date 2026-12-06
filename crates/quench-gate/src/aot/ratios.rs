@@ -10,7 +10,7 @@ const HEADER: &str =
 # wall-clock time over its C analogue's. Growth past the ceiling fails; an improvement lowers it.
 # A row with no value is written only by `--record`.
 ";
-const COMMENT: char = '#';
+use crate::ratchet::COMMENT;
 /// The growth a ceiling tolerates as host noise (the harness measures 5-15% noise).
 const GROWTH_TOLERANCE: f64 = 0.10;
 /// Decimal places a ratio is written with.

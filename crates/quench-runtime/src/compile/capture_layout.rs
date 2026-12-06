@@ -1,5 +1,6 @@
 use super::CompilerAtoms;
 
+use crate::bitset::BitSet;
 use crate::bytecode::{Function, Op, Traits, WITH_ENTER_BINDING, may_repeat, the_op};
 
 mod dynamic_scopes;
@@ -15,7 +16,7 @@ use facts::*;
 
 const ENV_LOCAL_LOAD_OP: Op = the_op(Traits::ENV_LOCAL_LOAD);
 const ENV_LOCAL_STORE_OP: Op = the_op(Traits::ENV_LOCAL_STORE);
-const NOP_OP: Op = the_op(Traits::NO_OP);
+use super::rewrite::NOP;
 
 /// What the layout of a function's activation depends on beyond its own code: the slots of
 /// its locals that functions nested in it capture, and whether one of them resolves names
@@ -99,7 +100,7 @@ pub(super) enum InstanceInitializer {
 /// function's instance initializer.
 pub(super) fn closure_reads(
     facts: &[FunctionFacts],
-    dynamic_scopes: &[bool],
+    dynamic_scopes: &BitSet,
     initializers: &[InstanceInitializer],
 ) -> crate::bytecode::ClosureReads {
     let functions: Vec<crate::bytecode::FunctionReadFacts<'_>> = facts
@@ -115,7 +116,7 @@ pub(super) fn closure_reads(
                 is_arrow: function.is_arrow,
                 captures: &function.captures,
                 named_slots: &function.named_slots,
-                dynamic: dynamic_scopes.get(id).copied().unwrap_or(true)
+                dynamic: dynamic_scopes.contains(id)
                     || matches!(initializer, InstanceInitializer::Unknown),
                 instance_initializer: match initializer {
                     InstanceInitializer::Known(initializer) => initializer,
@@ -150,7 +151,7 @@ pub(super) fn captured_by(
 /// slot and parameter count when its record still exists.
 pub(super) fn inputs(
     facts: &[FunctionFacts],
-    dynamic: &[bool],
+    dynamic: &BitSet,
     arguments: impl Fn(usize) -> Option<(u16, u16)>,
 ) -> Vec<LayoutInputs> {
     let dynamic_ancestors = dynamic_scope_ancestors(facts, dynamic);
@@ -173,16 +174,13 @@ pub(super) fn inputs(
     captured
         .into_iter()
         .enumerate()
-        .zip(dynamic_ancestors)
         .zip(declared_captures)
-        .map(
-            |(((id, captured), dynamic_descendant), declared_captures)| LayoutInputs {
-                captured: complete_captured(captured, arguments(id)),
-                dynamic_descendant,
-                split_root: false,
-                declared_captures,
-            },
-        )
+        .map(|((id, captured), declared_captures)| LayoutInputs {
+            captured: complete_captured(captured, arguments(id)),
+            dynamic_descendant: dynamic_ancestors.contains(id),
+            split_root: false,
+            declared_captures,
+        })
         .collect()
 }
 
@@ -204,7 +202,7 @@ fn captured_slots(facts: &[FunctionFacts]) -> Vec<Vec<u16>> {
 /// The slots of each function's declarations that nothing writes, sorted: a declaration the function stores once
 /// (its hoisting), with no other store to its slot in the function, none from a nested function, and no dynamic
 /// name resolution around it (`dynamic_ancestors`: an `eval` or `with` may write any binding it encloses).
-fn immutable_declarations(facts: &[FunctionFacts], dynamic_ancestors: &[bool]) -> Vec<Vec<u16>> {
+fn immutable_declarations(facts: &[FunctionFacts], dynamic_ancestors: &BitSet) -> Vec<Vec<u16>> {
     let mut written_below: Vec<Vec<u16>> = facts.iter().map(|_| Vec::new()).collect();
     for (id, function) in facts.iter().enumerate() {
         for &(distance, slot) in function.stores.iter().filter(|(distance, _)| *distance > 0) {
@@ -229,7 +227,7 @@ fn immutable_declarations(facts: &[FunctionFacts], dynamic_ancestors: &[bool]) -
                 .iter()
                 .copied()
                 .filter(|&slot| {
-                    !dynamic_ancestors[id]
+                    !dynamic_ancestors.contains(id)
                         && stored(slot) == 1
                         && !written_below[id].contains(&slot)
                 })

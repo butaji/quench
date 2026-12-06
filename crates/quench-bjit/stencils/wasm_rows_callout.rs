@@ -48,6 +48,20 @@ use crate::words::{
 use super::wasm_call_stage::{CallStage, leave_with};
 use super::wasm_frame::{high, low, operand};
 
+/// The callout's frame operands, read by the holes of the row: `a`, `b`, `c` and the reference,
+/// each the frame word its offset names (`operand`).
+#[inline(always)]
+unsafe fn callout_operands(frame: usize, h_a: u64, h_b: u64, h_fourth: u64) -> [u64; 4] {
+    unsafe {
+        [
+            operand(frame, high(h_a)),
+            operand(frame, low(h_b)),
+            operand(frame, high(h_b)),
+            operand(frame, low(h_fourth)),
+        ]
+    }
+}
+
 /// `D = the table operation OP`: the callout with the frame's operands, its result to the
 /// destination when `CALLOUT_RESULT`, then the staged protocol (`call_table_op`).
 #[inline(always)]
@@ -61,15 +75,8 @@ pub(crate) unsafe fn callout<const OP: u32>(mut s: S) -> Out {
             hole64::<LAST_HOLE>(),
         );
         let frame = s.frame;
-        let (destination, first) = (low(h_a), high(h_a));
-        let (second, third) = (low(h_b), high(h_b));
-        let (reference, length_at) = (low(h_fourth), high(h_fourth) as usize);
-        let operands = [
-            operand(frame, first),
-            operand(frame, second),
-            operand(frame, third),
-            operand(frame, reference),
-        ];
+        let operands = callout_operands(frame, h_a, h_b, h_fourth);
+        let (destination, length_at) = (low(h_a), high(h_fourth) as usize);
         let mut scratch = 0u64;
         let out = if OP & CALLOUT_RESULT != 0 {
             frame + destination as usize

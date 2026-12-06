@@ -319,6 +319,10 @@ mod tests {
             IntRange { min: -3, max: 2 }.multiply(IntRange { min: -4, max: 5 }),
             Some(IntRange { min: -15, max: 12 })
         );
+    }
+
+    #[test]
+    fn small_interval_operations_contain_every_pointwise_result() {
         for a in -8..=8 {
             for b in a..=8 {
                 for c in -8..=8 {

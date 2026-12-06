@@ -19,12 +19,23 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
+#[path = "knob_fact/env.rs"]
+mod env;
+use env::env_items;
+
 /// The table: relative to the crate's `src`.
 const TABLE: &str = "src/staged/knob_fact_table.txt";
 
 /// Directories of the workspace the scan reads: Rust sources and the scripts, fixtures and workflows
 /// that set or read knobs.
-const ROOTS: &[&str] = &["crates", "quench-bench", "tests", "tools", "scripts", ".github"];
+const ROOTS: &[&str] = &[
+    "crates",
+    "quench-bench",
+    "tests",
+    "tools",
+    "scripts",
+    ".github",
+];
 
 /// Directory names skipped by the walk.
 const SKIPPED: &[&str] = &["target", "vendor", "node_modules", ".git", "research"];
@@ -96,7 +107,8 @@ fn is_test(path: &str) -> bool {
     path.split('/')
         .map(|part| part.strip_suffix(".rs").unwrap_or(part))
         .any(|part| {
-            matches!(part, "tests" | "benches" | "examples" | "test_support") || part.ends_with("_tests")
+            matches!(part, "tests" | "benches" | "examples" | "test_support")
+                || part.ends_with("_tests")
         })
 }
 
@@ -166,7 +178,9 @@ fn knob_names(line: &str) -> Vec<(String, usize)> {
         let start = from + offset;
         let mut end = start;
         while end < bytes.len()
-            && (bytes[end].is_ascii_uppercase() || bytes[end].is_ascii_digit() || bytes[end] == b'_')
+            && (bytes[end].is_ascii_uppercase()
+                || bytes[end].is_ascii_digit()
+                || bytes[end] == b'_')
         {
             end += 1;
         }
@@ -177,22 +191,6 @@ fn knob_names(line: &str) -> Vec<(String, usize)> {
         from = end.max(start + 1);
     }
     found
-}
-
-/// The knob names a Rust code line reads or writes as a whole string literal (`"QUENCH_X"`), as the
-/// name of a build-script `rustc-env=` output, or as a `process.env.` read in embedded JavaScript. A name inside a longer string is a label the
-/// program prints (`"QUENCH_FACT_STATS {..}"`), not a variable it reads.
-fn rust_knob_names(line: &str) -> Vec<(String, usize)> {
-    let bytes = line.as_bytes();
-    knob_names(line)
-        .into_iter()
-        .filter(|(name, end)| {
-            let start = end - name.len();
-            let quoted = start > 0 && bytes[start - 1] == b'"' && bytes.get(*end) == Some(&b'"');
-            // A read in embedded JavaScript (`process.env.NAME`) is a reader too.
-            quoted || line[..start].ends_with("rustc-env=") || line[..start].ends_with("process.env.")
-        })
-        .collect()
 }
 
 /// Whether a Rust line defines a `const` alias of a knob name.
@@ -213,7 +211,10 @@ fn value_name(line: &str) -> Option<String> {
     if rest.starts_with("fn ") {
         return None;
     }
-    let name: String = rest.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
+    let name: String = rest
+        .chars()
+        .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+        .collect();
     (!name.is_empty()).then_some(name)
 }
 
@@ -227,7 +228,10 @@ fn type_name(line: &str) -> Option<String> {
         .split_once(" struct ")
         .or_else(|| line.split_once(" enum "))?
         .1;
-    let name: String = rest.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
+    let name: String = rest
+        .chars()
+        .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+        .collect();
     (!name.is_empty()).then_some(name)
 }
 
@@ -235,13 +239,18 @@ fn type_name(line: &str) -> Option<String> {
 fn is_declaration(line: &str) -> bool {
     let mut line = line.trim_start();
     if let Some(rest) = line.strip_prefix("pub(") {
-        line = rest.split_once(')').map_or("", |(_, after)| after).trim_start();
+        line = rest
+            .split_once(')')
+            .map_or("", |(_, after)| after)
+            .trim_start();
     } else if let Some(rest) = line.strip_prefix("pub ") {
         line = rest;
     }
-    ["impl", "use ", "struct ", "enum ", "trait ", "type ", "mod "]
-        .iter()
-        .any(|keyword| line.starts_with(keyword))
+    [
+        "impl", "use ", "struct ", "enum ", "trait ", "type ", "mod ",
+    ]
+    .iter()
+    .any(|keyword| line.starts_with(keyword))
 }
 
 /// Whether a line constructs the type `name`: `name(`, `name::` or `name {` outside a type position.
@@ -259,92 +268,9 @@ fn constructs(line: &str, name: &str) -> bool {
     })
 }
 
-/// The environment knobs: every `QUENCH_*` name a Rust code line names, with its readers and writers.
-fn env_items(sources: &[Source]) -> Vec<Item> {
-    let mut readers: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
-    let mut writers: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
-    // A `const NAME: &str = "QUENCH_*"` names its knob where `NAME` is used: in its own file, and in
-    // any other file where the identifier names that one knob (a `pub` const is reached by path).
-    let mut per_file: BTreeMap<&str, BTreeMap<String, String>> = BTreeMap::new();
-    let mut global: BTreeMap<String, Option<String>> = BTreeMap::new();
-    for source in sources.iter().filter(|source| source.rust) {
-        for line in code_lines(source).filter(|line| is_knob_alias(line)) {
-            let ident = line
-                .split_once("const ")
-                .and_then(|(_, rest)| rest.split_once(':'))
-                .map(|(ident, _)| ident.trim().to_owned());
-            if let (Some(ident), Some((knob, _))) = (ident, rust_knob_names(line).into_iter().next()) {
-                per_file
-                    .entry(source.path.as_str())
-                    .or_default()
-                    .insert(ident.clone(), knob.clone());
-                let entry = global.entry(ident).or_insert_with(|| Some(knob.clone()));
-                if entry.as_deref() != Some(knob.as_str()) {
-                    *entry = None;
-                }
-            }
-        }
-    }
-    for source in sources {
-        let local = per_file.get(source.path.as_str());
-        for line in code_lines(source) {
-            if source.rust {
-                // The alias definition names its knob without reading or writing it.
-                if is_knob_alias(line) {
-                    continue;
-                }
-                let mut names: BTreeSet<String> =
-                    rust_knob_names(line).into_iter().map(|(knob, _)| knob).collect();
-                for (ident, knob) in &global {
-                    let resolved = local.and_then(|own| own.get(ident)).or(knob.as_ref());
-                    if let Some(knob) = resolved.filter(|_| !word_positions(line, ident).is_empty()) {
-                        names.insert(knob.clone());
-                    }
-                }
-                if let Some(own) = local {
-                    for (ident, knob) in own {
-                        if !word_positions(line, ident).is_empty() {
-                            names.insert(knob.clone());
-                        }
-                    }
-                }
-                let sets = WRITE_TOKENS.iter().any(|token| line.contains(token));
-                for knob in names {
-                    let target = if sets { &mut writers } else { &mut readers };
-                    target.entry(knob).or_default().insert(source.path.clone());
-                }
-            } else {
-                for (knob, end) in knob_names(line) {
-                    let sets = line.as_bytes().get(end) == Some(&b'=')
-                        && line.as_bytes().get(end + 1) != Some(&b'=');
-                    let target = if sets { &mut writers } else { &mut readers };
-                    target.entry(knob).or_default().insert(source.path.clone());
-                }
-            }
-        }
-    }
-    // The universe is the knobs the Rust code names; a name only a script names is not a knob of it.
-    let mut universe: BTreeSet<String> = BTreeSet::new();
-    for source in sources.iter().filter(|source| source.rust) {
-        for line in code_lines(source) {
-            universe.extend(rust_knob_names(line).into_iter().map(|(knob, _)| knob));
-        }
-    }
-    universe
-        .into_iter()
-        .map(|name| Item {
-            kind: "env",
-            readers: readers.remove(&name).unwrap_or_default(),
-            writers: writers.remove(&name).unwrap_or_default(),
-            name,
-        })
-        .collect()
-}
-
-/// The tier policy's constants: each defined in `vm/tier_policy*`, read by the non-test files that
-/// name it. Its writer is its definition.
-fn tier_items(sources: &[Source]) -> Vec<Item> {
-    let mut defined: BTreeMap<String, String> = BTreeMap::new();
+/// The tier policy's constants, each with the file that defines it.
+fn tier_definitions(sources: &[Source]) -> BTreeMap<String, String> {
+    let mut defined = BTreeMap::new();
     for source in sources
         .iter()
         .filter(|source| source.rust && !source.test && source.path.starts_with(TIER_POLICY))
@@ -354,33 +280,41 @@ fn tier_items(sources: &[Source]) -> Vec<Item> {
         }
     }
     defined
+}
+
+/// The non-test files that name the tier constant `name` outside its line in `definition`.
+fn tier_readers(sources: &[Source], name: &str, definition: &str) -> BTreeSet<String> {
+    let mut readers = BTreeSet::new();
+    for source in sources.iter().filter(|source| source.rust && !source.test) {
+        for line in code_lines(source) {
+            if word_positions(line, name).is_empty()
+                || (source.path == definition && value_name(line).as_deref() == Some(name))
+            {
+                continue;
+            }
+            readers.insert(source.path.clone());
+        }
+    }
+    readers
+}
+
+/// The tier policy's constants: each defined in `vm/tier_policy*`, read by the non-test files that
+/// name it. Its writer is its definition.
+fn tier_items(sources: &[Source]) -> Vec<Item> {
+    tier_definitions(sources)
         .into_iter()
-        .map(|(name, definition)| {
-            let mut readers = BTreeSet::new();
-            for source in sources.iter().filter(|source| source.rust && !source.test) {
-                for line in code_lines(source) {
-                    if word_positions(line, &name).is_empty()
-                        || (source.path == definition && value_name(line).as_deref() == Some(name.as_str()))
-                    {
-                        continue;
-                    }
-                    readers.insert(source.path.clone());
-                }
-            }
-            Item {
-                kind: "tier",
-                name,
-                readers,
-                writers: BTreeSet::from([definition]),
-            }
+        .map(|(name, definition)| Item {
+            kind: "tier",
+            readers: tier_readers(sources, &name, &definition),
+            writers: BTreeSet::from([definition]),
+            name,
         })
         .collect()
 }
 
-/// The sealed fact and proof types of `staged/`: constructed by the non-test lines that build them,
-/// read by the other non-test lines that name them.
-fn fact_items(sources: &[Source]) -> Vec<Item> {
-    let mut names: BTreeSet<String> = BTreeSet::new();
+/// The sealed fact and proof type names `staged/` defines.
+fn fact_names(sources: &[Source]) -> BTreeSet<String> {
+    let mut names = BTreeSet::new();
     for source in sources
         .iter()
         .filter(|source| source.rust && !source.test && source.path.starts_with(STAGED))
@@ -392,21 +326,33 @@ fn fact_items(sources: &[Source]) -> Vec<Item> {
         }
     }
     names
+}
+
+/// The non-test files that construct the fact `name` (its writers) and those that only name it (readers).
+fn fact_uses(sources: &[Source], name: &str) -> (BTreeSet<String>, BTreeSet<String>) {
+    let (mut readers, mut writers) = (BTreeSet::new(), BTreeSet::new());
+    for source in sources.iter().filter(|source| source.rust && !source.test) {
+        for line in code_lines(source) {
+            if is_declaration(line) || word_positions(line, name).is_empty() {
+                continue;
+            }
+            if constructs(line, name) {
+                writers.insert(source.path.clone());
+            } else {
+                readers.insert(source.path.clone());
+            }
+        }
+    }
+    (readers, writers)
+}
+
+/// The sealed fact and proof types of `staged/`: constructed by the non-test lines that build them,
+/// read by the other non-test lines that name them.
+fn fact_items(sources: &[Source]) -> Vec<Item> {
+    fact_names(sources)
         .into_iter()
         .map(|name| {
-            let (mut readers, mut writers) = (BTreeSet::new(), BTreeSet::new());
-            for source in sources.iter().filter(|source| source.rust && !source.test) {
-                for line in code_lines(source) {
-                    if is_declaration(line) || word_positions(line, &name).is_empty() {
-                        continue;
-                    }
-                    if constructs(line, &name) {
-                        writers.insert(source.path.clone());
-                    } else {
-                        readers.insert(source.path.clone());
-                    }
-                }
-            }
+            let (readers, writers) = fact_uses(sources, &name);
             Item {
                 kind: "fact",
                 name,
@@ -464,6 +410,47 @@ fn render(items: &[Item]) -> String {
     out
 }
 
+/// The items with no reader, and the items other than env knobs with no writer.
+fn missing_ends(items: &[Item]) -> Vec<String> {
+    let mut problems = Vec::new();
+    for item in items {
+        if item.readers.is_empty() {
+            problems.push(format!("{} {}: no reader", item.kind, item.name));
+        }
+        if item.writers.is_empty() && item.kind != "env" {
+            problems.push(format!("{} {}: no writer", item.kind, item.name));
+        }
+    }
+    problems
+}
+
+/// The env writer debt against the count the table records: it may only shrink, and a rewrite lowers it.
+fn debt_problem(
+    items: &[Item],
+    debt: usize,
+    allowed: Option<usize>,
+    writing: bool,
+) -> Option<String> {
+    match allowed {
+        Some(allowed) if debt > allowed => {
+            let unwritten: Vec<&str> = items
+                .iter()
+                .filter(|item| item.kind == "env" && item.writers.is_empty())
+                .map(|item| item.name.as_str())
+                .collect();
+            Some(format!(
+                "env knobs with no in-tree writer grew: {debt} (allowed {allowed}); this count only shrinks. Unwritten: {}",
+                unwritten.join(" ")
+            ))
+        }
+        Some(allowed) if debt < allowed && !writing => Some(format!(
+            "env writers debt shrank ({allowed} -> {debt}): rerun with QUENCH_KNOB_WRITE=1 to lower {TABLE}"
+        )),
+        None if !writing => Some(format!("{TABLE} has no `{DEBT_PREFIX}` line")),
+        _ => None,
+    }
+}
+
 #[test]
 fn every_knob_and_fact_has_a_reader_and_a_writer() {
     let root = workspace_root();
@@ -477,34 +464,10 @@ fn every_knob_and_fact_has_a_reader_and_a_writer() {
     let recorded = std::fs::read_to_string(&path).unwrap_or_default();
     let writing = std::env::var_os("QUENCH_KNOB_WRITE").is_some();
 
-    let mut problems = Vec::new();
-    for item in &items {
-        if item.readers.is_empty() {
-            problems.push(format!("{} {}: no reader", item.kind, item.name));
-        }
-        if item.writers.is_empty() && item.kind != "env" {
-            problems.push(format!("{} {}: no writer", item.kind, item.name));
-        }
-    }
-
+    let mut problems = missing_ends(&items);
     let debt = writer_debt(&items);
-    let unwritten: Vec<&str> = items
-        .iter()
-        .filter(|item| item.kind == "env" && item.writers.is_empty())
-        .map(|item| item.name.as_str())
-        .collect();
     let allowed = recorded_debt(&recorded);
-    match allowed {
-        Some(allowed) if debt > allowed => problems.push(format!(
-            "env knobs with no in-tree writer grew: {debt} (allowed {allowed}); this count only shrinks. Unwritten: {}",
-            unwritten.join(" ")
-        )),
-        Some(allowed) if debt < allowed && !writing => problems.push(format!(
-            "env writers debt shrank ({allowed} -> {debt}): rerun with QUENCH_KNOB_WRITE=1 to lower {TABLE}"
-        )),
-        None if !writing => problems.push(format!("{TABLE} has no `{DEBT_PREFIX}` line")),
-        _ => {}
-    }
+    problems.extend(debt_problem(&items, debt, allowed, writing));
 
     let rendered = render(&items);
     if rendered != recorded {

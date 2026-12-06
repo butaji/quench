@@ -109,7 +109,9 @@ impl StringCaseFilter {
 
 /// The index of `value` among the `count` program constants from `start`, as a `StringCaseIndex` row
 /// answers it: the record's filter where `filter` is present (`StringCaseFilter::select`), else the VM's
-/// selector (`Vm::string_case_index`). A filtered row's constants are the filter's own run.
+/// selector (`Vm::string_case_index`). A filtered row's constants are the filter's own run: its
+/// record's operand holds the filter in place of the immediate, so `start` stands only for an
+/// unfiltered row.
 ///
 /// # Safety
 /// `cx` is the running lane's context; `filter` is null or the record's filter, which the lane's
@@ -123,10 +125,12 @@ pub(crate) unsafe fn case_index_in_lane(
     count: usize,
 ) -> u32 {
     let cx = cx.cast::<LaneContext>();
+    let filter = unsafe { filter.as_ref() };
+    let start = filter.map_or(start, |filter| filter.start as usize);
     // SAFETY: the original selector's validated run of constants is unchanged.
     let cases = unsafe { (&*(*cx).constants).get_unchecked(start..start + count) };
     let vm = unsafe { vm(cx) };
-    let index = match unsafe { filter.as_ref() } {
+    let index = match filter {
         Some(filter) => match vm.heap_reads().string(value) {
             Some(text) => filter.select(vm, value, text, cases),
             None => count as u32,

@@ -1,7 +1,7 @@
 //! The checked-in Node `test/parallel` manifest is the profile selection authority.
 
 use crate::case_process::{
-    NODE_PARALLEL_DIR, RunResult, cleanup_adopted_children, observe_parallel_case,
+    cleanup_adopted_children, observe_parallel_case, RunResult, NODE_PARALLEL_DIR,
 };
 use std::{path::PathBuf, process::ExitCode, time::Duration};
 
@@ -169,7 +169,7 @@ fn validate(entries: &[Entry], parallel_root: &std::path::Path) -> Result<(), St
 
 #[cfg(test)]
 mod tests {
-    use super::{Entry, validate};
+    use super::{validate, Entry};
     use std::fs;
 
     fn entry(name: &str) -> Entry {

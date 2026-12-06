@@ -113,7 +113,7 @@ impl Vm {
     ) -> Option<&'a crate::heap::Object> {
         match key
             .key32()
-            .and_then(|key32| self.symbol_load_proofs.holder(data.layout_id(), key32))
+            .and_then(|key32| self.proof.symbol_load.holder(data.layout_id(), key32))
         {
             Some(id) if id != 0 => Some(self.heap.object_record_by_id(id - 1)),
             _ => self.proof_holder(data, hops),
@@ -130,7 +130,7 @@ impl Vm {
         inherits: bool,
     ) -> Option<Option<ChainRead>> {
         use super::super::symbol_load_proof::SymbolLoadAnswer;
-        let answer = match self.symbol_load_proofs.answer(data.layout_id(), key) {
+        let answer = match self.proof.symbol_load.answer(data.layout_id(), key) {
             // SAFETY: the proof recorded this slot for an own data property of this shape.
             Some(SymbolLoadAnswer::Own(slot)) => Some(ChainRead::Value(unsafe {
                 self.heap.property_get_unchecked(data, slot as usize)
@@ -168,6 +168,13 @@ impl Vm {
             .map_or(ChainRead::Exotic(object), ChainRead::Value)
     }
 
+    /// The atom a `Reflect` read of the string `key` names, unless it is a private name, which
+    /// no chain read answers.
+    fn reflect_named_atom(&self, key: Value) -> Option<Atom> {
+        let atom = self.lookup_string_atom(key)?;
+        (!self.is_private_name(atom)).then_some(atom)
+    }
+
     /// The chain read a `Reflect.get` or `Reflect.has` of the string `key` on `target` makes
     /// where shapes alone decide it: an ordinary record's chain, or an array's `length` and
     /// its non-index names. `None` for any other target or key, and wherever the walk meets an
@@ -175,10 +182,7 @@ impl Vm {
     pub fn reflect_chain_read(&mut self, target: Value, key: Value) -> Option<ChainRead> {
         // An ordinary record first, the common target (a proxy's): no array probe.
         if self.heap.object_record(target).is_some() {
-            let atom = self.lookup_string_atom(key)?;
-            if self.is_private_name(atom) {
-                return None;
-            }
+            let atom = self.reflect_named_atom(key)?;
             return self
                 .ordinary_chain_read_proved(target, atom)
                 .filter(|read| !matches!(read, ChainRead::Exotic(_)));
@@ -195,12 +199,9 @@ impl Vm {
                 return element.map(ChainRead::Value);
             }
         }
-        let atom = self.lookup_string_atom(key)?;
-        if self.is_private_name(atom) {
-            return None;
-        }
+        let atom = self.reflect_named_atom(key)?;
         self.heap.array(target)?;
-        if atom == self.length_atom {
+        if atom == self.atom.length {
             return self
                 .own_array_length(target)
                 .map(|length| ChainRead::Value(Value::length(length)));

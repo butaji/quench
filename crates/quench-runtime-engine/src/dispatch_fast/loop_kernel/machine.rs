@@ -122,6 +122,30 @@ fn operand_of(
     })
 }
 
+/// The column a step's result lands in: its node's own column where a later reader needs it, else
+/// the dump.
+fn out_column(shape: &Shape, side: &[u16], id: u16, dump: u32) -> Option<u32> {
+    if read_later(shape, side, id) {
+        u32::try_from(usize::from(id) * CHUNK).ok()
+    } else {
+        Some(dump)
+    }
+}
+
+/// The operands of the recurrences' final values, read at the iteration's end.
+fn finals_of(
+    shape: &Shape,
+    next: &mut usize,
+    registers: &[u8; NODE_REGISTER_SLOTS],
+    scalars: &mut Vec<(u8, u8)>,
+) -> Option<Vec<u32>> {
+    shape
+        .phis
+        .iter()
+        .map(|&(_, arg)| operand_of(shape, arg, next, registers, scalars))
+        .collect()
+}
+
 #[quench_macros::ext(MachineOps1)]
 impl Machine {
     /// The machine running the scalar pass's nodes but `side`'s.
@@ -143,11 +167,7 @@ impl Machine {
             let b = operand_of(shape, node.b, &mut next, &registers, &mut scalars)?;
             let register = take(&mut next)?;
             *registers.get_mut(usize::from(id))? = register;
-            let out = if read_later(shape, side, id) {
-                u32::try_from(usize::from(id) * CHUNK).ok()?
-            } else {
-                dump
-            };
+            let out = out_column(shape, side, id, dump)?;
             let code = Code::of(node.op, true);
             steps.push(Step {
                 kind: kind(code, a, b),
@@ -158,11 +178,7 @@ impl Machine {
                 out,
             });
         }
-        let finals = shape
-            .phis
-            .iter()
-            .map(|&(_, arg)| operand_of(shape, arg, &mut next, &registers, &mut scalars))
-            .collect::<Option<Vec<u32>>>()?;
+        let finals = finals_of(shape, &mut next, &registers, &mut scalars)?;
         Some(Self {
             steps,
             scalars,
@@ -237,12 +253,11 @@ impl Step {
                 }
             };
         }
-        let (a, b) = (self.a, self.b);
         macro_rules! forms {
             ($($kind:literal => $f:tt, $a:literal, $b:literal;)*) => {
                 match self.kind.0 {
-                    $($kind => $f(operand!($a, a), operand!($b, b)),)*
-                    forms => self.code.apply(operand!(forms & 2 != 0, a), operand!(forms & 1 != 0, b)),
+                    $($kind => $f(operand!($a, self.a), operand!($b, self.b)),)*
+                    forms => self.code.apply(operand!(forms & 2 != 0, self.a), operand!(forms & 1 != 0, self.b)),
                 }
             };
         }

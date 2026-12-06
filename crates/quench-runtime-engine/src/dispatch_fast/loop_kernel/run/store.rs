@@ -1,0 +1,112 @@
+//! A chunk's stores: the elements each stored array receives as `ArrayStorageProofs::replace`
+//! makes them, and the proof that every element a chunk replaces is present.
+use super::super::shape::{Arg, Store};
+use super::*;
+use quench_runtime::staged::elements::{concrete_replace_elements, concrete_replace_run};
+
+impl LoopKernel {
+    /// Whether every element the chunk's stores replace is present.
+    pub(super) fn stores_present(&self, state: &State, done: u64, len: usize) -> bool {
+        self.shape.stores.iter().all(|store| {
+            let span = state.spans[usize::from(store.base)];
+            if span.typed.is_some() {
+                return true;
+            }
+            let first = self.index(state, store.index, done);
+            let step = state.steps[usize::from(store.index)];
+            // SAFETY: `limit` keeps every index below the span's writable length.
+            if span.double {
+                return unsafe {
+                    quench_runtime::double_stores_present(span.values.cast(), (first, step), len)
+                };
+            }
+            unsafe { quench_runtime::word_stores_present(span.values, (first, step), len) }
+        })
+    }
+
+    /// The chunk's stores, as `ArrayStorageProofs::replace` makes them.
+    pub(super) fn commit(&self, state: &State, scratch: &[f64], done: u64, len: usize) {
+        for store in &self.shape.stores {
+            self.commit_store(state, scratch, store, done, len);
+        }
+    }
+
+    /// The chunk's stores to one array, as `ArrayStorageProofs::replace` makes them (`commit`).
+    fn commit_store(&self, state: &State, scratch: &[f64], store: &Store, done: u64, len: usize) {
+        let span = state.spans[usize::from(store.base)];
+        let values = span.values;
+        let first = self.index(state, store.index, done) as isize;
+        let step = state.steps[usize::from(store.index)] as isize;
+        let number = |k: usize| self.value(state, scratch, store.value, k, done);
+        if let Some((kind, _)) = span.typed {
+            // SAFETY: `limit` keeps every index below the span's writable length.
+            unsafe { typed::store(kind, values.cast(), first, step, (0..len).map(&number)) };
+            return;
+        }
+        if span.double {
+            // SAFETY: as above.
+            unsafe {
+                quench_runtime::double_write_run(
+                    values.cast(),
+                    (first as i64, step as i64),
+                    len,
+                    &number,
+                )
+            };
+            return;
+        }
+        let column = match store.value {
+            Arg::Col(node) => Some(&scratch[usize::from(node) * CHUNK..][..len]),
+            _ => None,
+        };
+        // SAFETY: as in `stores_present`; a Number needs no write barrier.
+        unsafe { replace_words(values, (first, step), len, column, &number) };
+    }
+}
+
+/// Replaces `len` elements of a record array, from `first` by `step`, with the Numbers of `column`
+/// when the store reads one, or of `number` otherwise. A column at unit step is one run of bits.
+///
+/// # Safety
+///
+/// As `concrete_replace_run` and `concrete_replace_elements`.
+unsafe fn replace_words(
+    values: *mut Value,
+    (first, step): (isize, isize),
+    len: usize,
+    column: Option<&[f64]>,
+    number: impl Fn(usize) -> f64,
+) {
+    match column {
+        Some(column) if step == 1 => unsafe { replace_unit_run(values, first, column) },
+        Some(column) => unsafe {
+            concrete_replace_elements(
+                values,
+                first,
+                step,
+                column.iter().copied().map(Value::number_unpredictable),
+            )
+        },
+        None => unsafe {
+            concrete_replace_elements(
+                values,
+                first,
+                step,
+                (0..len).map(number).map(Value::number_unpredictable),
+            )
+        },
+    }
+}
+
+/// `column`'s Numbers written as one run of bits from `first`.
+///
+/// # Safety
+///
+/// As `concrete_replace_run`.
+unsafe fn replace_unit_run(values: *mut Value, first: isize, column: &[f64]) {
+    let mut bits = [0u64; CHUNK];
+    for (bits, &x) in bits.iter_mut().zip(column) {
+        *bits = Value::number_unpredictable(x).to_bits();
+    }
+    unsafe { concrete_replace_run(values, first as usize, &bits[..column.len()]) }
+}

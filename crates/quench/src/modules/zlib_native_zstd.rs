@@ -311,6 +311,21 @@ impl Codec {
 
     /// node_zlib.cc `ZstdCompressContext::ResetStream`/`ZstdDecompressContext::ResetStream`.
     pub(crate) fn reset(&mut self) -> Result<(), Failure> {
+        let result = self.reset_context()?;
+        if let Some(e) = error(result) {
+            return Err(e);
+        }
+        self.pledge = self.pledged;
+        self.consumed = 0;
+        self.frame_complete = matches!(self.state, State::Compress(_));
+        self.frame_output_emitted = false;
+        self.after_frame_prefix = None;
+        self.ignoring_trailing = false;
+        Ok(())
+    }
+
+    /// Resets the zstd context of the current direction, returning zstd's result code.
+    fn reset_context(&mut self) -> Result<usize, Failure> {
         let result = unsafe {
             match self.state {
                 State::Compress(p) => {
@@ -340,15 +355,6 @@ impl Codec {
                 ),
             }
         };
-        if let Some(e) = error(result) {
-            return Err(e);
-        }
-        self.pledge = self.pledged;
-        self.consumed = 0;
-        self.frame_complete = matches!(self.state, State::Compress(_));
-        self.frame_output_emitted = false;
-        self.after_frame_prefix = None;
-        self.ignoring_trailing = false;
-        Ok(())
+        Ok(result)
     }
 }

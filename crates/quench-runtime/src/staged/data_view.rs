@@ -14,13 +14,11 @@ use super::{NumericStage, Stage};
 use crate::heap::NO_KIND;
 
 /// Bytes in a 16-bit element.
-const HALF_WORD_BYTES: usize = 2;
+const HALF_WORD_BYTES: usize = size_of::<u16>();
 /// Bytes in a 32-bit element.
-const WORD_BYTES: usize = 4;
+const WORD_BYTES: usize = size_of::<u32>();
 /// Bytes in a 64-bit element.
-const DOUBLE_WORD_BYTES: usize = 8;
-/// Bits in a byte.
-const BYTE_BITS: u32 = 8;
+const DOUBLE_WORD_BYTES: usize = size_of::<u64>();
 /// Bits in an int32 word.
 const INT32_BITS: u32 = 32;
 /// The largest index an int32 word can hold non-negative: a negative int32 is a larger unsigned word.
@@ -128,8 +126,8 @@ fn swap_bytes<S: Stage>(stage: &mut S, word: S::Word, width: usize) -> S::Word {
     match width {
         HALF_WORD_BYTES => {
             let low = stage.and_imm(word, BYTE_MASK);
-            let up = stage.mul_imm(low, 1u64 << BYTE_BITS);
-            let high = stage.shr_imm(word, BYTE_BITS);
+            let up = stage.mul_imm(low, 1u64 << u8::BITS);
+            let high = stage.shr_imm(word, u8::BITS);
             stage.or(up, high)
         }
         WORD_BYTES => {
@@ -138,8 +136,8 @@ fn swap_bytes<S: Stage>(stage: &mut S, word: S::Word, width: usize) -> S::Word {
             let byte2 = stage.and_imm(word, THIRD_BYTE_MASK);
             let byte3 = stage.shr_imm(word, TOP_BYTE_SHIFT);
             let a = stage.mul_imm(byte0, 1u64 << TOP_BYTE_SHIFT);
-            let b = stage.mul_imm(byte1, 1u64 << BYTE_BITS);
-            let c = stage.shr_imm(byte2, BYTE_BITS);
+            let b = stage.mul_imm(byte1, 1u64 << u8::BITS);
+            let c = stage.shr_imm(byte2, u8::BITS);
             let ab = stage.or(a, b);
             let cd = stage.or(c, byte3);
             stage.or(ab, cd)
@@ -151,7 +149,7 @@ fn swap_bytes<S: Stage>(stage: &mut S, word: S::Word, width: usize) -> S::Word {
 /// The int32 word of `unsigned`, a `width`-byte value zero-extended, sign-extended from its top bit where the element is signed.
 #[inline(always)]
 fn sign_extend<S: Stage>(stage: &mut S, unsigned: S::Word, width: usize) -> S::Word {
-    let shift = INT32_BITS - BYTE_BITS * width as u32;
+    let shift = INT32_BITS - u8::BITS * width as u32;
     let up = stage.mul_imm(unsigned, 1u64 << shift);
     stage.sar32_imm(up, shift)
 }
@@ -177,24 +175,33 @@ pub fn data_view_read<S: NumericStage>(
             let single = stage.load_f32(Region::Elements.mutable(), address, 0);
             Some(stage.f32_to_f64(single))
         }
-        _ => {
-            let width = element.width();
-            let raw = load_unsigned(stage, address, width);
-            let word = if width == 1 {
-                raw
-            } else {
-                let swapped = swap_bytes(stage, raw, width);
-                stage.select(little, raw, swapped)
-            };
-            let int = match element {
-                DataViewElement::Int8 | DataViewElement::Int16 => sign_extend(stage, word, width),
-                _ => word,
-            };
-            Some(match element {
-                DataViewElement::Uint32 => stage.u32_to_f64(int),
-                _ => stage.i32_to_f64(int),
-            })
-        }
+        _ => Some(read_integer(stage, address, element, little)),
+    }
+}
+
+/// The Number of the integer `element` at `address`, its bytes in the order `little` names.
+#[inline(always)]
+fn read_integer<S: NumericStage>(
+    stage: &mut S,
+    address: S::Word,
+    element: DataViewElement,
+    little: S::Cond,
+) -> S::Word {
+    let width = element.width();
+    let raw = load_unsigned(stage, address, width);
+    let word = if width == 1 {
+        raw
+    } else {
+        let swapped = swap_bytes(stage, raw, width);
+        stage.select(little, raw, swapped)
+    };
+    let int = match element {
+        DataViewElement::Int8 | DataViewElement::Int16 => sign_extend(stage, word, width),
+        _ => word,
+    };
+    match element {
+        DataViewElement::Uint32 => stage.u32_to_f64(int),
+        _ => stage.i32_to_f64(int),
     }
 }
 
@@ -222,27 +229,39 @@ pub fn data_view_write<S: NumericStage>(
             let single = stage.f64_to_f32(number);
             stage.store_f32(Region::Elements.mutable(), address, 0, single);
         }
+        _ => write_integer(stage, address, width, little, number, miss)?,
+    }
+    Some(())
+}
+
+/// Stores the ToInt32 of `number` as the `width`-byte integer at `address`, its bytes in the order `little` names.
+#[inline(always)]
+fn write_integer<S: NumericStage>(
+    stage: &mut S,
+    address: S::Word,
+    width: usize,
+    little: S::Cond,
+    number: S::Word,
+    miss: S::Miss,
+) -> Option<()> {
+    let word = stage.to_int32(number, miss)?;
+    let low = match width {
+        1 => stage.and_imm(word, BYTE_MASK),
+        HALF_WORD_BYTES => stage.and_imm(word, HALF_WORD_MASK),
+        _ => stage.and_imm(word, WORD_MASK),
+    };
+    let stored = if width == 1 {
+        low
+    } else {
+        let swapped = swap_bytes(stage, low, width);
+        stage.select(little, low, swapped)
+    };
+    match width {
+        1 => stage.store_u8(Region::Elements.mutable(), address, 0, stored),
+        HALF_WORD_BYTES => stage.store_u16(Region::Elements.mutable(), address, 0, stored),
         _ => {
-            let word = stage.to_int32(number, miss)?;
-            let low = match width {
-                1 => stage.and_imm(word, BYTE_MASK),
-                HALF_WORD_BYTES => stage.and_imm(word, HALF_WORD_MASK),
-                _ => stage.and_imm(word, WORD_MASK),
-            };
-            let stored = if width == 1 {
-                low
-            } else {
-                let swapped = swap_bytes(stage, low, width);
-                stage.select(little, low, swapped)
-            };
-            match width {
-                1 => stage.store_u8(Region::Elements.mutable(), address, 0, stored),
-                HALF_WORD_BYTES => stage.store_u16(Region::Elements.mutable(), address, 0, stored),
-                _ => {
-                    let stored = stage.uextend32(stored);
-                    stage.store_u32(Region::Elements.mutable(), address, 0, stored);
-                }
-            }
+            let stored = stage.uextend32(stored);
+            stage.store_u32(Region::Elements.mutable(), address, 0, stored);
         }
     }
     Some(())

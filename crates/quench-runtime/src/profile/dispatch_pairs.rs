@@ -8,9 +8,6 @@ struct Matrix {
     boundaries: [[u64; Op::COUNT]; 2],
 }
 
-// HAND-WRITTEN [dispatches per opcode or row]
-// Why: counts adjacent opcode pairs per dispatch class by matching program rows, deciding the pair matrix by hand.
-// Delete by: a profile query on the staged rows (staged/effects.rs) yields pair counts, replacing this per-opcode tally.
 fn derive(profile: &Profile, program_id: u32, program: &ResidualProgram) -> Matrix {
     let targets = dispatch_opcodes::derive(profile, program_id, program);
     let mut pairs = [[0; PAIRS]; 2];
@@ -100,10 +97,8 @@ mod tests {
     use crate::bytecode::Instr;
     use rustc_hash::FxHashMap;
 
-    #[test]
-    fn partitions_pairs_and_nonsequential_boundaries_by_dispatch_class() {
-        let mut program =
-            crate::Engine::specialize("function second() {}", "dispatch-pair-census.js").unwrap();
+    /// Replaces the first two functions of `program` with the census-only fixtures of the two dispatch classes.
+    fn install_census_bodies(program: &mut ResidualProgram) {
         let cases = [
             (
                 DispatchClass::General,
@@ -126,6 +121,10 @@ mod tests {
                 .collect();
             function.wide.clear();
         }
+    }
+
+    /// The census profile of the fixtures: program 0's adjacent pairs and sites, and program 1's pairs.
+    fn census_profile() -> Profile {
         let mut pairs = vec![0; PAIRS];
         pairs[Op::LoadLocal as usize * Op::COUNT + Op::StoreLocal as usize] = 4;
         pairs[Op::StoreLocal as usize * Op::COUNT + Op::Return as usize] = 4;
@@ -133,7 +132,7 @@ mod tests {
         pairs[Op::LoadLocal as usize * Op::COUNT + Op::Return as usize] = 6;
         let mut other_program_pairs = vec![0; PAIRS];
         other_program_pairs[Op::LoadLocal as usize * Op::COUNT + Op::StoreLocal as usize] = 40;
-        let profile = Profile {
+        Profile {
             pair_sites: FxHashMap::from_iter([
                 ((0, 0, 0), 4),
                 ((0, 0, 1), 4),
@@ -144,11 +143,17 @@ mod tests {
             site_counts: vec![vec![vec![5, 4, 4], vec![7, 6, 6]], vec![vec![45, 40, 0]]],
             opcodes: vec![vec![]],
             dispatched_opcodes: vec![vec![]],
-            pairs: vec![pairs.clone(), other_program_pairs],
+            pairs: vec![pairs, other_program_pairs],
             ..Profile::default()
-        };
+        }
+    }
 
-        let matrix = derive(&profile, 0, &program);
+    #[test]
+    fn partitions_pairs_and_nonsequential_boundaries_by_dispatch_class() {
+        let mut program =
+            crate::Engine::specialize("function second() {}", "dispatch-pair-census.js").unwrap();
+        install_census_bodies(&mut program);
+        let matrix = derive(&census_profile(), 0, &program);
         assert_eq!(matrix.boundaries[0][Op::LoadLocal as usize], 1);
         assert_eq!(matrix.boundaries[0][Op::Return as usize], 4);
         assert_eq!(matrix.boundaries[1][Op::LoadLocal as usize], 1);

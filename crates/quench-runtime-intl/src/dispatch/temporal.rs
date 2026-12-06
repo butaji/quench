@@ -69,8 +69,22 @@ impl Vm {
             | Native::TemporalPlainDateDaysInMonthGetter
             | Native::TemporalPlainDateDaysInYearGetter
             | Native::TemporalPlainDateMonthsInYearGetter
-            | Native::TemporalPlainDateInLeapYearGetter
-            | Native::TemporalPlainDateToString
+            | Native::TemporalPlainDateInLeapYearGetter => {
+                self.temporal_plain_date_native(p, native, this, args)
+            }
+            _ => self.temporal_plain_date_conversion_route(p, native, this, args),
+        }
+    }
+
+    fn temporal_plain_date_conversion_route(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        this: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
+        match native {
+            Native::TemporalPlainDateToString
             | Native::TemporalPlainDateToJSON
             | Native::TemporalPlainDateToLocaleString
             | Native::TemporalPlainDateToPlainDateTime
@@ -130,8 +144,22 @@ impl Vm {
             | Native::TemporalPlainDateTimeToZonedDateTime
             | Native::TemporalPlainDateTimeWith
             | Native::TemporalPlainDateTimeWithCalendar
-            | Native::TemporalPlainDateTimeWithPlainTime
-            | Native::TemporalPlainDateTimeCalendarIdGetter
+            | Native::TemporalPlainDateTimeWithPlainTime => {
+                self.temporal_plain_date_time_native(p, native, this, args)
+            }
+            _ => self.temporal_plain_date_time_field_route(p, native, this, args),
+        }
+    }
+
+    fn temporal_plain_date_time_field_route(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        this: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
+        match native {
+            Native::TemporalPlainDateTimeCalendarIdGetter
             | Native::TemporalPlainDateTimeYearGetter
             | Native::TemporalPlainDateTimeMonthGetter
             | Native::TemporalPlainDateTimeMonthCodeGetter
@@ -243,8 +271,22 @@ impl Vm {
             | Native::TemporalPlainYearMonthDaysInYearGetter
             | Native::TemporalPlainYearMonthMonthsInYearGetter
             | Native::TemporalPlainYearMonthInLeapYearGetter
-            | Native::TemporalPlainYearMonthEquals
-            | Native::TemporalPlainYearMonthAdd
+            | Native::TemporalPlainYearMonthEquals => {
+                self.temporal_calendar_projection_native(p, native, this, args)
+            }
+            _ => self.temporal_calendar_projection_arithmetic_route(p, native, this, args),
+        }
+    }
+
+    fn temporal_calendar_projection_arithmetic_route(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        this: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
+        match native {
+            Native::TemporalPlainYearMonthAdd
             | Native::TemporalPlainYearMonthSubtract
             | Native::TemporalPlainYearMonthUntil => {
                 self.temporal_calendar_projection_native(p, native, this, args)
@@ -301,8 +343,22 @@ impl Vm {
             | Native::TemporalZonedDateTimeSince
             | Native::TemporalZonedDateTimeToString
             | Native::TemporalZonedDateTimeToJSON
-            | Native::TemporalZonedDateTimeToLocaleString
-            | Native::TemporalZonedDateTimeEpochNanosecondsGetter
+            | Native::TemporalZonedDateTimeToLocaleString => {
+                self.temporal_zoned_date_time_native(p, native, this, args)
+            }
+            _ => self.temporal_zoned_date_time_field_route(p, native, this, args),
+        }
+    }
+
+    fn temporal_zoned_date_time_field_route(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        this: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
+        match native {
+            Native::TemporalZonedDateTimeEpochNanosecondsGetter
             | Native::TemporalZonedDateTimeTimeZoneIdGetter
             | Native::TemporalZonedDateTimeCalendarIdGetter
             | Native::TemporalZonedDateTimeYearGetter

@@ -11,7 +11,7 @@ impl Vm {
             self.native_with_realm(Native::TemporalPlainDate, temporal, self.realm.globals);
         self.set_builtin_function_name(constructor, "PlainDate")?;
         let prototype = self.object();
-        self.temporal_plain_date_proto = prototype;
+        self.proto.temporal_plain_date = prototype;
         self.set_builtin_value_named(constructor, "prototype", prototype)?;
         let prototype_atom = self.prototype_atom();
         self.set_property_attributes(

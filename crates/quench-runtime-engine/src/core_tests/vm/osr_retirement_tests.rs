@@ -31,18 +31,7 @@ fn test_vm() -> Vm {
     vm
 }
 
-fn function_named(program: &quench_runtime::bytecode::ResidualProgram, name: &str) -> usize {
-    program
-        .functions
-        .iter()
-        .position(|function| {
-            function
-                .header()
-                .name
-                .is_some_and(|atom| &program.atoms[atom as usize] == name)
-        })
-        .expect("receiver-departure loop function")
-}
+use quench_runtime::test_support::function_named;
 
 fn sum_and_objects(vm: &mut Vm) -> (Value, Value, Value) {
     let globals = vm.realm.globals;
@@ -137,7 +126,11 @@ fn printed_run(
 fn assert_typed_osr(source: &str, native: &[&str]) -> Vm {
     // The fixtures are too small to repay a compile at the wall-clock cost the model has learned.
     quench_runtime::vm::tier_policy::force_admission();
-    let program = Engine::compile(quench_runtime::ExecutionRequest::script(source, "osr-typed.js")).unwrap();
+    let program = Engine::compile(quench_runtime::ExecutionRequest::script(
+        source,
+        "osr-typed.js",
+    ))
+    .unwrap();
     let (expected, _) = printed_run(
         &program,
         quench_runtime::ExecutionMode::Interpreted,
@@ -181,7 +174,9 @@ const REPATCH_SOURCE: &str = r#"
 /// The leaves a BaseJIT region makes in one `sum` call after `anchor` changes shape `changes`
 /// times in a row, one call to each: the exits and native runs that call added.
 fn repatch_leaves(changes: i32) -> Vec<(u64, u64)> {
-    quench_runtime::jit_mode::JitMode::BaseOnly.with_mode(|| repatch_leaves_in_mode(changes))
+    quench_runtime::jit_mode::with_mode(quench_runtime::jit_mode::JitMode::BaseOnly, || {
+        repatch_leaves_in_mode(changes)
+    })
 }
 
 fn repatch_leaves_in_mode(changes: i32) -> Vec<(u64, u64)> {

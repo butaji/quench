@@ -25,45 +25,80 @@ impl ValueArena {
         if young && self.reserved_room(*vector, capacity + 1) {
             return;
         }
-        // The predicted tail is bumped from the nursery's room only, so it never grows the arena.
         let in_place = young && vector.start() + capacity == self.nursery.top;
+        let (next, predicted) = self.grown_target(*vector, in_place, young, class, want);
+        if in_place && self.bump_in_nursery(*vector, next, class) {
+            return;
+        }
+        let Some(start) = self.take_run(young, next, max_start) else {
+            self.grow_to_dictionary(vector, len);
+            return;
+        };
+        if predicted {
+            self.reserve_predicted_run(start, next, class);
+        }
+        self.relocate_values(*vector, start, len);
+        vector.start = start as u32 | (vector.start & !START_MASK);
+    }
+
+    /// The capacity a grow takes, and whether it is the predicted `want` (`predicted`): the
+    /// predicted tail is bumped from the nursery's room only, so it never grows the arena.
+    fn grown_target(
+        &self,
+        vector: ValueVec,
+        in_place: bool,
+        young: bool,
+        class: usize,
+        want: usize,
+    ) -> (usize, bool) {
         let room = if in_place {
             vector.start()
         } else {
             self.nursery.top
         };
         let predicted = young && want > class && room + want <= self.nursery.end;
-        let next = if predicted { want } else { class };
-        if in_place && vector.start() + next <= self.nursery.end {
-            self.nursery.top = vector.start() + next;
-            self.reserve_predicted_run(vector.start(), next, class);
-            return;
+        (if predicted { want } else { class }, predicted)
+    }
+
+    /// Extends the young run of `vector` in place to `next` values when the nursery has the
+    /// room past it, and reserves the predicted tail (`reserve_predicted_run`).
+    fn bump_in_nursery(&mut self, vector: ValueVec, next: usize, class: usize) -> bool {
+        if vector.start() + next > self.nursery.end {
+            return false;
         }
-        let start = if young {
+        self.nursery.top = vector.start() + next;
+        self.reserve_predicted_run(vector.start(), next, class);
+        true
+    }
+
+    /// A new range of `next` values: a young run from the nursery, else an ordinary one.
+    fn take_run(&mut self, young: bool, next: usize, max_start: usize) -> Option<usize> {
+        if young {
             self.young_run(next)
         } else {
             self.allocate(next, max_start)
-        };
-        let Some(start) = start else {
-            let values = if self.has_compact_range(*vector) {
-                self.decoded_run(vector.start(), len)
-            } else {
-                vec![Value::UNDEFINED; len]
-            };
-            self.release(*vector);
-            let id = self.allocate_dictionary(values);
-            vector.use_dictionary(id);
-            return;
-        };
-        if predicted {
-            self.reserve_predicted_run(start, next, class);
         }
+    }
+
+    /// Moves the first `len` values of `vector` to `start`, releasing its old range.
+    fn relocate_values(&mut self, vector: ValueVec, start: usize, len: usize) {
         if len != 0 {
             self.values
                 .copy_within(vector.start()..vector.start() + len, start);
-            self.release(*vector);
+            self.release(vector);
         }
-        vector.start = start as u32 | (vector.start & !START_MASK);
+    }
+
+    /// Gives `vector` up for a dictionary of its `len` values when no range can hold them.
+    fn grow_to_dictionary(&mut self, vector: &mut ValueVec, len: usize) {
+        let values = if self.has_compact_range(*vector) {
+            self.decoded_run(vector.start(), len)
+        } else {
+            vec![Value::UNDEFINED; len]
+        };
+        self.release(*vector);
+        let id = self.allocate_dictionary(values);
+        vector.use_dictionary(id);
     }
 
     /// Records the young run at `start` as `capacity` values long, past its `class`, so its owner

@@ -198,19 +198,40 @@ pub(crate) fn for_in_keyed_get<S: Stage>(
     let backing = current_state::<S, false>(stage, (arrays, objects), state, epoch, miss)?;
     let object = state_word(stage, backing.values, FOR_IN_OBJECT);
     super::guard::same_word(stage, object, base, miss)?;
-    // The cursor already names the key after the one the last step yielded.
-    let cursor = state_word(stage, backing.values, FOR_IN_CURSOR);
+    let index = listed_index(stage, backing.values, miss)?;
+    let slot = listed_slot(stage, arrays, backing.values, (index, key), miss)?;
+    for_in_own_read(stage, objects, base, slot, miss)
+}
+
+/// The index of the listed key the cursor names: the cursor already names the key after the one the last
+/// step yielded, and an index past the `u32` range leaves at `miss`.
+#[inline(always)]
+fn listed_index<S: Stage>(stage: &mut S, values: S::Word, miss: S::Miss) -> Option<S::Word> {
+    let cursor = state_word(stage, values, FOR_IN_CURSOR);
     let past = stage.constant(crate::value::ValueLayout::INT_TAG + 1);
     let index = stage.sub(cursor, past);
     let wide = stage.ugt_imm(index, u64::from(u32::MAX));
     let narrow = stage.not(wide);
     stage.guard(narrow, miss)?;
-    let keys = state_word(stage, backing.values, FOR_IN_KEYS);
+    Some(index)
+}
+
+/// The narrow slot of the listed key `key` at `index`: the key table (`FOR_IN_KEYS`) must list `key` there, and
+/// the slot table (`FOR_IN_SLOTS`) gives its run-time slot, which a narrow run leaves at `miss` past its range.
+#[inline(always)]
+fn listed_slot<S: Stage>(
+    stage: &mut S,
+    arrays: S::Word,
+    values: S::Word,
+    (index, key): (S::Word, S::Word),
+    miss: S::Miss,
+) -> Option<S::Word> {
+    let keys = state_word(stage, values, FOR_IN_KEYS);
     let snapshot = private_backing(stage, arrays, keys, miss)?;
     let (_, listed) =
         elements::dense_element(stage, snapshot.values, snapshot.length, index, miss)?;
     super::guard::same_word(stage, listed, key, miss)?;
-    let slots = state_word(stage, backing.values, FOR_IN_SLOTS);
+    let slots = state_word(stage, values, FOR_IN_SLOTS);
     let slots = private_backing(stage, arrays, slots, miss)?;
     let (_, slot) = elements::dense_element(stage, slots.values, slots.length, index, miss)?;
     let int_tag = stage.constant(crate::value::ValueLayout::INT_TAG);
@@ -218,6 +239,18 @@ pub(crate) fn for_in_keyed_get<S: Stage>(
     let wide = stage.ugt_imm(slot, u64::from(u16::MAX));
     let narrow = stage.not(wide);
     stage.guard(narrow, miss)?;
+    Some(slot)
+}
+
+/// The value at the narrow `slot` of the record `base` names among `objects`, read through its own layout.
+#[inline(always)]
+fn for_in_own_read<S: Stage>(
+    stage: &mut S,
+    objects: S::Word,
+    base: S::Word,
+    slot: S::Word,
+    miss: S::Miss,
+) -> Option<S::Word> {
     let (_, record) = entry::direct_record(stage, objects, base, miss)?;
     let inline = super::object::inline_storage(stage, record);
     let layout = super::object::own_layout(

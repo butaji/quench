@@ -53,7 +53,7 @@ impl Vm {
             }) => *source,
             _ => iterator,
         };
-        let atom = self.runtime_atoms.next;
+        let atom = self.atom.runtime.next;
         let method = self.get_property(p, receiver, atom)?;
         if !self.is_function(method) {
             return Err(self.type_error(p, "iterator next method is not callable".into()));
@@ -102,10 +102,10 @@ impl Vm {
                 &[value(input)],
             ),
             DelegationStep::Done { result } => {
-                self.delegation_result_property(p, value(result), self.runtime_atoms.done)
+                self.delegation_result_property(p, value(result), self.atom.runtime.done)
             }
             DelegationStep::Value { result } => {
-                self.delegation_result_property(p, value(result), self.runtime_atoms.value)
+                self.delegation_result_property(p, value(result), self.atom.runtime.value)
             }
             DelegationStep::Truthy { value: word } => Ok(Value::boolean(self.truthy(value(word)))),
         }

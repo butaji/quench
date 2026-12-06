@@ -43,7 +43,7 @@ mod tests {
         program.functions[0].register_roots = quench_runtime::bytecode::RegisterRoots::new(false);
         let mut vm = quench_runtime::test_support::vm(TestHost::default());
         quench_runtime::test_support::execute(&mut vm, &program).unwrap();
-        let held = vm.allocate_object(Vm::empty_object(vm.object_proto));
+        let held = vm.allocate_object(Vm::empty_object(vm.proto.object));
         let registers = [held, Value::integer(7)];
         let wasm = Activation::of_parts(
             0,

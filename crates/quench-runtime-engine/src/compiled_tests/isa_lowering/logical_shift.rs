@@ -34,9 +34,6 @@ fn aarch64_logical_right_shift_selection_preserves_all_integer_widths() {
 /// The function of one logical operation over two `ty` inputs, with the right operand shifted by
 /// `count` (arithmetically when `signed`), as the machine code the backend emits for it.
 #[cfg(target_arch = "aarch64")]
-// HAND-WRITTEN [emits machine code by hand]
-// Why: builds a Cranelift test function by hand to check the logical shift lowering against the target ISA.
-// Delete by: the emit projection of the shift row, through the emit driver in compiled/emit_machine, should replace this hand build.
 fn compile_logical_shift(
     isa: &dyn cranelift_codegen::isa::TargetIsa,
     ty: ir::Type,
@@ -82,9 +79,6 @@ fn compile_built(isa: &dyn cranelift_codegen::isa::TargetIsa, function: ir::Func
 /// The logical operation over the two parameters, with the right operand shifted by `count`, at the
 /// width `ty` and widened to 64 bits.
 #[cfg(target_arch = "aarch64")]
-// HAND-WRITTEN [emits machine code by hand]
-// Why: emits the shift instructions itself for the logical shift value, choosing the width and sign.
-// Delete by: the emit projection of the staged shift row, via compiled/emit_machine, should build these; this test then checks it.
 fn logical_shift_value(
     builder: &mut FunctionBuilder<'_>,
     ty: ir::Type,

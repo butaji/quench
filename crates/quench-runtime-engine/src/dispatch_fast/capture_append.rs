@@ -248,6 +248,7 @@ print(JSON.stringify(out));
     /// The append target the ordinary calls of `vm`'s run resolved.
     fn append_target(vm: &Vm) -> ScriptCallTarget {
         vm.lane_stack
+            .resolved
             .script_targets
             .entries
             .iter()
@@ -288,6 +289,7 @@ print(JSON.stringify(out));
             );
             assert!(
                 vm.lane_stack
+                    .resolved
                     .read_memos
                     .iter()
                     .all(|memo| memo.callee != target.callee),

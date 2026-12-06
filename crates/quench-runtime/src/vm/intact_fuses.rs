@@ -34,21 +34,21 @@ impl Vm {
             // (`Vm::array_species_is_array_create`, through `fuse_intact_at`); proved for the
             // prototype, which keeps no `@@species`, it only ever answers `false`.
             IntactFuse::ArrayIterator | IntactFuse::ArrayConstructor | IntactFuse::ArraySpecies => {
-                self.array_proto
+                self.proto.array
             }
-            IntactFuse::ArrayIteratorNext => self.array_iterator_proto,
-            IntactFuse::SetIterator => self.set_proto,
-            IntactFuse::SetIteratorNext => self.set_iterator_proto,
-            IntactFuse::MapIterator => self.map_proto,
-            IntactFuse::MapIteratorNext => self.map_iterator_proto,
+            IntactFuse::ArrayIteratorNext => self.proto.array_iterator,
+            IntactFuse::SetIterator => self.proto.set,
+            IntactFuse::SetIteratorNext => self.proto.set_iterator,
+            IntactFuse::MapIterator => self.proto.map,
+            IntactFuse::MapIteratorNext => self.proto.map_iterator,
             IntactFuse::StringIterator
             | IntactFuse::StringCharCodeAt
-            | IntactFuse::StringIncludes => self.string_proto,
-            IntactFuse::StringIteratorNext => self.string_iterator_proto,
-            IntactFuse::RegExpTest | IntactFuse::RegExpExec => self.regexp_proto,
+            | IntactFuse::StringIncludes => self.proto.string,
+            IntactFuse::StringIteratorNext => self.proto.string_iterator,
+            IntactFuse::RegExpTest | IntactFuse::RegExpExec => self.proto.regexp,
             // Proved for the realm's RegExp constructor (`Vm::regexp_literal_argument_of`,
             // through `fuse_intact_at`); proved for the prototype it only answers `false`.
-            IntactFuse::RegExpSpecies => self.regexp_proto,
+            IntactFuse::RegExpSpecies => self.proto.regexp,
         }
     }
 
@@ -63,7 +63,7 @@ impl Vm {
         let (key, native) = IntactFuse::SPEC[fuse as usize];
         let key = match key {
             FuseKey::IteratorSymbol => self.iterator_symbol_key()?,
-            FuseKey::Next => PropertyKey::string(self.runtime_atoms.next),
+            FuseKey::Next => PropertyKey::string(self.atom.runtime.next),
             FuseKey::Named(name) => PropertyKey::string(self.lookup_atom(name)?),
             FuseKey::Method => {
                 PropertyKey::string(self.lookup_atom(super::native_rows::row_name(native)?)?)
@@ -131,12 +131,19 @@ impl Vm {
         };
         if array.is_arguments_object()
             || array.has_side_descriptors()
-            || array.proto() != self.array_proto
+            || array.proto() != self.proto.array
         {
             return false;
         }
         let shape = array.shape();
-        (self.array_iteration_shape == Some(shape) || self.array_shape_lacks_iterator(shape))
+        self.shape_iteration_intact(shape)
+    }
+
+    /// Whether arrays of layout `shape` iterate by their elements: the shape is the one the
+    /// realm's array iterator was proved for, or lacks an own `@@iterator`, and both the array
+    /// iterator and its `next` are intact.
+    fn shape_iteration_intact(&mut self, shape: u32) -> bool {
+        (self.shape.array_iteration == Some(shape) || self.array_shape_lacks_iterator(shape))
             && self.fuse_intact(IntactFuse::ArrayIterator)
             && self.fuse_intact(IntactFuse::ArrayIteratorNext)
     }
@@ -159,7 +166,7 @@ impl Vm {
         if array.is_arguments_object()
             || array.has_side_descriptors()
             || array.has_indexed_descriptors()
-            || array.proto() != self.array_proto
+            || array.proto() != self.proto.array
         {
             return None;
         }
@@ -178,11 +185,7 @@ impl Vm {
         {
             return None;
         }
-        let intact = (self.array_iteration_shape == Some(shape)
-            || self.array_shape_lacks_iterator(shape))
-            && self.fuse_intact(IntactFuse::ArrayIterator)
-            && self.fuse_intact(IntactFuse::ArrayIteratorNext);
-        intact.then_some(length)
+        self.shape_iteration_intact(shape).then_some(length)
     }
 
     /// Whether array shape `shape` has no own `@@iterator`, remembered for a shape that keeps
@@ -197,7 +200,7 @@ impl Vm {
             .property_shape_slot(shape, PropertyKey::symbol(symbol))
             .is_none();
         if lacks && !self.shape_is_dictionary(shape) {
-            self.array_iteration_shape = Some(shape);
+            self.shape.array_iteration = Some(shape);
         }
         lacks
     }

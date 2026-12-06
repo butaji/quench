@@ -106,6 +106,26 @@ pub(crate) fn unit_words<S: Stage>(
         form::APPEND_UNITS_OFFSET,
     );
     let short_units = stage.add_imm(record, form::SHORT_UNITS_OFFSET);
+    let long_units = stage.select(prefix, prefix_units, shared_units);
+    let units = stage.select(short, short_units, long_units);
+    (units, unit_count(stage, record, short, prefix))
+}
+
+/// The unit count of the string whose record `unit_record` read, in the form `short` or `prefix`
+/// names, else the shared form: each length is read from the record's shared layout (see
+/// `unit_words`), so the form only selects.
+#[inline(always)]
+fn unit_count<S: Stage>(
+    stage: &mut S,
+    record: S::Word,
+    short: S::Cond,
+    prefix: S::Cond,
+) -> S::Word {
+    let short_length = stage.load_u8(
+        Region::HeapMeta.mutable(),
+        record,
+        form::SHORT_LENGTH_OFFSET,
+    );
     let shared_length = stage.load_u64(
         Region::HeapMeta.mutable(),
         record,
@@ -116,17 +136,8 @@ pub(crate) fn unit_words<S: Stage>(
         record,
         form::PREFIX_LENGTH_OFFSET,
     );
-    let short_length = stage.load_u8(
-        Region::HeapMeta.mutable(),
-        record,
-        form::SHORT_LENGTH_OFFSET,
-    );
-    let long_units = stage.select(prefix, prefix_units, shared_units);
     let long_length = stage.select(prefix, prefix_length, shared_length);
-    (
-        stage.select(short, short_units, long_units),
-        stage.select(short, short_length, long_length),
-    )
+    stage.select(short, short_length, long_length)
 }
 
 /// A flat string's units as the words a row reads: the address of the first, how many there
@@ -169,25 +180,7 @@ pub(crate) fn string_length<S: Stage>(
     miss: S::Miss,
 ) -> Option<S::Word> {
     let (record, short, _, prefix) = unit_record(stage, record_base, value, miss)?;
-    // Every form keeps the words of the shared layout inside the record, so each is read and the
-    // form selects.
-    let short_length = stage.load_u8(
-        Region::HeapMeta.mutable(),
-        record,
-        form::SHORT_LENGTH_OFFSET,
-    );
-    let shared_length = stage.load_u64(
-        Region::HeapMeta.mutable(),
-        record,
-        form::SHARED_LENGTH_OFFSET,
-    );
-    let prefix_length = stage.load_u32(
-        Region::HeapMeta.mutable(),
-        record,
-        form::PREFIX_LENGTH_OFFSET,
-    );
-    let long_length = stage.select(prefix, prefix_length, shared_length);
-    let length = stage.select(short, short_length, long_length);
+    let length = unit_count(stage, record, short, prefix);
     length_value(stage, length, miss)
 }
 
@@ -220,22 +213,7 @@ pub fn flat_truth<S: Stage>(stage: &mut S, record_base: S::Word, value: S::Word)
             stage.choose(
                 flat,
                 #[inline(always)]
-                |stage| {
-                    let short_length = stage.load_u8(
-                        Region::HeapMeta.mutable(),
-                        record,
-                        form::SHORT_LENGTH_OFFSET,
-                    );
-                    let shared_length = stage.load_u64(
-                        Region::HeapMeta.mutable(),
-                        record,
-                        form::SHARED_LENGTH_OFFSET,
-                    );
-                    let length = stage.select(short, short_length, shared_length);
-                    let nonempty = stage.ne_imm(length, 0u32);
-                    let (one, zero) = (stage.constant(1), stage.constant(0));
-                    stage.select(nonempty, one, zero)
-                },
+                |stage| nonempty_length(stage, record, short),
                 #[inline(always)]
                 |stage| stage.constant(FLAT_TRUTH_UNDECIDED),
             )
@@ -243,6 +221,26 @@ pub fn flat_truth<S: Stage>(stage: &mut S, record_base: S::Word, value: S::Word)
         #[inline(always)]
         |stage| stage.constant(FLAT_TRUTH_UNDECIDED),
     )
+}
+
+/// The truth word of the flat record at `record` whose form `short` names: 1 where its length is
+/// nonzero, else 0.
+#[inline(always)]
+fn nonempty_length<S: Stage>(stage: &mut S, record: S::Word, short: S::Cond) -> S::Word {
+    let short_length = stage.load_u8(
+        Region::HeapMeta.mutable(),
+        record,
+        form::SHORT_LENGTH_OFFSET,
+    );
+    let shared_length = stage.load_u64(
+        Region::HeapMeta.mutable(),
+        record,
+        form::SHARED_LENGTH_OFFSET,
+    );
+    let length = stage.select(short, short_length, shared_length);
+    let nonempty = stage.ne_imm(length, 0u32);
+    let (one, zero) = (stage.constant(1), stage.constant(0));
+    stage.select(nonempty, one, zero)
 }
 
 /// The `length` of `value`, a direct array (among the array records at `arrays`) or a direct

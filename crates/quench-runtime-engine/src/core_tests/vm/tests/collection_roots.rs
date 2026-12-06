@@ -36,19 +36,24 @@ fn collection_construction_survives_gc_in_iterator_and_entry_callbacks() {
       if (JSON.stringify(out)!=='[true,true,true,true,"TypeError",1]') throw new Error(JSON.stringify(out));
     "#;
     for specialized in [false, true] {
-        let mut vm = Vm::new(TestHost::default().with_test262());
-        let program = if specialized {
-            Engine::specialize(source, "collection-constructor-gc.js")
-        } else {
-            Engine::compile(quench_runtime::ExecutionRequest {
-                source,
-                name: "collection-constructor-gc.js",
-                kind: quench_runtime::SourceKind::Script,
-            })
-        }
-        .unwrap();
-        vm.execute(&program).unwrap();
+        run_collection_constructor_gc_script(source, specialized);
     }
+}
+
+/// Runs the collection-constructor GC script once, compiled or specialized.
+fn run_collection_constructor_gc_script(source: &str, specialized: bool) {
+    let mut vm = Vm::new(TestHost::default().with_test262());
+    let program = if specialized {
+        Engine::specialize(source, "collection-constructor-gc.js")
+    } else {
+        Engine::compile(quench_runtime::ExecutionRequest {
+            source,
+            name: "collection-constructor-gc.js",
+            kind: quench_runtime::SourceKind::Script,
+        })
+    }
+    .unwrap();
+    vm.execute(&program).unwrap();
 }
 
 #[test]

@@ -154,22 +154,6 @@ impl Frame<Concrete> for Places {
         self.capture_store(stage, depth, slot, value)
     }
 
-    #[inline(always)]
-    fn environment(&mut self, _stage: &mut Concrete) -> Option<(u64, Representation)> {
-        self.environment_storage()
-    }
-
-    #[inline(always)]
-    fn environment_write(
-        &mut self,
-        stage: &mut Concrete,
-        slot: u16,
-        value: u64,
-        initialize: bool,
-    ) -> Option<()> {
-        self.environment_store(stage, slot, value, initialize)
-    }
-
     /// A pending interrupt or due collection leaves the row (`numeric::interrupted`).
     #[inline(always)]
     fn safepoint(&mut self, _stage: &mut Concrete, _proof: ()) -> Option<()> {

@@ -178,30 +178,10 @@ impl Vm {
         initial_error: Option<JsError>,
     ) -> Result<Value, JsError> {
         self.with_call_roots([generator, value, promise], |vm| {
-            let (starting, program, realm) = {
-                let Some(record) = vm.generator_record_mut(generator) else {
-                    return Err(JsError("async generator receiver is invalid".into()));
-                };
-                if record.is_executing() {
-                    record.requests.push_back(AsyncGeneratorRequest {
-                        operation: AsyncGeneratorOperation::Next,
-                        promise,
-                        value,
-                    });
-                    return Ok(promise);
-                }
-                if record.is_completed() {
-                    vm.resolve_iterator_result(p, promise, Value::UNDEFINED, true)?;
-                    return Ok(promise);
-                }
-                let Some(continuation) = record.suspended_continuation() else {
-                    return Err(JsError("async generator is suspended".into()));
-                };
-                (
-                    matches!(continuation.completion, Completion::GeneratorStart),
-                    continuation.program(),
-                    record.realm,
-                )
+            let Some((starting, program, realm)) =
+                vm.async_request_target(p, generator, value, promise)?
+            else {
+                return Ok(promise);
             };
             vm.resume_async_next(
                 p,
@@ -214,6 +194,40 @@ impl Vm {
                 realm,
             )
         })
+    }
+
+    /// The resumption point of the suspended continuation for a request. A request of a running
+    /// generator is queued and one of a completed generator is answered at once: both give `None`.
+    fn async_request_target(
+        &mut self,
+        p: &ResidualProgram,
+        generator: Value,
+        value: Value,
+        promise: Value,
+    ) -> Result<Option<(bool, ProgramId, Value)>, JsError> {
+        let Some(record) = self.generator_record_mut(generator) else {
+            return Err(JsError("async generator receiver is invalid".into()));
+        };
+        if record.is_executing() {
+            record.requests.push_back(AsyncGeneratorRequest {
+                operation: AsyncGeneratorOperation::Next,
+                promise,
+                value,
+            });
+            return Ok(None);
+        }
+        if record.is_completed() {
+            self.resolve_iterator_result(p, promise, Value::UNDEFINED, true)?;
+            return Ok(None);
+        }
+        let Some(continuation) = record.suspended_continuation() else {
+            return Err(JsError("async generator is suspended".into()));
+        };
+        Ok(Some((
+            matches!(continuation.completion, Completion::GeneratorStart),
+            continuation.program(),
+            record.realm,
+        )))
     }
 
     /// Resumes the async generator `generator` for the request `promise` with `value` (or with

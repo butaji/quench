@@ -3,30 +3,6 @@ use super::*;
 mod exports;
 
 impl Engine {
-    /// V8 excludes tagged templates from eval's compilation cache because each
-    /// evaluation owns distinct template objects, including nested function sites.
-    pub(crate) fn eval_has_tagged_template(source: &str) -> bool {
-        source_routes::routes().map_or(false, |routes| (routes.eval_has_tagged_template)(source))
-    }
-
-    pub(crate) fn eval_has_tagged_template_source(source: &str) -> bool {
-        use oxc_ast_visit::Visit;
-        struct TaggedTemplate(bool);
-        impl<'a> Visit<'a> for TaggedTemplate {
-            fn visit_tagged_template_expression(&mut self, _: &TaggedTemplateExpression<'a>) {
-                self.0 = true;
-            }
-        }
-        let allocator = Allocator::with_capacity(source.len());
-        let parsed = Parser::new(&allocator, source, SourceType::script()).parse();
-        if stack::validate_parsed(&parsed).is_err() || !parsed.diagnostics.is_empty() {
-            return true;
-        }
-        let mut visitor = TaggedTemplate(false);
-        visitor.visit_program(&parsed.program);
-        visitor.0
-    }
-
     pub(crate) fn eval_single_regexp_literal(source: &str) -> Option<EvalRegExpLiteral> {
         source_routes::routes().map_or(None, |routes| (routes.eval_single_regexp_literal)(source))
     }

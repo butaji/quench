@@ -360,7 +360,7 @@ pub(crate) fn get_default(
     _: RootId,
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let enabled = node_state(context).borrow().net_auto_select_family;
+    let enabled = node_state(context).borrow().net.auto_select_family;
     Ok(context.boolean(enabled))
 }
 pub(crate) fn set_default(
@@ -380,6 +380,6 @@ pub(crate) fn set_default(
             crate::modules::codes::INVALID_ARG_TYPE,
         )?);
     };
-    node_state(context).borrow_mut().net_auto_select_family = enabled;
+    node_state(context).borrow_mut().net.auto_select_family = enabled;
     Ok(context.undefined())
 }

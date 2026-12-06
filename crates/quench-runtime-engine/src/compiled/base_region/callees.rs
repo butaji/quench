@@ -30,10 +30,10 @@ pub(crate) struct InlineBody {
     live: Rc<RegisterMasks>,
     /// The Number constants the callee's instructions name, by pool index: its rows fold them as the
     /// caller's rows fold the caller's (the caller's region holds only its own).
-    numbers: std::collections::BTreeMap<usize, f64>,
-    /// The other immediate constants its loads name (`null`, `undefined`, booleans: no heap reference), which a load writes as
-    /// they are.
-    values: std::collections::BTreeMap<usize, quench_runtime::value::Value>,
+    numbers: Vec<Option<f64>>,
+    /// The other immediate constants its loads name (`null`, `undefined`, booleans: no heap reference), by pool index,
+    /// which a load writes as they are.
+    values: Vec<Option<quench_runtime::value::Value>>,
 }
 
 impl InlineBody {
@@ -54,20 +54,8 @@ impl InlineBody {
             .filter_map(|argument| home(argument).map(|home| (argument, home)))
             .collect();
         let code: Vec<WideInstruction> = function.instructions().collect();
-        let numbers = code
-            .iter()
-            .flat_map(|instruction| named_constants(*instruction))
-            .filter_map(|index| Some((index, constants.get(index)?.as_number()?)))
-            .collect();
-        let values = code
-            .iter()
-            .flat_map(|instruction| named_constants(*instruction))
-            .filter_map(|index| {
-                let value = *constants.get(index)?;
-                (value.is_null() || value.is_undefined() || value.as_bool().is_some())
-                    .then_some((index, value))
-            })
-            .collect();
+        let numbers = named_table(&code, constants, quench_runtime::value::Value::as_number);
+        let values = named_table(&code, constants, immediate);
         Some(Self {
             code,
             registers: function.registers,
@@ -79,10 +67,31 @@ impl InlineBody {
     }
 }
 
+/// The entry `entry` gives each constant `code` names, by pool index over the whole pool (`None` where no entry is
+/// named): a flat table, so a lookup is one index.
+fn named_table<T: Clone>(
+    code: &[WideInstruction],
+    constants: &[quench_runtime::value::Value],
+    entry: impl Fn(quench_runtime::value::Value) -> Option<T>,
+) -> Vec<Option<T>> {
+    let mut table = vec![None; constants.len()];
+    for index in code
+        .iter()
+        .flat_map(|instruction| named_constants(*instruction))
+    {
+        if let Some(found) = constants.get(index).and_then(|value| entry(*value)) {
+            table[index] = Some(found);
+        }
+    }
+    table
+}
+
+/// The constant a load writes as it is: `null`, `undefined` or a boolean, which hold no heap reference.
+fn immediate(value: quench_runtime::value::Value) -> Option<quench_runtime::value::Value> {
+    (value.is_null() || value.is_undefined() || value.as_bool().is_some()).then_some(value)
+}
+
 /// The constant-pool indexes `instruction` may name: a loaded constant and its constant operands.
-// HAND-WRITTEN [Operation CompareJump]
-// Why: checks the arithmetic and CompareJump forms by hand to list the constant indexes an instruction may name.
-// Delete by: a constant-operand query on the staged row (staged/operation.rs) should list these indexes, so no opcode test remains here.
 fn named_constants(instruction: WideInstruction) -> impl Iterator<Item = usize> {
     use quench_runtime::bytecode::OperandKind;
     let loaded = quench_runtime::staged::Operation::<(), ()>::decode_constant_load(instruction)
@@ -376,8 +385,9 @@ impl Callees {
         let (callee, body) = (&self.owned[at], self.bodies[at].as_ref()?);
         let numbers = |index: usize| {
             body.numbers
-                .get(&index)
+                .get(index)
                 .copied()
+                .flatten()
                 .or_else(|| region.number_constant(index))
         };
         let inlinable = Callee {

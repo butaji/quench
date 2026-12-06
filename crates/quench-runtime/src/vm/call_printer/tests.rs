@@ -22,21 +22,30 @@ fn assertion_expression_projection_follows_node_token_boundaries() {
             "assert.ok(/[(;)]/.test(''))",
         ),
     ] {
-        let program = crate::Engine::specialize(text, "assertion-source.js").unwrap();
-        freeze_call_sites(&program);
-        let source = program.source.as_ref().unwrap();
-        let site = source
-            .call_sites
-            .get()
-            .expect("facts are frozen from source")
-            .iter()
-            .find(|site| site.offset as usize == text.find(position).unwrap())
-            .expect("assertion call");
-        let actual = site
-            .expression
-            .map(|span| &source.text[span.start as usize..span.end as usize]);
-        assert_eq!(actual, Some(expected), "{text}");
+        assert_projected_expression(text, position, expected);
     }
+}
+
+/// The frozen expression of the call at `position` in `text` is `expected`.
+fn assert_projected_expression(text: &str, position: &str, expected: &str) {
+    let program = crate::Engine::specialize(text, "assertion-source.js").unwrap();
+    freeze_call_sites(&program);
+    let source = program.source.as_ref().unwrap();
+    let site = source
+        .call_sites
+        .get()
+        .expect("facts are frozen from source")
+        .iter()
+        .find(|site| site.offset as usize == text.find(position).unwrap())
+        .expect("assertion call");
+    let actual = site
+        .expression
+        .map(|span| &source.text[span.start as usize..span.end as usize]);
+    assert_eq!(actual, Some(expected), "{text}");
+}
+
+#[test]
+fn semicolon_terminator_yields_no_expression() {
     let program = crate::Engine::specialize(
         "assert.ok((()=>{return false;})())",
         "semicolon-expression.js",
@@ -86,13 +95,25 @@ fn diagnostics_keep_lazy_records_and_native_lookup_never_parses() {
             .collect::<Vec<_>>(),
         released
     );
-    let source = program.source.as_ref().unwrap();
-    let sites = source.call_sites.get().unwrap();
-    let owner = sites.as_ptr();
     let column = "function cold(value) { assert.".len() as u32 + 1;
+    assert_lookups_reuse_frozen_sites(&program, column);
+    program.source.as_mut().unwrap().call_sites.take();
+    assert_lookups_without_frozen_facts(&program, column);
+}
+
+/// Repeated lookups of the cold call answer from the frozen facts, which keep their storage.
+fn assert_lookups_reuse_frozen_sites(program: &crate::ResidualProgram, column: u32) {
+    let owner = program
+        .source
+        .as_ref()
+        .unwrap()
+        .call_sites
+        .get()
+        .unwrap()
+        .as_ptr();
     for _ in 0..2 {
         assert_eq!(
-            source_expression(&program, 1, column).as_deref(),
+            source_expression(program, 1, column).as_deref(),
             Some("assert.ok(value)")
         );
         assert_eq!(
@@ -107,16 +128,19 @@ fn diagnostics_keep_lazy_records_and_native_lookup_never_parses() {
             owner
         );
     }
-    program.source.as_mut().unwrap().call_sites.take();
+}
+
+/// With the frozen facts taken, a dynamic build derives them from the text and a native-only lookup finds nothing.
+fn assert_lookups_without_frozen_facts(program: &crate::ResidualProgram, column: u32) {
     if crate::DYNAMIC_EXECUTION_ENABLED {
         assert_eq!(
-            source_expression(&program, 1, column).as_deref(),
+            source_expression(program, 1, column).as_deref(),
             Some("assert.ok(value)"),
             "a dynamic lookup derives them"
         );
     } else {
         assert_eq!(
-            source_expression(&program, 1, column),
+            source_expression(program, 1, column),
             None,
             "lookup never derives missing facts"
         );
@@ -156,35 +180,39 @@ fn frozen_expression_ranges_are_validated_by_binary_and_snapshot_readers() {
             end: text.len() as u32,
         },
     ] {
-        let mut program = crate::Engine::specialize(text, "invalid-expression.js").unwrap();
-        program.freeze_native_diagnostics();
-        let source = program.source.as_mut().unwrap();
-        let mut sites = source.call_sites.take().unwrap().to_vec();
-        sites
-            .iter_mut()
-            .find(|site| site.offset == offset)
-            .unwrap()
-            .expression = Some(span);
-        source.call_sites = std::cell::OnceCell::from(std::sync::Arc::from(sites));
-        let mut writer = crate::snapshot::Writer::new();
-        source.write_snapshot(&mut writer);
-        let bytes = writer.finish();
-        let mut reader = crate::snapshot::Reader::new(&bytes, None).unwrap();
-        assert!(
-            crate::bytecode::ProgramSource::read_snapshot(&mut reader).is_err(),
-            "{span:?}"
-        );
-        let decoded =
-            crate::ResidualProgram::decode_trusted(std::rc::Rc::new(program.encode_trusted()))
-                .unwrap();
-        assert!(
-            decoded
-                .validate()
-                .unwrap_err()
-                .contains("call-site expression"),
-            "{span:?}"
-        );
+        assert_invalid_expression_rejected(text, offset, span);
     }
+}
+
+/// A snapshot and a trusted encoding of the call at `offset` with the expression `span` are both rejected.
+fn assert_invalid_expression_rejected(text: &str, offset: u32, span: crate::bytecode::SourceSpan) {
+    let mut program = crate::Engine::specialize(text, "invalid-expression.js").unwrap();
+    program.freeze_native_diagnostics();
+    let source = program.source.as_mut().unwrap();
+    let mut sites = source.call_sites.take().unwrap().to_vec();
+    sites
+        .iter_mut()
+        .find(|site| site.offset == offset)
+        .unwrap()
+        .expression = Some(span);
+    source.call_sites = std::cell::OnceCell::from(std::sync::Arc::from(sites));
+    let mut writer = crate::snapshot::Writer::new();
+    source.write_snapshot(&mut writer);
+    let bytes = writer.finish();
+    let mut reader = crate::snapshot::Reader::new(&bytes, None).unwrap();
+    assert!(
+        crate::bytecode::ProgramSource::read_snapshot(&mut reader).is_err(),
+        "{span:?}"
+    );
+    let decoded =
+        crate::ResidualProgram::decode_trusted(std::rc::Rc::new(program.encode_trusted())).unwrap();
+    assert!(
+        decoded
+            .validate()
+            .unwrap_err()
+            .contains("call-site expression"),
+        "{span:?}"
+    );
 }
 
 #[test]
@@ -199,76 +227,104 @@ fn frozen_descriptions_cover_every_call_and_survive_both_encodings() {
             Some(("(function () {\n  ", body)),
         ),
     ] {
-        let origin = retained.map(|(prefix, _)| crate::wrapper_origin(prefix).unwrap());
-        let mut program = crate::Engine::specialize_host_script(
-            &text,
-            "calls.js",
-            &crate::compile::NoAtomPrefix,
-            crate::HostScriptOptions {
-                origin,
-                typescript,
-                keep_records: true,
-            },
-            crate::compile::ReleasedRecords::Encoded,
-            false,
-        )
-        .unwrap();
-        if let Some((prefix, body)) = retained {
-            let source = program.source.as_mut().unwrap();
-            source.retain_body(
-                crate::bytecode::SourceText::Shared(body.into()),
-                prefix.len() as u32,
-            );
-            (source.line_offset, source.column_offset) = origin.unwrap();
-        }
-        let source = program.source.as_ref().unwrap();
-        let mut calls = std::collections::BTreeSet::new();
-        for function in 0..program.function_count() {
-            for (pc, instruction) in program.function(function).instructions().enumerate() {
-                if let Some(construct) = call_kind(instruction)
-                    && let Some(offset) = program.source_offset(function as u32, pc as u32)
-                {
-                    calls.insert((offset, construct));
-                }
+        assert_frozen_calls(&text, typescript, retained);
+    }
+}
+
+/// The program of `text`, kept with its records; a retained case keeps its `body` behind the wrapper `prefix`.
+fn specialize_case(
+    text: &str,
+    typescript: bool,
+    retained: Option<(&str, &str)>,
+) -> crate::ResidualProgram {
+    let origin = retained.map(|(prefix, _)| crate::wrapper_origin(prefix).unwrap());
+    let mut program = crate::Engine::specialize_host_script(
+        text,
+        "calls.js",
+        &crate::compile::NoAtomPrefix,
+        crate::HostScriptOptions {
+            origin,
+            typescript,
+            keep_records: true,
+        },
+        crate::compile::ReleasedRecords::Encoded,
+        false,
+    )
+    .unwrap();
+    if let Some((prefix, body)) = retained {
+        let source = program.source.as_mut().unwrap();
+        source.retain_body(
+            crate::bytecode::SourceText::Shared(body.into()),
+            prefix.len() as u32,
+        );
+        (source.line_offset, source.column_offset) = origin.unwrap();
+    }
+    program
+}
+
+/// The `(offset, construct)` of every call instruction of `program` that has a source offset.
+fn frozen_call_offsets(
+    program: &crate::ResidualProgram,
+) -> std::collections::BTreeSet<(u32, bool)> {
+    let mut calls = std::collections::BTreeSet::new();
+    for function in 0..program.function_count() {
+        for (pc, instruction) in program.function(function).instructions().enumerate() {
+            if let Some(construct) = call_kind(instruction)
+                && let Some(offset) = program.source_offset(function as u32, pc as u32)
+            {
+                calls.insert((offset, construct));
             }
         }
-        program.freeze_native_diagnostics();
-        let actual: BTreeMap<_, _> = source
-            .call_sites
-            .get()
-            .unwrap()
-            .iter()
-            .map(|site| ((site.offset, site.construct), site.callee.clone()))
-            .collect();
-        assert!(
-            !calls.is_empty(),
-            "typescript={typescript} retained={retained:?}"
-        );
-        assert!(
-            calls.iter().all(|call| actual.contains_key(call)),
-            "typescript={typescript} retained={retained:?}"
-        );
-        for callee in ["missing", "Missing", "object.deep.method"] {
-            assert!(
-                actual.values().any(|rendered| rendered == callee),
-                "{callee}: typescript={typescript} retained={retained:?}"
-            );
-        }
-        let decoded =
-            crate::ResidualProgram::decode_trusted(std::rc::Rc::new(program.encode_trusted()))
-                .unwrap();
-        assert_eq!(
-            decoded.source.as_ref().unwrap().call_sites.get(),
-            source.call_sites.get()
-        );
-        let mut writer = crate::snapshot::Writer::new();
-        source.write_snapshot(&mut writer);
-        let bytes = writer.finish();
-        let mut reader = crate::snapshot::Reader::new(&bytes, None).unwrap();
-        let restored = crate::bytecode::ProgramSource::read_snapshot(&mut reader).unwrap();
-        reader.finish().unwrap();
-        assert_eq!(restored.call_sites.get(), source.call_sites.get());
     }
+    calls
+}
+
+/// Freezing the call sites of the case describes every call and keeps the descriptions through both encodings.
+fn assert_frozen_calls(text: &str, typescript: bool, retained: Option<(&str, &str)>) {
+    let program = specialize_case(text, typescript, retained);
+    let calls = frozen_call_offsets(&program);
+    program.freeze_native_diagnostics();
+    let source = program.source.as_ref().unwrap();
+    let actual: BTreeMap<_, _> = source
+        .call_sites
+        .get()
+        .unwrap()
+        .iter()
+        .map(|site| ((site.offset, site.construct), site.callee.clone()))
+        .collect();
+    assert!(
+        !calls.is_empty(),
+        "typescript={typescript} retained={retained:?}"
+    );
+    assert!(
+        calls.iter().all(|call| actual.contains_key(call)),
+        "typescript={typescript} retained={retained:?}"
+    );
+    for callee in ["missing", "Missing", "object.deep.method"] {
+        assert!(
+            actual.values().any(|rendered| rendered == callee),
+            "{callee}: typescript={typescript} retained={retained:?}"
+        );
+    }
+    assert_call_sites_survive_encodings(&program);
+}
+
+/// The frozen call sites of `program` decode from a trusted encoding and restore from a snapshot unchanged.
+fn assert_call_sites_survive_encodings(program: &crate::ResidualProgram) {
+    let source = program.source.as_ref().unwrap();
+    let decoded =
+        crate::ResidualProgram::decode_trusted(std::rc::Rc::new(program.encode_trusted())).unwrap();
+    assert_eq!(
+        decoded.source.as_ref().unwrap().call_sites.get(),
+        source.call_sites.get()
+    );
+    let mut writer = crate::snapshot::Writer::new();
+    source.write_snapshot(&mut writer);
+    let bytes = writer.finish();
+    let mut reader = crate::snapshot::Reader::new(&bytes, None).unwrap();
+    let restored = crate::bytecode::ProgramSource::read_snapshot(&mut reader).unwrap();
+    reader.finish().unwrap();
+    assert_eq!(restored.call_sites.get(), source.call_sites.get());
 }
 
 #[test]

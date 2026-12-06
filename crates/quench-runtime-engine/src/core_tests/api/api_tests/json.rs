@@ -2,10 +2,8 @@
 
 use super::*;
 
-#[test]
-fn regression_json_intrinsics_and_results_belong_to_their_realm() {
-    assert_output_in_execution_modes(
-        r#"
+/// JavaScript source for `regression_json_intrinsics_and_results_belong_to_their_realm`.
+const REGRESSION_JSON_INTRINSICS_AND_RESULTS_BELONG_TO_THEIR_REALM_SOURCE: &str = r#"
                 var other = $262.createRealm().global;
                 print(other.JSON !== JSON);
                 for (var name of ['parse', 'stringify', 'rawJSON', 'isRawJSON']) {
@@ -36,7 +34,12 @@ fn regression_json_intrinsics_and_results_belong_to_their_realm() {
                 print(typeof fresh.JSON.parse); print(typeof fresh.JSON.rawJSON);
                 print(fresh.JSON !== JSON && fresh.JSON !== other.JSON);
                 $262.gc(); print(fresh.JSON.stringify([1]));
-            "#,
+            "#;
+
+#[test]
+fn regression_json_intrinsics_and_results_belong_to_their_realm() {
+    assert_output_in_execution_modes(
+        REGRESSION_JSON_INTRINSICS_AND_RESULTS_BELONG_TO_THEIR_REALM_SOURCE,
         &[
             "true", "true", "true", "true", "true", "true", "true", "true", "true", "true", "true",
             "true", "true", "true", "true", "true", "true", "true", "false", "true", "false",

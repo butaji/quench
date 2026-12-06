@@ -24,37 +24,41 @@ fn conditional_local_field_copy_keeps_valid_native_metadata() {
     ];
     for (name, source) in cases {
         for generic in [false, true] {
-            let program = if generic {
-                quench_runtime::Engine::specialize_unspecialized(source, "local-field-copy.js")
-            } else {
-                quench_runtime::Engine::specialize(source, "local-field-copy.js")
-            }
-            .unwrap();
-            assert!(program.validate().is_ok(), "{:?}", program.field_sites);
-            let path = std::env::temp_dir().join(format!(
-                "quench-local-field-copy-{}-{name}-{generic}",
-                std::process::id()
-            ));
-            program.write_binary(&path).unwrap();
-            let program = quench_runtime::ResidualProgram::read_binary(&path).unwrap();
-            std::fs::remove_file(path).unwrap();
-            for mode in [
-                quench_runtime::ExecutionMode::Interpreted,
-                quench_runtime::ExecutionMode::Compiled,
-            ] {
-                let mut runtime = quench_runtime::Runtime::new(quench_runtime::SystemHost);
-                runtime.set_execution_mode(mode);
-                runtime.execute(&program).unwrap();
-            }
-            {
-                let native = quench_runtime::NativeJsProgram::compile_eager(program).unwrap();
-                let mut runtime = quench_runtime::Runtime::new(quench_runtime::SystemHost);
-                runtime.set_execution_mode(quench_runtime::ExecutionMode::NativeOnly);
-                runtime.execute_native(&native).unwrap();
-                assert_eq!(runtime.native_execution_rejections(), 0);
-            }
+            assert_round_trips_native(name, source, generic);
         }
     }
+}
+
+/// Specializes `source` (generically when `generic`), round-trips it through the binary format
+/// and runs it interpreted, compiled and native-only with no native rejection.
+fn assert_round_trips_native(name: &str, source: &str, generic: bool) {
+    let program = if generic {
+        quench_runtime::Engine::specialize_unspecialized(source, "local-field-copy.js")
+    } else {
+        quench_runtime::Engine::specialize(source, "local-field-copy.js")
+    }
+    .unwrap();
+    assert!(program.validate().is_ok(), "{:?}", program.field_sites);
+    let path = std::env::temp_dir().join(format!(
+        "quench-local-field-copy-{}-{name}-{generic}",
+        std::process::id()
+    ));
+    program.write_binary(&path).unwrap();
+    let program = quench_runtime::ResidualProgram::read_binary(&path).unwrap();
+    std::fs::remove_file(path).unwrap();
+    for mode in [
+        quench_runtime::ExecutionMode::Interpreted,
+        quench_runtime::ExecutionMode::Compiled,
+    ] {
+        let mut runtime = quench_runtime::Runtime::new(quench_runtime::SystemHost);
+        runtime.set_execution_mode(mode);
+        runtime.execute(&program).unwrap();
+    }
+    let native = quench_runtime::NativeJsProgram::compile_eager(program).unwrap();
+    let mut runtime = quench_runtime::Runtime::new(quench_runtime::SystemHost);
+    runtime.set_execution_mode(quench_runtime::ExecutionMode::NativeOnly);
+    runtime.execute_native(&native).unwrap();
+    assert_eq!(runtime.native_execution_rejections(), 0);
 }
 
 #[test]

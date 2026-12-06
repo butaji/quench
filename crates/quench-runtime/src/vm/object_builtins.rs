@@ -91,7 +91,7 @@ impl Vm {
             let property = self.heap.root_value(key).unwrap();
             let current = self.object_get_own_property_descriptor(p, &[object, property])?;
             if current.is_undefined()
-                || !self.descriptor_flag(current, self.runtime_atoms.enumerable)
+                || !self.descriptor_flag(current, self.atom.runtime.enumerable)
             {
                 continue;
             }
@@ -143,9 +143,9 @@ impl Vm {
         let throw_type_error = self.throw_type_error_for_current_realm();
         for name in ["caller", "arguments"] {
             let atom = self.intern_atom(name);
-            self.set_named(program, self.function_proto, name, Value::UNDEFINED)?;
+            self.set_named(program, self.proto.function, name, Value::UNDEFINED)?;
             self.set_property_attributes(
-                self.function_proto,
+                self.proto.function,
                 property_key::PropertyKey::string(atom),
                 PropertyAttributes {
                     writable: false,
@@ -163,7 +163,7 @@ impl Vm {
     pub(super) fn install_object(&mut self, program: &ResidualProgram) -> Result<(), JsError> {
         let object = self.native_value(Native::Object);
         self.set_builtin_function_name(object, "Object")?;
-        self.set_named(program, object, "prototype", self.object_proto)?;
+        self.set_named(program, object, "prototype", self.proto.object)?;
         let prototype = self.prototype_atom();
         self.set_property_attributes(
             object,
@@ -177,14 +177,14 @@ impl Vm {
                 setter: None,
             },
         );
-        self.set_builtin_named(program, self.object_proto, "constructor", Native::Object)?;
-        self.install_native_rows(program, self.function_proto, Holder::FunctionPrototype)?;
+        self.set_builtin_named(program, self.proto.object, "constructor", Native::Object)?;
+        self.install_native_rows(program, self.proto.function, Holder::FunctionPrototype)?;
         self.install_restricted_function_properties(program)?;
         let proxy = self.native_value(Native::Proxy);
         self.set_builtin_function_name(proxy, "Proxy")?;
         self.install_native_rows(program, proxy, Holder::ProxyConstructor)?;
         self.global(program, "Proxy", proxy)?;
-        self.install_object_prototype_methods(program, self.object_proto, None)?;
+        self.install_object_prototype_methods(program, self.proto.object, None)?;
         self.install_native_rows(program, object, Holder::ObjectConstructor)?;
         self.global(program, "Object", object)
     }

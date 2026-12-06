@@ -33,11 +33,7 @@ impl FunctionCompiler<'_, '_> {
         if declaration.kind == VariableDeclarationKind::Var {
             return false;
         }
-        let mut scope = FxHashMap::default();
-        let mut immutable = FxHashSet::default();
-        self.map_declaration_lexicals(declaration, &mut scope, &mut immutable);
-        self.push_immutable_lexical_bindings(scope, immutable);
-        self.initialize_lexical_scope();
+        self.push_declaration_lexical_scope(declaration);
         true
     }
 

@@ -19,7 +19,11 @@ pub(super) fn unfolded(program: &ResidualProgram, analysis: &Analysis) -> Option
 /// `bodies` with each call `analysis` names a small leaf closure at unfolded, and whether any call unfolds. Only a
 /// program function whose code `bodies` share with `analysis`'s unfolds, and a function that holds a specialized call
 /// site keeps its own instructions, so the site's pc still names it.
-pub(super) fn unfolded_into(mut bodies: Bodies, program: &ResidualProgram, analysis: &Analysis) -> (Bodies, bool) {
+pub(super) fn unfolded_into(
+    mut bodies: Bodies,
+    program: &ResidualProgram,
+    analysis: &Analysis,
+) -> (Bodies, bool) {
     let facts = CalleeFacts::of(program, analysis);
     let mut spliced: Vec<Option<Option<Spliced>>> = vec![None; analysis.bodies.count()];
     for function in 0..program.function_count() as u32 {
@@ -27,7 +31,9 @@ pub(super) fn unfolded_into(mut bodies: Bodies, program: &ResidualProgram, analy
     }
     let mut any = false;
     for (function, body) in spliced.into_iter().enumerate() {
-        if let Some(Some(body)) = body.filter(|_| shares_code(&bodies, &analysis.bodies, function as u32)) {
+        if let Some(Some(body)) =
+            body.filter(|_| shares_code(&bodies, &analysis.bodies, function as u32))
+        {
             bodies.set_spliced(function, body);
             any = true;
         }
@@ -38,7 +44,11 @@ pub(super) fn unfolded_into(mut bodies: Bodies, program: &ResidualProgram, analy
 
 /// Whether `function` runs in `bodies` the code `other` gives it, and calls no copy there (`Bodies::calls_a_copy`).
 fn shares_code(bodies: &Bodies, other: &Bodies, function: u32) -> bool {
-    let words = |code: &[WideInstruction]| code.iter().map(|instruction| instruction.words()).collect::<Vec<_>>();
+    let words = |code: &[WideInstruction]| {
+        code.iter()
+            .map(|instruction| instruction.words())
+            .collect::<Vec<_>>()
+    };
     !bodies.calls_a_copy(function) && words(bodies.code(function)) == words(other.code(function))
 }
 
@@ -55,8 +65,8 @@ fn splice(
     let (program, analysis, _) = cx;
     let body = (function < program.function_count() as u32
         && !analysis.bodies.calls_a_copy(function))
-        .then(|| spliced_body(cx, function, spliced))
-        .flatten();
+    .then(|| spliced_body(cx, function, spliced))
+    .flatten();
     spliced[function as usize] = Some(body);
 }
 
@@ -93,7 +103,11 @@ fn spliced_body(
     unfolded.iter().any(Option::is_some).then(|| {
         let sites = analysis.bodies.sites(function);
         let (code, sites) = relocate(code, sites, &unfolded);
-        Spliced { code, sites, registers: top }
+        Spliced {
+            code,
+            sites,
+            registers: top,
+        }
     })
 }
 
@@ -106,7 +120,11 @@ pub(super) struct Spliced {
 }
 
 /// The code a call of `callee` unfolds: its spliced code where that stays short enough to inline, else its own.
-fn callee_body<'a>(analysis: &'a Analysis, callee: u32, spliced: &'a [Option<Option<Spliced>>]) -> CalleeCode<'a> {
+fn callee_body<'a>(
+    analysis: &'a Analysis,
+    callee: u32,
+    spliced: &'a [Option<Option<Spliced>>],
+) -> CalleeCode<'a> {
     match &spliced[callee as usize] {
         Some(Some(body)) if body.code.len() <= inline::INLINE_MAX_BYTECODES => CalleeCode {
             code: &body.code,
@@ -213,7 +231,8 @@ fn unfold_planned(
     };
     let mut done = unfold::unfold(body, planned.site).ok()?;
     if planned.returning {
-        done.code.push(meaning::return_instruction(planned.site.result));
+        done.code
+            .push(meaning::return_instruction(planned.site.result));
     }
     Some(done)
 }

@@ -15,7 +15,7 @@ impl Vm {
             .intrinsics
             .builtin_prototypes
             .insert((self.realm.globals, Native::Number), prototype);
-        self.number_proto = prototype;
+        self.proto.number = prototype;
         self.set_builtin_value_named(number, "prototype", prototype)?;
         self.hide_prototype_property(number);
         self.object_data_mut(prototype)

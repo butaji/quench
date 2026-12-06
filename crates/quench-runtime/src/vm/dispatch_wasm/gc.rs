@@ -2,16 +2,18 @@
 //! frame state, no control flow and no guest code, whose trap writes nothing. The general step
 //! and the lane make them with the same step (`Vm::wasm_gc_value_step`).
 
+use super::super::wasm_gc::ArrayInitialization;
 use super::super::wasm_gc::stage::HeapStage;
-use super::super::wasm_gc::{ArrayInitialization, GcFieldIndex};
 use super::super::*;
 use crate::staged::wasm_call::Call;
 use crate::staged::wasm_gc::{
-    Aggregate, ArrayConstruction, GcStep, WasmGc, array_copy, array_fill, array_length, field_read,
-    field_write, non_null,
+    ArrayConstruction, GcStep, WasmGc, array_copy, array_fill, array_length, non_null,
 };
-use crate::wasm::gc::{ArraySegmentInput, ArraySegmentKind, GcField, GcFieldAccess, static_offset};
+use crate::wasm::gc::{ArraySegmentInput, ArraySegmentKind};
 use crate::wasm::reference::ReferenceTarget;
+
+#[path = "gc/field.rs"]
+mod field;
 
 /// The one list of the GC value opcodes (`staged::wasm_gc::wasm_gc_table!`), which the lane's
 /// handler of each opcode derives from.
@@ -33,22 +35,6 @@ pub const fn wasm_gc_field_op(op: Op) -> bool {
         Some(step) => step.field().is_some(),
         None => false,
     }
-}
-
-/// A field access's operands (`Vm::wasm_field_operands`): the object, the field or element, its
-/// storage and access, and the value a write stores.
-pub struct FieldOperands {
-    pub reference: Value,
-    pub location: GcFieldIndex,
-    pub field: GcField,
-    pub access: GcFieldAccess,
-    pub value: Option<Value>,
-    /// A struct read's field's static payload offset (`static_offset` of the `c` operand), `None` for a
-    /// write, an array access, or an operand that does not carry it.
-    pub offset: Option<u32>,
-    /// Whether the access is a `*Raw` form: the data register holds the field's Wasm bits as a raw
-    /// word (`compile::liveness::raw_webs`), which moves to or from the storage untouched.
-    pub raw: bool,
 }
 
 /// The operands of a bulk array step (`array.fill`, `array.copy`), decoded from the registers: the
@@ -99,9 +85,8 @@ pub const fn wasm_gc_reads_instance(op: Op) -> bool {
 }
 
 impl Vm {
-    /// One of the GC value opcodes of `program`'s instance `env`, of the registers `read` answers: the value
-    /// it writes to its result register, if any. Inlined, so a lane handler of one opcode
-    /// keeps only that opcode's arm.
+    /// The value a GC value opcode writes to its result register, if any, inlined so that a lane
+    /// handler of one opcode keeps only that opcode's arm.
     #[inline(always)]
     pub fn wasm_gc_value_step(
         &mut self,
@@ -126,9 +111,7 @@ impl Vm {
             | GcStep::Equal
             | GcStep::I31
             | GcStep::ExternConversion => self.wasm_reference_step(step, i, read),
-            GcStep::Test { cast, descriptor } => {
-                self.wasm_cast_step(program, cast, descriptor, i, read)
-            }
+            GcStep::Test { .. } => self.wasm_cast_step(program, step, i, read),
             GcStep::ArrayNew { construction } => {
                 self.wasm_array_new_step(program, construction, i, read)
             }
@@ -193,116 +176,6 @@ impl Vm {
             })
     }
 
-    /// The operands of the field step `step` (`struct.get`/`set`, `array.get`/`set`) of the
-    /// instruction `i`, read from its registers.
-    #[inline(always)]
-    pub fn wasm_field_operands(
-        &self,
-        step: GcStep,
-        i: WideInstruction,
-        read: impl Fn(&Self, u16) -> Value,
-    ) -> Result<FieldOperands, JsError> {
-        let (aggregate, access) = step.field().expect("field step");
-        let write = access == GcFieldAccess::Write;
-        let field = GcField::from_tag(i.imm()).expect("validated field operand");
-        let raw = i.op().traits().has(crate::bytecode::Traits::RAW_FORM);
-        let offset = if aggregate == Aggregate::Struct && !write {
-            static_offset(i.c())
-        } else {
-            None
-        };
-        if aggregate == Aggregate::Struct {
-            let reference = read(
-                self,
-                if write {
-                    i.register_a()
-                } else {
-                    i.register_b()
-                },
-            );
-            let value = write.then(|| read(self, i.register_b()));
-            return Ok(FieldOperands {
-                reference,
-                location: GcFieldIndex::Struct(field.index()),
-                field,
-                access,
-                value,
-                offset,
-                raw,
-            });
-        }
-        let (reference, index) = if write {
-            (i.register_a(), i.register_b())
-        } else {
-            (i.register_b(), i.register_c())
-        };
-        let location = GcFieldIndex::Array(Self::wasm_u32_operand(read(self, index))?);
-        let value = write.then(|| read(self, i.register_c()));
-        Ok(FieldOperands {
-            reference: read(self, reference),
-            location,
-            field,
-            access,
-            value,
-            offset: None,
-            raw,
-        })
-    }
-
-    /// The field access the GC rules make on the heap (`staged::wasm_gc`): the value it reads, or
-    /// the trap or validation error a miss raises.
-    #[inline(always)]
-    fn wasm_field_rule(&mut self, operands: FieldOperands) -> Result<Option<Value>, JsError> {
-        let FieldOperands {
-            reference,
-            location,
-            field,
-            access,
-            value,
-            offset,
-            raw,
-        } = operands;
-        let (aggregate, index) = match location {
-            GcFieldIndex::Struct(index) => (Aggregate::Struct, index),
-            GcFieldIndex::Array(index) => (Aggregate::Array, index),
-        };
-        let (reference, index) = (reference.to_bits(), u64::from(index));
-        let mut stage = HeapStage { vm: self };
-        match value {
-            Some(value) => {
-                let bits = if raw {
-                    value.to_bits()
-                } else {
-                    stage.vm.wasm_stored_bits(field, value)
-                };
-                field_write(&mut stage, aggregate, reference, index, field, bits, offset)
-                    .map(|()| None)
-            }
-            None => {
-                let word = field_read(
-                    &mut stage, aggregate, reference, index, field, access, offset,
-                )?;
-                Ok(Some(if raw {
-                    Value::from_bits(word)
-                } else {
-                    stage.vm.wasm_field_value(field, access, word)
-                }))
-            }
-        }
-    }
-
-    /// The field step `step`, raising the trap a miss makes.
-    #[inline(always)]
-    fn wasm_field_step(
-        &mut self,
-        step: GcStep,
-        i: WideInstruction,
-        read: impl Fn(&Self, u16) -> Value + Copy,
-    ) -> Result<Option<Value>, JsError> {
-        let operands = self.wasm_field_operands(step, i, read)?;
-        self.wasm_field_rule(operands)
-    }
-
     /// The bulk operations of an array: `array.len`, `array.fill` and `array.copy`, whose operands
     /// are decoded from their registers before the rule runs on the heap.
     fn wasm_array_bulk_step(
@@ -319,9 +192,8 @@ impl Vm {
             }
             GcStep::ArrayFill => {
                 let ops = self.wasm_array_bulk_operands(i, read, false)?;
-                let stage = &mut HeapStage { vm: self };
                 array_fill(
-                    stage,
+                    &mut HeapStage { vm: self },
                     ops.destination.to_bits(),
                     ops.output,
                     ops.source.to_bits(),
@@ -331,9 +203,8 @@ impl Vm {
             }
             _ => {
                 let ops = self.wasm_array_bulk_operands(i, read, true)?;
-                let stage = &mut HeapStage { vm: self };
                 array_copy(
-                    stage,
+                    &mut HeapStage { vm: self },
                     ops.destination.to_bits(),
                     ops.output,
                     ops.source.to_bits(),
@@ -448,11 +319,13 @@ impl Vm {
     fn wasm_cast_step(
         &mut self,
         program: ProgramId,
-        cast: bool,
-        descriptor: bool,
+        step: GcStep,
         i: WideInstruction,
         read: impl Fn(&Self, u16) -> Value + Copy,
     ) -> Result<Option<Value>, JsError> {
+        let GcStep::Test { cast, descriptor } = step else {
+            unreachable!("{step:?} is no cast step")
+        };
         let target = ReferenceTarget::validated(i.imm());
         let reference = read(self, i.register_b());
         if descriptor {

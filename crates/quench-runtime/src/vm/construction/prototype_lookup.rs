@@ -111,7 +111,7 @@ impl Vm {
         let realm = if has_function_realm {
             self.function_realm(p, constructor)?
         } else {
-            return Ok(self.object_proto);
+            return Ok(self.proto.object);
         };
         Ok(self.realm_object_prototype(realm))
     }
@@ -145,7 +145,7 @@ impl Vm {
                 .regexp_intrinsics
                 .get(&realm)
                 .map(|intrinsics| intrinsics.prototype)
-                .unwrap_or(vm.regexp_proto))
+                .unwrap_or(vm.proto.regexp))
         })
     }
 

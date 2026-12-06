@@ -47,81 +47,144 @@ impl Engine {
         let header = program.functions.get(function as usize)?.header();
         let span = header.source_span?;
         let chunk = ChunkText::of(source, span, super::stub_is_method(&header))?;
-        let stubs = &program.first_call_scopes;
-        let outer = stubs
-            .binary_search_by_key(&function, |(stub, _)| *stub)
-            .ok()
-            .map(|at| (span.start, &stubs[at].1));
-        let checked = replay.checked_at_load(span.start);
-        let window = ChunkWindow {
-            source,
-            start: chunk.start,
-            function: span.start,
-            outer,
-            run: None,
-            checked,
-            program_declared: program.declared_types.as_deref(),
-            end: span.end,
-        };
+        let window = first_call_window(program, function, span, source, chunk.start, None);
         let allocator = lazy_bodies::sized_arena(&chunk.text);
-        let mut free_names = FreeNames::default();
-        let nested = replay.direct_stubs;
-        let mut admitted = crate::bytecode::DeclaredTypes {
-            type_names: window.saved_names(),
-            ..Default::default()
-        };
-        let mut parsed = parse_text(
+        let appended = parse_appended(
             &allocator,
             &window,
             &chunk,
             span.start,
-            nested.then_some(&mut free_names),
+            replay.direct_stubs,
             source.typescript,
-            &mut admitted,
-        );
-        let name = program.source_name.as_str();
-        let method = super::stub_is_method(&header);
-        let mut prototype_unobservable = chunk_analysis(
-            &parsed,
-            name,
-            nested.then_some((&chunk.text, usize::from(!header.is_arrow && !method))),
-            window.checked(),
         )?;
-        // What the chunk's admission declared, at the chunk's positions: an appended chunk has no room in
-        // the program for it, so a chunk that declares compiles as a program of its own (`Vm::call_first_chunk`).
-        admitted.shift(chunk.start);
-        if admitted.has_declarations() {
-            return None;
-        }
-        let declared = window.declared();
-        let mut compiler = window.compiler(
-            name,
-            SpecializationMode::of(atom_prefix),
-            atom_prefix,
-            &mut parsed.program,
-            Default::default(),
-            &mut Default::default(),
-            &mut prototype_unobservable,
-        );
-        compiler.declared_types = declared;
-        compiler.type_names = admitted.type_names.clone();
+        compile_appended(program, &window, &chunk, &header, atom_prefix, appended)
+    }
+}
+
+/// A first-call chunk parsed to be appended: its parse, the free names it found for the stub's
+/// nested functions (`nested`), and the declarations its parse admitted.
+struct ParsedChunk<'a> {
+    parsed: oxc_parser::ParserReturn<'a>,
+    free_names: FreeNames,
+    nested: bool,
+    admitted: crate::bytecode::DeclaredTypes,
+}
+
+/// The chunk's text parsed for appending (`parse_text`), with its nested functions' free names
+/// collected where `nested`. A chunk that declares compiles as a program of its own
+/// (`Vm::call_first_chunk`): an appended chunk has no room in the program for its declarations,
+/// so `None`.
+fn parse_appended<'a>(
+    allocator: &'a oxc_allocator::Allocator,
+    window: &ChunkWindow<'_>,
+    chunk: &'a ChunkText<'_>,
+    function_start: u32,
+    nested: bool,
+    typescript: bool,
+) -> Option<ParsedChunk<'a>> {
+    let mut free_names = FreeNames::default();
+    let mut admitted = crate::bytecode::DeclaredTypes {
+        type_names: window.saved_names(),
+        ..Default::default()
+    };
+    let parsed = parse_text(
+        allocator,
+        window,
+        chunk,
+        function_start,
+        nested.then_some(&mut free_names),
+        typescript,
+        &mut admitted,
+    );
+    // What the chunk's admission declared, at the chunk's positions.
+    admitted.shift(chunk.start);
+    (!admitted.has_declarations()).then_some(ParsedChunk {
+        parsed,
+        free_names,
+        nested,
+        admitted,
+    })
+}
+
+impl ParsedChunk<'_> {
+    /// Gives `compiler`, the chunk's compiler, the declarations, facts and free names of the parse.
+    fn settle(
+        &mut self,
+        compiler: &mut Compiler<'_>,
+        declared: crate::bytecode::DeclaredTypes,
+        prototype_unobservable: Starts,
+        typescript: bool,
+    ) {
+        compiler.script.declared_types = declared;
+        compiler.type_names = self.admitted.type_names.clone();
         compiler.prototype_unobservable = prototype_unobservable;
-        compiler.source_comments = parsed
+        compiler.script.source_comments = self
+            .parsed
             .program
             .comments
             .iter()
             .map(|comment| comment.span)
             .collect();
-        compiler.source_type = SourceType::script().with_typescript(source.typescript);
-        compiler.first_call.free_names = free_names;
-        compiler.first_call.nested_allowed = nested;
-        compiler.first_call.direct = nested;
-        compiler.follow(program, replay);
-        let base = program.table_lengths();
-        (compiler.compile_chunk(&parsed.program, &header, method)? == base.functions as u32)
-            .then_some(())?;
-        compiler.finish_chunk(base)
+        compiler.source_type = SourceType::script().with_typescript(typescript);
+        compiler.first_call.free_names = std::mem::take(&mut self.free_names);
+        compiler.first_call.nested_allowed = self.nested;
+        compiler.first_call.direct = self.nested;
     }
+}
+
+/// Compiles the parsed chunk `appended` into the tables of `program`, its function's `header`,
+/// or `None` when it compiles as a program of its own (`finish_chunk`).
+fn compile_appended(
+    program: &ResidualProgram,
+    window: &ChunkWindow<'_>,
+    chunk: &ChunkText<'_>,
+    header: &crate::bytecode::FunctionHeader,
+    atom_prefix: &dyn AtomPrefix,
+    mut appended: ParsedChunk<'_>,
+) -> Option<ChunkDelta> {
+    let replay = program.replay.as_deref()?;
+    let name = program.source_name.as_str();
+    let method = super::stub_is_method(header);
+    let mut prototype_unobservable = chunk_analysis(
+        &appended.parsed,
+        name,
+        appended
+            .nested
+            .then_some((&chunk.text, usize::from(!header.is_arrow && !method))),
+        window.checked(),
+    )?;
+    let declared = window.declared();
+    let mut compiler = window.compiler(
+        name,
+        SpecializationMode::of(atom_prefix),
+        atom_prefix,
+        &mut appended.parsed.program,
+        Default::default(),
+        &mut Default::default(),
+        &mut prototype_unobservable,
+    );
+    appended.settle(
+        &mut compiler,
+        declared,
+        prototype_unobservable,
+        window.source.typescript,
+    );
+    compiler.follow(program, replay);
+    finish_appended(compiler, program, &appended.parsed.program, header, method)
+}
+
+/// Compiles the placed `parsed` chunk as its function's `header` and finishes it (`finish_chunk`),
+/// or `None` when it does not compile as the function alone.
+fn finish_appended(
+    mut compiler: Compiler<'_>,
+    program: &ResidualProgram,
+    parsed: &oxc_ast::ast::Program<'_>,
+    header: &crate::bytecode::FunctionHeader,
+    method: bool,
+) -> Option<ChunkDelta> {
+    let base = program.table_lengths();
+    (compiler.compile_chunk(parsed, header, method)? == base.functions as u32).then_some(())?;
+    compiler.finish_chunk(base)
 }
 
 /// The method, getter or setter a class method's first-call chunk text is, as the one
@@ -246,10 +309,10 @@ impl<'a> Compiler<'a> {
         let base = program.table_lengths();
         let first = base.functions as u32;
         self.functions = FunctionTable::chunk(&program.functions);
-        self.function_exits = FunctionRecords::from_base(first);
-        self.function_facts = FunctionRecords::from_base(first);
+        self.replays.function_exits = FunctionRecords::from_base(first);
+        self.replays.function_facts = FunctionRecords::from_base(first);
         self.constants = SiteTable::delta(&program.constants, base.constants);
-        self.constant_index = ConstantIndex::delta(
+        self.sites.constant_index = ConstantIndex::delta(
             replay
                 .views
                 .constants
@@ -257,17 +320,17 @@ impl<'a> Compiler<'a> {
             &program.constants,
         );
         // The program keeps its method sites flattened, which the chunk reads none of.
-        self.method_sites = SiteTable::delta(&[], base.method_sites);
-        self.field_sites = SiteTable::delta(&program.field_sites, base.field_sites);
-        self.object_sites = SiteTable::delta(&program.object_sites, base.object_sites);
-        self.regexp_literal_sites =
+        self.sites.method_sites = SiteTable::delta(&[], base.method_sites);
+        self.sites.field_sites = SiteTable::delta(&program.field_sites, base.field_sites);
+        self.sites.object_sites = SiteTable::delta(&program.object_sites, base.object_sites);
+        self.sites.regexp_literal_sites =
             SiteTable::delta(&program.regexp_literal_sites, base.regexp_literal_sites);
-        self.literal_templates =
+        self.sites.literal_templates =
             SiteTable::delta(&program.literal_templates, base.literal_templates);
-        self.superinstructions =
+        self.sites.superinstructions =
             SiteTable::delta(&program.superinstructions, base.superinstructions);
-        self.cache_sites = base.sites;
-        self.name_shared_sites =
+        self.sites.cache_sites = base.sites;
+        self.sites.name_shared_sites =
             NameSharedSites::Chunk(&replay.name_shared_sites, &replay.chunk_name_sites);
     }
 
@@ -332,15 +395,16 @@ impl<'a> Compiler<'a> {
     fn finish_chunk(mut self, base: TableLengths) -> Option<ChunkDelta> {
         let first = base.functions as u32;
         let private_members = self
+            .names
             .deferred_name_bindings
             .values()
             .any(|deferred| deferred.names_private_members);
-        if !self.errors.is_empty() || self.template_sites != 0 || private_members {
+        if !self.errors.is_empty() || self.sites.template_sites != 0 || private_members {
             return None;
         }
         let functions = self.lay_out_chunk(first)?;
         let (mut method_sites, method_arguments) =
-            Self::flatten_method_sites(self.method_sites.into_vec());
+            Self::flatten_method_sites(self.sites.method_sites.into_vec());
         for site in &mut method_sites {
             site.argument_start += base.method_arguments as u32;
         }
@@ -352,12 +416,12 @@ impl<'a> Compiler<'a> {
             constants: self.constants.into_vec(),
             method_sites,
             method_arguments,
-            field_sites: self.field_sites.into_vec(),
-            object_sites: self.object_sites.into_vec(),
-            regexp_literal_sites: self.regexp_literal_sites.into_vec(),
-            literal_templates: self.literal_templates.into_vec(),
+            field_sites: self.sites.field_sites.into_vec(),
+            object_sites: self.sites.object_sites.into_vec(),
+            regexp_literal_sites: self.sites.regexp_literal_sites.into_vec(),
+            literal_templates: self.sites.literal_templates.into_vec(),
             stubs: std::mem::take(&mut self.first_call.nested),
-            sites: self.cache_sites,
+            sites: self.sites.cache_sites,
         })
     }
 
@@ -365,16 +429,12 @@ impl<'a> Compiler<'a> {
     /// alone, or `None` where a name of the chunk resolves dynamically.
     fn lay_out_chunk(&mut self, first: u32) -> Option<Vec<BcFunction>> {
         let mut functions = self.chunk_records()?;
-        let mut facts = std::mem::take(&mut self.function_facts).into_vec();
+        let mut facts = std::mem::take(&mut self.replays.function_facts).into_vec();
         for fact in &mut facts {
             fact.parent = fact.parent.and_then(|parent| parent.checked_sub(first));
         }
         let dynamic = capture_layout::dynamic_name_resolution(&facts);
-        if dynamic
-            .iter()
-            .chain(&capture_layout::dynamic_name_scopes(&facts, &dynamic))
-            .any(|dynamic| *dynamic)
-        {
+        if !capture_layout::dynamic_name_scopes(&facts, &dynamic).is_empty() {
             return None;
         }
         let layouts = capture_layout::inputs(&facts, &dynamic, |at| {

@@ -26,7 +26,7 @@ impl Vm {
         owner: VarOwner,
         atom: Atom,
     ) -> Option<VarOwner> {
-        let program_id = self.direct_eval_var_program?;
+        let program_id = self.eval.direct_var_program?;
         let frame = self.owner_frame(owner)?;
         let eval = self.frames.get(frame)?;
         if eval.program != program_id || eval.function != super::super::ROOT_FUNCTION_ID {
@@ -126,7 +126,7 @@ impl Vm {
             };
             return self.heap.environment_slot(environment, usize::from(slot));
         }
-        (!self.parameter_eval)
+        (!self.eval.parameter)
             .then(|| self.owner_binding_value(caller, atom))
             .flatten()
             .or_else(|| self.dynamic_binding(self.owner_view(caller), atom))
@@ -180,7 +180,7 @@ impl Vm {
         let Some(owner) = self.direct_eval_variable_caller(running, atom) else {
             return false;
         };
-        let slot = (!self.parameter_eval)
+        let slot = (!self.eval.parameter)
             .then(|| self.activation_binding_slot(self.owner_view(owner), atom))
             .flatten();
         if let Some(slot) = slot {

@@ -2,8 +2,8 @@
 
 extern crate test;
 
-use quench_alloc::{GRANULE_BYTES, QuenchAlloc, granule_class_of, owns};
-use std::alloc::{GlobalAlloc, Layout, System, handle_alloc_error};
+use quench_alloc::{granule_class_of, owns, QuenchAlloc, GRANULE_BYTES};
+use std::alloc::{handle_alloc_error, GlobalAlloc, Layout, System};
 use std::hint::black_box;
 use std::ptr::NonNull;
 use test::Bencher;

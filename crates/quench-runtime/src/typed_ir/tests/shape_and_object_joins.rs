@@ -105,6 +105,11 @@ fn object_shapes_survive_only_compatible_joins_and_proof_lifetimes() {
         shape.join(Type::language(ValueType::Null)).object_shape(),
         None
     );
+}
+
+#[test]
+fn object_shape_fact_lifetimes_follow_the_binding_and_proof() {
+    let shape = Type::direct_object(3);
     let fact = Fact {
         ty: shape,
         representation: Representation::Tagged,
@@ -166,6 +171,11 @@ fn nullable_shapes_preserve_only_guarded_region_facts() {
         Type::DIRECT_OBJECT_FAMILY.join(null)
     );
     assert_eq!(SlotType::from_type(nullable), SlotType::DirectObjectOrNull);
+}
+
+#[test]
+fn nullable_shape_fact_verifies_only_under_its_dynamic_binding() {
+    let nullable = Type::direct_object(3).join(Type::language(ValueType::Null));
     let fact = Fact {
         ty: nullable,
         representation: Representation::Tagged,
@@ -190,6 +200,16 @@ fn nullable_shapes_preserve_only_guarded_region_facts() {
         }
         .verify()
     );
+}
+
+#[test]
+fn nullable_shape_joins_are_lattice_laws_over_the_type_set() {
+    let shape = Type::direct_object(3);
+    let other = Type::direct_object(4);
+    let null = Type::language(ValueType::Null);
+    let undefined = Type::language(ValueType::Undefined);
+    let nullable = shape.join(null);
+    let nullish = nullable.join(undefined);
     let types = [
         Type::NEVER,
         shape,
@@ -246,6 +266,11 @@ fn direct_object_family_is_weaker_than_shape_and_stronger_than_generic_object() 
         assert!(!wider.is_subtype(family));
         assert_eq!(family.join(wider), wider);
     }
+}
+
+#[test]
+fn direct_object_family_fact_is_proved_by_a_dynamic_or_guarded_binding() {
+    let family = Type::DIRECT_OBJECT_FAMILY;
     let fact = Fact {
         ty: family,
         representation: Representation::Tagged,
@@ -306,6 +331,11 @@ fn nullable_direct_object_observations_do_not_authorize_record_access() {
     ] {
         assert!(!Type::immediate(value).is_subtype(nullish));
     }
+}
+
+#[test]
+fn nullish_observation_verifies_only_under_an_entry_guard() {
+    let nullish = Type::DIRECT_OBJECT_FAMILY.join(Type::NULLISH);
     let observed = Fact {
         ty: nullish,
         representation: Representation::Tagged,
@@ -335,7 +365,50 @@ fn nullable_direct_object_observations_do_not_authorize_record_access() {
 
 #[test]
 fn joins_preserve_each_semantic_input_and_never_invent_a_numeric_proof() {
-    let types = [
+    let types = semantic_join_inputs();
+    for left in types {
+        for right in types {
+            let joined = left.join(right);
+            assert_eq!(joined, right.join(left));
+            for third in types {
+                assert_eq!(
+                    joined.join(third),
+                    left.join(right.join(third)),
+                    "join associativity: {left:?}, {right:?}, {third:?}"
+                );
+            }
+            assert!(left.is_subtype(joined) && right.is_subtype(joined));
+        }
+    }
+}
+
+#[test]
+fn join_membership_is_the_conjunction_of_its_inputs() {
+    let types = semantic_join_inputs();
+    for left in types {
+        for right in types {
+            let joined = left.join(right);
+            for expected in [
+                Type::INT32,
+                Type::NUMBER,
+                Type::language(ValueType::Object),
+                Type::DIRECT_OBJECT_FAMILY,
+                Type::direct_object(3),
+                Type::NULLISH,
+                Type::DIRECT_OBJECT_FAMILY.join(Type::NULLISH),
+            ] {
+                assert_eq!(
+                    joined.is_subtype(expected),
+                    left.is_subtype(expected) && right.is_subtype(expected)
+                );
+            }
+        }
+    }
+}
+
+/// Every type the join laws are checked over: each value class and each nullable family.
+fn semantic_join_inputs() -> [Type; 20] {
+    [
         Type::NEVER,
         Type::INT32,
         Type::NUMBER,
@@ -356,35 +429,7 @@ fn joins_preserve_each_semantic_input_and_never_invent_a_numeric_proof() {
         Type::language(ValueType::BigInt),
         Type::language(ValueType::Object),
         Type::language(ValueType::Function),
-    ];
-    for left in types {
-        for right in types {
-            let joined = left.join(right);
-            assert_eq!(joined, right.join(left));
-            for third in types {
-                assert_eq!(
-                    joined.join(third),
-                    left.join(right.join(third)),
-                    "join associativity: {left:?}, {right:?}, {third:?}"
-                );
-            }
-            assert!(left.is_subtype(joined) && right.is_subtype(joined));
-            for expected in [
-                Type::INT32,
-                Type::NUMBER,
-                Type::language(ValueType::Object),
-                Type::DIRECT_OBJECT_FAMILY,
-                Type::direct_object(3),
-                Type::NULLISH,
-                Type::DIRECT_OBJECT_FAMILY.join(Type::NULLISH),
-            ] {
-                assert_eq!(
-                    joined.is_subtype(expected),
-                    left.is_subtype(expected) && right.is_subtype(expected)
-                );
-            }
-        }
-    }
+    ]
 }
 
 #[test]

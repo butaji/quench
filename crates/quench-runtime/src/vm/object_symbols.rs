@@ -36,7 +36,7 @@ impl Vm {
     /// A new array of `elements`, in a young run where one is free (`Heap::alloc_literal_array_from_parts`).
     pub(super) fn array_of(&mut self, elements: &[Value]) -> Value {
         self.heap
-            .alloc_literal_array_from_parts(self.array_proto, &[elements])
+            .alloc_literal_array_from_parts(self.proto.array, &[elements])
     }
 
     fn is_internal_property_name(&self, atom: Atom) -> bool {
@@ -258,7 +258,7 @@ impl Vm {
             )?;
             if !extensible
                 || (!descriptor.is_undefined()
-                    && !self.descriptor_flag(descriptor, self.runtime_atoms.configurable))
+                    && !self.descriptor_flag(descriptor, self.atom.runtime.configurable))
             {
                 required.push(*key);
             }

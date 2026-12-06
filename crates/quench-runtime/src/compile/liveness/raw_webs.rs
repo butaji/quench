@@ -27,6 +27,7 @@
 
 use super::RegisterSet;
 use crate::WasmType;
+use crate::bitset::BitSet;
 use crate::bytecode::{Function, Op, Successors, Traits, WideInstruction};
 use crate::compile::liveness::MethodSite;
 use crate::staged::wasm_operation::{Operand, WasmOperation};
@@ -35,7 +36,7 @@ use crate::staged::wasm_operation::{Operand, WasmOperation};
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct RawWebs {
     /// Per pc, whether the instruction runs its raw form.
-    pub(crate) raw_ops: Vec<bool>,
+    pub(crate) raw_ops: BitSet,
     /// Per pc, the registers live on entry whose value there is a raw word.
     pub(crate) raw_live: Vec<RegisterSet>,
 }
@@ -140,13 +141,14 @@ enum Roles {
 /// class is touched boxed.
 struct Classes {
     sets: crate::webs::DefSets,
-    boxed: Vec<bool>,
+    boxed: BitSet,
 }
 
 impl Classes {
     fn add(&mut self) -> u32 {
-        self.boxed.push(false);
-        self.sets.add() as u32
+        let node = self.sets.add();
+        self.boxed.grow(node + 1);
+        node as u32
     }
 
     fn len(&self) -> usize {
@@ -155,18 +157,20 @@ impl Classes {
 
     fn union(&mut self, left: u32, right: u32) {
         if let Some((kept, absorbed)) = self.sets.union(right as usize, left as usize) {
-            self.boxed[kept] |= self.boxed[absorbed];
+            if self.boxed.contains(absorbed) {
+                self.boxed.insert(kept);
+            }
         }
     }
 
     fn mark_boxed(&mut self, node: u32) {
         let root = self.sets.root(node as usize);
-        self.boxed[root] = true;
+        self.boxed.insert(root);
     }
 
     fn is_boxed(&mut self, node: u32) -> bool {
         let root = self.sets.root(node as usize);
-        self.boxed[root]
+        self.boxed.contains(root)
     }
 }
 
@@ -224,7 +228,7 @@ fn webs(
     }
     let mut classes = Classes {
         sets: crate::webs::DefSets::default(),
-        boxed: Vec::new(),
+        boxed: BitSet::default(),
     };
     let Some(live_in) = live_in_nodes(&live[..count], registers, &mut classes) else {
         return RawWebs::default();
@@ -433,10 +437,9 @@ fn raw_results(
     classes: &mut Classes,
     registers: usize,
 ) -> RawWebs {
-    let raw_ops = wide_group
-        .iter()
-        .map(|group| group.is_some_and(|group| !classes.is_boxed(group)))
-        .collect();
+    let raw_ops = BitSet::from_fn(wide_group.len(), |pc| {
+        wide_group[pc].is_some_and(|group| !classes.is_boxed(group))
+    });
     let raw_live = live_in
         .iter()
         .zip(live)
@@ -467,10 +470,7 @@ pub(crate) fn use_raw_forms(
     let transfers = super::transfers(function, no_method_sites, &[], &[])?;
     let live = super::solve::analyze_wide(function, &transfers, &Successors::of_code(function));
     let webs = raw_webs(function, &live, &transfers, constant_neutral, returns_wide);
-    for (pc, raw) in webs.raw_ops.iter().enumerate() {
-        if !raw {
-            continue;
-        }
+    for pc in webs.raw_ops.iter() {
         let packed = function.code[pc];
         let op = function.instruction_at(pc).op();
         let Some(raw_op) = raw_form(op) else { continue };

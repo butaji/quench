@@ -176,7 +176,12 @@ fn a_loop_over_a_typed_array_runs_as_a_base_region_that_never_leaves() {
 /// Requires the interpreter, the compiled run with its lane body and the compiled run without it
 /// to print the same answer, which must be one line.
 fn assert_modes_agree(source: &str, name: &str) {
-    let interpreted = printed(source, name, quench_runtime::ExecutionMode::Interpreted, false);
+    let interpreted = printed(
+        source,
+        name,
+        quench_runtime::ExecutionMode::Interpreted,
+        false,
+    );
     assert_eq!(interpreted.len(), 1);
     assert_eq!(
         printed(source, name, quench_runtime::ExecutionMode::Compiled, true),

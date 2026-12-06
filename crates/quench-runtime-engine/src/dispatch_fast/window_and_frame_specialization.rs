@@ -1,6 +1,7 @@
 //! dispatch_fast: window and frame specialization.
 #![allow(unused_imports)]
 use super::*;
+use quench_runtime::bitset::BitSet;
 
 /// An environment-window record's own immediate and the window's register count.
 #[inline(always)]
@@ -131,7 +132,16 @@ pub(super) fn specialize_register_operands(records: &mut [LaneInstruction]) {
                     )
                 });
         if let Some(row) = row {
-            record.handler = row as *const ();
+            record.handler =
+                lane_frame::int_pair_row::<{ quench_runtime::staged::NUMERIC_ADD_ROW }>(
+                    row as *const (),
+                )
+                .or_else(|| {
+                    lane_frame::int_pair_row::<{ quench_runtime::staged::NUMERIC_MULTIPLY_ROW }>(
+                        row as *const (),
+                    )
+                })
+                .unwrap_or(row) as *const ();
         }
     }
 }
@@ -184,19 +194,36 @@ pub(super) fn specialize_returning_operator(
     constants: &[Value],
     record: &mut LaneInstruction,
 ) {
-    use quench_runtime::bytecode::OperandKind::{Constant, Register};
-    let (left, right) = (instruction.operand_b(), instruction.operand_c());
+    use quench_runtime::bytecode::OperandKind::Register;
+    let left = instruction.operand_b();
     if left.kind() != Some(Register) || instruction.numeric_local_target().is_some() {
         return;
     }
-    let constant = match right.kind() {
-        Some(Constant) => match constants.get(usize::from(right.payload())) {
-            Some(constant) => *constant,
-            None => return,
-        },
-        _ => return,
+    let Some(constant) = right_constant(instruction, constants) else {
+        return;
     };
-    let int32 = constant.as_int().is_some();
+    let Some(handler) = returning_operator_handler(instruction, constant.as_int().is_some()) else {
+        return;
+    };
+    record.handler = handler as *const ();
+    record.b = left.payload();
+    record.operand = LaneOperand { constant };
+}
+
+/// The constant that the right operand of `instruction` names in `constants`, where it is a
+/// constant operand.
+fn right_constant(instruction: WideInstruction, constants: &[Value]) -> Option<Value> {
+    use quench_runtime::bytecode::OperandKind::Constant;
+    let right = instruction.operand_c();
+    match right.kind() {
+        Some(Constant) => constants.get(usize::from(right.payload())).copied(),
+        _ => None,
+    }
+}
+
+/// The returning row of the arithmetic or relation operator of `instruction`, for a constant right
+/// operand that is an int32 (`int32`) or not.
+fn returning_operator_handler(instruction: WideInstruction, int32: bool) -> Option<Handler> {
     macro_rules! pick {
         ($op:expr) => {
             if int32 {
@@ -206,14 +233,8 @@ pub(super) fn specialize_returning_operator(
             }
         };
     }
-    let Some(handler) = arithmetic_operators!(instruction.binary_operator(), pick)
+    arithmetic_operators!(instruction.binary_operator(), pick)
         .or_else(|| relation_operators!(instruction.binary_operator(), pick))
-    else {
-        return;
-    };
-    record.handler = handler as *const ();
-    record.b = left.payload();
-    record.operand = LaneOperand { constant };
 }
 
 /// Whether some loop of `function`, from a backward jump's target through the jump, has no
@@ -237,7 +258,7 @@ pub(super) fn may_loop(function: &Function) -> bool {
 /// without the general loop (`Vm::stop_awaits_in_lane`), so a short run to it repays its entry.
 pub(super) fn runs_ahead_in_lane(
     decoded: &[WideInstruction],
-    exits: &[bool],
+    exits: &BitSet,
     cap: usize,
     follows_jumps: bool,
 ) -> Vec<usize> {
@@ -253,7 +274,7 @@ pub(super) fn runs_ahead_in_lane(
         for pc in (0..exits.len()).rev() {
             let run = if quench_runtime::staged::awaits(decoded[pc].op()) {
                 cap
-            } else if exits[pc] {
+            } else if exits.contains(pc) {
                 0
             } else {
                 (1 + runs.get(next(pc)).copied().unwrap_or(0)).min(cap)
@@ -270,10 +291,10 @@ pub(super) fn runs_ahead_in_lane(
 
 /// Whether the straight-line run from the first instruction, through its unconditional jumps,
 /// reaches a `Return` before any record the lane exits at.
-pub(super) fn entry_run_returns(decoded: &[WideInstruction], exits: &[bool]) -> bool {
+pub(super) fn entry_run_returns(decoded: &[WideInstruction], exits: &BitSet) -> bool {
     let mut pc = 0;
     for _ in 0..decoded.len() {
-        if exits.get(pc).is_none_or(|exits| *exits) {
+        if pc >= exits.len() || exits.contains(pc) {
             return false;
         }
         match decoded[pc].op() {
@@ -288,12 +309,12 @@ pub(super) fn entry_run_returns(decoded: &[WideInstruction], exits: &[bool]) -> 
     false
 }
 
-pub(super) fn closes_loop(decoded: &[WideInstruction], exits: &[bool]) -> bool {
+pub(super) fn closes_loop(decoded: &[WideInstruction], exits: &BitSet) -> bool {
     decoded.iter().enumerate().any(|(pc, &instruction)| {
         let target = instruction.imm() as usize;
         instruction.op().immediate_role() == ImmediateRole::JumpTarget
             && target <= pc
-            && !exits[target..=pc].contains(&true)
+            && !(target..=pc).any(|index| exits.contains(index))
     })
 }
 

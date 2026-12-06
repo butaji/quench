@@ -88,39 +88,56 @@ impl Scan {
             if self.seen.len() > SCANNED_FILES {
                 return None;
             }
-            // The budget is checked against the file's length before reading it: a large
-            // module (typescript.js, 9 MB) ends the scan without being read whole first.
-            let mut file = std::fs::File::open(&path).ok()?;
-            self.bytes = self
-                .bytes
-                .saturating_add(usize::try_from(file.metadata().ok()?.len()).ok()?);
-            if self.bytes > SCANNED_BYTES {
+            let bytes = self.read_within_budget(&path)?;
+            let specifiers = self.specifiers_of(&path, &bytes)?;
+            self.enqueue(path.parent()?, &specifiers)?;
+        }
+        Some(())
+    }
+
+    /// The bytes of `path`, read once the byte budget allows. The budget is checked against the
+    /// file's length before reading it: a large module (typescript.js, 9 MB) ends the scan
+    /// without being read whole first.
+    fn read_within_budget(&mut self, path: &Path) -> Option<Vec<u8>> {
+        let mut file = std::fs::File::open(path).ok()?;
+        self.bytes = self
+            .bytes
+            .saturating_add(usize::try_from(file.metadata().ok()?.len()).ok()?);
+        if self.bytes > SCANNED_BYTES {
+            return None;
+        }
+        let mut bytes = Vec::new();
+        std::io::Read::read_to_end(&mut file, &mut bytes).ok()?;
+        Some(bytes)
+    }
+
+    /// The specifiers `bytes` of the file `path` name; `None` when the file may load a module
+    /// the scan cannot follow.
+    fn specifiers_of(&mut self, path: &Path, bytes: &[u8]) -> Option<Vec<String>> {
+        match path.extension().and_then(|extension| extension.to_str()) {
+            Some("json") => Some(Vec::new()),
+            Some("node") => None,
+            Some("wasm") => wasm_specifiers(bytes),
+            _ => {
+                let text = std::str::from_utf8(bytes).ok()?;
+                self.console |= text.contains(CONSOLE_NAME);
+                source_specifiers(text)
+            }
+        }
+    }
+
+    /// Queues the files `specifiers` resolve to from `directory`; `None` at a builtin.
+    fn enqueue(&mut self, directory: &Path, specifiers: &[String]) -> Option<()> {
+        for specifier in specifiers {
+            if crate::host::shared_vm::commonjs::is_builtin_specifier(specifier) {
                 return None;
             }
-            let mut bytes = Vec::new();
-            std::io::Read::read_to_end(&mut file, &mut bytes).ok()?;
-            let specifiers = match path.extension().and_then(|extension| extension.to_str()) {
-                Some("json") => Vec::new(),
-                Some("node") => return None,
-                Some("wasm") => wasm_specifiers(&bytes)?,
-                _ => {
-                    let text = std::str::from_utf8(&bytes).ok()?;
-                    self.console |= text.contains(CONSOLE_NAME);
-                    source_specifiers(text)?
-                }
-            };
-            let directory = path.parent()?;
-            for specifier in specifiers {
-                if crate::host::shared_vm::commonjs::is_builtin_specifier(&specifier) {
-                    return None;
-                }
-                let resolved = crate::host::shared_vm::with_import_resolver(|resolver| {
-                    resolver.resolve(directory, &specifier)
-                })
-                .ok()?
-                .full_path();
-                self.pending.push(std::fs::canonicalize(resolved).ok()?);
-            }
+            let resolved = crate::host::shared_vm::with_import_resolver(|resolver| {
+                resolver.resolve(directory, specifier)
+            })
+            .ok()?
+            .full_path();
+            self.pending.push(std::fs::canonicalize(resolved).ok()?);
         }
         Some(())
     }
@@ -287,6 +304,17 @@ mod tests {
         );
     }
 
+    /// Asserts that each of `entries`, in `root`, restores the preloaded builtins.
+    fn assert_modules(root: &Path, entries: &[&str]) {
+        for entry in entries {
+            assert_eq!(
+                entry_loading(&root.join(entry)),
+                EntryLoading::Modules,
+                "{entry}"
+            );
+        }
+    }
+
     #[test]
     fn any_way_to_a_builtin_restores_them_preloaded() {
         let wasm = wasm_importing("node:fs", "readFileSync");
@@ -310,23 +338,20 @@ mod tests {
                 ("invalid.mjs", b"import"),
             ],
         );
-        for entry in [
-            "import.mjs",
-            "deep.mjs",
-            "require.cjs",
-            "dynamic.mjs",
-            "get.mjs",
-            "wasm.wasm",
-            "addon.mjs",
-            "missing.mjs",
-            "invalid.mjs",
-        ] {
-            assert_eq!(
-                entry_loading(&root.join(entry)),
-                EntryLoading::Modules,
-                "{entry}"
-            );
-        }
+        assert_modules(
+            &root,
+            &[
+                "import.mjs",
+                "deep.mjs",
+                "require.cjs",
+                "dynamic.mjs",
+                "get.mjs",
+                "wasm.wasm",
+                "addon.mjs",
+                "missing.mjs",
+                "invalid.mjs",
+            ],
+        );
     }
 
     #[test]
@@ -363,6 +388,10 @@ mod tests {
                 SnapshotKind::Preloaded
             }
         );
+    }
+
+    #[test]
+    fn inline_source_names_console_or_modules() {
         assert_eq!(
             inline_entry_loading("console.log(42)"),
             EntryLoading::Console

@@ -165,35 +165,36 @@ impl super::LoopSite {
     /// out, and the first refusal under a new epoch waits the warm-up's worth of jumps.
     pub(crate) fn refuse_warming(&self, own: &super::LaneView, warmup: u32) {
         let epoch = own.body_epoch();
-        let same = self.refused_epoch.get() == epoch;
+        let same = self.refusal.epoch.get() == epoch;
         let span = if same {
-            self.refused_span
+            self.refusal
+                .span
                 .get()
                 .saturating_mul(REASK_GROWTH)
                 .min(MAX_REASK_WAIT)
         } else {
             warmup.max(1)
         };
-        self.refused_view.set(std::ptr::from_ref(own));
-        self.refused_epoch.set(epoch);
-        self.refused_span.set(span);
-        self.refused_wait.set(span);
+        self.refusal.view.set(std::ptr::from_ref(own));
+        self.refusal.epoch.set(epoch);
+        self.refusal.span.set(span);
+        self.refusal.wait.set(span);
     }
 
     /// Whether this back edge is a refused site's plain jump: one compare of the body epoch
     /// and, while the wait lasts, one decrement.
     #[inline(always)]
     pub(crate) fn refused_now(&self) -> bool {
-        let refused = self.refused_epoch.get();
+        let refused = self.refusal.epoch.get();
         // SAFETY: a refused site lies in the view that refused it, which outlives the site's runs.
-        if refused == NO_REFUSAL || refused != unsafe { (*self.refused_view.get()).body_epoch() } {
+        if refused == NO_REFUSAL || refused != unsafe { (*self.refusal.view.get()).body_epoch() } {
             return false;
         }
-        let wait = self.refused_wait.get();
+        let wait = self.refusal.wait.get();
         if wait == 0 {
             return false;
         }
-        self.refused_wait.set(wait - 1);
+        self.refusal.wait.set(wait - 1);
         true
     }
 }

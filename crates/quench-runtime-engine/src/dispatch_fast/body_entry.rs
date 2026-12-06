@@ -20,35 +20,11 @@ pub(super) fn activate_in_lane(
     // SAFETY: `ip` is a record of the running view.
     let i = unsafe { &*ip };
     let argc = ImmediateLayout::argument_count(i.imm());
-    // A call that returns its callee's completion completes its caller too, which only an
-    // activation's return does in the lane. A host permitting proper tail calls
-    // sends strict terminal calls to the general dispatch path instead.
-    let returns = i.a & quench_runtime::bytecode::RETURN_REGISTER != 0;
-    if returns && !returning_call_admitted(cx) {
+    if plain_activation_refused(cx, vm, ip) {
         return Err(exit(ip));
     }
-    if vm.with_scope_entered {
-        return Err(exit(ip));
-    }
-    // Values past the parameters stay observable (legacy `f.arguments`, a frame made of the
-    // activation): the keeping activation holds them after the registers. A callee no legacy
-    // reflection observes is passed its parameters alone, as its frame would keep them.
-    if argc > target.params && (!target.drops_extra_arguments() || target.forwards()) {
-        // A call keeping every value it was passed, a rest body's array aside, takes the plain
-        // push with the values after its registers.
-        if !constructs && target.entry != CallEntry::Gathers {
-            return activate_keeping_window_in_lane::<true>(cx, r, ip, target, arguments, this);
-        }
-        return activate_keeping_in_lane::<true>(
-            cx,
-            r,
-            ip,
-            target,
-            ActivationArguments::Window(arguments),
-            this,
-            constructs,
-            None,
-        );
+    if keeps_passed_values(target, argc) {
+        return keeping_form_entry_in_lane(cx, r, ip, target, arguments, this, constructs);
     }
     if !activation_room_in_lane(vm, target) {
         return Err(script_call_frame_in_lane(ip, usize::from(target.room)));
@@ -65,6 +41,54 @@ pub(super) fn activate_in_lane(
         this,
         constructs,
     ))
+}
+
+/// Whether the lane refuses the plain activation of the call record `ip`: a call that returns its callee's
+/// completion completes its caller too, which only an activation's return does in the lane (a host permitting
+/// proper tail calls sends strict terminal calls to the general dispatch path), and no call runs under an open
+/// `with` scope.
+#[inline]
+fn plain_activation_refused(cx: *mut LaneContext, vm: &Vm, ip: Ip) -> bool {
+    // SAFETY: `ip` is a record of the running view.
+    let returns = unsafe { (*ip).a } & quench_runtime::bytecode::RETURN_REGISTER != 0;
+    (returns && !returning_call_admitted(cx)) || vm.scope.with_entered
+}
+
+/// Whether a call of `target` passed `argc` values keeps the values past its parameters: those stay observable
+/// (legacy `f.arguments`, a frame made of the activation), so the keeping activation holds them after the
+/// registers. A callee no legacy reflection observes is passed its parameters alone, as its frame would keep them.
+#[inline]
+fn keeps_passed_values(target: &ScriptCallTarget, argc: u16) -> bool {
+    argc > target.params && (!target.drops_extra_arguments() || target.forwards())
+}
+
+/// `activate_in_lane`'s keeping form, for a call passed more values than its target keeps as parameters: a call
+/// keeping every value it was passed, a rest body's array aside, takes the plain push with the values after
+/// its registers.
+#[cold]
+#[inline(never)]
+fn keeping_form_entry_in_lane(
+    cx: *mut LaneContext,
+    r: Registers,
+    ip: Ip,
+    target: &ScriptCallTarget,
+    arguments: u16,
+    this: Value,
+    constructs: bool,
+) -> Result<(Registers, Ip), Ip> {
+    if !constructs && target.entry != CallEntry::Gathers {
+        return activate_keeping_window_in_lane::<true>(cx, r, ip, target, arguments, this);
+    }
+    activate_keeping_in_lane::<true>(
+        cx,
+        r,
+        ip,
+        target,
+        ActivationArguments::Window(arguments),
+        this,
+        constructs,
+        None,
+    )
 }
 
 /// Whether the lane stack takes `target`'s activation: capacity, the guest-call budget and
@@ -85,7 +109,7 @@ pub(super) fn admits_window_in_lane(vm: &Vm, target: &ScriptCallTarget, argc: u1
         && activation_room_in_lane(vm, target)
 }
 
-/// Where the lane continues after a frameless activation's tier prologue (`tier_prologue_in_lane`): at the record
+/// Where the lane continues after a frameless activation's tier prologue (the tier prologue row (`PrologueFrame::tier_prologue`)): at the record
 /// a compiled body's result completes (`Vm::js_tier_activation_entry`), result in its register, else at its first
 /// record. Shared by the prologue's staged row (`EntryHost`) and its hand body.
 #[inline(always)]
@@ -110,8 +134,24 @@ pub(super) fn tier_prologue_resumed(
     {
         return Resumed::At(r, base, Carried::script_in(cx, view));
     }
+    tier_prologue_entry(cx, r, view, function, params, own, base)
+}
+
+/// `tier_prologue_resumed` past its counted hit: a function of a program with a loaded AOT image enters the
+/// image's body at its first entry; any other enters its tier (`tier_direct_in_lane`, `tier_enter_in_lane`).
+#[cold]
+#[inline(never)]
+fn tier_prologue_entry(
+    cx: *mut LaneContext,
+    r: Registers,
+    view: Carried,
+    function: u32,
+    params: usize,
+    own: Option<&LaneView>,
+    base: Ip,
+) -> Resumed {
+    let vm = unsafe { vm(cx) };
     // A function of a program with a loaded AOT image enters the image's body at its first entry.
-    // SAFETY: the prologue is this record, written when the tier claimed the function (`claim_for_tier`).
     if let Some(own) = own
         && vm.images_run_in_lane()
         && vm
@@ -119,15 +159,7 @@ pub(super) fn tier_prologue_resumed(
             .ahead_images(unsafe { (*cx).program }, unsafe { &*(*cx).code })
             .is_some()
     {
-        let prologue = own.prologue.get().cast_const();
-        return body_calls::enter_published_body(
-            cx,
-            prologue,
-            r,
-            view,
-            function,
-            unsafe { (*prologue).b } != 0,
-        );
+        return image_prologue_entry(cx, r, view, function, own);
     }
     // SAFETY: the activation's registers hold its parameters from its first.
     let parameters = unsafe { std::slice::from_raw_parts(r.0, params) };
@@ -142,8 +174,31 @@ pub(super) fn tier_prologue_resumed(
     Resumed::At(r, base, Carried::script_in(cx, view))
 }
 
+/// `tier_prologue_entry` for a function whose AOT image holds its body: the body's entry at the prologue record,
+/// which the tier claimed (`claim_for_tier`).
+#[cold]
+#[inline(never)]
+fn image_prologue_entry(
+    cx: *mut LaneContext,
+    r: Registers,
+    view: Carried,
+    function: u32,
+    own: &LaneView,
+) -> Resumed {
+    // SAFETY: the prologue is this record, written when the tier claimed the function (`claim_for_tier`).
+    let prologue = own.prologue.get().cast_const();
+    body_calls::enter_published_body(
+        cx,
+        prologue,
+        r,
+        view,
+        function,
+        unsafe { (*prologue).b } != 0,
+    )
+}
+
 /// The protocol row of a frameless activation's tier prologue record (`TierPrologue`): the staged prologue
-/// row (`PrologueFrame::tier_prologue`), with `tier_prologue_in_lane` as the body it completes where it leaves.
+/// row (`PrologueFrame::tier_prologue`); a record it leaves takes the general step.
 pub(super) const fn tier_prologue_row() -> Handler {
     protocol_row!(
         { quench_runtime::bytecode::TIER_PROLOGUE as u16 },
@@ -153,7 +208,7 @@ pub(super) const fn tier_prologue_row() -> Handler {
 }
 
 /// The protocol row of a specialized body's prologue record (`BodyEntry`): the staged prologue row
-/// (`PrologueFrame::body_entry`), with `body_entry_in_lane` as the body it completes where it leaves.
+/// (`PrologueFrame::body_entry`); a record it leaves takes the general step.
 pub(super) const fn body_entry_row() -> Handler {
     protocol_row!({ quench_runtime::bytecode::BODY_ENTRY as u16 }, ACC_NONE, {
         protocol_family::ENTRY | protocol_misses::entry::BODY_ENTRY as u16
@@ -260,8 +315,6 @@ pub(super) fn tier_enter_in_lane(
     parameters: &[Value],
 ) -> Option<(usize, quench_runtime::bytecode::Register, Value)> {
     let vm = unsafe { vm(cx) };
-    // SAFETY: the activation just set the context to its own function's.
-    let (code, program) = unsafe { (&*(*cx).code, (*cx).program) };
     if vm.programs.js_jit_lane_methods_enabled()
         && let Some(own) = own
     {
@@ -270,7 +323,21 @@ pub(super) fn tier_enter_in_lane(
         }
         return None;
     }
-    // A function only lane bodies claimed (`claim_for_tier`) has no JS-tier entry to try.
+    js_tier_enter_in_lane(cx, own, function, parameters)
+}
+
+/// The JS tier's entry of `function` for a frame-entering activation (`js_tier_activation_entry`), its direct run kept
+/// on the view, else the function released from the tier. A function only lane bodies claimed (`claim_for_tier`) has
+/// no JS-tier entry to try.
+fn js_tier_enter_in_lane(
+    cx: *mut LaneContext,
+    own: Option<&LaneView>,
+    function: u32,
+    parameters: &[Value],
+) -> Option<(usize, quench_runtime::bytecode::Register, Value)> {
+    let vm = unsafe { vm(cx) };
+    // SAFETY: the activation just set the context to its own function's.
+    let (code, program) = unsafe { (&*(*cx).code, (*cx).program) };
     let may_claim = vm.js_tier_may_claim(code, program, function);
     if may_claim
         && let Some(entered) = vm.js_tier_activation_entry(code, program, function, parameters)

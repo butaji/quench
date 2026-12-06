@@ -12,13 +12,13 @@ impl Vm {
         {
             return Ok(self.object());
         }
-        let prototype = self.primitive_prototype(value).unwrap_or(self.object_proto);
+        let prototype = self.primitive_prototype(value).unwrap_or(self.proto.object);
         let object = self.heap.alloc_object(Self::empty_object(prototype));
         // A String wrapper's index properties are its text's (`string_wrapper`).
         // Its length is read without the units: boxing a rope for a sloppy function's `this`
         // left it flat for its life (V8-v7 RegExp's harness check: 491 input variants, 1.6 MB).
         if let Some(units) = self.heap.string(value).map(JsString::len) {
-            let length = self.length_atom;
+            let length = self.atom.length;
             self.set_property_with_attributes(
                 object,
                 length,
@@ -52,7 +52,7 @@ impl Vm {
             .get(&(realm, Native::BigInt))
             .copied()
             .or_else(|| self.primitive_prototype(value))
-            .unwrap_or(self.object_proto);
+            .unwrap_or(self.proto.object);
         let object = self.heap.alloc_object(Self::empty_object(prototype));
         self.object_data_mut(object)
             .expect("bigint wrapper")
@@ -85,27 +85,8 @@ impl Vm {
         let (parameters, source) = self.dynamic_function_text(program, args)?;
         let kind = dynamic_function_kind(native);
         #[cfg(feature = "native-execution")]
-        let native_program = {
-            let parts = kind.native_parts(self.specialization_part(), &parameters, &source);
-            match self.resolve_native_program(crate::compile::DYNAMIC_FUNCTION_SOURCE_NAME, &parts)
-            {
-                Ok(program) => program,
-                Err(crate::NativeSourceError::Syntax(message)) => {
-                    return self.syntax_error_result(program, &message);
-                }
-                Err(error) => return Err(JsError::validation(error.to_string())),
-            }
-        };
-        #[cfg(feature = "native-execution")]
         let native_program_id =
-            if let Some(native) = native_program {
-                let prepared = self.prepare_native_script(native)?;
-                Some(self.store_prepared_script(&prepared)?.ok_or_else(|| {
-                    self.type_error(program, "dynamic program store is full".into())
-                })?)
-            } else {
-                None
-            };
+            self.native_function_program(program, kind, &parameters, &source)?;
         #[cfg(not(feature = "native-execution"))]
         let native_program_id: Option<super::super::program_store::ProgramId> = None;
         let program_id = match native_program_id {
@@ -120,6 +101,38 @@ impl Vm {
         let function = self.run_dynamic_function(program, program_id, function_realm)?;
         self.finish_dynamic_function(function, kind, &parameters, &source)?;
         Ok(function)
+    }
+
+    /// The stored program of a dynamic function that native execution compiles, if it does; a
+    /// syntax error it reports throws.
+    #[cfg(feature = "native-execution")]
+    fn native_function_program(
+        &mut self,
+        program: &ResidualProgram,
+        kind: crate::compile::DynamicFunctionKind,
+        parameters: &str,
+        source: &str,
+    ) -> Result<Option<super::super::program_store::ProgramId>, JsError> {
+        let parts = kind.native_parts(self.specialization_part(), parameters, source);
+        let native = match self
+            .resolve_native_program(crate::compile::DYNAMIC_FUNCTION_SOURCE_NAME, &parts)
+        {
+            Ok(native) => native,
+            Err(crate::NativeSourceError::Syntax(message)) => {
+                return Err(self
+                    .syntax_error_result(program, &message)
+                    .expect_err("dynamic Function syntax errors must throw"));
+            }
+            Err(error) => return Err(JsError::validation(error.to_string())),
+        };
+        let Some(native) = native else {
+            return Ok(None);
+        };
+        let prepared = self.prepare_native_script(native)?;
+        let id = self
+            .store_prepared_script(&prepared)?
+            .ok_or_else(|| self.type_error(program, "dynamic program store is full".into()))?;
+        Ok(Some(id))
     }
 
     /// Names the dynamic function `function` `anonymous` and gives it its source text.
@@ -175,34 +188,45 @@ impl Vm {
         {
             self.require_source_compilation(program)?;
             let dynamic = crate::compile::DynamicFunctionSource::new(parameters, source, kind);
-            let source_name = crate::compile::DYNAMIC_FUNCTION_SOURCE_NAME;
-            // A Function body compiles from its text alone, so its compiled form goes through the
-            // host's compile cache (`Host::kept_compiled_program`).
-            let kept_key = [self.specialization_part(), dynamic.text.as_str()];
-            let kept = self
-                .host
-                .kept_compiled_program(source_name, &kept_key)
-                .and_then(|bytes| {
-                    let text = crate::bytecode::SourceText::Shared(std::sync::Arc::from(
-                        dynamic.text.as_str(),
-                    ));
-                    let specialized = self.specialized;
-                    self.decode_cached_program(bytes, text, 0, source_name, specialized)
-                        .ok()
-                });
-            let compiled = kept.is_none();
-            let residual = match kept {
-                Some(residual) => residual,
-                None => self.specialize_dynamic_function(program, &dynamic, source_name)?,
-            };
-            let Some(program_id) = self.store_dynamic_program(residual) else {
-                return Err(self.type_error(program, "dynamic program store is full".into()));
-            };
-            if compiled {
-                self.keep_compiled_dynamic_program(source_name, &kept_key, program_id);
-            }
-            Ok(program_id)
+            self.store_dynamic_function_program(program, &dynamic)
         }
+    }
+
+    /// Stores the program of a dynamic function source, reusing its kept compiled form when the
+    /// host has one and keeping the form it compiles otherwise.
+    #[cfg(feature = "jit")]
+    fn store_dynamic_function_program(
+        &mut self,
+        program: &ResidualProgram,
+        dynamic: &crate::compile::DynamicFunctionSource,
+    ) -> Result<super::super::program_store::ProgramId, JsError> {
+        let source_name = crate::compile::DYNAMIC_FUNCTION_SOURCE_NAME;
+        // A Function body compiles from its text alone, so its compiled form goes through the
+        // host's compile cache (`Host::kept_compiled_program`).
+        let kept_key = [self.specialization_part(), dynamic.text.as_str()];
+        let kept = self
+            .host
+            .kept_compiled_program(source_name, &kept_key)
+            .and_then(|bytes| {
+                let text = crate::bytecode::SourceText::Shared(std::sync::Arc::from(
+                    dynamic.text.as_str(),
+                ));
+                let specialized = self.specialized;
+                self.decode_cached_program(bytes, text, 0, source_name, specialized)
+                    .ok()
+            });
+        let compiled = kept.is_none();
+        let residual = match kept {
+            Some(residual) => residual,
+            None => self.specialize_dynamic_function(program, dynamic, source_name)?,
+        };
+        let Some(program_id) = self.store_dynamic_program(residual) else {
+            return Err(self.type_error(program, "dynamic program store is full".into()));
+        };
+        if compiled {
+            self.keep_compiled_dynamic_program(source_name, &kept_key, program_id);
+        }
+        Ok(program_id)
     }
 
     /// Specializes a dynamic function's source text, a syntax error or stack exhaustion throwing.
@@ -238,13 +262,13 @@ impl Vm {
         kept_key: &[&str; 2],
         program_id: super::super::program_store::ProgramId,
     ) {
-        if self.dynamic_functions_to_keep > 0
+        if self.eval.dynamic_functions_to_keep > 0
             && let Some(compiled) = self.programs.get(program_id)
             && let Some(bytes) = self.encode_cached_program(&compiled)
         {
             self.host
                 .keep_compiled_program(source_name, kept_key, &bytes);
-            self.dynamic_functions_to_keep -= 1;
+            self.eval.dynamic_functions_to_keep -= 1;
         }
     }
 

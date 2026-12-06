@@ -8,7 +8,7 @@
 //!   rows (`bitset::BitRows`): each row kills and generates its own bits, and control goes to a
 //!   row or leaves to a PC outside, whose incoming states it keeps as well.
 
-use crate::bitset::BitRows;
+use crate::bitset::{BitRows, BitSet};
 
 /// Union-find over definition nodes, numbered from 0.
 #[derive(Clone, Debug, Default)]
@@ -90,7 +90,7 @@ pub struct Reaching {
     /// Per leaf PC (by its index in `leaf_pcs`), the definitions reaching it.
     pub leaves: BitRows,
     /// Per row, whether control from the first row reaches it.
-    pub reached: Vec<bool>,
+    pub reached: BitSet,
 }
 
 impl Reaching {
@@ -131,17 +131,11 @@ pub fn solve(
     successors: &dyn Fn(usize, &mut dyn FnMut(Next)),
     reseed: bool,
 ) -> Reaching {
-    let leaf_pcs = leaf_pcs_of(count, successors);
-    let mut flow = Reaching {
-        rows: BitRows::new(count, bits),
-        leaves: BitRows::new(leaf_pcs.len(), bits),
-        leaf_pcs,
-        reached: vec![false; count],
-    };
+    let mut flow = empty_reaching(count, bits, successors);
     if count == 0 {
         return flow;
     }
-    let mut visited = vec![false; count];
+    let mut visited = BitSet::new(count);
     let mut out = seed.to_vec();
     let mut work = vec![0];
     flow.rows.join(0, seed);
@@ -157,15 +151,35 @@ pub fn solve(
             successors,
         );
         first = false;
-        let Some(row) = reseed
-            .then(|| visited.iter().position(|seen| !seen))
-            .flatten()
-        else {
+        let Some(row) = unreached_seed_row(reseed, &visited) else {
             return flow;
         };
         flow.rows.join(row, seed);
         work.push(row);
     }
+}
+
+/// The reaching state before any row is reached: no rows joined, and the leaves the
+/// successors of `count` rows leave the function to.
+fn empty_reaching(
+    count: usize,
+    bits: usize,
+    successors: &dyn Fn(usize, &mut dyn FnMut(Next)),
+) -> Reaching {
+    let leaf_pcs = leaf_pcs_of(count, successors);
+    Reaching {
+        rows: BitRows::new(count, bits),
+        leaves: BitRows::new(leaf_pcs.len(), bits),
+        leaf_pcs,
+        reached: BitSet::new(count),
+    }
+}
+
+/// The first row no propagation has visited, when `reseed` takes such rows as entered.
+fn unreached_seed_row(reseed: bool, visited: &BitSet) -> Option<usize> {
+    reseed
+        .then(|| (0..visited.len()).find(|&row| !visited.contains(row)))
+        .flatten()
 }
 
 /// The sorted, distinct PCs the rows' successors leave the function to (`Next::Leave`).
@@ -187,7 +201,7 @@ fn leaf_pcs_of(count: usize, successors: &dyn Fn(usize, &mut dyn FnMut(Next))) -
 /// their leaves, marking the rows it visits (and, on the first pass, `reached`).
 fn propagate(
     flow: &mut Reaching,
-    visited: &mut [bool],
+    visited: &mut BitSet,
     work: &mut Vec<usize>,
     out: &mut [u64],
     first: bool,
@@ -195,16 +209,16 @@ fn propagate(
     successors: &dyn Fn(usize, &mut dyn FnMut(Next)),
 ) {
     while let Some(row) = work.pop() {
-        visited[row] = true;
+        visited.insert(row);
         if first {
-            flow.reached[row] = true;
+            flow.reached.insert(row);
         }
         out.copy_from_slice(flow.rows.row(row));
         transfer(row, out);
         successors(row, &mut |next| match next {
             Next::Row(next) => {
-                if flow.rows.join(next, out) || !visited[next] {
-                    visited[next] = true;
+                if flow.rows.join(next, out) || !visited.contains(next) {
+                    visited.insert(next);
                     work.push(next);
                 }
             }

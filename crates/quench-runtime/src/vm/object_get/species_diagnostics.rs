@@ -32,7 +32,7 @@ impl Vm {
         // The proof is of the constructor's own non-dictionary shape alone, which fixes the
         // slot: no prototype is read, so no prototype's change can stale it.
         let shape = data.shape();
-        let getter = match self.species_slot_proof.get() {
+        let getter = match self.proof.species_slot.get() {
             Some(proof) if proof.shape == shape => self.heap.property_get(data, proof.slot),
             _ => self.prove_species_slot(constructor, shape),
         };
@@ -60,7 +60,8 @@ impl Vm {
                 .shape_slot_attributes(shape, slot)
                 .is_some_and(ShapeAttributes::slot_getter)
         {
-            self.species_slot_proof
+            self.proof
+                .species_slot
                 .set(Some(SpeciesSlotProof { shape, slot }));
         }
         self.property_attributes(constructor, key)
@@ -170,18 +171,18 @@ impl Vm {
                 _ => {
                     return ControlFlow::Continue(
                         self.primitive_prototype(object)
-                            .unwrap_or(self.object_proto),
+                            .unwrap_or(self.proto.object),
                     );
                 }
             }
         } else if object.as_number().is_some() {
             let prototype = self
                 .primitive_prototype(object)
-                .unwrap_or(self.object_proto);
+                .unwrap_or(self.proto.object);
             match atom {
-                _ if atom == self.runtime_atoms.to_string => Native::NumberString,
-                _ if atom == self.to_fixed_atom => Native::NumberFixed,
-                _ if atom == self.to_precision_atom => Native::NumberPrecision,
+                _ if atom == self.atom.runtime.to_string => Native::NumberString,
+                _ if atom == self.atom.to_fixed => Native::NumberFixed,
+                _ if atom == self.atom.to_precision => Native::NumberPrecision,
                 _ => return ControlFlow::Continue(prototype),
             }
         } else {
@@ -189,7 +190,7 @@ impl Vm {
         };
         let prototype = self
             .primitive_prototype(object)
-            .unwrap_or(self.object_proto);
+            .unwrap_or(self.proto.object);
         match self.own_property(prototype, atom) {
             Some(_) => ControlFlow::Continue(prototype),
             None => ControlFlow::Break(self.native_value(builtin)),

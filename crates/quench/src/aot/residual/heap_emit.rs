@@ -8,10 +8,10 @@ use super::lower::{Edge, Key};
 use quench_layers::engine::closed::{ClosedPlans, FieldAt, Rep, SlotAt, StoreAt};
 use quench_layers::engine::closed_code::{self as code, ir};
 use quench_runtime::bytecode::{
-    ControlFlowLayout, Decoder, FieldBase, FieldLookup, ImmediateRole, Register, RegisterWindow, Traits,
-    WideInstruction,
+    ControlFlowLayout, Decoder, FieldBase, FieldLookup, ImmediateRole, Register, RegisterWindow,
+    Traits, WideInstruction,
 };
-use quench_runtime::staged::sealed;
+use quench_runtime::staged::{sealed, Domain, NumberOperation};
 
 impl Emitter<'_, '_> {
     /// `null`: the address 0.
@@ -105,9 +105,15 @@ impl Emitter<'_, '_> {
             object => vec![object.class().ok_or("a field of no object")?],
         };
         // A decline names the field.
-        self.module.analysis.field_place(&classes, atom).map_err(|error| {
-            format!("{error} (`{}`)", self.module.program.atoms.get(atom as usize).unwrap_or("?"))
-        })
+        self.module
+            .analysis
+            .field_place(&classes, atom)
+            .map_err(|error| {
+                format!(
+                    "{error} (`{}`)",
+                    self.module.program.atoms.get(atom as usize).unwrap_or("?")
+                )
+            })
     }
 
     /// Where own field `atom` of closure `function` is in the closure's static record (`statics`): its place where
@@ -328,6 +334,17 @@ impl Emitter<'_, '_> {
             }
             Some(Decoder::Generic) => {
                 let number = self.number_plan(pc, state, instruction);
+                if let Some(
+                    remainder @ NumberOperation::Remainder(
+                        quench_runtime::staged::numeric::RemainderOperation {
+                            domain: Domain::Float64,
+                            ..
+                        },
+                    ),
+                ) = number
+                {
+                    return self.remainder_plan(state, remainder);
+                }
                 if number.is_none() {
                     if let Some(concat) = self.concat_plan(pc, state, instruction)? {
                         return Ok(concat);
@@ -377,7 +394,11 @@ impl Emitter<'_, '_> {
             }
             // The async iterator of the interface's lines is the build's whole (`stdin_lines::async_iterator`).
             Some(Decoder::Names)
-                if instruction.defined_register().is_some() && self.after(pc)?.get(usize::from(instruction.result_register())) == Some(&Val::LineIterator) =>
+                if instruction.defined_register().is_some()
+                    && self
+                        .after(pc)?
+                        .get(usize::from(instruction.result_register()))
+                        == Some(&Val::LineIterator) =>
             {
                 return Ok(ClosedPlans::default());
             }
@@ -456,7 +477,10 @@ impl Emitter<'_, '_> {
         }
         let slot = super::stdin_lines::base_slot(instruction, self.registers);
         let kind = match slot {
-            Some(slot) => state.get(slot).cloned().ok_or("a field base past the frame")?,
+            Some(slot) => state
+                .get(slot)
+                .cloned()
+                .ok_or("a field base past the frame")?,
             None => self.kinds.this.clone(),
         };
         if let Some(at) = self.line_field(instruction, slot.unwrap_or_default(), &kind, &result)? {
@@ -606,11 +630,16 @@ impl Emitter<'_, '_> {
             (Some(from), Some(to)) => from <= to,
             (None, None) => {
                 (value.is_pointer() && field.is_pointer())
+                    || (value == Val::Undefined && field.holds_undefined())
+                    || (one_closure(&value) && matches!(field, Val::Closures(..)))
                     || (matches!(value, Val::Boolean | Val::Bool(_)) && field == Val::Boolean)
                     || (value.string() && field == Val::Str)
             }
             // `undefined` or `null` in an int32-or-absent field is its absent word (`converted_store`).
-            _ => super::emit::absent(&value) && matches!(field, Val::Optional(..) | Val::NumberOptional(_)),
+            _ => {
+                super::emit::absent(&value)
+                    && matches!(field, Val::Optional(..) | Val::NumberOptional(_))
+            }
         };
         if !holds {
             return Err(format!("a store of {value:?} to a field of {field:?}"));
@@ -633,25 +662,52 @@ impl Emitter<'_, '_> {
         }
         let value = kinds::register(state, instruction.register_a())?;
         let int32 = value.held_rank() == Some(kinds::RANK_INT32);
-        if !super::emit::absent(&value) && !(value.string() && value != Val::Str) && !int32 {
+        if !super::emit::absent(&value)
+            && !(value.string() && value != Val::Str)
+            && !int32
+            && !one_closure(&value)
+        {
             return Ok(None);
         }
         let Some(field) = self.converted_field(state, instruction, int32)? else {
             return Ok(None);
         };
-        let register = instruction.register_a();
-        let slot = usize::from(register);
+        let slot = usize::from(instruction.register_a());
+        Ok(self
+            .converted_word(slot, &value, &field)?
+            .map(|(word, rep)| (slot, word, rep)))
+    }
+
+    /// The word and representation the register's `value` at `slot` takes in a field of kind `field` that holds it in
+    /// another form (`converted_store`); `None` where the field holds the value as the register does.
+    fn converted_word(
+        &mut self,
+        slot: usize,
+        value: &Val,
+        field: &Val,
+    ) -> Result<Option<(ir::Value, Rep)>, String> {
         Ok(match field {
-            Val::Optional(..) => Some((slot, self.optional_word(slot, &value), Rep::Optional)),
-            _ if int32 => None,
+            Val::Optional(..) => Some((self.optional_word(slot, value), Rep::Optional)),
+            _ if value.held_rank() == Some(kinds::RANK_INT32) => None,
             Val::NumberOptional(_) => {
-                let held = self.read(slot, &value);
-                Some((slot, self.absent_number(held, &value), Rep::Float64))
+                let held = self.read(slot, value);
+                Some((self.absent_number(held, value), Rep::Float64))
             }
             Val::Str => {
-                let held = self.read(slot, &value);
-                let string = super::print::string(self, held, &value)?;
-                Some((slot, string, Rep::Word))
+                let held = self.read(slot, value);
+                Some((super::print::string(self, held, value)?, Rep::Word))
+            }
+            // One closure in a field of a closure set is the set's word for it (`Emitter::conform`).
+            Val::Closures(..) if one_closure(value) => {
+                let held = self.read(slot, value);
+                let Held::Pointer(word) = self.conform(held, value, field)? else {
+                    return Err(format!("{value:?} held as no closure set word"));
+                };
+                Some((word, Rep::Word))
+            }
+            _ if *value == Val::Undefined && field.holds_undefined() => {
+                let word = super::register_emit::UNDEFINED_WORD;
+                Some((code::constant(self.b, self.module.pointer, word), Rep::Word))
             }
             _ => None,
         })
@@ -701,8 +757,7 @@ impl Emitter<'_, '_> {
             Val::Closure(class) => (class, None),
             // A bound closure's construction passes its maker's record, as its call does (`Emitter::called`).
             Val::Bound(function) => {
-                let Held::Pointer(record) =
-                    self.read(usize::from(callee), &Val::Bound(function))
+                let Held::Pointer(record) = self.read(usize::from(callee), &Val::Bound(function))
                 else {
                     return Err("a bound construction of no record".into());
                 };
@@ -716,9 +771,17 @@ impl Emitter<'_, '_> {
             // `new Array(n)` of an n known only at run time: a growing array of n holes (`heap::construct`).
             Val::Constructor(Intrinsic::Array)
                 if window.count == 1
-                    && self.module.analysis.facts.grown((self.index, pc as u32)).is_some() =>
+                    && self
+                        .module
+                        .analysis
+                        .facts
+                        .grown((self.index, pc as u32))
+                        .is_some() =>
             {
-                let length = self.read(usize::from(window.base), &kinds::register(state, window.base)?);
+                let length = self.read(
+                    usize::from(window.base),
+                    &kinds::register(state, window.base)?,
+                );
                 return self.ranged_holes(pc, length).map(Held::Pointer);
             }
             // `new Array()` and `new Object()`: the literals `[]` and `{}` of this site (`heap::construct`).
@@ -732,7 +795,11 @@ impl Emitter<'_, '_> {
         // The object is the class of the copy that runs (`heap::construct`), whose origin's prototype holds its defaults.
         let bodies = &self.module.analysis.bodies;
         let body = bodies.callee(self.index, pc, class);
-        let object = self.allocate(pc, self.module.analysis.object_bytes(body), self.tagged_words(body));
+        let object = self.allocate(
+            pc,
+            self.module.analysis.object_bytes(body),
+            self.tagged_words(body),
+        );
         self.tag(object, body);
         // The fields its prototype holds `null` for start as `null` (`heap::Facts::defaults`).
         let facts = &self.module.analysis.facts;
@@ -742,12 +809,7 @@ impl Emitter<'_, '_> {
             .into_iter()
             .flatten()
             .filter_map(|atom| facts.field(body, *atom))
-            .map(|(index, kind)| {
-                (
-                    self.module.analysis.field_offset(body, index),
-                    kind.clone(),
-                )
-            })
+            .map(|(index, kind)| (self.module.analysis.field_offset(body, index), kind.clone()))
             .collect::<Vec<_>>();
         for (offset, kind) in defaults {
             let null = code::constant(self.b, self.module.pointer, 0);
@@ -867,9 +929,15 @@ fn slot_widen(stored: Option<u8>, slot: Option<u8>, kind: &Val) -> Result<bool, 
         (Some(from), Some(to)) if from == to => false,
         (Some(kinds::RANK_INT32), Some(_)) => true,
         (Some(kinds::RANK_OPTIONAL), Some(_)) => {
-            return Err(format!("an int32-or-absent value stored to a slot of {kind:?}"));
+            return Err(format!(
+                "an int32-or-absent value stored to a slot of {kind:?}"
+            ));
         }
         _ => false,
     })
 }
 
+/// Whether `value` is one closure, plain or bound, which a field of a closure set holds as its tagged word.
+fn one_closure(value: &Val) -> bool {
+    matches!(value, Val::Closure(_) | Val::Bound(_))
+}

@@ -9,6 +9,7 @@
 //! fails the step, and an entry that no longer faults must be removed. The report
 //! names, per overrun, the handlers the count is made of, largest first: where the waste is.
 
+use crate::ir_budget::SAME_COUNT;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub const BUDGETS: &str = "crates/quench-tier-corpus/op_budgets.txt";
@@ -29,8 +30,6 @@ pub const OVER: [(&str, &str); 3] = [
 ];
 /// The op whose count is the loop's own step, which every other op's count is taken net of.
 pub const LOOP: &str = "empty";
-/// A net count within this many instructions of its budget is within it.
-const SAME_COUNT: f64 = 0.5;
 /// Handlers named per overrun.
 const NAMED: usize = 4;
 

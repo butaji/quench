@@ -32,6 +32,7 @@ impl Languages {
     pub const EMPTY: Self = Self(0);
 
     /// The set holding only `kind`.
+    #[inline(always)]
     pub const fn of(kind: ValueType) -> Self {
         Self(1 << kind as u16)
     }
@@ -62,6 +63,7 @@ impl core::ops::BitOr for Languages {
 }
 
 /// The language bit of `kind` in a language set: `Languages::of(kind).bits()`.
+#[inline(always)]
 pub const fn language_bit(kind: ValueType) -> u16 {
     Languages::of(kind).bits()
 }
@@ -105,6 +107,7 @@ impl Type {
     #[cfg(test)]
     pub(crate) const TYPEOF_INDEX: Self = Self(TypeKind::Language(1 << (u16::BITS - 1)));
 
+    #[inline(always)]
     pub const fn language(kind: ValueType) -> Self {
         Self(TypeKind::Language(language_bit(kind)))
     }

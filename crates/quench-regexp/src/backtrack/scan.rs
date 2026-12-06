@@ -91,7 +91,7 @@ impl StartRanges {
             }
             // The last block overlaps units already tested; their bits agree.
             let last = length - SCAN_BLOCK;
-            return Some(mask | u64::from(Self::block_hits(&bounds, haystack, last)) << last);
+            Some(mask | u64::from(Self::block_hits(&bounds, haystack, last)) << last)
         }
         #[cfg(not(target_arch = "x86_64"))]
         {

@@ -13,12 +13,16 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 
+mod decode_collections;
 mod decode_containers;
 mod decode_values;
 mod encode_containers;
 mod encode_scalars;
+mod message_hooks;
 mod structured_clone;
 mod transferables;
+
+use message_hooks::MessageHooks;
 
 /// The format version this serializer writes (`kLatestVersion`).
 pub const WIRE_FORMAT_VERSION: u32 = 15;
@@ -28,63 +32,10 @@ const MINIMUM_NON_LEGACY_VERSION: u32 = 13;
 const VERSION_VIEW_FLAGS: u32 = 14;
 
 /// `SerializationTag`.
-mod tag {
-    pub(super) const VERSION: u8 = 0xFF;
-    pub(super) const PADDING: u8 = b'\0';
-    pub(super) const VERIFY_OBJECT_COUNT: u8 = b'?';
-    pub(super) const THE_HOLE: u8 = b'-';
-    pub(super) const UNDEFINED: u8 = b'_';
-    pub(super) const NULL: u8 = b'0';
-    pub(super) const TRUE: u8 = b'T';
-    pub(super) const FALSE: u8 = b'F';
-    pub(super) const INT32: u8 = b'I';
-    pub(super) const UINT32: u8 = b'U';
-    pub(super) const DOUBLE: u8 = b'N';
-    pub(super) const BIGINT: u8 = b'Z';
-    pub(super) const UTF8_STRING: u8 = b'S';
-    pub(super) const ONE_BYTE_STRING: u8 = b'"';
-    pub(super) const TWO_BYTE_STRING: u8 = b'c';
-    pub(super) const OBJECT_REFERENCE: u8 = b'^';
-    pub(super) const BEGIN_JS_OBJECT: u8 = b'o';
-    pub(super) const END_JS_OBJECT: u8 = b'{';
-    pub(super) const BEGIN_SPARSE_JS_ARRAY: u8 = b'a';
-    pub(super) const END_SPARSE_JS_ARRAY: u8 = b'@';
-    pub(super) const BEGIN_DENSE_JS_ARRAY: u8 = b'A';
-    pub(super) const END_DENSE_JS_ARRAY: u8 = b'$';
-    pub(super) const DATE: u8 = b'D';
-    pub(super) const TRUE_OBJECT: u8 = b'y';
-    pub(super) const FALSE_OBJECT: u8 = b'x';
-    pub(super) const NUMBER_OBJECT: u8 = b'n';
-    pub(super) const BIGINT_OBJECT: u8 = b'z';
-    pub(super) const STRING_OBJECT: u8 = b's';
-    pub(super) const REGEXP: u8 = b'R';
-    pub(super) const BEGIN_JS_MAP: u8 = b';';
-    pub(super) const END_JS_MAP: u8 = b':';
-    pub(super) const BEGIN_JS_SET: u8 = b'\'';
-    pub(super) const END_JS_SET: u8 = b',';
-    pub(super) const ARRAY_BUFFER: u8 = b'B';
-    pub(super) const IMMUTABLE_ARRAY_BUFFER: u8 = b'C';
-    pub(super) const RESIZABLE_ARRAY_BUFFER: u8 = b'~';
-    pub(super) const ARRAY_BUFFER_TRANSFER: u8 = b't';
-    pub(super) const ARRAY_BUFFER_VIEW: u8 = b'V';
-    pub(super) const SHARED_ARRAY_BUFFER: u8 = b'u';
-    pub(super) const HOST_OBJECT: u8 = b'\\';
-    pub(super) const ERROR: u8 = b'r';
-}
+mod tag;
 
 /// `ErrorTag`: error sub-records.
-mod error_tag {
-    pub(super) const EVAL_ERROR: u8 = b'E';
-    pub(super) const RANGE_ERROR: u8 = b'R';
-    pub(super) const REFERENCE_ERROR: u8 = b'F';
-    pub(super) const SYNTAX_ERROR: u8 = b'S';
-    pub(super) const TYPE_ERROR: u8 = b'T';
-    pub(super) const URI_ERROR: u8 = b'U';
-    pub(super) const MESSAGE: u8 = b'm';
-    pub(super) const CAUSE: u8 = b'c';
-    pub(super) const STACK: u8 = b's';
-    pub(super) const END: u8 = b'.';
-}
+mod error_tag;
 
 /// Native error constructors and their prototype tags; other names deserialize as Error.
 const ERROR_PROTOTYPES: [(&str, Native, u8); 6] = [
@@ -521,104 +472,6 @@ struct TransferredBuffer {
     bytes: Vec<u8>,
     max_byte_length: usize,
     resizable: bool,
-}
-
-/// Hooks for messages within and between agents (Node's messaging delegate): host
-/// objects are the message's transferables by index, shared buffers its shared blocks.
-struct MessageHooks {
-    host_objects: Vec<Value>,
-    shared: Vec<Arc<SharedBacking>>,
-}
-
-impl WriteHooks for MessageHooks {
-    fn write_host_object(
-        &mut self,
-        vm: &mut Vm,
-        program: &ResidualProgram,
-        output: &WireOutput,
-        object: Value,
-    ) -> Result<Option<Value>, JsError> {
-        if let Some(index) = self.host_objects.iter().position(|host| *host == object) {
-            write_uint32(output, index as u32);
-            return Ok(None);
-        }
-        let transfer_required = vm.heap.object_record(object).is_some_and(|object| {
-            object.structured_serialization()
-                == crate::heap::StructuredSerialization::TransferRequired
-        });
-        Err(vm.data_clone_error(
-            program,
-            if transfer_required {
-                "Object that needs transfer was found in message but not listed in transferList"
-            } else {
-                "Cannot clone object of unsupported type."
-            },
-        ))
-    }
-
-    fn shared_array_buffer_id(
-        &mut self,
-        vm: &mut Vm,
-        _: &ResidualProgram,
-        buffer: Value,
-    ) -> Result<u32, JsError> {
-        let Some(Cell::ArrayBuffer { bytes, .. }) = vm.heap.get(buffer) else {
-            unreachable!("a shared buffer remains an ArrayBuffer");
-        };
-        let backing = bytes
-            .shared_backing()
-            .expect("shared buffers own a shared backing");
-        if let Some(index) = self
-            .shared
-            .iter()
-            .position(|shared| Arc::ptr_eq(shared, &backing))
-        {
-            return Ok(index as u32);
-        }
-        self.shared.push(backing);
-        Ok(self.shared.len() as u32 - 1)
-    }
-
-    fn data_clone_error(
-        &mut self,
-        vm: &mut Vm,
-        program: &ResidualProgram,
-        message: &str,
-    ) -> JsError {
-        vm.data_clone_error(program, message)
-    }
-}
-
-impl ReadHooks for MessageHooks {
-    fn read_host_object(
-        &mut self,
-        _: &mut Vm,
-        _: &ResidualProgram,
-        input: &SharedWireInput,
-    ) -> Result<HostObjectRead<Value>, JsError> {
-        let index = input.borrow_mut().read_uint32();
-        let object = index
-            .and_then(|index| self.host_objects.get(index as usize).copied())
-            .unwrap_or(Value::UNDEFINED);
-        Ok(HostObjectRead::Object(object))
-    }
-
-    fn shared_array_buffer(
-        &mut self,
-        vm: &mut Vm,
-        _: &ResidualProgram,
-        id: u32,
-    ) -> Result<Value, JsError> {
-        Ok(match self.shared.get(id as usize) {
-            Some(backing) => {
-                let backing = backing.clone_for_agent();
-                let (maximum, growable) = (backing.maximum(), backing.growable());
-                let bytes = crate::heap::BufferBytes::from_shared(backing);
-                vm.new_array_buffer_cell(bytes, true, maximum, growable, false)
-            }
-            None => Value::UNDEFINED,
-        })
-    }
 }
 
 impl Vm {

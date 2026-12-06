@@ -157,10 +157,8 @@ fn regression_promise_combinators_root_custom_capabilities_before_resolve_lookup
     );
 }
 
-#[test]
-fn regression_promise_then_observes_state_after_species_and_capability_effects() {
-    assert_output_in_execution_modes(
-        r#"
+/// JavaScript source for `regression_promise_then_observes_state_after_species_and_capability_effects`.
+const REGRESSION_PROMISE_THEN_OBSERVES_STATE_AFTER_SPECIES_AND_CAPABILITY_EFFECTS_SOURCE: &str = r#"
             var ordinal = 0;
             for (var phase of ['constructor', 'species', 'capability']) {
                 for (var rejected of [false, true]) {
@@ -187,7 +185,12 @@ fn regression_promise_then_observes_state_after_species_and_capability_effects()
                     })(phase, rejected, ordinal++);
                 }
             }
-            "#,
+            "#;
+
+#[test]
+fn regression_promise_then_observes_state_after_species_and_capability_effects() {
+    assert_output_in_execution_modes(
+        REGRESSION_PROMISE_THEN_OBSERVES_STATE_AFTER_SPECIES_AND_CAPABILITY_EFFECTS_SOURCE,
         &[
             "effect:0",
             "effect:1",
@@ -239,10 +242,8 @@ fn regression_promise_default_species_uses_method_realm_intrinsics() {
     );
 }
 
-#[test]
-fn regression_promise_finally_selects_species_before_then_for_every_handler() {
-    assert_output_in_execution_modes(
-        r#"
+/// JavaScript source for `regression_promise_finally_selects_species_before_then_for_every_handler`.
+const REGRESSION_PROMISE_FINALLY_SELECTS_SPECIES_BEFORE_THEN_FOR_EVERY_HANDLER_SOURCE: &str = r#"
             var foreign = $262.createRealm().global;
             var finallyMethod = foreign.Promise.prototype.finally;
             for (var handler of [undefined, 1, function() {}]) {
@@ -268,7 +269,12 @@ fn regression_promise_finally_selects_species_before_then_for_every_handler() {
             for (var primitive of [1, true, 's', Symbol(), 1n]) {
                 try {finallyMethod.call(primitive);} catch (error) {print(error instanceof foreign.TypeError);}
             }
-            "#,
+            "#;
+
+#[test]
+fn regression_promise_finally_selects_species_before_then_for_every_handler() {
+    assert_output_in_execution_modes(
+        REGRESSION_PROMISE_FINALLY_SELECTS_SPECIES_BEFORE_THEN_FOR_EVERY_HANDLER_SOURCE,
         &[
             "true",
             "42",
@@ -292,10 +298,8 @@ fn regression_promise_finally_selects_species_before_then_for_every_handler() {
     );
 }
 
-#[test]
-fn regression_foreign_promise_installs_distinct_methods_and_descriptors() {
-    assert_output_in_execution_modes(
-        r#"
+/// JavaScript source for `regression_foreign_promise_installs_distinct_methods_and_descriptors`.
+const REGRESSION_FOREIGN_PROMISE_INSTALLS_DISTINCT_METHODS_AND_DESCRIPTORS_SOURCE: &str = r#"
             var foreign = $262.createRealm().global;
             var constructor = foreign.Promise;
             print(constructor !== Promise);
@@ -321,7 +325,12 @@ fn regression_foreign_promise_installs_distinct_methods_and_descriptors() {
             try {constructor.prototype.then.call({});} catch (error) {print(error instanceof foreign.TypeError);}
             $262.gc();
             print(constructor.prototype.then !== Promise.prototype.then);
-            "#,
+            "#;
+
+#[test]
+fn regression_foreign_promise_installs_distinct_methods_and_descriptors() {
+    assert_output_in_execution_modes(
+        REGRESSION_FOREIGN_PROMISE_INSTALLS_DISTINCT_METHODS_AND_DESCRIPTORS_SOURCE,
         &[
             "true",
             "false,false,false",

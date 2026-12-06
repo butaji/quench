@@ -40,7 +40,7 @@ impl Vm {
         frame: usize,
         value: Value,
     ) -> Result<(), JsError> {
-        let atom = self.runtime_atoms.lexical_this;
+        let atom = self.atom.runtime.lexical_this;
         let owner = self.lexical_this_owner(self.frame_caller(frame), atom);
         if !self.store_owner_binding(VarOwner::Frame(frame), atom, value)
             && !self.store_outer_dynamic_binding(VarOwner::Frame(frame), atom, value)
@@ -128,7 +128,7 @@ impl Vm {
             if let Some((_, value)) = dynamic_bindings
                 .iter()
                 .rev()
-                .find(|(atom, _)| *atom == self.runtime_atoms.lexical_this)
+                .find(|(atom, _)| *atom == self.atom.runtime.lexical_this)
             {
                 return Some(*value);
             }
@@ -138,7 +138,7 @@ impl Vm {
     }
 
     pub(in crate::vm) fn check_super_call(&mut self, p: &ResidualProgram) -> Result<(), JsError> {
-        let atom = self.runtime_atoms.lexical_this;
+        let atom = self.atom.runtime.lexical_this;
         let frame = self
             .frames
             .len()

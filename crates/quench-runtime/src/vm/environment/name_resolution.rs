@@ -155,6 +155,7 @@ impl Vm {
         self.resolve_name_reference(p, owner, atom)
     }
 
+    /// Whether some scope of the activation `owner`, or the global object, binds `atom`.
     pub(super) fn has_name_binding(
         &mut self,
         p: &ResidualProgram,

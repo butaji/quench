@@ -110,7 +110,7 @@ impl FunctionCompiler<'_, '_> {
         self.patch_edges(&control.breaks, end);
         self.resolve_control_destinations(&control, end, Some(update));
         if scoped {
-            self.lexical_scopes.pop();
+            self.pop_lexical_scope();
         }
         if let Some(error_atom) = disposal_error {
             let context = self.finally_contexts.pop().expect("for disposal context");
@@ -126,11 +126,7 @@ impl FunctionCompiler<'_, '_> {
             Some(ForStatementInit::VariableDeclaration(declaration))
                 if super::super::super::is_lexical_binding_declaration(declaration.kind) =>
             {
-                let mut scope = FxHashMap::default();
-                let mut immutable = FxHashSet::default();
-                self.map_declaration_lexicals(declaration, &mut scope, &mut immutable);
-                self.push_immutable_lexical_bindings(scope, immutable);
-                self.initialize_lexical_scope();
+                self.push_declaration_lexical_scope(declaration);
                 true
             }
             _ => false,

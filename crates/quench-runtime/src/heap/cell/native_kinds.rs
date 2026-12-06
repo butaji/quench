@@ -65,6 +65,22 @@ impl Native {
 
     /// The functions of the `Math` object (`MATH_FUNCTIONS`, which its test keeps equal).
     pub(super) const fn derive_math_function(self) -> bool {
+        Self::math_unary_function(self)
+            || matches!(
+                self,
+                Self::MathAtan2
+                    | Self::MathHypot
+                    | Self::MathImul
+                    | Self::MathMax
+                    | Self::MathMin
+                    | Self::MathPow
+                    | Self::MathRandom
+                    | Self::MathSumPrecise
+            )
+    }
+
+    /// The `Math` functions of one operand.
+    const fn math_unary_function(self) -> bool {
         matches!(
             self,
             Self::MathAbs
@@ -73,7 +89,6 @@ impl Native {
                 | Self::MathAsin
                 | Self::MathAsinh
                 | Self::MathAtan
-                | Self::MathAtan2
                 | Self::MathAtanh
                 | Self::MathCbrt
                 | Self::MathCeil
@@ -85,22 +100,15 @@ impl Native {
                 | Self::MathF16Round
                 | Self::MathFloor
                 | Self::MathFround
-                | Self::MathHypot
-                | Self::MathImul
                 | Self::MathLog
                 | Self::MathLog10
                 | Self::MathLog1p
                 | Self::MathLog2
-                | Self::MathMax
-                | Self::MathMin
-                | Self::MathPow
-                | Self::MathRandom
                 | Self::MathRound
                 | Self::MathSign
                 | Self::MathSin
                 | Self::MathSinh
                 | Self::MathSqrt
-                | Self::MathSumPrecise
                 | Self::MathTan
                 | Self::MathTanh
                 | Self::MathTrunc
@@ -122,6 +130,61 @@ impl Native {
                     | Self::StringMatchAll
                     | Self::StringSearch
             )
+    }
+
+    /// The methods of `Date.prototype` (`Vm::date_native`): they read and write their receiver's
+    /// time value, and call guest code only as conversions (`valueOf`, `toJSON`'s `toISOString`).
+    pub const fn is_date_method(self) -> bool {
+        matches!(
+            self,
+            Self::DateGetTime
+                | Self::DateValueOf
+                | Self::DateGetTimezoneOffset
+                | Self::DateGetFullYear
+                | Self::DateGetMonth
+                | Self::DateGetDate
+                | Self::DateGetDay
+                | Self::DateGetHours
+                | Self::DateGetMinutes
+                | Self::DateGetSeconds
+                | Self::DateGetMilliseconds
+                | Self::DateGetUTCFullYear
+                | Self::DateGetUTCMonth
+                | Self::DateGetUTCDate
+                | Self::DateGetUTCDay
+                | Self::DateGetUTCHours
+                | Self::DateGetUTCMinutes
+                | Self::DateGetUTCSeconds
+                | Self::DateGetUTCMilliseconds
+                | Self::DateGetYear
+                | Self::DateSetTime
+                | Self::DateSetFullYear
+                | Self::DateSetMonth
+                | Self::DateSetUTCMonth
+                | Self::DateSetDate
+                | Self::DateSetUTCDate
+                | Self::DateSetUTCFullYear
+                | Self::DateSetHours
+                | Self::DateSetMinutes
+                | Self::DateSetSeconds
+                | Self::DateSetMilliseconds
+                | Self::DateSetUTCHours
+                | Self::DateSetUTCMinutes
+                | Self::DateSetUTCSeconds
+                | Self::DateSetUTCMilliseconds
+                | Self::DateSetYear
+                | Self::DateToString
+                | Self::DateToDateString
+                | Self::DateToTimeString
+                | Self::DateToUTCString
+                | Self::DateToLocaleString
+                | Self::DateToLocaleDateString
+                | Self::DateToLocaleTimeString
+                | Self::DateToISOString
+                | Self::DateToJSON
+                | Self::DateToPrimitive
+                | Self::DateToTemporalInstant
+        )
     }
 
     /// The `Reflect` functions that run an internal method of their target (`Reflect.apply`,
@@ -183,59 +246,11 @@ impl Native {
             || Self::derive_runs_beside_activations_second(self)
     }
 
-    /// The first half of the natives of `derive_runs_beside_activations`, ored with the other half.
+    /// The object, array and callback natives of `derive_runs_beside_activations`.
     const fn derive_runs_beside_activations_first(self) -> bool {
-        matches!(
-            self,
-            Self::ObjectLiteralPrototype
-                | Self::ObjectLiteralCreate
-                | Self::ObjectKeys
-                | Self::ObjectAssign
-                | Self::ObjectDefineProperty
-                | Self::ObjectGetPrototypeOf
-                | Self::ObjectSetPrototypeOf
-                | Self::ObjectEntries
-                | Self::ObjectGetOwnPropertyNames
-                | Self::ObjectHasOwn
-                | Self::ObjectGetOwnPropertyDescriptor
-                | Self::ObjectPrototypeHasOwnProperty
-                | Self::ObjectPrototypeToString
-                | Self::ArrayJoin
-                | Self::ArraySplice
-                | Self::StringSplit
-                | Self::StringMatch
-                | Self::StringReplace
-                | Self::StringReplaceAll
-                | Self::NumberString
-                | Self::MapEntries
-                | Self::MapKeys
-                | Self::MapValues
-                | Self::SetValues
-                | Self::SetKeys
-                | Self::SetEntries
-                | Self::IteratorSelf
-                | Self::AsyncGeneratorNext
-                | Self::ArrayConcat
-                | Self::ArrayFrom
-                | Self::ObjectIsExtensible
-                | Self::ArrayReverse
-                | Self::MathRandom
-                | Self::ArraySlice
-                | Self::ArrayMap
-                | Self::ArrayForEach
-                | Self::ArrayFilter
-                | Self::ArraySome
-                | Self::ArrayEvery
-                | Self::ArrayFind
-                | Self::ArrayFindIndex
-                | Self::ArrayFindLast
-                | Self::ArrayFindLastIndex
-                | Self::ArrayReduce
-                | Self::ArrayReduceRight
-                | Self::ArrayFlatMap
-                | Self::ArraySort
-                | Self::MapForEach
-        )
+        Self::object_and_string_natives(self)
+            || Self::array_and_iterator_natives(self)
+            || Self::callback_natives(self)
     }
 
     /// The second half of the natives of `derive_runs_beside_activations`, ored with the other half.
@@ -249,7 +264,7 @@ impl Native {
                 | Self::TypedArrayLengthGetter | Self::FunctionPrototypeHasInstance | Self::FunctionBind | Self::Array
                 | Self::PromiseResolve | Self::PromiseWithResolvers | Self::WasmExportedFunction
                 // A stack capture reads the activations from the lane's frame walk
-                // (`Vm::lane_stack_sites`, frame-switches.md §5): chai's AssertionError calls
+                // (`Vm::stack_sites_in_lane`, frame-switches.md §5): chai's AssertionError calls
                 // `Error.captureStackTrace` on every failure. An error constructor called
                 // without `new` constructs (`Vm::call_native`'s error arm).
                 | Self::ErrorCaptureStackTrace | Self::Error | Self::EvalError | Self::RangeError
@@ -278,12 +293,23 @@ impl Native {
     /// eight times per lookup).
     pub fn runs_beside_activations(self) -> bool {
         self.is_reflect_operation()
+            || self.is_date_method()
             || Self::runs_beside_activations_first(self)
             || Self::runs_beside_activations_second(self)
     }
 
-    /// The first half of the natives of `runs_beside_activations`, ored with the other half.
+    /// The object, string and array natives of `runs_beside_activations`.
     const fn runs_beside_activations_first(self) -> bool {
+        Self::object_and_string_natives(self) || Self::array_and_iterator_natives(self)
+    }
+
+    /// The callback and other natives of `runs_beside_activations`.
+    const fn runs_beside_activations_second(self) -> bool {
+        Self::callback_natives(self) || Self::builtin_call_natives(self)
+    }
+
+    /// Object and string natives that run beside activations.
+    const fn object_and_string_natives(self) -> bool {
         matches!(
             self,
             Self::ObjectLiteralPrototype
@@ -299,13 +325,21 @@ impl Native {
                 | Self::ObjectGetOwnPropertyDescriptor
                 | Self::ObjectPrototypeHasOwnProperty
                 | Self::ObjectPrototypeToString
-                | Self::ArrayJoin
-                | Self::ArraySplice
+                | Self::ObjectIsExtensible
                 | Self::StringSplit
                 | Self::StringMatch
                 | Self::StringReplace
                 | Self::StringReplaceAll
                 | Self::NumberString
+        )
+    }
+
+    /// Array, collection and iterator natives that run beside activations.
+    const fn array_and_iterator_natives(self) -> bool {
+        matches!(
+            self,
+            Self::ArrayJoin
+                | Self::ArraySplice
                 | Self::MapEntries
                 | Self::MapKeys
                 | Self::MapValues
@@ -316,7 +350,6 @@ impl Native {
                 | Self::AsyncGeneratorNext
                 | Self::ArrayConcat
                 | Self::ArrayFrom
-                | Self::ObjectIsExtensible
                 | Self::ArrayReverse
                 | Self::MathRandom
                 | Self::ArraySlice
@@ -325,8 +358,8 @@ impl Native {
         )
     }
 
-    /// The second half of the natives of `runs_beside_activations`, ored with the other half.
-    const fn runs_beside_activations_second(self) -> bool {
+    /// Array and Map natives that call a guest callback for each element.
+    const fn callback_natives(self) -> bool {
         matches!(
             self,
             Self::ArrayFilter
@@ -341,7 +374,14 @@ impl Native {
                 | Self::ArrayFlatMap
                 | Self::ArraySort
                 | Self::MapForEach
-                | Self::SetForEach
+        )
+    }
+
+    /// Other natives that run beside activations: builtins, typed arrays, promises and Wasm exports.
+    const fn builtin_call_natives(self) -> bool {
+        matches!(
+            self,
+            Self::SetForEach
                 | Self::RegExpTest
                 | Self::JsonParse
                 | Self::JsonStringify
@@ -389,6 +429,7 @@ impl Native {
         )
     }
 
+    /// The natives `Vm::call_host` makes.
     pub(crate) fn is_host_control_native(self) -> bool {
         matches!(
             self,

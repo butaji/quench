@@ -5,7 +5,9 @@
 //! reads (`collector`). A bitmap, not an offset per root: the roots were most of the table (richards, 2026-12-05: 987
 //! roots of 60 sites, 3.9 of the table's 6.4 KB). A site names no address of its own, being its span's: 24 -> 12
 //! bytes a site, 24 -> 16 a span (deltablue, 2026-12-05: 6240 -> 3624 bytes).
-use super::site_layout::{FRAME_BITS, FRAMED, HEADER_BYTES, NO_HANDLER, ROOT_SLOT_BYTES, SITE_BYTES, SPAN_BYTES};
+use super::site_layout::{
+    FRAME_BITS, FRAMED, HEADER_BYTES, NO_HANDLER, ROOT_SLOT_BYTES, SITE_BYTES, SPAN_BYTES,
+};
 use cranelift_codegen::{CompiledCode, MachExceptionHandler};
 
 /// What a function's compiled code says of its frames.
@@ -27,36 +29,14 @@ impl CodeSites {
     /// record. `None` where a catching site has no frame offset or names a handler other than a default, or a root
     /// is no whole slot.
     pub fn of(compiled: &CompiledCode) -> Option<Self> {
-        let mut sites = Vec::new();
-        for site in compiled.buffer.call_sites() {
-            let Some(handler) = site.exception_handlers.first() else {
-                continue;
-            };
-            let MachExceptionHandler::Default(target) = handler else {
-                return None;
-            };
-            if !target.is_offset() {
-                return None;
-            }
-            sites.push((site.ret_addr, target.as_offset(), site.frame_offset?));
-        }
-        let roots: Vec<(u32, u32, Vec<u32>)> = compiled
-            .buffer
-            .user_stack_maps()
-            .iter()
-            .map(|(ret, frame, map)| (*ret, *frame, map.entries().map(|(_, offset)| offset).collect()))
-            .collect();
-        if roots.iter().flat_map(|root| &root.2).any(|offset| offset % ROOT_SLOT_BYTES != 0) {
-            return None;
-        }
         Some(Self {
-            roots,
+            roots: root_sites(compiled)?,
             bytes: u32::try_from(compiled.code_buffer().len()).ok()?,
             framed: compiled
                 .buffer
                 .frame_layout()
                 .is_some_and(|layout| layout.framed),
-            sites,
+            sites: catching_sites(compiled)?,
         })
         .filter(Self::encodable)
     }
@@ -64,12 +44,62 @@ impl CodeSites {
     /// Whether the site table's words hold these sites: the code's bytes below `FRAMED`, each frame distance within
     /// `FRAME_BITS`, and each root bitmap's count of words in the bits above them.
     fn encodable(&self) -> bool {
-        let frames = self.sites.iter().map(|site| site.2).chain(self.roots.iter().map(|root| root.1));
-        let words = self.roots.iter().map(|root| slot_bitmap(&root.2).len() as u64);
+        let frames = self
+            .sites
+            .iter()
+            .map(|site| site.2)
+            .chain(self.roots.iter().map(|root| root.1));
+        let words = self
+            .roots
+            .iter()
+            .map(|root| slot_bitmap(&root.2).len() as u64);
         self.bytes < FRAMED
             && frames.into_iter().all(|frame| frame < 1 << FRAME_BITS)
-            && words.into_iter().all(|count| count < 1 << (u32::BITS - FRAME_BITS))
+            && words
+                .into_iter()
+                .all(|count| count < 1 << (u32::BITS - FRAME_BITS))
     }
+}
+
+/// The catching call sites of `compiled` (`CodeSites::sites`); `None` where one has no frame offset or names a
+/// handler other than a default.
+fn catching_sites(compiled: &CompiledCode) -> Option<Vec<(u32, u32, u32)>> {
+    let mut sites = Vec::new();
+    for site in compiled.buffer.call_sites() {
+        let Some(handler) = site.exception_handlers.first() else {
+            continue;
+        };
+        let MachExceptionHandler::Default(target) = handler else {
+            return None;
+        };
+        if !target.is_offset() {
+            return None;
+        }
+        sites.push((site.ret_addr, target.as_offset(), site.frame_offset?));
+    }
+    Some(sites)
+}
+
+/// The call sites of `compiled` that may collect, with their roots (`CodeSites::roots`); `None` where a root is no
+/// whole slot.
+fn root_sites(compiled: &CompiledCode) -> Option<Vec<(u32, u32, Vec<u32>)>> {
+    let roots: Vec<(u32, u32, Vec<u32>)> = compiled
+        .buffer
+        .user_stack_maps()
+        .iter()
+        .map(|(ret, frame, map)| {
+            (
+                *ret,
+                *frame,
+                map.entries().map(|(_, offset)| offset).collect(),
+            )
+        })
+        .collect();
+    let whole = roots
+        .iter()
+        .flat_map(|root| &root.2)
+        .all(|offset| offset % ROOT_SLOT_BYTES == 0);
+    whole.then_some(roots)
 }
 
 /// The site table of `functions` (each a function's declaration index and its sites): its bytes, with each span's
@@ -81,7 +111,12 @@ pub fn site_table(functions: &[(u32, CodeSites)]) -> (Vec<u8>, Vec<(u32, u32)>) 
         let framed = if code.framed { FRAMED } else { 0 };
         spans.push((*function, [code.bytes | framed, sites.len() as u32]));
     }
-    let mut bytes = Vec::with_capacity(HEADER_BYTES + spans.len() * SPAN_BYTES + sites.len() * SITE_BYTES + roots.len() * size_of::<u32>());
+    let mut bytes = Vec::with_capacity(
+        HEADER_BYTES
+            + spans.len() * SPAN_BYTES
+            + sites.len() * SITE_BYTES
+            + roots.len() * size_of::<u32>(),
+    );
     for count in [spans.len(), sites.len()] {
         bytes.extend_from_slice(&(count as u32).to_ne_bytes());
     }
@@ -89,7 +124,9 @@ pub fn site_table(functions: &[(u32, CodeSites)]) -> (Vec<u8>, Vec<(u32, u32)>) 
     for (function, words) in spans {
         addresses.push((bytes.len() as u32, function));
         bytes.extend_from_slice(&0u64.to_ne_bytes());
-        words.iter().for_each(|word| bytes.extend_from_slice(&word.to_ne_bytes()));
+        words
+            .iter()
+            .for_each(|word| bytes.extend_from_slice(&word.to_ne_bytes()));
     }
     for word in sites.into_iter().flatten().chain(roots) {
         bytes.extend_from_slice(&word.to_ne_bytes());
@@ -100,7 +137,12 @@ pub fn site_table(functions: &[(u32, CodeSites)]) -> (Vec<u8>, Vec<(u32, u32)>) 
 /// The call sites of a function (`code`), in order of their return addresses: each a site's words, its roots appended
 /// to `roots`.
 fn function_sites(code: &CodeSites, (sites, roots): (&mut Vec<[u32; 3]>, &mut Vec<u32>)) {
-    let mut rets: Vec<u32> = code.sites.iter().map(|site| site.0).chain(code.roots.iter().map(|root| root.0)).collect();
+    let mut rets: Vec<u32> = code
+        .sites
+        .iter()
+        .map(|site| site.0)
+        .chain(code.roots.iter().map(|root| root.0))
+        .collect();
     rets.sort_unstable();
     rets.dedup();
     for ret in rets {

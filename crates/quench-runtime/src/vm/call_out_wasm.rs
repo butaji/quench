@@ -58,15 +58,24 @@ impl Vm {
             | WasmHostStep::WasmExceptionPayload(_)
             | WasmHostStep::WasmThrowRef(_) => self.wasm_host_exception_step(step, i, read),
             // Every other host step is a GC value step or an instance read (`gc_value_op`).
-            _ => {
-                debug_assert!(
-                    crate::staged::wasm_gc::gc_value_op(i.op()),
-                    "{:?} is no GC value step",
-                    i.op()
-                );
-                self.wasm_gc_value_step(program, env, i, read)
-            }
+            _ => self.wasm_gc_host_step(program, env, i, read),
         }
+    }
+
+    /// A GC value step or an instance read, which `gc_value_op` names.
+    fn wasm_gc_host_step(
+        &mut self,
+        program: ProgramId,
+        env: Value,
+        i: WideInstruction,
+        read: impl Fn(&Self, u16) -> Value + Copy,
+    ) -> Result<Option<Value>, JsError> {
+        debug_assert!(
+            crate::staged::wasm_gc::gc_value_op(i.op()),
+            "{:?} is no GC value step",
+            i.op()
+        );
+        self.wasm_gc_value_step(program, env, i, read)
     }
 
     /// A table size, element read, element write or growth step.

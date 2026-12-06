@@ -9,34 +9,32 @@ use super::{
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 use quench_runtime::bytecode::WideInstruction;
-use quench_runtime::staged::meaning::{Meaning, means};
+use quench_runtime::staged::meaning_facts as facts;
 use quench_runtime::vm::engine_types::LaneView;
 
 /// The counter of `step` where it is a flagless `i++` in place, and its kind where that is an int32 one.
-// HAND-WRITTEN [Meaning IncDec]
-// Why: checks the IncDec meaning and the in-place flags by hand to pick the int32 counter of a loop step.
-// Delete by: an in-place counter query on the staged row (staged/meaning.rs) should answer this, with the kind from an edge fact.
 fn int_counter(
     pc: usize,
     step: WideInstruction,
     kinds: &int_kinds::IntKinds,
 ) -> Option<(u16, bool)> {
-    let in_place = means(step, Meaning::IncDec)
+    let in_place = facts::is_inc_dec_instruction(step)
         && step.numeric_local_target().is_none()
         && step.boolean_flag() == Some(false)
         && step.result_flags() == 0
         && step.result_register() == step.register_b();
-    let kind = kinds.of(pc, step.register_b());
-    (in_place && kind != int_kinds::Kind::Tagged)
-        .then(|| (step.register_b(), kind == int_kinds::Kind::Speculative))
+    if !in_place {
+        return None;
+    }
+    // Only an in-place IncDec names its counter in field B: any other step's B is no register.
+    let counter = step.register_b();
+    let kind = kinds.of(pc, counter);
+    (kind != int_kinds::Kind::Tagged).then_some((counter, kind == int_kinds::Kind::Speculative))
 }
 
 /// Gives each `(IncDec, Jump)` back edge over an int32 counter that its target's test compares its `PROVEN_STEP` form; a
 /// speculative one joins `speculating` with its checked form. Returns the counters before a backward jump, which a loop
 /// site holds and which fuse only once it retires (`retired_step`).
-// HAND-WRITTEN [Meaning CompareJump; dispatches per opcode or row]
-// Why: matches the CompareJump meaning and the jump target by hand to prove each back edge's counter step.
-// Delete by: a loop step fact minted at publish should carry the proven step, so the staged jump row decides it here.
 pub(crate) fn prove_loop_steps(
     decoded: &[WideInstruction],
     constants: &[quench_runtime::value::Value],
@@ -44,7 +42,6 @@ pub(crate) fn prove_loop_steps(
     kinds: &int_kinds::IntKinds,
     speculating: &mut Vec<(u32, *const (), *const ())>,
 ) -> Vec<(u32, u16, bool)> {
-    let record = std::mem::size_of::<LaneInstruction>() as isize;
     let mut held = Vec::new();
     for head in 0..decoded.len().saturating_sub(1) {
         let Some((counter, speculative)) = int_counter(head, decoded[head], kinds) else {
@@ -60,30 +57,53 @@ pub(crate) fn prove_loop_steps(
             }
             held.push((head as u32, counter, speculative));
         }
-        let Some((checked, proven)) = checked_step(records[head].handler) else {
-            continue;
-        };
-        let Ok(target) = usize::try_from((head + 1) as isize + records[head + 1].jump() / record)
-        else {
-            continue;
-        };
-        if !decoded
-            .get(target)
-            .is_some_and(|&test| means(test, Meaning::CompareJump))
-            || Operand(records[target].b).register_index() != Some(counter)
-        {
-            continue;
-        }
-        let Some(word) = super::lane_frame::proven_step_word(&records[target], constants) else {
-            continue;
-        };
-        if speculative {
-            speculating.push((head as u32, proven as *const (), checked as *const ()));
-        }
-        records[head].mode |= word;
-        records[head].handler = proven as *const ();
+        prove_counter_step(
+            head,
+            counter,
+            speculative,
+            decoded,
+            records,
+            constants,
+            speculating,
+        );
     }
     held
+}
+
+/// Fuses the back edge at `head` into its proven step form where the jump's test at its target
+/// compares the same counter; a speculative counter joins `speculating` with its checked form.
+fn prove_counter_step(
+    head: usize,
+    counter: u16,
+    speculative: bool,
+    decoded: &[WideInstruction],
+    records: &mut [LaneInstruction],
+    constants: &[quench_runtime::value::Value],
+    speculating: &mut Vec<(u32, *const (), *const ())>,
+) {
+    let record = std::mem::size_of::<LaneInstruction>() as isize;
+    let Some((checked, proven)) = checked_step(records[head].handler) else {
+        return;
+    };
+    let Ok(target) = usize::try_from((head + 1) as isize + records[head + 1].jump() / record)
+    else {
+        return;
+    };
+    if !decoded
+        .get(target)
+        .is_some_and(|&test| facts::is_compare_jump(test))
+        || Operand(records[target].b).register_index() != Some(counter)
+    {
+        return;
+    }
+    let Some(word) = super::lane_frame::proven_step_word(&records[target], constants) else {
+        return;
+    };
+    if speculative {
+        speculating.push((head as u32, proven as *const (), checked as *const ()));
+    }
+    records[head].mode |= word;
+    records[head].handler = proven as *const ();
 }
 
 /// The view of `site`'s function, where it has one.

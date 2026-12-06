@@ -4,6 +4,12 @@ use super::steady_ascii::IndexStore;
 use super::*;
 use crate::code_dependencies::IntactFuse;
 
+#[path = "steady/records.rs"]
+mod records;
+pub(super) use records::{
+    ExecStart, SteadyMatch, captures_read, exec_finish, exec_start, exec_start_int,
+};
+
 impl Vm {
     /// `RegExp.prototype.exec` or `test` when the call runs no guest code and raises
     /// nothing, so it observes no frame (`regexp_call_in_lane`): a RegExp receiver, a string
@@ -28,7 +34,7 @@ impl Vm {
         if let Some(outcome) = self.steady_ascii_direct(receiver, subject, exec, result_used) {
             return Some(outcome);
         }
-        if self.method_caches_may_name(self.runtime_atoms.last_index) {
+        if self.method_caches_may_name(self.atom.runtime.last_index) {
             return None;
         }
         // Proved once, the fuse answers `regexp_exec_is_builtin` with no read of the slot.
@@ -54,22 +60,37 @@ impl Vm {
         read: SteadyRead,
         result_used: bool,
     ) -> Result<Value, JsError> {
-        let (slot, last_index, prefilter) = match read {
+        match read {
             SteadyRead::Ascii {
                 slot,
                 stateful,
                 matched,
-            } => {
-                return self.steady_ascii_outcome(
-                    receiver,
-                    subject,
-                    (exec, stateful, slot),
-                    matched,
-                    result_used,
-                );
-            }
-            SteadyRead::Prefiltered(slot, last_index, prefilter) => (slot, last_index, prefilter),
-        };
+            } => self.steady_ascii_outcome(
+                receiver,
+                subject,
+                (exec, stateful, slot),
+                matched,
+                result_used,
+            ),
+            SteadyRead::Prefiltered(slot, last_index, prefilter) => self.steady_prefiltered_search(
+                p,
+                (receiver, subject),
+                (exec, result_used),
+                (slot, last_index, prefilter),
+            ),
+        }
+    }
+
+    /// `steady_regexp_search` of a search the prefilter decided (`SteadyRead::Prefiltered`):
+    /// an excluded search fails with no match, and the others run the matcher and store the
+    /// result's `lastIndex`.
+    fn steady_prefiltered_search(
+        &mut self,
+        p: &ResidualProgram,
+        (receiver, subject): (Value, Value),
+        (exec, result_used): (bool, bool),
+        (slot, last_index, prefilter): (usize, Value, Prefilter),
+    ) -> Result<Value, JsError> {
         if let Prefilter::Excludes { stateful } = prefilter {
             if stateful {
                 self.heap
@@ -277,7 +298,8 @@ impl Vm {
         };
         let shape = object.shape();
         let slot = match self
-            .regexp_last_index_layouts
+            .regexp
+            .last_index_layouts
             .iter()
             .find(|(cached, _)| *cached == shape)
         {
@@ -288,21 +310,28 @@ impl Vm {
             return None;
         };
         // A RegExp's `lastIndex`, made first, usually lies in its inline storage.
-        let inline = if slot < crate::value_vec::INLINE_PROPERTY_COUNT {
-            object.inline_property(slot)
-        } else {
-            None
-        };
-        let last_index = match inline {
-            Some(value) => value,
-            None => self.heap.property_get(object, slot)?,
-        };
+        let inline = (slot < crate::value_vec::INLINE_PROPERTY_COUNT)
+            .then(|| object.inline_property(slot))
+            .flatten();
+        let last_index = inline.or_else(|| self.regexp_last_index_out_of_line(object, slot))?;
         // A deleted slot is no Number either.
         let index = last_index.as_number()?;
         let input = self.heap.string(subject)?;
         Some(steady_search(
             meta, input, slot, last_index, index, captures,
         ))
+    }
+
+    /// The `lastIndex` of RegExp `object` in `slot` past its inline storage, read from the
+    /// heap's property storage.
+    #[cold]
+    #[inline(never)]
+    fn regexp_last_index_out_of_line(
+        &self,
+        object: &crate::heap::Object,
+        slot: usize,
+    ) -> Option<Value> {
+        self.heap.property_get(object, slot)
     }
 }
 
@@ -350,100 +379,84 @@ fn steady_search(
     let Some(units) = input.existing_flat() else {
         return steady_rope_search(meta, regex, input, slot, last_index, index, captures);
     };
-    let ExecStart {
-        stateful,
-        sticky,
-        start,
-    } = exec_start(meta.flags, index);
-    if !stateful && !captures && regex.matches_at_every_start() {
-        // Nothing reads the match but where it starts (test, or an exec whose result is
-        // unused, and no lastIndex to store): a search from 0 matches at 0. The legacy
-        // statics find the match again from there if read (`record_regexp_legacy_pending`).
-        return SteadyRead::Ascii {
-            slot,
-            stateful,
-            matched: Some((
-                Rc::clone(regex),
-                input.clone(),
-                quench_regexp::Match::native(0..0),
-            )),
-        };
+    let exec = exec_start(meta.flags, index);
+    if !exec.stateful && !captures && regex.matches_at_every_start() {
+        return steady_match_at_start(slot, exec.stateful, regex, input);
     }
     if let crate::vm::wtf16::Units::Ascii(bytes) = units.view() {
-        // A flat ASCII subject is searched in place, which makes the prefilter's tests
-        // itself (`ascii_search`): the match outlives the borrows of the regexp and the
-        // subject, which a result or the legacy statics keep, so only a match clones them.
-        let Some(found) = ascii_search(regex, bytes, start, sticky, captures) else {
-            return SteadyRead::Prefiltered(slot, last_index, Prefilter::Undecided);
-        };
-        let matched = found.map(|found| (Rc::clone(regex), input.clone(), found));
-        return SteadyRead::Ascii {
-            slot,
-            stateful,
-            matched,
-        };
+        return steady_ascii_search(regex, input, bytes, (slot, last_index), exec, captures);
     }
+    steady_flat_search(regex, input, units, (slot, last_index), exec)
+}
+
+/// The search outcome of a regexp that matches at every start, for a search with nothing to
+/// read but where it starts (test, or an exec whose result is unused, and no lastIndex to
+/// store): a search from 0 matches at 0. The legacy statics find the match again from there if
+/// read (`record_regexp_legacy_pending`).
+#[inline]
+fn steady_match_at_start(
+    slot: usize,
+    stateful: bool,
+    regex: &Rc<quench_regexp::Regex>,
+    input: &JsString,
+) -> SteadyRead {
+    SteadyRead::Ascii {
+        slot,
+        stateful,
+        matched: Some((
+            Rc::clone(regex),
+            input.clone(),
+            quench_regexp::Match::native(0..0),
+        )),
+    }
+}
+
+/// The search of a flat ASCII subject in place (`ascii_search`), which makes the prefilter's
+/// tests itself: the match outlives the borrows of the regexp and the subject, which a result
+/// or the legacy statics keep, so only a match clones them.
+#[inline]
+fn steady_ascii_search(
+    regex: &Rc<quench_regexp::Regex>,
+    input: &JsString,
+    bytes: &[u8],
+    (slot, last_index): (usize, Value),
+    exec: ExecStart,
+    captures: bool,
+) -> SteadyRead {
+    let Some(found) = ascii_search(regex, bytes, exec.start, exec.sticky, captures) else {
+        return SteadyRead::Prefiltered(slot, last_index, Prefilter::Undecided);
+    };
+    let matched = found.map(|found| (Rc::clone(regex), input.clone(), found));
+    SteadyRead::Ascii {
+        slot,
+        stateful: exec.stateful,
+        matched,
+    }
+}
+
+/// The prefilter's verdict on a flat subject that is not ASCII: the search is excluded when it
+/// cannot match from `exec.start`, a stateful one's `lastIndex` past the end included.
+fn steady_flat_search(
+    regex: &Rc<quench_regexp::Regex>,
+    input: &JsString,
+    units: &crate::vm::wtf16::FlatUnits,
+    (slot, last_index): (usize, Value),
+    exec: ExecStart,
+) -> SteadyRead {
     let length = input.len();
-    let rejected = (stateful && start > length)
-        || regex.excludes_search(length, start, sticky, || units.unit(start));
+    let rejected = (exec.stateful && exec.start > length)
+        || regex.excludes_search(length, exec.start, exec.sticky, || units.unit(exec.start));
     SteadyRead::Prefiltered(
         slot,
         last_index,
         if rejected {
-            Prefilter::Excludes { stateful }
+            Prefilter::Excludes {
+                stateful: exec.stateful,
+            }
         } else {
             Prefilter::Admits
         },
     )
-}
-
-/// What RegExpBuiltinExec's steps 2-12 read of a RegExp's flags and `lastIndex` before it
-/// searches: whether the regexp is global or sticky (`stateful`, so its `lastIndex` is read
-/// and stored), whether it is sticky, and where the search starts.
-#[derive(Clone, Copy)]
-pub(super) struct ExecStart {
-    pub(super) stateful: bool,
-    pub(super) sticky: bool,
-    pub(super) start: usize,
-}
-
-/// `exec_start` of an integer `lastIndex`: the same meaning, with the conversion of an int32
-/// made as the Number's (`ToLength` of a negative is 0).
-#[inline(always)]
-pub(super) fn exec_start_int(flags: RegExpFlags, last_index: i32) -> ExecStart {
-    exec_start(flags, f64::from(last_index))
-}
-
-/// The search start of a RegExp of `flags` from its `lastIndex` Number `last_index`: `ToLength`
-/// of it where stateful, else 0 (steps 2-12 of RegExpBuiltinExec).
-#[inline(always)]
-pub(super) fn exec_start(flags: RegExpFlags, last_index: f64) -> ExecStart {
-    let stateful = flags.intersects(RegExpFlags::GLOBAL.with(RegExpFlags::STICKY));
-    let start = if stateful {
-        crate::units::to_length(last_index)
-    } else {
-        0
-    };
-    ExecStart {
-        stateful,
-        sticky: flags.contains(RegExpFlags::STICKY),
-        start,
-    }
-}
-
-/// The `lastIndex` RegExpBuiltinExec stores after a match ending at `matched_end`, or after a
-/// failure (`None`): a global or sticky regexp's new index, the end or 0; none otherwise. The
-/// caller stores it where its slot is known.
-#[inline(always)]
-pub(super) fn exec_finish(stateful: bool, matched_end: Option<usize>) -> Option<usize> {
-    stateful.then(|| matched_end.unwrap_or(0))
-}
-
-/// Whether a search reads the captures of its match: every search but a steady call that
-/// observes none (`SteadyMatch::captures`), and a search with no steady call.
-#[inline(always)]
-pub(super) fn captures_read(steady: Option<SteadyMatch>) -> bool {
-    steady.is_none_or(|steady| steady.captures)
 }
 
 /// What `regexp_steady_state` read of a steady call.
@@ -470,15 +483,4 @@ enum Prefilter {
     Admits,
     /// No match, and whether the regexp is global or sticky, whose `lastIndex` resets.
     Excludes { stateful: bool },
-}
-
-/// What a steady call knows of its match (`regexp_match_from`): the slot of the RegExp's
-/// own writable data `lastIndex`, which no method cache observes a store to; whether the
-/// prefilter already admitted the search (`Prefilter::Admits`); and whether anything reads
-/// the match's captures.
-#[derive(Clone, Copy)]
-pub(super) struct SteadyMatch {
-    pub(super) slot: usize,
-    pub(super) prefiltered: bool,
-    pub(super) captures: bool,
 }

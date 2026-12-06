@@ -22,7 +22,7 @@ impl Vm {
         // The plain body answers when every copy is an ordinary data copy; it declines before
         // any guest code could observe a difference, so only the spec slow tail is left below.
         // A fast call that already declined (`declined_fast`) is not tried again.
-        if self.declined_fast.take() != Some(Native::ObjectAssign)
+        if self.call.declined_fast.take() != Some(Native::ObjectAssign)
             && let Some(target) = self.plain_object_assign(args)
         {
             return Ok(target);
@@ -54,7 +54,7 @@ impl Vm {
         let mut result_root = None;
         let outcome = (|| {
             let receiver = self.heap.root_value(iterator).unwrap();
-            let next = self.get_property(p, receiver, self.runtime_atoms.next)?;
+            let next = self.get_property(p, receiver, self.atom.runtime.next)?;
             let next = self.heap.root(next);
             next_root = Some(next);
             let result = self.new_from_entries_result();
@@ -64,18 +64,7 @@ impl Vm {
                 let Some(entry) = self.rooted_iterator_step_value(p, iterator, next)? else {
                     return Ok(self.heap.root_value(result).unwrap());
                 };
-                let entry = self.heap.root(entry);
-                let mut key_root = None;
-                let mut value_root = None;
-                let install = self
-                    .install_from_entry(p, entry, result, &mut key_root, &mut value_root)
-                    .map_err(|error| {
-                        self.iterator_abrupt(p, self.heap.root_value(iterator).unwrap(), error)
-                    });
-                for root in [Some(entry), key_root, value_root].into_iter().flatten() {
-                    self.heap.release_root(root);
-                }
-                install?;
+                self.install_iterated_entry(p, iterator, result, entry)?;
             }
         })();
         for root in [Some(iterator), next_root, result_root]
@@ -87,6 +76,29 @@ impl Vm {
         outcome
     }
 
+    /// Installs the iterated `entry` of `iterator` into the `result` object, then releases the
+    /// entry's roots; an abrupt install closes the iterator.
+    fn install_iterated_entry(
+        &mut self,
+        p: &ResidualProgram,
+        iterator: crate::heap::RootId,
+        result: crate::heap::RootId,
+        entry: Value,
+    ) -> Result<(), JsError> {
+        let entry = self.heap.root(entry);
+        let mut key_root = None;
+        let mut value_root = None;
+        let install = self
+            .install_from_entry(p, entry, result, &mut key_root, &mut value_root)
+            .map_err(|error| {
+                self.iterator_abrupt(p, self.heap.root_value(iterator).unwrap(), error)
+            });
+        for root in [Some(entry), key_root, value_root].into_iter().flatten() {
+            self.heap.release_root(root);
+        }
+        install
+    }
+
     /// The ordinary object `Object.fromEntries` fills: an empty object of `Object.prototype`
     /// of the current realm.
     fn new_from_entries_result(&mut self) -> Value {
@@ -96,7 +108,7 @@ impl Vm {
             .builtin_prototypes
             .get(&(self.realm.globals, Native::Object))
             .copied()
-            .unwrap_or(self.object_proto);
+            .unwrap_or(self.proto.object);
         self.heap.alloc_object(Self::empty_object(prototype))
     }
 

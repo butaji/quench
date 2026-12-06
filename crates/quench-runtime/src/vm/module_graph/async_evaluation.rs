@@ -357,9 +357,9 @@ impl Vm {
         &mut self,
         f: impl FnOnce(&mut Self) -> R,
     ) -> (R, bool) {
-        let outer = std::mem::replace(&mut self.deferred_dependency_batch, true);
+        let outer = std::mem::replace(&mut self.module.deferred_dependency_batch, true);
         let result = f(self);
-        self.deferred_dependency_batch = outer;
+        self.module.deferred_dependency_batch = outer;
         (result, !outer)
     }
 

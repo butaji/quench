@@ -222,7 +222,7 @@ pub(crate) fn concrete_span(units: crate::vm::wtf16::Units<'_>) -> UnitSpan<u64>
 
 /// The span primitives the text rows write with: copying a run of units (`Stage::copy_span`),
 /// filling a run with one unit (`Stage::fill_span`) and the ASCII case map of a run of bytes
-/// (`Stage::case_span`, `Stage::case_changes_span`). The bodies below are rows over the units one at
+/// (`Stage::case_span`, `Stage::case_first_change_span`). The bodies below are rows over the units one at
 /// a time; `Concrete` runs memcpy, memset and the slice loops instead.
 #[inline(always)]
 fn unit_at<S: Stage>(stage: &mut S, wide: bool, units: S::Word, index: S::Word) -> S::Word {
@@ -343,16 +343,17 @@ pub fn case_by_rows<S: Stage>(
     );
 }
 
-/// Whether the ASCII case map changes any of the `length` bytes at `source`.
+/// The index of the first of the `length` bytes at `source` that the ASCII case map changes, or
+/// `length` where it changes none.
 #[inline(always)]
-pub fn case_changes_by_rows<S: Stage>(
+pub fn case_first_change_by_rows<S: Stage>(
     stage: &mut S,
     source: S::Word,
     length: S::Word,
     upper: bool,
-) -> S::Cond {
+) -> S::Word {
     let some = stage.ne_imm(length, 0u64);
-    let changed = stage.choose(
+    stage.choose(
         some,
         #[inline(always)]
         |stage| {
@@ -370,12 +371,9 @@ pub fn case_changes_by_rows<S: Stage>(
                     (stage.all(same, more), [stage.select(same, next, index)])
                 },
             );
-            let unchanged = stage.eq(index, length);
-            let (none, one) = (stage.constant(0), stage.constant(1));
-            stage.select(unchanged, none, one)
+            index
         },
         #[inline(always)]
         |stage| stage.constant(0),
-    );
-    stage.ne_imm(changed, 0u64)
+    )
 }

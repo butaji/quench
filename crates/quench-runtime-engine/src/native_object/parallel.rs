@@ -31,15 +31,23 @@ pub(super) fn compile_all(
     let mut done = match workers {
         0 | 1 => drain(isa, &queue),
         _ => std::thread::scope(|scope| {
-            let handles: Vec<_> = (0..workers).map(|_| scope.spawn(|| drain(isa, &queue))).collect();
+            let handles: Vec<_> = (0..workers)
+                .map(|_| scope.spawn(|| drain(isa, &queue)))
+                .collect();
             handles
                 .into_iter()
-                .flat_map(|handle| handle.join().unwrap_or_else(|payload| std::panic::resume_unwind(payload)))
+                .flat_map(|handle| {
+                    handle
+                        .join()
+                        .unwrap_or_else(|payload| std::panic::resume_unwind(payload))
+                })
                 .collect()
         }),
     };
     done.sort_unstable_by_key(|(order, ..)| *order);
-    done.into_iter().map(|(_, index, compiled)| compiled.map(|compiled| (index, compiled))).collect()
+    done.into_iter()
+        .map(|(_, index, compiled)| compiled.map(|compiled| (index, compiled)))
+        .collect()
 }
 
 /// One worker of `compile_all`: compiles the definitions it takes from `queue` until it is empty.
@@ -48,7 +56,9 @@ fn drain(
     queue: &Mutex<std::iter::Enumerate<std::vec::IntoIter<Definition>>>,
 ) -> Vec<(usize, usize, Result<Compiled, String>)> {
     let mut done = Vec::new();
-    while let Some((order, (index, name, id, function))) = queue.lock().ok().and_then(|mut queue| queue.next()) {
+    while let Some((order, (index, name, id, function))) =
+        queue.lock().ok().and_then(|mut queue| queue.next())
+    {
         done.push((order, index, compile(isa, id, name, function)));
     }
     done

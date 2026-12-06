@@ -1,6 +1,7 @@
 //! A lazily parsed function's text parsed again alone, where the function compiles.
 use super::{parse, stand_in};
-use crate::compile::first_call::{FreeNameCheck, FreeNames};
+use crate::compile::Compiler;
+use crate::compile::first_call::{FreeNameCheck, FreeNames, alone_function};
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{
     ArrowFunctionBody, ArrowFunctionExpression, Expression, Function, Program, Statement,
@@ -20,7 +21,7 @@ pub(in crate::compile) struct Reparsed<'a> {
 impl<'a> Reparsed<'a> {
     /// The function parsed again.
     pub(in crate::compile) fn function(&self) -> Option<&Function<'a>> {
-        Self::function_of(&self.program)
+        alone_function(&self.program)
     }
 
     /// The arrow function parsed again, in its wrapper (`replay::arrow_wrapper`).
@@ -31,9 +32,7 @@ impl<'a> Reparsed<'a> {
     /// Where the body of the function, or of the arrow, parsed again starts.
     fn own_body_start(program: &Program<'a>) -> Option<u32> {
         use crate::compile::replay::{wrapped_arrow, wrapped_class_method, wrapped_object_method};
-        if let Some(function) =
-            Self::function_of(program).or_else(|| wrapped_object_method(program))
-        {
+        if let Some(function) = alone_function(program).or_else(|| wrapped_object_method(program)) {
             return function.body.as_ref().map(|body| body.span.start);
         }
         if let Some(method) = wrapped_class_method(program) {
@@ -59,19 +58,6 @@ impl<'a> Reparsed<'a> {
                 }
                 _ => None,
             },
-            _ => None,
-        }
-    }
-
-    fn function_of<'p>(program: &'p Program<'a>) -> Option<&'p Function<'a>> {
-        match program.body.first()? {
-            Statement::FunctionDeclaration(function) => Some(function),
-            Statement::ExpressionStatement(statement) => {
-                match statement.expression.without_parentheses() {
-                    Expression::FunctionExpression(function) => Some(function),
-                    _ => None,
-                }
-            }
             _ => None,
         }
     }
@@ -154,43 +140,14 @@ pub(in crate::compile) fn reparse<'a>(
     let (names, recorded) = nesting_parts(nesting, text, offset, delta, &mut known);
     let skip = |start: u32| known.get(&start).copied();
     let lazy_from = names.is_some().then_some(offset + 1);
-    let names = std::cell::RefCell::new(names);
-    let mut check = |body: oxc_parser::LazyBody<'_, '_>| {
-        if let Some(names) = names.borrow_mut().as_mut() {
-            names.check(body);
-        }
-        true
-    };
-    let mut skim = |body: oxc_parser::SkimmedBody<'_>| {
-        names
-            .borrow_mut()
-            .as_mut()
-            .is_some_and(|names| names.skim(body, text))
-    };
-    // A direct eval's chunk skims the bodies inside it and checks none (`FreeNameCheck::checks`);
-    // any other parse checks them, recognized where it can be, and skips the known ones unread.
-    let checks = names.borrow().as_ref().is_none_or(FreeNameCheck::checks);
-    let skips = (checks
-        && lazy_from.is_some()
-        && !known.is_empty()
-        && crate::trace::Dev::Recognize.value() != Some("noskip"))
-    // SAFETY: `skip` lives through the parse, which alone calls it.
-    .then(|| unsafe { oxc_parser::LazyBodySkip::new(&skip) });
-    // SAFETY: `check` and `skim` live through the parse, which alone calls them.
-    let check = lazy_from
-        .filter(|_| checks)
-        .map(|_| unsafe { oxc_parser::LazyBodyCheck::new(&mut check) });
-    let skim = lazy_from
-        .filter(|_| !checks)
-        .map(|_| unsafe { oxc_parser::LazyBodySkim::new(&mut skim) });
-    let (mut parsed, declared) = parse_reparsed(
+    let skipping = (!known.is_empty()).then_some(&skip);
+    let (mut parsed, declared) = parse_hooked(
         allocator,
         text,
         source_type,
         lazy_from,
-        check,
-        skim,
-        skips,
+        names,
+        skipping,
         saved_names,
     );
     stand_in_if_recorded(
@@ -201,6 +158,74 @@ pub(in crate::compile) fn reparse<'a>(
         text.len(),
     );
     finish_reparse(parsed, declared, delta)
+}
+
+/// The parse of `text` with its lazy-body hooks: `names` checks or skims the bodies it is given,
+/// and `skip` skips the known ones unread where the parse checks.
+fn parse_hooked<'a>(
+    allocator: &'a Allocator,
+    text: &'a str,
+    source_type: SourceType,
+    lazy_from: Option<u32>,
+    names: Option<FreeNameCheck<'_>>,
+    skip: Option<&impl Fn(u32) -> Option<u32>>,
+    saved_names: Option<std::rc::Rc<[crate::bytecode::SavedTypeName]>>,
+) -> (oxc_parser::ParserReturn<'a>, crate::bytecode::DeclaredTypes) {
+    let names = std::cell::RefCell::new(names);
+    let mut check = check_hook(&names);
+    let mut skim = skim_hook(&names, text);
+    // A direct eval's chunk skims the bodies inside it and checks none (`FreeNameCheck::checks`);
+    // any other parse checks them, recognized where it can be, and skips the known ones unread.
+    let checks = names.borrow().as_ref().is_none_or(FreeNameCheck::checks);
+    let skips = skip.filter(|_| {
+        checks && lazy_from.is_some() && crate::trace::Dev::Recognize.value() != Some("noskip")
+    });
+    // SAFETY: `skip` lives through the parse, which alone calls it.
+    let skips = skips.map(|skip| unsafe { oxc_parser::LazyBodySkip::new(skip) });
+    // SAFETY: `check` and `skim` live through the parse, which alone calls them.
+    let check = lazy_from
+        .filter(|_| checks)
+        .map(|_| unsafe { oxc_parser::LazyBodyCheck::new(&mut check) });
+    let skim = lazy_from
+        .filter(|_| !checks)
+        .map(|_| unsafe { oxc_parser::LazyBodySkim::new(&mut skim) });
+    parse_reparsed(
+        allocator,
+        text,
+        source_type,
+        lazy_from,
+        check,
+        skim,
+        skips,
+        saved_names,
+    )
+}
+
+/// The lazy-body check over `names`: each body the parser hands it is checked against the free
+/// names (`FreeNameCheck::check`).
+fn check_hook<'n, 's>(
+    names: &'n std::cell::RefCell<Option<FreeNameCheck<'s>>>,
+) -> impl FnMut(oxc_parser::LazyBody<'_, '_>) -> bool + 'n {
+    |body| {
+        if let Some(names) = names.borrow_mut().as_mut() {
+            names.check(body);
+        }
+        true
+    }
+}
+
+/// The lazy-body skim over `names`: each body the parser hands it is skimmed for its free names
+/// in `text`, where `names` keeps them (`FreeNameCheck::skim`).
+fn skim_hook<'n, 's>(
+    names: &'n std::cell::RefCell<Option<FreeNameCheck<'s>>>,
+    text: &'n str,
+) -> impl FnMut(oxc_parser::SkimmedBody<'_>) -> bool + 'n {
+    |body| {
+        names
+            .borrow_mut()
+            .as_mut()
+            .is_some_and(|names| names.skim(body, text))
+    }
 }
 
 /// The free names a parse checks against (`FreeNameCheck`), or the starts a replay released
@@ -320,4 +345,46 @@ pub(in crate::compile) enum ReparseFailure {
     StackExhausted,
     /// Its parse reports an error.
     Diagnostics,
+}
+
+impl Compiler<'_> {
+    /// `text` parsed again alone into `allocator` for a released body (`reparse`, its positions
+    /// moved by `delta`), with its declarations joined to the program's. Returns the parse, and
+    /// the type names its declarations were admitted with, which the body resolves against.
+    pub(in crate::compile) fn reparse_released<'a>(
+        &mut self,
+        allocator: &'a Allocator,
+        text: &'a str,
+        offset: u32,
+        delta: u32,
+    ) -> (
+        Result<Reparsed<'a>, ReparseFailure>,
+        Option<std::rc::Rc<[crate::bytecode::SavedTypeName]>>,
+    ) {
+        let saved_names = self.body_type_names();
+        let nesting = if self.replays.replay_target.is_some() {
+            Nesting::Recorded(&self.lazy.lazy_bodies)
+        } else {
+            Nesting::Parse(&mut self.first_call.free_names, self.first_call.direct)
+        };
+        let mut reparsed = reparse(
+            allocator,
+            text,
+            offset,
+            delta,
+            self.source_type,
+            nesting,
+            saved_names,
+        );
+        let names = match reparsed.as_mut() {
+            Ok(reparsed) => {
+                let declared = std::mem::take(&mut reparsed.declared);
+                let names = declared.type_names.clone();
+                self.script.declared_types.append(declared);
+                names
+            }
+            Err(_) => None,
+        };
+        (reparsed, names)
+    }
 }

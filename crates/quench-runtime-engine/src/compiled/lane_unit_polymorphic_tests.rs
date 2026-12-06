@@ -9,7 +9,7 @@ use quench_runtime::bytecode::Class;
 fn a_polymorphic_site_with_an_unbodied_target_keeps_its_call_after_the_last_alternative() {
     let source = polymorphic_source();
     let program = quench_runtime::Engine::specialize(&source, "polymorphic-miss.js").unwrap();
-    let caller = named_function(&program, "caller");
+    let caller = program.function_named("caller").unwrap();
     let probes = probe_functions(&program);
     assert_eq!(probes.len(), 4);
     let call_pc = first_call_pc(&program, caller);
@@ -41,19 +41,6 @@ fn a_polymorphic_site_with_an_unbodied_target_keeps_its_call_after_the_last_alte
     );
     assert_alternatives_precede_call(&program, caller, call_pc, &planned);
     keep_call_with_few_targets(&program, caller, &targets);
-}
-
-/// The id of the function named `name` in `program`.
-fn named_function(program: &quench_runtime::ResidualProgram, name: &str) -> usize {
-    program
-        .functions
-        .iter()
-        .position(|body| {
-            body.header()
-                .name
-                .is_some_and(|atom| &program.atoms[atom as usize] == name)
-        })
-        .unwrap()
 }
 
 /// The ids of the functions named `probe` in `program`.
@@ -126,9 +113,9 @@ fn a_budget_for_one_callee_inlines_the_heavier_call_site() {
         function caller(a,b){let r=a.p(1);let s=0;for(let i=0;i<100;i++){s=s+b.q(i);}return r+s;}";
     let program = quench_runtime::Engine::specialize(source, "site-weights.js").unwrap();
     let (caller, cold, hot) = (
-        function_id_named(&program, "caller"),
-        function_id_named(&program, "p"),
-        function_id_named(&program, "q"),
+        program.function_named("caller").unwrap() as u32,
+        program.function_named("p").unwrap() as u32,
+        program.function_named("q").unwrap() as u32,
     );
     let calls = call_sites(&program, caller);
     assert_eq!(calls.len(), 2);
@@ -152,19 +139,6 @@ fn a_budget_for_one_callee_inlines_the_heavier_call_site() {
     // A measured loop that took one trip weighs no more than the site before it: the earlier site wins the tie.
     let planned = trip_planned(&program, caller, budget, &targets, &body);
     assert_eq!(inlined_functions(&planned), [cold]);
-}
-
-/// The id of the function named `name` in `program`.
-fn function_id_named(program: &quench_runtime::ResidualProgram, name: &str) -> u32 {
-    program
-        .functions
-        .iter()
-        .position(|body| {
-            body.header()
-                .name
-                .is_some_and(|atom| &program.atoms[atom as usize] == name)
-        })
-        .unwrap() as u32
 }
 
 /// The program counters of the call instructions of the function `caller`.

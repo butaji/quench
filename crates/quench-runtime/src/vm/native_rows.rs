@@ -254,10 +254,7 @@ pub fn object_prototype_has(name: &str) -> bool {
 }
 
 /// The rows a compiled lane runs inline by name (`LANE_METHOD`).
-// HAND-WRITTEN [lane handler]
-// Why: selects a native row by name and the lane method flag, deciding the lane handler meaning here.
-// Delete by: a native row query that reads the flag should replace this name lookup, so the handler route can be deleted.
-pub fn lane_method(name: &str) -> Option<NativeRow> {
+pub fn method_inlined_in_lane(name: &str) -> Option<NativeRow> {
     NATIVE_ROWS
         .iter()
         .copied()

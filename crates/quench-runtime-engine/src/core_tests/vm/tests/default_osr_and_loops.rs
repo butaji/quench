@@ -1,5 +1,6 @@
 //! VM regressions: default osr and loops.
 
+use super::super::{DEFAULT_PROPERTY_ATTRIBUTES, property_key::PropertyKey};
 use super::*;
 
 /// The `source` text of `default_osr_keeps_self_contained_loop_regions`.
@@ -150,21 +151,25 @@ const DEFAULT_OSR_PROVES_THE_WHOLE_INLINED_GUEST_CALL_DEPTH_SOURCE: &str = r#"(f
         globalThis.calls=object.calls;
     })();"#;
 
+/// The guest call depth budget that `default_osr_proves_the_whole_inlined_guest_call_depth` starts with.
+const TEST_GUEST_LIMIT: usize = 64;
+type Limit = RefCell<Option<quench_runtime::stack::GuestCallLimitGuard>>;
+
+fn shrink(
+    context: &mut quench_runtime::NativeContext<'_>,
+    _: quench_runtime::RootId,
+    _: &[quench_runtime::RootId],
+) -> Result<quench_runtime::RootId, quench_runtime::RootedError> {
+    let active = TEST_GUEST_LIMIT - quench_runtime::stack::GuestCallGuard::remaining();
+    // Leave one activation for the parent; its child needs another.
+    *context.host_as::<TestHost>().state::<Limit>().borrow_mut() = Some(
+        quench_runtime::stack::GuestCallLimitGuard::enter(active + 1),
+    );
+    Ok(context.undefined())
+}
+
 #[test]
 fn default_osr_proves_the_whole_inlined_guest_call_depth() {
-    const TEST_GUEST_LIMIT: usize = 64;
-    type Limit = RefCell<Option<quench_runtime::stack::GuestCallLimitGuard>>;
-    fn shrink(
-        context: &mut quench_runtime::NativeContext<'_>,
-        _: quench_runtime::RootId,
-        _: &[quench_runtime::RootId],
-    ) -> Result<quench_runtime::RootId, quench_runtime::RootedError> {
-        let active = TEST_GUEST_LIMIT - quench_runtime::stack::GuestCallGuard::remaining();
-        // Leave one activation for the parent; its child needs another.
-        *context.host_as::<TestHost>().state::<Limit>().borrow_mut() =
-            Some(quench_runtime::stack::GuestCallLimitGuard::enter(active + 1));
-        Ok(context.undefined())
-    }
     let source = DEFAULT_OSR_PROVES_THE_WHOLE_INLINED_GUEST_CALL_DEPTH_SOURCE;
     let program = Engine::specialize(source, "osr-depth-budget.js").unwrap();
     let mut answers = Vec::new();
@@ -221,19 +226,13 @@ fn lane_bodies_join_unboxed_parameters_that_a_field_read_proves_objects() {
     assert_eq!(run(true), run(false));
 }
 
-#[test]
-fn fallback_descriptor_edges_follow_their_owner_lifetime() {
-    use super::super::{DEFAULT_PROPERTY_ATTRIBUTES, property_key::PropertyKey};
-    use quench_runtime::heap::Cell;
-    let program = Engine::specialize("", "descriptor-owner.js").unwrap();
-    let mut vm = Vm::new(TestHost::default());
+/// An owner array holding one accessor descriptor whose setter is a native closure over the owner.
+fn accessor_descriptor_owner(vm: &mut Vm) -> (Value, Value, PropertyKey) {
     let owner = vm.heap.alloc_array(quench_runtime::heap::ArrayObject::new(
         Vm::empty_object(Value::NULL),
         Vec::new(),
     ));
     let setter = vm.native_with_env(Native::Object, owner);
-    let owner_weak = vm.heap.weak_handle(owner).unwrap();
-    let setter_weak = vm.heap.weak_handle(setter).unwrap();
     let key = PropertyKey::string(vm.intern_atom("0"));
     vm.set_property_attributes(
         owner,
@@ -244,6 +243,17 @@ fn fallback_descriptor_edges_follow_their_owner_lifetime() {
             ..DEFAULT_PROPERTY_ATTRIBUTES
         },
     );
+    (owner, setter, key)
+}
+
+#[test]
+fn fallback_descriptor_edges_follow_their_owner_lifetime() {
+    use quench_runtime::heap::Cell;
+    let program = Engine::specialize("", "descriptor-owner.js").unwrap();
+    let mut vm = Vm::new(TestHost::default());
+    let (owner, setter, key) = accessor_descriptor_owner(&mut vm);
+    let owner_weak = vm.heap.weak_handle(owner).unwrap();
+    let setter_weak = vm.heap.weak_handle(setter).unwrap();
     let root = vm.heap.root(owner);
     vm.collect_now(&program);
     assert_eq!(vm.heap.weak_value(owner_weak), Some(owner));
@@ -339,7 +349,6 @@ fn inlined_nested_field_uses_callee_register_coordinates() {
     vm.execute(&program).unwrap();
     assert_eq!(output.borrow().as_slice(), ["30000", "70", "true", "1"]);
 }
-
 #[cfg(not(quench_profiled))]
 #[test]
 fn lane_single_activation_hot_loop_keeps_its_result() {
@@ -357,4 +366,3 @@ fn lane_single_activation_hot_loop_keeps_its_result() {
         &["result"],
     );
 }
-

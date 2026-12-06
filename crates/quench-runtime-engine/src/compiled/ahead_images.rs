@@ -27,7 +27,7 @@ pub const AHEAD_BUILD_ID: u64 = match u64::from_str_radix(env!("QUENCH_ENGINE_BU
 fn quench_engine_build_id() -> u64 {
     AHEAD_BUILD_ID
 }
-const _: quench_runtime::vm::engine_types::EngineBuildIdHook = quench_engine_build_id;
+const _: quench_runtime::vm::layer_hooks::signatures::engine_build_id = quench_engine_build_id;
 
 pub use quench_runtime::vm::engine_types::AHEAD_BUILD_ID_PREFIX;
 
@@ -226,7 +226,9 @@ fn crosses_bodies(unit: &lane_unit::Unit, proven: impl Fn(usize) -> bool) -> boo
         .iter()
         .enumerate()
         .any(|(unit_pc, instruction)| {
-            !inlined(unit_pc) && !proven(unit_pc) && quench_runtime::staged::meaning::enters_body(*instruction)
+            !inlined(unit_pc)
+                && !proven(unit_pc)
+                && quench_runtime::staged::meaning::enters_body(*instruction)
         })
 }
 

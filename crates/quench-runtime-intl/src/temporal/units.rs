@@ -55,13 +55,7 @@ pub(super) fn balance_duration_time(
     let sign = total.signum();
     let mut remainder = total.unsigned_abs();
     let day_nanos = DURATION_TIME_NANOSECOND_SCALES[0] as u128;
-    let largest = if days != 0.0 {
-        DURATION_DAYS_FIELD
-    } else {
-        (DURATION_HOURS_FIELD..TEMPORAL_DURATION_FIELDS)
-            .find(|index| left[*index] + direction as f64 * right[*index] != 0.0)
-            .unwrap_or(DURATION_NANOSECONDS_FIELD)
-    };
+    let largest = largest_balanced_unit(left, right, direction, days);
     if largest == DURATION_DAYS_FIELD {
         result[DURATION_DAYS_FIELD] = days + sign as f64 * (remainder / day_nanos) as f64;
         remainder %= day_nanos;
@@ -75,6 +69,22 @@ pub(super) fn balance_duration_time(
     }
     normalize_zero_fields(&mut result);
     result
+}
+
+/// The largest unit a balanced duration keeps: days when nonzero, else the first nonzero time field.
+fn largest_balanced_unit(
+    left: &[f64; TEMPORAL_DURATION_FIELDS],
+    right: &[f64; TEMPORAL_DURATION_FIELDS],
+    direction: i128,
+    days: f64,
+) -> usize {
+    if days != 0.0 {
+        DURATION_DAYS_FIELD
+    } else {
+        (DURATION_HOURS_FIELD..TEMPORAL_DURATION_FIELDS)
+            .find(|index| left[*index] + direction as f64 * right[*index] != 0.0)
+            .unwrap_or(DURATION_NANOSECONDS_FIELD)
+    }
 }
 
 pub(super) fn divide_duration_nanos(nanos: i128, divisor: i128) -> f64 {

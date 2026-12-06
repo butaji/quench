@@ -3,6 +3,9 @@
 //! text of ASCII whitespace, one optional sign and ASCII digits running to the text's end, when that value fits an int32
 //! and is no negative zero. Any other text answers `None`, and the caller runs the full conversion.
 
+#[cfg(not(stencil_build))]
+use smallvec::SmallVec;
+
 use super::Stage;
 use super::code_units::code_unit;
 
@@ -25,7 +28,7 @@ const ASCII_MINUS: u64 = 0x2D;
 const ASCII_PLUS: u64 = 0x2B;
 
 /// The radix of the decimal digits.
-const DECIMAL_BASE: u64 = 10;
+pub(crate) const DECIMAL_BASE: u64 = 10;
 
 /// The bit that marks a negative sign in the start word, and its index.
 const SIGN_BIT: u64 = 1 << 63;
@@ -40,8 +43,8 @@ const INT32_OVERFLOW_BOUND: u64 = 1 << 31;
 /// bytes a unit where `wide`), as a word holding the int32, and whether the text has that form:
 /// ASCII whitespace, one optional sign and ASCII digits running to the end, a value that fits an
 /// int32 and is no negative zero. Three scans in turn, each of only its own units: the leading
-/// whitespace, the sign, the digits; a text that starts with a digit skips the first two. The one body of the interpreter's fast path and the b-jit's
-/// parse row.
+/// whitespace, the sign, the digits; a text that starts with a digit skips the first two. The one
+/// body of the interpreter's fast path and the b-jit's parse row.
 #[inline(always)]
 pub fn decimal_int32_row<S: Stage>(
     stage: &mut S,
@@ -51,6 +54,23 @@ pub fn decimal_int32_row<S: Stage>(
 ) -> (S::Cond, S::Word) {
     // Text that starts with a digit (the common case) has no whitespace or sign to scan.
     let some = stage.ne_imm(length, 0u64);
+    let leads = starts_with_digit(stage, wide, units, some);
+    let marked = marked_start(stage, wide, units, length, some, leads);
+    let sign = stage.shr_imm(marked, SIGN_BIT_INDEX);
+    let negative = stage.ne_imm(sign, 0u64);
+    let start = stage.and_imm(marked, u64::MAX >> 1);
+    let value = digits_value(stage, wide, units, start, length);
+    int32_verdict(stage, negative, value)
+}
+
+/// Whether the text's first unit, where the text is not empty, is an ASCII digit.
+#[inline(always)]
+fn starts_with_digit<S: Stage>(
+    stage: &mut S,
+    wide: bool,
+    units: S::Word,
+    some: S::Cond,
+) -> S::Cond {
     let zero = stage.constant(0);
     let first = stage.choose(
         some,
@@ -61,96 +81,155 @@ pub fn decimal_int32_row<S: Stage>(
     );
     let first_digit = stage.add_imm(first, ASCII_ZERO.wrapping_neg());
     let ten = stage.constant(DECIMAL_BASE);
-    let leads = stage.ult(first_digit, ten);
-    // Else the first unit past the leading whitespace (or the length), then one optional sign;
-    // the sign is the start's top bit until it is split off.
-    let marked = stage.choose(
+    stage.ult(first_digit, ten)
+}
+
+/// The start of the digits, with the sign's top bit set where the sign is minus. Text that starts
+/// with a digit has no whitespace or sign: else the first unit past the leading whitespace (or the
+/// length), then one optional sign, whose top bit marks it until it is split off.
+#[inline(always)]
+fn marked_start<S: Stage>(
+    stage: &mut S,
+    wide: bool,
+    units: S::Word,
+    length: S::Word,
+    some: S::Cond,
+    leads: S::Cond,
+) -> S::Word {
+    stage.choose(
         leads,
         #[inline(always)]
         |stage| stage.constant(0),
         #[inline(always)]
         |stage| {
-            let index = stage.choose(
-                some,
-                #[inline(always)]
-                |stage| {
-                    let zero = stage.constant(0);
-                    let [index] = stage.loop_words(
-                        [zero],
-                        #[inline(always)]
-                        |stage, [index]| {
-                            let unit = code_unit(stage, wide, units, index);
-                            let control = stage.add_imm(unit, ASCII_TAB.wrapping_neg());
-                            let five = stage.constant(ASCII_CONTROL_COUNT);
-                            let is_control = stage.ult(control, five);
-                            let is_space = stage.eq_imm(unit, ASCII_SPACE);
-                            let blank = stage.any(is_control, is_space);
-                            let next = stage.add_imm(index, 1u64);
-                            let more = stage.ult(next, length);
-                            (stage.all(blank, more), [stage.select(blank, next, index)])
-                        },
-                    );
-                    index
-                },
-                #[inline(always)]
-                |stage| stage.constant(0),
-            );
-            let inside = stage.ult(index, length);
-            let unit = stage.choose(
-                inside,
-                #[inline(always)]
-                |stage| code_unit(stage, wide, units, index),
-                #[inline(always)]
-                |stage| stage.constant(0),
-            );
-            let minus = stage.eq_imm(unit, ASCII_MINUS);
-            let plus = stage.eq_imm(unit, ASCII_PLUS);
-            let signed = stage.any(minus, plus);
-            let after = stage.add_imm(index, 1u64);
-            let start = stage.select(signed, after, index);
-            let marked = stage.or_imm(start, SIGN_BIT);
-            stage.select(minus, marked, start)
+            let index = leading_whitespace_end(stage, wide, units, length, some);
+            split_sign(stage, wide, units, length, index)
         },
-    );
-    let sign = stage.shr_imm(marked, SIGN_BIT_INDEX);
-    let negative = stage.ne_imm(sign, 0u64);
-    let start = stage.and_imm(marked, u64::MAX >> 1);
-    // The digits to the end: their value, or all ones where a unit is no digit or the value
-    // passes 2^31.
-    let digits = stage.ult(start, length);
-    let value = stage.choose(
-        digits,
+    )
+}
+
+/// The index of the first unit past the text's leading ASCII whitespace, or 0 for empty text.
+#[inline(always)]
+fn leading_whitespace_end<S: Stage>(
+    stage: &mut S,
+    wide: bool,
+    units: S::Word,
+    length: S::Word,
+    some: S::Cond,
+) -> S::Word {
+    stage.choose(
+        some,
         #[inline(always)]
         |stage| {
             let zero = stage.constant(0);
-            let [_, value] = stage.loop_words(
-                [start, zero],
+            let [index] = stage.loop_words(
+                [zero],
                 #[inline(always)]
-                |stage, [index, value]| {
+                |stage, [index]| {
                     let unit = code_unit(stage, wide, units, index);
-                    let digit = stage.add_imm(unit, ASCII_ZERO.wrapping_neg());
-                    let ten = stage.constant(DECIMAL_BASE);
-                    let is_digit = stage.ult(digit, ten);
-                    let tens = stage.mul_imm(value, DECIMAL_BASE);
-                    let grown = stage.add(tens, digit);
-                    let over = stage.ugt_imm(grown, INT32_OVERFLOW_BOUND);
-                    let within = stage.not(over);
-                    let good = stage.all(is_digit, within);
+                    let control = stage.add_imm(unit, ASCII_TAB.wrapping_neg());
+                    let five = stage.constant(ASCII_CONTROL_COUNT);
+                    let is_control = stage.ult(control, five);
+                    let is_space = stage.eq_imm(unit, ASCII_SPACE);
+                    let blank = stage.any(is_control, is_space);
                     let next = stage.add_imm(index, 1u64);
                     let more = stage.ult(next, length);
-                    let failed = stage.constant(u64::MAX);
-                    (
-                        stage.all(good, more),
-                        [next, stage.select(good, grown, failed)],
-                    )
+                    (stage.all(blank, more), [stage.select(blank, next, index)])
                 },
             );
-            value
+            index
         },
         #[inline(always)]
-        |stage| stage.constant(u64::MAX),
+        |stage| stage.constant(0),
+    )
+}
+
+/// The start past one optional sign at `index`, its top bit set where the sign is minus.
+#[inline(always)]
+fn split_sign<S: Stage>(
+    stage: &mut S,
+    wide: bool,
+    units: S::Word,
+    length: S::Word,
+    index: S::Word,
+) -> S::Word {
+    let inside = stage.ult(index, length);
+    let unit = stage.choose(
+        inside,
+        #[inline(always)]
+        |stage| code_unit(stage, wide, units, index),
+        #[inline(always)]
+        |stage| stage.constant(0),
     );
-    // A positive value fits below 2^31; a negative one at 2^31 too, but it is never zero.
+    let minus = stage.eq_imm(unit, ASCII_MINUS);
+    let plus = stage.eq_imm(unit, ASCII_PLUS);
+    let signed = stage.any(minus, plus);
+    let after = stage.add_imm(index, 1u64);
+    let start = stage.select(signed, after, index);
+    let marked = stage.or_imm(start, SIGN_BIT);
+    stage.select(minus, marked, start)
+}
+
+/// The value of the digits from `start` to the end, or all ones where a unit is no digit or the
+/// value passes 2^31.
+#[inline(always)]
+fn digits_value<S: Stage>(
+    stage: &mut S,
+    wide: bool,
+    units: S::Word,
+    start: S::Word,
+    length: S::Word,
+) -> S::Word {
+    let digits = stage.ult(start, length);
+    stage.choose(
+        digits,
+        #[inline(always)]
+        |stage| digit_run_value(stage, wide, units, start, length),
+        #[inline(always)]
+        |stage| stage.constant(u64::MAX),
+    )
+}
+
+/// The value of the digit run from `start` to the end: all ones once a unit is no digit or the value
+/// passes 2^31.
+#[inline(always)]
+fn digit_run_value<S: Stage>(
+    stage: &mut S,
+    wide: bool,
+    units: S::Word,
+    start: S::Word,
+    length: S::Word,
+) -> S::Word {
+    let zero = stage.constant(0);
+    let [_, value] = stage.loop_words(
+        [start, zero],
+        #[inline(always)]
+        |stage, [index, value]| {
+            let unit = code_unit(stage, wide, units, index);
+            let digit = stage.add_imm(unit, ASCII_ZERO.wrapping_neg());
+            let ten = stage.constant(DECIMAL_BASE);
+            let is_digit = stage.ult(digit, ten);
+            let tens = stage.mul_imm(value, DECIMAL_BASE);
+            let grown = stage.add(tens, digit);
+            let over = stage.ugt_imm(grown, INT32_OVERFLOW_BOUND);
+            let within = stage.not(over);
+            let good = stage.all(is_digit, within);
+            let next = stage.add_imm(index, 1u64);
+            let more = stage.ult(next, length);
+            let failed = stage.constant(u64::MAX);
+            (
+                stage.all(good, more),
+                [next, stage.select(good, grown, failed)],
+            )
+        },
+    );
+    value
+}
+
+/// The int32 of a digit value under its sign: a positive one below 2^31, or a negative one at
+/// most 2^31 that is never zero.
+#[inline(always)]
+fn int32_verdict<S: Stage>(stage: &mut S, negative: S::Cond, value: S::Word) -> (S::Cond, S::Word) {
     let limit = stage.constant(INT32_OVERFLOW_BOUND);
     let below = stage.ult(value, limit);
     let positive = stage.not(negative);
@@ -174,12 +253,17 @@ pub(crate) fn decimal_int32_at(wide: bool, units: u64, length: u64) -> Option<i3
     ok.then_some(value as i32)
 }
 
+/// The code units a text copies into its inline buffer, which spills to the heap only past them.
+#[cfg(not(stencil_build))]
+const INLINE_UNITS: usize = 32;
+
 /// The int32 `parseInt(text)` (radix 10) answers for the code units of `text`: the row on
 /// `Concrete` over a copy of them, for text not already flat.
 #[cfg(not(stencil_build))]
 pub(crate) fn decimal_int32(units: impl Iterator<Item = u16>) -> Option<i32> {
-    let units: Vec<u16> = units.collect();
-    decimal_int32_at(true, units.as_ptr() as u64, units.len() as u64)
+    let mut copy: SmallVec<[u16; INLINE_UNITS]> = SmallVec::new();
+    copy.extend(units);
+    decimal_int32_at(true, copy.as_ptr() as u64, copy.len() as u64)
 }
 
 #[cfg(test)]

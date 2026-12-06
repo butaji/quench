@@ -180,7 +180,7 @@ impl Vm {
             .collect::<Result<Vec<_>, JsError>>()?;
         Ok(
             self.allocate_array(quench_runtime::library_surface::ArrayObject::new(
-                Self::empty_object(self.array_proto),
+                Self::empty_object(self.proto.array),
                 values,
             )),
         )

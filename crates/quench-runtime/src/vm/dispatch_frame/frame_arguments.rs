@@ -2,6 +2,29 @@
 
 use super::*;
 
+/// The attributes of an arguments object's own data property: writable and configurable, not enumerable.
+fn hidden_data_attributes() -> PropertyAttributes {
+    PropertyAttributes {
+        writable: true,
+        enumerable: false,
+        configurable: true,
+        accessor: false,
+        getter: None,
+        setter: None,
+    }
+}
+
+/// Keeps every argument of a frame whose calls forward `arguments` or whose rest parameter is a view, for the
+/// object it may still materialize. Legacy reflection reads the same values, since such a frame reflects no
+/// parameter.
+#[cold]
+#[inline(never)]
+fn keep_original_arguments(frame: &mut Frame, args: &[Value]) {
+    debug_assert_eq!(frame.reflected_parameters, 0);
+    frame.original_arguments.clear();
+    frame.original_arguments.extend_from_slice(args);
+}
+
 /// The attributes of an arguments object's `callee`: a data property of the callable for a mapped object,
 /// else a strict accessor that throws.
 fn set_callee_attributes(vm: &mut Vm, arguments: Value, callee: Atom, expose_callee: bool) {
@@ -9,14 +32,7 @@ fn set_callee_attributes(vm: &mut Vm, arguments: Value, callee: Atom, expose_cal
         vm.set_property_attributes(
             arguments,
             property_key::PropertyKey::string(callee),
-            PropertyAttributes {
-                writable: true,
-                enumerable: false,
-                configurable: true,
-                accessor: false,
-                getter: None,
-                setter: None,
-            },
+            hidden_data_attributes(),
         );
     } else {
         let thrower = vm.throw_type_error_for_current_realm();
@@ -69,11 +85,7 @@ impl Vm {
         }
         self.initialize_frame_invocation(p, frame, function, context, args);
         if forwards_arguments || function.rest && function.rest_view() {
-            // The frame keeps every argument for the object it may still materialize; legacy
-            // reflection reads the same values, since such a frame reflects no parameter.
-            debug_assert_eq!(frame.reflected_parameters, 0);
-            frame.original_arguments.clear();
-            frame.original_arguments.extend_from_slice(args);
+            keep_original_arguments(frame, args);
         }
         Ok(())
     }
@@ -175,7 +187,7 @@ impl Vm {
         key: Option<Value>,
     ) -> Result<Value, JsError> {
         match key {
-            None => self.get_property(p, binding, self.length_atom),
+            None => self.get_property(p, binding, self.atom.length),
             Some(key) => self.get_index(p, binding, key),
         }
     }
@@ -201,12 +213,15 @@ impl Vm {
         }
         let mapped = function.arguments_are_mapped();
         let mut array = crate::heap::ArrayObject::new(
-            Self::empty_object(self.object_proto),
+            Self::empty_object(self.proto.object),
             crate::heap::ArrayElements::from_slice(args),
         );
         array.set_arguments_object();
         if function.arguments_alias_parameters() {
-            array.set_arguments_map((0..function.params.min(args.len() as u16)).collect());
+            array.set_arguments_map(crate::vm::arguments::mapped_argument_count(
+                function,
+                args.len(),
+            ));
         }
         // The realm's template gives the whole object at once; the first one of a realm
         // defines its properties one by one, which records the template.
@@ -283,32 +298,35 @@ impl Vm {
         if let Some(object) = self.object_data_mut(arguments) {
             object.set_arguments_object();
         }
-        self.define_length_property(arguments, self.length_atom, args.len())?;
+        self.define_length_property(arguments, self.atom.length, args.len())?;
         let callee = self.intern_atom("callee");
         self.initialize_callee_property(arguments, callee, callable, expose_callee)?;
         if let Some(iterator) = self.well_known_symbols.get(WellKnownSymbol::Iterator) {
-            let iterator_method = self.native_value(Native::ArrayValues);
-            self.set_symbol_property(arguments, iterator, iterator_method)?;
-            self.set_property_attributes(
-                arguments,
-                property_key::PropertyKey::symbol(iterator),
-                PropertyAttributes {
-                    writable: true,
-                    enumerable: false,
-                    configurable: true,
-                    accessor: false,
-                    getter: None,
-                    setter: None,
-                },
-            );
+            self.define_iterator_property(arguments, iterator)?;
             self.cache_arguments_object_template(
                 arguments,
                 (self.realm.globals, expose_callee),
-                self.length_atom,
+                self.atom.length,
                 callee,
                 iterator,
             );
         }
+        Ok(())
+    }
+
+    /// Defines the own `@@iterator` of an arguments object `arguments`: the realm's `Array.prototype.values`.
+    fn define_iterator_property(
+        &mut self,
+        arguments: Value,
+        iterator: Value,
+    ) -> Result<(), JsError> {
+        let iterator_method = self.native_value(Native::ArrayValues);
+        self.set_symbol_property(arguments, iterator, iterator_method)?;
+        self.set_property_attributes(
+            arguments,
+            property_key::PropertyKey::symbol(iterator),
+            hidden_data_attributes(),
+        );
         Ok(())
     }
 
@@ -323,14 +341,7 @@ impl Vm {
             arguments,
             length,
             Value::number(count as f64),
-            PropertyAttributes {
-                writable: true,
-                enumerable: false,
-                configurable: true,
-                accessor: false,
-                getter: None,
-                setter: None,
-            },
+            hidden_data_attributes(),
         )?;
         Ok(())
     }
@@ -377,6 +388,23 @@ impl Vm {
         Some((shape, length_slot, callee_slot, iterator_slot))
     }
 
+    /// The values an arguments template keeps for its `callee` and `iterator` slots, read from the
+    /// object `arguments` was made as: the thrower of a strict `callee` unless `expose_callee`, and
+    /// the iterator method. `None` where a slot is absent.
+    fn arguments_template_values(
+        &self,
+        object: &crate::heap::Object,
+        (callee_slot, iterator_slot): (usize, usize),
+        expose_callee: bool,
+    ) -> Option<[Value; ARGUMENTS_OBJECT_PROPERTY_COUNT]> {
+        let mut properties = [Value::UNDEFINED; ARGUMENTS_OBJECT_PROPERTY_COUNT];
+        properties[iterator_slot] = self.heap.property_get(object, iterator_slot)?;
+        if !expose_callee {
+            properties[callee_slot] = self.heap.property_get(object, callee_slot)?;
+        }
+        Some(properties)
+    }
+
     pub(super) fn cache_arguments_object_template(
         &mut self,
         arguments: Value,
@@ -390,21 +418,15 @@ impl Vm {
         else {
             return;
         };
-        let mut properties = [Value::UNDEFINED; ARGUMENTS_OBJECT_PROPERTY_COUNT];
         let Some(object) = self.object_data(arguments) else {
             return;
         };
         let proto = object.proto();
-        let Some(iterator_method) = self.heap.property_get(object, iterator_slot) else {
+        let Some(properties) =
+            self.arguments_template_values(object, (callee_slot, iterator_slot), key.1)
+        else {
             return;
         };
-        properties[iterator_slot] = iterator_method;
-        if !key.1 {
-            let Some(thrower) = self.heap.property_get(object, callee_slot) else {
-                return;
-            };
-            properties[callee_slot] = thrower;
-        }
         let anchor = self
             .heap
             .alloc_object_with_properties(proto, shape, &properties);

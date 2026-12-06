@@ -95,10 +95,7 @@ pub(crate) fn exit(
     _: RootId,
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let process = node_state(context)
-        .borrow()
-        .process_module
-        .ok_or_else(|| RootedError::host("process is not initialized"))?;
+    let process = super::process_root(context)?;
     if let Some(code) = args.first() {
         set_exit_property(context, process, "exitCode", *code)?;
     }
@@ -210,10 +207,10 @@ fn emit_exit_event_inner(
     {
         return Ok(context.undefined());
     }
-    let Some(process) = state.borrow().process_module else {
+    let Some(process) = state.borrow().process.module else {
         return Ok(context.undefined());
     };
-    let exiting = context.boolean(true);  // AUDIT(TOD-2543 #30) open work order (do it, then delete this comment; never delete it unfixed): derive process._exiting from the shared Exiting state instead of writing it here.
+    let exiting = context.boolean(true); // AUDIT(TOD-2543 #30) open work order (do it, then delete this comment; never delete it unfixed): derive process._exiting from the shared Exiting state instead of writing it here.
     set_exit_property(context, process, "_exiting", exiting)?;
     let event = context.string_rooted("exit");
     call_process_method(context, process, "emit", &[event, code])?;
@@ -301,7 +298,7 @@ pub(super) fn cleanup_environment(
 // executing guest callbacks. Teardown also runs when an exit listener throws.
 fn cleanup_native_work(runtime: &mut quench_runtime::Runtime<NodeHost>) {
     let shared = runtime.host_mut().shared_state();
-    shared.borrow_mut().native_tasks.shutdown();
+    shared.borrow_mut().native.tasks.shutdown();
     let hooks: Vec<_> = shared.borrow().armed_hooks().collect();
     for hooks in hooks {
         (hooks.teardown)(runtime);

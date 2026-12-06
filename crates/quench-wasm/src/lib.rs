@@ -9,13 +9,13 @@ use std::fmt;
 
 mod decode;
 mod interface;
-pub use interface::{Export, ExternKind, Import, Interface, interface};
+pub use interface::{interface, Export, ExternKind, Import, Interface};
 mod shared;
 pub use shared::decode_globals;
 
 pub use decode::{
-    ModuleStatus, core_features, features_for_path, inspect_binary, inspect_binary_with,
-    js_api_features, validate_binary,
+    core_features, features_for_path, inspect_binary, inspect_binary_with, js_api_features,
+    validate_binary, ModuleStatus,
 };
 
 /// Errors at the Wasm frontend boundary.

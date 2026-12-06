@@ -58,6 +58,44 @@ pub(super) fn captures_key(vm: &Vm, frame: usize) -> (usize, u64) {
     (slots, vm.heap_reads().native_layout_epoch())
 }
 
+/// The values one lane run binds, the same whether it resumes the parked dispatch or builds one:
+/// the activation's program, function and frame, its registers and interrupt, and the lane's
+/// context and direct-call policy (`lend`, where the callees are entered).
+#[derive(Clone, Copy)]
+struct LaneRun {
+    vm: *mut Vm,
+    activation: (ProgramId, u32, usize),
+    registers: *mut quench_runtime::value::Value,
+    interrupt: *const quench_runtime::execution_interrupt::ExecutionInterrupt,
+    lane: (usize, Option<bool>),
+    body: (BodyEntry, u64),
+}
+
+/// The loop a lane run binds: its region and loop entry, whether its calls are the region's
+/// direct ones, and the dense capture copy it refills (`dense`).
+struct LoopBinding<'a> {
+    region: &'a LoopRegion,
+    entry: &'a mut LoopEntry,
+    calls: bool,
+    captures: Vec<quench_runtime::Value>,
+}
+
+impl<'a> LoopBinding<'a> {
+    /// The binding of `region` and its loop entry for a run of `osr`: the region's direct-call
+    /// policy, and the dense capture copy `osr` keeps.
+    fn of(osr: &CompiledOsrRegion, region: &'a LoopRegion, entry: &'a mut LoopEntry) -> Self {
+        let calls = *osr
+            .region_calls
+            .get_or_init(|| osr_lane::region_calls(region));
+        Self {
+            region,
+            entry,
+            calls,
+            captures: osr.dense.take(),
+        }
+    }
+}
+
 #[quench_macros::ext(CompiledOsrRegionOps1)]
 impl CompiledOsrRegion {
     /// Whether a run can begin at `pc`: the region's header, or a PC with a resume stub.
@@ -105,9 +143,9 @@ impl CompiledOsrRegion {
     /// # Safety
     /// `registers` is the running activation's register file, at least `Function::registers`
     /// long; `entry` was built for this region from the current values of its arrays and
-    /// captures. Capacity helpers may refresh array backing words without collecting;
-    /// `vm` and `interrupt` belong to
-    /// this lane activation, which excludes other mutable VM access while native code runs.
+    /// captures. Capacity helpers may refresh array backing words without collecting; `vm` and
+    /// `interrupt` belong to this lane activation, which excludes other mutable VM access while
+    /// native code runs.
     pub(crate) unsafe fn run(
         &self,
         registers: *mut quench_runtime::value::Value,
@@ -124,201 +162,292 @@ impl CompiledOsrRegion {
         let start = self.start_at(region, from);
         // SAFETY: the caller's contract covers `vm`.
         unsafe { Self::record_osr_run(vm) };
+        let (lane_context, direct_calls) = lane;
+        let lend = self.calls.enters_callees().then_some(direct_calls);
+        let run = LaneRun {
+            vm,
+            activation: (program, function, frame),
+            registers,
+            interrupt,
+            lane: (lane_context, lend),
+            body: start,
+        };
         // SAFETY: the caller's contract; the region runs the same lane entry ABI.
-        unsafe {
-            if self.crossing == Crossing::Bare {
-                stencil_run::run_bare(start, registers, entry, interrupt)
-            } else {
-                self.run_lane(
-                    start, registers, entry, region, vm, program, function, frame, interrupt, lane,
-                )
-            }
-        }
+        unsafe { self.run_lane(run, region, entry) }
     }
 
-    /// Runs a loop compiled through the lane region specializer: the shared lane entry ABI,
-    /// with the activation's dispatch as the payload and the register file as its arguments.
+    /// Runs a loop compiled through the lane region specializer, or a region without a lane as a
+    /// bare stencil run: the shared lane entry ABI, with the activation's dispatch as the payload
+    /// and the register file as its arguments.
     ///
     /// # Safety
-    /// As `run`: `registers` is the activation's live register file, and `vm`/`interrupt`
-    /// belong to this lane activation.
+    /// As `run`: `run`'s registers are the activation's live register file, and its `vm` and
+    /// `interrupt` belong to this lane activation.
     unsafe fn run_lane(
         &self,
-        (code, resume): (BodyEntry, u64),
-        registers: *mut quench_runtime::value::Value,
-        entry: &mut LoopEntry,
+        run: LaneRun,
         region: &LoopRegion,
-        vm: *mut Vm,
-        program: ProgramId,
-        function: u32,
-        frame: usize,
-        interrupt: *const quench_runtime::execution_interrupt::ExecutionInterrupt,
-        (lane_context, direct_calls): (usize, bool),
+        entry: &mut LoopEntry,
     ) -> RegionRun {
-        let lend = self.calls.enters_callees().then_some(direct_calls);
-        let calls = *self
-            .region_calls
-            .get_or_init(|| osr_lane::region_calls(region));
-        // The dense capture copy is the region's own, taken for this run and put back after it
-        // (`dense`), so an entry refills it in place.
-        let mut captures = self.dense.take();
+        if self.crossing == Crossing::Bare {
+            // SAFETY: as above.
+            return unsafe { stencil_run::run_bare(run.body, run.registers, entry, run.interrupt) };
+        }
+        // The dense capture copy is taken for this run and put back by `settle_run`.
+        let mut bind = LoopBinding::of(self, region, entry);
         let parked = self
             .parked
             .take()
             .filter(|_| self.crossing == Crossing::General);
-        // The region's calls, named to the lane's helpers for the run (`rebind_region_call`).
         // SAFETY: `lane_context` is the running lane's.
-        let outer_calls = unsafe {
+        let outer_calls = unsafe { self.bind_region_calls(run.lane.0) };
+        let outcome = match parked {
+            // SAFETY: as above.
+            Some(dispatch) => unsafe { self.run_parked(dispatch, run, &mut bind) },
+            None => Some(unsafe { self.run_fresh(run, &mut bind) }),
+        };
+        let Some(outcome) = outcome else {
+            return RegionRun::own(LaneExit::Terminated);
+        };
+        // SAFETY: as above; the activation that held `vm` has returned.
+        unsafe { self.settle_run(run, region, outer_calls, bind.captures, &outcome) };
+        outcome
+    }
+
+    /// Names the region's calls to the lane for a run (`rebind_region_call`), returning the calls
+    /// the lane named before.
+    ///
+    /// # Safety
+    /// `lane_context` is the running lane's context.
+    unsafe fn bind_region_calls(&self, lane_context: usize) -> usize {
+        // SAFETY: the caller's contract covers `lane_context`.
+        unsafe {
             std::mem::replace(
                 &mut (*(lane_context as *mut quench_runtime::vm::engine_types::LaneContext))
                     .region_calls,
                 std::ptr::from_ref(&self.calls).addr(),
             )
-        };
-        // SAFETY: the caller's contract covers `vm`, `registers`, `interrupt` and the context.
-        let outcome = unsafe {
-            match parked {
-                // The region's parked dispatch: an entry of the activation it was last fully bound for
-                // rebinds only what a run changes (`rewarm_region`); any other rebinds in full.
-                Some(mut dispatch) => {
-                    let vm = &mut *vm;
-                    let bound = match self.stamp.get() {
-                        Some(stamp)
-                            if stamp.binds(&EntryStamp::of(
-                                &*vm,
-                                (program, function, frame),
-                                lane_context,
-                                registers,
-                                stamp.specialized,
-                            )) =>
-                        {
-                            Some(stamp)
-                        }
-                        _ => None,
-                    };
-                    let stamp = match bound {
-                        Some(stamp) => {
-                            dispatch.rewarm_region(vm, stamp.specialized);
-                            let view = captures_key(vm, frame);
-                            if view != stamp.captures {
-                                dispatch.refresh_capture_view(vm);
-                            }
-                            EntryStamp {
-                                captures: view,
-                                ..stamp
-                            }
-                        }
-                        None => {
-                            let Some(residual) = vm.programs.get(program) else {
-                                return RegionRun::own(LaneExit::Terminated);
-                            };
-                            dispatch.rebind_region(vm, program, &residual, frame, registers);
-                            osr_lane::bind_frame(
-                                &mut dispatch,
-                                &residual,
-                                vm,
-                                (program, function, lane_context),
-                                registers,
-                                true,
-                            );
-                            EntryStamp {
-                                captures: captures_key(vm, frame),
-                                ..EntryStamp::of(
-                                    vm,
-                                    (program, function, frame),
-                                    lane_context,
-                                    registers,
-                                    residual.specialized,
-                                )
-                            }
-                        }
-                    };
-                    osr_lane::bind_loop(&mut dispatch, region, entry, lane_context);
-                    osr_lane::bind_captures(
-                        region,
-                        entry,
-                        lane_context,
-                        registers,
-                        calls,
-                        &mut captures,
-                    );
-                    self.stamp.set(Some(stamp));
-                    let run = osr_lane::enter(
-                        &mut dispatch,
-                        vm,
-                        program,
-                        (code, resume),
-                        registers,
-                        interrupt,
-                        (lane_context, lend),
-                    );
-                    self.parked.set(Some(dispatch));
-                    run
-                }
-                // A run entered while another of the region's runs holds the parked dispatch, or the
-                // first runs, builds its own activation. The first run parks an idle dispatch for the
-                // runs after it.
-                None => JsStepDispatch::with_function(
-                    &mut *vm,
-                    program,
-                    (frame, function),
-                    0,
-                    false,
-                    self.crossing == Crossing::General,
-                    |dispatch, vm| {
-                        dispatch.bind_native_storage(std::ptr::from_mut(vm));
-                        osr_lane::bind_loop(dispatch, region, entry, lane_context);
-                        osr_lane::bind_captures(
-                            region,
-                            entry,
-                            lane_context,
-                            registers,
-                            calls,
-                            &mut captures,
-                        );
-                        // `with_function` admitted the program; it holds it for the run.
-                        let Some(residual) = vm.programs.get(program) else {
-                            return RegionRun::own(LaneExit::Terminated);
-                        };
-                        osr_lane::bind_frame(
-                            dispatch,
-                            &residual,
-                            vm,
-                            (program, function, lane_context),
-                            registers,
-                            false,
-                        );
-                        let run = osr_lane::enter(
-                            dispatch,
-                            vm,
-                            program,
-                            (code, resume),
-                            registers,
-                            interrupt,
-                            (lane_context, lend),
-                        );
-                        if self.crossing == Crossing::General && !self.made.replace(true) {
-                            self.parked.set(Some(Box::new(JsStepDispatch::idle())));
-                        }
-                        run
-                    },
-                )
-                .unwrap_or(RegionRun::own(LaneExit::Terminated)),
-            }
-        };
+        }
+    }
+
+    /// Puts the run's capture copy back, restores the lane's calls and records the run.
+    ///
+    /// # Safety
+    /// As `run_lane`: the lane context and VM of `run` belong to the activation that has returned.
+    unsafe fn settle_run(
+        &self,
+        run: LaneRun,
+        region: &LoopRegion,
+        outer_calls: usize,
+        captures: Vec<quench_runtime::Value>,
+        outcome: &RegionRun,
+    ) {
         self.dense.set(captures);
         // SAFETY: as above.
         unsafe {
-            (*(lane_context as *mut quench_runtime::vm::engine_types::LaneContext)).region_calls =
-                outer_calls
-        };
-        // SAFETY: as above; the activation that held `vm` has returned.
-        note_osr_run(
-            unsafe { (*vm).programs.tier_events() },
-            &outcome,
-            region,
-            self.calls.enters_callees(),
-        );
-        outcome
+            (*(run.lane.0 as *mut quench_runtime::vm::engine_types::LaneContext)).region_calls =
+                outer_calls;
+            note_osr_run(
+                (*run.vm).programs.tier_events(),
+                outcome,
+                region,
+                self.calls.enters_callees(),
+            );
+        }
     }
+
+    /// The region's parked dispatch: an entry of the activation it was last fully bound for
+    /// rebinds only what a run changes (`rewarm_region`); any other rebinds in full. `None` where
+    /// the program is gone.
+    ///
+    /// # Safety
+    /// As `run_lane`: the pointers of `run` belong to this lane activation.
+    unsafe fn run_parked(
+        &self,
+        mut dispatch: Box<JsStepDispatch>,
+        run: LaneRun,
+        bind: &mut LoopBinding,
+    ) -> Option<RegionRun> {
+        // SAFETY: as above.
+        let vm = unsafe { &mut *run.vm };
+        let stamp = self.parked_stamp(&mut dispatch, vm, run)?;
+        // SAFETY: as above.
+        unsafe { bind_run_loop(&mut dispatch, run, bind) };
+        self.stamp.set(Some(stamp));
+        // SAFETY: as above.
+        let outcome = unsafe { enter_run(&mut dispatch, vm, run) };
+        self.parked.set(Some(dispatch));
+        Some(outcome)
+    }
+
+    /// The stamp a parked dispatch enters with: where the stamp binds the activation, the dispatch
+    /// rewarms only what changed; else it is rebound in full.
+    fn parked_stamp(
+        &self,
+        dispatch: &mut JsStepDispatch,
+        vm: &mut Vm,
+        run: LaneRun,
+    ) -> Option<EntryStamp> {
+        let bound = self.stamp.get().filter(|stamp| {
+            stamp.binds(&EntryStamp::of(
+                &*vm,
+                run.activation,
+                run.lane.0,
+                run.registers,
+                stamp.specialized,
+            ))
+        });
+        match bound {
+            Some(stamp) => Some(rewarm_stamp(dispatch, vm, run.activation.2, stamp)),
+            None => rebind_stamp(dispatch, vm, run),
+        }
+    }
+
+    /// A run entered while another of the region's runs holds the parked dispatch, or the first
+    /// runs, builds its own activation. The first run parks an idle dispatch for the runs after it.
+    ///
+    /// # Safety
+    /// As `run_lane`: the pointers of `run` belong to this lane activation.
+    unsafe fn run_fresh(&self, run: LaneRun, bind: &mut LoopBinding) -> RegionRun {
+        let (program, function, frame) = run.activation;
+        // SAFETY: as above.
+        unsafe {
+            JsStepDispatch::with_function(
+                &mut *run.vm,
+                program,
+                (frame, function),
+                0,
+                false,
+                self.crossing == Crossing::General,
+                |dispatch, vm| self.enter_fresh(dispatch, vm, run, bind),
+            )
+            .unwrap_or(RegionRun::own(LaneExit::Terminated))
+        }
+    }
+
+    /// Binds a fresh activation's dispatch in full for `run` and enters it.
+    ///
+    /// # Safety
+    /// As `run_lane`: the pointers of `run` belong to this lane activation.
+    unsafe fn enter_fresh(
+        &self,
+        dispatch: &mut JsStepDispatch,
+        vm: &mut Vm,
+        run: LaneRun,
+        bind: &mut LoopBinding,
+    ) -> RegionRun {
+        let (program, function, _) = run.activation;
+        // SAFETY: as above.
+        unsafe {
+            dispatch.bind_native_storage(std::ptr::from_mut(vm));
+            bind_run_loop(dispatch, run, bind);
+            // `with_function` admitted the program; it holds it for the run.
+            let Some(residual) = vm.programs.get(program) else {
+                return RegionRun::own(LaneExit::Terminated);
+            };
+            let lane_context = run.lane.0;
+            osr_lane::bind_frame(
+                dispatch,
+                &residual,
+                vm,
+                (program, function, lane_context),
+                run.registers,
+                false,
+            );
+            let outcome = enter_run(dispatch, vm, run);
+            if self.crossing == Crossing::General && !self.made.replace(true) {
+                self.parked.set(Some(Box::new(JsStepDispatch::idle())));
+            }
+            outcome
+        }
+    }
+}
+
+/// Binds the loop's words and capture view for a run (`bind_loop`, `bind_captures`).
+///
+/// # Safety
+/// As `run_lane`: the registers of `run` are the live window the run executes in.
+unsafe fn bind_run_loop(dispatch: &mut JsStepDispatch, run: LaneRun, bind: &mut LoopBinding) {
+    let lane_context = run.lane.0;
+    // SAFETY: as above.
+    unsafe {
+        osr_lane::bind_loop(dispatch, bind.region, bind.entry, lane_context);
+        osr_lane::bind_captures(
+            bind.region,
+            bind.entry,
+            lane_context,
+            run.registers,
+            bind.calls,
+            &mut bind.captures,
+        );
+    }
+}
+
+/// Enters the lane body of `run` on `dispatch` (`osr_lane::enter`).
+///
+/// # Safety
+/// As `run_lane`: the pointers of `run` belong to this lane activation.
+unsafe fn enter_run(dispatch: &mut JsStepDispatch, vm: &mut Vm, run: LaneRun) -> RegionRun {
+    let (program, _, _) = run.activation;
+    // SAFETY: as above.
+    unsafe {
+        osr_lane::enter(
+            dispatch,
+            vm,
+            program,
+            run.body,
+            run.registers,
+            run.interrupt,
+            run.lane,
+        )
+    }
+}
+
+/// The stamp of a bound activation after a run rebinds what it changed: its region words, and
+/// its capture view where that moved.
+fn rewarm_stamp(
+    dispatch: &mut JsStepDispatch,
+    vm: &mut Vm,
+    frame: usize,
+    stamp: EntryStamp,
+) -> EntryStamp {
+    dispatch.rewarm_region(vm, stamp.specialized);
+    let view = captures_key(vm, frame);
+    if view != stamp.captures {
+        dispatch.refresh_capture_view(vm);
+    }
+    EntryStamp {
+        captures: view,
+        ..stamp
+    }
+}
+
+/// The stamp of an activation bound in full for `run` (`rebind_region`, then `bind_frame`), or
+/// `None` where the program is gone.
+fn rebind_stamp(dispatch: &mut JsStepDispatch, vm: &mut Vm, run: LaneRun) -> Option<EntryStamp> {
+    let (program, function, frame) = run.activation;
+    let lane_context = run.lane.0;
+    let residual = vm.programs.get(program)?;
+    dispatch.rebind_region(vm, program, &residual, frame, run.registers);
+    // SAFETY: as `run_lane`: `run`'s registers belong to this lane activation.
+    unsafe {
+        osr_lane::bind_frame(
+            dispatch,
+            &residual,
+            vm,
+            (program, function, lane_context),
+            run.registers,
+            true,
+        );
+    }
+    Some(EntryStamp {
+        captures: captures_key(vm, frame),
+        ..EntryStamp::of(
+            vm,
+            (program, function, frame),
+            lane_context,
+            run.registers,
+            residual.specialized,
+        )
+    })
 }

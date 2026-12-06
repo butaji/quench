@@ -149,4 +149,3 @@ impl Vm {
         failure.map_or(Ok((Value::from_bits(reference), row)), Err)
     }
 }
-

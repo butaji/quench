@@ -1,11 +1,14 @@
 //! `Binary`, `Unary` and comparison-jump steps of an activation with no frame of its own (a native callee, a lane
 //! callee): made over the values the records name in the registers and the program's constants, as `Vm::step` makes
 //! them in a frame, so the activations stay the lane's unless guest code the step ran made them frames.
+use super::body_calls::left_at;
 use super::*;
-use crate::compiled::{LANE_CALL_BRANCHED, LANE_CALL_COMPLETED, LANE_CALL_LEFT, LANE_CALL_MISSED};
+use crate::compiled::{LANE_CALL_BRANCHED, LANE_CALL_COMPLETED, LANE_CALL_MISSED};
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 use quench_runtime::bytecode::ValueStep;
+use quench_runtime::staged::meaning_fast::{ElementAccess, element_access};
+use quench_runtime::staged::{DecodeContext, Operation};
 
 /// A value step's operands: left and right (a unary step's is its operand twice).
 const OPERANDS: usize = 2;
@@ -87,15 +90,29 @@ pub(crate) unsafe fn activation_value_step(
         .op()
         .value_step()
         .filter(|_| instruction.result_flags() == 0)?;
+    Some(unsafe { value_step_in_lane(cx, call_pc, instruction, step) })
+}
+
+/// The value step `instruction` of `step` at `call_pc` of the innermost activation makes over the registers and the
+/// program's constants, as `activation_value_step` answers it.
+///
+/// # Safety
+/// As `activation_value_step`.
+unsafe fn value_step_in_lane(
+    cx: *mut LaneContext,
+    call_pc: u64,
+    instruction: WideInstruction,
+    step: ValueStep,
+) -> u64 {
     let r = unsafe { (*cx).registers };
     let Some(values) = operand_values(cx, r, step, instruction) else {
-        return Some(LANE_CALL_MISSED);
+        return LANE_CALL_MISSED;
     };
     let ip = unsafe { (*cx).base.add(call_pc as usize) };
     let Some(made) = in_place_in_lane(cx, ip, |vm, code| {
         make(vm, code, (step, instruction), values)
     }) else {
-        return Some(LANE_CALL_MISSED);
+        return LANE_CALL_MISSED;
     };
     // Guest code the step ran may have made the activations frames, whose registers these are.
     let after = unsafe { (*cx).registers };
@@ -103,23 +120,51 @@ pub(crate) unsafe fn activation_value_step(
         after.set(instruction.result_register(), value);
     }
     if after.0 == r.0 {
-        return Some(if made.jumps {
+        return if made.jumps {
             LANE_CALL_BRANCHED
         } else {
             LANE_CALL_COMPLETED
-        });
+        };
     }
     let resume = if made.jumps {
         unsafe { (*cx).base.add(instruction.jump_target() as usize) }
     } else {
         following(ip)
     };
-    unsafe {
-        (*cx).callee_resume = resume;
-        (*cx).callee_entry = (*cx).callee_resume;
-        (*cx).callee_acc = Value::UNDEFINED;
+    left_at(cx, resume, made.value.unwrap_or(Value::UNDEFINED))
+}
+
+/// `LANE_CALL_COMPLETED` where the step an activation ran left its registers in place, else `LANE_CALL_LEFT` with the
+/// activations left at the record after `ip` holding `written`, as guest code the step ran made them frames.
+///
+/// # Safety
+/// `cx` is the running lane's context and `r` its registers, as the step read them.
+unsafe fn settle_step(cx: *mut LaneContext, ip: Ip, r: Registers, written: Value) -> u64 {
+    if unsafe { (*cx).registers }.0 == r.0 {
+        return LANE_CALL_COMPLETED;
     }
-    Some(LANE_CALL_LEFT)
+    left_at(cx, following(ip), written)
+}
+
+/// The object a named field read off `base` reads over the registers `r`: `this`, or the register `base` names; `None`
+/// for a receiver that is no object (a primitive's read is the frame step's).
+///
+/// # Safety
+/// `cx` is the running lane's context.
+unsafe fn field_read_receiver(
+    cx: *mut LaneContext,
+    r: Registers,
+    base: quench_runtime::bytecode::FieldBase,
+) -> Option<Value> {
+    let object = if base == quench_runtime::bytecode::FieldBase::THIS {
+        r.this()
+    } else {
+        r.get(base.register_index()?)
+    };
+    if !unsafe { vm(cx) }.is_object_like(object) {
+        return None;
+    }
+    Some(object)
 }
 
 /// The named field read `instruction` at `call_pc` of the innermost activation (`GetField` of one atom off a register
@@ -150,71 +195,32 @@ unsafe fn activation_field_read(
         return None;
     };
     let r = unsafe { (*cx).registers };
-    let object = if base == quench_runtime::bytecode::FieldBase::THIS {
-        r.this()
-    } else {
-        r.get(base.register_index()?)
-    };
-    if !unsafe { vm(cx) }.is_object_like(object) {
-        return None;
-    }
+    let object = unsafe { field_read_receiver(cx, r, base) }?;
     let ip = unsafe { (*cx).base.add(call_pc as usize) };
     let Some(value) = in_place_in_lane(cx, ip, |vm, code| {
         vm.get_field_cached(code, object, atom, cache_site)
     }) else {
         return Some(LANE_CALL_MISSED);
     };
-    let after = unsafe { (*cx).registers };
-    after.set(instruction.result_register(), value);
-    if after.0 == r.0 {
-        return Some(LANE_CALL_COMPLETED);
-    }
-    unsafe {
-        (*cx).callee_resume = following(ip);
-        (*cx).callee_entry = (*cx).callee_resume;
-        (*cx).callee_acc = Value::UNDEFINED;
-    }
-    Some(LANE_CALL_LEFT)
+    unsafe { (*cx).registers }.set(instruction.result_register(), value);
+    Some(unsafe { settle_step(cx, ip, r, value) })
 }
 
-/// The named field store `instruction` at `call_pc` of the innermost activation (`SetField` off a register or
-// HAND-WRITTEN [Operation SetField]
-// Why: matches the SetField Operation by hand to pick the lane's field store from the decoded record.
-// Delete by: a field-store query on the staged row (staged/property_write.rs) should decide this, not an Operation match here.
-/// `SetThisField`, `staged::Operation::SetField`), made by the interpreter's own cached store (`Vm::set_field_cached`) over the
-/// activation's registers, an add or a setter included: `LANE_CALL_COMPLETED`, `LANE_CALL_LEFT` where a setter it ran
-/// made the activations frames, `LANE_CALL_MISSED` where it raised; `None` for any other record, or a receiver that is
-/// no object (a primitive's store, an unbound `this`, is the frame step's).
+/// The cached store `object.atom = value` of the record at `call_pc` of the innermost activation over the registers `r`
+/// (`Vm::set_field_cached`), an add or a setter included: `LANE_CALL_COMPLETED`, `LANE_CALL_LEFT` where a setter it ran
+/// made the activations frames, `LANE_CALL_MISSED` where it raised; `None` for a receiver that is no object (a
+/// primitive's store, an unbound `this`, is the frame step's).
 ///
 /// # Safety
 /// As `activation_value_step`.
-// HAND-WRITTEN [Operation SetField]
-// Why: decodes the SetField Operation by hand, checks the receiver is an object, and runs the cached store itself.
-// Delete by: the receiver proof should be an edge fact minted at publish, and the staged SetField row runs the store.
-unsafe fn activation_field_write(
+unsafe fn set_field_in_lane(
     cx: *mut LaneContext,
     call_pc: u64,
-    instruction: WideInstruction,
+    r: Registers,
+    object: Option<quench_runtime::bytecode::Register>,
+    value: quench_runtime::bytecode::Register,
+    (atom, site, strict): (u32, u16, bool),
 ) -> Option<u64> {
-    if instruction.result_flags() != 0 || instruction.writes_current_this() {
-        return None;
-    }
-    // SAFETY: the context's program outlives the lane run.
-    let code = unsafe { &*(*cx).code };
-    let Some(quench_runtime::staged::Operation::SetField {
-        value,
-        base: object,
-        atom,
-        site,
-        strict,
-    }) = quench_runtime::staged::Operation::<(), ()>::decode(
-        instruction,
-        quench_runtime::staged::DecodeContext::of(code),
-    )
-    else {
-        return None;
-    };
-    let r = unsafe { (*cx).registers };
     let receiver = match object {
         Some(register) => r.get(register),
         None => r.this(),
@@ -231,20 +237,39 @@ unsafe fn activation_field_write(
     {
         return Some(LANE_CALL_MISSED);
     }
-    let after = unsafe { (*cx).registers };
-    if after.0 == r.0 {
-        return Some(LANE_CALL_COMPLETED);
+    Some(unsafe { settle_step(cx, ip, r, Value::UNDEFINED) })
+}
+
+/// The named field store `instruction` at `call_pc` of the innermost activation (`SetField` off a register or
+/// `SetThisField`, the staged field store row), made by the interpreter's own cached store (`Vm::set_field_cached`) over the
+/// activation's registers, an add or a setter included: `LANE_CALL_COMPLETED`, `LANE_CALL_LEFT` where a setter it ran
+/// made the activations frames, `LANE_CALL_MISSED` where it raised; `None` for any other record, or a receiver that is
+/// no object (a primitive's store, an unbound `this`, is the frame step's).
+///
+/// # Safety
+/// As `activation_value_step`.
+unsafe fn activation_field_write(
+    cx: *mut LaneContext,
+    call_pc: u64,
+    instruction: WideInstruction,
+) -> Option<u64> {
+    if instruction.result_flags() != 0 || instruction.writes_current_this() {
+        return None;
     }
-    unsafe {
-        (*cx).callee_resume = following(ip);
-        (*cx).callee_entry = (*cx).callee_resume;
-        (*cx).callee_acc = Value::UNDEFINED;
-    }
-    Some(LANE_CALL_LEFT)
+    // SAFETY: the context's program outlives the lane run.
+    let code = unsafe { &*(*cx).code };
+    let decoded = Operation::<(), ()>::decode(instruction, DecodeContext::of(code));
+    let Some((value, object, atom, site, strict)) =
+        quench_runtime::staged::meaning_fast::set_field_store(decoded.as_ref())
+    else {
+        return None;
+    };
+    let r = unsafe { (*cx).registers };
+    unsafe { set_field_in_lane(cx, call_pc, r, object, value, (atom, site, strict)) }
 }
 
 /// The array literal record `instruction` at `call_pc` of the innermost activation, made over its registers as the
-/// lane's own allocator and definer make it (`lane_allocation`, `define_element_in_lane`): a `MakeArray` of holes
+/// lane's own allocator and definer make it (`allocation_in_lane`, `define_element_in_lane`): a `MakeArray` of holes
 /// (`Allocation::decode` with no definitions, the definitions after it being records of their own) and a
 /// `DefineArrayElement` into it. Neither runs guest code, so the activations stay the lane's: `LANE_CALL_COMPLETED`
 /// with the value written, `LANE_CALL_MISSED` where the definer declines (the array register holds the array the
@@ -265,43 +290,108 @@ unsafe fn activation_literal_step(
     if let Some((_, allocation @ quench_runtime::staged::Allocation::Array { .. })) =
         quench_runtime::staged::Allocation::decode(instruction, &[])
     {
-        let Some(value) = (unsafe { super::lane_frame::lane_allocation(cx.cast(), r, allocation) })
-        else {
-            return Some(LANE_CALL_MISSED);
-        };
-        r.set(instruction.result_register(), value);
-        return Some(LANE_CALL_COMPLETED);
+        return Some(unsafe {
+            hole_array_in_lane(cx, r, instruction.result_register(), allocation)
+        });
     }
-    match instruction.op() {
-        op if op == quench_runtime::staged::Operation::<u64, ()>::DEFINE_ELEMENT_OP => {
-            let defined = unsafe { vm(cx) }.define_literal_element(
-                r.get(instruction.register_b()),
-                instruction.imm() as usize,
-                r.get(instruction.register_a()),
-            );
-            if !defined {
-                return Some(LANE_CALL_MISSED);
-            }
-        }
-        _ => return None,
+    if instruction.op() != Operation::<u64, ()>::DEFINE_ELEMENT_OP {
+        return None;
     }
-    Some(LANE_CALL_COMPLETED)
+    let defined = unsafe { vm(cx) }.define_literal_element(
+        r.get(instruction.register_b()),
+        instruction.imm() as usize,
+        r.get(instruction.register_a()),
+    );
+    Some(if defined {
+        LANE_CALL_COMPLETED
+    } else {
+        LANE_CALL_MISSED
+    })
+}
+
+/// The array of holes `allocation` makes into the register `result` over `r` (`allocation_in_lane`): `LANE_CALL_COMPLETED`
+/// with the array written, `LANE_CALL_MISSED` where the lane's allocator declines.
+///
+/// # Safety
+/// As `activation_value_step`.
+unsafe fn hole_array_in_lane(
+    cx: *mut LaneContext,
+    r: Registers,
+    result: quench_runtime::bytecode::Register,
+    allocation: quench_runtime::staged::Allocation,
+) -> u64 {
+    let Some(value) = (unsafe { super::lane_frame::allocation_in_lane(cx.cast(), r, allocation) })
+    else {
+        return LANE_CALL_MISSED;
+    };
+    r.set(result, value);
+    LANE_CALL_COMPLETED
+}
+
+/// The indexed read `base[key]` into `destination` over the registers `r` at `ip` (`Vm::get_index`): `LANE_CALL_COMPLETED`
+/// with its effect made, `LANE_CALL_LEFT` where guest code it ran made the activations frames, `LANE_CALL_MISSED` where
+/// it raised; `None` for a base that is no object, or a key the lane cannot read.
+///
+/// # Safety
+/// As `activation_value_step`.
+unsafe fn element_read_in_lane(
+    cx: *mut LaneContext,
+    ip: Ip,
+    r: Registers,
+    base: quench_runtime::bytecode::Register,
+    key: u16,
+    destination: quench_runtime::bytecode::Register,
+) -> Option<u64> {
+    let object = r.get(base);
+    if !unsafe { vm(cx) }.is_object_like(object) {
+        return None;
+    }
+    let key = operand_value_in_lane(cx, r, key)?;
+    let Some(value) = in_place_in_lane(cx, ip, |vm, code| vm.get_index(code, object, key)) else {
+        return Some(LANE_CALL_MISSED);
+    };
+    unsafe { (*cx).registers }.set(destination, value);
+    Some(unsafe { settle_step(cx, ip, r, value) })
+}
+
+/// The indexed store `base[key] = value` over the registers `r` at `ip` (`Vm::set_index_mode`), strict or sloppy as
+/// the record says: `LANE_CALL_COMPLETED` with its effect made, `LANE_CALL_LEFT` where a setter it ran made the
+/// activations frames, `LANE_CALL_MISSED` where it raised; `None` for a base that is no object.
+///
+/// # Safety
+/// As `activation_value_step`.
+unsafe fn element_write_in_lane(
+    cx: *mut LaneContext,
+    ip: Ip,
+    r: Registers,
+    value: quench_runtime::bytecode::Register,
+    base: quench_runtime::bytecode::Register,
+    key: quench_runtime::bytecode::Register,
+    strict: bool,
+) -> Option<u64> {
+    let object = r.get(base);
+    if !unsafe { vm(cx) }.is_object_like(object) {
+        return None;
+    }
+    let (key, value) = (r.get(key), r.get(value));
+    if in_place_in_lane(cx, ip, |vm, code| {
+        vm.set_index_mode(code, object, key, value, strict)
+    })
+    .is_none()
+    {
+        return Some(LANE_CALL_MISSED);
+    }
+    Some(unsafe { settle_step(cx, ip, r, Value::UNDEFINED) })
 }
 
 /// The element read or store `instruction` at `call_pc` of the innermost activation (`GetIndex`, `SetIndex`:
-// HAND-WRITTEN [Operation ElementRead]
-// Why: matches the ElementRead Operation by hand to pick the element access from the lane's decoded record.
-// Delete by: an element-access query on the staged element row (staged/element_rows.rs) should decide this, not this match.
-/// `staged::Operation::ElementRead`, `ElementWrite`), made by the interpreter's own element access (`Vm::get_index`,
+/// the staged element row's `ElementAccess`), made by the interpreter's own element access (`Vm::get_index`,
 /// `Vm::set_index_mode`) over the activation's registers: `LANE_CALL_COMPLETED` with its effect made,
 /// `LANE_CALL_LEFT` where guest code it ran (a getter, a setter, a key's conversion) made the activations frames,
 /// `LANE_CALL_MISSED` where it raised; `None` for any other record, or a base that is no object.
 ///
 /// # Safety
 /// As `activation_value_step`.
-// HAND-WRITTEN [Operation ElementRead; Operation ElementWrite]
-// Why: decodes the element Operation by hand and runs the get or set itself, choosing the key and base registers.
-// Delete by: the staged element row should own the key and base registers, and the lane runs whichever row it returns.
 unsafe fn activation_element_step(
     cx: *mut LaneContext,
     call_pc: u64,
@@ -312,60 +402,21 @@ unsafe fn activation_element_step(
     }
     // SAFETY: the context's program outlives the lane run.
     let code = unsafe { &*(*cx).code };
-    let r = unsafe { (*cx).registers };
-    let ip = unsafe { (*cx).base.add(call_pc as usize) };
-    match quench_runtime::staged::Operation::<(), ()>::decode(
+    let (r, ip) = unsafe { ((*cx).registers, (*cx).base.add(call_pc as usize)) };
+    match element_access(Operation::<(), ()>::decode(
         instruction,
-        quench_runtime::staged::DecodeContext::of(code),
-    )? {
-        quench_runtime::staged::Operation::ElementRead {
+        DecodeContext::of(code),
+    )?)? {
+        ElementAccess::Read {
             base,
             key,
             destination,
-        } => {
-            let object = r.get(base);
-            if !unsafe { vm(cx) }.is_object_like(object) {
-                return None;
-            }
-            let key = operand_value_in_lane(cx, r, key.0)?;
-            let Some(value) = in_place_in_lane(cx, ip, |vm, code| vm.get_index(code, object, key))
-            else {
-                return Some(LANE_CALL_MISSED);
-            };
-            let after = unsafe { (*cx).registers };
-            after.set(destination, value);
-            if after.0 == r.0 {
-                return Some(LANE_CALL_COMPLETED);
-            }
-        }
-        quench_runtime::staged::Operation::ElementWrite {
+        } => unsafe { element_read_in_lane(cx, ip, r, base, key.0, destination) },
+        ElementAccess::Write {
             value,
             base,
             key,
             strict,
-        } => {
-            let object = r.get(base);
-            if !unsafe { vm(cx) }.is_object_like(object) {
-                return None;
-            }
-            let (key, value) = (r.get(key), r.get(value));
-            if in_place_in_lane(cx, ip, |vm, code| {
-                vm.set_index_mode(code, object, key, value, strict)
-            })
-            .is_none()
-            {
-                return Some(LANE_CALL_MISSED);
-            }
-            if unsafe { (*cx).registers }.0 == r.0 {
-                return Some(LANE_CALL_COMPLETED);
-            }
-        }
-        _ => return None,
+        } => unsafe { element_write_in_lane(cx, ip, r, value, base, key, strict) },
     }
-    unsafe {
-        (*cx).callee_resume = following(ip);
-        (*cx).callee_entry = (*cx).callee_resume;
-        (*cx).callee_acc = Value::UNDEFINED;
-    }
-    Some(LANE_CALL_LEFT)
 }

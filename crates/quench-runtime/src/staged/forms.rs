@@ -145,9 +145,6 @@ impl Invocation {
     /// The operands of `instruction`, read with the tables of `context`; `None` for any form no
     /// row runs: an eval, which the host decides, a super construction, and an array of arguments.
     #[inline(always)]
-    // HAND-WRITTEN [list CallForwardingArguments]
-    // Why: tests the CallForwardingArguments opcode by hand to set the forwards flag from the instruction's op.
-    // Delete by: a forwards query on the staged call row in staged/ should answer it; decoding the row carries the flag, not this check.
     pub fn of(instruction: WideInstruction, context: DecodeContext<'_>) -> Option<Self> {
         let (callee, receiver, arguments) = Self::operands(instruction, context)?;
         matches!(instruction.result_flags(), 0 | RETURN_REGISTER).then(|| Self {
@@ -156,15 +153,12 @@ impl Invocation {
             arguments,
             result: instruction.result_register(),
             returns: instruction.returns_from_frame(),
-            forwards: instruction.op() == Op::CallForwardingArguments,
+            forwards: matches!(CallForm::of(instruction), Some(CallForm::Forwarding)),
         })
     }
 
     #[cfg(not(stencil_build))]
     #[inline(always)]
-    // HAND-WRITTEN [list CallForwardingArguments; dispatches per opcode or row]
-    // Why: matches each call opcode by hand to choose the callee, receiver and argument form.
-    // Delete by: Operation decode from the instruction should yield the call form; this match duplicates the staged call rows.
     fn operands(
         instruction: WideInstruction,
         context: DecodeContext<'_>,
@@ -229,9 +223,6 @@ impl Invocation {
     #[cfg(not(stencil_build))]
     /// A method call: the receiver and the method atom come from the method site, the arguments
     /// from its call record.
-    // HAND-WRITTEN [dispatches per opcode or row]
-    // Why: chooses the method receiver by hand from CallMethod versus the this-method opcode.
-    // Delete by: a receiver query on the staged call row in staged/ should give the receiver; decode the row instead of matching here.
     fn method(
         instruction: WideInstruction,
         context: DecodeContext<'_>,
@@ -277,8 +268,11 @@ impl Invocation {
             && matches!(self.arguments, Arguments::Window { .. })
     }
 
-    /// The registers the call names outside its arguments.
-    fn named(&self) -> impl Iterator<Item = Register> {
+    /// Whether `facts` holds every register the call names outside its arguments: the callee's
+    /// and the receiver's where they are registers, and the result.
+    fn names_held(&self, facts: CallFacts) -> bool {
+        let held =
+            |register: Option<Register>| register.is_none_or(|register| facts.holds(register));
         let callee = match self.callee {
             Callee::Register(register) => Some(register),
             _ => None,
@@ -287,7 +281,7 @@ impl Invocation {
             Receiver::Register(register) => Some(register),
             _ => None,
         };
-        [callee, receiver, Some(self.result)].into_iter().flatten()
+        held(callee) && held(receiver) && facts.holds(self.result)
     }
 
     /// Whether a tier of `facts` lowers the call: it completes by status, holds the registers
@@ -298,7 +292,7 @@ impl Invocation {
             && (facts.forwarding || !self.forwards)
             && (facts.forms || self.in_registers())
             && self.window_end() <= u32::from(facts.registers)
-            && self.named().all(|register| facts.holds(register))
+            && self.names_held(facts)
     }
 }
 
@@ -333,9 +327,6 @@ pub enum CallForm {
 impl CallForm {
     /// The form of the call-family record `instruction`, whatever its result flags; `None` for a
     /// record of no call family.
-    // HAND-WRITTEN [list CallForwardingArguments; dispatches per opcode or row]
-    // Why: maps each call opcode to its form by hand, including the super and construct split.
-    // Delete by: the staged call row should carry its form; decode the row instead of matching opcodes in this function.
     pub fn of(instruction: WideInstruction) -> Option<Self> {
         Some(match instruction.op() {
             Op::Call => Self::Plain,

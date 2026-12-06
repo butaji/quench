@@ -62,6 +62,8 @@ impl crate::staged::PropertyFrame<Concrete> for ScopeFrame {
 
 impl GlobalFrame<Concrete> for ScopeFrame {}
 
+impl EnvironmentFrame<Concrete> for ScopeFrame {}
+
 impl crate::staged::CallFrame<Concrete> for ScopeFrame {}
 
 impl NumericFrame<Concrete> for ScopeFrame {

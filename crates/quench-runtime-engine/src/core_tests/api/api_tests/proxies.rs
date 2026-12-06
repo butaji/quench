@@ -2,10 +2,8 @@
 
 use super::*;
 
-#[test]
-fn regression_descriptor_projection_survives_collecting_proxy_lookup() {
-    assert_output_in_execution_modes(
-        r#"
+/// JavaScript source for `regression_descriptor_projection_survives_collecting_proxy_lookup`.
+const REGRESSION_DESCRIPTOR_PROJECTION_SURVIVES_COLLECTING_PROXY_LOOKUP_SOURCE: &str = r#"
             var target = {};
             var proxy = new Proxy(target, {get defineProperty() {
                 $262.gc(); return function(target, key, descriptor) {
@@ -31,7 +29,12 @@ fn regression_descriptor_projection_survives_collecting_proxy_lookup() {
             }});
             print(Reflect.defineProperty(revocable.proxy, 'entry', {configurable:true,
                 get value() {$262.gc(); return {rank:48};}, get writable() {$262.gc(); return true;}}));
-            "#,
+            "#;
+
+#[test]
+fn regression_descriptor_projection_survives_collecting_proxy_lookup() {
+    assert_output_in_execution_modes(
+        REGRESSION_DESCRIPTOR_PROJECTION_SURVIVES_COLLECTING_PROXY_LOOKUP_SOURCE,
         &[
             "value,writable,enumerable,configurable",
             "45",
@@ -71,10 +74,8 @@ fn regression_callable_validation_uses_proxy_target_kind() {
     );
 }
 
-#[test]
-fn regression_integrity_records_preserve_proxy_order_and_isolation() {
-    assert_output_in_execution_modes(
-        r#"
+/// JavaScript source for `regression_integrity_records_preserve_proxy_order_and_isolation`.
+const REGRESSION_INTEGRITY_RECORDS_PRESERVE_PROXY_ORDER_AND_ISOLATION_SOURCE: &str = r#"
             var trace = [];
             var target = {answer:42};
             var sealed = new Proxy(target, {
@@ -105,7 +106,12 @@ fn regression_integrity_records_preserve_proxy_order_and_isolation() {
             print(target.answer);
             print(target.accessor);
             print(Object.isFrozen(target));
-            "#,
+            "#;
+
+#[test]
+fn regression_integrity_records_preserve_proxy_order_and_isolation() {
+    assert_output_in_execution_modes(
+        REGRESSION_INTEGRITY_RECORDS_PRESERVE_PROXY_ORDER_AND_ISOLATION_SOURCE,
         &[
             "true",
             "prevent;keys;define:answer:configurable",

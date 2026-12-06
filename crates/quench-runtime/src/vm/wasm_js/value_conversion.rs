@@ -107,6 +107,21 @@ impl Vm {
                     .expect("a scalar of a Number")
             }
             WasmType::I64 => self.js_to_wasm_i64(p, value)?,
+            WasmType::Reference { .. } => self.js_to_wasm_reference(p, value, ty, declarations)?,
+            _ => return Err(self.no_javascript_conversion_error(p)),
+        })
+    }
+
+    /// ToWebAssemblyValue of `value` for the reference type `ty`; a type without a JavaScript
+    /// conversion is an error.
+    fn js_to_wasm_reference(
+        &mut self,
+        p: &ResidualProgram,
+        value: Value,
+        ty: WasmType,
+        declarations: Option<&crate::WasmTypes>,
+    ) -> Result<WasmValue, JsError> {
+        match ty {
             // A function reference is null or an exported Wasm function's closure, of the type.
             WasmType::Reference {
                 kind:
@@ -114,11 +129,11 @@ impl Vm {
                     | crate::WasmReferenceKind::DeclaredFunction { .. }
                     | crate::WasmReferenceKind::BottomFunction,
                 ..
-            } => self.js_to_wasm_function_reference(p, value, ty, declarations)?,
+            } => self.js_to_wasm_function_reference(p, value, ty, declarations),
             WasmType::Reference {
                 kind: crate::WasmReferenceKind::External | crate::WasmReferenceKind::BottomExternal,
                 ..
-            } => self.js_to_wasm_external_reference(p, value, ty, declarations)?,
+            } => self.js_to_wasm_external_reference(p, value, ty, declarations),
             // An internal reference enters as `any.convert_extern` would take it (null, an
             // i31-range integer, a Wasm GC object as itself, any other value boxed), and
             // must then have the type.
@@ -127,15 +142,18 @@ impl Vm {
                     crate::WasmReferenceKind::Internal(_) | crate::WasmReferenceKind::DeclaredGc { .. },
                 ..
             } if !ty.is_exception_reference() => {
-                self.js_to_wasm_internal_reference(p, value, ty, declarations)?
+                self.js_to_wasm_internal_reference(p, value, ty, declarations)
             }
-            _ => {
-                return Err(self.type_error(
-                    p,
-                    "this Wasm value type has no JavaScript conversion".into(),
-                ));
-            }
-        })
+            _ => Err(self.no_javascript_conversion_error(p)),
+        }
+    }
+
+    /// The TypeError of a Wasm value type that has no JavaScript conversion.
+    fn no_javascript_conversion_error(&mut self, p: &ResidualProgram) -> JsError {
+        self.type_error(
+            p,
+            "this Wasm value type has no JavaScript conversion".into(),
+        )
     }
 
     /// ToWebAssemblyValue of a BigInt for an `i64`: its two's-complement low 64 bits.

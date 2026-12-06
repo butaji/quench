@@ -213,7 +213,7 @@ mod crypto_capabilities {
     not(target_feature = "crt-static")
 ))]
 mod math_library {
-    use std::ffi::{CStr, c_void};
+    use std::ffi::{c_void, CStr};
     use std::sync::atomic::{AtomicPtr, Ordering};
 
     /// The math library, opened at the first call of one of its functions.

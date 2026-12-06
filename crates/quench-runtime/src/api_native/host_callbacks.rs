@@ -26,7 +26,7 @@ impl<'a> NativeContext<'a> {
     }
 
     pub(crate) fn host_statics(&self) -> crate::host::HostStatics {
-        self.vm.host_statics
+        self.vm.execution.host_statics
     }
 
     /// The host as its own type. The VM names no host type; a native written for one host

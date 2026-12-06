@@ -50,12 +50,12 @@ pub(crate) fn signal_number(name: &str) -> Option<libc::c_int> {
 
 #[cfg(target_os = "linux")]
 mod platform {
-    use super::{SIGNALS, signal_number};
+    use super::{signal_number, SIGNALS};
     use std::collections::{BTreeMap, HashMap, VecDeque};
     use std::io::{self, Read};
     use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
-    use std::sync::Mutex;
     use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU64, AtomicUsize, Ordering};
+    use std::sync::Mutex;
 
     // Apply only at an executable's process boundary, before starting VM workers.
     // Node ResetSignalHandlers resets inherited ignores for standard POSIX signals;
@@ -132,32 +132,42 @@ mod platform {
                 let sequence = SEQUENCE.try_update(Ordering::SeqCst, Ordering::SeqCst, |value| {
                     value.checked_add(1)
                 });
-                if let Ok(sequence) = sequence {
-                    let mut record = [0; RECORD_WIDTH];
-                    record[..SIGNAL_WIDTH].copy_from_slice(&signal.to_ne_bytes());
-                    record[SIGNAL_WIDTH..].copy_from_slice(&sequence.to_ne_bytes());
-                    loop {
-                        let written = libc::write(fd, record.as_ptr().cast(), record.len());
-                        if written == record.len() as isize {
-                            break;
-                        }
-                        if written < 0 && *errno == libc::EINTR {
-                            continue;
-                        }
-                        if let Some(index) =
-                            SIGNALS.iter().position(|(_, number)| *number == signal)
-                        {
-                            OVERFLOW[index].fetch_max(sequence, Ordering::Relaxed);
-                        }
-                        break;
-                    }
-                } else {
-                    SEQUENCE_EXHAUSTED.store(true, Ordering::Release);
+                match sequence {
+                    Ok(sequence) => write_arrival_record(fd, signal, sequence, errno),
+                    Err(_) => SEQUENCE_EXHAUSTED.store(true, Ordering::Release),
                 }
             }
             *errno = saved_errno;
         }
         ACTIVE_HANDLERS.fetch_sub(1, Ordering::Release);
+    }
+
+    /// Writes one arrival record without blocking. A record the pipe cannot take is kept in
+    /// the overflow table for its signal. Runs in the signal handler.
+    fn write_arrival_record(
+        fd: RawFd,
+        signal: libc::c_int,
+        sequence: u64,
+        errno: *mut libc::c_int,
+    ) {
+        let mut record = [0; RECORD_WIDTH];
+        record[..SIGNAL_WIDTH].copy_from_slice(&signal.to_ne_bytes());
+        record[SIGNAL_WIDTH..].copy_from_slice(&sequence.to_ne_bytes());
+        loop {
+            // SAFETY: `record` is a live buffer of `record.len()` bytes for the call.
+            let written = unsafe { libc::write(fd, record.as_ptr().cast(), record.len()) };
+            if written == record.len() as isize {
+                break;
+            }
+            // SAFETY: `errno` is this thread's errno location, valid during the handler.
+            if written < 0 && unsafe { *errno } == libc::EINTR {
+                continue;
+            }
+            if let Some(index) = SIGNALS.iter().position(|(_, number)| *number == signal) {
+                OVERFLOW[index].fetch_max(sequence, Ordering::Relaxed);
+            }
+            break;
+        }
     }
 
     struct Subscriber {
@@ -431,7 +441,7 @@ mod platform {
     }
 }
 
-pub(crate) use platform::{SignalState, wake_fd};
+pub(crate) use platform::{wake_fd, SignalState};
 
 /// The VM runs on a stack-owning worker. Keep process-directed signals from
 /// being delivered to its waiting caller, while preserving the caller's mask

@@ -137,42 +137,58 @@ pub(crate) fn decoder_constructor(
             .type_error_rooted("Class constructor TextDecoder cannot be invoked without 'new'")?;
         return Err(context.throw(error));
     }
-    let label = argument(context, args, 0);
-    let label = if context
-        .rooted_value(label)
-        .is_some_and(|value| value.is_undefined())
-    {
-        context.string_rooted("utf-8")
-    } else {
-        let text = context.to_string_code_units(label)?;
-        context.string_units_rooted(&text)
-    };
+    let label = constructor_label(context, args)?;
     let missing = context.undefined();
     let encoding = canonical_encoding(context, missing, &[label])?;
     let options = argument(context, args, 1);
-    let (fatal, ignore_bom) = if context.is_object_rooted(options)? {
-        let fatal = context.get_named_property_rooted(options, "fatal")?;
-        let ignore = context.get_named_property_rooted(options, "ignoreBOM")?;
-        (
-            context.truthy_rooted(fatal)?,
-            context.truthy_rooted(ignore)?,
-        )
-    } else if context
-        .rooted_value(options)
-        .is_some_and(|value| value.is_undefined() || value.is_null())
-    {
-        (false, false)
-    } else {
-        return Err(super::util_shared_vm::argument_type_error(
-            context, options, "options", "object",
-        )?);
-    };
+    let (fatal, ignore_bom) = constructor_flags(context, options)?;
     let fatal = context.boolean(fatal);
     let ignore_bom = context.boolean(ignore_bom);
     let state = context.array_rooted(&[encoding, fatal, ignore_bom])?;
     reset_stream(context, state)?;
     super::private_slots::write(context, this, DECODER_SLOT, state)?;
     Ok(missing)
+}
+
+/// The label the constructor resolves: `utf-8` when none is given, else its string.
+fn constructor_label(
+    context: &mut NativeContext<'_>,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
+    let label = argument(context, args, 0);
+    if context
+        .rooted_value(label)
+        .is_some_and(|value| value.is_undefined())
+    {
+        Ok(context.string_rooted("utf-8"))
+    } else {
+        let text = context.to_string_code_units(label)?;
+        Ok(context.string_units_rooted(&text))
+    }
+}
+
+/// The `fatal` and `ignoreBOM` options; `undefined` or `null` options mean both are false.
+fn constructor_flags(
+    context: &mut NativeContext<'_>,
+    options: RootId,
+) -> Result<(bool, bool), RootedError> {
+    if context.is_object_rooted(options)? {
+        let fatal = context.get_named_property_rooted(options, "fatal")?;
+        let ignore = context.get_named_property_rooted(options, "ignoreBOM")?;
+        return Ok((
+            context.truthy_rooted(fatal)?,
+            context.truthy_rooted(ignore)?,
+        ));
+    }
+    if context
+        .rooted_value(options)
+        .is_some_and(|value| value.is_undefined() || value.is_null())
+    {
+        return Ok((false, false));
+    }
+    Err(super::util_shared_vm::argument_type_error(
+        context, options, "options", "object",
+    )?)
 }
 
 fn state_field(
@@ -216,44 +232,10 @@ pub(crate) fn decoder_decode(
 ) -> Result<RootId, RootedError> {
     let state = decoder_state(context, this)?;
     let input = argument(context, args, 0);
-    let input = if context
-        .rooted_value(input)
-        .is_some_and(|value| value.is_undefined())
-    {
-        context.uint8_array_from_rooted(Vec::new())?
-    } else if context
-        .has_builtin_brand_rooted(input, quench_runtime::BuiltinBrand::ArrayBufferView)?
-        || context.has_builtin_brand_rooted(input, quench_runtime::BuiltinBrand::AnyArrayBuffer)?
-    {
-        let bytes = context
-            .with_buffer_bytes_rooted(input, <[u8]>::to_vec)
-            .unwrap_or_default();
-        context.uint8_array_from_rooted(bytes)?
-    } else {
-        // Node's decoder binding names its argument "list" and reports no received value.
-        let error = context.type_error_rooted(
-            "The \"list\" argument must be an instance of SharedArrayBuffer, ArrayBuffer or ArrayBufferView.",
-        )?;
-        super::node_errors_shared_vm::decorate_type_error(
-            context,
-            error,
-            crate::modules::codes::INVALID_ARG_TYPE,
-        )?;
-        return Err(context.throw(error));
-    };
+    let input = decode_input(context, input)?;
     let options = argument(context, args, 1);
-    let stream = if context.is_object_rooted(options)? {
-        let stream = context.get_named_property_rooted(options, "stream")?;
-        context.truthy_rooted(stream)?
-    } else {
-        false
-    };
-    let encoding_root = context.get_named_property_rooted(state, "0")?;
-    let encoding = context.string_text(encoding_root)?.unwrap_or_default();
-    let fatal = context.get_named_property_rooted(state, "1")?;
-    let fatal = context.truthy_rooted(fatal)?;
-    let ignore_bom = context.get_named_property_rooted(state, "2")?;
-    let ignore_bom = context.truthy_rooted(ignore_bom)?;
+    let stream = stream_option(context, options)?;
+    let (encoding, fatal, ignore_bom) = decoder_settings(context, state)?;
     let pending = context.get_named_property_rooted(state, PENDING)?;
     let mut bytes = context.view_bytes_rooted(pending).unwrap_or_default();
     bytes.extend(context.view_bytes_rooted(input).unwrap_or_default());
@@ -265,19 +247,13 @@ pub(crate) fn decoder_decode(
     let tail = bytes.split_off(complete);
     let bom_seen = context.get_named_property_rooted(state, BOM_SEEN)?;
     let bom_seen = context.truthy_rooted(bom_seen)?;
-    let Ok(text) = crate::modules::text_decoder_codec::decode_bytes(&encoding, &bytes, fatal)
-    else {
-        reset_stream(context, state)?;
-        return Err(invalid_encoded_data(context, &encoding)?);
-    };
-    let strips_bom =
-        !ignore_bom && !bom_seen && matches!(encoding.as_str(), "utf-8" | "utf-16le" | "utf-16be");
-    let text = if strips_bom {
-        text.strip_prefix('\u{feff}').unwrap_or(&text)
-    } else {
-        &text
-    };
-    let result = context.string_rooted(text);
+    let result = decoded_text(
+        context,
+        state,
+        &encoding,
+        &bytes,
+        (fatal, ignore_bom, bom_seen),
+    )?;
     if stream {
         let tail = context.uint8_array_from_rooted(tail)?;
         context.assign_named_property_rooted(state, PENDING, tail)?;
@@ -287,6 +263,83 @@ pub(crate) fn decoder_decode(
         reset_stream(context, state)?;
     }
     Ok(result)
+}
+
+/// The Uint8Array `decode` reads: an absent input is empty, a view or buffer is copied, and
+/// anything else is an `ERR_INVALID_ARG_TYPE`.
+fn decode_input(context: &mut NativeContext<'_>, input: RootId) -> Result<RootId, RootedError> {
+    if context
+        .rooted_value(input)
+        .is_some_and(|value| value.is_undefined())
+    {
+        context.uint8_array_from_rooted(Vec::new())
+    } else if context
+        .has_builtin_brand_rooted(input, quench_runtime::BuiltinBrand::ArrayBufferView)?
+        || context.has_builtin_brand_rooted(input, quench_runtime::BuiltinBrand::AnyArrayBuffer)?
+    {
+        let bytes = context
+            .with_buffer_bytes_rooted(input, <[u8]>::to_vec)
+            .unwrap_or_default();
+        context.uint8_array_from_rooted(bytes)
+    } else {
+        // Node's decoder binding names its argument "list" and reports no received value.
+        let error = context.type_error_rooted(
+            "The \"list\" argument must be an instance of SharedArrayBuffer, ArrayBuffer or ArrayBufferView.",
+        )?;
+        super::node_errors_shared_vm::decorate_type_error(
+            context,
+            error,
+            crate::modules::codes::INVALID_ARG_TYPE,
+        )?;
+        Err(context.throw(error))
+    }
+}
+
+/// The encoding, `fatal` and `ignoreBOM` slots of a decoder's state.
+fn decoder_settings(
+    context: &mut NativeContext<'_>,
+    state: RootId,
+) -> Result<(String, bool, bool), RootedError> {
+    let encoding_root = context.get_named_property_rooted(state, "0")?;
+    let encoding = context.string_text(encoding_root)?.unwrap_or_default();
+    let fatal = context.get_named_property_rooted(state, "1")?;
+    let fatal = context.truthy_rooted(fatal)?;
+    let ignore_bom = context.get_named_property_rooted(state, "2")?;
+    let ignore_bom = context.truthy_rooted(ignore_bom)?;
+    Ok((encoding, fatal, ignore_bom))
+}
+
+/// The `stream` option of `decode`: absent or non-object options mean a final chunk.
+fn stream_option(context: &mut NativeContext<'_>, options: RootId) -> Result<bool, RootedError> {
+    if context.is_object_rooted(options)? {
+        let stream = context.get_named_property_rooted(options, "stream")?;
+        context.truthy_rooted(stream)
+    } else {
+        Ok(false)
+    }
+}
+
+/// The string one chunk decodes to. A stream's first output drops a leading BOM unless the
+/// decoder ignores it; a malformed chunk resets the stream and throws.
+fn decoded_text(
+    context: &mut NativeContext<'_>,
+    state: RootId,
+    encoding: &str,
+    bytes: &[u8],
+    (fatal, ignore_bom, bom_seen): (bool, bool, bool),
+) -> Result<RootId, RootedError> {
+    let Ok(text) = crate::modules::text_decoder_codec::decode_bytes(encoding, bytes, fatal) else {
+        reset_stream(context, state)?;
+        return Err(invalid_encoded_data(context, encoding)?);
+    };
+    let strips_bom =
+        !ignore_bom && !bom_seen && matches!(encoding, "utf-8" | "utf-16le" | "utf-16be");
+    let text = if strips_bom {
+        text.strip_prefix('\u{feff}').unwrap_or(&text)
+    } else {
+        &text
+    };
+    Ok(context.string_rooted(text))
 }
 
 /// `ERR_ENCODING_INVALID_ENCODED_DATA` for `encoding`.

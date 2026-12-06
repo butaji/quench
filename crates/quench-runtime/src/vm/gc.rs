@@ -1,7 +1,6 @@
 mod collection_boundary;
 use super::*;
 use super::{module::ModuleRecord, promise::PromiseState};
-use smallvec::SmallVec;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 /// The VM-side collection phases the heap's profile keeps (`GcProfile::vm_phase_nanos`), past
@@ -13,8 +12,14 @@ const VM_PHASE_AFTER_COLLECTION: usize = 3;
 
 mod collection_policy;
 mod dead_state_pruning;
+mod incremental_roots;
 mod job_queue;
+mod owned_roots;
 mod shape_compaction;
+mod shape_trace;
+
+use owned_roots::OwnedRoots;
+use shape_trace::{ParallelShapeTrace, chain_shape_attributes, shape_trace_of};
 
 // RayTrace's allocation trace shows about 40–43% of its shape table is
 // unreachable after each collection. Compact only once at least half the
@@ -69,80 +74,15 @@ pub(super) fn active_shape_attributes(
         .unwrap_or_else(|| chain_shape_attributes(shapes, shape))
 }
 
-fn chain_shape_attributes(
-    shapes: &[Shape],
-    shape: u32,
-) -> Vec<Option<(property_key::PropertyKey, ShapeAttributes)>> {
-    // Both vectors are sized exactly: collections call this for every rooted shape.
-    let ancestors = || std::iter::successors(Some(shape), |&id| shapes[id as usize].parent());
-    let mut chain = Vec::with_capacity(ancestors().count());
-    chain.extend(ancestors());
-    chain.reverse();
-
-    let mut entries = Vec::with_capacity(shapes[shape as usize].storage_len());
-    for id in chain {
-        match shapes[id as usize].transition {
-            ShapeTransition::Add {
-                key, attributes, ..
-            } => {
-                entries.push(Some((key, attributes.shape())));
-            }
-            ShapeTransition::Delete { slot, .. } => {
-                if let Some(entry) = entries.get_mut(slot as usize) {
-                    *entry = None;
-                }
-            }
-            ShapeTransition::Descriptor { slot, attributes } => {
-                if let Some(Some((_, current))) = entries.get_mut(slot as usize) {
-                    *current = attributes;
-                }
-            }
-            ShapeTransition::Vacant => entries.push(None),
-            ShapeTransition::Root
-            | ShapeTransition::FunctionName { .. }
-            | ShapeTransition::FunctionNameReconfigured
-            | ShapeTransition::FunctionLengthReconfigured
-            | ShapeTransition::Constructed { .. }
-            | ShapeTransition::Dictionary { .. } => {}
-        }
-    }
-    entries
-}
-
-fn append_shape_roots(
-    shapes: &[Shape],
-    accessors: &[ShapeAccessors],
-    shape: u32,
-    roots: &mut Vec<Value>,
-) {
-    roots.extend(
-        active_shape_attributes(shapes, shape)
-            .into_iter()
-            .flatten()
-            .flat_map(|(key, attributes)| {
-                // Slot-held accessors (a getter, a pair cell) are traced with their object's slots.
-                let (getter, setter) = attributes.functions(accessors, || (None, None));
-                key.gc_value()
-                    .into_iter()
-                    .chain([getter, setter].into_iter().flatten())
-            }),
-    );
-}
-
-/// Parallel GC readers need only the immutable shape transition metadata.
-/// `Shape` also contains `Cell` and `OnceCell` caches, which this view never
-/// reads or mutates while workers are active.
-/// Edges kept outside their owner's cell (descriptors, promise job and continuation tables),
-/// indexed by owner for the collection that derived them. Owners hold one to three such
-/// edges, so the first two stay inline.
-type OwnedRoots = FxHashMap<Value, SmallVec<[Value; OWNED_ROOTS_INLINE]>>;
+mod root_gathering;
+mod shape_append;
 
 /// Filter bits per owned-roots owner: a marked object probes the map only when its bit is
 /// set, so the hundreds of owners cost the millions of marked objects one bit test each.
 const OWNED_ROOT_FILTER_BITS_PER_OWNER: usize = 16;
 
 /// Which owners `OwnedRoots` may hold: one bit per owner, by a hash of its identity.
-struct OwnedRootFilter {
+pub(super) struct OwnedRootFilter {
     words: Vec<u64>,
     /// `words.len() * 64 - 1`; the bit count is a power of two.
     mask: usize,
@@ -189,188 +129,6 @@ impl OwnedRootFilter {
         self.words[bit / u64::BITS as usize] & (1 << (bit % u64::BITS as usize)) != 0
     }
 }
-const OWNED_ROOTS_INLINE: usize = 2;
-
-mod root_gathering;
-mod shape_append;
-
-struct ParallelShapeTrace<'a> {
-    shapes: *const Shape,
-    shape_count: usize,
-    accessors: &'a [ShapeAccessors],
-    marked_shapes: &'a [AtomicU64],
-    marked_constructor_shapes: &'a [AtomicU64],
-    constructors: &'a [Value],
-    owned_roots: &'a OwnedRoots,
-    owned_root_filter: &'a OwnedRootFilter,
-    _shape_borrow: std::marker::PhantomData<&'a [Shape]>,
-}
-
-// SAFETY: the shape vector is immutable for the duration of collection, and
-// `append_shape_roots` reads only `parent`, `transition` and an owned dictionary's
-// already-initialized lookup index, never initializing or mutating a cache. All shared bitmap updates are atomic; owned roots
-// are read-only. The trace object cannot outlive the joined worker scope.
-unsafe impl Send for ParallelShapeTrace<'_> {}
-// SAFETY: same immutable-metadata contract as the Send implementation.
-unsafe impl Sync for ParallelShapeTrace<'_> {}
-
-impl ParallelShapeTrace<'_> {
-    /// The mark callback sees every reachable object's shape, including shapes
-    /// without symbol or accessor roots. Sweep needs no per-object shape list.
-    /// Read the bitmap only after the mark workers have joined.
-    fn live_shapes(&self) -> Vec<u32> {
-        let mut shapes = Vec::new();
-        for (word_index, word) in self.marked_shapes.iter().enumerate() {
-            let mut marked = word.load(Ordering::Relaxed);
-            while marked != 0 {
-                let bit = marked.trailing_zeros() as usize;
-                shapes.push((word_index * u64::BITS as usize + bit) as u32);
-                marked &= marked - 1;
-            }
-        }
-        shapes
-    }
-
-    /// Whether this call first sets `mask` in `bits[word]`; always when verifying.
-    fn first_to_set(bits: &[AtomicU64], word: usize, mask: u64, verify: bool) -> bool {
-        verify
-            || (bits[word].load(Ordering::Relaxed) & mask == 0
-                && bits[word].fetch_or(mask, Ordering::Relaxed) & mask == 0)
-    }
-
-    /// A shape's first-reached edges: symbol and accessor keys, and its base constructor.
-    #[inline(never)]
-    fn append_shape_edges(
-        &self,
-        trace_kind: GcTraceKind,
-        shape: u32,
-        prototype: bool,
-        roots: &mut Vec<Value>,
-    ) {
-        let (index, verify, mask) = (
-            shape as usize,
-            trace_kind == GcTraceKind::VerifyFull,
-            1_u64 << (shape % u64::BITS),
-        );
-        let word = index / u64::BITS as usize;
-        // SAFETY: the shape table is borrowed immutably until all workers join.
-        let shapes = unsafe { std::slice::from_raw_parts(self.shapes, self.shape_count) };
-        if Self::first_to_set(self.marked_shapes, word, mask, verify)
-            && shapes[index].facts.may_have_gc_roots()
-        {
-            append_shape_roots(shapes, self.accessors, shape, roots);
-        }
-        // A prototype no longer owns its base constructor; its trace bit stays separate.
-        let constructor = self.constructors[index];
-        if !prototype
-            && Self::first_to_set(self.marked_constructor_shapes, word, mask, verify)
-            && !constructor.is_undefined()
-        {
-            roots.push(constructor);
-        }
-    }
-}
-
-fn append_compacted_shape(
-    shapes: &mut Vec<Shape>,
-    transitions: &mut super::shape_transitions::ShapeTransitionIndex,
-    parent: u32,
-    transition: ShapeTransition,
-    storage_len: usize,
-) -> u32 {
-    let cache_key = transition.cache_key();
-    if let Some(key) = cache_key
-        && let Some(shape) = transitions.get(shapes, parent, key)
-    {
-        return shape;
-    }
-    let shape = u32::try_from(shapes.len()).expect("object shape table exhausted");
-    let dictionary_trigger = match transition {
-        ShapeTransition::Dictionary { trigger } => Some(trigger),
-        _ => shapes[parent as usize].dictionary_trigger(),
-    };
-    let parent_facts = shapes[parent as usize].facts;
-    push_child(
-        shapes,
-        Shape::child(
-            Some(parent),
-            transition,
-            storage_len,
-            dictionary_trigger,
-            parent_facts,
-        ),
-    );
-    if let Some(key) = cache_key {
-        transitions.insert(shapes, parent, key, shape);
-    }
-    shape
-}
-
-/// Rebuilds `old_shape`'s live chain into `shapes`, recording its accessor functions anew in
-/// `accessors`, so compaction drops the dead shapes' accessors too.
-fn rebuild_shape(
-    old_shapes: &[Shape],
-    old_accessors: &[ShapeAccessors],
-    old_shape: u32,
-    shapes: &mut Vec<Shape>,
-    accessors: &mut Vec<ShapeAccessors>,
-    transitions: &mut super::shape_transitions::ShapeTransitionIndex,
-) -> u32 {
-    let mut parent = 0;
-    for transition in provenance::metadata_transitions(old_shapes, old_shape) {
-        parent = append_compacted_shape(shapes, transitions, parent, transition, 0);
-    }
-    if let Some(shape) = shape_lookup::rebuild_owned_dictionary(
-        old_shapes,
-        old_accessors,
-        old_shape,
-        shapes,
-        accessors,
-        parent,
-    ) {
-        return shape;
-    }
-    for (slot, entry) in active_shape_attributes(old_shapes, old_shape)
-        .into_iter()
-        .enumerate()
-    {
-        let slot = u32::try_from(slot).expect("object property index exceeds u32");
-        let storage_len = slot as usize + 1;
-        // Data attributes ride on the add; an accessor's take a descriptor after it.
-        let data = entry.and_then(|(_, attributes)| attributes.data());
-        let transition = match entry {
-            Some((key, _)) => ShapeTransition::Add {
-                key,
-                slot,
-                attributes: data.unwrap_or(DEFAULT_DATA_ATTRIBUTES),
-            },
-            None => ShapeTransition::Vacant,
-        };
-        parent = append_compacted_shape(shapes, transitions, parent, transition, storage_len);
-        if let Some((_, attributes)) = entry
-            && data.is_none()
-        {
-            let attributes = attributes.rehomed(old_accessors, accessors);
-            parent = append_compacted_shape(
-                shapes,
-                transitions,
-                parent,
-                ShapeTransition::Descriptor { slot, attributes },
-                storage_len,
-            );
-        }
-    }
-    if let Some(trigger) = old_shapes[old_shape as usize].dictionary_trigger() {
-        parent = append_compacted_shape(
-            shapes,
-            transitions,
-            parent,
-            ShapeTransition::Dictionary { trigger },
-            old_shapes[old_shape as usize].storage_len(),
-        );
-    }
-    parent
-}
 
 /// Traces the marked shapes and owned roots into the heap's collection; returns its finalization jobs.
 fn collect_traced_heap(
@@ -412,29 +170,6 @@ fn collect_traced_heap(
     (finalization_jobs, shape_trace.live_shapes())
 }
 
-/// The read-only view of the shapes a collection traces.
-fn shape_trace_of<'a>(
-    shapes: &'a [Shape],
-    accessors: &'a [ShapeAccessors],
-    constructors: &'a [Value],
-    marked_shapes: &'a [AtomicU64],
-    marked_constructor_shapes: &'a [AtomicU64],
-    owned_roots: &'a OwnedRoots,
-    owned_root_filter: &'a OwnedRootFilter,
-) -> ParallelShapeTrace<'a> {
-    ParallelShapeTrace {
-        shapes: shapes.as_ptr(),
-        shape_count: shapes.len(),
-        accessors,
-        marked_shapes,
-        marked_constructor_shapes,
-        constructors,
-        owned_roots,
-        owned_root_filter,
-        _shape_borrow: std::marker::PhantomData,
-    }
-}
-
 impl Vm {
     /// A stop-the-world collection, full or minor.
     fn collect_inner(&mut self, _program: &ResidualProgram, full: bool) {
@@ -455,7 +190,7 @@ impl Vm {
         // their records are pinned (`Heap::rc_pin`) so no epoch frees them; when counts
         // restarted, which drops pins, every one is taken and pinned again.
         let rc = self.heap.rc_active();
-        let repin = rc && self.rc_pin_epoch != self.heap.rc_pin_epoch();
+        let repin = rc && self.shape.rc_pin_epoch != self.heap.rc_pin_epoch();
         let all_roots = full || repin;
         let mut pins = Vec::new();
         self.gather_roots(&mut roots, &mut pins, rc, all_roots, external_roots);
@@ -505,42 +240,28 @@ impl Vm {
         mut roots: Vec<Value>,
         mut pins: Vec<Value>,
     ) -> (Vec<(Value, Value)>, Vec<u32>) {
-        let (shape_count, marked_shape_bits, marked_constructor_shape_bits) =
-            self.prepare_shape_marks();
-        let owned_root_filter = OwnedRootFilter::new(owned_roots);
+        let (marked_shape_bits, marked_constructor_shape_bits) = self.prepare_shape_marks();
         let shape_trace = shape_trace_of(
             &self.shapes,
-            &self.shape_accessors,
-            &self.shape_constructors,
+            &self.shape.accessors,
+            &self.shape.constructors,
             &marked_shape_bits,
             &marked_constructor_shape_bits,
             owned_roots,
-            &owned_root_filter,
         );
-        self.append_incremental_roots(
-            &shape_trace,
-            owned_roots,
-            full,
-            rc,
-            repin,
-            shape_count,
-            &mut roots,
-            &mut pins,
-        );
-        self.rc_pinned_shapes = if !full && rc {
-            shape_count
-        } else {
-            self.rc_pinned_shapes
-        };
+        self.append_incremental_roots(&shape_trace, full, rc, repin, &mut roots, &mut pins);
+        if !full && rc {
+            self.shape.rc_pinned = shape_trace.shape_count;
+        }
         if rc {
             self.heap.rc_pin(&pins);
-            self.rc_pin_epoch = self.heap.rc_pin_epoch();
+            self.shape.rc_pin_epoch = self.heap.rc_pin_epoch();
         }
         roots.append(&mut pins);
         collect_traced_heap(
             &mut self.heap,
             &self.programs,
-            self.runtime_atoms.lexical_this,
+            self.atom.runtime.lexical_this,
             &shape_trace,
             roots,
             full,
@@ -558,7 +279,7 @@ impl Vm {
         // The heap's collection counter advanced inside that call, the only path into it: every
         // cache keyed on `CacheEpochs::gc` retires here, before any VM code reads one again.
         self.cache_epochs.bump_gc();
-        self.concat_memo.clear();
+        self.atom.concat_memo.clear();
         self.refresh_startup_roots_old();
         #[cfg(any(feature = "profile-aggregate", feature = "profile-gc-time"))]
         let after_collection_started = std::time::Instant::now();
@@ -597,7 +318,7 @@ impl Vm {
         let generation_key = (self.cache_epochs.gc, self.realm.globals);
         self.lane_stack.retire_after_collection(generation_key);
         // A swept function's id may go to another record (`RealmNativeProofs`).
-        self.realm_native_proofs.forget();
+        self.proof.realm_native.forget();
         crate::vm::engine_calls::retire_running_lane_context();
         self.forget_dead_parked_lanes_and_hints();
     }
@@ -623,7 +344,7 @@ impl Vm {
         self.for_in_forget_active();
         self.clear_call_targets();
         self.forget_outer_environments();
-        self.resolved_module_requests.clear();
+        self.module.resolved_requests.clear();
         if full {
             self.host.at_collection_boundary(self.memory_policy());
         } else {
@@ -633,20 +354,27 @@ impl Vm {
         if crate::trace::Channel::FunctionUse.on() {
             self.report_function_use();
         }
-        self.constructed_shapes
+        self.call
+            .constructed_shapes
             .fill(super::provenance::ConstructedShape::EMPTY);
         // Atom strings are not kept, so a collection may free a cached key string.
-        self.enumerable_key_value_lists.clear();
-        self.preshaped_receivers.clear();
+        self.shape.enumerable_key_value_lists.clear();
+        self.call.preshaped_receivers.clear();
         // The sampled receivers may be freed; the counts stay as hints.
         self.forget_learned_receiver_samples();
         // Prepared regexp subjects share their strings' text: kept across a collection, they
         // would keep a dropped subject's text alive however large, as no string holds them.
-        self.regexp_subjects.clear();
+        self.regexp.subjects.clear();
         if full {
             self.trim_frame_pool();
         }
         #[cfg(feature = "profile-aggregate")]
+        self.profile_collected_frames();
+    }
+
+    /// Records each frame a collection starts under in the aggregate profile, innermost last.
+    #[cfg(feature = "profile-aggregate")]
+    fn profile_collected_frames(&mut self) {
         for (index, frame) in self.frames.iter().enumerate() {
             self.profile.gc_frame(
                 frame.program.raw(),
@@ -654,130 +382,6 @@ impl Vm {
                 frame.pc as u32,
                 index + 1 == self.frames.len(),
             );
-        }
-    }
-
-    fn gather_owned_roots(&mut self, full: bool) -> (OwnedRoots, Vec<Value>) {
-        // Out-of-cell metadata belongs to its object. Derive the edge index for
-        // this collection and visit it only when the owner becomes reachable.
-        let mut owned_roots =
-            OwnedRoots::with_capacity_and_hasher(self.gc_owned_root_count, Default::default());
-        let mut own = |owner: Value, edge: Value| {
-            if edge.heap_index().is_some() {
-                owned_roots.entry(owner).or_default().push(edge);
-            }
-        };
-        for ((owner, key), attributes) in &self.descriptors {
-            for edge in key
-                .symbol_value()
-                .into_iter()
-                .chain([attributes.getter, attributes.setter].into_iter().flatten())
-            {
-                own(*owner, edge);
-            }
-        }
-        self.realm.promise.for_each_owned_edge(&mut own);
-        self.gc_owned_root_count = owned_roots.len();
-        let external_roots = if full {
-            Vec::new()
-        } else {
-            owned_roots
-                .iter()
-                .filter(|(owner, _)| self.heap.is_old(**owner))
-                .flat_map(|(_, edges)| edges.iter().copied())
-                .collect::<Vec<_>>()
-        };
-        (owned_roots, external_roots)
-    }
-
-    fn prepare_shape_marks(&mut self) -> (usize, Vec<AtomicU64>, Vec<AtomicU64>) {
-        let shape_count = self.shapes.len();
-        let shape_word_count = shape_count.div_ceil(u64::BITS as usize);
-        let marked_shape_bits = (0..shape_word_count)
-            .map(|_| AtomicU64::new(0))
-            .collect::<Vec<_>>();
-        let marked_constructor_shape_bits = (0..shape_word_count)
-            .map(|_| AtomicU64::new(0))
-            .collect::<Vec<_>>();
-        let constructors = &mut self.shape_constructors;
-        for shape in &self.shapes[constructors.len()..] {
-            let constructor = match shape.transition {
-                ShapeTransition::Constructed { constructor, .. } => constructor,
-                _ => shape
-                    .parent()
-                    .map(|parent| constructors[parent as usize])
-                    .unwrap_or(Value::UNDEFINED),
-            };
-            constructors.push(constructor);
-        }
-        (
-            shape_count,
-            marked_shape_bits,
-            marked_constructor_shape_bits,
-        )
-    }
-
-    fn append_incremental_roots(
-        &self,
-        shape_trace: &ParallelShapeTrace<'_>,
-        owned_roots: &OwnedRoots,
-        full: bool,
-        rc: bool,
-        repin: bool,
-        shape_count: usize,
-        roots: &mut Vec<Value>,
-        pins: &mut Vec<Value>,
-    ) {
-        // A minor collection under counts (which re-marks the zero-count old records anything
-        // uncounted names, `Heap::rc_pre_mark`) takes every edge the VM holds outside the heap
-        // as a root; the edges of the shapes made since the last minor collection are pinned
-        // instead, being written once, but an owned dictionary's change in place, so they are
-        // roots every time.
-        if !full && rc {
-            let pinned = if repin {
-                0
-            } else {
-                self.rc_pinned_shapes.min(shape_count)
-            };
-            for shape in 0..pinned {
-                if shape_lookup::is_owned_dictionary(&self.shapes[shape]) {
-                    shape_trace.append_shape_edges(
-                        GcTraceKind::Collection,
-                        shape as u32,
-                        false,
-                        roots,
-                    );
-                }
-            }
-            for shape in pinned..shape_count {
-                shape_trace.append_shape_edges(GcTraceKind::Collection, shape as u32, false, pins);
-            }
-        }
-        if !full && rc {
-            roots.extend(owned_roots.values().flatten().copied());
-            if let Some(strings) = &self.dynamic_strings {
-                roots.extend(strings.values().copied());
-            }
-            roots.extend(
-                self.holder_hints
-                    .holder
-                    .iter()
-                    .flat_map(|hint| [hint.holder, hint.value]),
-            );
-            roots.extend(self.holder_hints.getter.iter().map(|hint| hint.holder));
-            roots.extend(
-                self.holder_hints
-                    .own
-                    .iter()
-                    .flat_map(|hint| [hint.holder, hint.value]),
-            );
-            roots.extend(
-                self.private_homes
-                    .iter()
-                    .flat_map(|(key, home)| [key.environment, *home]),
-            );
-            self.private_site_homes
-                .for_each_value(|value| roots.push(value));
         }
     }
 
@@ -801,11 +405,13 @@ impl Vm {
         // A home stays reachable through its environment; entries of swept environments go
         // before their slots can name new cells.
         let heap = &self.heap;
-        self.private_homes
+        self.private
+            .homes
             .retain(|key, _| heap.is_live(key.environment));
-        self.private_site_homes
+        self.private
+            .site_homes
             .prune_dead(|value| heap.is_live(value));
-        self.private_classes.prune_dead(|value| heap.is_live(value));
+        self.private.classes.prune_dead(|value| heap.is_live(value));
     }
 
     fn reclaim_collected_programs(&mut self, full: bool) {
@@ -831,7 +437,7 @@ impl Vm {
             self.compact_live_shapes(live_shapes);
             // Compaction renumbers the shapes: pins taken stay, but which shapes they cover is
             // not known by index any more.
-            self.rc_pinned_shapes = 0;
+            self.shape.rc_pinned = 0;
         } else {
             self.retain_live_method_caches();
         }
@@ -848,7 +454,7 @@ impl Vm {
             self.host.release_promise_contexts(&abandoned.promises);
         }
         self.prune_dead_promise_and_string_tables();
-        (self.host_statics.after_collection)(&mut crate::CollectionContext::new(
+        (self.execution.host_statics.after_collection)(&mut crate::CollectionContext::new(
             &mut *self.host,
             &mut self.heap,
         ));

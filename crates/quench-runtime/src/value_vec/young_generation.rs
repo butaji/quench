@@ -317,7 +317,18 @@ impl ValueArena {
             return None;
         }
         let words = self.narrow_words_of(vector.start(), length);
-        let target = match self.pop_free(Self::bucket(capacity)) {
+        let target = self.narrow_target(vector, capacity, tail);
+        self.values[target..target + words.len()].copy_from_slice(&words);
+        self.values[target + words.len()..target + capacity].fill(Value::UNDEFINED);
+        narrow.relocate(target);
+        Some(narrow)
+    }
+
+    /// Where the narrow run of `vector` goes: a released range of its narrow class, which the
+    /// run's own storage then releases; else the run's place, its `tail` released as a class of
+    /// its own.
+    fn narrow_target(&mut self, vector: ValueVec, capacity: usize, tail: usize) -> usize {
+        match self.pop_free(Self::bucket(capacity)) {
             Some(target) => {
                 self.released_values -= capacity;
                 self.release_held(vector);
@@ -331,11 +342,7 @@ impl ValueArena {
                 self.released_values += tail;
                 source
             }
-        };
-        self.values[target..target + words.len()].copy_from_slice(&words);
-        self.values[target + words.len()..target + capacity].fill(Value::UNDEFINED);
-        narrow.relocate(target);
-        Some(narrow)
+        }
     }
 
     /// Where a surviving young run of `capacity` words at `source` moves: a free range of its
@@ -421,22 +428,36 @@ impl ValueArena {
             return copy;
         }
         if vector.is_narrow() {
-            // The copy's owner may hold extras or be an array, which take wide runs only.
-            let values = self.narrow_values(vector);
-            copy.auxiliary &= !NARROW_FORM;
-            copy.start = copy.start & !START_MASK | EMPTY_START;
-            if !values.is_empty() {
-                match self.run_of(&values) {
-                    Some(start) => copy.start = start | (copy.start & !START_MASK),
-                    None => copy.use_dictionary(self.allocate_dictionary(values)),
-                }
-            }
-            return copy;
+            return self.duplicate_narrow(vector);
         }
         let capacity = self.capacity(vector);
         if capacity == 0 {
             return copy;
         }
+        self.duplicate_run(vector, capacity)
+    }
+
+    /// The copy of a narrow run: its values as a wide run, or as a dictionary when no range
+    /// holds them.
+    fn duplicate_narrow(&mut self, vector: ValueVec) -> ValueVec {
+        let mut copy = vector;
+        // The copy's owner may hold extras or be an array, which take wide runs only.
+        let values = self.narrow_values(vector);
+        copy.auxiliary &= !NARROW_FORM;
+        copy.start = copy.start & !START_MASK | EMPTY_START;
+        if !values.is_empty() {
+            match self.run_of(&values) {
+                Some(start) => copy.start = start | (copy.start & !START_MASK),
+                None => copy.use_dictionary(self.allocate_dictionary(values)),
+            }
+        }
+        copy
+    }
+
+    /// The copy of a plain run of `capacity` values: a range of its own, or a dictionary when
+    /// none can be allocated.
+    fn duplicate_run(&mut self, vector: ValueVec, capacity: usize) -> ValueVec {
+        let mut copy = vector;
         let len = self.len(vector);
         match self.allocate(capacity, MAX_ARENA_START) {
             Some(start) => {

@@ -2,12 +2,12 @@
 //! narrowed on each edge of a comparison jump, the interval of an int32 range `+`, `-` or `*` a finite constant,
 //! the int32 range a binary64 interval's ToInt32 lies in (its truncation, with no range test), and a product by a
 //! factor that is exactly 1, which is its other factor.
-use super::kinds::{self, Context, RANK_INT32, RANK_NUMBER, Val};
+use super::kinds::{self, Context, Val, RANK_INT32, RANK_NUMBER};
 use super::ops;
 use quench_runtime::bytecode::{Operand, Register, WideInstruction};
 use quench_runtime::staged::{Domain, NumberOperation};
-use quench_runtime::vm::operations::NumberUnary;
 use quench_runtime::typed_ir::IntRange;
+use quench_runtime::vm::operations::NumberUnary;
 use quench_runtime::vm::operations::{NumberArithmetic, NumberBitwise};
 
 /// The open bounds a binary64's truncation is its ToInt32 within: a finite number strictly between them truncates to
@@ -44,7 +44,12 @@ pub(super) fn hull(left: &Val, right: &Val) -> Option<Val> {
         return None;
     }
     let ((a, b, z, n), (c, d, y, m)) = (interval(left)?, interval(right)?);
-    Some(Val::Real(kinds::total_min(a, c), kinds::total_max(b, d), z || y, n || m))
+    Some(Val::Real(
+        kinds::total_min(a, c),
+        kinds::total_max(b, d),
+        z || y,
+        n || m,
+    ))
 }
 
 /// `state` with each Number side of a comparison jump (`ops::bounded` decides it is one) narrowed to the interval its edge leaves it (`refine`). The
@@ -101,11 +106,13 @@ fn refine(
     }
     let zero = !matches!(kind, Val::Real(_, _, false, _));
     let nan = taken && nan;
-    Some(if low == f64::NEG_INFINITY && high == f64::INFINITY && nan {
-        Val::Number
-    } else {
-        Val::Real(low, high, zero, nan)
-    })
+    Some(
+        if low == f64::NEG_INFINITY && high == f64::INFINITY && nan {
+            Val::Number
+        } else {
+            Val::Real(low, high, zero, nan)
+        },
+    )
 }
 
 /// The interval an int32 range `+`, `-` or `*` a finite constant defines (`Val::Real`): each endpoint is the exact
@@ -164,7 +171,12 @@ pub(super) fn unit_factor(
         _ => return None,
     };
     let source = operands[other];
-    let identity = NumberOperation::Unary { destination, source, operation: NumberUnary::Plus, domain };
+    let identity = NumberOperation::Unary(quench_runtime::staged::numeric::UnaryOperation {
+        destination,
+        source,
+        operation: NumberUnary::Plus,
+        domain,
+    });
     Some((identity, *kinds[other]))
 }
 

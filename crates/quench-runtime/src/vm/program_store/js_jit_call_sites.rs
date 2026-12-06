@@ -42,7 +42,7 @@ impl ProgramStore {
         {
             counters.field_cache_probes = counters.field_cache_probes.saturating_add(1);
             counters.field_cache_hits = counters.field_cache_hits.saturating_add(u64::from(hit));
-            let site = counters.field_cache_sites.entry(cache_site).or_default();
+            let site = grown_slot(&mut counters.field_cache_sites, usize::from(cache_site));
             site.0 = site.0.saturating_add(1);
             site.1 = site.1.saturating_add(u64::from(hit));
         }
@@ -157,20 +157,7 @@ impl ProgramStore {
         &self,
         id: ProgramId,
         function: u32,
-    ) -> Option<
-        Vec<(
-            u32,
-            u16,
-            u64,
-            [u64; JsJitCallOutcome::COUNT],
-            Option<(u32, u32)>,
-            u64,
-            u64,
-            u64,
-            u64,
-            [u64; JsJitCallOutcome::COUNT],
-        )>,
-    > {
+    ) -> Option<Vec<JsJitCallSiteCountRow>> {
         self.js_jit_diagnostics
             .as_ref()?
             .get(&(id.raw(), function))
@@ -178,20 +165,7 @@ impl ProgramStore {
                 counters
                     .call_sites
                     .iter()
-                    .map(|site| {
-                        (
-                            site.pc,
-                            site.opcode,
-                            site.attempts,
-                            site.outcomes,
-                            site.direct_target,
-                            site.direct_target_calls,
-                            site.alternate_target_calls,
-                            site.other_target_calls,
-                            site.sampled_calls,
-                            site.sampled_call_ns,
-                        )
-                    })
+                    .map(call_site_count_row)
                     .collect()
             })
     }
@@ -223,4 +197,36 @@ impl ProgramStore {
                 .saturating_add(inclusive_ns);
         }
     }
+}
+
+/// One call site as the diagnostics probe reports it: `pc`, `opcode`, attempts, outcomes,
+/// direct target, its call counts, sampled calls and sampled nanoseconds.
+#[cfg(any(all(test, not(quench_profiled)), feature = "test-support"))]
+type JsJitCallSiteCountRow = (
+    u32,
+    u16,
+    u64,
+    [u64; JsJitCallOutcome::COUNT],
+    Option<(u32, u32)>,
+    u64,
+    u64,
+    u64,
+    u64,
+    [u64; JsJitCallOutcome::COUNT],
+);
+
+#[cfg(any(all(test, not(quench_profiled)), feature = "test-support"))]
+fn call_site_count_row(site: &JsJitCallSiteCounters) -> JsJitCallSiteCountRow {
+    (
+        site.pc,
+        site.opcode,
+        site.attempts,
+        site.outcomes,
+        site.direct_target,
+        site.direct_target_calls,
+        site.alternate_target_calls,
+        site.other_target_calls,
+        site.sampled_calls,
+        site.sampled_call_ns,
+    )
 }

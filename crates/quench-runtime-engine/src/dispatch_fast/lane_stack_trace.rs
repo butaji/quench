@@ -37,24 +37,16 @@ impl Vm {
     /// activations, where the lane runs a deferred native's callback (`NativeBoundary`), where
     /// frames were pushed since the call deferred, or where an activation is no script
     /// activation (Wasm) or its frame's state cannot be read: the caller then materializes.
-    // HAND-WRITTEN [lane handler]
-    // Why: walks the lane frames and rejects them by hand on native boundary, frame count and script checks before linking natives
-    // Delete by: a reads query on the staged row (staged/effects.rs) for the frame walk should decide the sites, with the count an edge fact
-    pub(crate) fn lane_stack_sites(&mut self) -> Option<LaneSites> {
+    pub(crate) fn stack_sites_in_lane(&mut self) -> Option<LaneSites> {
         let DeferredLaneCall {
             cx,
             call_pc,
             frames,
-        } = self.lane_deferred?;
+        } = self.lane.deferred?;
         let cx = cx.cast::<LaneContext>();
         // SAFETY: the deferred call's lane runs, so its context lives.
         let (root, innermost_program) = unsafe { ((*cx).root, (*cx).program) };
-        if frames != self.frames.len()
-            || root
-                .frame()
-                .is_some_and(|root_frame| root_frame + 1 != frames)
-            || self.lane_stack.native_boundary.is_some()
-        {
+        if !self.lane_sites_admitted(root, frames) {
             return None;
         }
         self.link_natives(cx);
@@ -72,6 +64,17 @@ impl Vm {
         };
         let sites = self.walked_sites(root, innermost_program, call_pc, &walked)?;
         Some(LaneSites { root_pc, sites })
+    }
+
+    /// Whether a deferred call's stack capture may read the lane's frame walk: no frame was
+    /// pushed since the call deferred, the root frame (if any) sits directly below the frames
+    /// the call began with, and no native boundary is live.
+    fn lane_sites_admitted(&self, root: LaneRoot, frames: usize) -> bool {
+        frames == self.frames.len()
+            && root
+                .frame()
+                .is_none_or(|root_frame| root_frame + 1 == frames)
+            && self.lane_stack.native_boundary.is_none()
     }
 
     /// The frame sites of the walked activations, outermost first.
@@ -110,21 +113,7 @@ impl Vm {
     ) -> Option<()> {
         let script = activation.script()?;
         if script.completion.is_windowed() {
-            let record = self.windowed_record(root, &script)?;
-            let (program, function) = (record.program, record.function);
-            let site = FrameSite {
-                program,
-                function,
-                context: record.context,
-                this: record.this(),
-                pc,
-                source_field: None,
-            };
-            sites.push(FrameSite {
-                source_field: self.called_field_source(program, function, pc),
-                ..site
-            });
-            return Some(());
+            return self.push_windowed_site(root, &script, pc, sites);
         }
         let window = Registers(activation.window_ptr());
         let (this, env) = (window.this(), window.env());
@@ -144,6 +133,31 @@ impl Vm {
             this: self.bound_receiver(program, function, this, env)?,
             pc,
             source_field: self.called_field_source(program, function, pc),
+        });
+        Some(())
+    }
+
+    /// The frame site of a windowed activation: its owner's frame record, paused at `pc`.
+    fn push_windowed_site(
+        &mut self,
+        root: LaneRoot,
+        script: &ScriptActivation,
+        pc: usize,
+        sites: &mut Vec<FrameSite>,
+    ) -> Option<()> {
+        let record = self.windowed_record(root, script)?;
+        let (program, function) = (record.program, record.function);
+        let site = FrameSite {
+            program,
+            function,
+            context: record.context,
+            this: record.this(),
+            pc,
+            source_field: None,
+        };
+        sites.push(FrameSite {
+            source_field: self.called_field_source(program, function, pc),
+            ..site
         });
         Some(())
     }

@@ -295,13 +295,18 @@ pub(crate) use super::int_math::int_multiply;
 /// root of the sum of squares, scaled by the largest magnitude so the squares do not overflow.
 #[cfg(not(stencil_build))]
 pub(crate) fn hypot(values: &[f64]) -> f64 {
-    if values.iter().any(|value| value.is_infinite()) {
+    let (mut infinite, mut nan, mut largest) = (false, false, 0.0_f64);
+    for value in values {
+        infinite |= value.is_infinite();
+        nan |= value.is_nan();
+        largest = largest.max(value.abs());
+    }
+    if infinite {
         return f64::INFINITY;
     }
-    if values.iter().any(|value| value.is_nan()) {
+    if nan {
         return f64::NAN;
     }
-    let largest = values.iter().copied().map(f64::abs).fold(0.0, f64::max);
     if largest == 0.0 {
         return 0.0;
     }
@@ -379,7 +384,6 @@ pub(crate) fn atanh(value: f64) -> f64 {
     };
     (ATANH_LOG_SCALE * argument.ln_1p()).copysign(value)
 }
-
 
 /// `Math.f16round`: the nearest binary16, as a double.
 #[cfg(not(stencil_build))]

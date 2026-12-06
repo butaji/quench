@@ -2,7 +2,7 @@
 //! No guest roots or runtime callbacks may cross this boundary.
 use std::{
     collections::VecDeque,
-    ffi::{CString, c_char, c_int},
+    ffi::{c_char, c_int, CString},
     io,
     sync::{Arc, Condvar, Mutex},
     thread,

@@ -20,8 +20,12 @@ impl Vm {
                         .map_or(Value::UNDEFINED, |index| entries.value_at(index)),
                 );
             }
-            Native::MapHas => return Some(self.has_key(self.heap.map_entries(receiver)?, key)),
-            Native::SetHas => return Some(self.has_key(self.heap.set_entries(receiver)?, key)),
+            Native::MapHas => {
+                return Some(self.has_key(self.heap.map_entries(receiver)?, key));
+            }
+            Native::SetHas => {
+                return Some(self.has_key(self.heap.set_entries(receiver)?, key));
+            }
             _ => {}
         }
         // A value that cannot be held weakly was never added: identity alone decides.

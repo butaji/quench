@@ -21,7 +21,7 @@ impl Vm {
             return None;
         }
         let layout = data.layout_id();
-        let native = match self.typed_array_geometry.0[geometry_slot(atom, layout)].get() {
+        let native = match self.shape.typed_array_geometry.0[geometry_slot(atom, layout)].get() {
             Some(proof) if proof.layout == layout && proof.atom == atom && proof.cell.holds() => {
                 proof.native
             }
@@ -67,7 +67,7 @@ impl Vm {
             .ok()
             .and_then(|depth| self.chain_cell(prototype, depth))
         {
-            self.typed_array_geometry.0[geometry_slot(atom, layout)].set(Some(
+            self.shape.typed_array_geometry.0[geometry_slot(atom, layout)].set(Some(
                 TypedArrayGeometryProof {
                     layout,
                     atom,

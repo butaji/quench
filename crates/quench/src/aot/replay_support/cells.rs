@@ -1,7 +1,7 @@
 //! The cells of a page (`collector`): how many a size class's page holds, and which one holds an address, found by a
 //! multiply where a division would cost tens of cycles per pointer the marking reads.
 
-use super::{CLASS_BYTES, CLASSES, PAGE_BYTES, SMALL_MOST};
+use super::{CLASSES, CLASS_BYTES, PAGE_BYTES, SMALL_MOST};
 
 /// `CLASS_BYTES` as the run reads them, by class: each fits 16 bits (`SMALL_MOST`), so the table is a quarter of
 /// its words, and one table serves both halves of `KINDS` (`class_index`).
@@ -20,12 +20,18 @@ const fn cell_bytes() -> [u16; CLASSES] {
 
 /// The size class of a kind of either half of `KINDS`.
 pub(super) const fn class_index(kind: usize) -> usize {
-    if kind < CLASSES { kind } else { kind - CLASSES }
+    if kind < CLASSES {
+        kind
+    } else {
+        kind - CLASSES
+    }
 }
 
 /// The cell bytes of class `class`, a class index (either half of `KINDS`).
 pub(crate) fn class_bytes(class: usize) -> usize {
-    CELL_BYTES.get(class_index(class)).map_or(SMALL_MOST, |bytes| usize::from(*bytes))
+    CELL_BYTES
+        .get(class_index(class))
+        .map_or(SMALL_MOST, |bytes| usize::from(*bytes))
 }
 
 /// The bits a reciprocal is scaled by: `offset * CLASS_RECIPROCALS[class] >> RECIPROCAL_SHIFT` is `offset / bytes`.
@@ -76,10 +82,19 @@ mod tests {
     #[test]
     fn reciprocal_cell_is_the_quotient_for_every_page_offset() {
         for class in 0..CLASSES {
-            assert_eq!(usize::from(CLASS_CELLS[class]), PAGE_BYTES / CLASS_BYTES[class], "class {class}");
+            assert_eq!(
+                usize::from(CLASS_CELLS[class]),
+                PAGE_BYTES / CLASS_BYTES[class],
+                "class {class}"
+            );
             for offset in 0..PAGE_BYTES {
-                let cell = (offset as u64 * u64::from(CLASS_RECIPROCALS[class]) >> RECIPROCAL_SHIFT) as usize;
-                assert_eq!(cell, offset / CLASS_BYTES[class], "class {class} offset {offset}");
+                let cell = (offset as u64 * u64::from(CLASS_RECIPROCALS[class]) >> RECIPROCAL_SHIFT)
+                    as usize;
+                assert_eq!(
+                    cell,
+                    offset / CLASS_BYTES[class],
+                    "class {class} offset {offset}"
+                );
             }
         }
     }

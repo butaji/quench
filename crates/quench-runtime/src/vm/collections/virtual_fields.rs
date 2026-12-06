@@ -45,7 +45,7 @@ impl Vm {
             return self.heap.object(object);
         }
         let cell = self.heap.get(object)?;
-        if !matches!(cell, Cell::TypedArray { .. } | Cell::DataView { .. }) {
+        if !cell.is_buffer_view() {
             return None;
         }
         cell.object()

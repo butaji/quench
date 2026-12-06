@@ -88,7 +88,7 @@ impl Vm {
         // An array's `length` keeps non-default attributes only as a recorded descriptor.
         if object.has_length_descriptor()
             && self
-                .property_attributes(this, PropertyKey::string(self.length_atom))
+                .property_attributes(this, PropertyKey::string(self.atom.length))
                 .is_some_and(|attributes| !attributes.writable)
         {
             return None;

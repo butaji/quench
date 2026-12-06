@@ -1,5 +1,5 @@
 //! CLI eval's lazy builtin globals, using the original Module loader and VM properties.
-use crate::modules::js::{Context, define, get, node_state};
+use crate::modules::js::{define, get, node_state, Context};
 use quench_runtime::{RootId, RootedError, Value};
 
 fn named(c: &mut Context<'_>, function: RootId, name: &str) -> Result<(), RootedError> {
@@ -173,7 +173,8 @@ pub(crate) fn print(c: &mut Context<'_>, source: &str, name: &str) -> Result<(),
     )?;
     let process = node_state(c)
         .borrow()
-        .process_module
+        .process
+        .module
         .ok_or_else(|| RootedError::host("process is not initialized"))?;
     let on = get(c, process, "on")?;
     let exit = c.string_rooted("exit");

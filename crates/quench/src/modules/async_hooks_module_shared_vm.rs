@@ -2,7 +2,7 @@
 //! (`async_hooks_shared_vm`, `async_hook_registry_shared_vm`): `AsyncLocalStorage`,
 //! `AsyncResource`, `createHook`'s `AsyncHook`, and the execution context queries.
 use super::event_target_shared_vm::require_new;
-use crate::modules::js::{Context, arg, get, is_nullish, is_undefined};
+use crate::modules::js::{arg, get, is_nullish, is_undefined, Context};
 use quench_runtime::{RootId, RootedError};
 
 /// The hook callbacks `AsyncHook` reads, in `initialize_hook`'s argument order.

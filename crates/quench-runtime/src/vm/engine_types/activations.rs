@@ -2,6 +2,10 @@
 
 use super::*;
 
+#[path = "activations/zeroed_words.rs"]
+mod zeroed_words;
+pub use zeroed_words::ZeroedWords;
+
 /// An environment activation's window past its registers (`activate_environment_in_lane`):
 /// its environment, a pointer to the environment's slot storage (`WINDOW_SLOTS`), then its
 /// `locals`; bit `k` of `captured` is set when local `k` lives in the environment
@@ -272,53 +276,6 @@ pub struct ScriptActivation {
     /// other activation.
     pub record: *mut crate::vm::activation::FrameRecord,
 }
-
-/// A fixed table of words, zero until written, in a mapping of its own: untouched zero pages, so it
-/// costs memory only as far as it is ever written. A zeroed allocation below the allocator's
-/// mapping threshold is written zero byte by byte on a worker thread's arena instead: the lane
-/// stack's two 512 KiB tables were set and faulted at every VM's start.
-pub struct ZeroedWords {
-    base: std::ptr::NonNull<usize>,
-    len: usize,
-}
-
-impl ZeroedWords {
-    pub fn new(len: usize) -> Self {
-        Self {
-            base: super::site_table::storage::map_zeroed(len * size_of::<usize>()).cast(),
-            len,
-        }
-    }
-}
-
-impl std::ops::Deref for ZeroedWords {
-    type Target = [usize];
-    #[inline(always)]
-    fn deref(&self) -> &[usize] {
-        // SAFETY: `base` maps `len` words, zero or written, which this table owns.
-        unsafe { std::slice::from_raw_parts(self.base.as_ptr(), self.len) }
-    }
-}
-
-impl std::ops::DerefMut for ZeroedWords {
-    #[inline(always)]
-    fn deref_mut(&mut self) -> &mut [usize] {
-        // SAFETY: as `deref`, borrowed uniquely.
-        unsafe { std::slice::from_raw_parts_mut(self.base.as_ptr(), self.len) }
-    }
-}
-
-impl Drop for ZeroedWords {
-    fn drop(&mut self) {
-        // SAFETY: the mapping `new` made, which nothing reads again.
-        unsafe {
-            super::site_table::storage::unmap(self.base.cast(), self.len * size_of::<usize>())
-        };
-    }
-}
-
-// SAFETY: the table owns its mapping as a `Vec` owns its buffer.
-unsafe impl Send for ZeroedWords {}
 
 impl Registers {
     #[inline(always)]

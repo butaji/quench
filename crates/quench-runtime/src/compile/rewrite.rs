@@ -15,7 +15,7 @@ mod dead_moves;
 mod loop_constants;
 mod once;
 pub(super) use crate::bytecode::OpSet;
-use coalesce::coalesce_distant_producer_moves;
+use coalesce::{coalesce_distant_producer_moves, parameter_storage};
 pub(super) use loop_constants::hoist_loop_constants;
 use once::{rewrite_once, rewrite_super_window};
 
@@ -24,7 +24,7 @@ use once::{rewrite_once, rewrite_super_window};
 pub(super) const NOP: Op = the_op(Traits::NO_OP);
 const MOVE: Op = the_op(Traits::REGISTER_COPY);
 const RETURN: Op = the_op(Traits::RETURN_VALUE);
-const JUMP: Op = the_op(Traits::UNCONDITIONAL_JUMP);
+pub(super) const JUMP: Op = the_op(Traits::UNCONDITIONAL_JUMP);
 const JUMP_BINARY_FALSE: Op = the_op(Traits::FUSED_BINARY_JUMP);
 const SUPER_CONST_ARRAY_OBJECT2: Op = the_op(Traits::FUSED_CONST_ARRAY_OBJECT2);
 /// The `[MakeConstArray, Binary, Binary, MakeObject2]` window `SUPER_CONST_ARRAY_OBJECT2` fuses,
@@ -792,10 +792,7 @@ pub(super) const fn plain_producer(op: Op) -> bool {
     ) && other_field_plain(op.field_layout(InstructionField::B))
         && other_field_plain(op.field_layout(InstructionField::C))
         && !op.result_layout().reads_result_register()
-        && matches!(
-            op.control_flow_layout(),
-            ControlFlowLayout::Fallthrough | ControlFlowLayout::Call
-        )
+        && op.control_flow_layout().only_falls_through()
         && !op.traits().has(Traits::REGISTER_COPY)
         && !op.traits().has(Traits::SUSPENDS)
 }
@@ -1235,4 +1232,3 @@ fn repeats_unobservably(
 fn source_instruction_survives(old_pc: usize, old_code: &[Instr], map: &[usize]) -> bool {
     old_code[old_pc].op() != NOP || map[old_pc] != map[old_pc + 1]
 }
-

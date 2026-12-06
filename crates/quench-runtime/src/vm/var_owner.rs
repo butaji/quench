@@ -32,7 +32,7 @@ impl Vm {
     /// `owner` as it stands: a window owner whose activations became frames is the innermost frame.
     fn live_owner(&self, owner: VarOwner) -> VarOwner {
         match owner {
-            VarOwner::Window if self.lane_deferred.is_none() => {
+            VarOwner::Window if self.lane.deferred.is_none() => {
                 VarOwner::Frame(self.frames.len() - 1)
             }
             _ => owner,
@@ -40,13 +40,15 @@ impl Vm {
     }
 
     fn window(&self) -> &crate::vm::engine_types::WindowScope {
-        self.running_window
+        self.lane
+            .running_window
             .as_ref()
             .expect("a window owner names the scope running_owner read")
     }
 
     fn window_mut(&mut self) -> &mut crate::vm::engine_types::WindowScope {
-        self.running_window
+        self.lane
+            .running_window
             .as_mut()
             .expect("a window owner names the scope running_owner read")
     }
@@ -274,7 +276,7 @@ impl Vm {
     /// The activation a direct eval runs for, innermost: the record of the lane activation that
     /// called it where no frame was pushed since (`eval_callers`), else the innermost frame.
     pub(super) fn eval_owner(&self) -> Option<VarOwner> {
-        match self.eval_callers.last() {
+        match self.eval.callers.last() {
             Some(caller) if caller.frames == self.frames.len() => {
                 Some(VarOwner::Record(caller.record))
             }
@@ -285,7 +287,8 @@ impl Vm {
     /// The record the eval whose root runs in the frame at `frame` was called from, if a lane
     /// activation called it.
     pub(super) fn eval_record_at(&self, frame: usize) -> Option<*mut FrameRecord> {
-        self.eval_callers
+        self.eval
+            .callers
             .iter()
             .rev()
             .find(|caller| caller.frames == frame)
@@ -316,14 +319,19 @@ impl Vm {
 
     /// The environment of `owner`'s activation, made if it has none: a frame promotes its locals
     /// (`promote_frame_environment`); a record's was promoted when the lane entered the eval
-    /// (`lane_eval::promote_window`), so it holds one.
+    /// (`lane_eval::promote_window`), so it holds one, as a window does once its eval or closures made it.
     pub(super) fn promote_owner_environment(&mut self, owner: VarOwner) -> Value {
-        match owner {
+        match self.live_owner(owner) {
             VarOwner::Frame(frame) => self.promote_frame_environment(frame),
             VarOwner::Record(_) => self.owner_view(owner).environment(),
-            VarOwner::Window => unreachable!(
-                "a window's environment is made by its closures (`window_environment`)"
-            ),
+            VarOwner::Window => {
+                let window = self.owner_view(owner);
+                assert!(
+                    window.owns_environment(),
+                    "a window's environment is made by its closures (`window_environment`)"
+                );
+                window.environment()
+            }
         }
     }
 }

@@ -7,10 +7,11 @@
 //! report the same digest.
 
 mod features;
+pub mod paths;
 mod rng;
 
 use features::{FEATURES, Feature};
-use rng::Rng;
+pub use rng::Rng;
 
 /// How a program reports its digest.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -180,3 +181,12 @@ mod tests {
 }
 
 pub mod residuals;
+
+/// The corpus's ledger files, repository-relative: the gate holds runs to them and the lint
+/// census reads them.
+pub mod ledgers {
+    pub const FALLBACKS: &str = "crates/quench-tier-corpus/fallbacks.txt";
+    pub const TIER_ORDER: &str = "crates/quench-tier-corpus/tier_order.txt";
+    pub const TIER_INVERSIONS: &str = "crates/quench-tier-corpus/tier_inversions.txt";
+    pub const DEFAULT_INVERSIONS: &str = "crates/quench-tier-corpus/tier_inversions_default.txt";
+}

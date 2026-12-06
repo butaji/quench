@@ -2,6 +2,13 @@
 
 use super::*;
 
+/// The function-kind constructors a realm installs, in installation order.
+const FUNCTION_KIND_CONSTRUCTORS: [(&str, Native); 3] = [
+    ("AsyncFunction", Native::AsyncFunction),
+    ("GeneratorFunction", Native::GeneratorFunction),
+    ("AsyncGeneratorFunction", Native::AsyncGeneratorFunction),
+];
+
 impl Vm {
     /// Installs the `AsyncFunction`, `GeneratorFunction` and `AsyncGeneratorFunction`
     /// constructors and their prototypes, then the async generator prototype's methods.
@@ -13,26 +20,11 @@ impl Vm {
         realm_async_generator_proto: Value,
     ) -> Result<(), JsError> {
         let generator_protos = (realm_generator_proto, realm_async_generator_proto);
-        for (name, native, prototype) in [
-            (
-                "AsyncFunction",
-                Native::AsyncFunction,
-                self.heap
-                    .alloc_object(Self::empty_object(self.function_proto)),
-            ),
-            (
-                "GeneratorFunction",
-                Native::GeneratorFunction,
-                self.heap
-                    .alloc_object(Self::empty_object(self.function_proto)),
-            ),
-            (
-                "AsyncGeneratorFunction",
-                Native::AsyncGeneratorFunction,
-                self.heap
-                    .alloc_object(Self::empty_object(self.function_proto)),
-            ),
-        ] {
+        let prototypes = FUNCTION_KIND_CONSTRUCTORS.map(|_| {
+            self.heap
+                .alloc_object(Self::empty_object(self.proto.function))
+        });
+        for ((name, native), prototype) in FUNCTION_KIND_CONSTRUCTORS.into_iter().zip(prototypes) {
             self.install_function_kind_constructor(
                 global,
                 function,
@@ -70,7 +62,7 @@ impl Vm {
             native,
             Native::GeneratorFunction | Native::AsyncGeneratorFunction
         ) {
-            let constructor_atom = self.runtime_atoms.constructor;
+            let constructor_atom = self.atom.runtime.constructor;
             self.set_property_attributes(
                 prototype,
                 PropertyKey::string(constructor_atom),
@@ -151,7 +143,7 @@ impl Vm {
             PropertyKey::string(prototype_atom),
             hidden_attributes(true),
         );
-        let constructor_atom = self.runtime_atoms.constructor;
+        let constructor_atom = self.atom.runtime.constructor;
         self.set_property_attributes(
             prototype,
             PropertyKey::string(constructor_atom),

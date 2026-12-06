@@ -146,7 +146,7 @@ impl Vm {
         if current.is_undefined() {
             return Ok(Value::UNDEFINED);
         }
-        if !self.descriptor_flag(current, self.runtime_atoms.configurable) {
+        if !self.descriptor_flag(current, self.atom.runtime.configurable) {
             return Err(self.type_error(
                 p,
                 "proxy getOwnPropertyDescriptor trap cannot hide a target property".into(),

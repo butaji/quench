@@ -92,7 +92,7 @@ impl Vm {
         });
         Some(
             self.heap
-                .alloc_literal_array_from_parts(self.array_proto, &[parts.as_slice()]),
+                .alloc_literal_array_from_parts(self.proto.array, &[parts.as_slice()]),
         )
     }
 
@@ -225,13 +225,33 @@ impl Vm {
         let Some(first) = starts.next() else {
             return Ok(None);
         };
+        let output = self.replace_matches(
+            p,
+            input,
+            search,
+            template,
+            std::iter::once(first).chain(starts),
+        )?;
+        Ok(Some(self.heap.alloc_string(output)))
+    }
+
+    /// The string `replace_units` writes: the unmatched runs of `input` copied around each match
+    /// at a start of `starts`, which takes the replacement template or its substitution.
+    fn replace_matches(
+        &mut self,
+        p: &ResidualProgram,
+        input: &JsString,
+        search: &JsString,
+        template: &JsString,
+        starts: impl Iterator<Item = usize>,
+    ) -> Result<JsString, JsError> {
         let units = template.units();
         let substitutes = (0..units.len()).any(|index| units.at(index) == u16::from(b'$'));
         let search_length = search.units().len();
         let mut output = crate::vm::wtf16::JsStringBuilder::default();
         string_replace::walk_matches(
             input.units().len(),
-            std::iter::once(first).chain(starts),
+            starts,
             |&index| index..index + search_length,
             |piece| -> Result<(), JsError> {
                 match piece {
@@ -251,8 +271,7 @@ impl Vm {
                 }
             },
         )?;
-        let output = self.string_build_result(p, output.finish())?;
-        Ok(Some(self.heap.alloc_string(output)))
+        self.string_build_result(p, output.finish())
     }
 }
 

@@ -31,7 +31,14 @@ use std::{
     process::{Command, ExitStatus},
 };
 
-use crate::{build::NODE, config::Config, process, step::Verdict, tiers::INTERPRETER};
+use crate::ratchet::DEBT_WRITE;
+use crate::{
+    build::NODE,
+    config::Config,
+    process,
+    step::Verdict,
+    tiers::{DEFAULT_MODE, INTERPRETER},
+};
 use probes::*;
 use scripts::*;
 
@@ -40,8 +47,7 @@ const BUDGETS: &str = "crates/quench-tier-corpus/startup_budgets.txt";
 const SCRATCH: &str = "startup";
 /// The three shipped modes (user, 2026-11-22): interpreter only, b-jit only, and the default
 /// (no flag: every tier on), keyed in the budget file by flag, `default` for the default.
-const MODES: [&str; 3] = [INTERPRETER, "--b-jit", DEFAULT];
-const DEFAULT: &str = "default";
+const MODES: [&str; 3] = [INTERPRETER, "--b-jit", DEFAULT_MODE];
 /// The cases measured under callgrind, and the cases whose peak resident set is measured.
 const CASES: [&str; 3] = ["empty", "hello", "module"];
 const RSS_CASES: [&str; 2] = ["empty", "hello"];
@@ -49,7 +55,7 @@ const RSS_CASES: [&str; 2] = ["empty", "hello"];
 /// loads), whose peak resident set per fixture is held in the bars' two modes: each fixture is `base.js`, the fixture and a runner that
 /// throws on a failed validation. The median of `V8_RUNS` runs, as file pages make one run noisy.
 const V8_SUITE: &str = "quench-bench/js-engine-benchmark/v8-v7";
-const V8_MODES: [&str; 2] = [INTERPRETER, DEFAULT];
+const V8_MODES: [&str; 2] = [INTERPRETER, DEFAULT_MODE];
 const V8_RUNS: usize = 3;
 /// The fixtures whose touched text is held: the bench the plan works on (a cachegrind run of a
 /// fixture takes about a minute).
@@ -77,8 +83,6 @@ const V8_MEDIAN_INDEX: usize = V8_RUNS / 2;
 const NOT_FOUND_EXIT: u8 = 127;
 /// Exit status of a `--measure-rss` child that cannot be waited for or its peak written (the shell's 126).
 const WAIT_FAILED_EXIT: u8 = 126;
-/// `1` rewrites the budget file from the measurements instead of failing on them.
-const DEBT_WRITE: &str = "QUENCH_DEBT_WRITE";
 
 /// One measurement's name: case, mode, metric.
 type Key = (String, String, String);
@@ -217,7 +221,7 @@ fn render(header: &str, rows: &Ceilings) -> String {
 /// cache directory.
 fn environment(command: &mut Command, mode: &str, scratch: &Path) {
     // The forced tier compiles synchronously; the default mode runs as users run it.
-    if mode != INTERPRETER && mode != DEFAULT {
+    if mode != INTERPRETER && mode != DEFAULT_MODE {
         command.env("QUENCH_DEV", "sync-compile");
     }
     command
@@ -243,7 +247,7 @@ fn instructions(
         // JIT tiers patch the code they emit: valgrind must see each write.
         .args((mode != INTERPRETER).then_some("--smc-check=all"))
         .arg(host)
-        .args((mode != DEFAULT).then_some(mode))
+        .args((mode != DEFAULT_MODE).then_some(mode))
         .arg(script);
     environment(&mut command, mode, scratch);
     let run = process::run(&mut command)?;
@@ -383,7 +387,7 @@ pub fn run(config: &Config) -> Verdict {
     let before =
         fs::read_to_string(&path).map_err(|error| format!("{}: {error}", path.display()))?;
     let ceilings = parse_budgets(&before)?;
-    let write = env::var(DEBT_WRITE).as_deref() == Ok("1");
+    let write = crate::suite_budgets::debt_write();
     let settled = settle(&measured, &ceilings, write);
     let table = table(&measured, &ceilings);
     if !settled.failures.is_empty() {

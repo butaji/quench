@@ -39,7 +39,7 @@ impl Vm {
     /// `import()` calls.
     pub(in crate::vm) fn active_script_or_module(&self, p: &ResidualProgram) -> std::rc::Rc<str> {
         self.programs
-            .script_or_module(self.active_program)
+            .script_or_module(self.active.program)
             .unwrap_or_else(|| std::rc::Rc::from(p.source_name.as_str()))
     }
 
@@ -65,7 +65,7 @@ impl Vm {
         let constructor = self.native_value(Native::AbstractModuleSource);
         let prototype = self
             .own_property(constructor, prototype_atom)
-            .unwrap_or(self.object_proto);
+            .unwrap_or(self.proto.object);
         let value = self.heap.alloc_object(Self::empty_object(prototype));
         self.realm.promise.module_sources.insert(identity, value);
         Ok(value)
@@ -77,7 +77,7 @@ impl Vm {
         let length = bytes.len();
         let kind = crate::heap::TypedArrayKind::Uint8;
         let buffer = self.heap.alloc(Cell::ArrayBuffer {
-            object: Box::new(Self::empty_object(self.array_buffer_proto)),
+            object: Box::new(Self::empty_object(self.proto.array_buffer)),
             bytes: bytes.into(),
             shared: false,
             detached: false,

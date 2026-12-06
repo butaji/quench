@@ -4,6 +4,9 @@ use foreign_types::ForeignTypeRef;
 use openssl::ssl::{NameType, SniError, Ssl, SslContextBuilder};
 use quench_runtime::{HostWeakRoot, NativeContext, RootId, RootedError, Runtime};
 use std::sync::OnceLock;
+#[path = "contexts/alpn.rs"]
+mod alpn;
+use alpn::select_alpn_protocol;
 
 type ServerNames = Vec<(String, usize)>;
 type AlpnProtocols = Vec<u8>;
@@ -18,8 +21,9 @@ pub(crate) struct Announcements {
 
 pub(crate) type SharedAnnouncements = std::sync::Mutex<Announcements>;
 
-pub(crate) fn announcements_index()
--> Result<&'static openssl::ex_data::Index<Ssl, SharedAnnouncements>, openssl::error::ErrorStack> {
+pub(crate) fn announcements_index(
+) -> Result<&'static openssl::ex_data::Index<Ssl, SharedAnnouncements>, openssl::error::ErrorStack>
+{
     static INDEX: OnceLock<
         Result<openssl::ex_data::Index<Ssl, SharedAnnouncements>, openssl::error::ErrorStack>,
     > = OnceLock::new();
@@ -43,8 +47,8 @@ pub(crate) fn with_announcements<T>(
     ))
 }
 
-pub(crate) fn alpn_protocols_index()
--> Result<&'static openssl::ex_data::Index<Ssl, AlpnProtocols>, openssl::error::ErrorStack> {
+pub(crate) fn alpn_protocols_index(
+) -> Result<&'static openssl::ex_data::Index<Ssl, AlpnProtocols>, openssl::error::ErrorStack> {
     static INDEX: OnceLock<
         Result<openssl::ex_data::Index<Ssl, AlpnProtocols>, openssl::error::ErrorStack>,
     > = OnceLock::new();
@@ -54,8 +58,8 @@ pub(crate) fn alpn_protocols_index()
         .map_err(Clone::clone)
 }
 
-pub(crate) fn server_names_index()
--> Result<&'static openssl::ex_data::Index<Ssl, ServerNames>, openssl::error::ErrorStack> {
+pub(crate) fn server_names_index(
+) -> Result<&'static openssl::ex_data::Index<Ssl, ServerNames>, openssl::error::ErrorStack> {
     static INDEX: OnceLock<
         Result<openssl::ex_data::Index<Ssl, ServerNames>, openssl::error::ErrorStack>,
     > = OnceLock::new();
@@ -65,8 +69,8 @@ pub(crate) fn server_names_index()
         .map_err(Clone::clone)
 }
 
-pub(crate) fn peer_servername_index()
--> Result<&'static openssl::ex_data::Index<Ssl, String>, openssl::error::ErrorStack> {
+pub(crate) fn peer_servername_index(
+) -> Result<&'static openssl::ex_data::Index<Ssl, String>, openssl::error::ErrorStack> {
     static INDEX: OnceLock<
         Result<openssl::ex_data::Index<Ssl, String>, openssl::error::ErrorStack>,
     > = OnceLock::new();
@@ -338,49 +342,6 @@ pub(crate) fn initialize(
     Ok(context.undefined())
 }
 
-fn select_alpn_protocol<'a>(
-    server: &[u8],
-    client: &'a [u8],
-) -> Result<&'a [u8], openssl::ssl::AlpnError> {
-    if server.is_empty() {
-        return Err(openssl::ssl::AlpnError::NOACK);
-    }
-
-    let mut server_offset = 0;
-    while server_offset < server.len() {
-        let server_len = usize::from(server[server_offset]);
-        let server_end = server_offset + 1 + server_len;
-        if server_end > server.len() {
-            return Err(openssl::ssl::AlpnError::ALERT_FATAL);
-        }
-        let server_protocol = &server[server_offset + 1..server_end];
-
-        let mut client_offset = 0;
-        while client_offset < client.len() {
-            let client_len = usize::from(client[client_offset]);
-            let client_end = client_offset + 1 + client_len;
-            if client_end > client.len() {
-                return Err(openssl::ssl::AlpnError::ALERT_FATAL);
-            }
-            if server_protocol == &client[client_offset + 1..client_end] {
-                return Ok(&client[client_offset + 1..client_end]);
-            }
-            client_offset = client_end;
-        }
-        server_offset = server_end;
-    }
-
-    // ALPN is optional only when the peer sent no ALPN extension. If it did
-    // offer protocols but none are supported, reject the handshake with the
-    // no-application-protocol alert; otherwise incompatible clients remain
-    // connected and can hang waiting for an error that TLS never sends.
-    if client.is_empty() {
-        Err(openssl::ssl::AlpnError::NOACK)
-    } else {
-        Err(openssl::ssl::AlpnError::ALERT_FATAL)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::select_alpn_protocol;
@@ -470,7 +431,7 @@ impl State {
         &self,
         writer: &mut quench_runtime::SnapshotWriter<'_>,
     ) -> Result<(), String> {
-        use crate::host::startup_snapshot::{HostSnap, require_quiescent};
+        use crate::host::startup_snapshot::{require_quiescent, HostSnap};
         let Self {
             api,
             ciphers,

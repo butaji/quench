@@ -99,7 +99,7 @@ pub fn check_call(arch: Arch, row: &str, code: &[u8]) {
         Arch::X86_64 => x86_instructions(code)
             .iter()
             .any(|instr| instr.code() == Code::Call_rm64),
-        Arch::Aarch64 => code.chunks_exact(A64_WORD).any(|word| {
+        Arch::Aarch64 => code.as_chunks::<A64_WORD>().0.iter().any(|word| {
             let word = word_at(word, 0);
             word & A64_CALL_REG.0 == A64_CALL_REG.1 || word & A64_CALL.1 == A64_CALL.2
         }),
@@ -117,7 +117,9 @@ pub fn check_no_return(arch: Arch, row: &str, code: &[u8]) {
             .last()
             .is_some_and(|instr| instr.code() == Code::Retnq),
         Arch::Aarch64 => code
-            .chunks_exact(A64_WORD)
+            .as_chunks::<A64_WORD>()
+            .0
+            .iter()
             .any(|w| word_at(w, 0) == A64_RET),
     };
     assert!(

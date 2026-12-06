@@ -99,6 +99,18 @@ fn a_widening_arm_stores_the_values_its_type_admits_in_place_and_leaves_the_rest
     );
 }
 
+/// An arm that stores `slot` of `shape` in place, with no type test and no layout to prove.
+fn plain_arm(shape: u32, slot: u16) -> StoreArm {
+    StoreArm {
+        shape,
+        slot,
+        holds: None,
+        raw_double: false,
+        unformed: false,
+        layout: false,
+    }
+}
+
 #[test]
 fn several_arms_store_through_the_one_that_holds_the_receivers_shape() {
     let mut heap = heap_of(2);
@@ -106,22 +118,8 @@ fn several_arms_store_through_the_one_that_holds_the_receivers_shape() {
     let (second, second_shape) = object_of(&mut heap, &[Value::integer(2), Value::integer(3)]);
     let (third, _) = object_of(&mut heap, &[]);
     let arms: &'static [StoreArm] = Box::leak(Box::new([
-        StoreArm {
-            shape: first_shape,
-            slot: 0,
-            holds: None,
-            raw_double: false,
-            unformed: false,
-            layout: false,
-        },
-        StoreArm {
-            shape: second_shape,
-            slot: 1,
-            holds: None,
-            raw_double: false,
-            unformed: false,
-            layout: false,
-        },
+        plain_arm(first_shape, 0),
+        plain_arm(second_shape, 1),
     ]));
     let plan = StorePlan::of(arms, StoreJoin::Host);
     assert_eq!(
@@ -145,14 +143,24 @@ fn several_arms_store_through_the_one_that_holds_the_receivers_shape() {
         Some(Value::integer(2)),
         "the other slot stays"
     );
+    unnamed_shape_stores_through_the_join(&mut heap, third, arms, plan);
+}
+
+/// A shape no arm names stores through the plan's join, and an adding join stores by adding.
+fn unnamed_shape_stores_through_the_join(
+    heap: &mut Heap,
+    object: Value,
+    arms: &'static [StoreArm],
+    plan: StorePlan<'static>,
+) {
     assert_eq!(
-        store(&mut heap, plan, third, Value::integer(12)).1,
+        store(heap, plan, object, Value::integer(12)).1,
         ["field_store_host"],
         "a shape no arm names"
     );
     let adding = StorePlan::of(arms, StoreJoin::Add);
     assert_eq!(
-        store(&mut heap, adding, third, Value::integer(12)).1,
+        store(heap, adding, object, Value::integer(12)).1,
         ["field_add"],
         "the join the plan names"
     );
@@ -261,4 +269,32 @@ fn an_immediate_store_into_a_marked_record_logs_under_counts_and_passes_without(
             "a proved-immediate store skips the gate only without counts"
         );
     }
+}
+
+#[test]
+fn a_store_plan_derives_which_words_its_arms_store_once() {
+    let raw = StoreArm {
+        raw_double: true,
+        ..plain_arm(1, 0)
+    };
+    let mixed: &'static [StoreArm] = Box::leak(Box::new([raw, plain_arm(2, 1)]));
+    assert_eq!(
+        StorePlan::of(mixed, StoreJoin::Host),
+        StorePlan::Own {
+            arms: mixed,
+            join: StoreJoin::Host,
+            raw_double: true,
+            tagged: true,
+        }
+    );
+    let only_raw: &'static [StoreArm] = Box::leak(Box::new([raw]));
+    assert_eq!(
+        StorePlan::of(only_raw, StoreJoin::Add),
+        StorePlan::Own {
+            arms: only_raw,
+            join: StoreJoin::Add,
+            raw_double: true,
+            tagged: false,
+        }
+    );
 }

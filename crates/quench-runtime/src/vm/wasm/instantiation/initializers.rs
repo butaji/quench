@@ -2,6 +2,7 @@
 //! environment: the dependencies a constant expression reads, and the values they give.
 
 use super::*;
+use crate::wasm::WasmInitializerEffect;
 
 impl Vm {
     pub(super) fn evaluate_wasm_initializer(
@@ -11,20 +12,12 @@ impl Vm {
         environment: Value,
     ) -> Result<crate::WasmValue, JsError> {
         let name = "wasm-instance-initializer";
-        let mut effect_error = None;
+        let mut failure = None;
         let value = expression
             .evaluate(name, Some(&module.signatures.declarations), |dependency| {
-                self.wasm_initializer_effect(
-                    module,
-                    environment,
-                    name,
-                    dependency,
-                    &mut effect_error,
-                )
+                self.wasm_initializer_effect(module, environment, name, dependency, &mut failure)
             })
-            .map_err(|error| {
-                effect_error.unwrap_or_else(|| JsError::validation(error.to_string()))
-            })?;
+            .map_err(|error| failure.unwrap_or_else(|| JsError::validation(error.to_string())))?;
         if let crate::WasmValue::FuncRef(reference)
         | crate::WasmValue::ExternRef(reference)
         | crate::WasmValue::GcRef(reference) = value
@@ -39,49 +32,49 @@ impl Vm {
     }
 
     /// The value of one dependency of an initializer expression. A failure of an aggregate's
-    /// allocation is kept in `effect_error`, the error the expression reports.
+    /// allocation is kept in `failure`, the error the expression reports.
     fn wasm_initializer_effect(
         &mut self,
         module: &crate::WasmModule,
         environment: Value,
         name: &str,
-        dependency: crate::wasm::WasmInitializerEffect<'_>,
-        effect_error: &mut Option<JsError>,
+        dependency: WasmInitializerEffect<'_>,
+        failure: &mut Option<JsError>,
     ) -> Result<crate::WasmValue, crate::Diagnostic> {
         match dependency {
-            crate::wasm::WasmInitializerEffect::ExternalConversion { conversion, value } => {
+            WasmInitializerEffect::ExternalConversion { conversion, value } => {
                 self.wasm_external_conversion_effect(name, conversion, value)
             }
-            crate::wasm::WasmInitializerEffect::Array {
+            WasmInitializerEffect::Array {
                 index,
                 initialization,
-            } => self.wasm_array_initializer_effect(
-                module,
-                name,
-                index,
-                initialization,
-                effect_error,
-            ),
-            crate::wasm::WasmInitializerEffect::Struct {
+            } => self.wasm_array_initializer_effect(module, name, index, initialization, failure),
+            WasmInitializerEffect::Struct {
                 index,
                 fields,
                 descriptor,
-            } => self.wasm_struct_initializer_effect(
-                module,
-                name,
-                index,
-                fields,
-                descriptor,
-                effect_error,
-            ),
-            crate::wasm::WasmInitializerEffect::Function(index) => self
-                .wasm_function_reference(module.residual(), index, environment)
-                .map(crate::WasmValue::FuncRef)
-                .map_err(|error| crate::Diagnostic::unsupported(name, error.to_string())),
-            crate::wasm::WasmInitializerEffect::Global(index) => {
+            } => self
+                .wasm_struct_initializer_effect(module, name, index, fields, descriptor, failure),
+            WasmInitializerEffect::Function(index) => {
+                self.wasm_function_initializer_effect(module, environment, name, index)
+            }
+            WasmInitializerEffect::Global(index) => {
                 self.wasm_global_initializer_effect(environment, name, index)
             }
         }
+    }
+
+    /// The reference of the function `index` an initializer names, in the instance `environment`.
+    fn wasm_function_initializer_effect(
+        &mut self,
+        module: &crate::WasmModule,
+        environment: Value,
+        name: &str,
+        index: u32,
+    ) -> Result<crate::WasmValue, crate::Diagnostic> {
+        self.wasm_function_reference(module.residual(), index, environment)
+            .map(crate::WasmValue::FuncRef)
+            .map_err(|error| crate::Diagnostic::unsupported(name, error.to_string()))
     }
 
     /// The external value an initializer's conversion effect gives, converted from `value` at
@@ -124,7 +117,7 @@ impl Vm {
         name: &str,
         index: u32,
         initialization: crate::wasm::WasmArrayInitializer<'_>,
-        effect_error: &mut Option<JsError>,
+        failure: &mut Option<JsError>,
     ) -> Result<crate::WasmValue, crate::Diagnostic> {
         let result = (|| {
             let initialization = self.encode_wasm_array_initialization(initialization)?;
@@ -133,7 +126,7 @@ impl Vm {
         })();
         result.map_err(|error| {
             let diagnostic = crate::Diagnostic::unsupported(name, error.to_string());
-            *effect_error = Some(error);
+            *failure = Some(error);
             diagnostic
         })
     }
@@ -154,16 +147,25 @@ impl Vm {
                 }
             }
             crate::wasm::WasmArrayInitializer::Fixed(fields) => {
-                let mut values = Vec::new();
-                values
-                    .try_reserve_exact(fields.len())
+                let values = self
+                    .encode_wasm_values(fields)
                     .map_err(|_| JsError::wasm_trap_error(crate::WasmTrap::ArrayTooLarge))?;
-                for value in fields {
-                    values.push(self.encode_wasm_value(*value));
-                }
                 crate::vm::wasm_gc::ArrayInitialization::Fixed(values)
             }
         })
+    }
+
+    /// The VM values of `fields`, each encoded, in a buffer reserved for all of them up front.
+    fn encode_wasm_values(
+        &mut self,
+        fields: &[crate::WasmValue],
+    ) -> Result<Vec<Value>, std::collections::TryReserveError> {
+        let mut values = Vec::new();
+        values.try_reserve_exact(fields.len())?;
+        for value in fields {
+            values.push(self.encode_wasm_value(*value));
+        }
+        Ok(values)
     }
 
     /// The struct an initializer's `Struct` effect allocates, of type `index`, its fields (when
@@ -175,21 +177,12 @@ impl Vm {
         index: u32,
         fields: Option<&[crate::WasmValue]>,
         descriptor: Option<crate::WasmValue>,
-        effect_error: &mut Option<JsError>,
+        failure: &mut Option<JsError>,
     ) -> Result<crate::WasmValue, crate::Diagnostic> {
-        let fields = match fields {
-            Some(fields) => {
-                let mut values = Vec::new();
-                values.try_reserve_exact(fields.len()).map_err(|_| {
-                    crate::Diagnostic::unsupported(name, "Wasm struct allocation failed")
-                })?;
-                for value in fields {
-                    values.push(self.encode_wasm_value(*value));
-                }
-                Some(values)
-            }
-            None => None,
-        };
+        let fields = fields
+            .map(|fields| self.encode_wasm_values(fields))
+            .transpose()
+            .map_err(|_| crate::Diagnostic::unsupported(name, "Wasm struct allocation failed"))?;
         let descriptor = descriptor.map(|value| self.encode_wasm_value(value));
         let field = |_: &Self, index: usize| {
             fields
@@ -203,7 +196,7 @@ impl Vm {
             .map(crate::WasmValue::GcRef)
             .map_err(|error| {
                 let diagnostic = crate::Diagnostic::unsupported(name, error.to_string());
-                *effect_error = Some(error);
+                *failure = Some(error);
                 diagnostic
             })
     }

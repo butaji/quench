@@ -2,10 +2,8 @@
 
 use super::*;
 
-#[test]
-fn regression_math_binary64_results_and_argument_coercion_match_node() {
-    assert_output_in_execution_modes(
-        r#"
+/// JavaScript source for `regression_math_binary64_results_and_argument_coercion_match_node`.
+const REGRESSION_MATH_BINARY64_RESULTS_AND_ARGUMENT_COERCION_MATCH_NODE_SOURCE: &str = r#"
 const view = new DataView(new ArrayBuffer(8));
 function fromBits(bits) { view.setBigUint64(0, BigInt('0x' + bits)); return view.getFloat64(0); }
 function toBits(number) { view.setFloat64(0, number); return view.getBigUint64(0).toString(16).padStart(16, '0'); }
@@ -88,7 +86,12 @@ if(toBits(angle)!=='4002d97c7f3321d2'||order.join(',')!=='y,x')throw new Error('
 order.length=0;
 if(!Number.isNaN(Math.atan2(value('y',NaN),value('x',1)))||order.join(',')!=='y,x')throw new Error('atan2 NaN coercion');
 print('math-bits '+cases.length+' '+order.join(','));
-            "#,
+            "#;
+
+#[test]
+fn regression_math_binary64_results_and_argument_coercion_match_node() {
+    assert_output_in_execution_modes(
+        REGRESSION_MATH_BINARY64_RESULTS_AND_ARGUMENT_COERCION_MATCH_NODE_SOURCE,
         &["math-bits 66 y,x"],
     );
 }
@@ -161,10 +164,8 @@ fn regression_json_numbers_share_javascript_number_representation() {
     );
 }
 
-#[test]
-fn regression_own_enumeration_survives_collecting_callbacks() {
-    assert_output_in_execution_modes(
-        r#"
+/// JavaScript source for `regression_own_enumeration_survives_collecting_callbacks`.
+const REGRESSION_OWN_ENUMERATION_SURVIVES_COLLECTING_CALLBACKS_SOURCE: &str = r#"
             for (var kind of ['values', 'entries']) {
                 var events = [];
                 var object = {get first() {events.push('first'); return {rank:42};},
@@ -189,7 +190,12 @@ fn regression_own_enumeration_survives_collecting_callbacks() {
                 print(kind === 'keys' ? result.join(',') : kind === 'values' ? result[0].rank + ',' + result[1].rank : result[0][0] + ':' + result[0][1].rank + ',' + result[1][0] + ':' + result[1][1].rank);
                 print(reads); print(events.join(','));
             }
-            "#,
+            "#;
+
+#[test]
+fn regression_own_enumeration_survives_collecting_callbacks() {
+    assert_output_in_execution_modes(
+        REGRESSION_OWN_ENUMERATION_SURVIVES_COLLECTING_CALLBACKS_SOURCE,
         &[
             "42",
             "43",

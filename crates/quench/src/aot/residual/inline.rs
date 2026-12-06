@@ -161,7 +161,13 @@ pub(super) fn entry_captures(
         (depth_of(callee)? == depth).then_some(())?;
         let at = *caller_depth.get_or_insert(depth_of(caller)?);
         let imm = ImmediateLayout::capture_immediate(at, instruction.capture_slot());
-        *instruction = WideInstruction::new(instruction.op(), instruction.a(), instruction.b(), instruction.c(), imm);
+        *instruction = WideInstruction::new(
+            instruction.op(),
+            instruction.a(),
+            instruction.b(),
+            instruction.c(),
+            imm,
+        );
     }
     Some(code)
 }

@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 use quench_runtime::{HostWeakRoot, RootId};
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 
 const DEFAULT_FILE_PATTERN: &str = "node_trace.${rotation}.log";
 #[cfg(target_os = "linux")]
@@ -373,7 +373,7 @@ impl TraceState {
         &self,
         writer: &mut quench_runtime::SnapshotWriter<'_>,
     ) -> Result<(), String> {
-        use crate::host::startup_snapshot::{HostSnap, require_quiescent};
+        use crate::host::startup_snapshot::{require_quiescent, HostSnap};
         let Self {
             started: _,
             cli_categories: _,

@@ -28,12 +28,10 @@ fn commonjs_graph_keeps_cycles_json_dynamic_edges_and_original_bytes() {
     );
     assert!(graph.builtins.contains("node:path"));
     assert!(graph.builtins.contains("node:console"));
-    assert!(
-        graph
-            .requirements
-            .iter()
-            .any(|edge| matches!(edge, GraphRequirement::DynamicRequire { .. }))
-    );
+    assert!(graph
+        .requirements
+        .iter()
+        .any(|edge| matches!(edge, GraphRequirement::DynamicRequire { .. })));
     assert!(graph.requirements.iter().any(|edge| matches!(edge, GraphRequirement::Unresolved { specifier, .. } if specifier == "unknown")));
     assert_eq!(manifest.compile().unwrap().units.len(), 2);
     fs::remove_dir_all(directory).unwrap();
@@ -58,13 +56,11 @@ fn compile_literal_graph(entry: &std::path::PathBuf) {
     let graph = manifest.add_module_graph(&entry).unwrap();
     assert!(graph.requirements.is_empty(), "{:?}", graph.requirements);
     assert_eq!(graph.files.len(), 8);
-    assert!(
-        manifest
-            .assets()
-            .imports
-            .keys()
-            .any(|(_, specifier)| specifier == "./uncalled.mjs")
-    );
+    assert!(manifest
+        .assets()
+        .imports
+        .keys()
+        .any(|(_, specifier)| specifier == "./uncalled.mjs"));
     manifest.compile().unwrap();
 }
 

@@ -77,16 +77,7 @@ fn assert_named_region_runs_natively(
     program: &quench_runtime::bytecode::ResidualProgram,
     name: &str,
 ) {
-    let function_id = program
-        .functions
-        .iter()
-        .position(|function| {
-            function
-                .header()
-                .name
-                .is_some_and(|atom| &program.atoms[atom as usize] == name)
-        })
-        .unwrap();
+    let function_id = program.function_named(name).unwrap();
     let diagnostics = vm
         .programs
         .views_in_lane(super::super::program_store::ProgramId::MAIN)
@@ -107,21 +98,26 @@ fn shared_osr_compiles_numeric_truthiness_branches() {
     quench_runtime::vm::tier_policy::force_admission();
     let program = numeric_truthiness_program();
     let _disassembly = program.disassemble();
-    let function = program
-        .functions
-        .iter()
-        .find(|function| {
-            function
-                .header()
-                .name
-                .is_some_and(|name| &program.atoms[name as usize] == "whileTruthy")
-        })
-        .expect("truthiness loop function");
-    let function_id = program
-        .functions
-        .iter()
-        .position(|candidate| std::ptr::eq(candidate, function))
-        .expect("truthiness loop function index");
+    let function_id = truthiness_loop_index(&program);
+    let interpreted_output = Rc::new(RefCell::new(Vec::new()));
+    let mut interpreter = Vm::new(TestHost::writing_to(interpreted_output.clone()));
+    interpreter.execute(&program).unwrap();
+    assert_eq!(interpreted_output.borrow().as_slice(), ["1200", "2", "ok"]);
+
+    let output = Rc::new(RefCell::new(Vec::new()));
+    let mut vm = Vm::new(TestHost::writing_to(output.clone()));
+    vm.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
+    vm.execute(&program).unwrap();
+
+    assert_eq!(output.borrow().as_slice(), ["1200", "2", "ok"]);
+    assert_truthiness_loop_compiled(&vm, function_id);
+}
+
+#[cfg(not(quench_profiled))]
+/// Finds the truthiness loop, requires its conditional jumps, and returns its function index.
+fn truthiness_loop_index(program: &quench_runtime::ResidualProgram) -> usize {
+    let function_id = function_named(program, "whileTruthy");
+    let function = &program.functions[function_id];
     let contains = |op| {
         function
             .code
@@ -136,18 +132,13 @@ fn shared_osr_compiles_numeric_truthiness_branches() {
         contains(quench_runtime::bytecode::Op::JumpTrue),
         "truthiness loop must contain JumpTrue"
     );
-    let interpreted_output = Rc::new(RefCell::new(Vec::new()));
-    let mut interpreter = Vm::new(TestHost::writing_to(interpreted_output.clone()));
-    interpreter.execute(&program).unwrap();
-    assert_eq!(interpreted_output.borrow().as_slice(), ["1200", "2", "ok"]);
+    function_id
+}
 
-    let output = Rc::new(RefCell::new(Vec::new()));
-    let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    vm.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
-    vm.execute(&program).unwrap();
-
-    assert_eq!(output.borrow().as_slice(), ["1200", "2", "ok"]);
-    let diagnostics = main_osr(&vm, function_id);
+#[cfg(not(quench_profiled))]
+/// Requires that the truthiness loop kept its native code and, under JS JIT tracing, ran it.
+fn assert_truthiness_loop_compiled(vm: &Vm, function_id: usize) {
+    let diagnostics = main_osr(vm, function_id);
     assert_eq!(
         diagnostics.currently_compiled_sites, 1,
         "truthiness loop did not retain native code"
@@ -200,7 +191,25 @@ fn numeric_truthiness_program() -> quench_runtime::ResidualProgram {
 #[cfg(not(quench_profiled))]
 fn shared_osr_compiles_strict_null_identity_branches_on_rooted_values() {
     quench_runtime::vm::tier_policy::force_admission();
-    let program = Engine::compile(quench_runtime::ExecutionRequest::script(
+    let program = strict_null_identity_program();
+    let _disassembly = program.disassemble();
+    let function_id = function_named(&program, "countNull");
+    let interpreted_output = Rc::new(RefCell::new(Vec::new()));
+    let mut interpreter = Vm::new(TestHost::writing_to(interpreted_output.clone()));
+    interpreter.execute(&program).unwrap();
+    assert_eq!(interpreted_output.borrow().as_slice(), ["3200", "2", "2"]);
+
+    let output = Rc::new(RefCell::new(Vec::new()));
+    let mut vm = Vm::new(TestHost::writing_to(output.clone()));
+    vm.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
+    vm.execute(&program).unwrap();
+    assert_eq!(output.borrow().as_slice(), ["3200", "2", "2"]);
+    assert_strict_null_loop_compiled(&vm, function_id);
+}
+
+/// The strict null identity program: a loop whose branches compare against `null` and rooted values.
+fn strict_null_identity_program() -> quench_runtime::ResidualProgram {
+    Engine::compile(quench_runtime::ExecutionRequest::script(
         r#"
           function seed() { return 0; }
           function countNull(value) {
@@ -228,30 +237,13 @@ fn shared_osr_compiles_strict_null_identity_branches_on_rooted_values() {
         "#,
         "osr-strict-null-identity.js",
     ))
-    .unwrap();
-    let _disassembly = program.disassemble();
-    let function_id = program
-        .functions
-        .iter()
-        .position(|function| {
-            function
-                .header()
-                .name
-                .is_some_and(|name| &program.atoms[name as usize] == "countNull")
-        })
-        .expect("strict null loop function");
-    let interpreted_output = Rc::new(RefCell::new(Vec::new()));
-    let mut interpreter = Vm::new(TestHost::writing_to(interpreted_output.clone()));
-    interpreter.execute(&program).unwrap();
-    assert_eq!(interpreted_output.borrow().as_slice(), ["3200", "2", "2"]);
+    .unwrap()
+}
 
-    let output = Rc::new(RefCell::new(Vec::new()));
-    let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    vm.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
-    vm.execute(&program).unwrap();
-    assert_eq!(output.borrow().as_slice(), ["3200", "2", "2"]);
-
-    let diagnostics = main_osr(&vm, function_id);
+#[cfg(not(quench_profiled))]
+/// Requires that the strict null loop kept its native code and, under JS JIT tracing, ran it.
+fn assert_strict_null_loop_compiled(vm: &Vm, function_id: usize) {
+    let diagnostics = main_osr(vm, function_id);
     assert_eq!(
         diagnostics.currently_compiled_sites,
         1,

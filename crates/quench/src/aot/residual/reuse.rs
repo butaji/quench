@@ -124,7 +124,11 @@ type Signature = Option<(Val, Val)>;
 pub(super) fn signatures(functions: &[Option<FunctionKinds>]) -> Vec<Signature> {
     functions
         .iter()
-        .map(|kinds| kinds.as_ref().map(|kinds| (kinds.returns.clone(), kinds.throws.clone())))
+        .map(|kinds| {
+            kinds
+                .as_ref()
+                .map(|kinds| (kinds.returns.clone(), kinds.throws.clone()))
+        })
         .collect()
 }
 
@@ -173,27 +177,53 @@ impl Reuse {
     /// The last solve of `function`, where nothing it read changed since: its kinds hold `current`.
     pub(super) fn hit(&self, function: usize, current: &FunctionKinds) -> Option<&[Call]> {
         let solved = self.solved.get(function)?.as_ref()?;
-        let fresh = solved.signatures.iter().all(|(at, epoch)| self.signature(*at) == *epoch)
+        let fresh = solved
+            .signatures
+            .iter()
+            .all(|(at, epoch)| self.signature(*at) == *epoch)
             && solved.shared == self.shared
-            && solved.env.iter().all(|(slot, epoch)| self.epoch(*slot) == *epoch)
-            && solved.classes.iter().all(|(part, epoch)| self.class_epoch(*part) == *epoch)
-            && solved.arrays.iter().all(|(site, epoch)| self.array_epoch(*site) == *epoch)
-            && solved.parents.iter().all(|(at, epoch)| epoch_of(&self.parents, *at) == *epoch)
-            && solved.boxed.iter().all(|(at, epoch)| epoch_of(&self.boxed, *at) == *epoch)
+            && solved
+                .env
+                .iter()
+                .all(|(slot, epoch)| self.epoch(*slot) == *epoch)
+            && solved
+                .classes
+                .iter()
+                .all(|(part, epoch)| self.class_epoch(*part) == *epoch)
+            && solved
+                .arrays
+                .iter()
+                .all(|(site, epoch)| self.array_epoch(*site) == *epoch)
+            && solved
+                .parents
+                .iter()
+                .all(|(at, epoch)| epoch_of(&self.parents, *at) == *epoch)
+            && solved
+                .boxed
+                .iter()
+                .all(|(at, epoch)| epoch_of(&self.boxed, *at) == *epoch)
             && solved.settled.is_none_or(|epoch| epoch == self.settled)
             && solved.late.is_none_or(|epoch| epoch == self.late);
-        (fresh && (&solved.entry.0, &solved.entry.1, &solved.entry.2) == (&current.params, &current.this, &current.argc)).then_some(solved.calls.as_slice())
+        (fresh
+            && (&solved.entry.0, &solved.entry.1, &solved.entry.2)
+                == (&current.params, &current.this, &current.argc))
+            .then_some(solved.calls.as_slice())
     }
 
     /// The epoch of the elements of the array literal at `site`.
     fn array_epoch(&self, site: (u32, u32)) -> u64 {
-        self.arrays.iter().find(|(at, _)| *at == site).map_or(0, |(_, epoch)| *epoch)
+        self.arrays
+            .iter()
+            .find(|(at, _)| *at == site)
+            .map_or(0, |(_, epoch)| *epoch)
     }
 
     /// Raises the epoch of each array literal whose elements (or pushed values) differ between `old` and `new`, by site.
     fn bump_arrays<T: PartialEq>(&mut self, old: &[((u32, u32), T)], new: &[((u32, u32), T)]) {
         fn elements<T>(list: &[((u32, u32), T)], site: (u32, u32)) -> Option<&T> {
-            list.iter().find(|(at, _)| *at == site).map(|(_, values)| values)
+            list.iter()
+                .find(|(at, _)| *at == site)
+                .map(|(_, values)| values)
         }
         for (site, _) in old.iter().chain(new) {
             if elements(old, *site) != elements(new, *site) {
@@ -207,7 +237,11 @@ impl Reuse {
 
     /// The epoch of `part` of its class.
     fn class_epoch(&self, (class, part): ClassPart) -> u64 {
-        self.classes.get(class as usize).and_then(|parts| parts.get(part as usize)).copied().unwrap_or(0)
+        self.classes
+            .get(class as usize)
+            .and_then(|parts| parts.get(part as usize))
+            .copied()
+            .unwrap_or(0)
     }
 
     /// The epoch of the environment `slot` names.
@@ -215,7 +249,12 @@ impl Reuse {
         let at = function as usize;
         match slot {
             None => self.env.get(at).copied().unwrap_or(0),
-            Some(slot) => self.slots.get(at).and_then(|slots| slots.get(usize::from(slot))).copied().unwrap_or(0),
+            Some(slot) => self
+                .slots
+                .get(at)
+                .and_then(|slots| slots.get(usize::from(slot)))
+                .copied()
+                .unwrap_or(0),
         }
     }
 
@@ -239,7 +278,9 @@ impl Reuse {
             calls,
             signatures: stamped(callees, |at| self.signature(at)),
             shared: self.shared,
-            env: stamped(read_slots(facts, function as u32, captures), |slot| self.epoch(slot)),
+            env: stamped(read_slots(facts, function as u32, captures), |slot| {
+                self.epoch(slot)
+            }),
             classes: stamped(reads.classes, |part| self.class_epoch(part)),
             arrays: stamped(reads.arrays, |site| self.array_epoch(site)),
             parents: stamped(reads.parents, |at| epoch_of(&self.parents, at)),
@@ -276,7 +317,10 @@ fn bump_classes(epochs: &mut Vec<Vec<u64>>, old: &[Vec<(u32, Val)>], new: &[Vec<
     }
     let none: &[(u32, Val)] = &[];
     for (at, parts) in epochs.iter_mut().enumerate().take(len) {
-        let (old, new) = (old.get(at).map_or(none, Vec::as_slice), new.get(at).map_or(none, Vec::as_slice));
+        let (old, new) = (
+            old.get(at).map_or(none, Vec::as_slice),
+            new.get(at).map_or(none, Vec::as_slice),
+        );
         if old == new {
             continue;
         }
@@ -284,7 +328,11 @@ fn bump_classes(epochs: &mut Vec<Vec<u64>>, old: &[Vec<(u32, Val)>], new: &[Vec<
         if parts.len() <= fields {
             parts.resize(fields + 1, 0);
         }
-        if !old.iter().map(|(atom, _)| atom).eq(new.iter().map(|(atom, _)| atom)) {
+        if !old
+            .iter()
+            .map(|(atom, _)| atom)
+            .eq(new.iter().map(|(atom, _)| atom))
+        {
             parts[LAYOUT as usize] += 1;
         }
         for field in 0..fields {

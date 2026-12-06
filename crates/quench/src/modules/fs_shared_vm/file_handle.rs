@@ -4,8 +4,8 @@
 use super::api::{self, Flavor};
 use super::classes::{self, Root};
 use super::ops::Op;
-use crate::modules::js::{Context, Outcome, arg, call_method, get, put};
-use crate::modules::node_errors_shared_vm::{Plain, plain_coded};
+use crate::modules::js::{arg, call_method, get, put, Context, Outcome};
+use crate::modules::node_errors_shared_vm::{plain_coded, Plain};
 use quench_runtime::{RootId, RootedError};
 
 /// The descriptor of a closed handle.

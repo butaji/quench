@@ -36,16 +36,28 @@ impl Vm {
         let Some(last) = last else {
             return Some(self.array_of(&[]));
         };
-        let result = self.walk_chain_keys(&chain, last);
+        Some(self.walk_and_record_keys(&chain, last, provable))
+    }
+
+    /// The keys of the chain up to `last` (`walk_chain_keys`), recorded as the walk of their
+    /// snapshot (`ForInWalk`) when every object of it is provable, else the walk is forgotten.
+    fn walk_and_record_keys(
+        &mut self,
+        chain: &[(Value, u32)],
+        last: usize,
+        provable: bool,
+    ) -> Value {
+        let result = self.walk_chain_keys(chain, last);
         let keys = self.array_of(&result);
         if provable {
-            self.for_in
+            self.shape
+                .for_in
                 .walked
                 .record(keys, self.heap.collection_epoch(), &chain[..=last]);
         } else {
-            self.for_in.walked.forget();
+            self.shape.for_in.walked.forget();
         }
-        Some(keys)
+        keys
     }
 
     /// The chain of `receiver` that `shape_for_in_keys` walks, with the index of its last object that
@@ -165,21 +177,10 @@ impl Vm {
             .map(|&(atom, _)| self.atom_string(atom))
             .collect();
         let keys = self.array_of(&names);
-        // A slot read answers a plain named key of a shape without accessors (`enumerated_key_get`).
-        let accessors = self.shape_may_have_accessors(shape);
-        let words: Vec<Value> = slots
-            .iter()
-            .map(|&(atom, slot)| match u16::try_from(slot) {
-                Ok(slot) if !accessors && self.plain_named_key(atom) => {
-                    Value::integer(i32::from(slot))
-                }
-                _ => Value::UNDEFINED,
-            })
-            .collect();
-        let slot_words = self.array_of(&words);
+        let slot_words = self.enumerated_slot_words(shape, &slots);
         // The memo holds while the chain past the receiver keeps its cell (`chain_cell_to_end`).
         let prototype = chain.get(1).map_or(Value::NULL, |&(object, _)| object);
-        self.for_in.own_keys = self.chain_cell_to_end(prototype).map(|cell| ForInOwnKeys {
+        self.shape.for_in.own_keys = self.chain_cell_to_end(prototype).map(|cell| ForInOwnKeys {
             shape,
             epoch,
             keys,
@@ -190,10 +191,26 @@ impl Vm {
             stepped: None,
         });
         if provable {
-            self.for_in.walked.record(keys, epoch, &chain[..1]);
+            self.shape.for_in.walked.record(keys, epoch, &chain[..1]);
         } else {
-            self.for_in.walked.forget();
+            self.shape.for_in.walked.forget();
         }
         keys
+    }
+
+    /// The array of each of `slots`' slot in `shape` as an int, or `undefined` where a slot read
+    /// does not answer its key: an index key, or a shape with accessors (`enumerated_key_get`).
+    fn enumerated_slot_words(&mut self, shape: u32, slots: &EnumerableSlots) -> Value {
+        let accessors = self.shape_may_have_accessors(shape);
+        let words: Vec<Value> = slots
+            .iter()
+            .map(|&(atom, slot)| match u16::try_from(slot) {
+                Ok(slot) if !accessors && self.plain_named_key(atom) => {
+                    Value::integer(i32::from(slot))
+                }
+                _ => Value::UNDEFINED,
+            })
+            .collect();
+        self.array_of(&words)
     }
 }

@@ -36,19 +36,19 @@ impl Vm {
         atom: Atom,
     ) -> ControlFlow<Result<Value, JsError>, Value> {
         match self.atom_name(atom) {
-            "description" => ControlFlow::Break(Ok(self.symbol_description_value(object))),
+            "description" => ControlFlow::Break(Ok(self.symbol_chain_description(object))),
             "toString" => ControlFlow::Break(Ok(self.native_value(Native::SymbolToString))),
             "valueOf" => ControlFlow::Break(Ok(self.native_value(Native::SymbolValueOf))),
             _ => ControlFlow::Continue(
                 self.primitive_prototype(object)
-                    .unwrap_or(self.object_proto),
+                    .unwrap_or(self.proto.object),
             ),
         }
     }
 
     /// The `description` of the symbol `object`, as a string value, or `undefined` for a symbol
     /// without one.
-    fn symbol_description_value(&mut self, object: Value) -> Value {
+    fn symbol_chain_description(&mut self, object: Value) -> Value {
         let description = self
             .heap
             .symbol_data(object)
@@ -77,7 +77,7 @@ impl Vm {
         match self.heap.get(object) {
             Some(Cell::BigInt(_)) => ControlFlow::Continue(
                 self.primitive_prototype(object)
-                    .unwrap_or(self.object_proto),
+                    .unwrap_or(self.proto.object),
             ),
             _ => match self.heap.object(object) {
                 Some(x) => ControlFlow::Continue(x.proto()),
@@ -127,12 +127,12 @@ impl Vm {
         {
             return ControlFlow::Break(Ok(unit));
         }
-        if atom == self.length_atom {
+        if atom == self.atom.length {
             return ControlFlow::Break(Ok(Value::number(length as f64)));
         }
         let prototype = self
             .primitive_prototype(object)
-            .unwrap_or(self.string_proto);
+            .unwrap_or(self.proto.string);
         ControlFlow::Break(self.get_property_with_receiver(p, prototype, atom, object))
     }
 }

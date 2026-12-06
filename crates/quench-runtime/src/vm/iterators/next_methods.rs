@@ -351,6 +351,22 @@ impl Vm {
             } => (*source, *kind, ext.position(*index)),
             _ => return None,
         };
+        let Some(element) = self.plain_array_element(source, position)? else {
+            return self.exhaust_array_iterator(iterator);
+        };
+        self.heap.store_iterator_position(iterator, position + 1);
+        let value = if kind == IteratorKind::ArrayKeys {
+            Value::number(position as f64)
+        } else {
+            element
+        };
+        self.iterator_result(value, false).ok()
+    }
+
+    /// The element at `position` of the plain array `source`, read without guest code: `None`
+    /// where the array's descriptors, sparse storage, arguments mapping or a hole leave the step
+    /// to the general path, and `Some(None)` past its elements.
+    fn plain_array_element(&self, source: Value, position: usize) -> Option<Option<Value>> {
         let array = self.heap.array(source)?;
         if array.has_indexed_descriptors()
             || array.is_arguments_object()
@@ -359,18 +375,9 @@ impl Vm {
             return None;
         }
         let Some(element) = array.elements().get(position) else {
-            return self.exhaust_array_iterator(iterator);
+            return Some(None);
         };
-        if element.is_deleted() {
-            return None;
-        }
-        self.heap.store_iterator_position(iterator, position + 1);
-        let value = if kind == IteratorKind::ArrayKeys {
-            Value::number(position as f64)
-        } else {
-            element
-        };
-        self.iterator_result(value, false).ok()
+        (!element.is_deleted()).then_some(Some(element))
     }
 
     /// The done result of a plain array iterator whose position is past its elements.

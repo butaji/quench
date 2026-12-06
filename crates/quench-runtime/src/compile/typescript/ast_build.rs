@@ -24,6 +24,12 @@ impl<'a> Emit<'a> {
         self.allocator.alloc_str(text)
     }
 
+    /// `object.property`.
+    pub(super) fn member(&self, object: Expression<'a>, property: &str) -> Expression<'a> {
+        let property = IdentifierName::new(self.span, self.text(property), &self.ast);
+        Expression::new_static_member_expression(self.span, object, property, false, &self.ast)
+    }
+
     pub(super) fn one<T>(&self, item: T) -> ArenaVec<'a, T> {
         let mut items = ArenaVec::with_capacity_in(1, &self.allocator);
         items.push(item);

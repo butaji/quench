@@ -22,6 +22,17 @@ impl Heap {
                 }
             }
         }
+        self.write_object_records(writer)?;
+        self.write_remaining_records(writer)?;
+        self.properties.write_snapshot(writer, self.tracked_runs());
+        self.roots.write_snapshot(writer);
+        self.write_sparse_arrays(writer);
+        Ok(())
+    }
+
+    /// The object, array, function and promise records, then the refusal of the families a
+    /// snapshot cannot keep: suspended async functions, Wasm vectors and Wasm GC objects.
+    fn write_object_records(&self, writer: &mut Writer) -> SnapshotResult<()> {
         write_records(writer, &self.object_records, |writer, record| {
             record.write_snapshot(writer)
         })?;
@@ -43,6 +54,12 @@ impl Heap {
         if self.wasm_gc_records.live_count() != 0 {
             return Err(SnapshotError::unsupported("WebAssembly"));
         }
+        Ok(())
+    }
+
+    /// The iterator, collection, environment, symbol and string records, in the order
+    /// `read_record_spaces` reads them.
+    fn write_remaining_records(&self, writer: &mut Writer) -> SnapshotResult<()> {
         write_records(writer, &self.iterator_records, |writer, record| {
             record.write_snapshot(writer)
         })?;
@@ -62,9 +79,6 @@ impl Heap {
         write_records(writer, &self.small_strings, |writer, record| {
             Ok(record.written_text().write_snapshot(writer))
         })?;
-        self.properties.write_snapshot(writer, self.tracked_runs());
-        self.roots.write_snapshot(writer);
-        self.write_sparse_arrays(writer);
         Ok(())
     }
 
@@ -195,6 +209,22 @@ impl Heap {
     /// prototype proofs only when a prototype dies, instead of at every collection.
     fn register_restored_prototypes(&mut self) {
         let mut prototypes = Vec::new();
+        self.push_record_prototypes(&mut prototypes);
+        self.push_cell_prototypes(&mut prototypes);
+        let mut known = Vec::with_capacity(prototypes.len());
+        for prototype in prototypes {
+            let watch = self.dependencies.watch();
+            let subject = watch.subject().expect("a new watch names its subject");
+            self.prototype_object_mut(prototype)
+                .expect("a restored prototype")
+                .watch_as(watch);
+            known.push((prototype, subject));
+        }
+        self.prototypes = known;
+    }
+
+    /// Pushes the prototypes among the restored records, family by family.
+    fn push_record_prototypes(&self, prototypes: &mut Vec<Value>) {
         self.object_records.for_each_live(|id, object| {
             if object.was_used_as_prototype() {
                 prototypes.push(Value::direct_object(id));
@@ -225,6 +255,10 @@ impl Heap {
                 prototypes.push(Value::direct_collection(id));
             }
         });
+    }
+
+    /// Pushes the prototypes among the restored legacy cells.
+    fn push_cell_prototypes(&self, prototypes: &mut Vec<Value>) {
         for (index, slot) in self.slots.iter().enumerate() {
             if slot
                 .cell
@@ -235,16 +269,6 @@ impl Heap {
                 prototypes.push(Value::heap(index as u32));
             }
         }
-        let mut known = Vec::with_capacity(prototypes.len());
-        for prototype in prototypes {
-            let watch = self.dependencies.watch();
-            let subject = watch.subject().expect("a new watch names its subject");
-            self.prototype_object_mut(prototype)
-                .expect("a restored prototype")
-                .watch_as(watch);
-            known.push((prototype, subject));
-        }
-        self.prototypes = known;
     }
 
     /// Plans pacing as a full collection that kept everything restored would.
@@ -330,6 +354,58 @@ fn read_records<T, const CAPACITY: usize, const HOLE: usize>(
 mod tests {
     use super::*;
 
+    /// `heap` written as a snapshot and read back under the default policy.
+    fn snapshot_round_trip(heap: &Heap) -> Heap {
+        let mut writer = crate::snapshot::Writer::new();
+        heap.write_snapshot(&mut writer).unwrap();
+        let bytes = writer.finish();
+        let mut reader = crate::snapshot::Reader::new(&bytes, None).unwrap();
+        Heap::read_snapshot(&mut reader, MemoryPolicy::default()).unwrap()
+    }
+
+    fn text_of(heap: &Heap, value: Value) -> String {
+        heap.string(value).unwrap().to_string()
+    }
+
+    /// A heap with `small` (prefix, Number, suffix) and `templated` (the pair, another Number).
+    fn parts_heap() -> (Heap, Value, Value, Value, Value) {
+        let mut heap = Heap::new();
+        let prefix = heap.alloc_string(JsString::from_str("a prefix long enough "));
+        let suffix = heap.alloc_string(JsString::from_str(" and a suffix"));
+        let (prefix_id, suffix_id) = (
+            prefix.direct_string_index().unwrap(),
+            suffix.direct_string_index().unwrap(),
+        );
+        let small = heap
+            .alloc_small_string(
+                SmallParts::new([prefix_id, suffix_id, 0], 2, Some((25.0, 1))).unwrap(),
+            )
+            .unwrap();
+        assert!(
+            SmallParts::new([prefix_id, suffix_id, 0], 2, Some((2.5, 1))).is_none(),
+            "a double beside two strings takes a parts record"
+        );
+        assert!(is_small_string(small.direct_string_index().unwrap()));
+        // A double between them takes a template, whose strings stay rooted with the table.
+        let template = heap.small_template(prefix_id, suffix_id).unwrap();
+        assert_eq!(heap.small_template(prefix_id, suffix_id), Some(template));
+        let templated = heap
+            .alloc_small_string(SmallParts::templated(template, 2.5))
+            .unwrap();
+        (heap, prefix, suffix, small, templated)
+    }
+
+    /// A small string of `small` and a negative Number.
+    fn nested_small_string(heap: &mut Heap, small: Value) -> Value {
+        let nested = SmallParts::new(
+            [small.direct_string_index().unwrap(), 0, 0],
+            1,
+            Some((-1.5, 0)),
+        )
+        .unwrap();
+        heap.alloc_small_string(nested).unwrap()
+    }
+
     #[test]
     fn restored_prototypes_are_registered_and_watched_again() {
         // A snapshot keeps no watches; the restored heap registers each prototype anew, so a
@@ -340,11 +416,7 @@ mod tests {
         let plain = heap.alloc_object(Object::new(Value::NULL));
         heap.mark_prototype(prototype);
         heap.mark_prototype(record_prototype);
-        let mut writer = crate::snapshot::Writer::new();
-        heap.write_snapshot(&mut writer).unwrap();
-        let bytes = writer.finish();
-        let mut reader = crate::snapshot::Reader::new(&bytes, None).unwrap();
-        let mut restored = Heap::read_snapshot(&mut reader, MemoryPolicy::default()).unwrap();
+        let mut restored = snapshot_round_trip(&heap);
         let registered: Vec<Value> = restored
             .prototypes
             .iter()
@@ -373,60 +445,46 @@ mod tests {
     }
 
     #[test]
-    fn small_strings_survive_a_snapshot_and_collections_as_their_text() {
-        let text = |heap: &Heap, value: Value| heap.string(value).unwrap().to_string();
-        let mut heap = Heap::new();
-        let prefix = heap.alloc_string(JsString::from_str("a prefix long enough "));
-        let suffix = heap.alloc_string(JsString::from_str(" and a suffix"));
-        let (prefix_id, suffix_id) = (
-            prefix.direct_string_index().unwrap(),
-            suffix.direct_string_index().unwrap(),
-        );
-        let small = heap
-            .alloc_small_string(
-                SmallParts::new([prefix_id, suffix_id, 0], 2, Some((25.0, 1))).unwrap(),
-            )
-            .unwrap();
-        assert!(
-            SmallParts::new([prefix_id, suffix_id, 0], 2, Some((2.5, 1))).is_none(),
-            "a double beside two strings takes a parts record"
-        );
-        assert!(is_small_string(small.direct_string_index().unwrap()));
-        // A double between them takes a template, whose strings stay rooted with the table.
-        let template = heap.small_template(prefix_id, suffix_id).unwrap();
-        assert_eq!(heap.small_template(prefix_id, suffix_id), Some(template));
-        let templated = heap
-            .alloc_small_string(SmallParts::templated(template, 2.5))
-            .unwrap();
+    fn small_strings_survive_collections_as_their_text() {
+        let (mut heap, prefix, suffix, small, templated) = parts_heap();
         heap.collect([small, templated]);
         assert!(heap.is_live(prefix) && heap.is_live(suffix));
         assert_eq!(
-            text(&heap, templated),
+            text_of(&heap, templated),
             "a prefix long enough 2.5 and a suffix"
         );
-        let nested = SmallParts::new(
-            [small.direct_string_index().unwrap(), 0, 0],
-            1,
-            Some((-1.5, 0)),
-        )
-        .unwrap();
-        let outer = heap.alloc_small_string(nested).unwrap();
-        // The parts outlive collections that root only the small strings, read or not.
+        let outer = nested_small_string(&mut heap, small);
         heap.collect([small, outer]);
         heap.collect([small, outer]);
         assert_eq!(
-            text(&heap, outer),
+            text_of(&heap, outer),
             "-1.5a prefix long enough 25 and a suffix"
         );
         heap.collect([small, outer]);
-        assert_eq!(text(&heap, small), "a prefix long enough 25 and a suffix");
-        let mut writer = crate::snapshot::Writer::new();
-        heap.write_snapshot(&mut writer).unwrap();
-        let bytes = writer.finish();
-        let mut reader = crate::snapshot::Reader::new(&bytes, None).unwrap();
-        let mut restored = Heap::read_snapshot(&mut reader, MemoryPolicy::default()).unwrap();
         assert_eq!(
-            text(&restored, small),
+            text_of(&heap, small),
+            "a prefix long enough 25 and a suffix"
+        );
+    }
+
+    #[test]
+    fn small_strings_survive_a_snapshot_as_their_text() {
+        let (mut heap, _, _, small, _) = parts_heap();
+        let outer = nested_small_string(&mut heap, small);
+        heap.collect([small, outer]);
+        heap.collect([small, outer]);
+        assert_eq!(
+            text_of(&heap, outer),
+            "-1.5a prefix long enough 25 and a suffix"
+        );
+        heap.collect([small, outer]);
+        assert_eq!(
+            text_of(&heap, small),
+            "a prefix long enough 25 and a suffix"
+        );
+        let mut restored = snapshot_round_trip(&heap);
+        assert_eq!(
+            text_of(&restored, small),
             "a prefix long enough 25 and a suffix"
         );
         restored.collect([outer]);
@@ -435,7 +493,7 @@ mod tests {
             "a small string no root reaches is freed"
         );
         assert_eq!(
-            text(&restored, outer),
+            text_of(&restored, outer),
             "-1.5a prefix long enough 25 and a suffix"
         );
     }

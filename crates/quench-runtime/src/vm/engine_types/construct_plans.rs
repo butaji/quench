@@ -167,7 +167,7 @@ pub struct FieldOperand {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum FieldSiteTier {
     /// A nested read whose steps hit primary own entries, or an array's own `length`
-    /// (`lane_nested_value`).
+    /// (`nested_value_in_lane`).
     Nested,
     /// A nested read with another step, which only the general cached read makes.
     General,

@@ -7,6 +7,13 @@ use quench_bjit::numeric::supernodes::Node;
 use quench_bjit::{HOLES, padded_holes};
 pub(crate) mod homes;
 pub(crate) use homes::Homes;
+#[path = "plan/holes.rs"]
+mod holes;
+pub(crate) use holes::heap_holes;
+use holes::*;
+#[path = "plan/chains.rs"]
+mod chains;
+pub(crate) use chains::{chain_reads, method_read};
 
 /// The place and hole of an operand: an int32 constant is an immediate.
 pub(crate) fn operand(homes: &Homes, source: Option<Source>) -> (Place, u64) {
@@ -147,143 +154,6 @@ impl Planned {
             symbolic: NO_SYMBOLS,
         }
     }
-}
-
-/// Whether a heap row is the variant its decode's `hole` selects: an array the entry record holds
-/// is named by its record offset, else by its slot; a site read is a chain of two reads, a
-/// folded read of the receiver stands on the receiver. A store's variant is its gate (`Decoded::gated`).
-fn heap_variant(heap: Heap, hole: u64) -> bool {
-    match heap {
-        Heap::Store | Heap::Index | Heap::TypedStore(_) | Heap::TypedIndex(_) => hole != 0,
-        Heap::TypedLength => true,
-        Heap::SiteChain | Heap::ThisChain | Heap::ThisHeld => true,
-        _ => false,
-    }
-}
-
-/// The hole values of the rows that read or store through a field cache entry, read a folded
-/// prototype-held field, or take the receiver: `None` for any other row. `base` is the frame offset of
-/// the object register a store writes through.
-fn site_holes(
-    decoded: &Decoded,
-    heap: Heap,
-    base: u64,
-    [dst_hole, a_hole, _]: [u64; 3],
-) -> Option<[u64; HOLES]> {
-    let upper = quench_runtime::value::NarrowLayout::upper_words() as u64;
-    let folded = decoded.folded.map_or(0, Folded::word);
-    let object = dst_hole | a_hole << numeric::site_bits::SITE_OBJECT_AT;
-    Some(padded_holes(match heap {
-        Heap::SiteStore => [base, a_hole, decoded.hole, decoded.admitted_tags(), 0],
-        Heap::ThisStore => [0, a_hole, decoded.hole, decoded.admitted_tags(), 0],
-        Heap::ThisSite | Heap::ThisChain => [dst_hole, upper, decoded.hole, 0, 0],
-        Heap::Site | Heap::SiteChain => [object, upper, decoded.hole, 0, 0],
-        Heap::Held => [object, folded, decoded.hole, 0, 0],
-        Heap::ThisHeld => [dst_hole, folded, decoded.hole, 0, 0],
-        _ => ic_site_holes(decoded, heap, [base, a_hole, object, upper])?,
-    }))
-}
-
-/// The holes of an inline-cache site row (`Heap::IcGet` and the other `Ic` rows): the receiver and offset holes, the
-/// atom and the cache entry's words, as the row reads them. `holes` is `[base, a_hole, object, upper]`.
-fn ic_site_holes(
-    decoded: &Decoded,
-    heap: Heap,
-    [base, a_hole, object, upper]: [u64; 4],
-) -> Option<[u64; HOLES]> {
-    let ic = decoded.ic.unwrap_or_default();
-    Some(match heap {
-        Heap::IcGet | Heap::IcKnownGet => {
-            [object, upper, ic & u64::from(u32::MAX), ic >> u32::BITS, 0]
-        }
-        Heap::IcSet { .. }
-        | Heap::IcKnownSet {
-            admitted: false, ..
-        } => [
-            base,
-            a_hole,
-            u64::from(decoded.atom.unwrap_or_default()),
-            ic & u64::from(u32::MAX),
-            ic >> u32::BITS,
-        ],
-        // An admitted store takes no atom test, so its shape is hole 2 (`slot_store::proved_known_store`) and the offset hole 3.
-        Heap::IcKnownSet { admitted: true, .. } => {
-            [base, a_hole, ic & u64::from(u32::MAX), ic >> u32::BITS, 0]
-        }
-        _ => return flat_ic_site_holes(decoded, heap, [base, a_hole, object, upper]),
-    })
-}
-
-/// The holes of a flat inline-cache row (`Heap::IcKnownGetFlat` and `Heap::IcKnownSetFlat`). The flat rows
-/// read no shape: the offset follows the atom where the store tests it (`IcKnownSetFlat`), else leads.
-fn flat_ic_site_holes(
-    decoded: &Decoded,
-    heap: Heap,
-    [base, a_hole, object, upper]: [u64; 4],
-) -> Option<[u64; HOLES]> {
-    let ic = decoded.ic.unwrap_or_default();
-    Some(match heap {
-        Heap::IcKnownGetFlat => [object, upper, 0, ic >> u32::BITS, 0],
-        Heap::IcKnownSetFlat {
-            admitted: false, ..
-        } => [
-            base,
-            a_hole,
-            u64::from(decoded.atom.unwrap_or_default()),
-            ic >> u32::BITS,
-            0,
-        ],
-        Heap::IcKnownSetFlat { admitted: true, .. } => [base, a_hole, ic >> u32::BITS, 0, 0],
-        _ => return None,
-    })
-}
-
-/// The hole values of a heap row of `decoded`, given its holes of destination, first and second operand.
-pub(crate) fn heap_holes(
-    decoded: &Decoded,
-    homes: &Homes,
-    heap: Heap,
-    entry: bool,
-    holes @ [dst_hole, a_hole, b_hole]: [u64; 3],
-) -> [u64; HOLES] {
-    let base = if entry {
-        decoded.hole
-    } else {
-        decoded.base.map_or(0, |register| {
-            u64::from(homes.orig[usize::from(register)]) * SLOT
-        })
-    };
-    site_holes(decoded, heap, base, holes)
-        .or_else(|| global_holes(decoded, heap, holes))
-        .or_else(|| slot_holes(heap, dst_hole, a_hole))
-        .or_else(|| test_holes(decoded, heap, dst_hole, a_hole))
-        .unwrap_or_else(|| fallback_holes(decoded, heap, base, entry, dst_hole, a_hole, b_hole))
-}
-
-/// The holes of a heap row that tests a value: its type, identity or liveness.
-fn test_holes(decoded: &Decoded, heap: Heap, dst_hole: u64, a_hole: u64) -> Option<[u64; HOLES]> {
-    Some(padded_holes(match heap {
-        Heap::TypeofIs { index, .. } => [dst_hole, a_hole, u64::from(index)],
-        Heap::Identity => [0, a_hole, decoded.hole],
-        Heap::TypeofString => [dst_hole, a_hole, decoded.hole],
-        Heap::Live => [0, decoded.hole, 0],
-        _ => return None,
-    }))
-}
-
-/// The holes of a heap row addressed by a frame or environment slot.
-fn slot_holes(heap: Heap, dst_hole: u64, a_hole: u64) -> Option<[u64; HOLES]> {
-    Some(padded_holes(match heap {
-        Heap::Capture(slot) | Heap::EnvLocal(slot) => {
-            [dst_hole, u64::from(slot), u64::from(slot) * SLOT]
-        }
-        Heap::LoadLocal(slot) | Heap::LoadChecked(slot) => [dst_hole, u64::from(slot), 0],
-        Heap::StoreLocal(slot) | Heap::StoreChecked(slot) => [0, a_hole, u64::from(slot)],
-        Heap::CaptureSet(slot) | Heap::EnvStore(slot) | Heap::EnvDefine(slot) => {
-            [a_hole, u64::from(slot), u64::from(slot) * SLOT]
-        }
-        _ => return None,
-    }))
 }
 
 /// The plan of a heap row, given its (place, hole) of destination, first and second operand; a row
@@ -444,93 +314,6 @@ fn chosen_row(
     row(speculates(variant, general))
         .or_else(|_| row(!general))
         .or_else(|_| checked(speculates(variant, general)))
-}
-
-/// The prototype-held entries of a method site (`Known::reads`): each load that one holder value a `folded_read` takes,
-/// as a Held row over the receiver (`Heap::Held`: the receiver's exact shape and prototype link, then the value the holder
-/// held at compile time, into `scratch`). The holder is listed in `Layout::holders`, so a change of its values retires the
-/// body; a call's direct row compares the value by identity. Empty where the receiver is not framed, or the site records none.
-pub(crate) fn chain_reads(
-    layout: &Layout,
-    receiver: Register,
-    cache: u16,
-    scratch: Register,
-) -> Vec<ChainRead> {
-    let Some(reads) = layout.reads else {
-        return Vec::new();
-    };
-    if layout.homes.place(receiver) != Place::Mem {
-        return Vec::new();
-    }
-    let row = HeapRow {
-        heap: Heap::Held,
-        dst: Place::Mem,
-        a: Place::Mem,
-        b: Place::Mem,
-        entry: false,
-    };
-    reads(cache)
-        .into_iter()
-        .filter_map(|load| chain_read(load, receiver, scratch, row))
-        .take(crate::compiled::tier_policy::POLYMORPHISM)
-        .collect()
-}
-
-/// The chain read one native field load answers for a method call's receiver, where the load names a
-/// holder and an inherited value of a chain (`chain_reads`).
-fn chain_read(
-    load: NativeFieldLoad,
-    receiver: Register,
-    scratch: Register,
-    row: HeapRow,
-) -> Option<ChainRead> {
-    let (holder, inherited) = (load.holder?, load.inherited?);
-    let ([(link, value)], Some(chain)) = (inherited.values(), inherited.chains().next()) else {
-        return None;
-    };
-    if load.function_shape {
-        return None;
-    }
-    let folded = Folded {
-        shape: load.shape,
-        link: *link,
-        holder,
-        depth: chain.depth,
-    };
-    let object = u64::from(scratch) * SLOT
-        | u64::from(receiver) * SLOT << numeric::site_bits::SITE_OBJECT_AT;
-    let holes = padded_holes([object, folded.word(), value.to_bits(), 0, 0]);
-    Some(ChainRead {
-        callee: value.to_bits(),
-        holder,
-        stencil: base_rows::stencil(row).ok()?,
-        holes,
-    })
-}
-
-/// The site read of a method call's callee (`call_plan::Method`): the field cache entry `cache` answers for the
-/// receiver register `receiver`, written to the frame slot of `scratch`, where the call's direct row checks it. A miss
-/// leaves with nothing written (`Exit::At` the call), so the interpreter runs the call instruction again.
-pub(crate) fn method_read(
-    receiver: Register,
-    cache: u16,
-    scratch: Register,
-) -> Result<(&'static Stencil, [u64; HOLES]), String> {
-    let row = HeapRow {
-        heap: Heap::Site,
-        dst: Place::Mem,
-        a: Place::Mem,
-        b: Place::Mem,
-        entry: false,
-    };
-    let (dst_hole, a_hole) = (u64::from(scratch) * SLOT, u64::from(receiver) * SLOT);
-    let object = dst_hole | a_hole << numeric::site_bits::SITE_OBJECT_AT;
-    let upper = quench_runtime::value::NarrowLayout::upper_words() as u64;
-    let entry = super::decode::site_read_row(receiver, cache, scratch).hole;
-    Ok((
-        base_rows::stencil(row)?,
-        padded_holes([object, upper, entry, 0, 0]),
-    ))
 }
 
 /// The row of `decoded` at `pc`, which takes general semantics where `general` and the speculation of

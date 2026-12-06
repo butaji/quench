@@ -160,6 +160,10 @@ mod role_tests {
             Op::DefineComputedField
         );
         assert_eq!(the_op(Traits::FIELD_DEFINE), Op::DefineField);
+    }
+
+    #[test]
+    fn roles_select_the_ops_of_bindings_and_literals() {
         assert_eq!(the_op(Traits::LOCAL_BINDING_STORE), Op::StoreLocal);
         assert_eq!(
             the_op(Traits::PROPERTY_RECORD_DEFINE),

@@ -1,7 +1,7 @@
 //! Internal slots of host classes (Node's `#private` fields): own properties keyed by
 //! host-private symbols, which script can neither see nor reach. Each slot's symbol is
 //! made once per realm and cached under its name.
-use crate::modules::js::{Context, node_state};
+use crate::modules::js::{node_state, Context};
 use quench_runtime::{RootId, RootedError};
 
 fn symbol(c: &mut Context<'_>, name: &str) -> Result<RootId, RootedError> {

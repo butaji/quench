@@ -44,6 +44,19 @@ fn admitted_word<S: Stage>(
         }
         return Some(id);
     }
+    recorded_word(stage, record, shape, miss)
+}
+
+/// `admitted_word` of a recorded shape: the record's word, read once, names the shape, and its
+/// values are plain.
+#[cfg_attr(not(stencil_build), cold, inline(never))]
+#[cfg_attr(stencil_build, inline(always))]
+fn recorded_word<S: Stage>(
+    stage: &mut S,
+    record: S::Word,
+    shape: u32,
+    miss: S::Miss,
+) -> Option<S::Word> {
     let word = super::object::header_u32(
         stage,
         Region::ShapeWord.mutable(),
@@ -271,28 +284,52 @@ pub(crate) fn proved_known_store<S: Stage>(
     stage.choose_leaving(
         flat,
         #[inline(always)]
-        |stage| {
-            let payload = stage.load_u64(
-                Region::Payload.mutable(),
-                record,
-                OBJECT.payload_offset as i32,
-            );
-            let run = arena_run(stage, payload);
-            let address = stage.add_imm(run, offset);
-            store_word(stage, address, value, rep);
-            Some(stage.constant(0))
-        },
+        |stage| known_flat_store(stage, record, offset, (value, rep)),
         #[inline(always)]
-        move |stage| {
-            // Not the flat word: the same shape packed, its word the shape with the inline bit alone.
-            let bare = stage.and_imm(word, u64::from(!OBJECT.inline_form));
-            let packed = stage.eq_imm(bare, shape);
-            stage.guard(packed, miss)?;
-            store_packed(stage, record, offset, value, miss)?;
-            Some(stage.constant(0))
-        },
+        move |stage| packed_known_store(stage, record, word, shape, offset, value, miss),
     )?;
     Some(())
+}
+
+/// `value` written at the flat run's slot `offset` of the record at `record`, whose flat word
+/// proved the shape.
+#[inline(always)]
+fn known_flat_store<S: Stage>(
+    stage: &mut S,
+    record: S::Word,
+    offset: S::Imm,
+    (value, rep): (S::Word, Representation),
+) -> Option<S::Word> {
+    let payload = stage.load_u64(
+        Region::Payload.mutable(),
+        record,
+        OBJECT.payload_offset as i32,
+    );
+    let run = arena_run(stage, payload);
+    let address = stage.add_imm(run, offset);
+    store_word(stage, address, value, rep);
+    Some(stage.constant(0))
+}
+
+/// `proved_known_store` off the flat word: the same shape packed, its word the shape with the
+/// inline bit alone, whose slot's half takes the value's narrow form; `None` (leaving at `miss`)
+/// where the shape differs or the value has no narrow form.
+#[cfg_attr(not(stencil_build), cold, inline(never))]
+#[cfg_attr(stencil_build, inline(always))]
+fn packed_known_store<S: Stage>(
+    stage: &mut S,
+    record: S::Word,
+    word: S::Word,
+    shape: S::Imm,
+    offset: S::Imm,
+    value: S::Word,
+    miss: S::Miss,
+) -> Option<S::Word> {
+    let bare = stage.and_imm(word, u64::from(!OBJECT.inline_form));
+    let packed = stage.eq_imm(bare, shape);
+    stage.guard(packed, miss)?;
+    store_packed(stage, record, offset, value, miss)?;
+    Some(stage.constant(0))
 }
 
 /// `value` written at flat `slot` of the record at `record`, which a compare proved of the slot's
@@ -334,6 +371,27 @@ pub(crate) fn store_slot<S: Stage>(
         "a packed slot holds a narrow value, never a raw double"
     );
     let inline = inline_storage(stage, record);
+    let narrow = admitted_form(stage, inline, value, form, miss)?;
+    stage.choose_leaving(
+        inline,
+        #[inline(always)]
+        |stage| packed_slot_store(stage, record, slot, narrow),
+        #[inline(always)]
+        move |stage| flat_slot_store(stage, payload, slot, (value, rep), miss),
+    )?;
+    Some(())
+}
+
+/// The guard of a store's `form` against the record's `inline` storage, then the narrow form the
+/// packed slot takes: a flat slot takes any value, so its form is `0` and unused.
+#[inline(always)]
+fn admitted_form<S: Stage>(
+    stage: &mut S,
+    inline: S::Cond,
+    value: S::Word,
+    form: Form,
+    miss: S::Miss,
+) -> Option<S::Word> {
     match form {
         Form::Packed => stage.guard(inline, miss)?,
         Form::Arena => {
@@ -343,35 +401,48 @@ pub(crate) fn store_slot<S: Stage>(
         Form::Either => {}
     }
     // A packed slot needs the value's narrow form; a flat one takes any value.
-    let narrow = if form == Form::Arena {
-        stage.constant(0)
+    if form == Form::Arena {
+        Some(stage.constant(0))
     } else {
-        packed_form(stage, inline, value, Type::ANY, miss)?
-    };
-    stage.choose_leaving(
-        inline,
-        #[inline(always)]
-        |stage| {
-            let half = stage.mul_imm(slot, HALF_BYTES);
-            let address = stage.add(record, half);
-            stage.store_u32(
-                Region::Payload.mutable(),
-                address,
-                OBJECT.payload_offset as i32,
-                narrow,
-            );
-            Some(stage.constant(0))
-        },
-        #[inline(always)]
-        move |stage| {
-            let run = flat_run(stage, payload, miss)?;
-            let offset = stage.mul_imm(slot, OBJECT.property_value_size as u64);
-            let address = stage.add(run, offset);
-            store_word(stage, address, value, rep);
-            Some(stage.constant(0))
-        },
-    )?;
-    Some(())
+        packed_form(stage, inline, value, Type::ANY, miss)
+    }
+}
+
+/// The packed record's half at the slot `slot` takes the value's `narrow` form.
+#[inline(always)]
+fn packed_slot_store<S: Stage>(
+    stage: &mut S,
+    record: S::Word,
+    slot: S::Word,
+    narrow: S::Word,
+) -> Option<S::Word> {
+    let half = stage.mul_imm(slot, HALF_BYTES);
+    let address = stage.add(record, half);
+    stage.store_u32(
+        Region::Payload.mutable(),
+        address,
+        OBJECT.payload_offset as i32,
+        narrow,
+    );
+    Some(stage.constant(0))
+}
+
+/// The flat run of the object `payload` addresses takes the value at the slot `slot`, its
+/// fallback when the record is not packed.
+#[cfg_attr(not(stencil_build), cold, inline(never))]
+#[cfg_attr(stencil_build, inline(always))]
+fn flat_slot_store<S: Stage>(
+    stage: &mut S,
+    payload: S::Word,
+    slot: S::Word,
+    (value, rep): (S::Word, Representation),
+    miss: S::Miss,
+) -> Option<S::Word> {
+    let run = flat_run(stage, payload, miss)?;
+    let offset = stage.mul_imm(slot, OBJECT.property_value_size as u64);
+    let address = stage.add(run, offset);
+    store_word(stage, address, value, rep);
+    Some(stage.constant(0))
 }
 
 /// `value`, a word in `rep`'s encoding, written at the arena slot `address`.

@@ -5,9 +5,15 @@ use crate::ext_traits::*;
 use quench_runtime::staged::plan_fields::{FieldClass, field_value};
 pub(crate) mod adds;
 pub(crate) mod nested;
+#[path = "construct_plan/planned.rs"]
+mod planned;
 pub(crate) mod watch;
 pub(crate) use adds::{add_initializer_fields_in_lane, add_stores_in_lane};
 pub(crate) use nested::{finish_forwarded_in_lane, nested_construction, nested_root_holds};
+pub(crate) use planned::{
+    construct_argument_in_lane, planned_construction, planned_construction_in_lane,
+    planned_inline_quick, planned_inline_quick_in_lane,
+};
 pub(crate) use watch::{record_forwarded_resolution, watch_construct_plan};
 
 pub(crate) use quench_runtime::vm::engine_types::ConstructPlan;
@@ -285,149 +291,6 @@ pub(crate) fn initializer_store_value(
     }
 }
 
-/// `initialize_fields_in_lane` while `callee`'s plan holds: the finished receiver, its fields
-/// the arguments the plan's parameters name. A plan holds while its callee's layout and
-/// `prototype` do: the receiver's template is derived from those alone, and the epoch keeps
-/// the adds it planned free of setters. Apart from the planning, whose frame is larger.
-#[inline(always)]
-pub(crate) fn planned_construction_in_lane(
-    vm: &mut Vm,
-    callee: Value,
-    r: Registers,
-    i: &LaneInstruction,
-) -> Option<Value> {
-    planned_construction(vm, callee, construct_argument_in_lane(r, i))
-}
-
-/// `planned_construction_in_lane` of a plan of passed fields that fit the inline slots, where it
-/// calls nothing out of line (`Heap::alloc_planned_inline_quick`); `None`, before any effect,
-/// for anything else, which `planned_construction_in_lane` makes.
-#[inline(always)]
-pub(crate) fn planned_inline_quick_in_lane(
-    vm: &mut Vm,
-    callee: Value,
-    r: Registers,
-    i: &LaneInstruction,
-) -> Option<Value> {
-    planned_inline_quick(vm, callee, construct_argument_in_lane(r, i))
-}
-
-/// `planned_inline_quick_in_lane` from the parameters' values `argument` gives: any construction
-/// site's quick case, a lane record's or a lane body's (`body_calls::constructed_in_place`).
-#[inline(always)]
-pub(crate) fn planned_inline_quick(
-    vm: &mut Vm,
-    callee: Value,
-    argument: impl Fn(u16) -> Value,
-) -> Option<Value> {
-    let index = holding_construct_plan_index(vm, callee)?;
-    let plan = &vm.lane_stack.construct_plans[index];
-    let len = usize::from(plan.fields);
-    if plan.kind != ConstructPlanKind::Passed || len > INLINE_PROPERTY_COUNT {
-        return None;
-    }
-    const _: () = assert!(
-        INLINE_PROPERTY_COUNT == 2,
-        "the inline slots are filled one by one"
-    );
-    let mut inline = [Value::UNDEFINED; INLINE_PROPERTY_COUNT];
-    if len > 0 {
-        inline[0] = plan.passed_value(0, &argument);
-    }
-    if len > 1 {
-        inline[1] = plan.passed_value(1, &argument);
-    }
-    let header = plan.header;
-    vm.allocate_planned_inline_quick(header, inline, len)
-}
-
-/// `planned_construction_in_lane` from the parameters' values `argument` gives.
-#[inline(always)]
-pub(crate) fn planned_construction(
-    vm: &mut Vm,
-    callee: Value,
-    argument: impl Fn(u16) -> Value,
-) -> Option<Value> {
-    let index = holding_construct_plan_index(vm, callee)?;
-    // The plan in place: the allocation borrows the heap beside it, not a copy.
-    let plan = &vm.lane_stack.construct_plans[index];
-    if plan.kind != ConstructPlanKind::Passed {
-        return defaulted_construction_in_lane(vm, index, argument);
-    }
-    let len = usize::from(plan.fields);
-    if len <= INLINE_PROPERTY_COUNT {
-        // Fields that fit the inline slots are those slots: no values array gathered first.
-        const _: () = assert!(
-            INLINE_PROPERTY_COUNT == 2,
-            "the inline slots are filled one by one"
-        );
-        let mut inline = [Value::UNDEFINED; INLINE_PROPERTY_COUNT];
-        if len > 0 {
-            inline[0] = plan.passed_value(0, &argument);
-        }
-        if len > 1 {
-            inline[1] = plan.passed_value(1, &argument);
-        }
-        return Some(vm.allocate_planned_inline(plan.header, plan.prototype, inline, len));
-    }
-    Some(vm.allocate_planned_object(
-        plan.header,
-        plan.prototype,
-        &quench_runtime::vm::tier_queries::planned_fields::<CONSTRUCT_PLAN_FIELDS>(len, |index| {
-            plan.passed_value(index, &argument)
-        }),
-        len,
-    ))
-}
-
-/// `planned_construction_in_lane` under the plan at `index` with defaulted fields, whose values
-/// it computes first; `None` for a forwarding constructor's plan, which holds only with its
-/// forwarding (`forwarded_fields_in_lane`). Out of line, so plans of plain fields keep their
-/// code.
-#[inline(never)]
-fn defaulted_construction_in_lane(
-    vm: &mut Vm,
-    index: usize,
-    argument: impl Fn(u16) -> Value,
-) -> Option<Value> {
-    let plan = &vm.lane_stack.construct_plans[index];
-    if plan.kind == ConstructPlanKind::Forwarding {
-        return None;
-    }
-    let mut values = plan.values(vm, argument)?;
-    // A nested field holds while its root does; a fresh object's allocation never collects.
-    if let Some(nested) = plan.nested {
-        if !nested_root_holds(vm, &nested) {
-            return None;
-        }
-        if nested.constructs {
-            values[usize::from(nested.field)] =
-                nested_construction(vm, nested.constructor, &nested.arguments)?;
-        }
-    }
-    {
-        let plan = vm.lane_stack.construct_plans[index];
-        Some(plan.allocate_values(vm, &values))
-    }
-}
-
-/// A construction's parameter `k` as a plain activation sees it: argument `k`, or undefined
-/// when not passed.
-#[inline(always)]
-pub(crate) fn construct_argument_in_lane(
-    r: Registers,
-    i: &LaneInstruction,
-) -> impl Fn(u16) -> Value + '_ {
-    let argc = ImmediateLayout::argument_count(i.imm());
-    move |parameter| {
-        if parameter < argc {
-            r.get(i.c + parameter)
-        } else {
-            Value::UNDEFINED
-        }
-    }
-}
-
 /// The construct plan cache entry `callee` owns, when it names a heap cell.
 #[inline]
 pub(crate) fn construct_plan_index(callee: Value) -> Option<usize> {
@@ -471,7 +334,6 @@ pub(crate) fn initialize_stores_in_lane(
         &mut dyn FnMut(&quench_runtime::bytecode::InitializerStore, Value),
     ) -> bool,
 ) -> Option<(Value, bool)> {
-    let plan_index = construct_plan_index(callee);
     let template = vm.inline_construct_template_by(callee, constructor)?;
     let (prototype, source_shape) = (template.proto(), template.shape());
     let this = vm.allocate_object(template);
@@ -486,24 +348,51 @@ pub(crate) fn initialize_stores_in_lane(
             Some(value)
         },
         &mut |store, value| {
-            planned = planned.and_then(|plan| match store.value {
-                quench_runtime::bytecode::InitializerValue::Construct(_) => {
-                    plan.with_nested(nested.take()?)
-                }
-                _ => plan.with_field(store, value),
-            });
+            planned = planned.and_then(|plan| plan_with_store(plan, store, value, &nested));
         },
     );
     if !added {
         return Some((this, false));
     }
-    if let Some(plan) = planned
-        && let Some(index) = plan_index
-        && let Some(layout) = vm.function_prototype_layout(callee)
-    {
-        publish_construct_plan(vm, callee, index, plan, this, source_shape, layout);
-    }
+    publish_added_plan(vm, callee, planned, this, source_shape);
     Some((this, true))
+}
+
+/// `plan` extended by the store `store`, which gives `value`, or for a nested construction
+/// (`InitializerValue::Construct`) by the field `nested` holds (`ConstructPlan::with_nested`).
+fn plan_with_store(
+    plan: ConstructPlan,
+    store: &quench_runtime::bytecode::InitializerStore,
+    value: Value,
+    nested: &std::cell::Cell<Option<quench_runtime::vm::engine_types::NestedField>>,
+) -> Option<ConstructPlan> {
+    match store.value {
+        quench_runtime::bytecode::InitializerValue::Construct(_) => {
+            plan.with_nested(nested.take()?)
+        }
+        _ => plan.with_field(store, value),
+    }
+}
+
+/// Publishes the plan `planned` that the adds of `callee`'s constructor finished, when `callee` still
+/// has a cache entry and a prototype layout to publish it under.
+fn publish_added_plan(
+    vm: &mut Vm,
+    callee: Value,
+    planned: Option<ConstructPlan>,
+    this: Value,
+    source_shape: u32,
+) {
+    let Some(plan) = planned else {
+        return;
+    };
+    let Some(index) = construct_plan_index(callee) else {
+        return;
+    };
+    let Some(layout) = vm.function_prototype_layout(callee) else {
+        return;
+    };
+    publish_construct_plan(vm, callee, index, plan, this, source_shape, layout);
 }
 
 /// The construction plan of `callee` before its stores are known, from the template's prototype and shape.

@@ -85,6 +85,7 @@ fn call_and_producer_roles_select_their_ops() {
             Op::NumericAdd,
             Op::NumericMultiply,
             Op::PrivateIn,
+            Op::Binary,
         ],
     );
 }

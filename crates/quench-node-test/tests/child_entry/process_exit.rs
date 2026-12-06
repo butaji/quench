@@ -357,9 +357,7 @@ fn native_exit_listener_throw_still_abandons_owned_work_without_callbacks() {
         assert!(!observation.timed_out);
         assert_eq!(observation.exit_code, Some(1));
         assert_eq!(observation.stdout, b"native-exit-work-accepted\n");
-        assert!(
-            String::from_utf8_lossy(&observation.stderr)
-                .contains("Error: native-exit-lifecycle-marker")
-        );
+        assert!(String::from_utf8_lossy(&observation.stderr)
+            .contains("Error: native-exit-lifecycle-marker"));
     }
 }

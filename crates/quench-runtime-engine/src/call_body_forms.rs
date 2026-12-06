@@ -241,40 +241,29 @@ pub(crate) fn leaf_body(
 
 /// What `instruction`'s lane record reads of the context in a leaf (`leaf_body`), or `None`
 /// when no leaf runs it.
-// HAND-WRITTEN [Operation GetField; Operation IncDecLocal; Operation Jump; Operation JumpIf; Operation LoadCapture; Operation LoadThis; Operation Move; Operation Nop; Operation Number; Operation Return; Operation SetField; Operation StoreCapture; dispatches per opcode or row]
-// Why: matches the decoded row by opcode in a chain to pick its leaf form: plain, context, capture, store or field
-// Delete by: a leaf form query on the staged row (staged/effects.rs) should return the form, so this per-opcode chain can go
 fn leaf_reads(
     instruction: WideInstruction,
     body: &Function,
     code: &ResidualProgram,
     private: &impl Fn(quench_runtime::bytecode::Atom) -> bool,
 ) -> Option<LeafForm> {
-    use quench_runtime::staged::{NumberOperation, Operation};
+    use quench_runtime::staged::meaning_facts::{is_get_field_operation, is_set_field_operation};
+    use quench_runtime::staged::{Operation, call_leaf::fixed_leaf_form};
     // The decoded records of the staged table decide their own leaf form first.
-    match crate::compiled::decoded_completed(instruction) {
-        // A register move, a jump, a return, an increment or a nop of registers and constants.
-        Some(
-            Operation::Move { .. }
-            | Operation::Jump
-            | Operation::JumpIf { .. }
-            | Operation::Return { .. }
-            | Operation::Nop
-            | Operation::Number(NumberOperation::IncDec { .. })
-            | Operation::IncDecLocal { .. },
-        ) => return Some(PLAIN_LEAF),
-        Some(Operation::LoadThis { .. }) => return Some(CONTEXT_LEAF),
-        Some(Operation::LoadCapture { .. } | Operation::StoreCapture { .. }) => {
-            return Some(CAPTURE_LEAF);
-        }
-        // A store past its caches (a setter, a proxy's trap, a frozen target) runs in
-        // place (`lane_set_field_in_place`) or on the general path, either of which makes
-        // the leaf an activation first.
-        Some(Operation::SetField { .. }) => return store_leaf(instruction, private),
-        // A returning read requickens by its site's tier in its leaf form
-        // (`row_returning_field_first`, `LaneView::specialize_leaf_returns`).
-        Some(Operation::GetField { .. }) => return field_leaf(instruction, code, private),
-        _ => {}
+    let decoded = crate::compiled::decoded_completed(instruction);
+    if let Some(form) = decoded.as_ref().and_then(fixed_leaf_form) {
+        return Some(form);
+    }
+    // A store past its caches (a setter, a proxy's trap, a frozen target) runs in
+    // place (`lane_set_field_in_place`) or on the general path, either of which makes
+    // the leaf an activation first.
+    if is_set_field_operation(decoded.as_ref()) {
+        return store_leaf(instruction, private);
+    }
+    // A returning read requickens by its site's tier in its leaf form
+    // (`row_returning_field_first`, `LaneView::specialize_leaf_returns`).
+    if is_get_field_operation(decoded.as_ref()) {
+        return field_leaf(instruction, code, private);
     }
     // A constant load (the decode of an empty context has none) is a plain leaf record.
     if Operation::<(), ()>::decode_constant_load(instruction).is_some() {

@@ -1,6 +1,6 @@
 //! Raw directory scanning for the configured Node filesystem policy.
 use super::fs_shared_vm::{self as fs, UV_DIRENT_DIR, UV_DIRENT_LINK, UV_DIRENT_UNKNOWN};
-use crate::modules::js::{Context, arg, get, node_state};
+use crate::modules::js::{arg, get, node_state, Context};
 use quench_runtime::{RootId, RootedError};
 use std::path::{Path, PathBuf};
 pub(crate) struct Entry {

@@ -15,7 +15,7 @@
 use super::*;
 use crate::bitset::BitSet;
 use crate::bytecode::{Handler, Operand, REGISTER_MASK, Register};
-use std::collections::BTreeMap;
+use crate::dense_map::DenseMap;
 
 const LOAD_CONST: Op = the_op(Traits::CONSTANT_LOAD);
 /// The most distinct constants one function hoists. Each takes one register of its frame.
@@ -23,7 +23,7 @@ const MAX_HOISTED_CONSTANTS: usize = 16;
 /// The most instructions one reader walk visits, which bounds the pass's work per load.
 const WALK_LIMIT: usize = 256;
 /// The `(constant, register)` loads each loop head's preheader runs, by head pc.
-type Preheaders = BTreeMap<usize, Vec<(u32, Register)>>;
+type Preheaders = DenseMap<Vec<(u32, Register)>>;
 
 /// A loop: the pcs from its head through the back edge at its tail.
 #[derive(Clone, Copy)]
@@ -174,7 +174,7 @@ impl Hoister {
             parameters,
             touched: BitSet::new(len),
             hoisted: Vec::new(),
-            preheaders: Preheaders::new(),
+            preheaders: Preheaders::default(),
         }
     }
 
@@ -270,7 +270,7 @@ impl Hoister {
         if !self.hoisted.iter().any(|&(index, _)| index == constant) {
             self.hoisted.push((constant, register));
         }
-        let loads = self.preheaders.entry(head).or_default();
+        let loads = self.preheaders.entry_or_default(head as u32);
         if !loads.contains(&(constant, register)) {
             loads.push((constant, register));
         }
@@ -411,7 +411,7 @@ fn place_preheaders(
         scratch.code_buffer(old.len() + preheaders.values().map(Vec::len).sum::<usize>());
     let map = scratch.remap(old.len());
     for (pc, &packed) in old.iter().enumerate() {
-        for &(constant, register) in preheaders.get(&pc).into_iter().flatten() {
+        for &(constant, register) in preheaders.get(&(pc as u32)).into_iter().flatten() {
             code.push(pack(
                 WideInstruction::new(LOAD_CONST, register, 0, 0, constant),
                 &mut function.wide,

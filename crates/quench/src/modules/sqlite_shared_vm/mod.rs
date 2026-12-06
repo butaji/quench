@@ -5,8 +5,8 @@ pub(crate) mod database;
 pub(crate) mod statement;
 pub(crate) mod values;
 
-use crate::modules::host_members::{Members, accessors, function};
-use crate::modules::js::{Context, Outcome, get, node_state, put};
+use crate::modules::host_members::{accessors, function, Members};
+use crate::modules::js::{get, node_state, put, Context, Outcome};
 use crate::modules::node_errors_shared_vm::{throw_coded_error, throw_coded_type_error};
 use quench_runtime::{RootId, RootedError, ValueType};
 use std::sync::Arc;

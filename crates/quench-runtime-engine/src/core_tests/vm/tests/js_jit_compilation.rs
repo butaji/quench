@@ -77,24 +77,13 @@ fn js_jit_compiles_int32_bitwise_helpers_and_guards_the_domain() {
     let mut vm = Vm::new(TestHost::default());
     vm.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
     vm.execute(&program).unwrap();
-    let mask = program
-        .functions
-        .iter()
-        .position(|function| {
-            function
-                .header()
-                .name
-                .or_else(|| function.header().inferred_name)
-                .is_some_and(|atom| &program.atoms[atom as usize] == "mask")
-        })
-        .unwrap() as u32;
+    let mask = function_named(&program, "mask") as u32;
     assert!(matches!(
         vm.programs
             .js_tier(quench_runtime::vm::program_store::ProgramId::MAIN, mask),
         Some(quench_runtime::vm::program_store::JsTierState::Compiled(_))
     ));
 }
-
 
 #[test]
 #[cfg(not(quench_profiled))]
@@ -120,5 +109,3 @@ fn js_jit_field_guard_observes_reassigned_parameter() {
     compiled.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
     compiled.execute(&program).unwrap();
 }
-
-

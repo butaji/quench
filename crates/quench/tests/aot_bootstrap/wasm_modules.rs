@@ -41,24 +41,16 @@ fn compile_command_preserves_wasm_validation_and_module_metadata() {
     );
 }
 
-fn write_wasm_entry(entry: &std::path::PathBuf) {
-    use std::fs;
-    let empty = quench_wasm::Engine::new().compile_wat("(module)").unwrap();
-    let shared = quench_wasm::Engine::new()
-        .compile_wat_with_features(
-            "(module (memory (export \"memory\") 1 2 shared))",
-            quench_wasm::js_api_features(),
-        )
-        .unwrap();
-    fs::write(&entry, format!(r#"
-const empty = new Uint8Array({empty:?});
-const shared = new Uint8Array({shared:?});
+/// The guest text of `write_wasm_entry`; the two byte-array placeholders are compiled modules.
+const WASM_VALIDATION_GUEST: &str = r#"
+const empty = new Uint8Array(__EMPTY_BYTES__);
+const shared = new Uint8Array(__SHARED_BYTES__);
 const storage = new SharedArrayBuffer(empty.byteLength);
 new Uint8Array(storage).set(empty);
-function outcome(action) {{
-  try {{ return action(); }} catch (error) {{ return [error.name, error.message]; }}
-}}
-async function main() {{
+function outcome(action) {
+  try { return action(); } catch (error) { return [error.name, error.message]; }
+}
+async function main() {
   const module = new WebAssembly.Module(shared);
   const instance = new WebAssembly.Instance(module);
   const memory = instance.exports.memory;
@@ -75,7 +67,7 @@ async function main() {{
   const diagnostic = new TypeError('native diagnostic');
   const headline = diagnostic.stack.split('\n')[0];
   diagnostic.stack = headline;
-  const result = {{
+  const result = {
     validation: [empty, shared, new Uint8Array(), new Uint8Array([1,2,3]), new Uint8Array(storage)]
       .map(bytes => WebAssembly.validate(bytes)),
     rejected: [null, new DataView(empty.buffer), storage]
@@ -92,12 +84,26 @@ async function main() {{
       new Uint8Array(before)[8], cloned.byteLength, cloned === before],
     rawArrayBuffer: WebAssembly.validate(empty.buffer),
     diagnostic: headline
-  }};
+  };
   console.log(JSON.stringify(result));
   console.error(diagnostic);
-}}
-main().catch(error => {{ console.error(error); process.exitCode = 1; }});
-"#, empty = empty.bytes(), shared = shared.bytes())).unwrap();
+}
+main().catch(error => { console.error(error); process.exitCode = 1; });
+"#;
+
+fn write_wasm_entry(entry: &std::path::PathBuf) {
+    use std::fs;
+    let empty = quench_wasm::Engine::new().compile_wat("(module)").unwrap();
+    let shared = quench_wasm::Engine::new()
+        .compile_wat_with_features(
+            "(module (memory (export \"memory\") 1 2 shared))",
+            quench_wasm::js_api_features(),
+        )
+        .unwrap();
+    let guest = WASM_VALIDATION_GUEST
+        .replace("__EMPTY_BYTES__", &format!("{:?}", empty.bytes()))
+        .replace("__SHARED_BYTES__", &format!("{:?}", shared.bytes()));
+    fs::write(&entry, guest).unwrap();
 }
 
 fn compile_wasm_entry(

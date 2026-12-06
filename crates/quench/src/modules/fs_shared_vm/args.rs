@@ -1,7 +1,7 @@
 //! Node's fs argument policy (`internal/fs/utils.js`, `internal/validators.js`): each public
 //! argument is checked once and becomes the Rust value the operation consumes.
 
-use crate::modules::js::{Context, get, is_nullish, is_undefined, node_state};
+use crate::modules::js::{get, is_nullish, is_undefined, node_state, Context};
 use crate::modules::util_shared_vm as util;
 use quench_runtime::{BuiltinBrand, RootId, RootedError};
 use std::path::PathBuf;

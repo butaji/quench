@@ -210,7 +210,9 @@ impl Vm {
             self.profile.dictionary_transition(trigger);
         }
         if let Some(key) = key.filter(|_| !is_owned(&self.shapes[next as usize])) {
-            self.transitions.insert(&self.shapes, shape, key, next);
+            self.shape
+                .transitions
+                .insert(&self.shapes, shape, key, next);
             self.shapes[shape as usize].last_child.set(next);
         }
         next
@@ -235,10 +237,7 @@ impl Vm {
             if !entry.facts.deletions() {
                 break;
             }
-            count += usize::from(matches!(
-                entry.transition,
-                ShapeTransition::Delete { .. } | ShapeTransition::Vacant
-            ));
+            count += usize::from(entry.transition.is_deletion());
             cursor = entry.parent();
         }
         count
@@ -264,6 +263,20 @@ impl Vm {
         }
     }
 
+    /// The values of owned dictionary `object` in the order `index` packs its live slots.
+    fn packed_values(&self, object: Value, index: &mut ShapeLookupIndex) -> Vec<Value> {
+        let data = self
+            .object_data(object)
+            .expect("an owned dictionary has its object");
+        (index.pack().into_iter())
+            .map(|slot| {
+                self.heap
+                    .property_get(data, slot as usize)
+                    .unwrap_or(Value::DELETED)
+            })
+            .collect()
+    }
+
     /// Packs owned dictionary `object`, of `shape`, into a shape whose slots hold its live
     /// properties in definition order, once most of its slots are vacated. Adds append slots,
     /// so an object used as a map otherwise kept one for every key it ever held: its storage,
@@ -278,16 +291,7 @@ impl Vm {
         let Some(mut index) = self.shapes[shape as usize].lookup_index.take() else {
             return;
         };
-        let data = self
-            .object_data(object)
-            .expect("an owned dictionary has its object");
-        let values: Vec<Value> = (index.pack().into_iter())
-            .map(|slot| {
-                self.heap
-                    .property_get(data, slot as usize)
-                    .unwrap_or(Value::DELETED)
-            })
-            .collect();
+        let values = self.packed_values(object, &mut index);
         // The packed shape starts a chain of its own, so the shapes its adds made are garbage.
         let parent = provenance::metadata_transitions(&self.shapes, shape)
             .collect::<Vec<_>>()

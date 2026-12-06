@@ -1,4 +1,4 @@
-//! The opcode catalog as the lint reads it: the rows of the `opcodes!` table (`bytecode.rs`),
+//! The opcode catalog as the lint reads it: the rows of the `opcodes!` table (`bytecode/opcode_rows.rs`),
 //! each opcode with the columns it declares (`class`, `staged`, `step`, ...). The census and
 //! the native-form measure count from the same rows, so a question about the catalog has one
 //! answer.

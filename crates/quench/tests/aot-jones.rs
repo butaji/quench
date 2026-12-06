@@ -4,7 +4,8 @@ use std::{fs, path::PathBuf, process::Command};
 
 /// A fresh directory for one test's files.
 fn directory(name: &str) -> PathBuf {
-    let directory = std::env::temp_dir().join(format!("quench-jones-{}-{name}", std::process::id()));
+    let directory =
+        std::env::temp_dir().join(format!("quench-jones-{}-{name}", std::process::id()));
     let _ = fs::remove_dir_all(&directory);
     fs::create_dir_all(&directory).unwrap();
     directory
@@ -113,7 +114,10 @@ fn pure_richards_program_writes_its_image() {
     let report = report(&report_path);
     assert_eq!(report["status"], "compiled");
     assert!(
-        matches!(report["execution_mode"].as_str(), Some("replay" | "residual")),
+        matches!(
+            report["execution_mode"].as_str(),
+            Some("replay" | "residual")
+        ),
         "{}",
         report["execution_mode"]
     );
@@ -122,7 +126,10 @@ fn pure_richards_program_writes_its_image() {
 
 /// The richards benchmark as one program: the suite's base, the benchmark, and the stock runner.
 fn richards_program() -> String {
-    let suite = concat!(env!("CARGO_MANIFEST_DIR"), "/../../quench-bench/js-engine-benchmark/v8-v7");
+    let suite = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../quench-bench/js-engine-benchmark/v8-v7"
+    );
     let runner = "var r=[];BenchmarkSuite.RunSuites({NotifyResult:function(n,s){r.push(n+\": \"+s)},NotifyError:function(n,e){r.push(\"ERR \"+n+\" \"+e)},NotifyScore:function(s){r.push(\"Score \"+s)}});console.log(r.join(\"\\n\"));\n";
     [
         fs::read_to_string(format!("{suite}/base.js")).unwrap(),
@@ -137,8 +144,118 @@ fn richards_program() -> String {
 /// what Node prints, `-0` and NaN products included.
 #[test]
 fn constant_copies_print_what_node_prints() {
-    let directory = directory("constant-copies");
-    let entry = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/residual/constant_copies.js");
+    residual_prints(
+        "constant_copies",
+        "1.5\n-1\n9\n-Infinity\n-Infinity\n1.5\n-1\n-3\n-Infinity\nInfinity\n",
+    );
+}
+
+/// Classes one maker builds forward `arguments` to an `initialize` that reads none, called with several counts: each
+/// call runs at the most any call passes, the missing ones `undefined`, and prints what Node prints.
+#[test]
+fn forwarded_counts_print_what_node_prints() {
+    residual_prints("forwarded_counts", "24\n");
+}
+
+/// A constructor reads `this.initialize` before anything stores to it, while objects of its class used as prototypes
+/// hold an `initialize` of their own: the new object reads its prototype chain's (`residual::fresh_this`).
+#[test]
+fn fresh_this_prints_what_node_prints() {
+    residual_prints("fresh_this", "34\n");
+}
+
+/// A literal's `false` written into a field that other stores make a boolean, and `undefined` stored over an object
+/// in a field that keeps `undefined` apart from `null`.
+#[test]
+fn absent_fields_print_what_node_prints() {
+    residual_prints("absent_fields", "222 2\n");
+}
+
+/// Prototypes made by `new Base()` and then given their own `initialize`: a construction reads the copy's own method,
+/// not the one `Base.prototype` holds.
+#[test]
+fn extended_prototypes_print_what_node_prints() {
+    residual_prints("extended_prototypes", "32\n");
+}
+
+/// A union of classes whose shared field holds an int32 in one and a binary64 in the other, read and taken `%` a
+/// fraction: the field is binary64 in both, and the remainder is the binary64 row.
+#[test]
+fn union_numbers_print_what_node_prints() {
+    residual_prints("union_numbers", "-1.5\n");
+}
+
+/// A `for-in` copy loop called with two literals, one of them built by `DefineField`s with a closure: each site's copy
+/// unrolls over its literal's keys.
+#[test]
+fn for_in_copies_print_what_node_prints() {
+    residual_prints("for_in_copies", "57\n");
+}
+
+/// Two classes a `Class.create` maker makes, each extending its own `new Base()` (a class the maker's copy made): each
+/// construct site takes its own copy of that class, so the prototypes stay apart and the inherited methods resolve.
+#[test]
+fn inherited_makers_print_what_node_prints() {
+    residual_prints("inherited_makers", "15\n");
+}
+
+/// `Object.extend(defaults, options)` of a literal whose default a split's text overwrites: the split of constants
+/// folds to its pieces, the overwritten default is a dead store, and the arithmetic reads the text as its Number.
+#[test]
+fn overwritten_defaults_print_what_node_prints() {
+    residual_prints("overwritten_defaults", "73\n");
+}
+
+/// `Math.max`, `Math.min` and the roundings of integers past int32 are integers, and an update or a Math call of a
+/// Number-or-`undefined` element reads its NaN as the Number.
+#[test]
+fn integer_math_print_what_node_prints() {
+    residual_prints("integer_math", "10031746035 0.5 1.5 1 NaN\n");
+}
+
+/// `charCodeAt` of a constant text at indices only the run knows: a unit inside it, NaN past either end.
+#[test]
+fn text_units_print_what_node_prints() {
+    residual_prints("text_units", "3706 13\n");
+}
+
+/// `charAt` of a constant text at indices only the run knows: one-unit strings joined into text, `""` past either end.
+#[test]
+fn text_chars_print_what_node_prints() {
+    residual_prints(
+        "text_chars",
+        "07e5c3a18f6d4b2907e5c3a18f6d4b2907e [][][0][k][] 0 []\n",
+    );
+}
+
+/// A text's `!= null` and an equality of two texts the kinds decide, and `parseInt` of a text in a radix the build holds.
+#[test]
+fn text_null_print_what_node_prints() {
+    residual_prints("text_null", "13 1 65537 255 35\n");
+}
+
+/// `Number.prototype.toString(radix)` of run-time numbers: the engine's radix text, shared with the image's edge row.
+#[test]
+fn number_radix_print_what_node_prints() {
+    residual_prints(
+        "number_radix",
+        "ff -1000000000000 0.3lllllllllm\n1e+21 3.6 NaN\n",
+    );
+}
+
+/// `substr` of a Number's radix text from a Static start, joined into text: the bytes past the start, none past the end.
+#[test]
+fn bytes_suffix_print_what_node_prints() {
+    residual_prints("bytes_suffix", "de944a00 []\n");
+}
+
+/// Compiles `tests/fixtures/residual/{name}.js` as a residual program and checks that it prints `printed`.
+fn residual_prints(name: &str, printed: &str) {
+    let directory = directory(name);
+    let entry = format!(
+        "{}/tests/fixtures/residual/{name}.js",
+        env!("CARGO_MANIFEST_DIR")
+    );
     let output = directory.join("program");
     let report_path = directory.join("report.json");
     let compile = Command::new(env!("CARGO_BIN_EXE_quench"))
@@ -150,10 +267,13 @@ fn constant_copies_print_what_node_prints() {
         .arg(&report_path)
         .output()
         .unwrap();
-    assert!(compile.status.success(), "{}", String::from_utf8_lossy(&compile.stderr));
+    assert!(
+        compile.status.success(),
+        "{}",
+        String::from_utf8_lossy(&compile.stderr)
+    );
     assert_eq!(report(&report_path)["execution_mode"], "residual");
     let run = Command::new(&output).output().unwrap();
-    let printed = "1.5\n-1\n9\n-Infinity\n-Infinity\n1.5\n-1\n-3\n-Infinity\nInfinity\n";
     assert_eq!(String::from_utf8_lossy(&run.stdout), printed);
     fs::remove_dir_all(directory).unwrap();
 }

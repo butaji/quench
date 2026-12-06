@@ -1,7 +1,7 @@
 //! Legacy public binding policy over the configured SDK/native binding registry.
 use crate::{
     modules::js::node_state,
-    modules::node_errors_shared_vm::{Plain, plain_coded},
+    modules::node_errors_shared_vm::{plain_coded, Plain},
 };
 use quench_runtime::{NativeContext, RootId, RootedError};
 include!("node_legacy_bindings.rs");
@@ -39,6 +39,43 @@ fn legacy_wrapper(context: &mut NativeContext<'_>, name: &str) -> Result<RootId,
     Ok(result)
 }
 
+/// The `ERR_ACCESS_DENIED` error `process.binding` throws while the permission model is on.
+fn permission_denied_error(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
+    let error = plain_coded(
+        context,
+        Plain::Error,
+        crate::modules::codes::ACCESS_DENIED,
+        "process.binding",
+    )?;
+    for (name, value) in [("permission", ""), ("resource", "")] {
+        let key = context.string_rooted(name);
+        let value = context.string_rooted(value);
+        context.define_data_property_rooted(error, key, value, true, true, true)?;
+    }
+    Ok(error)
+}
+
+/// `DEP0111`: the deprecation warning a deprecated binding emits through `process.emitWarning`.
+fn emit_deprecation_warning(
+    context: &mut NativeContext<'_>,
+    name: &str,
+) -> Result<(), RootedError> {
+    let process = node_state(context)
+        .borrow()
+        .process
+        .module
+        .ok_or_else(|| RootedError::host("process binding owner unavailable"))?;
+    let key = context.string_rooted("emitWarning");
+    let emit = context.get_property_rooted(process, key)?;
+    let message = context.string_rooted(&format!(
+        "Access to process.binding('{name}') is deprecated."
+    ));
+    let kind = context.string_rooted("DeprecationWarning");
+    let code = context.string_rooted("DEP0111");
+    context.call_rooted(emit, process, &[message, kind, code])?;
+    Ok(())
+}
+
 pub(crate) fn binding(
     context: &mut NativeContext<'_>,
     _: RootId,
@@ -47,36 +84,15 @@ pub(crate) fn binding(
     let permission_enabled = {
         let shared = node_state(context);
         let state = shared.borrow();
-        state.cli_options.enabled("--permission") || state.cli_options.enabled("--permission-audit")
+        state.config.cli.enabled("--permission") || state.config.cli.enabled("--permission-audit")
     };
     if permission_enabled {
-        let error = plain_coded(
-            context,
-            Plain::Error,
-            crate::modules::codes::ACCESS_DENIED,
-            "process.binding",
-        )?;
-        for (name, value) in [("permission", ""), ("resource", "")] {
-            let key = context.string_rooted(name);
-            let value = context.string_rooted(value);
-            context.define_data_property_rooted(error, key, value, true, true, true)?;
-        }
+        let error = permission_denied_error(context)?;
         return Err(context.throw(error));
     }
     let (name, value) = name(context, args)?;
     if RUNTIME_DEPRECATED_BINDINGS.contains(&name.as_str()) {
-        let process = node_state(context)
-            .borrow()
-            .process_module
-            .ok_or_else(|| RootedError::host("process binding owner unavailable"))?;
-        let key = context.string_rooted("emitWarning");
-        let emit = context.get_property_rooted(process, key)?;
-        let message = context.string_rooted(&format!(
-            "Access to process.binding('{name}') is deprecated."
-        ));
-        let kind = context.string_rooted("DeprecationWarning");
-        let code = context.string_rooted("DEP0111");
-        context.call_rooted(emit, process, &[message, kind, code])?;
+        emit_deprecation_warning(context, &name)?;
     } else if LEGACY_WRAPPER_BINDINGS.contains(&name.as_str()) {
         return legacy_wrapper(context, &name);
     } else if !PROCESS_BINDING_ALLOW_LIST.contains(&name.as_str()) {

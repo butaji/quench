@@ -2,7 +2,6 @@
 
 use super::*;
 
-
 impl Vm {
     pub(in crate::vm) fn number_receiver_value(
         &mut self,

@@ -34,7 +34,7 @@ script_handler! {
                 next!(cx, r, following(following(ip)), Carried::script_in(cx, view))
             }
             Err(error) => {
-                vm.lane_completion.raise(error);
+                vm.lane.completion.raise(error);
                 exit(ip)
             }
         }
@@ -70,12 +70,15 @@ pub(crate) fn length_read(cx: *mut LaneContext, ip: Ip, i: &LaneInstruction) -> 
     };
     let field = body.widened(*packed);
     let result = i.a & quench_runtime::bytecode::REGISTER_MASK;
-    let reads_length = match field.field_lookup() {
-        Some(quench_runtime::bytecode::FieldLookup::Atom { atom, base, .. }) => {
-            atom == vm.length_atom && base.register_index() == Some(result)
-        }
-        _ => false,
-    };
+    let looks_up =
+        field.op().immediate_role() == quench_runtime::bytecode::ImmediateRole::FieldLookup;
+    let reads_length = looks_up
+        && match field.field_lookup() {
+            Some(quench_runtime::bytecode::FieldLookup::Atom { atom, base, .. }) => {
+                atom == vm.atom.length && base.register_index() == Some(result)
+            }
+            _ => false,
+        };
     if !quench_runtime::staged::reads_named_field(field.op())
         || field.result_flags() != 0
         || !reads_length
@@ -85,13 +88,22 @@ pub(crate) fn length_read(cx: *mut LaneContext, ip: Ip, i: &LaneInstruction) -> 
     }
     // The read takes the string's place, so no other use can observe it; else liveness must
     // show nothing reads the call's result after it.
-    field.result_register() == result
-        || code
-            .register_root_masks(function)
-            .and_then(|masks| masks.get(pc + AFTER_CALL_READ))
-            .is_some_and(|after| {
-                quench_runtime::compile::liveness::register_dead(after, usize::from(result))
-            })
+    field.result_register() == result || result_dead_after_read(code, function, pc, result)
+}
+
+/// Whether nothing reads register `result` after the record `AFTER_CALL_READ` past the call at
+/// `pc` of `function`, by the function's liveness.
+fn result_dead_after_read(
+    code: &ResidualProgram,
+    function: u32,
+    pc: usize,
+    result: quench_runtime::bytecode::Register,
+) -> bool {
+    code.register_root_masks(function)
+        .and_then(|masks| masks.get(pc + AFTER_CALL_READ))
+        .is_some_and(|after| {
+            quench_runtime::compile::liveness::register_dead(after, usize::from(result))
+        })
 }
 
 /// `RegExp.prototype.exec` or `test`, or `String.prototype.replace` or `match` of a RegExp, made in
@@ -114,7 +126,7 @@ pub(super) fn regexp_call_in_lane(
     match result {
         Ok(value) => Some(value),
         Err(error) => {
-            unsafe { vm(cx) }.lane_completion.raise(error);
+            unsafe { vm(cx) }.lane.completion.raise(error);
             None
         }
     }

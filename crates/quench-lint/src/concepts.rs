@@ -81,7 +81,7 @@ const CONCEPTS: &[Concept] = &[
         homes: &[
             "quench-runtime/src/value/number_conversion.rs",
             "quench-runtime/src/staged/",
-            "quench-runtime-engine/src/compiled/object_slots/emit.rs",
+            "quench-runtime-engine/src/compiled/object_slots/emit/stage.rs",
             STENCILS,
         ],
         marks: &[
@@ -125,6 +125,7 @@ const CONCEPTS: &[Concept] = &[
         name: "packed-instruction-decode",
         homes: &[
             "quench-runtime/src/bytecode/control_flow.rs",
+            "quench-runtime/src/bytecode/function_activation.rs",
             "quench-runtime/src/bytecode.rs",
         ],
         marks: &[
@@ -144,7 +145,9 @@ const CONCEPTS: &[Concept] = &[
         name: "call-row",
         homes: &[
             "quench-runtime/src/staged/invoke.rs",
+            "quench-runtime/src/staged/invoke/",
             "quench-runtime/src/staged/protocol.rs",
+            "quench-runtime/src/staged/protocol/",
             "quench-runtime/src/staged/call_body.rs",
         ],
         marks: &[Mark::Named(&[

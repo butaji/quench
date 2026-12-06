@@ -177,7 +177,7 @@ impl Vm {
         &mut self,
         resolver: Box<NativeProgramResolver>,
     ) {
-        self.native_program_resolver = Some(resolver);
+        self.native.program_resolver = Some(resolver);
     }
 
     pub(crate) fn resolve_native_program(
@@ -185,7 +185,7 @@ impl Vm {
         name: &str,
         parts: &[&str],
     ) -> Result<Option<NativeJsProgram>, quench_runtime::NativeSourceError> {
-        if let Some(resolver) = &self.native_program_resolver
+        if let Some(resolver) = &self.native.program_resolver
             && let Some(program) = resolver(name, parts)?
         {
             return Ok(Some(program));
@@ -241,7 +241,7 @@ impl Vm {
         self.materialize_frozen_constants(&native);
         let mut program = Rc::unwrap_or_clone(native.program);
         program.atoms = quench_runtime::bytecode::AtomTable::shared(
-            self.atom_sequence.clone(),
+            self.atom.sequence.clone(),
             program.atoms.len(),
         );
         Ok(quench_runtime::PreparedScript {
@@ -256,8 +256,8 @@ impl Vm {
                 "native script specialization does not match runtime".into(),
             ));
         }
-        if !self.atom_sequence.proves_prefix(&native.program.atoms)
-            && (native.program.atoms.len() > self.atom_sequence.len()
+        if !self.atom.sequence.proves_prefix(&native.program.atoms)
+            && (native.program.atoms.len() > self.atom.sequence.len()
                 || native
                     .program
                     .atoms
@@ -324,10 +324,10 @@ impl Vm {
         let watcher: Rc<dyn quench_runtime::code_dependencies::DependentCode> =
             frozen.watch.clone();
         for &atom in frozen.atoms.iter() {
-            if self.method_cache_atoms.contains(atom) {
+            if self.method.cache_atoms.contains(atom) {
                 frozen.watch.retire();
             }
-            self.method_cache_atoms.readers().subscribe(atom, &watcher);
+            self.method.cache_atoms.readers().subscribe(atom, &watcher);
         }
     }
 
@@ -396,5 +396,5 @@ unsafe fn quench_engine_native_from_linked_image(
     // SAFETY: the caller's contract.
     unsafe { <NativeJsProgram as NativeJsProgramOps1>::from_linked_image(program, image) }
 }
-const _: quench_runtime::vm::engine_types::NativeFromLinkedImageHook =
+const _: quench_runtime::vm::layer_hooks::signatures::native_from_linked_image =
     quench_engine_native_from_linked_image;

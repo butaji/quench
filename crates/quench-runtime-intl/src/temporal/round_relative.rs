@@ -1,5 +1,9 @@
 use super::*;
 
+/// The unit span a calendar rounding reads: largest and smallest unit, increment, mode, and
+/// whether the smallest unit was written.
+type CalendarUnitSpan<'a> = (usize, usize, i128, &'a str, bool);
+
 #[quench_macros::ext(TemporalDurationRoundRelativeVm)]
 impl Vm {
     pub(super) fn temporal_duration_round_relative_date(
@@ -72,13 +76,7 @@ impl Vm {
         relative: quench_temporal::IsoDate,
         fields_i128: [i128; TEMPORAL_DURATION_FIELDS],
         zoned_duration_nanoseconds: Option<i128>,
-        (largest, smallest, increment, mode, explicit_smallest_unit): (
-            usize,
-            usize,
-            i128,
-            &str,
-            bool,
-        ),
+        (largest, smallest, increment, mode, explicit_smallest_unit): CalendarUnitSpan<'_>,
     ) -> Result<Value, JsError> {
         let (target, time_remainder) = if explicit_smallest_unit {
             self.round_calendar_span(p, relative, fields_i128, smallest, increment, mode)?
@@ -243,18 +241,7 @@ impl Vm {
             increment,
             mode,
         } = round;
-        let constructor = self.temporal_plain_date_constructor(p)?;
-        let start =
-            self.plain_date_value(p, constructor, relative.year, relative.month, relative.day)?;
-        let end = self.plain_date_value(p, constructor, target.year, target.month, target.day)?;
-        let internal_options = self.plain_difference_options(largest)?;
-        let date_difference = self.temporal_plain_date_difference(
-            p,
-            Native::TemporalPlainDateUntil,
-            start,
-            &[end, internal_options],
-        )?;
-        let mut result = self.duration_fields(p, date_difference)?;
+        let mut result = self.calendar_date_difference_fields(p, &relative, &target, largest)?;
         if explicit_smallest_unit && smallest == DURATION_WEEKS_FIELD {
             let weeks = self.rounded_weeks(
                 p,
@@ -270,6 +257,28 @@ impl Vm {
         }
         self.validate_duration_fields(p, &result)?;
         self.make_temporal_duration(p, result)
+    }
+
+    /// The fields of the calendar difference from `relative` to `target`, in the largest unit.
+    fn calendar_date_difference_fields(
+        &mut self,
+        p: &ResidualProgram,
+        relative: &quench_temporal::IsoDate,
+        target: &crate::temporal_date::IsoDate,
+        largest: usize,
+    ) -> Result<[f64; TEMPORAL_DURATION_FIELDS], JsError> {
+        let constructor = self.temporal_plain_date_constructor(p)?;
+        let start =
+            self.plain_date_value(p, constructor, relative.year, relative.month, relative.day)?;
+        let end = self.plain_date_value(p, constructor, target.year, target.month, target.day)?;
+        let internal_options = self.plain_difference_options(largest)?;
+        let date_difference = self.temporal_plain_date_difference(
+            p,
+            Native::TemporalPlainDateUntil,
+            start,
+            &[end, internal_options],
+        )?;
+        self.duration_fields(p, date_difference)
     }
 
     /// A PlainDate value built from its year, month and day.

@@ -59,13 +59,23 @@ assignment(kept,0);binding(kept);nested(kept,0);exhausted(kept);abrupt(kept);clo
 function* suspended(first){let value;[value]=[9];yield first===kept;const [other]=[4];return first===kept && value===9 && other===4;}
 const generator=suspended(kept);print(generator.next().value);print(generator.next().value);
 "#;
+    assert_residual_round_trip(
+        source,
+        "destructuring-live-parameters.js",
+        "quench-destructure-live",
+        &["true"; 8],
+    );
+}
+
+/// Compiles `source` both specialized and unspecialized, round-trips each residual
+/// through a binary file, and checks every decoded copy prints `expected`.
+fn assert_residual_round_trip(source: &str, file: &str, temp_stem: &str, expected: &[&str]) {
     for compile in [
         Engine::specialize as fn(&str, &str) -> _,
         Engine::specialize_unspecialized,
     ] {
-        let program = compile(source, "destructuring-live-parameters.js").unwrap();
-        let path =
-            std::env::temp_dir().join(format!("quench-destructure-live-{}", std::process::id()));
+        let program = compile(source, file).unwrap();
+        let path = std::env::temp_dir().join(format!("{temp_stem}-{}", std::process::id()));
         program.write_binary(&path).unwrap();
         let decoded = ResidualProgram::read_binary(&path).unwrap();
         std::fs::remove_file(path).unwrap();
@@ -73,12 +83,7 @@ const generator=suspended(kept);print(generator.next().value);print(generator.ne
             let host = TestHost::default().with_test262();
             let output = host.clone();
             Runtime::new(host).execute(&program).unwrap();
-            assert_eq!(
-                output.lines().as_slice(),
-                &[
-                    "true", "true", "true", "true", "true", "true", "true", "true"
-                ]
-            );
+            assert_eq!(output.lines().as_slice(), expected);
         }
     }
 }
@@ -156,10 +161,8 @@ fn regression_group_by_preserves_iterator_abrupt_completion() {
     );
 }
 
-#[test]
-fn regression_from_entries_retains_collecting_entry_operands() {
-    assert_output_in_execution_modes(
-        r#"
+/// JavaScript source for `regression_from_entries_retains_collecting_entry_operands`.
+const REGRESSION_FROM_ENTRIES_RETAINS_COLLECTING_ENTRY_OPERANDS_SOURCE: &str = r#"
             var reads = 0;
             var symbol = Symbol('entry');
             var events = [];
@@ -192,7 +195,12 @@ fn regression_from_entries_retains_collecting_entry_operands() {
             var foreign = fromEntries([['answer', 42]]);
             print(Object.getPrototypeOf(foreign) === prototype);
             print(foreign.answer);
-            "#,
+            "#;
+
+#[test]
+fn regression_from_entries_retains_collecting_entry_operands() {
+    assert_output_in_execution_modes(
+        REGRESSION_FROM_ENTRIES_RETAINS_COLLECTING_ENTRY_OPERANDS_SOURCE,
         &[
             "1",
             "key,value,convert,key,value,convert",

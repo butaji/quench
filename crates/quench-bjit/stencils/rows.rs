@@ -91,11 +91,27 @@ mod staged_rows;
 #[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
 mod supernode_rows;
 mod wasm;
+/// The status of a Wasm call past the context's stack limit (its first word), which the entry
+/// returns before it touches the stack, as the u-jit's entry does.
+#[cfg(all(
+    fixed_rows,
+    any(
+        target_arch = "x86_64",
+        all(target_arch = "aarch64", not(target_vendor = "apple"))
+    )
+))]
+pub(crate) const EXHAUSTED: u32 = match crate::WasmTrap::CallStackExhausted.compiled_status() {
+    Some(status) => status,
+    None => 0,
+};
 #[cfg(all(fixed_rows, target_arch = "x86_64"))]
 mod wasm_entry;
 #[cfg(all(fixed_rows, target_arch = "aarch64", not(target_vendor = "apple")))]
 #[path = "wasm_entry_a64.rs"]
 mod wasm_entry;
+#[macro_use]
+#[path = "../../quench-runtime/src/staged/wasm_lists.rs"]
+mod wasm_lists;
 mod wasm_kinds;
 mod wasm_layout;
 #[cfg(not(any(stencil_family = "js", stencil_family = "regexp")))]
@@ -186,6 +202,11 @@ macro_rules! row_entry {
     };
 }
 
+/// Exit row `exit_here`: leaves through EXIT0 with every register as it came, so the exit stub writes the live
+/// pinned registers back: the lowering of an instruction whose operation only the interpreter runs.
+#[cfg(fixed_rows)]
+row_entry!(exit_here, s, { go!(HOLE_EXIT0, s) });
+
 macro_rules! number_row {
     ($name:ident, $k:expr, $d:expr, $a:expr, $b:expr, $spec:expr) => {
         row_entry!($name, s, {
@@ -219,7 +240,7 @@ macro_rules! heap_row {
 macro_rules! supernode_row {
     ($name:ident, $first:ty, $second:ty) => {
         row_entry!($name, s, {
-            match supernode_rows::run::<$first, $second>(s) {
+            match supernode_rows::fuse::<$first, $second>(s) {
                 Out::Next(s) => go!(HOLE_NEXT, s),
                 Out::Taken(s) => go!(HOLE_TAKEN, s),
                 Out::Exit(s) => {

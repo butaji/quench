@@ -117,7 +117,7 @@ impl Vm {
         let slot = usize::from(slot);
         let owner_id = program
             .map(super::super::ProgramId::from_raw)
-            .unwrap_or(self.active_program);
+            .unwrap_or(self.active.program);
         let owner = self.programs.residual(owner_id).unwrap_or(p);
         let atom = self.root_global_var_atom(owner, owner_id, function, slot);
         let lexical_atom = self.root_global_lexical_atom(owner, function, slot);
@@ -271,7 +271,7 @@ impl Vm {
         cache: Option<u16>,
         allow_unresolvable: bool,
     ) -> Result<(Value, Value), JsError> {
-        if self.scope_names.probe.is_some() {
+        if self.scope.names.probe.is_some() {
             self.settle_name_probe(p, atom);
         }
         let location = self.locate_name(p, owner, atom)?;

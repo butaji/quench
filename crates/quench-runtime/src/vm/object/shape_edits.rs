@@ -50,7 +50,7 @@ impl Vm {
             {
                 Some(last)
             } else {
-                self.transitions.get(&self.shapes, shape, key)
+                self.shape.transitions.get(&self.shapes, shape, key)
             };
             if let Some(next) = next {
                 self.shapes[shape as usize].last_child.set(next);
@@ -100,6 +100,31 @@ impl Vm {
         .then_some(parent)
     }
 
+    /// Returns `object` to the shape `parent` it had before its last add of `key`: transient keys
+    /// added and deleted in turn (an object used as a stack of entries) fork no shapes.
+    fn return_to_shape_before_add(&mut self, object: Value, key: PropertyKey, parent: u32) {
+        let data = self
+            .object_data(object)
+            .expect("object survived property deletion");
+        let kept = self.shapes[parent as usize].storage_len();
+        if !crate::value_vec::ValueArena::drops_last_in_place(data.properties(), kept + 1) {
+            // The shorter length names a smaller arena range, so the values move to one;
+            // the object owns the same edges, which its write barrier already logged.
+            let values = (0..kept)
+                .map(|index| {
+                    self.heap
+                        .property_get(data, index)
+                        .unwrap_or(Value::DELETED)
+                })
+                .collect::<Vec<_>>();
+            self.heap
+                .initialize_object_properties(object, parent, &values);
+        }
+        self.heap.set_object_shape(object, parent);
+        self.reconfigure_function_name(object, key);
+        self.invalidate_method_caches_for_key(key);
+    }
+
     pub(in crate::vm) fn delete_shape_property(&mut self, object: Value, key: PropertyKey) {
         let Some(shape) = self.object_data(object).map(Object::shape) else {
             return;
@@ -108,29 +133,7 @@ impl Vm {
             return;
         };
         if let Some(parent) = self.shape_before_last_add(shape, key, slot) {
-            // The object returns to the shape it had before adding `key`: transient keys added
-            // and deleted in turn (an object used as a stack of entries) fork no shapes.
-            let data = self
-                .object_data(object)
-                .expect("object survived property deletion");
-            let kept = self.shapes[parent as usize].storage_len();
-            if !crate::value_vec::ValueArena::drops_last_in_place(data.properties(), kept + 1) {
-                // The shorter length names a smaller arena range, so the values move to one;
-                // the object owns the same edges, which its write barrier already logged.
-                let values = (0..kept)
-                    .map(|index| {
-                        self.heap
-                            .property_get(data, index)
-                            .unwrap_or(Value::DELETED)
-                    })
-                    .collect::<Vec<_>>();
-                self.heap
-                    .initialize_object_properties(object, parent, &values);
-            }
-            self.heap.set_object_shape(object, parent);
-            self.reconfigure_function_name(object, key);
-            self.invalidate_method_caches_for_key(key);
-            return;
+            return self.return_to_shape_before_add(object, key, parent);
         }
         let next_id = self.append_cached_shape_transition(
             shape,

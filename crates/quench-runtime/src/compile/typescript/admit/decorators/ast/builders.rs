@@ -64,11 +64,6 @@ impl<'a> Emit<'a> {
         Expression::new_conditional_expression(self.span, test, consequent, alternate, &self.ast)
     }
 
-    pub(super) fn member(&self, object: Expression<'a>, property: &str) -> Expression<'a> {
-        let property = IdentifierName::new(self.span, self.text(property), &self.ast);
-        Expression::new_static_member_expression(self.span, object, property, false, &self.ast)
-    }
-
     pub(super) fn computed(&self, object: Expression<'a>, key: Expression<'a>) -> Expression<'a> {
         Expression::new_computed_member_expression(self.span, object, key, false, &self.ast)
     }
@@ -89,7 +84,11 @@ impl<'a> Emit<'a> {
         )
     }
 
-    pub(super) fn assign_named(&self, name: &str, value: Expression<'a>) -> Expression<'a> {
+    pub(in super::super) fn assign_named(
+        &self,
+        name: &str,
+        value: Expression<'a>,
+    ) -> Expression<'a> {
         let target = AssignmentTarget::new_assignment_target_identifier(
             self.span,
             self.text(name),

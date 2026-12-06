@@ -68,7 +68,16 @@ pub(super) fn read_options(
     if !vm.is_object_like(value) {
         return Err(vm.type_error(p, "Options must be an object".into()));
     }
+    read_object_options(vm, p, value, show_calendar)
+}
 
+/// Reads the string options of an options object, which the caller has checked to be one.
+fn read_object_options(
+    vm: &mut Vm,
+    p: &ResidualProgram,
+    value: Value,
+    show_calendar: bool,
+) -> Result<TemporalStringOptions, JsError> {
     let calendar_name = if show_calendar {
         read_string_option(vm, p, value, "calendarName")?.unwrap_or_else(|| "auto".into())
     } else {

@@ -247,7 +247,11 @@ impl<T: Text + ?Sized> Machine for Concrete<'_, T> {
 
     #[inline(always)]
     fn pick(&mut self, flag: bool, then: usize, otherwise: usize) -> usize {
-        if flag { then } else { otherwise }
+        if flag {
+            then
+        } else {
+            otherwise
+        }
     }
 
     #[inline(always)]
@@ -345,7 +349,11 @@ impl<T: Text + ?Sized> Machine for Concrete<'_, T> {
         then: impl FnOnce(&mut Self) -> Step,
         otherwise: impl FnOnce(&mut Self) -> Step,
     ) -> Step {
-        if flag { then(self) } else { otherwise(self) }
+        if flag {
+            then(self)
+        } else {
+            otherwise(self)
+        }
     }
 }
 

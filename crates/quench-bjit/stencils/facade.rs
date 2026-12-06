@@ -154,7 +154,7 @@ pub(crate) mod value_vec {
 pub(crate) mod heap {
     pub(crate) use crate::layout::{
         DOUBLE_LEN, ENCODED_LEN, LENGTH_FROM_VALUES, NARROW_LEN, NATIVE_ARRAY_LAYOUT,
-        NATIVE_ENVIRONMENT_LAYOUT, NATIVE_FUNCTION_LAYOUT, NATIVE_OBJECT_LAYOUT,
+        NATIVE_ENVIRONMENT_LAYOUT, NATIVE_FUNCTION_LAYOUT, NATIVE_OBJECT_LAYOUT, NATIVE_RECORD_CURSOR_LAYOUT,
         NATIVE_TYPED_ARRAY_LAYOUT, OTHERS_FROM_VALUES, OTHERS_UNKNOWN, SMALL_STRING_ID_BASE,
         SMALL_STRING_ID_MASK, TypedArrayKind,
     };
@@ -169,8 +169,7 @@ pub(crate) mod heap {
     pub(crate) struct Heap;
     /// The object layout table (`heap::layouts`) at its fixed address (`LAYOUT_TABLE_BASE`).
     pub(crate) mod layouts {
-        /// Distinct headers the table holds (`heap::layouts::LAYOUT_CAPACITY`).
-        const LAYOUT_CAPACITY: usize = 1 << 22;
+        use crate::layout::LAYOUT_CAPACITY;
         /// `heap::layouts::word`: the header word of the interned layout `id`.
         #[inline(always)]
         pub(crate) fn word(id: u32) -> u64 {

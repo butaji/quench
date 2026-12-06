@@ -9,10 +9,10 @@ impl Vm {
     ) -> Result<(), JsError> {
         let constructor = self.native_value(Native::DataView);
         self.set_builtin_function_name(constructor, "DataView")?;
-        self.data_view_proto = self
+        self.proto.data_view = self
             .heap
-            .alloc_object(Self::empty_object(self.object_proto));
-        let prototype = self.data_view_proto;
+            .alloc_object(Self::empty_object(self.proto.object));
+        let prototype = self.proto.data_view;
         self.install_data_view_for_realm(program, self.realm.globals, constructor, prototype)?;
         self.seal_initialized_intrinsic(constructor);
         self.seal_initialized_intrinsic(prototype);
@@ -47,6 +47,23 @@ impl Vm {
         );
         self.set_builtin_value_named(prototype, "constructor", constructor)?;
         self.install_realm_native_rows(prototype, Holder::DataViewPrototype, global)?;
+        self.install_data_view_accessors(global, prototype)?;
+        if self
+            .well_known_symbols
+            .get(WellKnownSymbol::ToStringTag)
+            .is_some()
+        {
+            self.install_builtin_to_string_tag(prototype, "DataView")?;
+        }
+        self.install_data_view_global(program, global, constructor)
+    }
+
+    /// Installs `buffer`, `byteLength` and `byteOffset` as accessors of `prototype`.
+    fn install_data_view_accessors(
+        &mut self,
+        global: Value,
+        prototype: Value,
+    ) -> Result<(), JsError> {
         for (name, native) in DATA_VIEW_ACCESSORS {
             let getter = self.native_with_realm(*native, global, global);
             self.set_builtin_function_name(getter, &format!("get {name}"))?;
@@ -65,32 +82,35 @@ impl Vm {
                 },
             )?;
         }
-        if self
-            .well_known_symbols
-            .get(WellKnownSymbol::ToStringTag)
-            .is_some()
-        {
-            self.install_builtin_to_string_tag(prototype, "DataView")?;
-        }
+        Ok(())
+    }
+
+    /// Binds the `DataView` constructor in `global`: through the realm's global object for the
+    /// main realm, as a plain writable property otherwise.
+    fn install_data_view_global(
+        &mut self,
+        program: &ResidualProgram,
+        global: Value,
+        constructor: Value,
+    ) -> Result<(), JsError> {
         if global == self.realm.globals {
-            self.global(program, "DataView", constructor)
-        } else {
-            let atom = self.intern_atom("DataView");
-            self.set_property_with_attributes(
-                global,
-                atom,
-                constructor,
-                PropertyAttributes {
-                    writable: true,
-                    enumerable: false,
-                    configurable: true,
-                    accessor: false,
-                    getter: None,
-                    setter: None,
-                },
-            )?;
-            Ok(())
+            return self.global(program, "DataView", constructor);
         }
+        let atom = self.intern_atom("DataView");
+        self.set_property_with_attributes(
+            global,
+            atom,
+            constructor,
+            PropertyAttributes {
+                writable: true,
+                enumerable: false,
+                configurable: true,
+                accessor: false,
+                getter: None,
+                setter: None,
+            },
+        )?;
+        Ok(())
     }
 
     /// The prototype a new DataView takes: the realm's `DataView.prototype` when it has one.
@@ -100,7 +120,7 @@ impl Vm {
             .builtin_prototypes
             .get(&(self.realm.globals, Native::DataView))
             .copied()
-            .unwrap_or(self.data_view_proto)
+            .unwrap_or(self.proto.data_view)
     }
 
     pub(in crate::vm) fn construct_data_view_native(
@@ -133,8 +153,20 @@ impl Vm {
         if offset.saturating_add(length) > buffer_length {
             return Err(self.range_error(p, "DataView length is out of range".into()));
         }
+        Ok(self.alloc_data_view(buffer, offset, length, requested_length.is_none()))
+    }
+
+    /// Allocates a DataView over `buffer` from `offset` for `length` bytes. An automatic length
+    /// tracks a resizable buffer.
+    fn alloc_data_view(
+        &mut self,
+        buffer: Value,
+        offset: usize,
+        length: usize,
+        automatic_length: bool,
+    ) -> Value {
         let prototype = self.data_view_prototype();
-        Ok(self.heap.alloc(Cell::DataView {
+        self.heap.alloc(Cell::DataView {
             object: Box::new(crate::heap::BufferViewObject {
                 native: Default::default(),
                 object: Self::empty_object(prototype),
@@ -143,8 +175,8 @@ impl Vm {
             buffer,
             length: crate::heap::ViewLength::new(
                 length,
-                self.array_buffer_resizable(buffer) && requested_length.is_none(),
+                self.array_buffer_resizable(buffer) && automatic_length,
             ),
-        }))
+        })
     }
 }

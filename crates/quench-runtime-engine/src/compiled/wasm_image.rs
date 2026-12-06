@@ -10,6 +10,7 @@ use super::*;
 use crate::aot_image::Symbol;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
+use quench_runtime::bitset::BitSet;
 /// The bytes an absolute relocation writes: one 64-bit word.
 const RELOC_WORD_BYTES: usize = 8;
 
@@ -51,24 +52,10 @@ pub(crate) fn rows(
         .iter()
         .map(|plan| plan.as_ref().map(Plan::interface))
         .collect();
-    let mut callable: Vec<bool> = plans.iter().map(Option::is_some).collect();
+    let mut callable = BitSet::from_fn(plans.len(), |index| plans[index].is_some());
     loop {
-        let stitched: Vec<Option<WasmImageRows>> = (0..count)
-            .map(|index| {
-                callable[index]
-                    .then(|| {
-                        function_rows(
-                            &analysis,
-                            index,
-                            (&plans, &callable),
-                            memory_slot,
-                            full_plans[index].as_ref()?,
-                        )
-                    })
-                    .flatten()
-            })
-            .collect();
-        let kept: Vec<bool> = stitched.iter().map(Option::is_some).collect();
+        let stitched = stitch_callable(&analysis, &full_plans, (&plans, &callable), memory_slot);
+        let kept = BitSet::from_fn(stitched.len(), |index| stitched[index].is_some());
         if kept == callable {
             break (memory_slot, stitched);
         }
@@ -76,11 +63,36 @@ pub(crate) fn rows(
     }
 }
 
+/// The rows of every callable function, stitched over the callable set `(plans, callable)`.
+fn stitch_callable(
+    analysis: &Analysis<'_>,
+    full_plans: &[Option<Plan>],
+    (plans, callable): (&[Option<Plan>], &BitSet),
+    memory_slot: Option<u32>,
+) -> Vec<Option<WasmImageRows>> {
+    (0..callable.len())
+        .map(|index| {
+            callable
+                .contains(index)
+                .then(|| {
+                    function_rows(
+                        analysis,
+                        index,
+                        (plans, callable),
+                        memory_slot,
+                        full_plans[index].as_ref()?,
+                    )
+                })
+                .flatten()
+        })
+        .collect()
+}
+
 /// Function `index`'s rows, its World (`Analysis::with_world`) naming only image symbols.
 fn function_rows(
     analysis: &Analysis<'_>,
     index: usize,
-    (plans, callable): (&[Option<Plan>], &[bool]),
+    (plans, callable): (&[Option<Plan>], &BitSet),
     memory_slot: Option<u32>,
     full_plan: &Plan,
 ) -> Option<WasmImageRows> {
@@ -115,13 +127,12 @@ fn function_rows(
 
 /// The word of the entry cell of `callee` when it is `callable` here, else `None`.
 fn entry_cell_word(
-    callable: &[bool],
+    callable: &BitSet,
     symbols: &std::cell::RefCell<Vec<Symbol>>,
     callee: usize,
 ) -> Option<u64> {
     callable
-        .get(callee)
-        .copied()?
+        .contains(callee)
         .then(|| intern_symbol(symbols, Symbol::EntryCell(callee as u32)))
 }
 
@@ -156,7 +167,7 @@ fn named_symbols(named: Vec<(usize, u64)>, symbols: Vec<Symbol>) -> Option<Vec<(
 fn patch_wasm_relocation(
     image: &crate::aot_image::AotImage,
     relocation: &quench_runtime::vm::jit_backend::relocatable_code::Relocation,
-    (cells, callable): (&[std::cell::Cell<usize>], &[bool]),
+    (cells, callable): (&[std::cell::Cell<usize>], &BitSet),
     code: &mut [u8],
 ) -> Option<()> {
     let Some(Symbol::EntryCell(callee)) =
@@ -165,7 +176,7 @@ fn patch_wasm_relocation(
         return None;
     };
     if relocation.kind != cranelift_codegen::binemit::Reloc::Abs8
-        || !callable.get(callee as usize).copied().unwrap_or(false)
+        || !callable.contains(callee as usize)
     {
         return None;
     }
@@ -183,7 +194,7 @@ pub(crate) fn linked(
     analysis: &Analysis<'_>,
     index: usize,
     memory_slot: Option<u32>,
-    (cells, callable): (&[std::cell::Cell<usize>], &[bool]),
+    (cells, callable): (&[std::cell::Cell<usize>], &BitSet),
 ) -> Option<Vec<u8>> {
     let images = analysis
         .vm

@@ -52,10 +52,7 @@ pub(super) struct TypedArrayGeometryProofs(
 impl Vm {
     /// `ArrayBuffer.isView(value)`: whether `value` is a typed array or a DataView.
     pub fn is_array_buffer_view(&self, value: Value) -> bool {
-        matches!(
-            self.heap.get(value),
-            Some(Cell::TypedArray { .. } | Cell::DataView { .. })
-        )
+        self.heap.get(value).is_some_and(Cell::is_buffer_view)
     }
 
     pub(super) fn maybe_call_typed_array_native(
@@ -416,6 +413,18 @@ impl Vm {
             kind,
             length,
         );
+        self.release_sorted_copy_roots(source, comparator, target, values);
+        outcome
+    }
+
+    /// Releases the roots a sorted copy held: its target, its sorted elements, its comparator and its source.
+    fn release_sorted_copy_roots(
+        &mut self,
+        source: RootId,
+        comparator: Option<RootId>,
+        target: Option<RootId>,
+        values: Vec<RootId>,
+    ) {
         if let Some(target) = target {
             self.heap.release_root(target);
         }
@@ -426,7 +435,6 @@ impl Vm {
             self.heap.release_root(root);
         }
         self.heap.release_root(source);
-        outcome
     }
 
     /// Fills `values` with the source's elements, sorts or reverses them, and writes them into a

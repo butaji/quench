@@ -6,11 +6,11 @@ use super::{
     crypto_asymmetric_operations::SignatureOptions,
     crypto_signature_state::{Error, State as Signature},
 };
-use crate::host::NodeHost;
 use crate::host::shared_vm::marked_operation;
+use crate::host::NodeHost;
 use crate::modules::js::weak_position;
-use crate::modules::js::{Context, define, functions, node_state};
-use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
+use crate::modules::js::{define, functions, node_state, Context};
+use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
 use quench_runtime::{HostWeakRoot, RootId, RootedError, Runtime};
 #[derive(Default)]
 pub(crate) struct State {

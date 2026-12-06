@@ -94,22 +94,38 @@ fn wasm_record_instruction_valid(
             wasm_array_new_valid(signatures, function, instruction)
         }
         crate::staged::WasmRecordCheck::DescriptorReference => {
-            crate::wasm::reference::ReferenceTarget::from_tag(instruction.imm())
-                .and_then(|target| target.descriptor_type(&signatures.declarations))
-                .is_some()
+            wasm_reference_descriptor_valid(signatures, instruction)
         }
         crate::staged::WasmRecordCheck::ReferenceTest => {
-            crate::wasm::reference::ReferenceTarget::from_tag(instruction.imm())
-                .and_then(|target| target.reference_type())
-                .and_then(|ty| {
-                    signatures
-                        .declarations
-                        .callable_value_type(wasmparser::ValType::Ref(ty))
-                })
-                .is_some()
+            wasm_reference_test_valid(signatures, instruction)
         }
         _ => true,
     }
+}
+
+/// A reference's target tag must name a descriptor type the module declares.
+fn wasm_reference_descriptor_valid(
+    signatures: &crate::wasm::WasmSignatures,
+    instruction: crate::bytecode::WideInstruction,
+) -> bool {
+    crate::wasm::reference::ReferenceTarget::from_tag(instruction.imm())
+        .and_then(|target| target.descriptor_type(&signatures.declarations))
+        .is_some()
+}
+
+/// A reference test's target tag must name a reference type the module declares as callable.
+fn wasm_reference_test_valid(
+    signatures: &crate::wasm::WasmSignatures,
+    instruction: crate::bytecode::WideInstruction,
+) -> bool {
+    crate::wasm::reference::ReferenceTarget::from_tag(instruction.imm())
+        .and_then(|target| target.reference_type())
+        .and_then(|ty| {
+            signatures
+                .declarations
+                .callable_value_type(wasmparser::ValType::Ref(ty))
+        })
+        .is_some()
 }
 
 /// The `struct.new` family: its descriptor and field types must be declared and defaultable.

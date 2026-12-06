@@ -37,3 +37,52 @@ impl super::super::Lowering<'_> {
         Ok(true)
     }
 }
+
+impl super::super::Lowering<'_> {
+    /// The bulk operator, its destination memory and its source (a data segment or a memory),
+    /// when `operator` is one of the bulk operators that move or fill bytes.
+    fn bulk_operands(
+        &self,
+        operator: &wasmparser::Operator<'_>,
+    ) -> Result<Option<(BulkOperator, u32, Option<u32>)>, crate::Diagnostic> {
+        Ok(match *operator {
+            wasmparser::Operator::MemoryInit { data_index, mem } => {
+                self.data_slot(data_index)?;
+                Some((BulkOperator::Init, mem, Some(data_index)))
+            }
+            wasmparser::Operator::MemoryCopy { dst_mem, src_mem } => {
+                self.memories.get(src_mem as usize).ok_or_else(|| {
+                    crate::Diagnostic::unsupported(self.name, "Wasm memory out of bounds")
+                })?;
+                Some((BulkOperator::Transfer, dst_mem, Some(src_mem)))
+            }
+            wasmparser::Operator::MemoryFill { mem } => Some((BulkOperator::Fill, mem, None)),
+            _ => None,
+        })
+    }
+
+    /// The register a bulk operation reads: a data segment's instance binding, another memory's
+    /// binding, or the fill value.
+    fn bulk_source(
+        &mut self,
+        bulk: BulkOperator,
+        source: Option<u32>,
+        input: Register,
+    ) -> Result<Register, crate::Diagnostic> {
+        match (bulk, source) {
+            (BulkOperator::Init, Some(index)) => {
+                self.instance_binding(usize::from(self.data_slot(index)?))
+            }
+            (_, Some(index)) => self.memory_binding(index),
+            (_, None) => Ok(input),
+        }
+    }
+}
+
+/// The bulk memory operators that share one operand shape.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum BulkOperator {
+    Init,
+    Transfer,
+    Fill,
+}

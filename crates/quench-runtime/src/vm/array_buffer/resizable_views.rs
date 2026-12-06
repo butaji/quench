@@ -42,7 +42,9 @@ impl Vm {
                 max_byte_length,
                 ..
             }) => (*immutable, *detached, *shared, *resizable, *max_byte_length),
-            _ => return Err(self.type_error(p, "ArrayBuffer.resize receiver is invalid".into())),
+            _ => {
+                return Err(self.type_error(p, "ArrayBuffer.resize receiver is invalid".into()));
+            }
         };
         if immutable {
             return Err(self.type_error(p, "cannot resize an immutable ArrayBuffer".into()));

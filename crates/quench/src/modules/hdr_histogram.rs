@@ -365,7 +365,7 @@ fn write_word(words: &mut [u8], index: usize, value: i64) {
 
 #[cfg(test)]
 mod tests {
-    use super::{Histogram, buffer_len};
+    use super::{buffer_len, Histogram};
 
     #[test]
     fn statistics_follow_hdr_histogram() {

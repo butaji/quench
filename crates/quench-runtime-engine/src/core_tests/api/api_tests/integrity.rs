@@ -34,10 +34,7 @@ fn regression_integrity_key_snapshot_survives_collecting_traps() {
     );
 }
 
-#[test]
-fn regression_integrity_observes_disappearing_snapshot_properties() {
-    assert_output_in_execution_modes(
-        r#"
+const INTEGRITY_OBSERVES_DISAPPEARING_SNAPSHOT_PROPERTIES_SCRIPT: &str = r#"
             for (var freeze of [false, true]) {
                 var target = {alpha:42, beta:43};
                 Object.defineProperty(target, 'alpha', {configurable:false, writable:!freeze});
@@ -65,7 +62,12 @@ fn regression_integrity_observes_disappearing_snapshot_properties() {
             var extensible = new Proxy({}, {ownKeys() {throw 'unexpected ownKeys';}});
             print(Object.isFrozen(extensible));
             print(Object.isSealed(extensible));
-            "#,
+            "#;
+
+#[test]
+fn regression_integrity_observes_disappearing_snapshot_properties() {
+    assert_output_in_execution_modes(
+        INTEGRITY_OBSERVES_DISAPPEARING_SNAPSHOT_PROPERTIES_SCRIPT,
         &[
             "true",
             "extensible,keys,alpha,beta",

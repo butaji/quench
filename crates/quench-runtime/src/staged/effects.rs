@@ -134,74 +134,7 @@ impl<W, P> Operation<W, P> {
             },
             Self::ElementWrite { .. } => Effects::ANY,
             Self::DefineElement { .. } => Effects::writes(Region::Elements),
-            // A closure promotes the activation's captured locals into its environment.
-            Self::Allocate {
-                allocation: Allocation::Closure { .. },
-                ..
-            } => Effects {
-                writes: RegionSet::of(Region::HeapMeta)
-                    .with(Region::ObjectSlots)
-                    .with(Region::Frame)
-                    .with(Region::Records)
-                    .with(Region::ShapeWord)
-                    .with(Region::Payload),
-                may_alloc: true,
-                ..Effects::NONE
-            },
-            // A callee-argument regexp literal reads its callee register, and its shared object's
-            // `lastIndex` and the proofs it is kept under (`Vm::regexp_literal_argument_of`).
-            Self::Allocate {
-                allocation:
-                    Allocation::RegExp {
-                        callee: Some(_), ..
-                    },
-                ..
-            } => Effects {
-                reads: RegionSet::of(Region::Frame)
-                    .with(Region::ObjectSlots)
-                    .with(Region::ShapeWord)
-                    .with(Region::Records),
-                writes: RegionSet::of(Region::HeapMeta)
-                    .with(Region::ObjectSlots)
-                    .with(Region::Records)
-                    .with(Region::ShapeWord)
-                    .with(Region::Payload),
-                may_alloc: true,
-                ..Effects::NONE
-            },
-            Self::Allocate {
-                allocation:
-                    Allocation::Empty
-                    | Allocation::Array { .. }
-                    | Allocation::RegExp { callee: None, .. }
-                    | Allocation::ConstArray { .. },
-                ..
-            } => Effects {
-                writes: RegionSet::of(Region::HeapMeta)
-                    .with(Region::ObjectSlots)
-                    .with(Region::Records)
-                    .with(Region::ShapeWord)
-                    .with(Region::Payload),
-                may_alloc: true,
-                ..Effects::NONE
-            },
-            Self::Allocate {
-                allocation:
-                    Allocation::ObjectLiteral { .. }
-                    | Allocation::ObjectPair { .. }
-                    | Allocation::ArrayOf { .. }
-                    | Allocation::Template { .. },
-                ..
-            } => Effects {
-                reads: RegionSet::of(Region::Frame),
-                writes: RegionSet::of(Region::HeapMeta)
-                    .with(Region::ObjectSlots)
-                    .with(Region::Records)
-                    .with(Region::ShapeWord)
-                    .with(Region::Payload),
-                may_alloc: true,
-                ..Effects::NONE
-            },
+            Self::Allocate { allocation, .. } => allocation_effects(allocation),
             _ => return self.property_effects(),
         })
     }
@@ -269,29 +202,68 @@ impl<W, P> Operation<W, P> {
     }
 }
 
+/// The effect row of an allocation: a fresh record's writes, widened by what the allocation reads
+/// or promotes.
+const fn allocation_effects(allocation: &Allocation) -> Effects {
+    match allocation {
+        // A closure promotes the activation's captured locals into its environment.
+        Allocation::Closure { .. } => {
+            let fresh = fresh_record_effects();
+            Effects {
+                writes: fresh.writes.with(Region::Frame),
+                ..fresh
+            }
+        }
+        // A callee-argument regexp literal reads its callee register, and its shared object's
+        // `lastIndex` and the proofs it is kept under (`Vm::regexp_literal_argument_of`).
+        Allocation::RegExp {
+            callee: Some(_), ..
+        } => Effects {
+            reads: RegionSet::of(Region::Frame)
+                .with(Region::ObjectSlots)
+                .with(Region::ShapeWord)
+                .with(Region::Records),
+            ..fresh_record_effects()
+        },
+        Allocation::Empty
+        | Allocation::Array { .. }
+        | Allocation::RegExp { callee: None, .. }
+        | Allocation::ConstArray { .. } => fresh_record_effects(),
+        Allocation::ObjectLiteral { .. }
+        | Allocation::ObjectPair { .. }
+        | Allocation::ArrayOf { .. }
+        | Allocation::Template { .. } => Effects {
+            reads: RegionSet::of(Region::Frame),
+            ..fresh_record_effects()
+        },
+        Allocation::Concat { .. } => Effects::ANY,
+    }
+}
+
+/// The effect row of a fresh record: it allocates and writes the heap's record metadata and the
+/// record's own words.
+const fn fresh_record_effects() -> Effects {
+    Effects {
+        writes: RegionSet::of(Region::HeapMeta)
+            .with(Region::ObjectSlots)
+            .with(Region::Records)
+            .with(Region::ShapeWord)
+            .with(Region::Payload),
+        may_alloc: true,
+        ..Effects::NONE
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::bytecode::Operand;
 
+    type Row = Operation<u64, ()>;
+
     #[test]
     fn only_operations_that_store_allocate_or_run_guest_code_move_arrays() {
-        type Row = Operation<u64, ()>;
-        let stay: [Row; 5] = [
-            Operation::ElementRead {
-                base: 0,
-                key: Operand(1),
-                destination: 0,
-            },
-            Operation::Move {
-                destination: 0,
-                source: 1,
-            },
-            Operation::Jump,
-            Operation::Safepoint { proof: () },
-            Operation::LoadThis { destination: 0 },
-        ];
-        assert!(stay.iter().all(|row| !row.moves_arrays()));
+        assert!(stay_rows().iter().all(|row| !row.moves_arrays()));
         let move_arrays: [Row; 4] = [
             Operation::ElementWrite {
                 value: 0,
@@ -317,5 +289,22 @@ mod tests {
             },
         ];
         assert!(move_arrays.iter().all(Row::moves_arrays));
+    }
+
+    fn stay_rows() -> [Row; 5] {
+        [
+            Operation::ElementRead {
+                base: 0,
+                key: Operand(1),
+                destination: 0,
+            },
+            Operation::Move {
+                destination: 0,
+                source: 1,
+            },
+            Operation::Jump,
+            Operation::Safepoint { proof: () },
+            Operation::LoadThis { destination: 0 },
+        ]
     }
 }

@@ -1,0 +1,27 @@
+//! The process tables a staged operation addresses, and the image words an ahead image's loader
+//! resolves for them.
+
+/// The process tables an operation addresses from a base.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Table {
+    /// The property arena's values, where a flat object's run starts at its position.
+    PropertyValues,
+    /// The object layout table (`heap::layouts`): a record's header words at its layout id
+    /// times eight. Entries never change once written.
+    Layouts,
+}
+
+/// The words an ahead image's loader resolves for a prototype method read, by its holder guard
+/// key (`ic::IcOp::HolderConstant`): proven when the image links, retired by the prototype-value
+/// watch of the holder's exact shape (`heap::subscribe_prototype_values`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ImageWord {
+    /// The prototype link (`ProtoLink::bits`) of the holder: the receivers whose prototype it is.
+    HolderLink,
+    /// The value the holder's slot holds at link.
+    HolderValue,
+    /// The layout id (`ProtoLink::arena_layout`) of the objects a construction makes, by a field
+    /// guard key: one compare of a record's own word with it proves the exact shape, the plain
+    /// arena run and the prototype link (`ic::IcOp::GuardFormed` of an `ic::SYMBOLIC_SHAPE` id).
+    Layout,
+}

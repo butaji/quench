@@ -2,6 +2,8 @@
 
 use std::process::{Command, Output};
 
+/// The callgrind launcher the steps that count instructions run.
+pub const VALGRIND: &str = "valgrind";
 /// The lines of a failing command's output a report keeps: the end, where the cause is.
 const EXCERPT_LINES: usize = 40;
 

@@ -88,16 +88,11 @@ pub fn watch_prototype_values(holder: u32) -> Option<PrototypeValueWatch> {
 /// What `watch_prototype_values` gives: `is_published` while the values it watches hold.
 pub type PrototypeValueWatch = Rc<crate::code_dependencies::PublishedCode<()>>;
 
-/// A write to a value of a prototype of exact shape `holder`: its readers retire, and where it
-/// had any, the intrinsic epoch advances (`note_intrinsic_change`), so a memo checked by epoch
-/// instead of by its watch retires with them.
+/// A write to a value of a prototype of exact shape `holder`: its readers and watches retire.
 pub(super) fn retire(holder: u32) {
     // Retiring drops code, which never writes a prototype, so the table is not reentered.
-    let code = PROTOTYPE_VALUE_READERS.with(|readers| readers.borrow_mut().retire(holder));
-    let watches = PROTOTYPE_VALUE_WATCH_READERS.with(|readers| readers.borrow_mut().retire(holder));
-    if code || watches {
-        super::note_intrinsic_change();
-    }
+    PROTOTYPE_VALUE_READERS.with(|readers| readers.borrow_mut().retire(holder));
+    PROTOTYPE_VALUE_WATCH_READERS.with(|readers| readers.borrow_mut().retire(holder));
 }
 
 /// A layout change of a prototype of exact shape `holder`, before it takes effect: the

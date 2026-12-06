@@ -3,7 +3,7 @@
 use super::super::report::{Failure, Yaml};
 use super::text_of;
 use crate::host::shared_vm::commonjs::util_module;
-use crate::modules::js::{Context, get, put};
+use crate::modules::js::{get, put, Context};
 use quench_runtime::{RootId, RootedError};
 
 /// A failing test's error, as Node's reporters show it: the error wrapper's `failureType`,

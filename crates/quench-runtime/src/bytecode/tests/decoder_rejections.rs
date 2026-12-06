@@ -1,6 +1,7 @@
 //! Bytecode tests: decoder rejections.
 
 use super::*;
+use crate::bytecode::SourcePositions;
 
 #[test]
 fn decoder_rejects_out_of_range_local_load() {
@@ -18,7 +19,6 @@ fn decoder_rejects_out_of_range_local_load() {
 /// table's last, a truncated varint and an overlong one each fail decoding with an error.
 #[test]
 fn decoder_rejects_inconsistent_source_position_tables() {
-    use crate::bytecode::SourcePositions;
     let code = || {
         vec![
             Instr::new(Op::Return, 0, 0, 0, 0),
@@ -38,32 +38,40 @@ fn decoder_rejects_inconsistent_source_position_tables() {
         )
         .is_ok()
     );
-    let (bytes, last) = valid.encoded();
-    let bytes = bytes.to_vec();
-    let mismatched =
-        SourcePositions::from_encoded(bytes.clone(), Some(SourceOffset { pc: 1, offset: 9 }));
-    let missing_last = SourcePositions::from_encoded(bytes.clone(), None);
-    let truncated = SourcePositions::from_encoded(
-        bytes[..bytes.len() - 1]
-            .iter()
-            .copied()
-            .chain([0x80])
-            .collect(),
-        last,
-    );
-    let overlong = SourcePositions::from_encoded(vec![0xff; 32], last);
-    for (name, table) in [
-        ("mismatched", mismatched),
-        ("missing-last", missing_last),
-        ("truncated", truncated),
-        ("overlong", overlong),
-    ] {
+    for (name, table) in malformed_position_tables(&valid) {
         let error = residual_round_trip(&one_function_program(code(), table), name).unwrap_err();
         assert!(
             error.contains("invalid source positions"),
             "{name}: {error}"
         );
     }
+}
+
+/// The malformed tables of `valid`'s encoding, each named: a mismatched last entry, a missing
+/// last entry, a truncated varint and an overlong one.
+fn malformed_position_tables(valid: &SourcePositions) -> [(&'static str, SourcePositions); 4] {
+    let (bytes, last) = valid.encoded();
+    let bytes = bytes.to_vec();
+    let truncated = bytes[..bytes.len() - 1]
+        .iter()
+        .copied()
+        .chain([0x80])
+        .collect();
+    [
+        (
+            "mismatched",
+            SourcePositions::from_encoded(bytes.clone(), Some(SourceOffset { pc: 1, offset: 9 })),
+        ),
+        (
+            "missing-last",
+            SourcePositions::from_encoded(bytes.clone(), None),
+        ),
+        ("truncated", SourcePositions::from_encoded(truncated, last)),
+        (
+            "overlong",
+            SourcePositions::from_encoded(vec![0xff; 32], last),
+        ),
+    ]
 }
 
 #[test]

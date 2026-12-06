@@ -38,7 +38,7 @@ fn shared_osr_sum_that_overflows_int32_each_iteration_widens_and_stays_native() 
         compiled, interpreted,
         "the widened loop computes the interpreter's sum"
     );
-    let site = osr_site(&vm, function_named(&program, "f"));
+    let site = osr_site(&vm, program.function_named("f").unwrap());
     assert!(
         site.native_region_runs > 0
             && site.exits
@@ -83,8 +83,11 @@ fn shared_osr_appends_match_the_interpreter_across_growth_doubles_and_prototype_
     // `Array.prototype` gains an indexed setter between runs, which the next reserve sees.
     let source =
         SHARED_OSR_APPENDS_MATCH_THE_INTERPRETER_ACROSS_GROWTH_DOUBLES_AND_PROTOTYPE_SETTERS_SOURCE;
-    let program =
-        Engine::compile(quench_runtime::ExecutionRequest::script(source, "osr-appends.js")).unwrap();
+    let program = Engine::compile(quench_runtime::ExecutionRequest::script(
+        source,
+        "osr-appends.js",
+    ))
+    .unwrap();
     let (expected, _) = printed_run(
         &program,
         quench_runtime::ExecutionMode::Interpreted,
@@ -94,7 +97,7 @@ fn shared_osr_appends_match_the_interpreter_across_growth_doubles_and_prototype_
         let (printed, vm) = printed_run(&program, quench_runtime::ExecutionMode::Compiled, policy);
         assert_eq!(printed, expected, "{policy:?}");
         if crate::compiled::loop_tier_compiles(policy) {
-            let site = osr_site(&vm, function_named(&program, "fill"));
+            let site = osr_site(&vm, program.function_named("fill").unwrap());
             assert!(
                 site.native_region_runs > 0,
                 "the append loop runs natively under {policy:?}: {site:?}"
@@ -122,7 +125,7 @@ fn shared_osr_remainder_matches_the_interpreter_across_int32_edges_and_doubles()
         let (printed, vm) = printed_run(&program, quench_runtime::ExecutionMode::Compiled, policy);
         assert_eq!(printed, expected, "{policy:?}");
         if crate::compiled::loop_tier_compiles(policy) {
-            let site = osr_site(&vm, function_named(&program, "rems"));
+            let site = osr_site(&vm, program.function_named("rems").unwrap());
             assert!(
                 site.native_region_runs > 0,
                 "the remainder loop runs natively under {policy:?}: {site:?}"
@@ -190,7 +193,7 @@ fn shared_osr_loop_over_dense_then_typed_arrays_recompiles_for_each() {
         "osr-typed.js",
     ))
     .unwrap();
-    let site = osr_site(&vm, function_named(&program, "total"));
+    let site = osr_site(&vm, program.function_named("total").unwrap());
     assert!(
         site.compile_successes >= 2,
         "each element kind compiles its own views: {site:?}"

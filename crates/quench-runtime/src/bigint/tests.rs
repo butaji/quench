@@ -5,29 +5,26 @@
 use super::{Bitwise, Error, JsBigInt};
 use num_bigint::BigInt;
 
-struct Random(u64);
+use quench_tier_corpus::Rng as Random;
 
-impl Random {
-    fn next(&mut self) -> u64 {
-        // xorshift64*
-        self.0 ^= self.0 >> 12;
-        self.0 ^= self.0 << 25;
-        self.0 ^= self.0 >> 27;
-        self.0.wrapping_mul(0x2545_f491_4f6c_dd1d)
-    }
+trait Digits {
+    fn digit(&mut self) -> u64;
+    fn integer(&mut self, max_digits: u64) -> BigInt;
+}
 
+impl Digits for Random {
     fn digit(&mut self) -> u64 {
-        match self.next() % 8 {
+        match self.word() % 8 {
             0 => u64::MAX,
             1 => 1 << 63,
             2 => 0,
             3 => 1,
-            _ => self.next(),
+            _ => self.word(),
         }
     }
 
     fn integer(&mut self, max_digits: u64) -> BigInt {
-        let len = self.next() % (max_digits + 1);
+        let len = self.word() % (max_digits + 1);
         let digits: Vec<u32> = (0..len)
             .flat_map(|_| {
                 let digit = self.digit();
@@ -35,7 +32,7 @@ impl Random {
             })
             .collect();
         let magnitude = num_bigint::BigUint::from_slice(&digits);
-        let sign = if self.next().is_multiple_of(2) {
+        let sign = if self.word().is_multiple_of(2) {
             num_bigint::Sign::Plus
         } else {
             num_bigint::Sign::Minus
@@ -55,7 +52,7 @@ fn check(expected: BigInt, actual: JsBigInt, what: &str, a: &BigInt, b: &BigInt)
 
 #[test]
 fn bigint_operations_match_num_bigint() {
-    let mut random = Random(0x9e37_79b9_7f4a_7c15);
+    let mut random = Random::new(0x9e37_79b9_7f4a_7c15);
     for round in 0..20_000 {
         let max_digits = if round % 10 == 0 { 40 } else { 9 };
         let (a, b) = (random.integer(max_digits), random.integer(max_digits));
@@ -100,10 +97,10 @@ fn check_bigint_powers_and_limits_match_num_bigint() {
 
 #[test]
 fn bigint_powers_and_limits_match_num_bigint() {
-    let mut random = Random(7);
+    let mut random = Random::new(7);
     for _ in 0..500 {
         let a = random.integer(3);
-        let exponent = random.next() % 40;
+        let exponent = random.word() % 40;
         check(
             a.pow(exponent as u32),
             js(&a).pow(&JsBigInt::from(exponent as u8)).unwrap(),
@@ -138,7 +135,7 @@ fn bigint_powers_and_limits_match_num_bigint() {
 #[test]
 fn bigint_reduction_modulo_the_ed25519_prime() {
     let p = (BigInt::from(1) << 255) - 19;
-    let mut random = Random(25519);
+    let mut random = Random::new(25519);
     for _ in 0..5_000 {
         let (a, b) = (random.integer(4) % &p, random.integer(4) % &p);
         let product = js(&a).mul(&js(&b)).unwrap();
@@ -154,7 +151,7 @@ fn bigint_reduction_modulo_the_ed25519_prime() {
 
 /// A shift by a random count matches num-bigint's shift in both directions and as a Number.
 fn assert_shift_round_trips(random: &mut Random, a: BigInt, x: JsBigInt) {
-    let count = BigInt::from(random.next() % 300) - 150;
+    let count = BigInt::from(random.word() % 300) - 150;
     let c = js(&count);
     let shifted_left = if count < BigInt::ZERO {
         &a >> (-&count).to_u64_digits().1[0]

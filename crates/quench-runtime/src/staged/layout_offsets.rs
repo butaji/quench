@@ -492,3 +492,5 @@ pub(crate) const JS_STEP_STORES_SPECIALIZED: usize =
 pub(crate) const LAYOUT_TABLE_BASE: u64 = 0x7000_0000;
 #[cfg(all(target_arch = "aarch64", target_vendor = "apple"))]
 pub(crate) const LAYOUT_TABLE_BASE: u64 = 0x2_0000_0000;
+/// Distinct headers the layout table holds: 32 MiB of address space, resident only where written.
+pub const LAYOUT_CAPACITY: usize = 1 << 22;

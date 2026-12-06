@@ -84,28 +84,41 @@ pub(super) fn step<S: NumericStage, F: NumericFrame<S>>(
     frame: &mut F,
     pair: ConstArrayPair<S::Proof>,
 ) -> Step<S::Word, F::Control> {
-    let ConstArrayPair {
-        array,
-        array_allocation,
-        first,
-        second,
-        object,
-        destination,
-        proof,
-    } = pair;
+    match leaving_before_object(stage, frame, pair) {
+        Some(other) => other,
+        None => super::heap::heap_step(
+            stage,
+            frame,
+            Operation::Allocate {
+                destination: pair.destination,
+                allocation: pair.object,
+                proof: pair.proof,
+            },
+        ),
+    }
+}
+
+/// The constant array, then each `Binary` part in order: the step that leaves the pair before its
+/// object pair, or `None` once the frame has answered all of them.
+#[inline(always)]
+fn leaving_before_object<S: NumericStage, F: NumericFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    pair: ConstArrayPair<S::Proof>,
+) -> Option<Step<S::Word, F::Control>> {
     match super::heap::heap_step(
         stage,
         frame,
         Operation::Allocate {
-            destination: array,
-            allocation: array_allocation,
-            proof,
+            destination: pair.array,
+            allocation: pair.array_allocation,
+            proof: pair.proof,
         },
     ) {
         Step::Value(_) => {}
-        other => return other,
+        other => return Some(other),
     }
-    for part in [first, second] {
+    for part in [pair.first, pair.second] {
         let operation = Operation::Binary {
             destination: part.destination,
             left: part.left,
@@ -114,16 +127,8 @@ pub(super) fn step<S: NumericStage, F: NumericFrame<S>>(
         };
         match super::generic::step(stage, frame, operation) {
             Step::Value(_) => {}
-            other => return other,
+            other => return Some(other),
         }
     }
-    super::heap::heap_step(
-        stage,
-        frame,
-        Operation::Allocate {
-            destination,
-            allocation: object,
-            proof,
-        },
-    )
+    None
 }

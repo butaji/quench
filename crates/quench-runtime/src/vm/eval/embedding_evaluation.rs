@@ -132,9 +132,9 @@ impl Vm {
         name: &str,
     ) -> Result<Value, JsError> {
         let program = self.embedding_program()?;
-        let direct_eval = std::mem::replace(&mut self.direct_eval, false);
+        let direct_eval = std::mem::replace(&mut self.eval.direct, false);
         let result = self.eval_script_source(&program, source, name);
-        self.direct_eval = direct_eval;
+        self.eval.direct = direct_eval;
         result
     }
 }

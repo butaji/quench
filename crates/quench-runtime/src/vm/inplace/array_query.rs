@@ -28,8 +28,8 @@ impl Vm {
     /// The `undefined` a read past the end of `receiver` gives when `receiver` is an array of this
     /// realm's `Array.prototype` and no prototype on that chain holds an index; `None` otherwise.
     fn undefined_past_end(&self, receiver: Value) -> Option<Value> {
-        let of_array_proto = self.heap.array(receiver)?.proto() == self.array_proto;
-        (of_array_proto && self.chain_holds_no_index(self.array_proto)).then_some(Value::UNDEFINED)
+        let of_array_proto = self.heap.array(receiver)?.proto() == self.proto.array;
+        (of_array_proto && self.chain_holds_no_index(self.proto.array)).then_some(Value::UNDEFINED)
     }
 
     /// `Array.prototype.lastIndexOf(searchElement, fromIndex)` over a dense array, searched with

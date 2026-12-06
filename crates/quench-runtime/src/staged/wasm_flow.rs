@@ -2,6 +2,8 @@
 //! table, selects a value, traps or returns, and where each leaves to. A tier builds its
 //! branches from `Leave`, never from an opcode.
 
+use std::ops::RangeInclusive;
+
 use crate::WasmTrap;
 use crate::bytecode::{Class, Op, WideInstruction, branch_table_entries};
 
@@ -23,8 +25,9 @@ pub enum Leave {
     /// The next instruction.
     Next,
     Jump(usize),
-    /// The targets of a table's entries, the default last.
-    Table(Vec<usize>),
+    /// The code positions of a table's entries, the default last; each is a `Jump` whose
+    /// target the reader decodes.
+    Table(RangeInclusive<usize>),
     Trap(WasmTrap),
     Return,
 }
@@ -41,21 +44,12 @@ impl Flow {
         }
     }
 
-    /// Where `instruction` at `pc` leaves to; a table's entries are `Jump`s, which `decode`
-    /// reads at their positions.
-    pub fn leave(
-        self,
-        pc: usize,
-        instruction: WideInstruction,
-        decode: impl Fn(usize) -> WideInstruction,
-    ) -> Leave {
+    /// Where `instruction` at `pc` leaves to; a table's entries are `Jump`s at the positions
+    /// `Leave::Table` names.
+    pub fn leave(self, pc: usize, instruction: WideInstruction) -> Leave {
         match self {
             Self::Jump => Leave::Jump(instruction.jump_target() as usize),
-            Self::Table => Leave::Table(
-                branch_table_entries(pc, instruction)
-                    .map(|entry| decode(entry).jump_target() as usize)
-                    .collect(),
-            ),
+            Self::Table => Leave::Table(branch_table_entries(pc, instruction)),
             Self::Select => Leave::Next,
             Self::Unreachable => Leave::Trap(WasmTrap::Unreachable),
             Self::Return => Leave::Return,

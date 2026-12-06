@@ -244,6 +244,10 @@ mod tests {
             CallEntry::Direct(script),
             "not Stable"
         );
+    }
+
+    #[test]
+    fn a_construction_and_a_native_callee_are_direct() {
         let class = plan(CalleeKind::Class, None);
         assert!(
             matches!(

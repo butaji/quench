@@ -76,6 +76,13 @@ fn set_calendar_date_fields(fields: &mut DateTimeFields, cell: &Cell) {
             calendar.as_str(),
             TemporalKind::PlainMonthDay,
         ),
+        _ => set_year_month_calendar_fields(fields, cell),
+    }
+}
+
+/// The fields of a Temporal year-month cell; other cells carry none.
+fn set_year_month_calendar_fields(fields: &mut DateTimeFields, cell: &Cell) {
+    match cell {
         Cell::TemporalPlainYearMonth {
             year,
             month,
@@ -444,7 +451,7 @@ impl Vm {
         let mut prototype = object.proto();
         let mut branded = false;
         while !prototype.is_null() {
-            if prototype == self.temporal_plain_time_proto {
+            if prototype == self.proto.temporal_plain_time {
                 branded = true;
                 break;
             }

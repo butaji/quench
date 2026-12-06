@@ -4,9 +4,11 @@ use crate::native_program::NativeJsProgramOps1 as _;
 
 #[test]
 fn native_cursors_leave_interpreter_decoding_cold() {
-    let program =
-        quench_runtime::Engine::specialize("var n = 3; while (n > 0) n--; throw n;", "native-cursor.js")
-            .unwrap();
+    let program = quench_runtime::Engine::specialize(
+        "var n = 3; while (n > 0) n--; throw n;",
+        "native-cursor.js",
+    )
+    .unwrap();
     let native = quench_runtime::NativeJsProgram::compile_eager(program.clone()).unwrap();
     let mut vm = Vm::new(quench_runtime::test_host::TestHost::default());
     vm.set_execution_mode(ExecutionMode::NativeOnly);

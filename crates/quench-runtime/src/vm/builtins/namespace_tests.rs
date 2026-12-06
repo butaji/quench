@@ -46,5 +46,5 @@ fn independent_builtin_namespaces_remain_unallocated_until_observed() {
             "{name}"
         );
     }
-    assert!(vm.natives.get(Native::MathSin).is_none());
+    assert!(vm.native.table.get(Native::MathSin).is_none());
 }

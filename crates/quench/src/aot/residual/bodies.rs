@@ -9,13 +9,13 @@
 use super::kinds::{Analysis, Val};
 use quench_runtime::bytecode::unfold;
 use quench_runtime::bytecode::{
-    ConstructArguments, FieldBase, FieldLookup, FieldSite, ImmediateLayout,
-    ImmediateRole, Initialized, InitializedSlot, ResidualProgram, Traits,
-    WideInstruction,
+    ConstructArguments, FieldBase, FieldLookup, FieldSite, ImmediateLayout, ImmediateRole,
+    Initialized, InitializedSlot, ResidualProgram, Traits, WideInstruction,
 };
 use quench_runtime::compile::aot_facts::truncated;
 use quench_runtime::staged::meaning_residual::{
-    is_argument_get_opcode, is_arguments_length_opcode, is_forwarding_call_opcode, is_make_closure_opcode,
+    is_argument_get_opcode, is_arguments_length_opcode, is_forwarding_call_opcode,
+    is_make_closure_opcode,
 };
 use quench_runtime::staged::{Allocation, InlineEmpty, Operation};
 
@@ -28,7 +28,7 @@ pub(super) struct Bodies {
     sites: Vec<Vec<ProgramPc>>,
     registers: Vec<u16>,
     /// Per function and instruction, whether every use of its integer value truncates (`aot_facts::truncated`).
-    truncated: Vec<Vec<bool>>,
+    truncated: Vec<quench_runtime::bitset::BitSet>,
     /// Per function, the facts of its code the analysis reads per instruction (`Index`), kept with the code.
     index: Vec<Index>,
     /// Per function, the local slots initialized before every read (`bytecode::Initialized`), proven at the edge
@@ -49,8 +49,14 @@ pub(super) struct Bodies {
     copies: Vec<Specialized>,
     /// Per function, the argument count its calls all pass when they pass one (`unroll::Shape`): a copy's count.
     argc: Vec<Option<u16>>,
+    /// Per function, the copy whose making of it the function is, for a closure a copy makes (`copied`).
+    makers: Vec<Option<u32>>,
+    /// Per copy, the function it copies: the program function, or the closure copy its `maker` made.
+    sources: Vec<u32>,
     /// The program's own functions.
     own: usize,
+    /// The literal fields a callee overwrites before any read (`overwritten`): dead stores, defined but never written.
+    overwrites: Vec<super::overwritten::Overwritten>,
 }
 
 /// The program function and instruction (pc) an instruction of a residual function's code is.
@@ -67,13 +73,19 @@ pub(super) struct Specialized {
     pub(super) group: (u32, u32),
     /// The argument count the copy's calls pass, when the callee reads its arguments (`group`'s count); else `None`.
     pub(super) argc: Option<u16>,
+    /// Where the copied function is a closure a copy makes: that copy, past the program's own, whose closure of
+    /// `callee` it is (`Bodies::split_target`). Closure copies follow every copy, so their own indices move as
+    /// copies are added; the maker and program function name one across rounds.
+    pub(super) maker: Option<u32>,
 }
 
-/// The distinct copies `sites` need: one per (callee, group).
+/// The distinct copies `sites` need: one per (callee, maker, group).
 pub(super) fn copies_of(sites: &[Specialized]) -> Vec<Specialized> {
     let mut copies: Vec<Specialized> = Vec::new();
     for site in sites {
-        if !copies.iter().any(|copy| (copy.callee, copy.group) == (site.callee, site.group)) {
+        if !copies.iter().any(|copy| {
+            (copy.callee, copy.maker, copy.group) == (site.callee, site.maker, site.group)
+        }) {
             copies.push(*site);
         }
     }
@@ -99,8 +111,10 @@ impl Bodies {
         let (mut code, mut sites): (Vec<Vec<WideInstruction>>, Vec<Vec<ProgramPc>>) =
             origin.iter().map(|index| body(*index)).unzip();
         let mut at = own;
+        let mut makers: Vec<Option<u32>> = vec![None; origin.len()];
         while at < code.len() {
             copied(&mut code[at], &mut origin);
+            makers.resize(origin.len(), Some(at as u32));
             code.resize_with(origin.len(), Vec::new);
             sites.resize_with(origin.len(), Vec::new);
             for copy in at + 1..origin.len() {
@@ -111,12 +125,24 @@ impl Bodies {
             at += 1;
         }
         let functions = origin.iter().map(|index| *index as usize);
+        let sources = copies
+            .iter()
+            .map(|copy| match copy.maker {
+                Some(maker) => (0..origin.len())
+                    .find(|at| origin[*at] == copy.callee && makers[*at] == Some(maker))
+                    .map_or(copy.callee, |at| at as u32),
+                None => copy.callee,
+            })
+            .collect();
         Self {
+            makers,
+            sources,
             origin: origin.clone(),
             sites,
             clones: clones.to_vec(),
             copies,
             own,
+            overwrites: Vec::new(),
             argc,
             literals: literals(&code),
             truncated: code.iter().map(|code| truncated(code)).collect(),
@@ -151,32 +177,57 @@ impl Bodies {
         splits.iter().any(|split| !self.clones.contains(split))
     }
 
-    /// Each specialized copy (`copies`, not the closures a copy makes) with the program function it copies.
+    /// Each specialized copy (`copies`, not the closures a copy makes) with the function it copies.
     pub(super) fn copy_origins(&self) -> impl Iterator<Item = (usize, usize)> + '_ {
         (self.own..self.own + self.copies.len())
-            .map(|function| (function, self.origin(function as u32)))
+            .zip(self.sources.iter().map(|source| *source as usize))
+    }
+
+    /// How a split names `function` (`Specialized::callee`, `maker`): a program function itself, a closure
+    /// a copy makes by its program function and maker; `None` for a copy, or a closure a closure copy makes.
+    pub(super) fn split_target(&self, function: u32) -> Option<(u32, Option<u32>)> {
+        match self.makers.get(function as usize)? {
+            _ if (function as usize) < self.own => Some((function, None)),
+            Some(maker) if (*maker as usize) < self.own + self.copies.len() => {
+                Some((self.origin[function as usize], Some(*maker)))
+            }
+            _ => None,
+        }
     }
 
     /// The function a call at (`caller`, `pc`) of `callee` runs: the site's copy where it has one.
     pub(super) fn callee(&self, caller: u32, pc: usize, callee: u32) -> u32 {
+        let target = self.split_target(callee);
         let Some(site) = self.clones.iter().find(|clone| {
-            (clone.caller, clone.pc as usize, clone.callee) == (caller, pc, callee)
+            (
+                clone.caller,
+                clone.pc as usize,
+                Some((clone.callee, clone.maker)),
+            ) == (caller, pc, target)
         }) else {
             return callee;
         };
         self.copies
             .iter()
-            .position(|copy| (copy.callee, copy.group) == (site.callee, site.group))
+            .position(|copy| {
+                (copy.callee, copy.maker, copy.group) == (site.callee, site.maker, site.group)
+            })
             .map_or(callee, |at| (self.own + at) as u32)
     }
 
     /// Whether `function` may run as a copy of its own (`Specialized`): it catches nothing, and its captures are all
     /// static (`static_capture`), so a copy needs no environment of its own. A closure it makes is copied with it.
-    pub(super) fn specializable(&self, program: &ResidualProgram, function: u32, facts: &super::heap::Facts) -> bool {
+    pub(super) fn specializable(
+        &self,
+        program: &ResidualProgram,
+        function: u32,
+        facts: &super::heap::Facts,
+    ) -> bool {
         program.function(self.origin(function)).handlers.is_empty()
             && self.code(function).iter().all(|instruction| {
                 let traits = instruction.op().traits();
-                (!traits.has(Traits::CAPTURE_LOAD) || self.static_capture(function, *instruction, facts))
+                (!traits.has(Traits::CAPTURE_LOAD)
+                    || self.static_capture(function, *instruction, facts))
                     && !traits.has(Traits::CAPTURE_STORE)
                     && !traits.has(Traits::ENV_LOCAL_ACCESS)
             })
@@ -195,17 +246,27 @@ impl Bodies {
     /// Whether the capture `instruction` of `function` reads is static: its slot holds one closure, joined over every
     /// store the analysis made, and no capture store anywhere writes that slot (a store past the declaration). Its
     /// load is then that closure in every activation, so a copy reads it without the environment.
-    fn static_capture(&self, function: u32, instruction: WideInstruction, facts: &super::heap::Facts) -> bool {
+    fn static_capture(
+        &self,
+        function: u32,
+        instruction: WideInstruction,
+        facts: &super::heap::Facts,
+    ) -> bool {
         let slot = instruction.capture_slot();
-        let Some(&owner) = super::heap::scopes(facts, function, instruction.capture_depth()).last() else {
+        let Some(&owner) = super::heap::scopes(facts, function, instruction.capture_depth()).last()
+        else {
             return false;
         };
-        let closure = facts.env.get(owner as usize).and_then(|locals| locals.get(usize::from(slot)));
+        let closure = facts
+            .env
+            .get(owner as usize)
+            .and_then(|locals| locals.get(usize::from(slot)));
         let stored = (0..self.count() as u32).any(|other| {
             self.code(other).iter().any(|store| {
                 store.op().traits().has(Traits::CAPTURE_STORE)
                     && store.capture_slot() == slot
-                    && super::heap::scopes(facts, other, store.capture_depth()).last() == Some(&owner)
+                    && super::heap::scopes(facts, other, store.capture_depth()).last()
+                        == Some(&owner)
             })
         });
         matches!(closure, Some(super::kinds::Val::Closure(_))) && !stored
@@ -250,6 +311,12 @@ impl Bodies {
         &self.index[function as usize].this_fields
     }
 
+    /// Whether the instruction at `pc` of `function` reads a field of `this` before anything may write it
+    /// (`fresh_this::reads`).
+    pub(super) fn reads_fresh_this(&self, function: u32, pc: usize) -> bool {
+        self.index[function as usize].fresh_this.contains(pc)
+    }
+
     /// Whether control lands on `pc` of `function` other than by falling through (`landed`).
     pub(super) fn lands(&self, function: u32, pc: usize) -> bool {
         self.index[function as usize].landed.contains(pc)
@@ -257,10 +324,7 @@ impl Bodies {
 
     /// Whether every use of the integer value the instruction at `pc` of `function` defines applies ToInt32.
     pub(super) fn truncated(&self, function: u32, pc: usize) -> bool {
-        self.truncated[function as usize]
-            .get(pc)
-            .copied()
-            .unwrap_or(false)
+        self.truncated[function as usize].contains(pc)
     }
 
     /// The definite-initialization fact of local `slot` of `function`, where it holds.
@@ -275,6 +339,20 @@ impl Bodies {
             .iter()
             .position(|site| *site == (function, pc as u32))?;
         Some((self.code.len() + at) as u32)
+    }
+
+    /// Whether `function` holds a `for-in`, whose object each call site may pass of its own literal (`enumerate`).
+    pub(super) fn enumerates(&self, function: u32) -> bool {
+        self.code[function as usize]
+            .iter()
+            .any(|i| quench_runtime::staged::meaning_residual::is_for_in_start_opcode(*i))
+    }
+
+    /// The function and pc of the object literal whose class is `class` (`literal_class`).
+    pub(super) fn literal_site(&self, class: u32) -> Option<(u32, u32)> {
+        self.literals
+            .get((class as usize).checked_sub(self.code.len())?)
+            .copied()
     }
 
     /// The classes of the program: a constructor's per function, then a literal's per site.
@@ -356,11 +434,68 @@ impl Bodies {
         self
     }
 
+    /// These bodies with each `for-in` a solve proved enumerates a literal's keys unrolled (`enumerate`), as `unrolled`
+    /// leaves them; a function with handlers keeps its loops, whose pcs its handlers' ranges name.
+    pub(super) fn enumerated(
+        mut self,
+        program: &mut ResidualProgram,
+        enumerations: &[super::enumerate::Enumeration],
+    ) -> Self {
+        for function in 0..self.code.len() {
+            if self.shape(program, function).guarded {
+                continue;
+            }
+            let code = (
+                self.code[function].as_slice(),
+                self.sites[function].as_slice(),
+            );
+            if let Some((code, sites)) =
+                super::enumerate::enumerated(program, code, function as u32, enumerations)
+            {
+                self.truncated[function] = truncated(&code);
+                self.index[function] = Index::of(&code);
+                self.code[function] = code;
+                self.sites[function] = sites;
+            }
+        }
+        self.literals = literals(&self.code);
+        self
+    }
+
+    /// These bodies with the literal fields `overwrites` names held dead (`overwritten`).
+    pub(super) fn overwriting(mut self, overwrites: &[super::overwritten::Overwritten]) -> Self {
+        self.overwrites = overwrites.to_vec();
+        self
+    }
+
+    /// Whether literal `site` of `function` defines field `atom` only for a callee to overwrite it first.
+    pub(super) fn overwritten(&self, function: u32, site: usize, atom: u32) -> bool {
+        self.overwrites
+            .iter()
+            .any(|o| (o.function, o.site as usize) == (function, site) && o.atoms.contains(&atom))
+    }
+
+    /// These bodies with each `split` of constants folded to its pieces (`split_fold`).
+    pub(super) fn split_folded(mut self, program: &mut ResidualProgram) -> Self {
+        for function in 0..self.code.len() {
+            if let Some(code) = super::split_fold::folded(program, &self.code[function]) {
+                self.truncated[function] = truncated(&code);
+                self.index[function] = Index::of(&code);
+                self.code[function] = code;
+            }
+        }
+        self.literals = literals(&self.code);
+        self
+    }
+
     fn shape(&self, program: &ResidualProgram, function: usize) -> super::unroll::Shape {
         super::unroll::Shape {
             registers: self.registers[function],
             argc: self.argc.get(function).copied().flatten(),
-            guarded: !program.function(self.origin[function] as usize).handlers.is_empty(),
+            guarded: !program
+                .function(self.origin[function] as usize)
+                .handlers
+                .is_empty(),
         }
     }
 
@@ -392,16 +527,24 @@ struct Index {
     reads_arguments: bool,
     /// The closures the code makes, by function index (`MakeClosure`'s immediate).
     made: Vec<u32>,
+    /// Per pc, whether it reads a field of `this` before anything may write it (`fresh_this::reads`).
+    fresh_this: quench_runtime::bitset::BitSet,
 }
 
 impl Index {
     fn of(code: &[WideInstruction]) -> Self {
+        let landed = landed(code);
         Self {
             captures: super::heap::captures(code),
             this_fields: super::heap::this_fields(code),
-            landed: landed(code),
+            fresh_this: super::fresh_this::reads(code, &landed),
+            landed,
             reads_arguments: reads_arguments(code),
-            made: code.iter().filter(|instruction| is_make_closure_opcode(**instruction)).map(|instruction| instruction.imm()).collect(),
+            made: code
+                .iter()
+                .filter(|instruction| is_make_closure_opcode(**instruction))
+                .map(|instruction| instruction.imm())
+                .collect(),
         }
     }
 }
@@ -634,7 +777,10 @@ fn starts_of(unfolded: &[Option<(Vec<WideInstruction>, Vec<ProgramPc>)>]) -> Vec
 }
 
 /// `instruction` with its jump target (its immediate, where it is a jump) moved by `target`.
-pub(super) fn retargeted(instruction: WideInstruction, target: &dyn Fn(u32) -> u32) -> WideInstruction {
+pub(super) fn retargeted(
+    instruction: WideInstruction,
+    target: &dyn Fn(u32) -> u32,
+) -> WideInstruction {
     match instruction.op().immediate_role() {
         ImmediateRole::JumpTarget => WideInstruction::new(
             instruction.op(),

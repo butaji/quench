@@ -116,7 +116,6 @@ fn lane_calls_with_materialized_array_arguments_keep_their_result() {
     assert_lane_matches_interpreter(&source, "js-jit-call-array.js", &["total"]);
 }
 
-
 /// The program source of `lane_bodies_match_the_interpreter_across_exits_and_accumulator_resumes`.
 const LANE_BODIES_MATCH_THE_INTERPRETER_ACROSS_EXITS_AND_ACCUMULATOR_RESUMES_SOURCE: &str = r#"(function () {
       const HELD = 4, SUSPENDED = 2, LIMIT = 3, SCALE = 7;
@@ -174,14 +173,8 @@ fn lane_bodies_match_the_interpreter_across_exits_and_accumulator_resumes() {
     );
 }
 
-/// Lane bodies call the callees they do not inline natively (`dispatch_fast::body_call_helper`):
-/// a callee that completes in its own body returns its value to the caller's native code; one
-/// that leaves continues in the lane in its own activation; a callee with no body, a host
-/// function or a throwing one leaves the caller at the call. Every result must equal the
-/// interpreter's.
-#[test]
-fn lane_bodies_call_natively_and_match_the_interpreter_across_callee_exits() {
-    let source = r#"(function () {
+/// The program source of `lane_bodies_call_natively_and_match_the_interpreter_across_callee_exits`.
+const LANE_BODY_CALLEE_EXITS_SOURCE: &str = r#"(function () {
       const MASK = 65535, DEPTH = 3;
       function Node(id) { this.id = id; this.v = 0; this.next = null; this.tag = "n"; }
       Node.prototype.inner = function (k) { let a = 0; for (let i = 0; i < 3; i++) { a = (a + i + k) | 0; } this.v = (this.v + a) & MASK; return a; };
@@ -228,7 +221,15 @@ fn lane_bodies_call_natively_and_match_the_interpreter_across_callee_exits() {
       }
       globalThis.answer = total + head.tag.length;
     })();"#;
-    let run = assert_tier_agrees(source, Tier::Full, Expect::ENGAGED);
+
+/// Lane bodies call the callees they do not inline natively (`dispatch_fast::body_call_helper`):
+/// a callee that completes in its own body returns its value to the caller's native code; one
+/// that leaves continues in the lane in its own activation; a callee with no body, a host
+/// function or a throwing one leaves the caller at the call. Every result must equal the
+/// interpreter's.
+#[test]
+fn lane_bodies_call_natively_and_match_the_interpreter_across_callee_exits() {
+    let run = assert_tier_agrees(LANE_BODY_CALLEE_EXITS_SOURCE, Tier::Full, Expect::ENGAGED);
     assert!(run.outcome.answer.is_some());
 }
 
@@ -241,41 +242,42 @@ fn lane_bodies_call_natively_and_match_the_interpreter_across_callee_exits() {
 fn lane_bodies_call_method_sites_with_listed_arguments_like_the_interpreter() {
     let program =
         Engine::specialize(LANE_METHOD_SITES_SOURCE, "lane-body-method-sites.js").unwrap();
-    #[cfg(not(quench_profiled))]
-    let drive = program
-        .functions
-        .iter()
-        .position(|body| {
-            body.header()
-                .name
-                .is_some_and(|atom| &program.atoms[atom as usize] == "drive")
-        })
-        .unwrap();
     let mut answers = Vec::new();
     for mode in [
         quench_runtime::ExecutionMode::Interpreted,
         quench_runtime::ExecutionMode::Compiled,
     ] {
-        let mut vm = Vm::new(TestHost::default());
-        vm.programs.enable_js_lane_methods();
-        #[cfg(not(quench_profiled))]
-        vm.programs.enable_js_jit_diagnostics();
-        vm.set_execution_mode(mode);
-        vm.execute(&program).unwrap();
-        let global = vm.realm.globals;
-        let atom = vm.intern_atom("answer");
-        answers.push(vm.own_property(global, atom).and_then(Value::as_number));
-        if mode == quench_runtime::ExecutionMode::Compiled
-            && quench_runtime::vm::tier_policy::tier_may_run(vm.memory_policy(), quench_runtime::jit_mode::Tier::ANY)
-        {
-            assert!(
-                vm.tier_events().count(Event::Published) > 0,
-                "a method making method calls runs as a lane body"
-            );
-            #[cfg(not(quench_profiled))]
-            assert_drive_leaves_no_method_call(&vm, &program, drive);
-        }
+        answers.push(run_method_sites_mode(&program, mode));
     }
     assert!(answers[0].is_some());
     assert_eq!(answers[0], answers[1]);
+}
+
+fn run_method_sites_mode(
+    program: &quench_runtime::ResidualProgram,
+    mode: quench_runtime::ExecutionMode,
+) -> Option<f64> {
+    let mut vm = Vm::new(TestHost::default());
+    vm.programs.enable_js_lane_methods();
+    #[cfg(not(quench_profiled))]
+    vm.programs.enable_js_jit_diagnostics();
+    vm.set_execution_mode(mode);
+    vm.execute(program).unwrap();
+    let global = vm.realm.globals;
+    let atom = vm.intern_atom("answer");
+    let answer = vm.own_property(global, atom).and_then(Value::as_number);
+    if mode == quench_runtime::ExecutionMode::Compiled
+        && quench_runtime::vm::tier_policy::tier_may_run(
+            vm.memory_policy(),
+            quench_runtime::jit_mode::Tier::ANY,
+        )
+    {
+        assert!(
+            vm.tier_events().count(Event::Published) > 0,
+            "a method making method calls runs as a lane body"
+        );
+        #[cfg(not(quench_profiled))]
+        assert_drive_leaves_no_method_call(&vm, program, function_named(program, "drive"));
+    }
+    answer
 }

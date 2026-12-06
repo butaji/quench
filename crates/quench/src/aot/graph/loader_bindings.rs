@@ -1,7 +1,7 @@
 //! Possible Node loader origins. These facts archive dependencies; they never
 //! replace calls or establish a runtime function's identity from a TS type.
 use oxc_ast::ast::*;
-use oxc_ast_visit::{Visit, walk};
+use oxc_ast_visit::{walk, Visit};
 use oxc_semantic::Scoping;
 use oxc_syntax::{
     operator::{AssignmentOperator, LogicalOperator},

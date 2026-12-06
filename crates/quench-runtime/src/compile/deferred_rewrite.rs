@@ -24,8 +24,8 @@ impl<'a> Compiler<'a> {
     /// Runs the rewrites of `function` at the load, and says where the sites they add start.
     fn rewrite_now(&mut self, function: &mut BcFunction) -> replay::Rewrite {
         let start = replay::RewriteStart {
-            field_sites: self.field_sites.len() as u32,
-            superinstructions: self.superinstructions.len() as u32,
+            field_sites: self.sites.field_sites.len() as u32,
+            superinstructions: self.sites.superinstructions.len() as u32,
         };
         self.rewrite_function(function);
         replay::Rewrite::Loaded(start)
@@ -35,7 +35,7 @@ impl<'a> Compiler<'a> {
     /// when their records are dropped for good, not encoded (`load_encoding`) or compared
     /// with their replays (`lowers_at_load`), and a program records them nowhere else.
     fn defers_rewrites(&self) -> bool {
-        self.replayable_source && self.may_defer_rewrites()
+        self.replays.replayable_source && self.may_defer_rewrites()
     }
 
     /// Whether any record's rewrites may wait for its first read: nothing encodes or compares
@@ -43,7 +43,7 @@ impl<'a> Compiler<'a> {
     /// the load while the load encodes it (`load_encoding`), because that encoding is made
     /// from the lowered record as the load finishes it (`LoadEncoding::add`).
     pub(super) fn may_defer_rewrites(&self) -> bool {
-        self.load_encoding.is_none() && self.may_defer_kept_rewrites()
+        self.replays.load_encoding.is_none() && self.may_defer_kept_rewrites()
     }
 
     /// Whether the rewrites of a kept function may wait for its first read, as far as the
@@ -69,7 +69,7 @@ impl<'a> Compiler<'a> {
     /// the load encodes whole (`load_encoding`) and whose records a first read decodes. The
     /// root runs at once, so its rewrites stay in the load.
     fn defers_kept_rewrites(&mut self, id: usize, function: &BcFunction) -> bool {
-        let kept_form = self.eval_context.is_some() || self.load_encoding.is_some();
+        let kept_form = self.eval_context.is_some() || self.replays.load_encoding.is_some();
         let defers = kept_form
             && id != crate::vm::ROOT_FUNCTION_ID as usize
             && self.may_defer_kept_rewrites();
@@ -95,7 +95,7 @@ impl<'a> Compiler<'a> {
             }
             return None;
         };
-        if self.load_encoding.is_some() {
+        if self.replays.load_encoding.is_some() {
             // The load encodes what it releases, so only a function it keeps reaches here: its
             // rewrites wait as those of a function with no replay do, and it is never released,
             // as `start_rewrite` would never defer it under the encoding.
@@ -119,14 +119,14 @@ impl<'a> Compiler<'a> {
     pub(super) fn settle_early(&mut self, rewrite: &Rewrite, function: &mut BcFunction) {
         if matches!(rewrite, Rewrite::Deferred) {
             // Its replay settles it after its rewrites.
-        } else if cfg!(feature = "verify-replay") || self.load_encoding.is_some() {
+        } else if cfg!(feature = "verify-replay") || self.replays.load_encoding.is_some() {
             let undefined_constant = self.constant(Constant::Undefined);
             let solved = self.lower_function(function, undefined_constant);
             function.register_roots = liveness::register_roots_from(
                 function,
                 self.method_arguments(),
-                self.field_sites.as_slice(),
-                self.superinstructions.as_slice(),
+                self.sites.field_sites.as_slice(),
+                self.sites.superinstructions.as_slice(),
                 solved,
             );
         } else {
@@ -145,14 +145,15 @@ impl<'a> Compiler<'a> {
         match rewrite_plan(program, id, rewrite, function.code.len()) {
             RewritePlan::Skip => {}
             RewritePlan::Replay(start) => {
-                self.field_sites.skip_to(start.field_sites as usize);
-                self.superinstructions
+                self.sites.field_sites.skip_to(start.field_sites as usize);
+                self.sites
+                    .superinstructions
                     .skip_to(start.superinstructions as usize);
                 self.rewrite_function(function);
             }
             RewritePlan::Append => {
-                self.field_sites = SiteTable::grow(&program.field_sites);
-                self.superinstructions = SiteTable::grow(&program.superinstructions);
+                self.sites.field_sites = SiteTable::grow(&program.field_sites);
+                self.sites.superinstructions = SiteTable::grow(&program.superinstructions);
                 self.rewrite_function(function);
             }
         }
