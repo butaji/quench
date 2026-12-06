@@ -21,7 +21,7 @@ const RADIX_ABSENT: i32 = 0;
 /// The most arguments a `Math.min` or `Math.max` row takes (`MathCall::Extreme`); a missing one is the identity.
 const MAX_EXTREME_ARGUMENTS: usize = 2;
 
-/// The radix of the decimal digits, the only radix a residual call answers.
+/// The radix of the decimal digits, in which an integer's ToString reads back as itself.
 const DECIMAL_RADIX: i64 = 10;
 
 /// The value a global name reads when it names one of `GLOBAL_BUILTINS`.
@@ -64,7 +64,7 @@ fn math(call: MathCall, arguments: &[Val]) -> Result<Val, String> {
     }
     for argument in arguments {
         match argument {
-            Val::Number | Val::Real(..) | Val::Integer(_) | Val::Int(_) => {}
+            Val::Number | Val::Real(..) | Val::Integer(_) | Val::Int(_) | Val::NumberOptional(false) => {}
             other => return Err(format!("a Math row of {other:?}")),
         }
     }
@@ -93,17 +93,15 @@ fn extreme(maximum: bool, arguments: &[Val]) -> Option<Val> {
     })
 }
 
-/// The kind `Math.floor`, `Math.ceil` or `Math.trunc` of `argument` is, where it is an integer: an int32 is its own
-/// (exact), and a Number `Val::Real` in an interval maps to the int32 range its rounded endpoints bound. A `-0` answer
+/// The kind `Math.floor`, `Math.ceil` or `Math.trunc` of `argument` is, where it is an integer: an integer is its own
+/// (exact), and a Number `Val::Real` in an interval maps to the range its rounded endpoints bound, an int32 or an
+/// `Integer` within `IntRange::EXACT`. A `-0` answer
 /// is no int32, so a rounding that could give one (`ceil` and `trunc` of an interval reaching into `(-1, -0]`, `floor`
 /// of an interval holding `-0`) keeps the Number (`None`).
 fn rounding(operation: FloatUnary, argument: &Val) -> Option<Val> {
     let (low, high, negative_zero) = match (operation, argument) {
-        (FloatUnary::Floor | FloatUnary::Ceil | FloatUnary::Trunc, Val::Int(range)) => {
-            return Some(Val::Int(*range));
-        }
-        (FloatUnary::Floor | FloatUnary::Ceil | FloatUnary::Trunc, Val::Integer(range)) => {
-            return Some(Val::Integer(*range));
+        (FloatUnary::Floor | FloatUnary::Ceil | FloatUnary::Trunc, Val::Int(_) | Val::Integer(_)) => {
+            return Some(argument.clone());
         }
         (FloatUnary::Floor | FloatUnary::Ceil | FloatUnary::Trunc, Val::Real(..)) => {
             finite_interval(argument)?
@@ -143,19 +141,19 @@ fn finite_interval(kind: &Val) -> Option<(f64, f64, bool)> {
     }
 }
 
-/// `parseInt(value)`, or `parseInt(value, 10)`. An integer answers its own value: its ToString reads back as
-/// itself, and an int32 is never negative zero. A Static text answers the int32 the engine's conversion reads
-/// from it, folded here; a text that is no int32 (NaN, -0, out of range) declines.
+/// `parseInt(value)`, or `parseInt(value, radix)` of a radix the build holds. An integer answers its own value in the
+/// decimal radix: its ToString reads back as itself, and an int32 is never negative zero. A Static text answers the
+/// int32 the engine's conversion reads from it in the radix, folded here; a text that is no int32 (NaN, -0, out of
+/// range) declines.
 fn parse_int(arguments: &[Val]) -> Result<Val, String> {
     let (text, radix) = match arguments {
         [text] => (text, RADIX_ABSENT),
-        [text, Val::Int(radix)] if radix.min == DECIMAL_RADIX && radix.max == DECIMAL_RADIX => {
-            (text, DECIMAL_RADIX as i32)
-        }
+        [text, Val::Int(radix)] if radix.min == radix.max => (text, radix.min as i32),
         _ => return Err(format!("parseInt with arguments {arguments:?}")),
     };
+    let decimal = radix == RADIX_ABSENT || i64::from(radix) == DECIMAL_RADIX;
     match text {
-        Val::Int(range) if fits_int32(range) => Ok(Val::Int(*range)),
+        Val::Int(range) if fits_int32(range) && decimal => Ok(Val::Int(*range)),
         Val::Text(text) => int32_of_text(&text.get(), radix),
         other => Err(format!("parseInt of {other:?}")),
     }

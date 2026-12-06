@@ -2,14 +2,21 @@
 //! sites pass (`constant_copies`), capture reads of constants folded (`folded`), and calls unfolded (`splice`). Each
 //! re-solves the program over the bodies it makes, so where two refine the same solve, one solve does both.
 use super::bodies::Specialized;
+use super::enumerate::Enumeration;
 use super::kinds::Analysis;
+use super::overwritten::Overwritten;
 use quench_runtime::ResidualProgram;
+
+/// The proofs a first solve stands on: its callee copies, the `for-in`s it unrolled and the literal defaults it held dead.
+pub(super) type Proofs<'a> = (&'a [Specialized], &'a [Enumeration], &'a [Overwritten]);
 
 /// `first` refined: solved with its constant copies (`with_constant_copies`), its capture reads of constants folded
 /// (`Bodies::folded`), and its calls unfolded (`unfolded`). Where the copies solve, their solve unfolds the calls
 /// too, so the unfolding needs no solve of its own.
-pub(super) fn refined(program: &mut ResidualProgram, clones: &[Specialized], first: Analysis) -> Analysis {
-    let copied = with_constant_copies(program, clones, &first);
+/// `proofs` are the copies, unrolled enumerations and dead literal defaults the first solve took, which every re-solve
+/// keeps.
+pub(super) fn refined(program: &mut ResidualProgram, proofs: Proofs, first: Analysis) -> Analysis {
+    let copied = with_constant_copies(program, proofs, &first);
     let unfold = copied.is_none();
     let first = copied.unwrap_or(first);
     let solved = match super::bodies::Bodies::folded(program, &first) {
@@ -22,14 +29,14 @@ pub(super) fn refined(program: &mut ResidualProgram, clones: &[Specialized], fir
 /// `first` solved again with the copies its sites that pass constants take (`constant_copies`), beside `clones`, and
 /// with the calls `first` names unfolded (`splice::unfolded_into`); `None` where no site takes a copy, the copies pass
 /// `kinds::MOST_COPIES`, or the program with them does not solve.
-fn with_constant_copies(program: &mut ResidualProgram, clones: &[Specialized], first: &Analysis) -> Option<Analysis> {
+fn with_constant_copies(program: &mut ResidualProgram, (clones, enumerations, overwrites): Proofs, first: &Analysis) -> Option<Analysis> {
     let splits = super::constant_copies::splits(program, first);
     let all: Vec<_> = clones.iter().chain(&splits).copied().collect();
     if splits.is_empty() || super::bodies::copies_of(&all).len() > super::kinds::MOST_COPIES || super::kinds::exhausted() {
         return None;
     }
-    let bodies = super::bodies::Bodies::of(program, &all).unrolled(program);
-    let (bodies, _) = super::splice::unfolded_into(bodies, program, first);
+    let bodies = super::bodies::Bodies::of(program, &all).split_folded(program).unrolled(program).enumerated(program, enumerations);
+    let (bodies, _) = super::splice::unfolded_into(bodies.overwriting(overwrites), program, first);
     super::kinds::analyze_bodies(program, bodies, &mut Vec::new()).ok()
 }
 

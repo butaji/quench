@@ -53,14 +53,17 @@ const LEAST_BUDGET: usize = 1 << 20;
 /// live objects (674d178, callgrind), every word of each read once.
 const MARK_MILLI_IR_PER_BYTE: u64 = 1_240;
 /// The price of one byte kept resident past the live objects, in milli-Ir, over the allocation of one live set's
-/// worth of bytes. A resident byte past C's peak fails the RSS target outright, while marking only spends score a
-/// program has headroom on (splay's image is 5.7x C's), so a resident byte is priced at sixteen markings of it.
-const RESIDENT_MILLI_IR_PER_BYTE: u64 = 16 * MARK_MILLI_IR_PER_BYTE;
+/// worth of bytes: one marking of it. The RSS target is half a generational engine's peak, which holds its young
+/// space and a growth reserve past its live objects (splay: Node 409 MB, Bun 177 MB peak against ~26 MB live), so a
+/// heap of twice the live objects keeps well within it, while marking is time spent on every live byte per collection.
+/// At a resident price of sixteen markings splay's image spent 4/5 of its run marking (5-6K, 32 MB); at one, 16-17K
+/// in 52 MB.
+const RESIDENT_MILLI_IR_PER_BYTE: u64 = MARK_MILLI_IR_PER_BYTE;
 /// The budget past `LEAST_BUDGET` is the bytes the last collection found live shifted right by this: pick = argmin
 /// cost over the shifts 0..=3. Allocating one live set's worth of bytes with a budget of `live >> shift` collects
 /// `1 << shift` times, each marking the live bytes, and keeps `live >> shift` bytes resident past them; both scale
-/// with `live`, so the pick is one shift for every program. At the prices above it is 2, a quarter: the heap peaks
-/// at 1.25 times the live objects, as C that frees each one peaks at about once them plus its allocator's slack.
+/// with `live`, so the pick is one shift for every program. At the prices above it is 0: the heap peaks at twice the
+/// live objects.
 const LIVE_BUDGET_SHIFT: u32 = budget_shift();
 
 /// `LIVE_BUDGET_SHIFT`: the shift of least cost per live byte, marking plus residency.

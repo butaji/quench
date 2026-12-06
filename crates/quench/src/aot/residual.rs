@@ -9,6 +9,10 @@ mod unroll;
 mod capture_slots;
 mod collects;
 mod constant_copies;
+mod enumerate;
+mod split_fold;
+mod overwritten;
+mod fresh_this;
 #[path = "residual/emit.rs"]
 mod emit;
 mod field_cache;
@@ -57,6 +61,7 @@ mod reuse;
 mod print;
 mod register_emit;
 mod stdin_lines;
+mod text_units;
 mod trails;
 mod union;
 mod union_emit;
