@@ -1933,7 +1933,6 @@ fn propagate(
     (pc, instruction): (usize, WideInstruction),
     (state, rels): (&[Val], &LeTable),
 ) -> Result<(), String> {
-    // A jump has at most two successors; only a branch table spills.
     let mut targets = smallvec::SmallVec::<[usize; 2]>::new();
     quench_runtime::bytecode::for_each_instruction_successor(pc, instruction, |next| {
         targets.push(next)
