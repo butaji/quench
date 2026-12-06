@@ -1,14 +1,10 @@
 //! Protocol misses of keyed reads and writes, deletes and named reads past their rows (`protocol_family::ELEMENT`).
 
-use super::super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
-
 /// `GetIndex`'s miss (the general step).
 pub(crate) const GET_INDEX: u8 = 0;
 /// `SetIndex`'s miss (the general step).
 pub(crate) const SET_INDEX: u8 = 1;
-/// `Delete`'s miss (`delete_miss`).
+/// `Delete`'s miss (the general step).
 pub(crate) const DELETE: u8 = 2;
 /// `GetField` of a string primitive's miss (the general step).
 pub(crate) const GET_FIELD_STRING: u8 = 3;
@@ -16,13 +12,3 @@ pub(crate) const GET_FIELD_STRING: u8 = 3;
 pub(crate) const GET_FIELD_NESTED: u8 = 4;
 /// `GetField` at a getter site's miss (the general step).
 pub(crate) const GET_FIELD_GETTER: u8 = 5;
-
-/// The miss body of a record of this family with static parameters `parameters`
-/// (`protocol_row!(OP, ACC, { protocol_family::ELEMENT | parameters })`).
-pub(crate) const fn element_miss_of(parameters: u8) -> Handler {
-    match parameters {
-        DELETE => super::super::delete_miss as Handler,
-        GET_FIELD_NESTED => super::super::get_field_nested_miss as Handler,
-        _ => general_step_in_lane,
-    }
-}

@@ -2707,7 +2707,7 @@ pub struct Vm {
     /// cleared with `reused_iterator_result`.
     shared_entry_pair: Value,
     /// Whether the entry step running now may yield `shared_entry_pair`
-    /// (`iterator_step_reads_miss`).
+    /// (the general step).
     share_entry_pair: bool,
     /// A spent await state no reaction, job or continuation names, which the next await
     /// arms instead of allocating one (`Vm::armed_await_state`); `undefined` when there is

@@ -77,32 +77,6 @@ pub(crate) fn unwind_raised(cx: *mut LaneContext, ip: Ip) -> Ip {
     }
 }
 
-/// `lane_raise` beside frameless activations (frame-switches.md #6): the instruction at `ip`
-/// failed before any effect, with an error whose stack, if it made one, the capture read
-/// without the activations (no native call was deferred). `again` makes it a second time in
-/// place beside the activations (`unwound_in_place`): it fails the same way, and the error it
-/// builds now captures its stack from the frame walk (`Vm::stack_sites_in_lane`), so the error is
-/// the one the general path, which used to run the instruction again from the frames, raises,
-/// and it is raised and unwound as any operation made in place raises (`unwind_raised` where
-/// the activations stayed the lane's, else from frames on the general path). Where it
-/// unexpectedly succeeded, its effect is made and the general path continues after the record.
-pub(crate) fn raise_again<T>(
-    cx: *mut LaneContext,
-    ip: Ip,
-    again: impl FnOnce(&mut Vm, &ResidualProgram) -> Result<T, JsError>,
-) -> Ip {
-    match unwound_in_place(cx, ip, again) {
-        Err(next) => next,
-        Ok(_) => {
-            debug_assert!(
-                false,
-                "an instruction that failed before any effect fails again"
-            );
-            exit(following(ip))
-        }
-    }
-}
-
 /// Where a raise in the lane goes on (`catch_raised`).
 enum Unwound {
     /// The record of the handler entered, the lane's state set to run it.

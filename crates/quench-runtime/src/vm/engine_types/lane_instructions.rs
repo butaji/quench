@@ -88,7 +88,7 @@ pub enum Completion {
     /// it, which no pending call names.
     ReturnsToNative,
     /// `Generates` of a for-of step whose `done` and `value` reads its records make
-    /// (`iterator_step_reads_miss`): a yield or return writes them to those reads' registers and
+    /// (the general step): a yield or return writes them to those reads' registers and
     /// the caller goes on past them, the result object unmade. Made a frame, it is `Generates`.
     StepReads(ForOfTest),
     /// A plain call of a non-suspending async function of the caller's program

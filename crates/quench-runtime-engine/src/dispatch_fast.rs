@@ -179,7 +179,6 @@ use quench_runtime::staged::compare::{IN_OPERATOR, INSTANCEOF_OPERATOR};
 use quench_runtime::tier_surface::InlineObjectHeader;
 use quench_runtime::value_vec::INLINE_PROPERTY_COUNT;
 use quench_runtime::vm::dispatch_frame::PendingGeneralCall;
-use quench_runtime::vm::iterators::InPlaceStep;
 use quench_runtime::vm::tier_events::Event;
 #[cfg(feature = "jit")]
 use quench_runtime::wasm::float::F64UnaryOperator;
@@ -2769,18 +2768,6 @@ enum InPlaceMade {
 }
 
 script_handler! {
-    /// `delete base[key]` by the staged row: a string key on an ordinary object runs no guest
-    /// code (`delete_value_in_lane`); any other deletion takes the general path.
-    #[inline(never)]
-    fn delete_miss<>(cx, r, ip, i, view) {
-        if !lane_frame::staged_delete(cx, r, [i.a, i.b, i.c], i.imm() != 0) {
-            return exit(ip);
-        }
-        next!(cx, r, following(ip), Carried::script_in(cx, view))
-    }
-}
-
-script_handler! {
     /// `lane_load_capture` before the running function's slots are known: the walk from
     /// the frame's cache, or from the activation's environment, which keeps them.
     #[inline(never)]
@@ -3593,122 +3580,6 @@ enum PrivateRead {
     Value(Value),
     /// A private accessor's getter, called with the object.
     Getter(Value, Value),
-}
-
-script_handler! {
-    /// `DefineField` (`Vm::define_field_cached`), as the general step defines it. A Proxy
-    /// receiver's define runs its trap, which a frameless activation leaves to the general path.
-    #[inline(never)]
-    fn define_field_miss<>(cx, r, ip, i, view) {
-        let vm = unsafe { vm(cx) };
-        let object = r.get(i.b);
-        // An object record, which is never a proxy, takes its site's proved define inline.
-        if vm.proved_field_define_hit(object, i.imm(), r.get(i.a), i.c) {
-            // Adding a property can allocate.
-            note_allocation(vm);
-            next!(cx, r, following(ip), Carried::script_in(cx, view))
-        }
-        if vm.lane_stack.has_frames() && vm.proxy_parts(object).is_some() {
-            return exit(ip);
-        }
-        // SAFETY: the context's program outlives the lane run.
-        let code = unsafe { &*(*cx).code };
-        let function = running_function_in_lane(cx);
-        if let Err(error) = vm.define_field_cached(code, object, i.imm(), r.get(i.a), i.c, function) {
-            return raise_in_lane(cx, ip, error, |vm, code| vm.define_field_cached(code, object, i.imm(), r.get(i.a), i.c, function));
-        }
-        // Adding a property can allocate.
-        note_allocation(vm);
-        next!(cx, r, following(ip), Carried::script_in(cx, view))
-    }
-}
-
-script_handler! {
-    /// `DefinePrivateField` (`Vm::initialize_private_field`) of the object in `b` under the home
-    /// in `c`, which runs no guest code.
-    #[inline(never)]
-    fn define_private_field_miss<>(cx, r, ip, i, view) {
-        let vm = unsafe { vm(cx) };
-        let (object, home) = (r.get(i.b), r.get(i.c));
-        // The site's last add from this shape under this home (`PrivateSiteHomes::define_shape`).
-        if let Some(data) = vm.object_data(object)
-            && let Some(next) = vm.private_site_homes.define_shape(ip.addr(), home, data.shape())
-            && vm.private_element_addable(data)
-        {
-            vm.add_property(object, r.get(i.a), next);
-            note_allocation(vm);
-            next!(cx, r, following(ip), Carried::script_in(cx, view))
-        }
-        // SAFETY: the context's program outlives the lane run.
-        let code = unsafe { &*(*cx).code };
-        let before = vm.object_data(object).map(|data| data.shape());
-        if let Err(error) = vm.initialize_private_field(code, object, home, i.imm(), r.get(i.a)) {
-            return raise_in_lane(cx, ip, error, |vm, code| vm.initialize_private_field(code, object, home, i.imm(), r.get(i.a)));
-        }
-        if let (Some(before), Some(after)) = (before, vm.object_data(object).map(|data| data.shape()))
-            && vm.private_shape_cacheable(before)
-            && vm.private_shape_cacheable(after)
-        {
-            vm.private_site_homes.record_define(ip.addr(), home, before, after);
-        }
-        // Adding a private element can allocate.
-        note_allocation(vm);
-        next!(cx, r, following(ip), Carried::script_in(cx, view))
-    }
-}
-
-script_handler! {
-    /// `MarkPrivateName` (`Vm::mark_private_name`) of the object in `b` under the home in `c`,
-    /// which runs no guest code: a constructor's private methods, branded in place where a
-    /// general step would materialize the activations it runs beside.
-    #[inline(never)]
-    fn mark_private_name_miss<>(cx, r, ip, i, view) {
-        let vm = unsafe { vm(cx) };
-        let (object, home) = (r.get(i.b), r.get(i.c));
-        // The site's last brand from this shape under this home (`PrivateSiteHomes::define_shape`);
-        // the shape lacks the brand, so the object is not branded yet.
-        if object != home
-            && let Some(data) = vm.object_data(object)
-            && let Some(next) = vm.private_site_homes.define_shape(ip.addr(), home, data.shape())
-            && vm.private_element_addable(data)
-        {
-            vm.add_property(object, Value::UNDEFINED, next);
-            note_allocation(vm);
-            next!(cx, r, following(ip), Carried::script_in(cx, view))
-        }
-        // SAFETY: the context's program outlives the lane run.
-        let code = unsafe { &*(*cx).code };
-        let before = vm.object_data(object).map(|data| data.shape());
-        if let Err(error) = vm.mark_private_name(code, object, home, i.imm()) {
-            return raise_in_lane(cx, ip, error, |vm, code| vm.mark_private_name(code, object, home, i.imm()));
-        }
-        if object != home
-            && let (Some(before), Some(after)) = (before, vm.object_data(object).map(|data| data.shape()))
-            && before != after
-            && vm.private_shape_cacheable(before)
-            && vm.private_shape_cacheable(after)
-        {
-            vm.private_site_homes.record_define(ip.addr(), home, before, after);
-        }
-        // Adding a private element can allocate.
-        note_allocation(vm);
-        next!(cx, r, following(ip), Carried::script_in(cx, view))
-    }
-}
-
-script_handler! {
-    /// `DefinePropertyRecord`, whose computed key's conversion or a proxy's define may run
-    /// guest code. An out-of-domain mode leaves the instruction to the general path before it
-    /// has any effect.
-    #[inline(never)]
-    fn define_property_record_miss<>(cx, r, ip, i, view) {
-        if let Err(next) = define_property_record_in_place_in_lane(cx, ip, i) {
-            return next;
-        }
-        // Guest code the definition ran made the activations frames, whose registers these are.
-        let r = unsafe { (*cx).registers };
-        next!(cx, r, following(ip), Carried::script_in(cx, view))
-    }
 }
 
 script_handler! {
@@ -5825,150 +5696,6 @@ script_handler! {
     }
 }
 
-script_handler! {
-    /// An iteration step (`iteration_step_in_lane`) of this realm's array iterator `next` over a
-    /// plain array (`Vm::step_present_array_value`): the step in place, with a result object
-    /// only the step's `done` and `value` reads observe (`Vm::reused_iterator_result`). Any
-    /// other step is the call it is.
-    fn iterator_step_miss<>(cx, r, ip, i, view) {
-        let vm = unsafe { vm(cx) };
-        let (method, iterator) = (r.get(i.b), r.get(i.c));
-        match vm.iteration_step(iterator, method) {
-            quench_runtime::vm::iterators::IterationStep::Generator if unsafe { (*cx).script_calls } => {
-                sibling!(generator_step_miss::<0>, r, ip, Carried::script_in(cx, view))
-            }
-            quench_runtime::vm::iterators::IterationStep::Call => sibling!(script_call_prove_miss::<ANY_ARGC, false>, r, ip, Carried::script_in(cx, view)),
-            _ => {}
-        }
-        let Some(result) = array_iteration_result_in_lane(vm, iterator) else {
-            sibling!(native_call_miss, r, ip, Carried::script_in(cx, view))
-        };
-        r.set(i.a, result);
-        next!(cx, r, following(ip), Carried::script_in(cx, view))
-    }
-}
-
-script_handler! {
-    /// An iteration step (`iteration_step_in_lane`) of this realm's generator `next` of a
-    /// generator that is not running: the generator resumes as an activation over its record
-    /// (`resume_generator_step_in_lane`), or, where its function has no window, as the native
-    /// `next` runs it (`Vm::generator_iteration_step`), with a result only the step's `done`
-    /// and `value` reads observe.
-    /// `READS` names a for-of step whose `done` and `value` reads the generator's yields make
-    /// (`Completion::StepReads`, the `ForOfTest` form `STEP_READS_EMITTED` or
-    /// `STEP_READS_THREADED`), else `0`.
-    #[inline(never)]
-    fn generator_step_miss<READS: u8>(cx, r, ip, i, view) {
-        let (method, iterator) = (r.get(i.b), r.get(i.c));
-        let completion = match READS {
-            STEP_READS_EMITTED => Completion::StepReads(ForOfTest::Emitted),
-            STEP_READS_THREADED => Completion::StepReads(ForOfTest::Threaded),
-            _ => Completion::Steps,
-        };
-        if let Some((registers, start)) = resume_generator_step_in_lane(cx, r, ip, i, method, iterator, completion) {
-            next!(cx, registers, start, Carried::script_in(cx, view))
-        }
-        let value = call_from_frame_in_lane(cx, ip, |vm, code| vm.generator_iteration_step(code, method, iterator));
-        resume!(cx, native_complete_in_lane(cx, ip, i, value))
-    }
-}
-
-script_handler! {
-    /// `iterator_step_miss` of a for-of step (`lane_for_of_step`) over a plain array or a
-    /// String, Map or Set iterator (`Vm::step_in_place`): the
-    /// step's `done` and `value` go to the registers its reads of `done` and `value` write,
-    /// and the step goes on where they would, into the body or out of the loop. The result
-    /// object only those reads observe is not written. Any other step runs as
-    /// `iterator_step_miss` and the records after it.
-    fn iterator_step_reads_miss<THREADED: bool>(cx, r, ip, i, view) {
-        let form = if THREADED { ForOfTest::Threaded } else { ForOfTest::Emitted };
-        let vm = unsafe { vm(cx) };
-        let (method, iterator) = (r.get(i.b), r.get(i.c));
-        // SAFETY: the view checked the step's records (`for_of_step_in_lane`).
-        let (done_read, value_read) = unsafe { (&*ip.add(FOR_OF_DONE_READ), &*ip.add(form.value_read())) };
-        let reads_step = call_iteration::concrete_reads_step(done_read.imm(), value_read.imm(), step_atoms_of(vm));
-        let reads = call_iteration::StepReads { done: done_read.a, value: value_read.a, flag: None };
-        let script_calls = unsafe { (*cx).script_calls };
-        if !reads_step {
-            if script_calls && vm.steps_as_generator(iterator, method) {
-                sibling!(generator_step_miss::<0>, r, ip, Carried::script_in(cx, view))
-            }
-            sibling!(iterator_step_miss, r, ip, Carried::script_in(cx, view))
-        }
-        let step = match vm.step_in_place(iterator, method) {
-            InPlaceStep::Element(step) => step,
-            InPlaceStep::Item(step) => {
-                note_allocation(vm);
-                step
-            }
-            // A generator's step resumes it over its record, as `iterator_step_miss` makes it.
-            InPlaceStep::Generator if script_calls && THREADED => {
-                sibling!(generator_step_miss::<STEP_READS_THREADED>, r, ip, Carried::script_in(cx, view))
-            }
-            InPlaceStep::Generator if script_calls => {
-                sibling!(generator_step_miss::<STEP_READS_EMITTED>, r, ip, Carried::script_in(cx, view))
-            }
-            _ => sibling!(iterator_step_miss, r, ip, Carried::script_in(cx, view)),
-        };
-        match step {
-            Some(value) => {
-                call_iteration::concrete_step_yielded(r.0, reads, value);
-                // SAFETY: the step's records end at its `value` read, never the view's last.
-                next!(cx, r, unsafe { ip.add(form.records()) }, Carried::script_in(cx, view))
-            }
-            None => {
-                call_iteration::concrete_step_finished(r.0, reads);
-                // The exit runs as its own record, a `Jump` or the threaded test of the `done`
-                // just written, which the generated row runs as its own record.
-                // makes that move before landing past it.
-                next!(cx, r, unsafe { ip.add(form.exit()) }, Carried::script_in(cx, view))
-            }
-        }
-    }
-}
-
-script_handler! {
-    /// `iterator_step_miss` of a destructuring step (`binding_step_in_lane`) over a plain array
-    /// or a String, Map or Set iterator: the step's `done` goes to the register its `done`
-    /// read writes and the pattern's done flag the next record moves it to, its `value` to
-    /// the register its `value` read writes, and the step goes on past them. The result
-    /// object only those reads observe is not written. Any other step runs as
-    /// `iterator_step_miss` and the records after it.
-    fn iterator_step_binding_miss<>(cx, r, ip, i, view) {
-        let vm = unsafe { vm(cx) };
-        let (method, iterator) = (r.get(i.b), r.get(i.c));
-        // SAFETY: the view checked the step's records (`binding_step_in_lane`).
-        let (done_read, flag, value_read) =
-            unsafe { (&*ip.add(BINDING_DONE_READ), &*ip.add(BINDING_DONE_MOVE), &*ip.add(BINDING_VALUE_READ)) };
-        let reads_step = call_iteration::concrete_reads_step(done_read.imm(), value_read.imm(), step_atoms_of(vm));
-        let reads = call_iteration::StepReads { done: done_read.a, value: value_read.a, flag: Some(flag.a) };
-        if !reads_step {
-            sibling!(iterator_step_miss, r, ip, Carried::script_in(cx, view))
-        }
-        let step = match vm.step_in_place(iterator, method) {
-            InPlaceStep::Element(step) => step,
-            InPlaceStep::Item(step) => {
-                note_allocation(vm);
-                step
-            }
-            InPlaceStep::Generator | InPlaceStep::Call => sibling!(iterator_step_miss, r, ip, Carried::script_in(cx, view)),
-        };
-        match step {
-            Some(value) => {
-                call_iteration::concrete_step_yielded(r.0, reads, value);
-                // SAFETY: the step's records end at its `value` read, never the view's last.
-                next!(cx, r, unsafe { ip.add(BINDING_VALUE_READ + 1) }, Carried::script_in(cx, view))
-            }
-            None => {
-                call_iteration::concrete_step_finished(r.0, reads);
-                // The threaded test of the `done` just written leaves the step.
-                next!(cx, r, unsafe { ip.add(BINDING_DONE_TEST) }, Carried::script_in(cx, view))
-            }
-        }
-    }
-}
-
-use quench_runtime::staged::call_iteration;
 
 script_handler! {
     /// A JavaScript `Call` of another program's frameless callee (`LaneStack::cross_targets`):
@@ -6623,7 +6350,7 @@ use lane_roots::LaneRoot;
 use lane_roots::LaneStart;
 pub(crate) mod async_requests;
 pub(crate) mod generator_windows;
-use generator_windows::{generator_returned_in_lane, resume_generator_step_in_lane};
+use generator_windows::generator_returned_in_lane;
 pub(crate) mod array_steps;
 pub(crate) mod name_probe;
 pub(crate) mod raised_windows;
@@ -8180,13 +7907,6 @@ impl LaneTable {
 const FOR_OF_REQUIRE_RESULT: usize = 1;
 const FOR_OF_DONE_READ: usize = 2;
 const FOR_OF_DONE_TEST: usize = 3;
-
-/// How a for-of step's records test its `done` read (`for_of_step_in_lane`). As `for_of` emits
-/// it, a `JumpFalse` into the body jumps over the `Jump` that leaves the loop; the rewrite
-/// that threads a jump over a jump makes them one `JumpTrue` that leaves it.
-/// `generator_step_miss`'s `READS` for a for-of step of each `ForOfTest` form.
-const STEP_READS_EMITTED: u8 = 1;
-const STEP_READS_THREADED: u8 = 2;
 
 use quench_runtime::vm::engine_types::ForOfTest;
 

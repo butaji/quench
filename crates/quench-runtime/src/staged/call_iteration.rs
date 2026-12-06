@@ -14,9 +14,8 @@
 //! - the step's delivery (`step_yielded`, `step_finished`): the `done` word, and the value of a
 //!   step that yielded one, into those registers, with no result object.
 //!
-//! The interpreter runs them on `Concrete` (`dispatch_fast::iterator_step_reads_miss`,
-//! `iterator_step_binding_miss`, `generator_windows::lane_resume_generator`); every miss is the
-//! handler's own general step (`iterator_step_miss`, `generator_step_miss`, the native call).
+//! The interpreter runs them on `Concrete` (`generator_windows::lane_resume_generator`); a
+//! step the lane does not resume takes the general step.
 
 use super::call::admit_room;
 use super::region::Region;
