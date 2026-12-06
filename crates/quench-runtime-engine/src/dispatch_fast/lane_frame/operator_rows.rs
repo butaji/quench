@@ -145,6 +145,9 @@ script_handler! {
         let Some(number) = number else { sibling!(full, r, ip, view) };
         let mut stage = Concrete::new(std::ptr::null());
         let mut frame = row_frame::<OP, ACC, FLAG_UNREAD>(cx, r, ip, i, view);
+        // The form fixed the operands as registers and constants (`specialize_plain_operators`).
+        if const { FORM != OPERANDS_ANY && FORM != OPERANDS_INT32 } { frame.reads = frame.reads.without_locals(); }
+        if const { FORM == OPERANDS_REGISTERS || FORM == OPERANDS_PROVEN || FORM == OPERANDS_GUARDED } { frame.register_operands = true; }
         frame.binary = None;
         if const { FORM != OPERANDS_PROVEN } {
             frame.reads = frame.reads.with_immediate(Value::integer(i.mode as u32 as i32));
@@ -208,6 +211,9 @@ script_handler! {
         };
         let mut stage = Concrete::new(std::ptr::null());
         let mut frame = row_frame::<OP, ACC, FLAG_UNREAD>(cx, r, ip, i, view);
+        // The form fixed the operands as registers and constants (`specialize_plain_operators`).
+        if const { FORM != OPERANDS_ANY && FORM != OPERANDS_INT32 } { frame.reads = frame.reads.without_locals(); }
+        if const { FORM == OPERANDS_REGISTERS || FORM == OPERANDS_PROVEN || FORM == OPERANDS_GUARDED } { frame.register_operands = true; }
         // A Number form's refused operands (an int32 overflow, `a * k` past int32) widen to the next form
         // below, not to the VM's binary call-out: the frame's `binary` makes `step_number` answer every
         // refusal through the call-out inside the step (`general_operators`), before the widening runs.

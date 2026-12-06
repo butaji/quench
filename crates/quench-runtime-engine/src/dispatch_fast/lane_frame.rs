@@ -329,6 +329,9 @@ pub(crate) struct LaneFrame<const ACC: u8> {
     /// Every register operand the record reads is an int32 its view proved (`slot_kinds`): read
     /// untested.
     operands_int: bool,
+    /// Every operand the record reads is a register (`register_operands`, proved by the row): an
+    /// operand's payload is its register, read without its kind.
+    register_operands: bool,
     /// How the running activation suspends in place, for a staged suspension row.
     suspends: Option<LaneSuspends>,
     /// The activation entries of the running lane context, for a staged prologue row (`PrologueFrame`);

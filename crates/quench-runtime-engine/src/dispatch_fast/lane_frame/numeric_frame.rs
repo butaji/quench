@@ -27,6 +27,9 @@ impl<const ACC: u8> NumericFrame<Concrete> for LaneFrame<ACC> {
     /// A register's word, or the constant or local the record names.
     #[inline(always)]
     fn operand_word(&mut self, stage: &mut Concrete, operand: Operand) -> Option<u64> {
+        if self.register_operands {
+            return Some(self.read(stage, operand.payload()));
+        }
         match operand.register_index() {
             Some(register) => Some(self.read(stage, register)),
             None => self.reads.word(operand).map(Value::to_bits),
@@ -40,17 +43,20 @@ impl<const ACC: u8> NumericFrame<Concrete> for LaneFrame<ACC> {
         operand: Operand,
         _miss: (),
     ) -> Option<Int32<u64>> {
+        // Int32 registers the row proved (`int_pair_steady_row`): the payload is the register, read
+        // without the operand's kind, which the decoded operation's spill hides from the optimizer
+        // (every kind's read then stayed in the row).
+        if ACC == ACC_NONE && self.operands_int && self.register_operands {
+            return Some(Int32::by_fact(
+                u64::from(self.registers.get(operand.payload()).to_bits() as u32),
+                IntFact::int32_home(),
+            ));
+        }
         // A register no accumulator stands for: its tag half-word tested in memory
         // (`Registers::int`), not the whole word loaded and masked.
         if ACC == ACC_NONE
             && let Some(register) = operand.register_index()
         {
-            if self.operands_int {
-                return Some(Int32::by_fact(
-                    u64::from(self.registers.get(register).to_bits() as u32),
-                    IntFact::int32_home(),
-                )); // The operand form fixed int32 homes.
-            }
             return self.registers.int(register); // The staged guard, lowered to the register's two dwords.
         }
         let word = self.operand_word(stage, operand)?;

@@ -247,6 +247,7 @@ script_handler! {
         let mut frame = row_frame::<OP, ACC_NONE, FLAG_REGISTERS>(cx, r, ip, i, view);
         frame.binary = None;
         frame.operands_int = true;
+        frame.register_operands = true;
         match row_step!(LaneFields::<OP, FLAG_REGISTERS>::OPCODE, &mut stage, &mut frame, operation) {
             Step::Value(value) => {
                 if const { !quench_runtime::staged::row_writes_result(LaneFields::<OP, FLAG_REGISTERS>::OPCODE) } {

@@ -56,6 +56,16 @@ impl Reads {
         }
     }
 
+    /// These reads where no operand is a local (a record whose operand kinds the view fixed as
+    /// registers and constants): the local arm answers none, so no row keeps its call.
+    #[inline(always)]
+    pub(crate) fn without_locals(self) -> Self {
+        Self {
+            locals: None,
+            ..self
+        }
+    }
+
     /// These reads with every constant operand answered by `immediate`: a record whose one constant
     /// the view folded into the record (`specialize_plain_operators`' int32 form).
     #[inline(always)]

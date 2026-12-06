@@ -53,6 +53,7 @@ macro_rules! vacant_frame {
             wasm_return: None,
             raw_result: false,
             operands_int: false,
+            register_operands: false,
             suspends: None,
             entry: None,
             call: None,
