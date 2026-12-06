@@ -11,7 +11,7 @@ use quench_runtime::bytecode::{
     ControlFlowLayout, Decoder, FieldBase, FieldLookup, ImmediateRole, Register, RegisterWindow, Traits,
     WideInstruction,
 };
-use quench_runtime::staged::sealed;
+use quench_runtime::staged::{Domain, NumberOperation, sealed};
 
 impl Emitter<'_, '_> {
     /// `null`: the address 0.
@@ -328,6 +328,9 @@ impl Emitter<'_, '_> {
             }
             Some(Decoder::Generic) => {
                 let number = self.number_plan(pc, state, instruction);
+                if let Some(remainder @ NumberOperation::Remainder { domain: Domain::Float64, .. }) = number {
+                    return self.remainder_plan(state, remainder);
+                }
                 if number.is_none() {
                     if let Some(concat) = self.concat_plan(pc, state, instruction)? {
                         return Ok(concat);
@@ -606,6 +609,8 @@ impl Emitter<'_, '_> {
             (Some(from), Some(to)) => from <= to,
             (None, None) => {
                 (value.is_pointer() && field.is_pointer())
+                    || (value == Val::Undefined && field.holds_undefined())
+                    || (one_closure(&value) && matches!(field, Val::Closures(..)))
                     || (matches!(value, Val::Boolean | Val::Bool(_)) && field == Val::Boolean)
                     || (value.string() && field == Val::Str)
             }
@@ -633,25 +638,41 @@ impl Emitter<'_, '_> {
         }
         let value = kinds::register(state, instruction.register_a())?;
         let int32 = value.held_rank() == Some(kinds::RANK_INT32);
-        if !super::emit::absent(&value) && !(value.string() && value != Val::Str) && !int32 {
+        if !super::emit::absent(&value) && !(value.string() && value != Val::Str) && !int32 && !one_closure(&value) {
             return Ok(None);
         }
         let Some(field) = self.converted_field(state, instruction, int32)? else {
             return Ok(None);
         };
-        let register = instruction.register_a();
-        let slot = usize::from(register);
+        let slot = usize::from(instruction.register_a());
+        Ok(self.converted_word(slot, &value, &field)?.map(|(word, rep)| (slot, word, rep)))
+    }
+
+    /// The word and representation the register's `value` at `slot` takes in a field of kind `field` that holds it in
+    /// another form (`converted_store`); `None` where the field holds the value as the register does.
+    fn converted_word(&mut self, slot: usize, value: &Val, field: &Val) -> Result<Option<(ir::Value, Rep)>, String> {
         Ok(match field {
-            Val::Optional(..) => Some((slot, self.optional_word(slot, &value), Rep::Optional)),
-            _ if int32 => None,
+            Val::Optional(..) => Some((self.optional_word(slot, value), Rep::Optional)),
+            _ if value.held_rank() == Some(kinds::RANK_INT32) => None,
             Val::NumberOptional(_) => {
-                let held = self.read(slot, &value);
-                Some((slot, self.absent_number(held, &value), Rep::Float64))
+                let held = self.read(slot, value);
+                Some((self.absent_number(held, value), Rep::Float64))
             }
             Val::Str => {
-                let held = self.read(slot, &value);
-                let string = super::print::string(self, held, &value)?;
-                Some((slot, string, Rep::Word))
+                let held = self.read(slot, value);
+                Some((super::print::string(self, held, value)?, Rep::Word))
+            }
+            // One closure in a field of a closure set is the set's word for it (`Emitter::conform`).
+            Val::Closures(..) if one_closure(value) => {
+                let held = self.read(slot, value);
+                let Held::Pointer(word) = self.conform(held, value, field)? else {
+                    return Err(format!("{value:?} held as no closure set word"));
+                };
+                Some((word, Rep::Word))
+            }
+            _ if *value == Val::Undefined && field.holds_undefined() => {
+                let word = super::register_emit::UNDEFINED_WORD;
+                Some((code::constant(self.b, self.module.pointer, word), Rep::Word))
             }
             _ => None,
         })
@@ -873,3 +894,7 @@ fn slot_widen(stored: Option<u8>, slot: Option<u8>, kind: &Val) -> Result<bool, 
     })
 }
 
+/// Whether `value` is one closure, plain or bound, which a field of a closure set holds as its tagged word.
+fn one_closure(value: &Val) -> bool {
+    matches!(value, Val::Closure(_) | Val::Bound(_))
+}
