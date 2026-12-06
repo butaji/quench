@@ -862,8 +862,8 @@ impl LaneView {
     }
 
     /// Starts the function's frameless activations at the tier prologue, which enters the
-    /// JavaScript tier with its `params` parameters (`tier_prologue_in_lane`). Its fields: `imm`
-    /// the function, `a` its parameter count, `b` whether it binds `this` (`body_entry_in_lane`).
+    /// JavaScript tier with its `params` parameters (the tier prologue row (`PrologueFrame::tier_prologue`)). Its fields: `imm`
+    /// the function, `a` its parameter count, `b` whether it binds `this` (the body entry row (`PrologueFrame::body_entry`)).
     fn claim_for_tier(&self, handler: Handler, function: u32, params: u16, binds_this: bool) {
         let prologue = self.prologue.get();
         // SAFETY: the lane runs on the view's thread, and nothing reads the prologue while
@@ -886,7 +886,7 @@ impl LaneView {
     /// (a hot loop may start its compile before any call resolves it, `loop_retire_in_lane`)
     /// and nothing claimed it yet. A specialized body's prologue already enters it, and any
     /// other body (declined, retired, or serving native callers only) runs its function in
-    /// the lane; claiming again would take the prologue back to `tier_prologue_in_lane`.
+    /// the lane; claiming again would take the prologue back to the tier prologue row (`PrologueFrame::tier_prologue`).
     fn tier_unclaimed_in_lane(&self) -> bool {
         self.warming() && self.start.get() != self.prologue.get().cast_const()
     }
@@ -4867,7 +4867,7 @@ impl Vm {
             code
         };
         // The JavaScript tier enters a frameless activation at its prologue as it enters a
-        // frame (`tier_prologue_in_lane`), so a function it may claim is cached like any other.
+        // frame (the tier prologue row (`PrologueFrame::tier_prologue`)), so a function it may claim is cached like any other.
         if function == quench_runtime::vm::ROOT_FUNCTION_ID {
             return None;
         }
@@ -6741,31 +6741,6 @@ script_handler! {
 }
 
 use quench_runtime::bytecode::FORWARDED_APPLY_ARGUMENTS;
-
-script_handler! {
-    /// The tier prologue a frameless activation of a function the tier may claim starts at
-    /// (`LaneView::claim_for_tier`): the activation continues where the tier's native run
-    /// completes it (`Vm::js_tier_activation_entry`), else at its first record; claiming never
-    /// changes how a function is called.
-    #[inline(never)]
-    fn tier_prologue_in_lane<>(cx, r, ip, i, view) {
-        // The staged row answers the same continuation (`EntryHost::tier`); this is its miss body.
-        let resumed = tier_prologue_resumed(cx, r, view, i.imm(), usize::from(i.a));
-        resume!(cx, resumed)
-    }
-}
-
-script_handler! {
-    /// The prologue record of a function whose lane body specialized (`LaneView::specialize_lane_body`):
-    /// it runs the body on the activation's registers and continues where the body left, testing
-    /// nothing the specialization proved (`body_inlined_activation_in_lane`).
-    #[inline(never)]
-    fn body_entry_in_lane<>(cx, r, ip, i, view) {
-        // The staged row answers the same continuation (`EntryHost::body`); this is its miss body.
-        let resumed = body_calls::enter_published_body(cx, ip, r, view, i.imm(), i.b != 0);
-        resume!(cx, resumed)
-    }
-}
 
 #[quench_macros::ext(DispatchFastVm5)]
 impl Vm {
