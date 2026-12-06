@@ -25,7 +25,8 @@ pub(crate) enum AtomEncoding {
 
 #[derive(Default)]
 pub(crate) struct CompactAtoms {
-    pub(crate) positions: rustc_hash::FxHashMap<u32, u32>,
+    /// Each atom's position in `order`, indexed by the atom's id; `None` until it is first used.
+    pub(crate) positions: Vec<Option<u32>>,
     pub(crate) order: Vec<u32>,
 }
 
@@ -42,10 +43,16 @@ impl BinaryWriter {
     pub(crate) fn encoded_atom(&mut self, atom: u32) -> u32 {
         match &mut self.atoms {
             AtomEncoding::Program | AtomEncoding::Shared => atom,
-            AtomEncoding::Compact(compact) => *compact.positions.entry(atom).or_insert_with(|| {
-                compact.order.push(atom);
-                compact.order.len() as u32 - 1
-            }),
+            AtomEncoding::Compact(compact) => {
+                let id = atom as usize;
+                if compact.positions.len() <= id {
+                    compact.positions.resize(id + 1, None);
+                }
+                *compact.positions[id].get_or_insert_with(|| {
+                    compact.order.push(atom);
+                    compact.order.len() as u32 - 1
+                })
+            }
         }
     }
     pub(crate) fn option_atom(&mut self, atom: Option<u32>) { match atom { Some(atom) => self.atom(atom), None => self.u32(u32::MAX) } }
