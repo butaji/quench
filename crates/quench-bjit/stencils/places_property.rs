@@ -9,13 +9,13 @@
 //! callouts below. Each callout reads the row's holes through `stage.site(..)` in the order the
 //! hand row read them, so the hole order of every row is unchanged.
 
-use crate::bytecode::{FieldBase, FieldLookup, Operand, Register};
+use crate::bytecode::{FieldLookup, Operand, Register};
 use crate::codes::CHAIN_SECOND_AT;
 use crate::heap_rows::{context_word, payload, stage_site, word_at};
 use crate::layout::{
     CONTEXT_THIS, JS_STEP_FIELD_ENTRIES, JS_STEP_LOOP_ENTRY, JS_STEP_OBJECT_RECORD_BASE,
 };
-use crate::places::{DEST, LEFT, Places};
+use crate::places::{LEFT, Places};
 use crate::staged::ic::IcOp;
 use crate::staged::object::direct_object_record;
 use crate::staged::property::{FieldPlan, PlanSource, PrototypeProof, StorePlan};
@@ -428,34 +428,6 @@ pub(crate) fn run_lexical<const KIND: u16>(
         receiver: None,
     };
     step_names_of::<KIND, _, _>(stage, &mut frame, operation)
-}
-
-/// `GetField` of the receiver in register `LEFT` (hole 1), the plan deciding how it reads.
-#[inline(always)]
-// HAND-WRITTEN [Operation GetField]
-// Why: builds a GetField operation over the register receiver by hand with a fixed site lookup.
-// Delete by: decode the GetField row from the instruction so the staged property row owns the base and site choice.
-pub(crate) fn receiver_read() -> Operation<u64, ()> {
-    Operation::GetField {
-        base: FieldBase::register(LEFT),
-        lookup: FieldLookup::Site(0),
-        destination: DEST,
-    }
-}
-
-/// `SetField` of the value in register `LEFT` into the object in register `DEST` (hole 0).
-#[inline(always)]
-// HAND-WRITTEN [Operation SetField]
-// Why: builds a SetField operation over the register receiver by hand with a fixed atom and site zero.
-// Delete by: decode the SetField row from the instruction instead of constructing it, so the staged store row owns the base.
-pub(crate) fn receiver_set() -> Operation<u64, ()> {
-    Operation::SetField {
-        value: LEFT,
-        base: Some(DEST),
-        atom: 0,
-        site: 0,
-        strict: false,
-    }
 }
 
 /// The cache entry tables of the activation: the field entries and the object record table.

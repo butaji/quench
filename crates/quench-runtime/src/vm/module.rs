@@ -43,7 +43,7 @@ pub(crate) enum ModuleOutcome {
     Errored(Value),
 }
 
-#[derive(Clone, Debug)]  // AUDIT(TOD-2542 #47) open work order (do it, then delete this comment; never delete it unfixed): carry the deferred namespace and pending namespace in the phase variants (EvaluatingAsync{pending_namespace, promise}); drop the duplicate fields.
+#[derive(Clone, Debug)] // AUDIT(TOD-2542 #47) open work order (do it, then delete this comment; never delete it unfixed): carry the deferred namespace and pending namespace in the phase variants (EvaluatingAsync{pending_namespace, promise}); drop the duplicate fields.
 pub(crate) struct ModuleRecord {
     pub(crate) outcome: ModuleOutcome,
     /// The single compiled program and binding environment for this module.
@@ -271,7 +271,7 @@ impl ModuleRecord {
 
     pub(crate) fn evaluate_root(&mut self) -> Option<(Value, Vec<Value>)> {
         if self.phase() != ModulePhase::Evaluating {
-            return None;  // AUDIT(TOD-2542 #47) open work order (do it, then delete this comment; never delete it unfixed): have evaluate and evaluate_root move the namespace out of the phase variant they leave, so both clear the same data.
+            return None; // AUDIT(TOD-2542 #47) open work order (do it, then delete this comment; never delete it unfixed): have evaluate and evaluate_root move the namespace out of the phase variant they leave, so both clear the same data.
         }
         let namespace = self.pending_namespace.take()?;
         self.outcome = ModuleOutcome::Evaluated(namespace);

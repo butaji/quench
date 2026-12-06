@@ -103,7 +103,9 @@ pub(super) fn enter_cell_body_in_lane(
     let direct_calls =
         (!method.direct.is_empty() || method.proven_calls) && direct_calls_in_lane(cx);
     let materialized = direct_calls && !method.direct.is_empty();
-    if materialized { super::leaf_calls::materialize_running_leaf_in_lane(cx); }
+    if materialized {
+        super::leaf_calls::materialize_running_leaf_in_lane(cx);
+    }
     let run = crate::compiled::BodyRun {
         method,
         direct_calls,
@@ -113,7 +115,11 @@ pub(super) fn enter_cell_body_in_lane(
         receiver: entry_receiver_in_lane(cx, own.binds_this()),
         captures: capture_reads(target.capture),
         lane_context: cx.cast(),
-        pending: if materialized { crate::compiled::NO_PENDING_ACTIVATIONS } else { CALLEE_ACTIVATION_PENDING },
+        pending: if materialized {
+            crate::compiled::NO_PENDING_ACTIVATIONS
+        } else {
+            CALLEE_ACTIVATION_PENDING
+        },
         bases_stand: false,
         locals: cell_locals_in_lane(cx, target.function),
     };

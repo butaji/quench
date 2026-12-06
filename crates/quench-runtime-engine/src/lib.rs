@@ -32,12 +32,12 @@ extern crate quench_stencils;
 /// The core's staged forms, at the path the stencil layout files the tests mount name them by.
 #[cfg(test)]
 pub(crate) use quench_runtime::staged;
-/// The differential oracle the engine's tier tests run a program through.
-#[cfg(test)]
-pub(crate) mod test_oracle;
 /// The core's tests that run programs, which need the engine linked (`core_tests`).
 #[cfg(test)]
 mod core_tests;
+/// The differential oracle the engine's tier tests run a program through.
+#[cfg(test)]
+pub(crate) mod test_oracle;
 
 /// What every layer module sees: the VM core, the layer's modules and its extension traits.
 #[allow(unused_imports)]
@@ -376,8 +376,8 @@ pub mod api {
     pub use crate::native_object::{
         NATIVE_DATA_NAMESPACE, NATIVE_FUNCTION_NAMESPACE, NativeCode, NativeData,
         NativeDataAddress, NativeFunction, NativeFunctionAddress, NativeJsModule, NativeReloc,
-        emit_native_module, emit_native_module_for, emit_native_module_with_sites, emit_native_object, lower_native_js_module,
-        lower_native_js_module_for,
+        emit_native_module, emit_native_module_for, emit_native_module_with_sites,
+        emit_native_object, lower_native_js_module, lower_native_js_module_for,
     };
     pub use crate::native_program::NativeJsProgramOps1;
 }

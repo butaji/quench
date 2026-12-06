@@ -110,7 +110,8 @@ impl WideInstruction {
         self.a = value;
     }
 
-    #[allow(dead_code)]  // AUDIT(TOD-2545 #58) open work order (do it, then delete this comment; never delete it unfixed): delete this allow and every other dead_code allow in this file, then cargo check quench-runtime and keep only the allows the compiler still flags.
+    #[allow(dead_code)]
+    // AUDIT(TOD-2545 #58) open work order (do it, then delete this comment; never delete it unfixed): delete this allow and every other dead_code allow in this file, then cargo check quench-runtime and keep only the allows the compiler still flags.
     #[inline]
     pub(crate) fn set_b(&mut self, value: u16) {
         self.b = value;
@@ -350,6 +351,13 @@ macro_rules! layout_accessors {
             pub fn parameter_eval(self) -> bool {
                 debug_assert!(self.op().is_call_with_eval_flags());
                 ImmediateLayout::parameter_eval(self.imm())
+            }
+
+            /// Whether the record is a call that runs `eval` directly: a call with eval flags whose direct flag is set.
+            #[allow(dead_code)]
+            #[inline(always)]
+            pub fn calls_direct_eval(self) -> bool {
+                self.op().is_call_with_eval_flags() && ImmediateLayout::direct_eval(self.imm())
             }
 
             #[allow(dead_code)]

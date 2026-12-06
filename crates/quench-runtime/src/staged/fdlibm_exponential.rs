@@ -382,11 +382,7 @@ pub(crate) fn pow(x: f64, y: f64) -> f64 {
             return if ((ix - 0x3ff0_0000) | (lx as i32)) == 0 {
                 y - y
             } else if ix >= 0x3ff0_0000 {
-                if hy >= 0 {
-                    y
-                } else {
-                    0.0
-                }
+                if hy >= 0 { y } else { 0.0 }
             } else if hy < 0 {
                 -y
             } else {

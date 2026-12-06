@@ -99,7 +99,9 @@ fn proxy_presence_and_delete_root_fresh_operands_and_restore_scopes() {
                         .expect("operands");
                     let key = if symbol {
                         vm.heap
-                            .alloc_symbol(quench_runtime::heap::SymbolData::public(Some("entry".into())))
+                            .alloc_symbol(quench_runtime::heap::SymbolData::public(Some(
+                                "entry".into(),
+                            )))
                     } else if phase == "coercion" {
                         let atom = vm.intern_atom("keyOperand");
                         let factory = vm.own_property(vm.realm.globals, atom).unwrap();

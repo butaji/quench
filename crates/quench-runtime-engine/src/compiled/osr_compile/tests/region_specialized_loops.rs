@@ -2,8 +2,6 @@
 
 use super::*;
 
-
-
 /// The lane-ABI code the region specializer planned executes the loop correctly.
 #[test]
 fn a_loop_compiled_by_the_region_specializer_runs() {

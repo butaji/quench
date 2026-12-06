@@ -1,0 +1,99 @@
+//! The value rows: equality, `void`, local initialization, object coercibility and value-form relations of a stencil,
+//! run as each row's own step.
+
+use super::super::numeric::step_of as number_step_of;
+use super::super::steps::{step_generic_of, step_local_of, step_value_of};
+use super::super::{Domain, NumberOperation, NumericFrame, NumericStage, Operation, Step};
+use crate::bytecode::{Operand, Register};
+use crate::codes::{
+    STAGED_RELVAL_EQ, STAGED_RELVAL_GE, STAGED_RELVAL_GT, STAGED_RELVAL_LE, STAGED_RELVAL_LT,
+};
+use crate::vm::operations::NumberRelation;
+
+/// `InitializeTdz` of local slot `slot` (the deleted marker), run as its local step.
+#[inline(always)]
+pub(crate) fn step_initialize_local_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    slot: u16,
+) -> Step<S::Word, F::Control> {
+    step_local_of::<KIND, _, _>(stage, frame, Operation::InitializeLocal { slot })
+}
+
+/// `RequireObjectCoercible` of `register`: continues where it is neither `null` nor `undefined`, run as its value step.
+#[inline(always)]
+pub(crate) fn step_coercible_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    register: Register,
+) -> Step<S::Word, F::Control> {
+    step_value_of::<KIND, _, _>(stage, frame, Operation::RequireObjectCoercible { register })
+}
+
+/// `Void` into `destination` (`undefined`), run as its generic step.
+#[inline(always)]
+pub(crate) fn step_void_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    destination: Register,
+) -> Step<S::Word, F::Control> {
+    step_generic_of::<KIND, _, _>(stage, frame, Operation::Void { destination })
+}
+
+/// `Equality` of registers `left` and `right` into `destination` (`strict`, `negated`), run as its generic step.
+#[inline(always)]
+pub(crate) fn step_equality_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    destination: Register,
+    (left, right): (Register, Register),
+    (strict, negated): (bool, bool),
+) -> Step<S::Word, F::Control> {
+    step_generic_of::<KIND, _, _>(
+        stage,
+        frame,
+        Operation::Equality {
+            destination,
+            left: Operand::register(left),
+            right: Operand::register(right),
+            strict,
+            negated,
+        },
+    )
+}
+
+/// The Number relation a value-form relation row of code `kind` computes, from the one table the operator rows define.
+const fn relation_value_of(kind: u8) -> NumberRelation {
+    match kind {
+        STAGED_RELVAL_LT => NumberRelation::LessThan,
+        STAGED_RELVAL_LE => NumberRelation::LessEqual,
+        STAGED_RELVAL_GT => NumberRelation::GreaterThan,
+        STAGED_RELVAL_GE => NumberRelation::GreaterEqual,
+        STAGED_RELVAL_EQ => NumberRelation::Equal,
+        _ => NumberRelation::NotEqual,
+    }
+}
+
+/// A relation of code `kind` as a value (`NumberOperation::RelationValue`) in `domain`, its Boolean into `destination`,
+/// run as its Number step.
+#[inline(always)]
+pub(crate) fn step_relation_value_of<const KIND: u8, S: NumericStage, F: NumericFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    kind: u8,
+    destination: Register,
+    (left, right): (Register, Register),
+    domain: Domain,
+) -> Step<S::Word, F::Control> {
+    number_step_of::<KIND, _, _>(
+        stage,
+        frame,
+        NumberOperation::RelationValue {
+            destination,
+            left: Operand::register(left),
+            right: Operand::register(right),
+            relation: relation_value_of(kind),
+            domain,
+        },
+    )
+}

@@ -2,16 +2,12 @@
 
 use super::*;
 
-
-
 // The boxes `emit_js_box_number` made while a lowering records them (`record_boxed_numbers`):
 // each tagged result with the binary64 word it boxed, which dominates it. A lowering that reads
 // the Number back takes that word (`State::proofs.numbers`) instead of unboxing.
 thread_local! {
     static BOXED_NUMBERS: std::cell::RefCell<Option<Vec<(ir::Value, quench_runtime::staged::Float64<ir::Value>)>>> = const { std::cell::RefCell::new(None) };
 }
-
-
 
 /// Encode a Number result with `Value::number`'s integer, double and NaN
 /// representations. A double with a fraction is its own bits, after one compare
@@ -43,7 +39,6 @@ pub(super) fn emit_js_box_number_pure(
 ) -> ir::Value {
     quench_runtime::staged::value::number_word(&mut object_slots::emit(builder), number)
 }
-
 
 pub(super) fn emit_js_box_number_word(
     builder: &mut FunctionBuilder<'_>,
@@ -110,18 +105,9 @@ pub(super) fn emit_js_guard(
     builder.seal_block(passed);
 }
 
-
-
 /// The emission proof a staged value operation carries: the decoder it was decoded under.
 #[derive(Clone, Copy)]
 pub(crate) enum EmitProof {
     Allocation,
     GlobalRead,
 }
-
-
-
-
-
-
-

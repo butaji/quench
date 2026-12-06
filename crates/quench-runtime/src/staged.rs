@@ -63,7 +63,8 @@ pub mod value_encoding;
 /// the stencil crate and the engine's layout tests mount that file, and a `#[no_mangle]` static is defined once per
 /// link (the engine's library test links this crate beside its mount).
 #[unsafe(no_mangle)]
-pub static QUENCH_NARROW_UPPER_WORDS: [u64; value_encoding::NARROW_LOOKUP_CODES] = value_encoding::NARROW_UPPER_WORDS;
+pub static QUENCH_NARROW_UPPER_WORDS: [u64; value_encoding::NARROW_LOOKUP_CODES] =
+    value_encoding::NARROW_UPPER_WORDS;
 /// The b-jit's shared words, as the stencils take them.
 pub(crate) use quench_bjit::shared_words;
 #[cfg_attr(not(feature = "jit"), allow(dead_code))] // a specializer's composition
@@ -97,7 +98,7 @@ mod operation;
 pub mod protocol_owned;
 pub(crate) mod protocol_wasm;
 mod spread;
-pub use operation::{CheckedLocal, DirectAdmission, Operation};
+pub use operation::{CheckedLocal, Operation};
 pub mod c_twins;
 pub use c_twins::{CKernel, CTwin};
 pub use operation::kind as op_kind;
@@ -111,13 +112,14 @@ pub use edge::Edge;
 
 mod captures;
 pub mod compare;
-pub mod context_reads;
 mod decode;
 pub(crate) mod frame_arm;
 pub mod meaning;
 pub(crate) mod meaning_dispatch;
 pub mod meaning_facts;
 pub mod meaning_fast;
+mod meaning_instructions;
+mod meaning_parts;
 pub mod meaning_residual;
 pub use callout::{CallOut, OperandValues};
 #[allow(unused_imports)]
@@ -245,10 +247,10 @@ pub use property::{NoPlans, PropertyFrame};
 mod apart;
 pub mod bump;
 mod guard;
-pub mod poll;
-mod steps;
 #[cfg(not(stencil_build))]
 pub mod int32;
+pub mod poll;
+mod steps;
 pub mod value;
 pub use apart::step_apart;
 mod control;
@@ -270,6 +272,7 @@ pub(crate) mod wasm_int;
 pub(crate) mod wasm_jump;
 pub(crate) mod wasm_state;
 pub(crate) use wasm_jump::BranchTable;
+pub use wasm_state::step_instance_binding_of;
 #[cfg(not(stencil_build))]
 pub mod wasm_activation;
 pub mod wasm_atomic;
@@ -352,9 +355,6 @@ pub enum NameLoad {
 }
 
 /// The by-name load `op` is, or `None` for any other opcode.
-// HAND-WRITTEN [dispatches per opcode or row]
-// Why: matches the three by-name load opcodes to pick the NameLoad kind, deciding which name read a row is by hand.
-// Delete by: a name-load field on the staged row (staged/meaning.rs) should answer this, so the match on the opcode goes away.
 pub const fn name_load(op: Op) -> Option<NameLoad> {
     match op {
         Op::LoadName => Some(NameLoad::Read),
@@ -365,9 +365,6 @@ pub const fn name_load(op: Op) -> Option<NameLoad> {
 }
 
 /// The row of `op`'s miss route (`Miss`).
-// HAND-WRITTEN [dispatches per opcode or row]
-// Why: maps each opcode to its miss route by hand, with its own arms for capture, name store and jump-compare rows.
-// Delete by: the staged row's miss route should be a field set by staged/decode.rs, so this per-opcode match is no longer needed.
 pub const fn miss(op: Op) -> Miss {
     match op {
         Op::LoadCapture => Miss::WalkScopes,
@@ -1256,9 +1253,6 @@ pub const MAKE_CLOSURE_ROW: u16 = Op::MakeClosure as u16;
 /// Whether `op` is a Number operator row: a binary or unary operator over Numbers
 /// (`JsDenotation::NumericBinary`, `NumericUnary`). Its double result may stay raw (`FUSED_RAW`),
 /// and it is the reader such a result feeds: a raw result is only read as a Number.
-// HAND-WRITTEN [dispatches per opcode or row]
-// Why: tests the numeric denotation of the opcode itself, deciding which rows keep a raw double result.
-// Delete by: a numeric result fact on the staged row (staged/meaning.rs) should replace the denotation test at the call sites.
 pub const fn number_operator(op: Op) -> bool {
     matches!(
         op.js_denotation(),
@@ -1308,9 +1302,6 @@ pub(crate) enum WasmRecordCheck {
 
 /// The validation form of `op` (`WasmRecordCheck`): the Wasm GC and reference records whose
 /// immediate and registers the module's declarations must admit.
-// HAND-WRITTEN [dispatches per opcode or row]
-// Why: lists the Wasm opcodes that need a record check and chooses each validation form by hand.
-// Delete by: the staged row should carry its record check form from decode (staged/decode.rs), with declarations proven at publish.
 pub(crate) const fn wasm_record_check(op: Op) -> WasmRecordCheck {
     match op {
         Op::WasmRefFunc => WasmRecordCheck::RefFunc,
@@ -1479,9 +1470,6 @@ pub const fn window_base(imm: u32) -> u16 {
 
 /// The row that runs a window's local access `op` (a load, store or initialization of a frame local
 /// or an environment slot), or `None` where `op` is no local access.
-// HAND-WRITTEN [dispatches per opcode or row]
-// Why: maps load, store and init opcodes to their local row constants by hand, a per-opcode choice the row should make.
-// Delete by: a local access field on the staged row (staged/operation.rs) should answer this, so no opcode list lives here.
 pub const fn local_access_row(op: Op) -> Option<u16> {
     match op {
         Op::LoadLocal | Op::LoadEnvLocal => Some(LOCAL_LOAD_ROW),
@@ -1525,9 +1513,6 @@ pub const fn row_writes_result(op: Op) -> bool {
 
 /// The truthiness on which `op` jumps, for a jump on its register's truthiness
 /// (`Operation::JumpIf`'s `taken`).
-// HAND-WRITTEN [dispatches per opcode or row]
-// Why: reads the truthiness an opcode jumps on from the opcode itself, not from the staged jump row.
-// Delete by: the staged jump row should carry its taken truthiness (Operation JumpIf taken), decoded from the instruction.
 pub const fn truth_jump(op: Op) -> Option<bool> {
     match op {
         Op::JumpFalse => Some(false),
@@ -1719,9 +1704,6 @@ pub const fn leaf_binary_operation(op: Op) -> bool {
 /// `*Raw` Wasm classes, `compile::liveness::raw_webs`, and a raw i64 return). Its row reads and
 /// writes those registers as they are (`Frame::raw_read`, `Frame::raw_write`): no tag check and
 /// no boxing, so a word a tag claims is an ordinary operand.
-// HAND-WRITTEN [dispatches per opcode or row]
-// Why: tests the opcode's class to decide raw machine words for i64 and f64 operands, instead of asking the row.
-// Delete by: a raw representation flag on the staged row, set at decode (staged/decode.rs), should replace this class test.
 pub const fn raw_representation(op: Op) -> bool {
     matches!(
         op.class(),
@@ -1884,9 +1866,6 @@ pub const fn jump_family(op: Op) -> bool {
     matches!(op.class(), crate::bytecode::Class::Jump)
 }
 /// The local read family (`Class::LoadLocal`, `Class::LoadLocalPlain`).
-// HAND-WRITTEN [dispatches per opcode or row]
-// Why: tests the opcode's class to group the local read rows, a family test the row should answer for itself.
-// Delete by: a local read query on the staged row (staged/effects.rs) should answer this, so the class test is removed.
 pub const fn local_read_family(op: Op) -> bool {
     matches!(
         op.class(),
@@ -1894,9 +1873,6 @@ pub const fn local_read_family(op: Op) -> bool {
     )
 }
 /// The Wasm register-fill and instance-binding family (`Class::WasmFillRegisters`, `Class::WasmInstanceBinding`).
-// HAND-WRITTEN [dispatches per opcode or row]
-// Why: tests the opcode's class to group the register-fill and instance-binding rows by hand.
-// Delete by: the staged row's setup role (staged/wasm_operation.rs) should answer this, replacing the family class test.
 pub const fn wasm_setup_family(op: Op) -> bool {
     matches!(
         op.class(),
@@ -1949,7 +1925,7 @@ pub(crate) mod emit {
 }
 
 #[doc(hidden)]
-pub mod alias_pins;
+pub mod alias_pin_tests;
 #[cfg(test)]
 mod capture_return_tests;
 #[cfg(test)]

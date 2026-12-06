@@ -15,8 +15,8 @@ use quench_runtime::staged::call_return::ChainCompletion;
 /// returns, past the common return (`complete_plain_activation_in_lane`), by what it yields to
 /// its call: a native's callback ends the run (`complete_native_callback_in_lane`), a plain
 /// activation completes a run of returning calls (`return f(...)`,
-/// `complete_plain_chain_in_lane`), another program's activation enters its caller's program
-/// (`complete_cross_activation_in_lane`), and any other completion, or any of these past its
+/// `call_return::step_returning_chain_of`), another program's activation enters its caller's program
+/// (`call_return::step_cross_return_of`), and any other completion, or any of these past its
 /// common form, completes as `complete_activation_in_lane` completes it. `None` when no
 /// activation runs: the running function is a VM frame.
 #[inline(always)]
@@ -42,7 +42,7 @@ pub(crate) fn complete_returning_in_lane(
         Some(Completion::ReturnsToNative) => complete_native_callback_in_lane(cx, value),
         // `complete_activation_in_lane` begins with the same chain.
         Some(Completion::Plain) => None,
-        Some(Completion::Cross) => complete_cross_activation_in_lane(cx, value),
+        Some(Completion::Cross) => quench_runtime::staged::call_return::step_cross_return_of(&mut LaneChain { cx }, value),
         Some(Completion::SettlesPromise) => {
             return_from_in_lane::<false, false, false, true>(cx, value)
                 .map(|(r, next)| Resumed::At(r, next, Carried::script(cx)))
@@ -90,7 +90,7 @@ fn complete_trapped_read_in_lane(cx: *mut LaneContext, ip: Ip, value: Value) -> 
 /// The lane's primitives of a script activation's return (`call_return::ScriptReturn`), for a
 /// record of leaf form `LEAF`: `window` is the running plain frame's, which a returning run moves.
 pub(crate) struct LaneScriptReturn<const LEAF: u8> {
-    pub(crate) cx: *mut LaneContext,
+    pub(super) cx: *mut LaneContext,
     pub(crate) window: Registers,
 }
 
@@ -238,18 +238,6 @@ pub(crate) fn lane_return_header<const INTO_BODY: bool>(
     ))
 }
 
-/// `complete_plain_activation_in_lane` of an activation of another program than its caller's
-/// (`Completion::Cross`), which enters the caller's program first, for the returns past the
-/// common one (`return_general_in_lane`, `return_value_general_in_lane`), so the common return
-/// carries none of the program switch.
-#[inline(always)]
-pub(crate) fn complete_cross_activation_in_lane(
-    cx: *mut LaneContext,
-    value: Value,
-) -> Option<Resumed> {
-    quench_runtime::staged::call_return::step_cross_return_of(&mut LaneChain { cx }, value)
-}
-
 /// Whether a call record that returns its callee's completion runs in the lane: from an
 /// activation, which completes in turn, or from the frame, which the general loop then
 /// completes with the value (`frame_return`). A host permitting proper tail calls sends
@@ -340,19 +328,9 @@ pub(crate) fn resumed_script(cx: *mut LaneContext, (registers, next): (Registers
     )
 }
 
-/// `complete_activation_in_lane` of a run of JavaScript activations, of one program or several,
-/// each returning the completion of the call above it (`return f(...)`), down to one whose call
-/// takes `value` in its result register. Only that outermost activation's caller state is
-/// restored: an inner one's would be overwritten by it. `None`, which changes nothing, leaves
-/// any other completion to the activation-by-activation loop.
-#[inline(always)]
-pub(crate) fn complete_plain_chain_in_lane(cx: *mut LaneContext, value: Value) -> Option<Resumed> {
-    quench_runtime::staged::call_return::step_returning_chain_of(&mut LaneChain { cx }, value)
-}
-
 /// The lane's primitives of a returning chain and a crossing return (`call_return::ReturningChain`).
-struct LaneChain {
-    cx: *mut LaneContext,
+pub(super) struct LaneChain {
+    pub(super) cx: *mut LaneContext,
 }
 
 impl quench_runtime::staged::call_return::ReturningChain for LaneChain {
@@ -423,16 +401,6 @@ impl quench_runtime::staged::call_return::ReturningChain for LaneChain {
         let (registers, next) = return_from_in_lane::<true, false, false, false>(self.cx, value)?;
         Some(Resumed::At(registers, next, Carried::script(self.cx)))
     }
-}
-
-/// `complete_plain_chain_in_lane` out of line, for the returns past the common one
-/// (`return_general_in_lane`, `return_value_general_in_lane`), whose frames stay small.
-#[inline(never)]
-pub(crate) fn complete_returning_chain_in_lane(
-    cx: *mut LaneContext,
-    value: Value,
-) -> Option<Resumed> {
-    complete_plain_chain_in_lane(cx, value)
 }
 
 /// `complete_activation_in_lane` of a native's callback (`Completion::ReturnsToNative`): the

@@ -3,13 +3,13 @@
 //! compiled frames as `LANE_BODY_THREW` (`lane_region::catches`); every result equals the
 //! interpreter's.
 use super::*;
-use crate::ext_traits::*;
-use quench_runtime::Engine;
 use crate::compiled::entry_cell::EntryCellOps1 as _;
 use crate::dispatch_fast::LaneViewOps2 as _;
 use crate::dispatch_fast::lane_body_stats::LaneBodyStatsOps1 as _;
-use quench_runtime::test_host::TestHost;
+use crate::ext_traits::*;
 use crate::test_oracle::{Expect, Tier, assert_tier_agrees};
+use quench_runtime::Engine;
+use quench_runtime::test_host::TestHost;
 use std::{cell::RefCell, rc::Rc};
 
 /// The compiled run's output, which the oracle holds to the interpreter's, and its loop regions' runs.
@@ -145,9 +145,10 @@ fn body_runs(source: &str, names: &[&str]) -> Vec<BodyRuns> {
                 .expect("lane view");
             let (ended, left) = view.tier().body_stats.ended_runs();
             // SAFETY: the view owns its entry cell, which lives as long as the view.
-            let raised =
-                unsafe { &*(view.entry_cell() as *const quench_runtime::vm::engine_types::EntryCell) }
-                    .raised_runs();
+            let raised = unsafe {
+                &*(view.entry_cell() as *const quench_runtime::vm::engine_types::EntryCell)
+            }
+            .raised_runs();
             (ended, left, raised)
         })
         .collect()

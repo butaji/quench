@@ -22,7 +22,9 @@ pub fn declare_roots(builder: &mut FunctionBuilder<'_>, pointer: ir::Type) {
         .func
         .dfg
         .values()
-        .filter(|value| builder.func.dfg.value_is_real(*value) && builder.func.dfg.value_type(*value) == pointer)
+        .filter(|value| {
+            builder.func.dfg.value_is_real(*value) && builder.func.dfg.value_type(*value) == pointer
+        })
         .collect();
     for word in words {
         builder.declare_value_needs_stack_map(word);

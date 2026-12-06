@@ -42,7 +42,7 @@ pub(super) unsafe fn call_read_in_lane(
         // SAFETY: a capture-read target of the running program.
         CallEntry::ReadsCapture => unsafe { read_capture_in_lane(vm, target) },
         // SAFETY: as for `LeafRead::of`.
-        _ => unsafe { LeafRead::of(target) }?.run(vm, code, arguments, this),  // AUDIT(TOD-2538 #55) open work order (do it, then delete this comment; never delete it unfixed): read the leaf class stored in ScriptCallTarget at link time instead of calling LeafRead::of, which scans 18 handler pointers per call.
+        _ => unsafe { LeafRead::of(target) }?.run(vm, code, arguments, this), // AUDIT(TOD-2538 #55) open work order (do it, then delete this comment; never delete it unfixed): read the leaf class stored in ScriptCallTarget at link time instead of calling LeafRead::of, which scans 18 handler pointers per call.
     }
 }
 

@@ -230,7 +230,11 @@ impl Host for EntryCacheHost {
     fn clock_millis(&mut self) -> f64 {
         0.0
     }
-    fn kept_compiled_program(&mut self, name: &str, parts: &[&str]) -> Option<quench_runtime::KeptBytes> {
+    fn kept_compiled_program(
+        &mut self,
+        name: &str,
+        parts: &[&str],
+    ) -> Option<quench_runtime::KeptBytes> {
         let key = (
             name.to_owned(),
             parts.iter().map(|part| (*part).to_owned()).collect(),
@@ -395,7 +399,11 @@ fn assert_native_regions_lower_to_definitions(program: &quench_runtime::Residual
         .iter()
         .filter(|function| matches!(function, crate::native_object::NativeFunction::Code(_)))
         .count();
-    assert!(placed >= program.function_count(), "placed {placed} of {} functions", program.function_count());
+    assert!(
+        placed >= program.function_count(),
+        "placed {placed} of {} functions",
+        program.function_count()
+    );
     crate::native_object::emit_native_module("native_regions", module.functions, module.data)
         .unwrap();
 }

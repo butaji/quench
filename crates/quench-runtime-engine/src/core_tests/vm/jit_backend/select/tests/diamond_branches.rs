@@ -427,9 +427,10 @@ fn predicated_comparison_function(
     let yes = builder
         .ins()
         .iconst(ir::types::I64, quench_runtime::Value::TRUE.to_bits() as i64);
-    let no = builder
-        .ins()
-        .iconst(ir::types::I64, quench_runtime::Value::FALSE.to_bits() as i64);
+    let no = builder.ins().iconst(
+        ir::types::I64,
+        quench_runtime::Value::FALSE.to_bits() as i64,
+    );
     builder.ins().brif(args[0], left, &[], right, &[]);
     builder.switch_to_block(left);
     builder.ins().jump(join, &[yes.into()]);

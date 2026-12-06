@@ -155,7 +155,12 @@ fn undecoding_staged_files(root: &std::path::Path) -> Vec<String> {
                     after.starts_with("=>") || after.starts_with('|')
                 })
             };
-            let names = code.contains("Op::") || code.contains("Class::");
+            // A path ending in `Op::` (`IcOp::`) names no opcode: only the catalog's own `Op::` and `Class::` count.
+            let path_named = |path: &str| {
+                code.match_indices(path)
+                    .any(|(at, _)| !code[..at].ends_with(ident_char))
+            };
+            let names = path_named("Op::") || path_named("Class::");
             let decodes =
                 code.contains(".op()") || code.contains("Op::$") || arm("Op::") || arm("Class::");
             if names && !decodes {
@@ -438,25 +443,11 @@ fn count_decisions(
             }
         }
     }
-    // Hand-written lane handlers: a `fn lane_` a macro did not generate.
-    // A `#[test]` function is no handler: it checks the lane, whatever its name. A handler that
-    // runs its staged step (`step_*_of`), itself or through a function of its own file that calls
-    // it, is that step's projection, as a stencil row is (rule (a)).
-    let bodies = named_function_bodies(code);
-    let lane_staged = lane_handlers_staged(&bodies);
-    for (at, _) in code.match_indices("fn lane_") {
-        let test = code[..at]
-            .trim_end()
-            .rsplit('\n')
-            .next()
-            .is_some_and(|line| line.trim() == "#[test]");
-        let name = ident_at(code, at + 3);
-        let staged = lane_staged
-            .iter()
-            .any(|(function, staged)| *function == name && *staged);
-        if !code[..at].ends_with(ident_char) && !test && !staged {
-            add("fn:lane_*".to_owned());
-        }
+    // Hand-written lane handlers: a function that continues the threaded dispatch (`LANE_DISPATCH`),
+    // whatever its name. A handler that runs its staged step (`step_*_of`), itself or through a
+    // function of its own file that calls it, is that step's projection, as a stencil row is (rule (a)).
+    for _ in unstaged_lane_handlers(code) {
+        add("fn:lane_*".to_owned());
     }
     // Hand-written b-jit stencil rows: a function of a `stencils/*_rows.rs` file whose body runs
     // no staged step of its opcode: it neither names `staged::` nor calls a family step
@@ -496,6 +487,30 @@ fn lane_handlers_staged<'a>(bodies: &[(&'a str, &'a str)]) -> Vec<(&'a str, bool
             )
         })
         .collect()
+}
+
+/// The functions of `code` that continue the threaded dispatch (`LANE_DISPATCH`) without running a
+/// staged step (`lane_handlers_staged`).
+fn unstaged_lane_handlers(code: &str) -> Vec<&str> {
+    let bodies = named_function_bodies(code);
+    lane_handlers_staged(&bodies)
+        .into_iter()
+        .zip(&bodies)
+        .filter(|((name, staged), (_, body))| {
+            !name.is_empty() && !staged && LANE_DISPATCH.iter().any(|call| body.contains(call))
+        })
+        .map(|((name, _), _)| name)
+        .collect()
+}
+
+#[test]
+fn a_lane_handler_is_known_by_its_dispatch_not_its_name() {
+    let code = "fn wrap() { step_in_place_call_of(a, b) }\n\
+        fn renamed_in_lane() { r.set(a, b); next!(cx, r, ip, view) }\n\
+        fn staged_route() { if wrap().is_none() { sibling!(general, r, ip, view) } next!(cx, r, ip, view) }\n\
+        fn general() { vm.step(code, frame, instruction, &mut next, false); next!(cx, r, ip, view) }\n\
+        fn helper_in_lane() { r.set(a, b) }\n";
+    assert_eq!(unstaged_lane_handlers(code), ["renamed_in_lane"]);
 }
 
 #[test]
@@ -551,6 +566,14 @@ const STAGED_REGEXP_ROWS: &[&str] = &[
 
 /// Whether `body` calls a staged family step (`step_of`, `step_<family>_of`, with or without a
 /// turbofish) or one of `STAGED_WASM_STEPS` or `STAGED_REGEXP_ROWS`, at an identifier boundary.
+/// The calls by which a lane handler continues the threaded dispatch: its successor (`next!`), a
+/// resumed activation (`resume!`) or another handler of the same record (`sibling!`).
+const LANE_DISPATCH: &[&str] = &["next!(", "resume!(", "sibling!("];
+
+/// The interpreter's whole-row steps on `Concrete`: the general step (`Vm::step`) and a generated
+/// row's family step (`row_step!`, which selects `staged::step_flow`, `step_local`, ...).
+const ROW_STEPS: &[&str] = &["vm.step(", "row_step!("];
+
 fn runs_staged_step(body: &str) -> bool {
     let called = |at: usize, name: &str| {
         let rest = &body[at + name.len()..];
@@ -563,6 +586,7 @@ fn runs_staged_step(body: &str) -> bool {
         name.ends_with("_of") || name == "step_of"
     } && called(at, ident_at(body, at)));
     family
+        || ROW_STEPS.iter().any(|step| body.contains(step))
         || STAGED_WASM_STEPS
             .iter()
             .chain(STAGED_REGEXP_ROWS)
@@ -710,11 +734,22 @@ fn stencil_rows_reach_their_step_through_own_helpers_only_when_every_route_is_st
         stencil_functions_staged(code, &Default::default()),
         [true, true, false, false, true]
     );
+    // A macro's template rows (`fn $name`) are no callees of each other: each runs what it calls.
+    let templates = "fn helper() { step_of::<1, _, _>(a, b, c) }\n\
+        macro_rules! a { () => { fn $name() { helper() } } }\n\
+        macro_rules! b { () => { fn $name() { word_at(1) } } }\n";
+    assert_eq!(
+        stencil_functions_staged(templates, &Default::default()),
+        [true, true, false]
+    );
 }
 
 /// Whether `body` calls the function `name` (`name(`, or `name::<..>(`), at an identifier boundary
-/// and not as a method.
+/// and not as a method. A macro's template function (`fn $name`) has no name to call it by.
 fn calls_function(body: &str, name: &str) -> bool {
+    if name.is_empty() {
+        return false;
+    }
     body.match_indices(name).any(|(at, _)| {
         if body[..at].ends_with(|c: char| ident_char(c) || c == '.') {
             return false;
@@ -808,7 +843,9 @@ fn production_code(source: &str) -> &str {
     while let Some(found) = source[at..].find("#[cfg(test)]\nmod ") {
         let start = at + found;
         let rest = &source[start + "#[cfg(test)]\nmod ".len()..];
-        let name_end = rest.find(|c: char| !(c.is_alphanumeric() || c == '_')).unwrap_or(rest.len());
+        let name_end = rest
+            .find(|c: char| !(c.is_alphanumeric() || c == '_'))
+            .unwrap_or(rest.len());
         if rest[name_end..].starts_with(" {") {
             return &source[..start];
         }
@@ -1135,7 +1172,7 @@ const ALIAS_SELECTORS: &[&str] = &[
 ];
 
 /// The single-opcode aliases over crate-private operations (the Wasm families), which the crate's
-/// `staged::alias_pins` pins as `alias_selectors_name_one_row` pins the public ones.
+/// `staged::alias_pin_tests` pins as `alias_selectors_name_one_row` pins the public ones.
 const CRATE_ALIAS_SELECTORS: &[&str] = &[
     "wasm_branch_table",
     "wasm_simd",
@@ -1150,14 +1187,14 @@ const CRATE_ALIAS_SELECTORS: &[&str] = &[
 
 #[test]
 fn crate_alias_selectors_name_one_row() {
-    let (names, failures) = quench_runtime::staged::alias_pins::crate_alias_failures();
+    let (names, failures) = quench_runtime::staged::alias_pin_tests::crate_alias_failures();
     let pinned: Vec<&str> = names
         .into_iter()
         .filter(|name| !name.starts_with("wasm_array_new"))
         .collect();
     assert_eq!(
         pinned, CRATE_ALIAS_SELECTORS,
-        "staged::alias_pins pins CRATE_ALIAS_SELECTORS, in order"
+        "staged::alias_pin_tests pins CRATE_ALIAS_SELECTORS, in order"
     );
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }

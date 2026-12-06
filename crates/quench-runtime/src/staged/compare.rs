@@ -164,39 +164,6 @@ impl<W, P> Operation<W, P> {
             negate: true,
         }
     }
-
-    /// Whether this is a comparison jump whose row compares by `operator`: the comparison
-    /// `operator` names (`Comparison::of_operator`), so a tier that quickens a record by its
-    /// operator field runs the same comparison the record decodes to.
-    pub fn compares_by_operator(&self, operator: u32) -> bool {
-        matches!(self, Self::CompareJump { comparison, .. } if *comparison == Comparison::of_operator(operator))
-    }
-
-    /// This comparison jump narrowed by a tier's facts: `narrow` takes the decoded comparison and
-    /// operands and gives the ones the tier proved (a constant operand's kind, a held operand, an
-    /// operand form). Any other operation is itself.
-    pub fn narrow_compare(
-        self,
-        narrow: impl FnOnce(Comparison, [Operand; 2]) -> (Comparison, [Operand; 2]),
-    ) -> Self {
-        match self {
-            Self::CompareJump {
-                comparison,
-                left,
-                right,
-                negate,
-            } => {
-                let (comparison, [left, right]) = narrow(comparison, [left, right]);
-                Self::CompareJump {
-                    comparison,
-                    left,
-                    right,
-                    negate,
-                }
-            }
-            operation => operation,
-        }
-    }
 }
 
 /// Run the comparison jump `operation`: the edge its answer takes, or `Unresolved` where the

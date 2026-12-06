@@ -283,7 +283,7 @@ pub(crate) const fn general_site(site: u8) -> bool {
 }
 
 /// The generated general read of a `GetField` by its base: `GENERAL_THIS` for `this`,
-/// `GENERAL_REGISTER` for a register, and `row_get_field_general` for a nested or local base.
+/// `GENERAL_REGISTER` for a register, and `general_step_in_lane` for a nested or local base.
 pub(super) fn general_handler(base: u16) -> Handler {
     if base == quench_runtime::bytecode::FieldBase::THIS.0 {
         generated_row!(FIELD_LEAF_READ, ACC_NONE, GENERAL_THIS)
@@ -293,14 +293,14 @@ pub(super) fn general_handler(base: u16) -> Handler {
     {
         generated_row!(FIELD_LEAF_READ, ACC_NONE, GENERAL_REGISTER)
     } else {
-        row_get_field_general
+        general_step_in_lane
     }
 }
 
 /// The VM's general read of `atom` of `object` through cache `site`, as the row's host path
 /// (`generated_row`'s `GENERAL_*` answer): a register's hint answers first (`primary_record_holder_field_hit`,
 /// `proved_inherited_field_hit`), then the caches' probe (`field_step_in_lane`), with `record` the
-/// instruction's address for a private name's site. `None` leaves to `row_get_field_general`.
+/// instruction's address for a private name's site. `None` leaves to `general_step_in_lane`.
 #[inline(always)]
 pub(crate) fn general_field_read(
     context: *mut (),

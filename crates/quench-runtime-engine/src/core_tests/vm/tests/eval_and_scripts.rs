@@ -163,9 +163,12 @@ fn data_script_literals_are_built_from_their_source_text() {
             .literal_templates
     };
     let json_step = |source: &str| {
-        steps(source)
-            .iter()
-            .any(|template| matches!(template.as_ref(), [quench_runtime::bytecode::LiteralStep::Json(_)]))
+        steps(source).iter().any(|template| {
+            matches!(
+                template.as_ref(),
+                [quench_runtime::bytecode::LiteralStep::Json(_)]
+            )
+        })
     };
     assert!(json_step(
         "/* data */ var d = [{\"a\": [1, 2]}, {\"b\": null}];"

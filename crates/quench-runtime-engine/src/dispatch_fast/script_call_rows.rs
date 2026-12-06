@@ -314,28 +314,6 @@ pub(super) fn settling_body_suspends(cx: *mut LaneContext, target: &ScriptCallTa
         .is_none_or(|body| body.suspends())
 }
 
-/// The realm's atoms an iteration step's `done` and `value` reads name
-/// (`call_iteration::reads_step`).
-#[inline(always)]
-pub(super) fn step_atoms_of(vm: &Vm) -> call_iteration::StepAtoms {
-    call_iteration::StepAtoms {
-        done: u64::from(vm.runtime_atoms.done),
-        value: u64::from(vm.runtime_atoms.value),
-    }
-}
-
-/// `iterator_step_miss`'s step and result, out of line: the first result allocates.
-#[inline(never)]
-pub(super) fn array_iteration_result_in_lane(vm: &mut Vm, iterator: Value) -> Option<Value> {
-    let step = match vm.step_present_array_value(iterator) {
-        Some(step) => step,
-        None => Some(vm.step_collection_value(iterator)?),
-    };
-    let result = vm.reused_iterator_result(step.unwrap_or(Value::UNDEFINED), step.is_none());
-    note_allocation(vm);
-    Some(result)
-}
-
 /// The `script_call_cross_plain_miss` instantiation of a window of `argc` values, at most
 /// `FIXED_ARGUMENT_COPIES`.
 pub(super) fn cross_plain_handler(argc: u16) -> Handler {
@@ -400,7 +378,7 @@ pub(super) fn name_resolution(cx: *mut LaneContext, atom: u32) -> NameResolution
 }
 
 /// The function the lane runs: its innermost activation's, or else its frame's.
-#[inline(always)]  // AUDIT(TOD-2538 #71a) open work order (do it, then delete this comment; never delete it unfixed): carry the running function's body in LaneContext, set on activation entry, and read it here instead of re-looking it up in each of the 30 handlers.
+#[inline(always)] // AUDIT(TOD-2538 #71a) open work order (do it, then delete this comment; never delete it unfixed): carry the running function's body in LaneContext, set on activation entry, and read it here instead of re-looking it up in each of the 30 handlers.
 pub(crate) fn running_function_in_lane(cx: *mut LaneContext) -> u32 {
     let vm = unsafe { vm(cx) };
     vm.lane_stack

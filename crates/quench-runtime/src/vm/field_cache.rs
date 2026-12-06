@@ -53,7 +53,7 @@ impl Vm {
     /// Whether inherited entry `index` answers a receiver of `kind`: a builtin's own lookup of
     /// a private, virtual-field, index or canonical numeric name (a typed array's element) is not
     /// its shape's (`shape_answers`).
-    #[inline(always)]  // AUDIT(TOD-2538 #2) open work order (do it, then delete this comment; never delete it unfixed): record atom_class's answer as a bit in the inherited entry in record_inherited_field and read that bit here; do not re-prove atom_class per hit.
+    #[inline(always)] // AUDIT(TOD-2538 #2) open work order (do it, then delete this comment; never delete it unfixed): record atom_class's answer as a bit in the inherited entry in record_inherited_field and read that bit here; do not re-prove atom_class per hit.
     pub(super) fn inherited_entry_answers(&self, kind: InheritedReceiver, index: u32) -> bool {
         kind != InheritedReceiver::Builtin
             || self

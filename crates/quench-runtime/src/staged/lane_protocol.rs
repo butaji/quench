@@ -57,7 +57,7 @@ pub enum LaneCall {
 
 /// A body's or a native run's status word (the `u32` a lane body or entry returns with).
 #[repr(u32)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]  // AUDIT(TOD-2542 #24) open work order (do it, then delete this comment; never delete it unfixed): decode a stop's status once into one enum with payloads (Returned{pc,value}, Threw{pc}, Stopped, NotEntered, Terminated); callers match it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)] // AUDIT(TOD-2542 #24) open work order (do it, then delete this comment; never delete it unfixed): decode a stop's status once into one enum with payloads (Returned{pc,value}, Threw{pc}, Stopped, NotEntered, Terminated); callers match it.
 pub enum LaneStatus {
     /// The body of a stop with a result word naming where (`NATIVE_JS_STOPPED`); also the status
     /// of a callee's leave, whose word is `CALLEE_EXIT`-tagged.
@@ -120,12 +120,30 @@ pub enum Outcome {
     Taken,
     /// Nothing ran: leaves at the call's pc.
     Missed,
-    /// Leaves with `NATIVE_JS_STOPPED` and `CALLEE_EXIT`.
-    Left,
-    /// Records the call's pc and leaves as a raise.
+    /// Leaves the lane with the leave's status (`leave_status`).
+    Leaves(Leave),
+}
+
+/// How a call row leaves the lane once its callee has run.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Leave {
+    /// Stopped inside the callee's activation.
+    Callee,
+    /// The callee's body ended by an exception: the call's pc is recorded first.
     Raised,
-    /// Leaves with `TERMINATED_STATUS`.
+    /// The run terminated.
     Terminated,
+}
+
+impl Leave {
+    /// The (status, word) the lane's exit receives.
+    pub const fn status(self) -> (u32, u64) {
+        match self {
+            Leave::Callee => (NATIVE_JS_STOPPED, CALLEE_EXIT),
+            Leave::Raised => (LANE_BODY_THREW, 0),
+            Leave::Terminated => (TERMINATED_STATUS, 0),
+        }
+    }
 }
 
 /// The successor a helper's `status` selects. Any status but the four the rows continue or leave by
@@ -135,8 +153,8 @@ pub fn helper_outcome(status: u64) -> Outcome {
         LANE_CALL_COMPLETED => Outcome::Next,
         LANE_CALL_BRANCHED => Outcome::Taken,
         LANE_CALL_MISSED => Outcome::Missed,
-        LANE_CALL_LEFT => Outcome::Left,
-        LANE_CALL_RAISED => Outcome::Raised,
-        _ => Outcome::Terminated,
+        LANE_CALL_LEFT => Outcome::Leaves(Leave::Callee),
+        LANE_CALL_RAISED => Outcome::Leaves(Leave::Raised),
+        _ => Outcome::Leaves(Leave::Terminated),
     }
 }

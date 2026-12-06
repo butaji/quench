@@ -1,6 +1,6 @@
+use crate::ext_traits::*;
 use quench_runtime::Engine;
 use quench_runtime::bytecode::Op;
-use crate::ext_traits::*;
 use quench_runtime::test_host::TestHost;
 use quench_runtime::vm::Vm;
 use std::{cell::RefCell, rc::Rc};

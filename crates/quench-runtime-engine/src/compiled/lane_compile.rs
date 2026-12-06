@@ -11,13 +11,6 @@ pub(crate) use super::lane_method::{LaneMethodFacts, finish_lane_method};
 #[path = "lane_compile/image.rs"]
 pub(crate) mod image;
 
-
-
-
-
-
-
-
 /// A lane body compiling in Cranelift: none can exist. A lane body is BaseJIT's stencil body, stitched
 /// at its entry (`LaneBodyOutcome::Base`); the type has no value, so no code can hold or poll one.
 pub(crate) enum PendingLaneMethod {}

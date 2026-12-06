@@ -13,10 +13,13 @@
 use crate::bytecode::Operand;
 use crate::places::{DEST, LEFT, Places, RIGHT, finish};
 use crate::staged::math::FloatUnary;
+use crate::staged::stencil_rows::{
+    step_back_edge_of, step_compare_jump_of, step_jump_if_of, step_jump_of, step_logical_not_of,
+    step_move_of, step_safepoint_of,
+};
 use crate::staged::{
     Comparison, Concrete, Domain, Frame, Int32, NegativeZero, NumberOperation, NumericFrame,
-    Operation, Overflow, Step, numeric, op_kind, step_arith_of, step_flow_of, step_generic_of,
-    step_of,
+    Overflow, Step, numeric, op_kind,
 };
 use crate::typed_ir::Representation;
 use crate::vm::operations::{
@@ -176,21 +179,14 @@ fn compare_row<const K: u8, const D: u8, const A: u8, const B: u8, const SPEC: b
 /// The staged `CompareJump` of `comparison` over the row's registers LEFT and RIGHT, negated: it branches to the taken
 /// successor where the comparison fails. Every jump row runs it, so each test is the staged step's own.
 #[inline(always)]
-// HAND-WRITTEN [Operation CompareJump]
-// Why: builds a CompareJump row from fixed register operands and a negation flag, then runs the staged step over it
-// Delete by: decode the jump row from the instruction with Operation decode so its operands come from the row, not constants
 fn compare_jump(mut frame: Places, comparison: Comparison) -> Out {
-    let operation = Operation::CompareJump {
-        comparison,
-        left: Operand::register(LEFT),
-        right: Operand::register(RIGHT),
-        negate: true,
-    };
     branched(
-        step_generic_of::<{ op_kind::COMPARE_JUMP }, _, _>(
+        step_compare_jump_of::<{ op_kind::COMPARE_JUMP }, _, _>(
             &mut Concrete::from_hole(0),
             &mut frame,
-            operation,
+            comparison,
+            LEFT,
+            RIGHT,
         ),
         frame,
     )
@@ -275,23 +271,14 @@ fn bitwise_row<const K: u8, const D: u8, const A: u8>(mut frame: Places) -> Out 
     finish(frame, true)
 }
 
-/// A move or a spill: the first operand into the destination, converted to its representation
-// HAND-WRITTEN [Operation Move]
-// Why: builds the Move row with fixed destination and source registers before running the staged step
-// Delete by: decode the copy row from the instruction with Operation decode so the register pair comes from the row
-/// (`Operation::Move`).
+/// A move or a spill: the first operand into the destination, converted to its representation.
 #[inline(always)]
-// HAND-WRITTEN [Operation Move]
-// Why: fixes the copy operands to the DEST and LEFT slots and keeps only whether the step produced a value
-// Delete by: a reads/writes query on the staged row (staged/effects.rs) should report the touched places instead
 fn copy_row(mut frame: Places) -> Out {
-    let copied = step_flow_of::<{ op_kind::MOVE }, _, _>(
+    let copied = step_move_of::<{ op_kind::MOVE }, _, _>(
         &mut Concrete::from_hole(0),
         &mut frame,
-        Operation::Move {
-            destination: DEST,
-            source: LEFT,
-        },
+        DEST,
+        LEFT,
     );
     finish(frame, matches!(copied, Step::Value(_)))
 }
@@ -358,10 +345,7 @@ fn unbox_int_row(mut frame: Places) -> Out {
 /// Whether an interrupt was requested: the staged `gated_poll` row over the process-wide attention
 /// byte (hole 3, an absolute word the planner patches with `execution_interrupt::attention_address`)
 /// and the run's own byte (the context's pointer at hole 0). The frame's `safepoint` answers it for
-// HAND-WRITTEN [Operation Safepoint]
-// Why: reads the process-wide attention byte through a hand-patched absolute hole and the run's context pointer
-// Delete by: the staged poll row should own this read, with the attention address carried by an edge fact minted at publish
-/// the staged `Operation::Safepoint`.
+/// the staged safepoint row.
 #[inline(always)]
 pub(crate) fn interrupted(s: &S) -> bool {
     crate::staged::poll::gated_poll(
@@ -373,56 +357,26 @@ pub(crate) fn interrupted(s: &S) -> bool {
     .is_none()
 }
 
-// HAND-WRITTEN [Operation Safepoint]
-// Why: builds a Safepoint row by hand and matches its Value result to decide whether the row may continue
-// Delete by: the frame's safepoint query on the staged row should return the continue decision with no row built here
-/// The staged `Operation::Safepoint` over the row's places: whether the row may continue.
+/// The staged safepoint over the row's places: whether the row may continue.
 #[inline(always)]
-// HAND-WRITTEN [Operation Safepoint]
-// Why: passes a literal unit proof into the Safepoint row, so the poll's proof is hard-coded at the call site
-// Delete by: the staged poll row should take its proof from an edge fact minted at publish, not a literal unit value
 fn poll_step(frame: &mut Places) -> bool {
     matches!(
-        step_of::<{ op_kind::SAFEPOINT }, _, _>(
-            &mut Concrete::from_hole(0),
-            frame,
-            Operation::Safepoint { proof: () }
-        ),
+        step_safepoint_of::<{ op_kind::SAFEPOINT }, _, _>(&mut Concrete::from_hole(0), frame, ()),
         Step::Value(_)
     )
 }
 
-// HAND-WRITTEN [Operation BackEdge]
-// Why: builds a BackEdge row by hand to poll the interrupt flag and count the taken edge
-// Delete by: decode the back-edge row from the instruction so the row carries its own poll and count, not this builder
-/// The staged `Operation::BackEdge` over the row's places: polls the interrupt flag, then counts the taken edge.
+/// The staged back edge over the row's places: polls the interrupt flag, then counts the taken edge.
 #[inline(always)]
-// HAND-WRITTEN [Operation BackEdge]
-// Why: fixes the back-edge proof to unit and tests for a value outcome to decide continuation
-// Delete by: a staged fusion row for jump plus back edge should own the poll and count, replacing this wrapper
 fn back_edge_step(frame: &mut Places) -> bool {
     matches!(
-        step_of::<{ op_kind::BACK_EDGE }, _, _>(
-            &mut Concrete::from_hole(0),
-            frame,
-            Operation::BackEdge { proof: () }
-        ),
+        step_back_edge_of::<{ op_kind::BACK_EDGE }, _, _>(&mut Concrete::from_hole(0), frame, ()),
         Step::Value(_)
     )
 }
 
-// HAND-WRITTEN [Operation Jump]
-// Why: chooses the Jump row shape to run, polling the interrupt flag before it when the loop is watched
-// Delete by: the staged jump row should carry its watch flag as a field so this match on the const flag is not needed
-/// A jump (`Operation::Jump`) that polls the interrupt flag first where `WATCHED`, and counts a
-// HAND-WRITTEN [Operation BackEdge]
-// Why: selects the back-edge count for taken jumps by a const flag at the call site, not by the row
-// Delete by: the staged back-edge row should be its own fusion row, selected by decode rather than by this const flag
-/// taken edge where `COUNT` (`Operation::BackEdge`).
+/// A jump that polls the interrupt flag first where `WATCHED`, and counts a taken edge where `COUNT`.
 #[inline(always)]
-// HAND-WRITTEN [Operation Jump]
-// Why: builds the Jump row with no operands and maps its Control outcome to Taken or Exit by hand
-// Delete by: decode the Jump row from the instruction and let branched handle its Control outcome, as truth_row does
 fn jump_row<const WATCHED: bool, const COUNT: bool>(mut frame: Places) -> Out {
     let proceed = match (WATCHED, COUNT) {
         (true, true) => back_edge_step(&mut frame),
@@ -432,20 +386,13 @@ fn jump_row<const WATCHED: bool, const COUNT: bool>(mut frame: Places) -> Out {
     if !proceed {
         return Out::Exit(frame.s);
     }
-    match step_flow_of::<{ op_kind::JUMP }, _, _>(
-        &mut Concrete::from_hole(0),
-        &mut frame,
-        Operation::Jump,
-    ) {
+    match step_jump_of::<{ op_kind::JUMP }, _, _>(&mut Concrete::from_hole(0), &mut frame) {
         Step::Control(()) => Out::Taken(frame.s),
         _ => Out::Exit(frame.s),
     }
 }
 
-// HAND-WRITTEN [Operation Safepoint]
-// Why: runs the Safepoint row by hand and turns its continue decision into Next or Exit
-// Delete by: a staged row for a plain poll should return the Next or Exit decision itself, so this wrapper can go
-/// Polls the interrupt flag (`Operation::Safepoint`) and continues.
+/// Polls the interrupt flag and continues.
 #[inline(always)]
 fn poll_row(mut frame: Places) -> Out {
     if poll_step(&mut frame) {
@@ -467,44 +414,27 @@ fn control_row<const K: u8, const D: u8, const A: u8, const B: u8>(frame: Places
     }
 }
 
-// HAND-WRITTEN [Operation JumpIf]
-// Why: builds a JumpIf row on the first operand and picks the taken successor from a const flag
-// Delete by: decode the conditional jump from the instruction with Operation decode instead of constructing it here
-/// A conditional jump on the first operand's truthiness (`Operation::JumpIf`): to the taken
-/// successor where it is `WHEN`; a value whose heap cell decides it leaves.
+/// A conditional jump on the first operand's truthiness: to the taken successor where it is `WHEN`;
+/// a value whose heap cell decides it leaves.
 #[inline(always)]
-// HAND-WRITTEN [Operation JumpIf]
-// Why: fixes the JumpIf register and taken flag in code and runs the staged step over them
-// Delete by: the staged JumpIf row should carry its register and taken fields, with truthiness an edge fact at publish
 fn truth_row<const WHEN: bool>(mut frame: Places) -> Out {
-    let jumped = step_flow_of::<{ op_kind::JUMP_IF }, _, _>(
+    let jumped = step_jump_if_of::<{ op_kind::JUMP_IF }, _, _>(
         &mut Concrete::from_hole(0),
         &mut frame,
-        Operation::JumpIf {
-            register: LEFT,
-            taken: WHEN,
-        },
+        LEFT,
+        WHEN,
     );
     branched(jumped, frame)
 }
 
-/// The logical negation of the first operand's truthiness into the destination
-// HAND-WRITTEN [Operation LogicalNot]
-// Why: builds the LogicalNot row with fixed destination and source registers and runs the arithmetic step
-// Delete by: decode the LogicalNot row from the instruction so its registers come from the row, not constants here
-/// (`Operation::LogicalNot`).
+/// The logical negation of the first operand's truthiness into the destination.
 #[inline(always)]
-// HAND-WRITTEN [Operation LogicalNot]
-// Why: tests whether the staged step produced a value to decide if the negation landed in the destination
-// Delete by: a reads/writes query on the staged row (staged/effects.rs) can report whether the destination was written
 fn not_row(mut frame: Places) -> Out {
-    let negated = step_arith_of::<{ op_kind::LOGICAL_NOT }, _, _>(
+    let negated = step_logical_not_of::<{ op_kind::LOGICAL_NOT }, _, _>(
         &mut Concrete::from_hole(0),
         &mut frame,
-        Operation::LogicalNot {
-            destination: DEST,
-            source: LEFT,
-        },
+        DEST,
+        LEFT,
     );
     finish(frame, matches!(negated, Step::Value(_)))
 }

@@ -293,21 +293,20 @@ impl Vm {
             || self.heap.promise(value).is_some()
             || self.heap.collection(value).is_some()
             || self.heap.iterator(value).is_some();
-        let is_array =
-            if ordinary {
-                false
-            } else if let Some(array) = self.heap.array(value) {
-                // An arguments object is an ordinary object to IsArray, so it serializes as one.
-                !array.is_arguments_object()
-            } else {
-                match json_cell_form(self.heap.get(value)) {
-                    JsonForm::BigInt => {
-                        return Err(self.type_error(p, JSON_BIGINT_MESSAGE.into()).into());
-                    }
-                    JsonForm::Omitted => return Ok(false),
-                    JsonForm::Object => self.is_array(p, value)?,
+        let is_array = if ordinary {
+            false
+        } else if let Some(array) = self.heap.array(value) {
+            // An arguments object is an ordinary object to IsArray, so it serializes as one.
+            !array.is_arguments_object()
+        } else {
+            match json_cell_form(self.heap.get(value)) {
+                JsonForm::BigInt => {
+                    return Err(self.type_error(p, JSON_BIGINT_MESSAGE.into()).into());
                 }
-            };
+                JsonForm::Omitted => return Ok(false),
+                JsonForm::Object => self.is_array(p, value)?,
+            }
+        };
         let written = if is_array {
             self.json_write_array(Some(p), value, w)
         } else {

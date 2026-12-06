@@ -87,9 +87,9 @@ fn fresh_execution_does_not_reuse_a_capture_walk_from_the_previous_heap() {
     let epoch = vm.heap.collection_epoch();
     // Keep an old value view alive outside the discarded heap: an erroneous
     // cache hit returns 42 deterministically instead of dereferencing freed data.
-    let old_slots = Box::new(quench_runtime::heap::EnvironmentSlots::from(vec![Value::number(
-        42.0,
-    )]));
+    let old_slots = Box::new(quench_runtime::heap::EnvironmentSlots::from(vec![
+        Value::number(42.0),
+    ]));
     point_capture_walk_at(&mut vm, old_env, &old_slots);
 
     vm.initialize(&program).unwrap();
@@ -336,7 +336,11 @@ fn loop_iterations_release_their_environments_and_eval_programs() {
 }
 
 /// Points the capture walk cached for `old_env` at `old_slots`, a view the discarded heap owned.
-fn point_capture_walk_at(vm: &mut Vm, old_env: Value, old_slots: &quench_runtime::heap::EnvironmentSlots) {
+fn point_capture_walk_at(
+    vm: &mut Vm,
+    old_env: Value,
+    old_slots: &quench_runtime::heap::EnvironmentSlots,
+) {
     vm.capture_walks
         .iter_mut()
         .find(|walk| walk.cache.env == old_env)

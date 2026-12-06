@@ -1,11 +1,8 @@
 //! The add and naming rows: a property added along a shape edge to a record, and a function
-// HAND-WRITTEN [Operation AddSite; Operation NamingSite]
-// Why: builds the AddSite and NamingSite operations by hand, one row per shape, with the lane's own words and holes.
-// Delete by: decode each row from the instruction through Operation decode, so the staged add and naming rows own the shapes.
-//! named through its shape. Each row builds the staged `Operation::AddSite` or `Operation::NamingSite`
-//! (`staged/heap.rs`, over `add::site_add` and `naming::site_name`) with the words its hole and payload
-//! give, and runs it on `StencilStage` over the row's places. The payload reads of the records and the
-//! empty string are `Places` methods (`places_names.rs`).
+//! named through its shape. Each row's operation is built by the family `stencil_rows/environment.rs`
+//! (`step_add_site_of`, `step_naming_site_of`) from the words its hole and payload give, and runs on
+//! `StencilStage` over the row's places. The payload reads of the records and the empty string are
+//! `Places` methods (`places_names.rs`).
 
 use crate::codes::{
     ADD_AFTER_AT, ADD_ARENA_ROW, ADD_EITHER_ROW, ADD_LINK_AT, ADD_LINK_BITS, ADD_OBJECT_AT,
@@ -18,19 +15,14 @@ use crate::numeric::{HOLE_A, HOLE_B, Out, S};
 use crate::places::{LEFT, Places, finish_fast};
 use crate::stage::StencilStage;
 use crate::staged::object::Form;
-use crate::staged::{Frame, Operation, Step, add, op_kind, step_of};
+use crate::staged::stencil_rows::{step_add_site_of, step_naming_site_of};
+use crate::staged::{Frame, add, op_kind};
 use crate::words::hole64;
 
 /// The add row of `form`: the value operand (hole 1) is added to `object` by the transition hole 0
 /// (before-shape below `ADD_AFTER_AT`, after-shape above) and hole 2 (slot, and with `CHAINED` the
-// HAND-WRITTEN [Operation AddSite]
-// Why: matches the add site by receiver prototype and name by hand to choose the hit continuation for the stencil.
-// Delete by: a site query on the staged AddSite row (staged/add.rs) answers the prototype and name match, replacing this hand-built check.
-/// prototype link the receiver must have) name (`Operation::AddSite`, `add::site_add`); a hit continues at TAKEN.
+/// prototype link the receiver must have) name (`AddSite`, `add::site_add`); a hit continues at TAKEN.
 #[inline(always)]
-// HAND-WRITTEN [Operation AddSite]
-// Why: reads the property buffer word and builds the add row by hand with its chained and object parameters.
-// Delete by: decode the AddSite row from the instruction and let staged/add.rs take the buffer word, leaving only the instantiation here.
 fn add_row<const A: u8, const CHAINED: bool>(
     s: S,
     payload: usize,
@@ -50,20 +42,15 @@ fn add_row<const A: u8, const CHAINED: bool>(
     let records = frame.object_records();
     let object = object(site >> ADD_OBJECT_AT);
     let value = frame.tagged(&mut stage, LEFT);
-    let done = matches!(
-        step_of::<{ op_kind::ADD_SITE }, _, _>(
-            &mut stage,
-            &mut frame,
-            Operation::AddSite {
-                records,
-                object,
-                edge,
-                link,
-                form,
-                value
-            }
-        ),
-        Step::Value(_)
+    let done = step_add_site_of::<{ op_kind::ADD_SITE }, _, _>(
+        &mut stage,
+        &mut frame,
+        records,
+        object,
+        edge,
+        link,
+        form,
+        value,
     );
     finish_fast(frame, done)
 }
@@ -83,15 +70,9 @@ fn this_add_row<const A: u8, const CHAINED: bool>(s: S, payload: usize, form: Fo
 }
 
 /// The naming row of `form`: the function in the frame slot hole 2 names takes the name word hole 1 holds
-// HAND-WRITTEN [Operation NamingSite]
-// Why: matches the naming site by shape by hand, choosing the name hit continuation from the slot the hole carries.
-// Delete by: a naming site query in staged/naming.rs should answer the shape match, so this stencil reads the row instead.
-/// in the slot hole 2 carries, along the shapes hole 0 carries (`Operation::NamingSite`, `naming::site_name`);
+/// in the slot hole 2 carries, along the shapes hole 0 carries (`NamingSite`, `naming::site_name`);
 /// a hit continues at TAKEN.
 #[inline(always)]
-// HAND-WRITTEN [Operation NamingSite]
-// Why: reads the property buffer word and builds the naming row by hand for each receiver form.
-// Delete by: decode the NamingSite row from the instruction and run its staged step, so this function only instantiates the row.
 fn name_row(s: S, payload: usize, form: Form) -> Out {
     let header = word_at(payload, JS_STEP_PROPERTY_BUFFER) as usize;
     let mut stage = StencilStage::storing(HOLE_B, word_at(header, PROPERTY_BUFFER_BASE), payload);
@@ -106,19 +87,14 @@ fn name_row(s: S, payload: usize, form: Form) -> Out {
     let records = frame.function_records();
     let naming = (edge, frame.empty_string());
     let name = hole64::<HOLE_A>();
-    let done = matches!(
-        step_of::<{ op_kind::NAMING_SITE }, _, _>(
-            &mut stage,
-            &mut frame,
-            Operation::NamingSite {
-                records,
-                function,
-                naming,
-                form,
-                name
-            }
-        ),
-        Step::Value(_)
+    let done = step_naming_site_of::<{ op_kind::NAMING_SITE }, _, _>(
+        &mut stage,
+        &mut frame,
+        records,
+        function,
+        naming,
+        form,
+        name,
     );
     finish_fast(frame, done)
 }

@@ -361,7 +361,10 @@ fn compiled_wasm_wrapping_addresses_preserve_load_store_and_traps() {
         vm.invoke_wasm(
             &instance,
             0,
-            &[quench_runtime::WasmValue::I32(0x20), quench_runtime::WasmValue::I32(0)],
+            &[
+                quench_runtime::WasmValue::I32(0x20),
+                quench_runtime::WasmValue::I32(0)
+            ],
         )
         .unwrap(),
         Some(quench_runtime::WasmValue::I32(0x1234_5678))
@@ -373,7 +376,10 @@ fn compiled_wasm_wrapping_addresses_preserve_load_store_and_traps() {
         vm.invoke_wasm(
             &instance,
             0,
-            &[quench_runtime::WasmValue::I32(-16), quench_runtime::WasmValue::I32(0x0f),],
+            &[
+                quench_runtime::WasmValue::I32(-16),
+                quench_runtime::WasmValue::I32(0x0f),
+            ],
         )
         .unwrap_err()
         .wasm_trap(),
@@ -386,7 +392,10 @@ fn compiled_wasm_wrapping_addresses_preserve_load_store_and_traps() {
         vm.invoke_wasm(
             &instance,
             0,
-            &[quench_runtime::WasmValue::I32(-16), quench_runtime::WasmValue::I32(0x1_0010),],
+            &[
+                quench_runtime::WasmValue::I32(-16),
+                quench_runtime::WasmValue::I32(0x1_0010),
+            ],
         )
         .unwrap_err()
         .wasm_trap(),
@@ -399,7 +408,10 @@ fn compiled_wasm_wrapping_addresses_preserve_load_store_and_traps() {
         vm.invoke_wasm(
             &instance,
             0,
-            &[quench_runtime::WasmValue::I32(-16), quench_runtime::WasmValue::I32(0x1_000f),],
+            &[
+                quench_runtime::WasmValue::I32(-16),
+                quench_runtime::WasmValue::I32(0x1_000f),
+            ],
         )
         .unwrap_err()
         .wasm_trap(),

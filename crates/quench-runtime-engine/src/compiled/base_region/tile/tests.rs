@@ -207,7 +207,11 @@ fn skipped_stencil() -> &'static Stencil {
 /// (given in the instruction's operand order) exchanged where the canonical row exchanged its operands.
 fn planned_number(code: numeric::library::Code, [dst, a, b]: [u64; 3], exit: u32) -> Planned {
     let node = numeric::library::canonical(code);
-    let holes = if node.2 == code.2 { [dst, a, b] } else { [dst, b, a] };
+    let holes = if node.2 == code.2 {
+        [dst, a, b]
+    } else {
+        [dst, b, a]
+    };
     planned(Node::Number(node), padded_holes(holes), Some(exit), None)
 }
 

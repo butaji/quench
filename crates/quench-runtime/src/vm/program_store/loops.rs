@@ -1,6 +1,6 @@
 //! Whether a function loops, kept beside its view-less runs in its `lane_deferred` cell: a lane
 //! return into a caller without a view derives one only for a caller that loops
-//! (`lane_completes_return`).
+//! (`completes_return_in_lane`).
 use super::{ProgramId, ProgramStore};
 
 /// The bits of a function's `lane_deferred` cell that count its view-less runs; the others

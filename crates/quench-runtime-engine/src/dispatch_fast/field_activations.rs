@@ -2,29 +2,6 @@
 #![allow(unused_imports)]
 use super::*;
 
-/// The base of a `GetField` of a register or `this` that a frameless activation makes in
-/// place (`row_get_field_beside_activations`): a public name whose site caches no getter,
-/// which `getter_activation_in_lane` would run as an activation. `None` for a frame's run, a
-/// nested or local base, a private name or such a getter.
-#[inline(never)]
-pub(super) fn field_read_beside_activations_in_lane(
-    cx: *mut LaneContext,
-    r: Registers,
-    i: &LaneInstruction,
-) -> Option<Value> {
-    let vm = unsafe { vm(cx) };
-    if !vm.lane_stack.has_frames()
-        || i.b == quench_runtime::bytecode::FieldBase::NESTED
-        || vm.is_private_name(i.imm())
-    {
-        return None;
-    }
-    let base = unsafe { field_base_in_lane(cx, r, quench_runtime::bytecode::FieldBase(i.b)) }?;
-    vm.cached_field_getter(base, i.imm(), vm.field_cache_index(i.c))
-        .is_none()
-        .then_some(base)
-}
-
 /// A lane `GetField` whose read meets the accessor its site cached
 /// (`Vm::cached_field_getter`): the getter runs as a frameless activation of the read's
 /// record, as `script_call_prove_miss` runs a call, with the base as receiver and no arguments,
@@ -249,111 +226,6 @@ pub(super) unsafe fn field_base_in_lane(
     }
 }
 
-/// The general write of a store past its generated row (`GENERAL_SITE`): a private name's store
-/// (`lane_private_field_store`), else the public name's store made in place
-/// (`row_set_field_in_place`). The row's own cached write already refused it.
-#[inline(never)]
-pub(super) fn row_set_field_miss_path(
-    cx: *mut LaneContext,
-    r: Registers,
-    ip: Ip,
-    object: Value,
-    i: &LaneInstruction,
-) -> Resumed {
-    // SAFETY: the context's program outlives the lane run.
-    let code = unsafe { &*(*cx).code };
-    let vm = unsafe { vm(cx) };
-    if vm.is_private_name(i.imm()) {
-        if !lane_frame::LaneFrame::<ACC_NONE>::private_store(
-            cx,
-            ip.addr(),
-            code,
-            object,
-            i.imm(),
-            r.get(i.a),
-        ) {
-            return Resumed::Exit(exit(ip));
-        }
-        // Adding a property can allocate.
-        note_allocation(vm);
-        return Resumed::At(r, following(ip), Carried::script(cx));
-    }
-    row_set_field_in_place(cx, r, ip, object, i)
-}
-
-/// `lane_set_field` of a public name past its caches: the general store made in place
-/// (`in_place_in_lane`), in the frame's own run or beside frameless activations, strict as its
-/// record is. A store that adds a property to receivers of many shapes (zod's schema
-/// initializers in the playwright npm scenario: 51K of its 79K lane exits) otherwise left the
-/// lane at every store.
-#[cold]
-#[inline(never)]
-pub(super) fn row_set_field_in_place(
-    cx: *mut LaneContext,
-    r: Registers,
-    ip: Ip,
-    object: Value,
-    i: &LaneInstruction,
-) -> Resumed {
-    // The running function decides the store's strictness: a running leaf's is its
-    // materialized activation's.
-    materialize_running_leaf_in_lane(cx);
-    if let Some(resumed) = AccessorCall::of(cx).store_setter(r, ip, i, object) {
-        return resumed;
-    }
-    let Some(strict) = store_is_strict_in_lane(cx, ip) else {
-        return Resumed::Exit(exit(ip));
-    };
-    let (atom, value, site) = (i.imm(), r.get(i.a), i.c);
-    if let Some(resumed) = AccessorCall::of(cx).store_set_trap(r, ip, object, atom, value, strict) {
-        return resumed;
-    }
-    if let Err(next) = unwound_in_place(cx, ip, |vm, code| {
-        vm.set_field_cached(code, object, atom, value, site, strict)
-    }) {
-        return Resumed::Exit(next);
-    }
-    // Guest code the store ran made the activations frames, whose registers these are.
-    let r = unsafe { (*cx).registers };
-    Resumed::At(r, following(ip), Carried::script(cx))
-}
-
-/// Whether the named field store at the record `ip` rejects a refused write with a
-/// `TypeError`, as its opcode says; `None` for any other record.
-pub(super) fn store_is_strict_in_lane(cx: *mut LaneContext, ip: Ip) -> Option<bool> {
-    field_store_at(cx, ip).map(|store| store.strict)
-}
-
-/// The named field store at the record `ip`, as its opcode says; `None` for any other record.
-// HAND-WRITTEN [Operation SetField]
-// Why: matches the SetField row by hand to tell a store to this from a register store and pick its receiver.
-// Delete by: a receiver query on the staged SetField row (staged/ rows) answers Register or This; this match is deleted.
-pub(super) fn field_store_at(cx: *mut LaneContext, ip: Ip) -> Option<FieldStore> {
-    let vm = unsafe { vm(cx) };
-    let function = match vm.lane_stack.top_frame() {
-        Some(activation) => activation.function(),
-        None => vm.frames[unsafe { (*cx).frame() }].function,
-    };
-    // SAFETY: the context's program outlives the lane run, and `ip` is a record of the
-    // innermost activation's view.
-    let (code, pc) = unsafe { (&*(*cx).code, record_pc(cx, ip) as usize) };
-    let body = code.function(function as usize);
-    match crate::compiled::decoded(body.widened(body.code[pc])) {
-        // A store to `this` has no base register (`SetThisField`).
-        Some(quench_runtime::staged::Operation::SetField { base, strict, .. }) => {
-            Some(FieldStore {
-                receiver: if base.is_some() {
-                    StoreReceiver::Register
-                } else {
-                    StoreReceiver::This
-                },
-                strict,
-            })
-        }
-        _ => None,
-    }
-}
-
 /// The brand of private name `atom` at the record `ip`, whose home follows the running
 /// function and the environment its frame would capture from: the lane's frame, or a
 /// frameless activation's function and closure environment (`Vm::site_private_brand`).
@@ -395,28 +267,22 @@ pub(super) fn private_site_in_lane(cx: *mut LaneContext) -> Option<(Value, u32, 
 /// One `GetField` step of `field_value_in_lane`: a private name's at its site, any other name's
 /// through the field caches (`LaneFrame::cached_read`).
 #[inline(always)]
-// HAND-WRITTEN [lane handler]
-// Why: a lane handler that picks a GetField step's private field slot by hand, through the field caches.
-// Delete by: route the GetField step through the staged field read and a cached read edge fact, not this handler.
-pub(super) fn lane_private_field_slot(
+pub(super) fn private_field_slot_in_lane(
     cx: *mut LaneContext,
     ip: Ip,
     code: &ResidualProgram,
     object: Value,
     atom: quench_runtime::bytecode::Atom,
 ) -> Option<usize> {
-    lane_private_field_slot_at(cx, ip.addr(), code, object, atom)
+    private_field_slot_at_in_lane(cx, ip.addr(), code, object, atom)
 }
 
-/// `lane_private_field_slot` at site `site`: a record's address, or an address inside it for
+/// `private_field_slot_in_lane` at site `site`: a record's address, or an address inside it for
 /// a nested read's step (`lane_field_value`), which no other record's site can be. A site
 /// whose name belongs to a class evaluated once (`PrivateClasses::unique_name`) answers from
 /// the receiver's shape alone, before the running function's scope is found.
 #[inline(always)]
-// HAND-WRITTEN [lane handler]
-// Why: a lane handler that finds a private name's slot at a site by hand, with a shortcut for unique class names.
-// Delete by: an edge fact minted at publish for unique private names replaces this shortcut; the read goes through the row.
-pub(super) fn lane_private_field_slot_at(
+pub(super) fn private_field_slot_at_in_lane(
     cx: *mut LaneContext,
     site: usize,
     code: &ResidualProgram,
@@ -437,7 +303,7 @@ pub(super) fn lane_private_field_slot_at(
     (unsafe { vm(cx) }).site_private_field_slot(code, site, scope, object, atom)
 }
 
-/// Makes the slot site `ip`'s entry recorded for an object of `shape` (`lane_private_field_slot`)
+/// Makes the slot site `ip`'s entry recorded for an object of `shape` (`private_field_slot_in_lane`)
 /// the hint of its `GetField` or `SetField` record (`lane_get_private_field`,
 /// `lane_private_field_store`), where its private name `atom` belongs to a class evaluated
 /// once: the entry recorded it under that class's home (`SiteHome::unique`), the site's for
@@ -475,52 +341,4 @@ pub(super) fn field_step_in_lane(
     cache: u16,
 ) -> Option<Value> {
     lane_frame::LaneFrame::<ACC_NONE>::cached_read(cx, code, object, atom, cache, site)
-}
-
-/// Raise at `ip` after its instruction failed with `error` before any effect, where a handler
-/// of the running function or of a plain caller takes it in the lane
-/// (`handler_edges::unwind_raised`). A frame run raises `error`; beside frameless activations,
-/// whose frames `error`'s stack capture did not read, `again` makes the instruction's error a
-/// second time beside them (`handler_edges::raise_again`, frame-switches.md #6).
-#[inline(never)]
-pub(super) fn raise_in_lane<T>(
-    cx: *mut LaneContext,
-    ip: Ip,
-    error: JsError,
-    again: impl FnOnce(&mut Vm, &ResidualProgram) -> Result<T, JsError>,
-) -> Ip {
-    let vm = unsafe { vm(cx) };
-    if vm.lane_stack.has_frames() {
-        drop(error);
-        return handler_edges::raise_again(cx, ip, again);
-    }
-    vm.lane_completion.raise(error);
-    handler_edges::unwind_raised(cx, ip)
-}
-
-/// `DefinePropertyRecord` of the record at `ip`, defined as the general step defines it: a
-/// class method or accessor, or an object literal accessor. An out-of-domain mode leaves the
-/// instruction to the general path, a throw is raised at the record (`unwound_in_place`):
-/// `Err` is the record the run goes on at. Out of line, as `row_index_write`:
-/// the handler's frame then holds none of the descriptor.
-#[inline(never)]
-pub(super) fn define_property_record_in_place_in_lane(
-    cx: *mut LaneContext,
-    ip: Ip,
-    i: &LaneInstruction,
-) -> Result<(), Ip> {
-    let mode =
-        quench_runtime::bytecode::PropertyDefinitionMode::from_word(i.imm()).ok_or(exit(ip))?;
-    let (value, target, key) = (i.a, i.b, i.c);
-    unwound_in_place(cx, ip, |vm, code| {
-        let (value, target, key) = {
-            let r = unsafe { (*cx).registers };
-            (r.get(value), r.get(target), r.get(key))
-        };
-        let descriptor =
-            quench_runtime::vm::object_descriptors::PropertyDescriptorRecord::for_definition(
-                mode, value,
-            );
-        vm.define_property_or_throw(code, target, key, descriptor)
-    })
 }

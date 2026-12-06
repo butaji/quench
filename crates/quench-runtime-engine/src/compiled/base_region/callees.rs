@@ -80,9 +80,6 @@ impl InlineBody {
 }
 
 /// The constant-pool indexes `instruction` may name: a loaded constant and its constant operands.
-// HAND-WRITTEN [Operation CompareJump]
-// Why: checks the arithmetic and CompareJump forms by hand to list the constant indexes an instruction may name.
-// Delete by: a constant-operand query on the staged row (staged/operation.rs) should list these indexes, so no opcode test remains here.
 fn named_constants(instruction: WideInstruction) -> impl Iterator<Item = usize> {
     use quench_runtime::bytecode::OperandKind;
     let loaded = quench_runtime::staged::Operation::<(), ()>::decode_constant_load(instruction)

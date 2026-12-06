@@ -78,14 +78,13 @@ impl Vm {
     /// Whether the staged row `operation` may run on frame `f`: the checked local rows need the
     /// frame's slots to be its own (`Function::has_plain_locals`); every other row is admitted.
     #[inline(always)]
-    // Delete by: a plain-locals edge fact minted at publish replaces this per-operation check.
     pub(in crate::vm) fn row_admitted(
         &self,
         p: &ResidualProgram,
         f: usize,
         operation: crate::staged::Operation<u64, ()>,
     ) -> bool {
-        if !crate::staged::meaning_facts::is_checked_local_operation(&operation) {
+        if !crate::staged::meaning_facts::needs_plain_locals(Some(&operation)) {
             return true;
         }
         let function = self.frames[f].function;
@@ -487,9 +486,6 @@ impl Vm {
 
     /// `Runner::Flow`: a flow row that reads the program's constants (`LoadConst`) decodes over the active program's
     /// constants (`DecodeContext::constant_at`), then runs as its row on the frame, which answers every constant load.
-    // HAND-WRITTEN [Operation LoadConst; dispatches per opcode or row]
-    // Why: decodes the LoadConst row by hand with a constant lookup and runs it through the flow record path.
-    // Delete by: the constant load row should be stepped by the staged step directly, with no per-opcode arm here.
     fn run_flow_record(
         &mut self,
         p: &ResidualProgram,
@@ -507,7 +503,9 @@ impl Vm {
             ..crate::staged::DecodeContext::EMPTY
         };
         match crate::staged::Operation::<u64, ()>::decode(i, context) {
-            Some(operation) if crate::staged::meaning_facts::is_constant_load_operation(&operation) => {
+            Some(operation)
+                if crate::staged::meaning_facts::is_load_const_operation(Some(&operation)) =>
+            {
                 match self.run_row(p, f, i, pc, allow_inline_calls, operation) {
                     RowRun::Done(_) => Ok(StepResult::Continue),
                     RowRun::Stop(stop) => stop,
@@ -529,9 +527,9 @@ impl Vm {
     }
 
     /// A register move, a local slot access or a jump, run as its staged row on the running frame (`run_row`).
-    /// The record is decoded once, and that operation is the row run; the interpreter frame decides every such
-    /// row (its truthiness reads a heap value's cell). A local slot the decode declines (`Operation::of` is
-    /// `None`) is a Wasm step, as the general step always took it.
+    /// The record is decoded once, and that operation is the row run. A jump on a heap value's truthiness is the
+    /// VM's, which runs no guest code. A local slot the decode declines (`Operation::of` is `None`) is a Wasm step,
+    /// as the general step always took it.
     pub(super) fn register_row_step(
         &mut self,
         p: &ResidualProgram,
@@ -540,26 +538,37 @@ impl Vm {
         pc: &mut usize,
         allow_inline_calls: bool,
     ) -> Result<StepResult, JsError> {
-        let Some(operation) = crate::staged::Operation::<u64, ()>::of(i)
-            .filter(crate::staged::meaning_facts::is_register_row_operation)
-        else {
-            #[cfg(feature = "wasm")]
+        let operation = match crate::staged::Operation::<u64, ()>::of(i) {
+            Some(operation)
+                if crate::staged::meaning_facts::is_register_row_operation(&operation) =>
             {
-                return self.step_wasm(p, f, i, pc);
+                operation
             }
-            #[cfg(not(feature = "wasm"))]
-            {
-                return Err(JsError::validation(
-                    "WebAssembly is unavailable in this build".into(),
-                ));
+            _ => {
+                #[cfg(feature = "wasm")]
+                {
+                    return self.step_wasm(p, f, i, pc);
+                }
+                #[cfg(not(feature = "wasm"))]
+                {
+                    return Err(JsError::validation(
+                        "WebAssembly is unavailable in this build".into(),
+                    ));
+                }
             }
         };
         match self.run_row(p, f, i, pc, allow_inline_calls, operation) {
-            RowRun::Done(_) => Ok(StepResult::Continue),
-            RowRun::Stop(stop) => stop,
-            RowRun::Declined => {
-                unreachable!("the interpreter frame decides every register row of validated bytecode")
-            }
+            RowRun::Done(_) => return Ok(StepResult::Continue),
+            RowRun::Stop(stop) => return stop,
+            RowRun::Declined => {}
         }
+        let Some((register, taken)) = crate::staged::meaning_facts::jump_if_parts(Some(&operation))
+        else {
+            unreachable!("validated bytecode bounds the registers and slots of a register row");
+        };
+        if self.truthy(self.read(f, register)) == taken {
+            *pc = i.jump_target() as usize;
+        }
+        Ok(StepResult::Continue)
     }
 }

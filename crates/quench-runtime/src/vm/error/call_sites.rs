@@ -175,7 +175,7 @@ impl Vm {
     }
 
     /// `source_call_site_record` of a frame as a stack capture reads it (`FrameSite`): a VM
-    /// frame's, or a lane activation's read from the frame walk (`Vm::lane_stack_sites`).
+    /// frame's, or a lane activation's read from the frame walk (`Vm::stack_sites_in_lane`).
     pub(in crate::vm) fn source_site_record(
         &self,
         frame: FrameSite,

@@ -69,15 +69,15 @@ pub const LAST_COMPARISON_OPERATOR: u32 = BinaryOperator::GreaterEqualThan as u3
 macro_rules! number_arithmetic_operators {
     ($($operation:ident => $operator:ident, $stage_method:ident, $specialized_instruction:ident, $symbol:tt, $float:ident, $checked:ident, $overflow:ident;)+) => {
         impl NumberArithmetic {
-            /// The Number arithmetic operation the decoded instruction's staged Number row
-            /// performs (`staged::numeric::of_instruction`). No record of another opcode denotes one.
+            /// The Number arithmetic operation the decoded instruction denotes: the arithmetic row of the
+            /// staged Number operation, which `Binary` decodes its arithmetic operators to
+            /// (`staged::numeric::binary_operation`). No record of another opcode denotes one.
             pub(crate) fn from_instruction(
                 instruction: crate::bytecode::WideInstruction,
             ) -> Option<Self> {
-                match crate::staged::numeric::of_instruction(instruction)? {
-                    crate::staged::NumberOperation::Arithmetic { operation, .. } => Some(operation),
-                    _ => None,
-                }
+                crate::staged::meaning_facts::number_arithmetic_operator(
+                    crate::staged::Operation::<u64, ()>::of(instruction).as_ref(),
+                )
             }
 
             /// `from_instruction` of an opcode and its operator field, for a caller that holds
@@ -164,13 +164,12 @@ macro_rules! number_bitwise_operators {
                 }
             }
 
-            /// The signed int32 operation the decoded instruction's staged Number row performs
-            /// (`staged::numeric::of_instruction`).
+            /// The signed int32 operation the decoded instruction denotes: the bitwise row of the
+            /// staged Number operation, which `Binary` decodes its bitwise operators to.
             pub(crate) fn from_instruction(instruction: crate::bytecode::WideInstruction) -> Option<Self> {
-                match crate::staged::numeric::of_instruction(instruction)? {
-                    crate::staged::NumberOperation::Bitwise { operation, .. } => Some(operation),
-                    _ => None,
-                }
+                crate::staged::meaning_facts::number_bitwise_operator(
+                    crate::staged::Operation::<u64, ()>::of(instruction).as_ref(),
+                )
             }
 
             /// `from_instruction` of an opcode and its operator field, for a caller that holds

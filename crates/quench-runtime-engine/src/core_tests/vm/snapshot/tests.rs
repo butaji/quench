@@ -230,7 +230,10 @@ impl Host for SnapshotHost {
     }
 }
 
-fn output_of(runtime: &mut Runtime<SnapshotHost>, program: &quench_runtime::ResidualProgram) -> Vec<String> {
+fn output_of(
+    runtime: &mut Runtime<SnapshotHost>,
+    program: &quench_runtime::ResidualProgram,
+) -> Vec<String> {
     runtime.execute_restored(program).unwrap();
     runtime.run_host_jobs(program).unwrap();
     runtime.host_mut().output.borrow().clone()

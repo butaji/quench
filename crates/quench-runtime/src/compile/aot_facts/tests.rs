@@ -92,13 +92,7 @@ fn a_field_takes_the_join_of_its_stores_through_reads_and_returns() {
         S.prototype.go = function () { this.current = new T(null); while (this.current != null) { this.current = this.current.run(); } };
         new S().go();");
     let facts = analyze(&program);
-    let atom = |name: &str| {
-        program
-            .atoms
-            .iter()
-            .position(|atom| atom == name)
-            .unwrap() as u32
-    };
+    let atom = |name: &str| program.atoms.iter().position(|atom| atom == name).unwrap() as u32;
     use crate::typed_ir::Type;
     let nullable_object = Type::DIRECT_OBJECT_FAMILY.join(Type::language(crate::ValueType::Null));
     assert_eq!(facts.field_type(atom("count")), Type::INT32);
