@@ -14,14 +14,12 @@ mod ratios;
 mod row;
 mod suites;
 
-use std::{env, fs, io, path::Path};
+use std::{fs, io, path::Path};
 
 use crate::{build::NODE, config::Config, step::Verdict};
 use ratios::{PRECISION, Settled, Table};
 
 const RATIOS: &str = "crates/quench-tier-corpus/aot-ratios.txt";
-/// Set to `1` to add each row's per-function instruction table (`functions`) to the report.
-const FUNCTIONS_VARIABLE: &str = "QUENCH_AOT_FUNCTIONS";
 /// A row whose AOT binary takes more than this many times C's wall-clock time is over target.
 const TARGET: f64 = 5.0;
 
@@ -118,7 +116,7 @@ pub fn run(config: &Config) -> Verdict {
         fs::read_to_string(&path).map_err(|error| format!("{}: {error}", path.display()))?;
     let mut table = Table::parse(&before)?;
     let mut report = Report {
-        functions: env::var_os(FUNCTIONS_VARIABLE).is_some_and(|value| value == "1"),
+        functions: config.functions,
         ..Report::default()
     };
     for analogue in &analogues {

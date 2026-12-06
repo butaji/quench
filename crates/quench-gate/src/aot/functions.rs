@@ -1,4 +1,4 @@
-//! The per-function instruction table of a measured analogue (`QUENCH_AOT_FUNCTIONS=1`): each
+//! The per-function instruction table of a measured analogue (`quench-gate --functions`): each
 //! function of the AOT binary that the residual compiler named (`quench_residual_function_{index}_
 //! {jsname}`) set against the C function that does the same work, both as callgrind's self
 //! instructions. Each binary runs once under callgrind in its own directory.

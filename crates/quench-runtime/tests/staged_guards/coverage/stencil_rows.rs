@@ -112,9 +112,10 @@ fn lane_handlers_run_their_step_directly_or_through_one_own_wrapper() {
     assert_eq!(staged, [true, true, false]);
 }
 
-/// The interpreter's whole-row steps on `Concrete`: the general step (`Vm::step`) and a generated
-/// row's family step (`row_step!`, which selects `staged::step_flow`, `step_local`, ...).
-const ROW_STEPS: &[&str] = &["vm.step(", "row_step!("];
+/// The interpreter's whole-row steps on `Concrete`: the general step (`Vm::step`, which the lane
+/// runs through its one wrapper `dispatch_fast::general_step`) and a generated row's family step
+/// (`row_step!`, which selects `staged::step_flow`, `step_local`, ...).
+const ROW_STEPS: &[&str] = &["vm.step(", "general_step(", "row_step!("];
 
 /// Whether `body` calls a staged family step (`step_of`, `step_<family>_of`, with or without a
 /// turbofish), one of `ROW_STEPS`, `STAGED_WASM_STEPS` or `STAGED_REGEXP_ROWS`, at an identifier boundary.

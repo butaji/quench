@@ -21,6 +21,7 @@ const PASSED_FLAG: &str = "--passed";
 const ONLY_FLAG: &str = "--only";
 const STRICT_FLAG: &str = "--strict";
 const SUITES_FLAG: &str = "--suites";
+const FUNCTIONS_FLAG: &str = "--functions";
 const JETSTREAM_FLAG: &str = "--jetstream";
 /// The JetStream checkout (a submodule) the AOT step reads its rows from, relative to the root.
 const DEFAULT_JETSTREAM: &str = "quench-bench/jetstream";
@@ -43,6 +44,8 @@ pub struct Config {
     pub strict: bool,
     /// Run the AOT conformance sub-steps as well (`--suites`).
     pub suites: bool,
+    /// Add each AOT row's per-function instruction table to the report (`--functions`).
+    pub functions: bool,
     pub root: PathBuf,
     /// The JetStream checkout the rows' files and the C analogues' data come from (`--jetstream`).
     pub jetstream: PathBuf,
@@ -69,6 +72,7 @@ impl Config {
             only: None,
             strict: false,
             suites: false,
+            functions: false,
             root,
             target,
             jetstream,
@@ -88,6 +92,7 @@ impl Config {
             PASSED_FLAG => self.passed = true,
             STRICT_FLAG => self.strict = true,
             SUITES_FLAG => self.suites = true,
+            FUNCTIONS_FLAG => self.functions = true,
             name if !name.starts_with('-') => self.only = Some(name.to_owned()),
             ONLY_FLAG => {
                 self.only = Some(
@@ -110,7 +115,7 @@ impl Config {
             }
             other => {
                 return Err(format!(
-                    "unknown argument `{other}`; usage: quench-gate [{QUICK_FLAG}] [{JOBS_FLAG} N] [{RECORD_FLAG}] [{PASSED_FLAG}] [{ONLY_FLAG} STEP] [{STRICT_FLAG}] [{SUITES_FLAG}] [{JETSTREAM_FLAG} DIR]"
+                    "unknown argument `{other}`; usage: quench-gate [{QUICK_FLAG}] [{JOBS_FLAG} N] [{RECORD_FLAG}] [{PASSED_FLAG}] [{ONLY_FLAG} STEP] [{STRICT_FLAG}] [{SUITES_FLAG}] [{FUNCTIONS_FLAG}] [{JETSTREAM_FLAG} DIR]"
                 ));
             }
         }
