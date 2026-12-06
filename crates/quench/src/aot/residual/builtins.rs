@@ -21,7 +21,7 @@ const RADIX_ABSENT: i32 = 0;
 /// The most arguments a `Math.min` or `Math.max` row takes (`MathCall::Extreme`); a missing one is the identity.
 const MAX_EXTREME_ARGUMENTS: usize = 2;
 
-/// The radix of the decimal digits, the only radix a residual call answers.
+/// The radix of the decimal digits, in which an integer's ToString reads back as itself.
 const DECIMAL_RADIX: i64 = 10;
 
 /// The value a global name reads when it names one of `GLOBAL_BUILTINS`.
@@ -149,19 +149,19 @@ fn finite_interval(kind: &Val) -> Option<(f64, f64, bool)> {
     }
 }
 
-/// `parseInt(value)`, or `parseInt(value, 10)`. An integer answers its own value: its ToString reads back as
-/// itself, and an int32 is never negative zero. A Static text answers the int32 the engine's conversion reads
-/// from it, folded here; a text that is no int32 (NaN, -0, out of range) declines.
+/// `parseInt(value)`, or `parseInt(value, radix)` of a radix the build holds. An integer answers its own value in the
+/// decimal radix: its ToString reads back as itself, and an int32 is never negative zero. A Static text answers the
+/// int32 the engine's conversion reads from it in the radix, folded here; a text that is no int32 (NaN, -0, out of
+/// range) declines.
 fn parse_int(arguments: &[Val]) -> Result<Val, String> {
     let (text, radix) = match arguments {
         [text] => (text, RADIX_ABSENT),
-        [text, Val::Int(radix)] if radix.min == DECIMAL_RADIX && radix.max == DECIMAL_RADIX => {
-            (text, DECIMAL_RADIX as i32)
-        }
+        [text, Val::Int(radix)] if radix.min == radix.max => (text, radix.min as i32),
         _ => return Err(format!("parseInt with arguments {arguments:?}")),
     };
+    let decimal = radix == RADIX_ABSENT || i64::from(radix) == DECIMAL_RADIX;
     match text {
-        Val::Int(range) if fits_int32(range) => Ok(Val::Int(*range)),
+        Val::Int(range) if fits_int32(range) && decimal => Ok(Val::Int(*range)),
         Val::Text(text) => int32_of_text(&text.get(), radix),
         other => Err(format!("parseInt of {other:?}")),
     }

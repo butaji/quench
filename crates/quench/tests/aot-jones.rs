@@ -218,6 +218,12 @@ fn text_chars_print_what_node_prints() {
     residual_prints("text_chars", "07e5c3a18f6d4b2907e5c3a18f6d4b2907e [][][0][k][] 0 []\n");
 }
 
+/// A text's `!= null` and an equality of two texts the kinds decide, and `parseInt` of a text in a radix the build holds.
+#[test]
+fn text_null_print_what_node_prints() {
+    residual_prints("text_null", "13 1 65537 255 35\n");
+}
+
 /// Compiles `tests/fixtures/residual/{name}.js` as a residual program and checks that it prints `printed`.
 fn residual_prints(name: &str, printed: &str) {
     let directory = directory(name);
