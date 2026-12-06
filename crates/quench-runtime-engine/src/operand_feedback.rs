@@ -85,6 +85,13 @@ impl OperandKinds {
         self.contains(Self::STRING)
     }
 
+    /// Whether no operand pair can change what a reader decides from the byte, its class (`Any`
+    /// already) and whether it met a string (`has_string`): a note past this classifies nothing.
+    #[inline(always)]
+    const fn settled(self) -> bool {
+        self.intersects(Self::BEYOND_NUMBER) && self.has_string()
+    }
+
     /// Whether an element site met a dense or typed element.
     pub(crate) const fn element_admitted(self) -> bool {
         self.intersects(Self::ELEMENTS)
@@ -104,6 +111,9 @@ impl OperandKinds {
             Self::OTHER
         } else if value.direct_string_index().is_some() {
             Self::STRING
+        } else if !value.is_heap() {
+            // `null`, `undefined` or a Boolean (`lst === null` of a list): no cell to read.
+            Self::OTHER
         } else {
             Self::of_cell(heap, value)
         }
@@ -171,6 +181,9 @@ pub(crate) unsafe fn note_operands(cx: *mut LaneContext, ip: Ip, left: Value, ri
     // SAFETY: as the function's own.
     let (heap, cell) = unsafe { (vm(cx).heap_reads(), feedback_cell((*cx).base, ip)) };
     let seen = OperandKinds(cell.get());
+    if seen.settled() {
+        return;
+    }
     let kinds = seen.union(OperandKinds::of_pair(heap, left, right));
     if kinds != seen {
         cell.set(kinds.0);
