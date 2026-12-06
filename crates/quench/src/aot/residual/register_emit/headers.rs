@@ -1,13 +1,13 @@
 //! The headers of the growing arrays a function holds (`Variables::header`): each array's length word and values pointer,
 //! held in variables where a loop keeps them, and loaded from the array's record elsewhere (`header_word`).
+use super::super::heap::{GROWN_LENGTH, GROWN_VALUES};
 use super::super::kinds::Val;
 use super::super::lower::{Key, Variables};
+use super::def;
 use quench_layers::engine::closed;
 use quench_layers::engine::closed_code::frontend::FunctionBuilder;
 use quench_layers::engine::closed_code::ir;
 use quench_runtime::staged::sealed;
-use super::def;
-use super::super::heap::{GROWN_LENGTH, GROWN_VALUES};
 
 /// Defines the header of the growing array `record` held in frame slot `slot`: its length word and values pointer.
 pub(super) fn define_header(
@@ -32,7 +32,11 @@ pub(super) fn define_header(
 
 /// Reloads the header of every growing array `state` holds in a register: a call may have grown it. A register's
 /// pointer is read from its variable, which holds the array on every path to the call (its kind says so).
-pub(in crate::aot::residual) fn reload_headers(b: &mut FunctionBuilder<'_>, vars: &mut Variables, state: &[Val]) {
+pub(in crate::aot::residual) fn reload_headers(
+    b: &mut FunctionBuilder<'_>,
+    vars: &mut Variables,
+    state: &[Val],
+) {
     for (slot, kind) in state.iter().enumerate() {
         if vars.header(kind) {
             let var = vars.get(b, Key::Pointer(slot));

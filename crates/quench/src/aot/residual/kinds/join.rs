@@ -212,9 +212,7 @@ fn callable_join(left: &Val, right: &Val) -> Option<Val> {
         {
             Some(Val::Method(*atom))
         }
-        _ if left.closures().is_some() && right.closures().is_some() => {
-            Some(closures(left, right))
-        }
+        _ if left.closures().is_some() && right.closures().is_some() => Some(closures(left, right)),
         _ => None,
     }
 }
@@ -300,25 +298,21 @@ fn integer_hull(left: &Val, right: &Val, widen: Widen) -> Option<Val> {
     if !integral {
         return None;
     }
-    Some(Val::Integer(crate::aot::residual::integral::widened(widen(a, b), a, b)))
+    Some(Val::Integer(crate::aot::residual::integral::widened(
+        widen(a, b),
+        a,
+        b,
+    )))
 }
 
 /// The lesser of two binary64s in the total order, where `-0` is below `+0` (`f64::min` leaves the zeros' order open).
 pub(in crate::aot::residual) fn total_min(a: f64, b: f64) -> f64 {
-    if a.total_cmp(&b).is_gt() {
-        b
-    } else {
-        a
-    }
+    if a.total_cmp(&b).is_gt() { b } else { a }
 }
 
 /// The greater of two binary64s in the total order (`total_min`).
 pub(in crate::aot::residual) fn total_max(a: f64, b: f64) -> f64 {
-    if a.total_cmp(&b).is_lt() {
-        b
-    } else {
-        a
-    }
+    if a.total_cmp(&b).is_lt() { b } else { a }
 }
 
 /// The join of an int32 kind and `undefined` or `null` (or an `Optional`): an `Optional` of the widened range,

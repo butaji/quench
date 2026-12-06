@@ -142,7 +142,11 @@ fn unchanged_between(range: &[WideInstruction], a: u16, b: u16) -> bool {
 /// The registers that hold `register`'s value at the comparison at `pc`: each a register copy (the catalog's
 /// register-copy column) of it, or that it copies, in the block before `pc` (no jump lands between), with
 /// neither register written again before the comparison.
-pub(in crate::aot::residual) fn register_copies(cx: &Context<'_>, pc: usize, register: u16) -> Vec<u16> {
+pub(in crate::aot::residual) fn register_copies(
+    cx: &Context<'_>,
+    pc: usize,
+    register: u16,
+) -> Vec<u16> {
     let code = cx.bodies.code(cx.function);
     let lands = |at: usize| cx.bodies.lands(cx.function, at);
     let mut copies = Vec::new();
@@ -216,7 +220,9 @@ fn trace_home(cx: &Context<'_>, pc: usize, at: usize, register: u16) -> Trace {
     if traits.has(Traits::FRAME_LOCAL_LOAD) && instruction.result_register() == register {
         return Trace::Home(local_read_home(cx, pc, at, instruction));
     }
-    if instruction.written_registers().any(|written| written == register)
+    if instruction
+        .written_registers()
+        .any(|written| written == register)
         || instruction.op().control_flow_layout()
             != quench_runtime::bytecode::ControlFlowLayout::Fallthrough
     {
@@ -239,9 +245,9 @@ fn this_read_atom(instruction: WideInstruction, register: u16) -> Option<u32> {
 /// The home of a read of `this`'s field `atom` at `at`, kept until a store of the field or a call before `pc`.
 fn this_read_home(cx: &Context<'_>, pc: usize, at: usize, atom: u32) -> Option<usize> {
     let home = super::heap::this_home(cx, atom)?;
-    let rewritten = cx.bodies.code(cx.function)[at + 1..pc]
-        .iter()
-        .any(|later| super::heap::this_atom(*later) == Some(atom) || later.op().makes_script_call());
+    let rewritten = cx.bodies.code(cx.function)[at + 1..pc].iter().any(|later| {
+        super::heap::this_atom(*later) == Some(atom) || later.op().makes_script_call()
+    });
     (!rewritten).then_some(home)
 }
 
@@ -253,13 +259,11 @@ fn capture_read_home(
     instruction: WideInstruction,
 ) -> Option<usize> {
     let home = super::heap::capture_home(cx, instruction)?;
-    let rewritten = cx.bodies.code(cx.function)[at + 1..pc]
-        .iter()
-        .any(|later| {
-            later.op().traits().has(Traits::CAPTURE_STORE)
-                && (later.capture_depth(), later.capture_slot())
-                    == (instruction.capture_depth(), instruction.capture_slot())
-        });
+    let rewritten = cx.bodies.code(cx.function)[at + 1..pc].iter().any(|later| {
+        later.op().traits().has(Traits::CAPTURE_STORE)
+            && (later.capture_depth(), later.capture_slot())
+                == (instruction.capture_depth(), instruction.capture_slot())
+    });
     (!rewritten).then_some(home)
 }
 
@@ -272,11 +276,9 @@ fn local_read_home(
     instruction: WideInstruction,
 ) -> Option<usize> {
     let slot = usize::from(quench_runtime::staged::window_slot(instruction.imm()));
-    let rewritten = cx.bodies.code(cx.function)[at + 1..pc]
-        .iter()
-        .any(|later| {
-            later.op().traits().has(Traits::STORES_LOCAL_SLOT)
-                && usize::from(quench_runtime::staged::window_slot(later.imm())) == slot
-        });
+    let rewritten = cx.bodies.code(cx.function)[at + 1..pc].iter().any(|later| {
+        later.op().traits().has(Traits::STORES_LOCAL_SLOT)
+            && usize::from(quench_runtime::staged::window_slot(later.imm())) == slot
+    });
     (!rewritten).then_some(cx.registers + slot)
 }

@@ -29,7 +29,9 @@ pub(in crate::aot::residual) fn written_object(
 }
 
 /// The shape site and value registers of an object literal of keys (`{a: x, b: y}`), in key order.
-pub(in crate::aot::residual) fn object_literal(instruction: WideInstruction) -> Option<(usize, Vec<u16>)> {
+pub(in crate::aot::residual) fn object_literal(
+    instruction: WideInstruction,
+) -> Option<(usize, Vec<u16>)> {
     match quench_runtime::staged::Allocation::decode(instruction, &[])?.1 {
         quench_runtime::staged::Allocation::ObjectPair {
             site,
@@ -97,7 +99,12 @@ pub(in crate::aot::residual) fn store_field(
 /// Records a store through `this` in `this`'s field home (`this_home`): where the store writes `this` (`this_atom`) it is
 /// the field's value until it is published, and `true` is returned; where another reference may be `this`, the field
 /// holds either, and `false` is returned.
-fn this_store(cx: &Context<'_>, state: &mut [Val], instruction: WideInstruction, value: &Val) -> bool {
+fn this_store(
+    cx: &Context<'_>,
+    state: &mut [Val],
+    instruction: WideInstruction,
+    value: &Val,
+) -> bool {
     let Some(home) = this_home(cx, instruction.atom_index()) else {
         return false;
     };
@@ -168,7 +175,13 @@ fn store_static_of(facts: &mut Facts, target: &Val, atom: u32, value: &Val) {
 /// The kind of field `atom` of a non-null object `base`; nothing yet where the base is null
 /// or unknown so far, which a later round's join may make an object (the code reads no field
 /// of a base the solved kinds leave null).
-pub(in crate::aot::residual) fn load_field(cx: &Context<'_>, base: &Val, atom: u32) -> Result<Val, String> {
+/// The kind of field `atom` of a non-null object `base`; nothing yet where the base is null or unknown so far, which a
+/// later round's join may make an object (the code reads no field of a base the solved kinds leave null).
+pub(in crate::aot::residual) fn load_field(
+    cx: &Context<'_>,
+    base: &Val,
+    atom: u32,
+) -> Result<Val, String> {
     let name = cx.program.atoms.get(atom as usize);
     match base {
         // A method the class's prototype holds, which no field of the object shadows: the closure, Static.
@@ -186,20 +199,30 @@ pub(in crate::aot::residual) fn load_field(cx: &Context<'_>, base: &Val, atom: u
         }
         Val::Union(classes, _) => super::union::load_field(cx.facts, &classes.get(), atom, name)
             .map_err(|reason| format!("{reason} {name:?} {classes:?}")),
-        // A union of growing arrays' length is any member's record's length word, an int32 at least 0 (no bound of one
-        // member's length holds for another's, so it is not a `Length`).
-        Val::Arrays(sites) => match name {
-            Some("length") => {
-                super::union::union_site(cx.facts, &sites.get())?;
-                Ok(Val::Int(IntRange::bounds(0, IntRange::FULL.max).unwrap_or(IntRange::FULL)))
-            }
-            name => Err(format!("the field {name:?} of a union of arrays")),
-        },
+        Val::Arrays(sites) => union_arrays_field(cx.facts, sites, name),
         // An array literal's length, and its `push`, a Static method of the array.
         Val::Array(function, pc) => array_field(*function, *pc, name),
         // `undefined`'s word is 0 as `null`'s is (`Homes::read`): its field read faults the same.
         Val::Null | Val::Undefined | Val::Nullish(None) | Val::Unset => Ok(Val::Unset),
         other => Err(format!("a field of {other:?}, which may be null")),
+    }
+}
+
+/// The field `name` of a union of growing arrays: its length is any member's record's length word, an int32 at least 0
+/// (no bound of one member's length holds for another's, so it is not a `Length`).
+fn union_arrays_field(
+    facts: &Facts,
+    sites: &Held<[(u32, u32)]>,
+    name: Option<&str>,
+) -> Result<Val, String> {
+    match name {
+        Some("length") => {
+            super::union::union_site(facts, &sites.get())?;
+            Ok(Val::Int(
+                IntRange::bounds(0, IntRange::FULL.max).unwrap_or(IntRange::FULL),
+            ))
+        }
+        name => Err(format!("the field {name:?} of a union of arrays")),
     }
 }
 

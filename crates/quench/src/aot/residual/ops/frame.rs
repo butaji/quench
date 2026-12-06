@@ -112,7 +112,11 @@ pub(super) fn argument_get(
 }
 
 /// The value of a local, which the frame holds past its registers.
-pub(super) fn local(cx: &Context<'_>, state: &[Val], instruction: WideInstruction) -> Result<Val, String> {
+pub(super) fn local(
+    cx: &Context<'_>,
+    state: &[Val],
+    instruction: WideInstruction,
+) -> Result<Val, String> {
     let slot = usize::from(quench_runtime::staged::window_slot(instruction.imm()));
     // A shared record's slot holds what any store wrote, its closures' too: the join of every store to it.
     if instruction.op().traits().has(Traits::ENV_LOCAL_LOAD) && cx.facts.is_boxed(cx.function) {

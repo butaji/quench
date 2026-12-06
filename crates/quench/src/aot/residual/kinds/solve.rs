@@ -55,8 +55,11 @@ impl<'a> Solve<'a> {
     /// Transfers the point `pc`: what it may raise goes to its handler or leaves the function, then the instruction steps
     /// the state the point holds, and the state after it joins into the successors.
     fn step(&mut self, pc: usize, out: &mut Out) -> Result<(), String> {
-        self.state
-            .clone_from(self.states[pc].as_ref().ok_or("an unreached instruction was queued")?);
+        self.state.clone_from(
+            self.states[pc]
+                .as_ref()
+                .ok_or("an unreached instruction was queued")?,
+        );
         spend(self.state.len())?;
         let instruction = self.code[pc];
         // The staged operation the record performs, decoded once for the step (`Operation::of`).
@@ -93,14 +96,27 @@ impl<'a> Solve<'a> {
         } else {
             self.before.clone_from(&self.state);
         }
-        let returned = match transfer(&self.cx, pc, (instruction, operation), &mut self.state, &rels, out) {
+        let returned = match transfer(
+            &self.cx,
+            pc,
+            (instruction, operation),
+            &mut self.state,
+            &rels,
+            out,
+        ) {
             Ok(returned) => returned,
             Err(reason) => {
                 self.refuse_transfer(pc, reason);
                 return Ok(());
             }
         };
-        trails::settle(&self.cx, pc, instruction, (&self.before, &self.state), &mut rels);
+        trails::settle(
+            &self.cx,
+            pc,
+            instruction,
+            (&self.before, &self.state),
+            &mut rels,
+        );
         self.advance(pc, instruction, returned, &rels, out)
     }
 
@@ -122,7 +138,12 @@ impl<'a> Solve<'a> {
             Some(value) => self.returns = self.returns.join(&value),
             None => propagate(
                 &self.cx,
-                (&mut self.work, &mut self.states, &mut self.tables, &self.heads),
+                (
+                    &mut self.work,
+                    &mut self.states,
+                    &mut self.tables,
+                    &self.heads,
+                ),
                 (pc, instruction),
                 (&self.state, rels),
             )?,
@@ -162,7 +183,13 @@ impl<'a> Solve<'a> {
 
     /// Joins the state the throw at `pc` hands its handler into the handler's point: the state before the instruction, with
     /// the thrown value in the handler's slot, and the heap as a call's callees left it.
-    fn catch(&mut self, pc: usize, handler: &Handler, thrown: Val, out: &mut Out) -> Result<(), String> {
+    fn catch(
+        &mut self,
+        pc: usize,
+        handler: &Handler,
+        thrown: Val,
+        out: &mut Out,
+    ) -> Result<(), String> {
         let mut caught = self.state.clone();
         // A call's throw comes back after the callee ran: what it may have written is the heap's.
         if self.code[pc].op().control_flow_layout() == ControlFlowLayout::Call {
@@ -240,7 +267,7 @@ pub(super) fn solve(
     index: usize,
     current: &FunctionKinds,
     functions: &[Option<FunctionKinds>],
-    facts: &Facts,
+    facts: &heap::Facts,
     out: &mut Out,
 ) -> Result<FunctionKinds, String> {
     let function = program.function(bodies.origin(index as u32));

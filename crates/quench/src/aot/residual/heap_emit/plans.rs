@@ -164,7 +164,11 @@ impl Emitter<'_, '_> {
 
     /// The plan of a flow row: an await of a step of standard input's lines resumes with its result (`stdin_lines`), and a
     /// truthiness branch on a register whose kind decides it is decided (`Operation::decided`).
-    fn flow_plan(&self, state: &[Val], instruction: WideInstruction) -> Result<ClosedPlans, String> {
+    fn flow_plan(
+        &self,
+        state: &[Val],
+        instruction: WideInstruction,
+    ) -> Result<ClosedPlans, String> {
         if super::stdin_lines::resumes(state, instruction) {
             return Ok(ClosedPlans {
                 resumes: true,
@@ -181,7 +185,11 @@ impl Emitter<'_, '_> {
     }
 
     /// The plan of a read of a name no binding holds: its ReferenceError, built at the edge (`kinds::unbound`).
-    fn unbound_plan(&mut self, pc: usize, instruction: WideInstruction) -> Result<ClosedPlans, String> {
+    fn unbound_plan(
+        &mut self,
+        pc: usize,
+        instruction: WideInstruction,
+    ) -> Result<ClosedPlans, String> {
         Ok(ClosedPlans {
             unbound: Some(self.reference_error(pc, instruction.atom_index())?),
             ..ClosedPlans::default()

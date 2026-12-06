@@ -1,7 +1,7 @@
 //! The closures a copy of a function makes: each is a copy of its own function (`copied`), so a class a maker builds is
 //! its copy's own, and each copy names the function it copies (`copy_sources`).
 use super::ProgramPc;
-use quench_runtime::bytecode::{unfold, WideInstruction};
+use quench_runtime::bytecode::{WideInstruction, unfold};
 use quench_runtime::staged::Allocation;
 
 /// `code`, a copy's instructions, with each closure it makes made of a copy of that closure's function, appended to

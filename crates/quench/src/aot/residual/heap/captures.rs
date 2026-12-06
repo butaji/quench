@@ -7,16 +7,14 @@ impl Facts {
     /// Makes each environment of `scopes` a shared record.
     pub(in crate::aot::residual) fn box_scopes(&mut self, scopes: &[u32]) {
         for scope in scopes {
-            if let Some(boxed) = self.boxed.get_mut(*scope as usize) {
-                *boxed = true;
-            }
+            self.boxed.checked_insert(*scope as usize);
         }
     }
 
     /// Whether `function`'s environment is a record its closures share, noted as a read of the solve under way.
     pub(in crate::aot::residual) fn is_boxed(&self, function: u32) -> bool {
         super::reuse::note(|reads| reads.boxed(function));
-        self.boxed.get(function as usize) == Some(&true)
+        self.boxed.contains(function as usize)
     }
 
     /// The function that made `function`'s closures, where known, noted as a read of the solve under way.
@@ -35,7 +33,6 @@ impl Facts {
         self.parent(function)
             .is_some_and(|maker| self.records(maker))
     }
-
 }
 
 /// The functions whose environments a capture `depth` scopes out of `function` walks: its maker, then each maker
@@ -71,7 +68,10 @@ pub(in crate::aot::residual) fn captures(code: &[WideInstruction]) -> Vec<(u16, 
 /// The home past the frame's locals where the analysis keeps what the capture of `instruction` last read or wrote in
 /// this activation (`Val::Top` where a call since may have written it): a read forwards it, so what a comparison
 /// proved of the value read (an index below a length) holds at the next read of the same capture.
-pub(in crate::aot::residual) fn capture_home(cx: &Context<'_>, instruction: WideInstruction) -> Option<usize> {
+pub(in crate::aot::residual) fn capture_home(
+    cx: &Context<'_>,
+    instruction: WideInstruction,
+) -> Option<usize> {
     let at = cx.bodies.captures(cx.function).iter().position(|capture| {
         *capture == (instruction.capture_depth(), instruction.capture_slot())
     })?;
@@ -113,7 +113,11 @@ pub(in crate::aot::residual) fn capture(
 }
 
 /// What the environment `frame` holds in the slot the capture of `instruction` names, joined over every store to it.
-pub(in crate::aot::residual) fn captured(facts: &Facts, frame: u32, instruction: WideInstruction) -> Val {
+pub(in crate::aot::residual) fn captured(
+    facts: &Facts,
+    frame: u32,
+    instruction: WideInstruction,
+) -> Val {
     facts
         .env
         .get(frame as usize)

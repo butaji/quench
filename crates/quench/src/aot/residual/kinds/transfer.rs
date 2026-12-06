@@ -3,7 +3,7 @@
 use super::*;
 use crate::aot::residual::{heap, ops, stdin_lines};
 use quench_runtime::bytecode::{ControlFlowLayout, FieldLookup};
-use quench_runtime::staged::{meaning_facts, Allocation, Operation};
+use quench_runtime::staged::{Allocation, Operation, meaning_facts};
 
 /// What `transfer` reads of one instruction: its place, the instruction without its return flag, whether it returns, the
 /// operation it performs, and the relations its point holds.
@@ -64,7 +64,12 @@ pub(in crate::aot::residual) fn transfer(
 
 /// A read of a field through another reference than `this` may read `this`'s: what the activation stored there is
 /// published first (`heap::this_home`).
-fn publish_this_read(cx: &Context<'_>, instruction: WideInstruction, state: &mut [Val], out: &mut Out) {
+fn publish_this_read(
+    cx: &Context<'_>,
+    instruction: WideInstruction,
+    state: &mut [Val],
+    out: &mut Out,
+) {
     if let Some(FieldLookup::Atom { atom, .. }) = heap::field_lookup_if_role(instruction) {
         if heap::this_atom(instruction).is_none() && heap::this_home(cx, atom).is_some() {
             heap::publish(cx, state, &mut out.facts);
@@ -75,7 +80,12 @@ fn publish_this_read(cx: &Context<'_>, instruction: WideInstruction, state: &mut
 /// The effects an instruction has beyond its value, in the order the rows decide them: its stores and captures, its
 /// guards, its constant array's definitions, the rows that settle without a value (`control`), and else its value
 /// (`computed`).
-fn settle(cx: &Context<'_>, site: Site<'_>, state: &mut [Val], out: &mut Out) -> Result<Step, String> {
+fn settle(
+    cx: &Context<'_>,
+    site: Site<'_>,
+    state: &mut [Val],
+    out: &mut Out,
+) -> Result<Step, String> {
     let instruction = site.instruction;
     if let Some(step) = store_or_capture(cx, site, state, out)? {
         return Ok(step);
@@ -241,7 +251,11 @@ fn branch_table(state: &[Val], instruction: WideInstruction) -> Result<(), Strin
 
 /// A comparison's operands are checked as the comparison admits them (`ops::comparison`), unless the operator decides it
 /// from them (`ops::decided_comparison`).
-fn compare_operands(cx: &Context<'_>, state: &[Val], instruction: WideInstruction) -> Result<(), String> {
+fn compare_operands(
+    cx: &Context<'_>,
+    state: &[Val],
+    instruction: WideInstruction,
+) -> Result<(), String> {
     let operator = instruction.binary_operator_field();
     let (left, right) = (
         operand(cx, state, instruction.operand_b())?,
@@ -255,7 +269,12 @@ fn compare_operands(cx: &Context<'_>, state: &[Val], instruction: WideInstructio
 
 /// The value an instruction computes into its result register: a call's, a construct's, a closure's, a literal's, or the
 /// kind its value row reads (`ops::value`), forwarded where it reads `this` (`heap::forwarded`).
-fn computed(cx: &Context<'_>, site: Site<'_>, state: &mut [Val], out: &mut Out) -> Result<Val, String> {
+fn computed(
+    cx: &Context<'_>,
+    site: Site<'_>,
+    state: &mut [Val],
+    out: &mut Out,
+) -> Result<Val, String> {
     let (pc, instruction) = (site.pc, site.instruction);
     if is_forwarding_call_opcode(instruction) {
         heap::called_out(cx, state, &mut out.facts);
@@ -293,7 +312,11 @@ fn make_closure(cx: &Context<'_>, instruction: WideInstruction, facts: &mut heap
 }
 
 /// The value of `operand` in `state`.
-pub(in crate::aot::residual) fn operand(cx: &Context<'_>, state: &[Val], operand: Operand) -> Result<Val, String> {
+pub(in crate::aot::residual) fn operand(
+    cx: &Context<'_>,
+    state: &[Val],
+    operand: Operand,
+) -> Result<Val, String> {
     match operand.kind() {
         Some(OperandKind::Register) => {
             let register = usize::from(

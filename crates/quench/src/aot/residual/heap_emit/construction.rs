@@ -17,7 +17,7 @@ impl Emitter<'_, '_> {
             // A bound closure's construction passes its maker's record, as its call does (`Emitter::called`).
             Val::Bound(function) => (function, Some(self.bound_record(callee, function)?)),
             Val::Constructor(intrinsic) => {
-                return self.intrinsic_construct(pc, state, intrinsic, window)
+                return self.intrinsic_construct(pc, state, intrinsic, window);
             }
             callee => return Err(format!("a construction of {callee:?}")),
         };
@@ -152,7 +152,11 @@ impl Emitter<'_, '_> {
 
     /// The ReferenceError a read of the unbound name `atom` raises (`kinds::unbound`): its message is the engine's,
     /// "`name` is not defined".
-    pub(in crate::aot::residual) fn reference_error(&mut self, pc: usize, atom: u32) -> Result<ir::Value, String> {
+    pub(in crate::aot::residual) fn reference_error(
+        &mut self,
+        pc: usize,
+        atom: u32,
+    ) -> Result<ir::Value, String> {
         let name = self
             .module
             .program

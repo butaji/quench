@@ -61,16 +61,10 @@ fn arithmetic_result(
     constants: [Option<f64>; 2],
     truncated: bool,
 ) -> Option<(NumberOperation, Val)> {
-    let numeric::ArithmeticOperation {
-        destination,
-        left,
-        right,
-        operation,
-        ..
-    } = arithmetic;
+    let operation = arithmetic.operation;
     if let Some(identity) = reals::unit_factor(
-        (operation, destination),
-        [left, right],
+        (operation, arithmetic.destination),
+        [arithmetic.left, arithmetic.right],
         [kinds.0, kinds.1],
         constants,
     ) {
@@ -85,17 +79,29 @@ fn arithmetic_result(
             Val::Int(range),
         ),
         Some(range) if truncated && IntRange::EXACT.contains(range) => (
-            integral_operation(arithmetic, Domain::Int32, Overflow::Wrap, NegativeZero::Ignore),
+            integral_operation(
+                arithmetic,
+                Domain::Int32,
+                Overflow::Wrap,
+                NegativeZero::Ignore,
+            ),
             Val::Wrapped(range),
         ),
-        _ => (
-            decoded,
-            exact_integer(operation, kinds, constants)
-                .or_else(|| quotient(operation, (kinds.0, kinds.1), constants))
-                .or_else(|| reals::scaled(operation, kinds, constants))
-                .unwrap_or(Val::Number),
-        ),
+        _ => (decoded, exact_kind(operation, kinds, constants)),
     })
+}
+
+/// The Number an operation of two kinds defines when it is not integral-exact: the integer result of an integer
+/// operation, else a quotient's or scaled real's interval, else a Number.
+fn exact_kind(
+    operation: NumberArithmetic,
+    kinds: (&Val, &Val),
+    constants: [Option<f64>; 2],
+) -> Val {
+    exact_integer(operation, kinds, constants)
+        .or_else(|| quotient(operation, (kinds.0, kinds.1), constants))
+        .or_else(|| reals::scaled(operation, kinds, constants))
+        .unwrap_or(Val::Number)
 }
 
 /// The negative-zero rule of an arithmetic result: a product of an int32 and a positive constant is never -0, and a

@@ -1,8 +1,10 @@
 //! The code of a body as the analysis reads it: each nested named read split into its two reads (`nested_reads`), each
 //! body threaded (`body_of`), and the unfolded code relocated where its instructions now start (`relocate`).
-use super::threading::threaded;
 use super::ProgramPc;
-use quench_runtime::bytecode::{FieldBase, FieldLookup, FieldSite, ImmediateRole, ResidualProgram, WideInstruction};
+use super::threading::threaded;
+use quench_runtime::bytecode::{
+    FieldBase, FieldLookup, FieldSite, ImmediateRole, ResidualProgram, WideInstruction,
+};
 
 /// Each nested named read of `code` (`this.a.b`, one instruction over a `FieldSite`) as its two named reads, the
 /// second from the register the first writes; `None` where `code` has none. A nested site is a fusion of the

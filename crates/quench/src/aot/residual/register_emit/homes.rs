@@ -2,18 +2,18 @@
 //! (`lower::Key`), read and written in the representation the kind names (`read_slot`, `write_slot`), and the staged
 //! row of a step runs over them (`run_row`).
 use super::super::emit::Emitter;
-use super::super::kinds::{Val, RANK_INT32, RANK_OPTIONAL};
+use super::super::kinds::{RANK_INT32, RANK_OPTIONAL, Val};
 use super::super::lower::{Key, Variables};
 use super::super::ops;
 use super::{
-    grown_values_of, held_of, read_slot, rep_of, reload_headers, write_slot, UNDEFINED_WORD,
+    UNDEFINED_WORD, grown_values_of, held_of, read_slot, reload_headers, rep_of, write_slot,
 };
 use quench_layers::engine::closed::{self, ClosedPlans, Homes, Rep, Stepped};
 use quench_layers::engine::closed_code::frontend::{FunctionBuilder, Variable};
 use quench_layers::engine::closed_code::{self as code, ir};
+use quench_runtime::ResidualProgram;
 use quench_runtime::bytecode::{Constant, Operand, Register, WideInstruction};
 use quench_runtime::staged::DecodeContext;
-use quench_runtime::ResidualProgram;
 
 /// The registers as homes: read in the kinds before the step, written in the kinds after it.
 struct Registers<'v> {
@@ -135,7 +135,11 @@ impl Homes for Registers<'_> {
         if let Some((_, record)) = self.reads.record.filter(|(register, _)| *register == slot) {
             return Some((record, Rep::Word));
         }
-        if let Some((_, word, rep)) = self.reads.converted.filter(|(register, ..)| *register == slot) {
+        if let Some((_, word, rep)) = self
+            .reads
+            .converted
+            .filter(|(register, ..)| *register == slot)
+        {
             return Some((word, rep));
         }
         let kind = self.before.get(slot)?;

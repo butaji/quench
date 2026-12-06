@@ -4,18 +4,18 @@
 //! functions until call sites and returns agree. An instruction outside the forms below
 //! makes the program not residual, and the compile keeps its engine image.
 use super::held::{Held, Ids};
-use super::trails::{self, LeTable};
+use super::trails::LeTable;
+use quench_runtime::ResidualProgram;
 use quench_runtime::bytecode::{
     Constant, Operand, OperandKind, Traits, ValueStep, WideInstruction,
 };
+use quench_runtime::staged::Operation;
 use quench_runtime::staged::meaning_residual::{
     is_call_opcode, is_construct_opcode, is_define_array_element_opcode, is_forwarding_call_opcode,
     is_jump_opcode, is_load_const_opcode, is_make_closure_opcode, is_return_opcode,
 };
-use quench_runtime::staged::Operation;
 use quench_runtime::tier_surface::Native;
 use quench_runtime::typed_ir::IntRange;
-use quench_runtime::ResidualProgram;
 use std::rc::Rc;
 
 #[path = "kinds/analyze.rs"]
@@ -26,26 +26,29 @@ mod calls;
 mod fixpoint;
 #[path = "kinds/join.rs"]
 mod join;
-#[path = "kinds/raise.rs"]
-mod raise;
 #[path = "kinds/propagate.rs"]
 mod propagate;
+#[path = "kinds/raise.rs"]
+mod raise;
 #[path = "kinds/solve.rs"]
 mod solve;
 #[path = "kinds/tags.rs"]
 mod tags;
 #[path = "kinds/transfer.rs"]
 mod transfer;
+#[path = "kinds/val.rs"]
+mod val;
 
 use analyze::*;
 use calls::*;
 use fixpoint::*;
 use join::*;
-use raise::*;
 use propagate::*;
+use raise::*;
 use solve::*;
 use tags::*;
 use transfer::*;
+use val::*;
 
 pub(super) use analyze::{analyze, exhausted, lowered};
 pub(super) use calls::copy_target;
@@ -54,7 +57,6 @@ pub(super) use join::{total_max, total_min};
 pub(super) use raise::{called, faulting_object, handler, raises_unbound, unbound};
 pub(super) use solve::unhomed;
 pub(super) use transfer::{constant, is_int32, number_kind, operand, present, register, transfer};
-
 
 /// The one array a `Length` and a `Below` hold to: its literal's site, and the frame slot (a register or a local) that
 /// held it where its length was read (`ops::holder`). Two arrays of one site are told apart by the slot, which keeps

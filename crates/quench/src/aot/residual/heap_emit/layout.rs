@@ -5,7 +5,11 @@ use super::*;
 impl Emitter<'_, '_> {
     /// The byte offset and kind of field `atom` of an object of kind `object` (one class, or a union whose classes
     /// keep it at one place).
-    pub(in crate::aot::residual) fn field_of(&self, object: &Val, atom: u32) -> Result<(usize, Val), String> {
+    pub(in crate::aot::residual) fn field_of(
+        &self,
+        object: &Val,
+        atom: u32,
+    ) -> Result<(usize, Val), String> {
         let classes: Vec<u32> = match object {
             Val::Union(classes, _) => classes.get().to_vec(),
             object => vec![object.class().ok_or("a field of no object")?],
@@ -25,7 +29,11 @@ impl Emitter<'_, '_> {
     /// Where own field `atom` of closure `function` is in the closure's static record (`statics`): its place where
     /// its kind is a word; `None` where it is a value the build holds whole (a text, a closure), whose stores and
     /// reads fold.
-    pub(super) fn static_place(&self, function: u32, atom: u32) -> Result<Option<sealed::Place>, String> {
+    pub(super) fn static_place(
+        &self,
+        function: u32,
+        atom: u32,
+    ) -> Result<Option<sealed::Place>, String> {
         let (index, kind) = self
             .module
             .analysis
@@ -80,10 +88,12 @@ impl Emitter<'_, '_> {
     /// base register of its own names the field store's register, if it has one.
     fn static_base(&self, instruction: WideInstruction) -> Option<usize> {
         match super::heap::field_lookup_if_role(instruction) {
-            Some(FieldLookup::Atom { base, .. }) => base
-                .register_index()
-                .map(usize::from)
-                .or_else(|| base.local_index().map(|slot| self.registers + usize::from(slot))),
+            Some(FieldLookup::Atom { base, .. }) => {
+                base.register_index().map(usize::from).or_else(|| {
+                    base.local_index()
+                        .map(|slot| self.registers + usize::from(slot))
+                })
+            }
             _ => instruction.field_store_register().map(usize::from),
         }
     }

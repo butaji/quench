@@ -22,7 +22,7 @@ impl Facts {
             compared: Vec::new(),
             popped: Vec::new(),
             sized: Vec::new(),
-            boxed: vec![false; functions],
+            boxed: BitSet::new(functions),
             entry,
             settled: false,
         }
@@ -95,7 +95,11 @@ impl Facts {
     }
 
     /// The index and kind of own field `atom` of closure `function`.
-    pub(in crate::aot::residual) fn static_field(&self, function: u32, atom: u32) -> Option<(usize, &Val)> {
+    pub(in crate::aot::residual) fn static_field(
+        &self,
+        function: u32,
+        atom: u32,
+    ) -> Option<(usize, &Val)> {
         self.statics
             .get(function as usize)?
             .iter()
@@ -258,7 +262,10 @@ impl Facts {
 
 /// Each specialized copy of a constructor shares its origin's prototype (`protos`): its methods are the origin's, while
 /// its fields are its own (`construct`). A closure a copy makes keeps its own prototype, as its own replacement joins.
-pub(in crate::aot::residual) fn share_prototypes(facts: &mut Facts, origins: impl Iterator<Item = (usize, usize)>) {
+pub(in crate::aot::residual) fn share_prototypes(
+    facts: &mut Facts,
+    origins: impl Iterator<Item = (usize, usize)>,
+) {
     for (function, origin) in origins.filter(|(function, origin)| function != origin) {
         if let Some(proto) = facts.protos.get_mut(function) {
             *proto = Val::Prototype(origin as u32);

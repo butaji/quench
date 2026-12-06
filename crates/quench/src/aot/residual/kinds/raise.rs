@@ -89,9 +89,11 @@ pub(in crate::aot::residual) fn called(
         | Val::Invoke(function)
         | Val::Apply(function) => Some(vec![*function]),
         Val::Closures(functions, _) => Some(functions.get().to_vec()),
-        Val::Method(atom) => crate::aot::residual::union::targets(cx, state, pc, instruction, *atom)
-            .ok()
-            .map(|targets| crate::aot::residual::union::callees(&targets)),
+        Val::Method(atom) => {
+            crate::aot::residual::union::targets(cx, state, pc, instruction, *atom)
+                .ok()
+                .map(|targets| crate::aot::residual::union::callees(&targets))
+        }
         kind if calls_no_function(kind) => Some(Vec::new()),
         _ => None,
     }

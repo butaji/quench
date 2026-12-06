@@ -104,7 +104,11 @@ pub(in crate::aot::residual) fn this_home(cx: &Context<'_>, atom: u32) -> Option
 }
 
 /// The homes of `this`'s fields a function's entry starts with: each field's kind in the heap, not yet stored.
-pub(in crate::aot::residual) fn entry_fields(facts: &Facts, this: &Val, fields: &[u32]) -> Vec<Val> {
+pub(in crate::aot::residual) fn entry_fields(
+    facts: &Facts,
+    this: &Val,
+    fields: &[u32],
+) -> Vec<Val> {
     let Val::Object(class) = this else {
         return Vec::new();
     };
@@ -136,7 +140,12 @@ pub(in crate::aot::residual) fn publish(cx: &Context<'_>, state: &mut [Val], fac
 
 /// The value a read of field `atom` of `this` defines, `heap` the field's kind in the heap: what the activation
 /// keeps in the field's home where both are int32s (one word representation, the narrower range), else the heap's.
-pub(in crate::aot::residual) fn forwarded(cx: &Context<'_>, state: &mut [Val], atom: u32, heap: Val) -> Val {
+pub(in crate::aot::residual) fn forwarded(
+    cx: &Context<'_>,
+    state: &mut [Val],
+    atom: u32,
+    heap: Val,
+) -> Val {
     let Some(home) = this_home(cx, atom) else {
         return heap;
     };

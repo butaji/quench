@@ -4,7 +4,7 @@
 //! residual keeps only where each register lives and realizes the control a row ends in.
 
 use super::emit::{Emitter, Held};
-use super::kinds::{self, Val, RANK_INT32, RANK_NUMBER, RANK_OPTIONAL};
+use super::kinds::{self, RANK_INT32, RANK_NUMBER, RANK_OPTIONAL, Val};
 use super::lower::{Key, Variables};
 use super::ops;
 use quench_layers::engine::closed::{self, ClosedPlans, Rep, Stepped};
@@ -205,9 +205,6 @@ impl Emitter<'_, '_> {
         instruction: WideInstruction,
         returning: bool,
     ) -> Result<bool, String> {
-        let loose = loosely(instruction);
-        let null_zero = self.null_zero(state, instruction);
-        let text_numbers = binary_operator_of(instruction).is_some_and(ops::reads_text_as_number);
         // The arguments rows are the emitter's own (`Emitter::value`): the closed frame keeps no slot for them.
         if is_argument_row(instruction) {
             return Ok(false);
@@ -224,18 +221,30 @@ impl Emitter<'_, '_> {
         let record = self.statics(state, instruction)?;
         let converted = self.converted_row(state, instruction)?;
         let after = self.after(pc)?;
-        let reads = Reads {
-            record,
-            converted,
-            loose,
-            null_zero,
-            text_numbers,
-        };
+        let reads = self.row_reads(state, instruction, record, converted);
         let stepped = self.run_row(pc, state, instruction, plans, &after, reads)?;
         if let Some(atom) = self.fields.makes(pc) {
             self.cache_field_pointer(pc, state, instruction, atom, stepped.is_some())?;
         }
         self.realize(pc, state, instruction, returning, &after, stepped)
+    }
+
+    /// What the closed row of `instruction` reads beside its operands' kinds: its closure's record and converted operand
+    /// (`record`, `converted`), and the operator facts its reads take (`loosely`, `null_zero`, `text_numbers`).
+    fn row_reads(
+        &self,
+        state: &[Val],
+        instruction: WideInstruction,
+        record: Option<(usize, ir::Value)>,
+        converted: Option<(usize, ir::Value, Rep)>,
+    ) -> Reads {
+        Reads {
+            record,
+            converted,
+            loose: loosely(instruction),
+            null_zero: self.null_zero(state, instruction),
+            text_numbers: binary_operator_of(instruction).is_some_and(ops::reads_text_as_number),
+        }
     }
 
     /// Realizes a string chain's part at `pc` (`bytes_part`): its bytes are the value, which goes where the row's would.

@@ -4,8 +4,9 @@ use super::*;
 use crate::aot::residual::{
     bodies::{self, Bodies, Specialized},
     enumerate::{self, Enumeration},
-    loop_version, overwritten::{self, Overwritten},
-    refine, stdin_lines, union,
+    loop_version,
+    overwritten::{self, Overwritten},
+    refine, stdin_lines,
 };
 
 /// What the solves so far proved, and the program is solved again with: copies of callees (`bodies::Specialized`), the
@@ -56,7 +57,10 @@ fn set_thresholds(program: &ResidualProgram) {
 /// call of a small leaf closure the first solution names unfolded (`splice::unfolded`), where that solution holds.
 /// `stdin_alone` is the build-time proof that standard input is the program's sole pending source (`stdin_lines`).
 /// `aligned` reorders the fields of unions' classes so they share places (`union::align_fields`).
-pub(in crate::aot::residual) fn analyze(program: &mut ResidualProgram, stdin_alone: bool) -> Result<Analysis, String> {
+pub(in crate::aot::residual) fn analyze(
+    program: &mut ResidualProgram,
+    stdin_alone: bool,
+) -> Result<Analysis, String> {
     stdin_lines::begin(stdin_alone);
     set_thresholds(program);
     set_budgets(program);
@@ -122,7 +126,11 @@ fn solve_proved(program: &mut ResidualProgram, proofs: &mut Proofs) -> Result<An
 /// Adds the copies a failed solve's clashing call sites split off (`splits`) to the proofs, unless they are known already
 /// or the copies would pass `MOST_COPIES`, in which case the solve's `reason` stands. A copy renumbers the functions and
 /// classes an enumeration names, so the enumerations start over.
-fn add_copies(proofs: &mut Proofs, mut splits: Vec<Specialized>, reason: String) -> Result<(), String> {
+fn add_copies(
+    proofs: &mut Proofs,
+    mut splits: Vec<Specialized>,
+    reason: String,
+) -> Result<(), String> {
     splits.retain(|split| !proofs.clones.contains(split));
     let copies = bodies::copies_of(&proofs.clones).len() + bodies::copies_of(&splits).len();
     if splits.is_empty() || copies > MOST_COPIES {
@@ -167,7 +175,9 @@ fn proved(
 
 /// Adds the enumerations the last solve proved (`enumerate::take`) to `enumerations`: whether it added one.
 /// A later proof of a loop replaces an earlier one.
-fn proved_enumerations(enumerations: &mut Vec<crate::aot::residual::enumerate::Enumeration>) -> bool {
+fn proved_enumerations(
+    enumerations: &mut Vec<crate::aot::residual::enumerate::Enumeration>,
+) -> bool {
     let mut added = false;
     for enumeration in crate::aot::residual::enumerate::take() {
         let held = enumerations

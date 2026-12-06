@@ -107,7 +107,11 @@ pub(super) type Points<'a> = (
 
 /// Joins `state` into the values a point holds (`slot`) in place, each register by `combine` (`Val::join` widens a
 /// back edge, `Val::hull` keeps a forward one). An empty point takes `state`. Returns whether the point changed.
-pub(super) fn join_into(slot: &mut Option<Vec<Val>>, state: &[Val], combine: fn(&Val, &Val) -> Val) -> bool {
+pub(super) fn join_into(
+    slot: &mut Option<Vec<Val>>,
+    state: &[Val],
+    combine: fn(&Val, &Val) -> Val,
+) -> bool {
     let Some(old) = slot else {
         *slot = Some(state.to_vec());
         return true;

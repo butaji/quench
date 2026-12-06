@@ -1,7 +1,7 @@
 //! `console.log`'s line in a residual image (`emit`), and an error's message: each value written by the support
 //! object's line or text rows (`replay_support/edges.rs`), as the engine would print it.
 use super::emit::{Emitter, Held};
-use super::kinds::{Piece, Val, RANK_INT32, RANK_NUMBER, RANK_OPTIONAL};
+use super::kinds::{Piece, RANK_INT32, RANK_NUMBER, RANK_OPTIONAL, Val};
 use super::lower::{Edge, Key};
 use quench_layers::engine::closed_code as code;
 use quench_layers::engine::closed_code::ir;

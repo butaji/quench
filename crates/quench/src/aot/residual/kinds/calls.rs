@@ -138,12 +138,7 @@ fn clashes(
         .iter()
         .enumerate()
         .any(|(at, joined)| differs(facts, joined, known.params.get(at), arguments.get(at)))
-        || differs(
-            facts,
-            &known.this.join(this),
-            Some(&known.this),
-            Some(this),
-        )
+        || differs(facts, &known.this.join(this), Some(&known.this), Some(this))
 }
 
 /// Records the copy of `callee` a call at `site` may run as, where the callee has one to take (`copy_target`), once per
@@ -303,7 +298,8 @@ fn group_site(
     let maker = makes_clashed_class(bodies, facts, *callee)
         || facts.replaces_prototypes(*callee)
         || bodies.enumerates(*callee);
-    let needed = maker || clashing_callee(functions, *callee) || (reads && varies_by_count(calls, *callee));
+    let needed =
+        maker || clashing_callee(functions, *callee) || (reads && varies_by_count(calls, *callee));
     let (target, copy_maker) =
         copy_target((program, bodies, facts), caller, *callee).filter(|_| needed)?;
     let count = if reads { arguments.len() } else { 0 };

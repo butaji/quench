@@ -14,11 +14,11 @@ use super::lower;
 use crate::host::compile_cache::CompileCache;
 use quench_layers::engine::closed_code::ir::TargetIsa;
 use quench_layers::engine::{
-    NativeData, NativeFunction, NATIVE_DATA_NAMESPACE, NATIVE_FUNCTION_NAMESPACE,
+    NATIVE_DATA_NAMESPACE, NATIVE_FUNCTION_NAMESPACE, NativeData, NativeFunction,
 };
-use quench_runtime::vm::jit_backend::code_sites::{site_table, CodeSites};
+use quench_runtime::vm::jit_backend::code_sites::{CodeSites, site_table};
 use quench_runtime::vm::jit_backend::relocatable_code::RelocatableCode;
-use quench_runtime::vm::jit_backend::{compile_function, NativeCompileRejection};
+use quench_runtime::vm::jit_backend::{NativeCompileRejection, compile_function};
 use std::path::Path;
 
 /// The alignment of each function in the mapping.
@@ -385,7 +385,8 @@ fn compile(functions: Vec<NativeFunction>, isa: &dyn TargetIsa) -> Result<Layout
                 let (code, sites) = compile_function(function, isa, None, |compiled, function| {
                     let code = RelocatableCode::extract(compiled, function)
                         .ok_or(NativeCompileRejection::Relocations)?;
-                    let sites = CodeSites::of(compiled).ok_or(NativeCompileRejection::Relocations)?;
+                    let sites =
+                        CodeSites::of(compiled).ok_or(NativeCompileRejection::Relocations)?;
                     Ok((code, sites))
                 })
                 .map_err(|_| "a function Cranelift rejects")?;

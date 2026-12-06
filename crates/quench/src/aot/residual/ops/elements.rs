@@ -65,12 +65,14 @@ fn array_element(
     operand_c: Operand,
 ) -> Result<Val, String> {
     match key {
-        Val::Int(_) | Val::Number | Val::Real(..) | Val::Integer(_) if cx.facts.grown(site).is_some() => {
+        Val::Int(_) | Val::Number | Val::Real(..) | Val::Integer(_)
+            if cx.facts.grown(site).is_some() =>
+        {
             Ok(cx.facts.values(site).join(&Val::Undefined))
         }
-        Val::Optional(range, _) if cx.facts.grown(site).is_none() => Ok(
-            super::union::masked_element(cx, site, masked(range)?)?.join(&Val::Undefined),
-        ),
+        Val::Optional(range, _) if cx.facts.grown(site).is_none() => {
+            Ok(super::union::masked_element(cx, site, masked(range)?)?.join(&Val::Undefined))
+        }
         // An array of no element yet, which a later round may find a push grows: nothing so far.
         Val::Int(_) if cx.facts.element(site, 0).is_none() => Ok(Val::Unset),
         Val::Int(range) => int_element(cx, site, range, operand_c),
@@ -80,7 +82,10 @@ fn array_element(
             Ok(cx.facts.values(site).join(&Val::Undefined))
         }
         Val::Unset => Ok(Val::Unset),
-        key => Err(format!("an element of {:?} at {key:?}", Val::Array(site.0, site.1))),
+        key => Err(format!(
+            "an element of {:?} at {key:?}",
+            Val::Array(site.0, site.1)
+        )),
     }
 }
 
@@ -101,11 +106,7 @@ fn int_element(
         None if fixed.is_some_and(|element| element.whole() && *element != Val::Undefined) => {
             Ok(fixed.cloned().unwrap_or(Val::Unset))
         }
-        Some(index) => Ok(cx
-            .facts
-            .element(site, index)
-            .cloned()
-            .unwrap_or(Val::Unset)),
+        Some(index) => Ok(cx.facts.element(site, index).cloned().unwrap_or(Val::Unset)),
         None if masked_within(cx, site, range) => {
             super::union::masked_element(cx, site, masked(range)?)
         }
@@ -116,7 +117,11 @@ fn int_element(
 }
 
 /// Whether a key in `range` masked into a power of two stays inside the literal at `site` (`union::masked_element`).
-pub(in crate::aot::residual) fn masked_within(cx: &Context<'_>, site: (u32, u32), range: IntRange) -> bool {
+pub(in crate::aot::residual) fn masked_within(
+    cx: &Context<'_>,
+    site: (u32, u32),
+    range: IntRange,
+) -> bool {
     let length = super::heap::literal_length(cx.bodies, cx.facts, site).unwrap_or(0);
     masked(range).is_ok_and(|mask| (mask as usize) < length)
 }

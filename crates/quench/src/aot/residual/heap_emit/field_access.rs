@@ -15,33 +15,16 @@ impl Emitter<'_, '_> {
             return Err("a field read by site".into());
         };
         let result = self.after(pc)?[usize::from(instruction.result_register())].clone();
-        if matches!(
-            result,
-            Val::Closure(_)
-                | Val::Invoke(_)
-                | Val::Apply(_)
-                | Val::Prototype(_)
-                | Val::Method(_)
-                | Val::Push(_)
-                | Val::Pop(_)
-                | Val::Join(_)
-        ) {
+        if whole_result(&result) {
             return Ok(FieldAt::Known(None));
         }
-        // A field of `this` a store made available is the stored pointer, with no load (`field_cache`).
-        if base == FieldBase::THIS && self.fields.available(pc, atom) {
-            let var = self.vars.get(self.b, Key::Field(atom));
-            let value = self.b.use_var(var);
-            return Ok(FieldAt::Known(Some((value, Rep::Word))));
+        if base == FieldBase::THIS {
+            if let Some(at) = self.available_this_field(pc, atom) {
+                return Ok(at);
+            }
         }
         let slot = super::stdin_lines::base_slot(instruction, self.registers);
-        let kind = match slot {
-            Some(slot) => state
-                .get(slot)
-                .cloned()
-                .ok_or("a field base past the frame")?,
-            None => self.kinds.this.clone(),
-        };
+        let kind = self.base_kind(state, slot)?;
         if let Some(at) = self.line_field(instruction, slot.unwrap_or_default(), &kind, &result)? {
             return Ok(at);
         }
@@ -54,8 +37,34 @@ impl Emitter<'_, '_> {
         if let Some(value) = self.singleton_field(&kind, &result) {
             return Ok(FieldAt::Known(Some((value, Rep::Int32))));
         }
-        let (offset, field) = self.field_of(&kind, atom)?;
-        // A field every write fills with one value the build holds whole folds, as its stores do.
+        self.placed_field(&kind, atom)
+    }
+
+    /// A field of `this` a store made available: the stored pointer, with no load (`field_cache`).
+    fn available_this_field(&mut self, pc: usize, atom: u32) -> Option<FieldAt> {
+        if !self.fields.available(pc, atom) {
+            return None;
+        }
+        let var = self.vars.get(self.b, Key::Field(atom));
+        let value = self.b.use_var(var);
+        Some(FieldAt::Known(Some((value, Rep::Word))))
+    }
+
+    /// The kind of the object a named read's base holds: the local or register `slot` (a fused local read), else `this`.
+    fn base_kind(&self, state: &[Val], slot: Option<usize>) -> Result<Val, String> {
+        match slot {
+            Some(slot) => state
+                .get(slot)
+                .cloned()
+                .ok_or_else(|| "a field base past the frame".into()),
+            None => Ok(self.kinds.this.clone()),
+        }
+    }
+
+    /// The place of field `atom` of an object of `kind`, where the field is one a store writes: a field every write fills
+    /// with one value the build holds whole folds, as its stores do.
+    fn placed_field(&mut self, kind: &Val, atom: u32) -> Result<FieldAt, String> {
+        let (offset, field) = self.field_of(kind, atom)?;
         if field.whole() {
             return Ok(FieldAt::Known(None));
         }
@@ -94,14 +103,14 @@ impl Emitter<'_, '_> {
                 super::heap::GROWN_LENGTH,
                 sealed::Held::Int32,
             ))),
-            (Val::Array(..), Val::Length(bound)) => Some(self.array_length(bound.site)?),
+            (Val::Array(..), Val::Length(bound)) => Some(self.array_literal_length(bound.site)?),
             _ => None,
         })
     }
 
     /// The length of the array literal at `site`: a growing array's record holds it, a fixed literal's is its count
     /// of words (`heap::literal_length`), a constant.
-    fn array_length(&mut self, site: (u32, u32)) -> Result<FieldAt, String> {
+    fn array_literal_length(&mut self, site: (u32, u32)) -> Result<FieldAt, String> {
         if self.module.analysis.facts.grown(site).is_some() {
             return Ok(FieldAt::Sealed(sealed::Place::word(
                 super::heap::GROWN_LENGTH,
@@ -117,8 +126,21 @@ impl Emitter<'_, '_> {
 
     /// `Math`'s own field `atom`, where no store replaced it: a constant's Number, or a function the build holds whole.
     fn math_read(&mut self, atom: u32, kind: &Val) -> Result<Option<FieldAt>, String> {
-        let replaced = |record| self.module.analysis.facts.static_field(record, atom).is_some();
-        if *kind != Val::Math || self.module.analysis.facts.record(kind).is_some_and(replaced) {
+        let replaced = |record| {
+            self.module
+                .analysis
+                .facts
+                .static_field(record, atom)
+                .is_some()
+        };
+        if *kind != Val::Math
+            || self
+                .module
+                .analysis
+                .facts
+                .record(kind)
+                .is_some_and(replaced)
+        {
             return Ok(None);
         }
         let name = self.module.program.atoms.get(atom as usize);
@@ -179,30 +201,17 @@ impl Emitter<'_, '_> {
 
     /// Where a named store goes: its field's place, where the value's kind is one the field holds; a
     /// store to a prototype writes a method, a Static fact the build folded (`heap::Facts::methods`).
-    pub(super) fn field_store(&self, state: &[Val], instruction: WideInstruction) -> Result<StoreAt, String> {
+    pub(super) fn field_store(
+        &self,
+        state: &[Val],
+        instruction: WideInstruction,
+    ) -> Result<StoreAt, String> {
         let target = match super::heap::written_object(instruction) {
             Some(register) => kinds::register(state, register)?,
             None => self.kinds.this.clone(),
         };
-        if matches!(target, Val::Prototype(_)) {
-            return Ok(StoreAt::Folded);
-        }
-        // A replaced prototype is a link of its class's chain, a Static fact (`heap::Facts::protos`).
-        if matches!(target, Val::Closure(_))
-            && self
-                .module
-                .program
-                .atoms
-                .get(instruction.atom_index() as usize)
-                == Some("prototype")
-        {
-            return Ok(StoreAt::Folded);
-        }
-        if let Some(record) = self.module.analysis.facts.record(&target) {
-            return Ok(match self.static_place(record, instruction.atom_index())? {
-                Some(place) => StoreAt::Sealed(place),
-                None => StoreAt::Folded,
-            });
+        if let Some(at) = self.folded_or_static_store(&target, instruction)? {
+            return Ok(at);
         }
         let (offset, field) = self.field_of(&target, instruction.atom_index())?;
         // A field every write fills with one value the build holds whole (a closure, a text) folds.
@@ -215,6 +224,35 @@ impl Emitter<'_, '_> {
             return Err(format!("a store of {value:?} to a field of {field:?}"));
         }
         Ok(StoreAt::Sealed(place))
+    }
+
+    /// The store of a target the build holds as a fact rather than a place: a prototype's or a replaced prototype's (a
+    /// closure's `prototype`) folds into the chain (`heap::Facts::methods`, `heap::Facts::protos`); the own field of a
+    /// closure, `Math` or an intrinsic is its static record's place (`heap::Facts::statics`), else no place (`None`).
+    fn folded_or_static_store(
+        &self,
+        target: &Val,
+        instruction: WideInstruction,
+    ) -> Result<Option<StoreAt>, String> {
+        let replaced_prototype = matches!(target, Val::Closure(_))
+            && self
+                .module
+                .program
+                .atoms
+                .get(instruction.atom_index() as usize)
+                == Some("prototype");
+        if matches!(target, Val::Prototype(_)) || replaced_prototype {
+            return Ok(Some(StoreAt::Folded));
+        }
+        let Some(record) = self.module.analysis.facts.record(target) else {
+            return Ok(None);
+        };
+        Ok(Some(
+            match self.static_place(record, instruction.atom_index())? {
+                Some(place) => StoreAt::Sealed(place),
+                None => StoreAt::Folded,
+            },
+        ))
     }
 
     /// The register a named store writes from into a field that holds its value in another form, and that form's
@@ -313,6 +351,22 @@ impl Emitter<'_, '_> {
             held => self.absent_optional(held, value),
         }
     }
+}
+
+/// Whether a read's `result` is a value the build holds whole (a closure, a method, or an array's push, pop or join): its
+/// read takes no code.
+fn whole_result(result: &Val) -> bool {
+    matches!(
+        result,
+        Val::Closure(_)
+            | Val::Invoke(_)
+            | Val::Apply(_)
+            | Val::Prototype(_)
+            | Val::Method(_)
+            | Val::Push(_)
+            | Val::Pop(_)
+            | Val::Join(_)
+    )
 }
 
 /// Whether a store of `value` fits a field of kind `field`: a word held as a rank fits a field of a rank at least as wide,

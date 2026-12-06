@@ -3,7 +3,10 @@ use super::*;
 
 /// The kind `++` or `--` defines: an int32 where the operand's range keeps the step inside int32's (a
 /// branch's bound below another int32, a narrow integer), else a Number.
-pub(in crate::aot::residual) fn inc_dec(state: &[Val], instruction: WideInstruction) -> Result<Val, String> {
+pub(in crate::aot::residual) fn inc_dec(
+    state: &[Val],
+    instruction: WideInstruction,
+) -> Result<Val, String> {
     let one = IntRange::singleton(1);
     Ok(
         match (

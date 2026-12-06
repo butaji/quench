@@ -8,7 +8,11 @@ use super::*;
 /// an int or a binary64, never `undefined` nor an `Optional` that may hold it; a text; a boolean), and two texts the
 /// build holds. Null equals only `null` and `undefined`, and two strings are equal where their units are, so `==` and
 /// `===` answer alike; the relations convert `null` to 0 and are left to their own rows.
-pub(in crate::aot::residual) fn decided_comparison(operator: u32, left: &Val, right: &Val) -> Option<bool> {
+pub(in crate::aot::residual) fn decided_comparison(
+    operator: u32,
+    left: &Val,
+    right: &Val,
+) -> Option<bool> {
     let equal = [B::Equality, B::StrictEquality]
         .iter()
         .any(|op| *op as u32 == operator);
@@ -72,7 +76,10 @@ pub(super) const EQUALITIES: [B; 4] = [
 /// How the operator of `instruction` reads its operands that may be absent (`closed::Absence`): an equality of two
 /// such operands by the absence-aware equality, any other operator `null` as 0 where an operand may hold it, else
 /// absent as NaN.
-pub(in crate::aot::residual) fn absence(instruction: WideInstruction, operands: [&Val; 2]) -> Absence {
+pub(in crate::aot::residual) fn absence(
+    instruction: WideInstruction,
+    operands: [&Val; 2],
+) -> Absence {
     let equality = instruction.op().immediate_role() == ImmediateRole::BinaryOperator
         && EQUALITIES
             .iter()
@@ -88,14 +95,22 @@ pub(in crate::aot::residual) fn absence(instruction: WideInstruction, operands: 
 }
 
 /// The rank a comparison by `operator` reads `left` and `right` at (`compared_rank`), or why it reads them at none.
-pub(in crate::aot::residual) fn comparison(operator: u32, left: &Val, right: &Val) -> Result<u8, String> {
+pub(in crate::aot::residual) fn comparison(
+    operator: u32,
+    left: &Val,
+    right: &Val,
+) -> Result<u8, String> {
     compared_rank(operator, left, right)
         .ok_or_else(|| format!("comparison operator {operator} of {left:?} and {right:?}"))
 }
 
 /// The rank a comparison by `operator` reads `left` and `right` at: their numeric kinds' wider, or an address's
 /// (`heap::pointer_rank`); `None` where it compares them as neither.
-pub(in crate::aot::residual) fn compared_rank(operator: u32, left: &Val, right: &Val) -> Option<u8> {
+pub(in crate::aot::residual) fn compared_rank(
+    operator: u32,
+    left: &Val,
+    right: &Val,
+) -> Option<u8> {
     if *left == Val::Unset || *right == Val::Unset {
         return Some(0);
     }

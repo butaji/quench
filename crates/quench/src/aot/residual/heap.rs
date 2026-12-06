@@ -18,8 +18,10 @@ mod fields;
 #[path = "heap/this_fields.rs"]
 mod this_fields;
 
-use super::kinds::{operand, register, Call, Context, Intrinsic, Val};
+use super::held::Held;
+use super::kinds::{Call, Context, Intrinsic, Val, operand, register};
 use super::trails::{self, LeTable};
+use super::{bodies, kinds, ops, reuse, union};
 use oxc_ast::ast::BinaryOperator as B;
 use quench_runtime::bitset::BitSet;
 use quench_runtime::bytecode::{
@@ -28,12 +30,17 @@ use quench_runtime::bytecode::{
 use quench_runtime::typed_ir::IntRange;
 use std::borrow::Cow;
 
+use arrays::sized_holes;
 pub(super) use arrays::{define_constants, define_element, literal_length, store_element};
-pub(super) use captures::{capture, capture_home, captured, captures, read_boxes, scopes, store_capture};
+use captures::forget_captures;
+pub(super) use captures::{
+    capture, capture_home, captured, captures, read_boxes, scopes, store_capture,
+};
 pub(super) use comparisons::{narrowed, observe_identity, pointer_rank};
-pub(super) use construction::{construct, failure, ERRORS};
+pub(super) use construction::{ERRORS, construct, failure};
 pub(super) use facts::share_prototypes;
 pub(super) use fields::{define_literal, load_field, object_literal, store_field, written_object};
+use this_fields::field_homes;
 pub(super) use this_fields::{
     called_out, entry_fields, field_lookup_if_role, forwarded, publish, this_atom, this_fields,
     this_home,

@@ -2,7 +2,6 @@
 //! holder a read's base is held in (`holder`).
 use super::*;
 
-
 /// A method a constructor's `this` reads before anything may write it (`Bodies::reads_fresh_this`): the object a
 /// construction just made holds no own field, so the read is its prototype chain's closure, Static. Only where every
 /// call constructs (`FunctionKinds::plain`), so `this` is that new object.
@@ -131,8 +130,9 @@ fn field_host(base: Val, name: Option<&str>) -> Result<Val, String> {
     }
     match name {
         // A method of `Number.prototype` read from a Number (no program writes the intrinsic prototype).
-        Some(name) if base.rank().is_some() && number_method(name).is_some() => Ok(number_method(name)
-            .map_or(Val::Unset, |index| Val::NumberMethod(index as u8))),
+        Some(name) if base.rank().is_some() && number_method(name).is_some() => {
+            Ok(number_method(name).map_or(Val::Unset, |index| Val::NumberMethod(index as u8)))
+        }
         _ => Err(format!("the field {name:?} of {base:?}")),
     }
 }
@@ -164,7 +164,12 @@ fn text_field(base: &Val, name: Option<&str>) -> Option<Val> {
 }
 
 /// A field read's `value`, a `Length` holding to the frame slot its base came from (`holder`).
-pub(in crate::aot::residual) fn held(cx: &Context<'_>, pc: usize, instruction: WideInstruction, value: Val) -> Val {
+pub(in crate::aot::residual) fn held(
+    cx: &Context<'_>,
+    pc: usize,
+    instruction: WideInstruction,
+    value: Val,
+) -> Val {
     let base = match instruction.field_lookup() {
         Some(quench_runtime::bytecode::FieldLookup::Atom { base, .. }) => base.register_index(),
         _ => None,

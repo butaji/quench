@@ -92,7 +92,10 @@ pub(in crate::aot::residual) const ERRORS: [Intrinsic; 3] = [
 
 /// `new Error(message)`, and `Error(message)`, which constructs as `new` does (ECMA-262 §20.5.1.1): an error record
 /// whose message is the message's text (`Emitter::failure`).
-pub(in crate::aot::residual) fn failure(state: &[Val], window: RegisterWindow) -> Result<Val, String> {
+pub(in crate::aot::residual) fn failure(
+    state: &[Val],
+    window: RegisterWindow,
+) -> Result<Val, String> {
     match (window.count, register(state, window.base)) {
         (0, _) => Ok(Val::Failure),
         (1, Ok(Val::Unset)) => Ok(Val::Unset),

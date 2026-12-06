@@ -5,13 +5,14 @@
 use super::emit::{Emitter, Held};
 use super::kinds::{self, Intrinsic, Val};
 use super::lower::{Edge, Key};
+use super::{emit, heap, host, object_emit, ops, print, register_emit, stdin_lines};
 use quench_layers::engine::closed::{ClosedPlans, FieldAt, Rep, SlotAt, StoreAt};
 use quench_layers::engine::closed_code::{self as code, ir};
 use quench_runtime::bytecode::{
     ControlFlowLayout, Decoder, FieldBase, FieldLookup, ImmediateRole, Register, RegisterWindow,
     Traits, WideInstruction,
 };
-use quench_runtime::staged::{sealed, Domain, NumberOperation};
+use quench_runtime::staged::{Domain, NumberOperation, sealed};
 
 #[path = "heap_emit/construction.rs"]
 mod construction;

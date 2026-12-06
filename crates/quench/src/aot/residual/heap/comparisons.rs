@@ -210,7 +210,11 @@ fn null_side_narrowed<'s>(
         (Val::Null, true) | (Val::Object(_), false) => return None,
         (Val::Undefined, not_null) if not_null == loose => return None,
         (Val::Nullish(Some(class)), true) if loose => {
-            state = with_kind(state, usize::from(side.register_index()?), Val::Object(*class));
+            state = with_kind(
+                state,
+                usize::from(side.register_index()?),
+                Val::Object(*class),
+            );
         }
         (Val::Ref(class), _) => {
             let kind = if not_null {

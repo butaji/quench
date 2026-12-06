@@ -2,9 +2,9 @@
 //! its loops unrolled (`unrolled`, `enumerated`), its constant splits folded (`split_folded`), and the code and literal
 //! sites a splice leaves (`set_spliced`, `relist_literals`).
 use super::super::kinds::{Analysis, Val};
-use super::index::{literals, Index};
 use super::Bodies;
-use quench_runtime::bytecode::{unfold, ResidualProgram, Traits, WideInstruction};
+use super::index::{Index, literals};
+use quench_runtime::bytecode::{ResidualProgram, Traits, WideInstruction, unfold};
 use quench_runtime::compile::aot_facts::truncated;
 
 impl Bodies {
@@ -87,7 +87,6 @@ impl Bodies {
         any.then_some(bodies)
     }
 
-
     /// These bodies with each `split` of constants folded to its pieces (`split_fold`).
     pub(in crate::aot::residual) fn split_folded(mut self, program: &mut ResidualProgram) -> Self {
         for function in 0..self.code.len() {
@@ -113,7 +112,11 @@ impl Bodies {
     }
 
     /// Gives `function` the code `spliced` unfolds (`splice::unfolded_into`).
-    pub(in crate::aot::residual) fn set_spliced(&mut self, function: usize, spliced: super::super::splice::Spliced) {
+    pub(in crate::aot::residual) fn set_spliced(
+        &mut self,
+        function: usize,
+        spliced: super::super::splice::Spliced,
+    ) {
         self.truncated[function] = truncated(&spliced.code);
         self.index[function] = Index::of(&spliced.code);
         self.code[function] = spliced.code;

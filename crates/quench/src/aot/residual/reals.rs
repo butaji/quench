@@ -2,7 +2,7 @@
 //! narrowed on each edge of a comparison jump, the interval of an int32 range `+`, `-` or `*` a finite constant,
 //! the int32 range a binary64 interval's ToInt32 lies in (its truncation, with no range test), and a product by a
 //! factor that is exactly 1, which is its other factor.
-use super::kinds::{self, Context, Val, RANK_INT32, RANK_NUMBER};
+use super::kinds::{self, Context, RANK_INT32, RANK_NUMBER, Val};
 use super::ops;
 use quench_runtime::bytecode::{Operand, Register, WideInstruction};
 use quench_runtime::staged::{Domain, NumberOperation};

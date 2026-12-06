@@ -21,10 +21,10 @@ mod layout;
 mod rewrite;
 mod threading;
 
-pub(super) use index::is_literal;
-pub(super) use layout::{relocate, retargeted};
 use copies::{copy_closures, copy_sources};
-use index::{literals, Index};
+pub(super) use index::is_literal;
+use index::{Index, literals};
+pub(super) use layout::{relocate, retargeted};
 
 /// The instructions and register count of every function.
 #[derive(Clone)]
@@ -136,9 +136,6 @@ impl Bodies {
             origin.iter().map(|index| body(*index)).unzip();
         let makers = copy_closures(own, &mut code, &mut sites, &mut origin, &body);
         let sources = copy_sources(&copies, &origin, &makers);
-        let literal_sites = literals(&code);
-        let truncations = code.iter().map(|code| truncated(code)).collect();
-        let indices = code.iter().map(|code| Index::of(code)).collect();
         let (initialized, registers) = function_facts(program, &origin);
         Self {
             makers,
@@ -150,9 +147,9 @@ impl Bodies {
             own,
             overwrites: Vec::new(),
             argc,
-            literals: literal_sites,
-            truncated: truncations,
-            index: indices,
+            literals: literals(&code),
+            truncated: code.iter().map(|code| truncated(code)).collect(),
+            index: code.iter().map(|code| Index::of(code)).collect(),
             initialized,
             code,
             registers,

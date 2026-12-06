@@ -18,20 +18,12 @@ pub(in crate::aot::residual) fn call(
         .map(|at| register(state, window.base + at))
         .collect::<Result<Vec<_>, _>>()?;
     match register(state, instruction.register_b())? {
-        Val::Closure(function) => closure_call(
+        callee @ (Val::Closure(function) | Val::Bound(function)) => closure_call(
             cx,
             state,
             (pc, instruction),
             out,
-            (function, true),
-            arguments,
-        ),
-        Val::Bound(function) => closure_call(
-            cx,
-            state,
-            (pc, instruction),
-            out,
-            (function, false),
+            (callee, function),
             arguments,
         ),
         Val::Closures(functions, false) => {
@@ -49,19 +41,19 @@ pub(in crate::aot::residual) fn call(
     }
 }
 
-/// The answer of a call of a closure, or of a bound one (`plain` is the closure, whose call site can take a copy of
-/// it; a bound one's passes its maker's record): its `this` is the receiver register where the function reads it.
+/// The answer of a call of a closure, or of a bound one (`callee`: a closure's call site can take a copy of it, a bound
+/// one's passes its maker's record): its `this` is the receiver register where the function reads it.
 fn closure_call(
     cx: &Context<'_>,
     state: &[Val],
     (pc, instruction): (usize, WideInstruction),
     out: &mut super::kinds::Out,
-    (function, plain): (u32, bool),
+    (callee, function): (Val, u32),
     arguments: Vec<Val>,
 ) -> Result<Val, String> {
     let function = cx.bodies.callee(cx.function, pc, function);
     super::overwritten::observe(cx, pc, state, instruction, function);
-    let site = plain.then_some((cx.function, pc as u32));
+    let site = matches!(callee, Val::Closure(_)).then_some((cx.function, pc as u32));
     // Its `this`: the receiver register (`undefined` for a plain call), as the engine reads it.
     let this = if reads_this(cx, function) {
         register(state, instruction.register_c())?
@@ -186,7 +178,11 @@ fn string_call(pc: usize, arguments: &[Val]) -> Result<Val, String> {
 }
 
 /// `ToNumber` of each argument of a `Math` function (`to_number`), which answers a Number.
-fn math_call(cx: &Context<'_>, arguments: &[Val], out: &mut super::kinds::Out) -> Result<Val, String> {
+fn math_call(
+    cx: &Context<'_>,
+    arguments: &[Val],
+    out: &mut super::kinds::Out,
+) -> Result<Val, String> {
     for argument in arguments {
         to_number(cx, argument, &mut out.calls)?;
     }
@@ -226,7 +222,10 @@ fn char_code_at_call(
     (pc, instruction): (usize, WideInstruction),
     arguments: &[Val],
 ) -> Result<Val, String> {
-    match (register(state, instruction.register_c())?, arguments.first()) {
+    match (
+        register(state, instruction.register_c())?,
+        arguments.first(),
+    ) {
         (Val::Unset, _) | (_, Some(Val::Unset)) => Ok(Val::Unset),
         (Val::Text(text), index) => text_unit(&text.get(), index),
         // A line's unit at an index a comparison proved below its length (`stdin_lines::LINE_SITE`).
@@ -249,7 +248,10 @@ fn char_at_call(
     instruction: WideInstruction,
     arguments: &[Val],
 ) -> Result<Val, String> {
-    match (register(state, instruction.register_c())?, arguments.first()) {
+    match (
+        register(state, instruction.register_c())?,
+        arguments.first(),
+    ) {
         (Val::Unset, _) | (_, Some(Val::Unset)) => Ok(Val::Unset),
         (Val::Text(text), index) => text_char(&text.get(), index),
         (receiver, _) => Err(format!("charAt of {receiver:?}")),
@@ -301,15 +303,17 @@ fn push_call(
 }
 
 /// A pop removes a growing array's last value, a pointer, and answers it, or `undefined` where none is left.
-fn pop_call(cx: &Context<'_>, site: (u32, u32), out: &mut super::kinds::Out) -> Result<Val, String> {
+fn pop_call(
+    cx: &Context<'_>,
+    site: (u32, u32),
+    out: &mut super::kinds::Out,
+) -> Result<Val, String> {
     if !out.facts.popped.contains(&site) {
         out.facts.popped.push(site);
     }
     match cx.facts.grown(site) {
         None => Ok(Val::Unset),
-        Some(values) if values.is_pointer() && !values.string() => {
-            Ok(values.join(&Val::Undefined))
-        }
+        Some(values) if values.is_pointer() && !values.string() => Ok(values.join(&Val::Undefined)),
         Some(values) => Err(format!("a pop of values of {values:?}")),
     }
 }

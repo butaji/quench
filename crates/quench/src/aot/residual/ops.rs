@@ -1,12 +1,12 @@
 //! The value each residual instruction defines (`kinds::transfer`), and the numeric operators'
 //! kinds, which the lowering emits by the same rules (`lower`).
 use super::builtins;
-use super::held::Held;
 use super::heap;
+use super::held::Held;
 use super::integral;
 use super::kinds;
 use super::kinds::{
-    constant, operand, register, Argc, Bound, Context, Intrinsic, Piece, Val, INT32, RANK_INT32,
+    Argc, Bound, Context, INT32, Intrinsic, Piece, RANK_INT32, Val, constant, operand, register,
 };
 use super::lower;
 use super::overwritten;
@@ -26,7 +26,7 @@ use quench_runtime::staged::meaning_residual::{
     is_move_opcode, is_unary_opcode,
 };
 use quench_runtime::staged::{
-    numeric, Allocation, Domain, NegativeZero, NumberOperation, Operation, Overflow,
+    Allocation, Domain, NegativeZero, NumberOperation, Operation, Overflow, numeric,
 };
 use quench_runtime::tier_surface::Native;
 use quench_runtime::typed_ir::IntRange;
@@ -205,7 +205,6 @@ fn is_binary_row(instruction: WideInstruction) -> bool {
         || quench_runtime::staged::meaning::is_numeric_add(instruction)
         || quench_runtime::staged::meaning::is_numeric_multiply(instruction)
 }
-
 
 /// The value of a read of the host: a global name, a field of a host object, or an element of
 /// `process.argv`.
