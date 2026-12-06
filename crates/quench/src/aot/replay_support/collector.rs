@@ -14,7 +14,7 @@
 //!
 //! Allocation pops its class's free list. A page comes from the pool or the heap's top when the list is empty, and a
 //! collection runs first once the bytes handed out since the last one (its free cells, then pages) reach its budget:
-//! a multiple of the bytes it found live (`PEAK_OVER_LIVE`), at least `LEAST_BUDGET`.
+//! a share of the bytes it found live (`LIVE_BUDGET_SHIFT`), at least `LEAST_BUDGET`.
 
 /// A page's bytes, as a shift: the unit of a size class's cells and of a large object's span.
 const PAGE_SHIFT: u32 = 16;
@@ -48,11 +48,12 @@ const HEAP_BYTES: usize = 1 << 35;
 const LEAST_HEAP_BYTES: usize = 1 << 26;
 /// The least bytes of pages taken between two collections.
 const LEAST_BUDGET: usize = 1 << 20;
-/// The heap's peak over the bytes the last collection found live. Marking reads every live word once per collection,
-/// so each doubling of the budget halves its share of the run: the bound is resident memory, below the least peak of a
-/// generational engine (splay: Bun 173-182 MB against ~26 MB live, a ratio of 6.8). At 3 splay's image runs 20-22K in
-/// 78 MB, below Bun's 23-25K; at 4, 22.7-24.8K in 104 MB; at 5, 23.8-28.2K in 130 MB.
-const PEAK_OVER_LIVE: usize = 5;
+/// The budget past `LEAST_BUDGET` is the bytes the last collection found live shifted right by this, so the heap
+/// peaks at a quarter past the live objects. The bound is resident memory against the program's C analogue, which
+/// frees each object as it dies and so peaks near its live set (splay: C 34 MB against ~26 MB live). Marking reads
+/// every live word once per collection, so each halving of the budget doubles its share of the run: at 2 splay's
+/// image runs near 33 MB, far above C's score; a peak of five live sets ran it 23.8-28.2K in 130 MB, 3.8x C's RSS.
+const LIVE_BUDGET_SHIFT: u32 = 2;
 /// Words of a mark-stack entry: an object's start and its bytes.
 const ENTRY_WORDS: usize = 2;
 /// Words of the mark bitmap that cover one page.
@@ -85,10 +86,13 @@ struct Heap {
     /// Each class's cells not yet handed out of the page it carves: the next one and the end.
     cursor: [usize; KINDS],
     end: [usize; KINDS],
-    /// Bytes handed out since the last collection (the free cells its sweep left, which allocation reuses first, then
+    /// Bytes handed out since the last collection (each run of free cells its sweep left as allocation takes it, then
     /// each page taken) less the budget's bytes past `LEAST_BUDGET`, as a signed count: the next collection starts
-    /// where it reaches `LEAST_BUDGET`, one compare with a constant on each page taken (`budget_spent`). 0 at the
-    /// start, so the heap's record is all zero and costs the image no bytes.
+    /// where it reaches `LEAST_BUDGET`, one compare with a constant on each run or page taken (`budget_spent`). A
+    /// free cell counts when taken, not when swept: counted up front, a fragmented heap's free cells alone spend the
+    /// budget, and every collection is followed by the next as soon as one class's list runs dry (splay: one per
+    /// run, 85 runs a second against 708 before its heap fragmented). 0 at the start, so the heap's record is all
+    /// zero and costs the image no bytes.
     spent: isize,
     /// The bytes the marking found live.
     live: usize,
@@ -284,8 +288,10 @@ impl Heap {
                 return 0;
             }
             *list = *(run as *const usize);
+            let end = *(run as *const usize).add(1);
             *self.cursor.as_mut_ptr().add(class) = run;
-            *self.end.as_mut_ptr().add(class) = *(run as *const usize).add(1);
+            *self.end.as_mut_ptr().add(class) = end;
+            self.spent += (end - run) as isize;
             run
         }
     }
@@ -398,10 +404,9 @@ impl Heap {
             }
             let (region, region_top) = super::arena::live_range();
             self.mark_range(region, region_top);
-            // The next budget is the bytes the marking found live times `PEAK_OVER_LIVE` less one, at least
+            // The next budget is a share of the bytes the marking found live (`LIVE_BUDGET_SHIFT`), at least
             // `LEAST_BUDGET`: what lies past it starts the count negative, and the sweep's free cells count as handed out.
-            self.spent =
-                -((self.live * (PEAK_OVER_LIVE - 1)).saturating_sub(LEAST_BUDGET) as isize);
+            self.spent = -((self.live >> LIVE_BUDGET_SHIFT).saturating_sub(LEAST_BUDGET) as isize);
             self.sweep();
         }
     }
