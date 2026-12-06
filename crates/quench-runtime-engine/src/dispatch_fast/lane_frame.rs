@@ -5514,7 +5514,7 @@ view_handler! {
             sibling!(row_get_field_string_refresh, r, ip, Carried::script_in(script, view))
         }
         if const { FLAG == crate::dispatch_fast::NUMBER_SITE } {
-            sibling!(crate::dispatch_fast::row_get_field_number_refresh, r, ip, Carried::script_in(script, view))
+            sibling!(general_step_in_lane, r, ip, Carried::script_in(script, view))
         }
         if const { crate::dispatch_fast::nested_site(FLAG) } {
             // A nested read whose hops the record does not hold (or whose steps miss): the hand

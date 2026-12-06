@@ -14,7 +14,7 @@ pub(crate) const DELETE: u8 = 2;
 pub(crate) const GET_FIELD_STRING: u8 = 3;
 /// `GetField` of a nested base's miss (`get_field_nested_miss`).
 pub(crate) const GET_FIELD_NESTED: u8 = 4;
-/// `GetField` at a getter site's miss (`get_field_getter_miss`).
+/// `GetField` at a getter site's miss (the general step).
 pub(crate) const GET_FIELD_GETTER: u8 = 5;
 
 /// The miss body of a record of this family with static parameters `parameters`
@@ -23,7 +23,6 @@ pub(crate) const fn element_miss_of(parameters: u8) -> Handler {
     match parameters {
         DELETE => super::super::delete_miss as Handler,
         GET_FIELD_NESTED => super::super::get_field_nested_miss as Handler,
-        GET_FIELD_GETTER => super::super::get_field_getter_miss as Handler,
         _ => general_step_in_lane,
     }
 }

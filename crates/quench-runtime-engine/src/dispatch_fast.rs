@@ -3156,23 +3156,6 @@ script_handler! {
 }
 
 script_handler! {
-    /// The generated number read (`generated_row` at `NUMBER_SITE`) past its hint: the site's `Number.prototype`
-    /// entry (`Vm::number_prototype_field_hit`), whose answer becomes the hint. Any other read
-    /// takes `row_get_field_miss`, which decides the record's tier.
-    #[inline(never)]
-    fn row_get_field_number_refresh<>(cx, r, ip, i, view) {
-        let vm = unsafe { vm(cx) };
-        let base = r.get(i.b);
-        let Some(value) = base.as_number().is_some().then(|| vm.number_prototype_field_hit(i.c)).flatten() else {
-            sibling!(row_get_field_miss, r, ip, Carried::script_in(cx, view))
-        };
-        set_prototype_hint(ip, |owned| vm.hold_number_hint(owned, i.imm(), value, NO_CALL_LINK));
-        r.set(i.a, value);
-        next!(cx, r, following(ip), Carried::script_in(cx, view))
-    }
-}
-
-script_handler! {
     /// The generated string read (`generated_row` at `STRING_SITE`) past its hint: the site's `String.prototype` entry
     /// (`Vm::string_prototype_field_hit`), whose answer becomes the hint. Any other read
     /// takes the general step.
