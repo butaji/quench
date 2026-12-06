@@ -71,19 +71,34 @@ pub(super) fn lane_handlers_staged<'a>(bodies: &[(&'a str, &'a str)]) -> Vec<(&'
         .collect()
 }
 
+/// The functions of `code` that run a staged step themselves (`runs_staged_step`): the step wrappers
+/// a lane handler of the same module family may call.
+pub(super) fn staged_wrappers(code: &str) -> Vec<String> {
+    named_function_bodies(code)
+        .into_iter()
+        .filter(|(name, body)| !name.is_empty() && runs_staged_step(body))
+        .map(|(name, _)| name.to_owned())
+        .collect()
+}
+
 /// The calls by which a lane handler continues the threaded dispatch: its successor (`next!`), a
 /// resumed activation (`resume!`) or another handler of the same record (`sibling!`).
 const LANE_DISPATCH: &[&str] = &["next!(", "resume!(", "sibling!("];
 
 /// The functions of `code` that continue the threaded dispatch (`LANE_DISPATCH`) without running a
-/// staged step (`lane_handlers_staged`).
-pub(super) fn unstaged_lane_handlers(code: &str) -> Vec<&str> {
+/// staged step (`lane_handlers_staged`), itself or through a step wrapper of `family`: the module
+/// files `code`'s file was split from or into (`staged_wrappers` of each), so a split never moves a
+/// handler from its wrapper.
+pub(super) fn unstaged_lane_handlers<'a>(code: &'a str, family: &[String]) -> Vec<&'a str> {
     let bodies = named_function_bodies(code);
     lane_handlers_staged(&bodies)
         .into_iter()
         .zip(&bodies)
         .filter(|((name, staged), (_, body))| {
-            !name.is_empty() && !staged && LANE_DISPATCH.iter().any(|call| body.contains(call))
+            !name.is_empty()
+                && !staged
+                && !family.iter().any(|wrapper| calls_function(body, wrapper))
+                && LANE_DISPATCH.iter().any(|call| body.contains(call))
         })
         .map(|((name, _), _)| name)
         .collect()
@@ -96,7 +111,7 @@ fn a_lane_handler_is_known_by_its_dispatch_not_its_name() {
         fn staged_route() { if wrap().is_none() { sibling!(general, r, ip, view) } next!(cx, r, ip, view) }\n\
         fn general() { vm.step(code, frame, instruction, &mut next, false); next!(cx, r, ip, view) }\n\
         fn helper_in_lane() { r.set(a, b) }\n";
-    assert_eq!(unstaged_lane_handlers(code), ["renamed_in_lane"]);
+    assert_eq!(unstaged_lane_handlers(code, &[]), ["renamed_in_lane"]);
 }
 
 #[test]
