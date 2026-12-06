@@ -145,6 +145,20 @@ fn capture_slot_read(cx: *mut LaneContext, depth: u16, slot: u16, root: bool) ->
     Some(value)
 }
 
+/// The dense capture slots a frame's own run stores through, found once by its first store
+/// (`frame_capture_in_lane`, which takes the barrier) and kept in the register file's capture word,
+/// so later stores of the run write directly; `None` where the register file is not a frame's own
+/// run (it has an environment) or the slots do not admit every direct store.
+#[inline(never)]
+pub(super) fn frame_capture_stores(registers: Registers) -> Option<*const usize> {
+    if !registers.env().is_deleted() {
+        return None;
+    }
+    let found = super::frame_capture_in_lane(context_in_lane())?;
+    registers.set_capture(found);
+    super::capture_stores(found)
+}
+
 /// The store of `value` to the capture `slot` `depth` scopes past the running function's own, as the
 /// general step stores it (`Vm::store_capture`) where that store is direct: the VM's direct environment
 /// store, which runs no guest code and takes the environment's barrier. `false` where it declines (a

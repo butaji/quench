@@ -146,17 +146,19 @@ impl CaptureStores {
                 if depth != 0 {
                     return super::lane_reads::outer_capture_store(depth, slot, value);
                 }
-                super::capture_stores(Registers(context.cast()).capture())
-                        // SAFETY: the running function's dense capture slots, which admit this write
-                        // (`CAPTURE_STORES`); no collection runs in the lane.
-                        .and_then(|slots| unsafe {
-                            quench_runtime::tier_surface::EnvironmentSlots::write_storage(
-                                slots,
-                                usize::from(slot),
-                                value,
-                            )
-                        })
-                        .is_some()
+                let registers = Registers(context.cast());
+                super::capture_stores(registers.capture())
+                    .or_else(|| super::lane_reads::frame_capture_stores(registers))
+                    // SAFETY: the running function's dense capture slots, which admit this write
+                    // (`CAPTURE_STORES`); no collection runs in the lane.
+                    .and_then(|slots| unsafe {
+                        quench_runtime::tier_surface::EnvironmentSlots::write_storage(
+                            slots,
+                            usize::from(slot),
+                            value,
+                        )
+                    })
+                    .is_some()
             },
         }
     }
@@ -4183,6 +4185,12 @@ pub(crate) const fn row_miss<const FLAG: u8>(op: Op) -> Handler {
     // A numeric local target's result is the general step's to complete (`Vm::run_row_completed`).
     if local_result_site(op as u16, FLAG) {
         return general_step_in_lane;
+    }
+    // A `Binary` the row leaves tries the lane's pure operation before the general step.
+    if quench_runtime::staged::computes_binary(op)
+        && matches!(quench_runtime::staged::miss(op), quench_runtime::staged::Miss::General)
+    {
+        return super::binary_miss_in_lane;
     }
     match quench_runtime::staged::miss(op) {
         quench_runtime::staged::Miss::WalkScopes => super::load_capture_walk_miss,
