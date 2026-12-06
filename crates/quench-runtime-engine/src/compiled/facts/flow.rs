@@ -159,7 +159,7 @@ fn fallthrough_forgets_shapes(
     operation: Option<&Operation<u64, ()>>,
 ) -> bool {
     !quench_runtime::staged::meaning_facts::is_field_operation(operation)
-        && !(Operation::<u64, ()>::is_nop(instruction)
+        && !(quench_runtime::staged::does_nothing(instruction.op())
             // merge: HEAD keeps an element read of a frame local's base (`ElementReadOperand`) too.
             || quench_runtime::staged::meaning_facts::keeps_object_shape_operation(operation))
 }

@@ -24,11 +24,6 @@ pub fn is_inc_dec_opcode(instruction: WideInstruction) -> bool {
     instruction.op().is_inc_dec()
 }
 
-/// Whether `instruction` is a `Binary` record, whatever operator it names.
-pub fn is_binary_opcode(instruction: WideInstruction) -> bool {
-    instruction.op().is_binary()
-}
-
 /// Whether `instruction` is a `LoadThis` record (a read of the frame's `this`).
 pub fn is_load_this_opcode(instruction: WideInstruction) -> bool {
     instruction.op().is_load_this()
@@ -96,9 +91,9 @@ pub fn is_call_opcode(instruction: WideInstruction) -> bool {
 }
 
 /// Whether `instruction` is a call that forwards its caller's `arguments` (`f.apply(t, arguments)`), as the staged call
-/// rows read it (`meaning_dispatch::forwarding_call`).
+/// rows read it (`forwarded_call_family`).
 pub fn is_forwarding_call_opcode(instruction: WideInstruction) -> bool {
-    super::meaning_dispatch::forwarding_call(instruction)
+    super::forwarded_call_family(instruction.op())
 }
 
 /// Whether `instruction` is a `Construct` record.

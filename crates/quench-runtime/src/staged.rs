@@ -117,7 +117,6 @@ pub mod compare;
 mod decode;
 pub(crate) mod frame_arm;
 pub mod meaning;
-pub(crate) mod meaning_dispatch;
 pub mod meaning_facts;
 pub mod meaning_fast;
 mod meaning_instructions;

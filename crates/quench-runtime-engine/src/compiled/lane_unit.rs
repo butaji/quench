@@ -163,13 +163,6 @@ fn terminal_return(code: &[WideInstruction]) -> Option<usize> {
     })
 }
 
-/// Whether the staged decode makes `instruction` a throw of its first operand (`Throw`).
-fn throws(instruction: WideInstruction) -> bool {
-    quench_runtime::staged::meaning_facts::is_throw_operation(
-        crate::compiled::decoded(instruction).as_ref(),
-    )
-}
-
 /// Whether an inlined callee's `instruction` renames to the unit's registers
 /// (`osr_loop::renamed`): its operands are registers or constants. The plan decides it, so a
 /// unit it plans always emits.

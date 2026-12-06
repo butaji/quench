@@ -34,9 +34,8 @@ fn inlinable_in_lane(instruction: WideInstruction) -> bool {
     inlinable_pure(instruction, plain).unwrap_or_else(|| match () {
         // Operations native code leaves at, exactly, through the inlined frame's recovery: a
         // global name's read, a construction and a throw, typically a callee's error path.
-        _ if quench_runtime::staged::Operation::<(), ()>::decode_load_name(instruction, ())
-            .is_some()
-            || throws(instruction) =>
+        _ if quench_runtime::staged::meaning_facts::is_load_name(instruction)
+            || quench_runtime::staged::Operation::<u64, ()>::is_throw(instruction) =>
         {
             instruction.result_flags() == 0
         }

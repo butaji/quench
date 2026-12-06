@@ -35,7 +35,7 @@ pub(super) fn arithmetic_binary(instruction: WideInstruction) -> bool {
             ()
         };
     }
-    quench_runtime::staged::meaning_residual::is_binary_opcode(instruction)
+    quench_runtime::staged::meaning_facts::is_binary_instruction(instruction)
         && instruction.result_flags() == 0
         && arithmetic_operators!(instruction.binary_operator(), pick).is_some()
 }
