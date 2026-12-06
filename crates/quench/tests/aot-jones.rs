@@ -185,6 +185,13 @@ fn for_in_copies_print_what_node_prints() {
     residual_prints("for_in_copies", "57\n");
 }
 
+/// Two classes a `Class.create` maker makes, each extending its own `new Base()` (a class the maker's copy made): each
+/// construct site takes its own copy of that class, so the prototypes stay apart and the inherited methods resolve.
+#[test]
+fn inherited_makers_print_what_node_prints() {
+    residual_prints("inherited_makers", "15\n");
+}
+
 /// Compiles `tests/fixtures/residual/{name}.js` as a residual program and checks that it prints `printed`.
 fn residual_prints(name: &str, printed: &str) {
     let directory = directory(name);

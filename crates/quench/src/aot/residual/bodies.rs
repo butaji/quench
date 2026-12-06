@@ -51,6 +51,10 @@ pub(super) struct Bodies {
     copies: Vec<Specialized>,
     /// Per function, the argument count its calls all pass when they pass one (`unroll::Shape`): a copy's count.
     argc: Vec<Option<u16>>,
+    /// Per function, the copy whose making of it the function is, for a closure a copy makes (`copied`).
+    makers: Vec<Option<u32>>,
+    /// Per copy, the function it copies: the program function, or the closure copy its `maker` made.
+    sources: Vec<u32>,
     /// The program's own functions.
     own: usize,
     /// Whether the last unfolding spliced a callee that makes a call: its call is a new call site the next round may
@@ -72,13 +76,17 @@ pub(super) struct Specialized {
     pub(super) group: (u32, u32),
     /// The argument count the copy's calls pass, when the callee reads its arguments (`group`'s count); else `None`.
     pub(super) argc: Option<u16>,
+    /// Where the copied function is a closure a copy makes: that copy, past the program's own, whose closure of
+    /// `callee` it is (`Bodies::split_target`). Closure copies follow every copy, so their own indices move as
+    /// copies are added; the maker and program function name one across rounds.
+    pub(super) maker: Option<u32>,
 }
 
-/// The distinct copies `sites` need: one per (callee, group).
+/// The distinct copies `sites` need: one per (callee, maker, group).
 pub(super) fn copies_of(sites: &[Specialized]) -> Vec<Specialized> {
     let mut copies: Vec<Specialized> = Vec::new();
     for site in sites {
-        if !copies.iter().any(|copy| (copy.callee, copy.group) == (site.callee, site.group)) {
+        if !copies.iter().any(|copy| (copy.callee, copy.maker, copy.group) == (site.callee, site.maker, site.group)) {
             copies.push(*site);
         }
     }
@@ -104,8 +112,10 @@ impl Bodies {
         let (mut code, mut sites): (Vec<Vec<WideInstruction>>, Vec<Vec<ProgramPc>>) =
             origin.iter().map(|index| body(*index)).unzip();
         let mut at = own;
+        let mut makers: Vec<Option<u32>> = vec![None; origin.len()];
         while at < code.len() {
             copied(&mut code[at], &mut origin);
+            makers.resize(origin.len(), Some(at as u32));
             code.resize_with(origin.len(), Vec::new);
             sites.resize_with(origin.len(), Vec::new);
             for copy in at + 1..origin.len() {
@@ -116,7 +126,18 @@ impl Bodies {
             at += 1;
         }
         let functions = origin.iter().map(|index| *index as usize);
+        let sources = copies
+            .iter()
+            .map(|copy| match copy.maker {
+                Some(maker) => (0..origin.len())
+                    .find(|at| origin[*at] == copy.callee && makers[*at] == Some(maker))
+                    .map_or(copy.callee, |at| at as u32),
+                None => copy.callee,
+            })
+            .collect();
         Self {
+            makers,
+            sources,
             origin: origin.clone(),
             sites,
             clones: clones.to_vec(),
@@ -157,22 +178,34 @@ impl Bodies {
         splits.iter().any(|split| !self.clones.contains(split))
     }
 
-    /// Each specialized copy (`copies`, not the closures a copy makes) with the program function it copies.
+    /// Each specialized copy (`copies`, not the closures a copy makes) with the function it copies.
     pub(super) fn copy_origins(&self) -> impl Iterator<Item = (usize, usize)> + '_ {
-        (self.own..self.own + self.copies.len())
-            .map(|function| (function, self.origin(function as u32)))
+        (self.own..self.own + self.copies.len()).zip(self.sources.iter().map(|source| *source as usize))
+    }
+
+    /// How a split names `function` (`Specialized::callee`, `maker`): a program function itself, a closure
+    /// a copy makes by its program function and maker; `None` for a copy, or a closure a closure copy makes.
+    pub(super) fn split_target(&self, function: u32) -> Option<(u32, Option<u32>)> {
+        match self.makers.get(function as usize)? {
+            _ if (function as usize) < self.own => Some((function, None)),
+            Some(maker) if (*maker as usize) < self.own + self.copies.len() => {
+                Some((self.origin[function as usize], Some(*maker)))
+            }
+            _ => None,
+        }
     }
 
     /// The function a call at (`caller`, `pc`) of `callee` runs: the site's copy where it has one.
     pub(super) fn callee(&self, caller: u32, pc: usize, callee: u32) -> u32 {
+        let target = self.split_target(callee);
         let Some(site) = self.clones.iter().find(|clone| {
-            (clone.caller, clone.pc as usize, clone.callee) == (caller, pc, callee)
+            (clone.caller, clone.pc as usize, Some((clone.callee, clone.maker))) == (caller, pc, target)
         }) else {
             return callee;
         };
         self.copies
             .iter()
-            .position(|copy| (copy.callee, copy.group) == (site.callee, site.group))
+            .position(|copy| (copy.callee, copy.maker, copy.group) == (site.callee, site.maker, site.group))
             .map_or(callee, |at| (self.own + at) as u32)
     }
 

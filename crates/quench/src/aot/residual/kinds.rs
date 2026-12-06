@@ -1619,9 +1619,10 @@ fn enter(
         .enumerate()
         .any(|(at, joined)| differs(facts, joined, known.params.get(at), arguments.get(at)))
         || differs(facts, &known.this.join(&this), Some(&known.this), Some(&this));
-    if let (true, Some((caller, pc))) = (clashes, site) {
-        let split = super::bodies::Specialized { caller, pc, callee, group: (caller, pc), argc: None };
-        if copyable((program, bodies, facts), caller, callee) && !splits.contains(&split) {
+    let target = site.filter(|_| clashes).and_then(|(caller, pc)| Some((caller, pc, copy_target((program, bodies, facts), caller, callee)?)));
+    if let Some((caller, pc, (callee, maker))) = target {
+        let split = super::bodies::Specialized { caller, pc, callee, group: (caller, pc), argc: None, maker };
+        if !splits.contains(&split) {
             splits.push(split);
         }
     }
@@ -1633,17 +1634,16 @@ fn enter(
     Ok(changed)
 }
 
-/// Whether a call of `callee` from `caller` may run as a copy of the callee (`Specialized`): a program function that is
-/// not the caller itself, and may be copied (`Bodies::specializable`).
-pub(super) fn copyable(
+/// How a call of `callee` from `caller` names the copy it may run as (`Specialized`, `Bodies::split_target`): a program
+/// function, or a closure a copy makes, that is not the caller itself and may be copied (`Bodies::specializable`).
+pub(super) fn copy_target(
     (program, bodies, facts): (&ResidualProgram, &super::bodies::Bodies, &super::heap::Facts),
     caller: u32,
     callee: u32,
-) -> bool {
-    caller != callee
-        && (callee as usize) < program.function_count()
-        && bodies.specializable(program, callee, facts)
+) -> Option<(u32, Option<u32>)> {
+    (caller != callee && bodies.specializable(program, callee, facts)).then(|| bodies.split_target(callee)).flatten()
 }
+
 
 /// The kinds a group of calls holds once one more call joins it: `this`, then the arguments (`undefined` past the
 /// last), each joined with the call's own; `None` where a kind joins to `Top`.
@@ -1726,16 +1726,16 @@ fn group_sites(
         // a class of its own, or enumerates its own literal's keys.
         let maker = makes_clashed_class(bodies, facts, *callee) || facts.replaces_prototypes(*callee) || bodies.enumerates(*callee);
         let needed = maker || clashing(*callee) || (reads && varies(*callee));
-        if !needed || !copyable((program, bodies, facts), caller, *callee) {
+        let Some((target, copy_maker)) = copy_target((program, bodies, facts), caller, *callee).filter(|_| needed) else {
             continue;
-        }
+        };
         let count = if reads { arguments.len() } else { 0 };
         let group = if maker { (caller, pc) } else { join_group(&mut groups, (*callee, count, this, arguments, (caller, pc))) };
         let argc = reads.then(|| arguments.len() as u16);
-        grouped.push(super::bodies::Specialized { caller, pc, callee: *callee, group, argc });
+        grouped.push(super::bodies::Specialized { caller, pc, callee: target, group, argc, maker: copy_maker });
     }
-    let regrouped: Vec<u32> = grouped.iter().map(|split| split.callee).collect();
-    splits.retain(|split| !regrouped.contains(&split.callee));
+    let regrouped: Vec<(u32, Option<u32>)> = grouped.iter().map(|split| (split.callee, split.maker)).collect();
+    splits.retain(|split| !regrouped.contains(&(split.callee, split.maker)));
     for split in grouped {
         if !splits.contains(&split) {
             splits.push(split);
