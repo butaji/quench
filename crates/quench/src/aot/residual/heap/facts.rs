@@ -3,11 +3,14 @@
 use super::super::kinds::Val;
 use super::super::ops;
 use super::FIELD_BYTES;
+use super::keys::InternedKeys;
 use quench_runtime::bitset::BitSet;
 
 /// What the analysis knows of the heap, joined over a round's stores.
 #[derive(Clone, Debug, PartialEq)]
 pub(in crate::aot::residual) struct Facts {
+    /// The program's atoms of the keys the residual reads by name (`InternedKeys`).
+    pub(in crate::aot::residual) keys: InternedKeys,
     /// The function whose frame made each closure (`MakeClosure`), whose environment its
     /// captures read.
     pub(in crate::aot::residual) parents: Vec<Option<u32>>,
@@ -66,8 +69,14 @@ pub(in crate::aot::residual) struct Facts {
 
 impl Facts {
     /// The facts of a program of `functions` functions and `classes` classes (`Bodies::classes`), before any store.
-    pub(in crate::aot::residual) fn new(functions: usize, classes: usize, entry: u32) -> Self {
+    pub(in crate::aot::residual) fn new(
+        functions: usize,
+        classes: usize,
+        entry: u32,
+        keys: InternedKeys,
+    ) -> Self {
         Self {
+            keys,
             parents: vec![None; functions],
             env: vec![Vec::new(); functions],
             classes: vec![Vec::new(); classes],

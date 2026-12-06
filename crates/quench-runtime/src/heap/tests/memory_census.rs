@@ -50,7 +50,7 @@ fn out_of_line_object_metadata_is_included_in_live_memory_totals() {
     // An object lives in its record family or a legacy cell; `Heap::object_mut` finds either.
     let data = heap.object_mut(object).unwrap();
     data.set_arguments_object();
-    data.set_arguments_map(vec![0; 32]);
+    data.set_arguments_map(32);
     data.set_module_namespace();
     data.set_module_bindings(vec![(0, crate::vm::program_store::ProgramId::MAIN, 0)]);
     data.set_deferred_module(Some(crate::ModuleSource::text(

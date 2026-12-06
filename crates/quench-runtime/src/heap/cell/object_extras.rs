@@ -1,6 +1,7 @@
 //! Object extras: the cold fields of an object, and its exotic, branded and host state.
 
 use super::*;
+use crate::bitset::{BitSet, INLINE_WORDS};
 
 /// A prototype starts in setup mode; named native-info lookup makes its
 /// accessor layout observable through getter-free diagnostic reads.
@@ -49,7 +50,9 @@ impl std::ops::DerefMut for ObjectExtras {
 /// The extras of exotic, branded, host and module objects (`ObjectExtras::rare`).
 #[derive(Clone, Debug, Default)]
 pub(super) struct RareExtras {
-    pub(super) arguments_map: Option<Vec<u16>>,
+    /// An arguments object's mapping of its first arguments to parameters: argument `i` aliases
+    /// parameter `i` while bit `i` is set (a deletion clears it); bits past the set are unmapped.
+    pub(super) arguments_map: Option<BitSet>,
     /// The depth of the lane activation whose window holds this arguments object, as its latest
     /// push recorded it (`Vm::record_window_owner`); stale once that activation ends, which its
     /// reader checks against the activation's own binding.
@@ -104,13 +107,21 @@ impl ObjectExtras {
     }
 }
 
+/// The heap bytes of an arguments mapping: its words, which exist on the heap only once they
+/// outgrow the set's inline words.
+fn mapping_heap_bytes(mapping: &BitSet) -> usize {
+    let words = mapping.words().len();
+    if words > INLINE_WORDS {
+        words * std::mem::size_of::<u64>()
+    } else {
+        0
+    }
+}
+
 impl RareExtras {
     pub(super) fn allocated_bytes(&self) -> usize {
         std::mem::size_of::<Self>()
-            + self
-                .arguments_map
-                .as_ref()
-                .map_or(0, |mapping| mapping.capacity() * std::mem::size_of::<u16>())
+            + self.arguments_map.as_ref().map_or(0, mapping_heap_bytes)
             + self.module_bindings.capacity() * std::mem::size_of::<(Atom, ProgramId, u16)>()
             + self.deferred_module.as_ref().map_or(0, |module| {
                 module.name.capacity()

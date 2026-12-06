@@ -20,8 +20,9 @@ impl Vm {
         if function.parameter_end_pc != 0 {
             frame = self.run_parameter_initialization(p, frame, function)?;
         }
-        frame.with_objects =
-            self.captured_with_objects_for_function(parent, function.inherited_with_scope, p.kind);
+        frame.with_objects = self
+            .captured_with_objects_for_function(parent, function.inherited_with_scope, p.kind)
+            .unwrap_or_default();
         let function_object = context.callee();
         let (generator_prototype, realm) =
             self.generator_prototype_and_realm(p, function, function_object)?;
@@ -150,7 +151,7 @@ impl Vm {
         if function.arguments_alias_parameters()
             && let Some(object) = self.object_data_mut(arguments)
         {
-            object.set_arguments_map((0..function.params.min(args.len() as u16)).collect());
+            object.set_arguments_map(crate::vm::arguments::mapped_argument_count(function, args.len()));
         }
         Ok(())
     }

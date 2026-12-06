@@ -2,6 +2,7 @@
 
 use super::stack::write_stack_data;
 use super::*;
+use crate::bitset::{BitSet, words_contain, words_for};
 
 pub(super) fn write_extras(writer: &mut Writer, extras: &ObjectExtras) -> SnapshotResult<()> {
     let ObjectExtras {
@@ -54,7 +55,7 @@ fn write_rare_extras(
     } = rare;
     writer.bool(arguments_map.is_some());
     if let Some(map) = arguments_map {
-        writer.u16s(map);
+        write_arguments_map(writer, map);
     }
     writer.u8(*brand as u8);
     writer.bool(*structured_transfer_forbidden);
@@ -67,6 +68,22 @@ fn write_rare_extras(
     }
     structured_serialization::write(writer, *serialization);
     write_module_and_stack(writer, module_bindings, deferred_module, stack_data)
+}
+
+/// An arguments mapping: its bound, then its membership words.
+fn write_arguments_map(writer: &mut Writer, map: &BitSet) {
+    writer.len(map.len());
+    for word in map.words() {
+        writer.u64(*word);
+    }
+}
+
+fn read_arguments_map(reader: &mut Reader<'_>) -> SnapshotResult<BitSet> {
+    let len = reader.len()?;
+    let words = (0..words_for(len))
+        .map(|_| reader.u64())
+        .collect::<SnapshotResult<Vec<u64>>>()?;
+    Ok(BitSet::from_fn(len, |index| words_contain(&words, index)))
 }
 
 /// The module bindings, deferred module source and stack data, which end an object's extras.
@@ -112,7 +129,7 @@ pub(super) fn read_extras(reader: &mut Reader<'_>) -> SnapshotResult<ObjectExtra
     );
     let arena_start = reader.u32()?;
     let arguments_map = if reader.bool()? {
-        Some(reader.u16s()?)
+        Some(read_arguments_map(reader)?)
     } else {
         None
     };
@@ -137,7 +154,7 @@ pub(super) fn read_extras(reader: &mut Reader<'_>) -> SnapshotResult<ObjectExtra
 /// The rare fields of an object's extras, read in the order `write_rare_extras` writes them.
 fn read_rare_extras(
     reader: &mut Reader<'_>,
-    arguments_map: Option<Vec<u16>>,
+    arguments_map: Option<BitSet>,
     brand: ObjectBrand,
     structured_transfer_forbidden: bool,
 ) -> SnapshotResult<RareExtras> {

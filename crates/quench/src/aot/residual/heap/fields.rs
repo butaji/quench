@@ -211,14 +211,24 @@ fn arrays_field(cx: &Context<'_>, sites: &[(u32, u32)], atom: u32) -> Result<Val
 
 /// The property `atom` of the array literal at `site`: its `length`, or its `push`, `pop` and `join` methods.
 fn array_field(cx: &Context<'_>, site: (u32, u32), atom: u32) -> Result<Val, String> {
-    match cx.program.atoms.get(atom as usize) {
-        Some("length") => Ok(Val::Length(kinds::Bound {
+    let keys = cx.facts.keys;
+    if keys.length == Some(atom) {
+        return Ok(Val::Length(kinds::Bound {
             site,
             holder: kinds::UNHELD,
-        })),
-        Some("push") => Ok(Val::Push(site)),
-        Some("pop") => Ok(Val::Pop(site)),
-        Some("join") => Ok(Val::Join(site)),
-        name => Err(format!("the field {name:?} of an array")),
+        }));
     }
+    if keys.push == Some(atom) {
+        return Ok(Val::Push(site));
+    }
+    if keys.pop == Some(atom) {
+        return Ok(Val::Pop(site));
+    }
+    if keys.join == Some(atom) {
+        return Ok(Val::Join(site));
+    }
+    Err(format!(
+        "the field {:?} of an array",
+        cx.program.atoms.get(atom as usize)
+    ))
 }

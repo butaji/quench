@@ -247,13 +247,7 @@ impl Vm {
         slot: usize,
     ) -> Option<ShapeAttributes> {
         if let Some(index) = self.shapes[shape as usize].lookup_index.get() {
-            return Some(
-                index
-                    .attributes
-                    .get(&(slot as u32))
-                    .copied()
-                    .unwrap_or(DEFAULT_SHAPE_ATTRIBUTES),
-            );
+            return Some(index.stored_attributes(slot as u32));
         }
         let layout = &self.shapes[shape as usize];
         if layout.facts.default_attributes() && !self.shape_is_dictionary(shape) {

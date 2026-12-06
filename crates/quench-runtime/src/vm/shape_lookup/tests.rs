@@ -34,8 +34,10 @@ fn moved_shape_lookup_index_matches_the_derived_index() {
             index.live_entries().eq(derived.live_entries()),
             "shape {shape} entries"
         );
+        let storage = vm.shapes[shape].storage_len() as u32;
         assert!(
-            index.attributes == derived.attributes,
+            (0..storage)
+                .all(|slot| index.stored_attributes(slot) == derived.stored_attributes(slot)),
             "shape {shape} attributes"
         );
         compared += 1;

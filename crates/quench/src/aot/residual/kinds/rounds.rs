@@ -72,7 +72,8 @@ fn start(
     let params = vec![Val::Undefined; usize::from(program.function(entry as usize).params)];
     *functions.get_mut(entry as usize).ok_or("no module body")? =
         Some(FunctionKinds::called(params, Val::Undefined));
-    let mut facts = super::super::heap::Facts::new(bodies.count(), bodies.classes(), entry);
+    let keys = super::super::heap::InternedKeys::of(&program.atoms);
+    let mut facts = super::super::heap::Facts::new(bodies.count(), bodies.classes(), entry, keys);
     super::super::heap::share_prototypes(&mut facts, bodies.copy_origins());
     super::super::stdin_lines::link(program, entry, &mut facts);
     Ok((entry, functions, facts))

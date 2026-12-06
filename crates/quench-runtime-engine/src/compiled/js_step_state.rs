@@ -17,7 +17,6 @@ impl JsStepDispatch {
             native_registers: std::ptr::null_mut(),
             register_count: 0,
             fixed_this_slot: std::ptr::null(),
-            call_cache: 0,
             layout_seen: u64::MAX,
             bases_vm: 0,
             frameless: 0,
@@ -115,7 +114,6 @@ impl JsStepDispatch {
             .filter(|frame| frame.fixed_this)
             .map_or(std::ptr::null(), |frame| &frame.this as *const Value);
         self.refresh_capture_view(vm);
-        vm.frameless.bind(self);
         self.field_entries = vm.program_field_entries(self.program_id).unwrap_or(0);
         self.stores_specialized = usize::from(vm.specialized && program.specialized);
     }

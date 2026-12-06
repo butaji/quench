@@ -2,7 +2,6 @@
 //! is cached by callee value for the collection epoch it was admitted in (`general_frameless_admit`,
 //! `admission.rs`): a lane reads an inlined callee's dense capture slots from it
 //! (`emit_admitted_captures`), and each closure of an admitted function shares the function's entry.
-use super::JsStepDispatch;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 
@@ -54,10 +53,5 @@ impl CalleeAdmissions {
     fn cache_mut(&mut self) -> &mut [CallEntry] {
         self.cache();
         self.cache.get_mut().expect("made above")
-    }
-
-    /// Binds a general entry's payload to the call cache its native code reads admissions from.
-    pub(crate) fn bind(&self, dispatch: &mut JsStepDispatch) {
-        dispatch.call_cache = self.cache().as_ptr() as usize;
     }
 }

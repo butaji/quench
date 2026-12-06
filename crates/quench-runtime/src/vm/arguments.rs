@@ -66,12 +66,7 @@ impl Vm {
 
     fn mapped_argument_index(&self, arguments: Value, slot: usize) -> Option<usize> {
         self.object_data(arguments)
-            .and_then(Object::arguments_map)
-            .and_then(|mapping| {
-                mapping
-                    .iter()
-                    .position(|mapped| *mapped != u16::MAX && usize::from(*mapped) == slot)
-            })
+            .and_then(|object| object.mapped_argument_slot(slot))
     }
 
     pub fn store_mapped_argument(&mut self, arguments: Value, slot: usize, value: Value) {
@@ -149,11 +144,15 @@ impl Vm {
         if let Some(mapping) = self
             .object_data_mut(object)
             .and_then(Object::arguments_map_mut)
-            && let Some(slot) = mapping.get_mut(index)
         {
-            *slot = u16::MAX;
+            mapping.remove(index);
         }
     }
+}
+
+/// How many leading arguments of a call of `function` alias its parameters.
+pub fn mapped_argument_count(function: &crate::bytecode::Function, args_len: usize) -> usize {
+    usize::from(function.params.min(args_len as u16))
 }
 
 pub fn mapped_arguments_slot(

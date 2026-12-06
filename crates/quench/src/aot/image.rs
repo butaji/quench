@@ -3,10 +3,10 @@
 
 use super::cli::{BOOTSTRAP_WORKER_OPTION, WAIT_WORKER_OPTION};
 use super::{CompiledSources, DependencyGraph, NativeSupport, SourceManifest};
+use quench_runtime::bitset::BitSet;
 use quench_runtime::native_link::{NativeImageInputs, NativeLinkAudit};
 use serde_json::{Value, json};
 use std::{
-    collections::BTreeSet,
     fs,
     io::Write,
     path::{Path, PathBuf},
@@ -68,7 +68,7 @@ pub(super) fn stage_image(
     inputs: NativeImageInputs,
     waits: &[super::strict::Answers],
     report: &mut Value,
-) -> Result<(NativeImageInputs, Option<BTreeSet<u32>>, Vec<SavedWait>), String> {
+) -> Result<(NativeImageInputs, Option<BitSet>, Vec<SavedWait>), String> {
     if core {
         return Ok(core_stage(inputs, report));
     }
@@ -100,12 +100,13 @@ fn saved_lane_opcodes(
     heaps: &[super::prefix::HeldOperations],
 ) -> Option<Vec<u16>> {
     (!saved.is_empty()).then(|| {
-        heaps
+        let mut opcodes: Vec<u16> = heaps
             .iter()
             .flat_map(|heap| heap.2.iter().copied())
-            .collect::<std::collections::BTreeSet<u16>>()
-            .into_iter()
-            .collect::<Vec<u16>>()
+            .collect();
+        opcodes.sort_unstable();
+        opcodes.dedup();
+        opcodes
     })
 }
 
@@ -130,7 +131,7 @@ fn kept_operations(
     heaps: &[super::prefix::HeldOperations],
     graph: &DependencyGraph,
     report: &mut Value,
-) -> BTreeSet<u32> {
+) -> BitSet {
     // What the global object holds only for globals no loaded code names (a pending lazy
     // global's initializer, an accessor's getter) runs only when code reads one of those
     // names: code the program holds names it, code it loads may, and so may a computed read
@@ -154,13 +155,14 @@ fn kept_operations(
         .flat_map(|heap| &heap.1)
         .filter(|(names, _)| kept(names))
         .flat_map(|(_, operations)| operations.iter().copied());
-    heaps
-        .iter()
-        .flat_map(|heap| heap.0.iter().copied())
-        .chain(lazy)
-        .chain(builtin_builders(graph, names_any, compresses))
-        .chain(bound_operations(graph))
-        .collect()
+    super::host_operations::kept_set(
+        heaps
+            .iter()
+            .flat_map(|heap| heap.0.iter().copied())
+            .chain(lazy)
+            .chain(builtin_builders(graph, names_any, compresses))
+            .chain(bound_operations(graph)),
+    )
 }
 
 /// The operations of the builtins the program may name as it runs, by name.
@@ -386,7 +388,7 @@ pub(super) fn link_image(
     work: &Path,
     staged: &Path,
     graph: &DependencyGraph,
-    held: Option<BTreeSet<u32>>,
+    held: Option<BitSet>,
     report: &mut Value,
 ) -> Result<NativeLinkAudit, String> {
     let driver = work.join("driver.rs");

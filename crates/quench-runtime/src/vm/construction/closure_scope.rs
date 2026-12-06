@@ -82,8 +82,9 @@ impl Vm {
             return Vec::new();
         }
         let plan = p.functions[id as usize].header();
-        let inherited =
-            self.captured_with_objects_for_function(env, plan.inherited_with_scope, p.kind);
+        let inherited = self
+            .captured_with_objects_for_function(env, plan.inherited_with_scope, p.kind)
+            .unwrap_or_default();
         chain
             .strip_prefix(inherited.as_slice())
             .unwrap_or(chain)

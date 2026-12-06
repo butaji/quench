@@ -477,13 +477,10 @@ impl Vm {
         function: &crate::bytecode::Function,
         kind: crate::bytecode::ProgramKind,
     ) {
-        if self.with_scope_entered {
-            self.with_stack
-                .extend(self.captured_with_objects_for_function(
-                    env,
-                    function.inherited_with_scope,
-                    kind,
-                ));
+        if let Some(objects) =
+            self.captured_with_objects_for_function(env, function.inherited_with_scope, kind)
+        {
+            self.with_stack.extend(objects);
         }
     }
 }

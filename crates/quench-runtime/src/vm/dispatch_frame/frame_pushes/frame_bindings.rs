@@ -45,8 +45,9 @@ impl Vm {
         frame.reset_locals_undefined(local_count);
         self.initialize_frame_invocation(p, frame, function, context, passed);
         self.place_plain_frame(frame, id, (env, this));
-        frame.with_objects =
-            self.captured_with_objects_for_function(env, function.inherited_with_scope, p.kind);
+        frame.with_objects = self
+            .captured_with_objects_for_function(env, function.inherited_with_scope, p.kind)
+            .unwrap_or_default();
         // A `new.target` set for this activation has no observable binding to land in.
         if self.take_construction_target(context).is_some() {
             frame.context = frame.context.constructed();

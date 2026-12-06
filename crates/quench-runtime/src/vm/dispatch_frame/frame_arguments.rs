@@ -208,7 +208,7 @@ impl Vm {
         );
         array.set_arguments_object();
         if function.arguments_alias_parameters() {
-            array.set_arguments_map((0..function.params.min(args.len() as u16)).collect());
+            array.set_arguments_map(crate::vm::arguments::mapped_argument_count(function, args.len()));
         }
         // The realm's template gives the whole object at once; the first one of a realm
         // defines its properties one by one, which records the template.

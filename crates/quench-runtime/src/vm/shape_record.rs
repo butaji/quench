@@ -1,5 +1,6 @@
 //! Shape records: the shape tree, its facts, its lookup index and its memo.
 
+use super::shape_lookup::set_stored_attributes;
 use super::*;
 
 pub(in crate::vm) struct ShapeLookupIndex {
@@ -7,7 +8,8 @@ pub(in crate::vm) struct ShapeLookupIndex {
     pub(in crate::vm) entries: Vec<(property_key::PropertyKey, u32)>,
     /// Positions in `entries`, hashed by key: the pairs themselves are stored once.
     pub(in crate::vm) positions: hashbrown::HashTable<u32>,
-    pub(in crate::vm) attributes: FxHashMap<u32, ShapeAttributes>,
+    /// Stored attributes by slot; a slot past the end, or `None`, keeps the default.
+    pub(in crate::vm) attributes: Vec<Option<ShapeAttributes>>,
     /// An owned dictionary's deletes and descriptor edits that made a shape (`owned_dictionary_edit`).
     pub(in crate::vm) edits: u8,
 }
@@ -21,7 +23,7 @@ impl ShapeLookupIndex {
     }
     pub(in crate::vm) fn new(
         entries: Vec<(property_key::PropertyKey, u32)>,
-        attributes: FxHashMap<u32, ShapeAttributes>,
+        attributes: Vec<Option<ShapeAttributes>>,
     ) -> Self {
         let mut positions = hashbrown::HashTable::with_capacity(entries.len());
         for (position, &(key, _)) in entries.iter().enumerate() {
@@ -75,11 +77,8 @@ impl ShapeLookupIndex {
     }
     /// The slot's newest attributes; default ones are not stored.
     pub(in crate::vm) fn record_attributes(&mut self, slot: u32, attributes: ShapeAttributes) {
-        if attributes == DEFAULT_SHAPE_ATTRIBUTES {
-            self.attributes.remove(&slot);
-        } else {
-            self.attributes.insert(slot, attributes);
-        }
+        let stored = (attributes != DEFAULT_SHAPE_ATTRIBUTES).then_some(attributes);
+        set_stored_attributes(&mut self.attributes, slot, stored);
     }
     #[inline(always)]
     pub(in crate::vm) fn slot(&self, key: property_key::PropertyKey) -> Option<u32> {
@@ -93,7 +92,7 @@ impl ShapeLookupIndex {
     pub(in crate::vm) fn payload_capacity_bytes(&self) -> usize {
         self.entries.capacity() * size_of::<(property_key::PropertyKey, u32)>()
             + self.positions.capacity() * (size_of::<u32>() + 1)
-            + self.attributes.capacity() * size_of::<(u32, ShapeAttributes)>()
+            + self.attributes.capacity() * size_of::<Option<ShapeAttributes>>()
     }
 }
 

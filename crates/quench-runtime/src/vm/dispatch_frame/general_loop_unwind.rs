@@ -323,10 +323,12 @@ impl Vm {
         Ok(handler.target as usize)
     }
 
+    /// The `with` objects of the scopes on `env`'s chain, outermost scope first. Only reached once a
+    /// `with` statement has been entered (`captured_with_objects_for_function`), and a `with` scope is
+    /// rare, so the walk and its copies stay off the hot path.
+    #[cold]
+    #[inline(never)]
     pub(in crate::vm) fn captured_with_objects(&self, mut env: Value) -> Vec<Value> {
-        if !self.with_scope_entered {
-            return Vec::new();
-        }
         let mut layers = Vec::new();
         while let Some(crate::heap::EnvironmentRecord { parent, scope, .. }) =
             self.heap.environment(env)
@@ -343,19 +345,21 @@ impl Vm {
         layers.into_iter().flatten().collect()
     }
 
+    /// The `with` objects an activation inherits from `env`, or `None` where it inherits no `with`
+    /// scope, so the common activation builds no list.
     #[inline(always)]
     pub(in crate::vm) fn captured_with_objects_for_function(
         &self,
         env: Value,
         inherited_with_scope: bool,
         program_kind: crate::bytecode::ProgramKind,
-    ) -> Vec<Value> {
+    ) -> Option<Vec<Value>> {
         if !self.with_scope_entered
             || !inherited_with_scope && program_kind != crate::bytecode::ProgramKind::Eval
         {
-            return Vec::new();
+            return None;
         }
-        self.captured_with_objects(env)
+        Some(self.captured_with_objects(env))
     }
 
     /// The contiguous argument registers of a call window.

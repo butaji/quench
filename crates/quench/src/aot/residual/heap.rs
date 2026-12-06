@@ -11,6 +11,8 @@ mod elements;
 mod environments;
 #[path = "heap/facts.rs"]
 mod facts;
+#[path = "heap/keys.rs"]
+mod keys;
 #[path = "heap/fields.rs"]
 mod fields;
 #[path = "heap/narrowing.rs"]
@@ -41,6 +43,7 @@ pub(super) use constructions::{ERRORS, construct, define_literal, failure, objec
 pub(super) use elements::{define_constants, define_element, literal_length, store_element};
 pub(super) use environments::{capture, capture_home, captures, scopes, store_capture};
 pub(super) use facts::{Facts, share_prototypes};
+pub(super) use keys::InternedKeys;
 pub(super) use fields::{load_field, store_field, written_object};
 pub(super) use narrowing::{narrowed, observe_identity, pointer_comparison};
 pub(super) use this_homes::{

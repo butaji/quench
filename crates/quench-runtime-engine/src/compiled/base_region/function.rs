@@ -376,14 +376,15 @@ fn number_proofs(
 /// The holders the body subscribes to: its rows', its chains', and each class-typed parameter's prototype holder (a value
 /// change there retires it).
 fn body_holders(layout: &Layout, decoded: &[Decoded]) -> Box<[u32]> {
-    held_holders(decoded)
+    let mut holders: Vec<u32> = held_holders(decoded)
         .iter()
         .copied()
         .chain(layout.prototypes.iter().map(|proto| proto.holder))
         .chain(layout.holders.borrow().iter().copied())
-        .collect::<std::collections::BTreeSet<u32>>()
-        .into_iter()
-        .collect()
+        .collect();
+    holders.sort_unstable();
+    holders.dedup();
+    holders.into()
 }
 
 #[path = "function/analysis.rs"]
