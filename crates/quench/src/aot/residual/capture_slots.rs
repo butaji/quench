@@ -20,7 +20,7 @@ impl Emitter<'_, '_> {
             };
             Ok(Some((target, usize::from(instruction.capture_slot()), instruction.capture_depth())))
         } else if (traits.has(Traits::ENV_LOCAL_ACCESS) || traits.has(Traits::ENV_LOCAL_LOAD))
-            && facts.boxed.get(self.index as usize) == Some(&true)
+            && facts.is_boxed(self.index)
         {
             let slot = usize::from(quench_runtime::staged::window_slot(instruction.imm()));
             Ok(Some((self.index, slot, 0)))

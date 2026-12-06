@@ -710,6 +710,32 @@ impl<W, P> Operation<W, P> {
         )
     }
 
+    /// The register an element access indexes (`ElementRead`, `ElementWrite`), if this is one: a frame local's base
+    /// (`ElementReadOperand`) is no register.
+    pub fn element_base(&self) -> Option<Register> {
+        match self {
+            Self::ElementRead { base, .. } | Self::ElementWrite { base, .. } => Some(*base),
+            _ => None,
+        }
+    }
+
+    /// What a site must show for the packed step helper to run this operation directly (`direct_helper`): the
+    /// row's own admission, which the planner checks against the site's feedback. `None` where the row has no
+    /// direct run to admit (an operation with no direct arm, or a field read by a site lookup).
+    pub fn direct_admission(&self, instruction: WideInstruction) -> Option<DirectAdmission> {
+        match self {
+            Self::Binary { .. } => Some(DirectAdmission::OperandClass),
+            Self::ElementRead { .. } | Self::ElementWrite { .. } => Some(DirectAdmission::ElementKinds),
+            Self::GetField {
+                lookup: FieldLookup::Atom { cache_site, .. },
+                ..
+            } => Some(DirectAdmission::FieldCache(*cache_site)),
+            Self::SetField { .. } => Some(DirectAdmission::FieldCache(instruction.cache_site_index())),
+            Self::LogicalNot { .. } | Self::TypeofIndex { .. } => Some(DirectAdmission::Always),
+            _ => None,
+        }
+    }
+
     /// The Wasm i32 jumps of `decode` (`Decoder::WasmJump`), from any record's wide fields
     /// (`Fields::wide`).
     #[inline(always)]
@@ -1256,6 +1282,19 @@ impl<W, P> Operation<W, P> {
             _ => return None,
         })
     }
+}
+
+/// The site fact a direct run of the packed step helper needs (`Operation::direct_admission`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DirectAdmission {
+    /// A binary operator: its operands are of a seen kind (the site's operand class is not `Any`).
+    OperandClass,
+    /// An element access: its site met a dense or typed element.
+    ElementKinds,
+    /// A field access through this cache site: the site is filled.
+    FieldCache(u16),
+    /// A pure unary query: always.
+    Always,
 }
 
 /// A checked access of a local binding as its staged row makes it (`Operation::checked_local`): the

@@ -309,18 +309,26 @@ impl Facts {
         }
     }
 
+    /// Whether `function`'s environment is a record its closures share, noted as a read of the solve under way.
+    pub(super) fn is_boxed(&self, function: u32) -> bool {
+        super::reuse::note(|reads| reads.boxed(function));
+        self.boxed.get(function as usize) == Some(&true)
+    }
+
+    /// The function that made `function`'s closures, where known, noted as a read of the solve under way.
+    pub(super) fn parent(&self, function: u32) -> Option<u32> {
+        super::reuse::note(|reads| reads.parent(function));
+        self.parents.get(function as usize).copied().flatten()
+    }
+
     /// Whether `function` allocates its environment record at its entry (boxed, and not the entry's static one).
     pub(super) fn records(&self, function: u32) -> bool {
-        function != self.entry && self.boxed.get(function as usize) == Some(&true)
+        function != self.entry && self.is_boxed(function)
     }
 
     /// Whether a closure of `function` holds its maker's environment record (`Val::Bound`): its maker records one.
     pub(super) fn bound(&self, function: u32) -> bool {
-        self.parents
-            .get(function as usize)
-            .copied()
-            .flatten()
-            .is_some_and(|maker| self.records(maker))
+        self.parent(function).is_some_and(|maker| self.records(maker))
     }
 
     /// Joins `value` into the values the array literal at `site` grows by.
@@ -410,13 +418,13 @@ pub(super) fn share_prototypes(facts: &mut Facts, origins: impl Iterator<Item = 
 /// out, the last the one whose environment holds the slot; empty where a maker is not known yet.
 pub(super) fn scopes(facts: &Facts, function: u32, depth: u16) -> Vec<u32> {
     let mut scopes = Vec::new();
-    let mut frame = facts.parents.get(function as usize).copied().flatten();
+    let mut frame = facts.parent(function);
     for _ in 0..=depth {
         let Some(at) = frame else {
             return Vec::new();
         };
         scopes.push(at);
-        frame = facts.parents.get(at as usize).copied().flatten();
+        frame = facts.parent(at);
     }
     scopes
 }
@@ -1215,8 +1223,8 @@ pub(super) fn observe_identity(
     Ok(())
 }
 
-/// The equalities a comparison of pointers keeps: an object's identity, or null.
-pub(super) fn pointer_comparison(operator: u32, left: &Val, right: &Val) -> Result<u8, String> {
+/// The rank of the equalities a comparison of pointers keeps (an object's identity, or null); `None` for another.
+pub(super) fn pointer_rank(operator: u32, left: &Val, right: &Val) -> Option<u8> {
     let equality = [
         B::StrictEquality,
         B::StrictInequality,
@@ -1241,9 +1249,7 @@ pub(super) fn pointer_comparison(operator: u32, left: &Val, right: &Val) -> Resu
         && (absent_set(left) || absent_set(right))
         && maybe_absent(left)
         && maybe_absent(right);
-    (equality && word(left) && word(right) && !blurred)
-        .then_some(super::kinds::RANK_POINTER)
-        .ok_or_else(|| format!("comparison operator {operator} of {left:?} and {right:?}"))
+    (equality && word(left) && word(right) && !blurred).then_some(super::kinds::RANK_POINTER)
 }
 
 /// `state` as the successor of `instruction` sees it, `taken` the branch where a comparison

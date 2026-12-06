@@ -72,9 +72,9 @@ pub(super) enum Val {
     /// int32 range by a nonzero constant (`-0` a quotient only of `0` by a negative divisor), by a constant, and by a
     /// comparison's edge (`reals::narrow`).
     Real(f64, f64, bool, bool),
-    /// A binary64 Number that is an integer in this range, within `IntRange::EXACT` (so every integer of it is exact):
-    /// the sum, difference or product of integers whose exact result stays there (`ops::number`), an index past int32.
-    /// Integral already, its element read tests the key by one conversion and the length's unsigned compare
+    /// A binary64 Number that is an integer or an infinity, whose saturating 64-bit conversion lies in this range
+    /// (`integral`): the sum, difference or product of integers that may not be NaN (`ops::number`), an index past
+    /// int32. Integral already, its element read tests the key by one conversion and the length's unsigned compare
     /// (`closed_code::integer_index`), with no integrality test.
     Integer(IntRange),
     Text(Held<str>),
@@ -719,16 +719,16 @@ impl Val {
     }
 }
 
-/// The join of two integer values one of which is an `Integer`: their hull, widened as the int32 joins are, as an `Integer`.
-/// Both lie within `IntRange::EXACT` (an `Integer` does, and an int32), so their join does too: a widening past it is
-/// clamped there, which bounds the chain of joins. `None` unless both are integers and one is an `Integer`.
+/// The join of two integer values one of which is an `Integer`: their hull, widened as the int32 joins are and then to
+/// every integral binary64 (`integral::widened`), which bounds the chain of joins. `None` unless both are integers and
+/// one is an `Integer`.
 fn integer_hull(left: &Val, right: &Val, widen: Widen) -> Option<Val> {
     let integral = matches!(left, Val::Integer(_)) || matches!(right, Val::Integer(_));
     let (a, b) = (left.integer()?, right.integer()?);
     if !integral {
         return None;
     }
-    Some(widen(a, b).intersect(IntRange::EXACT).map_or(Val::Number, Val::Integer))
+    Some(Val::Integer(super::integral::widened(widen(a, b), a, b)))
 }
 
 /// The lesser of two binary64s in the total order, where `-0` is below `+0` (`f64::min` leaves the zeros' order open).
@@ -1107,7 +1107,7 @@ fn tag_order(
 
 /// The most specialized copies of callees (`bodies::Specialized`) a program takes: a program whose classes one maker
 /// builds (`Class.create`) takes a copy of the maker per class, and of each per-site callee it passes them to.
-const MOST_COPIES: usize = 32;
+pub(super) const MOST_COPIES: usize = 32;
 
 /// The most passes over the program's functions before the analysis gives up.
 const MOST_ROUNDS: usize = 64;
@@ -1181,7 +1181,7 @@ fn set_thresholds(program: &ResidualProgram) {
 
 /// The kinds of `program`, or why it is not residual: solved over its own instructions, then again
 /// over them with every call of a small leaf closure the first solution names unfolded
-/// (`bodies::Bodies::unfolded`), where that solution holds. `stdin_alone` is the build-time proof
+/// (`splice::unfolded`), where that solution holds. `stdin_alone` is the build-time proof
 /// that standard input is the program's sole pending source (`stdin_lines`). `aligned` reorders the fields of
 /// unions' classes so they share places (`union::align_fields`).
 pub(super) fn analyze(
@@ -1199,33 +1199,7 @@ pub(super) fn analyze(
     STATE_LIMIT.with(|limit| {
         limit.set(instructions as u64 * quench_runtime::vm::tier_policy::RESIDUAL_STATE_VALUES_PER_INSTRUCTION)
     });
-    // The names the program reads that the residual does not hold (`ops::host_name`): the engine's realm, asked once
-    // at this edge, proves which of them no binding holds.
-    let mut read: Vec<u32> = (0..program.function_count())
-        .flat_map(|index| program.function(index).instructions().collect::<Vec<_>>())
-        .filter(|instruction| instruction.op().loads_name())
-        .map(|instruction| instruction.atom_index())
-        .filter(|atom| {
-            program
-                .atoms
-                .get(*atom as usize)
-                .is_some_and(|name| super::ops::host_name(name).is_none())
-        })
-        .collect();
-    read.sort_unstable();
-    read.dedup();
-    let names: Vec<&str> = read
-        .iter()
-        .filter_map(|atom| program.atoms.get(*atom as usize).map(|name| name.as_ref()))
-        .collect();
-    let unbound = super::unbound(&names);
-    let atoms: Vec<u32> = read
-        .iter()
-        .zip(&names)
-        .filter(|(_, name)| unbound.iter().any(|free| free == *name))
-        .map(|(atom, _)| *atom)
-        .collect();
-    UNBOUND.with(|cell| *cell.borrow_mut() = atoms);
+    UNBOUND.with(|cell| *cell.borrow_mut() = super::unbound_atoms(program));
     // A call site whose arguments clash with the callee's other calls gets a copy of the callee, and the program is
     // solved again: each round adds copies, so it ends within `MOST_COPIES`.
     let mut clones: Vec<super::bodies::Specialized> = Vec::new();
@@ -1263,20 +1237,13 @@ pub(super) fn analyze(
     if !overwrites.iter().all(|o| reproved.contains(o)) {
         return Err("a literal default the solve held dead no callee overwrote".into());
     }
-    let first = with_constant_copies(program, (&clones, &enumerations, &overwrites), first);
-    // Capture reads of bindings that hold one constant fold to the constant, and the program is solved again.
-    let solved = match super::bodies::Bodies::folded(program, &first) {
-        Some(bodies) => super::folded::analysis(program, first, bodies),
-        None => first,
-    };
-    let solved = unfold_rounds(program, solved);
+    let mut solved = super::refine::refined(program, (&clones, &enumerations, &overwrites), first);
+    super::loop_version::summarize_all((program, &solved.bodies), &mut solved.functions, &solved.facts);
     // The joins past the solve (the emitter's) stop at thresholds again.
     LATE_WIDENING.with(|cell| cell.set(false));
     Ok(solved)
 }
 
-/// `first` solved again with the copies its sites that pass constants take (`constant_copies`), beside `clones`;
-/// `first` itself where no site takes one, the copies pass `MOST_COPIES`, or the program with them does not solve.
 /// Adds the enumerations and overwrites the last solve proved to `enumerations` and `overwrites`: whether it added one.
 fn proved(enumerations: &mut Vec<super::enumerate::Enumeration>, overwrites: &mut Vec<super::overwritten::Overwritten>) -> bool {
     let mut added = proved_enumerations(enumerations);
@@ -1303,20 +1270,6 @@ fn proved_enumerations(enumerations: &mut Vec<super::enumerate::Enumeration>) ->
     added
 }
 
-fn with_constant_copies(
-    program: &mut ResidualProgram,
-    (clones, enumerations, overwrites): (&[super::bodies::Specialized], &[super::enumerate::Enumeration], &[super::overwritten::Overwritten]),
-    first: Analysis,
-) -> Analysis {
-    let splits = super::constant_copies::splits(program, &first);
-    let all: Vec<_> = clones.iter().chain(&splits).copied().collect();
-    if splits.is_empty() || super::bodies::copies_of(&all).len() > MOST_COPIES || exhausted() {
-        return first;
-    }
-    let bodies = super::bodies::Bodies::of(program, &all).split_folded(program).unrolled(program).enumerated(program, enumerations);
-    analyze_bodies(program, bodies.overwriting(overwrites), &mut Vec::new()).unwrap_or(first)
-}
-
 /// `lower` of the analysis of the program `specialized` makes. Where the lowering declines a union whose classes keep
 /// a field at different places, the same analysis lowers again with its layouts aligned (`union::align_fields`): the
 /// layout is the one fact the alignment changes, so no solve runs twice. A program that lowers as it is keeps its
@@ -1337,27 +1290,6 @@ pub(super) fn lowered<T>(
         }
         built => built,
     }
-}
-
-/// `solved`, with its calls unfolded and the spliced bodies solved again, round by round. Each round unfolds the calls
-/// the last solution names; a round runs only where the round before spliced a callee that makes a call, the only
-/// way it names a call it did not name before (`tier_policy::RESIDUAL_UNFOLD_ROUNDS` bounds them).
-fn unfold_rounds(program: &ResidualProgram, mut solved: Analysis) -> Analysis {
-    let mut exposed = true;
-    for _ in 0..quench_runtime::vm::tier_policy::RESIDUAL_UNFOLD_ROUNDS {
-        if !exposed {
-            break;
-        }
-        let Some(bodies) = super::bodies::Bodies::unfolded(program, &solved) else {
-            break;
-        };
-        exposed = bodies.exposes_calls();
-        match analyze_bodies(program, bodies, &mut Vec::new()) {
-            Ok(next) => solved = next,
-            Err(_) => break,
-        }
-    }
-    solved
 }
 
 /// Unsets the parameters and `this` of each function but the entry that no call of the round targets: a call that a
@@ -1455,7 +1387,7 @@ fn spend(values: usize) -> Result<(), String> {
 }
 
 /// Whether the analysis has spent its work budget (`spend`).
-fn exhausted() -> bool {
+pub(super) fn exhausted() -> bool {
     WORK_LEFT.with(std::cell::Cell::get) == 0
 }
 
@@ -2031,16 +1963,17 @@ fn solve(
         super::stdin_lines::unrouted(function, code, &states)
             .map_err(|reason| format!("{reason} (function {index})"))?;
     }
-    let loops = super::loop_access::summarize(&cx, function, code, &states);
-    let state_unions = states
-        .iter()
-        .flatten()
-        .flatten()
-        .filter_map(|kind| match kind {
-            Val::Arrays(sites) => Some(sites.get()),
-            _ => None,
-        })
-        .collect();
+    let state_unions = super::union::last_distinct(
+        states
+            .iter()
+            .flatten()
+            .flatten()
+            .filter_map(|kind| match kind {
+                Val::Arrays(sites) => Some(sites.get()),
+                _ => None,
+            })
+            .collect(),
+    );
     Ok(FunctionKinds {
         params: params.to_vec(),
         this: current.this.clone(),
@@ -2051,7 +1984,7 @@ fn solve(
         states,
         relations: tables,
         region: false,
-        loops,
+        loops: Vec::new(),
         refusals,
         state_unions,
     })
@@ -2065,7 +1998,7 @@ fn propagate(
     (pc, instruction): (usize, WideInstruction),
     (state, rels): (&[Val], &LeTable),
 ) -> Result<(), String> {
-    let mut targets = Vec::new();
+    let mut targets = smallvec::SmallVec::<[usize; 2]>::new();
     quench_runtime::bytecode::for_each_instruction_successor(pc, instruction, |next| {
         targets.push(next)
     });

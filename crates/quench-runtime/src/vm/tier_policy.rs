@@ -63,11 +63,6 @@ pub struct Stitch {
     pub max_depth: usize,
 }
 
-/// The rounds the residual compiler unfolds calls in (`aot::residual::bodies::Bodies::unfolded`). Each round solves
-/// the program again over the bodies the last one spliced, so a call a callee made unfolds too (`queue`'s
-/// `checkPriorityAdd`). Bounded: a site's code grows by at most one callee bound per round.
-pub const RESIDUAL_UNFOLD_ROUNDS: usize = 2;
-
 /// The rounds a residual whole-program solve (`aot::residual::kinds`) runs past the last one that reached a new
 /// function before its integer joins stop only at the constants the program compares with, not at every constant
 /// (delayed widening with thresholds: Blanchet et al., "A static analyzer for large safety-critical software", PLDI
