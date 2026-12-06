@@ -2680,7 +2680,7 @@ pub(crate) mod protocol_misses;
 use protocol_misses::*;
 pub(crate) mod derived_frames;
 pub(crate) mod local_fields;
-use local_fields::{local_field_handler, local_field_miss};
+use local_fields::local_field_handler;
 pub(crate) mod window_bodies;
 pub(crate) use window_bodies::{LocalsOf, body_locals};
 pub(crate) mod lane_reads;
@@ -3415,6 +3415,35 @@ script_handler! {
 }
 
 pub(crate) use quench_runtime::vm::engine_types::FieldSiteTier;
+
+script_handler! {
+    /// The miss arm of a `GetField` of a local slot's row (`local_field_handler`): the cached read of
+    /// the site's tier of the plain local, which binds the record's own-field hint at the primary
+    /// own entry so the row reads it next time. Any other read goes through `row_get_field_miss`,
+    /// which may move the record to a fitting handler and makes the general read.
+    pub(crate) fn local_field_miss<>(cx, r, ip, i, view) {
+        // SAFETY: the context's program outlives the lane run.
+        let code = unsafe { &*(*cx).code };
+        let tier = field_site_tier_in_lane(unsafe { vm(cx) }, code, i);
+        let object = quench_runtime::bytecode::FieldBase(i.b).local_index().and_then(|slot| plain_local_operand(cx, slot));
+        let value = object.and_then(|object| match tier {
+            FieldSiteTier::Own => returning_field_hit::<RETURNING_FIELD_OWN>(unsafe { vm(cx) }, code, object, i.c),
+            FieldSiteTier::Holder => returning_field_hit::<RETURNING_FIELD_HOLDER>(unsafe { vm(cx) }, code, object, i.c),
+            FieldSiteTier::Inherited => returning_field_hit::<RETURNING_FIELD_INHERITED>(unsafe { vm(cx) }, code, object, i.c),
+            FieldSiteTier::Nested | FieldSiteTier::General | FieldSiteTier::Getter | FieldSiteTier::Polymorphic => None,
+        });
+        let Some(value) = value else {
+            sibling!(row_get_field_miss, r, ip, Carried::script(cx))
+        };
+        // An own hit binds the row's hint, which reads it from now on: this read is the row's.
+        if let (FieldSiteTier::Own, Some(object)) = (tier, object) {
+            local_fields::bind_local_field_hint(cx, ip, object, i.c);
+            resume!(cx, general_step(cx, r, ip, Carried::script(cx)))
+        }
+        r.set(i.a, value);
+        next!(cx, r, following(ip), Carried::script(cx))
+    }
+}
 
 script_handler! {
     /// A nested `GetField` whose steps hit their entries without guest code
@@ -6731,10 +6760,10 @@ lane_handler! {
         if let Some(resumed) = lane_complete_wasm_activation(cx, value) {
             resume!(cx, resumed)
         }
-        if let Some(resumed) = complete_cross_activation_in_lane(cx, value) {
+        if let Some(resumed) = quench_runtime::staged::call_return::step_cross_return_of(&mut completions::LaneChain { cx }, value) {
             resume!(cx, resumed)
         }
-        if let Some(resumed) = complete_returning_chain_in_lane(cx, value) {
+        if let Some(resumed) = quench_runtime::staged::call_return::step_returning_chain_of(&mut completions::LaneChain { cx }, value) {
             resume!(cx, resumed)
         }
         sibling!(return_other_in_lane, r, ip, view)

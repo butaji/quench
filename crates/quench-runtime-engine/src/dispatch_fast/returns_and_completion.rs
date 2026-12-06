@@ -134,7 +134,7 @@ pub(super) fn return_from_in_lane<
 /// `call_return::step_activation_return_of` of a plain activation that returns the completion of its call, and
 /// whose callers do in turn (`return f(...)`), down to the plain activation whose call takes
 /// `value`: that activation's caller resumes with it, as the run's completion one activation
-/// at a time (`complete_plain_chain_in_lane`) makes it. `None`, which changes nothing, for a run
+/// at a time (`call_return::step_returning_chain_of`) makes it. `None`, which changes nothing, for a run
 /// another completion ends; the general completions take it.
 #[inline(always)]
 pub(super) fn return_chain_in_lane(cx: *mut LaneContext, value: Value) -> Option<(Registers, Ip)> {
@@ -195,7 +195,7 @@ pub(super) fn complete_activation_in_lane(
     ip: Ip,
     mut value: Value,
 ) -> Option<Resumed> {
-    if let Some(resumed) = complete_plain_chain_in_lane(cx, value) {
+    if let Some(resumed) = quench_runtime::staged::call_return::step_returning_chain_of(&mut completions::LaneChain { cx }, value) {
         return Some(resumed);
     }
     let vm = unsafe { vm(cx) };
