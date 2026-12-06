@@ -3,6 +3,10 @@
 
 use super::*;
 use crate::staged::math::FloatUnary;
+use crate::staged::numeric::{
+    ExtremeOperation, ImulOperation, IntCaseOperation, MathOperation, RemainderOperation,
+    UnaryOperation,
+};
 
 /// The staged remainder of the row's operands in `domain`; whether it produced its result.
 #[inline(always)]

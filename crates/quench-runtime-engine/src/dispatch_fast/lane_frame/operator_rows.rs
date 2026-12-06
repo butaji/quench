@@ -1,6 +1,7 @@
 //! Operator rows: the arithmetic and returning operator instances, and the Number step of a fixed operator.
 
 use super::*;
+use quench_runtime::staged::numeric::RelationValueOperation;
 
 script_handler! {
     /// The lane handler of a returning `Binary` of arithmetic operator `OPERATOR` (a `BinaryOperator`'s
@@ -240,10 +241,10 @@ mod binary_number_kind_tests {
             let built =
                 numeric::binary_operation(operator, 0, Operand::register(1), Operand::register(2));
             let expected = match built {
-                Some(NumberOperation::Arithmetic(ArithmeticOperation { .. })) => numeric::kind::ARITHMETIC,
-                Some(NumberOperation::Remainder(RemainderOperation { .. })) => numeric::kind::REMAINDER,
-                Some(NumberOperation::Bitwise(BitwiseOperation { .. })) => numeric::kind::BITWISE,
-                Some(NumberOperation::RelationValue(RelationValueOperation { .. })) => numeric::kind::RELATION_VALUE,
+                Some(NumberOperation::Arithmetic(_)) => numeric::kind::ARITHMETIC,
+                Some(NumberOperation::Remainder(_)) => numeric::kind::REMAINDER,
+                Some(NumberOperation::Bitwise(_)) => numeric::kind::BITWISE,
+                Some(NumberOperation::RelationValue(_)) => numeric::kind::RELATION_VALUE,
                 Some(_) => panic!("operator {operator}: unexpected variant"),
                 None => numeric::kind::ANY,
             };

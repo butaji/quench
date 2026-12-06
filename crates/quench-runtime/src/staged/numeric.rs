@@ -44,7 +44,11 @@ mod frame;
 pub use frame::NumericFrame;
 #[path = "numeric/operation.rs"]
 mod operation;
-pub use operation::NumberOperation;
+pub use operation::{
+    ArithmeticOperation, BitwiseNotOperation, BitwiseOperation, ExtremeOperation, ImulOperation,
+    IncDecOperation, IntCaseOperation, MathOperation, NumberOperation, RelationOperation,
+    RelationValueOperation, RemainderOperation, ToNumericOperation, UnaryOperation,
+};
 #[path = "numeric/arithmetic.rs"]
 mod arithmetic;
 #[path = "numeric/bitwise.rs"]
@@ -166,182 +170,7 @@ pub fn step_of<const KIND: u8, S: NumericStage, F: NumericFrame<S>>(
     let general = frame.general_operators().then_some(operation);
     #[cfg(stencil_build)]
     let general: Option<NumberOperation> = None;
-    let step = match operation {
-        NumberOperation::Arithmetic {
-            destination,
-            left,
-            right,
-            operation,
-            domain,
-            overflow,
-            zero,
-        } => {
-            if const { KIND == kind::ANY || KIND == kind::ARITHMETIC } {
-                arithmetic(
-                    stage,
-                    frame,
-                    destination,
-                    left,
-                    right,
-                    operation,
-                    domain,
-                    (overflow, zero),
-                )
-            } else {
-                Step::Unresolved
-            }
-        }
-        NumberOperation::Relation {
-            left,
-            right,
-            relation,
-            domain,
-        } => {
-            if const { KIND == kind::ANY || KIND == kind::RELATION } {
-                self::relation(stage, frame, left, right, relation, domain)
-            } else {
-                Step::Unresolved
-            }
-        }
-        NumberOperation::RelationValue {
-            destination,
-            left,
-            right,
-            relation,
-            domain,
-        } => {
-            if const { KIND == kind::ANY || KIND == kind::RELATION_VALUE } {
-                relation_value(stage, frame, destination, left, right, relation, domain)
-            } else {
-                Step::Unresolved
-            }
-        }
-        NumberOperation::Bitwise {
-            destination,
-            left,
-            right,
-            operation,
-        } => {
-            if const { KIND == kind::ANY || KIND == kind::BITWISE } {
-                bitwise_value(stage, frame, destination, left, right, operation)
-            } else {
-                Step::Unresolved
-            }
-        }
-        NumberOperation::Remainder {
-            destination,
-            left,
-            right,
-            domain,
-            zero,
-            divisor_nonzero,
-        } => {
-            if const { KIND == kind::ANY || KIND == kind::REMAINDER } {
-                remainder(
-                    stage,
-                    frame,
-                    destination,
-                    left,
-                    right,
-                    domain,
-                    (zero, divisor_nonzero),
-                )
-            } else {
-                Step::Unresolved
-            }
-        }
-        NumberOperation::IncDec {
-            destination,
-            source,
-            decrement,
-            overflow,
-        } => {
-            if const { KIND == kind::ANY || KIND == kind::INC_DEC } {
-                increment(stage, frame, destination, source, decrement, overflow)
-            } else {
-                Step::Unresolved
-            }
-        }
-        NumberOperation::BitwiseNot {
-            destination,
-            source,
-        } => {
-            if const { KIND == kind::ANY || KIND == kind::BITWISE_NOT } {
-                bitwise_not(stage, frame, destination, source)
-            } else {
-                Step::Unresolved
-            }
-        }
-        NumberOperation::ToNumeric {
-            destination,
-            source,
-        } => {
-            if const { KIND == kind::ANY || KIND == kind::TO_NUMERIC } {
-                to_numeric(stage, frame, destination, source)
-            } else {
-                Step::Unresolved
-            }
-        }
-        NumberOperation::Unary {
-            destination,
-            source,
-            operation,
-            domain,
-        } => {
-            if const { KIND == kind::ANY || KIND == kind::UNARY } {
-                unary(stage, frame, destination, source, operation, domain)
-            } else {
-                Step::Unresolved
-            }
-        }
-        NumberOperation::Math {
-            destination,
-            source,
-            operation,
-        } => {
-            if const { KIND == kind::ANY || KIND == kind::MATH } {
-                math(stage, frame, destination, source, operation)
-            } else {
-                Step::Unresolved
-            }
-        }
-        NumberOperation::Extreme {
-            destination,
-            left,
-            right,
-            maximum,
-        } => {
-            if const { KIND == kind::ANY || KIND == kind::EXTREME } {
-                extreme(stage, frame, destination, (left, right), maximum)
-            } else {
-                Step::Unresolved
-            }
-        }
-        NumberOperation::Imul {
-            destination,
-            left,
-            right,
-        } => {
-            if const { KIND == kind::ANY || KIND == kind::IMUL } {
-                imul(stage, frame, destination, left, right)
-            } else {
-                Step::Unresolved
-            }
-        }
-        NumberOperation::IntCase {
-            destination,
-            source,
-            minimum,
-            maximum,
-            count,
-        } => {
-            if const { KIND == kind::ANY || KIND == kind::INT_CASE } {
-                int_case(stage, frame, destination, source, (minimum, maximum), count)
-            } else {
-                Step::Unresolved
-            }
-        }
-    };
+    let step = binary_step::<KIND, S, F>(stage, frame, operation);
     match (general, step) {
         #[cfg(not(stencil_build))]
         (Some(operation), Step::Unresolved) => match general_binary(&operation) {
@@ -349,6 +178,76 @@ pub fn step_of<const KIND: u8, S: NumericStage, F: NumericFrame<S>>(
             None => Step::Unresolved,
         },
         (_, step) => step,
+    }
+}
+
+/// The variant `KIND` names, run when `KIND` is `ANY` or `VARIANT`; `if const` leaves the other arms out of a stencil.
+#[inline(always)]
+fn gated<const KIND: u8, const VARIANT: u8, W, C>(step: impl FnOnce() -> Step<W, C>) -> Step<W, C> {
+    if const { KIND == kind::ANY || KIND == VARIANT } {
+        step()
+    } else {
+        Step::Unresolved
+    }
+}
+
+/// The two-operand Number operations (`step_of`'s first route); every other operation falls through to `unary_step`.
+#[inline(always)]
+fn binary_step<const KIND: u8, S: NumericStage, F: NumericFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    operation: NumberOperation,
+) -> Step<S::Word, F::Control> {
+    match operation {
+        NumberOperation::Arithmetic(op) => {
+            gated::<KIND, { kind::ARITHMETIC }, _, _>(|| arithmetic(stage, frame, op))
+        }
+        NumberOperation::Relation(op) => {
+            gated::<KIND, { kind::RELATION }, _, _>(|| relation(stage, frame, op))
+        }
+        NumberOperation::RelationValue(op) => {
+            gated::<KIND, { kind::RELATION_VALUE }, _, _>(|| relation_value(stage, frame, op))
+        }
+        NumberOperation::Bitwise(op) => {
+            gated::<KIND, { kind::BITWISE }, _, _>(|| bitwise_value(stage, frame, op))
+        }
+        NumberOperation::Remainder(op) => {
+            gated::<KIND, { kind::REMAINDER }, _, _>(|| remainder(stage, frame, op))
+        }
+        NumberOperation::Extreme(op) => {
+            gated::<KIND, { kind::EXTREME }, _, _>(|| extreme(stage, frame, op))
+        }
+        NumberOperation::Imul(op) => gated::<KIND, { kind::IMUL }, _, _>(|| imul(stage, frame, op)),
+        other => unary_step::<KIND, S, F>(stage, frame, other),
+    }
+}
+
+/// The one-operand Number operations (`step_of`'s second route). The binary operations above never reach it, so
+/// any other value is unresolved: the general path decides it exactly.
+#[inline(always)]
+fn unary_step<const KIND: u8, S: NumericStage, F: NumericFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    operation: NumberOperation,
+) -> Step<S::Word, F::Control> {
+    match operation {
+        NumberOperation::IncDec(op) => {
+            gated::<KIND, { kind::INC_DEC }, _, _>(|| increment(stage, frame, op))
+        }
+        NumberOperation::BitwiseNot(op) => {
+            gated::<KIND, { kind::BITWISE_NOT }, _, _>(|| bitwise_not(stage, frame, op))
+        }
+        NumberOperation::ToNumeric(op) => {
+            gated::<KIND, { kind::TO_NUMERIC }, _, _>(|| to_numeric(stage, frame, op))
+        }
+        NumberOperation::Unary(op) => {
+            gated::<KIND, { kind::UNARY }, _, _>(|| unary(stage, frame, op))
+        }
+        NumberOperation::Math(op) => gated::<KIND, { kind::MATH }, _, _>(|| math(stage, frame, op)),
+        NumberOperation::IntCase(op) => {
+            gated::<KIND, { kind::INT_CASE }, _, _>(|| int_case(stage, frame, op))
+        }
+        _ => Step::Unresolved,
     }
 }
 
@@ -377,32 +276,32 @@ fn general_binary(operation: &NumberOperation) -> Option<(super::CallOut, Option
 #[inline(never)]
 fn binary_parts(operation: &NumberOperation) -> Option<(Register, Operand, Operand, u32)> {
     Some(match *operation {
-        NumberOperation::Arithmetic {
+        NumberOperation::Arithmetic(ArithmeticOperation {
             destination,
             left,
             right,
             operation,
             ..
-        } => (destination, left, right, operation.binary_operator()),
-        NumberOperation::Remainder {
+        }) => (destination, left, right, operation.binary_operator()),
+        NumberOperation::Remainder(RemainderOperation {
             destination,
             left,
             right,
             ..
-        } => (destination, left, right, binary_operator::Remainder),
-        NumberOperation::Bitwise {
+        }) => (destination, left, right, binary_operator::Remainder),
+        NumberOperation::Bitwise(BitwiseOperation {
             destination,
             left,
             right,
             operation,
-        } => (destination, left, right, operation.binary_operator()),
-        NumberOperation::RelationValue {
+        }) => (destination, left, right, operation.binary_operator()),
+        NumberOperation::RelationValue(RelationValueOperation {
             destination,
             left,
             right,
             relation,
             ..
-        } if !relation.is_equality() => (destination, left, right, relation.binary_operator()),
+        }) if !relation.is_equality() => (destination, left, right, relation.binary_operator()),
         _ => return None,
     })
 }

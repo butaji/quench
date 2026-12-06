@@ -11,32 +11,40 @@ pub(super) fn remainder<S: NumericStage, F: NumericFrame<S>>(
     frame: &mut F,
     op: RemainderOperation,
 ) -> Step<S::Word, F::Control> {
-    let RemainderOperation { destination, left, right, domain, zero, divisor_nonzero } = op;
-    let Some((left, right)) = operands(stage, frame, left, right, domain) else {
+    let Some((left, right)) = operands(stage, frame, op.left, op.right, op.domain) else {
         return Step::Unresolved;
     };
-    match domain {
-        Domain::Float64 => {
-            // A pair the integral remainder does not answer (a fraction, a zero divisor, `-0`) takes
-            // the binary64 remainder, which is `%` for every pair of Numbers.
-            let (result, inexact) = stage.integral_remainder(left, right);
-            let result = stage.choose(
-                inexact,
-                #[inline(always)]
-                |stage| stage.float_remainder(left, right),
-                #[inline(always)]
-                |_| result,
-            );
-            define_number(stage, frame, destination, result)
-        }
+    match op.domain {
+        Domain::Float64 => binary64_remainder(stage, frame, op.destination, (left, right)),
         Domain::Int32 => int32_remainder(
             stage,
             frame,
-            destination,
+            op.destination,
             (left, right),
-            (zero, divisor_nonzero),
+            (op.zero, op.divisor_nonzero),
         ),
     }
+}
+
+/// The binary64 `left % right`: the integral remainder where it answers, else `%` of the two Numbers.
+#[inline(always)]
+fn binary64_remainder<S: NumericStage, F: NumericFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    destination: Register,
+    (left, right): (S::Word, S::Word),
+) -> Step<S::Word, F::Control> {
+    // A pair the integral remainder does not answer (a fraction, a zero divisor, `-0`) takes
+    // the binary64 remainder, which is `%` for every pair of Numbers.
+    let (result, inexact) = stage.integral_remainder(left, right);
+    let result = stage.choose(
+        inexact,
+        #[inline(always)]
+        |stage| stage.float_remainder(left, right),
+        #[inline(always)]
+        |_| result,
+    );
+    define_number(stage, frame, destination, result)
 }
 
 /// The int32 `left % right`, leaving at a zero divisor (unless `divisor_nonzero`) and at a zero with a negative

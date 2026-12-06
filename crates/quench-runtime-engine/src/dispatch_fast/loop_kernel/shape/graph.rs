@@ -273,10 +273,8 @@ impl<'a> Graph<'a> {
             }
             Some(quench_runtime::staged::Operation::GetField { .. }) => self.field(instruction),
             Some(quench_runtime::staged::Operation::Number(
-                quench_runtime::staged::NumberOperation::IncDec(IncDecOperation {
-                    source, decrement, ..
-                }),
-            )) => self.inc_dec(source, decrement, file),
+                quench_runtime::staged::NumberOperation::IncDec(op),
+            )) => self.inc_dec(op.source, op.decrement, file),
             Some(quench_runtime::staged::Operation::ElementRead { base, key, .. }) => {
                 self.get_index(base, key, file)
             }
@@ -458,11 +456,9 @@ impl<'a> Graph<'a> {
         let _ = file;
         match staged_operation(instruction) {
             Some(quench_runtime::staged::Operation::Number(
-                quench_runtime::staged::NumberOperation::IncDec(IncDecOperation {
-                    source, decrement, ..
-                }),
-            )) => (source == instruction.result_register())
-                .then_some((source, if decrement { -1.0 } else { 1.0 })),
+                quench_runtime::staged::NumberOperation::IncDec(op),
+            )) => (op.source == instruction.result_register())
+                .then_some((op.source, if op.decrement { -1.0 } else { 1.0 })),
             _ => None,
         }
     }

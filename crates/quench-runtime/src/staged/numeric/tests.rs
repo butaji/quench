@@ -1,6 +1,9 @@
 //! The staged Number operations on the concrete stage, against the interpreter's results.
 
 use crate::bytecode::{Operand, Register};
+use crate::staged::numeric::{
+    ArithmeticOperation, IncDecOperation, RelationOperation, RemainderOperation,
+};
 use crate::staged::*;
 use crate::vm::operations::{NumberArithmetic, NumberRelation};
 mod float_and_relations;

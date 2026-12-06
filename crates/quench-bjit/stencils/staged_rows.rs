@@ -24,6 +24,7 @@ use crate::codes::{
 use crate::numeric::{Kind, any_double};
 use crate::places::{DEST, LEFT, Places, RIGHT, finish};
 use crate::stage::StencilStage;
+use crate::staged::numeric::{BitwiseNotOperation, RelationValueOperation, RemainderOperation};
 use crate::staged::{
     Concrete, Domain, NegativeZero, NumberOperation, Operation, Step, numeric, op_kind,
     step_generic_of, step_local_of, step_value_of,
@@ -97,13 +98,15 @@ pub(crate) fn relation_value_row<const K: u8, const D: u8, const A: u8, const B:
         Operand::register(RIGHT),
         value_relation_of(K),
     );
-    let value = |domain: Domain| NumberOperation::RelationValue(RelationValueOperation {
-        destination: DEST,
-        left,
-        right,
-        relation,
-        domain,
-    });
+    let value = |domain: Domain| {
+        NumberOperation::RelationValue(RelationValueOperation {
+            destination: DEST,
+            left,
+            right,
+            relation,
+            domain,
+        })
+    };
     let domain = if const { any_double(D, A, B) } || !frame.prove_ints() {
         Domain::Float64
     } else {

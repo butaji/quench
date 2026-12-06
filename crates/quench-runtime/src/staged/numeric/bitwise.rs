@@ -16,7 +16,12 @@ pub(super) fn bitwise_value<S: NumericStage, F: NumericFrame<S>>(
     frame: &mut F,
     op: BitwiseOperation,
 ) -> Step<S::Word, F::Control> {
-    let BitwiseOperation { destination, left, right, operation } = op;
+    let BitwiseOperation {
+        destination,
+        left,
+        right,
+        operation,
+    } = op;
     let miss = frame.miss();
     let Some(left) = bitwise_word(stage, frame, left, miss).map(Int32::word) else {
         return Step::Unresolved;
@@ -98,7 +103,10 @@ pub(super) fn bitwise_not<S: NumericStage, F: NumericFrame<S>>(
     frame: &mut F,
     op: BitwiseNotOperation,
 ) -> Step<S::Word, F::Control> {
-    let BitwiseNotOperation { destination, source } = op;
+    let BitwiseNotOperation {
+        destination,
+        source,
+    } = op;
     let miss = frame.miss();
     let Some(value) = frame.int_operand(stage, source, miss).map(Int32::word) else {
         return general_unary(

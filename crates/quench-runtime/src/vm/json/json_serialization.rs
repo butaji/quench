@@ -361,29 +361,31 @@ enum JsonForm {
     Omitted,
 }
 
-/// The `JsonForm` of `cell`. Strings, symbols, arrays and promises are classified by earlier
-/// steps; they are listed so the match stays exhaustive.
-#[rustfmt::skip]
+/// The `JsonForm` of `cell`: a BigInt is its own form, the heap cells that serialize as objects
+/// are objects (`json_object_cell`), and every other cell is omitted. Strings, symbols and arrays
+/// are classified by earlier steps.
 fn json_cell_form(cell: Option<&Cell>) -> JsonForm {
     use crate::heap::Cell as C;
     match cell {
         Some(C::BigInt(_)) => JsonForm::BigInt,
-        Some(
-            C::Promise(_) | C::Proxy { .. } | C::Date { .. } | C::Error(_)
-            | C::ShadowRealm { .. } | C::WeakMap { .. } | C::WeakSet { .. } | C::WeakRef { .. }
-            | C::FinalizationRegistry { .. } | C::RegExp { .. } | C::TypedArray { .. } | C::ArrayBuffer { .. }
-            | C::DataView { .. } | C::TemporalDuration { .. } | C::TemporalPlainDate { .. }
-            | C::TemporalPlainDateTime { .. } | C::TemporalPlainMonthDay { .. }
-            | C::TemporalPlainYearMonth { .. } | C::TemporalZonedDateTime { .. }
-            | C::TemporalInstant { .. } | C::WasmObject { .. } | C::WasmGlobal { .. }
-            | C::WasmMemory { .. } | C::WasmTable { .. },
-        ) => JsonForm::Object,
-        None
-        | Some(
-            C::ArrayFromAsyncState(_) | C::AwaitState(_) | C::PromiseResolvingState { .. }
-            | C::WasmElements(_) | C::WasmBits64(_) | C::WasmInstance(_) | C::WasmExtern(_)
-            | C::AccessorPair { .. } | C::WasmTag { .. } | C::WasmException { .. }
-            | C::WasmV128(_) | C::BindingReference { .. } | C::WasmHostFunction { .. },
-        ) => JsonForm::Omitted,
+        Some(cell) if json_object_cell(cell) => JsonForm::Object,
+        _ => JsonForm::Omitted,
     }
+}
+
+/// Whether `cell` serializes as a JSON object's form: the object-like heap cells.
+#[rustfmt::skip]
+fn json_object_cell(cell: &Cell) -> bool {
+    use crate::heap::Cell as C;
+    matches!(
+        cell,
+        C::Promise(_) | C::Proxy { .. } | C::Date { .. } | C::Error(_)
+        | C::ShadowRealm { .. } | C::WeakMap { .. } | C::WeakSet { .. } | C::WeakRef { .. }
+        | C::FinalizationRegistry { .. } | C::RegExp { .. } | C::TypedArray { .. } | C::ArrayBuffer { .. }
+        | C::DataView { .. } | C::TemporalDuration { .. } | C::TemporalPlainDate { .. }
+        | C::TemporalPlainDateTime { .. } | C::TemporalPlainMonthDay { .. }
+        | C::TemporalPlainYearMonth { .. } | C::TemporalZonedDateTime { .. }
+        | C::TemporalInstant { .. } | C::WasmObject { .. } | C::WasmGlobal { .. }
+        | C::WasmMemory { .. } | C::WasmTable { .. }
+    )
 }

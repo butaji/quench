@@ -6,6 +6,9 @@
 // inner doc comments. Design: `/mnt/project-files/v2-merged/s114/design.md`.
 
 use quench_runtime::bytecode::{Operand, Register};
+use quench_runtime::staged::numeric::{
+    ArithmeticOperation, BitwiseOperation, IncDecOperation, RelationOperation, RemainderOperation,
+};
 use quench_runtime::staged::{
     CallFrame, Concrete, Constant, Domain, Edge, ElementFrame, Float64, Frame, GlobalFrame, Int32,
     IntFact, NegativeZero, NoPlans, NumberFact, NumberOperation, NumericFrame, Operation, Overflow,
@@ -346,7 +349,10 @@ pub(crate) type Outcome = Option<NumberWord>;
 /// result is register 2, or the predicate word a relation returns. The Number arm of the staged
 /// step (`op_kind::NUMBER`), the arm `step` takes for an `Operation::Number`.
 pub(crate) fn run(left: NumberWord, right: NumberWord, operation: NumberOperation) -> Outcome {
-    let is_relation = matches!(operation, NumberOperation::Relation(RelationOperation { .. }));
+    let is_relation = matches!(
+        operation,
+        NumberOperation::Relation(RelationOperation { .. })
+    );
     let mut stage = Concrete::new(std::ptr::null());
     let mut frame = NumberFrame {
         values: vec![left, right, NumberWord::Int(0)],

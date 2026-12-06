@@ -11,7 +11,8 @@ impl LaneStack {
         target: ScriptCallTarget,
         policy: quench_runtime::MemoryPolicy,
     ) {
-        self.resolved.script_targets
+        self.resolved
+            .script_targets
             .remember(target, script_call_targets(policy));
     }
 
@@ -21,7 +22,8 @@ impl LaneStack {
         target: ScriptCallTarget,
         policy: quench_runtime::MemoryPolicy,
     ) {
-        self.resolved.cross_targets
+        self.resolved
+            .cross_targets
             .remember(target, script_call_targets(policy));
     }
 
@@ -307,7 +309,8 @@ impl LaneStack {
     /// entry cell just published a body: a proved call of it would skip the body.
     pub(crate) fn unprove_view_entries(&mut self, view: *const LaneView) {
         for entry in self
-            .resolved.script_targets
+            .resolved
+            .script_targets
             .entries
             .iter_mut()
             .filter(|entry| std::ptr::eq(entry.view, view))

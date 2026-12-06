@@ -316,7 +316,7 @@ impl JitCodeCacheBudget {
     }
 }
 
-#[derive(Clone)]  // AUDIT(TOD-2542 #45) open work order (do it, then delete this comment; never delete it unfixed): delete this parallel tier enum; use the one TierState transition table in vm/tier_machine.rs for JS tiers.
+#[derive(Clone)] // AUDIT(TOD-2542 #45) open work order (do it, then delete this comment; never delete it unfixed): delete this parallel tier enum; use the one TierState transition table in vm/tier_machine.rs for JS tiers.
 pub enum JsTierState {
     Hot {
         observations: u8,
@@ -356,7 +356,7 @@ impl JsEntryStep {
     }
 }
 
-/// One sparse tier-state table per program. Frontend-specific transitions and
+/// One tier-state table per program, indexed by function. Frontend-specific transitions and
 /// artifacts stay typed, while JS and Wasm share the same state owner and
 /// avoid carrying a second empty hash-map header in every program entry.
 #[derive(Default)]
@@ -507,9 +507,10 @@ impl JitTierManager {
             *self = Self::Wasm(WasmTiers::default());
         }
         match self {
-            Self::Wasm(tiers) => {
-                Some(grown_slot(&mut tiers.functions, function as usize).get_or_insert_with(WasmTierState::default))
-            }
+            Self::Wasm(tiers) => Some(
+                grown_slot(&mut tiers.functions, function as usize)
+                    .get_or_insert_with(WasmTierState::default),
+            ),
             Self::Empty | Self::JavaScript(_) => None,
         }
     }
@@ -647,8 +648,8 @@ struct ProgramEntry {
     /// programs run any, so a table dense over every constant touched a page per 256 of them
     /// for nothing (an indirect eval of a 2 MB bundle, every load).
     const_arrays: FxHashMap<u32, crate::heap::ArrayElements>,
-    /// The source texts `Function.prototype.toString` made, by function: few functions are
-    /// printed, so the table holds those alone, not a slot for each function and its room.
+    /// The source texts `Function.prototype.toString` made, by function; the table ends at the
+    /// highest function printed.
     function_sources: Vec<Option<Value>>,
     /// Each RegExp literal site's record, shared by every object it evaluates to.
     regexp_literals: Vec<Option<Rc<crate::heap::RegExpMeta>>>,
@@ -674,9 +675,7 @@ struct ProgramEntry {
     views_in_lane: LaneViews,
     /// Per Wasm function a collection found on the stack: the live registers holding raw
     /// words at each pc (`raw_webs::raw_live`), `None` for a function with no raw op.
-    raw_masks: std::cell::RefCell<
-        Vec<Option<Option<Rc<crate::compile::liveness::RegisterMasks>>>>,
-    >,
+    raw_masks: std::cell::RefCell<Vec<Option<Option<Rc<crate::compile::liveness::RegisterMasks>>>>>,
     /// Per function: what the JavaScript tier found at its entries (`js_entry_facts`).
     js_entry_facts: JsEntryFactsTable,
     /// Per function: the runs it has made without its lane view (`entry_lane_view`,
@@ -685,7 +684,7 @@ struct ProgramEntry {
     /// The program's compiled functions, once the compiled mode first calls
     /// one; `Some(None)` records that none compile.
     compiled: Option<Option<Rc<crate::vm::engine_types::CompiledProgram>>>,
-    /// Sparse frontend-specific hotness state and compiled artifacts, owned
+    /// Frontend-specific hotness state and compiled artifacts, indexed by function, owned
     /// by one VM-local tier manager.
     jit_tiers: JitTierManager,
     /// The environment the program's root body evaluates in.
@@ -992,7 +991,6 @@ fn numeric_promotion_decision(tiers: &Tiers, numeric: u8, observations: u8) -> O
     Some(numeric >= minimum)
 }
 
-
 /// Count one view-less run of a function; true once its deferred runs are complete.
 fn deferred_run_completes(runs: &std::cell::Cell<u8>) -> bool {
     let held = runs.get();
@@ -1174,7 +1172,6 @@ impl LaneViews {
     }
 }
 
-
 #[cfg(test)]
 mod jit_code_cache_tests;
 
@@ -1248,7 +1245,7 @@ pub(super) fn zeroed_counts(len: usize) -> Vec<std::cell::Cell<u8>> {
 
 /// The slot `index` of a dense table, which grows to hold it. A table keyed by a program's own
 /// function, site or program index is as long as the largest index it has recorded.
-fn grown_slot<T: Default>(table: &mut Vec<T>, index: usize) -> &mut T {
+pub(super) fn grown_slot<T: Default>(table: &mut Vec<T>, index: usize) -> &mut T {
     if table.len() <= index {
         table.resize_with(index + 1, T::default);
     }

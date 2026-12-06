@@ -5,6 +5,7 @@
 use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
+use quench_runtime::staged::numeric::RelationValueOperation;
 
 /// The word a row's double result publishes where it may stay raw (`raw_result`): its raw bits, except a
 /// NaN, which keeps the canonical form `LaneFrame::write` gives it (its raw bits could fall in the boxed

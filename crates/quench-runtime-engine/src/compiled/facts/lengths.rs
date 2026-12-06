@@ -10,6 +10,7 @@ use crate::ext_traits::*;
 use quench_runtime::bytecode::{FieldLookup, Operand, Register, ResidualProgram, WideInstruction};
 use quench_runtime::compile::liveness::RegisterSet;
 use quench_runtime::staged::Operation;
+use quench_runtime::staged::numeric::IncDecOperation;
 use quench_runtime::typed_ir::IntRange;
 use quench_runtime::vm::operations::{NumberArithmetic, NumberBitwise, NumberRelation};
 
@@ -433,11 +434,7 @@ impl Relations {
 impl Model<'_> {
     /// Whether `instruction` may change an array's length or run guest code that can: all but
     /// numeric steps, moves, jumps and reads of a hoisted view, whose misses leave.
-    pub(crate) fn disturbs_lengths(
-        &self,
-        pc: usize,
-        instruction: WideInstruction,
-    ) -> bool {
+    pub(crate) fn disturbs_lengths(&self, pc: usize, instruction: WideInstruction) -> bool {
         use quench_runtime::staged::Operation as Staged;
         let decoded = crate::compiled::decoded(instruction);
         let completed = crate::compiled::decoded_completed(instruction);
@@ -450,7 +447,9 @@ impl Model<'_> {
                         | Staged::Nop
                         | Staged::JumpIf { .. }
                         | Staged::CompareJump { .. }
-                        | Staged::Number(quench_runtime::staged::NumberOperation::IncDec(IncDecOperation { .. }))
+                        | Staged::Number(quench_runtime::staged::NumberOperation::IncDec(
+                            IncDecOperation { .. }
+                        ))
                         | Staged::IncDecLocal { .. }
                 )
             ) || quench_runtime::staged::Operation::<(), ()>::decode_constant_load(instruction)

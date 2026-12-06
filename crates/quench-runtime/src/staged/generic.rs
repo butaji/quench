@@ -11,6 +11,7 @@ use super::*;
 use crate::Value;
 #[cfg(not(stencil_build))]
 use crate::bytecode::OperandKind;
+use crate::staged::numeric::IntCaseOperation;
 #[cfg(not(stencil_build))]
 use crate::vm::operations::equality_operator;
 

@@ -20,6 +20,11 @@ use crate::ext_traits::*;
 use cranelift_codegen::ir::AbiParam;
 use iced_x86::{Decoder, DecoderOptions, FlowControl, Instruction};
 use quench_runtime::bytecode::{Operand, Register};
+use quench_runtime::staged::numeric::{
+    ArithmeticOperation, BitwiseNotOperation, BitwiseOperation, ExtremeOperation, ImulOperation,
+    IncDecOperation, IntCaseOperation, MathOperation, RelationOperation, RelationValueOperation,
+    RemainderOperation, ToNumericOperation, UnaryOperation,
+};
 use quench_runtime::staged::{self as staged, Domain, NegativeZero, NumberOperation, Overflow};
 use quench_runtime::vm::operations::{
     NumberArithmetic, NumberBitwise, NumberRelation, NumberUnary,
@@ -279,7 +284,12 @@ fn defined(
         frame,
         staged::Operation::Number(operation),
     ) {
-        staged::Step::Value(predicate) if matches!(operation, NumberOperation::Relation(RelationOperation { .. })) => {
+        staged::Step::Value(predicate)
+            if matches!(
+                operation,
+                NumberOperation::Relation(RelationOperation { .. })
+            ) =>
+        {
             Ok(predicate)
         }
         staged::Step::Value(_) => frame.values[usize::from(DESTINATION)]

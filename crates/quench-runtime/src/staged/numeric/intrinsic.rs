@@ -10,7 +10,11 @@ pub(super) fn math<S: NumericStage, F: NumericFrame<S>>(
     frame: &mut F,
     op: MathOperation,
 ) -> Step<S::Word, F::Control> {
-    let MathOperation { destination, source, operation } = op;
+    let MathOperation {
+        destination,
+        source,
+        operation,
+    } = op;
     let miss = frame.miss();
     let Some(value) = frame.number_operand(stage, source, miss).map(Float64::word) else {
         return Step::Unresolved;
@@ -26,7 +30,12 @@ pub(super) fn extreme<S: NumericStage, F: NumericFrame<S>>(
     frame: &mut F,
     op: ExtremeOperation,
 ) -> Step<S::Word, F::Control> {
-    let ExtremeOperation { destination, left, right, maximum } = op;
+    let ExtremeOperation {
+        destination,
+        left,
+        right,
+        maximum,
+    } = op;
     let Some((left, right)) = operands(stage, frame, left, right, Domain::Float64) else {
         return Step::Unresolved;
     };
@@ -41,7 +50,11 @@ pub(super) fn imul<S: NumericStage, F: NumericFrame<S>>(
     frame: &mut F,
     op: ImulOperation,
 ) -> Step<S::Word, F::Control> {
-    let ImulOperation { destination, left, right } = op;
+    let ImulOperation {
+        destination,
+        left,
+        right,
+    } = op;
     let Some((left, right)) = operands(stage, frame, left, right, Domain::Int32) else {
         return Step::Unresolved;
     };

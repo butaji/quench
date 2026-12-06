@@ -4,7 +4,7 @@
 use super::*;
 
 #[quench_macros::test_visible]
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct Function {
     pub parent: Option<u32>,
     pub name: Option<Atom>,

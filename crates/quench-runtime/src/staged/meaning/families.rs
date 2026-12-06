@@ -3,6 +3,9 @@
 
 use super::{Meaning, decoded, means, performed};
 use crate::bytecode::{Op, Register, Traits, WideInstruction};
+use crate::staged::numeric::{
+    ArithmeticOperation, BitwiseNotOperation, IncDecOperation, ToNumericOperation,
+};
 use crate::staged::protocol_values::ValueStep;
 use crate::staged::{NumberOperation, Operation, Protocol, Suspension};
 use crate::vm::operations::NumberArithmetic;
@@ -74,9 +77,10 @@ pub fn is_unary(instruction: WideInstruction) -> bool {
 /// A numeric increment or decrement (`IncDec`), into a register or a numeric local.
 pub fn is_inc_dec(instruction: WideInstruction) -> bool {
     match performed(instruction) {
-        Some(Operation::Number(NumberOperation::IncDec(IncDecOperation { .. })) | Operation::IncDecLocal { .. }) => {
-            true
-        }
+        Some(
+            Operation::Number(NumberOperation::IncDec(IncDecOperation { .. }))
+            | Operation::IncDecLocal { .. },
+        ) => true,
         _ => false,
     }
 }

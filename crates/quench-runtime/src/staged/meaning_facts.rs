@@ -6,6 +6,9 @@ use super::meaning::{Meaning, means};
 use super::protocol_classes::ClassStep;
 use super::{NumberOperation, Operation, Passing, Protocol};
 use crate::bytecode::{FieldLookup, Register, WideInstruction};
+use crate::staged::numeric::{
+    ArithmeticOperation, IncDecOperation, IntCaseOperation, ToNumericOperation,
+};
 use crate::vm::operations::NumberArithmetic;
 
 /// Whether `instruction` denotes a comparison jump (`CompareJump`, `JumpBinaryFalse`).
@@ -31,7 +34,9 @@ pub fn is_move_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
 /// The case slot a dense switch's `IntCase` writes, where `operation` is one.
 pub fn int_case_destination<W, P>(operation: Option<&Operation<W, P>>) -> Option<Register> {
     match operation {
-        Some(Operation::Number(NumberOperation::IntCase(IntCaseOperation { destination, .. }))) => Some(*destination),
+        Some(Operation::Number(NumberOperation::IntCase(IntCaseOperation {
+            destination, ..
+        }))) => Some(*destination),
         _ => None,
     }
 }
@@ -40,7 +45,9 @@ pub fn int_case_destination<W, P>(operation: Option<&Operation<W, P>>) -> Option
 pub fn is_number_inc_dec_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
     matches!(
         operation,
-        Some(Operation::Number(NumberOperation::IncDec(IncDecOperation { .. })))
+        Some(Operation::Number(NumberOperation::IncDec(
+            IncDecOperation { .. }
+        )))
     )
 }
 
@@ -48,7 +55,9 @@ pub fn is_number_inc_dec_operation<W, P>(operation: Option<&Operation<W, P>>) ->
 pub fn is_to_numeric_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
     matches!(
         operation,
-        Some(Operation::Number(NumberOperation::ToNumeric(ToNumericOperation { .. })))
+        Some(Operation::Number(NumberOperation::ToNumeric(
+            ToNumericOperation { .. }
+        )))
     )
 }
 

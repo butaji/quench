@@ -2,6 +2,10 @@
 //! operation a row runs, the host value a string part or concatenation carries, and whether an
 //! operator's operands can be absent or compared.
 use super::*;
+use quench_runtime::staged::numeric::{
+    ArithmeticOperation, BitwiseNotOperation, BitwiseOperation, IncDecOperation, IntCaseOperation,
+    ToNumericOperation, UnaryOperation,
+};
 
 impl Emitter<'_, '_> {
     /// The plan of an instruction's value row (`ops::number` and its domain): a Number row of its result's rank (rule 1),

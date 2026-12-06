@@ -4,6 +4,7 @@
 use super::emit::Emitter;
 use super::kinds::{self, Val};
 use quench_runtime::bytecode::{Operand, WideInstruction};
+use quench_runtime::staged::numeric::ArithmeticOperation;
 use quench_runtime::staged::{NumberOperation, Operation};
 use quench_runtime::vm::operations::NumberArithmetic;
 

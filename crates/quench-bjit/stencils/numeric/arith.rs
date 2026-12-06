@@ -2,6 +2,7 @@
 //! (`< <= > >= == !=`) and the jumps that test a relation, nullishness or a boolean identity.
 
 use super::*;
+use crate::staged::numeric::ArithmeticOperation;
 
 const fn arithmetic_of(kind: u8) -> NumberArithmetic {
     match kind {

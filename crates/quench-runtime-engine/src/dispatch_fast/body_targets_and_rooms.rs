@@ -43,7 +43,8 @@ fn linked_site_target<'a>(
     // generation, where a call resolved it again, is the same target. A linked entry another
     // site's callee took since names no callee of this site.
     vm.lane_stack
-        .resolved.script_targets
+        .resolved
+        .script_targets
         .entries
         .get(link_index(link.get()))
         .and_then(|linked| {

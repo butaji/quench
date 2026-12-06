@@ -1,6 +1,7 @@
 use super::*;
 use crate::bytecode::{FieldBase, FieldLookup};
 use crate::staged::Constant;
+use crate::staged::numeric::{IncDecOperation, ToNumericOperation};
 use crate::{Value, typed_ir::Type};
 
 type Op = Operation<u64, ()>;

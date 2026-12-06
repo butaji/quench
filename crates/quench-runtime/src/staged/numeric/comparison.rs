@@ -10,7 +10,12 @@ pub(super) fn relation<S: NumericStage, F: NumericFrame<S>>(
     frame: &mut F,
     op: RelationOperation,
 ) -> Step<S::Word, F::Control> {
-    let RelationOperation { left, right, relation, domain } = op;
+    let RelationOperation {
+        left,
+        right,
+        relation,
+        domain,
+    } = op;
     let Some(holds) = relation_holds(stage, frame, left, right, relation, domain) else {
         return Step::Unresolved;
     };
@@ -24,7 +29,13 @@ pub(super) fn relation_value<S: NumericStage, F: NumericFrame<S>>(
     frame: &mut F,
     op: RelationValueOperation,
 ) -> Step<S::Word, F::Control> {
-    let RelationValueOperation { destination, left, right, relation, domain } = op;
+    let RelationValueOperation {
+        destination,
+        left,
+        right,
+        relation,
+        domain,
+    } = op;
     // An equality of two direct objects or `null`s by their types is their words' identity.
     #[cfg(not(stencil_build))]
     if relation.is_equality() && frame.identity_typed(stage, [left, right]) {

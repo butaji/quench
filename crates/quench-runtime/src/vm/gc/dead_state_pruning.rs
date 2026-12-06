@@ -40,10 +40,10 @@ impl Vm {
         // addresses, which name the private-name sites' entries.
         self.private_site_homes.clear();
         self.free_cache_layouts_of(reclaimed.iter().copied());
+        self.module_functions.drop_programs(&reclaimed);
         let reclaimed = reclaimed.into_iter().collect::<FxHashSet<_>>();
         self.function_values
             .retain(|(program, _), _| !reclaimed.contains(program));
-        self.module_functions.drop_programs(&reclaimed);
         self.realm
             .template_objects
             .retain(|(program, _, _), _| !reclaimed.contains(program));

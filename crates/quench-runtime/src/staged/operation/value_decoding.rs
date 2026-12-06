@@ -2,6 +2,9 @@
 //! and the local slot accesses.
 
 use super::*;
+use crate::staged::numeric::{
+    BitwiseNotOperation, IncDecOperation, ToNumericOperation, UnaryOperation,
+};
 
 impl<W, P> Operation<W, P> {
     /// The value-level operations of `decode`.

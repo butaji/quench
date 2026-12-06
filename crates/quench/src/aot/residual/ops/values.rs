@@ -7,6 +7,7 @@ use super::globals::load_name;
 use super::operators::{comparison, constant_number, numeric_pair};
 use super::prefix::unary;
 use super::*;
+use quench_runtime::staged::numeric::{IntCaseOperation, ToNumericOperation};
 
 /// The value `instruction` at `pc` defines in its result register.
 // HAND-WRITTEN [dispatches per opcode or row]

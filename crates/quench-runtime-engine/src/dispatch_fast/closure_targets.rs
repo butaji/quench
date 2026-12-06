@@ -71,7 +71,12 @@ impl Vm {
     #[cold]
     #[inline(never)]
     pub(crate) fn relink_closure(&mut self, callee: Value, linked: usize) -> Option<usize> {
-        let entry = *self.lane_stack.resolved.script_targets.entries.get(linked)?;
+        let entry = *self
+            .lane_stack
+            .resolved
+            .script_targets
+            .entries
+            .get(linked)?;
         if !entry.admission.admits(self.lane_stack.admission) {
             return None;
         }
@@ -101,36 +106,49 @@ impl Vm {
     #[inline(never)]
     pub(crate) fn relink_known_closure(&mut self, callee: Value, linked: usize) -> Option<usize> {
         let (function, env) = callee.as_known_closure()?;
-        let entry = self.lane_stack.resolved.script_targets.entries.get(linked)?;
+        let entry = self
+            .lane_stack
+            .resolved
+            .script_targets
+            .entries
+            .get(linked)?;
         if !entry.admission.admits(self.lane_stack.admission)
             || entry.function != function
             || !entry.this_binding.binds_receiver()
         {
             return None;
         }
-        let capture = if entry.view.is_null() {
-            entry.capture
+        let (has_view, capture) = (!entry.view.is_null(), entry.capture);
+        let capture = if has_view {
+            self.relinked_capture(env, capture)?
         } else {
-            if entry.capture.is_null() {
-                return None;
-            }
-            let stores = entry.capture.addr() & CAPTURE_STORES;
-            let Some(quench_runtime::tier_surface::EnvironmentRecord { slots, .. }) =
-                self.heap_reads().environment(env)
-            else {
-                return None;
-            };
-            let storage = slots.dense_storage()?;
-            if stores != 0 {
-                self.write_barrier(env);
-            }
-            storage.map_addr(|address| address | stores)
+            capture
         };
         let entry = &mut self.lane_stack.resolved.script_targets.entries[linked];
         entry.callee = callee;
         entry.env = env;
         entry.capture = capture;
         Some(linked)
+    }
+
+    /// The capture a relinked entry takes over `env`: the environment's dense storage, with the
+    /// store bits of the entry's `capture` (`CAPTURE_STORES`) set. Where the storage is not dense
+    /// the entry keeps no capture.
+    fn relinked_capture(&mut self, env: Value, capture: *const usize) -> Option<*const usize> {
+        if capture.is_null() {
+            return None;
+        }
+        let stores = capture.addr() & CAPTURE_STORES;
+        let Some(quench_runtime::tier_surface::EnvironmentRecord { slots, .. }) =
+            self.heap_reads().environment(env)
+        else {
+            return None;
+        };
+        let storage = slots.dense_storage()?;
+        if stores != 0 {
+            self.write_barrier(env);
+        }
+        Some(storage.map_addr(|address| address | stores))
     }
 
     /// `entry`'s target for `callee`, another closure of its function, read from the entry

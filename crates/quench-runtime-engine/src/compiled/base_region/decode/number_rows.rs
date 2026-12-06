@@ -4,6 +4,7 @@
 use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
+use quench_runtime::staged::numeric::{IncDecOperation, IntCaseOperation, ToNumericOperation};
 
 /// The row of a numeric instruction: `None` when the instruction is not one, `Some(None)` when it
 /// is one a row cannot take.

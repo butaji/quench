@@ -44,7 +44,8 @@ impl Vm {
     #[inline(always)]
     fn script_call_holds(&self, index: usize, callee: Value) -> bool {
         self.lane_stack
-            .resolved.script_targets
+            .resolved
+            .script_targets
             .entries
             .get(index)
             .is_some_and(|cached| {
@@ -78,10 +79,13 @@ impl Vm {
             index
         };
         // SAFETY: `script_call_holds` found the entry within the cache.
-        Some(
-            unsafe { self.lane_stack.resolved.script_targets.entries.get_unchecked(index) }
-                as *const ScriptCallTarget,
-        )
+        Some(unsafe {
+            self.lane_stack
+                .resolved
+                .script_targets
+                .entries
+                .get_unchecked(index)
+        } as *const ScriptCallTarget)
     }
 
     /// `linked_script_call_entry`'s target for a closure no cache set holds: a fresh closure
@@ -115,7 +119,14 @@ impl Vm {
         }
         let address = std::ptr::from_ref(link).addr();
         // SAFETY: the caller resolved `index` within the cache.
-        let callee = unsafe { self.lane_stack.resolved.script_targets.entries.get_unchecked(index) }.callee;
+        let callee = unsafe {
+            self.lane_stack
+                .resolved
+                .script_targets
+                .entries
+                .get_unchecked(index)
+        }
+        .callee;
         if self.lane_stack.linked[noted_slot(address, index as u32)].get() != (address, callee) {
             self.note_linked_callee_slow(address, link, index);
         }
@@ -156,7 +167,8 @@ impl Vm {
     #[inline(always)]
     fn cross_call_holds(&self, index: usize, callee: Value) -> bool {
         self.lane_stack
-            .resolved.cross_targets
+            .resolved
+            .cross_targets
             .entries
             .get(index)
             .is_some_and(|cached| {
@@ -183,10 +195,13 @@ impl Vm {
             index
         };
         // SAFETY: `cross_call_holds` found the entry within the cache.
-        Some(
-            unsafe { self.lane_stack.resolved.cross_targets.entries.get_unchecked(index) }
-                as *const ScriptCallTarget,
-        )
+        Some(unsafe {
+            self.lane_stack
+                .resolved
+                .cross_targets
+                .entries
+                .get_unchecked(index)
+        } as *const ScriptCallTarget)
     }
 
     /// `cross_call_index`'s entry, in place.

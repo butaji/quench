@@ -1,5 +1,6 @@
 //! Integer and Number operators: the staged Number operation a `Binary` is, its kind, and `++`/`--`.
 use super::*;
+use quench_runtime::staged::numeric::{ArithmeticOperation, BitwiseOperation, RemainderOperation};
 
 /// The staged Number operation a numeric `Binary` is (`staged::numeric::binary_operation`, the one
 /// decode every tier takes), with the domain and overflow its operands' kinds decide, and the kind it
@@ -23,8 +24,12 @@ pub(crate) fn number(
         NumberOperation::Arithmetic(ArithmeticOperation { .. }) => {
             arithmetic_number(decoded, kinds, constants, truncated)
         }
-        NumberOperation::Remainder(RemainderOperation { .. }) => remainder_number(decoded, kinds, constants),
-        NumberOperation::Bitwise(BitwiseOperation { .. }) => bitwise_number(decoded, kinds, constants),
+        NumberOperation::Remainder(RemainderOperation { .. }) => {
+            remainder_number(decoded, kinds, constants)
+        }
+        NumberOperation::Bitwise(BitwiseOperation { .. }) => {
+            bitwise_number(decoded, kinds, constants)
+        }
         _ => None,
     }
 }

@@ -12,33 +12,49 @@ pub(super) fn int_case<S: NumericStage, F: NumericFrame<S>>(
     frame: &mut F,
     op: IntCaseOperation,
 ) -> Step<S::Word, F::Control> {
-    let IntCaseOperation { destination, source, minimum, maximum, count } = op;
     // An int32 the frame holds is its own integral value: only the label range decides its slot.
-    if let Some(value) = frame.held_int(stage, source).map(Int32::word) {
-        let slot = int_slot(stage, value, (minimum, maximum), count, None);
-        return define_int(stage, frame, destination, slot);
+    if let Some(value) = frame.held_int(stage, op.source).map(Int32::word) {
+        let slot = int_slot(stage, value, (op.minimum, op.maximum), op.count, None);
+        return define_int(stage, frame, op.destination, slot);
     }
-    let Some(tagged) = frame.operand_word(stage, source) else {
+    let Some(tagged) = frame.operand_word(stage, op.source) else {
         return Step::Unresolved;
     };
-    // An int32 is its own value: the int32 tag alone decides, and no float work runs for it. Any other word
-    // is read as the double it holds (a Number's value, or the bits of a non-Number, which `integral` rejects).
+    let Some(slot) = tagged_case_slot(stage, frame, op, tagged) else {
+        return Step::Unresolved;
+    };
+    // The int's word as the frame holds an int (`int_result`: the interpreter's tagged int), as `typeof_index` defines its.
+    define_int(stage, frame, op.destination, slot)
+}
+
+/// The case slot of a `tagged` word the frame holds no int for: an int32's own value is its label's slot, and
+/// any other word is read as the double it holds (`int_case_double`). An int32 is its own value: the int32 tag
+/// alone decides, and no float work runs for it.
+#[inline(always)]
+fn tagged_case_slot<S: NumericStage, F: NumericFrame<S>>(
+    stage: &mut S,
+    frame: &F,
+    op: IntCaseOperation,
+    tagged: S::Word,
+) -> Option<S::Word> {
     let int_tag = value::is_int(stage, tagged);
     let miss = frame.miss();
-    let Some(slot) = stage.choose_leaving(
+    stage.choose_leaving(
         int_tag,
         #[inline(always)]
         |stage| {
             let value = stage.narrow(tagged);
-            Some(int_slot(stage, value, (minimum, maximum), count, None))
+            Some(int_slot(
+                stage,
+                value,
+                (op.minimum, op.maximum),
+                op.count,
+                None,
+            ))
         },
         #[inline(always)]
-        |stage| int_case_double(stage, tagged, (minimum, maximum), count, miss),
-    ) else {
-        return Step::Unresolved;
-    };
-    // The int's word as the frame holds an int (`int_result`: the interpreter's tagged int), as `typeof_index` defines its.
-    define_int(stage, frame, destination, slot)
+        |stage| int_case_double(stage, tagged, (op.minimum, op.maximum), op.count, miss),
+    )
 }
 
 /// The case slot of a tagged word read as a double: its own label's slot where it is integral and in the label run,

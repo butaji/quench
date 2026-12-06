@@ -1,3 +1,4 @@
+use super::program_store::grown_slot;
 use super::*;
 
 impl Vm {
@@ -129,48 +130,59 @@ impl FunctionValues {
 /// module environment's binding keeps each one alive while it holds it.
 #[derive(Default)]
 pub(super) struct ModuleFunctions {
-    instances: FxHashMap<ProgramId, FxHashMap<u32, WeakHandle>>,
+    /// Indexed by `ProgramId`, then by function id: a slot is empty until its function is hoisted.
+    instances: Vec<Vec<Option<WeakHandle>>>,
 }
 
 impl ModuleFunctions {
     pub(super) fn get(&self, program: ProgramId, id: u32) -> Option<WeakHandle> {
-        self.instances.get(&program)?.get(&id).copied()
+        self.instances
+            .get(program.raw() as usize)?
+            .get(id as usize)
+            .copied()
+            .flatten()
     }
 
     pub(super) fn contains(&self, program: ProgramId, id: u32) -> bool {
-        self.instances
-            .get(&program)
-            .is_some_and(|functions| functions.contains_key(&id))
+        self.get(program, id).is_some()
     }
 
     pub(super) fn set(&mut self, program: ProgramId, id: u32, handle: WeakHandle) {
-        self.instances
-            .entry(program)
-            .or_default()
-            .insert(id, handle);
+        let functions = grown_slot(&mut self.instances, program.raw() as usize);
+        *grown_slot(functions, id as usize) = Some(handle);
     }
 
     /// Every recorded function of every instance, by its handle.
     pub(super) fn iter(&self) -> impl Iterator<Item = (ProgramId, u32, WeakHandle)> + '_ {
-        self.instances.iter().flat_map(|(program, functions)| {
-            functions
-                .iter()
-                .map(move |(id, handle)| (*program, *id, *handle))
-        })
+        self.instances
+            .iter()
+            .enumerate()
+            .flat_map(|(program, functions)| {
+                functions
+                    .iter()
+                    .enumerate()
+                    .filter_map(move |(id, handle)| {
+                        Some((ProgramId::from_raw(program as u32), id as u32, (*handle)?))
+                    })
+            })
     }
 
-    /// Keeps the functions `keep` accepts, and drops an instance left with none.
+    /// Keeps the functions `keep` accepts.
     pub(super) fn retain(&mut self, mut keep: impl FnMut(WeakHandle) -> bool) {
-        self.instances.retain(|_, functions| {
-            functions.retain(|_, handle| keep(*handle));
-            !functions.is_empty()
-        });
+        for slot in self.instances.iter_mut().flatten() {
+            if slot.is_some_and(|handle| !keep(handle)) {
+                *slot = None;
+            }
+        }
     }
 
     /// Drops the instances of programs the VM reclaimed.
-    pub(super) fn drop_programs(&mut self, reclaimed: &FxHashSet<ProgramId>) {
-        self.instances
-            .retain(|program, _| !reclaimed.contains(program));
+    pub(super) fn drop_programs(&mut self, reclaimed: &[ProgramId]) {
+        for program in reclaimed {
+            if let Some(functions) = self.instances.get_mut(program.raw() as usize) {
+                functions.clear();
+            }
+        }
     }
 
     pub(super) fn clear(&mut self) {

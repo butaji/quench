@@ -15,7 +15,12 @@ pub(super) fn unary<S: NumericStage, F: NumericFrame<S>>(
     frame: &mut F,
     op: UnaryOperation,
 ) -> Step<S::Word, F::Control> {
-    let UnaryOperation { destination, source, operation, domain } = op;
+    let UnaryOperation {
+        destination,
+        source,
+        operation,
+        domain,
+    } = op;
     let miss = frame.miss();
     match domain {
         Domain::Float64 => {
@@ -156,7 +161,10 @@ pub(super) fn to_numeric<S: NumericStage, F: NumericFrame<S>>(
     frame: &mut F,
     op: ToNumericOperation,
 ) -> Step<S::Word, F::Control> {
-    let ToNumericOperation { destination, source } = op;
+    let ToNumericOperation {
+        destination,
+        source,
+    } = op;
     let miss = frame.miss();
     match frame.prove_number(stage, source, miss) {
         Some(()) => Step::Value(frame.move_register(stage, destination, source)),
@@ -171,33 +179,54 @@ pub(super) fn increment<S: NumericStage, F: NumericFrame<S>>(
     frame: &mut F,
     op: IncDecOperation,
 ) -> Step<S::Word, F::Control> {
-    let IncDecOperation { destination, source, decrement, overflow } = op;
     let miss = frame.miss();
-    let operation = if decrement {
+    let operation = if op.decrement {
         NumberArithmetic::Subtract
     } else {
         NumberArithmetic::Add
     };
-    let update = CallOut::IncDec { source, decrement };
+    let update = CallOut::IncDec {
+        source: op.source,
+        decrement: op.decrement,
+    };
     let Some(value) = frame
-        .int_operand(stage, Operand::register(source), miss)
+        .int_operand(stage, Operand::register(op.source), miss)
         .map(Int32::word)
     else {
-        return float_increment(stage, frame, destination, (source, operation), update, miss);
+        return float_increment(
+            stage,
+            frame,
+            op.destination,
+            (op.source, operation),
+            update,
+            miss,
+        );
     };
+    int32_increment(stage, frame, op, (value, operation), update, miss)
+}
+
+/// The int32 `value ± 1` of `op`'s destination; an overflow is the VM's update, which steps it as a double.
+#[inline(always)]
+fn int32_increment<S: NumericStage, F: NumericFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    op: IncDecOperation,
+    (value, operation): (S::Word, NumberArithmetic),
+    update: CallOut,
+    miss: S::Miss,
+) -> Step<S::Word, F::Control> {
     let one = stage.i32_constant(1);
     match int_arithmetic_result(
         stage,
         frame,
-        destination,
+        op.destination,
         value,
         one,
         operation,
-        (overflow, NegativeZero::Exit),
+        (op.overflow, NegativeZero::Exit),
         miss,
     ) {
-        // An int32 overflow is the VM's update, which steps it as a double.
-        Step::Unresolved => general_update(stage, frame, update, destination),
+        Step::Unresolved => general_update(stage, frame, update, op.destination),
         step => step,
     }
 }

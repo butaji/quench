@@ -1,6 +1,7 @@
 //! Staged interpreter tests: steps.
 
 use super::*;
+use crate::staged::numeric::{BitwiseNotOperation, ToNumericOperation};
 
 #[test]
 fn step_moves_and_defines_constants_on_the_concrete_stage() {

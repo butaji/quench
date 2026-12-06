@@ -150,34 +150,50 @@ struct ObjectLiteralSiteExecution {
     executions: u64,
 }
 
+/// The op an instruction dispatches as and the index it names: a superinstruction's own index,
+/// or the object site of a returning object literal.
+#[cfg(feature = "profile-aggregate")]
+fn literal_dispatch(
+    encoded: crate::bytecode::Instr,
+    function: &crate::bytecode::Function,
+) -> Option<(crate::bytecode::Op, usize)> {
+    if encoded.is_wide() {
+        let instruction = function.widened(encoded);
+        match instruction.op() {
+            crate::bytecode::SUPER_CONST_ARRAY_OBJECT => {
+                Some((instruction.op(), instruction.superinstruction_index()))
+            }
+            op if op
+                .traits()
+                .has(crate::bytecode::Traits::RETURNING_OBJECT_LITERAL) =>
+            {
+                Some((op, instruction.object_site_index()))
+            }
+            _ => None,
+        }
+    } else {
+        match encoded.op() {
+            crate::bytecode::SUPER_CONST_ARRAY_OBJECT => {
+                Some((encoded.op(), encoded.superinstruction_index()))
+            }
+            op if op
+                .traits()
+                .has(crate::bytecode::Traits::RETURNING_OBJECT_LITERAL) =>
+            {
+                Some((op, encoded.object_site_index()))
+            }
+            _ => None,
+        }
+    }
+}
+
 #[cfg(feature = "profile-aggregate")]
 fn object_literal_site(
     encoded: crate::bytecode::Instr,
     function: &crate::bytecode::Function,
     program: &crate::bytecode::ResidualProgram,
 ) -> Option<(crate::bytecode::Op, crate::bytecode::Op, usize)> {
-    let (op, site) = if encoded.is_wide() {
-        let instruction = function.widened(encoded);
-        match instruction.op() {
-            crate::bytecode::SUPER_CONST_ARRAY_OBJECT => {
-                (instruction.op(), instruction.superinstruction_index())
-            }
-            op if op.traits().has(crate::bytecode::Traits::RETURNING_OBJECT_LITERAL) => {
-                (op, instruction.object_site_index())
-            }
-            _ => return None,
-        }
-    } else {
-        match encoded.op() {
-            crate::bytecode::SUPER_CONST_ARRAY_OBJECT => {
-                (encoded.op(), encoded.superinstruction_index())
-            }
-            op if op.traits().has(crate::bytecode::Traits::RETURNING_OBJECT_LITERAL) => {
-                (op, encoded.object_site_index())
-            }
-            _ => return None,
-        }
-    };
+    let (op, site) = literal_dispatch(encoded, function)?;
     let object = (op == crate::bytecode::SUPER_CONST_ARRAY_OBJECT)
         .then(|| program.superinstructions[site].wide)
         .map(|[.., object]| object);

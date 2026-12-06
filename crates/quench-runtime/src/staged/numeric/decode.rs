@@ -56,13 +56,15 @@ fn bitwise_or_relation(
             operation,
         }));
     }
-    NumberRelation::from_operator(operator).map(|relation| NumberOperation::RelationValue(RelationValueOperation {
-        destination,
-        left,
-        right,
-        relation,
-        domain: Domain::Float64,
-    }))
+    NumberRelation::from_operator(operator).map(|relation| {
+        NumberOperation::RelationValue(RelationValueOperation {
+            destination,
+            left,
+            right,
+            relation,
+            domain: Domain::Float64,
+        })
+    })
 }
 
 /// The Number `operator`'s `binary_operation` row (an arithmetic, the remainder or a bitwise) computes of two
@@ -81,7 +83,7 @@ pub(crate) fn binary64_value<S: NumericStage>(
         Some(NumberOperation::Arithmetic(ArithmeticOperation { operation, .. })) => {
             stage.float_arithmetic(operation, left.word(), right.word())
         }
-        Some(NumberOperation::Remainder(RemainderOperation { .. })) => stage.float_remainder(left.word(), right.word()),
+        Some(NumberOperation::Remainder(_)) => stage.float_remainder(left.word(), right.word()),
         Some(NumberOperation::Bitwise(BitwiseOperation { operation, .. })) => {
             let (left, right) = (
                 Int32::truncating(stage, left, miss)?,
@@ -127,14 +129,16 @@ pub fn int32_binary_operation(
             overflow: Overflow::Exit,
             zero: NegativeZero::Exit,
         })),
-        None if operator == binary_operator::Remainder => Some(NumberOperation::Remainder(RemainderOperation {
-            destination,
-            left,
-            right,
-            domain: Domain::Int32,
-            zero: NegativeZero::Exit,
-            divisor_nonzero: false,
-        })),
+        None if operator == binary_operator::Remainder => {
+            Some(NumberOperation::Remainder(RemainderOperation {
+                destination,
+                left,
+                right,
+                domain: Domain::Int32,
+                zero: NegativeZero::Exit,
+                divisor_nonzero: false,
+            }))
+        }
         None => None,
     };
     int32.or_else(|| binary_operation(operator, destination, left, right))

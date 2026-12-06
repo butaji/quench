@@ -7,8 +7,8 @@ const CALL_FORWARDING_DEPTH: usize = 4;
 
 /// A bound function's bound arguments, then the call's, filled once on the native stack: no
 /// heap allocation per call. The values are rooted as the callee's call roots them.
-pub(super) fn bound_then(bound: &[Value], args: &[Value]) -> smallvec::SmallVec<[Value; 8]> {
-    let mut combined = smallvec::SmallVec::<[Value; 8]>::with_capacity(bound.len() + args.len());
+pub(super) fn bound_then(bound: &[Value], args: &[Value]) -> super::dispatch::ApplyValues {
+    let mut combined = super::dispatch::ApplyValues::with_capacity(bound.len() + args.len());
     combined.extend_from_slice(bound);
     combined.extend_from_slice(args);
     combined

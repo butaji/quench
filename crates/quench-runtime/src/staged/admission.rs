@@ -4,6 +4,7 @@
 
 use super::{NumberOperation, Operation, Register};
 use crate::bytecode::{InstructionField, Op, Traits, WideInstruction};
+use crate::staged::numeric::{IncDecOperation, ToNumericOperation};
 
 impl<W, P> Operation<W, P> {
     /// The registers of a row over registers, locals and `this` (at most two), which the tier

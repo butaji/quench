@@ -3,6 +3,10 @@
 use super::*;
 use crate::bytecode::{Operand, OperandKind};
 use crate::staged::NumberOperation;
+use crate::staged::numeric::{
+    ArithmeticOperation, BitwiseNotOperation, BitwiseOperation, ExtremeOperation, ImulOperation,
+    IncDecOperation, MathOperation, RemainderOperation, ToNumericOperation, UnaryOperation,
+};
 use crate::vm::operations::binary_operator as op;
 
 /// Whether a value's fact is a Number: the operand a Number operation reads as one.
@@ -50,7 +54,8 @@ fn number_operands(scope: &Scope, state: &[Fact], number: NumberOperation) -> Ve
         NumberOperation::Unary(UnaryOperation { source, .. })
         | NumberOperation::Math(MathOperation { source, .. })
         | NumberOperation::BitwiseNot(BitwiseNotOperation { source, .. }) => vec![fact(source)],
-        NumberOperation::IncDec(IncDecOperation { source, .. }) | NumberOperation::ToNumeric(ToNumericOperation { source, .. }) => {
+        NumberOperation::IncDec(IncDecOperation { source, .. })
+        | NumberOperation::ToNumeric(ToNumericOperation { source, .. }) => {
             vec![state[usize::from(source)]]
         }
         _ => Vec::new(),

@@ -24,7 +24,7 @@ impl ProgramStore {
     }
 
     /// Every registered owned script, with its source program.
-    fn owned_scripts(&self) -> impl Iterator<Item = (ProgramId, &OwnedScript)> + '_ {
+    pub(super) fn owned_scripts(&self) -> impl Iterator<Item = (ProgramId, &OwnedScript)> + '_ {
         self.owned_scripts
             .iter()
             .enumerate()

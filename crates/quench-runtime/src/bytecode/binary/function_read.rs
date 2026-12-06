@@ -334,40 +334,125 @@ fn read_plain_locals(
     Ok(std::cell::OnceCell::from(words))
 }
 
-/// Assembles a decoded function from the parts `read_function` read, in record order.
-#[rustfmt::skip]
+/// The rare fields of a function record: its declared parameters, its global declarations, and
+/// its instance initializer. The global atoms move out of `scope`.
+fn function_rare(
+    declared_parameters: Vec<u16>,
+    scope: &mut Scope,
+    instance_initializer: Option<u32>,
+) -> Option<Box<crate::bytecode::FunctionRare>> {
+    crate::bytecode::FunctionRare {
+        declared_parameters: declared_parameters.into(),
+        global_declarations: crate::bytecode::GlobalDeclarations::new(
+            std::mem::take(&mut scope.global_lexical_atoms),
+            std::mem::take(&mut scope.global_var_atoms),
+            std::mem::take(&mut scope.global_function_atoms),
+            std::mem::take(&mut scope.global_annex_b_var_atoms),
+            std::mem::take(&mut scope.global_immutable_atoms),
+        )
+        .boxed(),
+        instance_initializer,
+    }
+    .boxed()
+}
+
+/// The function record a header names: its identity, its rare fields, and its instance
+/// initializer. Every other field takes its default until the later steps set it.
+fn function_identity(
+    head: Head,
+    instance_initializer: Option<u32>,
+    scope: &mut Scope,
+) -> crate::bytecode::Function {
+    crate::bytecode::Function {
+        parent: head.parent,
+        name: head.name,
+        inferred_name: head.inferred_name,
+        is_arrow: head.is_arrow,
+        self_binding_slot: head.self_binding_slot,
+        source_span: head.source_span,
+        params: head.params,
+        length: head.length,
+        parameter_end_pc: head.parameter_end_pc,
+        parameter_atoms: head.parameter_atoms.into(),
+        rare: function_rare(head.declared_parameters, scope, instance_initializer),
+        ..Default::default()
+    }
+}
+
+/// `identity` with the flags of the function's signature.
+fn function_signature(
+    identity: crate::bytecode::Function,
+    signature: Signature,
+) -> crate::bytecode::Function {
+    crate::bytecode::Function {
+        rest: signature.rest,
+        is_async: signature.is_async,
+        is_generator: signature.is_generator,
+        is_class_constructor: signature.is_class_constructor,
+        derived_constructor: signature.derived_constructor,
+        constant_fields: signature.constant_fields.into(),
+        super_home_atom: signature.super_home_atom,
+        constructible: signature.constructible,
+        prototype_unobservable: signature.prototype_unobservable,
+        class_initializer: signature.class_initializer,
+        parameter_eval_arguments_error: signature.parameter_eval_arguments_error,
+        unaliased_arguments: signature.unaliased_arguments,
+        rest_alias: signature.rest_alias,
+        simple_parameters: signature.simple_parameters,
+        strict: signature.strict,
+        ..identity
+    }
+}
+
+/// `identity` with the frame's slots and the scope's atoms and binding sites.
+fn function_frame(
+    identity: crate::bytecode::Function,
+    frame: Frame,
+    scope: &mut Scope,
+) -> crate::bytecode::Function {
+    crate::bytecode::Function {
+        arguments_slot: frame.arguments_slot,
+        locals: frame.locals,
+        local_atoms: frame.local_atoms.into(),
+        local_registers: frame.local_registers.into(),
+        environment_atoms: frame.environment_atoms.into(),
+        selective_capture_slots: frame.selective_capture_slots.map(Into::into),
+        declared_functions: frame.declared_functions.into(),
+        declared_captures: frame.declared_captures.into(),
+        inherited_with_scope: frame.inherited_with_scope,
+        environment_clones: frame.environment_clones,
+        name_bindings: crate::bytecode::NameBindings::flat(frame.name_bindings),
+        lexical_atoms: std::mem::take(&mut scope.lexical_atoms).into(),
+        binding_sites: std::mem::take(&mut scope.binding_sites).into(),
+        ..identity
+    }
+}
+
+/// Assembles a decoded function from the parts `read_function` read, in record order: the
+/// identity, the signature, the frame and the scope, then the body.
 fn assemble(
     head: Head,
     signature: Signature,
     frame: Frame,
-    scope: Scope,
+    mut scope: Scope,
     body: Body,
     plain_locals: std::cell::OnceCell<crate::heap::ThinBoxSlice<u64>>,
 ) -> crate::bytecode::Function {
+    let identity = function_identity(head, signature.instance_initializer, &mut scope);
+    let identity = function_signature(identity, signature);
     crate::bytecode::Function {
-        parent: head.parent, name: head.name, inferred_name: head.inferred_name, is_arrow: head.is_arrow, self_binding_slot: head.self_binding_slot,
-        source_span: head.source_span, params: head.params, length: head.length, parameter_end_pc: head.parameter_end_pc, parameter_atoms: head.parameter_atoms.into(),
-        rare: crate::bytecode::FunctionRare {
-            declared_parameters: head.declared_parameters.into(),
-            global_declarations: crate::bytecode::GlobalDeclarations::new(
-                scope.global_lexical_atoms, scope.global_var_atoms, scope.global_function_atoms,
-                scope.global_annex_b_var_atoms, scope.global_immutable_atoms,
-            ).boxed(),
-            instance_initializer: signature.instance_initializer,
-        }.boxed(),
-        rest: signature.rest, is_async: signature.is_async, is_generator: signature.is_generator, is_class_constructor: signature.is_class_constructor,
-        derived_constructor: signature.derived_constructor, constant_fields: signature.constant_fields.into(), super_home_atom: signature.super_home_atom,
-        constructible: signature.constructible, prototype_unobservable: signature.prototype_unobservable, class_initializer: signature.class_initializer,
-        parameter_eval_arguments_error: signature.parameter_eval_arguments_error, unaliased_arguments: signature.unaliased_arguments, rest_alias: signature.rest_alias,
-        arguments_slot: frame.arguments_slot, simple_parameters: signature.simple_parameters, strict: signature.strict,
-        locals: frame.locals, local_atoms: frame.local_atoms.into(), local_registers: frame.local_registers.into(), environment_atoms: frame.environment_atoms.into(),
-        selective_capture_slots: frame.selective_capture_slots.map(Into::into), declared_functions: frame.declared_functions.into(), declared_captures: frame.declared_captures.into(),
-        inherited_with_scope: frame.inherited_with_scope, environment_clones: frame.environment_clones, name_bindings: crate::bytecode::NameBindings::flat(frame.name_bindings),
-        lexical_atoms: scope.lexical_atoms.into(), binding_sites: scope.binding_sites.into(),
-        source_positions: body.source_positions, code: body.code, wide: body.wide, registers: body.registers, dispatch: body.dispatch,
-        decoded: Default::default(), plain_locals, caches: Default::default(), lazy_flags: Default::default(), call_plan: Default::default(),
-        handlers: body.handlers.into(), register_roots: body.register_roots, undefined_register: body.undefined_register,
-        parameter_registers: body.parameter_registers, initial_register: body.initial_register,
+        source_positions: body.source_positions,
+        code: body.code,
+        wide: body.wide,
+        registers: body.registers,
+        dispatch: body.dispatch,
+        plain_locals,
+        handlers: body.handlers.into(),
+        register_roots: body.register_roots,
+        undefined_register: body.undefined_register,
+        parameter_registers: body.parameter_registers,
+        initial_register: body.initial_register,
+        ..function_frame(identity, frame, &mut scope)
     }
 }
 

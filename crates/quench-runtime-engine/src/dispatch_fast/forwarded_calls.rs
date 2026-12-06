@@ -219,7 +219,13 @@ pub(super) fn forwarded_target_in_lane<'a>(
         // SAFETY: `script_call_holds` found the entry within the cache, which nothing
         // resolves into before the caller reads it; read in place, not copied.
         let target = unsafe {
-            &*std::ptr::from_ref(vm.lane_stack.resolved.script_targets.entries.get_unchecked(link))
+            &*std::ptr::from_ref(
+                vm.lane_stack
+                    .resolved
+                    .script_targets
+                    .entries
+                    .get_unchecked(link),
+            )
         };
         if admits_activation_in_lane(target) {
             return Some(target);

@@ -14,27 +14,33 @@ pub(super) fn arithmetic<S: NumericStage, F: NumericFrame<S>>(
     frame: &mut F,
     op: ArithmeticOperation,
 ) -> Step<S::Word, F::Control> {
-    let ArithmeticOperation { destination, left, right, operation, domain, overflow, zero } = op;
-    match domain {
+    match op.domain {
         Domain::Float64 => {
-            match number_arithmetic(stage, frame, destination, (left, right), operation) {
+            match number_arithmetic(
+                stage,
+                frame,
+                op.destination,
+                (op.left, op.right),
+                op.operation,
+            ) {
                 Some(result) => Step::Value(result),
                 None => Step::Unresolved,
             }
         }
         Domain::Int32 => {
-            let Some((left, right)) = operands(stage, frame, left, right, domain) else {
+            let Some((left, right)) = operands(stage, frame, op.left, op.right, op.domain) else {
                 return Step::Unresolved;
             };
             let miss = frame.miss();
+            let overflow = (op.overflow, op.zero);
             int_arithmetic_result(
                 stage,
                 frame,
-                destination,
+                op.destination,
                 left,
                 right,
-                operation,
-                (overflow, zero),
+                op.operation,
+                overflow,
                 miss,
             )
         }

@@ -84,7 +84,7 @@ macro_rules! number_arithmetic_operators {
             ) -> Option<Self> {
                 match crate::staged::Operation::<u64, ()>::of(instruction)? {
                     crate::staged::Operation::Number(
-                        crate::staged::NumberOperation::Arithmetic(ArithmeticOperation {
+                        crate::staged::NumberOperation::Arithmetic(crate::staged::numeric::ArithmeticOperation {
                             operation,
                             ..
                         }),
@@ -187,7 +187,7 @@ macro_rules! number_bitwise_operators {
             // Delete by: the staged Number row yields the operator as one row query, so both matches collapse into it.
             pub(crate) fn from_instruction(instruction: crate::bytecode::WideInstruction) -> Option<Self> {
                 match crate::staged::Operation::<u64, ()>::of(instruction)? {
-                    crate::staged::Operation::Number(crate::staged::NumberOperation::Bitwise(BitwiseOperation { operation, .. })) => Some(operation),
+                    crate::staged::Operation::Number(crate::staged::NumberOperation::Bitwise(crate::staged::numeric::BitwiseOperation { operation, .. })) => Some(operation),
                     _ => None,
                 }
             }
