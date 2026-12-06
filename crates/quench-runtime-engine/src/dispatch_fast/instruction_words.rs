@@ -26,8 +26,15 @@ const _: () = {
 
 /// One `FUSED_TARGET` form of a back edge: whether its target run holds (`holds(target, after)`, where
 /// `target` is the target record's handler and `after(k)` the handler of the record `k` places after it,
-/// read only by a form with a prefix row), and the handler the back edge's record takes for it.
-pub(super) type TargetForm = (fn(*const (), &dyn Fn(usize) -> *const ()) -> bool, Handler);
+/// read only by a form with a prefix row), the handler the back edge's record takes for it, and whether
+/// that record is the `(IncDec, Jump)` pair's run of the loop's test alone, whose comparison the fusion
+/// fixes (`fixed_comparison`).
+#[derive(Clone, Copy)]
+pub(super) struct TargetForm {
+    pub(super) holds: fn(*const (), &dyn Fn(usize) -> *const ()) -> bool,
+    pub(super) handler: Handler,
+    pub(super) fixes_comparison: bool,
+}
 
 /// An environment-window record's immediate: its own (a local slot or closure function, at
 /// most `ENVIRONMENT_WINDOW_FIELD`) below, the function's register count above.
