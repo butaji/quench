@@ -1469,6 +1469,18 @@ pub fn unit_or_nan(builder: &mut FunctionBuilder<'_>, units: ir::Value, index: i
     staged::code_units::unit_or_nan(&mut stage(builder), units, index, count)
 }
 
+/// The address of record `index` of `count` records of `1 << shift` bytes from `records`, `outside` where `index` lies
+/// outside them (`staged::code_units::record_or`).
+pub fn record_or(
+    builder: &mut FunctionBuilder<'_>,
+    records: ir::Value,
+    index: ir::Value,
+    layout: (i64, i64),
+    outside: ir::Value,
+) -> ir::Value {
+    staged::code_units::record_or(&mut stage(builder), records, index, layout, outside)
+}
+
 /// The element at `place` past `address` (`staged::sealed::read_element`).
 pub fn element_read(
     builder: &mut FunctionBuilder<'_>,

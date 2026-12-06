@@ -212,6 +212,12 @@ fn text_units_print_what_node_prints() {
     residual_prints("text_units", "3706 13\n");
 }
 
+/// `charAt` of a constant text at indices only the run knows: one-unit strings joined into text, `""` past either end.
+#[test]
+fn text_chars_print_what_node_prints() {
+    residual_prints("text_chars", "07e5c3a18f6d4b2907e5c3a18f6d4b2907e [][][0][k][] 0 []\n");
+}
+
 /// Compiles `tests/fixtures/residual/{name}.js` as a residual program and checks that it prints `printed`.
 fn residual_prints(name: &str, printed: &str) {
     let directory = directory(name);

@@ -1214,6 +1214,11 @@ impl<'a, 'f> Emitter<'a, 'f> {
                 )),
                 kind => self.text_unit(state, receiver, window, kind),
             },
+            // `charAt` of a Static text: the text the analysis folded, or a string value off the text's table.
+            Val::CharAt => match self.after(pc)?.get(usize::from(site.result)) {
+                Some(Val::Text(_)) => Ok(Held::Known),
+                _ => self.text_char(state, receiver, window),
+            },
             // `String(value)`: the value captured as its text's one part (`ops::call`).
             Val::Constructor(kinds::Intrinsic::String) => {
                 if window.count > 0 {

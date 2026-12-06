@@ -109,6 +109,9 @@ pub(super) enum Val {
     /// `charCodeAt` read from a string, a Static method of `String.prototype` (no program writes the intrinsic
     /// prototype): its call of a text the build holds at an index it holds is the code unit, Static (`ops::call`).
     CharCodeAt,
+    /// `charAt` read from a text, a Static method of `String.prototype`: its call is the one-unit text there, Static
+    /// at an index the build holds, else a string value read off a table of the text's units (`text_units`).
+    CharAt,
     /// A string built of texts and values captured where it was built.
     Concat(Held<[Piece]>),
     Null,
@@ -493,6 +496,7 @@ impl Val {
                 | Self::Builtin(_)
                 | Self::NumberMethod(_)
                 | Self::CharCodeAt
+                | Self::CharAt
                 | Self::Console
                 | Self::Log
                 | Self::Argv
@@ -530,6 +534,7 @@ impl Val {
                 | Self::Builtin(_)
             | Self::NumberMethod(_)
             | Self::CharCodeAt
+                | Self::CharAt
             | Self::Date
             | Self::Failure
             | Self::Console
@@ -1000,6 +1005,7 @@ pub(super) fn called(
         | Val::Builtin(_)
         | Val::NumberMethod(_)
         | Val::CharCodeAt
+        | Val::CharAt
         | Val::Constructor(_)
         | Val::Export(_)
         | Val::LineNext => Some(Vec::new()),

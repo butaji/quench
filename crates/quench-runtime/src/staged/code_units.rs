@@ -2,7 +2,7 @@
 //! builtins (`builtins::char_code_at`, `char_at_ascii`) and the b-jit's string rows (`heap_rows`) both run.
 
 use super::Stage;
-use super::machine::{Lane, MachineScalar, Relation, Unary};
+use super::machine::{Binary, Lane, MachineScalar, Relation, Unary};
 use super::region::Region;
 
 /// Bytes in a wide (16-bit) code unit.
@@ -56,4 +56,21 @@ pub fn unit_or_nan<S: Stage + MachineScalar<Word = <S as Stage>::Word>>(
     let number = stage.raw_unary(Unary::FromSigned(Lane::F64), unit);
     let nan = stage.raw_const(Lane::F64, f64::NAN.to_bits() as i64);
     stage.raw_select(inside, number, nan)
+}
+
+/// The address of record `index` of the `count` records of `1 << shift` bytes from `records`, `outside` where the int32
+/// `index` lies outside them (`String.prototype.charAt` of a text the build holds: each record a one-unit string).
+#[inline(always)]
+pub fn record_or<S: Stage + MachineScalar<Word = <S as Stage>::Word>>(
+    stage: &mut S,
+    records: <S as Stage>::Word,
+    index: <S as Stage>::Word,
+    (count, shift): (i64, i64),
+    outside: <S as Stage>::Word,
+) -> <S as Stage>::Word {
+    let inside = stage.raw_compare_imm(Relation::UnsignedLess, index, count);
+    let wide = stage.raw_unary(Unary::ZeroExtend(Lane::I64), index);
+    let offset = stage.raw_binary_imm(Binary::ShiftLeft, wide, shift);
+    let address = stage.raw_binary(Binary::Add, records, offset);
+    stage.raw_select(inside, address, outside)
 }

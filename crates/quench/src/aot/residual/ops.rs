@@ -962,6 +962,7 @@ fn field(cx: &Context<'_>, pc: usize, instruction: WideInstruction, state: &[Val
             number_method(name).map_or(Val::Unset, |index| Val::NumberMethod(index as u8))
         }
         (Val::Text(_), Some("charCodeAt")) => Val::CharCodeAt,
+        (Val::Text(_), Some("charAt")) => Val::CharAt,
         (base, name) => return Err(format!("the field {name:?} of {base:?}")),
     })
 }
@@ -987,6 +988,26 @@ fn text_unit(text: &str, index: Option<&Val>) -> Result<Val, String> {
         }
         None => Val::Number,
     })
+}
+
+/// `charAt` of the Static `text` at an index of kind `index` (`None`: 0): the one-unit text there (`""` past either
+/// end), Static, at an index the build holds; at any other int32 index of an ASCII text, a string value.
+fn text_char(text: &str, index: Option<&Val>) -> Result<Val, String> {
+    let range = match index {
+        None => IntRange::singleton(0),
+        Some(kind) if kind.rank() == Some(RANK_INT32) => kind.range().unwrap_or(IntRange::FULL),
+        Some(kind) => return Err(format!("charAt of {text:?} at {kind:?}")),
+    };
+    if range.min != range.max {
+        return text.is_ascii().then_some(Val::Str).ok_or_else(|| format!("charAt of {text:?} at {range:?}"));
+    }
+    let units: Vec<u16> = text.encode_utf16().collect();
+    match usize::try_from(range.min).ok().and_then(|at| units.get(at)) {
+        None => Ok(Val::Text("".into())),
+        Some(unit) => String::from_utf16(&[*unit])
+            .map(|unit| Val::Text(unit.as_str().into()))
+            .map_err(|_| format!("charAt of {text:?} at a lone surrogate")),
+    }
 }
 
 /// A field read's `value`, a `Length` holding to the frame slot its base came from (`holder`).
@@ -1472,6 +1493,7 @@ fn typeof_name(kind: &Val) -> Option<&'static str> {
         | Val::Builtin(_)
         | Val::NumberMethod(_)
         | Val::CharCodeAt
+        | Val::CharAt
         | Val::Invoke(_)
         | Val::Apply(_)
         | Val::Constructor(_) => "function",
@@ -1701,6 +1723,11 @@ pub(super) fn call(
                 Ok(Val::Int(super::stdin_lines::UNITS))
             }
             (receiver, _) => Err(format!("charCodeAt of {receiver:?}")),
+        },
+        Val::CharAt => match (register(state, instruction.register_c())?, arguments.first()) {
+            (Val::Unset, _) | (_, Some(Val::Unset)) => Ok(Val::Unset),
+            (Val::Text(text), index) => text_char(&text.get(), index),
+            (receiver, _) => Err(format!("charAt of {receiver:?}")),
         },
         // A builtin of the global object answers from its argument kinds (`builtins::call`).
         Val::Builtin(native) => builtins::call(native, &arguments),
