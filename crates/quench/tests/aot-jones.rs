@@ -171,6 +171,13 @@ fn extended_prototypes_print_what_node_prints() {
     residual_prints("extended_prototypes", "32\n");
 }
 
+/// A union of classes whose shared field holds an int32 in one and a binary64 in the other, read and taken `%` a
+/// fraction: the field is binary64 in both, and the remainder is the binary64 row.
+#[test]
+fn union_numbers_print_what_node_prints() {
+    residual_prints("union_numbers", "-1.5\n");
+}
+
 /// Compiles `tests/fixtures/residual/{name}.js` as a residual program and checks that it prints `printed`.
 fn residual_prints(name: &str, printed: &str) {
     let directory = directory(name);

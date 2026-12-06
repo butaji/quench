@@ -2,7 +2,7 @@
 //! `process.argv` holds them, a string's Number (`number_text`), the line `console.log`
 //! writes. Each is a function the image's lowering names by its
 //! symbol; the link keeps the rows it names and drops the rest.
-use super::number_text::DECIMAL_BASE;
+use super::number_text::{DECIMAL_BASE, FRACTION_BITS, FRACTION_MASK, INFINITE_EXPONENT};
 use super::readline_rules;
 /// The line feed and carriage return as bytes (`readline_rules::line_ending` over bytes).
 const BYTE_LINE_FEED: u8 = b'\n';
@@ -281,6 +281,66 @@ pub extern "C" fn quench_math_log(x: f64) -> f64 {
 #[unsafe(no_mangle)]
 pub extern "C" fn quench_math_pow(base: f64, exponent: f64) -> f64 {
     super::fdlibm_exponential::power(base, exponent)
+}
+
+/// The implicit leading bit of a normal binary64's significand, just above its fraction field.
+const LEADING_BIT: u64 = FRACTION_MASK + 1;
+/// The bits a significand below `2 * LEADING_BIT` has above its leading bit's place.
+const ABOVE_LEADING: u32 = u64::BITS - 1 - FRACTION_BITS;
+
+/// `left % right` of two Numbers (ECMA-262 Number::remainder): the exact remainder with the dividend's sign, by
+/// shift-and-subtract over the significands (musl's `fmod`), since an image links no C library.
+#[unsafe(no_mangle)]
+pub extern "C" fn quench_number_remainder(left: f64, right: f64) -> f64 {
+    let (bits, divisor) = (left.to_bits(), right.to_bits());
+    let magnitude = |bits: u64| bits << 1;
+    if magnitude(divisor) == 0 || right.is_nan() || (bits >> FRACTION_BITS) & INFINITE_EXPONENT == INFINITE_EXPONENT {
+        return (left * right) / (left * right);
+    }
+    if magnitude(bits) <= magnitude(divisor) {
+        return if magnitude(bits) == magnitude(divisor) { 0.0 * left } else { left };
+    }
+    let (mut dividend, mut exponent) = significand(bits);
+    let (divisor, divisor_exponent) = significand(divisor);
+    loop {
+        if dividend >= divisor {
+            dividend -= divisor;
+        }
+        if dividend == 0 {
+            return 0.0 * left;
+        }
+        if exponent == divisor_exponent {
+            return scaled(dividend, exponent, bits >> (u64::BITS - 1));
+        }
+        dividend <<= 1;
+        exponent -= 1;
+    }
+}
+
+/// The significand of a finite nonzero binary64 `bits` with its leading bit at `LEADING_BIT`, and its exponent (a
+/// subnormal's below 1, as its leading bit's shift says).
+fn significand(bits: u64) -> (u64, i32) {
+    let exponent = ((bits >> FRACTION_BITS) & INFINITE_EXPONENT) as i32;
+    if exponent != 0 {
+        return ((bits & FRACTION_MASK) | LEADING_BIT, exponent);
+    }
+    let fraction = bits & FRACTION_MASK;
+    let shift = (fraction.leading_zeros() - ABOVE_LEADING) as i32;
+    (fraction << shift, 1 - shift)
+}
+
+/// The binary64 of significand `value` (nonzero, below `2 * LEADING_BIT`) at `exponent`, with sign bit `sign`: its
+/// leading bit moved to `LEADING_BIT`, then a normal or (exponent below 1) subnormal encoding.
+fn scaled(mut value: u64, mut exponent: i32, sign: u64) -> f64 {
+    let shift = (value.leading_zeros() - ABOVE_LEADING) as i32;
+    value <<= shift;
+    exponent -= shift;
+    let bits = if exponent > 0 {
+        (value - LEADING_BIT) | ((exponent as u64) << FRACTION_BITS)
+    } else {
+        value >> (1 - exponent)
+    };
+    f64::from_bits(bits | (sign << (u64::BITS - 1)))
 }
 
 /// The longest shortest round-trip decimal of a binary64: 17 significant digits.

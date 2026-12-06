@@ -472,6 +472,9 @@ pub(super) fn align_fields(facts: &mut Facts, functions: &[Option<FunctionKinds>
     unions.sort_unstable();
     unions.dedup();
     let units = align_units(facts, &unions);
+    for classes in &unions {
+        widen_shared(facts, classes);
+    }
     let misaligned: Vec<Vec<u32>> = units
         .iter()
         .filter(|classes| !aligned(facts, classes))
@@ -555,6 +558,24 @@ fn shared_atoms(facts: &Facts, classes: &[u32]) -> Vec<u32> {
         .collect();
     atoms.sort_unstable();
     atoms
+}
+
+/// Gives a numeric field all of a union's `classes` hold the join of its kinds in each, so one read of the union finds
+/// one representation (`alike`): an int32 in one class and a binary64 in another are both binary64.
+fn widen_shared(facts: &mut Facts, classes: &[u32]) {
+    for atom in shared_atoms(facts, classes) {
+        let kinds: Vec<Val> = classes.iter().filter_map(|class| facts.field(*class, atom)).map(|(_, kind)| kind.clone()).collect();
+        let joined = kinds.iter().fold(Val::Unset, |joined, kind| joined.join(kind));
+        if alike(&kinds, &joined) || !kinds.iter().all(|kind| kind.rank().is_some()) || joined.rank().is_none() {
+            continue;
+        }
+        for class in classes {
+            let fields = facts.classes.get_mut(*class as usize).into_iter().flatten();
+            for (_, kind) in fields.filter(|(held, _)| *held == atom) {
+                *kind = joined.clone();
+            }
+        }
+    }
 }
 
 /// Moves the fields of `class` whose atoms are `shared` (sorted) to the front of its list, in atom order.

@@ -11,7 +11,7 @@ use quench_runtime::bytecode::{
     ControlFlowLayout, Decoder, FieldBase, FieldLookup, ImmediateRole, Register, RegisterWindow, Traits,
     WideInstruction,
 };
-use quench_runtime::staged::sealed;
+use quench_runtime::staged::{Domain, NumberOperation, sealed};
 
 impl Emitter<'_, '_> {
     /// `null`: the address 0.
@@ -328,6 +328,9 @@ impl Emitter<'_, '_> {
             }
             Some(Decoder::Generic) => {
                 let number = self.number_plan(pc, state, instruction);
+                if let Some(remainder @ NumberOperation::Remainder { domain: Domain::Float64, .. }) = number {
+                    return self.remainder_plan(state, remainder);
+                }
                 if number.is_none() {
                     if let Some(concat) = self.concat_plan(pc, state, instruction)? {
                         return Ok(concat);

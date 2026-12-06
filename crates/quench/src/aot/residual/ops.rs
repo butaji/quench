@@ -7,7 +7,7 @@ use super::kinds::{
 use super::reals;
 use super::trails::{self, LeTable};
 use oxc_ast::ast::{BinaryOperator as B, UnaryOperator as U};
-use quench_runtime::bytecode::{ImmediateRole, Operand, OperandKind, Traits, WideInstruction};
+use quench_runtime::bytecode::{ImmediateRole, Operand, OperandKind, Register, Traits, WideInstruction};
 use quench_layers::engine::closed::Absence;
 use quench_runtime::staged::meaning_residual::{
     is_argument_get_opcode, is_arguments_length_opcode, is_binary_opcode, is_get_field_opcode,
@@ -27,7 +27,7 @@ use std::sync::LazyLock;
 /// The staged Number operation a numeric `Binary` is (`staged::numeric::binary_operation`, the one
 /// decode every tier takes), with the domain and overflow its operands' kinds decide, and the kind it
 /// defines. `truncated`: every use of its value applies ToInt32 (`aot_facts::truncated`). `None` for
-/// an operation whose row would leave on these facts (a remainder, a zero-fill shift by a count that
+/// an operation whose row would leave on these facts (a zero-fill shift by a count that
 /// may be zero), which residual images do not keep.
 pub(super) fn number(
     instruction: WideInstruction,
@@ -88,33 +88,14 @@ pub(super) fn number(
                 ),
             })
         }
-        // `a % b` of a dividend in `0..` and a divisor in `1..`: an int32 below both, never `-0` nor NaN.
+        // `a % b` of a dividend in `0..` and a divisor in `1..`: an int32 below both, never `-0` nor NaN. Any other
+        // pair of Numbers takes the binary64 row, which never leaves.
         NumberOperation::Remainder {
             destination,
             left,
             right,
             ..
-        } => {
-            let (dividend, divisor) =
-                (range(kinds.0, constants[0])?, range(kinds.1, constants[1])?);
-            (dividend.min >= 0
-                && divisor.min >= 1
-                && dividend.fits_int32()
-                && divisor.fits_int32())
-            .then_some(())?;
-            let kind = Val::Int(IntRange::bounds(0, dividend.max.min(divisor.max - 1))?);
-            Some((
-                NumberOperation::Remainder {
-                    destination,
-                    left,
-                    right,
-                    domain: Domain::Int32,
-                    zero: NegativeZero::Ignore,
-                    divisor_nonzero: true,
-                },
-                kind,
-            ))
-        }
+        } => Some(integral_remainder(destination, (left, right), kinds, constants).unwrap_or((decoded, Val::Number))),
         NumberOperation::Bitwise { operation, .. } => {
             let kind = match folded_bitwise(operation, kinds, constants) {
                 Some(value) => Val::Int(IntRange::singleton(value)),
@@ -125,6 +106,28 @@ pub(super) fn number(
         }
         _ => None,
     }
+}
+
+
+/// `a % b` of a dividend in `0..` and a divisor in `1..`, as the int32 remainder below both.
+fn integral_remainder(
+    destination: Register,
+    (left, right): (Operand, Operand),
+    kinds: (&Val, &Val),
+    constants: [Option<f64>; 2],
+) -> Option<(NumberOperation, Val)> {
+    let (dividend, divisor) = (range(kinds.0, constants[0])?, range(kinds.1, constants[1])?);
+    (dividend.min >= 0 && divisor.min >= 1 && dividend.fits_int32() && divisor.fits_int32()).then_some(())?;
+    let kind = Val::Int(IntRange::bounds(0, dividend.max.min(divisor.max - 1))?);
+    let remainder = NumberOperation::Remainder {
+        destination,
+        left,
+        right,
+        domain: Domain::Int32,
+        zero: NegativeZero::Ignore,
+        divisor_nonzero: true,
+    };
+    Some((remainder, kind))
 }
 
 /// The Number a `/` of an int32 range by a nonzero constant is, as the interval it lies in (`Val::Real`): division by a

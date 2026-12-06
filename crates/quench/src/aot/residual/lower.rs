@@ -27,7 +27,7 @@ pub(super) enum T {
 }
 
 /// The support object's edge rows the lowering may call, in declaration order (`Edge`).
-pub(super) const EDGES: [(&str, &[T], &[T]); 34] = [
+pub(super) const EDGES: [(&str, &[T], &[T]); 35] = [
     ("quench_ignore_sigpipe", &[], &[]),
     ("quench_argument_count", &[], &[T::I32]),
     ("quench_argument", &[T::F64, T::P, T::P, T::P], &[T::P]),
@@ -46,6 +46,7 @@ pub(super) const EDGES: [(&str, &[T], &[T]); 34] = [
     ("quench_time_value", &[], &[T::F64]),
     ("quench_math_log", &[T::F64], &[T::F64]),
     ("quench_math_pow", &[T::F64, T::F64], &[T::F64]),
+    ("quench_number_remainder", &[T::F64, T::F64], &[T::F64]),
     ("quench_number_fixed", &[T::F64, T::I32, T::P], &[T::P]),
     ("quench_number_precision", &[T::F64, T::I32, T::P], &[T::P]),
     ("quench_sites", &[T::P, T::P], &[]),
@@ -88,6 +89,7 @@ pub(super) enum Edge {
     TimeValue,
     MathLog,
     MathPow,
+    NumberRemainder,
     NumberFixed,
     NumberPrecision,
     /// Registers the image's site table (`unwind::register`) and the collector's roots: the entry's frame, which

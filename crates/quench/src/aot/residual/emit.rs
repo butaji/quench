@@ -19,7 +19,7 @@ use quench_runtime::staged::meaning;
 use quench_runtime::staged::meaning_residual;
 use quench_runtime::staged::sealed;
 use quench_runtime::staged::{
-    Arguments, Callee, Domain, Invocation, NumberOperation, Operation, Overflow, Receiver,
+    Arguments, Callee, Domain, Invocation, NegativeZero, NumberOperation, Operation, Overflow, Receiver,
 };
 
 /// A value as the code holds it: nothing for a value the build knows, a number of a rank, or
@@ -951,6 +951,31 @@ impl<'a, 'f> Emitter<'a, 'f> {
             host: Some((placeholder, Rep::Static)),
             ..ClosedPlans::default()
         }))
+    }
+
+    /// The plan of a binary64 `%` (`ops::number`'s `Remainder` in `Domain::Float64`): the edge row's remainder of
+    /// its operands' binary64s, as the row's general arm, which its declined int32 reads (`float`) reach.
+    pub(super) fn remainder_plan(&mut self, state: &[Val], number: NumberOperation) -> Result<ClosedPlans, String> {
+        let NumberOperation::Remainder { destination, left, right, .. } = number else {
+            return Err("a remainder plan of no remainder".into());
+        };
+        let operands = [self.binary64(state, left)?, self.binary64(state, right)?];
+        let value = self.edge_call(Edge::NumberRemainder, &operands)[0];
+        let (domain, zero, divisor_nonzero) = (Domain::Int32, NegativeZero::Exit, false);
+        Ok(ClosedPlans {
+            number: Some(NumberOperation::Remainder { destination, left, right, domain, zero, divisor_nonzero }),
+            float: true,
+            host: Some((value, Rep::Float64)),
+            ..ClosedPlans::default()
+        })
+    }
+
+    /// The binary64 of a Number operand.
+    fn binary64(&mut self, state: &[Val], operand: Operand) -> Result<ir::Value, String> {
+        match self.operand(state, operand)? {
+            (Held::Number(value, rank), _) => Ok(self.widen(value, rank, RANK_NUMBER)),
+            (_, kind) => Err(format!("a binary64 of {kind:?}")),
+        }
     }
 
     /// The plan of a string chain's part (ToString of a primitive, `ops::unary`): the part's own value, which its
