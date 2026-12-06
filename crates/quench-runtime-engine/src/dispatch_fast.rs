@@ -2793,27 +2793,15 @@ script_handler! {
     /// the frame's cache, or from the activation's environment, which keeps them.
     #[inline(never)]
     fn load_capture_walk_miss<>(cx, r, ip, i, view) {
-        let imm = i.imm();
-        let depth = ImmediateLayout::capture_depth(imm);
-        let slot = ImmediateLayout::capture_slot(imm);
-        // The root reads' fast paths (a global var's hint, a global lexical's index, a root
-        // binding slot read in place) are gone: every read takes the walk, which answers the same
-        // value through `read_capture_value`. Their record requickening went with them.
-        let value = read_capture_value::<true>(cx, depth, slot);
-        if let Some(value) = value {
-            r.set(i.a, value);
-            // A walk that settled on a root binding requickens the record to its root row (`FLAG_ROOT`),
-            // which reads the binding through the same reads this walk takes.
-            if capture_settles_on_root(cx, depth) {
-                requicken(ip, generated_row!(quench_runtime::staged::LOAD_CAPTURE_ROW, ACC_NONE, FLAG_ROOT) as Handler);
-            }
-            next!(cx, r, following(ip), view)
+        let depth = ImmediateLayout::capture_depth(i.imm());
+        // A walk that settles on a root binding requickens the record to its root row (`FLAG_ROOT`),
+        // which reads the binding through the same reads the walk takes.
+        if read_capture_value::<true>(cx, depth, ImmediateLayout::capture_slot(i.imm())).is_some()
+            && capture_settles_on_root(cx, depth)
+        {
+            requicken(ip, generated_row!(quench_runtime::staged::LOAD_CAPTURE_ROW, ACC_NONE, FLAG_ROOT) as Handler);
         }
-        // A capture of a root environment's global var or lexical: the staged row's root read.
-        if !lane_frame::staged_load_capture(cx, r, view, i.a, (depth, slot), true) {
-            return exit(ip);
-        }
-        next!(cx, r, following(ip), view)
+        resume!(cx, general_step(cx, r, ip, view))
     }
 }
 
@@ -6725,8 +6713,7 @@ return_handler! {
         if let Some(resumed) = complete_plain_activation_in_lane::<LEAF>(cx, value) {
             resume!(cx, resumed)
         }
-        r.set(i.a, value);
-        sibling!(return_general_in_lane, r, following(ip), view)
+        resume!(cx, general_step(cx, r, ip, view))
     }
 }
 
@@ -7530,7 +7517,7 @@ script_handler! {
         // SAFETY: the context's program outlives the lane run.
         let handler = returning_field_first_kind::<LEAF>(unsafe { vm(cx) }, unsafe { &*(*cx).code }, i);
         requicken(ip, handler);
-        sibling!(handler, r, ip, Carried::script_in(cx, view))
+        resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
     }
 }
 
@@ -7578,7 +7565,7 @@ script_handler! {
         if let Some(handler) = handler {
             requicken(ip, handler);
         }
-        sibling!(returning_miss::<RETURNING_FIELD, LEAF>, r, ip, Carried::script_in(cx, view))
+        resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
     }
 }
 

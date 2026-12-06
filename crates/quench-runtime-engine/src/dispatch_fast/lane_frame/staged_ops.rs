@@ -4,67 +4,6 @@ use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 
-/// `LoadCapture` of the capture at `depth` and `slot` into `destination` (of the root's projected
-/// binding where `root`), by the staged operation: the running function's own slots, else the lane's
-/// remembered walks; false, writing nothing, where they hold no such value.
-/// The row runs first on a frame without the lane's reads: an own slot needs none, and with no
-/// reads to call nothing of the frame escapes, so it stays in registers. The remembered walks
-/// run the row again with them (`staged_load_capture_walked`), out of line.
-#[inline(always)]
-pub(crate) fn staged_load_capture(
-    cx: *mut LaneContext,
-    r: Registers,
-    view: Carried,
-    destination: u16,
-    at: (u16, u16),
-    root: bool,
-) -> bool {
-    load_capture_with(cx, r, view, (destination, at, root), Reads::NONE)
-        || staged_load_capture_walked(cx, r, view, destination, at, root)
-}
-
-/// `staged_load_capture` through the lane's remembered walks (`Reads::of_captures`).
-#[cold]
-#[inline(never)]
-fn staged_load_capture_walked(
-    cx: *mut LaneContext,
-    r: Registers,
-    view: Carried,
-    destination: u16,
-    at: (u16, u16),
-    root: bool,
-) -> bool {
-    load_capture_with(cx, r, view, (destination, at, root), Reads::of_captures(cx))
-}
-
-/// The `LoadCapture` row of `destination`, capture `(depth, slot)` and `root` over the running
-/// function's own slots and `reads`.
-#[inline(always)]
-fn load_capture_with(
-    cx: *mut LaneContext,
-    r: Registers,
-    view: Carried,
-    (destination, (depth, slot), root): (u16, (u16, u16), bool),
-    reads: Reads,
-) -> bool {
-    let mut stage = Concrete::new(std::ptr::null());
-    let mut frame = LaneFrame::<ACC_NONE>::new(r, view);
-    frame.capture_slots = Some(capture_reads(unsafe { (*cx).registers }.capture()));
-    frame.reads = reads;
-    matches!(
-        quench_runtime::staged::step_of::<{ quench_runtime::staged::op_kind::LOAD_CAPTURE }, _, _>(
-            &mut stage,
-            &mut frame,
-            quench_runtime::staged::meaning_fast::load_capture_row(
-                destination,
-                (depth, slot),
-                root
-            ),
-        ),
-        Step::Value(_)
-    )
-}
-
 /// What the staged `await` conversion (`staged::await_source`) asks the lane context, erased of
 /// its host so the frame names no `H`: whether a value is an object, and PromiseResolve where it
 /// observes nothing (`Vm::intrinsic_promise_resolve`).
