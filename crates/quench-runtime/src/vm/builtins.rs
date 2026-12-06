@@ -330,6 +330,14 @@ impl Vm {
         self.install_abstract_module_source(program)?;
         self.global(program, "Symbol", symbol)?;
         self.install_family_symbols(program)?;
+        // After the well-known symbols: `BigInt.prototype[Symbol.toStringTag]`.
+        if self
+            .builtins
+            .families
+            .contains(super::BuiltinFamilies::BIGINT)
+        {
+            self.install_bigint(program)?;
+        }
         Ok(())
     }
 

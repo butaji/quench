@@ -90,11 +90,6 @@ impl<'a> Emit<'a> {
         AssignmentTarget::new_assignment_target_identifier(self.span, self.text(name), &self.ast)
     }
 
-    fn static_member(&self, object: Expression<'a>, property: &str) -> Expression<'a> {
-        let property = IdentifierName::new(self.span, self.text(property), &self.ast);
-        Expression::new_static_member_expression(self.span, object, property, false, &self.ast)
-    }
-
     fn empty_object(&self) -> Expression<'a> {
         Expression::new_object_expression(
             self.span,
@@ -117,7 +112,7 @@ impl<'a> Emit<'a> {
             self.static_target(self.identifier(parent), name),
             self.empty_object(),
         ));
-        self.logical_or(self.static_member(self.identifier(parent), name), created)
+        self.logical_or(self.member(self.identifier(parent), name), created)
     }
 
     /// The object a declaration of `name` fills: `N || (N = {})`, or `N = P.N || (P.N = {})`

@@ -20,13 +20,27 @@ mod types;
 /// One decorated element: where it lives, its decorators, and its metadata.
 struct Decoration<'a> {
     is_static: bool,
-    /// The property key's name; `None` for the class itself.
-    key: Option<String>,
+    /// The member's key; `None` for the class itself.
+    key: Option<MemberKey>,
     /// A method or accessor (its descriptor is decorated), not a field.
     has_descriptor: bool,
     decorators: Vec<Expression<'a>>,
     parameters: Vec<(usize, Expression<'a>)>,
     metadata: Vec<(&'static str, Runtime)>,
+}
+
+/// A decorated member's key as its decoration passes it: the member's name, or the binding its
+/// computed key was evaluated into, once, where the class evaluates it (tsc's `[_a = k]`).
+enum MemberKey {
+    Name(String),
+    Computed(String),
+}
+
+/// The bindings a class's decorated computed keys are evaluated into, named after the class,
+/// whose name is unique in its scope.
+struct ComputedKeys {
+    class: String,
+    bindings: Vec<String>,
 }
 
 /// A metadata value: what it is at run time.
@@ -66,7 +80,7 @@ enum Binding {
 impl<'a> Admit<'a, '_> {
     /// A class declaration with decorators anywhere (class, members, parameters) as `let C =
     /// class C {}` and its decorations; `None` (the class unchanged) when it has none or one
-    /// this admission leaves to the decorator check (computed or private keys, no name), which
+    /// this admission leaves to the decorator check (private keys, no name), which
     /// gets the class back.
     pub(super) fn decorated_class(
         &mut self,
@@ -82,10 +96,11 @@ impl<'a> Admit<'a, '_> {
         {
             return Err(class);
         }
-        let decorations = self.decorations(&mut class);
+        let (decorations, bindings) = self.decorations(&mut class, &name);
         class.r#type = ClassType::ClassExpression;
         let emit = ast::Emit::new(self.allocator, span);
-        let mut statements = vec![emit.class_binding(&name, class, how)];
+        let mut statements = Vec::from_iter(emit.computed_key_bindings(&bindings));
+        statements.push(emit.class_binding(&name, class, how));
         statements.extend(
             decorations
                 .into_iter()
@@ -103,43 +118,55 @@ impl<'a> Admit<'a, '_> {
         ))
     }
 
-    /// The class's decorations in tsc's order, taken out of its nodes.
-    fn decorations(&mut self, class: &mut Class<'a>) -> Vec<Decoration<'a>> {
-        let mut instance = Vec::new();
-        let mut statics = Vec::new();
+    /// The class `name`'s decorations in tsc's order (instance members, static members, then the
+    /// class), taken out of its nodes, and the bindings its decorated computed keys evaluate into.
+    fn decorations(
+        &mut self,
+        class: &mut Class<'a>,
+        name: &str,
+    ) -> (Vec<Decoration<'a>>, Vec<String>) {
+        let mut computed = ComputedKeys {
+            class: name.to_owned(),
+            bindings: Vec::new(),
+        };
+        let mut decorations = Vec::new();
         let mut constructor_parameters = Vec::new();
         let mut constructor_types = None;
         for element in class.body.body.iter_mut() {
-            let decoration = match element {
+            match element {
                 ClassElement::MethodDefinition(method) if method.kind.is_constructor() => {
                     constructor_parameters = take_parameter_decorators(&mut method.value.params);
                     constructor_types = Some(self.parameter_types(&method.value.params));
-                    None
                 }
-                ClassElement::MethodDefinition(method) => self.method_decoration(method),
-                ClassElement::PropertyDefinition(property) if !property.decorators.is_empty() => {
-                    Some(self.property_decoration(property))
-                }
-                ClassElement::AccessorProperty(accessor) if !accessor.decorators.is_empty() => {
-                    Some(self.accessor_decoration(accessor))
-                }
-                _ => None,
-            };
-            if let Some(decoration) = decoration {
-                if decoration.is_static {
-                    statics.push(decoration)
-                } else {
-                    instance.push(decoration)
-                }
+                element => decorations.extend(self.member_decoration(element, &mut computed)),
             }
         }
-        if let Some(decoration) =
-            Self::class_decoration(class, constructor_parameters, constructor_types)
-        {
-            statics.push(decoration);
+        // Stable: each kind keeps its source order.
+        decorations.sort_by_key(|decoration| decoration.is_static);
+        decorations.extend(Self::class_decoration(
+            class,
+            constructor_parameters,
+            constructor_types,
+        ));
+        (decorations, computed.bindings)
+    }
+
+    /// A member's decoration, `None` for an undecorated member.
+    fn member_decoration(
+        &mut self,
+        element: &mut ClassElement<'a>,
+        computed: &mut ComputedKeys,
+    ) -> Option<Decoration<'a>> {
+        match element {
+            ClassElement::MethodDefinition(method) => self.method_decoration(method, computed),
+            ClassElement::PropertyDefinition(property) if !property.decorators.is_empty() => {
+                Some(self.property_decoration(property, computed))
+            }
+            ClassElement::AccessorProperty(accessor) if !accessor.decorators.is_empty() => {
+                Some(self.accessor_decoration(accessor, computed))
+            }
+            _ => None,
         }
-        instance.extend(statics);
-        instance
     }
 
     /// The class's own decoration, when it has class decorators or constructor parameter
@@ -170,7 +197,11 @@ impl<'a> Admit<'a, '_> {
     }
 
     /// A method's decoration: its decorators and its parameters' (none for a method with neither).
-    fn method_decoration(&mut self, method: &mut MethodDefinition<'a>) -> Option<Decoration<'a>> {
+    fn method_decoration(
+        &mut self,
+        method: &mut MethodDefinition<'a>,
+        computed: &mut ComputedKeys,
+    ) -> Option<Decoration<'a>> {
         let parameters = take_parameter_decorators(&mut method.value.params);
         if method.decorators.is_empty() && parameters.is_empty() {
             return None;
@@ -183,7 +214,7 @@ impl<'a> Admit<'a, '_> {
         let metadata = self.method_metadata(method);
         Some(Decoration {
             is_static: method.r#static,
-            key: static_key(&method.key),
+            key: Some(self.member_key(&mut method.key, computed)),
             has_descriptor: true,
             decorators,
             parameters,
@@ -192,7 +223,11 @@ impl<'a> Admit<'a, '_> {
     }
 
     /// A decorated property's decoration: a field, so no descriptor, with its declared type.
-    fn property_decoration(&mut self, property: &mut PropertyDefinition<'a>) -> Decoration<'a> {
+    fn property_decoration(
+        &mut self,
+        property: &mut PropertyDefinition<'a>,
+        computed: &mut ComputedKeys,
+    ) -> Decoration<'a> {
         let decorators = property
             .decorators
             .drain(..)
@@ -210,7 +245,7 @@ impl<'a> Admit<'a, '_> {
         )];
         Decoration {
             is_static: property.r#static,
-            key: static_key(&property.key),
+            key: Some(self.member_key(&mut property.key, computed)),
             has_descriptor: false,
             decorators,
             parameters: Vec::new(),
@@ -219,7 +254,11 @@ impl<'a> Admit<'a, '_> {
     }
 
     /// A decorated accessor's decoration: its descriptor is decorated, with its declared type.
-    fn accessor_decoration(&mut self, accessor: &mut AccessorProperty<'a>) -> Decoration<'a> {
+    fn accessor_decoration(
+        &mut self,
+        accessor: &mut AccessorProperty<'a>,
+        computed: &mut ComputedKeys,
+    ) -> Decoration<'a> {
         let decorators = accessor
             .decorators
             .drain(..)
@@ -237,12 +276,29 @@ impl<'a> Admit<'a, '_> {
         )];
         Decoration {
             is_static: accessor.r#static,
-            key: static_key(&accessor.key),
+            key: Some(self.member_key(&mut accessor.key, computed)),
             has_descriptor: true,
             decorators,
             parameters: Vec::new(),
             metadata,
         }
+    }
+
+    /// A decorated member's key. A computed key becomes `[binding = key]` in place, so the class
+    /// evaluates it once in its own order and the decoration reads the binding.
+    fn member_key(&self, key: &mut PropertyKey<'a>, computed: &mut ComputedKeys) -> MemberKey {
+        if let Some(name) = key.static_name() {
+            return MemberKey::Name(name.to_string());
+        }
+        let binding = format!("$$quench_{}_k{}", computed.class, computed.bindings.len());
+        let expression = key
+            .as_expression_mut()
+            .expect("a decorated key is a name or computed (`element_decorators_are_static`)");
+        let value = expression.take_in(&self.allocator);
+        let emit = ast::Emit::new(self.allocator, value.span());
+        *expression = emit.assign_named(&binding, value);
+        computed.bindings.push(binding.clone());
+        MemberKey::Computed(binding)
     }
 
     pub(super) fn import_metadata_namespaces(&mut self, body: &mut ArenaVec<'a, Statement<'a>>) {
@@ -282,7 +338,7 @@ fn class_has_decorators(class: &Class<'_>) -> bool {
         })
 }
 
-/// A decorated element's key is a name or literal (a computed or private one stays for the
+/// A decorated element's key is a name, literal or computed key (a private one stays for the
 /// decorator check).
 fn element_decorators_are_static(element: &ClassElement<'_>) -> bool {
     let (decorated, key) = match element {
@@ -305,14 +361,7 @@ fn element_decorators_are_static(element: &ClassElement<'_>) -> bool {
         }
         _ => return true,
     };
-    !decorated || static_key(key).is_some()
-}
-
-fn static_key(key: &PropertyKey<'_>) -> Option<String> {
-    match key {
-        PropertyKey::PrivateIdentifier(_) => None,
-        key => key.static_name().map(|name| name.to_string()),
-    }
+    !decorated || !key.is_private_identifier()
 }
 
 fn take_parameter_decorators<'a>(

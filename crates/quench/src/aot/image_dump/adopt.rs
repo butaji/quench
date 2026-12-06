@@ -76,10 +76,10 @@ fn dump_offset(image: &File, wait: usize) -> Option<u64> {
     image
         .read_exact_at(&mut tail, length.checked_sub(TRAILER_FOOTER_BYTES as u64)?)
         .ok()?;
-    if tail[WORD_BYTES..] != TRAILER_MAGIC {
+    if tail[DUMP_WORD_BYTES..] != TRAILER_MAGIC {
         return None;
     }
-    let trailer_length = u64::from_le_bytes(tail[..WORD_BYTES].try_into().ok()?);
+    let trailer_length = u64::from_le_bytes(tail[..DUMP_WORD_BYTES].try_into().ok()?);
     let mut trailer = vec![0u8; trailer_length.checked_sub(TRAILER_FOOTER_BYTES as u64)? as usize];
     image
         .read_exact_at(&mut trailer, length.checked_sub(trailer_length)?)
@@ -208,7 +208,6 @@ fn copy_initial_values(header: &Header, first: &[u8]) {
 /// Maps `header`'s regions at their addresses, anonymous and readable and writable, each
 /// recorded in `mapped`. False where an address is taken: the regions made so far are undone.
 fn map_regions(header: &Header, mapped: &mut Vec<(u64, u64)>) -> bool {
-    const MAP_FIXED_NOREPLACE: libc::c_int = 0x100000;
     for &(start, length, _) in &header.regions {
         // SAFETY: an anonymous mapping at the dump's address, which `MAP_FIXED_NOREPLACE` never replaces.
         let at = unsafe {
@@ -216,7 +215,7 @@ fn map_regions(header: &Header, mapped: &mut Vec<(u64, u64)>) -> bool {
                 start as *mut libc::c_void,
                 length as usize,
                 libc::PROT_READ | libc::PROT_WRITE,
-                libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE | MAP_FIXED_NOREPLACE,
+                libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE | libc::MAP_FIXED_NOREPLACE,
                 -1,
                 0,
             )

@@ -95,7 +95,7 @@ fn extreme(maximum: bool, arguments: &[Val]) -> Option<Val> {
 
 /// The kind `Math.floor`, `Math.ceil` or `Math.trunc` of `argument` is, where it is an integer: an integer is its own
 /// (exact), and a Number `Val::Real` in an interval maps to the range its rounded endpoints bound, an int32 or an
-/// `Integer` within `IntRange::EXACT`. A `-0` answer
+/// `Integer`. A `-0` answer
 /// is no int32, so a rounding that could give one (`ceil` and `trunc` of an interval reaching into `(-1, -0]`, `floor`
 /// of an interval holding `-0`) keeps the Number (`None`).
 fn rounding(operation: FloatUnary, argument: &Val) -> Option<Val> {

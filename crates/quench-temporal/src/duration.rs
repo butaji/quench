@@ -23,10 +23,10 @@ const TIME_FIELDS: [(char, usize); TIME_FIELD_COUNT] = [
     ('S', SECONDS_FIELD),
 ];
 const TIME_UNIT_NANOSECOND_SCALES: [f64; TIME_FIELDS.len()] = [3_600.0, 60.0, 1.0];
-const NANOSECONDS_PER_SECOND: f64 = crate::units::NANOSECONDS_PER_SECOND as f64;
+use crate::units::NANOSECONDS_PER_SECOND_F64;
 const NANOSECONDS_PER_MINUTE: i64 = 60_000_000_000;
 const NANOSECONDS_PER_SECOND_INTEGER: i64 = 1_000_000_000;
-const NANOSECONDS_PER_MILLISECOND: i64 = 1_000_000;
+const NANOSECONDS_PER_MILLISECOND: i64 = crate::units::NANOSECONDS_PER_MILLISECOND as i64;
 const NANOSECONDS_PER_MICROSECOND: i64 = 1_000;
 const SUBUNITS_PER_SECOND: i64 = 1_000;
 const FRACTIONAL_SECOND_DIGIT_LIMIT: usize = 9;
@@ -131,7 +131,7 @@ fn parse_duration_number(number: &str) -> Option<(f64, f64)> {
 fn add_fractional_time(fields: &mut [f64; DURATION_FIELD_COUNT], field: usize, fraction: f64) {
     let time_unit = field - HOURS_FIELD;
     let mut nanoseconds =
-        (fraction * TIME_UNIT_NANOSECOND_SCALES[time_unit] * NANOSECONDS_PER_SECOND).round() as i64;
+        (fraction * TIME_UNIT_NANOSECOND_SCALES[time_unit] * NANOSECONDS_PER_SECOND_F64).round() as i64;
     if field == HOURS_FIELD {
         fields[MINUTES_FIELD] += (nanoseconds / NANOSECONDS_PER_MINUTE) as f64;
         nanoseconds %= NANOSECONDS_PER_MINUTE;

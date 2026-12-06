@@ -169,8 +169,7 @@ pub(crate) mod heap {
     pub(crate) struct Heap;
     /// The object layout table (`heap::layouts`) at its fixed address (`LAYOUT_TABLE_BASE`).
     pub(crate) mod layouts {
-        /// Distinct headers the table holds (`heap::layouts::LAYOUT_CAPACITY`).
-        const LAYOUT_CAPACITY: usize = 1 << 22;
+        use crate::layout::LAYOUT_CAPACITY;
         /// `heap::layouts::word`: the header word of the interned layout `id`.
         #[inline(always)]
         pub(crate) fn word(id: u32) -> u64 {

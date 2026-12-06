@@ -5,7 +5,7 @@
 use crate::config::Config;
 
 const BUDGET: &str = "crates/quench-runtime/aot-exact-steps.txt";
-const COMMENT: char = '#';
+use crate::ratchet::COMMENT;
 
 /// The total of the budget's counts: each data line starts with its count.
 fn total(text: &str) -> Result<u64, String> {

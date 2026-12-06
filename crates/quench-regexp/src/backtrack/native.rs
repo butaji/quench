@@ -62,12 +62,7 @@ fn case_partners(unicode: bool) -> [u64; CASE_MASK_WORDS] {
     mask
 }
 
-/// `native_class_ends`' result where no match of the class is at the position.
-pub const CLASS_NONE: usize = usize::MAX;
-/// `native_class_ends`' result where the stack has no room for the shorter matches.
-pub const CLASS_OVERFLOW: usize = usize::MAX - 1;
-/// A packed result's count of shorter matches is above this many bits.
-pub const CLASS_COUNT_SHIFT: u32 = u32::BITS;
+pub use super::machine::{CLASS_COUNT_SHIFT, CLASS_NONE, CLASS_OVERFLOW};
 
 /// `Inst::ClassWidths` for native code (`Machine::class_ends`): the matches of class
 /// `class` (`backward` in bit 0 of `class_and_backward`, the class above it) of the ASCII

@@ -136,7 +136,7 @@ fn callgrind_command(
         // JIT tiers patch the code they emitted (call links, stubs): valgrind must see each write.
         .args((mode != INTERPRETER).then_some("--smc-check=all"))
         .arg(host)
-        .args((mode != DEFAULT).then_some(mode))
+        .args((mode != DEFAULT_MODE).then_some(mode))
         .args(COLLECT.then_some("--expose-gc"))
         .arg(RUNNER)
         .arg(ITERATIONS.to_string())

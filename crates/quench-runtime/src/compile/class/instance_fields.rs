@@ -43,7 +43,10 @@ impl FunctionCompiler<'_, '_> {
         // patch, the first define's own cache site, which the test reads (`Op::ConstantFieldsHeld`),
         // and the PC after the last define it covers.
         let mut skip: Option<(usize, u16, u32)> = None;
+        // A field's key, value and skip test are dead once its define runs.
+        let temporaries = self.next_reg;
         for (index, field) in fields.iter().enumerate() {
+            self.next_reg = temporaries;
             let next = fields.get(index + 1).copied();
             self.emit_instance_field(
                 *field,
@@ -55,6 +58,7 @@ impl FunctionCompiler<'_, '_> {
                 &mut skip,
             );
         }
+        self.next_reg = temporaries;
         self.end_constant_skip(&mut skip);
     }
 

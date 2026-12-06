@@ -20,12 +20,7 @@ unsafe extern "C" {
     static HOLE_V3: u8;
 }
 
-/// The status of a call past the context's stack limit (its first word), which the entry
-/// returns before it touches the stack, as the u-jit's entry does.
-const EXHAUSTED: u32 = match crate::WasmTrap::CallStackExhausted.compiled_status() {
-    Some(status) => status,
-    None => 0,
-};
+use super::EXHAUSTED;
 
 /// Enters the function: frame, arguments, then the first row.
 #[unsafe(naked)]

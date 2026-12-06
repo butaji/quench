@@ -19,8 +19,6 @@ const FIXED_SPACE_END: usize = 0x5000_0000_0000;
 /// length.
 const FIXED_ALIGN: usize = 2 << 20;
 
-#[cfg(target_os = "linux")]
-const MAP_FIXED_NOREPLACE: libc::c_int = 0x100000;
 
 /// The next range's start.
 static NEXT: AtomicUsize = AtomicUsize::new(FIXED_SPACE_BASE);
@@ -74,7 +72,7 @@ pub unsafe fn map_anonymous(
                     start as *mut libc::c_void,
                     length,
                     protection,
-                    flags | MAP_FIXED_NOREPLACE,
+                    flags | libc::MAP_FIXED_NOREPLACE,
                     -1,
                     0,
                 )
