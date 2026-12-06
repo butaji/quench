@@ -23,19 +23,25 @@ pub(crate) fn flags(access: Access) -> MemFlagsData {
     }
 }
 
-/// The first user id of a field word's region (`Region::Fields`): past every `Region`'s number.
+/// The first user id of a field word's region by its offset (`Region::Fields`): past every `Region`'s number.
 const FIELD_REGIONS: u32 = 1 << 16;
+/// The first user id of a field word's region by its property (`Access::property`): past every offset's.
+const PROPERTY_REGIONS: u32 = FIELD_REGIONS << 1;
 
-/// The flags of `access` at byte `offset` of its base: a field word's region is its offset
-/// (`Region::Fields`), declared in `function` where first used; any other access is `flags`.
+/// The flags of `access` at byte `offset` of its base: a field word's region is its property, else its
+/// offset (`Region::Fields`), declared in `function` where first used; any other access is `flags`.
 pub(crate) fn flags_at(function: &mut ir::Function, access: Access, offset: i32) -> MemFlagsData {
     if access.region != Region::Fields {
         return flags(access);
     }
     declare_regions(function);
+    let (user_id, description) = match access.property {
+        Some(atom) => (PROPERTY_REGIONS + atom, format!("Property{atom}")),
+        None => (FIELD_REGIONS + offset as u32, format!("Field{offset}")),
+    };
     let region = function.dfg.alias_regions.insert(AliasRegionData {
-        user_id: FIELD_REGIONS + offset as u32,
-        description: format!("Field{offset}").into(),
+        user_id,
+        description: description.into(),
     });
     flags(access).with_alias_region(Some(region))
 }

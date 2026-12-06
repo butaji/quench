@@ -24,17 +24,18 @@ impl FunctionCompiler<'_, '_> {
                     self.load_atom(atom)
                 }
             }
-            AssignmentReference::ThisField(atom) => {
-                let object = self.load_this_value();
-                self.load_field(object, atom)
+            AssignmentReference::ThisField(atom) => self.load_field(self.this_field_base(), atom),
+            AssignmentReference::Field { object, atom, .. } => {
+                self.load_field(FieldBase::register(object), atom)
             }
-            AssignmentReference::Field { object, atom, .. } => self.load_field(object, atom),
             AssignmentReference::SuperField {
                 base,
                 key,
                 receiver,
             } => self.super_get(base, key, receiver),
-            AssignmentReference::PrivateField { object, atom } => self.load_field(object, atom),
+            AssignmentReference::PrivateField { object, atom } => {
+                self.load_field(FieldBase::register(object), atom)
+            }
             AssignmentReference::Index { object, key } => {
                 let value = self.reg();
                 self.emit(Op::GetIndex, value, object, key, 0);
@@ -48,17 +49,11 @@ impl FunctionCompiler<'_, '_> {
         }
     }
 
-    /// Reads the field `atom` of the object in `object` into a fresh register.
-    fn load_field(&mut self, object: Register, atom: Atom) -> Register {
+    /// Reads the field `atom` of the object `base` names into a fresh register.
+    fn load_field(&mut self, base: FieldBase, atom: Atom) -> Register {
         let value = self.reg();
         let cache = self.owner.cache_site();
-        self.emit(
-            Op::GetField,
-            value,
-            FieldBase::register(object).0,
-            cache,
-            atom,
-        );
+        self.emit(Op::GetField, value, base.0, cache, atom);
         value
     }
 

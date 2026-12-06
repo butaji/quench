@@ -97,6 +97,9 @@ pub(super) enum Val {
     Date,
     Console,
     Log,
+    /// `console.log`'s own `bind`: what it returns given at most a `this` calls as `console.log` does, since Node's
+    /// console methods are bound to their console already (`ops::call`).
+    LogBind,
     Argv,
     /// An element of `process.argv`: its bytes, or `undefined` past its end.
     Argument,
@@ -503,6 +506,7 @@ impl Val {
                 | Self::Substr
                 | Self::Console
                 | Self::Log
+                | Self::LogBind
                 | Self::Argv
                 | Self::Push(_)
                 | Self::Pop(_)
@@ -544,6 +548,7 @@ impl Val {
             | Self::Failure
             | Self::Console
             | Self::Log
+            | Self::LogBind
             | Self::Argv
             | Self::Closures(_, false) => Some(true),
             Self::Text(text) => Some(!text.get().is_empty()),
@@ -1019,6 +1024,7 @@ pub(super) fn called(
             .ok()
             .map(|targets| super::union::callees(&targets)),
         Val::Log
+        | Val::LogBind
         | Val::Push(_)
         | Val::Pop(_)
         | Val::Join(_)
@@ -1162,8 +1168,8 @@ pub(super) fn unbound(atom: u32) -> bool {
 /// Whether `instruction` reads a name no binding holds outside `typeof`: it raises that name's ReferenceError, and
 /// nothing runs past it.
 pub(super) fn raises_unbound(instruction: WideInstruction) -> bool {
-    // The throwing name reads are the rows that decode under a proof of the name (`Operation::decode_load_name`).
-    quench_runtime::staged::Operation::<(), ()>::decode_load_name(instruction, ()).is_some()
+    // The throwing name reads are the rows that decode under a proof of the name (`is_load_name`).
+    quench_runtime::staged::meaning_facts::is_load_name(instruction)
         && unbound(instruction.atom_index())
 }
 
@@ -1202,16 +1208,23 @@ fn set_thresholds(program: &ResidualProgram) {
     THRESHOLDS.with(|cell| *cell.borrow_mut() = thresholds);
 }
 
+/// What runs a residual image.
+#[derive(Clone, Copy)]
+pub(super) enum Host {
+    /// An image of its own (`quench compile`), after which nothing runs; `stdin_alone` is the build-time proof that
+    /// standard input is the program's sole pending source (`stdin_lines`).
+    Image { stdin_alone: bool },
+    /// This process, whose engine runs the program again where a fact the analysis assumed fails its check
+    /// (`fallback`).
+    Engine,
+}
+
 /// The kinds of `program`, or why it is not residual: solved over its own instructions, then again
 /// over them with every call of a small leaf closure the first solution names unfolded
-/// (`splice::unfolded`), where that solution holds. `stdin_alone` is the build-time proof
-/// that standard input is the program's sole pending source (`stdin_lines`). `aligned` reorders the fields of
-/// unions' classes so they share places (`union::align_fields`).
-pub(super) fn analyze(
-    program: &mut ResidualProgram,
-    stdin_alone: bool,
-) -> Result<Analysis, String> {
-    super::stdin_lines::begin(stdin_alone);
+/// (`splice::unfolded`), where that solution holds, for the run `host` makes of its image.
+pub(super) fn analyze(program: &mut ResidualProgram, host: Host) -> Result<Analysis, String> {
+    super::stdin_lines::begin(matches!(host, Host::Image { stdin_alone: true }));
+    super::heap::begin(matches!(host, Host::Engine));
     set_thresholds(program);
     let instructions: usize = (0..program.function_count())
         .map(|index| program.function(index).instructions().count())
@@ -1320,11 +1333,11 @@ fn proved_enumerations(enumerations: &mut Vec<super::enumerate::Enumeration>) ->
 /// layout.
 pub(super) fn lowered<T>(
     specialized: impl FnOnce() -> Result<ResidualProgram, String>,
-    stdin_alone: bool,
+    host: Host,
     lower: impl Fn(&ResidualProgram, &Analysis) -> Result<T, String>,
 ) -> Result<T, String> {
     let mut program = specialized()?;
-    let mut analysis = analyze(&mut program, stdin_alone)?;
+    let mut analysis = analyze(&mut program, host)?;
     match lower(&program, &analysis) {
         // A lowering that found a split field (`Analysis::split_fields`) asks for aligned layouts.
         Err(_) if analysis.split_fields.get() => {
@@ -2538,6 +2551,7 @@ pub(super) fn present(kind: &Val) -> bool {
             | Val::Math
             | Val::Console
             | Val::Log
+            | Val::LogBind
     )
 }
 

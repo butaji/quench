@@ -27,7 +27,7 @@ pub(super) enum T {
 }
 
 /// The support object's edge rows the lowering may call, in declaration order (`Edge`).
-pub(super) const EDGES: [(&str, &[T], &[T]); 36] = [
+pub(super) const EDGES: [(&str, &[T], &[T]); 38] = [
     ("quench_ignore_sigpipe", &[], &[]),
     ("quench_argument_count", &[], &[T::I32]),
     ("quench_argument", &[T::F64, T::P, T::P, T::P], &[T::P]),
@@ -60,8 +60,10 @@ pub(super) const EDGES: [(&str, &[T], &[T]); 36] = [
     ("quench_text_number", &[T::F64], &[]),
     ("quench_text_string", &[], &[T::P]),
     ("quench_array_pop", &[T::P, T::I64], &[T::I64]),
-    ("quench_array_reserve", &[T::P, T::I64, T::I64], &[]),
+    ("quench_array_reserve", &[T::P, T::I64, T::I64, T::I64], &[]),
     ("quench_input_line", &[], &[T::P, T::I64]),
+    ("quench_withhold", &[], &[]),
+    ("quench_restart", &[], &[]),
     ("quench_input_read", &[T::P, T::I64], &[T::I64]),
     (
         "quench_input_line_end",
@@ -118,6 +120,12 @@ pub(super) enum Edge {
     ArrayReserve,
     /// Standard input's next line: its UTF-16 units' address (null past the last) and count (`input::quench_input_line`).
     InputLine,
+    /// Withholds the image's output until it ends (`fallback::quench_withhold`): the entry's first call where the image
+    /// checks a fact its analysis assumed.
+    Withhold,
+    /// Starts the process again as the engine's run (`fallback::quench_restart`): an assumed fact failed its check.
+    /// It never returns.
+    Restart,
 }
 
 impl Edge {
@@ -330,7 +338,7 @@ fn define_functions(
         provenance += emitted;
         let name = match index == module.analysis.entry {
             true => "main".to_owned(),
-            false => format!("quench_residual_function_{index}"),
+            false => super::symbol_name(module, index),
         };
         defined[at] = Some(NativeFunction::Definition { name, function });
     }
@@ -393,7 +401,10 @@ pub(super) struct Variables {
     grown: BTreeSet<(u32, u32)>,
     /// The registers the instruction being emitted reads at their stepped values (`loop_step::step_reads`).
     pub(super) steps: Vec<super::loop_step::StepRead>,
-    /// Each loop of the function as `(head, latch)` (`loop_access::loops`): only inside one does a header live in variables.
+    /// Each innermost loop of the function as `(head, latch)` (`loop_access::innermost_loops`): only inside one does a
+    /// header live in variables. An outer loop's body calls (navier-stokes' `lin_solve2` calls `set_bnd` per sweep), and
+    /// every header reloaded after its calls was a parameter of each loop head around it: eight of them for four arrays
+    /// spilled through the whole nest. An inner loop loads its headers where it is entered, once per run of it.
     loops: Vec<(usize, usize)>,
     /// The pc of the instruction being emitted.
     pub(super) at: usize,

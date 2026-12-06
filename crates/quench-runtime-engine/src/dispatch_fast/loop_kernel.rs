@@ -141,11 +141,12 @@ fn never_number_scalar(
             if !register_in(definitions(instruction, &[]), usize::from(register)) {
                 continue;
             }
-            let non_number = facts::is_load_const_instruction(instruction)
-                && instruction.result_flags() == 0
-                && constants
-                    .get(instruction.constant_index())
-                    .is_some_and(|constant| constant.as_number().is_none());
+            let non_number =
+                quench_runtime::staged::meaning_residual::is_load_const_opcode(instruction)
+                    && instruction.result_flags() == 0
+                    && constants
+                        .get(instruction.constant_index())
+                        .is_some_and(|constant| constant.as_number().is_none());
             if !non_number {
                 return None;
             }
@@ -320,13 +321,7 @@ fn kernel_header(
     backedge: usize,
 ) -> Option<usize> {
     let jump = decoded[backedge];
-    if !facts::is_jump_operation(
-        quench_runtime::staged::Operation::<(), ()>::decode(
-            jump,
-            quench_runtime::staged::DecodeContext::EMPTY,
-        )
-        .as_ref(),
-    ) {
+    if !facts::is_jump_operation(crate::compiled::decoded(jump).as_ref()) {
         return None;
     }
     let header = jump.jump_target() as usize;

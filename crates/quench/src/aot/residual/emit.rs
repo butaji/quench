@@ -114,7 +114,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
             .map(|(state, leader)| (state.is_some() && *leader).then(|| b.create_block()))
             .collect();
         let copies = super::loop_copy::build(b, &blocks, super::loop_version::plan(module, kinds));
-        let loops = super::loop_access::loops(&code);
+        let loops = super::loop_access::innermost_loops(&code);
         Ok(Self {
             module,
             data,
@@ -1289,6 +1289,8 @@ impl<'a, 'f> Emitter<'a, 'f> {
                 self.edge_call(Edge::LineEnd, &[]);
                 Ok(Held::Known)
             }
+            // `console.log` bound to its console is `console.log` (`ops::call`), a whole value.
+            Val::LogBind => Ok(Held::Known),
             Val::Closure(function) => {
                 let function = self.module.analysis.bodies.callee(self.index, pc, function);
                 self.call_method(state, function, None, receiver, window)

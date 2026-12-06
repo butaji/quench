@@ -80,6 +80,9 @@ pub(super) struct Facts {
     /// Whether the stores have settled: a round reached the fixpoint with every store the program makes joined, so a
     /// field no store writes is absent from its class, and an object's read of it is `undefined` (`load_field`).
     pub(super) settled: bool,
+    /// The fields (class, atom) that hold integers past int32 as int32s, which each store checks (`held_integer`):
+    /// an image with any withholds its output (`fallback`).
+    pub(super) checked: Vec<(u32, u32)>,
 }
 
 /// The word of a grown array's record that holds its length, an int32.
@@ -93,6 +96,34 @@ pub(super) const GROWN_WORDS: usize = 3;
 /// The values a grown array's record holds past its words from its construction, its first capacity: a growing
 /// array's values move out only past them (`arena::quench_array_push`), as the C analogue's first block holds four.
 pub(super) const INLINE_VALUES: usize = 4;
+
+std::thread_local! {
+    /// Whether the engine runs the program again where an assumed fact fails its check (`kinds::Host::Engine`), set
+    /// by `begin`.
+    static FALLBACK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Starts the analysis of a program whose run has (`fallback`) or lacks an exact fallback.
+pub(super) fn begin(fallback: bool) {
+    FALLBACK.with(|cell| cell.set(fallback));
+}
+
+/// Whether a field whose stores join to an `Integer` in `range` holds int32s instead, given whether it already does
+/// (`held`). Joined over every store, an integer field that counts (a length, an index) widens past every bound to a
+/// saturated one, which holds an infinity, so its sums may be NaN (∞ - ∞) and its readers' keys and sums are no
+/// integers. Where the run has an exact fallback it holds int32s from then on (a field once held stays held, so the
+/// join stays monotone): each store of a wider integer checks that it is one (`Emitter::converted_word`), and the
+/// readers add and index as int32s.
+fn held_integer(range: IntRange, held: bool) -> bool {
+    let saturated =
+        range.min == super::integral::INTEGRAL.min || range.max == super::integral::INTEGRAL.max;
+    (held || saturated) && fallback()
+}
+
+/// Whether the run has an exact fallback (`begin`), where a fact the analysis assumes is checked as it is made.
+pub(super) fn fallback() -> bool {
+    FALLBACK.with(std::cell::Cell::get)
+}
 
 impl Facts {
     /// The facts of a program of `functions` functions and `classes` classes (`Bodies::classes`), before any store.
@@ -116,6 +147,7 @@ impl Facts {
             boxed: vec![false; functions],
             entry,
             settled: false,
+            checked: Vec::new(),
         }
     }
 
@@ -153,10 +185,23 @@ impl Facts {
             return;
         };
         let value = &value.as_word();
-        match fields.iter_mut().find(|(field, _)| *field == atom) {
-            Some((_, kind)) => *kind = kind.join(value),
-            None => fields.push((atom, value.clone())),
-        }
+        let joined = match fields.iter_mut().find(|(field, _)| *field == atom) {
+            Some((_, kind)) => kind,
+            None => {
+                fields.push((atom, Val::Unset));
+                &mut fields.last_mut().expect("the field just pushed").1
+            }
+        };
+        let field = (class, atom);
+        *joined = match joined.join(value) {
+            Val::Integer(range) if held_integer(range, self.checked.contains(&field)) => {
+                if !self.checked.contains(&field) {
+                    self.checked.push(field);
+                }
+                Val::Int(IntRange::FULL)
+            }
+            kind => kind,
+        };
     }
 
     /// Joins `value` into own field `atom` of closure `function`, which gains the field at its end.
@@ -453,12 +498,20 @@ pub(super) fn scopes(facts: &Facts, function: u32, depth: u16) -> Vec<u32> {
 
 /// The captures `code` reads or writes, as (depth, slot), each once, in order.
 pub(super) fn captures(code: &[WideInstruction]) -> Vec<(u16, u16)> {
+    capture_sites(code, |instruction| instruction.op().traits().has(Traits::CAPTURE_LOAD))
+}
+
+/// The captures `code` writes, as (depth, slot), each once, in order.
+pub(super) fn capture_stores(code: &[WideInstruction]) -> Vec<(u16, u16)> {
+    capture_sites(code, |_| false)
+}
+
+/// The captures of `code`'s capture stores and of the other instructions `also` keeps, as (depth, slot), each once,
+/// in order.
+fn capture_sites(code: &[WideInstruction], also: impl Fn(&WideInstruction) -> bool) -> Vec<(u16, u16)> {
     let mut captures: Vec<(u16, u16)> = code
         .iter()
-        .filter(|instruction| {
-            let traits = instruction.op().traits();
-            traits.has(Traits::CAPTURE_LOAD) || traits.has(Traits::CAPTURE_STORE)
-        })
+        .filter(|instruction| instruction.op().traits().has(Traits::CAPTURE_STORE) || also(instruction))
         .map(|instruction| (instruction.capture_depth(), instruction.capture_slot()))
         .collect();
     captures.sort_unstable();
@@ -1108,7 +1161,9 @@ pub(super) fn store_element(
         let past = match register(state, key)? {
             Val::Unset => return Ok(()),
             _ if !shared && trails::in_bounds(state, rels, key, array) => false,
-            Val::Int(range) | Val::Integer(range) if range.min >= 0 => true,
+            // A key that may be negative, where the run has an exact fallback, is checked where it is stored
+            // (`Emitter::element_grow`).
+            Val::Int(range) | Val::Integer(range) if range.min >= 0 || fallback() => true,
             other => {
                 return Err(format!(
                     "an element store into a growing array at {other:?}"
@@ -1256,7 +1311,7 @@ pub(super) fn observe_identity(
     (instruction, compare_jump): (WideInstruction, bool),
     facts: &mut Facts,
 ) -> Result<(), String> {
-    if !compare_jump && !quench_runtime::staged::meaning_residual::is_binary_opcode(instruction) {
+    if !compare_jump && !quench_runtime::staged::meaning_facts::is_binary_instruction(instruction) {
         return Ok(());
     }
     for operand in [instruction.operand_b(), instruction.operand_c()] {

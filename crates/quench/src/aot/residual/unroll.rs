@@ -14,8 +14,9 @@ use quench_runtime::bytecode::{
     for_each_instruction_successor, Operand, OperandKind, Register, ResidualProgram,
     WideInstruction,
 };
+use quench_runtime::staged::meaning_facts::is_binary_instruction;
 use quench_runtime::staged::meaning_residual::{
-    is_arguments_length_opcode, is_binary_opcode, is_inc_dec_opcode, is_jump_binary_false_opcode,
+    is_arguments_length_opcode, is_inc_dec_opcode, is_jump_binary_false_opcode,
     is_jump_opcode, is_load_const_opcode, is_make_closure_opcode, is_move_opcode,
 };
 
@@ -344,7 +345,7 @@ fn evaluate(
         shape.argc.map(i64::from)
     } else if is_move_opcode(instruction) {
         operand_value(program, regs, Operand::register(instruction.register_b()))
-    } else if is_binary_opcode(instruction) {
+    } else if is_binary_instruction(instruction) {
         binary_value(program, regs, instruction)
     } else {
         None

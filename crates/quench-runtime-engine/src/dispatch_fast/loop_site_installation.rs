@@ -117,11 +117,7 @@ fn collect_loop_sites<'live>(
         .filter(|pc| {
             ctx.records[*pc].handler == backward
                 && quench_runtime::staged::meaning_facts::is_jump_operation(
-                    quench_runtime::staged::Operation::<(), ()>::decode(
-                        ctx.decoded[*pc],
-                        quench_runtime::staged::DecodeContext::EMPTY,
-                    )
-                    .as_ref(),
+                    crate::compiled::decoded(ctx.decoded[*pc]).as_ref(),
                 )
                 && !fused_into(ctx.records, &table_entries, *pc)
         })

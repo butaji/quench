@@ -7,7 +7,6 @@ use super::{operand_type, set};
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 use quench_runtime::bytecode::{Constant, Operand, WideInstruction};
-use quench_runtime::staged::{DecodeContext, Operation};
 use quench_runtime::typed_ir::{IntRange, Type};
 use quench_runtime::vm::operations::{NumberArithmetic, NumberBitwise, NumberRelation};
 
@@ -106,7 +105,7 @@ pub(crate) fn exact(lookup: Lookup<'_>, instruction: WideInstruction) -> Option<
         return None;
     }
     if quench_runtime::staged::meaning_facts::is_number_inc_dec_operation(
-        Operation::<u64, ()>::decode(instruction, DecodeContext::EMPTY).as_ref(),
+        crate::compiled::decoded(instruction).as_ref(),
     ) {
         return stepped(lookup, instruction);
     }

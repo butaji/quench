@@ -21,7 +21,6 @@ use crate::ext_traits::*;
 use quench_runtime::ValueType;
 use quench_runtime::bytecode::{Function, Operand};
 use quench_runtime::staged::value::language_typeof_index;
-use quench_runtime::staged::{DecodeContext, Operation};
 use quench_runtime::typed_ir::Type;
 
 const fn language(kind: ValueType) -> u16 {
@@ -243,7 +242,7 @@ pub(crate) fn class_member_read(
 /// entry test admits no other word, and no instruction writes the register, so the test is that Boolean,
 /// written to the destination as a constant. `None` for any other row.
 pub(crate) fn typeof_fold(function: &Function, instruction: WideInstruction) -> Option<Decoded> {
-    if !quench_runtime::staged::meaning_facts::denotes_unary(instruction)
+    if !quench_runtime::staged::meaning_residual::is_unary_opcode(instruction)
         || instruction.result_flags() != 0
     {
         return None;
@@ -342,7 +341,7 @@ pub(crate) fn branch_fold(
     instruction: WideInstruction,
 ) -> Option<Decoded> {
     use quench_runtime::staged::meaning_facts::{is_compare_jump, jump_if_parts};
-    let operation = Operation::<(), ()>::decode(instruction, DecodeContext::EMPTY);
+    let operation = crate::compiled::decoded(instruction);
     let taken = if let Some((register, taken)) = jump_if_parts(operation.as_ref()) {
         constant_truth(guard_languages(function, register)?)? == taken
     } else if is_compare_jump(instruction) {

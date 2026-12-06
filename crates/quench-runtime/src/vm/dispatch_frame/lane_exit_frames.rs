@@ -254,7 +254,7 @@ impl Vm {
             self.frames[frame].pc_is_resume = true;
             return Some(FrameOutcome::Complete(value));
         }
-        if !crate::staged::Operation::<u64, ()>::is_yield(instruction) {
+        if !crate::staged::meaning::is_yield(instruction) {
             return asynchronous
                 .then(|| self.stop_awaits_in_lane(p, frame, Some(instruction), pc))
                 .flatten();
@@ -305,8 +305,8 @@ impl Vm {
         instruction: Option<WideInstruction>,
         pc: usize,
     ) -> Option<FrameOutcome> {
-        let instruction = instruction
-            .filter(|instruction| crate::staged::Operation::<u64, ()>::is_await(*instruction))?;
+        let instruction =
+            instruction.filter(|instruction| crate::staged::meaning::is_await(*instruction))?;
         self.await_value_in_lane(
             p,
             frame,

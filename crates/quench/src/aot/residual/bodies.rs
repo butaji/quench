@@ -244,8 +244,9 @@ impl Bodies {
     }
 
     /// Whether the capture `instruction` of `function` reads is static: its slot holds one closure, joined over every
-    /// store the analysis made, and no capture store anywhere writes that slot (a store past the declaration). Its
-    /// load is then that closure in every activation, so a copy reads it without the environment.
+    /// store the analysis made, and no capture store anywhere writes that slot (a store past the declaration), or one
+    /// int32 every store holds. Its load is then that value in every activation, so a copy reads it without the
+    /// environment.
     fn static_capture(
         &self,
         function: u32,
@@ -262,14 +263,16 @@ impl Bodies {
             .get(owner as usize)
             .and_then(|locals| locals.get(usize::from(slot)));
         let stored = (0..self.count() as u32).any(|other| {
-            self.code(other).iter().any(|store| {
-                store.op().traits().has(Traits::CAPTURE_STORE)
-                    && store.capture_slot() == slot
-                    && super::heap::scopes(facts, other, store.capture_depth()).last()
-                        == Some(&owner)
+            self.index[other as usize].capture_stores.iter().any(|&(depth, stored)| {
+                stored == slot && super::heap::scopes(facts, other, depth).last() == Some(&owner)
             })
         });
-        matches!(closure, Some(super::kinds::Val::Closure(_))) && !stored
+        match closure {
+            Some(super::kinds::Val::Closure(_)) => !stored,
+            // An int32 that every store holds: each copy's read of it folds to the constant (`Bodies::folded`).
+            Some(super::kinds::Val::Int(range)) => range.min == range.max,
+            _ => false,
+        }
     }
 
     pub(super) fn code(&self, function: u32) -> &[WideInstruction] {
@@ -519,6 +522,9 @@ impl Bodies {
 struct Index {
     /// The captures the code reads or writes (`heap::captures`).
     captures: Vec<(u16, u16)>,
+    /// The captures the code writes (`heap::capture_stores`): a capture load is static only where no store of any
+    /// function writes its slot (`static_capture`), asked per call of each solve.
+    capture_stores: Vec<(u16, u16)>,
     /// The fields of `this` the code reads or writes by name (`heap::this_fields`), sorted.
     this_fields: Vec<u32>,
     /// Per pc, whether control lands there other than by falling through (`landed`).
@@ -536,6 +542,7 @@ impl Index {
         let landed = landed(code);
         Self {
             captures: super::heap::captures(code),
+            capture_stores: super::heap::capture_stores(code),
             this_fields: super::heap::this_fields(code),
             fresh_this: super::fresh_this::reads(code, &landed),
             landed,

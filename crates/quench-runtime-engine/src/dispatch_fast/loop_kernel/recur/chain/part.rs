@@ -14,7 +14,10 @@ impl Part {
     pub(super) fn at(self, k: usize, column: &[i32]) -> i32 {
         match self {
             Self::Const(c) => c,
-            Self::Linear { start, step } => start.wrapping_add(step.wrapping_mul(k as i32)),
+            Self::Linear { start, step } => quench_runtime::staged::int_math::int_add(
+                start,
+                quench_runtime::staged::int_math::int_multiply(step, k as i32),
+            ),
             Self::Column => column[k],
         }
     }

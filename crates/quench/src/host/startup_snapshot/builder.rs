@@ -9,7 +9,7 @@ pub(crate) fn load_or_schedule(path: &std::path::Path) -> Option<quench_runtime:
     if let Some(bytes) = crate::host::compile_cache::map_file(path) {
         return Some(bytes);
     }
-    schedule(path, BUILD_ENV);
+    schedule(path, SNAPSHOT_BUILD_ENV);
     None
 }
 

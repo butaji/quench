@@ -1,7 +1,7 @@
 # V8v7 benches whose stock program (base.js + bench + the stock runner, as tools/bench-board.py builds it) compiles
 # as a pure residual image, with its image's Ir per run (tools/aot-pure.py). tools/aot-pure.py fails when one refuses
 # or its Ir per run rises above its number. Lines only grow; numbers only shrink.
-richards 404768
-deltablue 940223
-splay 1582616
-navier-stokes 13045154
+richards 404705
+deltablue 827530
+splay 1218472
+navier-stokes 13027578

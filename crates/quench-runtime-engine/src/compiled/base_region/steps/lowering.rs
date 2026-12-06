@@ -5,7 +5,7 @@
 use super::super::super::{LaneHelper, LaneHelpers};
 use super::super::call_plan::{self};
 use super::super::callees::chains;
-use super::super::decode::{staged_binary, staged_of, staged_unary};
+use super::super::decode::{staged_binary, staged_unary};
 use super::super::*;
 use super::Step;
 #[allow(unused_imports)]
@@ -46,7 +46,7 @@ fn typeof_arm(operator: u32) -> Option<Heap> {
 // The fast arm of a staged row kind (an appended literal element is one a capacity word decides).
 fn fast_arm(instruction: WideInstruction, known: Known) -> Option<Heap> {
     use quench_runtime::staged::meaning_facts::{FastArm, fast_arm_kind};
-    match fast_arm_kind(staged_of(instruction).as_ref()) {
+    match fast_arm_kind(crate::compiled::decoded(instruction).as_ref()) {
         Some(FastArm::Key) => Some(Heap::Key),
         Some(FastArm::Append) => Some(Heap::Append),
         Some(FastArm::ForIn) => Some(Heap::ForIn),
@@ -218,11 +218,7 @@ fn packed_words(
 /// declaration index whose binding no row reads, a call-out the VM makes in place (`LaneHelper::VmStep`)
 /// that writes at most one register.
 fn calls_out(instruction: WideInstruction) -> bool {
-    let call = quench_runtime::staged::Operation::<(), ()>::decode(
-        instruction,
-        quench_runtime::staged::DecodeContext::EMPTY,
-    )
-    .and_then(|row| row.call_out());
+    let call = crate::compiled::decoded(instruction).and_then(|row| row.call_out());
     instruction.result_flags() == 0
         && matches!(
             call,
@@ -302,7 +298,9 @@ pub(crate) fn decode_step(
     known: Known,
     (helpers, polls): (LaneHelpers, bool),
 ) -> Decoded {
-    if quench_runtime::staged::meaning_facts::is_nop_operation(staged_of(instruction).as_ref()) {
+    if quench_runtime::staged::meaning_facts::is_nop_operation(
+        crate::compiled::decoded(instruction).as_ref(),
+    ) {
         Decoded::number(Kind::Jump, None, None, None, Some(pc + 1))
     } else {
         lowered_row(pc, instruction, known, (helpers, polls))

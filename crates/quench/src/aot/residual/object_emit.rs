@@ -262,7 +262,7 @@ impl Emitter<'_, '_> {
         let key = code::sign_extended(self.b, length);
         let element = self.module.analysis.facts.values((self.index, pc as u32));
         let absent = self.hole_word(&element)?;
-        self.edge_call(Edge::ArrayReserve, &[allocated, key, absent]);
+        self.edge_call(Edge::ArrayReserve, &[allocated, key, absent, absent]);
         let length_place = sealed::Place::word(super::heap::GROWN_LENGTH, sealed::Held::Int32);
         closed::field_write(self.b, allocated, length_place, length);
         Ok(allocated)
@@ -462,7 +462,7 @@ impl Emitter<'_, '_> {
         if field.whole() {
             return Ok(());
         }
-        let place = place(offset, &field)?;
+        let place = property_place(offset, &field, atom)?;
         let kind = kinds::register(state, register)?;
         let held = match kind {
             Val::Null => Held::Pointer(code::constant(self.b, self.module.pointer, 0)),
@@ -973,15 +973,23 @@ impl Emitter<'_, '_> {
         let Held::Pointer(array) = self.read(usize::from(instruction.register_b()), &array) else {
             return Err("an element store into no array".into());
         };
-        let key = kinds::register(state, instruction.register_c())?;
+        let key_kind = kinds::register(state, instruction.register_c())?;
         // The 64-bit key: an int32 sign-extended, an `Integer` (a binary64 integer) converted, saturated past `i64`.
-        let key = match (self.read(usize::from(instruction.register_c()), &key), &key) {
+        let key = match (
+            self.read(usize::from(instruction.register_c()), &key_kind),
+            &key_kind,
+        ) {
             (Held::Number(key, RANK_INT32), _) => code::sign_extended(self.b, key),
             (Held::Number(key, super::kinds::RANK_NUMBER), Val::Integer(_)) => {
                 code::integer_key(self.b, key)
             }
             _ => return Err("an element store at no int32 or Integer key".into()),
         };
+        // A key the analysis did not bound below 0 (`heap::store_element`) is checked: a negative one names a property.
+        if key_kind.integer().is_some_and(|range| range.min < 0) {
+            let zero = code::constant(self.b, ir::types::I64, 0);
+            self.restart_unless(|b, held, restart| code::branch_below(b, key, zero, restart, held));
+        }
         let absent = self.hole_word(element)?;
         let length = self.grown_length(usize::from(instruction.register_b()));
         self.note_call();
@@ -1068,5 +1076,14 @@ pub(super) fn place(offset: usize, kind: &Val) -> Result<sealed::Place, String> 
     Ok(sealed::Place {
         offset: offset as i32,
         held,
+        property: None,
+    })
+}
+
+/// The place of an object's field `atom` of `kind` at byte `offset`: `place`, in the alias region of its property.
+pub(super) fn property_place(offset: usize, kind: &Val, atom: u32) -> Result<sealed::Place, String> {
+    Ok(sealed::Place {
+        property: Some(atom),
+        ..place(offset, kind)?
     })
 }

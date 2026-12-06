@@ -219,11 +219,7 @@ fn body_kernel_heads(
     let code: Vec<_> = function.instructions().collect();
     let jump = |word: quench_runtime::bytecode::WideInstruction| {
         quench_runtime::staged::meaning_facts::is_jump_operation(
-            quench_runtime::staged::Operation::<(), ()>::decode(
-                word,
-                quench_runtime::staged::DecodeContext::EMPTY,
-            )
-            .as_ref(),
+            crate::compiled::decoded(word).as_ref(),
         )
     };
     code.iter()

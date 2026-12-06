@@ -1,6 +1,7 @@
 //! The fold of a recurrence cycle that is one arithmetic node (`Fold`): its runs as fused loops, on
 //! int32 words, in closed form, or over the words of its exact sum.
 use super::*;
+use quench_runtime::staged::int_math;
 
 /// One recurrence folded by one arithmetic operator, maybe truncated to int32 after
 /// (`(s op x) | 0`): `s = op(s, x[k])`, or `op(x[k], s)` when the recurrence is the right operand.
@@ -46,7 +47,7 @@ fn word_chain(
 ) -> i32 {
     for _ in 0..len {
         value = f(value, x);
-        x = x.wrapping_add(step);
+        x = int_math::int_add(x, step);
     }
     value
 }
@@ -75,12 +76,12 @@ impl Fold {
         let (x, step) = (start as i32, step as i32);
         let entry = phis[0] as i32;
         let value = match (self.op, self.left) {
-            (NumberArithmetic::Add, _) => word_chain(entry, x, step, len, i32::wrapping_add),
+            (NumberArithmetic::Add, _) => word_chain(entry, x, step, len, int_math::int_add),
             (NumberArithmetic::Subtract, true) => {
-                word_chain(entry, x, step, len, i32::wrapping_sub)
+                word_chain(entry, x, step, len, int_math::int_subtract)
             }
             (NumberArithmetic::Subtract, false) => {
-                word_chain(entry, x, step, len, |v, x| x.wrapping_sub(v))
+                word_chain(entry, x, step, len, |v, x| int_math::int_subtract(x, v))
             }
             _ => return false,
         };
@@ -95,9 +96,9 @@ impl Fold {
     /// step undone), its sum and that sum's int32, written for the registers that hold them.
     fn write_word_lasts(&self, scratch: &mut [f64], len: usize, value: i32, last_x: i32) {
         let before = match (self.op, self.left) {
-            (NumberArithmetic::Add, _) => value.wrapping_sub(last_x),
-            (_, true) => value.wrapping_add(last_x),
-            _ => last_x.wrapping_sub(value),
+            (NumberArithmetic::Add, _) => int_math::int_subtract(value, last_x),
+            (_, true) => int_math::int_add(value, last_x),
+            _ => int_math::int_subtract(last_x, value),
         };
         let sum = if self.left {
             arith(self.op, f64::from(before), f64::from(last_x))
@@ -245,13 +246,17 @@ impl Fold {
     /// The value after `count` steps of a constant fold from `entry` with the int32 `x`.
     fn value_after(&self, entry: i32, x: i32, count: usize) -> Option<i32> {
         Some(match (self.op, self.left) {
-            (NumberArithmetic::Add, _) => entry.wrapping_add(x.wrapping_mul(count as i32)),
-            (NumberArithmetic::Subtract, true) => entry.wrapping_sub(x.wrapping_mul(count as i32)),
+            (NumberArithmetic::Add, _) => {
+                int_math::int_add(entry, int_math::int_multiply(x, count as i32))
+            }
+            (NumberArithmetic::Subtract, true) => {
+                int_math::int_subtract(entry, int_math::int_multiply(x, count as i32))
+            }
             (NumberArithmetic::Subtract, false) => {
                 if count % ALTERNATION_PERIOD == 0 {
                     entry
                 } else {
-                    x.wrapping_sub(entry)
+                    int_math::int_subtract(x, entry)
                 }
             }
             _ => return None,

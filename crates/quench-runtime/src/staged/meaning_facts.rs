@@ -152,14 +152,6 @@ pub fn decremented_in_place<W, P>(operation: Option<&Operation<W, P>>) -> Option
     }
 }
 
-/// The value register a decoded element store writes, where `operation` is an `ElementWrite`.
-pub fn element_write_value<W, P>(operation: Option<&Operation<W, P>>) -> Option<Register> {
-    match operation {
-        Some(Operation::ElementWrite { value, .. }) => Some(*value),
-        _ => None,
-    }
-}
-
 /// Whether the decoded `operation` is an unconditional jump (`Jump`).
 pub fn is_jump_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
     matches!(operation, Some(Operation::Jump))
@@ -388,22 +380,6 @@ pub fn result_source(instruction: WideInstruction) -> Option<ResultSource> {
     }
 }
 
-/// Whether the decoded `operation` reads, writes or initializes a checked local slot (`LoadLocalChecked`,
-/// `StoreLocalChecked`, `InitializeLocal`): the rows a frame runs only over its own locals.
-pub fn is_checked_local_operation<W, P>(operation: &Operation<W, P>) -> bool {
-    matches!(
-        operation,
-        Operation::LoadLocalChecked { .. }
-            | Operation::StoreLocalChecked { .. }
-            | Operation::InitializeLocal { .. }
-    )
-}
-
-/// Whether the decoded `operation` loads a constant into a register (`LoadConst`).
-pub fn is_constant_load_operation<W, P>(operation: &Operation<W, P>) -> bool {
-    matches!(operation, Operation::LoadConst { .. })
-}
-
 /// Whether the decoded `operation` is a register row run on the frame: a register move, a plain local access or a jump.
 pub fn is_register_row_operation<W, P>(operation: &Operation<W, P>) -> bool {
     matches!(
@@ -483,17 +459,6 @@ pub fn is_capture_access_operation<W, P>(operation: Option<&Operation<W, P>>) ->
     matches!(
         operation,
         Some(Operation::LoadCapture { .. } | Operation::StoreCapture { .. })
-    )
-}
-
-/// Whether the decoded `operation` is a closure literal (`Protocol::Literal` of `LiteralStep::Closure`).
-pub fn is_closure_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
-    matches!(
-        operation,
-        Some(Operation::Protocol {
-            step: Protocol::Literal(super::protocol_literals::LiteralStep::Closure { .. }),
-            ..
-        })
     )
 }
 

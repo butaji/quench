@@ -311,14 +311,16 @@ pub fn is_numeric_multiply(instruction: WideInstruction) -> bool {
     }
 }
 
-/// A suspension of the activation (`Operation::Suspend`: `await`, `yield`, `yield*`). No opcode is
-/// named `Suspend`; the three suspension opcodes decode to this operation.
-#[inline]
-pub fn is_suspend(instruction: WideInstruction) -> bool {
-    match performed(instruction) {
-        Some(Operation::Suspend { .. }) => true,
-        _ => false,
-    }
+/// A plain `yield` (`Suspend` of `Suspension::Yield`), which suspends with the value in its register B and
+/// resumes into its result register.
+pub fn is_yield(instruction: WideInstruction) -> bool {
+    matches!(
+        performed(instruction),
+        Some(Operation::Suspend {
+            kind: Suspension::Yield { .. },
+            ..
+        })
+    )
 }
 
 /// An `await` (`Suspend` of `Suspension::Await`), which resumes with the result of the value in its register B.
@@ -347,15 +349,6 @@ pub fn is_iterator_cleanup_push(instruction: WideInstruction) -> bool {
 pub fn is_iterator_cleanup_pop(instruction: WideInstruction) -> bool {
     match performed(instruction) {
         Some(Operation::IteratorCleanupPop) => true,
-        _ => false,
-    }
-}
-
-/// An iteration result checked to be an object (`RequireIteratorResult`).
-#[inline]
-pub fn is_require_iterator_result(instruction: WideInstruction) -> bool {
-    match performed(instruction) {
-        Some(Operation::RequireIteratorResult { .. }) => true,
         _ => false,
     }
 }

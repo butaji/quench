@@ -12,8 +12,9 @@ use quench_layers::engine::closed::Absence;
 use quench_runtime::bytecode::{
     ImmediateRole, Operand, OperandKind, Register, Traits, WideInstruction,
 };
+use quench_runtime::staged::meaning_facts::is_binary_instruction;
 use quench_runtime::staged::meaning_residual::{
-    is_argument_get_opcode, is_arguments_length_opcode, is_binary_opcode, is_get_field_opcode,
+    is_argument_get_opcode, is_arguments_length_opcode, is_get_field_opcode,
     is_get_index_opcode, is_inc_dec_opcode, is_load_const_opcode, is_load_this_opcode,
     is_move_opcode, is_unary_opcode,
 };
@@ -292,8 +293,8 @@ fn bitwise(operation: NumberBitwise, constants: [Option<f64>; 2]) -> Option<Val>
 /// The comparison codes a residual jump keeps: the relations and the equalities, which on
 /// Numbers agree whether strict or loose.
 /// The answer of an equality the kinds decide without any value: `null` against a value never absent (a Number that is
-/// an int or a binary64, never `undefined` nor an `Optional` that may hold it; a text; a boolean), and two texts the
-/// build holds. Null equals only `null` and `undefined`, and two strings are equal where their units are, so `==` and
+/// an int or a binary64, never `undefined` nor an `Optional` that may hold it; a text; a boolean), two texts the
+/// build holds, and two int32s whose ranges decide it. Null equals only `null` and `undefined`, and two strings are equal where their units are, so `==` and
 /// `===` answer alike; the relations convert `null` to 0 and are left to their own rows.
 pub(super) fn decided_comparison(operator: u32, left: &Val, right: &Val) -> Option<bool> {
     let equal = [B::Equality, B::StrictEquality]
@@ -308,6 +309,9 @@ pub(super) fn decided_comparison(operator: u32, left: &Val, right: &Val) -> Opti
     let same = match (left, right) {
         (Val::Null, other) | (other, Val::Null) if never_absent(other) => false,
         (Val::Text(a), Val::Text(b)) => a.get() == b.get(),
+        // Two int32s (never NaN) are unequal where their ranges are disjoint, equal where both are one int.
+        (Val::Int(a), Val::Int(b)) if a.max < b.min || b.max < a.min => false,
+        (Val::Int(a), Val::Int(b)) if a.min == a.max && a == b => true,
         _ => return None,
     };
     Some(same != unequal)
@@ -612,7 +616,7 @@ pub(super) fn value(
         )?,
         _ if is_inc_dec_opcode(instruction) => inc_dec(state, instruction)?,
         // The specialized numeric rows (`NumericAdd`, `NumericMultiply`) are `Binary` of their operator.
-        _ if is_binary_opcode(instruction) => binary(cx, pc, instruction, state)?,
+        _ if is_binary_instruction(instruction) => binary(cx, pc, instruction, state)?,
         _ if quench_runtime::staged::meaning::is_numeric_add(instruction)
             || quench_runtime::staged::meaning::is_numeric_multiply(instruction) =>
         {
@@ -1083,6 +1087,7 @@ fn field(
             Val::Int(IntRange::bounds(0, IntRange::FULL.max).unwrap_or(IntRange::FULL))
         }
         (Val::Console, Some("log")) => Val::Log,
+        (Val::Log, Some("bind")) => Val::LogBind,
         // A method of `Number.prototype` read from a Number (no program writes the intrinsic prototype).
         (base, Some(name)) if base.rank().is_some() && number_method(name).is_some() => {
             number_method(name).map_or(Val::Unset, |index| Val::NumberMethod(index as u8))
@@ -1643,6 +1648,7 @@ fn typeof_name(kind: &Val) -> Option<&'static str> {
         | Val::Pop(_)
         | Val::Join(_)
         | Val::Log
+        | Val::LogBind
         | Val::MathFunction(_)
         | Val::Builtin(_)
         | Val::NumberMethod(_)
@@ -1775,6 +1781,8 @@ pub(super) fn call(
             }
             Ok(Val::Undefined)
         }
+        // A bound argument past `this` would prefix every line the bound function prints.
+        Val::LogBind if arguments.len() <= 1 => Ok(Val::Log),
         callee @ (Val::Closure(function) | Val::Bound(function)) => {
             let function = cx.bodies.callee(cx.function, pc, function);
             super::overwritten::observe(cx, pc, state, instruction, function);

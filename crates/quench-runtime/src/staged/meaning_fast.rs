@@ -14,16 +14,6 @@ fn decoded(instruction: WideInstruction) -> Option<Operation<(), ()>> {
     Operation::decode(instruction, DecodeContext::EMPTY)
 }
 
-/// The index of the function a closure record makes (`MakeClosure`).
-#[inline(always)]
-pub(crate) fn closure_function(instruction: WideInstruction) -> Option<u32> {
-    // A closure record decodes under its allocation's proof (`Decoder::Literal`), not as an operation.
-    match super::Allocation::decode(instruction, &[])? {
-        (_, super::Allocation::Closure { function }) => Some(function),
-        _ => None,
-    }
-}
-
 /// Whether `instruction` copies the running frame's environment (`CloneEnv`).
 #[inline(always)]
 pub(crate) fn clone_env(instruction: WideInstruction) -> bool {
@@ -34,24 +24,6 @@ pub(crate) fn clone_env(instruction: WideInstruction) -> bool {
             ..
         })
     )
-}
-
-/// The activation-variable slot of a local load, a local store or a TDZ reset (`LoadLocal`,
-/// `StoreLocal`, `InitializeTdz`).
-#[inline(always)]
-pub(crate) fn owned_local_slot(instruction: WideInstruction) -> Option<usize> {
-    match decoded(instruction)? {
-        Operation::Protocol {
-            step:
-                Protocol::Owned(
-                    OwnedVarStep::LoadLocal { slot }
-                    | OwnedVarStep::StoreLocal { slot, .. }
-                    | OwnedVarStep::InitializeTdz { slot },
-                ),
-            ..
-        } => Some(slot),
-        _ => None,
-    }
 }
 
 /// The slot of a store to a `var` binding (`StoreVarBinding`).

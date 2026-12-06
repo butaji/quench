@@ -59,13 +59,6 @@ pub(crate) fn source(
     }
 }
 
-/// The staged operation `instruction` denotes, decoded from its own fields alone (`DecodeContext::EMPTY`):
-/// the dispatch key of the planner's rows. `None` where the opcode has no such operation without a table
-/// or no decoder; those rows keep their class arm (a derivation debt, marked where they are).
-pub(crate) fn staged_of(instruction: WideInstruction) -> Option<Operation<(), ()>> {
-    Operation::decode(instruction, quench_runtime::staged::DecodeContext::EMPTY)
-}
-
 pub(crate) fn binary(numbers: Numbers, instruction: WideInstruction) -> Result<Decoded, String> {
     let operator = instruction.binary_operator();
     let kind = kind_of(BinaryClass::of_operator(operator))
@@ -118,7 +111,7 @@ pub(crate) fn test_row(
     use quench_runtime::{staged::compare::Comparison, vm::operations::NumberBitwise};
     let Some((comparison, left, right)) =
         quench_runtime::staged::meaning_facts::negated_comparison_jump(
-            staged_of(instruction).as_ref(),
+            crate::compiled::decoded(instruction).as_ref(),
         )
     else {
         return None;
@@ -283,7 +276,7 @@ pub(crate) fn heap_row(
     instruction: WideInstruction,
 ) -> Option<Decoded> {
     use quench_runtime::staged::meaning_facts::{HeapRow, heap_row_kind};
-    match heap_row_kind(staged_of(instruction).as_ref()) {
+    match heap_row_kind(crate::compiled::decoded(instruction).as_ref()) {
         Some(HeapRow::Capture) => capture_load_row(facts, instruction),
         Some(HeapRow::CaptureStore) => capture_store_row(facts, instruction),
         Some(HeapRow::ElementRead) => index_read_row(region, facts, instruction),
@@ -305,7 +298,7 @@ fn named_row(
     instruction: WideInstruction,
 ) -> Option<Decoded> {
     use quench_runtime::staged::meaning_facts::{is_binary_instruction, is_get_field_operation};
-    let operation = staged_of(instruction);
+    let operation = crate::compiled::decoded(instruction);
     // A Binary with a Number constant operand has no staged row (the staged binary takes registers only), so the
     // membership row takes the meaning alone.
     if is_get_field_operation(operation.as_ref())

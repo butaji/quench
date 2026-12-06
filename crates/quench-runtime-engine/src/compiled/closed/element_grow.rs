@@ -31,10 +31,11 @@ pub(super) fn write_element(
 }
 
 /// A growing array's store of `word` at `grow`'s key, which lies past the length word where `grow` says: a key inside
-/// it writes in place, and a key past it calls the growth edge (`Homes::grow`), then writes among the grown values.
-/// Either way the key lies within the length when it writes, so its int32 index is its narrowing.
-/// `word` was computed before the branch, so the check splits only the write: each path uses it, which keeps its
-/// operands out of the cold call.
+/// it writes in place, and a key past it calls the growth edge (`Homes::grow`), which writes the element's word
+/// itself. The word is the cold call's argument and dies there, so nothing lives across the call: a store whose
+/// value the caller wrote again after the call spilled it on both paths (navier-stokes' `set_bnd`: 80 of its 588
+/// instructions moved spilled values). Either way the key lies within the length when it writes, so its int32
+/// index is its narrowing.
 pub(super) fn store_past_length<H: Homes>(
     stage: &mut Emit<'_, '_>,
     homes: &mut H,
@@ -55,9 +56,28 @@ pub(super) fn store_past_length<H: Homes>(
     write_element(stage, elements, index, place, word);
     closed_code::jump(stage.builder, settled, &[]);
     stage.builder.switch_to_block(past);
-    homes.grow(stage.builder, grow);
-    let elements = homes.grown_values(stage.builder, grow.register);
-    write_element(stage, elements, index, place, word);
+    let element = element_word(stage.builder, place, word);
+    homes.grow(stage.builder, grow, element);
     closed_code::jump(stage.builder, settled, &[]);
     stage.builder.switch_to_block(settled);
+}
+
+/// The 64-bit word an element at `place` holds for `word`: every element takes a word at its index (`sealed::element`),
+/// an int32 sign-extended, a binary64 its bits, a boolean its byte widened.
+fn element_word(
+    builder: &mut FunctionBuilder<'_>,
+    place: staged::sealed::Place,
+    word: ir::Value,
+) -> ir::Value {
+    debug_assert_eq!(
+        place.offset, 0,
+        "a growing array's element is the word its key indexes"
+    );
+    let wide = ir::types::I64;
+    match place.held {
+        staged::sealed::Held::Word => word,
+        staged::sealed::Held::Float64 => builder.ins().bitcast(wide, ir::MemFlagsData::new(), word),
+        staged::sealed::Held::Int32 => builder.ins().sextend(wide, word),
+        staged::sealed::Held::Byte => builder.ins().uextend(wide, word),
+    }
 }

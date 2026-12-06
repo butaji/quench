@@ -128,11 +128,7 @@ fn value_operands(plain: WideInstruction) -> bool {
 
 /// Whether `instruction` is a call-out step: a staged row that makes a call-out other than a decision a jump reads.
 fn call_out_step(instruction: WideInstruction, plain: WideInstruction) -> bool {
-    let call = quench_runtime::staged::Operation::<(), ()>::decode(
-        instruction,
-        quench_runtime::staged::DecodeContext::EMPTY,
-    )
-    .and_then(|row| row.call_out());
+    let call = crate::compiled::decoded(instruction).and_then(|row| row.call_out());
     !plain.op().control_flow_layout().jumps()
         && call.is_some_and(|(call, _)| {
             !matches!(call, quench_runtime::staged::CallOut::Decide { .. })

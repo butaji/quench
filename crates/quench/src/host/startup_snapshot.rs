@@ -137,7 +137,7 @@ fn restores(
         && !policy.is_some_and(quench_runtime::MemoryPolicy::returns_pages_at_collections)
 }
 /// Set in the environment of the process that builds a snapshot, to the file it writes.
-pub(crate) const BUILD_ENV: &str = "QUENCH_BUILD_STARTUP_SNAPSHOT";
+pub(crate) const SNAPSHOT_BUILD_ENV: &str = "QUENCH_BUILD_STARTUP_SNAPSHOT";
 /// The snapshots' directory beside the compile cache's (`CompileCache::directory`).
 const SNAPSHOT_SUBDIRECTORY: &str = "snapshot";
 /// The startup images' directory beside the executable (`image_stem`).
