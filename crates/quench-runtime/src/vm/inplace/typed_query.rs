@@ -5,8 +5,7 @@
 use super::super::typed_array_access::TypedArrayElement;
 use super::super::*;
 
-/// The `indexOf` result when no element matches.
-const NOT_FOUND: f64 = -1.0;
+use crate::vm::array_indexed::NOT_FOUND;
 
 /// A typed array a plain path reads or writes: its kind, its buffer, the byte offset of its
 /// first element and its element count.

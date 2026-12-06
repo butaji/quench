@@ -21,31 +21,6 @@ pub const fn capture_len(word: u64) -> u64 {
     word >> CAPTURE_ADDRESS_BITS
 }
 
-/// The kind tag of a native frame in the lane's activation stack (`ActivationKind::Native`).
-pub const KIND_NATIVE: u8 = 0;
-
-/// The language bits of a declared parameter's mask (`1 << ValueType`, the order of `ValueType`'s
-/// discriminants). The `Heap::Declared` entry test sets the bit of each language a word's tag alone
-/// decides (`staged::value::tag_languages`) and tests it against the mask; the runtime asserts these values
-/// against its `ValueType`.
-pub mod language {
-    pub const UNDEFINED: u16 = 1 << 0;
-    pub const NULL: u16 = 1 << 1;
-    pub const BOOLEAN: u16 = 1 << 2;
-    pub const NUMBER: u16 = 1 << 3;
-    /// A direct string word (`DIRECT_STRING_TAG` exactly). A rope or heap string is no tag decision and
-    /// sets no bit, so a set naming `string` leaves on it at the entry (`staged::value::tag_languages`).
-    pub const STRING: u16 = 1 << 4;
-    pub const OBJECT: u16 = 1 << 7;
-    pub const FUNCTION: u16 = 1 << 8;
-    /// A direct array word (`DIRECT_ARRAY_TAG` exactly). Its `OBJECT` bit is also set, as every direct
-    /// object family word's is, so a set naming `object` admits it.
-    pub const ARRAY: u16 = 1 << 9;
-    /// A plain direct object word (`DIRECT_OBJECT_TAG` exactly), the object family's canonical tag: the
-    /// one whose record the inline-cache rows index. Its `OBJECT` bit is also set.
-    pub const OBJECT_PLAIN: u16 = 1 << 10;
-}
-
 /// The discriminants of `FlatUnits`, which a string record starts with.
 pub mod string_tag {
     /// Where a record keeps its form's tag: the record is its `FlatUnits`.

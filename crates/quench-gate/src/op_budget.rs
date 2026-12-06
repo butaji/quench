@@ -29,8 +29,7 @@ pub const OVER: [(&str, &str); 3] = [
 ];
 /// The op whose count is the loop's own step, which every other op's count is taken net of.
 pub const LOOP: &str = "empty";
-/// A net count within this many instructions of its budget is within it.
-const SAME_COUNT: f64 = 0.5;
+use crate::ir_budget::SAME_COUNT;
 /// Handlers named per overrun.
 const NAMED: usize = 4;
 

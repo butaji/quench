@@ -111,8 +111,6 @@ const CLASS_BUCKETS_PER_OCTAVE: usize = 4;
 const FIRST_OCTAVE_BUCKET: usize = 2;
 /// The octave the bucket series starts at, as a power of two.
 const FIRST_OCTAVE: usize = 3;
-/// The bit a narrow word's high half is shifted to.
-const HALF_WORD_BITS: u32 = 32;
 /// The inline words a narrow run's words are gathered into.
 const NARROW_WORDS_INLINE: usize = 16;
 /// The released share of a range's values past which its pages are given back: half of them.

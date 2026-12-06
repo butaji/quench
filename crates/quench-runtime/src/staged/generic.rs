@@ -66,8 +66,8 @@ impl<W, P> Operation<W, P> {
 
     /// `Binary` over two registers: equality as its own row, any other operator the VM's.
     /// `NumericAdd` and `NumericMultiply`: the Number arithmetic of their own operator (`+` or `*`)
-    /// over their two operands, which `Binary` decodes to the same operation (`decode_binary`). A record
-    /// whose operator field names another operator is none.
+    /// over their two operands, which `Binary` decodes to the same operation (`decode_binary`). The
+    /// opcode is its operator's (`specialized_numeric_op`), so the operator is the opcode's constant.
     #[cfg(not(stencil_build))]
     #[inline(always)]
     fn decode_numeric_arithmetic(instruction: WideInstruction) -> Option<Self> {
@@ -75,10 +75,7 @@ impl<W, P> Operation<W, P> {
             Op::NumericAdd => oxc_ast::ast::BinaryOperator::Addition,
             _ => oxc_ast::ast::BinaryOperator::Multiplication,
         } as u32;
-        if instruction.binary_operator() != own {
-            return None;
-        }
-        Self::decode_binary(instruction)
+        Self::decode_binary_of(instruction, own)
     }
 
     #[cfg(not(stencil_build))]
@@ -88,11 +85,17 @@ impl<W, P> Operation<W, P> {
     /// the frame's (`NumericFrame::general_operators`), not the decode's.
     #[inline(always)]
     fn decode_binary(instruction: WideInstruction) -> Option<Self> {
+        Self::decode_binary_of(instruction, instruction.binary_operator())
+    }
+
+    #[cfg(not(stencil_build))]
+    /// `decode_binary` of `instruction` under `operator`.
+    #[inline(always)]
+    fn decode_binary_of(instruction: WideInstruction, operator: u32) -> Option<Self> {
         if instruction.result_flags() != 0 {
             return None;
         }
         let destination = instruction.result_register();
-        let operator = instruction.binary_operator();
         let (left, right) = (instruction.operand_b(), instruction.operand_c());
         if let Some(number) = super::numeric::binary_operation(operator, destination, left, right) {
             return Some(Self::Number(number));

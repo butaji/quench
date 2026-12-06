@@ -63,7 +63,7 @@ pub(super) fn touched_text_kb(
         .arg(format!("--cachegrind-out-file={}", out.display()))
         .args((mode != INTERPRETER).then_some("--smc-check=all"))
         .arg(host)
-        .args((mode != DEFAULT).then_some(mode))
+        .args((mode != DEFAULT_MODE).then_some(mode))
         .arg(script);
     environment(&mut command, mode, scratch);
     let run = process::run(&mut command)?;
@@ -129,7 +129,7 @@ pub(super) fn peak_rss_kb(
         .arg(MEASURE_RSS)
         .arg(&out)
         .arg(host)
-        .args((mode != DEFAULT).then_some(mode))
+        .args((mode != DEFAULT_MODE).then_some(mode))
         .arg(script)
         .stdout(open("stdout")?)
         .stderr(open("stderr")?);

@@ -349,21 +349,22 @@ impl Emitter<'_> {
     // Delete by: an edge fact for the callee's captures minted at publish should replace the bounds check, and the staged row decodes the read.
     fn capture_row(&self, instruction: WideInstruction) -> Option<Decoded> {
         let (values, len) = self.callee.captures;
-        let slot = usize::from(instruction.capture_slot());
         let capture = matches!(
             crate::compiled::decoded_completed(instruction),
             Some(quench_runtime::staged::Operation::LoadCapture { .. })
         );
-        (capture && instruction.capture_depth() == 0 && values != 0 && slot < len).then(|| {
-            Decoded {
-                hole: (values + slot * std::mem::size_of::<Value>()) as u64,
-                ..Decoded::heap(
-                    Heap::CalleeCapture,
-                    Some(instruction.result_register()),
-                    None,
-                    None,
-                )
-            }
+        if !capture {
+            return None;
+        }
+        let slot = usize::from(instruction.capture_slot());
+        (instruction.capture_depth() == 0 && values != 0 && slot < len).then(|| Decoded {
+            hole: (values + slot * std::mem::size_of::<Value>()) as u64,
+            ..Decoded::heap(
+                Heap::CalleeCapture,
+                Some(instruction.result_register()),
+                None,
+                None,
+            )
         })
     }
 

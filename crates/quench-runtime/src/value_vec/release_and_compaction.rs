@@ -189,7 +189,7 @@ impl ValueArena {
                     (high, low)
                 };
                 self.values[target + word] =
-                    Value::from_bits(u64::from(first) | u64::from(second) << HALF_WORD_BITS);
+                    Value::from_bits(u64::from(first) | u64::from(second) << u32::BITS);
             }
             self.values[target + narrow_words(length)..target + capacity].fill(Value::UNDEFINED);
             narrow.relocate(target);

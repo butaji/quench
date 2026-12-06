@@ -14,7 +14,7 @@ mod esm_errors;
 pub(crate) mod typescript_files;
 use typescript_files::TypeScriptFile;
 mod catalog;
-mod import_location;
+pub(crate) mod import_location;
 mod operation_index;
 pub(crate) use catalog::BOOTSTRAP_ABI;
 use catalog::{BESIDE_OPERATIONS, OPERATION_DESCRIPTORS, OPERATION_ROWS, global_operations};

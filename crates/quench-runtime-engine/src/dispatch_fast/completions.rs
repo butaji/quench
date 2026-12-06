@@ -280,7 +280,8 @@ pub(crate) fn frame_return(vm: &mut Vm, call: Ip, value: Value) -> Ip {
 /// through it saves no registers. `None`, which changes nothing, leaves every other completion
 /// to `complete_activation_in_lane`. A return record of a leaf's records (`LEAF`,
 /// `LaneView::specialize_leaf_returns`) completes the running leaf call first
-/// (`complete_leaf_in_lane`); no other record runs while one does.
+/// (`complete_leaf_in_lane`); with no leaf running (a call that took no leaf entry), it returns
+/// as any record does.
 #[inline(always)]
 pub(crate) fn complete_plain_activation_in_lane<const LEAF: u8>(
     cx: *mut LaneContext,

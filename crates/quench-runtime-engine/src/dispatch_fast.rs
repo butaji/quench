@@ -209,8 +209,8 @@ macro_rules! arithmetic_operators {
 
 /// The relational operators a returning constant-right `Binary` decides per operator
 /// (`returning_operator_row`, its Number relation): `$pick!(OPERATOR)` of `$operator`'s, else
-/// `None`; or with `all`, the array of every operator's `$pick!`. Their miss is the general step
-/// (`returning_operator_miss_of` names arithmetic alone).
+/// `None`; or with `all`, the array of every operator's `$pick!`. Their miss is
+/// `returning_relation_miss` (`returning_operator_miss_of`).
 macro_rules! relation_operators {
     (@with $form:ident ($($args:tt)*)) => {{
         use quench_runtime::vm::operations::binary_operator as operator;
@@ -1154,14 +1154,10 @@ use quench_runtime::vm::engine_types::LANE_STACK_ACTIVATIONS;
 
 pub(crate) use quench_runtime::vm::engine_types::Activation;
 
-/// The tags of `ActivationKind`: the discriminants, which emitted code writes as the first
-/// word of the kind (`NATIVE_TAG`) and the lane reads to tell a native frame from an activation.
-pub(crate) use quench_bjit::shared_words::KIND_NATIVE;
+/// Where `ActivationKind`'s tag lies, which emitted code writes and the lane reads to tell a
+/// native frame from an activation.
 pub(crate) use quench_runtime::vm::engine_types::KIND_OFFSET;
-const _: () = assert!(
-    KIND_OFFSET == quench_runtime::staged::frame::ACTIVATION_KIND_OFFSET
-        && KIND_NATIVE == quench_runtime::staged::frame::KIND_NATIVE
-);
+const _: () = assert!(KIND_OFFSET == quench_runtime::staged::frame::ACTIVATION_KIND_OFFSET);
 const _: () =
     assert!(std::mem::size_of::<Activation>() == quench_runtime::staged::frame::ACTIVATION_BYTES);
 const _: () = {
@@ -8212,6 +8208,20 @@ script_handler! {
 }
 
 script_handler! {
+    /// The miss of a returning constant-right `Binary` of relational operator `OP`
+    /// (`relation_operators`), whose Number row declined the pair (`lst === null` of a list):
+    /// `comparison_decision` decides it with no guest code and the activation completes in the
+    /// lane, as the branching rows decide theirs; a pair it leaves (a relation that converts)
+    /// takes the general step.
+    fn returning_relation_miss<OP: u32, LEAF: u8>(cx, r, ip, i, view) {
+        let Some(holds) = vm_steps::comparison_decision(unsafe { vm(cx) }, OP, r.get(i.b), i.constant()) else {
+            sibling!(general_step_in_lane, r, ip, Carried::script_in(cx, view))
+        };
+        lane_return_value!(cx, ip, if holds { Value::TRUE } else { Value::FALSE }, LEAF)
+    }
+}
+
+script_handler! {
     /// `returning_operator_miss` of operands other than two integers: other Numbers, then the
     /// concatenation and BigInt values `returning_binary_value_in_lane` decides; any other takes the
     /// general path. Out of line, so the integer case keeps few values live.
@@ -8829,7 +8839,7 @@ impl Vm {
     }
 
     /// Makes a native callback's run over the lane's copy and pushes its activation at `start`; `None` when
-    /// the push found no room, after the callers are restored.
+    /// the push found no room.
     fn start_native_callback(
         &mut self,
         cx: *mut LaneContext,
@@ -8843,13 +8853,8 @@ impl Vm {
         // the state of the native's caller (`restore_caller_in_lane`), so only an exit, which makes
         // frames, writes the copy back.
         let saved = unsafe { std::ptr::read(cx) };
-        let mut run = CallbackRun::new(saved, self.pending_call_stacks.pop().unwrap_or_default());
-        run.point_lane_at_run(cx);
-        let Some(start) = push_callback_in_lane(cx, site.call, target, args, this, crosses) else {
-            run.restore_callers(cx);
-            self.pending_call_stacks.push(run.pending);
-            return None;
-        };
+        let start = push_callback_in_lane(cx, site.call, target, args, this, crosses)?;
+        let run = CallbackRun::new(saved, self.pending_call_stacks.pop().unwrap_or_default());
         Some((run, start))
     }
 
@@ -8864,6 +8869,9 @@ impl Vm {
         crosses: bool,
         start: Ip,
     ) -> Result<Value, JsError> {
+        // The lane points into the run only here, where it stays until the run ends: the run moved
+        // out of `start_native_callback`, so its fields are not where they were made.
+        run.point_lane_at_run(cx);
         unsafe { (*cx).memory = MemoryView::script(cx) };
         let exit = dispatch_in_lane(cx, start);
         match self.lane_completion.take_native_returned() {

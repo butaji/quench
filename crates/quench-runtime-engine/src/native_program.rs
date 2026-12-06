@@ -396,5 +396,5 @@ unsafe fn quench_engine_native_from_linked_image(
     // SAFETY: the caller's contract.
     unsafe { <NativeJsProgram as NativeJsProgramOps1>::from_linked_image(program, image) }
 }
-const _: quench_runtime::vm::engine_types::NativeFromLinkedImageHook =
+const _: quench_runtime::vm::layer_hooks::signatures::native_from_linked_image =
     quench_engine_native_from_linked_image;

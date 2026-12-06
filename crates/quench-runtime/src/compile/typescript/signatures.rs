@@ -19,8 +19,7 @@ use crate::bytecode::{DeclaredSignature, DeclaredTypes};
 use crate::compile::class::class_method_source_span;
 use crate::typed_ir::language_bit;
 
-/// The function a local is declared in when it is top-level code of a script or module.
-const TOP_LEVEL: u32 = u32::MAX;
+use crate::bytecode::declared_types::TOP_LEVEL;
 
 /// Record each declared signature and annotated local of `program`, keyed by the source span
 /// start each function's bytecode header begins at. Run before admission, so the annotations

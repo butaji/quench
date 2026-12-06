@@ -37,6 +37,11 @@ impl Vm {
         // One table read selects the families that can answer `native` (`IN_PLACE_FAMILIES`),
         // tried in the same order the cascade of all eight tried them.
         let families = IN_PLACE_FAMILIES[native as usize];
+        // The in-place bodies build in the running realm: another realm's native takes its
+        // general call, which enters that realm (`Vm::native_realm`).
+        if families == 0 || self.native_realm(callee) != self.realm.globals {
+            return None;
+        }
         // The steady cases are the common ones: tried here, in the caller, so they do not carry
         // the frame of the whole cascade (`in_place_family_value`).
         if families & STEADY != 0

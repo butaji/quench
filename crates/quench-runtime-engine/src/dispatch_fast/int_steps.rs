@@ -26,9 +26,13 @@ fn int_counter(
         && step.boolean_flag() == Some(false)
         && step.result_flags() == 0
         && step.result_register() == step.register_b();
-    let kind = kinds.of(pc, step.register_b());
-    (in_place && kind != int_kinds::Kind::Tagged)
-        .then(|| (step.register_b(), kind == int_kinds::Kind::Speculative))
+    if !in_place {
+        return None;
+    }
+    // Only an in-place IncDec names its counter in field B: any other step's B is no register.
+    let counter = step.register_b();
+    let kind = kinds.of(pc, counter);
+    (kind != int_kinds::Kind::Tagged).then_some((counter, kind == int_kinds::Kind::Speculative))
 }
 
 /// Gives each `(IncDec, Jump)` back edge over an int32 counter that its target's test compares its `PROVEN_STEP` form; a

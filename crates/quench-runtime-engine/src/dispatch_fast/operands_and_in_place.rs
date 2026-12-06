@@ -351,6 +351,12 @@ pub(super) fn step_beside_activations_in_lane(
     )
     .and_then(|row| row.call_out())
     .expect("a result step is a call-out row");
+    // A step of the activation's own names has its owner only beside a native's deferred call
+    // (`Vm::running_owner`'s window); beside any other frameless activation, such as a resumed
+    // job's, the general path makes the activations frames first.
+    if operation.names_activation() && vm.lane_deferred.is_none() {
+        return Resumed::Exit(exit(ip));
+    }
     let operands = operation
         .operands()
         .read(&code.method_arguments, |operand| {
