@@ -5,7 +5,7 @@ use super::*;
 /// The identity slots of the in-place native rows: one per builtin row, then one per Math row,
 /// then one per lean row.
 /// An upper bound the engine checks (`native_calls`): the builtin, Math and lean rows it derives.
-pub const IDENTITY_SLOTS: usize = 224;
+pub const IDENTITY_SLOTS: usize = 225;
 
 /// A forwarding constructor whose activation a construction skipped
 /// (`forwarded_construction_in_lane`): what its frame holds when activations become frames,

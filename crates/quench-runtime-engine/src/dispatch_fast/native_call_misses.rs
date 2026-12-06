@@ -23,6 +23,7 @@ impl Vm {
             Native::ArrayPop => self.array_pop_dense(receiver),
             Native::StringCharCodeAt => self.string_char_code_at_core(receiver, first?),
             Native::StringCharAt => self.string_char_at_core(receiver, first?),
+            Native::StringCodePointAt => self.string_code_point_at_core(receiver, first?),
             _ => self.steady_native_rest(native, receiver, args, first),
         }
     }
