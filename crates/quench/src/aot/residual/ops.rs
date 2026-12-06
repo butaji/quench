@@ -457,6 +457,9 @@ pub(super) fn value(
     if let Some(source) = quench_runtime::staged::meaning_facts::to_numeric_source(performed) {
         return match register(state, source)? {
             kind if kind.rank().is_some() => Ok(kind),
+            // A Number-or-`undefined` with no `null` is held as its binary64, `undefined` as NaN: ToNumeric of it is
+            // that Number, the same word.
+            Val::NumberOptional(false) => Ok(Val::Number),
             Val::Unset => Ok(Val::Unset),
             other => Err(format!("ToNumeric of {other:?}")),
         };
@@ -1285,7 +1288,9 @@ pub(super) fn inc_dec(state: &[Val], instruction: WideInstruction) -> Result<Val
             (Val::Integer(range), Some(decrement)) => {
                 integer_step(if decrement { range.subtract(one) } else { range.add(one) })
             }
-            (Val::Number | Val::Real(..), Some(_)) => Val::Number,
+            // A Number-or-`undefined` with no `null` steps as its binary64: `undefined`'s NaN steps to NaN, as
+            // ToNumeric(undefined) + 1 is.
+            (Val::Number | Val::Real(..) | Val::NumberOptional(false), Some(_)) => Val::Number,
             (Val::Unset, _) => Val::Unset,
             (other, _) => return Err(format!("an update of {other:?}")),
         },
