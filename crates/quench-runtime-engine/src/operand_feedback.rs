@@ -94,18 +94,23 @@ impl OperandKinds {
     /// family, the rest out of line.
     #[inline(always)]
     fn of(heap: quench_runtime::vm::tier_queries::HeapReads<'_>, value: Value) -> Self {
+        Self::of_tag(value).unwrap_or_else(|| Self::of_cell(heap, value))
+    }
+
+    /// The kind of one operand where its tag or handle family decides it (`of` without its cell
+    /// lookup); `None` for a value whose cell decides it.
+    #[inline(always)]
+    fn of_tag(value: Value) -> Option<Self> {
         if value.as_int().is_some() {
-            Self::INT32
+            Some(Self::INT32)
         } else if value.is_double() {
-            Self::DOUBLE
+            Some(Self::DOUBLE)
         } else if value.is_record() {
-            // An object or array record, by its handle's family: no cell lookup, and no call
-            // per execution for the `===` of two objects that notes its operands every time.
-            Self::OTHER
+            Some(Self::OTHER)
         } else if value.direct_string_index().is_some() {
-            Self::STRING
+            Some(Self::STRING)
         } else {
-            Self::of_cell(heap, value)
+            None
         }
     }
 
@@ -130,8 +135,14 @@ impl OperandKinds {
         left: Value,
         right: Value,
     ) -> Self {
-        let kinds = Self::of(heap, left).union(Self::of(heap, right));
-        if kinds == Self::INT32 {
+        Self::joined(Self::of(heap, left), Self::of(heap, right))
+    }
+
+    /// The kinds an execution's operand pair notes: two int32s that reach a note widened.
+    #[inline(always)]
+    const fn joined(left: Self, right: Self) -> Self {
+        let kinds = left.union(right);
+        if kinds.0 == Self::INT32.0 {
             kinds.union(Self::WIDENED)
         } else {
             kinds
@@ -216,10 +227,19 @@ pub(crate) unsafe fn note_unless_int32(
     (left, right): (Value, Value),
     result: Value,
 ) {
-    if !int32_words(left, right, result) {
-        // SAFETY: the caller's contract.
-        unsafe { note_completed(cx, ip, left, right, result) }
+    if int32_words(left, right, result) {
+        return;
     }
+    // A pair whose kinds the byte holds already notes nothing, and calls nothing: the `===` of two
+    // objects runs this on every execution.
+    if let (Some(left_kind), Some(right_kind)) = (OperandKinds::of_tag(left), OperandKinds::of_tag(right))
+        // SAFETY: the caller's contract.
+        && OperandKinds(unsafe { feedback_cell((*cx).base, ip) }.get()).contains(OperandKinds::joined(left_kind, right_kind))
+    {
+        return;
+    }
+    // SAFETY: the caller's contract.
+    unsafe { note_completed(cx, ip, left, right, result) }
 }
 
 /// `note_unless_int32`'s note: a relation's Boolean of two int32s stayed int32 and notes nothing.
