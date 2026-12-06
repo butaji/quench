@@ -355,3 +355,37 @@ pub fn is_register_row_operation<W, P>(operation: &Operation<W, P>) -> bool {
             | Operation::JumpIf { .. }
     )
 }
+
+/// Whether the general loop may run the decoded `operation` as its staged row before its arms
+/// (`InterpreterFrame::step_row`): the register, local, constant, capture, Number, compare, property, name, `typeof`,
+/// `void`, completion and suspension rows the frame may answer. A row it leaves runs the arm the operation's opcode has.
+// AUDIT(TOD-2539 #71b) open work order (do it, then delete this comment; never delete it unfixed): Classify this arm by frame effect (what it does to the frame), not by grouping Move and LoadLocalPlain variant names.
+pub fn is_frame_row_operation<W, P>(operation: &Operation<W, P>) -> bool {
+    matches!(
+        operation,
+        Operation::Move { .. }
+            | Operation::LoadLocalPlain { .. }
+            | Operation::StoreLocalPlain { .. }
+            | Operation::JumpIf { .. }
+            | Operation::LoadConst { .. }
+            | Operation::LoadCapture { .. }
+            | Operation::StoreCapture { .. }
+            | Operation::Number(_)
+            | Operation::CompareJump { .. }
+            | Operation::ElementRead { .. }
+            | Operation::ElementWrite { .. }
+            | Operation::GetField { .. }
+            | Operation::SetField { .. }
+            | Operation::LoadLocalChecked { .. }
+            | Operation::StoreLocalChecked { .. }
+            | Operation::LoadName { .. }
+            | Operation::GlobalTypeof { .. }
+            | Operation::Void { .. }
+            | Operation::Return { .. }
+            | Operation::Throw { .. }
+            | Operation::Suspend {
+                kind: crate::staged::Suspension::Await | crate::staged::Suspension::Yield { .. },
+                ..
+            }
+    )
+}
