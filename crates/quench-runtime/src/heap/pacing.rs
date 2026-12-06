@@ -726,7 +726,12 @@ const YOUNG_MINIMUM_ALLOCATION: usize = 1 << 12;
 /// react-ssr ran 12151 young collections in 14.5 s. npm-perf no-JIT, 40000 rounds, 5
 /// interleaved runs: geomean x1.047 (next x1.09, zod x1.10, ws x0.94); V8-v7 max RSS (rss-exec)
 /// Richards 5436 -> 6208 KiB, DeltaBlue 8312 -> 6864, others +0.1-0.8 MB (x86_64, 2026-11-08).
-const THROUGHPUT_MINIMUM_YOUNG: usize = 1 << 14;
+/// Raised to 2^15: EarleyBoyer's live set (about 9k weight) sat on the floor, running 1435
+/// collections a run with a third to a half of each young generation surviving. V8-v7 no-JIT,
+/// 5 interleaved runs, one binary (Score / max RSS, 2^14 -> 2^15 -> 2^16): EarleyBoyer 7481 ->
+/// 8429 -> 8205 at 11.6 -> 11.8 -> 13.0 MB; the other rows within their run spread at +0.2-1.1
+/// MB; at 2^16 RayTrace fell to 5904 from 7334 (x86_64 4 vCPU, 2026-12-06).
+const THROUGHPUT_MINIMUM_YOUNG: usize = 1 << 15;
 /// The most allocations between young collections under throughput: 2^19, for Score, which
 /// this table serves (memory-first keeps RSS first). V8-v7 fixed work, gc-tuning build,
 /// callgrind main thread, 2^19 young with the full interval at 2^21 against 3 << 14 and 2^18
