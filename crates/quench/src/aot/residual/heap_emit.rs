@@ -204,7 +204,7 @@ impl Emitter<'_, '_> {
         }
         let words = 1 + facts.env.get(self.index as usize).map_or(0, Vec::len);
         let bound = facts.bound(self.index);
-        let record = self.arena_object(words * super::heap::FIELD_BYTES, 1);
+        let record = self.arena_object(words * super::heap::FIELD_BYTES, |word| word == 0);
         let maker = match bound {
             true => {
                 let var = self.vars.get(self.b, Key::Environment);
@@ -832,12 +832,9 @@ impl Emitter<'_, '_> {
         // The object is the class of the copy that runs (`heap::construct`), whose origin's prototype holds its defaults.
         let bodies = &self.module.analysis.bodies;
         let body = bodies.callee(self.index, pc, class);
-        let object = self.allocate(
-            pc,
-            self.module.analysis.object_bytes(body),
-            self.tagged_words(body),
-        );
-        self.tag(object, body);
+        // A bound construction runs its own constructor: its record is the forwarded method's maker, not the class's.
+        let constructor = record.map_or_else(|| self.forwarded_constructor(body).unwrap_or(body), |_| body);
+        let object = self.constructed(pc, body, constructor);
         // The fields its prototype holds `null` for start as `null` (`heap::Facts::defaults`).
         let facts = &self.module.analysis.facts;
         let defaults = facts
@@ -853,10 +850,20 @@ impl Emitter<'_, '_> {
             let place = super::object_emit::property_place(offset, &kind, atom)?;
             quench_layers::engine::closed::field_write(self.b, object, place, null);
         }
-        // A bound construction runs its own constructor: its record is the forwarded method's maker, not the class's.
-        let constructor = record.map_or_else(|| self.forwarded_constructor(body).unwrap_or(body), |_| body);
         self.call_function(state, constructor, record, Some(object), window)?;
         Ok(Held::Pointer(object))
+    }
+
+    /// The object a construction at `pc` of `class` makes, tagged: its words the tag or `constructor` writes first
+    /// left as the cell holds them (`stored_first`).
+    fn constructed(&mut self, pc: usize, class: u32, constructor: u32) -> ir::Value {
+        let stored = self.stored_words(class, constructor);
+        let tagged = self.tagged(class);
+        let object = self.allocate(pc, self.module.analysis.object_bytes(class), |word| {
+            tagged(word) || stored.contains(&word)
+        });
+        self.tag(object, class);
+        object
     }
 
     /// `new Error(message)` (`heap::construct`): an error record (`unwind::ERROR_WORDS`): its class word, then its

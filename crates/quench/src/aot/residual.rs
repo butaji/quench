@@ -61,6 +61,7 @@ mod register_emit;
 mod reuse;
 mod splice;
 mod states;
+mod stored_first;
 mod split_fold;
 mod stdin_lines;
 mod text_units;
