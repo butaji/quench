@@ -30,7 +30,7 @@ unsafe fn text<'a>(string: *const u8) -> (u64, &'a str) {
 pub(super) unsafe extern "C" fn quench_string_units(string: *const u8) -> i32 {
     // SAFETY: the caller's contract.
     let (_, text) = unsafe { text(string) };
-    text.encode_utf16().count() as i32
+    super::wide_text::unit_count(text) as i32
 }
 
 /// The UTF-16 unit at `index` of the string value at `string`, else `NO_UNIT`.
@@ -42,7 +42,7 @@ pub(super) unsafe extern "C" fn quench_string_unit(string: *const u8, index: i32
     let (_, text) = unsafe { text(string) };
     usize::try_from(index)
         .ok()
-        .and_then(|index| text.encode_utf16().nth(index))
+        .and_then(|index| super::wide_text::Cursor::new(text).unit(index))
         .map_or(NO_UNIT, i32::from)
 }
 
@@ -56,17 +56,12 @@ pub(super) unsafe extern "C" fn quench_text_substring(string: *const u8, start: 
     let cut = |length: usize| {
         quench_runtime::staged::string_cut(Native::StringSubstring, length as i64, start.into(), end.into())
     };
-    let wide;
     let piece = match word & STRING_NON_ASCII {
         0 => &text[cut(text.len())],
-        _ => {
-            let units: Vec<u16> = text.encode_utf16().collect();
-            let Ok(piece) = String::from_utf16(&units[cut(units.len())]) else {
-                return false;
-            };
-            wide = piece;
-            wide.as_str()
-        }
+        _ => match super::wide_text::Cursor::new(text).slice(cut(super::wide_text::unit_count(text))) {
+            Some(piece) => piece,
+            None => return false,
+        },
     };
     super::edges::quench_text_begin();
     // SAFETY: `piece` is a whole slice.

@@ -40,7 +40,7 @@ unsafe fn bytes<'a>(string: *const u8) -> &'a [u8] {
 /// decoded to its UTF-16 units, as a matcher's subject.
 enum Text<'a> {
     Ascii(&'a [u8]),
-    Wide(Rc<[u16]>, quench_regexp::Subject),
+    Wide(&'a str, Rc<[u16]>, quench_regexp::Subject),
 }
 
 impl<'a> Text<'a> {
@@ -54,15 +54,17 @@ impl<'a> Text<'a> {
         if word & STRING_NON_ASCII == 0 {
             return Self::Ascii(bytes);
         }
-        let units: Rc<[u16]> = String::from_utf8_lossy(bytes).encode_utf16().collect();
-        Self::Wide(units.clone(), quench_regexp::Subject::from_non_ascii(units))
+        // SAFETY: the caller's contract: the bytes are UTF-8.
+        let text = unsafe { core::str::from_utf8_unchecked(bytes) };
+        let units: Rc<[u16]> = super::wide_text::units(text).into();
+        Self::Wide(text, units.clone(), quench_regexp::Subject::from_non_ascii(units))
     }
 
     /// Its count of units.
     fn len(&self) -> usize {
         match self {
             Self::Ascii(bytes) => bytes.len(),
-            Self::Wide(units, _) => units.len(),
+            Self::Wide(_, units, _) => units.len(),
         }
     }
 }
@@ -114,7 +116,7 @@ impl Site {
     fn search(&self, subject: &Text, start: usize, sticky: bool) -> Option<Option<Range<usize>>> {
         match subject {
             Text::Ascii(bytes) => self.regex.find_range_ascii(bytes, start, sticky),
-            Text::Wide(_, subject) => Some(self.regex.find_range_in_subject(subject, start, sticky)),
+            Text::Wide(_, _, subject) => Some(self.regex.find_range_in_subject(subject, start, sticky)),
         }
     }
 
@@ -126,7 +128,7 @@ impl Site {
         }
         match subject {
             Text::Ascii(bytes) => self.regex.find_all_ranges_ascii(bytes, found),
-            Text::Wide(units, subject) => {
+            Text::Wide(_, units, subject) => {
                 // Each search starts past the last match, one unit past an empty one (`AdvanceStringIndex`).
                 let mut start = 0;
                 while start <= units.len() {
@@ -214,7 +216,7 @@ pub(super) unsafe extern "C" fn quench_regexp_replace(
                 write_replaced(bytes, replacement, &ranges);
                 true
             }
-            Text::Wide(units, _) => write_replaced_wide(units, replacement, &ranges),
+            Text::Wide(text, _, _) => write_replaced_wide(text, replacement, &ranges),
         };
     match written {
         true => NOT_FOUND as i32,
@@ -222,27 +224,15 @@ pub(super) unsafe extern "C" fn quench_regexp_replace(
     }
 }
 
-/// `write_replaced` of a subject's UTF-16 `units`, where each piece kept is whole UTF-8 text; whether it wrote it.
-fn write_replaced_wide(units: &[u16], replacement: &[u8], ranges: &[Range<usize>]) -> bool {
-    let mut kept = 0;
-    let mut pieces = Vec::with_capacity(ranges.len() + 1);
-    for range in ranges.iter().chain(std::iter::once(&(units.len()..units.len()))) {
-        let Ok(piece) = String::from_utf16(&units[kept..range.start]) else {
-            return false;
-        };
-        pieces.push(piece);
-        kept = range.end;
-    }
-    super::edges::quench_text_begin();
-    for (at, piece) in pieces.iter().enumerate() {
-        // SAFETY: each is a whole slice.
-        unsafe {
-            if at > 0 {
-                super::edges::quench_text_bytes(replacement.as_ptr(), replacement.len());
-            }
-            super::edges::quench_text_bytes(piece.as_ptr(), piece.len());
-        }
-    }
+/// `write_replaced` of a subject past ASCII, `text`, whose `ranges` are of its UTF-16 units; whether it wrote it,
+/// which it does not where a range's end splits a surrogate pair.
+fn write_replaced_wide(text: &str, replacement: &[u8], ranges: &[Range<usize>]) -> bool {
+    let mut cursor = super::wide_text::Cursor::new(text);
+    let bytes = ranges.iter().map(|range| Some(cursor.byte(range.start)?..cursor.byte(range.end)?));
+    let Some(bytes) = bytes.collect::<Option<Vec<_>>>() else {
+        return false;
+    };
+    write_replaced(text.as_bytes(), replacement, &bytes);
     true
 }
 
