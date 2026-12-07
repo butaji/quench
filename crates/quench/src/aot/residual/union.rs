@@ -465,7 +465,7 @@ pub(super) fn union_values(facts: &Facts, sites: &[(u32, u32)]) -> Result<Val, S
 pub(super) fn tagged(functions: &[Option<FunctionKinds>], facts: &Facts) -> Vec<u32> {
     let mut classes: Vec<u32> = held_kinds(functions, facts)
         .filter_map(|kind| match kind {
-            Val::Union(classes, _) => Some(classes.get().to_vec()),
+            Val::Union(classes, _) | Val::Dynamic(classes, _) => Some(classes.get().to_vec()),
             _ => None,
         })
         .flatten()
@@ -485,7 +485,7 @@ const SPLIT_FIELDS: &str = "a union's field at different places";
 pub(super) fn align_fields(facts: &mut Facts, functions: &[Option<FunctionKinds>]) {
     let mut unions: Vec<Vec<u32>> = held_kinds(functions, facts)
         .filter_map(|kind| match kind {
-            Val::Union(classes, _) => Some(classes.get().to_vec()),
+            Val::Union(classes, _) | Val::Dynamic(classes, _) => Some(classes.get().to_vec()),
             _ => None,
         })
         .collect();

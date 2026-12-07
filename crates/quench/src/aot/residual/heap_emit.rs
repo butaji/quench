@@ -702,7 +702,7 @@ impl Emitter<'_, '_> {
         field: &Val,
     ) -> Result<Option<(ir::Value, Rep)>, String> {
         Ok(match field {
-            Val::Dynamic(_) => Some((self.boxed_slot(slot, value)?, Rep::Word)),
+            Val::Dynamic(..) => Some((self.boxed_slot(slot, value)?, Rep::Word)),
             Val::Optional(..) => Some((self.optional_word(slot, value), Rep::Optional)),
             Val::Int(_) if matches!(value, Val::Integer(_)) => {
                 Some((self.checked_int32(slot, value)?, Rep::Int32))
@@ -984,7 +984,7 @@ fn one_closure(value: &Val) -> bool {
 /// Whether a store of `value` into a field of `field` writes a word the field holds, as it is or in the field's form
 /// (`Emitter::converted_store`).
 fn field_holds(value: &Val, field: &Val) -> bool {
-    if matches!(field, Val::Dynamic(_)) {
+    if matches!(field, Val::Dynamic(..)) {
         // Boxed (`dynamic`).
         return super::dynamic::boxable(value);
     }

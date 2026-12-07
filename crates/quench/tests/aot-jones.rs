@@ -414,3 +414,9 @@ fn residual_prints(name: &str, printed: &str) {
 fn regexp_unread_prints_what_node_prints() {
     default_run_prints("regexp_unread", "axb,xab,axb;xab,aab,xab;aab,axb,aab;\n");
 }
+
+#[test]
+fn dynamic_words_print_what_node_prints() {
+    let round = "oP,n,nz,nN,sa,se,bT,bF,o,nf,;";
+    default_run_prints("dynamic_words", &format!("{}\n", round.repeat(3)));
+}

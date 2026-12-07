@@ -7,6 +7,7 @@
 //! - a Number is its binary64 bits, NaN canonical, plus `NUMBER_OFFSET`: every Number word is at least the offset,
 //!   above every address;
 //! - an object is its address, a multiple of the word;
+//! - an array is its address plus `ARRAY_TAG`;
 //! - a string value is its address plus `STRING_TAG`, inside its length word;
 //! - `null` is 0, `undefined` the residual's absent object word (`closed_code::UNDEFINED_WORD`), `false` and `true` `FALSE_WORD` and `TRUE_WORD`: constants below
 //!   `SMALL_WORDS`, which no address reaches (the first page is never mapped).
@@ -17,9 +18,13 @@ use crate::value::ValueLayout;
 pub const NUMBER_OFFSET: i64 = 1 << 49;
 /// What an object's address is tagged by: nothing.
 pub const OBJECT_TAG: i64 = 0;
+/// What an array's address is tagged by.
+pub const ARRAY_TAG: i64 = 4;
 /// What a string value's address is tagged by, and the low bits of a word its alignment leaves for a tag.
 pub const STRING_TAG: i64 = 2;
 pub const TAG_BITS: i64 = 7;
+/// The word of `null`.
+pub const NULL_WORD: i64 = 0;
 /// The words of `false` and `true`, which differ in their low bit alone.
 pub const FALSE_WORD: i64 = 6;
 pub const TRUE_WORD: i64 = 7;
@@ -34,6 +39,23 @@ pub fn boxed_number<M: MachineScalar>(machine: &mut M, number: M::Word) -> M::Wo
     let canonical = machine.raw_const(Lane::I64, ValueLayout::CANONICAL_NAN as i64);
     let bits = machine.raw_select(is_nan, canonical, bits);
     machine.raw_binary_imm(Binary::Add, bits, NUMBER_OFFSET)
+}
+
+/// The word of the binary64 `number` the build holds: `boxed_number`'s, folded.
+pub fn number_word(number: f64) -> i64 {
+    let bits = match number.is_nan() {
+        true => ValueLayout::CANONICAL_NAN,
+        false => number.to_bits(),
+    };
+    (bits as i64).wrapping_add(NUMBER_OFFSET)
+}
+
+/// The word of `address`, an address tagged `tag` where it is one, and a constant word (`null`'s, `undefined`'s) where
+/// it is below `SMALL_WORDS`.
+pub fn boxed_nullable<M: MachineScalar>(machine: &mut M, address: M::Word, tag: i64) -> M::Word {
+    let tagged = machine.raw_binary_imm(Binary::Add, address, tag);
+    let constant = machine.raw_compare_imm(Relation::UnsignedLess, address, SMALL_WORDS);
+    machine.raw_select(constant, address, tagged)
 }
 
 /// The binary64 a word that holds a Number holds.
@@ -87,9 +109,11 @@ pub fn typeof_is<M: MachineScalar>(
     match Some(name) {
         at if at == index("undefined") => machine.raw_compare_imm(Relation::Equal, word, undefined_word),
         at if at == index("object") => {
-            let null = machine.raw_compare_imm(Relation::Equal, word, 0);
+            let null = machine.raw_compare_imm(Relation::Equal, word, NULL_WORD);
             let object = is_tagged(machine, word, OBJECT_TAG);
-            machine.raw_binary(Binary::Or, null, object)
+            let array = is_tagged(machine, word, ARRAY_TAG);
+            let either = machine.raw_binary(Binary::Or, object, array);
+            machine.raw_binary(Binary::Or, null, either)
         }
         at if at == index("boolean") => is_boolean(machine, word),
         at if at == index("number") => is_number(machine, word),
@@ -102,4 +126,13 @@ pub fn typeof_is<M: MachineScalar>(
 #[inline(always)]
 pub fn same<M: MachineScalar>(machine: &mut M, left: M::Word, right: M::Word) -> M::Word {
     machine.raw_compare(Relation::Equal, left, right)
+}
+
+/// Whether `word` holds the binary64 `number`: a Number equal to it (NaN equal to none, the zeros to each other).
+#[inline(always)]
+pub fn number_equal<M: MachineScalar>(machine: &mut M, word: M::Word, number: M::Word) -> M::Word {
+    let is = is_number(machine, word);
+    let held = unboxed_number(machine, word);
+    let equal = machine.raw_compare(Relation::FloatEqual, held, number);
+    machine.raw_binary(Binary::And, is, equal)
 }

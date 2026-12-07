@@ -4,15 +4,28 @@
 //! whether its word addresses an object (`residual_word::is_tagged`). The branch where it holds keeps only the classes
 //! it holds for.
 use super::heap::Facts;
-use super::kinds::Val;
+use super::kinds::{Intrinsic, Val};
+use quench_runtime::staged::residual_word as word;
 use oxc_ast::ast::BinaryOperator as B;
 
 /// How an `instanceof` answers.
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Instance {
     Decided(bool),
-    /// Where the word addresses an object: each class the kind may hold is an instance, and it may hold no object.
-    Object,
+    /// Where the word holds an address of this tag (`residual_word`): each value of it the kind may hold is an
+    /// instance (an object of the classes that are, an array literal), and it may hold others.
+    Tagged(i64),
+}
+
+/// The classes of a union of objects (never absent) whose class word answers an `instanceof`: those it holds for.
+pub(super) fn by_class(facts: &Facts, operator: u32, left: &Val, right: &Val) -> Option<Vec<u32>> {
+    let (Val::Union(classes, false), Val::Closure(function)) = (left, right) else {
+        return None;
+    };
+    if operator != B::Instanceof as u32 || instance(facts, operator, left, right).is_some() {
+        return None;
+    }
+    Some(classes.get().iter().copied().filter(|class| instance_of(facts, *class, *function)).collect())
 }
 
 /// Whether an object of `class` is an instance of the constructor `function`.
@@ -29,7 +42,7 @@ fn objects(kind: &Val) -> Option<(Vec<u32>, bool)> {
     Some(match kind {
         Val::Object(class) => (vec![*class], true),
         Val::Union(classes, false) => (classes.get().to_vec(), true),
-        Val::Union(classes, true) | Val::Dynamic(classes) => (classes.get().to_vec(), false),
+        Val::Union(classes, true) | Val::Dynamic(classes, _) => (classes.get().to_vec(), false),
         Val::Ref(class) | Val::Nullish(Some(class)) => (vec![*class], false),
         _ => return None,
     })
@@ -48,12 +61,15 @@ fn primitive(kind: &Val) -> bool {
 /// How `left instanceof right` answers, where `operator` is `instanceof`, `right` a program constructor, and `left`'s
 /// classes agree; `None` otherwise.
 pub(super) fn instance(facts: &Facts, operator: u32, left: &Val, right: &Val) -> Option<Instance> {
-    let Val::Closure(function) = right else {
-        return None;
-    };
     if operator != B::Instanceof as u32 {
         return None;
     }
+    if *right == Val::Constructor(Intrinsic::Array) {
+        return array_instance(left);
+    }
+    let Val::Closure(function) = right else {
+        return None;
+    };
     if primitive(left) {
         return Some(Instance::Decided(false));
     }
@@ -64,17 +80,30 @@ pub(super) fn instance(facts: &Facts, operator: u32, left: &Val, right: &Val) ->
         .collect();
     match (answers.iter().all(|holds| *holds), answers.contains(&true)) {
         (true, _) if always => Some(Instance::Decided(true)),
-        (true, _) => Some(Instance::Object),
+        (true, _) => Some(Instance::Tagged(word::OBJECT_TAG)),
         (false, false) => Some(Instance::Decided(false)),
         (false, true) => None,
     }
 }
 
+/// How `left instanceof Array` answers: an array literal's word is tagged as one (`residual_word::ARRAY_TAG`), and no
+/// object of a class is one.
+fn array_instance(left: &Val) -> Option<Instance> {
+    Some(match left {
+        Val::Array(..) | Val::Arrays(_) => Instance::Decided(true),
+        Val::Dynamic(_, sites) if !sites.get().is_empty() => Instance::Tagged(word::ARRAY_TAG),
+        kind if primitive(kind) || objects(kind).is_some() => Instance::Decided(false),
+        _ => return None,
+    })
+}
+
 /// `left` on the edge where `left instanceof right` holds: an object of the classes it holds for, where an object
 /// test answers it (`Instance::Object`); `None` for any other comparison.
 pub(super) fn held(facts: &Facts, operator: u32, left: &Val, right: &Val) -> Option<Val> {
-    if instance(facts, operator, left, right)? != Instance::Object {
-        return None;
+    match instance(facts, operator, left, right)? {
+        Instance::Tagged(word::ARRAY_TAG) => return super::dynamic::as_array(left),
+        Instance::Tagged(_) => {}
+        Instance::Decided(_) => return None,
     }
     let (classes, _) = objects(left)?;
     Some(match classes[..] {
@@ -88,6 +117,6 @@ pub(super) fn held(facts: &Facts, operator: u32, left: &Val, right: &Val) -> Opt
 pub(super) fn decided(facts: &Facts, operator: u32, left: &Val, right: &Val) -> Option<bool> {
     match instance(facts, operator, left, right)? {
         Instance::Decided(holds) => Some(holds),
-        Instance::Object => None,
+        Instance::Tagged(_) => None,
     }
 }

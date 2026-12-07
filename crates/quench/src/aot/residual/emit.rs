@@ -644,7 +644,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
     /// word, its record address (0 for none) tagged with its function's (`Val::Closures`); any other as it is.
     pub(super) fn conform(&mut self, held: Held, have: &Val, want: &Val) -> Result<Held, String> {
         // A value joined into a dynamic word is boxed (`dynamic`).
-        if matches!(want, Val::Dynamic(_)) && !matches!(have, Val::Dynamic(_)) {
+        if matches!(want, Val::Dynamic(..)) && !matches!(have, Val::Dynamic(..)) {
             return self.boxed(held, have).map(Held::Pointer);
         }
         if let Some(absent) = self.conform_absent(held, have, want) {
@@ -1842,7 +1842,7 @@ impl Emitter<'_, '_> {
 /// a boolean; a string into a string value; any boxable kind into a dynamic word.
 fn conformed(have: &Val, want: &Val) -> bool {
     have != want
-        && (matches!(want, Val::Closures(..) | Val::Dynamic(_))
+        && (matches!(want, Val::Closures(..) | Val::Dynamic(..))
             || (*have == Val::Undefined && want.holds_undefined())
             || (want.may_be_absent() && absent(have))
             || matches!((have, want), (Val::Bool(_), Val::Boolean))

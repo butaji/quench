@@ -1,10 +1,12 @@
 //! The code of dynamic words (`dynamic`): a value boxed where its kind joins into one, and a word's tag read where a
 //! use needs one kind, by the rows of `staged::residual_word`.
 use super::emit::{Emitter, Held};
-use super::kinds::{Val, RANK_NUMBER};
+use super::dynamic::Identity;
+use super::kinds::{Val, RANK_NUMBER, RANK_OPTIONAL};
+use super::lower::Edge;
 use quench_layers::engine::closed_code::{self as code, ir};
 use quench_runtime::bytecode::WideInstruction;
-use quench_runtime::staged::machine::{Binary, MachineScalar};
+use quench_runtime::staged::machine::{Binary, Lane, MachineScalar, Relation, Unary};
 use quench_runtime::staged::residual_word as word;
 
 impl Emitter<'_, '_> {
@@ -12,12 +14,17 @@ impl Emitter<'_, '_> {
     pub(super) fn boxed(&mut self, held: Held, have: &Val) -> Result<ir::Value, String> {
         let pointer = self.module.pointer;
         Ok(match (have, held) {
-            (Val::Dynamic(_), Held::Pointer(boxed)) => boxed,
-            (Val::Null, _) => code::constant(self.b, pointer, 0),
+            (Val::Dynamic(..), Held::Pointer(boxed)) => boxed,
+            (Val::Null, _) => code::constant(self.b, pointer, word::NULL_WORD),
             (Val::Undefined, _) => code::constant(self.b, pointer, code::UNDEFINED_WORD),
             (Val::Bool(value), _) => {
                 code::constant(self.b, pointer, word::FALSE_WORD + i64::from(*value))
             }
+            (Val::Frozen(at), _) => {
+                let number = super::ops::FROZEN_NUMBERS[usize::from(*at)].1;
+                code::constant(self.b, pointer, word::number_word(number))
+            }
+            (Val::Optional(..), Held::Number(word, RANK_OPTIONAL)) => self.boxed_optional(word),
             (Val::Boolean, Held::Boolean(byte)) => {
                 word::boxed_boolean(code::scalar_machine(self.b), byte)
             }
@@ -25,13 +32,42 @@ impl Emitter<'_, '_> {
                 let number = self.widen(value, rank, RANK_NUMBER);
                 word::boxed_number(code::scalar_machine(self.b), number)
             }
+            (kind, held) => self.boxed_address(held, kind)?,
+        })
+    }
+
+    /// `held`, a value of a boxable kind held by its address (a string, an array, an object), as a dynamic word holds
+    /// it: the address tagged by its kind (`dynamic::tag`).
+    fn boxed_address(&mut self, held: Held, have: &Val) -> Result<ir::Value, String> {
+        Ok(match (have, held) {
+            (Val::NullishStr, Held::Pointer(string)) => {
+                word::boxed_nullable(code::scalar_machine(self.b), string, word::STRING_TAG)
+            }
             (kind, held) if kind.string() => {
                 let string = super::print::string(self, held, kind)?;
                 code::offset(self.b, string, word::STRING_TAG)
             }
-            (kind, Held::Pointer(address)) if !super::dynamic::classes(kind).is_empty() => address,
+            (kind, Held::Pointer(address))
+                if matches!(kind, Val::Array(..)) || !super::dynamic::classes(kind).is_empty() =>
+            {
+                code::offset(self.b, address, super::dynamic::tag(kind))
+            }
             (kind, _) => return Err(format!("{kind:?} boxes into no dynamic word")),
         })
+    }
+
+    /// The int32-or-absent `word` (`Val::Optional`) as a dynamic word holds it: its int32's Number, `undefined`'s word
+    /// for `closed_code::ABSENT_INT32`, `null`'s for `closed_code::NULL_INT32`.
+    fn boxed_optional(&mut self, optional: ir::Value) -> ir::Value {
+        let present = code::optional_present(self.b, optional);
+        let machine = code::scalar_machine(self.b);
+        let number = machine.raw_unary(Unary::FromSigned(Lane::F64), optional);
+        let boxed = word::boxed_number(machine, number);
+        let null = machine.raw_compare_imm(Relation::Equal, optional, code::NULL_INT32);
+        let null_word = machine.raw_const(Lane::I64, word::NULL_WORD);
+        let undefined_word = machine.raw_const(Lane::I64, code::UNDEFINED_WORD);
+        let absent = machine.raw_select(null, null_word, undefined_word);
+        machine.raw_select(present, boxed, absent)
     }
 
     /// The value in `slot`, of the boxable kind `have`, as a dynamic word holds it.
@@ -40,67 +76,81 @@ impl Emitter<'_, '_> {
         self.boxed(held, have)
     }
 
-    /// Whether two values, a dynamic word and a value of a single word (`dynamic::word_identity`), are one.
+    /// Whether two values, a dynamic word and a value of another boxable kind (`dynamic::identity`), are strictly
+    /// equal.
     pub(super) fn word_identical(
         &mut self,
+        identity: Identity,
         (left, left_kind): (Held, &Val),
         (right, right_kind): (Held, &Val),
     ) -> Result<ir::Value, String> {
-        let left = self.boxed(left, left_kind)?;
-        let right = self.boxed(right, right_kind)?;
-        Ok(word::same(code::scalar_machine(self.b), left, right))
+        let (boxed, (other, other_kind)) = match left_kind {
+            Val::Dynamic(..) => (left, (right, right_kind)),
+            _ => (right, (left, left_kind)),
+        };
+        let Held::Pointer(boxed) = boxed else {
+            return Err("a dynamic word held as no word".into());
+        };
+        match identity {
+            Identity::Word => {
+                let other = self.boxed(other, other_kind)?;
+                Ok(word::same(code::scalar_machine(self.b), boxed, other))
+            }
+            Identity::Number => {
+                let Held::Number(value, rank) = other else {
+                    return Err(format!("{other_kind:?} held as no Number"));
+                };
+                let number = self.widen(value, rank, RANK_NUMBER);
+                Ok(word::number_equal(code::scalar_machine(self.b), boxed, number))
+            }
+            Identity::String => {
+                let string = super::print::string(self, other, other_kind)?;
+                let machine = code::scalar_machine(self.b);
+                let is = word::is_tagged(machine, boxed, word::STRING_TAG);
+                // A word that holds no string compares the string with itself, which the tag test then answers.
+                let untagged = machine.raw_binary_imm(Binary::Sub, boxed, word::STRING_TAG);
+                let compared = machine.raw_select(is, untagged, string);
+                let equal = self.edge_call(Edge::StringsEqual, &[compared, string])[0];
+                let machine = code::scalar_machine(self.b);
+                let equal = machine.raw_compare_imm(Relation::NotEqual, equal, 0);
+                Ok(machine.raw_binary(Binary::And, is, equal))
+            }
+        }
     }
 
-    /// Whether `held`, of a kind that may hold an object (`instance::Instance::Object`), addresses one.
-    pub(super) fn addresses(&mut self, held: Held, kind: &Val) -> Result<ir::Value, String> {
+    /// Whether `held`, of a kind that may hold a value of another tag (`instance::Instance::Tagged`), holds an address
+    /// tagged `tag`.
+    pub(super) fn addresses(&mut self, held: Held, kind: &Val, tag: i64) -> Result<ir::Value, String> {
         let Held::Pointer(address) = held else {
             return Err(format!("{kind:?} held as no word"));
         };
-        Ok(word::is_tagged(
-            code::scalar_machine(self.b),
-            address,
-            word::OBJECT_TAG,
-        ))
+        Ok(word::is_tagged(code::scalar_machine(self.b), address, tag))
     }
 
-    /// Checks the dynamic word a use of one kind reads (`dynamic::assumed`), the run restarting as the engine's where
+    /// Checks each dynamic word a use of one kind reads (`dynamic::assumed`), the run restarting as the engine's where
     /// it holds another (which raises a null base's TypeError itself), and holds it as that kind from there on.
-    pub(super) fn assume(
-        &mut self,
-        state: &mut [Val],
-        instruction: WideInstruction,
-    ) -> Result<(), String> {
-        let Some((register, kind)) = super::dynamic::assumed(&self.context(), instruction, state)
-        else {
-            return Ok(());
-        };
-        let Held::Pointer(boxed) = self.read(register, &state[register]) else {
-            return Err("a dynamic word held as no word".into());
-        };
-        let machine = code::scalar_machine(self.b);
-        let (holds, held) = match kind {
-            Val::Number => {
-                let number = word::unboxed_number(machine, boxed);
-                (
+    pub(super) fn assume(&mut self, state: &mut [Val], instruction: WideInstruction) -> Result<(), String> {
+        let uses = super::dynamic::assumed(&self.context(), instruction, state);
+        for (register, kind) in uses.into_iter().flatten() {
+            let Held::Pointer(boxed) = self.read(register, &state[register]) else {
+                return Err("a dynamic word held as no word".into());
+            };
+            let machine = code::scalar_machine(self.b);
+            let (holds, held) = match kind {
+                Val::Number => (
                     word::is_number(machine, boxed),
-                    Held::Number(number, RANK_NUMBER),
-                )
-            }
-            Val::Str => {
-                let string = machine.raw_binary_imm(Binary::Sub, boxed, word::STRING_TAG);
-                (
-                    word::is_tagged(machine, boxed, word::STRING_TAG),
-                    Held::Pointer(string),
-                )
-            }
-            _ => (
-                word::is_tagged(machine, boxed, word::OBJECT_TAG),
-                Held::Pointer(boxed),
-            ),
-        };
-        self.restart_unless(|b, on, restart| code::branch(b, holds, on, restart));
-        self.write(register, &kind, held);
-        state[register] = kind;
+                    Held::Number(word::unboxed_number(machine, boxed), RANK_NUMBER),
+                ),
+                ref kind => {
+                    let tag = super::dynamic::tag(kind);
+                    let address = machine.raw_binary_imm(Binary::Sub, boxed, tag);
+                    (word::is_tagged(machine, boxed, tag), Held::Pointer(address))
+                }
+            };
+            self.restart_unless(|b, on, restart| code::branch(b, holds, on, restart));
+            self.write(register, &kind, held);
+            state[register] = kind;
+        }
         Ok(())
     }
 }

@@ -175,6 +175,11 @@ pub const RESIDUAL_INLINE_MAX_BYTECODES: usize = 40;
 /// is twice that. earley-boyer spent 96.6K before declining, at 628 MB peak.
 pub const RESIDUAL_WORK_PER_INSTRUCTION: u64 = 32 * 1024;
 
+/// The work budget of the solve that boxes the kinds copies could not make agree (`aot::residual::dynamic`), per
+/// bytecode instruction: it solves the program again from no copies, and its copies split only what boxing cannot
+/// join. Measured on earley-boyer (Dec 7 2026), that solve needs more than the first's budget and settles within four.
+pub const RESIDUAL_BOXED_WORK_PER_INSTRUCTION: u64 = 4 * RESIDUAL_WORK_PER_INSTRUCTION;
+
 /// The state values one function's residual solve may hold, per bytecode instruction of the program: its states
 /// keep a whole state per checkpoint and each other pc's changes (`residual::states`), about the square root of its
 /// slots per pc. Past this the compile declines before it allocates them. Dense, earley-boyer's module body held 472

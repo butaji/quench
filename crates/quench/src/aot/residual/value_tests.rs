@@ -6,9 +6,11 @@ use super::emit::{Emitter, Held};
 use super::kinds::{self, Val, RANK_OPTIONAL};
 use super::lower::Edge;
 use super::ops;
+use quench_layers::engine::closed;
 use quench_layers::engine::closed_code::{self as code, ir};
 use quench_runtime::bytecode::{typeof_test, ImmediateRole, WideInstruction};
-use quench_runtime::staged::machine::{Binary, MachineScalar, Relation};
+use quench_runtime::staged::machine::{Binary, Lane, MachineScalar, Relation};
+use quench_runtime::staged::sealed;
 use quench_runtime::staged::residual_word as word;
 
 impl Emitter<'_, '_> {
@@ -40,13 +42,15 @@ impl Emitter<'_, '_> {
                     return Err("a boolean held as no byte".into());
                 };
                 (byte, known == affirms)
-            } else if super::dynamic::word_identity(operator, left_kind, right_kind) {
-                (
-                    self.word_identical((left, left_kind), (right, right_kind))?,
-                    affirms,
-                )
-            } else if ops::addresses_object(self.context().facts, operator, left_kind, right_kind) {
-                (self.addresses(left, left_kind)?, true)
+            } else if let Some(identity) = super::dynamic::identity(operator, left_kind, right_kind) {
+                let operands = ((left, left_kind), (right, right_kind));
+                (self.word_identical(identity, operands.0, operands.1)?, affirms)
+            } else if let Some(tag) = ops::tag_test(self.context().facts, operator, left_kind, right_kind) {
+                (self.addresses(left, left_kind, tag)?, true)
+            } else if let Some(classes) =
+                super::instance::by_class(self.context().facts, operator, left_kind, right_kind)
+            {
+                (self.of_classes(left, &classes)?, true)
             } else {
                 return Ok(None);
             },
@@ -90,7 +94,7 @@ impl Emitter<'_, '_> {
             return Ok(None);
         };
         let kind = kinds::register(state, instruction.register_b())?;
-        if !matches!(kind, Val::Dynamic(_)) {
+        if !matches!(kind, Val::Dynamic(..)) {
             return Ok(None);
         }
         let Held::Pointer(boxed) = self.read(usize::from(instruction.register_b()), &kind) else {
@@ -105,7 +109,7 @@ impl Emitter<'_, '_> {
         ))))
     }
 
-    /// A binary operator's boolean a value test answers, or an `instanceof` the classes decide (`Held::Known`).
+    /// A binary operator's boolean a value test answers, or a comparison the kinds decide (`Held::Known`).
     fn compared(
         &mut self,
         state: &[Val],
@@ -118,7 +122,7 @@ impl Emitter<'_, '_> {
         let cx = self.context();
         let left_kind = kinds::operand(&cx, state, instruction.operand_b())?;
         let right_kind = kinds::operand(&cx, state, instruction.operand_c())?;
-        if super::instance::decided(cx.facts, operator, &left_kind, &right_kind).is_some() {
+        if ops::decided(cx.facts, operator, &left_kind, &right_kind).is_some() {
             return Ok(Some(Held::Known));
         }
         if !ops::tested_by_value(cx.facts, operator, &left_kind, &right_kind) {
@@ -136,5 +140,19 @@ impl Emitter<'_, '_> {
             set,
             i64::from(!answer),
         ))))
+    }
+
+    /// Whether the object `held` (of a union, never absent) is of one of `classes`, by its class word.
+    fn of_classes(&mut self, held: Held, classes: &[u32]) -> Result<ir::Value, String> {
+        let Held::Pointer(object) = held else {
+            return Err("a union in no pointer".into());
+        };
+        let class = closed::field_read(self.b, object, sealed::Place::word(0, sealed::Held::Word));
+        let machine = code::scalar_machine(self.b);
+        let none = machine.raw_const(Lane::I8, 0);
+        Ok(classes.iter().fold(none, |any, member| {
+            let is = machine.raw_compare_imm(Relation::Equal, class, i64::from(*member));
+            machine.raw_binary(Binary::Or, any, is)
+        }))
     }
 }
