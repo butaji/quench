@@ -94,6 +94,7 @@ pub(crate) fn step_relation_value_of<const KIND: u8, S: NumericStage, F: Numeric
             right: Operand::register(right),
             relation: relation_value_of(kind),
             domain,
+            strict: false,
         }),
     )
 }

@@ -253,6 +253,9 @@ pub struct ValueLayout;
 impl ValueLayout {
     pub const TAG_MASK: u64 = TAG_MASK;
     pub const INT_TAG: u64 = TAG_INT;
+    pub const UNDEFINED_TAG: u64 = TAG_UNDEFINED;
+    pub const NULL_TAG: u64 = TAG_NULL;
+    pub const BOOL_TAG: u64 = TAG_BOOL;
     /// Tag shared by TDZ and internal environment-slot markers.
     pub const INTERNAL_TAG: u64 = TAG_DELETED;
     /// The tag of every heap reference (`Value::heap_index`).

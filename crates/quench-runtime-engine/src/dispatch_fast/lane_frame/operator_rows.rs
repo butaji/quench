@@ -26,8 +26,8 @@ script_handler! {
         let number = if INT32 {
             // A relation to an int32 constant compares int32s: any other left operand leaves at the miss.
             match quench_runtime::staged::numeric::int32_binary_operation(OPERATOR as u32, destination, left, right) {
-                Some(NumberOperation::RelationValue(RelationValueOperation { destination, left, right, relation, .. })) => Some(NumberOperation::RelationValue(RelationValueOperation {
-                    destination, left, right, relation, domain: quench_runtime::staged::Domain::Int32 })),
+                Some(NumberOperation::RelationValue(operation)) => Some(NumberOperation::RelationValue(RelationValueOperation {
+                    domain: quench_runtime::staged::Domain::Int32, ..operation })),
                 other => other,
             }
         } else {

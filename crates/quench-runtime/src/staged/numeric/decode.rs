@@ -63,6 +63,10 @@ fn bitwise_or_relation(
             right,
             relation,
             domain: Domain::Float64,
+            strict: matches!(
+                operator,
+                binary_operator::StrictEquality | binary_operator::StrictInequality
+            ),
         })
     })
 }

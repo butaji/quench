@@ -53,6 +53,9 @@ pub struct RelationValueOperation {
     pub right: Operand,
     pub relation: NumberRelation,
     pub domain: Domain,
+    /// The operator is `===` or `!==`: an equality whose operands no conversion relates, so a
+    /// constant (`undefined`, `null`, a Boolean) equals only its own word.
+    pub strict: bool,
 }
 
 /// Bitwise `operation` of two operands' ToInt32, defining the int32 it makes in `destination`
