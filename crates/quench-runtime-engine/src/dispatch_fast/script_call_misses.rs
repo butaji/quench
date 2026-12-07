@@ -5,34 +5,23 @@ use quench_runtime::staged::call_activation::step_entry_of;
 use quench_runtime::staged::call_activation::step_activation_of;
 use quench_runtime::staged::Concrete;
 
-script_handler! {
-    /// The miss of a linked target whose entry is not a plain activation: the site
-    /// calls the form for that entry directly from now on, an environment or keeping
-    /// activation its own handler and any other entry the out-of-line form, which sorts them
-    /// out. Out of line, reached by `sibling!`, so the miss makes no call.
-    #[inline(never)]
-    pub(super) fn script_call_requicken_miss<>(cx, r, ip, i, view) {
-        let vm = unsafe { vm(cx) };
-        let target = vm.linked_script_call_entry(r.get(i.b), &i.call_link);
-        // SAFETY: as `Vm::script_call_entry`; nothing before this read resolves a target.
-        let entry = target.map(|target| unsafe { (*target).entry });
-        let handler: Handler = match entry {
-            Some(CallEntry::Environment) => call_row::<{ protocol_family::SCRIPT_CALL | protocol_misses::script_call::ENVIRONMENT as u16 }>(),
-            Some(CallEntry::Settles) => call_row::<{ protocol_family::SCRIPT_CALL | protocol_misses::script_call::SETTLES as u16 }>(),
-            Some(CallEntry::Keeps | CallEntry::Gathers) => protocol_handler::<{ quench_runtime::bytecode::CALL_ROW as u16 }, ACC_NONE, { protocol_family::ENTRY | protocol_misses::entry::SCRIPT_CALL_KEEPING as u16 }>(),
-            Some(entry) if entry.leaf_form() != NOT_LEAF => leaf_call_handler(entry, i),
-            Some(_) => call_row::<{ protocol_family::SCRIPT_CALL | protocol_misses::script_call::FULL as u16 }>(),
-            None => sibling!(script_call_resolve_miss, r, ip, Carried::script_in(cx, view)),
-        };
-        requicken(ip, handler);
-        sibling!(handler, r, ip, Carried::script_in(cx, view))
+/// The call form a site calls a linked target whose entry is not a plain activation with, from now on:
+/// an environment or keeping activation its own handler, a leaf its leaf form, and any other entry the
+/// out-of-line form, which sorts them out.
+fn entry_call_form(entry: CallEntry, i: &LaneInstruction) -> Handler {
+    match entry {
+        CallEntry::Environment => call_row::<{ protocol_family::SCRIPT_CALL | protocol_misses::script_call::ENVIRONMENT as u16 }>(),
+        CallEntry::Settles => call_row::<{ protocol_family::SCRIPT_CALL | protocol_misses::script_call::SETTLES as u16 }>(),
+        CallEntry::Keeps | CallEntry::Gathers => protocol_handler::<{ quench_runtime::bytecode::CALL_ROW as u16 }, ACC_NONE, { protocol_family::ENTRY | protocol_misses::entry::SCRIPT_CALL_KEEPING as u16 }>(),
+        entry if entry.leaf_form() != NOT_LEAF => leaf_call_handler(entry, i),
+        _ => call_row::<{ protocol_family::SCRIPT_CALL | protocol_misses::script_call::FULL as u16 }>(),
     }
 }
 
 script_handler! {
     /// The miss of a call row (`script_call_row`) whose entry the row does not admit: the target the
     /// site links, which takes its entry's form where that is not a plain activation
-    /// (`script_call_requicken_miss`), and the out-of-line form where the site's arguments are more than
+    /// (`entry_call_form`), and the out-of-line form where the site's arguments are more than
     /// it takes. Else the entry is proved (`Admission::UNPROVEN` cleared), the link marks it (`PLAIN_LINK`),
     /// and the call runs through its row, which admits it by the entry's proof, the argument count and the
     /// room (`CallFrame::call_entry`). A returning call the run refuses (`returning_call_admitted`) takes the
@@ -47,12 +36,15 @@ script_handler! {
         }
         let vm = unsafe { vm(cx) };
         let Some(target) = vm.linked_script_call_entry(r.get(i.b), &i.call_link) else {
-            sibling!(script_call_resolve_miss, r, ip, Carried::script_in(cx, view))
+            let Some(form) = resolved_call_form(cx, ip, i, r.get(i.b)) else { return exit(ip) };
+            sibling!(form, r, ip, Carried::script_in(cx, view))
         };
         // SAFETY: as `Vm::script_call_entry`; nothing below resolves a target or collects.
         let target = unsafe { &*target };
         if target.entry != CallEntry::Activates {
-            sibling!(script_call_requicken_miss, r, ip, Carried::script_in(cx, view))
+            let form = entry_call_form(target.entry, i);
+            requicken(ip, form);
+            sibling!(form, r, ip, Carried::script_in(cx, view))
         }
         let returns = i.a & quench_runtime::bytecode::RETURN_REGISTER != 0;
         if returns && !returning_call_admitted(cx) {
@@ -112,7 +104,8 @@ script_handler! {
             sibling!(native_call_miss, r, ip, Carried::script_in(cx, view))
         }
         let Some(target) = vm.linked_script_call_entry(callee, &i.call_link) else {
-            sibling!(script_call_resolve_miss, r, ip, Carried::script_in(cx, view))
+            let Some(form) = resolved_call_form(cx, ip, i, callee) else { return exit(ip) };
+            sibling!(form, r, ip, Carried::script_in(cx, view))
         };
         // SAFETY: as `Vm::script_call_entry`; a read resolves no target and collects nothing.
         let target = unsafe { &*target };
