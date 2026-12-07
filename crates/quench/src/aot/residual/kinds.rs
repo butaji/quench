@@ -31,9 +31,35 @@ pub(super) struct Bound {
 /// The holder of a length read through no frame slot (`Bound`).
 pub(super) const UNHELD: u16 = u16::MAX;
 
+/// The words of `HOLDERS`: one bit per frame slot a bound can hold to, below `UNHELD`.
+const HOLDER_WORDS: usize = (UNHELD as usize).div_ceil(u64::BITS as usize);
+
+/// Every frame slot a bound has held to (`ops::holder`, `held_to`) in this process. A slot no bound ever named has no
+/// bound to end, so its `unbind` skips the walk of the state; the set only grows, a superset being all that needs.
+static HOLDERS: [std::sync::atomic::AtomicU64; HOLDER_WORDS] =
+    [const { std::sync::atomic::AtomicU64::new(0) }; HOLDER_WORDS];
+
+/// The word of `HOLDERS` that holds `slot`'s bit, and the bit.
+fn holder_bit(slot: usize) -> Option<(&'static std::sync::atomic::AtomicU64, u64)> {
+    let word = HOLDERS.get(slot / u64::BITS as usize)?;
+    Some((word, 1 << (slot % u64::BITS as usize)))
+}
+
+/// `slot`, noted as the holder of a bound being made (`HOLDERS`).
+pub(super) fn held_to(slot: u16) -> u16 {
+    if let Some((word, bit)) = holder_bit(usize::from(slot)) {
+        word.fetch_or(bit, std::sync::atomic::Ordering::Relaxed);
+    }
+    slot
+}
+
 /// Ends each bound of `state` that holds to frame slot `slot`, which an instruction rewrites: a `Below` index is then
 /// the int32 it is, a `Length` the count it was.
 pub(super) fn unbind(state: &mut [Val], slot: usize) {
+    // A slot past the set (`UNHELD` and beyond) is never skipped.
+    if holder_bit(slot).is_some_and(|(word, bit)| word.load(std::sync::atomic::Ordering::Relaxed) & bit == 0) {
+        return;
+    }
     for kind in state.iter_mut() {
         *kind = match kind {
             Val::Below(bound, range) if usize::from(bound.holder) == slot => Val::Int(*range),

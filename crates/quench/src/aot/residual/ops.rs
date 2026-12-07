@@ -1250,7 +1250,7 @@ pub(super) fn holder(cx: &Context<'_>, pc: usize, register: u16) -> u16 {
     u16::try_from(slot)
         .ok()
         .filter(|slot| *slot != super::kinds::UNHELD)
-        .unwrap_or(super::kinds::UNHELD)
+        .map_or(super::kinds::UNHELD, super::kinds::held_to)
 }
 
 /// Whether `instruction` is an operation the image leaves to the engine where the run has an exact fallback: it
