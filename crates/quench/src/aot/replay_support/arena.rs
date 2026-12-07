@@ -74,7 +74,11 @@ fn allocate_in(bytes: usize, collects: bool, scanned: bool) -> *mut u8 {
     // SAFETY: the run's one thread owns the arena.
     unsafe {
         if !super::system::CONTIGUOUS || *open() == 0 {
-            return super::collector::allocate(size, collects, scanned);
+            // Bytes the marking never reads are read only up to the length their caller writes: no zeroing.
+            return match scanned {
+                true => super::collector::allocate(size, collects, scanned),
+                false => super::collector::allocate_unzeroed(size, collects, scanned).0,
+            };
         }
         if TOP + size > END {
             refill(size);
