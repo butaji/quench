@@ -48,7 +48,7 @@ pub(in crate::dispatch_fast) fn push_frame_call_in_lane(
         passed,
     };
     let vm = unsafe { vm(cx) };
-    if !frame_call_admitted(&call, vm) {
+    if !frame_target_admitted(cx, vm, (target.0, target.1)) {
         return Resumed::Exit(exit(ip));
     }
     if let Some(resumed) = enter_promoted_call_in_lane(&call, vm) {
@@ -62,9 +62,12 @@ pub(in crate::dispatch_fast) fn push_frame_call_in_lane(
 /// the general path, as a lane call's does (`ProgramStore::call_may_derive_in_lane`): entering its
 /// frame here derived its view at its first call, a callee run once included (jiti npm scenario:
 /// -2.1% instructions).
-fn frame_call_admitted(call: &FrameCall, vm: &mut Vm) -> bool {
-    let (program, function, _) = call.target;
-    let same_program = program == unsafe { (*call.cx).program };
+pub(in crate::dispatch_fast) fn frame_target_admitted(
+    cx: *mut LaneContext,
+    vm: &mut Vm,
+    (program, function): (ProgramId, u32),
+) -> bool {
+    let same_program = program == unsafe { (*cx).program };
     (same_program
         || vm
             .programs
@@ -131,7 +134,7 @@ fn loop_frame_in_lane(call: &FrameCall, vm: &mut Vm) -> Resumed {
         unsafe { &*arguments },
         call.i.a & quench_runtime::bytecode::REGISTER_MASK,
     );
-    pushed_frame_in_lane(call, vm, frame, call_pc, pushed)
+    pushed_frame_in_lane(call.cx, vm, (frame, call_pc, call.ip), call.returns(), pushed)
 }
 
 /// The values a pushed frame copies: the call window's past the forwarded call's `skip` (its own
@@ -155,11 +158,11 @@ fn pushed_call_arguments(
 /// The frame a pushed in-loop call made (`Vm::push_in_loop_call`) is entered here: its pending call
 /// completes the caller on return, and the callee's program runs executing where the callee belongs
 /// to another one. A failed push (the guest call depth) throws at the call, as the general path's.
-fn pushed_frame_in_lane(
-    call: &FrameCall,
+pub(in crate::dispatch_fast) fn pushed_frame_in_lane(
+    cx: *mut LaneContext,
     vm: &mut Vm,
-    frame: usize,
-    call_pc: usize,
+    (frame, call_pc, ip): (usize, usize, Ip),
+    returns: bool,
     pushed: Option<Result<StepResult, JsError>>,
 ) -> Resumed {
     match pushed {
@@ -169,27 +172,25 @@ fn pushed_frame_in_lane(
             completion,
             ..
         })) => {
-            // A callee of another program runs in its own, set aside as the loop's push does.
-            let caller_program = (call.target.0 != unsafe { (*call.cx).program })
-                .then(|| enter_callee_program_in_lane(call.cx, vm, call.target.0));
+            let caller_program = crossed_program_in_lane(cx, vm, frame + 1);
             // SAFETY: the general loop's pending calls outlive the lane run.
-            unsafe { &mut *(*call.cx).pending }.push(PendingGeneralCall {
+            unsafe { &mut *(*cx).pending }.push(PendingGeneralCall {
                 caller: frame,
                 caller_cursor: None,
                 call_pc: call_pc as u32,
                 destination,
                 completion,
-                returns: call.returns(),
+                returns,
                 call_guard: Some(call_guard),
                 caller_program,
             });
-            enter_pushed_frame_in_lane(call.cx, vm, frame)
+            enter_pushed_frame_in_lane(cx, vm, frame)
         }
         Some(Err(error)) => {
             vm.lane.completion.raise(error);
-            Resumed::Exit(exit(call.ip))
+            Resumed::Exit(exit(ip))
         }
-        _ => Resumed::Exit(exit(call.ip)),
+        _ => Resumed::Exit(exit(ip)),
     }
 }
 
@@ -204,6 +205,17 @@ fn enter_pushed_frame_in_lane(cx: *mut LaneContext, vm: &mut Vm, caller: usize) 
         vm.frames[callee_frame].pc = return_pc;
     }
     enter_script_frame_in_lane(cx, callee_frame)
+}
+
+/// The caller's program a call into the pushed frame `callee` restores on return, where the callee belongs
+/// to another program: that one runs in its own, set aside as the loop's push does.
+fn crossed_program_in_lane(
+    cx: *mut LaneContext,
+    vm: &Vm,
+    callee: usize,
+) -> Option<quench_runtime::vm::dispatch_frame::SavedProgram> {
+    let program = vm.frames[callee].program;
+    (program != unsafe { (*cx).program }).then(|| enter_callee_program_in_lane(cx, vm, program))
 }
 
 /// Makes `program` the executing program for a frame call into it, returning the caller's program

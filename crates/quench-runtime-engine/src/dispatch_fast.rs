@@ -32,11 +32,10 @@ use crate::compiled::{CALLEE_ACTIVATION_PENDING, NO_PENDING_ACTIVATIONS};
 use crate::engine_prelude::*;
 use quench_runtime::bytecode::{
     FieldLayout, FieldStore, Function, ImmediateLayout, ImmediateRole, InstructionField,
-    StoreReceiver, WideInstruction,
+    RegisterList, StoreReceiver, Traits, WideInstruction,
 };
-use quench_runtime::bytecode::{RegisterList, Traits};
-use quench_runtime::staged::Form;
 use quench_runtime::staged::compare::{IN_OPERATOR, INSTANCEOF_OPERATOR};
+use quench_runtime::staged::{Concrete, Form, Step, op_kind::BACK_EDGE, step_back_edge_of};
 use quench_runtime::tier_surface::InlineObjectHeader;
 use quench_runtime::value_vec::INLINE_PROPERTY_COUNT;
 use quench_runtime::vm::dispatch_frame::PendingGeneralCall;
@@ -117,11 +116,9 @@ pub(crate) use body_calls::{body_call_helper, body_construct_helper};
 pub(crate) mod lane_leaves;
 #[path = "operand_feedback.rs"]
 pub(crate) mod operand_feedback;
-#[cfg(feature = "jit")]
-use operand_feedback::Records;
 use operand_feedback::note_operands;
 #[cfg(feature = "jit")]
-use operand_feedback::{has_operand_feedback, seed_declared_feedback};
+use operand_feedback::{Records, has_operand_feedback, seed_declared_feedback};
 #[path = "body_tier_in_lane.rs"]
 pub(crate) mod body_tier_in_lane;
 #[path = "loop_tier.rs"]
@@ -465,4 +462,12 @@ pub(crate) fn native_complete_in_lane(cx: *mut LaneContext, ip: Ip, i: &LaneInst
     };
     let mut call = lane_native_calls::LaneCompleted { cx, ip };
     quench_runtime::staged::call_complete::step_call_completed_of(&mut quench_runtime::staged::Concrete::new(std::ptr::null()), &mut call, i.a, value.to_bits())
+}
+
+/// The staged `BackEdge` row over a frame at a loop's edge (`LaneFrame::at_loop_edge`), which the loop
+/// handlers of this module's children share: whether the edge continues plainly.
+#[inline]
+pub(crate) fn loop_edge_step(frame: &mut lane_frame::LaneFrame<ACC_NONE>) -> bool {
+    let stage = &mut Concrete::new(std::ptr::null());
+    matches!(step_back_edge_of::<BACK_EDGE, _, _>(stage, frame, ()), Step::Value(_))
 }
