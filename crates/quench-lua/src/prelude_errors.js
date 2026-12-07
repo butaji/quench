@@ -85,6 +85,12 @@ function $argNumber(v, n, count) {
   if (x === undefined) $argError(n, "number expected, got " + (count < n ? "no value" : $type(v)));
   return x;
 }
+// `luaL_checklstring` for argument `n`: a string, or a number in its string form.
+function $argString(v, n) {
+  if (typeof v === "string") return v;
+  if (typeof v === "number") return $numstr(v);
+  return $argError(n, "string expected, got " + $type(v));
+}
 // `luaL_checkany`.
 function $argAny(n, count) { if (count < n) $argError(n, "value expected"); }
 // The Lua message of a host error thrown while running lowered code.

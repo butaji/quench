@@ -38,7 +38,7 @@ impl std::fmt::Display for Error {
 }
 
 /// The Lua base library, ahead of every lowered program.
-const PRELUDE: [&str; 8] = [
+const PRELUDE: [&str; 12] = [
     include_str!("prelude.js"),
     include_str!("prelude_string.js"),
     include_str!("prelude_lib.js"),
@@ -47,6 +47,10 @@ const PRELUDE: [&str; 8] = [
     include_str!("prelude_package.js"),
     include_str!("prelude_debug.js"),
     include_str!("prelude_errors.js"),
+    include_str!("prelude_stream.js"),
+    include_str!("prelude_io.js"),
+    include_str!("prelude_os.js"),
+    include_str!("prelude_gc.js"),
 ];
 
 /// A chunk parsed, resolved and analyzed: what lowering reads.

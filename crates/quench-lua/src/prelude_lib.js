@@ -147,108 +147,17 @@ const $bit = {__proto__: null,
   },
 };
 
-// ---- os and io -----------------------------------------------------------------------------
-const $os = {__proto__: null,
-  clock: () => { const u = process.cpuUsage(); return (u.user + u.system) / 1e6; },
-  time: () => Math.floor(Date.now() / 1000),
-  date: () => new Date().toString(),
-  difftime: (a, b) => a - (b === undefined ? 0 : b),
-  getenv: (name) => process.env[name],
-  exit: (code) => { $flush(); process.exit(code === undefined || code === true ? 0 : code === false ? 1 : code); },
-  remove: (path) => { try { $fs.unlinkSync(path); return true; } catch (e) { return $results([undefined, e.message]); } },
-  rename: (a, b) => { try { $fs.renameSync(a, b); return true; } catch (e) { return $results([undefined, e.message]); } },
-  setlocale: (locale) => (locale === undefined || locale === "" || locale === "C") ? "C" : undefined,
-  tmpname: () => "/tmp/lua_" + Math.random().toString(36).slice(2),
-};
-function $readFormat(file, fmt) {
-  if (typeof fmt === "number") {
-    if (file.pos >= file.text.length && fmt > 0) return undefined;
-    const s = file.text.substr(file.pos, fmt);
-    file.pos += s.length;
-    return s;
-  }
-  fmt = fmt === undefined ? "l" : $tostr(fmt).replace(/^\*/, "");
-  const text = file.text;
-  switch (fmt[0]) {
-    case "a": { const s = text.slice(file.pos); file.pos = text.length; return s; }
-    case "n": {
-      const m = /^\s*[-+]?(?:0[xX][0-9a-fA-F]+|(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?)/.exec(text.slice(file.pos));
-      if (m === null) return undefined;
-      file.pos += m[0].length;
-      return $tonum(m[0]);
-    }
-    default: {
-      if (file.pos >= text.length) return undefined;
-      let end = text.indexOf("\n", file.pos);
-      const keep = fmt[0] === "L";
-      if (end < 0) end = text.length;
-      const s = text.slice(file.pos, keep ? Math.min(end + 1, text.length) : end);
-      file.pos = end + 1;
-      return s;
-    }
-  }
-}
-function $fileRead(file, ...fmts) {
-  if (fmts.length === 0) return $readFormat(file, "l");
-  const list = fmts.map((f) => $readFormat(file, f));
-  return $results(list);
-}
-function $fileLines(file) { return () => $readFormat(file, "l"); }
-function $newFile(text, sink) {
-  const file = {__proto__: null, text, pos: 0, sink, buffer: ""};
-  file.read = (self, ...fmts) => { if (self.text === undefined) self.text = self.load(); return $fileRead(self, ...fmts); };
-  file.lines = (self) => { if (self.text === undefined) self.text = self.load(); return $fileLines(self); };
-  file.write = (self, ...parts) => {
-    for (const p of parts) self.sink($tostr(p));
-    return self;
-  };
-  file.close = (self) => { if (self.finish) self.finish(); return true; };
-  file.flush = (self) => self;
-  file.setvbuf = () => true;
-  file.seek = (self, whence, offset) => {
-    if (self.text === undefined) return 0;
-    if (whence === "set") self.pos = offset || 0;
-    else if (whence === "end") self.pos = self.text.length + (offset || 0);
-    else if (offset) self.pos += offset;
-    return self.pos;
-  };
-  return file;
-}
-const $stdout = $newFile("", $write);
-const $stderr = $newFile("", (s) => $fs.writeSync(2, Buffer.from(s, "latin1")));
-const $stdinFile = $newFile(undefined, null);
-$stdinFile.load = () => { try { return $fs.readFileSync(0, "latin1"); } catch (e) { return ""; } };
-function $open(path, mode) {
-  mode = mode === undefined ? "r" : mode;
-  try {
-    if (mode[0] === "r") return $newFile($fs.readFileSync(path, "latin1"), null);
-    let content = mode[0] === "a" && $fs.existsSync(path) ? $fs.readFileSync(path, "latin1") : "";
-    const file = $newFile(undefined, (s) => { content += s; });
-    file.finish = () => $fs.writeFileSync(path, Buffer.from(content, "latin1"));
-    return file;
-  } catch (e) {
-    return $results([undefined, path + ": " + e.message, 2]);
-  }
-}
-const $io = {__proto__: null,
-  write: (...parts) => { for (const p of parts) $write($tostr(p)); return $stdout; },
-  read: (...fmts) => $stdinFile.read($stdinFile, ...fmts),
-  lines: (path) => path === undefined ? $stdinFile.lines($stdinFile) : $fileLines($open(path)),
-  open: $open,
-  stdout: $stdout, stderr: $stderr, stdin: $stdinFile,
-};
-
 // ---- globals and the entry point -----------------------------------------------------------
 Object.assign($G, {
   print, type, tostring, tonumber, assert, error, pcall, xpcall, select, unpack, rawget, rawset,
-  rawequal, rawlen, next, ipairs, pairs, setmetatable, getmetatable, collectgarbage,
-  require: $require, string: $string, table: $table, math: $math, bit: $bit, os: $os, io: $io,
+  rawequal, rawlen, next, ipairs, pairs, setmetatable, getmetatable,
+  require: $require, string: $string, table: $table, math: $math, bit: $bit,
   _VERSION: "Lua 5.1",
 });
 $G._G = $G;
 $G.package = {__proto__: null, loaded: $loaded, preload: {__proto__: null}, path: "./?.lua", cpath: "./?.so"};
 Object.assign($loaded, {
-  _G: $G, string: $string, table: $table, math: $math, bit: $bit, os: $os, io: $io,
+  _G: $G, string: $string, table: $table, math: $math, bit: $bit,
   package: $G.package,
 });
 function $run(main, script, args) {
@@ -258,7 +167,7 @@ function $run(main, script, args) {
   try {
     main(...args);
   } catch (e) {
-    $flush();
+    $flushAll();
     if (process.env.QUENCH_LUA_TRACE && e instanceof Error) $fs.writeSync(2, e.stack + "\n");
     const v = $errorValue(e);
     const text = typeof v === "string" || typeof v === "number" ? $tostr(v) : "(error object is a " + $type(v) + " value)";
@@ -266,7 +175,7 @@ function $run(main, script, args) {
     process.exitCode = 1;
     return;
   }
-  $flush();
+  $flushAll();
 }
 
 // ---- runtime compilation: the compiler is quench-lua's WebAssembly build (`wasm_api.rs`) ----
@@ -334,17 +243,7 @@ Object.assign($table, {
   setn: () => $err("'setn' is obsolete"),
 });
 $math.mod = $math.fmod;
-let $output = $stdout;
-Object.assign($io, {
-  close: (file) => { const f = file === undefined ? $output : file; return f.close(f); },
-  output: (file) => { if (typeof file === "string") $output = $open(file, "w"); else if (file !== undefined) $output = file; return $output; },
-  input: (file) => { if (typeof file === "string") return $open(file, "r"); return $stdinFile; },
-  type: (v) => (v === $stdout || v === $stderr || v === $stdinFile || (typeof v === "object" && v !== null && "sink" in v)) ? "file" : undefined,
-});
-$io.write = (...parts) => { for (const p of parts) $output.sink($tostr(p)); return $output; };
-$os.execute = (command) => command === undefined ? 1 : require("child_process").spawnSync("sh", ["-c", $tostr(command)], {stdio: "inherit"}).status;
 Object.assign($G, {
   loadstring, load, loadfile, dofile,
-  gcinfo: () => process.memoryUsage().heapUsed / 1024,
-  newproxy: (meta) => { const u = {__proto__: null}; if (meta === true) u[$M] = {__proto__: null}; else if (meta) u[$M] = meta[$M]; return u; },
+  newproxy: (meta) => $userdata(null, meta === true ? {__proto__: null} : $truthy(meta) ? $mtOf(meta) : undefined),
 });

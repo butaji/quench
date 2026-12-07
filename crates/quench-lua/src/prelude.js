@@ -6,6 +6,8 @@ let $n = 1, $r = undefined;
 const $none = [];
 const $H = Symbol("lua.hash"), $N = Symbol("lua.border");
 const $M = Symbol("lua.metatable");
+// A userdata is an object holding its host payload under `$U`: the one mark `type` reads.
+const $U = Symbol("lua.userdata");
 function $mtOf(t) { return $hasOwn.call(t, $M) ? t[$M] : undefined; }
 const $hasOwn = Object.prototype.hasOwnProperty;
 const $fs = require("fs");
@@ -23,7 +25,7 @@ function $keyed(k) {
 function $type(v) {
   switch (typeof v) {
     case "undefined": return "nil";
-    case "object": return v === null ? "nil" : "table";
+    case "object": return v === null ? "nil" : $hasOwn.call(v, $U) ? "userdata" : "table";
     case "symbol": return "thread";
     default: return typeof v;
   }
@@ -144,6 +146,12 @@ function $proto(mt) {
   if (typeof mt !== "object") $err("bad argument #2 to 'setmetatable' (nil or table expected)");
   return $protoOf(mt);
 }
+// A userdata carrying `payload`, with metatable `mt` (none when undefined).
+function $userdata(payload, mt) {
+  const u = {__proto__: mt === undefined ? null : $protoOf(mt), [$U]: payload};
+  if (mt !== undefined) u[$M] = mt;
+  return u;
+}
 function getmetatable(v) {
   if (typeof v === "string") return $stringmeta;
   const mt = typeof v === "object" ? $mtOf(v) : undefined;
@@ -212,7 +220,7 @@ function $tostr(v) {
     default: {
       const h = $meta(v, "__tostring");
       if (h !== undefined) { const s = h(v); $n = 1; return s; }
-      return "table: " + $addr(v);
+      return $type(v) + ": " + $addr(v);
     }
   }
 }
@@ -435,15 +443,6 @@ function pairs(t) {
   const h = $meta(t, "__pairs");
   if (h !== undefined) { const f = h(t); return f; }
   return $results([$next, t, undefined]);
-}
-// `lbaselib.c` luaB_collectgarbage's options.
-const $GC_OPTIONS = ["stop", "restart", "collect", "count", "step", "setpause", "setstepmul", "isrunning"];
-function collectgarbage(option) {
-  if (option === "count") return process.memoryUsage().heapUsed / 1024;
-  // The host collector has no incremental cycle to report: a step completes one.
-  if (option === "step" || option === "isrunning") return true;
-  if (option !== undefined && !$GC_OPTIONS.includes(option)) $argError(1, "invalid option '" + $tostr(option) + "'");
-  return 0;
 }
 
 // ---- modules -------------------------------------------------------------------------------
