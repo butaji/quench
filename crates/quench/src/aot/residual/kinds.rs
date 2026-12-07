@@ -46,15 +46,24 @@ pub(super) fn unbind(state: &mut [Val], slot: usize) {
 }
 
 /// An element key's kind as a read of an array the key may not bound reads it: a `Below` index proves its own array's
-/// reads in bounds alone (`trails::in_bounds`), so of any other array it is the int32 it is.
+/// reads in bounds alone (`trails::in_bounds`), and a `Length` names its own array's end, so of any other array each is
+/// the int32 it is.
 pub(super) fn index_kind(kind: Val) -> Val {
     match kind {
-        Val::Below(_, range) => Val::Int(range),
+        Val::Below(..) | Val::Length(_) => Val::Int(kind.range().unwrap_or(IntRange::FULL)),
         kind => kind,
     }
 }
 
 /// A register's value at one instruction, ordered by `join`.
+/// Which string method cuts a run-time string (`Val::Substring`): `substring`, or `slice` from a start at least 0, where
+/// the two agree.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Cut {
+    Substring,
+    Slice,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Val {
     /// No path has defined it yet.
@@ -117,9 +126,15 @@ pub(super) enum Val {
     /// `String.fromCharCode` (no program writes it): its call of one ASCII unit is that unit's one-unit string, a
     /// record of a table of them (`text_units`).
     FromCharCode,
-    /// `substring` read from a run-time string: its call between int32 bounds is a string value, the bytes between
-    /// them where the string is ASCII (`string_slices`).
-    Substring,
+    /// `substring` or `slice` read from a run-time string: its call between int32 bounds is a string value, the bytes
+    /// between them where the string is ASCII (`string_slices`).
+    Substring(Cut),
+    /// `toString` or `valueOf` read from a run-time string: its call is the string.
+    OwnString,
+    /// A method the program stored on `String.prototype`, read from a dynamic word that holds a primitive: the method
+    /// where the word holds a string, else `undefined`; held as the byte of that test, which only a truthiness branch
+    /// reads (`heap::maybe_null_narrowed` narrows the word to its string on the truthy edge).
+    StringProbe(u32),
     /// `substr` read from an edge row's ASCII string: its call from a Static start is the bytes past it (`text_units`).
     Substr,
     /// The object of regular expression literal site `site`, a Static value: its pattern and flags (`regexp`).
@@ -515,6 +530,33 @@ impl Val {
         )
     }
 
+    /// Whether it is a method of a host prototype or namespace the build holds whole (`Math.floor`, a Number's
+    /// `toFixed`, a string's `charAt`): a function no program writes.
+    pub(super) fn host_method(&self) -> bool {
+        matches!(
+            self,
+            Self::MathFunction(_)
+                | Self::Builtin(_)
+                | Self::NumberMethod(_)
+                | Self::CharCodeAt
+                | Self::CharAt
+                | Self::Substring(_)
+                | Self::OwnString
+                | Self::FromCharCode
+                | Self::Substr
+        )
+    }
+
+    /// Whether it is a dynamic word that holds no object and no array: a primitive, `null` or `undefined`.
+    pub(super) fn primitive_word(&self) -> bool {
+        matches!(self, Self::Dynamic(classes, sites) if classes.get().is_empty() && sites.get().is_empty())
+    }
+
+    /// Whether it is an array: an array literal's, or one of several sites'.
+    pub(super) fn is_array(&self) -> bool {
+        matches!(self, Self::Array(..) | Self::Arrays(_))
+    }
+
     /// Whether it is a run-time string value, which may be absent (`NullishStr`): a pointer to its length word.
     pub(super) fn string_value(&self) -> bool {
         matches!(self, Self::Str | Self::NullishStr)
@@ -543,14 +585,6 @@ impl Val {
                 | Self::Process
                 | Self::Math
                 | Self::Constructor(_)
-                | Self::MathFunction(_)
-                | Self::Builtin(_)
-                | Self::NumberMethod(_)
-                | Self::CharCodeAt
-                | Self::CharAt
-                | Self::Substring
-                | Self::FromCharCode
-                | Self::Substr
                 | Self::RegExp(_)
                 | Self::Matcher(_)
                 | Self::Console
@@ -567,7 +601,7 @@ impl Val {
                 | Self::Lines
                 | Self::LineIterator
                 | Self::LineNext
-        )
+        ) || self.host_method()
     }
 
     /// Its truthiness, where the kind decides it: `undefined` and `null` are falsy; a closure, an object and a host
@@ -587,14 +621,6 @@ impl Val {
             | Self::Process
             | Self::Math
             | Self::Constructor(_)
-            | Self::MathFunction(_)
-            | Self::Builtin(_)
-            | Self::NumberMethod(_)
-            | Self::CharCodeAt
-            | Self::CharAt
-            | Self::Substring
-            | Self::FromCharCode
-            | Self::Substr
             | Self::RegExp(_)
             | Self::Matcher(_)
             | Self::Date
@@ -604,6 +630,7 @@ impl Val {
             | Self::LogBind
             | Self::Argv
             | Self::Closures(_, false) => Some(true),
+            kind if kind.host_method() => Some(true),
             Self::Text(text) => Some(!text.get().is_empty()),
             Self::Int(range) if range.min == 0 && range.max == 0 => Some(false),
             Self::Int(range) if range.min > 0 || range.max < 0 => Some(true),
@@ -866,8 +893,8 @@ fn number_optional(left: &Val, right: &Val) -> Option<Val> {
         .then(|| Val::NumberOptional(a_null || b_null))
 }
 
-/// The most functions a closure set holds: its word's tag has three bits (`closed_code::CLOSURE_TAG_MASK`), 0 for none.
-const MOST_CLOSURES: usize = 7;
+/// The most functions a closure set holds: its word's tag bits' (`closed_code::CLOSURE_TAG_MASK`), 0 for none.
+const MOST_CLOSURES: usize = TAG_LIMIT as usize;
 
 /// The join of two closure kinds of which neither is the other's: the set of both's functions, maybe `null` where
 /// either may be; `Top` past `MOST_CLOSURES`.
@@ -910,7 +937,7 @@ pub(super) struct FunctionKinds {
     /// Why an instruction it reaches has no residual, each naming its pc: nothing runs past a refused instruction, and
     /// the program is refused with every function's refusals at once (`refused`).
     pub(super) refusals: Vec<String>,
-    /// The array unions (`Val::Arrays`) its `states` hold, in their order: what each round's `union::link_arrays`
+    /// The array unions (`union::array_union`) its `states` hold, in their order: what each round's `union::link_arrays`
     /// reads of them, taken once per solve, so a function the round reuses is not walked again.
     pub(super) state_unions: Vec<Rc<[(u32, u32)]>>,
 }
@@ -1090,18 +1117,11 @@ pub(super) fn called(
         | Val::Push(_)
         | Val::Pop(_)
         | Val::Join(_)
-        | Val::MathFunction(_)
-        | Val::Builtin(_)
-        | Val::NumberMethod(_)
-        | Val::CharCodeAt
-        | Val::CharAt
-        | Val::Substring
-        | Val::FromCharCode
-        | Val::Substr
         | Val::Matcher(_)
         | Val::Constructor(_)
         | Val::Export(_)
         | Val::LineNext => Some(Vec::new()),
+        kind if kind.host_method() => Some(Vec::new()),
         // A callee no round has solved yet calls nothing so far, as its call answers nothing (`ops::call`).
         Val::Unset => Some(Vec::new()),
         _ => None,
@@ -2332,10 +2352,7 @@ fn solve(
     let state_unions = super::union::last_distinct(
         states
             .values()
-            .filter_map(|kind| match kind {
-                Val::Arrays(sites) => Some(sites.get()),
-                _ => None,
-            })
+            .filter_map(super::union::array_union)
             .collect(),
     );
     Ok(FunctionKinds {
@@ -2506,7 +2523,7 @@ pub(super) fn transfer(
     // A branch on a register's truthiness: a boolean's byte, or a truthiness the kind decides (`Val::truth`).
     if instruction.op().traits().has(Traits::TRUTHINESS_JUMP) {
         return match register(state, instruction.register_a())? {
-            Val::Boolean | Val::Unset => Ok(None),
+            Val::Boolean | Val::StringProbe(_) | Val::Unset => Ok(None),
             kind if kind.truth().is_some() => Ok(None),
             // A word's truthiness is whether it is an address, not `null` (`closed`'s truthiness of a word).
             kind if kind.is_pointer() => Ok(None),
@@ -2728,6 +2745,10 @@ fn raised(
     (instruction, operation): (WideInstruction, Option<&Operation<u64, ()>>),
 ) -> Result<Option<Val>, String> {
     let instruction = instruction.split_return().0;
+    // A trap restarts the run as the engine's: it raises nothing here.
+    if super::ops::traps(cx, state, instruction) {
+        return Ok(None);
+    }
     if quench_runtime::staged::meaning_facts::is_throw_operation(operation) {
         return match register(state, instruction.register_a())? {
             Val::Failure => Ok(Some(Val::Failure)),
@@ -2735,25 +2756,20 @@ fn raised(
             other => Err(format!("a throw of {other:?}")),
         };
     }
-    if raises_unbound(instruction) {
-        return Ok(Some(Val::Failure));
-    }
     // A fault in a function that catches it goes to its handler by an explicit test (`Emitter::own_fault`); any
     // other leaves for its caller's handlers (`unwind::from_fault`).
-    if raising(cx, state, instruction) {
+    if raises_unbound(instruction) || raising(cx, state, instruction) {
         return Ok(Some(Val::Failure));
     }
     match called(cx, state, pc, instruction) {
         None => Ok(Some(Val::Failure)),
         Some(functions) => {
             super::stdin_lines::admitted(cx, state, pc, instruction, &functions)?;
-            let thrown = super::union::thrown_by(cx, &functions);
+            let mut thrown = super::union::thrown_by(cx, &functions);
             // A union's class with no method: the call throws the TypeError of calling `undefined`.
-            let thrown = if super::union::not_callable(cx, state, pc, instruction) {
-                thrown.join(&Val::Failure)
-            } else {
-                thrown
-            };
+            if super::union::not_callable(cx, state, pc, instruction) {
+                thrown = thrown.join(&Val::Failure);
+            }
             Ok((thrown != Val::Unset).then_some(thrown))
         }
     }

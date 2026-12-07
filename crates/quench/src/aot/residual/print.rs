@@ -127,8 +127,9 @@ pub(super) fn string(
             };
             let mut bytes = (text.len() as u64 | flag).to_le_bytes().to_vec();
             bytes.extend_from_slice(text.as_bytes());
+            // Word-aligned: a dynamic word tags the address in its low bits (`staged::residual_word::STRING_TAG`).
             let pointer = emitter.module.pointer;
-            Ok(emitter.data.address(emitter.b, bytes, pointer))
+            Ok(emitter.data.words(emitter.b, bytes, pointer))
         }
         (kind, held) if kind.string() => {
             emitter.edge_call(Edge::TextBegin, &[]);

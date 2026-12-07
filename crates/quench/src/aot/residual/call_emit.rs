@@ -244,10 +244,12 @@ impl Emitter<'_, '_> {
         if self.module.analysis.facts.bound(function) != environment.is_some() {
             return Err("a call of a bound closure without its record".into());
         }
-        let mut arguments: Vec<ir::Value> = environment
-            .into_iter()
-            .chain(this.filter(|_| callee.this.is_pointer()))
-            .collect();
+        // A call with no receiver passes `undefined` to a callee whose `this` is a word (one that joins it with
+        // objects): its word among objects, and a dynamic word's alike (`code::UNDEFINED_WORD`).
+        let this = callee.this.is_pointer().then(|| {
+            this.unwrap_or_else(|| code::constant(self.b, self.module.pointer, code::UNDEFINED_WORD))
+        });
+        let mut arguments: Vec<ir::Value> = environment.into_iter().chain(this).collect();
         for (at, param) in callee.params.iter().enumerate() {
             if param.held_rank().is_none()
                 && !param.is_pointer()

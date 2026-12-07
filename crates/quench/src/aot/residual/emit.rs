@@ -353,6 +353,11 @@ impl<'a, 'f> Emitter<'a, 'f> {
 
     /// Returns `held`, of kind `kind`, from the function: `main` returns the exit status 0.
     pub(super) fn ret(&mut self, held: Held, kind: &Val) -> Result<(), String> {
+        // A value no solve reached (a call whose callee only restarts): the return is never taken.
+        if *kind == Val::Unset {
+            self.trap();
+            return Ok(());
+        }
         let returns = self.kinds.returns.clone();
         let held = self.conform(held, kind, &returns)?;
         if self.kinds.region {
@@ -405,6 +410,10 @@ impl<'a, 'f> Emitter<'a, 'f> {
     fn narrow_words(&mut self, after: &[Val], edge: &[Val]) {
         let frame = self.frame_slots();
         for (slot, (have, narrowed)) in after.iter().zip(edge).enumerate().take(frame) {
+            if let (Val::Dynamic(..), Val::Str) = (have, narrowed) {
+                self.unboxed_string(slot, have);
+                continue;
+            }
             if !matches!((have, narrowed), (Val::Optional(..), Val::Int(_))) {
                 continue;
             }
@@ -888,15 +897,23 @@ impl<'a, 'f> Emitter<'a, 'f> {
         let helds = (0..count)
             .map(|slot| self.argument_held(slot))
             .collect::<Result<Vec<_>, _>>()?;
+        self.chosen_argument(index, helds)
+    }
+
+    /// `arguments[index]` of the parameters `helds`: the one the index selects among words of one shape, else among
+    /// their dynamic words (`boxed_argument`).
+    fn chosen_argument(&mut self, index: ir::Value, helds: Vec<Held>) -> Result<Held, String> {
         let shape = helds
             .first()
             .copied()
             .ok_or("an argument read of a function with no arguments")?;
-        let table = helds
+        let Some(table) = helds
             .iter()
             .map(|held| same_shape(shape, *held))
             .collect::<Option<Vec<ir::Value>>>()
-            .ok_or("arguments of no one held shape")?;
+        else {
+            return self.boxed_argument(index, helds);
+        };
         let chosen = code::chosen(self.b, index, &table);
         match shape {
             Held::Number(_, rank) => Ok(Held::Number(chosen, rank)),
@@ -906,6 +923,18 @@ impl<'a, 'f> Emitter<'a, 'f> {
     }
 
     /// The saved parameter at positional argument `slot`, as its held value.
+    /// `arguments[index]` of parameters held in different shapes (`helds`), which the read's kind joins into a dynamic
+    /// word: each boxed (`Emitter::boxed`), the word selected by the index.
+    fn boxed_argument(&mut self, index: ir::Value, helds: Vec<Held>) -> Result<Held, String> {
+        let kinds = self.kinds.params.clone();
+        let table = helds
+            .into_iter()
+            .zip(kinds.iter())
+            .map(|(held, kind)| self.boxed(held, kind))
+            .collect::<Result<Vec<ir::Value>, String>>()?;
+        Ok(Held::Pointer(code::chosen(self.b, index, &table)))
+    }
+
     pub(super) fn argument_held(&mut self, slot: usize) -> Result<Held, String> {
         let kind = self
             .kinds
@@ -1442,7 +1471,8 @@ impl<'a, 'f> Emitter<'a, 'f> {
                 _ => self.text_char(state, receiver, window),
             },
             Val::Substr => self.bytes_suffix(state, receiver, window),
-            Val::Substring => self.string_slice(state, receiver, window),
+            Val::Substring(_) => self.string_slice(state, receiver, window),
+            Val::OwnString => Ok(self.read(usize::from(receiver), &Val::Str)),
             // `String(value)`: the value captured as its text's one part (`ops::call`).
             Val::Constructor(kinds::Intrinsic::String) => {
                 if window.count > 0 {
@@ -1471,20 +1501,21 @@ impl<'a, 'f> Emitter<'a, 'f> {
         receiver: u16,
         window: RegisterWindow,
     ) -> Result<Held, String> {
-        let (_, edge, ..) = ops::NUMBER_METHODS
-            .get(usize::from(index))
-            .copied()
-            .ok_or("a Number method past the table")?;
+        let (_, edge, _, _, absent) = ops::NUMBER_METHODS[usize::from(index)];
         let value = match self.read(usize::from(receiver), &kinds::register(state, receiver)?) {
             Held::Number(value, rank) => self.widen(value, rank, RANK_NUMBER),
             _ => return Err("a Number method of no Number".into()),
         };
-        let digits = match self.read(
-            usize::from(window.base),
-            &kinds::register(state, window.base)?,
-        ) {
-            Held::Number(digits, RANK_INT32) if window.count > 0 => digits,
-            _ => return Err("a Number method's digits that are no int32".into()),
+        let argument = match window.count {
+            0 => Val::Undefined,
+            _ => kinds::register(state, window.base)?,
+        };
+        let digits = match (&argument, absent) {
+            (Val::Undefined, Some(absent)) => code::constant(self.b, ir::types::I32, absent),
+            (argument, _) => match self.read(usize::from(window.base), argument) {
+                Held::Number(digits, RANK_INT32) => digits,
+                _ => return Err("a Number method's digits that are no int32".into()),
+            },
         };
         let pointer = self.module.pointer;
         let length_at = self.length_slot();
@@ -1659,7 +1690,8 @@ impl<'a, 'f> Emitter<'a, 'f> {
 
     /// The word of a pushed value of kind `kind`, held as `held`, that an array of `values` takes, and the push edge
     /// that takes it: an int32 sign-extended, an int32-or-absent its word, an address as it is, a string its string
-    /// value (`print::string`); a binary64 by the edge that takes one.
+    /// value (`print::string`), a value in an array of dynamic words its word (`Emitter::boxed`); a binary64 by the edge
+    /// that takes one.
     fn pushed_word(
         &mut self,
         held: Held,
@@ -1679,6 +1711,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
             (held, None) if *values == Val::Str => {
                 (Edge::ArrayPush, super::print::string(self, held, kind)?)
             }
+            (held, _) if matches!(values, Val::Dynamic(..)) => (Edge::ArrayPush, self.boxed(held, kind)?),
             (Held::Pointer(value), None) if values.is_pointer() => (Edge::ArrayPush, value),
             _ => return Err(format!("a push of {kind:?} to values of {values:?}")),
         })

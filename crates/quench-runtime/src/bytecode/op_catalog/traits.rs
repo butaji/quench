@@ -118,7 +118,7 @@ impl Traits {
     /// The op that loads an environment-resident local slot into its result register. Tagged: `LoadEnvLocal`.
     pub const ENV_LOCAL_LOAD: Self = Self(1 << 72, 0);
     /// The op that stores its register A into an environment-resident local slot. Tagged: `StoreEnvLocal`.
-    pub(crate) const ENV_LOCAL_STORE: Self = Self(1 << 73, 0);
+    pub const ENV_LOCAL_STORE: Self = Self(1 << 73, 0);
     /// The op that loads a captured slot into its result register. Tagged: `LoadCapture`.
     pub const CAPTURE_LOAD: Self = Self(1 << 74, 0);
     /// The op that stores its register A into a captured slot. Tagged: `StoreCapture`.

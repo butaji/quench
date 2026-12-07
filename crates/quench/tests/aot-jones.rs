@@ -416,6 +416,13 @@ fn regexp_unread_prints_what_node_prints() {
 }
 
 #[test]
+fn string_probes_print_what_node_prints() {
+    let round = |n: u32| format!("equal,equal,1.5,(){n};");
+    let rounds: String = (0..3).map(round).collect();
+    default_run_prints("string_probes", &format!("6 3 {rounds}\n"));
+}
+
+#[test]
 fn dynamic_words_print_what_node_prints() {
     let round = "oP,n,nz,nN,sa,se,bT,bF,o,nf,;";
     default_run_prints("dynamic_words", &format!("{}\n", round.repeat(3)));

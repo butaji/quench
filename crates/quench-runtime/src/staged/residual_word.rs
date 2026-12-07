@@ -78,6 +78,13 @@ pub fn is_number<M: MachineScalar>(machine: &mut M, word: M::Word) -> M::Word {
     machine.raw_compare_imm(Relation::UnsignedGreaterEqual, word, NUMBER_OFFSET)
 }
 
+/// Whether `word` holds `null` or `undefined` (held as `undefined_word`).
+pub fn is_nullish<M: MachineScalar>(machine: &mut M, word: M::Word, undefined_word: i64) -> M::Word {
+    let null = machine.raw_compare_imm(Relation::Equal, word, NULL_WORD);
+    let undefined = machine.raw_compare_imm(Relation::Equal, word, undefined_word);
+    machine.raw_binary(Binary::Or, null, undefined)
+}
+
 /// Whether `word` holds a boolean.
 #[inline(always)]
 pub fn is_boolean<M: MachineScalar>(machine: &mut M, word: M::Word) -> M::Word {

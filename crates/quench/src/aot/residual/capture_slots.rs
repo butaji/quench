@@ -49,7 +49,7 @@ impl Emitter<'_, '_> {
     }
 
     /// The converted word of a row's register (`Registers::converted`): a capture store's closure-set word
-    /// (`converted_capture`), an element store's string value (`converted_element`), else a field store's form
+    /// (`converted_capture`), an element store's string value or dynamic word (`converted_element`), else a field store's form
     /// (`converted_store`).
     pub(super) fn converted_row(
         &mut self,
@@ -59,34 +59,58 @@ impl Emitter<'_, '_> {
         if instruction.op().stores_element() {
             return self.converted_element(state, instruction);
         }
-        match instruction.op().traits().has(Traits::CAPTURE_STORE) {
+        let traits = instruction.op().traits();
+        match traits.has(Traits::CAPTURE_STORE) || traits.has(Traits::ENV_LOCAL_STORE) {
             true => self.converted_capture(state, instruction),
             false => self.converted_store(state, instruction),
         }
     }
 
-    /// The string value an element store writes into an array of string values for a string its register holds in
-    /// another form (a text, bytes, a concatenation); any other value keeps its own word.
+    /// The word an element store writes for the value its register holds in another form than the array's values: a
+    /// string value for a string in another form (a text, bytes, a concatenation) in an array of string values, a
+    /// dynamic word for a value of another kind in an array of dynamic words (`Emitter::boxed`); any other value keeps
+    /// its own word.
     fn converted_element(
         &mut self,
         state: &[Val],
         instruction: WideInstruction,
     ) -> Result<Option<(usize, ir::Value, Rep)>, String> {
         let value = kinds::register(state, instruction.register_a())?;
-        let Val::Array(function, pc) = kinds::register(state, instruction.register_b())? else {
-            return Ok(None);
+        let facts = &self.module.analysis.facts;
+        let values = match kinds::register(state, instruction.register_b())? {
+            Val::Array(function, pc) => facts.values((function, pc)),
+            Val::Arrays(sites) => facts.values(super::union::union_site(facts, &sites.get())?),
+            _ => return Ok(None),
         };
-        if !value.string() || value == Val::Str || !self.module.analysis.facts.values((function, pc)).string_value() {
-            return Ok(None);
-        }
         let slot = usize::from(instruction.register_a());
-        let held = self.read(slot, &value);
-        let word = super::print::string(self, held, &value)?;
-        Ok(Some((slot, word, Rep::Word)))
+        Ok(self
+            .converted_word_of(slot, &value, &values)?
+            .map(|word| (slot, word, Rep::Word)))
     }
 
-    /// The word a capture store writes into a closure-set slot (`Val::Closures`) for the closure, bound closure or
-    /// `null` its register holds: the set's tagged word (`Emitter::conform`). Any other value keeps its own word.
+    /// The word a store into a place of `place`'s kind writes for the value of kind `value` at `slot`, where the place
+    /// holds it in another form: a dynamic word for a value of another kind (`Emitter::boxed`), a string value for a
+    /// string in another form (a text, bytes, a concatenation); `None` where the place holds it as the register does.
+    fn converted_word_of(
+        &mut self,
+        slot: usize,
+        value: &Val,
+        place: &Val,
+    ) -> Result<Option<ir::Value>, String> {
+        Ok(Some(match place {
+            Val::Dynamic(..) if !matches!(value, Val::Dynamic(..)) => self.boxed_slot(slot, value)?,
+            place if value.string() && *value != Val::Str && place.string_value() => {
+                let held = self.read(slot, value);
+                super::print::string(self, held, value)?
+            }
+            _ => return Ok(None),
+        }))
+    }
+
+    /// The word a capture store writes for the value its register holds in another form than the slot's: into a
+    /// closure-set slot (`Val::Closures`) for a closure, bound closure or `null`, the set's tagged word
+    /// (`Emitter::conform`); a dynamic word or a string value (`converted_word_of`).
+    /// Any other value keeps its own word.
     fn converted_capture(
         &mut self,
         state: &[Val],
@@ -98,6 +122,9 @@ impl Emitter<'_, '_> {
         let slot_kind = self.env_kind(function, slot);
         let register = usize::from(instruction.register_a());
         let value = kinds::register(state, instruction.register_a())?;
+        if let Some(word) = self.converted_word_of(register, &value, &slot_kind)? {
+            return Ok(Some((register, word, Rep::Word)));
+        }
         if !matches!(slot_kind, Val::Closures(..))
             || !matches!(value, Val::Closure(_) | Val::Bound(_) | Val::Null)
         {

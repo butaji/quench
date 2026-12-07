@@ -1,7 +1,7 @@
 //! Objects of methods, booleans and array literals in a residual function (`emit`): a method
 //! is a Static closure of the class's prototype, so its call is a direct call with the receiver
 //! as `this`; a comparison's value is a byte; an array literal is its words, each read at the
-//! index the build fixes (`ops::static_index`) with no bounds test.
+//! index the build fixes (`ops::fixed_index`) with no bounds test.
 use super::emit::{Emitter, Held};
 use super::heap::{FIELD_BYTES, GROWN_CAPACITY, GROWN_VALUES, GROWN_WORDS, INLINE_VALUES};
 use super::kinds::{self, Val, RANK_INT32, RANK_NUMBER, RANK_OPTIONAL};
@@ -483,6 +483,10 @@ impl Emitter<'_, '_> {
         }
         let (offset, element) = self.element_at((function, at), instruction.imm() as usize)?;
         let kind = kinds::register(state, instruction.register_a())?;
+        // An element the build holds whole has no word to write (`element_plan` reads it as no load).
+        if element.whole() {
+            return Ok(ClosedPlans::default());
+        }
         let widen = match (kind.held_rank(), element.held_rank()) {
             (Some(from), Some(to)) if from == to => false,
             // An int32 widens to the element's word (`closed::widened`).
@@ -588,13 +592,14 @@ impl Emitter<'_, '_> {
     }
 
     /// The variable the element an indexed read of the literal at `site` names stays in (`element_key`), where the
-    /// build fixes the index (`ops::static_index`); `None` where it does not, or the element has no variable.
+    /// build fixes the index (`ops::fixed_index`); `None` where it does not, or the element has no variable.
     fn held_element(
         &mut self,
+        state: &[Val],
         instruction: WideInstruction,
         site: (u32, u32),
     ) -> Result<Option<ElementAt>, String> {
-        let Some(index) = ops::static_index(&self.context(), instruction.operand_c()) else {
+        let Some(index) = ops::fixed_index(&self.context(), state, instruction.operand_c(), site) else {
             return Ok(None);
         };
         let Ok((_, element)) = self.element_at(site, index) else {
@@ -635,7 +640,7 @@ impl Emitter<'_, '_> {
         true
     }
 
-    /// The plan of an indexed read of an array literal at the index the build fixes (`ops::static_index`): the
+    /// The plan of an indexed read of an array literal at the index the build fixes (`ops::fixed_index`): the
     /// variable it stays in, or its sealed word; an argument of `process.argv` is the host's (`argument_plan`).
     pub(super) fn element_plan(
         &mut self,
@@ -729,7 +734,7 @@ impl Emitter<'_, '_> {
         }
         // A fixed literal's element at an index the build fixes stays in its variable, guarded or not.
         if self.module.analysis.facts.grown((function, pc)).is_none() {
-            if let Some(at) = self.held_element(instruction, (function, pc))? {
+            if let Some(at) = self.held_element(state, instruction, (function, pc))? {
                 return Ok(ClosedPlans {
                     element_read: Some(at),
                     ..ClosedPlans::default()
@@ -772,24 +777,11 @@ impl Emitter<'_, '_> {
         instruction: WideInstruction,
         (function, pc): (u32, u32),
     ) -> Result<ClosedPlans, String> {
-        let Some(index) = ops::static_index(&self.context(), instruction.operand_c()) else {
-            // A key whose range is masked into the literal reads the union of the elements it reaches.
-            let Ok(key @ Val::Int(range)) =
-                kinds::operand(&self.context(), state, instruction.operand_c())
-            else {
-                return Ok(ClosedPlans::default());
-            };
-            if !ops::masked_within(&self.context(), (function, pc), range) {
-                return self.unbounded_element_plan(at, instruction, (function, pc), &key);
-            }
-            let element =
-                super::union::masked_element(&self.context(), (function, pc), ops::masked(range)?)?;
-            return Ok(ClosedPlans {
-                element_read: Some(self.indexed_at(at, instruction, place(0, &element)?, None)),
-                ..ClosedPlans::default()
-            });
+        let site = (function, pc);
+        let Some(index) = ops::fixed_index(&self.context(), state, instruction.operand_c(), site) else {
+            return self.masked_plan(at, state, instruction, site);
         };
-        let at = match self.held_element(instruction, (function, pc))? {
+        let at = match self.held_element(state, instruction, (function, pc))? {
             Some(at) => at,
             None => {
                 let (offset, element) = self.element_at((function, pc), index)?;
@@ -798,6 +790,28 @@ impl Emitter<'_, '_> {
         };
         Ok(ClosedPlans {
             element_read: Some(at),
+            ..ClosedPlans::default()
+        })
+    }
+
+    /// The plan of an element read at a key whose range is masked into the literal: the union of the elements it
+    /// reaches; any other key's is the unbounded read's (`unbounded_element_plan`).
+    fn masked_plan(
+        &mut self,
+        at: usize,
+        state: &[Val],
+        instruction: WideInstruction,
+        (function, pc): (u32, u32),
+    ) -> Result<ClosedPlans, String> {
+        let Ok(key @ Val::Int(range)) = kinds::operand(&self.context(), state, instruction.operand_c()) else {
+            return Ok(ClosedPlans::default());
+        };
+        if !ops::masked_within(&self.context(), (function, pc), range) {
+            return self.unbounded_element_plan(at, instruction, (function, pc), &key);
+        }
+        let element = super::union::masked_element(&self.context(), (function, pc), ops::masked(range)?)?;
+        Ok(ClosedPlans {
+            element_read: Some(self.indexed_at(at, instruction, place(0, &element)?, None)),
             ..ClosedPlans::default()
         })
     }
@@ -994,8 +1008,10 @@ impl Emitter<'_, '_> {
             (Some(RANK_INT32), Some(_)) => true,
             (Some(RANK_OPTIONAL), Some(RANK_NUMBER)) => false,
             (None, None) if kind.is_pointer() && element.is_pointer() => false,
-            // A string in another form is its string value (`Emitter::converted_element`).
+            // A string in another form is its string value, a value of another kind a dynamic word
+            // (`Emitter::converted_element`).
             (None, None) if kind.string() && element.string_value() => false,
+            _ if matches!(element, Val::Dynamic(..)) => false,
             _ => {
                 return Err(format!(
                     "an element store of {kind:?} in an array of {element:?}"

@@ -233,7 +233,7 @@ impl Emitter<'_, '_> {
                 _ => None,
             };
         }
-        matches!(kind, Val::Array(..) | Val::Arrays(_))
+        kind.is_array()
             .then(|| self.grown_values(usize::from(slot)))
     }
 

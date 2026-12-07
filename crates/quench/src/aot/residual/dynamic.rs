@@ -9,10 +9,8 @@ use super::kinds::Context;
 use quench_runtime::staged::residual_word as word;
 use super::kinds::Val;
 use oxc_ast::ast::BinaryOperator as B;
-use quench_runtime::bytecode::{FieldLookup, Operand, WideInstruction};
-use quench_runtime::staged::meaning::is_jump_binary_false;
-use quench_runtime::staged::meaning_facts::is_binary_instruction;
-use quench_runtime::staged::meaning_residual::is_get_index_opcode;
+use quench_runtime::bytecode::{FieldLookup, Operand, Traits, WideInstruction};
+use quench_runtime::staged::meaning_residual::{is_get_index_opcode, is_set_index_opcode};
 use std::cell::Cell;
 
 std::thread_local! {
@@ -32,9 +30,8 @@ pub(super) fn admitted() -> bool {
 }
 
 /// Whether a value of `kind` boxes into a dynamic word: a Number, a boolean, `null`, `undefined`, a string (or `null`
-/// or `undefined`), an object
-/// of known classes (or `null` or `undefined`, words apart), an int32 or absent value, an array literal, or a dynamic
-/// word. A kind whose word holds two values alike (`undefined` and `null` as 0) does not: the box could not tell them
+/// or `undefined`), an object of known classes (or `null` or `undefined`, words apart), an int32 or absent value, an
+/// array (of one site or several), or a dynamic word. A kind whose word holds two values alike (`undefined` and `null` as 0) does not: the box could not tell them
 /// apart.
 pub(super) fn boxable(kind: &Val) -> bool {
     match kind {
@@ -49,7 +46,8 @@ pub(super) fn boxable(kind: &Val) -> bool {
         | Val::Union(..)
         | Val::Optional(..)
         | Val::NullishStr
-        | Val::Array(..) => true,
+        | Val::Array(..)
+        | Val::Arrays(_) => true,
         Val::Wrapped(_) => false,
         kind => kind.string() || kind.rank().is_some(),
     }
@@ -85,6 +83,7 @@ fn sites(kind: &Val) -> Vec<(u32, u32)> {
     match kind {
         Val::Dynamic(_, sites) => sites.get().to_vec(),
         Val::Array(function, pc) => vec![(*function, *pc)],
+        Val::Arrays(sites) => sites.get().to_vec(),
         _ => Vec::new(),
     }
 }
@@ -96,9 +95,12 @@ pub(super) fn into_word(left: &Val, right: &Val) -> Option<Val> {
         .then(|| joined(left, right).unwrap_or(Val::Top))
 }
 
-/// How a strict (in)equality compares a dynamic word with a value of another kind.
+/// How a strict (in)equality compares a dynamic word with a value of another kind, or with another word.
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Identity {
+    /// Another dynamic word: equal words are equal values (but NaN's), and two Numbers compare as binary64s, two
+    /// strings by their units.
+    Words,
     /// A kind of single words (neither a Number nor a string nor a word): the words are equal exactly where the values
     /// are.
     Word,
@@ -109,15 +111,16 @@ pub(super) enum Identity {
 }
 
 /// How a comparison by `operator` of `left` and `right` compares a dynamic word with the other, where it is a strict
-/// (in)equality of one with a value of another boxable kind.
+/// (in)equality of one with another word or a value of another boxable kind.
 pub(super) fn identity(operator: u32, left: &Val, right: &Val) -> Option<Identity> {
     let ((Val::Dynamic(..), other) | (other, Val::Dynamic(..))) = (left, right) else {
         return None;
     };
-    if !super::ops::strict(operator) || !boxable(other) || matches!(other, Val::Dynamic(..) | Val::NullishStr) {
+    if !super::ops::strict(operator) || !boxable(other) || *other == Val::NullishStr {
         return None;
     }
     Some(match other {
+        Val::Dynamic(..) => Identity::Words,
         kind if kind.rank().is_some() => Identity::Number,
         kind if kind.string() => Identity::String,
         _ => Identity::Word,
@@ -137,20 +140,22 @@ pub(super) fn as_objects(kind: &Val) -> Option<Val> {
     })
 }
 
-/// The kind a use of an array reads a dynamic word as, once its check holds: the array literal of its one site.
+/// The kind a use of an array reads a dynamic word as, once its check holds: the array literal of its one site, or one
+/// of its sites' arrays.
 pub(super) fn as_array(kind: &Val) -> Option<Val> {
-    match kind {
-        Val::Dynamic(_, sites) => match sites.get()[..] {
-            [(function, pc)] => Some(Val::Array(function, pc)),
-            _ => None,
-        },
-        _ => None,
+    let Val::Dynamic(_, sites) = kind else {
+        return None;
+    };
+    match sites.get()[..] {
+        [] => None,
+        [(function, pc)] => Some(Val::Array(function, pc)),
+        _ => Some(Val::Arrays(sites.clone())),
     }
 }
 
-/// The registers a use of one kind reads dynamic words from, and the kinds it reads them as: a field read's base an
-/// object of its classes (its array, or a string, for a `length` no class holds), an element read's base its array
-/// and its key a Number, an arithmetic or relational operand a Number. The use checks each word once
+/// The registers a use of one kind reads dynamic words from, and the kinds it reads them as: a field read's or store's
+/// base an object of its classes (its array, or a string, for a `length` no class holds), an element read's or store's base
+/// its array and its key a Number, an arithmetic or relational operand a Number. The use checks each word once
 /// (`Emitter::assume`), the run restarting as the engine's where it holds another kind, and the register holds that
 /// kind from there on: the check proves it for every later use.
 pub(super) fn assumed(cx: &Context<'_>, instruction: WideInstruction, state: &[Val]) -> [Option<(usize, Val)>; 2] {
@@ -168,15 +173,21 @@ fn used_as(cx: &Context<'_>, instruction: WideInstruction, state: &[Val]) -> [Op
         let register = usize::from(operand.register_index()?);
         matches!(state.get(register), Some(Val::Dynamic(..))).then_some(register)
     };
-    if is_get_index_opcode(instruction) {
+    if is_get_index_opcode(instruction) || is_set_index_opcode(instruction) {
         let base = dynamic(instruction.operand_b()).and_then(|at| Some((at, as_array(&state[at])?)));
         return [base, dynamic(instruction.operand_c()).map(|at| (at, Val::Number))];
+    }
+    if instruction.op().traits().has(Traits::OWN_FIELD_WRITE) {
+        let object = super::heap::written_object(instruction).and_then(|object| {
+            let at = dynamic(Operand::register(object))?;
+            Some((at, as_objects(&state[at])?))
+        });
+        return [object, None];
     }
     if let Some(FieldLookup::Atom { atom, base, .. }) = super::heap::field_lookup_if_role(instruction) {
         return [field_base(cx, atom, base.register_index(), state), None];
     }
-    let binary = is_binary_instruction(instruction) || is_jump_binary_false(instruction);
-    if !binary || !numeric_operator(instruction.binary_operator_field()) {
+    if !super::register_emit::binary_operator_of(instruction).is_some_and(numeric_operator) {
         return [None, None];
     }
     let [left, right] = [instruction.operand_b(), instruction.operand_c()].map(dynamic);
@@ -196,6 +207,13 @@ fn field_base(cx: &Context<'_>, atom: u32, register: Option<u16>, state: &[Val])
         (true, Some(array)) => array,
         (true, None) if sites.get().is_empty() => Val::Str,
         (true, None) => return None,
+        // A method of `Number.prototype` the program did not shadow on `String.prototype`, read from a word that holds
+        // a primitive: its Number's (a string or a boolean restarts).
+        (false, _) if kind.primitive_word() => {
+            let name = cx.program.atoms.get(atom as usize)?;
+            let shadowed = super::ops::string_method(cx, &Val::Str, atom).is_some();
+            (super::ops::number_method(name).is_some() && !shadowed).then_some(Val::Number)?
+        }
         (false, _) => as_objects(kind)?,
     }))
 }
@@ -212,7 +230,7 @@ fn numeric_operator(operator: u32) -> bool {
 /// an object's.
 pub(super) fn tag(kind: &Val) -> i64 {
     match kind {
-        Val::Array(..) => word::ARRAY_TAG,
+        Val::Array(..) | Val::Arrays(_) => word::ARRAY_TAG,
         kind if kind.string() => word::STRING_TAG,
         _ => word::OBJECT_TAG,
     }

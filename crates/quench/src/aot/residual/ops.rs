@@ -4,7 +4,7 @@ use super::builtins;
 use super::heap::Facts;
 use super::integral;
 use super::kinds::{
-    constant, operand, register, Argc, Bound, Context, Intrinsic, Piece, Val, INT32, RANK_INT32,
+    constant, operand, register, Argc, Bound, Context, Cut, Intrinsic, Piece, Val, INT32, RANK_INT32,
     RANK_NUMBER,
 };
 use super::reals;
@@ -998,53 +998,60 @@ pub(super) const MATH_CONSTANTS: [(&str, f64); 8] = [
     ("SQRT2", std::f64::consts::SQRT_2),
 ];
 
-/// The methods of `Number.prototype` a residual image calls as edge rows, by name: the row, and the least and most
+/// The methods of `Number.prototype` a residual image calls as edge rows, by name: the row, the least and most
 /// argument it takes (`toFixed` takes 0..=100 fraction digits, `toPrecision` 1..=100 significant ones, `toString` a
-/// radix of 2..=36; outside that they throw a RangeError, which the residual declines).
-pub(super) const NUMBER_METHODS: [(&str, super::lower::Edge, i64, i64); 3] = [
+/// radix of 2..=36; outside that they throw a RangeError, which the residual declines), and the argument an absent
+/// (`undefined`) one stands for (`toPrecision`'s formats as `ToString`, which the residual declines).
+pub(super) const NUMBER_METHODS: [(&str, super::lower::Edge, i64, i64, Option<i64>); 3] = [
     (
         "toFixed",
         super::lower::Edge::NumberFixed,
         0,
         MOST_FORMAT_DIGITS,
+        Some(ABSENT_FRACTION_DIGITS),
     ),
     (
         "toPrecision",
         super::lower::Edge::NumberPrecision,
         1,
         MOST_FORMAT_DIGITS,
+        None,
     ),
     (
         "toString",
         super::lower::Edge::NumberRadix,
         LEAST_RADIX,
         MOST_RADIX,
+        Some(ABSENT_RADIX),
     ),
 ];
-/// The radixes `toString` takes.
+/// The radixes `toString` takes, and the one an absent radix is.
 const LEAST_RADIX: i64 = 2;
 const MOST_RADIX: i64 = 36;
+const ABSENT_RADIX: i64 = 10;
+/// The fraction digits an absent argument of `toFixed` is (ToIntegerOrInfinity of `undefined`).
+const ABSENT_FRACTION_DIGITS: i64 = 0;
 /// The most digits `toFixed` and `toPrecision` take.
 pub(super) const MOST_FORMAT_DIGITS: i64 = 100;
 
 /// The index of method `name` of `Number.prototype` in `NUMBER_METHODS`.
-fn number_method(name: &str) -> Option<usize> {
+pub(super) fn number_method(name: &str) -> Option<usize> {
     NUMBER_METHODS
         .iter()
         .position(|(method, ..)| *method == name)
 }
 
 /// The value of intrinsic property `name` of `Math`, where no store replaced it: a constant's Number, or a
-/// function the image calls as an edge row.
+/// function: one the image calls as an edge row, else a builtin, whose call is a row's or declines (`builtins::call`).
 pub(super) fn math_intrinsic(name: &str) -> Option<Val> {
     if MATH_CONSTANTS.iter().any(|(constant, _)| *constant == name) {
         return Some(Val::Number);
     }
     let &(_, native, _) = MATH_ROWS.iter().find(|(function, ..)| *function == name)?;
-    if math_edge(native).is_some() {
-        return Some(Val::MathFunction(native));
-    }
-    builtins::math_row(native).map(|_| Val::Builtin(native))
+    Some(match math_edge(native) {
+        Some(_) => Val::MathFunction(native),
+        None => Val::Builtin(native),
+    })
 }
 
 /// The `valueOf` an object of `class` reads: its prototype's method (a Static closure of the closed program) where no
@@ -1195,12 +1202,21 @@ fn field(
     if let Some(method) = fresh_method(cx, pc, &base, atom) {
         return Ok(method);
     }
+    if let Some(method) = string_method(cx, &base, atom) {
+        return Ok(method);
+    }
     if let Some(value) = string_field(&base, cx.program.atoms.get(atom as usize)) {
         return Ok(value);
     }
     let name = cx.program.atoms.get(atom as usize);
     if let Some(value) = name.and_then(|name| super::regexp::method(&base, name)) {
         return Ok(value);
+    }
+    if let Some(probe) = string_probe(cx, &base, atom) {
+        return Ok(probe);
+    }
+    if absent_from_primitive(cx, &base, atom) {
+        return Ok(Val::Undefined);
     }
     if base.is_pointer() || base == Val::Undefined {
         return super::heap::load_field(cx, &base, atom);
@@ -1233,6 +1249,12 @@ fn field(
         // `Object.prototype`: the prototype past every class's, which holds the methods the program stores there.
         (Val::Constructor(Intrinsic::Object), Some("prototype")) => {
             Val::Prototype(cx.facts.object_prototype())
+        }
+        // `Array.prototype` or `String.prototype`, which holds the methods the program stores there.
+        (Val::Constructor(intrinsic), Some("prototype"))
+            if let Some(prototype) = cx.facts.intrinsic_prototype(intrinsic) =>
+        {
+            Val::Prototype(prototype)
         }
         // A field the program stored on `Math`, nothing before its store is joined; an intrinsic no store writes
         // (`Math.floor`) has no place, so its read declines where it is emitted (`Emitter::static_place`).
@@ -1289,6 +1311,48 @@ fn field(
     })
 }
 
+/// Whether a field read of `atom` from `base`, a primitive (a Number, a string, or a dynamic word that holds no object
+/// or array), reads `undefined`: neither the engine nor the program put the field on the primitive's chain. A dynamic
+/// word may hold `null` or `undefined`, whose read throws: its read checks the word (`Emitter::non_nullish`), the run
+/// restarting as the engine's where it holds either.
+fn absent_from_primitive(cx: &Context<'_>, base: &Val, atom: u32) -> bool {
+    let string = cx.facts.intrinsic_prototype(Intrinsic::String);
+    let chain = match base {
+        base if base.primitive_word() && super::heap::assume() => string,
+        Val::Str | Val::Text(_) => string,
+        base if base.rank().is_some() => None,
+        _ => return false,
+    };
+    let stored = [Some(cx.facts.object_prototype()), chain]
+        .into_iter()
+        .flatten()
+        .any(|prototype| cx.facts.method(prototype, atom).is_some());
+    !stored
+        && cx
+            .program
+            .atoms
+            .get(atom as usize)
+            .is_some_and(quench_runtime::vm::native_rows::primitive_chain_lacks)
+}
+
+/// A field read of `atom` from `base`, a dynamic word that holds a primitive, where the program stored the field on
+/// `String.prototype`: a probe of the word's tag (`Val::StringProbe`), once the read checks it holds no nullish.
+fn string_probe(cx: &Context<'_>, base: &Val, atom: u32) -> Option<Val> {
+    let primitive = base.primitive_word() && super::heap::assume();
+    match string_method(cx, &Val::Str, atom)? {
+        Val::Closure(method) if primitive => Some(Val::StringProbe(method)),
+        _ => None,
+    }
+}
+
+/// The method the program stored on `String.prototype` as field `atom`, read from a string `base`.
+pub(super) fn string_method(cx: &Context<'_>, base: &Val, atom: u32) -> Option<Val> {
+    let prototype = cx.facts.intrinsic_prototype(Intrinsic::String)?;
+    matches!(base, Val::Str | Val::Text(_))
+        .then(|| cx.facts.method(prototype, atom).cloned())
+        .flatten()
+}
+
 /// A field of a run-time string value (`Val::Str`) where the run has an exact fallback: its `length` and the
 /// methods that read a unit, each of which checks the string is ASCII as it reads (`Emitter::string_length`); the
 /// `length` of one that may be absent (`Val::NullishStr`), which checks it is present too.
@@ -1300,12 +1364,23 @@ fn string_field(base: &Val, name: Option<&str>) -> Option<Val> {
         (Val::Str, name) => match name {
             "charCodeAt" => Val::CharCodeAt,
             "charAt" => Val::CharAt,
-            "substring" => Val::Substring,
+            "substring" => Val::Substring(Cut::Substring),
+            "slice" => Val::Substring(Cut::Slice),
+            "toString" | "valueOf" => Val::OwnString,
             _ => return None,
         },
         _ => return None,
     };
     super::heap::assume().then_some(value)
+}
+
+/// Whether a cut `cut` of a run-time string between `start` and `end` (one bound or none) is `substring`'s between
+/// int32-narrowed bounds: a `slice` is where its only bound is an int32 at least 0.
+fn cuts_alike(cut: Cut, start: &Val, end: &[Val]) -> bool {
+    match cut {
+        Cut::Substring => end.len() <= 1 && narrows_to_int32(start) && end.iter().all(narrows_to_int32),
+        Cut::Slice => end.is_empty() && start.range().is_some_and(|range| range.min >= 0),
+    }
 }
 
 /// Whether a value of kind `kind` serves as a string's unit or its index: an int32, or a Number whose read checks it
@@ -1393,16 +1468,48 @@ pub(super) fn holder(cx: &Context<'_>, pc: usize, register: u16) -> u16 {
 
 /// Whether `instruction` is an operation the image leaves to the engine where the run has an exact fallback: it
 /// restarts as the engine's run there (`Emitter::trap`), so nothing runs past it. An indexed read of a run-time
-/// string, or of an object of classes (whose elements are fields no class lays out, or a `null` base's TypeError).
+/// string, or of an object of classes (whose elements are fields no class lays out, or a `null` base's TypeError); a
+/// throw of a value other than an error record, which no handler of the image catches as one; a read of a field some
+/// classes of a union hold as a method and some as a field (`union::load_field`).
 pub(super) fn traps(cx: &Context<'_>, state: &[Val], instruction: WideInstruction) -> bool {
-    is_get_index_opcode(instruction)
+    let element = is_get_index_opcode(instruction)
         && operand(cx, state, instruction.operand_b()).is_ok_and(|base| {
             matches!(
                 base,
                 Val::Str | Val::Object(_) | Val::Ref(_) | Val::Union(..) | Val::Nullish(Some(_))
             )
-        })
+        });
+    let thrown = || {
+        quench_runtime::staged::Operation::is_throw(instruction)
+            && !matches!(
+                state.get(usize::from(instruction.register_a())),
+                Some(Val::Failure | Val::Unset) | None
+            )
+    };
+    (element || thrown() || mixed_union_read(cx, state, instruction) || primitive_store(cx, state, instruction))
         && super::heap::assume()
+}
+
+/// Whether `instruction` reads a field of a union whose classes disagree on it (`union::load_field` declines).
+fn mixed_union_read(cx: &Context<'_>, state: &[Val], instruction: WideInstruction) -> bool {
+    let Some(quench_runtime::bytecode::FieldLookup::Atom { atom, base, .. }) =
+        super::heap::field_lookup_if_role(instruction)
+    else {
+        return false;
+    };
+    let classes = match base.register_index().and_then(|at| state.get(usize::from(at))) {
+        Some(Val::Union(classes, _)) => classes.get(),
+        _ => return false,
+    };
+    let name = cx.program.atoms.get(atom as usize);
+    is_get_field_opcode(instruction) && super::union::load_field(cx.facts, &classes, atom, name).is_err()
+}
+
+/// Whether `instruction` stores a field of a dynamic word that holds no object: a primitive's, which no later read
+/// sees, or `null`'s TypeError.
+fn primitive_store(cx: &Context<'_>, state: &[Val], instruction: WideInstruction) -> bool {
+    instruction.op().traits().has(Traits::OWN_FIELD_WRITE)
+        && super::heap::store_target(cx, state, instruction).is_ok_and(|target| target.primitive_word())
 }
 
 /// Whether `instruction` reads a field of a value the solve holds `null` or `undefined` (`heap::load_field`'s nullish
@@ -1476,20 +1583,8 @@ fn element(
             Ok(Val::Unset)
         }
         (Val::Array(function, pc), Val::Int(range)) => {
-            // A key the kinds fix names its element; one the build holds whole loads nothing (`element_plan`), but a
-            // hole's `undefined`, which the masked read joins with the int32s beside it (`Val::Optional`).
-            let fixed = (range.min == range.max)
-                .then(|| {
-                    cx.facts
-                        .element((function, pc), usize::try_from(range.min).ok()?)
-                })
-                .flatten();
-            match static_index(cx, instruction.operand_c()) {
-                None if fixed
-                    .is_some_and(|element| element.whole() && *element != Val::Undefined) =>
-                {
-                    Ok(fixed.cloned().unwrap_or(Val::Unset))
-                }
+            // A key the kinds fix names its element.
+            match fixed_index(cx, state, instruction.operand_c(), (function, pc)) {
                 Some(index) => Ok(cx
                     .facts
                     .element((function, pc), index)
@@ -1523,37 +1618,19 @@ pub(super) fn masked_within(cx: &Context<'_>, site: (u32, u32), range: IntRange)
     masked(range).is_ok_and(|mask| (mask as usize) < length)
 }
 
-/// The index a register operand holds where the build fixes it: the register's only writer in
-/// the function is a constant load of a whole number (its kind, an int32 where it is read, rules
-/// out the paths that skip the load), so an element read at it needs no bounds test.
-// Why: finds the LoadConst writer of a register by hand to recover a static index.
-// Delete by: a writes query on the staged row (staged/effects.rs) should answer the writer, not a scan of instructions here.
-pub(super) fn static_index(cx: &Context<'_>, operand: Operand) -> Option<usize> {
-    let register = operand.register_index()?;
-    let mut writers = cx
-        .bodies
-        .code(cx.function)
-        .iter()
-        .copied()
-        .filter(|instruction| {
-            instruction
-                .written_registers()
-                .any(|written| written == register)
-        });
-    let (writer, None) = (writers.next()?, writers.next()) else {
+/// The index a key operand holds where the build fixes it: the one int32 its kind holds where it is read, inside the
+/// literal at `site`, so an element read at it needs no bounds test.
+pub(super) fn fixed_index(
+    cx: &Context<'_>,
+    state: &[Val],
+    key: Operand,
+    site: (u32, u32),
+) -> Option<usize> {
+    let Ok(Val::Int(range)) = operand(cx, state, key) else {
         return None;
     };
-    match (
-        is_load_const_opcode(writer),
-        cx.program.constants.get(writer.constant_index()),
-    ) {
-        (true, Some(quench_runtime::bytecode::Constant::Number(number)))
-            if *number >= 0.0 && *number == number.trunc() =>
-        {
-            Some(*number as usize)
-        }
-        _ => None,
-    }
+    let index = usize::try_from(range.min).ok().filter(|_| range.min == range.max)?;
+    (index < super::heap::literal_length(cx.bodies, cx.facts, site)?).then_some(index)
 }
 
 /// The largest index a range of indices reaches, where none is negative.
@@ -1730,6 +1807,18 @@ pub(super) fn register_copies(cx: &Context<'_>, pc: usize, register: u16) -> Vec
 /// The home past the registers of the local that the instruction before `pc` in its block loaded into `register`,
 /// where nothing between rewrote the register or the local and no jump lands between: the comparison at `pc` reads
 /// the local's value, so what it proves of the register it proves of the local.
+/// The register of the dynamic word the probe in `register` tested (`Val::StringProbe`), where the instruction before the
+/// branch at `pc` read it and the branch is no landing.
+pub(super) fn probed_word(cx: &Context<'_>, pc: usize, register: u16) -> Option<usize> {
+    let read = cx.bodies.code(cx.function)[pc.checked_sub(1)?];
+    let Some(quench_runtime::bytecode::FieldLookup::Atom { base, .. }) = super::heap::field_lookup_if_role(read) else {
+        return None;
+    };
+    let tested = !cx.bodies.lands(cx.function, pc) && read.defined_register() == Some(register);
+    let word = base.register_index().filter(|word| *word != register)?;
+    tested.then_some(usize::from(word))
+}
+
 pub(super) fn loaded_local(cx: &Context<'_>, pc: usize, register: u16) -> Option<usize> {
     let code = cx.bodies.code(cx.function);
     let lands = |at: usize| cx.bodies.lands(cx.function, at);
@@ -1846,6 +1935,12 @@ fn typeof_tested(index: usize, negated: bool, operand: Val) -> Result<Val, Strin
     match operand {
         Val::Unset => Ok(Val::Unset),
         Val::Dynamic(..) => Ok(Val::Boolean),
+        // A string or an absent value: no other name's test holds.
+        Val::NullishStr
+            if !["string", "object", "undefined"].contains(&quench_runtime::bytecode::TYPEOF_NAMES[index]) =>
+        {
+            Ok(Val::Bool(negated))
+        }
         operand => {
             let name = typeof_name(&operand).ok_or_else(|| format!("typeof of {operand:?}"))?;
             Ok(Val::Bool(
@@ -1917,17 +2012,10 @@ fn typeof_name(kind: &Val) -> Option<&'static str> {
         | Val::Join(_)
         | Val::Log
         | Val::LogBind
-        | Val::MathFunction(_)
-        | Val::Builtin(_)
-        | Val::NumberMethod(_)
-        | Val::CharCodeAt
-        | Val::CharAt
-        | Val::Substring
-        | Val::FromCharCode
-        | Val::Substr
         | Val::Invoke(_)
         | Val::Apply(_)
         | Val::Constructor(_) => "function",
+        kind if kind.host_method() => "function",
         kind if kind.rank().is_some() => "number",
         kind if kind.class().is_some() || kind.objects().is_some() => "object",
         Val::Null
@@ -2135,13 +2223,16 @@ pub(super) fn call(
         // proves in the method's domain: a text an edge row writes.
         Val::NumberMethod(index) => {
             let receiver = register(state, instruction.register_c())?;
-            let (least, most) = NUMBER_METHODS
-                .get(usize::from(index))
-                .map_or((0, 0), |(_, _, least, most)| (*least, *most));
+            let (_, _, least, most, absent) = NUMBER_METHODS[usize::from(index)];
             match (receiver, arguments.first()) {
                 (Val::Unset, _) | (_, Some(Val::Unset)) => Ok(Val::Unset),
                 (receiver, Some(Val::Int(digits)))
                     if receiver.rank().is_some() && digits.min >= least && digits.max <= most =>
+                {
+                    Ok(Val::Bytes)
+                }
+                (receiver, None | Some(Val::Undefined))
+                    if receiver.rank().is_some() && absent.is_some() =>
                 {
                     Ok(Val::Bytes)
                 }
@@ -2206,20 +2297,19 @@ pub(super) fn call(
             (receiver, _) => Err(format!("charAt of {receiver:?}")),
         },
         // `substring` of a run-time string between one or two int32-narrowed bounds (`Emitter::string_slice`).
-        Val::Substring => match (
+        Val::Substring(cut) => match (
             register(state, instruction.register_c())?,
             arguments.as_slice(),
         ) {
             (Val::Unset, _) => Ok(Val::Unset),
             (_, bounds) if bounds.contains(&Val::Unset) => Ok(Val::Unset),
-            (Val::Str, [start, end @ ..])
-                if end.len() <= 1
-                    && narrows_to_int32(start)
-                    && end.iter().all(narrows_to_int32) =>
-            {
-                Ok(Val::Str)
-            }
-            (receiver, bounds) => Err(format!("substring of {receiver:?} at {bounds:?}")),
+            (Val::Str, [start, end @ ..]) if cuts_alike(cut, start, end) => Ok(Val::Str),
+            (receiver, bounds) => Err(format!("{cut:?} of {receiver:?} at {bounds:?}")),
+        },
+        Val::OwnString => match (register(state, instruction.register_c())?, arguments.as_slice()) {
+            (Val::Unset, _) => Ok(Val::Unset),
+            (Val::Str, []) => Ok(Val::Str),
+            (receiver, arguments) => Err(format!("toString of {receiver:?} with {arguments:?}")),
         },
         // `substr(start)` of an edge row's ASCII string from a Static start at least 0: the bytes past it.
         Val::Substr => match (
