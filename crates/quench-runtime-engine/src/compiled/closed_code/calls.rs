@@ -98,38 +98,3 @@ pub fn table_call(
     }
     builder.inst_results(call).to_vec()
 }
-
-/// The direct callee of each call instruction of `function`, in layout order (`None` for an indirect call).
-fn calls(function: &ir::Function) -> Vec<(cranelift_codegen::ir::Inst, Option<ir::FuncRef>)> {
-    let layout = &function.layout;
-    layout
-        .blocks()
-        .flat_map(|block| layout.block_insts(block))
-        .filter(|inst| function.dfg.insts[*inst].opcode().is_call())
-        .map(|inst| match function.dfg.insts[inst] {
-            cranelift_codegen::ir::InstructionData::Call { func_ref, .. } => (inst, Some(func_ref)),
-            _ => (inst, None),
-        })
-        .collect()
-}
-
-/// Whether `function` calls nothing but the callees `only`: no other direct call and no indirect one.
-pub fn calls_only(function: &ir::Function, only: &[ir::FuncRef]) -> bool {
-    calls(function)
-        .iter()
-        .all(|(_, callee)| callee.is_some_and(|callee| only.contains(&callee)))
-}
-
-/// `function` without its calls of `callee`: a call with a result becomes the constant 0 of the result's type (its
-/// readers then read 0), and one without goes.
-pub fn erase_calls(function: &mut ir::Function, callee: ir::FuncRef) {
-    for (inst, _) in calls(function).into_iter().filter(|(_, at)| *at == Some(callee)) {
-        match function.dfg.inst_results(inst).first().copied() {
-            Some(result) => {
-                let ty = function.dfg.value_type(result);
-                function.dfg.replace(inst).iconst(ty, 0);
-            }
-            None => function.layout.remove_inst(inst),
-        }
-    }
-}
