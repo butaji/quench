@@ -201,6 +201,9 @@ pub struct ClosedPlans {
     pub cleanup: bool,
     /// How the operator reads an operand that may be `undefined` or `null` (`Absence`), as the caller's facts name it.
     pub absence: Absence,
+    /// The block the row's miss leaves to, where the caller restarts the run on an exact fallback: a row that checks
+    /// a fact (an int32 overflow, `Overflow::Exit`) keeps its test and goes there where it fails.
+    pub trap: Option<ir::Block>,
 }
 
 /// How an operator reads a Number operand that may be absent: a Number-or-absent binary64 holds `undefined` as NaN and
