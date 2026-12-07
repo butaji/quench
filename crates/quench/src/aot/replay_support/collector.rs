@@ -14,7 +14,7 @@
 //!
 //! Allocation pops its class's free list. A page comes from the pool or the heap's top when the list is empty, and a
 //! collection runs first once the bytes handed out since the last one (its free cells, then pages) reach its budget:
-//! a share of the bytes it found live (`LIVE_BUDGET_SHIFT`), at least `LEAST_BUDGET`.
+//! a multiple of the bytes it found live (`LIVE_BUDGET`), at least `LEAST_BUDGET`.
 
 /// A page's bytes, as a shift: the unit of a size class's cells and of a large object's span.
 const PAGE_SHIFT: u32 = 16;
@@ -48,13 +48,12 @@ const HEAP_BYTES: usize = 1 << 35;
 const LEAST_HEAP_BYTES: usize = 1 << 26;
 /// The least bytes of pages taken between two collections.
 const LEAST_BUDGET: usize = 1 << 20;
-/// The budget past `LEAST_BUDGET` is the bytes the last collection found live shifted right by this: the heap peaks
-/// an eighth past the live objects. The bound is resident memory against the program's C analogue, which frees each
-/// object as it dies and so peaks near its live set (splay: C 34 MB against ~26 MB live). Marking reads every live word
-/// once per collection, so each halving of the budget doubles its share of the run. With free cells counted as they
-/// are taken, splay's image runs 5.2K in 29 MB at an eighth (C 0.83K in 34 MB), 8.1-8.6K in 36 MB at a quarter,
-/// 17-18K in 55 MB at one live set, 27-30K in 133 MB at four.
-const LIVE_BUDGET_SHIFT: u32 = 3;
+/// The budget past `LEAST_BUDGET`, as a multiple of the bytes the last collection found live: the heap peaks this many
+/// live sets past the live objects. Marking reads every live word once per collection, so each halving of the budget
+/// doubles its share of the run. The bound is resident memory below the least peak of a generational engine, at a
+/// score past both (splay: Bun 183 MB at 24.6K, Node 441 MB at 10.3K): splay's image runs 5.2K in 29 MB at an eighth,
+/// 17-18K in 55 MB at one live set, 25-26.5K in 107 MB at three, 27-30K in 133 MB at four.
+const LIVE_BUDGET: usize = 4;
 /// Words of a mark-stack entry: an object's start and its bytes.
 const ENTRY_WORDS: usize = 2;
 /// Words of the mark bitmap that cover one page.
@@ -405,9 +404,9 @@ impl Heap {
             }
             let (region, region_top) = super::arena::live_range();
             self.mark_range(region, region_top);
-            // The next budget is a share of the bytes the marking found live (`LIVE_BUDGET_SHIFT`), at least
+            // The next budget is a multiple of the bytes the marking found live (`LIVE_BUDGET`), at least
             // `LEAST_BUDGET`: what lies past it starts the count negative, and a free run counts as allocation takes it.
-            self.spent = -((self.live >> LIVE_BUDGET_SHIFT).saturating_sub(LEAST_BUDGET) as isize);
+            self.spent = -((self.live * LIVE_BUDGET).saturating_sub(LEAST_BUDGET) as isize);
             self.sweep();
         }
     }
