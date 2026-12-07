@@ -18,7 +18,7 @@ pub(super) fn row_frame_of<const OP: u16, const ACC: u8, const FLAG: u8>(
 ) -> LaneFrame<ACC> {
     wasm_return_frame::<OP, ACC>(cx, r, view)
         .or_else(|| heap_truth_frame::<OP, ACC>(cx, r, view))
-        .or_else(|| element_frame::<OP, ACC>(r, ip, view))
+        .or_else(|| element_frame::<OP, ACC, FLAG>(r, ip, view))
         .or_else(|| name_frame::<OP, ACC, FLAG>(cx, r, ip, i, view))
         .or_else(|| gc_frame::<OP, ACC>(cx, r, ip, view))
         .or_else(|| names_frame::<OP, ACC, FLAG>(cx, r, ip, i, view))
@@ -100,7 +100,7 @@ fn heap_frame<const ACC: u8>(cx: *mut LaneContext, r: Registers, view: Carried) 
 /// An element row reads and stores its array through the heap; a read's host path is its miss sibling
 /// (the general step), so a read of a result register takes no element steps.
 #[inline(always)]
-fn element_frame<const OP: u16, const ACC: u8>(
+fn element_frame<const OP: u16, const ACC: u8, const FLAG: u8>(
     r: Registers,
     ip: super::super::Ip,
     view: Carried,
@@ -128,9 +128,13 @@ fn element_frame<const OP: u16, const ACC: u8>(
     } else {
         Some(ElementSteps::of(script, ip))
     };
+    // A row a proof names (`FLAG_SET`, `proved_row`) reads and stores its array through the proof's span.
+    let element_span = (FLAG == FLAG_SET)
+        .then_some((script.cast::<u8>(), super::super::proof_span as ElementSpan));
     Some(LaneFrame::<ACC> {
         heap: Some(heap),
         elements,
+        element_span,
         ..LaneFrame::<ACC>::new(r, view)
     })
 }

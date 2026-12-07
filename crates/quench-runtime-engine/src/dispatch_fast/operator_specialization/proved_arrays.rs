@@ -16,6 +16,31 @@ pub(crate) fn proved_row(handler: *const ()) -> Option<Handler> {
         .then(|| generated_row!(ELEMENT_WRITE, ACC_NONE, FLAG_SET) as Handler)
 }
 
+/// The span a proved element row reads or stores through (`ElementFrame::proved_view`): the proof in
+/// `register`'s slot, made on the access where the slot does not yet prove `base`
+/// (`Vm::prove_array_storage`); `None` where `base` is no array the lane proves.
+///
+/// # Safety
+/// `context` is the running lane context, live for the row.
+pub(crate) unsafe fn proof_span(
+    context: *mut u8,
+    register: u16,
+    base: Value,
+    writable: bool,
+) -> Option<(std::ptr::NonNull<Value>, usize)> {
+    let cx = context.cast::<LaneContext>();
+    // SAFETY: the context's proofs and its VM are distinct, both live for the run.
+    let (proofs, vm) = unsafe { (&mut (*cx).proofs, vm(cx)) };
+    if !proofs.holds(register, base) && !vm.prove_array_storage(proofs, register, base) {
+        return None;
+    }
+    if writable {
+        proofs.write_span(register, base)
+    } else {
+        proofs.read_span(register, base)
+    }
+}
+
 /// Gives each element read and store whose register base its innermost loop does not
 /// redefine the proved row (`proved_row`), which reaches the element through the
 /// run's proof of the array's storage (`ArrayStorageProofs`) instead of decoding the array:
