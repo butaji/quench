@@ -305,7 +305,11 @@ impl Facts {
     /// next link (`protos`), ending at `Object.prototype`'s. `find` learns the class of the object the link is (another
     /// link's replacement), whose own fields it holds: that class itself, a copy's apart from its original's, whose
     /// prototype the link's `prototype` aliases. A chain is at most every class long.
-    fn find_link<T>(&self, class: u32, find: impl Fn(u32, Option<u32>) -> Option<T>) -> Option<T> {
+    pub(super) fn find_link<T>(
+        &self,
+        class: u32,
+        find: impl Fn(u32, Option<u32>) -> Option<T>,
+    ) -> Option<T> {
         let (mut at, mut object) = (class, None);
         for _ in 0..self.methods.len() {
             at = self.prototype(at);
@@ -1545,8 +1549,17 @@ fn comparison_narrowed<'s>(
         kind_of(instruction.operand_c()),
     );
     // A comparison the kinds decide takes its one edge: the jump is taken where the comparison is false.
-    if let Some(holds) = super::ops::decided_comparison(operator, &left, &right) {
+    if let Some(holds) = super::ops::decided(cx.facts, operator, &left, &right) {
         return (holds != taken).then_some(Cow::Borrowed(state));
+    }
+    // The edge where an object test holds keeps the classes it holds for (`instance::held`).
+    if let Some(held) = super::instance::held(cx.facts, operator, &left, &right) {
+        let mut state = Cow::Borrowed(state);
+        if !taken {
+            let register = instruction.operand_b().register_index()?;
+            super::ops::set_narrowed(cx, pc, state.to_mut(), register, held);
+        }
+        return Some(state);
     }
     let unequal = operator == B::Inequality as u32 || operator == B::StrictInequality as u32;
     let equal = operator == B::Equality as u32 || operator == B::StrictEquality as u32;

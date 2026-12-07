@@ -291,7 +291,8 @@ impl<'a, 'f> Emitter<'a, 'f> {
             self.hand(instruction);
             return Ok(());
         }
-        if self.typeof_tested(pc, &state, instruction)? {
+        self.assume(&mut state, instruction)?;
+        if self.tested(pc, &state, (instruction, returning))? {
             return Ok(());
         }
         if self.step(pc, &state, instruction, returning)? {
@@ -337,22 +338,8 @@ impl<'a, 'f> Emitter<'a, 'f> {
         let operator = instruction.binary_operator_field();
         let (left, left_kind) = self.operand(state, instruction.operand_b())?;
         let (right, right_kind) = self.operand(state, instruction.operand_c())?;
-        let affirms = ops::affirms_equality(operator);
-        let (asked, answer) = if ops::string_equality(operator, &left_kind, &right_kind) {
-            let left = super::print::string(self, left, &left_kind)?;
-            let right = super::print::string(self, right, &right_kind)?;
-            (
-                self.edge_call(Edge::StringsEqual, &[left, right])[0],
-                affirms,
-            )
-        } else if ops::absence_test(operator, &left_kind, &right_kind) {
-            let ((Held::Number(word, RANK_OPTIONAL), _) | (_, Held::Number(word, RANK_OPTIONAL))) =
-                (left, right)
-            else {
-                return Err("an absence test of no int32-or-absent word".into());
-            };
-            (code::optional_present(self.b, word), !affirms)
-        } else {
+        let operands = ((left, &left_kind), (right, &right_kind));
+        let Some((asked, answer)) = self.value_test(operator, operands)? else {
             return Ok(false);
         };
         let (on, taken) = (self.b.create_block(), self.b.create_block());
@@ -1070,7 +1057,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
         let state = &*self.kinds.states.get(pc)?;
         let left = kinds::operand(&cx, state, instruction.operand_b()).ok()?;
         let right = kinds::operand(&cx, state, instruction.operand_c()).ok()?;
-        ops::decided_comparison(instruction.binary_operator_field(), &left, &right)
+        ops::decided(cx.facts, instruction.binary_operator_field(), &left, &right)
     }
 
     /// How the operator at `instruction` reads an operand that may be absent (`ops::absence`).

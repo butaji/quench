@@ -15,6 +15,8 @@ use crate::value::ValueLayout;
 
 /// What a binary64's bits are offset by in a Number's word: past every user-space address.
 pub const NUMBER_OFFSET: i64 = 1 << 49;
+/// What an object's address is tagged by: nothing.
+pub const OBJECT_TAG: i64 = 0;
 /// What a string value's address is tagged by, and the low bits of a word its alignment leaves for a tag.
 pub const STRING_TAG: i64 = 2;
 pub const TAG_BITS: i64 = 7;
@@ -61,7 +63,7 @@ pub fn is_boolean<M: MachineScalar>(machine: &mut M, word: M::Word) -> M::Word {
     machine.raw_compare_imm(Relation::Equal, raised, TRUE_WORD)
 }
 
-/// Whether `word` holds an address tagged `tag`: an object's (`tag` 0) or a string value's (`STRING_TAG`).
+/// Whether `word` holds an address tagged `tag`: an object's (`OBJECT_TAG`) or a string value's (`STRING_TAG`).
 #[inline(always)]
 pub fn is_tagged<M: MachineScalar>(machine: &mut M, word: M::Word, tag: i64) -> M::Word {
     let low = machine.raw_binary_imm(Binary::And, word, TAG_BITS);
@@ -86,7 +88,7 @@ pub fn typeof_is<M: MachineScalar>(
         at if at == index("undefined") => machine.raw_compare_imm(Relation::Equal, word, undefined_word),
         at if at == index("object") => {
             let null = machine.raw_compare_imm(Relation::Equal, word, 0);
-            let object = is_tagged(machine, word, 0);
+            let object = is_tagged(machine, word, OBJECT_TAG);
             machine.raw_binary(Binary::Or, null, object)
         }
         at if at == index("boolean") => is_boolean(machine, word),
@@ -94,4 +96,10 @@ pub fn typeof_is<M: MachineScalar>(
         at if at == index("string") => is_tagged(machine, word, STRING_TAG),
         _ => machine.raw_const(Lane::I8, 0),
     }
+}
+
+/// Whether two words are one: the identity of the values they hold, where neither is a Number or a string value.
+#[inline(always)]
+pub fn same<M: MachineScalar>(machine: &mut M, left: M::Word, right: M::Word) -> M::Word {
+    machine.raw_compare(Relation::Equal, left, right)
 }

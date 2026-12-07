@@ -3,7 +3,7 @@
 use super::emit::{Emitter, Held};
 use super::kinds::{Val, RANK_NUMBER};
 use quench_layers::engine::closed_code::{self as code, ir};
-use quench_runtime::bytecode::{typeof_test, ImmediateRole, WideInstruction};
+use quench_runtime::bytecode::WideInstruction;
 use quench_runtime::staged::machine::{Binary, MachineScalar};
 use quench_runtime::staged::residual_word as word;
 
@@ -40,32 +40,67 @@ impl Emitter<'_, '_> {
         self.boxed(held, have)
     }
 
-    /// `typeof x === name` (or `!==`) of a dynamic word `x` at `pc`: its tag's answer, a boolean byte, written to the
-    /// result. Whether the instruction was one.
-    pub(super) fn typeof_tested(
+    /// Whether two values, a dynamic word and a value of a single word (`dynamic::word_identity`), are one.
+    pub(super) fn word_identical(
         &mut self,
-        pc: usize,
-        state: &[Val],
-        instruction: WideInstruction,
-    ) -> Result<bool, String> {
-        let tested = (instruction.op().immediate_role() == ImmediateRole::UnaryOperator)
-            .then(|| typeof_test(instruction.unary_operator()))
-            .flatten();
-        let Some((name, negated)) = tested else {
-            return Ok(false);
+        (left, left_kind): (Held, &Val),
+        (right, right_kind): (Held, &Val),
+    ) -> Result<ir::Value, String> {
+        let left = self.boxed(left, left_kind)?;
+        let right = self.boxed(right, right_kind)?;
+        Ok(word::same(code::scalar_machine(self.b), left, right))
+    }
+
+    /// Whether `held`, of a kind that may hold an object (`instance::Instance::Object`), addresses one.
+    pub(super) fn addresses(&mut self, held: Held, kind: &Val) -> Result<ir::Value, String> {
+        let Held::Pointer(address) = held else {
+            return Err(format!("{kind:?} held as no word"));
         };
-        let kind = super::kinds::register(state, instruction.register_b())?;
-        if !matches!(kind, Val::Dynamic(_)) {
-            return Ok(false);
-        }
-        let Held::Pointer(boxed) = self.read(usize::from(instruction.register_b()), &kind) else {
+        Ok(word::is_tagged(
+            code::scalar_machine(self.b),
+            address,
+            word::OBJECT_TAG,
+        ))
+    }
+
+    /// Checks the dynamic word a use of one kind reads (`dynamic::assumed`), the run restarting as the engine's where
+    /// it holds another (which raises a null base's TypeError itself), and holds it as that kind from there on.
+    pub(super) fn assume(
+        &mut self,
+        state: &mut [Val],
+        instruction: WideInstruction,
+    ) -> Result<(), String> {
+        let Some((register, kind)) = super::dynamic::assumed(&self.context(), instruction, state)
+        else {
+            return Ok(());
+        };
+        let Held::Pointer(boxed) = self.read(register, &state[register]) else {
             return Err("a dynamic word held as no word".into());
         };
         let machine = code::scalar_machine(self.b);
-        let is = word::typeof_is(machine, boxed, name, code::UNDEFINED_WORD);
-        let answer = machine.raw_binary_imm(Binary::Xor, is, i64::from(negated));
-        let result = usize::from(instruction.result_register());
-        self.write(result, &self.after(pc)?[result], Held::Boolean(answer));
-        self.jump(pc, pc + 1).map(|()| true)
+        let (holds, held) = match kind {
+            Val::Number => {
+                let number = word::unboxed_number(machine, boxed);
+                (
+                    word::is_number(machine, boxed),
+                    Held::Number(number, RANK_NUMBER),
+                )
+            }
+            Val::Str => {
+                let string = machine.raw_binary_imm(Binary::Sub, boxed, word::STRING_TAG);
+                (
+                    word::is_tagged(machine, boxed, word::STRING_TAG),
+                    Held::Pointer(string),
+                )
+            }
+            _ => (
+                word::is_tagged(machine, boxed, word::OBJECT_TAG),
+                Held::Pointer(boxed),
+            ),
+        };
+        self.restart_unless(|b, on, restart| code::branch(b, holds, on, restart));
+        self.write(register, &kind, held);
+        state[register] = kind;
+        Ok(())
     }
 }
