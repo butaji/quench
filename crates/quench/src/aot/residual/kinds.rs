@@ -1329,6 +1329,7 @@ pub(super) fn analyze(program: &mut ResidualProgram, host: Host) -> Result<Analy
         &mut solved.functions,
         &solved.facts,
     );
+    super::unread::fold_unread(program, &mut solved);
     // The joins past the solve (the emitter's) stop at thresholds again.
     LATE_WIDENING.with(|cell| cell.set(false));
     solved.facts.restarts = super::heap::assumed();
