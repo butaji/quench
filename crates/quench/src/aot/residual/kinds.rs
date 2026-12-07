@@ -2455,6 +2455,9 @@ pub(super) fn transfer(
     if let Some(()) = local(cx, instruction, state, out)? {
         return Ok(None);
     }
+    if let Some((register, kind)) = super::dynamic::assumed(cx, instruction, state) {
+        state[register] = kind;
+    }
     // A read of a field through another reference than `this` may read `this`'s: what the activation stored there is
     // published first (`heap::this_home`).
     if let Some(quench_runtime::bytecode::FieldLookup::Atom { atom, .. }) =
@@ -2548,9 +2551,8 @@ pub(super) fn transfer(
                 operand(cx, state, instruction.operand_b())?,
                 operand(cx, state, instruction.operand_c())?,
             );
-            if super::ops::decided_comparison(operator, &left, &right).is_none()
-                && !super::ops::string_equality(operator, &left, &right)
-                && !super::ops::absence_test(operator, &left, &right)
+            if super::ops::decided(cx.facts, operator, &left, &right).is_none()
+                && !super::ops::tested_by_value(cx.facts, operator, &left, &right)
             {
                 super::ops::comparison(operator, &left, &right)?;
             }

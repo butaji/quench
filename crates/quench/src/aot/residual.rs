@@ -31,6 +31,7 @@ mod held;
 #[path = "residual/host.rs"]
 mod host;
 mod inline;
+mod instance;
 /// The ranges of `Val::Integer`: integral binary64s, both infinities among them.
 mod integral;
 #[path = "residual/kinds.rs"]
@@ -74,6 +75,7 @@ mod trails;
 mod union;
 mod union_emit;
 mod unroll;
+mod value_tests;
 
 use serde_json::{json, Value};
 use std::path::Path;

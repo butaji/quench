@@ -5,7 +5,10 @@
 //! engine's where it holds another (`heap::assume`), so the check is an exact fallback, made once per use.
 //!
 //! The word's encoding and its rows are `staged::residual_word`'s.
+use super::kinds::Context;
 use super::kinds::Val;
+use oxc_ast::ast::BinaryOperator as B;
+use quench_runtime::bytecode::{FieldLookup, ImmediateRole, WideInstruction};
 use std::cell::Cell;
 
 std::thread_local! {
@@ -68,4 +71,78 @@ pub(super) fn joined(left: &Val, right: &Val) -> Option<Val> {
 pub(super) fn into_word(left: &Val, right: &Val) -> Option<Val> {
     (matches!(left, Val::Dynamic(_)) || matches!(right, Val::Dynamic(_)))
         .then(|| joined(left, right).unwrap_or(Val::Top))
+}
+
+/// Whether a comparison by `operator` is a strict (in)equality of a dynamic word with a value of a kind that is
+/// neither a Number nor a string nor a word: its words are equal exactly where the values are, a Number's and a
+/// string's word never equal to the other's.
+pub(super) fn word_identity(operator: u32, left: &Val, right: &Val) -> bool {
+    let single = |kind: &Val| {
+        boxable(kind) && !matches!(kind, Val::Dynamic(_)) && !kind.string() && kind.rank().is_none()
+    };
+    super::ops::strict(operator)
+        && match (left, right) {
+            (Val::Dynamic(_), other) | (other, Val::Dynamic(_)) => single(other),
+            _ => false,
+        }
+}
+
+/// The kind a use of one kind reads a dynamic word as, once its check holds (`Emitter::objects_assumed`): an object of
+/// its classes; `None` for any other kind, or a word that holds no object.
+pub(super) fn as_objects(kind: &Val) -> Option<Val> {
+    let Val::Dynamic(classes) = kind else {
+        return None;
+    };
+    Some(match classes.get()[..] {
+        [] => return None,
+        [class] => Val::Object(class),
+        _ => Val::Union(classes.clone(), false),
+    })
+}
+
+/// The register a use of one kind reads a dynamic word from, and the kind it reads it as: a field read's base an
+/// object of its classes (a string, for a `length` no class holds), an arithmetic or relational operand a Number. The
+/// use checks the word once (`Emitter::assume`), the run restarting as the engine's where it holds another kind, and
+/// the register holds that kind from there on: the check proves it for every later use.
+pub(super) fn assumed(
+    cx: &Context<'_>,
+    instruction: WideInstruction,
+    state: &[Val],
+) -> Option<(usize, Val)> {
+    let dynamic = |register: u16| {
+        let register = usize::from(register);
+        matches!(state.get(register), Some(Val::Dynamic(_))).then(|| (register, &state[register]))
+    };
+    if let Some(FieldLookup::Atom { atom, base, .. }) = instruction.field_lookup() {
+        let (register, kind) = dynamic(base.register_index()?)?;
+        let classes = classes(kind);
+        let length = cx.program.atoms.get(atom as usize) == Some("length")
+            && classes
+                .iter()
+                .all(|class| cx.facts.field(*class, atom).is_none());
+        return Some((register, if length { Val::Str } else { as_objects(kind)? }));
+    }
+    let binary = instruction.op().immediate_role() == ImmediateRole::BinaryOperator
+        || quench_runtime::staged::meaning::is_jump_binary_false(instruction);
+    if !binary || !numeric_operator(instruction.binary_operator_field()) {
+        return None;
+    }
+    [instruction.operand_b(), instruction.operand_c()]
+        .into_iter()
+        .find_map(|operand| dynamic(operand.register_index()?))
+        .map(|(register, _)| (register, Val::Number))
+}
+
+/// Whether binary operator `operator` reads a Number operand as its Number: arithmetic and the relations.
+fn numeric_operator(operator: u32) -> bool {
+    super::ops::reads_text_as_number(operator)
+        || [
+            B::Addition,
+            B::LessThan,
+            B::LessEqualThan,
+            B::GreaterThan,
+            B::GreaterEqualThan,
+        ]
+        .iter()
+        .any(|op| *op as u32 == operator)
 }
