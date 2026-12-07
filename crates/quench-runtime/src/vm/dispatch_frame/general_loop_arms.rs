@@ -94,12 +94,9 @@ impl Vm {
         match arm {
             FrameArm::Return => Ok(StepResult::Return(self.read(s.frame, ins.register_a()))),
             FrameArm::Call if s.allow_inline_calls => {
-                match self.try_inline_reflect_apply(p, s.frame, ins, s.pc) {
+                match self.try_inline_user_call(p, s.frame, ins, s.pc) {
                     Some(result) => result,
-                    None => match self.try_inline_user_call(p, s.frame, ins, s.pc) {
-                        Some(result) => result,
-                        None => self.step(p, s.frame, ins, &mut s.pc, s.allow_inline_calls),
-                    },
+                    None => self.step(p, s.frame, ins, &mut s.pc, s.allow_inline_calls),
                 }
             }
             _ => self.step(p, s.frame, ins, &mut s.pc, s.allow_inline_calls),
