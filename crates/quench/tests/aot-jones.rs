@@ -296,7 +296,22 @@ fn window_arguments_print_what_node_prints() {
 /// into a growing array of int32s (checked), and products past int32 a program means (binary64) print what Node prints.
 #[test]
 fn int32_assumptions_print_what_node_prints() {
-    default_run_prints("int32_assumptions", "607545 202516 6052 3397654675456 176828486\n");
+    default_run_prints(
+        "int32_assumptions",
+        "607545 202516 6052 3397654675456 176828486\n",
+    );
+}
+
+/// `Date.now()`, `getTime` and `valueOf` read the clock edge in a residual image, as Node reads the clock.
+#[test]
+fn date_now_compiles_residual() {
+    residual_prints("date_now", "499500 true true function true\n");
+}
+
+/// Loops that count down print what Node prints: their guards hold, or fail and run the checked copy.
+#[test]
+fn countdown_guard_prints_what_node_prints() {
+    default_run_prints("countdown_guard", "14850 3675 594 NaN\n");
 }
 
 /// A sum that reads a hole is NaN: the presence check fails, and the engine's run prints what Node prints.

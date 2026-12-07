@@ -148,7 +148,10 @@ pub(super) static mut quench_bump: Bump = Bump {
 unsafe fn carve(class: usize) -> (*mut usize, *mut usize) {
     unsafe {
         let bump = &mut *core::ptr::addr_of_mut!(quench_bump);
-        (bump.cursor.as_mut_ptr().add(class), bump.end.as_mut_ptr().add(class))
+        (
+            bump.cursor.as_mut_ptr().add(class),
+            bump.end.as_mut_ptr().add(class),
+        )
     }
 }
 
@@ -437,7 +440,10 @@ impl Heap {
     /// `start..end` is readable memory; the run's one thread owns the heap.
     unsafe fn mark_range(&mut self, start: usize, end: usize) {
         unsafe {
-            let mut trace = Trace { depth: 0, live: self.live };
+            let mut trace = Trace {
+                depth: 0,
+                live: self.live,
+            };
             let mut at = (start + WORD_BYTES - 1) & !(WORD_BYTES - 1);
             while at + WORD_BYTES <= end {
                 trace = self.mark_word(*(at as *const usize), trace);
@@ -475,7 +481,8 @@ impl Heap {
             return unsafe { self.mark_spanned(page, trace) };
         };
         let page_start = self.base + (page << PAGE_SHIFT);
-        let cell = ((word - page_start) as u64 * u64::from(cut.reciprocal) >> RECIPROCAL_SHIFT) as usize;
+        let cell =
+            ((word - page_start) as u64 * u64::from(cut.reciprocal) >> RECIPROCAL_SHIFT) as usize;
         if cell >= usize::from(cut.cells) {
             return trace;
         }
@@ -501,7 +508,11 @@ impl Heap {
                 return trace;
             }
             let start = self.base + (page << PAGE_SHIFT);
-            self.mark_object((start, (*self.spans.add(page) as usize) << PAGE_SHIFT), kind == PAGE_LARGE, trace)
+            self.mark_object(
+                (start, (*self.spans.add(page) as usize) << PAGE_SHIFT),
+                kind == PAGE_LARGE,
+                trace,
+            )
         }
     }
 
@@ -510,7 +521,12 @@ impl Heap {
     /// # Safety
     /// `object` is the start of a heap object; the run's one thread owns the heap.
     #[inline(always)]
-    unsafe fn mark_object(&self, (object, bytes): (usize, usize), scanned: bool, trace: Trace) -> Trace {
+    unsafe fn mark_object(
+        &self,
+        (object, bytes): (usize, usize),
+        scanned: bool,
+        trace: Trace,
+    ) -> Trace {
         unsafe {
             let bit = (object - self.base) >> WORD_SHIFT;
             let slot = self.marks.add(bit / BITMAP_WORD_BITS);
@@ -526,7 +542,10 @@ impl Heap {
             let entry = self.stack.add(trace.depth * ENTRY_WORDS);
             *entry = object;
             *entry.add(1) = bytes;
-            Trace { depth: trace.depth + 1, live }
+            Trace {
+                depth: trace.depth + 1,
+                live,
+            }
         }
     }
 }

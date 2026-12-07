@@ -382,7 +382,10 @@ impl Val {
     /// Whether an object kind holds `undefined` apart from `null`, as its own word (`register_emit::UNDEFINED_WORD`):
     /// a maybe-null object or a union that joins `undefined`.
     pub(super) fn holds_undefined(&self) -> bool {
-        matches!(self, Val::Nullish(_) | Val::Union(_, true) | Val::NullishStr)
+        matches!(
+            self,
+            Val::Nullish(_) | Val::Union(_, true) | Val::NullishStr
+        )
     }
 
     /// The numeric kinds, in widening order.
@@ -718,7 +721,9 @@ impl Val {
                 _ => Self::Str,
             },
             // A string on some paths and `null` or `undefined` on others (two absent values met an arm above).
-            (left, right) if left.string_or_absent() && right.string_or_absent() => Self::NullishStr,
+            (left, right) if left.string_or_absent() && right.string_or_absent() => {
+                Self::NullishStr
+            }
             // Booleans the build knows on different paths, or one it does not: a byte, 0 or 1.
             (Self::Bool(_) | Self::Boolean, Self::Bool(_) | Self::Boolean) => Self::Boolean,
             // Two indices below one array's length stay below it: below a length, which is at most int32's largest.
@@ -1273,7 +1278,8 @@ pub(super) fn analyze(program: &mut ResidualProgram, host: Host) -> Result<Analy
     let mut overwrites: Vec<super::overwritten::Overwritten> = Vec::new();
     // The enumerations a retry over more copies kept (`enumerate::carried`), and the function count their classes
     // were counted past, until the next bodies renumber them.
-    let (mut carried, mut counted): (Vec<super::enumerate::Enumeration>, Option<usize>) = (Vec::new(), None);
+    let (mut carried, mut counted): (Vec<super::enumerate::Enumeration>, Option<usize>) =
+        (Vec::new(), None);
     let first = loop {
         let mut splits = Vec::new();
         let bodies = super::bodies::Bodies::of(program, &clones)
@@ -1289,7 +1295,9 @@ pub(super) fn analyze(program: &mut ResidualProgram, host: Host) -> Result<Analy
         super::enumerate::take();
         super::overwritten::take();
         match analyze_bodies(program, bodies.overwriting(&overwrites), &mut splits) {
-            Ok(analysis) if super::enumerate::unrolled_as_proved(&analysis, &carried) => break analysis,
+            Ok(analysis) if super::enumerate::unrolled_as_proved(&analysis, &carried) => {
+                break analysis
+            }
             // A carried unroll the solve did not hold proven is proved again over these copies.
             Ok(_) => (enumerations.clear(), carried.clear()).1,
             Err(reason) if exhausted() => return Err(reason),

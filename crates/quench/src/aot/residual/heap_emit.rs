@@ -102,7 +102,9 @@ impl Emitter<'_, '_> {
     pub(super) fn field_of(&self, object: &Val, atom: u32) -> Result<(usize, Val), String> {
         let classes: Vec<u32> = match object {
             Val::Union(classes, _) => classes.get().to_vec(),
-            object => vec![object.class().ok_or_else(|| format!("a field of {object:?}, no object"))?],
+            object => vec![object
+                .class()
+                .ok_or_else(|| format!("a field of {object:?}, no object"))?],
         };
         // A decline names the field.
         self.module
@@ -467,6 +469,7 @@ impl Emitter<'_, '_> {
                 | Val::Pop(_)
                 | Val::Join(_)
                 | Val::FromCharCode
+                | Val::Builtin(_)
         ) {
             return Ok(FieldAt::Known(None));
         }
@@ -501,7 +504,10 @@ impl Emitter<'_, '_> {
             let Held::Bytes(_, count) = self.read(slot, &kind) else {
                 return Err("a length of no edge row's string".into());
             };
-            return Ok(FieldAt::Known(Some((code::count(self.b, count), Rep::Int32))));
+            return Ok(FieldAt::Known(Some((
+                code::count(self.b, count),
+                Rep::Int32,
+            ))));
         }
         // A Static text's length is the constant the analysis folded (`ops::field`).
         if let (Val::Text(_), Val::Int(length)) = (&kind, &result) {
@@ -592,7 +598,9 @@ impl Emitter<'_, '_> {
         if field.whole() {
             return Ok(FieldAt::Known(None));
         }
-        Ok(FieldAt::Sealed(super::object_emit::property_place(offset, &field, atom)?))
+        Ok(FieldAt::Sealed(super::object_emit::property_place(
+            offset, &field, atom,
+        )?))
     }
 
     /// The integer a read of a field of a plain object gives where the read's `result` is one integer: the field's kind
@@ -801,10 +809,7 @@ impl Emitter<'_, '_> {
                 (function, Some(record))
             }
             // `new Date()`: the time value the clock edge reads, which the Date holds whole (`Val::Date`).
-            Val::Constructor(Intrinsic::Date) => {
-                let time = self.edge_call(Edge::TimeValue, &[])[0];
-                return Ok(Held::Number(time, kinds::RANK_NUMBER));
-            }
+            Val::Constructor(Intrinsic::Date) => return Ok(self.time_value()),
             // `new Array(n)` of an n known only at run time: a growing array of n holes (`heap::construct`).
             Val::Constructor(Intrinsic::Array)
                 if window.count == 1
@@ -846,7 +851,13 @@ impl Emitter<'_, '_> {
             .into_iter()
             .flatten()
             .filter_map(|&atom| facts.field(body, atom).map(|field| (atom, field)))
-            .map(|(atom, (index, kind))| (atom, self.module.analysis.field_offset(body, index), kind.clone()))
+            .map(|(atom, (index, kind))| {
+                (
+                    atom,
+                    self.module.analysis.field_offset(body, index),
+                    kind.clone(),
+                )
+            })
             .collect::<Vec<_>>();
         for (atom, offset, kind) in defaults {
             let null = code::constant(self.b, self.module.pointer, 0);
@@ -854,7 +865,10 @@ impl Emitter<'_, '_> {
             quench_layers::engine::closed::field_write(self.b, object, place, null);
         }
         // A bound construction runs its own constructor: its record is the forwarded method's maker, not the class's.
-        let constructor = record.map_or_else(|| self.forwarded_constructor(body).unwrap_or(body), |_| body);
+        let constructor = record.map_or_else(
+            || self.forwarded_constructor(body).unwrap_or(body),
+            |_| body,
+        );
         self.call_function(state, constructor, record, Some(object), window)?;
         Ok(Held::Pointer(object))
     }

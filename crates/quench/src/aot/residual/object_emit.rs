@@ -1115,7 +1115,11 @@ pub(super) fn place(offset: usize, kind: &Val) -> Result<sealed::Place, String> 
 }
 
 /// The place of an object's field `atom` of `kind` at byte `offset`: `place`, in the alias region of its property.
-pub(super) fn property_place(offset: usize, kind: &Val, atom: u32) -> Result<sealed::Place, String> {
+pub(super) fn property_place(
+    offset: usize,
+    kind: &Val,
+    atom: u32,
+) -> Result<sealed::Place, String> {
     Ok(sealed::Place {
         property: Some(atom),
         ..place(offset, kind)?

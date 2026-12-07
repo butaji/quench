@@ -52,7 +52,10 @@ impl Emitter<'_, '_> {
     pub(super) fn trap(&mut self) {
         if quench_runtime::trace::Channel::AotRestart.on() {
             let op = self.code.get(self.at).map(|instruction| instruction.op());
-            eprintln!("QUENCH_TRACE aot-restart: a check at {} ({op:?})", self.site(self.at));
+            eprintln!(
+                "QUENCH_TRACE aot-restart: a check at {} ({op:?})",
+                self.site(self.at)
+            );
         }
         let site = code::constant(self.b, ir::types::I64, restart_site(self.index, self.at));
         self.edge_call(Edge::Restart, &[site]);
@@ -81,7 +84,8 @@ impl Emitter<'_, '_> {
     /// The int32 a binary64 `number` holds exactly, else a restart as the engine's run: past int32, a fraction, NaN
     /// and `-0` (whose IEEE bits differ from `+0`'s) all fail the check.
     pub(super) fn int32_or_restart(&mut self, number: ir::Value) -> ir::Value {
-        let (int32, exact) = quench_runtime::staged::value::exact_int32(code::scalar_machine(self.b), number);
+        let (int32, exact) =
+            quench_runtime::staged::value::exact_int32(code::scalar_machine(self.b), number);
         self.restart_unless(|b, held, restart| code::branch(b, exact, held, restart));
         int32
     }
@@ -97,6 +101,12 @@ impl Emitter<'_, '_> {
     }
 
     /// Calls the edge row `edge` with `arguments`: its results, and the headers reload after the call.
+    /// The time value the clock edge reads now (`Date.now()`, `new Date()`), a binary64.
+    pub(super) fn time_value(&mut self) -> Held {
+        let time = self.edge_call(Edge::TimeValue, &[])[0];
+        Held::Number(time, kinds::RANK_NUMBER)
+    }
+
     pub(super) fn edge_call(&mut self, edge: Edge, arguments: &[ir::Value]) -> Vec<ir::Value> {
         self.note_call();
         let callee = self.edge_callee(edge);

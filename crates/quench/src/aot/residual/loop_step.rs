@@ -6,6 +6,7 @@
 use super::emit::{Emitter, Held};
 use super::kinds::{Val, RANK_INT32};
 use super::loop_access::Access;
+use super::loop_counter::{Counter, UP};
 use super::loop_forms::{self, Form, Forms};
 use super::loop_version::Version;
 use super::lower::Key;
@@ -36,9 +37,10 @@ pub(super) struct StepRead {
     pub(super) adjust: i64,
 }
 
-/// Whether `access` is one the fast copy steps: its key advances by one per iteration, and not as the counter itself.
-fn stepped(access: &Access, counter: u16) -> bool {
-    access.stride == 1 && access.base != counter
+/// Whether `access` is one the fast copy steps: its key advances by one per iteration, as a counter that counts up does,
+/// and not as the counter itself (a key's address is the counter's offset, `rel`, which a counter counting down breaks).
+fn stepped(access: &Access, counter: &Counter) -> bool {
+    access.stride == UP && counter.step == UP && access.base != counter.register
 }
 
 /// The form of the registers before `pc` of the span of `version`.
@@ -68,7 +70,7 @@ impl Emitter<'_, '_> {
         for access in version
             .accesses
             .iter()
-            .filter(|access| stepped(access, counter))
+            .filter(|access| stepped(access, &version.counter))
         {
             let Some(cd) = counter_delta(&version, access.pc, counter) else {
                 continue;
@@ -111,11 +113,9 @@ impl Emitter<'_, '_> {
             let after = before.map(|forms| self.transfer_at(pc, forms));
             int_at(pc) && own_form(before) && own_form(after.as_ref())
         }) && span.clone().all(|pc| {
-            self.exit_targets(pc).into_iter().all(|to| {
-                span.contains(&to)
-                    || !self.kinds.states.reached(to)
-                    || int_at(to)
-            })
+            self.exit_targets(pc)
+                .into_iter()
+                .all(|to| span.contains(&to) || !self.kinds.states.reached(to) || int_at(to))
         })
     }
 

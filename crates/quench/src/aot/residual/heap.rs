@@ -531,7 +531,9 @@ pub(super) fn scopes(facts: &Facts, function: u32, depth: u16) -> Vec<u32> {
 
 /// The captures `code` reads or writes, as (depth, slot), each once, in order.
 pub(super) fn captures(code: &[WideInstruction]) -> Vec<(u16, u16)> {
-    capture_sites(code, |instruction| instruction.op().traits().has(Traits::CAPTURE_LOAD))
+    capture_sites(code, |instruction| {
+        instruction.op().traits().has(Traits::CAPTURE_LOAD)
+    })
 }
 
 /// The captures `code` writes, as (depth, slot), each once, in order.
@@ -541,10 +543,15 @@ pub(super) fn capture_stores(code: &[WideInstruction]) -> Vec<(u16, u16)> {
 
 /// The captures of `code`'s capture stores and of the other instructions `also` keeps, as (depth, slot), each once,
 /// in order.
-fn capture_sites(code: &[WideInstruction], also: impl Fn(&WideInstruction) -> bool) -> Vec<(u16, u16)> {
+fn capture_sites(
+    code: &[WideInstruction],
+    also: impl Fn(&WideInstruction) -> bool,
+) -> Vec<(u16, u16)> {
     let mut captures: Vec<(u16, u16)> = code
         .iter()
-        .filter(|instruction| instruction.op().traits().has(Traits::CAPTURE_STORE) || also(instruction))
+        .filter(|instruction| {
+            instruction.op().traits().has(Traits::CAPTURE_STORE) || also(instruction)
+        })
         .map(|instruction| (instruction.capture_depth(), instruction.capture_slot()))
         .collect();
     captures.sort_unstable();
@@ -599,7 +606,10 @@ pub(super) fn capture(
         return Ok(value);
     };
     let value = match state.get(home) {
-        Some(known) if !matches!(known, Val::Top | Val::Unset) && known.held_rank() == value.held_rank() => {
+        Some(known)
+            if !matches!(known, Val::Top | Val::Unset)
+                && known.held_rank() == value.held_rank() =>
+        {
             known.clone()
         }
         _ => value,

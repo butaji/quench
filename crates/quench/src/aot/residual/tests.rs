@@ -143,7 +143,7 @@ fn only_summary(
 /// the row bases (`currentRow` 11, `lastRow` 10, `nextRow` 12) and their steps. The outer loops stay without a summary.
 #[test]
 fn loop_access_row_bases_are_forms_of_the_counter() {
-    use super::loop_access::{Access, Bound};
+    use super::{loop_access::Access, loop_counter::Bound};
     let summary = only_summary(loops_of("loop_row_bases.js", "lin_solve"))
         .expect("the inner loop has a summary");
     assert_eq!(summary.counter.register, 14);

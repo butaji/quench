@@ -3,8 +3,8 @@
 use super::emit::{Emitter, Held};
 use super::kinds::{Val, RANK_INT32, RANK_NUMBER, RANK_OPTIONAL};
 use super::ops;
-use quench_layers::engine::closed_code as code;
 use oxc_ast::ast::BinaryOperator as B;
+use quench_layers::engine::closed_code as code;
 use quench_runtime::bytecode::{Operand, OperandKind, WideInstruction};
 use quench_runtime::staged::meaning;
 
@@ -18,7 +18,9 @@ impl Emitter<'_, '_> {
                 instruction.binary_operator(),
                 [instruction.operand_b(), instruction.operand_c()].map(Some),
             ),
-            _ if instruction.op().stores_element() => return self.held_element_store(state, instruction),
+            _ if instruction.op().stores_element() => {
+                return self.held_element_store(state, instruction)
+            }
             _ if meaning::is_inc_dec(instruction) => (
                 B::Addition as u32,
                 [Some(Operand::register(instruction.register_b())), None],

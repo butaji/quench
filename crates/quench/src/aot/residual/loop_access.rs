@@ -1,14 +1,12 @@
 //! Each loop's array accesses as a guard can prove them: an access's key is `base + delta`, where `base` advances by `stride`
-//! (0 or 1) per iteration, so the key of iteration `n` is `base_entry + stride * n + delta`. The loop's counter, which its
-//! head tests against a bound while it holds, bounds `n`. The emitter tests `Guard`s once at the loop's entry, and the
+//! (-1, 0 or 1) per iteration, so the key of iteration `n` is `base_entry + stride * n + delta`. The loop's counter, which
+//! its head tests against a bound while it holds, counting up or down by one, bounds `n`. The emitter tests `Guard`s once at the loop's entry, and the
 //! accesses they cover need no per-access check. A call may grow any array, and a store whose key is no such form may grow
 //! its own, so either makes the loop have no summary.
-use super::kinds::{self, Context, Val};
+use super::kinds::{Context, Val};
+use super::loop_counter::{self, Bound, Counter, DOWN, UP};
 use super::loop_forms::{self, Body, Form, Forms};
-use oxc_ast::ast::BinaryOperator;
-use quench_runtime::bytecode::{
-    ControlFlowLayout, Function, Register, Traits, ValueStep, WideInstruction,
-};
+use quench_runtime::bytecode::{ControlFlowLayout, Function, Register, Traits, WideInstruction};
 use quench_runtime::staged::meaning;
 
 /// The summary of each loop, by its head pc (`None` elsewhere, and where a loop has none).
@@ -22,27 +20,6 @@ pub(super) struct Summary {
     pub(super) counter: Counter,
     pub(super) accesses: Vec<Access>,
     pub(super) forms: Vec<Option<Forms>>,
-}
-
-/// The counter a loop head tests: its body runs while `register < bound` (`adjust` -1) or `register <= bound` (`adjust` 0),
-/// so the counter's last value in the body is `bound + adjust`, and the counter advances by one per iteration.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct Counter {
-    pub(super) register: u16,
-    pub(super) bound: Bound,
-    pub(super) adjust: i64,
-    /// The pc of the comparison that tests the counter: the head itself, or past the captured loads the head runs first.
-    pub(super) test: usize,
-    /// Whether the body writes a register the head's loads write before the test: the fast copy's back edges, which enter
-    /// past those loads, then rerun them (`loop_copy`), as the captures they read hold over the span (`uncaptured`).
-    pub(super) reload: bool,
-}
-
-/// The value a counter's bound holds: a register the loop never writes, or a constant.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) enum Bound {
-    Register(u16),
-    Constant(i64),
 }
 
 /// An element access of the body at `pc`: `array[base + delta]`, with `base` advancing by `stride` per iteration.
@@ -97,8 +74,10 @@ impl Summary {
             })
             .collect();
         format!(
-            "counter r{} while < {bound}{:+}; accesses {}; guards {}",
+            "counter r{}{:+} step {:+} to {bound}{:+}; accesses {}; guards {}",
             counter.register,
+            counter.delta,
+            counter.step,
             counter.adjust,
             accesses.join(", "),
             guards.join(", ")
@@ -179,7 +158,11 @@ pub(super) fn loops(code: &[WideInstruction]) -> Vec<(usize, usize)> {
 /// loop's head lies inside it.
 pub(super) fn innermost_loops(code: &[WideInstruction]) -> Vec<(usize, usize)> {
     let all = loops(code);
-    let next_heads = all.iter().skip(1).map(|&(head, _)| Some(head)).chain([None]);
+    let next_heads = all
+        .iter()
+        .skip(1)
+        .map(|&(head, _)| Some(head))
+        .chain([None]);
     all.iter()
         .zip(next_heads)
         .filter(|&(&(_, latch), next)| next.is_none_or(|head| head > latch))
@@ -198,18 +181,10 @@ fn summary(
     if !enters_at_head(function, code, (head, latch)) || calls((head, latch), code) {
         return None;
     }
-    let counter = counter(cx, code, states, (head, latch))?;
+    let counter = loop_counter::counter(cx, code, states, (head, latch))?;
     let width = states.reached(head).then(|| states.width())?;
     let body = loop_forms::body(cx, code, (head, latch), width);
-    if body.stride_of(counter.register) != Some(1) {
-        return None;
-    }
-    // A bound the head loads is one value over the loop (`counter`), so it need not be unchanged in the body.
-    if let Bound::Register(bound) = counter.bound {
-        if !loaded_by_head(code, (head, counter.test), bound) && body.stride_of(bound) != Some(0) {
-            return None;
-        }
-    }
+    let counter = loop_counter::resolve(counter, &body, code)?;
     let accesses = accesses(code, states, &body, latch)?;
     let forms = (head..=latch).map(|pc| body.at(pc).cloned()).collect();
     Some(Summary {
@@ -223,11 +198,6 @@ fn summary(
 /// Whether the span calls: a call may run any code, which may shrink an array a guard counts on.
 fn calls((head, latch): (usize, usize), code: &[WideInstruction]) -> bool {
     (head..=latch).any(|pc| code[pc].op().control_flow_layout() == ControlFlowLayout::Call)
-}
-
-/// Whether the counter's test reads `register` from a load the head runs before it (`counter`).
-fn loaded_by_head(code: &[WideInstruction], (head, test): (usize, usize), register: u16) -> bool {
-    (head..test).any(|pc| code[pc].defined_register() == Some(register))
 }
 
 /// Whether the span `head..=latch` is entered only at its head: no instruction outside it jumps into it past the head,
@@ -253,154 +223,6 @@ fn enters_at_head(
         .iter()
         .any(|handler| span.contains(&(handler.target as usize)));
     !jumps_in && !handled
-}
-
-/// The counter of the loop: its test is the head, or follows the captured loads the head runs first (a bound that is a
-/// captured variable). The test falls out of the loop when false, with the counter on the left of `<` or `<=` and a bound
-/// on the right that holds an int at the test. A captured bound is one value over the loop only where no store writes a
-/// capture or a local in the span (`uncaptured`); the head's loads run in order, with no jump into them.
-fn counter(
-    cx: &Context<'_>,
-    code: &[WideInstruction],
-    states: &super::states::States,
-    (head, latch): (usize, usize),
-) -> Option<Counter> {
-    let test = (head..=latch).find(|&pc| !meaning::is_load_capture(code[pc]))?;
-    let instruction = code[test];
-    if instruction.op().value_step() != Some(ValueStep::CompareJump)
-        || instruction.op().control_flow_layout() != ControlFlowLayout::ConditionalJump
-    {
-        return None;
-    }
-    let exit = usize::try_from(instruction.jump_target()).ok()?;
-    if !(test < latch && exit > latch) {
-        return None;
-    }
-    let adjust = comparison_adjust(instruction.binary_operator_field())?;
-    let register = instruction.operand_b().register_index()?;
-    if loaded_by_head(code, (head, test), register) || !in_order((head, latch), test, code) {
-        return None;
-    }
-    let reload = head_loads(cx, code, (head, test, latch))?;
-    let state = &*states.get(test)?;
-    state.get(usize::from(register))?.range()?;
-    let bound = bound_of(cx, code, state, test)?;
-    Some(Counter {
-        register,
-        bound,
-        adjust,
-        test,
-        reload,
-    })
-}
-
-/// Whether the fast copy reruns the head's captured loads at its back edges (`Counter::reload`); `None` where the loads
-/// cannot run once at the guard. A capture they read must hold over the span (`uncaptured`). A body that writes a
-/// register they load makes the copy rerun them, at back edges that must be plain jumps (a conditional one could read
-/// the register the loads write).
-fn head_loads(
-    cx: &Context<'_>,
-    code: &[WideInstruction],
-    (head, test, latch): (usize, usize, usize),
-) -> Option<bool> {
-    if test == head {
-        return Some(false);
-    }
-    if !uncaptured((head, latch), code) {
-        return None;
-    }
-    let reload = !head_loads_held(cx, code, (head, test, latch));
-    (!reload || back_edges_jump(code, (head, latch))).then_some(reload)
-}
-
-/// What a comparison's operator makes of its bound: `<` holds the counter below it (-1), `<=` at most it (0).
-fn comparison_adjust(operator: u32) -> Option<i64> {
-    if operator == BinaryOperator::LessThan as u32 {
-        Some(-1)
-    } else if operator == BinaryOperator::LessEqualThan as u32 {
-        Some(0)
-    } else {
-        None
-    }
-}
-
-/// The bound a test compares the counter with: a constant, or a register that holds an int at the test.
-fn bound_of(
-    cx: &Context<'_>,
-    code: &[WideInstruction],
-    state: &[Val],
-    test: usize,
-) -> Option<Bound> {
-    let operand = code[test].operand_c();
-    let Some(bound) = operand.register_index() else {
-        return Some(Bound::Constant(singleton(
-            &kinds::operand(cx, state, operand).ok()?,
-        )?));
-    };
-    state.get(usize::from(bound))?.range()?;
-    Some(Bound::Register(bound))
-}
-
-/// Whether the head's loads before `test` run in order: no instruction of the span jumps into them past their first.
-fn in_order((head, latch): (usize, usize), test: usize, code: &[WideInstruction]) -> bool {
-    (head..=latch).all(|pc| {
-        loop_forms::successors(pc, code[pc])
-            .iter()
-            .all(|&next| !(head + 1..=test).contains(&next) || (next == pc + 1 && pc < test))
-    })
-}
-
-/// Whether the registers the head's loads write before `test` keep their values over the rest of the span: the fast copy's
-/// back edge enters past those loads (`loop_copy::Copy::fast_at`), so where the body writes one of them the copy reruns
-/// the loads (`Counter::reload`).
-fn head_loads_held(
-    cx: &Context<'_>,
-    code: &[WideInstruction],
-    (head, test, latch): (usize, usize, usize),
-) -> bool {
-    let loads = &code[head..test];
-    let loaded: Vec<usize> = loads
-        .iter()
-        .filter_map(|load| load.defined_register())
-        .map(usize::from)
-        .collect();
-    (test..=latch).all(|pc| {
-        loads.iter().any(|load| same_load(*load, code[pc]))
-            || super::trails::named_writes(cx, code[pc])
-                .iter()
-                .all(|written| !loaded.contains(written))
-    })
-}
-
-/// Whether `other` is the head's captured load `load` again: the same capture into the same register, which writes the
-/// value the head loaded, as no store in the span writes a capture (`uncaptured`).
-fn same_load(load: WideInstruction, other: WideInstruction) -> bool {
-    other.op() == load.op()
-        && other.result_register() == load.result_register()
-        && other.imm() == load.imm()
-}
-
-/// Whether every back edge of the span (an instruction that may continue at the head) is a plain jump, which reads no
-/// register.
-fn back_edges_jump(code: &[WideInstruction], (head, latch): (usize, usize)) -> bool {
-    (head..=latch).all(|pc| {
-        !loop_forms::successors(pc, code[pc]).contains(&head)
-            || code[pc].op().control_flow_layout() == ControlFlowLayout::Jump
-    })
-}
-
-/// Whether no instruction of the span stores a capture or a local, so a captured value it reads is the same throughout.
-fn uncaptured((head, latch): (usize, usize), code: &[WideInstruction]) -> bool {
-    (head..=latch).all(|pc| {
-        let traits = code[pc].op().traits();
-        !traits.has(Traits::CAPTURE_STORE) && !traits.has(Traits::STORES_LOCAL_SLOT)
-    })
-}
-
-/// The value of an int that holds one value.
-fn singleton(value: &Val) -> Option<i64> {
-    let range = value.range()?;
-    (range.min == range.max).then_some(range.min)
 }
 
 /// The accesses of the body whose keys are forms: every element access of the span that is reached. A store whose key or
@@ -441,7 +263,7 @@ fn index_registers(instruction: WideInstruction) -> Option<(Register, Register)>
 }
 
 /// The access of `instruction` at `pc` to an array the body holds unchanged, at an int key that is a form of a head
-/// advancing by 0 or 1 per iteration.
+/// advancing by -1, 0 or 1 per iteration.
 fn access(
     states: &super::states::States,
     body: &Body,
@@ -469,7 +291,7 @@ fn access(
     let head_state = &*states.get(body.head)?;
     head_state.get(usize::from(base))?.range()?;
     let stride = body.stride_of(base)?;
-    matches!(stride, 0 | 1).then_some(Access {
+    (DOWN..=UP).contains(&stride).then_some(Access {
         pc,
         array,
         base,

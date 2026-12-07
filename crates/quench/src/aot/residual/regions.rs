@@ -125,7 +125,12 @@ fn pushing(
                 let Some(state) = kinds.states.get(pc) else {
                     continue;
                 };
-                push |= outlives(*instruction, &state, kinds.states.get(pc + 1).as_deref(), facts);
+                push |= outlives(
+                    *instruction,
+                    &state,
+                    kinds.states.get(pc + 1).as_deref(),
+                    facts,
+                );
                 if instruction.op().control_flow_layout()
                     != quench_runtime::bytecode::ControlFlowLayout::Call
                 {

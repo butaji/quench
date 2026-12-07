@@ -15,6 +15,12 @@ use std::cmp::Ordering;
 /// The builtins of the global object the residual answers: `parseInt`.
 const GLOBAL_BUILTINS: [Native; 1] = [Native::ParseInt];
 
+/// The statics of the `Date` constructor the residual answers: `Date.now`, the clock edge's time value.
+const DATE_STATICS: [Native; 1] = [Native::DateNow];
+
+/// The methods of `Date.prototype` the residual answers: those that read a Date's time value, which it holds whole.
+const DATE_METHODS: [Native; 2] = [Native::DateGetTime, Native::DateValueOf];
+
 /// The radix `parseInt` reads when it is absent: 0, which takes the radix from the text.
 const RADIX_ABSENT: i32 = 0;
 
@@ -32,6 +38,20 @@ pub(super) fn global(name: &str) -> Option<Val> {
         .then_some(Val::Builtin(native))
 }
 
+/// The value `Date.name` reads when it names one of `DATE_STATICS` (no program writes the intrinsic).
+pub(super) fn date_static(name: &str) -> Option<Val> {
+    holder_native(Holder::DateConstructor, name)
+        .filter(|native| DATE_STATICS.contains(native))
+        .map(Val::Builtin)
+}
+
+/// The value `date.name` reads when it names one of `DATE_METHODS` (no program writes the intrinsic prototype).
+pub(super) fn date_method(name: &str) -> Option<Val> {
+    holder_native(Holder::DatePrototype, name)
+        .filter(|native| DATE_METHODS.contains(native))
+        .map(Val::Builtin)
+}
+
 /// The row of a Math function the staged rows lower without an edge (`MathCall::Unary`, `MathCall::Extreme`,
 /// `MathCall::Imul`), which `closed_math::math_row` emits over the Emit stage.
 pub(super) fn math_row(native: Native) -> Option<MathCall> {
@@ -44,9 +64,16 @@ pub(super) fn math_row(native: Native) -> Option<MathCall> {
 }
 
 /// The answer of builtin `native` called with `arguments`, by their kinds; a call the kinds do not prove declines.
-pub(super) fn call(native: Native, arguments: &[Val]) -> Result<Val, String> {
+pub(super) fn call(native: Native, receiver: &Val, arguments: &[Val]) -> Result<Val, String> {
     match (native, math_row(native)) {
         (Native::ParseInt, _) => parse_int(arguments),
+        // `Date.now()` and a Date's time value: a Number whatever the arguments, which none of them reads.
+        (Native::DateNow, _) => Ok(Val::Number),
+        (_, _) if DATE_METHODS.contains(&native) => match receiver {
+            Val::Date => Ok(Val::Number),
+            Val::Unset => Ok(Val::Unset),
+            other => Err(format!("a Date method of {other:?}")),
+        },
         (_, Some(call)) => math(call, arguments),
         (other, None) => Err(format!("a call of the builtin {other:?}")),
     }

@@ -14,9 +14,8 @@ use quench_runtime::bytecode::{
 };
 use quench_runtime::staged::meaning_facts::is_binary_instruction;
 use quench_runtime::staged::meaning_residual::{
-    is_argument_get_opcode, is_arguments_length_opcode, is_get_field_opcode,
-    is_get_index_opcode, is_inc_dec_opcode, is_load_const_opcode, is_load_this_opcode,
-    is_move_opcode, is_unary_opcode,
+    is_argument_get_opcode, is_arguments_length_opcode, is_get_field_opcode, is_get_index_opcode,
+    is_inc_dec_opcode, is_load_const_opcode, is_load_this_opcode, is_move_opcode, is_unary_opcode,
 };
 use quench_runtime::staged::{
     numeric, Allocation, Domain, NegativeZero, NumberOperation, Operation, Overflow,
@@ -86,10 +85,14 @@ pub(super) fn number(
                     integral(Domain::Int32, Overflow::Impossible, zero),
                     Val::Int(range),
                 ),
-                Some(range) if truncated && IntRange::EXACT.contains(range) && int32_words(kinds) => (
-                    integral(Domain::Int32, Overflow::Wrap, NegativeZero::Ignore),
-                    Val::Wrapped(range),
-                ),
+                Some(range)
+                    if truncated && IntRange::EXACT.contains(range) && int32_words(kinds) =>
+                {
+                    (
+                        integral(Domain::Int32, Overflow::Wrap, NegativeZero::Ignore),
+                        Val::Wrapped(range),
+                    )
+                }
                 // Two int32s whose result may leave int32, where the run has an exact fallback: the int32 result,
                 // checked (an overflow restarts the run as the engine's, `Emitter::trap_block`).
                 _ if checked_int32(operation, kinds) => (
@@ -144,8 +147,14 @@ const CHECKED_PRODUCT_BITS: u32 = 40;
 /// fallback to restart from: a sum, a difference, or a product within `CHECKED_PRODUCT_BITS`.
 fn checked_int32(operation: NumberArithmetic, kinds: (&Val, &Val)) -> bool {
     let bits = |kind: &Val| {
-        kind.range()
-            .map_or(i32::BITS, |range| u64::BITS - range.min.unsigned_abs().max(range.max.unsigned_abs()).leading_zeros())
+        kind.range().map_or(i32::BITS, |range| {
+            u64::BITS
+                - range
+                    .min
+                    .unsigned_abs()
+                    .max(range.max.unsigned_abs())
+                    .leading_zeros()
+        })
     };
     let checked = match operation {
         NumberArithmetic::Add | NumberArithmetic::Subtract => true,
@@ -348,7 +357,11 @@ pub(super) fn decided_comparison(operator: u32, left: &Val, right: &Val) -> Opti
         return (undefined_number && relational(operator)).then_some(false);
     }
     let same = match (left, right) {
-        (Val::Null | Val::Undefined, other) | (other, Val::Null | Val::Undefined) if never_absent(other) => false,
+        (Val::Null | Val::Undefined, other) | (other, Val::Null | Val::Undefined)
+            if never_absent(other) =>
+        {
+            false
+        }
         (Val::Text(a), Val::Text(b)) => a.get() == b.get(),
         // Two int32s (never NaN) are unequal where their ranges are disjoint, equal where both are one int.
         (Val::Int(a), Val::Int(b)) if a.max < b.min || b.max < a.min => false,
@@ -369,7 +382,8 @@ pub(super) fn affirms_equality(operator: u32) -> bool {
 /// it holds), one of which may be absent (`Val::NullishStr`, unequal to every string): their string values are
 /// compared by unit, never by address, and `==` and `===` answer alike.
 pub(super) fn string_equality(operator: u32, left: &Val, right: &Val) -> bool {
-    let string = |kind: &Val, other: &Val| kind.string() || (*kind == Val::NullishStr && other.string());
+    let string =
+        |kind: &Val, other: &Val| kind.string() || (*kind == Val::NullishStr && other.string());
     EQUALITIES.iter().any(|op| *op as u32 == operator)
         && string(left, right)
         && string(right, left)
@@ -406,7 +420,8 @@ fn never_absent(kind: &Val) -> bool {
 /// Whether a relation (`<`, `<=`, `>`, `>=`) compares `null` with a Number: ToNumber reads `null` as 0, so the
 /// relation is the Number one with `null` an int32 zero (`numeric_pair`, `register_emit`).
 pub(super) fn null_relation(operator: u32, left: &Val, right: &Val) -> bool {
-    relational(operator) && matches!((left, right), (Val::Null, other) | (other, Val::Null) if is_number(other))
+    relational(operator)
+        && matches!((left, right), (Val::Null, other) | (other, Val::Null) if is_number(other))
 }
 
 /// Whether `operator` is a relation (`<`, `<=`, `>`, `>=`).
@@ -574,7 +589,9 @@ pub(super) fn numeric_pair(operator: u32, left: &Val, right: &Val) -> (Val, Val)
         };
         return (convert(left), convert(right));
     }
-    let present = |kind: &Val, other: &Val| checked_present(operator, kind, other).unwrap_or_else(|| kind.clone());
+    let present = |kind: &Val, other: &Val| {
+        checked_present(operator, kind, other).unwrap_or_else(|| kind.clone())
+    };
     let (left, right) = (present(left, right), present(right, left));
     let (left, right) = (numeric(operator, &left), numeric(operator, &right));
     let equalities = [
@@ -612,7 +629,9 @@ pub(super) fn numeric_pair(operator: u32, left: &Val, right: &Val) -> (Val, Val)
 pub(super) fn arithmetic(instruction: WideInstruction) -> bool {
     matches!(
         Operation::<u64, ()>::number_of(instruction),
-        Some(NumberOperation::Arithmetic(quench_runtime::staged::numeric::ArithmeticOperation { .. }))
+        Some(NumberOperation::Arithmetic(
+            quench_runtime::staged::numeric::ArithmeticOperation { .. }
+        ))
     )
 }
 
@@ -1194,6 +1213,10 @@ fn field(
             None if intrinsic == Intrinsic::String && name == Some("fromCharCode") => {
                 Val::FromCharCode
             }
+            None if intrinsic == Intrinsic::Date => match name.and_then(builtins::date_static) {
+                Some(kind) => kind,
+                None => return Err(format!("the Date static {name:?}")),
+            },
             None => Val::Unset,
         },
         // A base no round has solved yet (an element before its definitions are joined).
@@ -1203,6 +1226,11 @@ fn field(
             Val::Int(IntRange::bounds(0, IntRange::FULL.max).unwrap_or(IntRange::FULL))
         }
         (Val::Console, Some("log")) => Val::Log,
+        // A Date's fields are `Date.prototype`'s (no program writes a Date): the methods that read its time value.
+        (Val::Date, Some(name)) => match builtins::date_method(name) {
+            Some(kind) => kind,
+            None => return Err(format!("the Date field {name}")),
+        },
         (Val::Log, Some("bind")) => Val::LogBind,
         // A method of `Number.prototype` read from a Number (no program writes the intrinsic prototype).
         (base, Some(name)) if base.rank().is_some() && number_method(name).is_some() => {
@@ -1224,7 +1252,9 @@ fn field(
 /// `length` of one that may be absent (`Val::NullishStr`), which checks it is present too.
 fn string_field(base: &Val, name: Option<&str>) -> Option<Val> {
     let value = match (base, name?) {
-        (Val::Str | Val::NullishStr, "length") => Val::Int(IntRange::bounds(0, IntRange::FULL.max)?),
+        (Val::Str | Val::NullishStr, "length") => {
+            Val::Int(IntRange::bounds(0, IntRange::FULL.max)?)
+        }
         (Val::Str, name) => match name {
             "charCodeAt" => Val::CharCodeAt,
             "charAt" => Val::CharAt,
@@ -2057,9 +2087,10 @@ pub(super) fn call(
                 Ok(Val::Int(super::stdin_lines::UNITS))
             }
             // A run-time string's unit at an int32 index, which the read checks lies within it, ASCII (`string_field`).
-            (Val::Str, Some(index)) if index.rank() == Some(RANK_INT32) => {
-                Ok(Val::Int(IntRange::bounds(0, i64::from(super::text_units::ASCII_MAX)).ok_or("no ASCII range")?))
-            }
+            (Val::Str, Some(index)) if index.rank() == Some(RANK_INT32) => Ok(Val::Int(
+                IntRange::bounds(0, i64::from(super::text_units::ASCII_MAX))
+                    .ok_or("no ASCII range")?,
+            )),
             (receiver, _) => Err(format!("charCodeAt of {receiver:?}")),
         },
         // `String.fromCharCode(unit)` of one int32 or int32-or-absent value, where the run has an exact fallback: the
@@ -2095,7 +2126,11 @@ pub(super) fn call(
             (receiver, arguments) => Err(format!("substr of {receiver:?} at {arguments:?}")),
         },
         // A builtin of the global object answers from its argument kinds (`builtins::call`).
-        Val::Builtin(native) => builtins::call(native, &arguments),
+        Val::Builtin(native) => builtins::call(
+            native,
+            &register(state, instruction.register_c())?,
+            &arguments,
+        ),
         // A function of `Math` reads the Numbers of its arguments (`to_number`) and answers one.
         Val::MathFunction(_) => {
             for argument in &arguments {
@@ -2181,6 +2216,8 @@ pub(super) fn printable(value: &Val) -> Result<(), String> {
         | Val::Real(..)
         | Val::Integer(_)
         | Val::Undefined
+        | Val::Bool(_)
+        | Val::Boolean
         | Val::Unset => Ok(()),
         other => Err(format!("console.log of {other:?}")),
     }

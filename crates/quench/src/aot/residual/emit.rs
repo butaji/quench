@@ -2,7 +2,9 @@
 //! registers as variables of the kind each holds there (`kinds`), and on every edge the
 //! widening its target's kinds ask for (an int32 that joins a Number).
 use super::builtins;
-use super::kinds::{self, Argc, Context, FunctionKinds, Val, RANK_INT32, RANK_NUMBER, RANK_OPTIONAL};
+use super::kinds::{
+    self, Argc, Context, FunctionKinds, Val, RANK_INT32, RANK_NUMBER, RANK_OPTIONAL,
+};
 use super::lower::{Edge, Key, Module, Variables, EDGES};
 use super::ops;
 use quench_layers::engine::closed::{self, Absence, ClosedPlans, Rep};
@@ -336,7 +338,10 @@ impl<'a, 'f> Emitter<'a, 'f> {
         let (asked, answer) = if ops::string_equality(operator, &left_kind, &right_kind) {
             let left = super::print::string(self, left, &left_kind)?;
             let right = super::print::string(self, right, &right_kind)?;
-            (self.edge_call(Edge::StringsEqual, &[left, right])[0], affirms)
+            (
+                self.edge_call(Edge::StringsEqual, &[left, right])[0],
+                affirms,
+            )
         } else if ops::absence_test(operator, &left_kind, &right_kind) {
             let ((Held::Number(word, RANK_OPTIONAL), _) | (_, Held::Number(word, RANK_OPTIONAL))) =
                 (left, right)
@@ -1017,7 +1022,10 @@ impl<'a, 'f> Emitter<'a, 'f> {
                 source,
                 decrement,
                 // An int32 step its operand's range does not keep inside int32 is checked (`ops::inc_dec`).
-                overflow: match ops::update_overflows(&kinds::register(state, instruction.register_b())?, decrement) {
+                overflow: match ops::update_overflows(
+                    &kinds::register(state, instruction.register_b())?,
+                    decrement,
+                ) {
                     true => Overflow::Exit,
                     false => Overflow::Impossible,
                 },
@@ -1401,6 +1409,11 @@ impl<'a, 'f> Emitter<'a, 'f> {
             Val::Pop(array) => self.pop(pc, state, array, receiver, site.result),
             Val::Join(site) => self.join(state, site, receiver, window),
             Val::MathFunction(native) => self.math_call(state, native, window),
+            // `Date.now()` reads the clock; a Date's `getTime` and `valueOf` its time value, which it holds whole.
+            Val::Builtin(Native::DateNow) => Ok(self.time_value()),
+            Val::Builtin(Native::DateGetTime | Native::DateValueOf) => {
+                Ok(self.read(usize::from(receiver), &Val::Date))
+            }
             Val::Builtin(native) => match builtins::math_row(native) {
                 Some(call) => self.math_row_call(state, call, window),
                 None => self.builtin_call(pc, state, site.result, window),
