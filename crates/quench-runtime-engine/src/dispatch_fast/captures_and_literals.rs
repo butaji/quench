@@ -202,32 +202,9 @@ pub(super) fn closure_value_of_in_lane(cx: *mut LaneContext, id: u32) -> Option<
         unsafe { (*cx).registers.set_capture(std::ptr::null()) };
         env
     };
-    let value = closure_in_lane(vm, code, id, env);
+    let value = vm.closure_value(code, id, env).ok();
     note_allocation(vm);
     value
-}
-
-/// The closure of `function` over `env` that a lane `MakeClosure` makes: a call-only one
-/// (`Function::prototype_unobservable`) as a `Value::known_closure`, with no function object,
-/// while no `with` was ever entered (a `with` object could take the binding's store);
-/// any other through `Vm::closure`.
-#[inline(always)]
-pub(super) fn closure_in_lane(
-    vm: &mut Vm,
-    code: &ResidualProgram,
-    function: u32,
-    env: Value,
-) -> Option<Value> {
-    if !vm.scope.with_entered
-        && code
-            .functions
-            .get(function as usize)
-            .is_some_and(|slot| slot.header().prototype_unobservable)
-        && let Some(known) = Value::known_closure(function, env)
-    {
-        return Some(known);
-    }
-    vm.closure(code, function, env).ok()
 }
 
 /// The object a `CreateRegExpLiteral` record makes in the lane: its site belongs to the

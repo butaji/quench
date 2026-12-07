@@ -33,11 +33,10 @@ const MEANING_ROUTINES: &[&str] = &[
     // Compiled tiers' fallbacks that step an operation directly.
     "activation_value_step",
     "body_step_packed_in_lane",
-    // Literals and closures made in Rust. (An array step's effect is no debt: the lane's
-    // `apply_step_value_in_lane` runs `staged::array_iteration::apply` through `Vm::iteration_effect`.)
-    "closure_in_lane",
-    "object_literal_value_in_lane",
-    "literal_array_value_in_lane",
+    // (No debt: an array step's effect, which the lane's `apply_step_value_in_lane` takes from
+    // `staged::array_iteration::apply` through `Vm::iteration_effect`; closures, which every tier makes by
+    // `Vm::closure_value`; and literals, whose lane makers are allocations over the VM's own site shape
+    // and allocators, `Vm::object_site_shape` and `Vm::literal_array`, as `new_object_in_lane` is.)
 ];
 
 /// The meaning ledger.
