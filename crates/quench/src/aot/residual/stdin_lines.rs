@@ -96,9 +96,9 @@ pub(super) fn plain_async(function: &Function) -> bool {
 pub(super) fn unrouted(
     function: &Function,
     code: &[WideInstruction],
-    states: &[Option<Vec<Val>>],
+    states: &super::states::States,
 ) -> Result<(), String> {
-    let reached = |pc: usize| states.get(pc).is_some_and(Option::is_some);
+    let reached = |pc: usize| states.reached(pc);
     for handler in function
         .handlers
         .iter()

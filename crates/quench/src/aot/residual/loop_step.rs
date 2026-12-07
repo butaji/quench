@@ -99,14 +99,12 @@ impl Emitter<'_, '_> {
         let int_at = |pc: usize| {
             self.kinds
                 .states
-                .get(pc)
-                .and_then(Option::as_ref)
-                .and_then(|state| state.get(usize::from(slot)))
+                .slot(pc, usize::from(slot))
                 .is_some_and(|kind| matches!(kind, Val::Int(_)))
         };
         let own_form = |forms: Option<&Forms>| matches!(forms.and_then(|forms| loop_forms::form_of(forms, slot)), Some(Form { head, .. }) if head == slot);
         span.clone().all(|pc| {
-            if self.kinds.states[pc].is_none() {
+            if !self.kinds.states.reached(pc) {
                 return true;
             }
             let before = forms_at(version, pc);
@@ -115,7 +113,7 @@ impl Emitter<'_, '_> {
         }) && span.clone().all(|pc| {
             self.exit_targets(pc).into_iter().all(|to| {
                 span.contains(&to)
-                    || self.kinds.states.get(to).and_then(Option::as_ref).is_none()
+                    || !self.kinds.states.reached(to)
                     || int_at(to)
             })
         })

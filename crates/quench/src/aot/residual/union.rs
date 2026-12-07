@@ -360,7 +360,7 @@ fn held_kinds<'a>(
             .params
             .iter()
             .chain([&kinds.this, &kinds.returns])
-            .chain(kinds.states.iter().flatten().flatten())
+            .chain(kinds.states.values())
     });
     let held = facts
         .classes

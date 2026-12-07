@@ -38,14 +38,15 @@ fn projected(
         else {
             continue;
         };
-        for state in kinds.states.iter_mut().flatten() {
-            *state = state
+        let width = columns.states.iter().flatten().count();
+        kinds.states = kinds.states.map(width, |state| {
+            state
                 .iter()
                 .zip(&columns.states)
                 .filter(|(_, column)| column.is_some())
-                .map(|(value, _)| value.clone())
-                .collect();
-        }
+                .map(|(value, _)| *value)
+                .collect()
+        });
         for relations in &mut kinds.relations {
             *relations = relations.renamed(&columns.rows)?;
         }
@@ -72,8 +73,9 @@ fn columns(
         + usize::from(program.function(first.bodies.origin(function)).locals);
     let width = first.functions[function as usize]
         .as_ref()
-        .and_then(|kinds| kinds.states.iter().flatten().next())
-        .map_or(homes + old.len(), Vec::len);
+        .map(|kinds| kinds.states.width())
+        .filter(|width| *width > 0)
+        .unwrap_or(homes + old.len());
     let home = |at: usize| at.checked_sub(homes).and_then(|capture| old.get(capture));
     let states =
         renaming((0..width).map(|at| home(at).is_none_or(|capture| new.contains(capture))));
@@ -120,10 +122,10 @@ fn boxes_alike(facts: &Facts, bodies: &Bodies, functions: &[Option<FunctionKinds
             continue;
         };
         let code = bodies.code(function as u32);
-        for (instruction, _) in code
+        for (_, instruction) in code
             .iter()
-            .zip(&kinds.states)
-            .filter(|(_, state)| state.is_some())
+            .enumerate()
+            .filter(|(pc, _)| kinds.states.reached(*pc))
         {
             let traits = instruction.op().traits();
             let stores = traits.has(Traits::CAPTURE_STORE);

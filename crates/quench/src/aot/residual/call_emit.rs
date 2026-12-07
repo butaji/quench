@@ -347,7 +347,7 @@ impl Emitter<'_, '_> {
         let pc = forwarded.call_pc as usize;
         let call = *analysis.bodies.code(body).get(pc)?;
         let kinds = analysis.functions.get(body as usize)?.as_ref()?;
-        match kinds.states.get(pc)?.as_deref()?.get(usize::from(call.register_b()))? {
+        match kinds.states.slot(pc, usize::from(call.register_b()))? {
             Val::Apply(method) => Some(analysis.bodies.callee(body, pc, *method)),
             _ => None,
         }

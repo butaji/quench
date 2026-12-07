@@ -349,6 +349,9 @@ fn define_functions(
             true => "main".to_owned(),
             false => super::symbol_name(module, index),
         };
+        if quench_runtime::trace::Channel::AotIr.on() {
+            eprintln!("QUENCH_TRACE aot-ir: {name}\n{}", function.display());
+        }
         defined[at] = Some(NativeFunction::Definition { name, function });
     }
     if !refusals.is_empty() {
