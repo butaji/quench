@@ -3,30 +3,37 @@
 mod expr;
 
 use crate::ast::{Block, Expr, Function, Stat, Var};
-use crate::lex::{Tok, Token};
+use crate::lex::{byte_text, Tok, Token};
 use crate::Error;
 
-pub struct Parser {
+pub struct Parser<'s> {
     tokens: Vec<Token>,
     pos: usize,
     /// The function being parsed calls out (`Function::calls`).
     calls: bool,
+    /// The source, which error messages quote tokens from.
+    src: &'s [u8],
+    /// Nested blocks and subexpressions being parsed (`lparser.c` enterlevel).
+    depth: u32,
 }
 
-/// Parse a chunk: a block that is the body of a vararg function.
-pub fn parse_chunk(tokens: Vec<Token>) -> Result<Function, Error> {
-    let mut parser = Parser { tokens, pos: 0, calls: false };
+/// `LUAI_MAXCCALLS`: the deepest nesting of blocks and subexpressions a chunk may have.
+const MAX_SYNTAX_LEVELS: u32 = 200;
+
+/// Parse a chunk of `src`: a block that is the body of a vararg function.
+pub fn parse_chunk(tokens: Vec<Token>, src: &[u8]) -> Result<Function, Error> {
+    let mut parser = Parser { tokens, pos: 0, calls: false, src, depth: 0 };
     let body = parser.block()?;
     if parser.tok() != &Tok::Eof {
         return Err(parser.error("'<eof>' expected"));
     }
-    Ok(Function { params: Vec::new(), vararg: true, body, calls: parser.calls, compat_arg: None })
+    Ok(Function { params: Vec::new(), vararg: true, body, calls: parser.calls, compat_arg: None, lines: (0, 0), first_slot: 0, upvalues: 0 })
 }
 
 /// Tokens that end a block.
 const BLOCK_END: [&str; 5] = ["end", "else", "elseif", "until", "return"];
 
-impl Parser {
+impl Parser<'_> {
     fn tok(&self) -> &Tok {
         &self.tokens[self.pos].tok
     }
@@ -35,8 +42,31 @@ impl Parser {
         self.tokens[self.pos].line
     }
 
+    /// `llex.c` `lexerror`: the message, near the current token's source text.
     fn error(&self, message: &str) -> Error {
-        Error::new(self.line(), &format!("{message} near {}", self.tok().lua_text()))
+        let token = &self.tokens[self.pos];
+        let text = if token.tok == Tok::Eof { "<eof>".to_owned() } else { byte_text(&self.src[token.start..token.end]) };
+        Error::new(self.line(), &format!("{message} near '{text}'"))
+    }
+
+    /// One more level of nesting; the caller leaves it (`depth -= 1`) once parsed.
+    fn enter_level(&mut self) -> Result<(), Error> {
+        self.depth += 1;
+        if self.depth > MAX_SYNTAX_LEVELS {
+            return Err(Error::new(self.line(), "chunk has too many syntax levels"));
+        }
+        Ok(())
+    }
+
+    /// `lparser.c` `check_match`: the token closing `who`, opened on line `line`.
+    fn expect_match(&mut self, what: &str, who: &str, line: u32) -> Result<(), Error> {
+        if self.accept(what) {
+            return Ok(());
+        }
+        if line == self.line() {
+            return Err(self.error(&format!("'{what}' expected")));
+        }
+        Err(self.error(&format!("'{what}' expected (to close '{who}' at line {line})")))
     }
 
     fn is(&self, sym: &str) -> bool {
@@ -72,49 +102,54 @@ impl Parser {
     }
 
     fn block(&mut self) -> Result<Block, Error> {
+        self.enter_level()?;
         let mut block = Block::default();
         loop {
             if self.tok() == &Tok::Eof || BLOCK_END.iter().any(|sym| self.is(sym)) {
                 break;
             }
             let line = self.line();
-            if let Some(stat) = self.statement()? {
-                block.stats.push(stat);
-                block.lines.push(line);
+            // Lua 5.1 (`lparser.c` chunk): a statement and an optional `;`; `break`, like
+            // `return`, is the last statement of its block.
+            let stat = self.statement()?;
+            self.accept(";");
+            let last = matches!(stat, Stat::Break);
+            block.stats.push(stat);
+            block.lines.push(line);
+            if last {
+                break;
             }
         }
+        block.ret_line = self.line();
         if self.accept("return") {
             let at_end = self.tok() == &Tok::Eof || BLOCK_END.iter().any(|sym| self.is(sym)) || self.is(";");
             block.ret = Some(if at_end { Vec::new() } else { self.expr_list()? });
             self.accept(";");
         }
+        self.depth -= 1;
         Ok(block)
     }
 
-    fn statement(&mut self) -> Result<Option<Stat>, Error> {
+    fn statement(&mut self) -> Result<Stat, Error> {
         let Tok::Sym(sym) = *self.tok() else {
-            return self.expr_statement().map(Some);
+            return self.expr_statement();
         };
-        let stat = match sym {
-            ";" => {
-                self.pos += 1;
-                return Ok(None);
-            }
-            "if" => self.if_statement()?,
-            "while" => self.while_statement()?,
+        let line = self.line();
+        Ok(match sym {
+            "if" => self.if_statement(line)?,
+            "while" => self.while_statement(line)?,
             "do" => {
                 self.pos += 1;
                 let body = self.block()?;
-                self.expect("end")?;
+                self.expect_match("end", "do", line)?;
                 Stat::Do(body)
             }
-            "for" => self.for_statement()?,
-            "repeat" => self.repeat_statement()?,
+            "for" => self.for_statement(line)?,
+            "repeat" => self.repeat_statement(line)?,
             "function" => self.function_statement()?,
             "local" => self.local_statement()?,
-            _ => return self.jump_statement(sym).map(Some),
-        };
-        Ok(Some(stat))
+            _ => self.jump_statement(sym)?,
+        })
     }
 
     fn jump_statement(&mut self, sym: &str) -> Result<Stat, Error> {
@@ -137,7 +172,7 @@ impl Parser {
         }
     }
 
-    fn if_statement(&mut self) -> Result<Stat, Error> {
+    fn if_statement(&mut self, line: u32) -> Result<Stat, Error> {
         let mut arms = Vec::new();
         let mut otherwise = None;
         loop {
@@ -151,28 +186,28 @@ impl Parser {
             if self.accept("else") {
                 otherwise = Some(self.block()?);
             }
-            self.expect("end")?;
+            self.expect_match("end", "if", line)?;
             return Ok(Stat::If(arms, otherwise));
         }
     }
 
-    fn while_statement(&mut self) -> Result<Stat, Error> {
+    fn while_statement(&mut self, line: u32) -> Result<Stat, Error> {
         self.pos += 1;
         let cond = self.expr()?;
         self.expect("do")?;
         let body = self.block()?;
-        self.expect("end")?;
+        self.expect_match("end", "while", line)?;
         Ok(Stat::While(cond, body))
     }
 
-    fn repeat_statement(&mut self) -> Result<Stat, Error> {
+    fn repeat_statement(&mut self, line: u32) -> Result<Stat, Error> {
         self.pos += 1;
         let body = self.block()?;
-        self.expect("until")?;
+        self.expect_match("until", "repeat", line)?;
         Ok(Stat::Repeat(body, self.expr()?))
     }
 
-    fn for_statement(&mut self) -> Result<Stat, Error> {
+    fn for_statement(&mut self, line: u32) -> Result<Stat, Error> {
         self.pos += 1;
         let first = self.var()?;
         if self.accept("=") {
@@ -182,7 +217,7 @@ impl Parser {
             let step = if self.accept(",") { Some(self.expr()?) } else { None };
             self.expect("do")?;
             let body = self.block()?;
-            self.expect("end")?;
+            self.expect_match("end", "for", line)?;
             return Ok(Stat::NumericFor(first, start, limit, step, body));
         }
         let mut vars = vec![first];
@@ -191,11 +226,12 @@ impl Parser {
         }
         self.expect("in")?;
         self.calls = true;
+        let explist_line = self.line();
         let exprs = self.expr_list()?;
         self.expect("do")?;
         let body = self.block()?;
-        self.expect("end")?;
-        Ok(Stat::GenericFor(vars, exprs, body))
+        self.expect_match("end", "for", line)?;
+        Ok(Stat::GenericFor(vars, exprs, body, explist_line))
     }
 
     /// `function a.b.c:m() end` assigns a function to a path; `:` adds `self`.
@@ -243,10 +279,11 @@ impl Parser {
     fn expr_statement(&mut self) -> Result<Stat, Error> {
         let first = self.suffixed_expr()?;
         if !self.is("=") && !self.is(",") {
-            if !matches!(first, Expr::Call(..) | Expr::Method(..)) {
-                return Err(self.error("syntax error"));
-            }
-            return Ok(Stat::Expr(first));
+            return match first {
+                Expr::Call(..) | Expr::Method(..) => Ok(Stat::Expr(first)),
+                Expr::Name(_) | Expr::Index(..) => Err(self.error("'=' expected")),
+                _ => Err(self.error("syntax error")),
+            };
         }
         let mut targets = vec![first];
         while self.accept(",") {
@@ -260,6 +297,7 @@ impl Parser {
     }
 
     fn function_body(&mut self) -> Result<Function, Error> {
+        let first_line = self.line();
         self.expect("(")?;
         let mut params = Vec::new();
         let mut vararg = false;
@@ -278,8 +316,10 @@ impl Parser {
         self.expect(")")?;
         let outer = std::mem::replace(&mut self.calls, false);
         let body = self.block()?;
-        self.expect("end")?;
+        let last_line = self.line();
+        self.expect_match("end", "function", first_line)?;
         let calls = std::mem::replace(&mut self.calls, outer);
-        Ok(Function { params, vararg, body, calls, compat_arg: None })
+        let lines = (first_line, last_line);
+        Ok(Function { params, vararg, body, calls, compat_arg: None, lines, first_slot: 0, upvalues: 0 })
     }
 }

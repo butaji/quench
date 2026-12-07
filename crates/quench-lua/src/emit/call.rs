@@ -238,15 +238,16 @@ impl Emitter<'_> {
     }
 
     /// `for vars in f, s, c do … end`, with the library's `ipairs` and `pairs` iterators
-    /// walked in place: an array index, or a snapshot of the table's keys.
-    pub(super) fn generic_for(&mut self, vars: &[Var], exprs: &[Expr], body: &Block) -> Result<String, Error> {
+    /// walked in place: an array index, or a snapshot of the table's keys. The loop head runs at
+    /// `line`, the explist's (`lparser.c` forlist).
+    pub(super) fn generic_for(&mut self, vars: &[Var], exprs: &[Expr], body: &Block, line: u32) -> Result<String, Error> {
         let state = IterState::new(self);
         let (values, fill) = self.adjusted(exprs, GENERIC_FOR_STATE)?;
         let names: Vec<String> = vars.iter().map(local_name).collect();
         let mut out = state.init(&values, &fill);
         out.push_str(&state.dispatch());
         let next = self.invoke(&state.func, &format!("{}, {}", state.state, state.control));
-        out.push_str(&format!("for (;;) {{\n{}{}}}\n", state.step(&names, &next), self.block(body)?));
+        out.push_str(&format!("/*@{line}*/ for (;;) {{\n{}{}}}\n", state.step(&names, &next), self.block(body)?));
         Ok(format!("{{\n{out}}}\n"))
     }
 }

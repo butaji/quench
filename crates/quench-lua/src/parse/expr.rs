@@ -34,7 +34,7 @@ const BINARY: [(&str, BinOp, u8, u8); 21] = [
 /// The priority of unary operators: above every binary one but `^`.
 const UNARY_PRIORITY: u8 = 12;
 
-impl Parser {
+impl Parser<'_> {
     pub(super) fn expr_list(&mut self) -> Result<Vec<Expr>, Error> {
         let mut exprs = vec![self.expr()?];
         while self.accept(",") {
@@ -64,6 +64,7 @@ impl Parser {
     }
 
     fn sub_expr(&mut self, limit: u8) -> Result<Expr, Error> {
+        self.enter_level()?;
         let mut left = match self.unary_op() {
             Some(op) => {
                 self.pos += 1;
@@ -80,6 +81,7 @@ impl Parser {
             let right = self.sub_expr(right_priority)?;
             left = Expr::Binary(op, Box::new(left), Box::new(right));
         }
+        self.depth -= 1;
         Ok(left)
     }
 
@@ -103,9 +105,10 @@ impl Parser {
     }
 
     fn primary_expr(&mut self) -> Result<Expr, Error> {
+        let line = self.line();
         if self.accept("(") {
             let inner = self.expr()?;
-            self.expect(")")?;
+            self.expect_match(")", "(", line)?;
             return Ok(Expr::Paren(Box::new(inner)));
         }
         match self.tok() {
@@ -135,6 +138,9 @@ impl Parser {
                     let args = self.call_args()?;
                     Expr::Method(Box::new(expr), name, args)
                 }
+                Tok::Sym("(") if self.line() != self.tokens[self.pos - 1].line => {
+                    return Err(self.error("ambiguous syntax (function call x new statement)"));
+                }
                 Tok::Sym("(" | "{") | Tok::Str(_) => Expr::Call(Box::new(expr), self.call_args()?),
                 _ => return Ok(expr),
             };
@@ -150,22 +156,20 @@ impl Parser {
             }
             Tok::Sym("{") => Ok(vec![self.table()?]),
             _ => {
-                // 5.1 reads `f` then `(` on a later line as a call, but refuses the reading.
-                if self.line() != self.tokens[self.pos - 1].line {
-                    return Err(self.error("ambiguous syntax (function call x new statement)"));
-                }
+                let line = self.line();
                 self.expect("(")?;
                 if self.accept(")") {
                     return Ok(Vec::new());
                 }
                 let args = self.expr_list()?;
-                self.expect(")")?;
+                self.expect_match(")", "(", line)?;
                 Ok(args)
             }
         }
     }
 
     fn table(&mut self) -> Result<Expr, Error> {
+        let line = self.line();
         self.expect("{")?;
         let mut fields = Vec::new();
         while !self.is("}") {
@@ -174,7 +178,7 @@ impl Parser {
                 break;
             }
         }
-        self.expect("}")?;
+        self.expect_match("}", "{", line)?;
         Ok(Expr::Table(fields))
     }
 

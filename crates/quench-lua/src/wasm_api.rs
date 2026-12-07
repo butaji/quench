@@ -1,7 +1,8 @@
 //! The compiler as a WebAssembly module, so a running program's `load` compiles Lua on the same
 //! engine: the host copies source bytes into `alloc`ed memory, calls `compile`, then reads the
 //! result (`result_ptr`, `result_len`; `result_ok` is 1 for JavaScript, 0 for an error message).
-//! `compile`'s argument is the running program's lowering modes (`Modes::bits`).
+//! `compile`'s argument is one options word (`Options::word`): the running program's lowering
+//! modes and the chunk's index in the library's chunk table.
 
 use std::cell::RefCell;
 
@@ -20,14 +21,19 @@ pub extern "C" fn alloc(len: usize) -> *mut u8 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn compile(modes: u32) {
-    let result = INPUT.with_borrow(|input| crate::lower_chunk(input, crate::Modes::from_bits(modes)));
+pub extern "C" fn compile(options: u32) {
+    let result = INPUT.with_borrow(|input| crate::lower_chunk(input, crate::Options::from_word(options)));
     OUTPUT.with_borrow_mut(|output| {
         *output = match result {
             Ok(js) => (true, js.into_bytes()),
-            Err(error) => (false, error.to_string().into_bytes()),
+            Err(error) => (false, message_bytes(&error.to_string())),
         };
     });
+}
+
+/// A compile error's bytes: its message holds one char per source byte (`lex::byte_text`).
+fn message_bytes(message: &str) -> Vec<u8> {
+    message.chars().map(|c| u8::try_from(c).expect("a message char is a byte")).collect()
 }
 
 #[unsafe(no_mangle)]

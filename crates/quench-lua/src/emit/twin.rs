@@ -17,7 +17,7 @@ impl Emitter<'_> {
     pub fn function(&mut self, function: &Function) -> Result<String, Error> {
         let creator = self.creator_environment();
         let plain = self.lower_function(function, false)?;
-        if !(self.modes.has(Modes::TWINS) && function.calls) {
+        if !(self.options.modes.has(Modes::TWINS) && function.calls) {
             return Ok(self.closure(plain, &creator));
         }
         let generator = self.lower_function(function, true)?;

@@ -32,7 +32,7 @@ impl Emitter<'_> {
             Stat::NumericFor(var, start, limit, step, body) => {
                 self.numeric_for(var, start, limit, step.as_ref(), body)?
             }
-            Stat::GenericFor(vars, exprs, body) => self.generic_for(vars, exprs, body)?,
+            Stat::GenericFor(vars, exprs, body, line) => self.generic_for(vars, exprs, body, *line)?,
             _ => unreachable!("every simple statement is lowered by `stat`"),
         })
     }

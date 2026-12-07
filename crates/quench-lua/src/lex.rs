@@ -24,24 +24,18 @@ pub enum Tok {
     Eof,
 }
 
-impl Tok {
-    /// The token as `llex.c` `txtToken` quotes it in a message.
-    pub fn lua_text(&self) -> String {
-        match self {
-            Tok::Name(name) => format!("'{name}'"),
-            Tok::Str(bytes) => format!("'{}'", String::from_utf8_lossy(bytes)),
-            Tok::Num(n) => format!("'{n}'"),
-            Tok::Sym(sym) => format!("'{sym}'"),
-            Tok::Eof => "<eof>".to_owned(),
-        }
-    }
-}
-
-/// A token with the line it starts on.
+/// A token with the line it starts on and its source bytes (`start..end`), which messages quote.
 #[derive(Clone, Debug)]
 pub struct Token {
     pub tok: Tok,
     pub line: u32,
+    pub start: usize,
+    pub end: usize,
+}
+
+/// Source bytes as message text: one char per byte, as the library's strings hold them.
+pub fn byte_text(bytes: &[u8]) -> String {
+    bytes.iter().map(|&b| char::from(b)).collect()
 }
 
 const KEYWORDS: [&str; 22] = [
@@ -70,11 +64,11 @@ pub fn tokenize(src: &[u8]) -> Result<Vec<Token>, Error> {
     let mut tokens = Vec::new();
     loop {
         lexer.skip_space()?;
-        let line = lexer.line;
+        let (line, start) = (lexer.line, lexer.pos);
         let tok = lexer.next_tok()?;
-        let end = tok == Tok::Eof;
-        tokens.push(Token { tok, line });
-        if end {
+        let last = tok == Tok::Eof;
+        tokens.push(Token { tok, line, start, end: lexer.pos });
+        if last {
             return Ok(tokens);
         }
     }
@@ -167,7 +161,7 @@ impl Lexer<'_> {
         let op = OPERATORS
             .iter()
             .find(|op| rest.starts_with(op.as_bytes()))
-            .ok_or_else(|| self.error("unexpected symbol"))?;
+            .ok_or_else(|| self.error(&format!("unexpected symbol near '{}'", byte_text(&rest[..1]))))?;
         self.pos += op.len();
         Ok(Tok::Sym(op))
     }

@@ -7,6 +7,8 @@ pub struct Block {
     /// The source line each statement starts on.
     pub lines: Vec<u32>,
     pub ret: Option<Vec<Expr>>,
+    /// The source line the `return` starts on.
+    pub ret_line: u32,
 }
 
 #[derive(Debug)]
@@ -20,7 +22,9 @@ pub enum Stat {
     Repeat(Block, Expr),
     If(Vec<(Expr, Block)>, Option<Block>),
     NumericFor(Var, Expr, Expr, Option<Expr>, Block),
-    GenericFor(Vec<Var>, Vec<Expr>, Block),
+    /// Loop variables, explist, body, and the line the explist starts on (where the iterator
+    /// is called from).
+    GenericFor(Vec<Var>, Vec<Expr>, Block, u32),
     Break,
     Goto(String),
     Label(String),
@@ -44,6 +48,12 @@ pub struct Function {
     /// The local `arg` of a vararg function (5.1 `LUA_COMPAT_VARARG`), once `resolve` finds
     /// it referenced.
     pub compat_arg: Option<CompatArg>,
+    /// The lines of its header and its `end` (`linedefined`, `lastlinedefined`); 0 for a chunk.
+    pub lines: (u32, u32),
+    /// Set by `resolve`: its first local slot (every slot below it is an upvalue inside it) and
+    /// the number of distinct outer locals it captures (`nups`).
+    pub first_slot: u32,
+    pub upvalues: u32,
 }
 
 /// A vararg function's local `arg`: a table of its extra arguments with their count as `n`

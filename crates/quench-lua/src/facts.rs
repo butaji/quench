@@ -200,7 +200,7 @@ impl<'a> Flows<'a> {
                 self.flow(var, Some(&NUMERIC_SOURCE));
                 self.block(body);
             }
-            Stat::GenericFor(vars, exprs, body) => {
+            Stat::GenericFor(vars, exprs, body, _) => {
                 // An iterator triple is the multi-value case: `pairs`, `ipairs`, `gmatch`, ….
                 self.multi = true;
                 exprs.iter().for_each(|e| self.expr(e));

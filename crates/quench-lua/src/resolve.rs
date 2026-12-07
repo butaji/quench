@@ -15,9 +15,13 @@ struct Resolver {
     functions: Vec<Usage>,
 }
 
-/// What a function's body uses of its varargs.
+/// What a function's body uses from outside its own locals.
 #[derive(Default)]
 struct Usage {
+    /// Its first slot: every slot below it is an upvalue inside it.
+    first_slot: u32,
+    /// The outer slots it captures (`nups`).
+    captured: Vec<u32>,
     /// The slot of its local `arg`, when it is a vararg function other than a chunk.
     arg: Option<u32>,
     arg_referenced: bool,
@@ -42,6 +46,7 @@ impl Resolver {
 
     fn function(&mut self, function: &mut Function) {
         let mark = self.scope.len();
+        function.first_slot = self.next_slot;
         for param in &mut function.params {
             self.declare(param);
         }
@@ -49,21 +54,34 @@ impl Resolver {
         if function.vararg {
             self.declare(&mut arg);
         }
-        self.functions.push(Usage { arg: function.vararg.then_some(arg.slot), ..Usage::default() });
+        let arg_slot = function.vararg.then_some(arg.slot);
+        self.functions.push(Usage { first_slot: function.first_slot, arg: arg_slot, ..Usage::default() });
         self.block(&mut function.body);
         let usage = self.functions.pop().expect("pushed above");
         if usage.arg_referenced {
             function.compat_arg = Some(CompatArg { var: arg, packs: !usage.names_vararg });
         }
+        function.upvalues = u32::try_from(usage.captured.len()).expect("captures are bounded by slots");
         self.scope.truncate(mark);
     }
 
-    /// The local `name` denotes, or the global; a reference to some function's local `arg`
-    /// is recorded.
+    /// A reference to `slot` from the innermost function: every function between it and the
+    /// slot's declaration captures the slot.
+    fn capture(&mut self, slot: u32) {
+        for usage in self.functions.iter_mut().rev().take_while(|usage| usage.first_slot > slot) {
+            if !usage.captured.contains(&slot) {
+                usage.captured.push(slot);
+            }
+        }
+    }
+
+    /// The local `name` denotes, or the global; the reference is recorded as a capture, and
+    /// as a use of some function's local `arg`.
     fn name(&mut self, name: String) -> Expr {
         let Some(var) = self.scope.iter().rev().find(|var| var.name == name).cloned() else {
             return Expr::Global(name);
         };
+        self.capture(var.slot);
         if var.name == COMPAT_ARG {
             if let Some(usage) = self.functions.iter_mut().rev().find(|u| u.arg == Some(var.slot)) {
                 usage.arg_referenced = true;
@@ -134,7 +152,7 @@ impl Resolver {
                 self.declare(var);
                 self.block(body);
             }
-            Stat::GenericFor(vars, exprs, body) => {
+            Stat::GenericFor(vars, exprs, body, _) => {
                 exprs.iter_mut().for_each(|e| self.expr(e));
                 vars.iter_mut().for_each(|v| self.declare(v));
                 self.block(body);

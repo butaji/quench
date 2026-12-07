@@ -19,13 +19,14 @@ mod store;
 
 use crate::ast::{Block, Expr, Function, Stat};
 use crate::facts::Facts;
-use crate::modes::Modes;
+use crate::modes::{Modes, Options};
 use crate::Error;
 
 pub struct Emitter<'f> {
     facts: &'f Facts,
-    /// The program's lowering modes (`Modes`), with the chunk's own.
-    modes: Modes,
+    /// How this chunk is lowered: the program's modes with its own, and its index in the
+    /// library's chunk table (`$chunks`), which its functions' descriptors name.
+    options: Options,
     /// The enclosing functions, innermost last.
     frames: Vec<Frame>,
     /// Labels that close an enclosing block: (Lua name, JS label); `goto` to one is `break`.
@@ -70,13 +71,13 @@ pub enum Ty {
 }
 
 impl<'f> Emitter<'f> {
-    pub fn new(facts: &'f Facts, modes: Modes) -> Self {
-        Emitter { facts, modes, frames: Vec::new(), labels: Vec::new(), next_label: 0 }
+    pub fn new(facts: &'f Facts, options: Options) -> Self {
+        Emitter { facts, options, frames: Vec::new(), labels: Vec::new(), next_label: 0 }
     }
 
     /// Globals resolve through each closure's own environment (5.1 §2.9), not the shared `$G`.
     fn environments(&self) -> bool {
-        self.modes.has(Modes::ENVIRONMENTS)
+        self.options.modes.has(Modes::ENVIRONMENTS)
     }
 
     /// A fresh temporary of the current function.
@@ -128,12 +129,14 @@ impl<'f> Emitter<'f> {
             // Falling off the end returns no values.
             body.push_str("$r = $none; $n = 0;\n");
         }
-        Ok(self.function_text(&frame, params, function.vararg, body))
+        let descriptor = self.descriptor(function);
+        Ok(self.function_text(&frame, params, function.vararg, &descriptor, body))
     }
 
-    /// The function expression of a lowered `body`: its temporaries declared, its self tail
-    /// calls looping, and under environments its closure on `$frames` while it runs.
-    fn function_text(&self, frame: &Frame, mut params: Vec<String>, vararg: bool, body: String) -> String {
+    /// The function expression of a lowered `body`: its descriptor first, its temporaries
+    /// declared, its self tail calls looping, and under environments its closure on `$frames`
+    /// while it runs.
+    fn function_text(&self, frame: &Frame, mut params: Vec<String>, vararg: bool, descriptor: &str, body: String) -> String {
         let name = &frame.name;
         let looped = frame.tail.as_ref().is_some_and(|tail| tail.used);
         let mut contents = body;
@@ -149,7 +152,16 @@ impl<'f> Emitter<'f> {
         }
         let keyword = if frame.generator { "function*" } else { "function" };
         let label = if looped || self.environments() { name.as_str() } else { "" };
-        format!("{keyword} {label}({}) {{\n{}{contents}}}", params.join(", "), temporaries(frame.temps))
+        let temps = temporaries(frame.temps);
+        format!("{keyword} {label}({}) {{{descriptor}{temps}{contents}}}", params.join(", "))
+    }
+
+    /// The function's static debug information, read by the library's `debug` and error
+    /// positions from the function's source text: `/*@F chunk linedefined lastlinedefined
+    /// first-slot nups*/`, right after the body's opening brace.
+    fn descriptor(&self, function: &Function) -> String {
+        let (first, last) = function.lines;
+        format!("/*@F{} {first} {last} {} {}*/\n", self.options.chunk, function.first_slot, function.upvalues)
     }
 
     /// Lower a block's statements; a block ending in a label becomes a labeled JS block, so a
@@ -171,6 +183,7 @@ impl<'f> Emitter<'f> {
             out.push_str(&self.stat(stat)?);
         }
         if let Some(ret) = &block.ret {
+            out.push_str(&format!("/*@{}*/ ", block.ret_line));
             out.push_str(&self.return_stat(ret)?);
         }
         if closing.is_some() {

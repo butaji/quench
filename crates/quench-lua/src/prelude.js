@@ -11,7 +11,8 @@ const $hasOwn = Object.prototype.hasOwnProperty;
 const $fs = require("fs");
 const $G = {__proto__: null};
 
-function $err(message) { throw message; }
+// A library error: the message, after the position of the Lua code that caused it.
+function $err(message) { $raise($where($raiser($raiseFrames(0))) + message); }
 // Whether `k` is a property key: a number other than NaN, or a string that does not spell a
 // canonical number (whose property the number owns; such strings are hashed like other keys).
 function $keyed(k) {
@@ -228,8 +229,8 @@ function $arith(event, a, b) {
   let h = $meta(a, name);
   if (h === undefined) h = $meta(b, name);
   if (h === undefined) {
-    const bad = x === undefined ? a : b;
-    $err("attempt to perform arithmetic on a " + $type(bad) + " value");
+    if (x === undefined) $operandError("perform arithmetic on", 1, a);
+    $operandError("perform arithmetic on", 2, b);
   }
   const v = h(a, b);
   $n = 1;
@@ -243,8 +244,8 @@ function $cat(a, b) {
   let h = $meta(a, "__concat");
   if (h === undefined) h = $meta(b, "__concat");
   if (h === undefined) {
-    const bad = (ta === "string" || ta === "number") ? b : a;
-    $err("attempt to concatenate a " + $type(bad) + " value");
+    if (ta === "string" || ta === "number") $operandError("concatenate", 1, b);
+    $operandError("concatenate", 0, a);
   }
   const v = h(a, b);
   $n = 1;
@@ -283,7 +284,7 @@ function $eq(a, b) {
 }
 function $len(v) {
   if (typeof v === "string") return v.length;
-  if (typeof v !== "object") $err("attempt to get length of a " + $type(v) + " value");
+  if (typeof v !== "object") $operandError("get length of", 0, v);
   let n = v[$N];
   if (n === undefined) n = 0;
   if (n > 0 && v[n] === undefined) {
@@ -309,11 +310,12 @@ function print(...a) {
   $write(line + "\n");
 }
 function type(v) { return $type(v); }
-// `luaL_checkany`: argument 1 of `name` must be given, though nil will do.
-function $checkAny(given, name) { if (given === 0) $err("bad argument #1 to '" + name + "' (value expected)"); }
-function tostring(v) { $checkAny(arguments.length, "tostring"); return $tostr(v); }
+function tostring(v) {
+  if (v === undefined) $argAny(1, arguments.length);
+  return $tostr(v);
+}
 function tonumber(v, base) {
-  $checkAny(arguments.length, "tonumber");
+  if (v === undefined) $argAny(1, arguments.length);
   if (base === undefined || base === 10) return $tonum(v);
   const s = String(v).trim().toLowerCase();
   let neg = false, i = 0, n = 0;
@@ -330,18 +332,21 @@ function tonumber(v, base) {
 function assert(v, message, ...rest) {
   if (v === undefined || v === false) {
     if (process.env.QUENCH_LUA_TRACE) throw new Error(message === undefined ? "assertion failed!" : $tostr(message));
-    $err(message === undefined ? "assertion failed!" : message);
+    if (message === undefined) $err("assertion failed!");
+    if (typeof message === "string" || typeof message === "number") $err(message);
+    $raise(message);
   }
   return message === undefined && rest.length === 0 ? v : $results([v, message, ...rest]);
 }
-function error(value, level) { throw value; }
-function $errorValue(e) {
-  if (e instanceof Error) {
-    if (e instanceof RangeError) return "stack overflow";
-    return e.message;
-  }
-  return e;
+// A string or number message is prefixed with the position of the function at `level`.
+function error(value, level) {
+  level = level === undefined ? 1 : $tonum(level);
+  if ((typeof value === "string" || typeof value === "number") && level > 0) {
+    value = $where($raiseFrames(level)[level]) + $tostr(value);
+  } else if ($xpcalls > 0) $raiseFrames(0);
+  $raise(value);
 }
+function $errorValue(e) { return e instanceof Error ? $hostErrorValue(e) : e; }
 function pcall(f, ...a) {
   try {
     const v = f(...a);
@@ -351,15 +356,20 @@ function pcall(f, ...a) {
     return $results([false, $errorValue(e)]);
   }
 }
+// While any xpcall runs, host errors keep their whole stack for its handler (`$handle`).
 function xpcall(f, handler, ...a) {
+  const limit = Error.stackTraceLimit;
+  $xpcalls++;
+  Error.stackTraceLimit = Infinity;
   try {
     const v = f(...a);
     return $results($n === 1 ? [true, v] : [true, ...$r]);
   } catch (e) {
     let h = "error in error handling";
-    try { $n = 1; h = handler($errorValue(e)); } catch (_) {}
-    $n = 1;
+    try { h = $handle(handler, e); } catch (_) {}
     return $results([false, h]);
+  } finally {
+    if (--$xpcalls === 0) Error.stackTraceLimit = limit;
   }
 }
 function select(n, ...a) {
@@ -426,10 +436,13 @@ function pairs(t) {
   if (h !== undefined) { const f = h(t); return f; }
   return $results([$next, t, undefined]);
 }
+// `lbaselib.c` luaB_collectgarbage's options.
+const $GC_OPTIONS = ["stop", "restart", "collect", "count", "step", "setpause", "setstepmul", "isrunning"];
 function collectgarbage(option) {
   if (option === "count") return process.memoryUsage().heapUsed / 1024;
   // The host collector has no incremental cycle to report: a step completes one.
   if (option === "step" || option === "isrunning") return true;
+  if (option !== undefined && !$GC_OPTIONS.includes(option)) $argError(1, "invalid option '" + $tostr(option) + "'");
   return 0;
 }
 
