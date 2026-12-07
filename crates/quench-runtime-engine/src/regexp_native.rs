@@ -41,7 +41,7 @@ pub(crate) fn enable_compiler(enabled: bool, (stitch_runs, native_runs): (u32, u
 fn compiler(stitch_runs: u32, native_runs: u32) -> NativeCompiler {
     use crate::compiled::admission::{Tier, tier_runs};
     let stencils = tier_runs(&[Tier::Base]) && stitch::available();
-    let cranelift = false;
+    let cranelift = quench_runtime::jit_mode::JitMode::process().optimizes_regexps();
     match (stencils, cranelift) {
         (true, true) => NativeCompiler {
             runs: stitch_runs,
