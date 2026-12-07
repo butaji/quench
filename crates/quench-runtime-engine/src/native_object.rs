@@ -5,7 +5,7 @@
 use crate::ext_traits::*;
 mod fold;
 mod leaves;
-pub use leaves::inline_leaves;
+pub use leaves::LeafSplicer;
 pub(crate) mod module;
 mod parallel;
 use module::define_code;

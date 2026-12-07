@@ -79,6 +79,12 @@ pub const RESIDUAL_THRESHOLD_ROUNDS: usize = 4;
 /// every ladder the other V8-v7 programs climb.
 pub const RESIDUAL_WIDTH_ROUNDS: usize = 16;
 
+/// The IR instructions past which a residual image's function compiles at `CompileLevel::Large` (one-pass register
+/// allocation): the backtracking allocator's scratch grows with the body, and the bodies past this are straight-line
+/// setup that runs once (earley-boyer's entry, its rule lists' thousands of pair literals: 76K instructions). No
+/// V8-v7 image has another function past 3K.
+pub const RESIDUAL_LARGE_BODY_INSTRUCTIONS: usize = 1 << 14;
+
 /// The Ir-equivalent of one indirect-branch miss, in milli-Ir: the wall time a miss costs at the rate the core
 /// retires Ir. Calibrated on x86_64 (4 cores, Linux 6.18, `taskset -c 2`, 2026-12-05) with p4_poly_dispatch, whose
 /// four-class site rotates its receivers: 100 iterations of 500K calls took 42 ms with compares (21.5 Ir a call,

@@ -103,7 +103,7 @@ impl Inline for Leaves<'_> {
 }
 
 /// Splices every leaf of `functions` (`leaf`, for `isa`) into each defined function that calls it.
-pub fn inline_leaves(
+pub(super) fn inline_leaves(
     functions: &mut [NativeFunction],
     isa: &dyn TargetIsa,
 ) -> Result<(), String> {
@@ -118,11 +118,44 @@ pub fn inline_leaves(
         let NativeFunction::Definition { function, .. } = function else {
             continue;
         };
-        let mut context = Context::for_function(std::mem::replace(function, ir::Function::new()));
-        context
-            .inline(Leaves { functions: &leaves })
-            .map_err(|error| format!("splicing leaves: {error}"))?;
-        *function = context.func;
+        *function = spliced(std::mem::replace(function, ir::Function::new()), &leaves)?;
     }
     Ok(())
+}
+
+/// `function` with each call of a leaf among `leaves` (by declaration index) spliced in.
+fn spliced(function: ir::Function, leaves: &[Option<ir::Function>]) -> Result<ir::Function, String> {
+    let mut context = Context::for_function(function);
+    context
+        .inline(Leaves { functions: leaves })
+        .map_err(|error| format!("splicing leaves: {error}"))?;
+    Ok(context.func)
+}
+
+/// Splices leaves into each definition as it is defined, callees first, so a caller sees every leaf it calls: its
+/// IR can then be compiled and dropped at once, where `inline_leaves` holds every definition's until the module's
+/// last. Only the leaves' own bodies are kept.
+pub struct LeafSplicer<'i> {
+    leaves: Vec<Option<ir::Function>>,
+    isa: &'i dyn TargetIsa,
+}
+
+impl<'i> LeafSplicer<'i> {
+    /// A splicer for the module's functions, compiled for `isa`.
+    pub fn new(isa: &'i dyn TargetIsa) -> Self {
+        LeafSplicer {
+            leaves: Vec::new(),
+            isa,
+        }
+    }
+
+    /// Definition `index`'s `function` with the leaves defined so far spliced in, kept as a leaf itself where it is one.
+    pub fn splice(&mut self, index: usize, function: ir::Function) -> Result<ir::Function, String> {
+        let function = spliced(function, &self.leaves)?;
+        if self.leaves.len() <= index {
+            self.leaves.resize(index + 1, None);
+        }
+        self.leaves[index] = leaf(&function, self.isa);
+        Ok(function)
+    }
 }

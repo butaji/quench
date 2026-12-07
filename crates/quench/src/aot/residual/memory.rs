@@ -12,7 +12,6 @@
 use super::host;
 use super::lower;
 use crate::host::compile_cache::CompileCache;
-use quench_layers::engine::closed_code::ir::TargetIsa;
 use quench_layers::engine::{
     NativeData, NativeFunction, NATIVE_DATA_NAMESPACE, NATIVE_FUNCTION_NAMESPACE,
 };
@@ -83,7 +82,7 @@ pub(crate) fn run(entry: &Path, arguments: &[String]) -> Option<i32> {
 /// Returns the compiler's freed heap and code pages before the image runs: the image never touches
 /// them again, so they leave the resident set before its data comes in. The image's edge rows
 /// refault the pages they use.
-fn release_compiler_pages() {
+pub(super) fn release_compiler_pages() {
     crate::host::resident_pages::release_at_collection(true);
     quench_alloc::release_empty_pages();
     quench_alloc::release_scratch();
@@ -95,7 +94,7 @@ fn build(source: &str, path: &str) -> Result<Mapping, String> {
         == quench_runtime::SourceKind::Module;
     // No build-time run proves standard input the sole pending source here (`strict::Outcome::Waits`), and the engine
     // runs the program again where an assumed fact fails (`fallback`).
-    let (functions, records, sites, isa) = super::kinds::lowered(
+    let (imports, compiled, records, sites) = super::kinds::lowered(
         || super::specialized_source(source, path, module),
         super::kinds::Host::Engine,
         |program, analysis| {
@@ -103,11 +102,15 @@ fn build(source: &str, path: &str) -> Result<Mapping, String> {
             release_compiler_pages();
             let isa =
                 quench_runtime::vm::jit_backend::target_isa().ok_or("no ISA for this processor")?;
-            let (functions, records, sites, _) = lower::functions(program, analysis, path, &*isa)?;
-            Ok((functions, records, sites, isa))
+            // Each definition is compiled as it is emitted and its IR dropped: the build holds machine code, never
+            // the whole program's IR.
+            let mut splicer = quench_layers::engine::LeafSplicer::new(&*isa);
+            let define = |index, name, function| super::body_compile::compiled(&mut splicer, index, name, function, &*isa);
+            let (imports, compiled, records, sites, _) = lower::functions(program, analysis, path, &*isa, define)?;
+            Ok((imports, compiled, records, sites))
         },
     )?;
-    link(functions, records, sites, &*isa)
+    link(lay_out(imports, compiled)?, records, sites)
 }
 
 /// What the cache holds for a script.
@@ -220,16 +223,8 @@ struct Layout {
     main: Option<usize>,
 }
 
-/// Compiles and links `functions` and `records` into one executable mapping: the entry.
-fn link(
-    mut functions: Vec<NativeFunction>,
-    mut records: Vec<NativeData>,
-    sites: Option<usize>,
-    isa: &dyn TargetIsa,
-) -> Result<Mapping, String> {
-    // The leaves splice into their callers here as an image's do (`native_object::inline_leaves`).
-    quench_layers::engine::inline_leaves(&mut functions, isa)?;
-    let mut layout = compile(functions, isa)?;
+/// Links the laid-out program and `records` into one executable mapping: the entry.
+fn link(mut layout: Layout, mut records: Vec<NativeData>, sites: Option<usize>) -> Result<Mapping, String> {
     // The site table (`jit_backend::code_sites`): its bytes now, each function's address once the code is placed.
     let site_addresses = match sites.and_then(|at| records.get_mut(at)) {
         Some(record) => {
@@ -337,58 +332,33 @@ fn write_addresses(
     Ok(())
 }
 
-/// Compiles each definition and places it after the last, resolving each import to its edge row.
-fn compile(functions: Vec<NativeFunction>, isa: &dyn TargetIsa) -> Result<Layout, String> {
-    let mut layout = Layout {
-        addresses: vec![0; functions.len()],
-        placed: Vec::new(),
-        data: Vec::new(),
-        size: 0,
-        main: None,
-    };
-    for (index, function) in functions.into_iter().enumerate() {
-        match function {
-            NativeFunction::Import { name, .. } => {
-                layout.addresses[index] = host::edge(&name)
-                    .ok_or_else(|| format!("an edge row this process lacks: {name}"))?
-                    as u64
-            }
-            NativeFunction::Definition { name, function } => {
-                let (code, sites) = quench_runtime::vm::jit_backend::compile_function(
-                    function,
-                    isa,
-                    None,
-                    |compiled, function| {
-                        let code = RelocatableCode::extract(compiled, function).ok_or(
-                            quench_runtime::vm::jit_backend::NativeCompileRejection::Relocations,
-                        )?;
-                        let sites = CodeSites::of(compiled).ok_or(
-                            quench_runtime::vm::jit_backend::NativeCompileRejection::Relocations,
-                        )?;
-                        Ok((code, sites))
-                    },
-                )
-                .map_err(|_| "a function Cranelift rejects")?;
-                let offset = layout.size.next_multiple_of(FUNCTION_ALIGNMENT);
-                layout.size = offset + code.code.len();
-                layout.main = layout.main.or((name == "main").then_some(index));
-                if quench_runtime::trace::Channel::AotIr.on() {
-                    eprintln!(
-                        "QUENCH_TRACE aot-ir: placed {name} at {offset:#x} for {:#x}",
-                        code.code.len()
-                    );
-                }
-                layout.placed.push(Placed {
-                    index,
-                    code,
-                    sites,
-                    offset,
-                });
-            }
-            NativeFunction::Code(_) => return Err("precompiled code".into()),
+/// The program placed: each import resolved to its edge row, each compiled definition after the last.
+fn lay_out(imports: Vec<NativeFunction>, compiled: Vec<super::body_compile::Compiled>) -> Result<Layout, String> {
+    let addresses = edge_addresses(imports, compiled.len())?;
+    let mut layout = Layout { addresses, placed: Vec::new(), data: Vec::new(), size: 0, main: None };
+    for super::body_compile::Compiled { index, name, code, sites } in compiled {
+        let offset = layout.size.next_multiple_of(FUNCTION_ALIGNMENT);
+        layout.size = offset + code.code.len();
+        layout.main = layout.main.or((name == "main").then_some(index));
+        if quench_runtime::trace::Channel::AotIr.on() {
+            eprintln!("QUENCH_TRACE aot-ir: placed {name} at {offset:#x} for {:#x}", code.code.len());
         }
+        layout.placed.push(Placed { index, code, sites, offset });
     }
     Ok(layout)
+}
+
+/// The address of each declaration: the imports' edge rows, then a zero for each of the `definitions` placed after.
+fn edge_addresses(imports: Vec<NativeFunction>, definitions: usize) -> Result<Vec<u64>, String> {
+    let mut addresses = Vec::with_capacity(imports.len() + definitions);
+    for import in imports {
+        let NativeFunction::Import { name, .. } = import else {
+            return Err("a definition among the imports".into());
+        };
+        addresses.push(host::edge(&name).ok_or_else(|| format!("an edge row this process lacks: {name}"))? as u64);
+    }
+    addresses.resize(addresses.len() + definitions, 0);
+    Ok(addresses)
 }
 
 /// A private mapping written, then sealed executable; it lives as long as the process.

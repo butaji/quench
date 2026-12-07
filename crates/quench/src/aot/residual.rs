@@ -5,6 +5,7 @@
 //! with that support object alone (`strict::link_object`). A program outside the forms the
 //! analysis keeps falls back to the engine image, and the report names why.
 mod bodies;
+mod body_compile;
 #[path = "residual/builtins.rs"]
 mod builtins;
 #[path = "residual/call_emit.rs"]
