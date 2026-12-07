@@ -3,6 +3,7 @@
 use super::*;
 use quench_runtime::staged::Concrete;
 use quench_runtime::staged::call_activation::step_activation_of;
+use quench_runtime::staged::call_construct::step_planned_construct_of;
 
 #[quench_macros::ext(DispatchFastVm4)]
 impl Vm {
@@ -258,19 +259,12 @@ script_handler! {
     /// it holds the finished object is what the activation would make. Any other construction
     /// moves the record back to `script_construct_miss`.
     pub(super) fn planned_construct_miss<>(cx, r, ip, i, view) {
-        let vm = unsafe { vm(cx) };
-        if !quench_runtime::staged::call_construct::concrete_admits_construct(unsafe { (*cx).script_calls }, unsafe { (*cx).script_constructs }, vm.call.construct_target.is_some()) {
-            return exit(ip);
+        let call = &mut LanePlannedConstruct::<false> { cx, r, i };
+        match step_planned_construct_of(&mut Concrete::new(std::ptr::null()), call, ()) {
+            Ok(()) => next!(cx, r, following(ip), Carried::script_in(cx, view)),
+            Err(Some(())) => sibling!(planned_construct_full_in_lane, r, ip, Carried::script_in(cx, view)),
+            Err(None) => exit(ip),
         }
-        let Some(this) = planned_inline_quick_in_lane(vm, r.get(i.b), r, i) else {
-            sibling!(planned_construct_full_in_lane, r, ip, Carried::script_in(cx, view))
-        };
-        r.set(i.a, this);
-        // Allocating the receiver can make a collection due.
-        if vm.collection_due() {
-            sibling!(construct_allocation_due_in_lane, r, ip, Carried::script_in(cx, view))
-        }
-        next!(cx, r, following(ip), Carried::script_in(cx, view))
     }
 }
 
@@ -279,24 +273,11 @@ script_handler! {
     /// the slow allocations, out of line so the quick case calls nothing.
     #[inline(never)]
     pub(super) fn planned_construct_full_in_lane<>(cx, r, ip, i, view) {
-        let vm = unsafe { vm(cx) };
-        let Some(this) = planned_construction_in_lane(vm, r.get(i.b), r, i) else {
+        let call = &mut LanePlannedConstruct::<true> { cx, r, i };
+        if step_planned_construct_of(&mut Concrete::new(std::ptr::null()), call, ()).is_err() {
             requicken(ip, protocol_handler::<{ quench_runtime::bytecode::CONSTRUCT_ROW as u16 }, ACC_NONE, { protocol_family::CONSTRUCT | protocol_misses::construct::SCRIPT_CONSTRUCT as u16 }>());
             sibling!(script_construct_miss, r, ip, Carried::script_in(cx, view))
-        };
-        // Allocating the receiver can make a collection due.
-        note_allocation(vm);
-        r.set(i.a, this);
-        next!(cx, r, following(ip), Carried::script_in(cx, view))
-    }
-}
-
-script_handler! {
-    /// A construction whose receiver is already in its register and whose allocation made a
-    /// collection due: notes it (`note_allocation`) and goes on, out of line.
-    #[inline(never)]
-    pub(super) fn construct_allocation_due_in_lane<>(cx, r, ip, i, view) {
-        note_allocation(unsafe { vm(cx) });
+        }
         next!(cx, r, following(ip), Carried::script_in(cx, view))
     }
 }
@@ -308,20 +289,14 @@ script_handler! {
     /// `finishes_construction_in_lane` admits it. Any other construction moves the record back
     /// to `script_construct_miss`.
     pub(super) fn planned_construct_returned_miss<>(cx, r, ip, i, view) {
-        let vm = unsafe { vm(cx) };
-        if !quench_runtime::staged::call_construct::concrete_admits_construct(unsafe { (*cx).script_calls }, unsafe { (*cx).script_constructs }, vm.call.construct_target.is_some()) {
-            return exit(ip);
+        match step_planned_construct_of(&mut Concrete::new(std::ptr::null()), &mut LaneReturnedConstruct { cx, r, ip }, ()) {
+            Ok(resumed) => resume!(cx, resumed),
+            Err(Some(())) => {
+                requicken(ip, protocol_handler::<{ quench_runtime::bytecode::CONSTRUCT_ROW as u16 }, ACC_NONE, { protocol_family::CONSTRUCT | protocol_misses::construct::SCRIPT_CONSTRUCT as u16 }>());
+                sibling!(script_construct_miss, r, ip, Carried::script_in(cx, view))
+            }
+            Err(None) => exit(ip),
         }
-        let planned = finishes_construction_in_lane(cx, i)
-            .then(|| planned_construction_in_lane(vm, r.get(i.b), r, i))
-            .flatten();
-        let Some(this) = planned else {
-            requicken(ip, protocol_handler::<{ quench_runtime::bytecode::CONSTRUCT_ROW as u16 }, ACC_NONE, { protocol_family::CONSTRUCT | protocol_misses::construct::SCRIPT_CONSTRUCT as u16 }>());
-            sibling!(script_construct_miss, r, ip, Carried::script_in(cx, view))
-        };
-        // Allocating the receiver can make a collection due.
-        note_allocation(vm);
-        resume!(cx, return_constructed_in_lane(cx, ip, this))
     }
 }
 
