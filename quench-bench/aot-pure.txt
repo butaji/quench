@@ -5,3 +5,4 @@ richards 404596
 deltablue 729952
 splay 1401393
 navier-stokes 13044496
+raytrace 3794639

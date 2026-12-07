@@ -158,6 +158,13 @@ impl<'a, 'f> Emitter<'a, 'f> {
         self.b.append_block_params_for_function_params(entry);
         self.b.switch_to_block(entry);
         self.parameters(entry)?;
+        // A parameter no call passes a value to (`Val::Unset`, where a call short of it passes `undefined`): no call
+        // reaches this copy, whose body never runs.
+        if self.index != self.module.analysis.entry && self.kinds.params.contains(&Val::Unset) {
+            code::unreachable(self.b);
+            self.b.seal_all_blocks();
+            return Ok(self.provenance);
+        }
         // Every forwarded field's variable is defined on entry, so no path reads it undefined.
         for atom in self.fields.atoms().to_vec() {
             let var = self.vars.get(self.b, Key::Field(atom));
