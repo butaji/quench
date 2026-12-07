@@ -25,11 +25,10 @@ const MEANING_ROUTINES: &[&str] = &[
     // `vm/operations/number_rows.rs`, that the staged numeric rows run on every stage, then the
     // operator's plan, `staged::operator_plan`, by `Vm::binary_without_guest`; and `Vm::unary` where
     // `Vm::unary_runs_no_guest` admits it.)
-    // Element and nested property reads in frame hooks.
+    // Element reads and writes in frame hooks. (A nested property read is no debt: the interpreter's
+    // field read and the lane's nested record run one hit, `Vm::nested_field_without_guest`.)
     "row_index_read",
     "row_index_write",
-    "nested_value_in_lane",
-    "nested_polymorphic_value_in_lane",
     // Compiled tiers' fallbacks that step an operation directly.
     "activation_value_step",
     "body_step_packed_in_lane",

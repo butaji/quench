@@ -80,7 +80,7 @@ script_handler! {
                     Some(value)
                 }
                 RETURNING_FIELD_NESTED => {
-                    let Some(value) = nested_value_in_lane(cx, r, ip, i) else {
+                    let Some(value) = nested_hit_in_lane(cx, r, ip, i) else {
                         sibling!(returning_miss::<RETURNING_FIELD, LEAF>, r, ip, Carried::script_in(cx, view))
                     };
                     Some(value)

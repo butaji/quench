@@ -40,14 +40,10 @@ pub(super) fn field_site_tier_in_lane(
     i: &LaneInstruction,
 ) -> FieldSiteTier {
     if i.b == quench_runtime::bytecode::FieldBase::NESTED {
-        // A step that reads `name` or `length` may prepare prototype lookup
-        // (`Vm::reads_function_info`); only an array's own `length` needs no preparing.
-        let nested_own = code.field_sites.get(i.imm() as usize).is_some_and(|site| {
-            !vm.reads_function_info(site.first.0)
-                && site
-                    .second
-                    .is_none_or(|(atom, _)| atom == vm.atom.length || !vm.reads_function_info(atom))
-        });
+        let nested_own = code
+            .field_sites
+            .get(i.imm() as usize)
+            .is_some_and(|site| vm.field_site_runs_no_guest(site));
         if nested_own {
             FieldSiteTier::Nested
         } else {
@@ -60,19 +56,14 @@ pub(super) fn field_site_tier_in_lane(
     }
 }
 
-/// A nested `GetField`'s value (`this.a.b`, `r.a.b`), each step one shape compare and one
-/// load where it is monomorphic: the first step through the record's own-field hint
-/// (`nested_hinted_first_in_lane`) and the second through its site's primary own entry or an
-/// array's or a string's own `length` (`nested_last_step`). A second step past its primary
-/// entry is read alone from the first's value (`nested_second_value_in_lane`), and a first step
-/// past the hint takes both steps' polymorphic entries (`lane_nested_polymorphic_value`),
-/// which refreshes the hint. `None` leaves the read to the general one. The site reads
-/// neither `name` nor another `length` (`lane_field_site_tier`).
+/// A nested `GetField`'s value (`this.a.b`, `r.a.b`) where its steps hit entries that run no
+/// guest code (`Vm::nested_field_without_guest`), the first through the record's own-field hint,
+/// which a first step past it refreshes. `None` leaves the read to the general one.
 ///
 /// # Safety
 /// `cx` is the running lane's context and `i` the nested record at `ip`.
 #[inline(always)]
-pub(super) unsafe fn nested_value_in_lane(
+pub(super) unsafe fn nested_hit_in_lane(
     cx: *mut LaneContext,
     r: Registers,
     ip: Ip,
@@ -81,14 +72,10 @@ pub(super) unsafe fn nested_value_in_lane(
     // SAFETY: the context's program outlives the lane run; a nested record names its site.
     let code = unsafe { &*(*cx).code };
     let site = unsafe { code.field_sites.get_unchecked(i.imm() as usize) };
-    match unsafe { nested_hinted_first_in_lane(cx, r, i, site) } {
-        Some(first) => {
-            let vm = unsafe { vm(cx) };
-            nested_last_step(vm, code, site, first)
-                .or_else(|| nested_second_value_in_lane(vm, code, site, first))
-        }
-        None => unsafe { nested_polymorphic_value_in_lane(cx, r, ip) },
-    }
+    let base = unsafe { field_base_in_lane(cx, r, site.base) }?;
+    (unsafe { vm(cx) }).nested_field_without_guest(code, site, base, i.field_hint(), |entry| {
+        set_field_hint(ip, entry)
+    })
 }
 
 /// The first step of the nested read `site` of record `i`: the own field its own-field hint
@@ -112,67 +99,8 @@ pub(super) unsafe fn nested_hinted_first_in_lane(
     (unsafe { vm(cx) }).record_field_entry_hit(i.field_hint(), base)
 }
 
-/// The second field step of the nested read `site` from `first`, the value its hinted first
-/// step read, past the step's primary own entry (`nested_last_step`): the megamorphic stub
-/// cache, then the step's polymorphic entries (`Vm::megamorphic_field_hit`), as `node.left.type`
-/// reads nodes of many shapes behind one receiver's field. The first step is not read again.
-/// Out of line, so the hinted probe keeps its registers; `None` for a `length` step or a miss.
-#[inline(never)]
-pub(super) fn nested_second_value_in_lane(
-    vm: &mut Vm,
-    code: &ResidualProgram,
-    site: &quench_runtime::bytecode::FieldSite,
-    first: Value,
-) -> Option<Value> {
-    match site.second {
-        Some((atom, cache)) if atom != vm.atom.length => {
-            vm.megamorphic_field_hit(code, first, atom, cache)
-        }
-        _ => None,
-    }
-}
-
-/// `nested_value_in_lane` past the record's hint: each step's site's entries, the primary own
-/// one, else the stub cache's and the polymorphic ones, inline or hashed
-/// (`Vm::megamorphic_field_entry_hit`), as an AST walk's `node.loc.start` reads nodes of many
-/// shapes, and a string's own `length`, as a tokenizer's `this.input.length` reads (`lane_cached_field`); none runs guest code. The own
-/// entry that answered the first step becomes the record's hint. Out of line, so the hinted
-/// probe keeps its registers; `None` leaves the read to `lane_get_field`.
-///
-/// # Safety
-/// As for `nested_value_in_lane`.
-#[inline(never)]
-pub(super) unsafe fn nested_polymorphic_value_in_lane(
-    cx: *mut LaneContext,
-    r: Registers,
-    ip: Ip,
-) -> Option<Value> {
-    // SAFETY: the context's program outlives the lane run; a nested record names its site.
-    let code = unsafe { &*(*cx).code };
-    let site = unsafe { code.field_sites.get_unchecked((*ip).imm() as usize) };
-    let base = unsafe { field_base_in_lane(cx, r, site.base) }?;
-    let vm = unsafe { vm(cx) };
-    let (first, own) = match vm.primary_own_field_hit(code, base, site.first.1) {
-        Some(value) => (value, Some(vm.field_cache_entry(site.first.1))),
-        None => match vm.megamorphic_field_entry_hit(code, base, site.first.0, site.first.1)? {
-            (value, quench_runtime::vm::object::PolymorphicHit::Own(entry)) => (value, Some(entry)),
-            (value, _) => (value, None),
-        },
-    };
-    if let Some(entry) = own {
-        set_field_hint(ip, entry);
-    }
-    match site.second {
-        None => Some(first),
-        Some((atom, _)) if atom == vm.atom.length => own_length(vm, first),
-        Some((atom, cache)) => vm
-            .primary_own_field_hit(code, first, cache)
-            .or_else(|| vm.megamorphic_field_hit(code, first, atom, cache)),
-    }
-}
-
 /// A nested site's read of `base` where both steps hit primary own entries
-/// (`nested_value_in_lane`), which runs no guest code.
+/// (`Vm::nested_field_without_guest`), which runs no guest code.
 #[inline(always)]
 pub(crate) fn nested_own_field_hit(
     vm: &mut Vm,
@@ -222,7 +150,7 @@ pub(super) fn nested_last_step(
 ) -> Option<Value> {
     match site.second {
         None => Some(first),
-        Some((atom, _)) if atom == vm.atom.length => own_length(vm, first),
+        Some((atom, _)) if atom == vm.atom.length => vm.own_length(first),
         Some((_, cache)) => {
             let value = vm.primary_own_field_hit(code, first, cache);
             #[cfg(feature = "profile-field-primitives")]
@@ -236,26 +164,13 @@ pub(super) fn nested_last_step(
     }
 }
 
-/// The own `length` of an array or a string, which no prototype shadows, as a nested
-/// read's last step reads it (`nested_own_field_hit`, `nested_polymorphic_value_in_lane`).
-#[inline(always)]
-pub(super) fn own_length(vm: &Vm, object: Value) -> Option<Value> {
-    // The staged row answers either by the value's tag; a form it leaves is read through the
-    // string's units, or the array's record.
-    vm.length_value(object)
-        .or_else(|| match vm.heap_reads().string(object) {
-            Some(text) => Some(Value::length(text.len())),
-            None => vm.array_length_field(object, vm.atom.length),
-        })
-}
-
 /// Requickens the nested read at `ip` to the formed instance its two hops' layouts name: the record's hint
 /// is the first hop's layout, and the second hop's is the layout of the intermediate object the first step
 /// reads (`form_hint`'s, which the site's entry names by shape). A hop of another form, or a hop the
 /// record does not hold, leaves the generic row.
 ///
 /// # Safety
-/// `cx` is the running lane's context and `i` a nested record of it naming its site, which `nested_value_in_lane`
+/// `cx` is the running lane's context and `i` a nested record of it naming its site, which `nested_hit_in_lane`
 /// has just read.
 pub(super) unsafe fn requicken_nested(
     cx: *mut LaneContext,

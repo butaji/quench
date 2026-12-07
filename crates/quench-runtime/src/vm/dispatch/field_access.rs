@@ -113,6 +113,13 @@ impl Vm {
         let site_id = site;
         let site = p.field_sites[site_id];
         let base = self.resolve_field_base(p, frame, site.base)?;
+        if self.specialized_operations_enabled(p)
+            && self.field_site_runs_no_guest(&site)
+            && let Some(value) =
+                self.nested_field_without_guest(p, &site, base, crate::vm::field_entries::EMPTY_CACHE, |_| {})
+        {
+            return Ok(value);
+        }
         let value =
             self.with_field_source(frame, site_id, crate::bytecode::FieldPart::First, |vm| {
                 vm.get_field_cached(p, base, site.first.0, site.first.1)
