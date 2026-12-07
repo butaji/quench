@@ -170,36 +170,30 @@ fn walked_bound_call_in_lane(
     Some((callee, receiver, args))
 }
 
-/// `function_call_miss`'s activation of the frameless `callee` with the forwarded `receiver`
-/// and `args`: the callee's registers and first record, or the record to continue at. Out of line, as `construct_keeping_activation_in_lane`.
+/// The binding of `function_call_miss`'s activation of the frameless `callee` with the forwarded
+/// `receiver` and `args`: its target (resolved into `resolved` where the site's link misses) and
+/// receiver, or the outcome of a frame call or a cell entry the binding made instead.
 #[inline(never)]
-pub(super) fn function_call_activation_in_lane(
+pub(super) fn forwarded_binding_in_lane<'a>(
     cx: *mut LaneContext,
-    r: Registers,
-    ip: Ip,
+    (r, ip): (Registers, Ip),
     i: &LaneInstruction,
-    callee: Value,
-    receiver: Value,
+    (callee, receiver): (Value, Value),
     args: &[Value],
-) -> Resumed {
+    resolved: &'a mut Option<ScriptCallTarget>,
+) -> Result<(&'a ScriptCallTarget, Value), Resumed> {
     let vm = unsafe { vm(cx) };
-    let mut resolved = None;
-    let Some(target) = forwarded_target_in_lane(cx, ip, callee, args.len(), &mut resolved) else {
-        return Resumed::Exit(forwarded_frame_call_in_lane(
-            cx, r, ip, i, callee, receiver, args,
-        ));
+    let Some(target) = forwarded_target_in_lane(cx, ip, callee, args.len(), resolved) else {
+        return Err(Resumed::Exit(forwarded_frame_call_in_lane(cx, r, ip, i, callee, receiver, args)));
     };
     // `call_this_value` without its boxing of primitives, which allocates.
     let Some(this) = call_this_in_lane(vm, target, receiver) else {
-        return Resumed::Exit(exit(ip));
+        return Err(Resumed::Exit(exit(ip)));
     };
     if let Some(resumed) = forwarded_cell_entry_in_lane(cx, r, ip, i, target, args, this) {
-        return resumed;
+        return Err(resumed);
     }
-    match activate_passed_in_lane(cx, r, ip, target, args, this) {
-        Ok((registers, base)) => Resumed::At(registers, base, Carried::script(cx)),
-        Err(next) => Resumed::Exit(next),
-    }
+    Ok((target, this))
 }
 
 /// `passed_target_in_lane` of a forwarded call's `callee` at the call record `ip`, whose read
