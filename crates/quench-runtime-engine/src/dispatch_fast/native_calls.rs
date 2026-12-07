@@ -6,12 +6,17 @@ use crate::ext_traits::*;
 use quench_runtime::staged::Concrete;
 use quench_runtime::staged::call_complete::concrete_returns_callee_completion;
 use quench_runtime::vm::object_get::ordinary_chain::ChainRead;
+use super::getters::{GetterMemo, LaneGetter};
+use quench_runtime::staged::call_getter::step_getter_call_of;
 mod body_natives;
 mod in_place_bodies;
+mod lane_bodies;
 mod in_place_handlers;
 mod math_calls;
 pub(crate) use body_natives::body_native_call_in_lane;
 pub(crate) use in_place_bodies::in_place_row_value;
+pub(crate) use lane_bodies::{MathLane, kept_outcome};
+use lane_bodies::SteadyLane;
 use in_place_handlers::IN_PLACE_HANDLERS;
 use math_calls::{MATH_ROWS, math_handler};
 pub(crate) use math_calls::{
@@ -215,12 +220,6 @@ fn in_place_call<B: quench_runtime::staged::call_native::InPlaceBody<Concrete>>(
     body: &mut B,
 ) -> Option<u64> {
     let vm = unsafe { vm(cx) };
-    let call = quench_runtime::staged::call_native::InPlaceCall {
-        callee: i.b,
-        receiver: i.c,
-        arguments: ImmediateLayout::call_window_base(i.imm()),
-        result: i.a,
-    };
     // A callee the slot does not hold yet is proved first, out of line (`prove_native_identity`).
     let (callee, held) = (r.get(i.b), vm.lane_stack.resolved.native_identities.0[slot]);
     let identity = if callee.to_bits() == held {
@@ -235,9 +234,19 @@ fn in_place_call<B: quench_runtime::staged::call_native::InPlaceBody<Concrete>>(
         body,
         r.0.expose_provenance() as u64,
         identity,
-        call,
+        in_place_site(i),
         (),
     )
+}
+
+/// The registers an in-place call at `i` reads and writes (`call_native::InPlaceCall`).
+pub(crate) fn in_place_site(i: &LaneInstruction) -> quench_runtime::staged::call_native::InPlaceCall {
+    quench_runtime::staged::call_native::InPlaceCall {
+        callee: i.b,
+        receiver: i.c,
+        arguments: ImmediateLayout::call_window_base(i.imm()),
+        result: i.a,
+    }
 }
 
 /// The window of `count` values at the address `arguments`.
@@ -245,7 +254,7 @@ fn in_place_call<B: quench_runtime::staged::call_native::InPlaceBody<Concrete>>(
 /// # Safety
 /// `arguments` is a window of registers of the running function, which no in-place body moves.
 #[inline(always)]
-unsafe fn window_at<'a>(arguments: u64, count: usize) -> &'a [Value] {
+pub(crate) unsafe fn window_at<'a>(arguments: u64, count: usize) -> &'a [Value] {
     unsafe {
         std::slice::from_raw_parts(
             std::ptr::with_exposed_provenance::<Value>(arguments as usize),
@@ -297,61 +306,6 @@ impl<const ROW: u8> quench_runtime::staged::call_native::InPlaceBody<Concrete>
         }
         vm.in_place_native_value_inline(self.code, native, self.callee, receiver, args)
             .map(Value::to_bits)
-    }
-}
-
-/// The steady case of builtin row `ROW`'s native (`call_native::InPlaceBody`): `Vm::steady_native_value`,
-/// or for a RegExp method its steady call (`Vm::steady_regexp_call`), entered from the site without the
-/// general native protocol; an error that call raises is kept in `raised` for the handler to complete.
-struct SteadyLane<'a, const ROW: u8> {
-    cx: *mut LaneContext,
-    i: &'a LaneInstruction,
-    raised: Option<JsError>,
-}
-
-impl<const ROW: u8> quench_runtime::staged::call_native::InPlaceBody<Concrete> for SteadyLane<'_, ROW> {
-    #[inline(always)]
-    fn in_place_value(&mut self, _stage: &mut Concrete, receiver: u64, arguments: u64, _miss: ()) -> Option<u64> {
-        let native = const { row_native(ROW) };
-        let count = usize::from(ImmediateLayout::argument_count(self.i.imm()));
-        // SAFETY: `in_place_call`'s window; the running lane's context, whose program outlives the run.
-        let (args, vm) = unsafe { (window_at(arguments, count), vm(self.cx)) };
-        let receiver = Value::from_bits(receiver);
-        if !const { row_native(ROW).is_regexp_match() } {
-            return vm.steady_native_value(native, receiver, args).map(Value::to_bits);
-        }
-        let (code, used) = (unsafe { &*(*self.cx).code }, ImmediateLayout::call_result_used_in_lane(self.i.imm()));
-        match args.first().and_then(|&subject| vm.steady_regexp_call(code, native, receiver, subject, used))? {
-            Ok(value) => Some(value.to_bits()),
-            Err(error) => {
-                self.raised = Some(error);
-                None
-            }
-        }
-    }
-}
-
-/// The interpreter's in-place body of a Math function (`call_native::InPlaceBody`): its staged row of Number
-/// arguments over the call's window of `count` values (`call_native::concrete_math_call`).
-struct MathLane {
-    call: quench_runtime::staged::call_native::MathCall,
-    count: usize,
-}
-
-impl quench_runtime::staged::call_native::InPlaceBody<Concrete> for MathLane {
-    #[inline(always)]
-    fn in_place_value(
-        &mut self,
-        _stage: &mut Concrete,
-        _receiver: u64,
-        arguments: u64,
-        _miss: (),
-    ) -> Option<u64> {
-        // SAFETY: `in_place_call`'s window.
-        quench_runtime::staged::call_native::concrete_math_call(self.call, unsafe {
-            window_at(arguments, self.count)
-        })
-        .map(Value::to_bits)
     }
 }
 
@@ -417,7 +371,7 @@ script_handler! {
     /// `native_call_miss` of `Reflect.get`, read once along an ordinary chain
     /// (`Vm::reflect_chain_read`): a data value or an absent key completes the call in place,
     /// an accessor with a getter is that getter's activation with the receiver argument as
-    /// `this` (`activate_getter_in_lane`), whose completion is the call's value; any other
+    /// `this` (`step_getter_call_of` over `LaneGetter`), whose completion is the call's value; any other
     /// call is the native's (`native_call_value_in_lane`).
     #[inline(never)]
     pub(crate) fn reflect_get_miss<>(cx, r, ip, i, view) {
@@ -435,7 +389,9 @@ script_handler! {
             Some((ChainRead::Value(value), _)) => resume!(cx, native_complete_in_lane(cx, ip, i, Some(value))),
             Some((ChainRead::Absent, _)) => resume!(cx, native_complete_in_lane(cx, ip, i, Some(Value::UNDEFINED))),
             Some((ChainRead::Getter(Some(getter)), receiver)) if !getter.is_undefined() => {
-                match activate_getter_in_lane(cx, r, ip, getter, receiver, None) {
+                // A call's getter completes only through its activation: no answer in place, none memoized.
+                let mut call = LaneGetter::new(cx, (r, ip), i, GetterMemo::Off);
+                match step_getter_call_of(&mut Concrete::new(std::ptr::null()), &mut call, getter, receiver, false) {
                     Ok((registers, base)) => next!(cx, registers, base, Carried::script(cx)),
                     Err(next) => next,
                 }

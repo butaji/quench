@@ -133,11 +133,18 @@ unsafe fn constant_body_value(target: &ScriptCallTarget) -> Option<Value> {
 }
 
 /// The lane's primitives of a getter's call for the read record `i` at `ip` (`step_getter_call_of`).
-struct LaneGetter<'a> {
+pub(crate) struct LaneGetter<'a> {
     answer: LaneGetterAnswer<'a>,
     r: Registers,
     ip: Ip,
     i: &'a LaneInstruction,
+}
+
+impl<'a> LaneGetter<'a> {
+    /// The getter call of the record `i` at `ip`, its answer memoized at `memo`.
+    pub(crate) fn new(cx: *mut LaneContext, (r, ip): (Registers, Ip), i: &'a LaneInstruction, memo: GetterMemo<'a>) -> Self {
+        Self { answer: LaneGetterAnswer { cx, memo }, r, ip, i }
+    }
 }
 
 impl<'a> GetterCall<Concrete> for LaneGetter<'a> {
@@ -187,15 +194,7 @@ pub(crate) fn lane_read_getter(
     base: Value,
 ) -> Result<(Registers, Ip), Ip> {
     let writes = i.a & quench_runtime::bytecode::RETURN_REGISTER == 0;
-    let mut call = LaneGetter {
-        answer: LaneGetterAnswer {
-            cx,
-            memo: GetterMemo::Read(i),
-        },
-        r,
-        ip,
-        i,
-    };
+    let mut call = LaneGetter::new(cx, (r, ip), i, GetterMemo::Read(i));
     step_getter_call_of(
         &mut Concrete::new(std::ptr::null()),
         &mut call,
