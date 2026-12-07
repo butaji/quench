@@ -3,7 +3,7 @@
 
 use core::arch::{asm, naked_asm};
 
-use crate::{MILLISECONDS_PER_SECOND, NANOSECONDS_PER_MILLISECOND, TIMESPEC_WORDS};
+use crate::{MILLISECONDS_PER_SECOND, NANOSECONDS_PER_MILLISECOND, NANOSECONDS_PER_SECOND, TIMESPEC_WORDS};
 
 /// The kernel's call numbers and the registers it takes them in.
 #[cfg(target_arch = "x86_64")]
@@ -152,23 +152,28 @@ pub(super) fn executable_path(buffer: &mut [u8]) -> usize {
 pub(super) const CONTIGUOUS: bool = true;
 
 /// Ends the process with `status`.
-/// The wall clock (`CLOCK_REALTIME`).
+/// The wall clock (`CLOCK_REALTIME`) and the monotonic one.
 const CLOCK_REALTIME: usize = 0;
+const CLOCK_MONOTONIC: usize = 1;
 
 /// The time now, in whole milliseconds since the epoch, as `Date.now()` reads it.
 pub(super) fn time_value() -> f64 {
+    let time = clock(CLOCK_REALTIME);
+    time[0] as f64 * MILLISECONDS_PER_SECOND + (time[1] / NANOSECONDS_PER_MILLISECOND) as f64
+}
+
+/// The monotonic clock, in nanoseconds: what the collector times its work and the run's between collections by.
+pub(super) fn monotonic_nanos() -> u64 {
+    let time = clock(CLOCK_MONOTONIC);
+    (time[0] * NANOSECONDS_PER_SECOND + time[1]) as u64
+}
+
+/// The `timespec` of clock `id`.
+fn clock(id: usize) -> [i64; TIMESPEC_WORDS] {
     let mut time = [0i64; TIMESPEC_WORDS];
     // SAFETY: the call writes a `timespec` (two words) at `time`.
-    unsafe {
-        syscall(
-            call::CLOCK_GETTIME,
-            CLOCK_REALTIME,
-            time.as_mut_ptr() as usize,
-            0,
-            0,
-        );
-    }
-    time[0] as f64 * MILLISECONDS_PER_SECOND + (time[1] / NANOSECONDS_PER_MILLISECOND) as f64
+    unsafe { syscall(call::CLOCK_GETTIME, id, time.as_mut_ptr() as usize, 0, 0) };
+    time
 }
 
 pub(super) fn exit(status: i32) -> ! {
