@@ -59,6 +59,7 @@ mod print;
 mod reals;
 mod refine;
 mod regions;
+mod regexp;
 mod register_emit;
 mod reuse;
 mod splice;

@@ -138,9 +138,8 @@ impl Emitter<'_, '_> {
     }
 
     /// The constant array `MakeConstArray` builds at `pc`: its words, each element written as the program constant
-    /// it holds (`heap::define_constants` joined their kinds into the site's elements), but a text the build holds,
-    /// which every read of it folds to (no word is read). The row then defines the value as the word `allocate_value`
-    /// takes.
+    /// it holds (`heap::define_constants` joined their kinds into the site's elements), a text as its string value
+    /// where a read may load it (`text_element`). The row then defines the value as the word `allocate_value` takes.
     fn constant_array(
         &mut self,
         pc: usize,
@@ -152,9 +151,12 @@ impl Emitter<'_, '_> {
             return Ok(shared);
         }
         let allocated = self.array_at(pc, usize::from(count));
+        // An indexed read the build does not hold the key of reads the join of every element (`Facts::values`).
+        let joined = self.module.analysis.facts.values(site);
         for index in 0..usize::from(count) {
             let (offset, element) = self.element_at(site, index)?;
             if matches!(element, Val::Text(_)) {
+                self.text_element(allocated, offset, &element, &joined)?;
                 continue;
             }
             let held = self.constant_held(constant as usize + index)?;
@@ -167,6 +169,24 @@ impl Emitter<'_, '_> {
             closed::element_write(self.b, allocated, place(offset, &element)?, word);
         }
         Ok(allocated)
+    }
+
+    /// Writes the text `element` at `offset` of the constant array `allocated` where the join of its elements `joined`
+    /// is a string value a read at a key the build does not hold loads: its string value's read-only data. Where the
+    /// join is the text itself, every read folds to it, and no word is written.
+    fn text_element(
+        &mut self,
+        allocated: ir::Value,
+        offset: usize,
+        element: &Val,
+        joined: &Val,
+    ) -> Result<(), String> {
+        if joined.whole() {
+            return Ok(());
+        }
+        let string = super::print::string(self, Held::Known, element)?;
+        closed::element_write(self.b, allocated, place(offset, joined)?, string);
+        Ok(())
     }
 
     /// The one read-only record every evaluation of the constant array at `site` is (`heap::Facts::shared`): its

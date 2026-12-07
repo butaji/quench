@@ -469,6 +469,7 @@ impl Emitter<'_, '_> {
                 | Val::Pop(_)
                 | Val::Join(_)
                 | Val::FromCharCode
+                | Val::Matcher(_)
                 | Val::Builtin(_)
         ) {
             return Ok(FieldAt::Known(None));
@@ -491,7 +492,7 @@ impl Emitter<'_, '_> {
             return Ok(at);
         }
         // A run-time string's length, and its methods, which the build holds whole (`ops::string_field`).
-        if matches!(kind, Val::Str | Val::NullishStr) {
+        if kind.string_value() {
             return Ok(FieldAt::Known(match result {
                 Val::Int(_) => Some((
                     self.string_length(slot.ok_or("a length of this")?, &kind)?,

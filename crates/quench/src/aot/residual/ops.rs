@@ -705,6 +705,9 @@ pub(super) fn value(
         Some((_, Allocation::Array { .. } | Allocation::ConstArray { .. })) => {
             return Ok(Val::Array(cx.function, pc as u32));
         }
+        Some((_, Allocation::RegExp { site, .. })) => {
+            return super::regexp::literal(cx.program, site);
+        }
         // A concatenation of a window of parts (`a + b + c` of strings): its pieces, each part's own (`pieces_of`).
         Some((_, Allocation::Concat { window })) => {
             let parts = (0..window.count)
@@ -1158,6 +1161,10 @@ fn field(
         return Ok(method);
     }
     if let Some(value) = string_field(&base, cx.program.atoms.get(atom as usize)) {
+        return Ok(value);
+    }
+    let name = cx.program.atoms.get(atom as usize);
+    if let Some(value) = name.and_then(|name| super::regexp::method(&base, name)) {
         return Ok(value);
     }
     if base.is_pointer() || base == Val::Undefined {
@@ -1987,6 +1994,12 @@ pub(super) fn call(
         }
         // A bound argument past `this` would prefix every line the bound function prints.
         Val::LogBind if arguments.len() <= 1 => Ok(Val::Log),
+        Val::Matcher(method) => super::regexp::call(
+            cx.program,
+            method,
+            &register(state, instruction.register_c())?,
+            &arguments,
+        ),
         callee @ (Val::Closure(function) | Val::Bound(function)) => {
             let function = cx.bodies.callee(cx.function, pc, function);
             super::overwritten::observe(cx, pc, state, instruction, function);

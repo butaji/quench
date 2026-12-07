@@ -672,7 +672,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
             )));
         }
         // A string joined with others is its string value.
-        if matches!(want, Val::Str | Val::NullishStr) && have.string() {
+        if want.string_value() && have.string() {
             return super::print::string(self, held, have).map(Held::Pointer);
         }
         if !matches!(want, Val::Closures(..)) {
@@ -1435,6 +1435,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
                 self.string_unit(state, receiver, window)
             }
             Val::FromCharCode => self.unit_string(state, window),
+            Val::Matcher(method) => self.regexp_call(state, method, receiver, window),
             Val::CharAt if kinds::register(state, receiver)? == Val::Str => {
                 self.string_char(state, receiver, window)
             }
