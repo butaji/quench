@@ -36,6 +36,7 @@ mod kinds;
 #[path = "residual/loop_access.rs"]
 mod loop_access;
 mod loop_copy;
+mod loop_counter;
 #[path = "residual/loop_forms.rs"]
 mod loop_forms;
 mod loop_guard;
@@ -52,6 +53,7 @@ mod ops;
 mod overwritten;
 /// Access-path identity of field reads: the holder a bound keeps across reads of one path.
 mod paths;
+mod present;
 #[path = "residual/print.rs"]
 mod print;
 mod reals;
@@ -60,8 +62,8 @@ mod regions;
 mod register_emit;
 mod reuse;
 mod splice;
-mod states;
 mod split_fold;
+mod states;
 mod stdin_lines;
 mod text_units;
 mod trails;

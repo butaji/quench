@@ -82,6 +82,9 @@ pub(super) struct Facts {
     pub(super) settled: bool,
     /// The fields (class, atom) that hold integers past int32 as int32s, which each store checks (`held_integer`).
     pub(super) checked: Vec<(u32, u32)>,
+    /// The growing arrays (by site) whose elements hold integers past int32 as int32s, which each store checks, as a
+    /// field of `checked` does (`held_integer`).
+    pub(super) held_elements: Vec<(u32, u32)>,
     /// Whether the image checks a fact the analysis assumed and restarts on the engine where one fails: it then
     /// withholds its output until it ends (`fallback`).
     pub(super) restarts: bool,
@@ -160,6 +163,7 @@ impl Facts {
             entry,
             settled: false,
             checked: Vec::new(),
+            held_elements: Vec::new(),
             restarts: false,
         }
     }
@@ -414,6 +418,16 @@ impl Facts {
 
     /// Joins `value` into the values the array literal at `site` grows by.
     pub(super) fn push(&mut self, site: (u32, u32), value: &Val) {
+        let held = self.held_elements.contains(&site);
+        let value = &match value {
+            Val::Integer(range) if held_integer(*range, held) => {
+                if !held {
+                    self.held_elements.push(site);
+                }
+                Val::Int(IntRange::FULL)
+            }
+            value => value.clone(),
+        };
         match self.grown.iter_mut().find(|(at, _)| *at == site) {
             Some((_, kind)) => *kind = kind.join(value),
             None => self.grown.push((site, value.clone())),
@@ -517,7 +531,9 @@ pub(super) fn scopes(facts: &Facts, function: u32, depth: u16) -> Vec<u32> {
 
 /// The captures `code` reads or writes, as (depth, slot), each once, in order.
 pub(super) fn captures(code: &[WideInstruction]) -> Vec<(u16, u16)> {
-    capture_sites(code, |instruction| instruction.op().traits().has(Traits::CAPTURE_LOAD))
+    capture_sites(code, |instruction| {
+        instruction.op().traits().has(Traits::CAPTURE_LOAD)
+    })
 }
 
 /// The captures `code` writes, as (depth, slot), each once, in order.
@@ -527,10 +543,15 @@ pub(super) fn capture_stores(code: &[WideInstruction]) -> Vec<(u16, u16)> {
 
 /// The captures of `code`'s capture stores and of the other instructions `also` keeps, as (depth, slot), each once,
 /// in order.
-fn capture_sites(code: &[WideInstruction], also: impl Fn(&WideInstruction) -> bool) -> Vec<(u16, u16)> {
+fn capture_sites(
+    code: &[WideInstruction],
+    also: impl Fn(&WideInstruction) -> bool,
+) -> Vec<(u16, u16)> {
     let mut captures: Vec<(u16, u16)> = code
         .iter()
-        .filter(|instruction| instruction.op().traits().has(Traits::CAPTURE_STORE) || also(instruction))
+        .filter(|instruction| {
+            instruction.op().traits().has(Traits::CAPTURE_STORE) || also(instruction)
+        })
         .map(|instruction| (instruction.capture_depth(), instruction.capture_slot()))
         .collect();
     captures.sort_unstable();
@@ -585,7 +606,10 @@ pub(super) fn capture(
         return Ok(value);
     };
     let value = match state.get(home) {
-        Some(known) if !matches!(known, Val::Top | Val::Unset) && known.held_rank() == value.held_rank() => {
+        Some(known)
+            if !matches!(known, Val::Top | Val::Unset)
+                && known.held_rank() == value.held_rank() =>
+        {
             known.clone()
         }
         _ => value,

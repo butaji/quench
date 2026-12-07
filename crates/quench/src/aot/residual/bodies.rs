@@ -269,9 +269,13 @@ impl Bodies {
             .get(owner as usize)
             .and_then(|locals| locals.get(usize::from(slot)));
         let stored = (0..self.count() as u32).any(|other| {
-            self.index[other as usize].capture_stores.iter().any(|&(depth, stored)| {
-                stored == slot && super::heap::scopes(facts, other, depth).last() == Some(&owner)
-            })
+            self.index[other as usize]
+                .capture_stores
+                .iter()
+                .any(|&(depth, stored)| {
+                    stored == slot
+                        && super::heap::scopes(facts, other, depth).last() == Some(&owner)
+                })
         });
         match closure {
             Some(super::kinds::Val::Closure(_)) => !stored,

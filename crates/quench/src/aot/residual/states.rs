@@ -28,7 +28,7 @@ pub(super) struct States {
 /// The most kinds a function's states hold whole at every pc (`spacing`): 2^20 kinds of 16 bytes, 16 MB for its
 /// compile. Under it a set writes a pc's own state and a join moves no checkpoint's changes; past it the states shrink
 /// to about the square root of their width per pc, at a diff per set (raytrace's compile: 1.55G Ir to 1.29G).
-const DENSE_KINDS: usize = 1 << 20;
+const DENSE_KINDS: usize = 1 << 14;
 
 /// The pcs between checkpoints for `len` pcs of `width` slots: every pc where the states held whole fit
 /// `DENSE_KINDS`, else the least of a checkpoint's whole state spread over its pcs, `width / spacing`, against the
@@ -66,7 +66,10 @@ impl States {
     }
 
     pub(super) fn reached(&self, pc: usize) -> bool {
-        matches!(self.points.get(pc), Some(Point::Whole(_) | Point::Changed(_)))
+        matches!(
+            self.points.get(pc),
+            Some(Point::Whole(_) | Point::Changed(_))
+        )
     }
 
     fn checkpoint(&self, pc: usize) -> usize {
@@ -185,7 +188,12 @@ impl States {
 
     /// Joins `state` into the kinds before `pc`, each slot by `combine` (`Val::join` widens a back edge, `Val::hull`
     /// keeps a forward one); an unreached `pc` takes `state`. Whether the kinds before `pc` changed.
-    pub(super) fn join(&mut self, pc: usize, state: &[Val], combine: fn(&Val, &Val) -> Val) -> bool {
+    pub(super) fn join(
+        &mut self,
+        pc: usize,
+        state: &[Val],
+        combine: fn(&Val, &Val) -> Val,
+    ) -> bool {
         match &self.points[pc] {
             Point::Unreached => (self.set(pc, state), true).1,
             Point::Whole(_) => self.join_whole(pc, state, combine),

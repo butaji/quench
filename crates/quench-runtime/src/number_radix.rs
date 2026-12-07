@@ -236,5 +236,9 @@ fn binary_exponent(value: f64) -> i32 {
     const EXPONENT_MASK: u64 = (1 << (64 - 1 - SIGNIFICAND_BITS)) - 1;
     const BIAS: i32 = f64::MAX_EXP - 1 + SIGNIFICAND_BITS as i32;
     let biased = ((value.to_bits() >> SIGNIFICAND_BITS) & EXPONENT_MASK) as i32;
-    if biased == 0 { 1 - BIAS } else { biased - BIAS }
+    if biased == 0 {
+        1 - BIAS
+    } else {
+        biased - BIAS
+    }
 }

@@ -131,9 +131,16 @@ impl Emitter<'_, '_> {
 
     /// `String.fromCharCode` of the int32 or int32-or-absent word in the window's first register: its one-unit string
     /// where it is ASCII, else a restart. An absent word, sign-extended below every int32, is no ASCII unit either.
-    pub(super) fn unit_string(&mut self, state: &[Val], window: RegisterWindow) -> Result<Held, String> {
+    pub(super) fn unit_string(
+        &mut self,
+        state: &[Val],
+        window: RegisterWindow,
+    ) -> Result<Held, String> {
         let kind = kinds::register(state, window.base)?;
-        let (word, lane) = match (self.read(usize::from(window.base), &kind), window.count == 1) {
+        let (word, lane) = match (
+            self.read(usize::from(window.base), &kind),
+            window.count == 1,
+        ) {
             (Held::Number(unit, RANK_INT32), true) => (unit, ir::types::I32),
             (Held::Number(word, RANK_OPTIONAL), true) => (word, ir::types::I64),
             _ => return Err(format!("a fromCharCode of {kind:?}")),
@@ -167,8 +174,10 @@ impl Emitter<'_, '_> {
         receiver: u16,
         window: RegisterWindow,
     ) -> Result<ir::Value, String> {
-        let (Held::Pointer(string), true) = (self.read(usize::from(receiver), &Val::Str), window.count > 0)
-        else {
+        let (Held::Pointer(string), true) = (
+            self.read(usize::from(receiver), &Val::Str),
+            window.count > 0,
+        ) else {
             return Err("a unit of no string value".into());
         };
         let index_kind = kinds::register(state, window.base)?;
