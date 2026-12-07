@@ -423,7 +423,7 @@ impl Context {
         crate::conditional_xor::run(&mut self.func);
         self.compute_cfg();
         self.compute_domtree();
-        let threaded = crate::known_branch::thread(&mut self.func, &self.cfg);
+        let threaded = crate::known_branch::thread(&mut self.func, &self.cfg, &self.domtree);
         if threaded {
             self.compute_cfg();
             self.compute_domtree();

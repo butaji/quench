@@ -10,6 +10,10 @@
 //! a predecessor that jumps to it branches on the value it passes instead, and one that passes a
 //! constant goes straight to the arm the constant takes. The boolean is never materialized: the
 //! comparison that made it feeds the branch.
+//!
+//! A block that only branches on a value from outside it is threaded where a predecessor already
+//! decided that value: the predecessor goes straight to the arm it takes, so a test repeated after
+//! the join of the first test's arms runs once.
 use crate::dominator_tree::DominatorTree;
 use crate::flowgraph::ControlFlowGraph;
 use crate::ir::{Block, BlockArg, BlockCall, Function, Inst, InstructionData, Opcode, Value, ValueDef};
@@ -37,9 +41,8 @@ pub(crate) fn run(func: &mut Function, cfg: &ControlFlowGraph, domtree: &Dominat
     !folds.is_empty()
 }
 
-/// Threads every block that only branches on its own parameter (see the module comment); returns whether any edge
-/// moved.
-pub(crate) fn thread(func: &mut Function, cfg: &ControlFlowGraph) -> bool {
+/// Threads every block that only branches (see the module comment); returns whether any edge moved.
+pub(crate) fn thread(func: &mut Function, cfg: &ControlFlowGraph, domtree: &DominatorTree) -> bool {
     let outside = params_used_outside(func);
     let mut changed = false;
     let blocks: Vec<Block> = func.layout.blocks().collect();
@@ -49,29 +52,50 @@ pub(crate) fn thread(func: &mut Function, cfg: &ControlFlowGraph) -> bool {
         if params.iter().any(|param| outside.contains(*param)) {
             continue;
         }
-        let InstructionData::Brif { blocks: arms, .. } = func.dfg.insts[inst] else { continue };
+        let InstructionData::Brif { arg, blocks: arms, .. } = func.dfg.insts[inst] else { continue };
         if arms.iter().any(|arm| arm.block(&func.dfg.value_lists) == join) {
             continue;
         }
-        let preds: Vec<Inst> = cfg.pred_iter(join).map(|pred| pred.inst).collect();
-        for pred in preds {
-            changed |= thread_edge(func, pred, join, (&params, index), arms);
+        let preds: Vec<(Block, Inst)> = cfg.pred_iter(join).map(|pred| (pred.block, pred.inst)).collect();
+        for (block, pred) in preds {
+            changed |= match index {
+                Some(index) => thread_edge(func, pred, join, (&params, index), arms),
+                None => match decided(func, cfg, domtree, block, arg) {
+                    Some(taken) => retarget(func, pred, join, &params, arms[usize::from(!taken)]),
+                    None => false,
+                },
+            };
         }
     }
     changed
 }
 
-/// The block's one instruction, where it is a `brif` on the block's own parameter, and that parameter's index.
-fn lone_branch(func: &Function, block: Block) -> Option<(Inst, usize)> {
-    let mut insts = func.layout.block_insts(block);
-    let inst = insts.next()?;
-    if insts.next().is_some() {
-        return None;
-    }
+/// The block's one instruction, where it is a `brif`, and the index of the block's own parameter it branches on, or
+/// `None` where it branches on a value from outside.
+fn lone_branch(func: &Function, block: Block) -> Option<(Inst, Option<usize>)> {
+    let inst = func.layout.first_inst(block)?;
     let InstructionData::Brif { arg, .. } = func.dfg.insts[inst] else { return None };
     let arg = func.dfg.resolve_aliases(arg);
-    let index = func.dfg.block_params(block).iter().position(|param| *param == arg)?;
+    let index = func.dfg.block_params(block).iter().position(|param| *param == arg);
     Some((inst, index))
+}
+
+/// Points each of `pred`'s edges into `join` at `arm`, the join's parameters replaced by what the edge passes.
+fn retarget(func: &mut Function, pred: Inst, join: Block, params: &[Value], arm: BlockCall) -> bool {
+    let dests: Vec<BlockCall> =
+        func.dfg.insts[pred].branch_destination(&func.dfg.jump_tables, &func.dfg.exception_tables).to_vec();
+    let mut changed = false;
+    for (at, dest) in dests.iter().enumerate() {
+        if dest.block(&func.dfg.value_lists) != join {
+            continue;
+        }
+        let actuals: Vec<BlockArg> = dest.args(&func.dfg.value_lists).collect();
+        let Some(target) = substituted(func, arm, params, &actuals) else { return changed };
+        let dfg = &mut func.dfg;
+        dfg.insts[pred].branch_destination_mut(&mut dfg.jump_tables, &mut dfg.exception_tables)[at] = target;
+        changed = true;
+    }
+    changed
 }
 
 /// Block parameters some instruction reads outside a lone branch on its own block's parameter: those a threaded
