@@ -1,0 +1,79 @@
+//! VM operations: an operator decided without guest code, by its plan (`staged::relation_probes`,
+//! `staged::binary_probes`), which every tier and the lane run.
+
+use super::*;
+use crate::staged::{BinaryProbe, RelationProbe, binary_probes, is_relation, relation_probes};
+
+impl Vm {
+    /// The value of `left operator right` where a probe of the operator's plan decides it without guest
+    /// code: a relation's decision, else a value, which may be allocated; `None` leaves it to the full
+    /// algorithm.
+    pub fn binary_without_guest(
+        &mut self,
+        p: &ResidualProgram,
+        operator: u32,
+        left: Value,
+        right: Value,
+    ) -> Option<Value> {
+        if is_relation(operator) {
+            return self.relation_without_guest(operator, left, right).map(Value::boolean);
+        }
+        binary_probes(operator)
+            .iter()
+            .find_map(|probe| self.binary_probe(p, *probe, operator, [left, right]))
+    }
+
+    /// One value probe's answer, or `None` where it declines.
+    fn binary_probe(
+        &mut self,
+        p: &ResidualProgram,
+        probe: BinaryProbe,
+        operator: u32,
+        [left, right]: [Value; 2],
+    ) -> Option<Value> {
+        match probe {
+            BinaryProbe::Concat => self.primitive_concatenation(p, left, right),
+            BinaryProbe::Immediate => self.immediate_binary(operator, left, right),
+            BinaryProbe::Exponent => {
+                Some(Value::number(exponentiate(left.as_number()?, right.as_number()?)))
+            }
+            BinaryProbe::BigInts => self.bigint_binary_value(operator, left, right),
+        }
+    }
+
+    /// `left operator right` where a probe of the operator's plan decides it without guest code;
+    /// `None` leaves it to the full algorithm.
+    pub fn relation_without_guest(&mut self, operator: u32, left: Value, right: Value) -> Option<bool> {
+        relation_probes(operator)
+            .iter()
+            .find_map(|probe| self.relation_probe(*probe, operator, left, right))
+    }
+
+    /// One probe's answer, or `None` where it declines.
+    fn relation_probe(&mut self, probe: RelationProbe, operator: u32, left: Value, right: Value) -> Option<bool> {
+        match probe {
+            RelationProbe::Numbers => number_relation(operator, left, right).map(|(holds, _)| holds),
+            RelationProbe::NullishNumber => nullish_against_number(operator, left, right),
+            RelationProbe::StrictEqual => {
+                let negated = equality_operator(operator)?.1;
+                Some(self.strict_equal(left, right) != negated)
+            }
+            RelationProbe::Identity => self.identity_equality(operator, left, right),
+            RelationProbe::InstanceOf => self.ordinary_instanceof(left, right),
+            RelationProbe::PlainIn => self.plain_in(operator, left, right),
+            RelationProbe::Strings => self.string_relation(operator, left, right),
+            RelationProbe::BigInts => self.bigint_relation(operator, left, right),
+            RelationProbe::Primitives => self.primitive_comparison(operator, left, right),
+            RelationProbe::NumberTruth => self.number_binary(operator, left, right)?.truthiness(),
+        }
+    }
+}
+
+/// A nullish value against a Number: unequal under both equalities, which no conversion hook or
+/// `document.all` can change.
+fn nullish_against_number(operator: u32, left: Value, right: Value) -> Option<bool> {
+    let nullish = |value: Value| value.is_null() || value.is_undefined();
+    let numeric = |value: Value| value.as_number().is_some();
+    let (_, negated) = equality_operator(operator)?;
+    ((nullish(left) && numeric(right)) || (nullish(right) && numeric(left))).then_some(negated)
+}

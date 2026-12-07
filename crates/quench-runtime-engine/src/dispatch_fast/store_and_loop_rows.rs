@@ -113,7 +113,7 @@ script_handler! {
 
 script_handler! {
     /// The comparison jump's miss arm (`Miss::CompareChain`), for a pair its generated row leaves:
-    /// the relations the lane decides without guest code (`relation_other`); any other takes
+    /// the relations its operator's plan decides without guest code (`Vm::relation_without_guest`); any other takes
     /// the general path. Out of line, so the staged case keeps few values live.
     #[inline(never)]
     pub(super) fn binary_false_chain_miss<BACKWARD: bool>(cx, r, ip, i, view) {
@@ -124,7 +124,7 @@ script_handler! {
         };
         // SAFETY: the record is a comparison record of the running view.
         unsafe { note_operands(cx, ip, left, right) };
-        let Some(holds) = relation_other(u32::from(i.a), left, right) else {
+        let Some(holds) = unsafe { vm(cx) }.relation_without_guest(u32::from(i.a), left, right) else {
             return exit(ip);
         };
         jump_on_edge!(cx, r, ip, BACKWARD, holds_edge(holds), Carried::script_in(cx, view))

@@ -20,6 +20,18 @@ impl Vm {
         self.unary_operator(p, op, value)
     }
 
+    /// Whether `unary` of `op` over `operand` runs no guest code: a query of any value (logical not,
+    /// `typeof` and its tests, an array pattern's fit, `void`), or any operator of an operand whose
+    /// conversions are pure.
+    pub fn unary_runs_no_guest(&self, op: u32, operand: Value) -> bool {
+        let converts = numeric_unary(op)
+            || matches!(
+                op,
+                crate::bytecode::UNARY_TO_STRING_PRIMITIVE | crate::bytecode::UNARY_ADD_OPERAND_STRING
+            );
+        !converts || self.converts_to_string_purely(operand)
+    }
+
     /// The result of operator `op` on an operand `unary` has already coerced to a primitive.
     fn unary_operator(
         &mut self,

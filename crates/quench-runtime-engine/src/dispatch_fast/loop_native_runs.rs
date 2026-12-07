@@ -6,12 +6,9 @@ use super::*;
 mod jumps;
 #[path = "loop_native_runs/lane_bodies.rs"]
 mod lane_bodies;
-#[path = "loop_native_runs/relations.rs"]
-mod relations;
 pub(super) use jumps::{count_backedge, holds_edge, take_jump};
 pub(crate) use lane_bodies::jit_lane_body;
 pub(super) use lane_bodies::specialize_in_lane;
-pub(super) use relations::relation_other;
 
 /// `loop_native_in_lane`'s entry and run of `region` into `entry`: how it continues, or `None`
 /// where its code is awaited or its entry record cannot be built (the site notes the decline).
