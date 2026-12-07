@@ -853,7 +853,9 @@ impl Emitter<'_, '_> {
             let place = super::object_emit::property_place(offset, &kind, atom)?;
             quench_layers::engine::closed::field_write(self.b, object, place, null);
         }
-        self.call_function(state, body, record, Some(object), window)?;
+        // A bound construction runs its own constructor: its record is the forwarded method's maker, not the class's.
+        let constructor = record.map_or_else(|| self.forwarded_constructor(body).unwrap_or(body), |_| body);
+        self.call_function(state, constructor, record, Some(object), window)?;
         Ok(Held::Pointer(object))
     }
 

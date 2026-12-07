@@ -41,8 +41,8 @@ mod utf8;
 
 use std::sync::OnceLock;
 
-/// The collected heap's class of a new object of `bytes` (`collector::small_class`), which a site of static size
-/// passes the bump row (`arena::quench_arena_bump`).
+/// The collected heap's class of a new object of `bytes` (`collector::small_class`), whose cell a site of static size
+/// takes in line (`cell_run`).
 pub(super) fn allocation_class(bytes: usize) -> Option<usize> {
     collector::small_class(bytes, true)
 }
@@ -50,6 +50,19 @@ pub(super) fn allocation_class(bytes: usize) -> Option<usize> {
 /// The bytes of a cell of the collected heap's class `class` (`allocation_class`): what a site that bumps one writes.
 pub(super) fn cell_bytes(class: usize) -> usize {
     collector::class_bytes(class)
+}
+
+/// The bump record a site of static size takes its cell from in line (`collector::Bump`): its symbol, and where it
+/// keeps each class (`staged::bump::CellRun`).
+pub(super) const BUMP_SYMBOL: &str = collector::BUMP_SYMBOL;
+
+pub(super) fn cell_run(class: usize) -> quench_runtime::staged::bump::CellRun {
+    let word = |first: usize| (first + class * std::mem::size_of::<usize>()) as i32;
+    quench_runtime::staged::bump::CellRun {
+        open: collector::BUMP_OPEN as i32,
+        cursor: word(collector::BUMP_CURSOR),
+        end: word(collector::BUMP_END),
+    }
 }
 
 /// The guest's arguments after its entry (`process.argv.slice(2)`).
@@ -67,7 +80,7 @@ pub(super) fn set_arguments(arguments: &[String]) {
 
 /// The address of the edge row `name` (`lower::EDGES`).
 pub(super) fn edge(name: &str) -> Option<usize> {
-    let rows: [(&str, usize); 39] = [
+    let rows: [(&str, usize); 38] = [
         (
             "quench_ignore_sigpipe",
             quench_ignore_sigpipe as *const () as usize,
@@ -103,10 +116,6 @@ pub(super) fn edge(name: &str) -> Option<usize> {
         (
             "quench_arena_allocate",
             frames::quench_arena_allocate as *const () as usize,
-        ),
-        (
-            "quench_arena_bump",
-            arena::quench_arena_bump as *const () as usize,
         ),
         (
             "quench_region_allocate",

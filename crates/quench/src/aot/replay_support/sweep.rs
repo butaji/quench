@@ -14,8 +14,7 @@ impl Heap {
     pub(super) unsafe fn sweep(&mut self) {
         unsafe {
             self.free = [0; KINDS];
-            self.cursor = [0; KINDS];
-            self.end = [0; KINDS];
+            super::empty_runs();
             self.pool = 0;
             let pages = self.page_index(self.top);
             let mut page = 0;

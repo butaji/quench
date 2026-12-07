@@ -17,11 +17,16 @@ pub(super) const OUT_OF_MEMORY: i32 = 134;
 static mut BASE: usize = 0;
 static mut TOP: usize = 0;
 static mut END: usize = 0;
-/// The regions open: how many marks no release has closed. A throw past a region's return leaves one open until a
-/// release back to the arena's start, which no open region can have taken a mark above; meanwhile what is allocated
-/// stays in the region arena, which the collector reads as roots, and an outer release frees it only where it was
-/// allocated within that region.
-static mut OPEN: usize = 0;
+/// The regions open (`collector::Bump::open`, where a site reads it in line): how many marks no release has closed. A
+/// throw past a region's return leaves one open until a release back to the arena's start, which no open region can
+/// have taken a mark above; meanwhile what is allocated stays in the region arena, which the collector reads as roots,
+/// and an outer release frees it only where it was allocated within that region.
+///
+/// # Safety
+/// The run's one thread owns the arena.
+unsafe fn open() -> &'static mut usize {
+    unsafe { &mut (*core::ptr::addr_of_mut!(super::collector::quench_bump)).open }
+}
 
 /// `bytes` of memory for a new object, aligned: the region arena's inside an open region (where the break moves
 /// contiguously), else the collected heap's, which may collect first; the process ends where the system gives no
@@ -50,7 +55,7 @@ pub(super) fn grow_unzeroed(bytes: usize, scanned: bool) -> (*mut u8, usize) {
     let size = (bytes + ALIGNMENT - 1) & !(ALIGNMENT - 1);
     // SAFETY: the run's one thread owns the arena.
     unsafe {
-        if !super::system::CONTIGUOUS || OPEN == 0 {
+        if !super::system::CONTIGUOUS || *open() == 0 {
             return super::collector::allocate_unzeroed(size, false, scanned);
         }
         if TOP + size > END {
@@ -68,7 +73,7 @@ fn allocate_in(bytes: usize, collects: bool, scanned: bool) -> *mut u8 {
     let size = (bytes + ALIGNMENT - 1) & !(ALIGNMENT - 1);
     // SAFETY: the run's one thread owns the arena.
     unsafe {
-        if !super::system::CONTIGUOUS || OPEN == 0 {
+        if !super::system::CONTIGUOUS || *open() == 0 {
             return super::collector::allocate(size, collects, scanned);
         }
         if TOP + size > END {
@@ -93,28 +98,6 @@ pub extern "C" fn quench_region_allocate(size: usize) -> *mut u8 {
     unsafe {
         if TOP + size > END {
             refill(size);
-        }
-        let object = TOP;
-        TOP += size;
-        object as *mut u8
-    }
-}
-
-/// `bytes` of memory, the cell bytes of the collected heap's class `class` (`collector::small_class`, which the site's
-/// compile read off its static size), where neither arena must grow: the region arena's next bytes inside an open
-/// region, else the class's next free cell. Neither is zeroed: the site writes each of the cell's words, which its
-/// compile knows. Null where the arena or the class's run is spent: the site then calls `quench_arena_allocate`, which
-/// may collect. This row never collects, so its call is no safepoint.
-#[unsafe(no_mangle)]
-pub extern "C" fn quench_arena_bump(bytes: usize, class: usize) -> *mut u8 {
-    // SAFETY: the run's one thread owns the arena.
-    unsafe {
-        if !super::system::CONTIGUOUS || OPEN == 0 {
-            return super::collector::bump(class, bytes);
-        }
-        let size = (bytes + ALIGNMENT - 1) & !(ALIGNMENT - 1);
-        if TOP + size > END {
-            return core::ptr::null_mut();
         }
         let object = TOP;
         TOP += size;
@@ -275,7 +258,7 @@ pub extern "C" fn quench_arena_mark() -> usize {
     // SAFETY: the run's one thread owns the arena.
     unsafe {
         start();
-        OPEN += 1;
+        *open() += 1;
         TOP
     }
 }
@@ -286,9 +269,9 @@ pub extern "C" fn quench_arena_release(mark: usize) {
     // SAFETY: the run's one thread owns the arena; memory past a mark in one region stays mapped.
     unsafe {
         TOP = mark;
-        OPEN = match mark == BASE {
+        *open() = match mark == BASE {
             true => 0,
-            false => OPEN.saturating_sub(1),
+            false => open().saturating_sub(1),
         };
     }
 }

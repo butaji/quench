@@ -333,6 +333,27 @@ impl<'a> Emitter<'a, '_> {
     }
 }
 
+impl Emitter<'_, '_> {
+    /// The function a construction of the class `body` runs as its constructor, where that is not `body` itself: a
+    /// constructor that is `this.<method>.apply(this, arguments)` and returns `undefined`
+    /// (`Function::forwarded_this_method`, Prototype's `Class.create`) whose solve names the one closure its
+    /// forwarding call runs. That closure's call with the new object as `this` and the construction's own arguments
+    /// is the constructor's whole effect, so the construction makes it in its place and returns the object as before.
+    pub(super) fn forwarded_constructor(&self, body: u32) -> Option<u32> {
+        let (program, analysis) = (self.module.program, self.module.analysis);
+        let forwarded = program
+            .function(analysis.bodies.origin(body))
+            .forwarded_this_method(&program.constants)?;
+        let pc = forwarded.call_pc as usize;
+        let call = *analysis.bodies.code(body).get(pc)?;
+        let kinds = analysis.functions.get(body as usize)?.as_ref()?;
+        match kinds.states.slot(pc, usize::from(call.register_b()))? {
+            Val::Apply(method) => Some(analysis.bodies.callee(body, pc, *method)),
+            _ => None,
+        }
+    }
+}
+
 /// The site a restart names (`fallback::quench_restart`): the function's index above the pc's 32 bits.
 fn restart_site(function: u32, pc: usize) -> i64 {
     (i64::from(function) << u32::BITS) | (pc as i64 & i64::from(u32::MAX))
