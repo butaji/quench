@@ -204,54 +204,12 @@ script_handler! {
 }
 
 script_handler! {
-    /// A JavaScript `Call` of a user function that needs a VM frame (no frameless target,
-    /// `Vm::resolve_script_call_target`): the general loop's in-loop call (`frame_step`), once the
-    /// lane admits its callee. Any other call takes the general path, and the record resolves anew
-    /// on its next run.
-    #[inline(never)]
-    pub(super) fn frame_call_in_lane<>(cx, r, ip, i, view) {
-        let vm = unsafe { vm(cx) };
-        // SAFETY: the context's program outlives the lane run.
-        let code = unsafe { &*(*cx).code };
-        let callee = r.get(i.b);
-        let returns = i.a & quench_runtime::bytecode::RETURN_REGISTER != 0;
-        let target = vm.in_loop_call_target(code, callee);
-        let admitted = |target: &(ProgramId, u32, Value)| {
-            // SAFETY: the context outlives the lane run.
-            let script_calls = unsafe { (*cx).script_calls };
-            script_calls && (!returns || returning_call_admitted(cx))
-        };
-        let Some((program, function, _)) = target.filter(admitted) else {
-            if let Some(resumed) = start_async_call_in_lane(cx, r, ip, i, callee)
-                .or_else(|| generator_windows::start_called_generator(cx, r, ip, i, callee))
-            {
-                resume!(cx, resumed)
-            }
-            requicken(ip, script_call_handler(i.imm()));
-            return exit(ip);
-        };
-        if !frame_target_admitted(cx, vm, (program, function)) {
-            return exit(ip);
-        }
-        resume!(cx, frame_step(cx, ip, view, returns))
-    }
-}
-
-/// The call record at `ip` as the general loop runs it (`Vm::try_inline_user_call`): the lane's
-/// activations become frames first, as leaving the lane would make them; a promoted callee's value
-/// continues the lane, and the frame the call pushes is entered in place (`pushed_frame_in_lane`).
-/// A call the loop does not push is the record's general step.
-fn frame_step(cx: *mut LaneContext, ip: Ip, view: Carried, returns: bool) -> Resumed {
-    let vm = unsafe { vm(cx) };
-    vm.materialize_lane_activations(cx);
-    // The caller is now the innermost frame, its registers the frame's.
-    let r = unsafe { (*cx).registers };
-    let (code, frame, pc, instruction) = frame_record(cx, ip);
-    let next = pc + 1;
-    match vm.try_inline_user_call(code, frame, instruction, next) {
-        None => general_step(cx, r, ip, view),
-        Some(Ok(StepResult::Continue)) => stepped_on(cx, r, view, instruction, pc, next),
-        pushed => pushed_frame_in_lane(cx, vm, (frame, pc, ip), returns, pushed),
+    /// The frame call row's miss (`CallForm::frame`): a record its row does not admit (a forwarding
+    /// or listed call) leaves the lane, its record resolving anew.
+    pub(super) fn script_call_frame_miss<>(cx, r, ip, i, view) {
+        let _ = (cx, r, view);
+        requicken(ip, script_call_handler(i.imm()));
+        exit(ip)
     }
 }
 

@@ -40,6 +40,20 @@ pub(super) fn direct_plan(
     })
 }
 
+/// The plan of a frame call of `callee` (`CallForm::frame`): the callee as the row read it and the receiver as
+/// it is, which the frame its activation pushes binds (`frame_call_activation`); no lane entry, so no registers.
+#[inline]
+pub(super) fn frame_plan(callee: Value) -> quench_runtime::staged::CallEntry {
+    quench_runtime::staged::CallEntry::Direct(quench_runtime::staged::DirectPlan {
+        kind: quench_runtime::staged::CalleeKind::Script,
+        identity: quench_runtime::staged::Identity::Folded(callee.to_bits()),
+        sloppy: None,
+        registers: 0,
+        returned: 0,
+        bound: None,
+    })
+}
+
 /// A getter's entry (`getters::invoke_getter`), a plain call where it is one: a read that writes its register,
 /// no `with` scope, an entry that activates its registers alone, of the running program; else `Helper`.
 #[inline(always)]

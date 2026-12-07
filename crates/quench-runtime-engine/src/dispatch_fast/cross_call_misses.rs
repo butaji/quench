@@ -26,9 +26,10 @@ script_handler! {
         };
         // SAFETY: as `Vm::script_call_entry`; nothing below resolves a target or collects.
         let target = unsafe { &*target };
-        // A callee that needs a frame takes it as `frame_call_in_lane` pushes one.
+        // A callee that needs a frame takes it by the frame call row.
         if !target.entry.activates_across() && target.entry != CallEntry::Environment {
-            sibling!(frame_call_in_lane, r, ip, Carried::script_in(cx, view))
+            let Some(row) = frame_call_form(cx, ip, i) else { return exit(ip) };
+            sibling!(row, r, ip, Carried::script_in(cx, view))
         }
         // A leaf runs on a window without an activation, as its own program's calls run it.
         if let Some((registers, base)) = leaf_calls::cross_leaf_call_in_lane(cx, r, ip, i, target) {
@@ -133,9 +134,9 @@ pub(super) fn resolved_call_form(cx: *mut LaneContext, ip: Ip, i: &LaneInstructi
         return (!vm.lane_stack.refuses() && vm.lane_stack.script_calls_allowed())
             .then_some(script_call_prove_miss::<ANY_ARGC, false> as Handler);
     }
-    // Another program's callee that needs a frame takes it as `frame_call_in_lane` pushes one.
+    // Another program's callee that needs a frame takes it by the frame call row.
     if !target.entry.activates() {
-        return Some(frame_call_in_lane);
+        return frame_call_form(cx, ip, i);
     }
     requicken(ip, cross);
     Some(script_call_cross_miss)

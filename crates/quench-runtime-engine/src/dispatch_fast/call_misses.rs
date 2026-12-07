@@ -187,7 +187,11 @@ script_handler! {
                 kind: FunctionKind::Native(native),
                 ..
             }) => *native,
-            _ => sibling!(frame_call_in_lane, r, ip, Carried::script_in(cx, view)),
+            // A script callee runs by the frame call row.
+            _ => match frame_call_row(cx, i) {
+                Some(row) => sibling!(row, r, ip, Carried::script_in(cx, view)),
+                None => return exit(ip),
+            },
         };
         if matches!(native, Native::FunctionCall | Native::FunctionBoundCall) {
             sibling!(function_call_miss, r, ip, Carried::script_in(cx, view))

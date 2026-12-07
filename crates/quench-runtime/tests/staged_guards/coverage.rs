@@ -19,6 +19,8 @@ mod derivation;
 mod encoders;
 #[path = "coverage/layout.rs"]
 mod layout;
+#[path = "coverage/meaning.rs"]
+mod meaning;
 #[path = "coverage/opcode_lists.rs"]
 mod opcode_lists;
 #[path = "coverage/row_selectors.rs"]
