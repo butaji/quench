@@ -2171,6 +2171,18 @@ fn solve(
                     "{reason} (function {index} {name} pc {pc} {:?})",
                     code[pc].op()
                 ));
+                // The refusal fails the solve, which goes on only to find what the code past it calls: a store writes
+                // no register, so the state it started from flows on, and the copies those calls take join this retry
+                // rather than one retry each.
+                if code[pc].written_registers().next().is_none() && !code[pc].split_return().1 {
+                    state.clone_from(states[pc].as_ref().ok_or("an unreached instruction was queued")?);
+                    propagate(
+                        &cx,
+                        (&mut work, &mut states, &mut tables, &mut heads),
+                        (pc, code[pc]),
+                        (&state, &rels),
+                    )?;
+                }
                 continue;
             }
         };
