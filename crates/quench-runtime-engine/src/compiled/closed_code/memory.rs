@@ -27,11 +27,6 @@ pub fn slot_word(
     )
 }
 
-/// The address of the bytes of the string value at `string`: past its length word.
-pub fn string_bytes(builder: &mut FunctionBuilder<'_>, string: ir::Value) -> ir::Value {
-    builder.ins().iadd_imm_u(string, STRING_LENGTH_BYTES)
-}
-
 /// The address of the data symbol `symbol`.
 pub fn data_address(
     builder: &mut FunctionBuilder<'_>,

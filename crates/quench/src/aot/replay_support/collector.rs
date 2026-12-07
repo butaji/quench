@@ -50,9 +50,9 @@ const LEAST_HEAP_BYTES: usize = 1 << 26;
 const LEAST_BUDGET: usize = 1 << 20;
 /// The budget past `LEAST_BUDGET`, as a multiple of the bytes the last collection found live: the heap peaks this many
 /// live sets past the live objects. Marking reads every live word once per collection, so each halving of the budget
-/// doubles its share of the run, and the bound is resident memory below the least peak of a generational engine
-/// (splay: Bun 177 MB at 20-25K, Node 401 MB at 9.4K). With free cells counted as they are taken, splay's image runs
-/// 8.1-8.6K in 36 MB at a quarter, 17-18K in 55 MB at 1, 25-26.5K in 107 MB at 3, 27-30K in 133 MB at 4.
+/// doubles its share of the run. The bound is resident memory below the least peak of a generational engine, at a
+/// score past both (splay: Bun 183 MB at 24.6K, Node 441 MB at 10.3K): splay's image runs 5.2K in 29 MB at an eighth,
+/// 17-18K in 55 MB at one live set, 25-26.5K in 107 MB at three, 27-30K in 133 MB at four.
 const LIVE_BUDGET: usize = 4;
 /// Words of a mark-stack entry: an object's start and its bytes.
 const ENTRY_WORDS: usize = 2;

@@ -86,9 +86,15 @@ pub(super) fn number(
                     integral(Domain::Int32, Overflow::Impossible, zero),
                     Val::Int(range),
                 ),
-                Some(range) if truncated && IntRange::EXACT.contains(range) => (
+                Some(range) if truncated && IntRange::EXACT.contains(range) && int32_words(kinds) => (
                     integral(Domain::Int32, Overflow::Wrap, NegativeZero::Ignore),
                     Val::Wrapped(range),
+                ),
+                // Two int32s whose result may leave int32, where the run has an exact fallback: the int32 result,
+                // checked (an overflow restarts the run as the engine's, `Emitter::trap_block`).
+                _ if checked_int32(operation, kinds) => (
+                    integral(Domain::Int32, Overflow::Exit, zero),
+                    Val::Int(IntRange::FULL),
                 ),
                 _ => (
                     decoded,
@@ -120,6 +126,17 @@ pub(super) fn number(
         }
         _ => None,
     }
+}
+
+/// Whether both operands are held as int32 words, which an int32 row reads (a binary64 constant is not one).
+fn int32_words((left, right): (&Val, &Val)) -> bool {
+    left.rank() == Some(super::kinds::RANK_INT32) && right.rank() == Some(super::kinds::RANK_INT32)
+}
+
+/// Whether `operation` of two int32s computes as the int32 one with its overflow checked: a sum, difference or product,
+/// where the run has an exact fallback to restart from.
+fn checked_int32(operation: NumberArithmetic, kinds: (&Val, &Val)) -> bool {
+    operation != NumberArithmetic::Divide && int32_words(kinds) && super::heap::assume()
 }
 
 /// `a % b` of a dividend in `0..` and a divisor in `1..`, as the int32 remainder below both.
@@ -297,17 +314,18 @@ fn bitwise(operation: NumberBitwise, constants: [Option<f64>; 2]) -> Option<Val>
 /// build holds, and two int32s whose ranges decide it. Null equals only `null` and `undefined`, and two strings are equal where their units are, so `==` and
 /// `===` answer alike; the relations convert `null` to 0 and are left to their own rows.
 pub(super) fn decided_comparison(operator: u32, left: &Val, right: &Val) -> Option<bool> {
-    let equal = [B::Equality, B::StrictEquality]
-        .iter()
-        .any(|op| *op as u32 == operator);
+    let equal = affirms_equality(operator);
     let unequal = [B::Inequality, B::StrictInequality]
         .iter()
         .any(|op| *op as u32 == operator);
     if !equal && !unequal {
-        return None;
+        // `undefined` is NaN to ToNumber: a relation of it with a Number holds for no value.
+        let undefined_number = matches!((left, right), (Val::Undefined, other) | (other, Val::Undefined)
+            if is_number(other) || *other == Val::Undefined);
+        return (undefined_number && relational(operator)).then_some(false);
     }
     let same = match (left, right) {
-        (Val::Null, other) | (other, Val::Null) if never_absent(other) => false,
+        (Val::Null | Val::Undefined, other) | (other, Val::Null | Val::Undefined) if never_absent(other) => false,
         (Val::Text(a), Val::Text(b)) => a.get() == b.get(),
         // Two int32s (never NaN) are unequal where their ranges are disjoint, equal where both are one int.
         (Val::Int(a), Val::Int(b)) if a.max < b.min || b.max < a.min => false,
@@ -315,6 +333,36 @@ pub(super) fn decided_comparison(operator: u32, left: &Val, right: &Val) -> Opti
         _ => return None,
     };
     Some(same != unequal)
+}
+
+/// Whether `operator` holds where its operands are equal (`==`, `===`).
+pub(super) fn affirms_equality(operator: u32) -> bool {
+    [B::Equality, B::StrictEquality]
+        .iter()
+        .any(|op| *op as u32 == operator)
+}
+
+/// Whether `operator` is an equality of two strings the build does not decide (`decided_comparison` decides two texts
+/// it holds), one of which may be absent (`Val::NullishStr`, unequal to every string): their string values are
+/// compared by unit, never by address, and `==` and `===` answer alike.
+pub(super) fn string_equality(operator: u32, left: &Val, right: &Val) -> bool {
+    let string = |kind: &Val, other: &Val| kind.string() || (*kind == Val::NullishStr && other.string());
+    EQUALITIES.iter().any(|op| *op as u32 == operator)
+        && string(left, right)
+        && string(right, left)
+        && !matches!((left, right), (Val::Text(_), Val::Text(_)))
+}
+
+/// Whether `operator` is a loose equality of an int32-or-absent value (`Val::Optional`) with `null`: whether the value
+/// is absent, `null` and `undefined` alike, read off its word (`closed_code::optional_present`).
+pub(super) fn absence_test(operator: u32, left: &Val, right: &Val) -> bool {
+    [B::Equality, B::Inequality]
+        .iter()
+        .any(|op| *op as u32 == operator)
+        && matches!(
+            (left, right),
+            (Val::Optional(..), Val::Null) | (Val::Null, Val::Optional(..))
+        )
 }
 
 /// Whether a kind's values are never `undefined` or `null`: a Number that is an int or a binary64, a text, a boolean.
@@ -335,21 +383,27 @@ fn never_absent(kind: &Val) -> bool {
 /// Whether a relation (`<`, `<=`, `>`, `>=`) compares `null` with a Number: ToNumber reads `null` as 0, so the
 /// relation is the Number one with `null` an int32 zero (`numeric_pair`, `register_emit`).
 pub(super) fn null_relation(operator: u32, left: &Val, right: &Val) -> bool {
-    let relational = [
+    relational(operator) && matches!((left, right), (Val::Null, other) | (other, Val::Null) if is_number(other))
+}
+
+/// Whether `operator` is a relation (`<`, `<=`, `>`, `>=`).
+fn relational(operator: u32) -> bool {
+    [
         B::LessThan,
         B::LessEqualThan,
         B::GreaterThan,
         B::GreaterEqualThan,
     ]
     .iter()
-    .any(|op| *op as u32 == operator);
-    let number = |kind: &Val| {
-        matches!(
-            kind,
-            Val::Number | Val::Real(..) | Val::Integer(_) | Val::Int(_)
-        )
-    };
-    relational && matches!((left, right), (Val::Null, other) | (other, Val::Null) if number(other))
+    .any(|op| *op as u32 == operator)
+}
+
+/// Whether a kind is a Number: an int32, an integer or a binary64.
+fn is_number(kind: &Val) -> bool {
+    matches!(
+        kind,
+        Val::Number | Val::Real(..) | Val::Integer(_) | Val::Int(_)
+    )
 }
 
 /// The equality operators, which tell `undefined` and `null` from a Number by identity.
@@ -398,6 +452,9 @@ pub(super) fn compared_rank(operator: u32, left: &Val, right: &Val) -> Option<u8
     if null_relation(operator, left, right) {
         let (left, right) = numeric_pair(operator, left, right);
         return left.rank().zip(right.rank()).map(|(a, b)| a.max(b));
+    }
+    if string_equality(operator, left, right) {
+        return None;
     }
     if left.is_pointer()
         || right.is_pointer()
@@ -744,12 +801,13 @@ fn argument_get(
 }
 
 /// An element of a union of growing arrays: the join of their values, or `undefined`, at an int32 or Number key (its
-/// records' length words test it, as `Emitter::unbounded_element_plan`). No bound a comparison proved for one member
+/// records' length words test it, as `Emitter::unbounded_element_plan`); a Number that may be absent is held as its
+/// NaN, which names no element, as `undefined` and `null` name none. No bound a comparison proved for one member
 /// holds for the others, so no key is taken as bounded.
 fn union_element(cx: &Context<'_>, sites: &[(u32, u32)], key: Val) -> Result<Val, String> {
     match key {
         Val::Unset => Ok(Val::Unset),
-        Val::Int(_) | Val::Number | Val::Real(..) | Val::Integer(_) => {
+        Val::Int(_) | Val::Number | Val::Real(..) | Val::Integer(_) | Val::NumberOptional(_) => {
             let values = super::union::union_values(cx.facts, sites)?;
             Ok(values.join(&Val::Undefined))
         }
@@ -1032,6 +1090,9 @@ fn field(
     if let Some(method) = fresh_method(cx, pc, &base, atom) {
         return Ok(method);
     }
+    if let Some(value) = string_field(&base, cx.program.atoms.get(atom as usize)) {
+        return Ok(value);
+    }
     if base.is_pointer() || base == Val::Undefined {
         return super::heap::load_field(cx, &base, atom);
     }
@@ -1074,12 +1135,19 @@ fn field(
             Some((_, kind)) => kind.clone(),
             None => name.and_then(math_intrinsic).unwrap_or(Val::Unset),
         },
-        // A field the program stored on an intrinsic constructor (`Object.extend`), nothing before its store is joined.
-        (base @ Val::Constructor(_), _) => cx
+        // A field the program stored on an intrinsic constructor (`Object.extend`), nothing before its store is joined;
+        // `String.fromCharCode`, where no store replaced it.
+        (base @ Val::Constructor(intrinsic), name) => match cx
             .facts
             .record(&base)
             .and_then(|record| cx.facts.static_field(record, atom))
-            .map_or(Val::Unset, |(_, kind)| kind.clone()),
+        {
+            Some((_, kind)) => kind.clone(),
+            None if intrinsic == Intrinsic::String && name == Some("fromCharCode") => {
+                Val::FromCharCode
+            }
+            None => Val::Unset,
+        },
         // A base no round has solved yet (an element before its definitions are joined).
         (Val::Unset, _) => Val::Unset,
         (Val::Process, Some("argv")) => Val::Argv,
@@ -1095,8 +1163,28 @@ fn field(
         (Val::Text(_), Some("charCodeAt")) => Val::CharCodeAt,
         (Val::Text(_), Some("charAt")) => Val::CharAt,
         (Val::Bytes, Some("substr")) => Val::Substr,
+        // An edge row's ASCII string: its byte count is its unit count.
+        (Val::Bytes, Some("length")) => {
+            Val::Int(IntRange::bounds(0, IntRange::FULL.max).unwrap_or(IntRange::FULL))
+        }
         (base, name) => return Err(format!("the field {name:?} of {base:?}")),
     })
+}
+
+/// A field of a run-time string value (`Val::Str`) where the run has an exact fallback: its `length` and the
+/// methods that read a unit, each of which checks the string is ASCII as it reads (`Emitter::string_length`); the
+/// `length` of one that may be absent (`Val::NullishStr`), which checks it is present too.
+fn string_field(base: &Val, name: Option<&str>) -> Option<Val> {
+    let value = match (base, name?) {
+        (Val::Str | Val::NullishStr, "length") => Val::Int(IntRange::bounds(0, IntRange::FULL.max)?),
+        (Val::Str, name) => match name {
+            "charCodeAt" => Val::CharCodeAt,
+            "charAt" => Val::CharAt,
+            _ => return None,
+        },
+        _ => return None,
+    };
+    super::heap::assume().then_some(value)
 }
 
 /// `charCodeAt` of the Static `text` at an index of kind `index` (`None`: 0): the unit there, Static, at an index the
@@ -1174,6 +1262,14 @@ pub(super) fn holder(cx: &Context<'_>, pc: usize, register: u16) -> u16 {
         .ok()
         .filter(|slot| *slot != super::kinds::UNHELD)
         .unwrap_or(super::kinds::UNHELD)
+}
+
+/// Whether `instruction` is an operation the image leaves to the engine where the run has an exact fallback: it
+/// restarts as the engine's run there (`Emitter::trap`), so nothing runs past it. A run-time string's indexed read.
+pub(super) fn traps(cx: &Context<'_>, state: &[Val], instruction: WideInstruction) -> bool {
+    is_get_index_opcode(instruction)
+        && operand(cx, state, instruction.operand_b()).is_ok_and(|base| base == Val::Str)
+        && super::heap::assume()
 }
 
 /// The element of `process.argv` a numeric index reads.
@@ -1540,25 +1636,22 @@ pub(super) fn loaded_local(cx: &Context<'_>, pc: usize, register: u16) -> Option
 }
 
 /// The kind `++` or `--` defines: an int32 where the operand's range keeps the step inside int32's (a
-/// branch's bound below another int32, a narrow integer), else a Number.
+/// branch's bound below another int32, a narrow integer), or where the run has an exact fallback, which checks the
+/// step (`Overflow::Exit`, `Emitter::value_plan`); else a Number.
 pub(super) fn inc_dec(state: &[Val], instruction: WideInstruction) -> Result<Val, String> {
-    let one = IntRange::singleton(1);
     Ok(
         match (
             register(state, instruction.register_b())?,
             instruction.boolean_flag(),
         ) {
-            (kind @ (Val::Int(_) | Val::Below(..) | Val::Length(_)), Some(decrement)) => match {
+            (kind @ (Val::Int(_) | Val::Below(..) | Val::Length(_)), Some(decrement)) => {
                 let range = kind.range().unwrap_or(IntRange::FULL);
-                if decrement {
-                    range.subtract(one)
-                } else {
-                    range.add(one)
+                match int32_step(range, decrement) {
+                    Some(stepped) if stepped.fits_int32() => Val::Int(stepped),
+                    _ if super::heap::assume() => Val::Int(IntRange::FULL),
+                    _ => integer_step(range, decrement),
                 }
-            } {
-                Some(stepped) if stepped.fits_int32() => Val::Int(stepped),
-                _ => integer_step(kind.range().unwrap_or(IntRange::FULL), decrement),
-            },
+            }
             (Val::Integer(range), Some(decrement)) => integer_step(range, decrement),
             // A Number-or-`undefined` with no `null` steps as its binary64: `undefined`'s NaN steps to NaN, as
             // ToNumeric(undefined) + 1 is.
@@ -1567,6 +1660,22 @@ pub(super) fn inc_dec(state: &[Val], instruction: WideInstruction) -> Result<Val
             (other, _) => return Err(format!("an update of {other:?}")),
         },
     )
+}
+
+/// The range `++` (or, `decrement`, `--`) of an int32 in `range` steps to, `None` past the integers it holds.
+fn int32_step(range: IntRange, decrement: bool) -> Option<IntRange> {
+    let one = IntRange::singleton(1);
+    match decrement {
+        true => range.subtract(one),
+        false => range.add(one),
+    }
+}
+
+/// Whether `++` (or, `decrement`, `--`) of an int32 of `kind` may step past int32, which an int32 result checks.
+pub(super) fn update_overflows(kind: &Val, decrement: bool) -> bool {
+    matches!(kind, Val::Int(_) | Val::Below(..) | Val::Length(_))
+        && !int32_step(kind.range().unwrap_or(IntRange::FULL), decrement)
+            .is_some_and(|stepped| stepped.fits_int32())
 }
 
 /// An update's integer result past int32, as an `Integer`: a binary64 step of an `Integer` rounds to one
@@ -1654,6 +1763,7 @@ fn typeof_name(kind: &Val) -> Option<&'static str> {
         | Val::NumberMethod(_)
         | Val::CharCodeAt
         | Val::CharAt
+        | Val::FromCharCode
         | Val::Substr
         | Val::Invoke(_)
         | Val::Apply(_)
@@ -1894,7 +2004,23 @@ pub(super) fn call(
             {
                 Ok(Val::Int(super::stdin_lines::UNITS))
             }
+            // A run-time string's unit at an int32 index, which the read checks lies within it, ASCII (`string_field`).
+            (Val::Str, Some(index)) if index.rank() == Some(RANK_INT32) => {
+                Ok(Val::Int(IntRange::bounds(0, i64::from(super::text_units::ASCII_MAX)).ok_or("no ASCII range")?))
+            }
             (receiver, _) => Err(format!("charCodeAt of {receiver:?}")),
+        },
+        // `String.fromCharCode(unit)` of one int32 or int32-or-absent value, where the run has an exact fallback: the
+        // one-unit string of an ASCII unit, which the call checks it is (`Emitter::unit_string`).
+        Val::FromCharCode => match arguments.as_slice() {
+            [Val::Unset] => Ok(Val::Unset),
+            [unit]
+                if (unit.rank() == Some(RANK_INT32) || matches!(unit, Val::Optional(..)))
+                    && super::heap::assume() =>
+            {
+                Ok(Val::Str)
+            }
+            arguments => Err(format!("fromCharCode of {arguments:?}")),
         },
         Val::CharAt => match (
             register(state, instruction.register_c())?,
@@ -1902,6 +2028,7 @@ pub(super) fn call(
         ) {
             (Val::Unset, _) | (_, Some(Val::Unset)) => Ok(Val::Unset),
             (Val::Text(text), index) => text_char(&text.get(), index),
+            (Val::Str, Some(index)) if index.rank() == Some(RANK_INT32) => Ok(Val::Str),
             (receiver, _) => Err(format!("charAt of {receiver:?}")),
         },
         // `substr(start)` of an edge row's ASCII string from a Static start at least 0: the bytes past it.

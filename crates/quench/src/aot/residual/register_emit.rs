@@ -537,7 +537,8 @@ impl Emitter<'_, '_> {
             }
             .map(|()| true);
         }
-        let plans = self.plans(pc, state, instruction)?;
+        let mut plans = self.plans(pc, state, instruction)?;
+        plans.trap = self.trap_block();
         // A capture store into a slot every store fills with a whole value (`SlotAt::Known`, `heap_emit::slot_plan`)
         // writes nothing at run time: its reads fold to that value, and the value is no word to hold.
         if matches!(plans.slot, Some(closed::SlotAt::Known))
@@ -571,10 +572,13 @@ impl Emitter<'_, '_> {
         };
         let stepped =
             closed::step(self.b, &mut homes, plans, instruction, context).map_err(|_| {
+                let cx = self.context();
+                let kind = |operand| kinds::operand(&cx, state, operand).ok();
                 format!(
-                    "a {} row that leaves residue on its facts (function {} pc {pc})",
+                    "a {} row that leaves residue on its facts {:?} ({})",
                     quench_runtime::bytecode::Op::NAMES[instruction.op() as usize],
-                    self.index
+                    [kind(instruction.operand_b()), kind(instruction.operand_c())],
+                    self.site(pc)
                 )
             })?;
         if let Some(atom) = self.fields.makes(pc) {

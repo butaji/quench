@@ -114,6 +114,9 @@ pub(super) enum Val {
     /// `charAt` read from a text, a Static method of `String.prototype`: its call is the one-unit text there, Static
     /// at an index the build holds, else a string value read off a table of the text's units (`text_units`).
     CharAt,
+    /// `String.fromCharCode` (no program writes it): its call of one ASCII unit is that unit's one-unit string, a
+    /// record of a table of them (`text_units`).
+    FromCharCode,
     /// `substr` read from an edge row's ASCII string: its call from a Static start is the bytes past it (`text_units`).
     Substr,
     /// A string built of texts and values captured where it was built.
@@ -201,6 +204,11 @@ pub(super) enum Val {
     /// then its bytes (`closed_code::string_bytes`). A text the build holds conforms to it as its constant in the
     /// image's data; a value it builds, as the text the support object's text rows write (`Edge::TextString`).
     Str,
+    /// A string value (`Str`), `null` or `undefined` (a variable a path has not assigned yet, a return of `null`): its
+    /// pointer, `null`'s 0 or `undefined`'s word (`register_emit::UNDEFINED_WORD`), both below every string's. Only
+    /// what tells an absent value from a string reads it: a loose test against `null`, which narrows it to the string
+    /// (`heap::null_narrowed`), an equality with a string that is never absent (`ops::string_equality`), a copy.
+    NullishStr,
     /// A Number a non-writable, non-configurable global names (`ops::FROZEN_NUMBERS`): `Infinity`, `NaN`.
     Frozen(u8),
     /// Export `stdin_lines::EXPORTS[i]` of a built-in module, which an import binding names.
@@ -374,7 +382,7 @@ impl Val {
     /// Whether an object kind holds `undefined` apart from `null`, as its own word (`register_emit::UNDEFINED_WORD`):
     /// a maybe-null object or a union that joins `undefined`.
     pub(super) fn holds_undefined(&self) -> bool {
-        matches!(self, Val::Nullish(_) | Val::Union(_, true))
+        matches!(self, Val::Nullish(_) | Val::Union(_, true) | Val::NullishStr)
     }
 
     /// The numeric kinds, in widening order.
@@ -481,7 +489,17 @@ impl Val {
                 | Self::Closures(..)
                 | Self::Failure
                 | Self::Str
+                | Self::NullishStr
         )
+    }
+
+    /// Whether it is a string or an absent value with no class: a join of the two is a `NullishStr`.
+    fn string_or_absent(&self) -> bool {
+        self.string()
+            || matches!(
+                self,
+                Self::Null | Self::Undefined | Self::Nullish(None) | Self::NullishStr
+            )
     }
 
     /// Whether it is one value the build holds whole (a Static fact of the closed program): a word that holds it
@@ -503,6 +521,7 @@ impl Val {
                 | Self::NumberMethod(_)
                 | Self::CharCodeAt
                 | Self::CharAt
+                | Self::FromCharCode
                 | Self::Substr
                 | Self::Console
                 | Self::Log
@@ -543,6 +562,7 @@ impl Val {
             | Self::NumberMethod(_)
             | Self::CharCodeAt
             | Self::CharAt
+            | Self::FromCharCode
             | Self::Substr
             | Self::Date
             | Self::Failure
@@ -697,6 +717,8 @@ impl Val {
                 }
                 _ => Self::Str,
             },
+            // A string on some paths and `null` or `undefined` on others (two absent values met an arm above).
+            (left, right) if left.string_or_absent() && right.string_or_absent() => Self::NullishStr,
             // Booleans the build knows on different paths, or one it does not: a byte, 0 or 1.
             (Self::Bool(_) | Self::Boolean, Self::Bool(_) | Self::Boolean) => Self::Boolean,
             // Two indices below one array's length stay below it: below a length, which is at most int32's largest.
@@ -1033,6 +1055,7 @@ pub(super) fn called(
         | Val::NumberMethod(_)
         | Val::CharCodeAt
         | Val::CharAt
+        | Val::FromCharCode
         | Val::Substr
         | Val::Constructor(_)
         | Val::Export(_)
@@ -1304,6 +1327,7 @@ pub(super) fn analyze(program: &mut ResidualProgram, host: Host) -> Result<Analy
     );
     // The joins past the solve (the emitter's) stop at thresholds again.
     LATE_WIDENING.with(|cell| cell.set(false));
+    solved.facts.restarts = super::heap::assumed();
     Ok(solved)
 }
 
@@ -1830,6 +1854,22 @@ fn makes_clashed_class(
         .any(|closure| facts.clashed.contains(closure))
 }
 
+/// The callees whose `calls` pass several argument counts.
+fn varying_counts(calls: &[Call], functions: usize) -> quench_runtime::bitset::BitSet {
+    let mut first: Vec<Option<usize>> = vec![None; functions];
+    let mut varying = quench_runtime::bitset::BitSet::new(functions);
+    for (callee, arguments, ..) in calls {
+        match first.get_mut(*callee as usize) {
+            Some(Some(count)) if *count != arguments.len() => {
+                varying.insert(*callee as usize);
+            }
+            Some(slot @ None) => *slot = Some(arguments.len()),
+            _ => {}
+        }
+    }
+    varying
+}
+
 /// Regroups the split sites of each callee that needs them this round: one whose parameters or `this` joined to `Top`
 /// (its sites join by kinds), and one that reads its arguments and whose calls pass several counts (its sites join by
 /// count, and by kinds within a count). A site joins the first group of its callee that holds its count and whose kinds
@@ -1856,15 +1896,9 @@ fn group_sites(
                     .any(|kind| *kind == Val::Top)
             })
     };
-    let varies = |callee: u32| {
-        let mut counts = calls
-            .iter()
-            .filter(|call| call.0 == callee)
-            .map(|call| call.1.len());
-        counts
-            .next()
-            .is_some_and(|first| counts.any(|count| count != first))
-    };
+    let varying = varying_counts(calls, bodies.count());
+    let varies = |callee: u32| varying.contains(callee as usize);
+    let replacing = facts.replacing_classes();
     let mut groups: Vec<Group> = Vec::new();
     let mut grouped: Vec<super::bodies::Specialized> = Vec::new();
     for (callee, arguments, this, site) in calls {
@@ -1873,7 +1907,7 @@ fn group_sites(
         // A maker of a class whose prototype clashes, or a `for-in` (`enumerate`), runs as one copy per site: each makes
         // a class of its own, or enumerates its own literal's keys.
         let maker = makes_clashed_class(bodies, facts, *callee)
-            || facts.replaces_prototypes(*callee)
+            || replacing.contains(*callee as usize)
             || bodies.enumerates(*callee);
         let needed = maker || clashing(*callee) || (reads && varies(*callee));
         let Some((target, copy_maker)) =
@@ -2054,7 +2088,12 @@ fn solve(
     if held > STATE_LIMIT.with(std::cell::Cell::get) {
         WORK_LEFT.with(|left| left.set(0));
         return Err(format!(
-            "function {index}'s states would hold {held} values, past the program's budget"
+            "function {index}'s states would hold {held} values ({} pcs of {registers} registers, {} locals, {} captures, \
+             {} slots in all), past the program's budget",
+            code.len(),
+            function.locals,
+            cx.bodies.captures(cx.function).len(),
+            entry.len(),
         ));
     }
     let mut states: Vec<Option<Vec<Val>>> = vec![None; code.len()];
@@ -2132,8 +2171,8 @@ fn solve(
                 }
             }
         }
-        // A read of an unbound name raises: nothing runs past it.
-        if raises_unbound(code[pc]) {
+        // A read of an unbound name raises, and a trap restarts the run as the engine's: nothing runs past either.
+        if raises_unbound(code[pc]) || super::ops::traps(&cx, &state, code[pc]) {
             continue;
         }
         let mut rels = tables[pc].clone();
@@ -2161,6 +2200,18 @@ fn solve(
                     "{reason} (function {index} {name} pc {pc} {:?})",
                     code[pc].op()
                 ));
+                // The refusal fails the solve, which goes on only to find what the code past it calls: a store writes
+                // no register, so the state it started from flows on, and the copies those calls take join this retry
+                // rather than one retry each.
+                if code[pc].written_registers().next().is_none() && !code[pc].split_return().1 {
+                    state.clone_from(states[pc].as_ref().ok_or("an unreached instruction was queued")?);
+                    propagate(
+                        &cx,
+                        (&mut work, &mut states, &mut tables, &mut heads),
+                        (pc, code[pc]),
+                        (&state, &rels),
+                    )?;
+                }
                 continue;
             }
         };
@@ -2269,16 +2320,36 @@ fn join_into(slot: &mut Option<Vec<Val>>, state: &[Val], combine: fn(&Val, &Val)
     let mut changed = false;
     for (kept, incoming) in old.iter_mut().zip(state) {
         // Both joins are idempotent: a register that arrives as it is kept stays.
-        if kept == incoming {
+        if same(kept, incoming) {
             continue;
         }
         let joined = combine(kept, incoming);
-        if joined != *kept {
+        if !same(&joined, kept) {
             *kept = joined;
             changed = true;
         }
     }
     changed
+}
+
+/// `left == right`, decided in line for the kinds a state's registers mostly hold: the join compares every register of
+/// every successor's state, so the call the derived comparison costs was most of each comparison.
+#[inline(always)]
+fn same(left: &Val, right: &Val) -> bool {
+    match (left, right) {
+        (Val::Int(a), Val::Int(b)) | (Val::Integer(a), Val::Integer(b)) => a == b,
+        (Val::Object(a), Val::Object(b))
+        | (Val::Ref(a), Val::Ref(b))
+        | (Val::Closure(a), Val::Closure(b))
+        | (Val::Bound(a), Val::Bound(b)) => a == b,
+        (Val::Unset, Val::Unset)
+        | (Val::Undefined, Val::Undefined)
+        | (Val::Number, Val::Number)
+        | (Val::Null, Val::Null)
+        | (Val::Top, Val::Top) => true,
+        _ if std::mem::discriminant(left) != std::mem::discriminant(right) => false,
+        _ => left == right,
+    }
 }
 
 /// The value of `operand` in `state`.
@@ -2370,7 +2441,7 @@ pub(super) fn transfer(
         return Ok(None);
     }
     if instruction.op().traits().has(Traits::CAPTURE_LOAD) {
-        let value = super::heap::capture(cx, state, instruction, &mut out.facts)?;
+        let value = super::heap::capture(cx, pc, state, instruction, &mut out.facts)?;
         *state
             .get_mut(usize::from(instruction.result_register()))
             .ok_or("a result past the frame")? = value.clone();
@@ -2441,7 +2512,10 @@ pub(super) fn transfer(
                 operand(cx, state, instruction.operand_b())?,
                 operand(cx, state, instruction.operand_c())?,
             );
-            if super::ops::decided_comparison(operator, &left, &right).is_none() {
+            if super::ops::decided_comparison(operator, &left, &right).is_none()
+                && !super::ops::string_equality(operator, &left, &right)
+                && !super::ops::absence_test(operator, &left, &right)
+            {
                 super::ops::comparison(operator, &left, &right)?;
             }
             return Ok(None);

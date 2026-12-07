@@ -80,9 +80,11 @@ pub(super) struct Facts {
     /// Whether the stores have settled: a round reached the fixpoint with every store the program makes joined, so a
     /// field no store writes is absent from its class, and an object's read of it is `undefined` (`load_field`).
     pub(super) settled: bool,
-    /// The fields (class, atom) that hold integers past int32 as int32s, which each store checks (`held_integer`):
-    /// an image with any withholds its output (`fallback`).
+    /// The fields (class, atom) that hold integers past int32 as int32s, which each store checks (`held_integer`).
     pub(super) checked: Vec<(u32, u32)>,
+    /// Whether the image checks a fact the analysis assumed and restarts on the engine where one fails: it then
+    /// withholds its output until it ends (`fallback`).
+    pub(super) restarts: bool,
 }
 
 /// The word of a grown array's record that holds its length, an int32.
@@ -101,11 +103,13 @@ std::thread_local! {
     /// Whether the engine runs the program again where an assumed fact fails its check (`kinds::Host::Engine`), set
     /// by `begin`.
     static FALLBACK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static ASSUMED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// Starts the analysis of a program whose run has (`fallback`) or lacks an exact fallback.
 pub(super) fn begin(fallback: bool) {
     FALLBACK.with(|cell| cell.set(fallback));
+    ASSUMED.with(|cell| cell.set(false));
 }
 
 /// Whether a field whose stores join to an `Integer` in `range` holds int32s instead, given whether it already does
@@ -117,12 +121,20 @@ pub(super) fn begin(fallback: bool) {
 fn held_integer(range: IntRange, held: bool) -> bool {
     let saturated =
         range.min == super::integral::INTEGRAL.min || range.max == super::integral::INTEGRAL.max;
-    (held || saturated) && fallback()
+    (held || saturated) && assume()
 }
 
-/// Whether the run has an exact fallback (`begin`), where a fact the analysis assumes is checked as it is made.
-pub(super) fn fallback() -> bool {
-    FALLBACK.with(std::cell::Cell::get)
+/// Whether the run has an exact fallback (`begin`), where a fact the analysis assumes is checked as it is made: an
+/// analysis that relies on it records that the image checks one (`assumed`).
+pub(super) fn assume() -> bool {
+    let fallback = FALLBACK.with(std::cell::Cell::get);
+    ASSUMED.with(|cell| cell.set(cell.get() || fallback));
+    fallback
+}
+
+/// Whether the analysis since `begin` assumed a fact the image checks, and restarts on the engine where one fails.
+pub(super) fn assumed() -> bool {
+    ASSUMED.with(std::cell::Cell::get)
 }
 
 impl Facts {
@@ -148,6 +160,7 @@ impl Facts {
             entry,
             settled: false,
             checked: Vec::new(),
+            restarts: false,
         }
     }
 
@@ -304,14 +317,20 @@ impl Facts {
         None
     }
 
-    /// Whether objects of `class` replace the prototypes of two classes or more: one layout would join the fields
-    /// each replacement holds of its own, so each construction of `class` takes a copy (`kinds::group_sites`).
-    pub(super) fn replaces_prototypes(&self, class: u32) -> bool {
-        self.protos
-            .iter()
-            .filter(|proto| **proto == Val::Object(class))
-            .nth(1)
-            .is_some()
+    /// The classes whose objects replace the prototypes of two classes or more: one layout would join the fields each
+    /// replacement holds of its own, so each construction of such a class takes a copy (`kinds::group_sites`).
+    pub(super) fn replacing_classes(&self) -> quench_runtime::bitset::BitSet {
+        let mut once = quench_runtime::bitset::BitSet::new(self.protos.len());
+        let mut twice = quench_runtime::bitset::BitSet::new(self.protos.len());
+        for proto in &self.protos {
+            match proto {
+                Val::Object(class) if !once.insert_growing(*class as usize) => {
+                    twice.insert_growing(*class as usize);
+                }
+                _ => {}
+            }
+        }
+        twice
     }
 
     /// The class whose prototype `class`'s prototype is: its own, or the one its replacement aliases.
@@ -534,6 +553,7 @@ pub(super) fn capture_home(cx: &Context<'_>, instruction: WideInstruction) -> Op
 /// other makes each environment on the way a record its closures share (`Facts::boxed`).
 pub(super) fn capture(
     cx: &Context<'_>,
+    pc: usize,
     state: &mut [Val],
     instruction: WideInstruction,
     facts: &mut Facts,
@@ -542,25 +562,61 @@ pub(super) fn capture(
     let Some(frame) = scopes.last() else {
         return Ok(Val::Unset);
     };
-    let value = captured(cx.facts, *frame, instruction);
+    let mut value = captured(cx.facts, *frame, instruction);
+    // A read before this activation stores the capture it stores later (a lazy initialization, `x == null && (x =
+    // ...)`) of a `var` its own scope never assigns may see the slot before any store: its `undefined`, which a
+    // pointer slot's zeroed word reads as (`environment_record`). A Number slot's zeroed word is no `undefined`, and
+    // reads as the stores' kind.
+    if first_read_of_stored(cx, pc, instruction) && !assigned_in_scope(cx, *frame, instruction) {
+        let absent = value.join(&Val::Undefined);
+        if !matches!(absent, Val::Optional(..) | Val::NumberOptional(_)) {
+            value = absent;
+        }
+    }
     if matches!(value, Val::Method(_) | Val::Top) {
         return Err(format!("a capture of {value:?}"));
     }
     if read_boxes(&value) {
         facts.box_scopes(&scopes);
     }
-    // What this activation last read or wrote there, where no call since may have changed it.
+    // What this activation last read or wrote there, where no call since may have changed it and the slot holds it
+    // in the same form: a store widens its word to the slot's (`slot_widen`), which the read then holds.
     let Some(home) = capture_home(cx, instruction) else {
         return Ok(value);
     };
     let value = match state.get(home) {
-        Some(Val::Top | Val::Unset) | None => value,
-        Some(known) => known.clone(),
+        Some(known) if !matches!(known, Val::Top | Val::Unset) && known.held_rank() == value.held_rank() => {
+            known.clone()
+        }
+        _ => value,
     };
     if let Some(slot) = state.get_mut(home) {
         *slot = value.clone();
     }
     Ok(value)
+}
+
+/// Whether the capture read `instruction` at `pc` comes before every store of its capture in this function's code,
+/// which stores it later: the first read of an activation, which no store of its own has filled yet.
+fn first_read_of_stored(cx: &Context<'_>, pc: usize, instruction: WideInstruction) -> bool {
+    let capture = (instruction.capture_depth(), instruction.capture_slot());
+    let stores = |stored: &WideInstruction| {
+        stored.op().traits().has(Traits::CAPTURE_STORE)
+            && (stored.capture_depth(), stored.capture_slot()) == capture
+    };
+    let code = cx.bodies.code(cx.function);
+    !code[..pc].iter().any(stores) && code[pc..].iter().any(stores)
+}
+
+/// Whether the function `frame` that declares the capture of `instruction` stores its slot itself.
+fn assigned_in_scope(cx: &Context<'_>, frame: u32, instruction: WideInstruction) -> bool {
+    let slot = instruction.capture_slot();
+    cx.bodies.code(frame).iter().any(|stored| {
+        let traits = stored.op().traits();
+        traits.has(Traits::ENV_LOCAL_ACCESS)
+            && traits.has(Traits::STORES_LOCAL_SLOT)
+            && u32::from(quench_runtime::staged::window_slot(stored.imm())) == u32::from(slot)
+    })
 }
 
 /// What the environment `frame` holds in the slot the capture of `instruction` names, joined over every store to it.
@@ -1161,9 +1217,10 @@ pub(super) fn store_element(
         let past = match register(state, key)? {
             Val::Unset => return Ok(()),
             _ if !shared && trails::in_bounds(state, rels, key, array) => false,
-            // A key that may be negative, where the run has an exact fallback, is checked where it is stored
-            // (`Emitter::element_grow`).
-            Val::Int(range) | Val::Integer(range) if range.min >= 0 || fallback() => true,
+            Val::Int(range) | Val::Integer(range) if range.min >= 0 => true,
+            // A key that may be negative or no int32, where the run has an exact fallback, is checked where it is
+            // stored (`Emitter::element_grow`).
+            kind if kind.rank().is_some() && assume() => true,
             other => {
                 return Err(format!(
                     "an element store into a growing array at {other:?}"
@@ -1481,6 +1538,16 @@ fn null_narrowed<'s>(
                 let closures = Val::Closures(functions.clone(), false);
                 let register = side.register_index()?;
                 super::ops::set_narrowed(cx, pc, state.to_mut(), register, closures);
+            }
+            // A loose test against `null` leaves a string that may be absent only where it is a string.
+            (Val::NullishStr, true) if loose => {
+                let register = side.register_index()?;
+                super::ops::set_narrowed(cx, pc, state.to_mut(), register, Val::Str);
+            }
+            // A loose test against `null` leaves an int32-or-absent value only where it holds its int32.
+            (Val::Optional(range, _), true) if loose => {
+                let register = side.register_index()?;
+                super::ops::set_narrowed(cx, pc, state.to_mut(), register, Val::Int(*range));
             }
             (Val::Null, true) | (Val::Object(_), false) => return None,
             (Val::Undefined, not_null) if not_null == loose => return None,

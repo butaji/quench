@@ -51,15 +51,7 @@ fn print_held(
         }
         // A string value: its bytes past its length word.
         (Val::Str, Held::Pointer(string)) => {
-            let length = quench_layers::engine::closed::field_read(
-                emitter.b,
-                string,
-                quench_runtime::staged::sealed::Place::word(
-                    0,
-                    quench_runtime::staged::sealed::Held::Word,
-                ),
-            );
-            let bytes = code::string_bytes(emitter.b, string);
+            let (bytes, length) = code::string_text(emitter.b, string);
             write(emitter, sink, Held::Bytes(bytes, length))?;
         }
         (Val::Optional(..) | Val::NumberOptional(_), Held::Number(value, rank)) => {
@@ -118,10 +110,12 @@ pub(super) fn string(
     kind: &Val,
 ) -> Result<ir::Value, String> {
     match (kind, held) {
-        (Val::Str, Held::Pointer(string)) => Ok(string),
+        (Val::Str | Val::NullishStr, Held::Pointer(string)) => Ok(string),
         (Val::Text(value), _) => {
-            let mut bytes = (value.get().len() as u64).to_le_bytes().to_vec();
-            bytes.extend_from_slice(value.get().as_bytes());
+            let text = value.get();
+            let flag = if text.is_ascii() { 0 } else { code::STRING_NON_ASCII };
+            let mut bytes = (text.len() as u64 | flag).to_le_bytes().to_vec();
+            bytes.extend_from_slice(text.as_bytes());
             let pointer = emitter.module.pointer;
             Ok(emitter.data.address(emitter.b, bytes, pointer))
         }

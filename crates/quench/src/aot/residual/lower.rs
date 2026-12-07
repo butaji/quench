@@ -27,7 +27,7 @@ pub(super) enum T {
 }
 
 /// The support object's edge rows the lowering may call, in declaration order (`Edge`).
-pub(super) const EDGES: [(&str, &[T], &[T]); 38] = [
+pub(super) const EDGES: [(&str, &[T], &[T]); 39] = [
     ("quench_ignore_sigpipe", &[], &[]),
     ("quench_argument_count", &[], &[T::I32]),
     ("quench_argument", &[T::F64, T::P, T::P, T::P], &[T::P]),
@@ -63,7 +63,8 @@ pub(super) const EDGES: [(&str, &[T], &[T]); 38] = [
     ("quench_array_reserve", &[T::P, T::I64, T::I64, T::I64], &[]),
     ("quench_input_line", &[], &[T::P, T::I64]),
     ("quench_withhold", &[], &[]),
-    ("quench_restart", &[], &[]),
+    ("quench_restart", &[T::I64], &[]),
+    ("quench_strings_equal", &[T::P, T::P], &[T::I8]),
     ("quench_input_read", &[T::P, T::I64], &[T::I64]),
     (
         "quench_input_line_end",
@@ -126,6 +127,8 @@ pub(super) enum Edge {
     /// Starts the process again as the engine's run (`fallback::quench_restart`): an assumed fact failed its check.
     /// It never returns.
     Restart,
+    /// Whether two string values are equal (`text::quench_strings_equal`), as a byte.
+    StringsEqual,
 }
 
 impl Edge {

@@ -24,9 +24,8 @@ impl Emitter<'_, '_> {
     /// The entry's first calls: SIGPIPE ignored, then the site table, which a throw reads for the handler (`unwind`)
     /// and the collector for each frame's roots, with the image's root table (`collector`).
     pub(super) fn entry_edges(&mut self) {
-        // An image whose fields' stores check what the analysis assumed withholds its output until it ends
-        // (`fallback`).
-        if !self.module.analysis.facts.checked.is_empty() {
+        // An image that checks what the analysis assumed withholds its output until it ends (`fallback`).
+        if self.module.analysis.facts.restarts {
             self.edge_call(Edge::Withhold, &[]);
         }
         self.edge_call(Edge::IgnoreSigpipe, &[]);
@@ -44,9 +43,47 @@ impl Emitter<'_, '_> {
         let (held, restart) = (self.b.create_block(), self.b.create_block());
         branch(self.b, held, restart);
         self.b.switch_to_block(restart);
-        self.edge_call(Edge::Restart, &[]);
-        code::unreachable(self.b);
+        self.trap();
         self.b.switch_to_block(held);
+    }
+
+    /// Restarts the run as the engine's where control reaches here (`fallback`, `ops::traps`): an operation the image
+    /// leaves to the engine. It ends the block: nothing runs past it.
+    pub(super) fn trap(&mut self) {
+        if quench_runtime::trace::Channel::AotRestart.on() {
+            let op = self.code.get(self.at).map(|instruction| instruction.op());
+            eprintln!("QUENCH_TRACE aot-restart: a check at {} ({op:?})", self.site(self.at));
+        }
+        let site = code::constant(self.b, ir::types::I64, restart_site(self.index, self.at));
+        self.edge_call(Edge::Restart, &[site]);
+        code::unreachable(self.b);
+    }
+
+    /// The block a row's failed check goes to (`closed::ClosedPlans::trap`): one per function, which restarts the run
+    /// as the engine's (`trap`). `None` where the analysis assumed nothing, so no check restarts the run.
+    pub(super) fn trap_block(&mut self) -> Option<ir::Block> {
+        if !self.module.analysis.facts.restarts {
+            return None;
+        }
+        // Traced, each row's check has its own block, which names the row's site (`trap`).
+        if self.trap_block.is_none() || quench_runtime::trace::Channel::AotRestart.on() {
+            let (block, current) = (self.b.create_block(), self.b.current_block());
+            self.b.switch_to_block(block);
+            self.trap();
+            if let Some(current) = current {
+                self.b.switch_to_block(current);
+            }
+            self.trap_block = Some(block);
+        }
+        self.trap_block
+    }
+
+    /// The int32 a binary64 `number` holds exactly, else a restart as the engine's run: past int32, a fraction, NaN
+    /// and `-0` (whose IEEE bits differ from `+0`'s) all fail the check.
+    pub(super) fn int32_or_restart(&mut self, number: ir::Value) -> ir::Value {
+        let (int32, exact) = quench_runtime::staged::value::exact_int32(code::scalar_machine(self.b), number);
+        self.restart_unless(|b, held, restart| code::branch(b, exact, held, restart));
+        int32
     }
 
     /// The address of a frame slot an edge row writes a text's length into (an out parameter).
@@ -294,4 +331,9 @@ impl<'a> Emitter<'a, '_> {
             .and_then(Option::as_ref)
             .ok_or_else(|| "a call of an unreached function".to_owned())
     }
+}
+
+/// The site a restart names (`fallback::quench_restart`): the function's index above the pc's 32 bits.
+fn restart_site(function: u32, pc: usize) -> i64 {
+    (i64::from(function) << u32::BITS) | (pc as i64 & i64::from(u32::MAX))
 }

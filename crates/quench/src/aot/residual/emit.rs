@@ -2,7 +2,7 @@
 //! registers as variables of the kind each holds there (`kinds`), and on every edge the
 //! widening its target's kinds ask for (an int32 that joins a Number).
 use super::builtins;
-use super::kinds::{self, Argc, Context, FunctionKinds, Val, RANK_INT32, RANK_NUMBER};
+use super::kinds::{self, Argc, Context, FunctionKinds, Val, RANK_INT32, RANK_NUMBER, RANK_OPTIONAL};
 use super::lower::{Edge, Key, Module, Variables, EDGES};
 use super::ops;
 use quench_layers::engine::closed::{self, Absence, ClosedPlans, Rep};
@@ -61,6 +61,8 @@ pub(super) struct Emitter<'a, 'f> {
     /// The loops emitted twice (`loop_copy`), and the copy whose fast span is being emitted.
     pub(super) copies: Vec<super::loop_copy::Copy>,
     pub(super) active: Option<usize>,
+    /// The function's block a row's failed check restarts the run from (`trap_block`), once made.
+    pub(super) trap_block: Option<ir::Block>,
 }
 
 /// Where a residual's instructions came from (the pure-win certificate, measured on the output): lowered by
@@ -147,6 +149,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
             skipped: None,
             copies,
             active: None,
+            trap_block: None,
         })
     }
 
@@ -181,11 +184,10 @@ impl<'a, 'f> Emitter<'a, 'f> {
                 self.enter_block(block, pc);
             }
             // A refusal names where it is, unless the row that refused named it already.
-            let index = self.index;
             self.instruction(pc)
                 .map_err(|refusal| match refusal.contains(" pc ") {
                     true => refusal,
-                    false => format!("{refusal} (function {index} pc {pc})"),
+                    false => format!("{refusal} ({})", self.site(pc)),
                 })?;
         }
         for copy in 0..self.copies.len() {
@@ -240,6 +242,18 @@ impl<'a, 'f> Emitter<'a, 'f> {
         Ok(state)
     }
 
+    /// Where a refusal at `pc` is: the function's index and its origin's name, then `pc`.
+    pub(super) fn site(&self, pc: usize) -> String {
+        let program = self.module.program;
+        let origin = self.module.analysis.bodies.origin(self.index);
+        let name = program
+            .function(origin)
+            .name
+            .and_then(|atom| program.atoms.get(atom as usize))
+            .map_or("<anonymous>", |name| name.as_ref());
+        format!("function {} {name} pc {pc}", self.index)
+    }
+
     /// Counts `instruction` as lowered by a hand-written arm (`Provenance`).
     fn hand(&mut self, instruction: WideInstruction) {
         *self
@@ -262,6 +276,15 @@ impl<'a, 'f> Emitter<'a, 'f> {
             self.provenance.folded += 1;
             return self.jump(pc, only);
         }
+        if ops::traps(&self.context(), &state, instruction) {
+            self.trap();
+            self.hand(instruction);
+            return Ok(());
+        }
+        if self.kind_jump(pc, &state, instruction)? {
+            self.hand(instruction);
+            return Ok(());
+        }
         if self.step(pc, &state, instruction, returning)? {
             self.provenance.row += 1;
             return Ok(());
@@ -272,7 +295,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
         }
         let value = self
             .value(&state, instruction)
-            .map_err(|reason| format!("{reason} (function {} pc {pc})", self.index))?;
+            .map_err(|reason| format!("{reason} ({})", self.site(pc)))?;
         // A value the build knows whole (a closure, a host name, a string) emits nothing: a Static fold.
         match (value, self.b.func.dfg.num_insts() == emitted) {
             (Held::Known, true) => self.provenance.folded += 1,
@@ -287,6 +310,46 @@ impl<'a, 'f> Emitter<'a, 'f> {
             self.write(result, &after[result], value);
         }
         self.jump(pc, pc + 1)
+    }
+
+    /// A jump on a comparison the kinds of its operands answer by a value test rather than a row: an equality of two
+    /// strings (`ops::string_equality`), their string values compared by the support's row; a loose test of an
+    /// int32-or-absent value against `null` (`ops::absence_test`), whether its word holds an int32. The jump is taken
+    /// where the comparison is false. Whether the instruction was one.
+    fn kind_jump(
+        &mut self,
+        pc: usize,
+        state: &[Val],
+        instruction: WideInstruction,
+    ) -> Result<bool, String> {
+        if !meaning::is_jump_binary_false(instruction) {
+            return Ok(false);
+        }
+        let operator = instruction.binary_operator_field();
+        let (left, left_kind) = self.operand(state, instruction.operand_b())?;
+        let (right, right_kind) = self.operand(state, instruction.operand_c())?;
+        let affirms = ops::affirms_equality(operator);
+        let (asked, answer) = if ops::string_equality(operator, &left_kind, &right_kind) {
+            let left = super::print::string(self, left, &left_kind)?;
+            let right = super::print::string(self, right, &right_kind)?;
+            (self.edge_call(Edge::StringsEqual, &[left, right])[0], affirms)
+        } else if ops::absence_test(operator, &left_kind, &right_kind) {
+            let ((Held::Number(word, RANK_OPTIONAL), _) | (_, Held::Number(word, RANK_OPTIONAL))) =
+                (left, right)
+            else {
+                return Err("an absence test of no int32-or-absent word".into());
+            };
+            (code::optional_present(self.b, word), !affirms)
+        } else {
+            return Ok(false);
+        };
+        let (on, taken) = (self.b.create_block(), self.b.create_block());
+        code::branch_on_answer(self.b, asked, answer, on, taken);
+        self.b.switch_to_block(taken);
+        self.jump(pc, instruction.jump_target() as usize)?;
+        self.b.switch_to_block(on);
+        self.jump(pc, pc + 1)?;
+        Ok(true)
     }
 
     /// Returns `held`, of kind `kind`, from the function: `main` returns the exit status 0.
@@ -326,7 +389,31 @@ impl<'a, 'f> Emitter<'a, 'f> {
         let cx = self.context();
         let edge = super::heap::narrowed(&cx, &after, (from, self.code[from]), to != from + 1)
             .map(std::borrow::Cow::into_owned);
+        if let Some(edge) = &edge {
+            self.narrow_words(&after, edge);
+        }
         self.enter(edge.as_deref().unwrap_or(&after), Some(from), to)
+    }
+
+    /// Holds each frame slot an edge narrowed from an int32-or-absent value to its int32 (`heap::null_narrowed`) as
+    /// that int32, which the edge's readers take.
+    fn narrow_words(&mut self, after: &[Val], edge: &[Val]) {
+        let frame = self.frame_slots();
+        for (slot, (have, narrowed)) in after.iter().zip(edge).enumerate().take(frame) {
+            if !matches!((have, narrowed), (Val::Optional(..), Val::Int(_))) {
+                continue;
+            }
+            if let Held::Number(word, RANK_OPTIONAL) = self.read(slot, have) {
+                let int32 = code::count(self.b, word);
+                self.write(slot, narrowed, Held::Number(int32, RANK_INT32));
+            }
+        }
+    }
+
+    /// The frame's registers and locals; the analysis's own entries past them (`heap::capture_home`) hold no word.
+    fn frame_slots(&self) -> usize {
+        let origin = self.module.analysis.bodies.origin(self.index);
+        self.registers + usize::from(self.module.program.function(origin).locals)
     }
 
     /// Goes from `from` (`None` at the entry) to the instruction at `to` with the kinds `after`, widening what `to`'s kinds
@@ -359,14 +446,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
                     self.index
                 )
             })?;
-        // The frame's registers and locals; the analysis's own entries past them (`heap::capture_home`) hold no word.
-        let frame = self.registers
-            + usize::from(
-                self.module
-                    .program
-                    .function(self.module.analysis.bodies.origin(self.index))
-                    .locals,
-            );
+        let frame = self.frame_slots();
         for (slot, (have, want)) in after.iter().zip(&target).enumerate().take(frame) {
             // A closure, or `null`, joined into a closure set takes the set's word; `undefined` joined into an object kind its own.
             if (matches!(want, Val::Closures(..))
@@ -580,7 +660,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
             )));
         }
         // A string joined with others is its string value.
-        if *want == Val::Str && have.string() {
+        if matches!(want, Val::Str | Val::NullishStr) && have.string() {
             return super::print::string(self, held, have).map(Held::Pointer);
         }
         if !matches!(want, Val::Closures(..)) {
@@ -604,7 +684,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
         match want {
             Val::Optional(..) if absent(have) => Some(Held::Number(
                 self.absent_optional(held, have),
-                super::kinds::RANK_OPTIONAL,
+                RANK_OPTIONAL,
             )),
             Val::NumberOptional(_) if absent(have) => {
                 Some(Held::Number(self.absent_number(held, have), RANK_NUMBER))
@@ -935,7 +1015,11 @@ impl<'a, 'f> Emitter<'a, 'f> {
                 destination,
                 source,
                 decrement,
-                overflow: Overflow::Impossible,
+                // An int32 step its operand's range does not keep inside int32 is checked (`ops::inc_dec`).
+                overflow: match ops::update_overflows(&kinds::register(state, instruction.register_b())?, decrement) {
+                    true => Overflow::Exit,
+                    false => Overflow::Impossible,
+                },
             }),
             NumberOperation::Unary(quench_runtime::staged::numeric::UnaryOperation {
                 destination,
@@ -1230,12 +1314,8 @@ impl<'a, 'f> Emitter<'a, 'f> {
             (Held::Pointer(error), Val::Failure) => self.error_text(error),
             // A string value's text: its bytes past its length word.
             (Held::Pointer(string), Val::Str) => {
-                let length = quench_layers::engine::closed::field_read(
-                    self.b,
-                    string,
-                    sealed::Place::word(0, sealed::Held::Word),
-                );
-                Held::Bytes(code::string_bytes(self.b, string), length)
+                let (bytes, length) = code::string_text(self.b, string);
+                Held::Bytes(bytes, length)
             }
             (held, _) => held,
         };
@@ -1335,6 +1415,13 @@ impl<'a, 'f> Emitter<'a, 'f> {
                 if kinds::register(state, receiver)? == Val::Line && window.count > 0 =>
             {
                 self.line_unit(state, receiver, window.base)
+            }
+            Val::CharCodeAt if kinds::register(state, receiver)? == Val::Str => {
+                self.string_unit(state, receiver, window)
+            }
+            Val::FromCharCode => self.unit_string(state, window),
+            Val::CharAt if kinds::register(state, receiver)? == Val::Str => {
+                self.string_char(state, receiver, window)
             }
             // `charCodeAt` of a Static text at a Static index: the code unit the analysis folded (`ops::call`).
             Val::CharCodeAt => match self.after(pc)?.get(usize::from(site.result)) {
@@ -1675,8 +1762,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
         self.edge_call(Edge::TextBytes, &[separator_bytes, between]);
         let at = quench_layers::engine::closed::element(self.b, values, index);
         let string = quench_layers::engine::closed::element_read(self.b, at, word(0));
-        let count = quench_layers::engine::closed::field_read(self.b, string, word(0));
-        let bytes = code::string_bytes(self.b, string);
+        let (bytes, count) = code::string_text(self.b, string);
         self.edge_call(Edge::TextBytes, &[bytes, count]);
         let next = code::incremented(self.b, index);
         code::jump(self.b, head, &[next]);
