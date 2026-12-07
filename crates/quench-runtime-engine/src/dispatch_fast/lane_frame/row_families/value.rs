@@ -55,12 +55,20 @@ pub(super) fn value_frame<const OP: u16, const ACC: u8>(
     })
 }
 
-/// The reader of `this` a value row holds: the lane context's word, else the frame's (`this_in_lane`).
+/// The reader of `this` a value row holds: the lane context's word, else the frame's fixed `this`. A
+/// frame's `this` not yet fixed (a lexical binding not yet resolved, a derived constructor before
+/// `super()`) is the general step's, which fixes it (`Vm::checked_this_binding`): the row makes no
+/// call, so it keeps no stack frame.
 #[inline(always)]
 fn this_reader() -> unsafe fn(*mut ()) -> Option<Value> {
     |context| {
         let cx = context.cast::<LaneContext>();
-        unsafe { crate::dispatch_fast::this_in_lane(cx, (*cx).registers) }
+        let this = unsafe { (*cx).registers }.this();
+        if !this.is_deleted() {
+            return Some(this);
+        }
+        let frame = unsafe { &vm(cx).frames[(*cx).frame()] };
+        frame.fixed_this.then_some(frame.this)
     }
 }
 
