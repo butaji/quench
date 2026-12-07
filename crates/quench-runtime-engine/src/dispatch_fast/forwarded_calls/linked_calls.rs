@@ -87,16 +87,7 @@ fn gathering_linked_call_in_lane(
     }
     // Refused here, not by the activation: without room it makes the lane's activations
     // frames (`script_call_frame_in_lane`), after which the caller may not go on in the lane.
-    let returns = i.a & quench_runtime::bytecode::RETURN_REGISTER != 0;
-    if (returns && !returning_call_admitted(cx))
-        || vm.scope.with_entered
-        || !quench_runtime::staged::call_keeping::concrete_admits_keeping(
-            vm.lane_stack.activation_count(),
-            vm.lane_stack.activation_limit.get(),
-            vm.lane_stack.values.room(),
-            gathering_room(target, argc),
-        )
-    {
+    if plain_activation_refused(cx, vm, ip) || !admits_room_in_lane(vm, gathering_room(target, argc)) {
         return None;
     }
     let this = call_this_in_lane(vm, target, r.get(i.c))?;

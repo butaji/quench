@@ -1,12 +1,14 @@
 //! dispatch_fast: keeping activations.
 #![allow(unused_imports)]
 use super::*;
+use quench_runtime::staged::Concrete;
+use quench_runtime::staged::call_activation::{step_activation_of, ActivationCall, EntersCall};
+use quench_runtime::staged::call_keeping::KeepingFill;
 
 /// `activate_in_lane` for a target that keeps its passed values, or for values a forwarding
-/// activation or frame kept: the activation's registers and the callee's first record, or
-/// the record to continue at when the call takes the general path. Out of line, so the
-/// common activation keeps its code. Without `MAY_CROSS` its callers route the running
-/// program's targets, as every path but a plain call's makes them (`script_target_in_lane`),
+/// activation or frame kept: the staged activation (`step_activation_of`) of `LaneKeepingCall`.
+/// Out of line, so the common activation keeps its code. Without `MAY_CROSS` its callers route the
+/// running program's targets, as every path but a plain call's makes them (`script_target_in_lane`),
 /// so it takes that fact as proven.
 #[inline(never)]
 #[allow(clippy::too_many_arguments)]
@@ -20,23 +22,114 @@ pub(super) fn activate_keeping_in_lane<const MAY_CROSS: bool>(
     constructs: bool,
     forwarder: Option<SkippedForwarder>,
 ) -> Result<(Registers, Ip), Ip> {
-    let vm = unsafe { vm(cx) };
-    // SAFETY: `ip` is a record of the running view.
-    let i = unsafe { &*ip };
-    // A plain call passed more values than its parameters activates another program's callee
-    // here too (`activate_in_lane`).
-    let cross = crosses_in_lane::<MAY_CROSS>(cx, target);
-    debug_assert!(!(cross && forwarder.is_some()));
-    let plan = KeepingPlan::of(target, passed_count(arguments, i), forwarder.is_some());
-    let rest = keeping_rest_array(vm, r, arguments, target, &plan);
-    let returns = i.a & quench_runtime::bytecode::RETURN_REGISTER != 0;
-    admit_keeping_window(cx, vm, ip, &plan, returns)?;
-    let callee_registers = fill_keeping_window(&mut vm.lane_stack, r, arguments, &plan, rest);
-    let completion = keeping_completion(forwarder.is_some(), constructs, cross);
-    let activation = keeping_activation(cx, target, ip, r, &plan, completion);
-    push_keeping_activation(&mut vm.lane_stack, activation, callee_registers, forwarder);
-    let start = enter_keeping_callee(vm, cx, target, this, callee_registers, constructs, cross);
-    Ok((callee_registers, start))
+    let call = &mut LaneKeepingCall::new::<MAY_CROSS>(cx, (r, ip), target, arguments, (this, constructs), forwarder);
+    step_activation_of(&mut Concrete::new(std::ptr::null()), call, ())
+}
+
+/// A keeping activation of the lane (`staged::call_activation::ActivationCall`): `target`'s call at `ip`
+/// from registers `r`, passed `arguments`, its window shaped by `plan` (`KeepingFill`), its rest array
+/// made at binding.
+pub(super) struct LaneKeepingCall<'a> {
+    cx: *mut LaneContext,
+    r: Registers,
+    ip: Ip,
+    target: &'a ScriptCallTarget,
+    arguments: ActivationArguments,
+    this: Value,
+    constructs: bool,
+    cross: bool,
+    forwarder: Option<SkippedForwarder>,
+    plan: KeepingPlan,
+    rest: Option<Value>,
+}
+
+impl<'a> LaneKeepingCall<'a> {
+        pub(super) fn new<const MAY_CROSS: bool>(
+        cx: *mut LaneContext,
+        (r, ip): (Registers, Ip),
+        target: &'a ScriptCallTarget,
+        arguments: ActivationArguments,
+        (this, constructs): (Value, bool),
+        forwarder: Option<SkippedForwarder>,
+    ) -> Self {
+        // A plain call passed more values than its parameters activates another program's callee
+        // here too (`activate_in_lane`).
+        let cross = crosses_in_lane::<MAY_CROSS>(cx, target);
+        debug_assert!(!(cross && forwarder.is_some()));
+        // SAFETY: `ip` is a record of the running view.
+        let plan = KeepingPlan::of(target, passed_count(arguments, unsafe { &*ip }), forwarder.is_some());
+        Self { cx, r, ip, target, arguments, this, constructs, cross, forwarder, plan, rest: None }
+    }
+
+    /// Pushes the activation, its window at `callee_registers`, with the forwarder's payload it carries.
+        fn push(&mut self, vm: &mut Vm, callee_registers: Registers) {
+        let completion = keeping_completion(self.forwarder.is_some(), self.constructs, self.cross);
+        let activation = keeping_activation(self.cx, self.target, self.ip, self.r, &self.plan, completion);
+        push_keeping_activation(&mut vm.lane_stack, activation, callee_registers, self.forwarder.take());
+    }
+
+        fn needed(&self) -> usize {
+        fill_room::<ACTIVATION_FILL_BLOCK>(self.plan.window_size)
+    }
+}
+
+impl ActivationCall<Concrete> for LaneKeepingCall<'_> {
+    type Entry = Self;
+    type Declined = Ip;
+
+        fn bind(&mut self) -> Result<(u16, ()), Result<(Registers, Ip), Ip>> {
+        let vm = unsafe { vm(self.cx) };
+        self.rest = keeping_rest_array(vm, self.r, self.arguments, self.target, &self.plan);
+        // A call that returns its callee's completion completes its caller too, which only an
+        // activation's return does in the lane (`plain_activation_refused`).
+        match u16::try_from(self.plan.argc) {
+            Ok(argc) if !plain_activation_refused(self.cx, vm, self.ip) => Ok((argc, ())),
+            _ => Err(Err(exit(self.ip))),
+        }
+    }
+
+        fn room(&mut self, _stage: &mut Concrete, _argc: u16) -> [(u64, u64); 2] {
+        lane_room(unsafe { vm(self.cx) }, self.needed())
+    }
+
+        fn no_room(&mut self, _argc: u16) -> Ip {
+        script_call_frame_in_lane(self.ip, self.needed())
+    }
+
+        fn entry(&mut self) -> &mut Self {
+        self
+    }
+}
+
+impl EntersCall<Concrete> for LaneKeepingCall<'_> {
+    type Out = (Registers, Ip);
+    type Bound = ();
+    type Window = KeepingFill<u64>;
+
+    #[inline(always)]
+    fn window(&mut self, _stage: &mut Concrete, argc: u16) -> (u64, KeepingFill<u64>) {
+        let registers = unsafe { vm(self.cx) }.lane_stack.values.top().expose_provenance() as u64;
+        // SAFETY: the passed values lie in the caller's window or where they were kept, below the
+        // new window or in a frame, outside it.
+        let passed = match self.arguments {
+            ActivationArguments::Window(base) => unsafe { self.r.0.add(usize::from(base)).cast_const() },
+            ActivationArguments::Kept(values, _) => values,
+        };
+        let rest = self.rest.unwrap_or(Value::UNDEFINED).to_bits();
+        (registers, KeepingFill { arguments: passed.expose_provenance() as u64, argc, shape: self.plan.shape, rest })
+    }
+
+    #[inline(always)]
+    fn entered(&mut self, _stage: &mut Concrete, registers: u64, _bound: (u16, ())) -> (Registers, Ip) {
+        let vm = unsafe { vm(self.cx) };
+        let registers = std::ptr::with_exposed_provenance_mut::<Value>(registers as usize);
+        // SAFETY: capacity holds the admitted window; no activation's window moves.
+        unsafe { vm.lane_stack.values.set_top(registers.add(self.plan.window_size + lane_values::CONTEXT)) };
+        let callee_registers = Registers(registers);
+        self.push(vm, callee_registers);
+        let start = enter_keeping_callee(vm, self.cx, self.target, self.this, callee_registers, self.constructs, self.cross);
+        (callee_registers, start)
+    }
 }
 
 /// The count of values a call passes: its instruction's argument count for a window, or the kept count.
@@ -111,72 +204,6 @@ fn keeping_rest_array(
         };
         vm.rest_parameter_array(passed.get(fixed..).unwrap_or_default())
     })
-}
-
-/// Whether a keeping call may take the lane: a returning call the lane admits, an argument count the
-/// window holds, and room on the lane stack under its activation limit and the guest-call budget
-/// (`staged::call_keeping::admit_keeping`). Else it exits to the general path, after growing the stack.
-fn admit_keeping_window(
-    cx: *mut LaneContext,
-    vm: &mut Vm,
-    ip: Ip,
-    plan: &KeepingPlan,
-    returns: bool,
-) -> Result<(), Ip> {
-    // A call that returns its callee's completion completes its caller too, which only an
-    // activation's return does in the lane. A host permitting proper tail calls
-    // sends strict terminal calls to the general dispatch path instead.
-    if returns && !returning_call_admitted(cx) {
-        return Err(exit(ip));
-    }
-    if plan.argc > usize::from(u16::MAX) || vm.scope.with_entered {
-        return Err(exit(ip));
-    }
-    let needed = fill_room::<ACTIVATION_FILL_BLOCK>(plan.window_size);
-    if quench_runtime::staged::call_keeping::concrete_admits_keeping(
-        vm.lane_stack.activation_count(),
-        vm.lane_stack.activation_limit.get(),
-        vm.lane_stack.values.room(),
-        needed,
-    ) {
-        return Ok(());
-    }
-    Err(script_call_frame_in_lane(ip, needed))
-}
-
-/// Fills the window a keeping activation takes on the lane stack: its parameters, its kept values
-/// and its rest register, whose `undefined` in a rest view makes its reads take the kept values.
-/// Returns the callee's registers.
-fn fill_keeping_window(
-    stack: &mut LaneStack,
-    r: Registers,
-    arguments: ActivationArguments,
-    plan: &KeepingPlan,
-    rest: Option<Value>,
-) -> Registers {
-    // SAFETY: capacity holds the window; each slot is written before the length covers
-    // it, and no activation's window moves. Parameter `k` lives in register `k` of a
-    // plain activation (`Vm::place_plain_parameters`). The passed values lie in the caller's
-    // window or where they were kept, below the new window or in a frame, outside it.
-    unsafe {
-        let registers = stack.values.top();
-        let passed = match arguments {
-            ActivationArguments::Window(base) => r.0.add(usize::from(base)).cast_const(),
-            ActivationArguments::Kept(values, _) => values,
-        };
-        quench_runtime::staged::call_keeping::fill_keeping(
-            &mut quench_runtime::staged::Concrete::new(std::ptr::null()),
-            registers.expose_provenance() as u64,
-            passed.expose_provenance() as u64,
-            plan.argc as u16,
-            plan.shape,
-            rest.unwrap_or(Value::UNDEFINED).to_bits(),
-        );
-        stack
-            .values
-            .set_top(registers.add(plan.window_size + lane_values::CONTEXT));
-        Registers(registers)
-    }
 }
 
 /// How a keeping call completes in its caller: a forwarder's, else the call's own.

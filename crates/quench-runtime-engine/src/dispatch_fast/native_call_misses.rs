@@ -327,19 +327,29 @@ script_handler! {
 
 script_handler! {
     /// `script_call_prove_miss` of a target that keeps its passed values
-    /// (`ScriptCallTarget::forwards`): the keeping activation (`call_keeping_activation_in_lane`).
+    /// (`ScriptCallTarget::forwards`): the forwarding activation (`keeping_binding_in_lane`).
     /// Out of line, so ordinary calls keep their code.
     #[inline(never)]
     pub(super) fn script_call_keeping_miss<>(cx, r, ip, i, view) {
-        match call_keeping_activation_in_lane(cx, r, ip, i) {
-            Ok((registers, base)) => next!(cx, registers, base, Carried::script_in(cx, view)),
-            Err(Some(next)) => next,
+        let mut slot = None;
+        let call = match keeping_binding_in_lane(cx, (r, ip), i, &mut slot) {
+            Ok(call) => call,
+            Err(Some(next)) => return next,
             // A site this form serves since `script_call_prove_miss` saw a keeping target calls
             // the full form once its callee keeps nothing.
             Err(None) => {
                 requicken(ip, call_row::<{ protocol_family::SCRIPT_CALL | protocol_misses::script_call::FULL as u16 }>());
                 sibling!(script_call_full_miss, r, ip, Carried::script_in(cx, view))
             }
+        };
+        let stage = &mut Concrete::new(std::ptr::null());
+        let activated = match call {
+            ForwardingCall::Window(mut call) => step_activation_of(stage, &mut call, ()),
+            ForwardingCall::Keeping(mut call) => step_activation_of(stage, &mut call, ()),
+        };
+        match activated {
+            Ok((registers, base)) => next!(cx, registers, base, Carried::script_in(cx, view)),
+            Err(next) => next,
         }
     }
 }
@@ -347,7 +357,7 @@ script_handler! {
 script_handler! {
     /// `script_construct_miss` of a target that keeps its passed values
     /// (`ScriptCallTarget::forwards`), which `script_construct_miss` moves a site to: the
-    /// keeping activation (`construct_keeping_activation_in_lane`). Any other construction moves
+    /// keeping activation (`construct_keeping_binding_in_lane`). Any other construction moves
     /// the record back to `script_construct_miss`. Out of line, so ordinary constructions
     /// keep their code.
     #[inline(never)]
@@ -355,12 +365,16 @@ script_handler! {
         // As `script_construct_miss`: a leaf's construction materializes the leaf's activation
         // before anything completes, which a site reaches directly once it is keeping.
         materialize_running_leaf_in_lane(cx);
+        let (mut own, mut forwarded) = (None, None);
         let finished = match construct_planned_fields_in_lane(cx, r, i) {
             Some(this) => Ok(KeepingConstruction::Finished(this)),
-            None => construct_keeping_activation_in_lane(cx, r, ip, i),
+            None => construct_keeping_binding_in_lane(cx, (r, ip), i, (&mut own, &mut forwarded)),
         };
         match finished {
-            Ok(KeepingConstruction::Activated(registers, base)) => next!(cx, registers, base, Carried::script_in(cx, view)),
+            Ok(KeepingConstruction::Activate(mut call)) => match step_activation_of(&mut Concrete::new(std::ptr::null()), &mut call, ()) {
+                Ok((registers, base)) => next!(cx, registers, base, Carried::script_in(cx, view)),
+                Err(next) => next,
+            },
             Ok(KeepingConstruction::Finished(this)) => {
                 if i.a & quench_runtime::bytecode::RETURN_REGISTER == 0 {
                     r.set(i.a, this);
