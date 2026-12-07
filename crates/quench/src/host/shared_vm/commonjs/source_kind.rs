@@ -325,6 +325,27 @@ pub(super) fn detected_kind_of(bytes: &[u8]) -> Option<quench_runtime::SourceKin
         .map(|(kind, _)| *kind)
 }
 
+/// The words module syntax is spelled with (Node's `containsModuleSyntax`): an import or export
+/// declaration, `import.meta`, `import()` or a top-level `await`. A text holding none is no ES
+/// module, which a scan decides without the parses detection otherwise costs.
+#[cfg(feature = "source")]
+const MODULE_SYNTAX_WORDS: [&str; 3] = ["import", "export", "await"];
+
+/// Whether `word` stands in `text` as a word of its own: no ASCII identifier character on either
+/// side (`module.exports` holds none). Any other neighbour may be white space (U+00A0 is), so it
+/// counts as a boundary.
+#[cfg(feature = "source")]
+fn holds_word(text: &str, word: &str) -> bool {
+    let identifier = |byte: Option<&u8>| {
+        byte.is_some_and(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'$'))
+    };
+    let bytes = text.as_bytes();
+    text.match_indices(word).any(|(at, _)| {
+        !identifier(at.checked_sub(1).and_then(|before| bytes.get(before)))
+            && !identifier(bytes.get(at + word.len()))
+    })
+}
+
 /// Node's syntax detection of `text`: the CommonJS wrapper first, then ES module syntax.
 /// Parses the text up to twice (the wrapper, then `module_syntax_kind`); callers that
 /// already hold a failed wrapper compile use `goal_after_wrapper_syntax_error` instead.
@@ -336,6 +357,12 @@ pub(super) fn detect_text_kind(text: &str) -> quench_runtime::SourceKind {
     }
     #[cfg(feature = "source")]
     {
+        if !MODULE_SYNTAX_WORDS
+            .iter()
+            .any(|word| holds_word(text, word))
+        {
+            return quench_runtime::SourceKind::Script;
+        }
         let wrapper = [WRAPPER_PREFIX, text, WRAPPER_SUFFIX].concat();
         if valid_source(&wrapper, oxc_span::SourceType::cjs()) {
             return quench_runtime::SourceKind::Script;
@@ -459,3 +486,6 @@ pub(crate) fn script_body(text: &str) -> &str {
         text
     }
 }
+
+#[cfg(all(test, feature = "source"))]
+mod tests;

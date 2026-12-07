@@ -2,7 +2,7 @@
 
 /// The globals only a Node or web host provides. A program that references one cannot run on
 /// the pure-ECMAScript host (`Variant::Core`); `console` is the runtime's own and stays.
-pub(super) const HOST_ONLY_GLOBALS: &[&str] = &[
+pub(in crate::aot) const HOST_ONLY_GLOBALS: &[&str] = &[
     "process",
     "Buffer",
     "require",

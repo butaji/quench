@@ -412,6 +412,26 @@ impl Engine {
             false,
         )
     }
+    /// `specialize` with every function's record kept (`ParsedProgramShape::KeptRecords`): for a
+    /// reader of every function, the residual analysis, which would otherwise compile each released
+    /// record again from its source, at more than its first compile cost.
+    pub fn kept_records_script(
+        source: &str,
+        name: &str,
+    ) -> Result<ResidualProgram, Vec<Diagnostic>> {
+        source_routes::enable();
+        Self::specialize_with_program_shape(
+            source,
+            name,
+            SpecializationMode::Enabled,
+            &NoAtomPrefix,
+            SourceType::script(),
+            false,
+            false,
+            false,
+            ParsedProgramShape::KeptRecords,
+        )
+    }
     /// Compile a host Script against the VM's atom prefix.
     pub(crate) fn specialize_script_with_atom_prefix(
         source: &str,

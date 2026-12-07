@@ -42,6 +42,12 @@ const SHARED_BINDINGS: &[&str] = &[
     "unescape",
 ];
 
+/// Whether every realm holds a global binding `name` (`SHARED_BINDINGS`): a read of it never raises a
+/// ReferenceError, whatever host made the realm.
+pub fn is_shared_binding(name: &str) -> bool {
+    SHARED_BINDINGS.contains(&name)
+}
+
 impl Vm {
     pub(in crate::vm) fn install_host_globals(
         &mut self,

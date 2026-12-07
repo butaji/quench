@@ -2,6 +2,7 @@ use super::object_descriptors::PropertyDescriptorRecord;
 use super::property_key::PropertyKey;
 use super::*;
 pub(crate) mod stack_capture;
+pub use realm_bindings::is_shared_binding;
 pub use stack_capture::FrameSite;
 
 const FUNCTION_PROTOTYPE_LENGTH: f64 = 0.0;

@@ -1155,14 +1155,6 @@ std::thread_local! {
     /// Whether the solve under way has run `tier_policy::RESIDUAL_THRESHOLD_ROUNDS` rounds past the last one that
     /// reached a new function: its widening stops only at compared constants.
     static LATE_WIDENING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-    /// The atoms of the names the program reads that no binding of the engine's realm holds (`super::unbound`), set
-    /// by `analyze` for its run: a read of one raises its ReferenceError, and `typeof` of one is `"undefined"`.
-    static UNBOUND: std::cell::RefCell<Vec<u32>> = const { std::cell::RefCell::new(Vec::new()) };
-}
-
-/// Whether global name `atom` is one no binding of the engine's realm holds (`UNBOUND`).
-pub(super) fn unbound(atom: u32) -> bool {
-    UNBOUND.with(|cell| cell.borrow().contains(&atom))
 }
 
 /// Whether `instruction` reads a name no binding holds outside `typeof`: it raises that name's ReferenceError, and
@@ -1170,7 +1162,7 @@ pub(super) fn unbound(atom: u32) -> bool {
 pub(super) fn raises_unbound(instruction: WideInstruction) -> bool {
     // The throwing name reads are the rows that decode under a proof of the name (`is_load_name`).
     quench_runtime::staged::meaning_facts::is_load_name(instruction)
-        && unbound(instruction.atom_index())
+        && super::unbound::unbound(instruction.atom_index())
 }
 
 /// The int32 constants `program` compares a value with (an operand of a comparison jump): where a counter's growth
@@ -1223,6 +1215,7 @@ pub(super) enum Host {
 /// over them with every call of a small leaf closure the first solution names unfolded
 /// (`splice::unfolded`), where that solution holds, for the run `host` makes of its image.
 pub(super) fn analyze(program: &mut ResidualProgram, host: Host) -> Result<Analysis, String> {
+    super::unbound::start(program)?;
     super::stdin_lines::begin(matches!(host, Host::Image { stdin_alone: true }));
     super::heap::begin(matches!(host, Host::Engine));
     set_thresholds(program);
@@ -1240,7 +1233,6 @@ pub(super) fn analyze(program: &mut ResidualProgram, host: Host) -> Result<Analy
                 * quench_runtime::vm::tier_policy::RESIDUAL_STATE_VALUES_PER_INSTRUCTION,
         )
     });
-    UNBOUND.with(|cell| *cell.borrow_mut() = super::unbound_atoms(program));
     // A call site whose arguments clash with the callee's other calls gets a copy of the callee, and the program is
     // solved again: each round adds copies, so it ends within `MOST_COPIES`.
     let mut clones: Vec<super::bodies::Specialized> = Vec::new();

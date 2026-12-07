@@ -381,7 +381,7 @@ impl Emitter<'_, '_> {
                     ..ClosedPlans::default()
                 });
             }
-            // A read of a name no binding holds raises its ReferenceError, built here at the edge (`kinds::unbound`).
+            // A read of a name no binding holds raises its ReferenceError, built here at the edge (`unbound::unbound`).
             Some(Decoder::Proved) if kinds::raises_unbound(instruction) => {
                 return Ok(ClosedPlans {
                     unbound: Some(self.reference_error(pc, instruction.atom_index())?),
@@ -886,7 +886,7 @@ impl Emitter<'_, '_> {
         Ok(self.error_record(pc, class, bytes, length))
     }
 
-    /// The ReferenceError a read of the unbound name `atom` raises (`kinds::unbound`): its message is the engine's,
+    /// The ReferenceError a read of the unbound name `atom` raises (`unbound::unbound`): its message is the engine's,
     /// "`name` is not defined".
     pub(super) fn reference_error(&mut self, pc: usize, atom: u32) -> Result<ir::Value, String> {
         let name = self

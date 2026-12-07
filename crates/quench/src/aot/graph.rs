@@ -18,7 +18,7 @@ mod builtins;
 mod loader_bindings;
 use loader_bindings::{Base, LoaderBindings};
 mod discovery;
-mod globals;
+pub(in crate::aot) mod globals;
 mod requirement;
 pub(super) use discovery::discover;
 pub(crate) use globals::GLOBAL_OBJECT_NAMES;

@@ -970,16 +970,16 @@ pub(super) fn host_name(name: &str) -> Option<Val> {
 }
 
 /// The value a global name reads: a host object the residual holds, or, for a name no binding of the realm holds
-/// (`kinds::unbound`), `undefined` under `typeof` and the ReferenceError its read raises otherwise.
+/// (`unbound::unbound`), `undefined` under `typeof` and the ReferenceError its read raises otherwise.
 fn load_name(cx: &Context<'_>, instruction: WideInstruction) -> Result<Val, String> {
     let atom = instruction.atom_index();
     let name = cx.program.atoms.get(atom as usize);
     match name.and_then(|name| host_name(name)) {
         Some(value) => Ok(value),
-        None if super::kinds::unbound(atom) && instruction.op().loads_name_for_typeof() => {
+        None if super::unbound::unbound(atom) && instruction.op().loads_name_for_typeof() => {
             Ok(Val::Undefined)
         }
-        None if super::kinds::unbound(atom) => Ok(Val::Failure),
+        None if super::unbound::unbound(atom) => Ok(Val::Failure),
         None => Err(format!("the global {name:?}")),
     }
 }
