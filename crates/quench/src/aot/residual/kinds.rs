@@ -308,6 +308,43 @@ fn integers(left: &Val, right: &Val, widen: Widen) -> Val {
     }
 }
 
+/// The thresholds `hull`'s bounds widen to (`widened`): the nearest at or below its low bound and at or above its high
+/// one, of every program constant, of the compared ones in the late rounds and across rounds (`joined_across_rounds`),
+/// or of none across late rounds.
+fn thresholds_past(hull: IntRange) -> (Option<i64>, Option<i64>) {
+    let late = LATE_WIDENING.with(std::cell::Cell::get);
+    THRESHOLDS.with(|thresholds| {
+        let thresholds = thresholds.borrow();
+        let thresholds = match (late, ACROSS_ROUNDS.with(std::cell::Cell::get)) {
+            (true, true) => &[][..],
+            (_, across) => &thresholds[usize::from(late || across)][..],
+        };
+        (
+            thresholds
+                .iter()
+                .rev()
+                .copied()
+                .find(|t| *t <= hull.min && *t >= 0),
+            thresholds
+                .iter()
+                .copied()
+                .find(|t| *t >= hull.max && *t > 0),
+        )
+    })
+}
+
+/// `held.join(incoming)` for a fact that joins across rounds, an environment slot: each of its steps costs a round that
+/// solves every function reading it again, where a loop's back edge settles its steps within one solve. Its bounds
+/// therefore stop only at the constants the program compares with, and in the late rounds (`LATE_WIDENING`) widen by
+/// doubling alone (`thresholds_past`): a captured counter reaches its width's end in a few rounds rather than one
+/// round per constant of the program.
+pub(super) fn joined_across_rounds(held: &Val, incoming: &Val) -> Val {
+    ACROSS_ROUNDS.with(|cell| cell.set(true));
+    let joined = held.join(incoming);
+    ACROSS_ROUNDS.with(|cell| cell.set(false));
+    joined
+}
+
 /// How a join meets two ranges: widened (`widened`) or their hull (`IntRange::join`).
 type Widen = fn(IntRange, IntRange) -> IntRange;
 
@@ -326,21 +363,7 @@ fn widened(a: IntRange, b: IntRange) -> IntRange {
     // A bound that grew stops first at the nearest int32 constant of the program past it (widening with
     // thresholds): a join of the constants a program passes (ids, sizes) keeps their hull, which an index into a
     // literal of that size needs, and a chain of joins still ends, the thresholds being finite.
-    let (low, high) = THRESHOLDS.with(|thresholds| {
-        let thresholds = thresholds.borrow();
-        let thresholds = &thresholds[usize::from(LATE_WIDENING.with(std::cell::Cell::get))];
-        (
-            thresholds
-                .iter()
-                .rev()
-                .copied()
-                .find(|t| *t <= hull.min && *t >= 0),
-            thresholds
-                .iter()
-                .copied()
-                .find(|t| *t >= hull.max && *t > 0),
-        )
-    });
+    let (low, high) = thresholds_past(hull);
     // The power of two past the magnitude `bound` at twice its bit length, saturating: a chain of joins doubles the
     // bits a round, so it reaches int32's end within five rounds where the bits a round would take thirty-one.
     let width = |bound: i64| {
@@ -1208,6 +1231,8 @@ std::thread_local! {
     /// Whether the solve under way has run `tier_policy::RESIDUAL_THRESHOLD_ROUNDS` rounds past the last one that
     /// reached a new function: its widening stops only at compared constants.
     static LATE_WIDENING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Whether the join under way is one across rounds (`joined_across_rounds`).
+    static ACROSS_ROUNDS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// The atoms of the names the program reads that no binding of the engine's realm holds (`super::unbound`), set
     /// by `analyze` for its run: a read of one raises its ReferenceError, and `typeof` of one is `"undefined"`.
     static UNBOUND: std::cell::RefCell<Vec<u32>> = const { std::cell::RefCell::new(Vec::new()) };

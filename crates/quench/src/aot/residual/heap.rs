@@ -188,7 +188,7 @@ impl Facts {
         if locals.len() <= slot {
             locals.resize(slot + 1, Val::Unset);
         }
-        locals[slot] = locals[slot].join(value);
+        locals[slot] = super::kinds::joined_across_rounds(&locals[slot], value);
     }
 
     /// Joins `value` into field `atom` of `class`, which gains the field at its end. A concatenation is stored as the
