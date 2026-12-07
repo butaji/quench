@@ -4,6 +4,18 @@
 use super::*;
 
 impl<const ACC: u8> LaneFrame<ACC> {
+    /// `frame_vm_step` out of line, the one place a call-out leaves the row (`Frame::out_of_line`); not cold, as a
+    /// string concatenation's row takes it on its own path.
+    #[inline(never)]
+    pub(super) fn out_of_line_vm_step(
+        &mut self,
+        stage: &mut Concrete,
+        operation: CallOut,
+        result: Option<Register>,
+    ) -> Option<(u64, Boxing)> {
+        self.frame_vm_step(stage, operation, result)
+    }
+
     /// The lane frame's answer to a call-out; `None` when no step of the frame answers it.
     #[inline]
     pub(super) fn frame_vm_step(

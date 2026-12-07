@@ -229,14 +229,27 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
         unsafe { (host.set_name)(host.cx, Value::from_bits(function), name, site) }
     }
 
+    /// A row builds its frame anew, with every capability field set: where a call took its address, every field was
+    /// stored before the row's first test (a fused loop step's `i++`, back edge and test ran 190 stores of 220
+    /// instructions). The call runs over a copy instead, made and written back on its own cold path.
+    #[inline(always)]
+    fn out_of_line<R>(&mut self, call_out: impl FnOnce(&mut Self) -> R) -> R {
+        // SAFETY: the copy stands for the frame while the call runs, which reads nothing else of it, and is written
+        // back over it; a frame owns nothing to drop, and a call that unwinds leaves the frame as it was.
+        let mut copy = std::mem::ManuallyDrop::new(unsafe { std::ptr::read(self) });
+        let result = call_out(&mut copy);
+        unsafe { std::ptr::write(self, std::mem::ManuallyDrop::into_inner(copy)) };
+        result
+    }
+
     #[inline(always)]
     fn vm_step(
         &mut self,
         stage: &mut Concrete,
         operation: CallOut,
-        _result: Option<Register>,
+        result: Option<Register>,
     ) -> Option<(u64, Boxing)> {
-        self.frame_vm_step(stage, operation, _result)
+        self.out_of_line(|frame| frame.out_of_line_vm_step(stage, operation, result))
     }
 
     /// `value instanceof constructor` by the VM's proof of the constructor's chain, else the ordinary walk
