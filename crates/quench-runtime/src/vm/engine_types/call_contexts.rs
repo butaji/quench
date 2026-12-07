@@ -204,6 +204,9 @@ pub struct LaneWalks {
     /// The instance environment the run's Wasm bindings last read and its dense slot storage
     /// (`wasm_instance_slot`), found this run as `frame_storage` is.
     pub instance_slots: (Value, *const usize),
+    /// The last outer capture a store wrote through (`outer_capture_store`): the slots of a
+    /// function environment that admits every direct store, whose barrier the store took once.
+    pub outer_store: OuterWalk,
 }
 
 /// The Wasm table and signature state a lane run found for its running instance.
