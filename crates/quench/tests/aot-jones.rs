@@ -320,6 +320,28 @@ fn hole_read_restarts_print_what_node_prints() {
     default_run_prints("hole_read_restarts", "NaN\n");
 }
 
+/// A constant array of different texts read at keys only the run knows: each word holds its text's string value.
+#[test]
+fn constant_text_elements_print_what_node_prints() {
+    default_run_prints("constant_text_elements", "alpha;be;gam; 10 3\n");
+}
+
+/// RegExp literals' `exec` and `replace` by a text, global and not, run the in-process matcher over ASCII subjects.
+#[test]
+fn regexp_literals_print_what_node_prints() {
+    default_run_prints(
+        "regexp_literals",
+        "[hello world|hello world|  hello world  |  hello world  |  hll wrld  ][a.b.c#d#|a.b.c#d#|a.b.cd|a.-.c#d#|.b.c#d#]\
+         [||||][||   |   |   ][abbbc|abbbc|abbbc|a-c|bbbc][x\t y|x\t y|x\t y|x\t y|x\t y][bad|bad|bad|-ad|bd]\n",
+    );
+}
+
+/// A subject past ASCII fails the matcher's check, and the run starts again as the engine's.
+#[test]
+fn regexp_restarts_print_what_node_prints() {
+    default_run_prints("regexp_restarts", "pln|cf\u{e9}  lt\n");
+}
+
 /// The default run of the fixture `name`, in-process with its exact fallback, prints `printed`.
 fn default_run_prints(name: &str, printed: &str) {
     let cache = directory(name);

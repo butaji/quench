@@ -27,7 +27,7 @@ pub(super) enum T {
 }
 
 /// The support object's edge rows the lowering may call, in declaration order (`Edge`).
-pub(super) const EDGES: [(&str, &[T], &[T]); 38] = [
+pub(super) const EDGES: [(&str, &[T], &[T]); 40] = [
     ("quench_ignore_sigpipe", &[], &[]),
     ("quench_argument_count", &[], &[T::I32]),
     ("quench_argument", &[T::F64, T::P, T::P, T::P], &[T::P]),
@@ -64,6 +64,12 @@ pub(super) const EDGES: [(&str, &[T], &[T]); 38] = [
     ("quench_withhold", &[], &[]),
     ("quench_restart", &[T::I64], &[]),
     ("quench_strings_equal", &[T::P, T::P], &[T::I8]),
+    ("quench_regexp_find", &[T::I64, T::P, T::P, T::P], &[T::I32]),
+    (
+        "quench_regexp_replace",
+        &[T::I64, T::P, T::P, T::P, T::P],
+        &[T::I32],
+    ),
     ("quench_input_read", &[T::P, T::I64], &[T::I64]),
     (
         "quench_input_line_end",
@@ -131,6 +137,10 @@ pub(super) enum Edge {
     Restart,
     /// Whether two string values are equal (`text::quench_strings_equal`), as a byte.
     StringsEqual,
+    /// A literal's matcher run over an ASCII subject (`regexp_edges::quench_regexp_find`): a `regexp` status.
+    RegExpFind,
+    /// A literal's `replace` of an ASCII subject into the text (`regexp_edges::quench_regexp_replace`).
+    RegExpReplace,
 }
 
 impl Edge {

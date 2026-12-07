@@ -119,6 +119,12 @@ pub(super) enum Val {
     FromCharCode,
     /// `substr` read from an edge row's ASCII string: its call from a Static start is the bytes past it (`text_units`).
     Substr,
+    /// The object of regular expression literal site `site`, a Static value: its pattern and flags (`regexp`).
+    RegExp(u32),
+    /// A method that runs a literal's matcher, read from its object or from a string, a Static value (`regexp`).
+    Matcher(super::regexp::Method),
+    /// What `exec` answers where nothing reads it: its call runs for what it does, and holds no word (`regexp`).
+    Found,
     /// A string built of texts and values captured where it was built.
     Concat(Held<[Piece]>),
     Null,
@@ -496,6 +502,11 @@ impl Val {
         )
     }
 
+    /// Whether it is a run-time string value, which may be absent (`NullishStr`): a pointer to its length word.
+    pub(super) fn string_value(&self) -> bool {
+        matches!(self, Self::Str | Self::NullishStr)
+    }
+
     /// Whether it is a string or an absent value with no class: a join of the two is a `NullishStr`.
     fn string_or_absent(&self) -> bool {
         self.string()
@@ -526,6 +537,8 @@ impl Val {
                 | Self::CharAt
                 | Self::FromCharCode
                 | Self::Substr
+                | Self::RegExp(_)
+                | Self::Matcher(_)
                 | Self::Console
                 | Self::Log
                 | Self::LogBind
@@ -567,6 +580,8 @@ impl Val {
             | Self::CharAt
             | Self::FromCharCode
             | Self::Substr
+            | Self::RegExp(_)
+            | Self::Matcher(_)
             | Self::Date
             | Self::Failure
             | Self::Console
@@ -1066,6 +1081,7 @@ pub(super) fn called(
         | Val::CharAt
         | Val::FromCharCode
         | Val::Substr
+        | Val::Matcher(_)
         | Val::Constructor(_)
         | Val::Export(_)
         | Val::LineNext => Some(Vec::new()),
