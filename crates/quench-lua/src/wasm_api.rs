@@ -1,6 +1,7 @@
 //! The compiler as a WebAssembly module, so a running program's `load` compiles Lua on the same
 //! engine: the host copies source bytes into `alloc`ed memory, calls `compile`, then reads the
 //! result (`result_ptr`, `result_len`; `result_ok` is 1 for JavaScript, 0 for an error message).
+//! `compile`'s argument is 1 when the running program carries generator twins (`lower_chunk`).
 
 use std::cell::RefCell;
 
@@ -19,8 +20,8 @@ pub extern "C" fn alloc(len: usize) -> *mut u8 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn compile() {
-    let result = INPUT.with_borrow(|input| crate::lower_chunk(input));
+pub extern "C" fn compile(program_twins: u32) {
+    let result = INPUT.with_borrow(|input| crate::lower_chunk(input, program_twins != 0));
     OUTPUT.with_borrow_mut(|output| {
         *output = match result {
             Ok(js) => (true, js.into_bytes()),

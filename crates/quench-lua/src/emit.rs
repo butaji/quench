@@ -12,6 +12,7 @@
 
 mod call;
 mod tail;
+mod twin;
 mod expr;
 mod stat;
 
@@ -28,6 +29,10 @@ pub struct Emitter<'f> {
     next_label: u32,
     /// Per enclosing function: where its self tail calls loop to, when it has fixed parameters.
     tails: Vec<Option<SelfTail>>,
+    /// Functions that call out carry generator twins (`twin.rs`).
+    twins: bool,
+    /// The function being lowered is a generator twin.
+    generator: bool,
 }
 
 /// A function's self tail call (`return f(…)` where `f` is the running function, §2.5.8):
@@ -50,8 +55,8 @@ pub enum Ty {
 }
 
 impl<'f> Emitter<'f> {
-    pub fn new(facts: &'f Facts) -> Self {
-        Emitter { facts, temps: Vec::new(), labels: Vec::new(), next_label: 0, tails: Vec::new() }
+    pub fn new(facts: &'f Facts, twins: bool) -> Self {
+        Emitter { facts, temps: Vec::new(), labels: Vec::new(), next_label: 0, tails: Vec::new(), twins, generator: false }
     }
 
     /// A fresh temporary of the current function.
@@ -61,16 +66,19 @@ impl<'f> Emitter<'f> {
         format!("${count}")
     }
 
-    /// Lower a function to a JavaScript function expression.
-    pub fn function(&mut self, function: &Function) -> Result<String, Error> {
+    /// Lower a function to a JavaScript function expression: a plain function, or with
+    /// `generator`, its generator twin, which never loops self tail calls.
+    fn lower_function(&mut self, function: &Function, generator: bool) -> Result<String, Error> {
         self.temps.push(0);
         let mut params: Vec<String> = function.params.iter().map(local_name).collect();
         self.next_label += 1;
         let name = format!("$F{}", self.next_label);
-        let tail = (!function.vararg).then(|| SelfTail { name: name.clone(), params: params.clone(), used: false });
+        let tail = (!function.vararg && !generator).then(|| SelfTail { name: name.clone(), params: params.clone(), used: false });
         self.tails.push(tail);
         let saved_labels = std::mem::take(&mut self.labels);
+        let outer = std::mem::replace(&mut self.generator, generator);
         let body = self.block(&function.body);
+        self.generator = outer;
         self.labels = saved_labels;
         let temps = self.temps.pop().unwrap_or_default();
         let looped = self.tails.pop().flatten().is_some_and(|tail| tail.used);
@@ -91,7 +99,8 @@ impl<'f> Emitter<'f> {
             return Ok(self_tail_loop(&name, &params, out, &body));
         }
         out.push_str(&body);
-        Ok(format!("function ({}) {{\n{out}}}", params.join(", ")))
+        let keyword = if generator { "function*" } else { "function" };
+        Ok(format!("{keyword} ({}) {{\n{out}}}", params.join(", ")))
     }
 
     /// Lower a block's statements; a block ending in a label becomes a labeled JS block, so a

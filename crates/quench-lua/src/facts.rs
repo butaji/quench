@@ -6,10 +6,14 @@ use crate::ast::{BinOp, Block, Expr, Field, Function, Stat, UnOp, Var};
 use crate::bitset::BitSet;
 
 /// Library members that return a number of values other than one.
-const MULTI_RESULT_NAMES: [&str; 14] = [
+const MULTI_RESULT_NAMES: [&str; 15] = [
     "pcall", "xpcall", "next", "select", "unpack", "find", "match", "gsub", "byte", "modf",
-    "frexp", "resume", "load", "loadstring",
+    "frexp", "resume", "yield", "load", "loadstring",
 ];
+
+/// The global that names the coroutine library: a chunk that mentions it may suspend Lua
+/// functions (`lower_program` decides generator twins from it).
+const COROUTINE_LIBRARY: &str = "coroutine";
 
 pub struct Facts {
     /// Per slot: assigned after its declaration.
@@ -20,6 +24,8 @@ pub struct Facts {
     pub multi_possible: bool,
     /// Global names the chunk assigns.
     assigned_globals: Vec<String>,
+    /// The chunk reads the global `coroutine`.
+    pub mentions_coroutine: bool,
 }
 
 /// What may flow into a slot: its initializing and assigned expressions; `None` for an
@@ -30,6 +36,7 @@ struct Flows<'a> {
     reassigned: BitSet,
     multi: bool,
     assigned_globals: Vec<String>,
+    mentions_coroutine: bool,
 }
 
 impl Facts {
@@ -39,14 +46,17 @@ impl Facts {
             reassigned: BitSet::new(slots as usize),
             multi: false,
             assigned_globals: Vec::new(),
+            mentions_coroutine: false,
         };
         flows.function(chunk);
         let numeric = fixpoint(&flows.sources);
         Facts {
             reassigned: flows.reassigned,
             numeric,
-            multi_possible: flows.multi,
+            // A function `coroutine.wrap` made returns what the coroutine yields, under any name.
+            multi_possible: flows.multi || flows.mentions_coroutine,
             assigned_globals: flows.assigned_globals,
+            mentions_coroutine: flows.mentions_coroutine,
         }
     }
 
@@ -197,7 +207,10 @@ impl<'a> Flows<'a> {
 
     fn expr(&mut self, expr: &'a Expr) {
         match expr {
-            Expr::Global(name) => self.multi |= MULTI_RESULT_NAMES.contains(&name.as_str()),
+            Expr::Global(name) => {
+                self.multi |= MULTI_RESULT_NAMES.contains(&name.as_str());
+                self.mentions_coroutine |= name == COROUTINE_LIBRARY;
+            }
             Expr::Function(function) => self.function(function),
             Expr::Index(object, key) => {
                 self.expr(object);

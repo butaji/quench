@@ -17,6 +17,7 @@ function $type(v) {
   switch (typeof v) {
     case "undefined": return "nil";
     case "object": return v === null ? "nil" : "table";
+    case "symbol": return "thread";
     default: return typeof v;
   }
 }
@@ -184,6 +185,7 @@ function $tostr(v) {
     case "undefined": return "nil";
     case "boolean": return v ? "true" : "false";
     case "function": return "function: " + $addr(v);
+    case "symbol": return "thread: " + $addr(v);
     default: {
       const h = $meta(v, "__tostring");
       if (h !== undefined) { const s = h(v); $n = 1; return s; }

@@ -9,16 +9,18 @@ use crate::Error;
 pub struct Parser {
     tokens: Vec<Token>,
     pos: usize,
+    /// The function being parsed calls out (`Function::calls`).
+    calls: bool,
 }
 
 /// Parse a chunk: a block that is the body of a vararg function.
 pub fn parse_chunk(tokens: Vec<Token>) -> Result<Function, Error> {
-    let mut parser = Parser { tokens, pos: 0 };
+    let mut parser = Parser { tokens, pos: 0, calls: false };
     let body = parser.block()?;
     if parser.tok() != &Tok::Eof {
         return Err(parser.error("'<eof>' expected"));
     }
-    Ok(Function { params: Vec::new(), vararg: true, body })
+    Ok(Function { params: Vec::new(), vararg: true, body, calls: parser.calls })
 }
 
 /// Tokens that end a block.
@@ -188,6 +190,7 @@ impl Parser {
             vars.push(self.var()?);
         }
         self.expect("in")?;
+        self.calls = true;
         let exprs = self.expr_list()?;
         self.expect("do")?;
         let body = self.block()?;
@@ -273,8 +276,10 @@ impl Parser {
             }
         }
         self.expect(")")?;
+        let outer = std::mem::replace(&mut self.calls, false);
         let body = self.block()?;
         self.expect("end")?;
-        Ok(Function { params, vararg, body })
+        let calls = std::mem::replace(&mut self.calls, outer);
+        Ok(Function { params, vararg, body, calls })
     }
 }

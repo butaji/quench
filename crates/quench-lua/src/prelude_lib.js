@@ -726,7 +726,7 @@ function $compileLua(source, name) {
   const at = $luac.alloc(n);
   const input = new Uint8Array($luac.memory.buffer, at, n);
   for (let i = 0; i < n; i++) input[i] = source.charCodeAt(i);
-  $luac.compile();
+  $luac.compile($twinChunks);
   const out = new Uint8Array($luac.memory.buffer, $luac.result_ptr(), $luac.result_len());
   let text = "";
   for (let i = 0; i < out.length; i += 8192) text += String.fromCharCode.apply(null, out.subarray(i, i + 8192));

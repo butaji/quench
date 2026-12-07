@@ -154,17 +154,12 @@ impl Emitter<'_> {
             values.push(self.expr(arg)?);
         }
         match args.last() {
-            Some(Expr::Vararg) if tail_multi => {
-                values.push("...$va".into());
-                Ok(format!("{callee}({})", values.join(", ")))
-            }
-            Some(last) if tail_multi && self.facts.multi_possible => self.apply_spread(callee, values, last),
-            Some(last) if tail_multi => {
-                values.push(self.call_raw(last)?);
-                Ok(format!("{callee}({})", values.join(", ")))
-            }
-            _ => Ok(format!("{callee}({})", values.join(", "))),
+            Some(Expr::Vararg) if tail_multi => values.push("...$va".into()),
+            Some(last) if tail_multi && self.facts.multi_possible => return self.apply_spread(callee, values, last),
+            Some(last) if tail_multi => values.push(self.call_raw(last)?),
+            _ => {}
         }
+        Ok(self.invoke(&callee, &values.join(", ")))
     }
 
     /// A call whose last argument is a call: evaluate callee and arguments in order into
@@ -182,10 +177,9 @@ impl Emitter<'_> {
         binds.push(format!("{v} = {}", self.call_raw(last)?));
         let fixed = names.join(", ");
         let sep = if names.is_empty() { "" } else { ", " };
-        Ok(format!(
-            "({}, $n === 1 ? {f}({fixed}{sep}{v}) : ($n = 1, {f}({fixed}{sep}...$r)))",
-            binds.join(", ")
-        ))
+        let one = self.invoke(&f, &format!("{fixed}{sep}{v}"));
+        let all = self.invoke(&f, &format!("{fixed}{sep}...$r"));
+        Ok(format!("({}, $n === 1 ? {one} : ($n = 1, {all}))", binds.join(", ")))
     }
 
     pub(super) fn return_stat(&mut self, exprs: &[Expr]) -> Result<String, Error> {
@@ -249,7 +243,8 @@ impl Emitter<'_> {
         let names: Vec<String> = vars.iter().map(local_name).collect();
         let mut out = state.init(&values, &fill);
         out.push_str(&state.dispatch());
-        out.push_str(&format!("for (;;) {{\n{}{}}}\n", state.step(&names), self.block(body)?));
+        let next = self.invoke(&state.func, &format!("{}, {}", state.state, state.control));
+        out.push_str(&format!("for (;;) {{\n{}{}}}\n", state.step(&names, &next), self.block(body)?));
         Ok(format!("{{\n{out}}}\n"))
     }
 }
@@ -302,17 +297,18 @@ impl IterState {
         )
     }
 
-    /// One iteration of the loop head: the loop variables, or `break` at the end.
-    fn step(&self, names: &[String]) -> String {
+    /// One iteration of the loop head: the loop variables, or `break` at the end; `next` is
+    /// the call of a general iterator.
+    fn step(&self, names: &[String], next: &str) -> String {
         // A lone loop variable binds the key only.
         const KEY_AND_VALUE: usize = 2;
-        let IterState { func: f, state: s, control: c, kind, keys, at } = self;
+        let IterState { func: _, state: s, control: c, kind, keys, at } = self;
         let k = &names[0];
         let mut step = format!("let {};\n", names.join(", "));
         step.push_str(&format!(
             "if ({kind} === 1) {{ {k} = {c} = {c} + 1; {v} = {s}[{k}]; if ({v} === undefined) break; }}\n\
              else if ({kind} === 2) {{ if ({at} >= {keys}.length) break; {k} = {keys}[{at}++]; {v} = $pv({s}, {k}); if ({v} === undefined) continue; }}\n\
-             else {{ {k} = {f}({s}, {c}); if ({k} === undefined) {{ $n = 1; break; }} {extra} $n = 1; {c} = {k}; }}\n",
+             else {{ {k} = {next}; if ({k} === undefined) {{ $n = 1; break; }} {extra} $n = 1; {c} = {k}; }}\n",
             v = names.get(1).cloned().unwrap_or_else(|| "$v".into()),
             extra = names[1..]
                 .iter()

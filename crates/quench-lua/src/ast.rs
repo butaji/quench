@@ -38,6 +38,9 @@ pub struct Function {
     pub params: Vec<Var>,
     pub vararg: bool,
     pub body: Block,
+    /// The body calls out itself (a call or a generic `for`, outside nested functions): only
+    /// such a function can be suspended inside a coroutine, so only it has a generator twin.
+    pub calls: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

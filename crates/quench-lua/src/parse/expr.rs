@@ -142,6 +142,7 @@ impl Parser {
     }
 
     fn call_args(&mut self) -> Result<Vec<Expr>, Error> {
+        self.calls = true;
         match self.tok().clone() {
             Tok::Str(s) => {
                 self.pos += 1;
