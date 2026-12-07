@@ -1,6 +1,7 @@
 //! Lua 5.1 frontend: lex, parse and resolve Lua source, then lower it onto the engine's
 //! JavaScript goal (`emit`), where every Quench tier runs it. The Lua base library travels
-//! with the program (`prelude.js`, `prelude_lib.js`, `prelude_coroutine.js`).
+//! with the program (`prelude.js`, `prelude_lib.js`, `prelude_coroutine.js`,
+//! `prelude_package.js`).
 
 mod ast;
 mod bitset;
@@ -38,8 +39,12 @@ impl std::fmt::Display for Error {
 }
 
 /// The Lua base library, ahead of every lowered program.
-const PRELUDE: [&str; 3] =
-    [include_str!("prelude.js"), include_str!("prelude_lib.js"), include_str!("prelude_coroutine.js")];
+const PRELUDE: [&str; 4] = [
+    include_str!("prelude.js"),
+    include_str!("prelude_lib.js"),
+    include_str!("prelude_coroutine.js"),
+    include_str!("prelude_package.js"),
+];
 
 /// A chunk parsed, resolved and analyzed: what lowering reads.
 struct Analyzed {

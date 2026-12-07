@@ -26,13 +26,13 @@ pub struct Facts {
     /// Global names the chunk assigns.
     assigned_globals: Vec<String>,
     /// The lowering modes the chunk demands: twins when it reads the global `coroutine`,
-    /// environments when it names `setfenv` (as a global or a string constant, as in
-    /// `_G.setfenv`), the one operation that gives a function another environment.
+    /// environments when it names a function in `ENVIRONMENT_SETTERS` (as a global or a
+    /// string constant, as in `_G.setfenv`).
     pub modes: Modes,
 }
 
-/// The library function that changes a function's environment (5.1 §5.1).
-const SETFENV: &str = "setfenv";
+/// The library functions that give a function another environment (5.1 §5.1, §5.3).
+const ENVIRONMENT_SETTERS: [&str; 2] = ["setfenv", "module"];
 
 /// What may flow into a slot: its initializing and assigned expressions; `None` for an
 /// unknown value (a parameter, a missing initializer's nil, a multi-value tail).
@@ -260,7 +260,7 @@ impl Flows<'_> {
             Expr::Str(bytes) => bytes,
             _ => unreachable!("names are globals and string constants"),
         };
-        if bytes == SETFENV.as_bytes() {
+        if ENVIRONMENT_SETTERS.iter().any(|name| name.as_bytes() == bytes) {
             self.modes |= Modes::ENVIRONMENTS;
         }
     }

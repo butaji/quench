@@ -2,7 +2,7 @@
 //! operator; otherwise the operator runs on numbers inline and defers to the library's
 //! slow path (`$arith`, `$lt`, `$le`, `$eq`, `$cat`) for coercions and metamethods.
 
-use super::{local_name, number_literal, property, string_literal, Emitter, Ty};
+use super::{local_name, name_key, number_literal, property, string_literal, Emitter, Ty};
 use crate::ast::{BinOp, Expr, Field, UnOp};
 use crate::Error;
 
@@ -23,14 +23,6 @@ const BITWISE: [(BinOp, &str); 5] = [
     (BinOp::Shl, "<<"),
     (BinOp::Shr, ">>>"),
 ];
-
-/// A store target whose object and key are already evaluated.
-pub(super) enum Place {
-    Local(String),
-    Global(String),
-    Field(String, String),
-    Dynamic(String, String),
-}
 
 /// A value with no operands: a literal, a vararg or a local.
 fn leaf(expr: &Expr) -> String {
@@ -108,74 +100,14 @@ impl Emitter<'_> {
 
     fn index(&mut self, object: &Expr, key: &Expr) -> Result<String, Error> {
         let object = self.expr(object)?;
-        match key {
-            Expr::Str(bytes) => Ok(format!("{object}{}", property(bytes))),
-            _ if self.ty(key) == Ty::Num => Ok(format!("{object}[{}]", self.expr(key)?)),
-            _ => {
+        match name_key(key) {
+            Some(bytes) => Ok(format!("{object}{}", property(bytes))),
+            None if self.ty(key) == Ty::Num => Ok(format!("{object}[{}]", self.expr(key)?)),
+            None => {
                 let o = self.temp();
                 let (k_first, k) = self.bind(key)?;
                 Ok(format!("({o} = {object}, $keyed({k_first}) ? {o}[{k}] : $hget({o}, {k}))"))
             }
-        }
-    }
-
-    /// Evaluate a store target's object and key into temporaries (for multiple assignment).
-    pub(super) fn place(&mut self, target: &Expr, out: &mut String) -> Result<Place, Error> {
-        Ok(match target {
-            Expr::Local(var) => Place::Local(local_name(var)),
-            Expr::Global(name) => Place::Global(name.clone()),
-            Expr::Index(object, key) => {
-                let o = self.temp();
-                out.push_str(&format!("{o} = {};\n", self.expr(object)?));
-                match &**key {
-                    Expr::Str(bytes) => Place::Field(o, property(bytes)),
-                    _ => {
-                        let k = self.temp();
-                        out.push_str(&format!("{k} = {};\n", self.expr(key)?));
-                        let numeric = self.ty(key) == Ty::Num;
-                        if numeric { Place::Field(o, format!("[{k}]")) } else { Place::Dynamic(o, k) }
-                    }
-                }
-            }
-            _ => return Err(Error::new(0, "cannot assign")),
-        })
-    }
-
-    pub(super) fn store_place(&mut self, place: Place, value: String) -> Result<String, Error> {
-        Ok(match place {
-            Place::Local(name) => format!("{name} = {value}"),
-            Place::Global(name) => format!("{} = {value}", self.global(&name)),
-            Place::Field(object, suffix) => format!("{object}{suffix} = {value}"),
-            Place::Dynamic(object, key) => {
-                format!("($keyed({key}) ? {object}[{key}] = {value} : $hset({object}, {key}, {value}))")
-            }
-        })
-    }
-
-    /// A single assignment `target = value`, operands in Lua's order.
-    pub(super) fn store(&mut self, target: &Expr, value: String) -> Result<String, Error> {
-        match target {
-            Expr::Index(object, key) if !matches!(&**key, Expr::Str(_)) && self.ty(key) != Ty::Num => {
-                let o = self.temp();
-                let k = self.temp();
-                let v = self.temp();
-                let object = self.expr(object)?;
-                let key = self.expr(key)?;
-                Ok(format!(
-                    "{o} = {object}, {k} = {key}, {v} = {value}, $keyed({k}) ? {o}[{k}] = {v} : $hset({o}, {k}, {v})"
-                ))
-            }
-            Expr::Index(object, key) => {
-                let object = self.expr(object)?;
-                let suffix = match &**key {
-                    Expr::Str(bytes) => property(bytes),
-                    _ => format!("[{}]", self.expr(key)?),
-                };
-                Ok(format!("{object}{suffix} = {value}"))
-            }
-            Expr::Local(var) => Ok(format!("{} = {value}", local_name(var))),
-            Expr::Global(name) => Ok(format!("{} = {value}", self.global(name))),
-            _ => Err(Error::new(0, "cannot assign")),
         }
     }
 
@@ -317,7 +249,7 @@ impl Emitter<'_> {
     pub(super) fn table(&mut self, fields: &[Field], meta: Option<&str>) -> Result<String, Error> {
         let static_keys = fields.iter().all(|field| match field {
             Field::Positional(_) => true,
-            Field::Named(key, _) => matches!(key, Expr::Str(_)) || self.ty(key) == Ty::Num && matches!(key, Expr::Num(_)),
+            Field::Named(key, _) => name_key(key).is_some() || matches!(key, Expr::Num(_)),
         });
         let tail = multi_tail(fields);
         let body_fields = &fields[..fields.len() - usize::from(tail.is_some())];
@@ -354,8 +286,8 @@ impl Emitter<'_> {
                 *position += 1;
                 format!("{position}: {}", self.expr(value)?)
             }
-            Field::Named(Expr::Str(bytes), value) => {
-                format!("[{}]: {}", string_literal(bytes), self.expr(value)?)
+            Field::Named(key, value) if name_key(key).is_some() => {
+                format!("[{}]: {}", self.expr(key)?, self.expr(value)?)
             }
             Field::Named(key, value) => format!("[{}]: {}", self.expr(key)?, self.expr(value)?),
         })

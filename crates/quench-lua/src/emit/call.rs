@@ -139,7 +139,7 @@ impl Emitter<'_> {
             && matches!(mt, Expr::Local(_))
             && fields.iter().all(|f| match f {
                 crate::ast::Field::Positional(v) => !v.is_multi(),
-                crate::ast::Field::Named(k, _) => matches!(k, Expr::Str(_) | Expr::Num(_)),
+                crate::ast::Field::Named(k, _) => super::name_key(k).is_some() || matches!(k, Expr::Num(_)),
             })
     }
 

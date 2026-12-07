@@ -12,7 +12,13 @@ const $fs = require("fs");
 const $G = {__proto__: null};
 
 function $err(message) { throw message; }
-function $keyed(k) { const t = typeof k; return t === "string" || (t === "number" && k === k); }
+// Whether `k` is a property key: a number other than NaN, or a string that does not spell a
+// canonical number (whose property the number owns; such strings are hashed like other keys).
+function $keyed(k) {
+  const t = typeof k;
+  if (t === "string") { const c = k.charCodeAt(0); return !(c >= 48 && c <= 57 || c === 45) || String(+k) !== k; }
+  return t === "number" && k === k;
+}
 function $type(v) {
   switch (typeof v) {
     case "undefined": return "nil";
@@ -59,6 +65,14 @@ function $hset(t, k, v) {
 }
 function $index_get(t, k) { return $keyed(k) ? t[k] : $hget(t, k); }
 function $index_set(t, k, v) { if ($keyed(k)) t[k] = v; else $hset(t, k, v); }
+// `t[k] = nil` (emit/store.rs): the key stays as an own undefined, keeping the table's shape,
+// unless it would shadow what `__index` gives for `k`: when the prototype chain has `k`, or
+// runs through the proxy of a function `__index` or a `__newindex` (`$viaProxy`), the key goes.
+function $storeNil(t, k) {
+  t[k] = undefined;
+  const p = Object.getPrototypeOf(t);
+  if (p !== null && (k in p || $viaProxy in p)) delete t[k];
+}
 function $pv(t, k) { return $keyed(k) ? t[k] : $hmap(t, false).get(k); }
 function $propkey(k) {
   if (typeof k !== "string") return k;
@@ -83,6 +97,8 @@ function $argTable(va) {
 
 // ---- metatables: an __index table is the prototype; other handlers go through a proxy -----
 const $proxies = new WeakMap();
+// The key every metatable proxy's target holds, so `$viaProxy in p` finds a proxy on a chain.
+const $viaProxy = Symbol("lua.proxy");
 function $protoOf(mt) {
   const idx = mt.__index;
   if (mt.__newindex === undefined && (idx === undefined || typeof idx === "object")) {
@@ -90,7 +106,7 @@ function $protoOf(mt) {
   }
   let proxy = $proxies.get(mt);
   if (proxy === undefined) {
-    proxy = new Proxy({__proto__: null}, {
+    proxy = new Proxy({__proto__: null, [$viaProxy]: true}, {
       get(_, k, receiver) {
         if (typeof k === "symbol") return undefined;
         const idx = mt.__index;
@@ -418,17 +434,6 @@ function collectgarbage(option) {
 }
 
 // ---- modules -------------------------------------------------------------------------------
+// The program's own module files (`lib.rs`), and `package.loaded` (`prelude_package.js`).
 const $modules = {__proto__: null};
 const $loaded = {__proto__: null};
-function $require(name) {
-  name = $tostr(name);
-  const have = $loaded[name];
-  if (have !== undefined) return have;
-  const chunk = $modules[name];
-  if (chunk === undefined) $err("module '" + name + "' not found");
-  const v = chunk(name);
-  $n = 1;
-  const result = v === undefined ? ($loaded[name] === undefined ? true : $loaded[name]) : v;
-  $loaded[name] = result;
-  return result;
-}

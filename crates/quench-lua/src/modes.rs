@@ -11,8 +11,9 @@ impl Modes {
     /// global `coroutine`.
     pub const TWINS: Modes = Modes(1);
     /// Globals resolve through each closure's own environment (5.1 §2.9): a chunk names
-    /// `setfenv`, or at run time `setfenv` has run. A function lowered without it keeps the
-    /// global table as its environment: `getfenv` reports `$G` for it and `setfenv` refuses it.
+    /// `setfenv` or `module`, or at run time `setfenv` has run. A function lowered without it
+    /// keeps the global table as its environment: `getfenv` reports `$G` for it and `setfenv`
+    /// refuses it.
     pub const ENVIRONMENTS: Modes = Modes(2);
 
     pub fn has(self, mode: Modes) -> bool {

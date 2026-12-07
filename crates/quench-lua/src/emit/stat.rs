@@ -1,6 +1,6 @@
 //! Statements.
 
-use super::{local_name, Emitter};
+use super::{local_name, Emitter, Ty};
 use crate::ast::{Block, Expr, Stat, Var};
 use crate::Error;
 
@@ -64,8 +64,7 @@ impl Emitter<'_> {
 
     fn assign(&mut self, targets: &[Expr], exprs: &[Expr]) -> Result<String, Error> {
         if let ([target], [expr]) = (targets, exprs) {
-            let value = self.expr(expr)?;
-            return Ok(format!("{};\n", self.store(target, value)?));
+            return Ok(format!("{};\n", self.store(target, expr)?));
         }
         // Lua evaluates every operand before assigning: targets' objects and keys, then values.
         let mut out = String::new();
@@ -82,8 +81,11 @@ impl Emitter<'_> {
         }
         let rest: Vec<String> = (temps.len()..targets.len()).map(|_| self.temp()).collect();
         out.push_str(&extra.fill(&rest));
-        for (place, value) in places.into_iter().zip(temps.into_iter().chain(rest)) {
-            out.push_str(&format!("{};\n", self.store_place(place, value)?));
+        // A target past the expressions takes nil, unless a multi-value expression fills it.
+        let past_nil = !exprs.last().is_some_and(Expr::is_multi);
+        for (i, (place, value)) in places.into_iter().zip(temps.into_iter().chain(rest)).enumerate() {
+            let nil = exprs.get(i).map_or(past_nil, |e| self.ty(e) == Ty::Nil);
+            out.push_str(&format!("{};\n", self.store_place(place, value, nil)));
         }
         Ok(out)
     }

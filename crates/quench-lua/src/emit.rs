@@ -15,6 +15,7 @@ mod tail;
 mod twin;
 mod expr;
 mod stat;
+mod store;
 
 use crate::ast::{Block, Expr, Function, Stat};
 use crate::facts::Facts;
@@ -284,6 +285,16 @@ pub fn number_literal(n: f64) -> String {
         format!("(-{text})")
     } else {
         text
+    }
+}
+
+/// The bytes of a string key that is a JS property name of its own: one that cannot spell a
+/// canonical number, whose property it would share (its first byte is no digit and no minus
+/// sign). Any other string key takes the dynamic path, where the library's `$keyed` decides.
+pub fn name_key(key: &Expr) -> Option<&[u8]> {
+    match key {
+        Expr::Str(bytes) if !bytes.first().is_some_and(|c| c.is_ascii_digit() || *c == b'-') => Some(bytes),
+        _ => None,
     }
 }
 
