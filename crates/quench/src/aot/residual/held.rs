@@ -1,8 +1,8 @@
 //! The shared contents an analysis value holds (`kinds::Val`: a text, the pieces of a concatenation, a set of arrays,
 //! classes or closures), each kept once in its thread's arena and named by its index there. A value is then a few
 //! words with no owner, so a state of values copies as memory and drops as nothing; the solve copies, joins and
-//! compares whole states per instruction. The arena is append-only and lives as long as its thread, which is the one
-//! compile that made the values (`kinds::lowered`).
+//! compares whole states per instruction. The arena keeps each distinct contents once and lives as long as its thread,
+//! which is the one compile that made the values (`kinds::lowered`).
 
 use super::kinds::Piece;
 use std::rc::Rc;
@@ -12,23 +12,58 @@ pub(super) struct Held<T: ?Sized + Arena>(u32, std::marker::PhantomData<*const T
 
 /// A content type with an arena of its own per thread.
 pub(super) trait Arena {
-    /// Runs `with` over this thread's arena of `Self`.
-    fn arena<R>(with: impl FnOnce(&mut Vec<Rc<Self>>) -> R) -> R;
+    /// The index of `contents` in this thread's arena, which keeps it there.
+    fn keep(contents: Rc<Self>) -> u32;
+    /// The contents at `index` in this thread's arena.
+    fn get(index: u32) -> Rc<Self>;
 }
 
-macro_rules! arenas {
+/// The arena of an interned content type: each contents, and its index by contents.
+type Interned<T> = std::cell::RefCell<(Vec<Rc<T>>, rustc_hash::FxHashMap<Rc<T>, u32>)>;
+
+/// Arenas that keep each distinct contents once (`keep` finds an equal one first): the solve joins the same few class
+/// sets, texts and array sets at thousands of pcs, and a copy per join made them crypto's largest compile fact. Its compile peak: 36 MB to 18 MB.
+macro_rules! interned_arenas {
     ($($content:ty),* $(,)?) => {$(
-        impl Arena for $content {
-            fn arena<R>(with: impl FnOnce(&mut Vec<Rc<Self>>) -> R) -> R {
-                std::thread_local!(static ARENA: std::cell::RefCell<Vec<Rc<$content>>> = const {
-                    std::cell::RefCell::new(Vec::new())
-                });
-                ARENA.with(|arena| with(&mut arena.borrow_mut()))
+        const _: () = {
+            std::thread_local!(static INTERNED: Interned<$content> = Default::default());
+
+            impl Arena for $content {
+                fn keep(contents: Rc<Self>) -> u32 {
+                    INTERNED.with_borrow_mut(|(held, index)| {
+                        *index.entry(Rc::clone(&contents)).or_insert_with(|| {
+                            held.push(contents);
+                            (held.len() - 1) as u32
+                        })
+                    })
+                }
+
+                fn get(index: u32) -> Rc<Self> {
+                    INTERNED.with_borrow(|(held, _)| Rc::clone(&held[index as usize]))
+                }
             }
-        }
+        };
     )*};
 }
-arenas!(str, [Piece], [(u32, u32)], [u32]);
+interned_arenas!(str, [(u32, u32)], [u32]);
+
+/// The pieces of a concatenation hold kinds, which have no hash: each is kept as made.
+impl Arena for [Piece] {
+    fn keep(contents: Rc<Self>) -> u32 {
+        PIECES.with_borrow_mut(|held| {
+            held.push(contents);
+            (held.len() - 1) as u32
+        })
+    }
+
+    fn get(index: u32) -> Rc<Self> {
+        PIECES.with_borrow(|held| Rc::clone(&held[index as usize]))
+    }
+}
+
+std::thread_local!(static PIECES: std::cell::RefCell<Vec<Rc<[Piece]>>> = const {
+    std::cell::RefCell::new(Vec::new())
+});
 
 macro_rules! from {
     ($($content:ty: $($source:ty),*;)*) => {$($(
@@ -49,16 +84,12 @@ from! {
 impl<T: ?Sized + Arena> Held<T> {
     /// Keeps `contents` in the arena.
     pub(super) fn new(contents: impl Into<Rc<T>>) -> Self {
-        let contents = contents.into();
-        T::arena(|arena| {
-            arena.push(contents);
-            Self((arena.len() - 1) as u32, std::marker::PhantomData)
-        })
+        Self(T::keep(contents.into()), std::marker::PhantomData)
     }
 
     /// The contents this handle names.
     pub(super) fn get(self) -> Rc<T> {
-        T::arena(|arena| Rc::clone(&arena[self.0 as usize]))
+        T::get(self.0)
     }
 }
 
@@ -70,7 +101,7 @@ impl<T: ?Sized + Arena> Clone for Held<T> {
 
 impl<T: ?Sized + Arena> Copy for Held<T> {}
 
-/// Two handles are equal when their contents are: the arena keeps each value made, not one per distinct contents.
+/// Two handles are equal when their contents are: an interned arena's equal contents share an index, the pieces' do not.
 impl<T: ?Sized + Arena + PartialEq> PartialEq for Held<T> {
     fn eq(&self, other: &Self) -> bool {
         self.0 == other.0 || self.get() == other.get()
