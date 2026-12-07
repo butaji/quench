@@ -18,28 +18,42 @@ mod stat;
 
 use crate::ast::{Block, Expr, Function, Stat};
 use crate::facts::Facts;
+use crate::modes::Modes;
 use crate::Error;
 
 pub struct Emitter<'f> {
     facts: &'f Facts,
-    /// Per enclosing function: its temporaries counter.
-    temps: Vec<u32>,
+    /// The program's lowering modes (`Modes`), with the chunk's own.
+    modes: Modes,
+    /// The enclosing functions, innermost last.
+    frames: Vec<Frame>,
     /// Labels that close an enclosing block: (Lua name, JS label); `goto` to one is `break`.
     labels: Vec<(String, String)>,
     next_label: u32,
-    /// Per enclosing function: where its self tail calls loop to, when it has fixed parameters.
-    tails: Vec<Option<SelfTail>>,
-    /// Functions that call out carry generator twins (`twin.rs`).
-    twins: bool,
-    /// The function being lowered is a generator twin.
+}
+
+/// A function being lowered.
+struct Frame {
+    /// The function expression's own name.
+    name: String,
+    temps: u32,
+    /// Where its self tail calls loop to, when it has fixed parameters.
+    tail: Option<SelfTail>,
+    /// It is a generator twin (`twin.rs`).
     generator: bool,
+}
+
+impl Frame {
+    /// The running Lua closure, from inside the body: the function itself, or for a generator
+    /// twin the plain function it belongs to (`$plain`, set by the library's `$closure`).
+    fn closure(&self) -> String {
+        if self.generator { format!("{}.$plain", self.name) } else { self.name.clone() }
+    }
 }
 
 /// A function's self tail call (`return f(…)` where `f` is the running function, §2.5.8):
 /// it rebinds the parameters and loops instead of growing the host stack.
 struct SelfTail {
-    /// The function expression's own name, compared with the callee.
-    name: String,
     params: Vec<String>,
     used: bool,
 }
@@ -55,52 +69,86 @@ pub enum Ty {
 }
 
 impl<'f> Emitter<'f> {
-    pub fn new(facts: &'f Facts, twins: bool) -> Self {
-        Emitter { facts, temps: Vec::new(), labels: Vec::new(), next_label: 0, tails: Vec::new(), twins, generator: false }
+    pub fn new(facts: &'f Facts, modes: Modes) -> Self {
+        Emitter { facts, modes, frames: Vec::new(), labels: Vec::new(), next_label: 0 }
+    }
+
+    /// Globals resolve through each closure's own environment (5.1 §2.9), not the shared `$G`.
+    fn environments(&self) -> bool {
+        self.modes.has(Modes::ENVIRONMENTS)
     }
 
     /// A fresh temporary of the current function.
     fn temp(&mut self) -> String {
-        let count = self.temps.last_mut().expect("temporaries belong to a function");
+        let count = &mut self.frames.last_mut().expect("temporaries belong to a function").temps;
         *count += 1;
         format!("${count}")
+    }
+
+    /// The table the running function's globals live in: the shared `$G`, or under
+    /// environments the closure's own (`$env`, set by the library's `$closure`).
+    fn globals(&self) -> String {
+        match self.frames.last() {
+            Some(frame) if self.environments() => format!("{}.$env", frame.closure()),
+            _ => "$G".into(),
+        }
+    }
+
+    /// The global variable `name` as an assignable JS place.
+    fn global(&self, name: &str) -> String {
+        format!("{}{}", self.globals(), property(name.as_bytes()))
+    }
+
+    /// The environment a closure created here takes under environments: its creator's, and
+    /// for a chunk the thread's (`$genv`).
+    fn creator_environment(&self) -> String {
+        if self.frames.is_empty() { "$genv".into() } else { self.globals() }
+    }
+
+    /// `function`, made into a closure: under environments, given `creator`'s environment.
+    fn closure(&self, function: String, creator: &str) -> String {
+        if self.environments() { format!("$closure({function}, {creator})") } else { function }
     }
 
     /// Lower a function to a JavaScript function expression: a plain function, or with
     /// `generator`, its generator twin, which never loops self tail calls.
     fn lower_function(&mut self, function: &Function, generator: bool) -> Result<String, Error> {
-        self.temps.push(0);
-        let mut params: Vec<String> = function.params.iter().map(local_name).collect();
+        let params: Vec<String> = function.params.iter().map(local_name).collect();
         self.next_label += 1;
         let name = format!("$F{}", self.next_label);
-        let tail = (!function.vararg && !generator).then(|| SelfTail { name: name.clone(), params: params.clone(), used: false });
-        self.tails.push(tail);
+        let tail = (!function.vararg && !generator).then(|| SelfTail { params: params.clone(), used: false });
+        self.frames.push(Frame { name, temps: 0, tail, generator });
         let saved_labels = std::mem::take(&mut self.labels);
-        let outer = std::mem::replace(&mut self.generator, generator);
         let body = self.block(&function.body);
-        self.generator = outer;
         self.labels = saved_labels;
-        let temps = self.temps.pop().unwrap_or_default();
-        let looped = self.tails.pop().flatten().is_some_and(|tail| tail.used);
-        let mut body = body?;
+        let frame = self.frames.pop().expect("pushed above");
+        let mut body = compat_arg(function) + &body?;
         if function.body.ret.is_none() {
             // Falling off the end returns no values.
             body.push_str("$r = $none; $n = 0;\n");
         }
-        if function.vararg {
+        Ok(self.function_text(&frame, params, function.vararg, body))
+    }
+
+    /// The function expression of a lowered `body`: its temporaries declared, its self tail
+    /// calls looping, and under environments its closure on `$frames` while it runs.
+    fn function_text(&self, frame: &Frame, mut params: Vec<String>, vararg: bool, body: String) -> String {
+        let name = &frame.name;
+        let looped = frame.tail.as_ref().is_some_and(|tail| tail.used);
+        let mut contents = body;
+        if looped {
+            contents = self_tail_loop(name, &params, &contents);
+            params = params.iter().map(|p| format!("{p}$in")).collect();
+        }
+        if vararg {
             params.push("...$va".into());
         }
-        let mut out = String::new();
-        if temps > 0 {
-            let names: Vec<String> = (1..=temps).map(|t| format!("${t}")).collect();
-            out.push_str(&format!("let {};\n", names.join(", ")));
+        if self.environments() {
+            contents = activation(frame, &contents);
         }
-        if looped {
-            return Ok(self_tail_loop(&name, &params, out, &body));
-        }
-        out.push_str(&body);
-        let keyword = if generator { "function*" } else { "function" };
-        Ok(format!("{keyword} ({}) {{\n{out}}}", params.join(", ")))
+        let keyword = if frame.generator { "function*" } else { "function" };
+        let label = if looped || self.environments() { name.as_str() } else { "" };
+        format!("{keyword} {label}({}) {{\n{}{contents}}}", params.join(", "), temporaries(frame.temps))
     }
 
     /// Lower a block's statements; a block ending in a label becomes a labeled JS block, so a
@@ -154,14 +202,36 @@ impl<'f> Emitter<'f> {
     }
 }
 
-/// A function whose self tail calls loop: per-iteration parameter bindings, so a closure keeps
-/// the activation it was made in.
-fn self_tail_loop(name: &str, params: &[String], mut out: String, body: &str) -> String {
-    let incoming: Vec<String> = params.iter().map(|p| format!("{p}$in")).collect();
-    let lets: Vec<String> = params.iter().zip(&incoming).map(|(p, i)| format!("{p} = {i}")).collect();
+/// A function's `contents` with its closure on `$frames` while they run (environments).
+fn activation(frame: &Frame, contents: &str) -> String {
+    let closure = frame.closure();
+    format!("$frames.push({closure});\ntry {{\n{contents}}} finally {{ $frames.pop(); }}\n")
+}
+
+/// The declaration of a function's `count` temporaries.
+fn temporaries(count: u32) -> String {
+    if count == 0 {
+        return String::new();
+    }
+    let names: Vec<String> = (1..=count).map(|t| format!("${t}")).collect();
+    format!("let {};\n", names.join(", "))
+}
+
+/// The declaration of a function's local `arg`, when its body references it.
+fn compat_arg(function: &Function) -> String {
+    match &function.compat_arg {
+        Some(arg) if arg.packs => format!("let {} = $argTable($va);\n", local_name(&arg.var)),
+        Some(arg) => format!("let {};\n", local_name(&arg.var)),
+        None => String::new(),
+    }
+}
+
+/// The loop a function whose self tail calls loop runs: per-iteration parameter bindings
+/// from the incoming `p$in`, so a closure keeps the activation it was made in.
+fn self_tail_loop(name: &str, params: &[String], body: &str) -> String {
+    let lets: Vec<String> = params.iter().map(|p| format!("{p} = {p}$in")).collect();
     let head = if lets.is_empty() { String::new() } else { format!("let {}", lets.join(", ")) };
-    out.push_str(&format!("{name}: for ({head};;) {{\n{body}return;\n}}\n"));
-    format!("function {name}({}) {{\n{out}}}", incoming.join(", "))
+    format!("{name}: for ({head};;) {{\n{body}return;\n}}\n")
 }
 
 pub fn is_comparison(op: crate::ast::BinOp) -> bool {

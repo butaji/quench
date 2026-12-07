@@ -32,7 +32,7 @@ pub(super) enum Place {
     Dynamic(String, String),
 }
 
-/// A value with no operands: a literal, a vararg or a variable.
+/// A value with no operands: a literal, a vararg or a local.
 fn leaf(expr: &Expr) -> String {
     match expr {
         Expr::Nil => "undefined".into(),
@@ -42,7 +42,6 @@ fn leaf(expr: &Expr) -> String {
         Expr::Str(bytes) => string_literal(bytes),
         Expr::Vararg => "$va[0]".into(),
         Expr::Local(var) => local_name(var),
-        Expr::Global(name) => format!("$G{}", property(name.as_bytes())),
         _ => unreachable!("leaves are the expressions without operands"),
     }
 }
@@ -82,6 +81,7 @@ impl Emitter<'_> {
             Expr::Binary(op, left, right) => self.binary(*op, left, right)?,
             Expr::Unary(op, operand) => self.unary(*op, operand)?,
             Expr::Table(fields) => self.table(fields, None)?,
+            Expr::Global(name) => self.global(name),
             _ => leaf(expr),
         })
     }
@@ -144,7 +144,7 @@ impl Emitter<'_> {
     pub(super) fn store_place(&mut self, place: Place, value: String) -> Result<String, Error> {
         Ok(match place {
             Place::Local(name) => format!("{name} = {value}"),
-            Place::Global(name) => format!("$G{} = {value}", property(name.as_bytes())),
+            Place::Global(name) => format!("{} = {value}", self.global(&name)),
             Place::Field(object, suffix) => format!("{object}{suffix} = {value}"),
             Place::Dynamic(object, key) => {
                 format!("($keyed({key}) ? {object}[{key}] = {value} : $hset({object}, {key}, {value}))")
@@ -174,7 +174,7 @@ impl Emitter<'_> {
                 Ok(format!("{object}{suffix} = {value}"))
             }
             Expr::Local(var) => Ok(format!("{} = {value}", local_name(var))),
-            Expr::Global(name) => Ok(format!("$G{} = {value}", property(name.as_bytes()))),
+            Expr::Global(name) => Ok(format!("{} = {value}", self.global(name))),
             _ => Err(Error::new(0, "cannot assign")),
         }
     }

@@ -8,29 +8,33 @@
 
 use super::Emitter;
 use crate::ast::Function;
+use crate::modes::Modes;
 use crate::Error;
 
 impl Emitter<'_> {
     /// Lower a function to a JavaScript function expression; with twins on, one that calls out
     /// carries its generator twin (`$twin(plain, generator)`).
     pub fn function(&mut self, function: &Function) -> Result<String, Error> {
+        let creator = self.creator_environment();
         let plain = self.lower_function(function, false)?;
-        if !(self.twins && function.calls) {
-            return Ok(plain);
+        if !(self.modes.has(Modes::TWINS) && function.calls) {
+            return Ok(self.closure(plain, &creator));
         }
         let generator = self.lower_function(function, true)?;
-        Ok(format!("$twin({plain}, {generator})"))
+        Ok(self.closure(format!("$twin({plain}, {generator})"), &creator))
     }
 
     /// A chunk run by the host (`$run`, `require`), which no coroutine can suspend.
     pub fn chunk(&mut self, chunk: &Function) -> Result<String, Error> {
-        self.lower_function(chunk, false)
+        let creator = self.creator_environment();
+        let plain = self.lower_function(chunk, false)?;
+        Ok(self.closure(plain, &creator))
     }
 
     /// The call `callee(args)`. Inside a twin, a callee with a twin runs as `yield*` of it,
     /// any other as a plain call; `args` are evaluated once either way.
     pub(super) fn invoke(&mut self, callee: &str, args: &str) -> String {
-        if !self.generator {
+        if !self.frames.last().is_some_and(|frame| frame.generator) {
             return format!("{callee}({args})");
         }
         let (f, twin, result) = (self.temp(), self.temp(), self.temp());

@@ -150,6 +150,10 @@ impl Parser {
             }
             Tok::Sym("{") => Ok(vec![self.table()?]),
             _ => {
+                // 5.1 reads `f` then `(` on a later line as a call, but refuses the reading.
+                if self.line() != self.tokens[self.pos - 1].line {
+                    return Err(self.error("ambiguous syntax (function call x new statement)"));
+                }
                 self.expect("(")?;
                 if self.accept(")") {
                     return Ok(Vec::new());

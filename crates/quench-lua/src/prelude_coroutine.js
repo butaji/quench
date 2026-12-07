@@ -27,6 +27,7 @@ function $resumeList(co, args) {
   $setStatus(caller, "normal");
   state.status = "running";
   $running = co;
+  const outer = $enterThread(state);
   let list;
   try {
     const step = state.gen === undefined ? (state.gen = $start(state.body, args)).next() : state.gen.next(args);
@@ -36,14 +37,31 @@ function $resumeList(co, args) {
     state.status = "dead";
     list = [false, $errorValue(e)];
   }
+  $leaveThread(state, outer);
   $running = caller;
   $setStatus(caller, "running");
   return list;
 }
+// A thread owns its global table (`$genv`, the creator's at creation) and the environment
+// frames of its suspended functions (`prelude_lib.js` `$frames`): entering moves them in above
+// the resumer's, leaving moves them out. Returns what leaving restores.
+function $enterThread(state) {
+  const outer = {genv: $genv, base: $frameBase};
+  $genv = state.genv;
+  $frameBase = $frames.length;
+  if (state.frames.length !== 0) $frames.push(...state.frames);
+  return outer;
+}
+function $leaveThread(state, outer) {
+  state.genv = $genv;
+  state.frames = $frames.length > $frameBase ? $frames.splice($frameBase) : $none;
+  $genv = outer.genv;
+  $frameBase = outer.base;
+}
 function $create(f) {
   if (typeof f !== "function") $err("bad argument #1 to 'create' (Lua function expected)");
   const co = Symbol("thread");
-  $threads.set(co, {status: "suspended", body: f, gen: undefined});
+  $threads.set(co, {status: "suspended", body: f, gen: undefined, genv: $genv, frames: $none});
   return co;
 }
 // A yield reached as a plain call: no twin frame leads from a resume to it (Lua 5.1 reports the

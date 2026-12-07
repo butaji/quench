@@ -8,7 +8,7 @@ use crate::Error;
 impl Emitter<'_> {
     /// A tail call may loop back into the running function: it has fixed parameters.
     pub(super) fn self_tail_candidate(&self) -> bool {
-        self.tails.last().is_some_and(Option::is_some)
+        self.frames.last().is_some_and(|frame| frame.tail.is_some())
     }
 
     /// `return f(args)` (or `return o:m(args)`): callee then arguments into temporaries; when
@@ -18,10 +18,11 @@ impl Emitter<'_> {
         let f = self.temp();
         let (mut out, mut values) = self.tail_callee(&f, callee, method)?;
         let spread = self.tail_arguments(args, &mut out, &mut values)?;
-        let tail = self.tails.last_mut().and_then(Option::as_mut).expect("a self tail candidate");
+        let frame = self.frames.last_mut().expect("a self tail candidate");
+        let tail = frame.tail.as_mut().expect("a self tail candidate");
         tail.used = true;
         let bound = spread.as_ref().map_or_else(|| values.clone(), |s| s.adjusted(&values, tail.params.len()));
-        out.push_str(&self_tail_rebind(tail, &f, &bound, spread.as_ref().is_some_and(Spread::opens_window)));
+        out.push_str(&self_tail_rebind(&frame.name, tail, &f, &bound, spread.as_ref().is_some_and(Spread::opens_window)));
         let call = spread.map_or_else(|| format!("{f}({})", values.join(", ")), |s| s.call(&f, &values));
         out.push_str(&format!("return {call};\n"));
         Ok(out)
@@ -74,7 +75,7 @@ impl Emitter<'_> {
 
 /// The self tail call's dispatch: when the callee `f` is the running function, rebind its
 /// parameters to the `values` and loop.
-fn self_tail_rebind(tail: &SelfTail, f: &str, values: &[String], closes_window: bool) -> String {
+fn self_tail_rebind(name: &str, tail: &SelfTail, f: &str, values: &[String], closes_window: bool) -> String {
     let rebind: String = tail
         .params
         .iter()
@@ -82,7 +83,7 @@ fn self_tail_rebind(tail: &SelfTail, f: &str, values: &[String], closes_window: 
         .map(|(i, p)| format!("{p} = {}; ", values.get(i).map_or("undefined", String::as_str)))
         .collect();
     let close = if closes_window { "$n = 1; " } else { "" };
-    format!("if ({f} === {}) {{ {rebind}{close}continue {}; }}\n", tail.name, tail.name)
+    format!("if ({f} === {name}) {{ {rebind}{close}continue {name}; }}\n")
 }
 
 /// A tail call's multi-value last argument: the enclosing vararg list, or a call's results

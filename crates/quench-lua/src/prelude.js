@@ -74,6 +74,12 @@ function $keys(t) {
   return ks;
 }
 function $fill(t, at, list) { for (let i = 0; i < list.length; i++) t[at + i] = list[i]; }
+// A vararg function's local `arg` (5.1 `LUA_COMPAT_VARARG`): its extra arguments and their count.
+function $argTable(va) {
+  const t = {__proto__: null, n: va.length};
+  for (let i = 0; i < va.length; i++) if (va[i] !== undefined) t[i + 1] = va[i];
+  return t;
+}
 
 // ---- metatables: an __index table is the prototype; other handlers go through a proxy -----
 const $proxies = new WeakMap();
@@ -287,8 +293,11 @@ function print(...a) {
   $write(line + "\n");
 }
 function type(v) { return $type(v); }
-function tostring(v) { return $tostr(v); }
+// `luaL_checkany`: argument 1 of `name` must be given, though nil will do.
+function $checkAny(given, name) { if (given === 0) $err("bad argument #1 to '" + name + "' (value expected)"); }
+function tostring(v) { $checkAny(arguments.length, "tostring"); return $tostr(v); }
 function tonumber(v, base) {
+  $checkAny(arguments.length, "tonumber");
   if (base === undefined || base === 10) return $tonum(v);
   const s = String(v).trim().toLowerCase();
   let neg = false, i = 0, n = 0;

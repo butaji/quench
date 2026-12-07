@@ -7,6 +7,7 @@ mod bitset;
 mod emit;
 mod facts;
 mod lex;
+mod modes;
 mod number;
 mod parse;
 mod resolve;
@@ -14,6 +15,8 @@ mod resolve;
 mod wasm_api;
 
 use std::path::{Path, PathBuf};
+
+pub use modes::Modes;
 
 /// A compile error with the line it was found on (0 when the line is not known).
 #[derive(Debug)]
@@ -38,7 +41,7 @@ impl std::fmt::Display for Error {
 const PRELUDE: [&str; 3] =
     [include_str!("prelude.js"), include_str!("prelude_lib.js"), include_str!("prelude_coroutine.js")];
 
-/// A parsed and resolved chunk with the facts its lowering reads.
+/// A chunk parsed, resolved and analyzed: what lowering reads.
 struct Analyzed {
     chunk: ast::Function,
     facts: facts::Facts,
@@ -51,47 +54,78 @@ fn analyze(source: &[u8]) -> Result<Analyzed, Error> {
     Ok(Analyzed { chunk, facts })
 }
 
-fn analyze_file(path: &Path) -> Result<Analyzed, String> {
-    std::fs::read(path).map_err(|e| e.to_string()).and_then(|s| analyze(&s).map_err(|e| e.to_string()))
+impl Analyzed {
+    /// The emitter for this chunk in a program lowered with `program` modes: the chunk's own
+    /// demands (`Facts::modes`) join the program's, so a chunk that mentions `coroutine` or
+    /// `setfenv` is lowered for it wherever it is compiled.
+    fn emitter(&self, program: Modes) -> emit::Emitter<'_> {
+        emit::Emitter::new(&self.facts, program | self.facts.modes)
+    }
 }
 
 /// Lower a chunk `load` compiles at run time to a JavaScript function expression taking its
-/// varargs. It carries generator twins when its program does (`program_twins`) or when it
-/// mentions `coroutine` itself; a coroutine may run the chunk, so it has a twin itself.
-pub fn lower_chunk(source: &[u8], program_twins: bool) -> Result<String, Error> {
-    let Analyzed { chunk, facts } = analyze(source)?;
-    let twins = program_twins || facts.mentions_coroutine;
-    emit::Emitter::new(&facts, twins).function(&chunk)
+/// varargs, under the running program's `program` modes (`Modes::bits`). A coroutine may run
+/// the chunk, so with twins it has a twin itself.
+pub fn lower_chunk(source: &[u8], program: Modes) -> Result<String, Error> {
+    let analyzed = analyze(source)?;
+    analyzed.emitter(program).function(&analyzed.chunk)
 }
 
 /// Lower the program whose main chunk is `main`. Every other `.lua` file beside it is a
 /// module `require` can load by its file stem; `script` and `args` become `arg`. `compiler` is
 /// the WebAssembly build of this crate, which the library's `load` runs.
 ///
-/// Generator twins (`emit/twin.rs`) are emitted only when some chunk of the program, the main
-/// chunk or a module, mentions the global `coroutine`; chunks `load` compiles then carry them
-/// too (`$twinChunks`). A program that never mentions coroutines is lowered exactly as it is
-/// without them, and pays nothing for them.
+/// The program's modes (`Modes`) are decided over every chunk the compiler sees, the main
+/// chunk and the modules: each mode is on when some chunk demands it. The running program
+/// keeps them in `$modes`, which `load` passes to `compile` (`setfenv` turns environments on
+/// when it first runs). A program that demands none is lowered exactly as without them, and
+/// pays nothing for them.
 pub fn lower_program(main: &Path, compiler: &Path) -> Result<String, String> {
     let dir = main.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or_else(|| Path::new("."));
-    let source = std::fs::read(main).map_err(|e| format!("{}: {e}", main.display()))?;
-    let main_chunk = analyze(&source).map_err(|e| format!("{}:{e}", main.display()))?;
-    let modules = analyze_modules(dir, main)?;
-    let twins = std::iter::once(&main_chunk)
-        .chain(modules.iter().filter_map(|(_, module)| module.as_ref().ok()))
-        .any(|analyzed| analyzed.facts.mentions_coroutine);
+    let main_chunk = analyze_file(main)?;
+    let modules: Vec<Module> = module_paths(dir, main)?.into_iter().filter_map(Module::new).collect();
+    let modes = std::iter::once(&main_chunk)
+        .chain(modules.iter().filter_map(|m| m.chunk.as_ref().ok()))
+        .fold(Modes::default(), |modes, chunk| modes | chunk.facts.modes);
     let mut out = format!(
-        "const $luacPath = {};\nconst $twinChunks = {twins};\n",
-        emit::string_literal(compiler.to_string_lossy().as_bytes())
+        "const $luacPath = {};\nlet $modes = {};\nconst $ENVIRONMENTS = {};\n",
+        emit::string_literal(compiler.to_string_lossy().as_bytes()),
+        modes.bits(),
+        Modes::ENVIRONMENTS.bits(),
     );
     out.push_str(&PRELUDE.concat());
-    for (path, module) in &modules {
-        if let Some(definition) = module_definition(path, module, twins) {
-            out.push_str(&definition);
-        }
+    for module in &modules {
+        out.push_str(&module.definition(modes));
     }
-    out.push_str(&main_definition(main, &main_chunk, twins)?);
+    out.push_str(&format!(
+        "$run({}, {}, process.argv.slice(2));\n",
+        lower_hosted(&main_chunk, main, modes)?,
+        emit::string_literal(main.to_string_lossy().as_bytes())
+    ));
     Ok(out)
+}
+
+/// A module file `require` loads by its stem.
+struct Module {
+    stem: String,
+    path: PathBuf,
+    chunk: Result<Analyzed, String>,
+}
+
+impl Module {
+    /// The module at `path`, or `None` when it has no stem to name it by.
+    fn new(path: PathBuf) -> Option<Module> {
+        let stem = path.file_stem()?.to_str()?.to_owned();
+        let chunk = analyze_file(&path);
+        Some(Module { stem, path, chunk })
+    }
+
+    /// `$modules[stem] = …`; a module that does not compile is reported only if it is required.
+    fn definition(&self, modes: Modes) -> String {
+        let body = self.chunk.as_ref().map_err(String::clone).and_then(|m| lower_hosted(m, &self.path, modes));
+        let body = body.unwrap_or_else(|error| format!("function () {{ $err({}); }}", emit::string_literal(error.as_bytes())));
+        format!("$modules[{}] = {body};\n", emit::string_literal(self.stem.as_bytes()))
+    }
 }
 
 /// The `.lua` files beside `main`, sorted, each a module `require` can load.
@@ -106,40 +140,14 @@ fn module_paths(dir: &Path, main: &Path) -> Result<Vec<PathBuf>, String> {
     Ok(entries)
 }
 
-/// Each module beside `main` with its analysis, or the error that keeps it from compiling.
-fn analyze_modules(dir: &Path, main: &Path) -> Result<Vec<(PathBuf, Result<Analyzed, String>)>, String> {
-    let modules = module_paths(dir, main)?.into_iter().map(|path| {
-        let module = analyze_file(&path);
-        (path, module)
-    });
-    Ok(modules.collect())
+/// A source file analyzed; an error names the file.
+fn analyze_file(path: &Path) -> Result<Analyzed, String> {
+    let source = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    analyze(&source).map_err(|e| format!("{}:{e}", path.display()))
 }
 
-/// A chunk the host runs (`$run`, `require`), lowered to a function expression.
-fn lower_hosted(analyzed: &Analyzed, twins: bool) -> Result<String, String> {
-    emit::Emitter::new(&analyzed.facts, twins).chunk(&analyzed.chunk).map_err(|e| e.to_string())
-}
-
-/// `$modules[stem] = …` for a module file, or `None` when it has no stem to name it by.
-fn module_definition(path: &Path, module: &Result<Analyzed, String>, twins: bool) -> Option<String> {
-    let stem = path.file_stem().and_then(|s| s.to_str())?;
-    // A module that does not compile is reported only if it is required.
-    let body = match module.as_ref().map_err(String::clone).and_then(|m| lower_hosted(m, twins)) {
-        Ok(body) => body,
-        Err(error) => format!("function () {{ $err({}); }}", emit_error_literal(path, &error)),
-    };
-    Some(format!("$modules[{}] = {body};\n", emit::string_literal(stem.as_bytes())))
-}
-
-/// The call that runs the main chunk with the process arguments.
-fn main_definition(main: &Path, chunk: &Analyzed, twins: bool) -> Result<String, String> {
-    let body = lower_hosted(chunk, twins).map_err(|e| format!("{}:{e}", main.display()))?;
-    Ok(format!(
-        "$run({body}, {}, process.argv.slice(2));\n",
-        emit::string_literal(main.to_string_lossy().as_bytes())
-    ))
-}
-
-fn emit_error_literal(path: &Path, error: &str) -> String {
-    emit::string_literal(format!("{}:{error}", path.display()).as_bytes())
+/// A chunk the host runs (`$run`, `require`) from the file at `path`, lowered to a function
+/// expression; an error names the file.
+fn lower_hosted(chunk: &Analyzed, path: &Path, modes: Modes) -> Result<String, String> {
+    chunk.emitter(modes).chunk(&chunk.chunk).map_err(|e| format!("{}:{e}", path.display()))
 }

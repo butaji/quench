@@ -41,6 +41,17 @@ pub struct Function {
     /// The body calls out itself (a call or a generic `for`, outside nested functions): only
     /// such a function can be suspended inside a coroutine, so only it has a generator twin.
     pub calls: bool,
+    /// The local `arg` of a vararg function (5.1 `LUA_COMPAT_VARARG`), once `resolve` finds
+    /// it referenced.
+    pub compat_arg: Option<CompatArg>,
+}
+
+/// A vararg function's local `arg`: a table of its extra arguments with their count as `n`
+/// when its body never names `...`, nil otherwise.
+#[derive(Debug)]
+pub struct CompatArg {
+    pub var: Var,
+    pub packs: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -130,10 +130,12 @@ impl Emitter<'_> {
         }
     }
 
-    /// `setmetatable({static fields}, local)`, where the library's `setmetatable` is meant.
+    /// `setmetatable({static fields}, local)`, where the library's `setmetatable` is meant: the
+    /// global table is the shared one and the chunk never assigns the name.
     fn is_literal_setmetatable(&self, callee: &Expr, args: &[Expr]) -> bool {
         let [Expr::Table(fields), mt] = args else { return false };
-        matches!(callee, Expr::Global(name) if name == "setmetatable" && !self.facts.global_assigned(name))
+        !self.environments()
+            && matches!(callee, Expr::Global(name) if name == "setmetatable" && !self.facts.global_assigned(name))
             && matches!(mt, Expr::Local(_))
             && fields.iter().all(|f| match f {
                 crate::ast::Field::Positional(v) => !v.is_multi(),

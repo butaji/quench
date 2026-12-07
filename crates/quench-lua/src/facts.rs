@@ -4,6 +4,7 @@
 
 use crate::ast::{BinOp, Block, Expr, Field, Function, Stat, UnOp, Var};
 use crate::bitset::BitSet;
+use crate::modes::Modes;
 
 /// Library members that return a number of values other than one.
 const MULTI_RESULT_NAMES: [&str; 15] = [
@@ -12,7 +13,7 @@ const MULTI_RESULT_NAMES: [&str; 15] = [
 ];
 
 /// The global that names the coroutine library: a chunk that mentions it may suspend Lua
-/// functions (`lower_program` decides generator twins from it).
+/// functions (`Modes::TWINS`).
 const COROUTINE_LIBRARY: &str = "coroutine";
 
 pub struct Facts {
@@ -24,9 +25,14 @@ pub struct Facts {
     pub multi_possible: bool,
     /// Global names the chunk assigns.
     assigned_globals: Vec<String>,
-    /// The chunk reads the global `coroutine`.
-    pub mentions_coroutine: bool,
+    /// The lowering modes the chunk demands: twins when it reads the global `coroutine`,
+    /// environments when it names `setfenv` (as a global or a string constant, as in
+    /// `_G.setfenv`), the one operation that gives a function another environment.
+    pub modes: Modes,
 }
+
+/// The library function that changes a function's environment (5.1 §5.1).
+const SETFENV: &str = "setfenv";
 
 /// What may flow into a slot: its initializing and assigned expressions; `None` for an
 /// unknown value (a parameter, a missing initializer's nil, a multi-value tail).
@@ -36,7 +42,7 @@ struct Flows<'a> {
     reassigned: BitSet,
     multi: bool,
     assigned_globals: Vec<String>,
-    mentions_coroutine: bool,
+    modes: Modes,
 }
 
 impl Facts {
@@ -46,7 +52,7 @@ impl Facts {
             reassigned: BitSet::new(slots as usize),
             multi: false,
             assigned_globals: Vec::new(),
-            mentions_coroutine: false,
+            modes: Modes::default(),
         };
         flows.function(chunk);
         let numeric = fixpoint(&flows.sources);
@@ -54,9 +60,9 @@ impl Facts {
             reassigned: flows.reassigned,
             numeric,
             // A function `coroutine.wrap` made returns what the coroutine yields, under any name.
-            multi_possible: flows.multi || flows.mentions_coroutine,
+            multi_possible: flows.multi || flows.modes.has(Modes::TWINS),
             assigned_globals: flows.assigned_globals,
-            mentions_coroutine: flows.mentions_coroutine,
+            modes: flows.modes,
         }
     }
 
@@ -207,10 +213,7 @@ impl<'a> Flows<'a> {
 
     fn expr(&mut self, expr: &'a Expr) {
         match expr {
-            Expr::Global(name) => {
-                self.multi |= MULTI_RESULT_NAMES.contains(&name.as_str());
-                self.mentions_coroutine |= name == COROUTINE_LIBRARY;
-            }
+            Expr::Global(_) | Expr::Str(_) => self.name(expr),
             Expr::Function(function) => self.function(function),
             Expr::Index(object, key) => {
                 self.expr(object);
@@ -239,6 +242,26 @@ impl<'a> Flows<'a> {
                 }
             }),
             _ => {}
+        }
+    }
+}
+
+impl Flows<'_> {
+    /// A global name or a string constant: what it may call or reach in the library.
+    fn name(&mut self, expr: &Expr) {
+        let bytes = match expr {
+            Expr::Global(name) => {
+                self.multi |= MULTI_RESULT_NAMES.contains(&name.as_str());
+                if name == COROUTINE_LIBRARY {
+                    self.modes |= Modes::TWINS;
+                }
+                name.as_bytes()
+            }
+            Expr::Str(bytes) => bytes,
+            _ => unreachable!("names are globals and string constants"),
+        };
+        if bytes == SETFENV.as_bytes() {
+            self.modes |= Modes::ENVIRONMENTS;
         }
     }
 }

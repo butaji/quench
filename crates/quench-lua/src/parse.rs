@@ -20,7 +20,7 @@ pub fn parse_chunk(tokens: Vec<Token>) -> Result<Function, Error> {
     if parser.tok() != &Tok::Eof {
         return Err(parser.error("'<eof>' expected"));
     }
-    Ok(Function { params: Vec::new(), vararg: true, body, calls: parser.calls })
+    Ok(Function { params: Vec::new(), vararg: true, body, calls: parser.calls, compat_arg: None })
 }
 
 /// Tokens that end a block.
@@ -280,6 +280,6 @@ impl Parser {
         let body = self.block()?;
         self.expect("end")?;
         let calls = std::mem::replace(&mut self.calls, outer);
-        Ok(Function { params, vararg, body, calls })
+        Ok(Function { params, vararg, body, calls, compat_arg: None })
     }
 }

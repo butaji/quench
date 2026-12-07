@@ -1,19 +1,35 @@
 //! Lexical scoping (manual §2.6): binds every name to the local declaration that encloses
 //! it, giving each declaration a unique slot, or marks it global.
 
-use crate::ast::{Block, Expr, Field, Function, Stat, Var};
+use crate::ast::{Block, CompatArg, Expr, Field, Function, Stat, Var};
+
+/// The name of a vararg function's implicit local (5.1 `LUA_COMPAT_VARARG`).
+const COMPAT_ARG: &str = "arg";
 
 #[derive(Default)]
 struct Resolver {
     /// Visible locals, innermost last; a block's scope starts at its recorded length.
     scope: Vec<Var>,
     next_slot: u32,
+    /// The enclosing functions, innermost last.
+    functions: Vec<Usage>,
 }
 
-/// Resolve a chunk in place; returns the number of slots used.
+/// What a function's body uses of its varargs.
+#[derive(Default)]
+struct Usage {
+    /// The slot of its local `arg`, when it is a vararg function other than a chunk.
+    arg: Option<u32>,
+    arg_referenced: bool,
+    names_vararg: bool,
+}
+
+/// Resolve a chunk in place; returns the number of slots used. A chunk is a vararg function
+/// without the local `arg` (`lparser.c` `open_func`).
 pub fn resolve(chunk: &mut Function) -> u32 {
     let mut resolver = Resolver::default();
-    resolver.function(chunk);
+    resolver.functions.push(Usage::default());
+    resolver.block(&mut chunk.body);
     resolver.next_slot
 }
 
@@ -29,8 +45,31 @@ impl Resolver {
         for param in &mut function.params {
             self.declare(param);
         }
+        let mut arg = Var { name: COMPAT_ARG.into(), slot: 0 };
+        if function.vararg {
+            self.declare(&mut arg);
+        }
+        self.functions.push(Usage { arg: function.vararg.then_some(arg.slot), ..Usage::default() });
         self.block(&mut function.body);
+        let usage = self.functions.pop().expect("pushed above");
+        if usage.arg_referenced {
+            function.compat_arg = Some(CompatArg { var: arg, packs: !usage.names_vararg });
+        }
         self.scope.truncate(mark);
+    }
+
+    /// The local `name` denotes, or the global; a reference to some function's local `arg`
+    /// is recorded.
+    fn name(&mut self, name: String) -> Expr {
+        let Some(var) = self.scope.iter().rev().find(|var| var.name == name).cloned() else {
+            return Expr::Global(name);
+        };
+        if var.name == COMPAT_ARG {
+            if let Some(usage) = self.functions.iter_mut().rev().find(|u| u.arg == Some(var.slot)) {
+                usage.arg_referenced = true;
+            }
+        }
+        Expr::Local(var)
     }
 
     fn block(&mut self, block: &mut Block) {
@@ -107,13 +146,8 @@ impl Resolver {
 
     fn expr(&mut self, expr: &mut Expr) {
         match expr {
-            Expr::Name(name) => {
-                let name = std::mem::take(name);
-                *expr = match self.scope.iter().rev().find(|var| var.name == name) {
-                    Some(var) => Expr::Local(var.clone()),
-                    None => Expr::Global(name),
-                };
-            }
+            Expr::Name(name) => *expr = self.name(std::mem::take(name)),
+            Expr::Vararg => self.functions.last_mut().expect("inside a function").names_vararg = true,
             Expr::Function(function) => self.function(function),
             Expr::Index(object, key) => {
                 self.expr(object);
@@ -128,14 +162,18 @@ impl Resolver {
                 self.expr(right);
             }
             Expr::Unary(_, operand) | Expr::Paren(operand) => self.expr(operand),
-            Expr::Table(fields) => fields.iter_mut().for_each(|field| match field {
-                Field::Positional(value) => self.expr(value),
-                Field::Named(key, value) => {
-                    self.expr(key);
-                    self.expr(value);
-                }
-            }),
+            Expr::Table(fields) => fields.iter_mut().for_each(|field| self.field(field)),
             _ => {}
+        }
+    }
+
+    fn field(&mut self, field: &mut Field) {
+        match field {
+            Field::Positional(value) => self.expr(value),
+            Field::Named(key, value) => {
+                self.expr(key);
+                self.expr(value);
+            }
         }
     }
 }
