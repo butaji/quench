@@ -574,6 +574,7 @@ fn emit_with(
         emitter.fields = super::field_cache::FieldCache::off(emitter.code.len());
     }
     let provenance = emitter.run()?;
+    quench_layers::engine::closed_code::remove_trivial_params(builder.func);
     quench_layers::engine::closed_code::declare_roots(&mut builder, module.pointer);
     if let Some(collects) = module.collects.borrow_mut().get_mut(index as usize) {
         *collects = builder.has_safepoint();

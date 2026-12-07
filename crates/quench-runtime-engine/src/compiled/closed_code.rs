@@ -13,6 +13,8 @@ mod safepoints;
 pub use safepoints::{declare_roots, quiet_call};
 mod float_live;
 pub use float_live::keep_floats;
+mod trivial_params;
+pub use trivial_params::remove_trivial_params;
 mod words;
 pub use words::{
     ABSENT_INT32, CLOSURE_TAG_MASK, NULL_INT32, NULL_NUMBER, UNDEFINED_WORD,
