@@ -11,6 +11,24 @@ impl crate::staged::CallFrame<Concrete> for InterpreterFrame<'_> {
     /// completion is a result the frame defines (`Step::Value`, the row's edge follows), or the step
     /// the call ends in (`pushed`, the activation or tail call the run stops on, or a return); a raise
     /// is stashed for the runner.
+    /// The call's run-time activation (`Vm::user_call_activation`, the staged activation row): the run
+    /// stops on the activation it made (`pushed`), and the control is the edge the caller resumes past.
+    #[inline(always)]
+    fn call_activate(&mut self, _: &mut Concrete, _: &crate::staged::Invocation) -> Option<InterpreterControl> {
+        let VarOwner::Frame(frame) = self.site.owner else {
+            return None;
+        };
+        if !self.allow_inline_calls {
+            return None;
+        }
+        let (program, instruction, pc) = (self.program, self.instruction, self.site.resume);
+        let made = self
+            .vm()
+            .user_call_activation(program, frame, instruction, pc)?;
+        self.ended(made);
+        Some(InterpreterControl::Edge(Edge::Following))
+    }
+
     #[inline(always)]
     fn call_general(
         &mut self,
@@ -35,6 +53,17 @@ impl crate::staged::CallFrame<Concrete> for InterpreterFrame<'_> {
                 self.raised = Some(error);
                 None
             }
+        }
+    }
+}
+
+impl InterpreterFrame<'_> {
+    /// The step a call the VM made ends in: the activation it pushed, which the run stops on
+    /// (`pushed`), or the error it raised, stashed for the runner (`raised`).
+    fn ended(&mut self, made: Result<StepResult, JsError>) {
+        match made {
+            Ok(result) => self.pushed = Some(result),
+            Err(error) => self.raised = Some(error),
         }
     }
 }

@@ -4,6 +4,8 @@ use super::*;
 
 #[path = "inline_calls/apply_calls.rs"]
 mod apply_calls;
+#[path = "inline_calls/user_activation.rs"]
+mod user_activation;
 
 impl Vm {
     /// Whether the dispatch loop may not push an activation for frame `f`: an eval is in progress,
@@ -47,67 +49,6 @@ impl Vm {
             && i.returns_from_frame()
             && p.function(self.frames[f].function as usize)
                 .permits_js_tail_call_at(pc.saturating_sub(1) as u32)
-    }
-
-    /// Starts a plain or array-spread call of an eligible same-realm user function as an
-    /// activation of the running dispatch loop, or returns `None` to leave it to `step`. Such a
-    /// call involves no direct eval (its callee is not the eval intrinsic) and neither eval mode
-    /// is set before it, so the frame push leaves both untouched.
-    #[inline(always)]
-    pub fn try_inline_user_call(
-        &mut self,
-        p: &ResidualProgram,
-        f: usize,
-        i: WideInstruction,
-        pc: usize,
-    ) -> Option<Result<StepResult, JsError>> {
-        // A sloppy call that falls into a return of its result is pushed like any other; its
-        // caller then returns the callee's completion (see `PendingGeneralCall::returns`).
-        if !crate::staged::calls_ordinary(i.op())
-            || i.direct_eval()
-            || self.inline_call_blocked(p, f, i)
-        {
-            return None;
-        }
-        let callee = self.read(f, i.register_b());
-        let entry = match self.in_loop_call_entry(p, callee) {
-            Some(entry) if entry.push == super::super::InLoopPush::Body => entry,
-            entry => return self.try_user_call_fallback(p, f, i, pc, callee, entry),
-        };
-        let target = (entry.program, entry.function, entry.env);
-        self.profile.call_source(CallSource::Dynamic);
-        // CallArray's input is an already materialized argument array. Copy its
-        // indexed values before pushing the frame, just as `Vm::step` does. The
-        // copied Values are rooted through activation setup below because the
-        // caller resumes past the temporary array register before its frame is pushed.
-        let array_arguments = match self.call_array_values(f, i) {
-            Ok(arguments) => arguments,
-            Err(error) => return Some(Err(error)),
-        };
-        // Collection happens only at back edges, tail calls and explicit host safepoints, none
-        // of which can run while a frame is pushed; afterwards the new frame itself roots the
-        // callee, receiver and arguments.
-        self.push_in_loop_user_entry(p, f, i, pc, target, callee, array_arguments)
-    }
-
-    /// The user call `try_inline_user_call` does not push in place: a callee with no in-loop entry (a forwarded
-    /// call, `try_forwarded_user_call`), or a settling entry (`try_settling_entry`).
-    #[cold]
-    #[inline(never)]
-    fn try_user_call_fallback(
-        &mut self,
-        p: &ResidualProgram,
-        f: usize,
-        i: WideInstruction,
-        pc: usize,
-        callee: Value,
-        entry: Option<super::super::InLoopCallTarget>,
-    ) -> Option<Result<StepResult, JsError>> {
-        let Some(entry) = entry else {
-            return self.try_forwarded_user_call(p, f, i, pc, callee);
-        };
-        let target = (entry.program, entry.function, entry.env);
-        self.try_settling_entry(p, f, i, pc, callee, target)
     }
 
     /// The frame push of an in-loop user call: the window's arguments, or the copied `CallArray` values, run the

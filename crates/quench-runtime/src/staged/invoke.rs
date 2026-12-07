@@ -318,6 +318,16 @@ pub trait CallFrame<S: Stage>: Frame<S> {
     }
 
     #[cfg(not(stencil_build))]
+    /// Hand the call of `site`, whose callee no plan fixed, to the callee's activation where the frame
+    /// resolves at run time that the callee has a body it activates in place (`call_hand_over`'s run-time
+    /// twin): the control the caller's step ends in, which runs the callee's first record. `None`, before
+    /// any effect, where the frame cannot, and the VM's call runs.
+    #[inline(always)]
+    fn call_activate(&mut self, _stage: &mut S, _site: &Invocation) -> Option<Self::Control> {
+        None
+    }
+
+    #[cfg(not(stencil_build))]
     /// The general form `form` of the call-family record `instruction` at resume PC `pc`, which the
     /// call row runner asks where the row declined (the record's operands are read from it, since an
     /// `Invocation` does not name every form). `None` where the frame runs no general calls.
@@ -357,7 +367,13 @@ pub(crate) fn invoke<S: Stage, F: CallFrame<S> + PropertyFrame<S>>(
                 }
             }
         },
-        CallEntry::Helper => None,
+        CallEntry::Helper => {
+            #[cfg(not(stencil_build))]
+            if let Some(control) = frame.call_activate(stage, &site) {
+                return Step::Control(control);
+            }
+            None
+        }
     };
     frame
         .call_helper(stage, &site, direct)

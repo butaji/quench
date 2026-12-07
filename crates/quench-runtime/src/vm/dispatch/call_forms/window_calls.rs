@@ -183,7 +183,7 @@ impl Vm {
         let previous_eval = (self.eval.direct, self.eval.parameter);
         let previous_this = (direct_eval && !this.is_undefined())
             .then(|| std::mem::replace(&mut self.frames[f].this, this));
-        // The dispatch loop offers every plain call to `try_inline_user_call` first.
+        // The call row offers every plain call to its run-time activation first (`Vm::user_call_activation`).
         // Compilation flags every call that falls into a return of its result.
         self.eval.direct = direct_eval;
         self.eval.parameter = parameter_eval;

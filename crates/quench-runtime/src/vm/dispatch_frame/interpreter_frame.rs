@@ -41,7 +41,7 @@ impl<'a> InterpreterFrame<'a> {
         instruction: WideInstruction,
         form: CallForm,
     ) -> RowRun {
-        let mut interpreted = Self::over(vm, program, frame, pc, allow_inline_calls);
+        let mut interpreted = Self::over(vm, program, frame, pc, allow_inline_calls, instruction);
         let step = interpreted.call_general(form, instruction, pc);
         if let Some(error) = interpreted.raised.take() {
             return RowRun::Stop(Err(error));
@@ -68,7 +68,7 @@ impl<'a> InterpreterFrame<'a> {
         instruction: WideInstruction,
         operation: Operation<u64, ()>,
     ) -> RowRun {
-        let mut interpreted = Self::over(vm, program, frame, pc, allow_inline_calls);
+        let mut interpreted = Self::over(vm, program, frame, pc, allow_inline_calls, instruction);
         let step = crate::staged::step(
             &mut Concrete::new(std::ptr::null()),
             &mut interpreted,
