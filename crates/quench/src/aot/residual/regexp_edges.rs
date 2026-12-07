@@ -80,6 +80,10 @@ unsafe fn with_site<R>(
 ) -> Option<R> {
     let site = usize::try_from(site).ok()?;
     SITES.with_borrow_mut(|sites| {
+        // The image's first matcher turns on the native search of hot programs, as a compiling mode's VM does.
+        if sites.is_empty() {
+            quench_layers::engine::enable_native_regexp();
+        }
         if sites.len() <= site {
             sites.resize_with(site + 1, || None);
         }
