@@ -9,7 +9,7 @@ use quench_layers::engine::closed_code::frontend::{
 };
 use quench_layers::engine::closed_code::ir::{self, types, AbiParam, TargetIsa};
 use quench_layers::engine::{
-    emit_native_module_with_sites, NativeData, NativeFunction, NATIVE_FUNCTION_NAMESPACE,
+    emit_native_module_with_sites, ImageContract, NativeData, NativeFunction, NATIVE_FUNCTION_NAMESPACE,
 };
 use quench_runtime::vm::jit_backend::NativeTarget;
 use quench_runtime::ResidualProgram;
@@ -287,7 +287,13 @@ pub(super) fn object(
     program.freeze_native_diagnostics();
     let (functions, records, sites, provenance) = functions(program, analysis, entry_path, &*isa)?;
     Ok((
-        emit_native_module_with_sites("quench_residual_image", functions, records, target, (sites, &SAFEPOINTS))?,
+        emit_native_module_with_sites(
+            "quench_residual_image",
+            functions,
+            records,
+            target,
+            ImageContract { sites, safepoints: &SAFEPOINTS, frames_by_stack_maps: true },
+        )?,
         provenance,
     ))
 }

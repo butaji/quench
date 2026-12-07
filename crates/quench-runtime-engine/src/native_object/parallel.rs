@@ -19,20 +19,22 @@ pub(super) struct Compiled {
     pub(super) sites: CodeSites,
 }
 
-/// Each of `definitions` compiled, in their order, or the first failure in that order.
+/// Each of `definitions` compiled, in their order, or the first failure in that order; as an image's functions
+/// (`jit_backend::compile_image_function`) where its runtime reads `frames_by_stack_maps`.
 pub(super) fn compile_all(
     isa: &dyn cranelift_codegen::isa::TargetIsa,
     definitions: Vec<Definition>,
+    frames_by_stack_maps: bool,
 ) -> Result<Vec<(usize, Compiled)>, String> {
     let workers = std::thread::available_parallelism()
         .map_or(1, std::num::NonZeroUsize::get)
         .min(definitions.len());
     let queue = Mutex::new(definitions.into_iter().enumerate());
     let mut done = match workers {
-        0 | 1 => drain(isa, &queue),
+        0 | 1 => drain((isa, frames_by_stack_maps), &queue),
         _ => std::thread::scope(|scope| {
             let handles: Vec<_> = (0..workers)
-                .map(|_| scope.spawn(|| drain(isa, &queue)))
+                .map(|_| scope.spawn(|| drain((isa, frames_by_stack_maps), &queue)))
                 .collect();
             handles
                 .into_iter()
@@ -52,26 +54,26 @@ pub(super) fn compile_all(
 
 /// One worker of `compile_all`: compiles the definitions it takes from `queue` until it is empty.
 fn drain(
-    isa: &dyn cranelift_codegen::isa::TargetIsa,
+    (isa, frames_by_stack_maps): (&dyn cranelift_codegen::isa::TargetIsa, bool),
     queue: &Mutex<std::iter::Enumerate<std::vec::IntoIter<Definition>>>,
 ) -> Vec<(usize, usize, Result<Compiled, String>)> {
     let mut done = Vec::new();
     while let Some((order, (index, name, id, function))) =
         queue.lock().ok().and_then(|mut queue| queue.next())
     {
-        done.push((order, index, compile(isa, id, name, function)));
+        done.push((order, index, compile((isa, frames_by_stack_maps), id, name, function)));
     }
     done
 }
 
 /// One defined function's code, relocations and site table.
 fn compile(
-    isa: &dyn cranelift_codegen::isa::TargetIsa,
+    (isa, frames_by_stack_maps): (&dyn cranelift_codegen::isa::TargetIsa, bool),
     id: cranelift_module::FuncId,
     name: String,
     function: ir::Function,
 ) -> Result<Compiled, String> {
-    quench_runtime::vm::jit_backend::compile_function(function, isa, None, |code, function| {
+    let consume = |code: &cranelift_codegen::CompiledCode, function: &ir::Function| {
         let relocations = code
             .buffer
             .relocs()
@@ -85,7 +87,13 @@ fn compile(
             relocations,
             sites,
         }))
-    })
-    .map_err(|error| format!("{name}: {}", error.reason()))?
-    .ok_or_else(|| format!("{name}: a catching call site whose handler or frame is unknown"))
+    };
+    let compiled = if frames_by_stack_maps {
+        quench_runtime::vm::jit_backend::compile_image_function(function, isa, consume)
+    } else {
+        quench_runtime::vm::jit_backend::compile_function(function, isa, None, consume)
+    };
+    compiled
+        .map_err(|error| format!("{name}: {}", error.reason()))?
+        .ok_or_else(|| format!("{name}: a catching call site whose handler or frame is unknown"))
 }

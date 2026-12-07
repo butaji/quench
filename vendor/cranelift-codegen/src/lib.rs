@@ -89,6 +89,7 @@ mod context;
 mod countdown;
 mod loop_constants;
 mod loop_loads;
+mod slot_stores;
 mod loop_entry_split;
 mod known_branch;
 mod sibling_call;

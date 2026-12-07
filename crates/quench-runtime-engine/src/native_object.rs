@@ -5,10 +5,13 @@
 use crate::ext_traits::*;
 mod fold;
 mod leaves;
+mod image_contract;
+pub use image_contract::ImageContract;
 pub use leaves::inline_leaves;
 pub(crate) mod module;
 mod parallel;
 mod prune;
+mod reduce;
 use module::define_code;
 pub use module::{
     NativeCode, NativeJsModule, NativeReloc, lower_native_js_module, lower_native_js_module_for,
@@ -102,19 +105,18 @@ pub fn emit_native_module_for(
     data: Vec<NativeData>,
     target: &quench_runtime::vm::jit_backend::NativeTarget,
 ) -> Result<Vec<u8>, String> {
-    emit_native_module_with_sites(module_name, functions, data, target, (None, &[]))
+    emit_native_module_with_sites(module_name, functions, data, target, ImageContract::default())
 }
 
-/// `emit_native_module_for`, with data record `sites` (where given) filled with the defined functions' site table
-/// (`jit_backend::code_sites`), which an image's unwinder reads; its leaves may call the imports named in `safepoints`
-/// (`inline_leaves`).
+/// `emit_native_module_for`, under the image's `contract`.
 pub fn emit_native_module_with_sites(
     module_name: &str,
     mut functions: Vec<NativeFunction>,
     mut data: Vec<NativeData>,
     target: &quench_runtime::vm::jit_backend::NativeTarget,
-    (sites, safepoints): (Option<usize>, &[&str]),
+    contract: ImageContract<'_>,
 ) -> Result<Vec<u8>, String> {
+    let ImageContract { sites, safepoints, frames_by_stack_maps } = contract;
     let isa = quench_runtime::vm::jit_backend::relocatable_isa(target)?;
     let builder = ObjectBuilder::new(
         isa.clone(),
@@ -123,14 +125,12 @@ pub fn emit_native_module_with_sites(
     )
     .map_err(|error| error.to_string())?;
     let mut module = ObjectModule::new(builder);
-    leaves::inline_leaves(&mut functions, &*isa, safepoints)?;
-    let representatives = fold::fold(&mut functions);
-    prune::prune(&mut functions, &data);
+    let representatives = reduce::reduce(&mut functions, &data, &*isa, safepoints)?;
     let symbols = declare_native_functions(&mut module, &functions, &representatives)?;
     let data_symbols = declare_native_data(&mut module, &data)?;
     let declared = (&symbols[..], &representatives[..]);
     let code_sites =
-        define_native_bodies(&mut module, &*isa, functions, declared, data_symbols.len())?;
+        define_native_bodies(&mut module, &*isa, functions, declared, (data_symbols.len(), frames_by_stack_maps))?;
     record_code_sites(&mut data, sites, &code_sites);
     let data_ids = data_symbols.clone();
     for (id, item) in data_symbols.into_iter().zip(data) {
@@ -150,10 +150,10 @@ fn define_native_bodies(
     isa: &dyn cranelift_codegen::isa::TargetIsa,
     functions: Vec<NativeFunction>,
     (symbols, representatives): (&[cranelift_module::FuncId], &[usize]),
-    data_count: usize,
+    (data_count, frames_by_stack_maps): (usize, bool),
 ) -> Result<Vec<DefinedSites>, String> {
     let (codes, definitions) = partition_bodies(functions, (symbols, representatives), data_count)?;
-    let mut compiled = parallel::compile_all(isa, definitions)?
+    let mut compiled = parallel::compile_all(isa, definitions, frames_by_stack_maps)?
         .into_iter()
         .peekable();
     let mut code_sites = Vec::new();

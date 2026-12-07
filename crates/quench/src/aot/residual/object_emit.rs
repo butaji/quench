@@ -40,20 +40,24 @@ impl Emitter<'_, '_> {
     /// words `written` holds before anything reads the object (`arena_object`).
     pub(super) fn allocate(&mut self, pc: usize, bytes: usize, written: impl Fn(usize) -> bool) -> ir::Value {
         if self.kinds.region && self.built_once(pc) {
-            return self.frame_object(bytes);
+            return self.frame_object(bytes, true);
         }
         self.arena_object(bytes, written)
     }
 
-    /// `bytes` of the frame for an object that dies with the activation: unzeroed, its words read by the marking.
-    pub(super) fn frame_object(&mut self, bytes: usize) -> ir::Value {
+    /// `bytes` of the frame for an object that dies with the activation: unzeroed, its words read by the marking where
+    /// it may hold a pointer (`marked`). An unmarked one that every read of was forwarded from its stores holds nothing
+    /// anything reads, and its stores go (`cranelift_codegen::slot_stores`).
+    pub(super) fn frame_object(&mut self, bytes: usize, marked: bool) -> ir::Value {
         let slot = self.b.create_sized_stack_slot(ir::StackSlotData::new(
             ir::StackSlotKind::ExplicitSlot,
             bytes as u32,
             WORD_ALIGN_SHIFT,
         ));
-        self.b
-            .declare_slot_needs_stack_map(slot, bytes.div_ceil(FIELD_BYTES) as u32);
+        if marked {
+            self.b
+                .declare_slot_needs_stack_map(slot, bytes.div_ceil(FIELD_BYTES) as u32);
+        }
         code::slot_address(self.b, self.module.pointer, slot)
     }
 

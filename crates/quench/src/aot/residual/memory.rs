@@ -353,10 +353,9 @@ fn compile(functions: Vec<NativeFunction>, isa: &dyn TargetIsa) -> Result<Layout
                     host::edge(&name).ok_or("an edge row this process lacks")? as u64
             }
             NativeFunction::Definition { name, function } => {
-                let (code, sites) = quench_runtime::vm::jit_backend::compile_function(
+                let (code, sites) = quench_runtime::vm::jit_backend::compile_image_function(
                     function,
                     isa,
-                    None,
                     |compiled, function| {
                         let code = RelocatableCode::extract(compiled, function).ok_or(
                             quench_runtime::vm::jit_backend::NativeCompileRejection::Relocations,

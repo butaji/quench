@@ -379,7 +379,7 @@ pub mod api {
         LANE_ROW_GROUP, LaneRow, install_all_lane_rows, install_lane_rows, lane_rows,
     };
     pub use crate::native_object::{
-        NATIVE_DATA_NAMESPACE, NATIVE_FUNCTION_NAMESPACE, NativeCode, NativeData,
+        ImageContract, NATIVE_DATA_NAMESPACE, NATIVE_FUNCTION_NAMESPACE, NativeCode, NativeData,
         NativeDataAddress, NativeFunction, NativeFunctionAddress, NativeJsModule, NativeReloc,
         emit_native_module, emit_native_module_for, emit_native_module_with_sites,
         emit_native_object, inline_leaves, lower_native_js_module, lower_native_js_module_for,

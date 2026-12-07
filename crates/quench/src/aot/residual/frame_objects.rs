@@ -8,6 +8,7 @@
 //! 2005), and Cranelift forwards its fields from the stores to the reads.
 use quench_runtime::bytecode::{for_each_instruction_successor, unfold, FieldLookup, Register, WideInstruction};
 use quench_layers::engine::closed_code::ir;
+use quench_runtime::staged::sealed;
 use quench_runtime::staged::meaning_residual::{is_get_field_opcode, is_move_opcode, is_set_field_opcode};
 
 /// The registers that may hold the site's object at a pc.
@@ -109,7 +110,7 @@ impl super::emit::Emitter<'_, '_> {
         let written = |word| tagged(word) || stored.contains(&word);
         let bytes = self.module.analysis.object_bytes(class);
         let object = if own && self.in_frame(pc, constructor) {
-            let object = self.frame_object(bytes);
+            let object = self.frame_object(bytes, self.holds_words(class));
             self.zero_unwritten(object, bytes.div_ceil(super::heap::FIELD_BYTES), written);
             object
         } else {
@@ -117,6 +118,17 @@ impl super::emit::Emitter<'_, '_> {
         };
         self.tag(object, class);
         object
+    }
+
+    /// Whether an object of `class` may hold a pointer, which the marking must read in the frame: a field held as a word
+    /// (an object, a string, a closure) rather than a number or a boolean.
+    fn holds_words(&self, class: u32) -> bool {
+        let analysis = &self.module.analysis;
+        let fields = analysis.facts.classes.get(class as usize).into_iter().flatten().enumerate();
+        fields.into_iter().any(|(index, (_, kind))| {
+            super::object_emit::place(analysis.field_offset(class, index), kind)
+                .map_or(true, |place| place.held == sealed::Held::Word)
+        })
     }
 
     /// Whether the construction at `pc`, run by `constructor`, keeps its object in the frame: the constructor only
