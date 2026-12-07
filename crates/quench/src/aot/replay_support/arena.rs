@@ -136,6 +136,30 @@ unsafe fn start() {
     }
 }
 
+/// The sweeps the collected heap has run: a cell a sweep frees may hold another object after it, so a fact kept by an
+/// object's address holds until the next sweep (`collector::sweep`).
+static mut SWEEPS: u64 = 0;
+
+/// Counts a sweep of the collected heap.
+pub(super) fn swept() {
+    // SAFETY: the run's one thread owns the heap.
+    unsafe { SWEEPS += 1 }
+}
+
+/// The sweeps the collected heap has run. Only this process's matchers read it (an image links none).
+#[allow(dead_code)]
+pub(super) fn sweeps() -> u64 {
+    // SAFETY: the run's one thread owns the heap.
+    unsafe { SWEEPS }
+}
+
+/// Whether `address` lies in the region arena, whose objects a release frees with no sweep (read as `sweeps` is).
+#[allow(dead_code)]
+pub(super) fn holds(address: usize) -> bool {
+    // SAFETY: the run's one thread owns the arena.
+    unsafe { (BASE..END).contains(&address) }
+}
+
 /// The region arena's live bytes, which the collector reads as roots: an object there may hold a heap object.
 pub(super) fn live_range() -> (usize, usize) {
     // SAFETY: the run's one thread owns the arena.

@@ -37,10 +37,45 @@ unsafe fn bytes<'a>(string: *const u8) -> &'a [u8] {
 }
 
 /// A subject as a matcher searches it: an ASCII string's bytes, whose offsets are its units, or a string past ASCII
-/// decoded to its UTF-16 units, as a matcher's subject.
+/// with its decoding.
 enum Text<'a> {
     Ascii(&'a [u8]),
-    Wide(&'a str, Rc<[u16]>, quench_regexp::Subject),
+    Wide(&'a str, Rc<Wide>),
+}
+
+/// A string past ASCII decoded: its UTF-16 units, and the matcher's subject over them.
+struct Wide {
+    units: Rc<[u16]>,
+    subject: quench_regexp::Subject,
+}
+
+/// The decodings kept, by the string's address: one a string at the same address answers until the collected heap's
+/// next sweep, which may free it and put another string there (`arena::sweeps`). A string of the region arena, which a
+/// release frees with no sweep, is decoded on each search.
+const DECODED_SLOTS: usize = 16;
+
+std::thread_local! {
+    static DECODED: RefCell<[Option<(usize, u64, Rc<Wide>)>; DECODED_SLOTS]> =
+        const { RefCell::new([const { None }; DECODED_SLOTS]) };
+}
+
+/// The decoding of the string past ASCII `text` at `address`: the one kept for it, else a new one, kept where its
+/// string outlives a release.
+fn decoded(address: usize, text: &str) -> Rc<Wide> {
+    let (sweeps, kept) = (super::arena::sweeps(), !super::arena::holds(address));
+    let slot = (address / STRING_LENGTH_BYTES as usize) % DECODED_SLOTS;
+    DECODED.with_borrow_mut(|decoded| match &decoded[slot] {
+        Some((at, swept, wide)) if kept && (*at, *swept) == (address, sweeps) => wide.clone(),
+        _ => {
+            let units: Rc<[u16]> = super::wide_text::units(text).into();
+            let subject = quench_regexp::Subject::from_non_ascii(units.clone());
+            let wide = Rc::new(Wide { units, subject });
+            if kept {
+                decoded[slot] = Some((address, sweeps, wide.clone()));
+            }
+            wide
+        }
+    })
 }
 
 impl<'a> Text<'a> {
@@ -56,15 +91,14 @@ impl<'a> Text<'a> {
         }
         // SAFETY: the caller's contract: the bytes are UTF-8.
         let text = unsafe { core::str::from_utf8_unchecked(bytes) };
-        let units: Rc<[u16]> = super::wide_text::units(text).into();
-        Self::Wide(text, units.clone(), quench_regexp::Subject::from_non_ascii(units))
+        Self::Wide(text, decoded(string as usize, text))
     }
 
     /// Its count of units.
     fn len(&self) -> usize {
         match self {
             Self::Ascii(bytes) => bytes.len(),
-            Self::Wide(_, units, _) => units.len(),
+            Self::Wide(_, wide) => wide.units.len(),
         }
     }
 }
@@ -120,7 +154,7 @@ impl Site {
     fn search(&self, subject: &Text, start: usize, sticky: bool) -> Option<Option<Range<usize>>> {
         match subject {
             Text::Ascii(bytes) => self.regex.find_range_ascii(bytes, start, sticky),
-            Text::Wide(_, _, subject) => Some(self.regex.find_range_in_subject(subject, start, sticky)),
+            Text::Wide(_, wide) => Some(self.regex.find_range_in_subject(&wide.subject, start, sticky)),
         }
     }
 
@@ -132,11 +166,11 @@ impl Site {
         }
         match subject {
             Text::Ascii(bytes) => self.regex.find_all_ranges_ascii(bytes, found),
-            Text::Wide(_, units, subject) => {
+            Text::Wide(_, wide) => {
                 // Each search starts past the last match, one unit past an empty one (`AdvanceStringIndex`).
                 let mut start = 0;
-                while start <= units.len() {
-                    let Some(range) = self.regex.find_range_in_subject(subject, start, false) else {
+                while start <= wide.units.len() {
+                    let Some(range) = self.regex.find_range_in_subject(&wide.subject, start, false) else {
                         break;
                     };
                     start = range.end + usize::from(range.is_empty());
@@ -220,7 +254,7 @@ pub(super) unsafe extern "C" fn quench_regexp_replace(
                 write_replaced(bytes, replacement, &ranges);
                 true
             }
-            Text::Wide(text, _, _) => write_replaced_wide(text, replacement, &ranges),
+            Text::Wide(text, _) => write_replaced_wide(text, replacement, &ranges),
         };
     match written {
         true => NOT_FOUND as i32,
