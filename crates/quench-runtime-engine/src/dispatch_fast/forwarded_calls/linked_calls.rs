@@ -1,6 +1,8 @@
 //! dispatch_fast: forwarded calls of the callee a call site links, passed their values as a
 //! spread's or a forwarded call's (`passed_linked_call_in_lane`).
 use super::*;
+use quench_runtime::staged::Concrete;
+use quench_runtime::staged::call_activation::step_entry_of;
 
 /// `call_spread_miss` of a callee the site links: the elements of the intact `list`, `length`
 /// of them, passed as `passed_linked_call_in_lane` passes values, read in place from a wide
@@ -36,7 +38,7 @@ pub(crate) fn spread_linked_call_in_lane(
 /// call's), passed the `argc` values at `passed`, of which the first `valid` may be read: a
 /// rest body that keeps nothing as `activate_gathering_in_lane` activates it, else a target
 /// keeping nothing (`ScriptCallTarget::forwards`) activated as a plain call is
-/// (`push_passed_in_lane`), taking the values as its parameters or dropping those past them.
+/// (`LanePlainEntry`), taking the values as its parameters or dropping those past them.
 /// `passed` stays valid until the activation is made: no collection runs inside it. `None`
 /// for any other call.
 #[inline(always)]
@@ -114,7 +116,7 @@ fn gathering_room(target: &ScriptCallTarget, argc: u16) -> usize {
 }
 
 /// `passed_linked_call_in_lane` of a linked target that takes the values as a plain call's push
-/// (`push_passed_in_lane`): its parameters, the values past them dropped.
+/// (`LanePlainEntry`): its parameters, the values past them dropped.
 #[inline]
 fn plain_linked_call_in_lane(
     cx: *mut LaneContext,
@@ -135,9 +137,7 @@ fn plain_linked_call_in_lane(
     if valid < argc {
         return None;
     }
-    Some(push_passed_in_lane::<true, false>(
-        cx, r, ip, target, passed, argc, this, false,
-    ))
+    Some(step_entry_of(&mut Concrete::new(std::ptr::null()), &mut LanePlainEntry::<true, false> { cx, r, ip, target, passed, this, constructs: false }, (argc, ())))
 }
 
 /// Whether `target` takes the `argc` values of the linked call `i` as a plain call's push: it keeps

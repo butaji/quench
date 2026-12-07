@@ -2,7 +2,7 @@
 //! into the rest array or kept past its registers as a rest view.
 use super::*;
 
-/// The plain activation (`push_passed_in_lane`) of a rest body of the running program that keeps
+/// The plain activation (`LanePlainEntry`) of a rest body of the running program that keeps
 /// nothing (`TARGET_GATHERS_KEEPING` clear), passed the `argc` values at `passed` (its window
 /// of `r`, or the elements of the array a spread call passes): the fixed parameters copied as
 /// any call's are, and the rest parameter's register the array of the values past them, read

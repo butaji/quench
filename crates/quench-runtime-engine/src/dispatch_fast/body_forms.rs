@@ -4,6 +4,7 @@
 //! same helper. The running activation's registers, `this` and function come from the running
 //! body, which a native callee's frame makes the innermost (`native_frames::in_innermost_frame`).
 use super::*;
+use quench_runtime::staged::call_activation::step_entry_of;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 use quench_runtime::bytecode::Register;
@@ -208,16 +209,7 @@ impl<'a> BodyCall<'a> {
             Arguments::Window { first, count } => {
                 // SAFETY: the record's window of the registers holds its values.
                 let passed = unsafe { self.registers.0.add(usize::from(first)).cast_const() };
-                push_passed_in_lane::<false, false>(
-                    cx,
-                    self.registers,
-                    self.ip,
-                    target,
-                    passed,
-                    count,
-                    this,
-                    constructs,
-                )
+                step_entry_of(&mut Concrete::new(std::ptr::null()), &mut LanePlainEntry::<false, false> { cx, r: self.registers, ip: self.ip, target, passed, this, constructs }, (count, ()))
             }
             Arguments::List(_) => self.push_listed(cx, target, this, constructs),
         }

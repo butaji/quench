@@ -61,7 +61,7 @@ pub(crate) fn leave(
 }
 
 /// The activations the calls of inlined `frame` and the frames around it make, outermost first
-/// (`push_passed_in_lane`), each holding its registers as the unit's window `r` holds them; the
+/// (`LanePlainEntry`), each holding its registers as the unit's window `r` holds them; the
 /// innermost's record at `pc`. Each marker proved its callee the frame's.
 fn materialize(
     cx: *mut super::LaneContext,
@@ -117,16 +117,8 @@ fn enter_inlined_call(
             .add(usize::from(call.window - parent))
             .cast_const()
     };
-    let (callee_registers, _) = super::push_passed_in_lane::<false, false>(
-        cx,
-        registers,
-        record,
-        &target,
-        passed,
-        call.arguments,
-        this,
-        false,
-    );
+    let entry = LanePlainEntry::<false, false>::new(cx, (registers, record), &target, passed, (this, false));
+    let (callee_registers, _) = entry.enter(call.arguments);
     copy_inlined_values(callee_registers, caller, &call);
     // SAFETY: the running lane's context, whose base the push made the callee's records.
     (callee_registers, unsafe { (*cx).base }, target.view)

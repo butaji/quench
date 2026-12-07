@@ -365,16 +365,8 @@ pub(super) fn activate_kept_in_lane<const MAY_CROSS: bool>(
         && !vm.scope.with_entered
         && activation_room_in_lane(vm, target)
     {
-        return Ok(push_passed_in_lane::<MAY_CROSS, false>(
-            cx,
-            r,
-            ip,
-            target,
-            passed.as_ptr(),
-            argc.min(target.params),
-            this,
-            false,
-        ));
+        let entry = LanePlainEntry::<MAY_CROSS, false>::new(cx, (r, ip), target, passed.as_ptr(), (this, false));
+        return Ok(entry.enter(argc.min(target.params)));
     }
     let arguments = ActivationArguments::Kept(passed.as_ptr(), passed.len());
     activate_keeping_in_lane::<MAY_CROSS>(cx, r, ip, target, arguments, this, false, None)
