@@ -87,6 +87,13 @@ pub fn keep_symbols() -> bool {
     *ON.get_or_init(|| named("QUENCH_KEEP_SYMBOLS"))
 }
 
+/// `QUENCH_NO_READ_MEMO`: no call site memoizes its read callee (`memoize_read_in_lane`), so every
+/// such call runs the callee: the A/B arm that weighs the memo against the plain call.
+pub fn no_read_memo() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| named("QUENCH_NO_READ_MEMO"))
+}
+
 /// `QUENCH_MEMORY_PAGE_SIZE`: the page size a memory snapshot reports its slabs in, where set
 /// to a power of two.
 #[cfg(feature = "profile-memory")]
