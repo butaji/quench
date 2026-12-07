@@ -8,6 +8,7 @@ const REG_SLOT_BYTES: u64 = 8;
 use super::*;
 use quench_runtime::staged::Concrete;
 use quench_runtime::staged::call_leaf::LeafWindow;
+use quench_runtime::staged::call_activation::step_entry_of;
 
 #[path = "leaf_calls/cross.rs"]
 mod cross;
@@ -38,8 +39,13 @@ script_handler! {
         // full form.
         if target.entry != CallEntry::leaf(LEAF) {
             if target.entry == CallEntry::Activates {
-                match activate_unproven_in_lane::<ARGC>(cx, r, ip, i, target) {
-                    Some(resumed) => resume!(cx, resumed),
+                match unproven_binding_in_lane::<ARGC>(cx, (r, ip), i, target) {
+                    Some(Ok((passed, argc, this))) => {
+                        let entry = &mut LanePlainEntry::<false, false> { cx, r, ip, target, passed, this, constructs: false };
+                        let (registers, base) = step_entry_of(&mut Concrete::new(std::ptr::null()), entry, (argc, ()));
+                        next!(cx, registers, base, Carried::script(cx))
+                    }
+                    Some(Err(resumed)) => resume!(cx, resumed),
                     None => sibling!(script_call_full_miss, r, ip, Carried::script(cx)),
                 }
             }

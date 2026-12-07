@@ -22,17 +22,18 @@ pub(super) unsafe fn set_script_calls_in_lane(cx: *mut LaneContext, allowed: boo
     }
 }
 
-/// The activation of `target`, a plain entry the leaf prove miss (`script_call_leaf_prove_miss`) found
-/// for the call record `i` at `ip` of argument count `ARGC`, as an unproven call makes it. `None`, before any write,
-/// where the call takes the full form: a receiver whose binding reads the heap, or values past the window.
+/// The values, their count and the receiver of the plain activation of `target` that an unproven call
+/// at the record `i` (at `ip`, argument count `ARGC`) makes (`LanePlainEntry`, `step_entry_of`), or
+/// the outcome where the target's entry cell body runs instead, or the run refuses the returning call
+/// (`Err`). `None`, before any write, where the call takes the full form: a receiver whose binding
+/// reads the heap, or values past the window.
 #[inline(always)]
-pub(super) fn activate_unproven_in_lane<const ARGC: u16>(
+pub(super) fn unproven_binding_in_lane<const ARGC: u16>(
     cx: *mut LaneContext,
-    r: Registers,
-    ip: Ip,
+    (r, ip): (Registers, Ip),
     i: &LaneInstruction,
     target: &ScriptCallTarget,
-) -> Option<Resumed> {
+) -> Option<Result<(*const Value, u16, Value), Resumed>> {
     let vm = unsafe { vm(cx) };
     let this = direct_call_this_in_lane(vm, target, r.get(i.c))?;
     let argc = call_argument_count::<ARGC>(i);
@@ -43,52 +44,14 @@ pub(super) fn activate_unproven_in_lane<const ARGC: u16>(
     debug_assert!(!vm.scope.with_entered);
     let returns = i.a & quench_runtime::bytecode::RETURN_REGISTER != 0;
     if returns && !returning_call_admitted(cx) {
-        return Some(Resumed::Exit(exit(ip)));
+        return Some(Err(Resumed::Exit(exit(ip))));
     }
-    Some(enter_admitted_in_lane(
-        cx, vm, r, ip, i, target, this, argc, returns,
-    ))
-}
-
-/// The activation an admitted unproven call makes (`activate_unproven_in_lane`): an entry cell's body's where it
-/// runs, else the window filled and the activation pushed (`enter_window_of_in_lane`).
-#[inline]
-fn enter_admitted_in_lane(
-    cx: *mut LaneContext,
-    vm: &mut Vm,
-    r: Registers,
-    ip: Ip,
-    i: &LaneInstruction,
-    target: &ScriptCallTarget,
-    this: Value,
-    argc: u16,
-    returns: bool,
-) -> Resumed {
     // SAFETY: the record's window of `r` holds its values.
-    let passed = unsafe {
-        r.0.add(usize::from(ImmediateLayout::call_window_base(i.imm())))
-            .cast_const()
-    };
-    if let Some(resumed) =
-        enter_entry_body_in_lane(cx, vm, r, ip, target, passed, argc, this, returns)
-    {
-        return resumed;
+    let passed = unsafe { r.0.add(usize::from(ImmediateLayout::call_window_base(i.imm()))).cast_const() };
+    if let Some(resumed) = enter_entry_body_in_lane(cx, vm, r, ip, target, passed, argc, this, returns) {
+        return Some(Err(resumed));
     }
-    let callee_registers = fill_window_in_lane(vm, target, passed, argc);
-    let (registers, base) = enter_window_of_in_lane::<false, false, true>(
-        cx,
-        vm,
-        r,
-        ip,
-        target,
-        callee_registers,
-        argc,
-        this,
-        false,
-        None,
-        None,
-    );
-    Resumed::At(registers, base, Carried::script(cx))
+    Some(Ok((passed, argc, this)))
 }
 
 /// The entry cell's body of `target`, which runs first where it pays its entry for a call that keeps its result
