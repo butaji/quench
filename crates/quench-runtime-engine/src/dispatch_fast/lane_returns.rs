@@ -240,7 +240,7 @@ pub(super) const RETURNING_FIELD_HOLDER: u8 = 7;
 pub(super) const RETURNING_FIELD_INHERITED: u8 = 8;
 
 /// `RETURNING_FIELD` of a nested site whose steps hit primary own entries
-/// (`nested_value_in_lane`).
+/// (`nested_hit_in_lane`).
 pub(super) const RETURNING_FIELD_NESTED: u8 = 9;
 
 /// A returning `MakeObjectLiteral` (`return { ... }`): the literal the `MakeObjectLiteral` row
