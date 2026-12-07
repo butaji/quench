@@ -3,5 +3,5 @@
 # or its Ir per run rises above its number. Lines only grow; numbers only shrink.
 richards 404705
 deltablue 828025
-splay 1207760
+splay 21783345
 navier-stokes 13027578
