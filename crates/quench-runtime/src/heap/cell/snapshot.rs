@@ -16,7 +16,7 @@ use crate::snapshot::{
 };
 use extras::{read_extras, write_extras};
 
-snapshot_enum!(proxy_kind: ProxyKind { Object, Callable, Constructor });
+snapshot_enum!(proxy_kind: ProxyKind { Object, Callable, Constructor, Undetectable });
 macro_rules! typed_array_kind_snapshot {
     ($(($kind:ident, $native:ident, $name:literal, $width:literal)),* $(,)?) => {
         snapshot_enum!(typed_array_kind: TypedArrayKind { $($kind),* });

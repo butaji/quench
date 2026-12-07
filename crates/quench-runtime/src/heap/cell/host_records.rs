@@ -40,4 +40,7 @@ pub enum ProxyKind {
     Object,
     Callable,
     Constructor,
+    /// The host's [[IsHTMLDDA]] object (`Vm::is_html_dda`): callable, `typeof` "undefined", falsy and
+    /// loosely equal to `null` and `undefined`. No `new Proxy` makes one.
+    Undetectable,
 }

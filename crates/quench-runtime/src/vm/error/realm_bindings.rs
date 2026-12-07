@@ -151,8 +151,8 @@ impl Vm {
                     let realm = self
                         .own_property(self.realm.globals, realm_atom)
                         .ok_or_else(|| JsError("IsHTMLDDA capability requires $262".into()))?;
-                    let native_is_h_t_m_l_d_d_a = self.native_value(Native::IsHTMLDDA);
-                    self.set_named(program, realm, "IsHTMLDDA", native_is_h_t_m_l_d_d_a)?;
+                    let undetectable = self.alloc_undetectable();
+                    self.set_named(program, realm, "IsHTMLDDA", undetectable)?;
                     continue;
                 }
                 CapabilityId::WriteLine | CapabilityId::WriteErr | CapabilityId::ClockMillis => {
@@ -163,6 +163,21 @@ impl Vm {
             self.global(program, global.name, native_function)?;
         }
         Ok(())
+    }
+
+    /// The [[IsHTMLDDA]] object (Annex B.3.6): a callable proxy cell of kind `Undetectable` over the
+    /// native that answers `null`, with a handler of no traps, so every internal method is the
+    /// target's. It lives in a legacy slot, outside the direct function family, so a direct
+    /// function's word proves it is no such object (`staged::value::may_be_undetectable`).
+    fn alloc_undetectable(&mut self) -> Value {
+        let target = self.native_value(Native::IsHTMLDDA);
+        let handler = self.heap.alloc_object(crate::heap::Object::new(Value::NULL));
+        self.heap.alloc(Cell::Proxy {
+            object: Box::new(crate::heap::Object::proxy(self.proto.object)),
+            kind: ProxyKind::Undetectable,
+            target,
+            handler,
+        })
     }
 
     pub(in crate::vm) fn install_abstract_module_source(

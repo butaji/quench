@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::bytecode::Register;
-use crate::staged::value::{is_direct_array, is_direct_object, is_heap};
+use crate::staged::value::may_be_undetectable;
 use crate::staged::{Edge, generic};
 use crate::typed_ir::{Type, language_bit};
 
@@ -70,7 +70,7 @@ fn nullish<S: NumericStage, F: NumericFrame<S>>(
     }
     let word = frame.tagged(stage, register);
     // A direct object or `null` is nullish exactly where it is `null`: no direct object is an
-    // IsHTMLDDA cell (`loosely_nullish` tests the record families for that), and `undefined` is not
+    // IsHTMLDDA cell (only a legacy slot may be, `may_be_undetectable`), and `undefined` is not
     // among its values, so `== null`, `=== null` and `== undefined` are one compare with `null`.
     let nullable_object = match known {
         Some(ty) => ty.is_subtype(Type::NULLABLE_DIRECT_OBJECT),
@@ -160,8 +160,8 @@ fn known_equal(ty: Type, expected: ValueType, strict: bool) -> Option<bool> {
 }
 
 /// Whether `word` is `null` or `undefined`, as `==` with either holds. Where an IsHTMLDDA object
-/// can exist, a legacy heap cell outside the object and array records may be it (equal to both),
-/// which no word decides: it leaves at the miss edge.
+/// can exist, a legacy slot may be it (equal to both, `may_be_undetectable`), which no word decides:
+/// it leaves at the miss edge. Every other word, a direct function's included, is decided by itself.
 #[inline(always)]
 fn loosely_nullish<S: NumericStage, F: NumericFrame<S>>(
     stage: &mut S,
@@ -169,22 +169,7 @@ fn loosely_nullish<S: NumericStage, F: NumericFrame<S>>(
     word: S::Word,
 ) -> Option<S::Cond> {
     if frame.html_dda_possible() {
-        // Only a heap word can be such a cell, so the record families are tested inside the heap branch alone:
-        // a word that is no heap value runs none of those tests, and its `cell` is 0 (no cell).
-        let heap = is_heap(stage, word);
-        let cell_word = stage.choose(
-            heap,
-            #[inline(always)]
-            |stage| {
-                let (object, array) = (is_direct_object(stage, word), is_direct_array(stage, word));
-                let record = stage.either(object, array);
-                let (one, zero) = (stage.constant(1), stage.constant(0));
-                stage.select(record, zero, one)
-            },
-            #[inline(always)]
-            |stage| stage.constant(0),
-        );
-        let cell = stage.ne_imm(cell_word, 0u64);
+        let cell = may_be_undetectable(stage, word);
         let miss = frame.miss();
         stage.guard_false(cell, miss)?;
     }

@@ -397,13 +397,7 @@ impl Vm {
     }
 
     pub(super) fn is_html_dda(&self, value: Value) -> bool {
-        matches!(
-            self.heap.function(value),
-            Some(FunctionRecord {
-                kind: FunctionKind::Native(Native::IsHTMLDDA),
-                ..
-            })
-        )
+        undetectable_cell(self.heap.get(value))
     }
 }
 
@@ -464,12 +458,18 @@ pub fn heap_cell_truthy_in(heap: &crate::heap::Heap, v: Value) -> bool {
     }
     match heap.get(v) {
         Some(Cell::BigInt(value)) => !value.is_zero(),
-        _ => !matches!(
-            heap.function(v),
-            Some(FunctionRecord {
-                kind: FunctionKind::Native(Native::IsHTMLDDA),
-                ..
-            })
-        ),
+        cell => !undetectable_cell(cell),
     }
+}
+
+/// Whether `cell` is the [[IsHTMLDDA]] object's: an undetectable proxy (`ProxyKind::Undetectable`), the
+/// one heap value whose word does not prove it is none (`staged::value::may_be_undetectable`).
+fn undetectable_cell(cell: Option<&Cell>) -> bool {
+    matches!(
+        cell,
+        Some(Cell::Proxy {
+            kind: ProxyKind::Undetectable,
+            ..
+        })
+    )
 }

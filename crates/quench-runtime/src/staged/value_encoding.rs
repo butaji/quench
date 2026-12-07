@@ -273,6 +273,11 @@ impl ValueLayout {
     pub const HEAP_FAMILY_MASK: u64 = HEAP_FAMILY_MASK;
     #[cfg_attr(feature = "test-support", quench_macros::test_visible)]
     pub(crate) const DIRECT_STRING_TAG: u64 = DIRECT_STRING_TAG;
+    #[cfg_attr(feature = "test-support", quench_macros::test_visible)]
+    pub(crate) const DIRECT_SYMBOL_TAG: u64 = TAG_HEAP | DIRECT_SYMBOL_HANDLE_BITS;
+    #[cfg_attr(feature = "test-support", quench_macros::test_visible)]
+    /// The payload bits that code a heap value's reference family, zero for a legacy slot.
+    pub(crate) const HEAP_REFERENCE_BITS: u64 = HEAP_REFERENCE_BITS;
     pub const CANONICAL_NAN: u64 = CANONICAL_NAN;
     #[cfg_attr(feature = "test-support", quench_macros::test_visible)]
     /// A tag field is the bits at and above this shift.

@@ -179,10 +179,11 @@ fn typeof_index_of(value: Value) -> Option<u64> {
     }
 }
 
-/// `typeof` of every value its own word decides names what the interpreter names, and a heap
-/// value (whose cell decides, the IsHTMLDDA object included) is left to the host.
+/// `typeof` of every value its own word decides names what the interpreter names: an immediate by its
+/// tag, a direct family by its family; a legacy slot (whose cell decides, the IsHTMLDDA object
+/// included) is left to the host.
 #[test]
-fn staged_typeof_index_names_every_immediate_and_leaves_heap_values() {
+fn staged_typeof_index_names_immediates_and_direct_families_and_leaves_legacy_slots() {
     let name = |text: &str| crate::bytecode::typeof_name_index(text).map(|index| index as u64);
     let mut heap = Heap::new();
     let object = heap.alloc_object(Object::new(Value::NULL));
@@ -205,8 +206,15 @@ fn staged_typeof_index_names_every_immediate_and_leaves_heap_values() {
     for (value, expected) in cases {
         assert_eq!(typeof_index_of(value), name(expected), "{value:?}");
     }
-    assert_eq!(typeof_index_of(object), None);
-    assert_eq!(typeof_index_of(text), None);
+    assert_eq!(typeof_index_of(object), name("object"));
+    assert_eq!(typeof_index_of(text), name("string"));
+    assert_eq!(typeof_index_of(Value::direct_function(0)), name("function"));
+    assert_eq!(typeof_index_of(Value::direct_array(0)), name("object"));
+    assert_eq!(typeof_index_of(Value::direct_promise(0)), name("object"));
+    assert_eq!(typeof_index_of(Value::direct_collection(0)), name("object"));
+    assert_eq!(typeof_index_of(Value::direct_symbol(0)), name("symbol"));
+    let legacy = heap.alloc(Cell::WasmBits64(0));
+    assert_eq!(typeof_index_of(legacy), None);
 }
 
 /// The edge a `JumpIf` takes on the concrete stage for `value`.

@@ -15,6 +15,7 @@ use tag_ops::MachineTags;
 pub use tag_ops::TagOps;
 use truth_words::{immediate_truth, int32_truth, truth_state};
 pub use typeof_kind::{TypeofKind, language_typeof_index};
+pub(crate) use typeof_kind::direct_typeof_index;
 
 /// The family field is the word's top bits, so a family test is one shift and a compare with
 /// a small immediate, with no 64-bit mask or tag to load.
@@ -202,6 +203,14 @@ pub(crate) fn is_legacy_slot<S: Stage>(stage: &mut S, bits: S::Word) -> S::Cond 
     family_is(stage, bits, ValueLayout::HEAP_TAG)
 }
 
+/// Whether `bits` may be an [[IsHTMLDDA]] object (Annex B: `typeof` "undefined", falsy, `== null`): only a
+/// legacy slot may (`Vm::is_html_dda`, an undetectable proxy cell), so every other word, a direct function's
+/// included, proves it is none, as V8's map bit does.
+#[inline(always)]
+pub(crate) fn may_be_undetectable<S: Stage>(stage: &mut S, bits: S::Word) -> S::Cond {
+    is_legacy_slot(stage, bits)
+}
+
 /// Whether `bits` is a direct function reference (`Value::as_direct_function`).
 #[inline(always)]
 pub fn is_direct_function<S: Stage>(stage: &mut S, bits: S::Word) -> S::Cond {
@@ -242,23 +251,25 @@ const UNDECIDED: u64 = 0;
 const FALSY: u64 = 1;
 const TRUTHY: u64 = 2;
 
-/// ToBoolean of `bits` as far as its own word decides it: `(undecided, truthy)`. A heap value
-/// other than an object or array record is undecided, its cell deciding (a string's length, a
-/// BigInt, the IsHTMLDDA object); `truthy` holds for any other truthy value: a record, a nonzero
-/// int32 or Number, or an immediate but `null`, `undefined`, `false` and the deleted marker.
-/// `Value::truthiness` is this at `Concrete`, so every stage decides the same cases.
+/// ToBoolean of `bits` as far as its own word decides it: `(undecided, truthy)`. A direct string or a
+/// legacy slot is undecided, its cell deciding (a string's length, a BigInt, the IsHTMLDDA object);
+/// `truthy` holds for any other truthy value: a direct object of any family (a function included), a
+/// symbol, a nonzero int32 or Number, or an immediate but `null`, `undefined`, `false` and the deleted
+/// marker. `Value::truthiness` is this at `Concrete`, so every stage decides the same cases.
 #[inline(always)]
 pub fn tagged_truthiness<S: Stage>(stage: &mut S, bits: S::Word) -> (S::Cond, S::Cond) {
     let tag = stage.and_imm(bits, ValueLayout::TAG_MASK);
     let heap = stage.eq_imm(tag, ValueLayout::HEAP_TAG);
-    // A heap word is decided by its record's test alone; the immediate ladder runs only in its own arm.
+    // A heap word is decided by its family alone; the immediate ladder runs only in its own arm.
     let state = stage.choose(
         heap,
         #[inline(always)]
         |stage| {
-            let (object, array) = (is_direct_object(stage, bits), is_direct_array(stage, bits));
-            let record = stage.any(object, array);
-            truth_state(stage, record, UNDECIDED)
+            let undetectable = may_be_undetectable(stage, bits);
+            let string = is_direct_string(stage, bits);
+            let celled = stage.any(undetectable, string);
+            let decided = stage.not(celled);
+            truth_state(stage, decided, UNDECIDED)
         },
         #[inline(always)]
         |stage| {
@@ -310,22 +321,6 @@ pub(crate) const TYPEOF_UNDEFINED: u64 = typeof_name_index("undefined");
 pub(crate) const TYPEOF_OBJECT: u64 = typeof_name_index("object");
 pub(crate) const TYPEOF_BOOLEAN: u64 = typeof_name_index("boolean");
 pub(crate) const TYPEOF_NUMBER: u64 = typeof_name_index("number");
-
-/// The tag classes `typeof` reads from a value's own word: a Number (int32 or double), a boolean,
-/// and `null`. Every `typeof` row selects its name from these.
-#[inline(always)]
-pub(crate) fn typeof_classes<S: Stage>(
-    stage: &mut S,
-    bits: S::Word,
-) -> (S::Cond, S::Cond, S::Cond) {
-    let tag = stage.and_imm(bits, ValueLayout::TAG_MASK);
-    let integer = stage.eq_imm(tag, ValueLayout::INT_TAG);
-    let double = is_double(stage, bits);
-    let number = stage.any(integer, double);
-    let boolean = stage.eq_imm(tag, crate::Value::TRUE.to_bits() & ValueLayout::TAG_MASK);
-    let null = stage.eq_imm(bits, crate::Value::NULL.to_bits());
-    (number, boolean, null)
-}
 
 /// The index in `bytecode::TYPEOF_NAMES` of `typeof` of the value `bits` where its tag alone decides
 /// it (`undefined` and the deleted marker, `null`, a boolean, an int32 or a double): a heap value,

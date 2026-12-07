@@ -132,7 +132,8 @@ fn direct_object_and_array_values_round_trip() {
         direct_function.heap_reference(),
         Some(super::HeapReference::FunctionRecord(42))
     );
-    // A function may be the IsHTMLDDA object, so truthiness never answers for one.
+    // A function is no object or array record; its family alone proves it truthy (`tagged_truthiness`).
+    assert_eq!(direct_function.truthiness(), Some(true));
     assert!(!direct_function.is_record());
     assert!(direct_object.is_record() && direct_array.is_record());
 }

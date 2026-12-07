@@ -104,7 +104,7 @@ impl Vm {
             || matches!(
                 self.heap.get(value),
                 Some(Cell::Proxy {
-                    kind: ProxyKind::Callable | ProxyKind::Constructor,
+                    kind: ProxyKind::Callable | ProxyKind::Constructor | ProxyKind::Undetectable,
                     ..
                 })
             )

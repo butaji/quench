@@ -2,7 +2,9 @@
 //! and the Number, nullish and record classes that state tests.
 
 use super::*;
-use crate::staged::value::{is_direct_array, is_direct_object, is_double, is_heap, is_int};
+use crate::staged::value::{
+    is_direct_array, is_direct_object, is_double, is_heap, is_int, may_be_undetectable,
+};
 use crate::value::ValueLayout;
 
 /// `decide`'s states of a pair its words leave: the VM's (`OPEN`), apart, or two Numbers equal or not.
@@ -84,8 +86,8 @@ fn strict_heap_state<S: NumericStage>(stage: &mut S, [left, right]: [S::Word; 2]
 }
 
 /// `==` of a pair that is not identical. Two int32s are apart; two nullish words are equal; a
-/// nullish word against a primitive or a recorded object is apart, and against any other heap cell
-/// it is the VM's (an [[IsHTMLDDA]] object, `compare::loosely_nullish`). Two Numbers compare as
+/// nullish word against any word but a legacy slot is apart, and against a legacy slot it is the
+/// VM's (it may be an [[IsHTMLDDA]] object, `compare::loosely_nullish`). Two Numbers compare as
 /// binary64; two records are apart; any other pair is the VM's.
 #[inline(always)]
 fn loose_apart_state<S: NumericStage>(stage: &mut S, [left, right]: [S::Word; 2]) -> S::Word {
@@ -132,8 +134,8 @@ fn loose_non_int_state<S: NumericStage>(
     )
 }
 
-/// The state of a nullish word against the word on the other side: apart where that word is a
-/// primitive or a recorded object, else the VM's.
+/// The state of a nullish word against the word on the other side: apart where that word proves it
+/// is no IsHTMLDDA object (any word but a legacy slot, `may_be_undetectable`), else the VM's.
 #[inline(always)]
 fn nullish_against_state<S: NumericStage>(
     stage: &mut S,
@@ -141,10 +143,8 @@ fn nullish_against_state<S: NumericStage>(
     left_nullish: S::Cond,
 ) -> S::Word {
     let other = stage.select(left_nullish, right, left);
-    let other_heap = is_heap(stage, other);
-    let recorded = is_record(stage, other);
-    let other_primitive = stage.not(other_heap);
-    let settles = stage.either(other_primitive, recorded);
+    let undetectable = may_be_undetectable(stage, other);
+    let settles = stage.not(undetectable);
     let (apart, open) = (stage.constant(NOT_OPEN), stage.constant(OPEN));
     stage.select(settles, apart, open)
 }

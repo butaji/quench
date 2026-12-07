@@ -304,8 +304,8 @@ pub trait Frame<S: Stage> {
         None
     }
 
-    /// The `typeof` kind of the heap value `word`, which its cell decides (a string, a BigInt, a
-    /// symbol, an object or a function), where the frame proves it; `None` leaves the row at the
+    /// The `typeof` kind of the legacy slot `word`, which its cell decides (a BigInt, a proxy, the
+    /// IsHTMLDDA object or another object), where the frame proves it; `None` leaves the row at the
     /// frame's miss edge, where the interpreter names it.
     #[inline(always)]
     fn type_of(&mut self, _stage: &mut S, _word: S::Word) -> Option<TypeofKind> {

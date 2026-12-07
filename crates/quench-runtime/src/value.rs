@@ -318,9 +318,9 @@ impl Value {
         (self.is_undefined() || self.is_deleted()).then_some(f64::NAN)
     }
 
-    /// ToBoolean where the value alone decides it: Numbers, the primitive tags, and object
-    /// and array records, which hold only ordinary objects and arrays and so never "", 0n or
-    /// the IsHTMLDDA function. `None` leaves another heap value to its cell.
+    /// ToBoolean where the value alone decides it: Numbers, the primitive tags, and every direct
+    /// family but strings, which is never "", 0n or the IsHTMLDDA object (a legacy slot,
+    /// `staged::value::may_be_undetectable`). `None` leaves a string or a legacy slot to its cell.
     #[inline(always)]
     pub fn truthiness(self) -> Option<bool> {
         // The common jump operands first, each one compare and no decode: the two booleans, then

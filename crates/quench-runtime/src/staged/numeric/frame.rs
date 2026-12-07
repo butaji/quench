@@ -81,8 +81,8 @@ pub trait NumericFrame<S: Stage>:
         None
     }
 
-    /// Whether an IsHTMLDDA object can exist (the host provides one): a heap cell other than an
-    /// object or array record may then be it, which no word decides.
+    /// Whether an IsHTMLDDA object can exist (the host provides one): a
+    /// legacy slot may then be it (`staged::value::may_be_undetectable`), which no word decides.
     #[inline(always)]
     fn html_dda_possible(&self) -> bool {
         true
