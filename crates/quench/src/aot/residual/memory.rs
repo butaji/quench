@@ -9,6 +9,7 @@
 //! script's path and its text. Every image is linked at `IMAGE_BASE`, so a later run maps the
 //! entry's file there and calls it: no specialization, analysis or compile. A script the
 //! analysis does not keep leaves an empty entry, so later runs go to the engine at once.
+use super::body_compile::Compiled;
 use super::host;
 use super::lower;
 use crate::host::compile_cache::CompileCache;
@@ -19,7 +20,8 @@ use quench_runtime::vm::jit_backend::code_sites::{site_table, CodeSites};
 use quench_runtime::vm::jit_backend::relocatable_code::RelocatableCode;
 use std::path::Path;
 
-/// The alignment of each function in the mapping.
+/// The least alignment of each function in the mapping; a function whose code requires more (an aligned loop header,
+/// `body_compile::Compiled::alignment`) is placed at that.
 const FUNCTION_ALIGNMENT: usize = 16;
 /// Where every image is linked and mapped. The edge rows are direct (rel32) calls into this
 /// non-PIE executable, which sits near `0x20_0000`, so the image must lie within 2 GiB of it.
@@ -333,11 +335,11 @@ fn write_addresses(
 }
 
 /// The program placed: each import resolved to its edge row, each compiled definition after the last.
-fn lay_out(imports: Vec<NativeFunction>, compiled: Vec<super::body_compile::Compiled>) -> Result<Layout, String> {
+fn lay_out(imports: Vec<NativeFunction>, compiled: Vec<Compiled>) -> Result<Layout, String> {
     let addresses = edge_addresses(imports, compiled.len())?;
     let mut layout = Layout { addresses, placed: Vec::new(), data: Vec::new(), size: 0, main: None };
-    for super::body_compile::Compiled { index, name, code, sites } in compiled {
-        let offset = layout.size.next_multiple_of(FUNCTION_ALIGNMENT);
+    for Compiled { index, name, code, sites, alignment } in compiled {
+        let offset = layout.size.next_multiple_of(alignment.max(FUNCTION_ALIGNMENT));
         layout.size = offset + code.code.len();
         layout.main = layout.main.or((name == "main").then_some(index));
         if quench_runtime::trace::Channel::AotIr.on() {
