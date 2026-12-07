@@ -237,6 +237,21 @@ impl Emitter<'_, '_> {
             .then(|| self.grown_values(usize::from(slot)))
     }
 
+    /// Whether `++` of `register` before `pc` in the fast copy being emitted steps a covered key: its form there is a
+    /// guard's base plus a delta the guard covers, so it holds a key below an array's length, an int32 word, and the step stays int32.
+    pub(super) fn steps_covered_key(&self, pc: usize, register: u16) -> bool {
+        let Some(version) = self.active.map(|active| &self.copies[active].version) else {
+            return false;
+        };
+        let form = forms_at(version, pc).and_then(|forms| loop_forms::form_of(forms, register));
+        let Some(Form { head, delta }) = form else {
+            return false;
+        };
+        version.guards.iter().any(|guard| {
+            guard.base == head && guard.stride == UP && (guard.low..=guard.high).contains(&delta)
+        })
+    }
+
     /// The registers the fast copy reads at their stepped values before the instruction at `pc`.
     pub(super) fn step_reads(&self, pc: usize) -> Vec<StepRead> {
         let Some(copy) = self.active.map(|active| &self.copies[active]) else {
