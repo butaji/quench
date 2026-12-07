@@ -430,6 +430,7 @@ use {
     instruction_words::*, leaf_reads::*, miss_handlers::*, name_resolution_misses::*,
     store_and_loop_rows::*,
 };
+pub(crate) use miss_handlers::general_step;
 pub(crate) use {
     lane_returns::*, lane_thread_state::*, read_memo_rows::*, resumption::*, script_call_misses::*,
     site_ids::*,

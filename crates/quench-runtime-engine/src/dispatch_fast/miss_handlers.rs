@@ -23,7 +23,7 @@ lane_handler! {
 /// (`frame_record`), or beside frameless activations; a throw is stashed in `Vm::lane_raised`
 /// for the general path to raise at it. A cache miss its own row does not answer continues here.
 #[inline(never)]
-pub(super) fn general_step(cx: *mut LaneContext, r: Registers, ip: Ip, view: Carried) -> Resumed {
+pub(crate) fn general_step(cx: *mut LaneContext, r: Registers, ip: Ip, view: Carried) -> Resumed {
     let vm = unsafe { vm(cx) };
     // A running leaf becomes the activation its call would have pushed.
     materialize_running_leaf_in_lane(cx);
