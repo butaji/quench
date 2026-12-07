@@ -83,7 +83,7 @@ pub type CallContextFields = CallContextHead<
 /// Lane state that handlers read rarely; the hot state travels in handler
 /// arguments so it stays in machine registers across dispatches. Its fields keep their
 /// declared order: a plain call saves and restores `this`, `env` and `capture` together
-/// (`push_passed_in_lane`), so they stay adjacent, and the Wasm tier's rarely read counters
+/// (`LanePlainEntry`), so they stay adjacent, and the Wasm tier's rarely read counters
 /// come last.
 #[repr(C)]
 pub struct LaneContext {
