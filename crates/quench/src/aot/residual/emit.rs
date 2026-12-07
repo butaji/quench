@@ -65,6 +65,9 @@ pub(super) struct Emitter<'a, 'f> {
     pub(super) active: Option<usize>,
     /// The function's block a row's failed check restarts the run from (`trap_block`), once made.
     pub(super) trap_block: Option<ir::Block>,
+    /// The pcs of the program's entry that may run more than once (inside a loop), where it is the function emitted:
+    /// any other pc of it runs once per program (`object_emit::arena_object`). `None` for every other function.
+    pub(super) repeated: Option<quench_runtime::bitset::BitSet>,
 }
 
 /// Where a residual's instructions came from (the pure-win certificate, measured on the output): lowered by
@@ -118,6 +121,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
             .collect();
         let copies = super::loop_copy::build(b, &blocks, super::loop_version::plan(module, kinds));
         let loops = super::loop_access::innermost_loops(&code);
+        let repeated = (index == module.analysis.entry).then(|| super::loop_access::in_loops(&code));
         Ok(Self {
             module,
             data,
@@ -151,6 +155,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
             copies,
             active: None,
             trap_block: None,
+            repeated,
         })
     }
 
