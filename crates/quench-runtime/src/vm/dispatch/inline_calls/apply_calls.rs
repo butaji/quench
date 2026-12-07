@@ -193,29 +193,4 @@ impl Vm {
         let this = window.get(1).copied().unwrap_or(Value::UNDEFINED);
         Some((target, this, ApplyList::Dense(apply_arguments)))
     }
-
-    /// `Reflect.apply(f, this, list)` of the intrinsic native, tried before the plain user
-    /// call: `try_inline_call_apply` pushes `f` in place when `list` is a dense array.
-    #[inline(never)]
-    pub(in crate::vm) fn try_inline_reflect_apply(
-        &mut self,
-        p: &ResidualProgram,
-        f: usize,
-        i: WideInstruction,
-        pc: usize,
-    ) -> Option<Result<StepResult, JsError>> {
-        let callee = self.read(f, i.register_b());
-        if !crate::staged::calls(i.op())
-            || !matches!(
-                self.heap.function(callee),
-                Some(FunctionRecord {
-                    kind: FunctionKind::Native(Native::ReflectApply),
-                    ..
-                })
-            )
-        {
-            return None;
-        }
-        self.try_inline_call_apply(p, f, i, pc)
-    }
 }

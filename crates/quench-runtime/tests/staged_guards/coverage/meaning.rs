@@ -15,7 +15,6 @@ const MEANING_ROUTINES: &[&str] = &[
     "owner_step",
     // Calls the general loop makes before the record's row.
     "try_inline_user_call",
-    "try_inline_reflect_apply",
     "try_inline_call_apply",
     "try_inline_construct",
     "try_inline_getter",
