@@ -652,24 +652,7 @@ impl Emitter<'_, '_> {
         }
         let place = super::object_emit::property_place(offset, &field, instruction.atom_index())?;
         let value = kinds::register(state, instruction.register_a())?;
-        let holds = match (value.held_rank(), field.held_rank()) {
-            // An integer in a field of int32s is its checked int32 (`converted_store`).
-            (Some(from), Some(to)) => {
-                from <= to || matches!((&value, &field), (Val::Integer(_), Val::Int(_)))
-            }
-            (None, None) => {
-                (value.is_pointer() && field.is_pointer())
-                    || (value == Val::Undefined && field.holds_undefined())
-                    || (one_closure(&value) && matches!(field, Val::Closures(..)))
-                    || (matches!(value, Val::Boolean | Val::Bool(_)) && field == Val::Boolean)
-                    || (value.string() && field == Val::Str)
-            }
-            // `undefined` or `null` in an int32-or-absent field is its absent word (`converted_store`).
-            _ => {
-                super::emit::absent(&value)
-                    && matches!(field, Val::Optional(..) | Val::NumberOptional(_))
-            }
-        };
+        let holds = field_holds(&value, &field);
         if !holds {
             return Err(format!("a store of {value:?} to a field of {field:?}"));
         }
@@ -697,6 +680,7 @@ impl Emitter<'_, '_> {
             && !(value.string() && value != Val::Str)
             && !integer
             && !one_closure(&value)
+            && !super::dynamic::admitted()
         {
             return Ok(None);
         }
@@ -718,6 +702,7 @@ impl Emitter<'_, '_> {
         field: &Val,
     ) -> Result<Option<(ir::Value, Rep)>, String> {
         Ok(match field {
+            Val::Dynamic(_) => Some((self.boxed_slot(slot, value)?, Rep::Word)),
             Val::Optional(..) => Some((self.optional_word(slot, value), Rep::Optional)),
             Val::Int(_) if matches!(value, Val::Integer(_)) => {
                 Some((self.checked_int32(slot, value)?, Rep::Int32))
@@ -994,4 +979,32 @@ fn slot_widen(stored: Option<u8>, slot: Option<u8>, kind: &Val) -> Result<bool, 
 /// Whether `value` is one closure, plain or bound, which a field of a closure set holds as its tagged word.
 fn one_closure(value: &Val) -> bool {
     matches!(value, Val::Closure(_) | Val::Bound(_))
+}
+
+/// Whether a store of `value` into a field of `field` writes a word the field holds, as it is or in the field's form
+/// (`Emitter::converted_store`).
+fn field_holds(value: &Val, field: &Val) -> bool {
+    if matches!(field, Val::Dynamic(_)) {
+        // Boxed (`dynamic`).
+        return super::dynamic::boxable(value);
+    }
+    match (value.held_rank(), field.held_rank()) {
+        // An integer in a field of int32s is its checked int32.
+        (Some(from), Some(to)) => {
+            from <= to || matches!((value, field), (Val::Integer(_), Val::Int(_)))
+        }
+        (None, None) => word_holds(value, field),
+        // `undefined` or `null` in an int32-or-absent field is its absent word.
+        _ => super::emit::absent(value) && field.may_be_absent(),
+    }
+}
+
+/// Whether a field of words of `field` holds a value of `value`, a word too: a pointer, `undefined` in a field that
+/// holds it, one closure in a closure set, a boolean, a string as a string value.
+fn word_holds(value: &Val, field: &Val) -> bool {
+    (value.is_pointer() && field.is_pointer())
+        || (*value == Val::Undefined && field.holds_undefined())
+        || (one_closure(value) && matches!(field, Val::Closures(..)))
+        || (matches!(value, Val::Boolean | Val::Bool(_)) && *field == Val::Boolean)
+        || (value.string() && *field == Val::Str)
 }

@@ -235,6 +235,9 @@ pub(super) enum Val {
     LinePromise,
     LineStep,
     Line,
+    /// A value paths disagree on the kind of, each of which boxes (`dynamic`): one word that says what it holds, its
+    /// objects of these classes (sorted), each of which carries its class word (`union::tagged`).
+    Dynamic(Held<[u32]>),
     /// Paths disagree on what it is: reading it ends the residual program.
     Top,
 }
@@ -434,7 +437,12 @@ impl Val {
     /// Whether it is a Number or `undefined` (an `Optional` or a `NumberOptional`, which a growing array's holes join):
     /// what an element of an array may hold, numeric as `rank` reads it.
     pub(super) fn numeric_or_undefined(&self) -> bool {
-        self.rank().is_some() || matches!(self, Self::Optional(..) | Self::NumberOptional(_))
+        self.rank().is_some() || self.may_be_absent()
+    }
+
+    /// Whether a numeric kind may hold `undefined` or `null` (`Optional`, `NumberOptional`).
+    pub(super) fn may_be_absent(&self) -> bool {
+        matches!(self, Self::Optional(..) | Self::NumberOptional(_))
     }
 
     /// The rank of the word a value of this kind is held in: a numeric kind's own, and a Date's time value's (a
@@ -502,6 +510,7 @@ impl Val {
                 | Self::Failure
                 | Self::Str
                 | Self::NullishStr
+                | Self::Dynamic(_)
         )
     }
 
@@ -687,6 +696,7 @@ impl Val {
         match (self, other) {
             (Self::Unset, value) | (value, Self::Unset) => value.clone(),
             (left, right) if left == right => left.clone(),
+            (left, right) if let Some(joined) = super::dynamic::into_word(left, right) => joined,
             // Two int32 ranges meet no arm before their ranks' (`integers`).
             (Self::Int(_), Self::Int(_)) => integers(self, other, widen),
             (left, right) if let Some(joined) = optional(left, right, widen) => joined,
@@ -771,7 +781,7 @@ impl Val {
                     (Some((a, x)), Some((b, y))) if !a.is_empty() || !b.is_empty() => {
                         super::union::nullable(&a, &b, x || y)
                     }
-                    _ => Self::Top,
+                    _ => super::dynamic::joined(left, right).unwrap_or(Self::Top),
                 },
             },
         }
@@ -1268,11 +1278,12 @@ fn set_thresholds(program: &ResidualProgram) {
             Constant::Number(number) if is_int32(*number) => Some(*number as i64),
             _ => None,
         });
-    let thresholds = [all.collect(), compared_constants(program), Vec::new()].map(|mut list: Vec<i64>| {
-        list.sort_unstable();
-        list.dedup();
-        list
-    });
+    let thresholds =
+        [all.collect(), compared_constants(program), Vec::new()].map(|mut list: Vec<i64>| {
+            list.sort_unstable();
+            list.dedup();
+            list
+        });
     THRESHOLDS.with(|cell| *cell.borrow_mut() = thresholds);
 }
 
@@ -1291,6 +1302,16 @@ pub(super) enum Host {
 /// over them with every call of a small leaf closure the first solution names unfolded
 /// (`splice::unfolded`), where that solution holds, for the run `host` makes of its image.
 pub(super) fn analyze(program: &mut ResidualProgram, host: Host) -> Result<Analysis, String> {
+    super::dynamic::admit(false);
+    analyze_copies(program, host).or_else(|reason| {
+        // A program no set of copies makes agree on its kinds is solved again with its disagreements boxed.
+        super::dynamic::admit(true);
+        analyze_copies(program, host).map_err(|boxed| format!("{reason}; boxed: {boxed}"))
+    })
+}
+
+/// The kinds of `program`, each call site whose arguments clash with the callee's others given a copy of the callee.
+fn analyze_copies(program: &mut ResidualProgram, host: Host) -> Result<Analysis, String> {
     super::stdin_lines::begin(matches!(host, Host::Image { stdin_alone: true }));
     super::heap::begin(matches!(host, Host::Engine));
     set_thresholds(program);
@@ -1539,7 +1560,9 @@ fn spend(values: usize) -> Result<(), String> {
 /// Sets the work budget of a solve over `instructions` bytecodes (`tier_policy::RESIDUAL_WORK_PER_INSTRUCTION`).
 pub(super) fn fund(instructions: usize) {
     WORK_LEFT.with(|left| {
-        left.set(instructions as u64 * quench_runtime::vm::tier_policy::RESIDUAL_WORK_PER_INSTRUCTION)
+        left.set(
+            instructions as u64 * quench_runtime::vm::tier_policy::RESIDUAL_WORK_PER_INSTRUCTION,
+        )
     });
 }
 
@@ -2224,7 +2247,10 @@ fn solve(
         }
         // A read of an unbound name raises, a field read of `null` or `undefined` faults, and a trap restarts the run as
         // the engine's: nothing runs past any.
-        if raises_unbound(code[pc]) || super::ops::faults(&state, code[pc]) || super::ops::traps(&cx, &state, code[pc]) {
+        if raises_unbound(code[pc])
+            || super::ops::faults(&state, code[pc])
+            || super::ops::traps(&cx, &state, code[pc])
+        {
             continue;
         }
         let mut rels = tables[pc].clone();

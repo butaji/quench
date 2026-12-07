@@ -256,6 +256,8 @@ pub mod int32;
 pub mod poll;
 mod steps;
 pub mod value;
+/// The residual image's dynamic word (`aot::residual`): boxing and tag rows.
+pub mod residual_word;
 pub use apart::step_apart;
 mod control;
 mod generic;
