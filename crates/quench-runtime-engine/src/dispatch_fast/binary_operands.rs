@@ -69,7 +69,10 @@ unsafe fn binary_values_declined(
     left: Value,
     right: Value,
 ) -> Option<Value> {
-    if let Some(value) = unsafe { heap_relation_value(cx, operator, left, right) } {
+    let comparison = operator <= quench_runtime::vm::operations::LAST_COMPARISON_OPERATOR
+        || operator == INSTANCEOF_OPERATOR
+        || operator == IN_OPERATOR;
+    if let Some(value) = unsafe { decided_relation(cx, comparison, operator, left, right) } {
         return Some(value);
     }
     // `undefined`, `null` or a Boolean among Numbers, as Sunspider's `x | 0` of a missing
@@ -82,10 +85,7 @@ unsafe fn binary_values_declined(
     }
     // A comparison, `instanceof`, or an ordinary-object `in` (`relation_other`),
     // decides from the operands; any other operator past Numbers may be a BigInt's.
-    if operator <= quench_runtime::vm::operations::LAST_COMPARISON_OPERATOR
-        || operator == INSTANCEOF_OPERATOR
-        || operator == IN_OPERATOR
-    {
+    if comparison {
         return relation_outcome(operator, left, right).map(Value::boolean);
     }
     if let Some(value) = exponent_value(operator, left, right) {
@@ -94,29 +94,28 @@ unsafe fn binary_values_declined(
     bigint_value(cx, operator, left, right)
 }
 
-/// The relation of two heap operands: two strings ordered (`a < b` over string keys, a sort's
-/// comparator) decide by their texts, then two BigInts ordered (`a < b` over BigInt keys) by their
-/// cells, before the immediate probes, which would only decline them. `None` for other operands.
+/// The relation decided before the probes for operators that convert their operands: a comparison
+/// that runs no guest code (a strict equality of any pair, two strings ordered) by the shared
+/// decision, two BigInts ordered (`a < b` over BigInt keys) by their cells. `None` for other operands.
 ///
 /// # Safety
 /// `cx` is the running lane's context.
-unsafe fn heap_relation_value(
+unsafe fn decided_relation(
     cx: *mut LaneContext,
+    comparison: bool,
     operator: u32,
     left: Value,
     right: Value,
 ) -> Option<Value> {
-    if !(left.is_heap() && right.is_heap()) {
-        return None;
-    }
     let vm = unsafe { vm(cx) };
-    let ordered_strings = (STRICT_INEQUALITY_OPERATOR + 1
-        ..=quench_runtime::vm::operations::LAST_COMPARISON_OPERATOR)
-        .contains(&operator);
-    let holds = ordered_strings
-        .then(|| vm.string_relation(operator, left, right))
+    let holds = comparison
+        .then(|| super::vm_steps::comparison_decision(vm, operator, left, right))
         .flatten()
-        .or_else(|| vm.bigint_relation(operator, left, right))?;
+        .or_else(|| {
+            (left.is_heap() && right.is_heap())
+                .then(|| vm.bigint_relation(operator, left, right))
+                .flatten()
+        })?;
     Some(Value::boolean(holds))
 }
 
