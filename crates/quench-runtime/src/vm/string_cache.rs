@@ -165,7 +165,8 @@ impl Vm {
         };
         #[cfg(feature = "profile-aggregate")]
         let operand_shapes = (left.profile_shape(), right.profile_shape());
-        let text = left.concat(right);
+        // A result past the length limit is the general concatenation's error.
+        let text = left.concat(right).ok()?;
         #[cfg(feature = "profile-aggregate")]
         {
             self.profile.string_concat_shapes(

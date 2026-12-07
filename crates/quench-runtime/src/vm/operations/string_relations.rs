@@ -37,9 +37,10 @@ impl Vm {
         #[cfg(feature = "profile-aggregate")]
         self.profile.string_concat(false);
         // Not interned: hashing the result would read every unit of a growing `out += n`.
-        let text = self
+        let joined = self
             .coerce_js_string(p, left)?
             .concat(&self.coerce_js_string(p, right)?);
+        let text = self.string_build_result(p, joined)?;
         Ok(self.heap.alloc_string(text))
     }
 

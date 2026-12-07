@@ -33,23 +33,23 @@ fn wide_tail_length(buffer: &AppendBuffer<u16>, length: u32, tail: Units<'_>) ->
 }
 
 impl JsString {
-    /// This string then `text`. Text built by ASCII appends is made in place of the copy
-    /// `push_js_string` takes: `text` written past this string's end in its append buffer.
+    /// This string then `text`, or `InvalidLength` past `MAX_STRING_UNITS`. Text built by ASCII
+    /// appends is made in place of the copy `push_js_string` takes: `text` written past this
+    /// string's end in its append buffer.
     #[inline(always)]
-    pub(crate) fn concat(&self, text: &Self) -> Self {
-        if let Some(joined) = self.appended_ascii_prefix(text) {
-            return joined;
-        }
-        // Wide text built by appends (a decode that met a unit past ASCII) grows the same way.
-        if let Some(joined) = self.appended_latin1_prefix(text) {
-            return joined;
-        }
-        if let Some(joined) = self.appended_wide_prefix(text) {
-            return joined;
-        }
-        let mut joined = self.clone();
-        joined.push_js_string(text);
-        joined
+    pub(crate) fn concat(&self, text: &Self) -> Result<Self, StringBuildError> {
+        checked_string_length(self.len(), text.len())?;
+        let joined = self
+            .appended_ascii_prefix(text)
+            // Wide text built by appends (a decode that met a unit past ASCII) grows the same way.
+            .or_else(|| self.appended_latin1_prefix(text))
+            .or_else(|| self.appended_wide_prefix(text))
+            .unwrap_or_else(|| {
+                let mut joined = self.clone();
+                joined.push_js_string(text);
+                joined
+            });
+        Ok(joined)
     }
 
     /// This ASCII prefix with the ASCII `text` appended past its end in its buffer, if it fits.
