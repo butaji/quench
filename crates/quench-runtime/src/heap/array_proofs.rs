@@ -202,7 +202,7 @@ impl ArrayStorageProofs {
 
     /// A wide backing's span as `prove` proves it: its first element, the elements a read reaches,
     /// and those a store replaces in place where `replaces` and the backing is the array's own.
-    fn wide_span(array: &ArrayObject, replaces: bool) -> (NonNull<Value>, usize, usize) {
+    fn wide_span(array: &mut ArrayObject, replaces: bool) -> (NonNull<Value>, usize, usize) {
         // A bound below 2^31 lets an int32 key reach `element` and `replace` as its u32 bits
         // (`ElementFrame::index_offset`): a negative key lands at or above 2^31, past
         // every bound, so the bounds test is also the sign test. No dense backing is that long.
