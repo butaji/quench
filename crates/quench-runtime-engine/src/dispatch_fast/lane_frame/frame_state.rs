@@ -13,50 +13,26 @@ macro_rules! vacant_frame {
             this: Value::DELETED,
             trust_this: false,
             locals: None,
-            host: None,
-            captures: None,
-            decisions: None,
-            capture_slots: None,
             heap: None,
-            frame_this: None,
-            arguments: None,
-            kept_binding: None,
             feedback: None,
-            kept: 0,
-            scope: None,
-            environment: None,
-            global_store: None,
-            binary: None,
-            unary: None,
-            names: None,
-            gc_values: None,
-            clones: None,
-            cleanups: None,
-            string_cases: None,
-            callee: None,
-            globals: None,
             memory: None,
-            memories: None,
-            element_span: None,
-            vectors: None,
             reads: Reads::NONE,
             window: None,
             plan: None,
             local_object: None,
-            elements: None,
             geometry: None,
             stores: None,
             stored: None,
             typed: None,
             math: None,
             entries: None,
-            wasm_return: None,
             raw_result: false,
             operands_int: false,
             suspends: None,
-            entry: None,
             call: None,
             returns: None,
+            binary_declined: false,
+            source: CapabilitySource::NONE,
         }
     };
 }
@@ -68,6 +44,22 @@ impl<const ACC: u8> LaneFrame<ACC> {
         vacant_frame!(registers, view)
     }
 
+    /// A frame whose call-outs call back into what its family derives from the lane context `cx`
+    /// at the record `ip` (`CapabilityTable`).
+    #[inline(always)]
+    pub(super) fn derived(
+        registers: Registers,
+        view: Carried,
+        cx: *mut LaneContext,
+        ip: Ip,
+        capabilities: &'static CapabilityTable,
+    ) -> Self {
+        Self {
+            source: CapabilitySource::of(cx, ip, capabilities),
+            ..Self::new(registers, view)
+        }
+    }
+
     /// The frame of an instance-state row (`Decoder::WasmState`): it reads and writes the VM's
     /// globals and the running instance's slots through the lane context.
     #[inline(always)]
@@ -76,49 +68,37 @@ impl<const ACC: u8> LaneFrame<ACC> {
         registers: Registers,
         view: Carried,
     ) -> Self {
-        let globals = WasmGlobals {
-            context: cx.cast(),
-            load: crate::dispatch_fast::wasm_instance::wasm_global_load,
-            store: crate::dispatch_fast::wasm_instance::wasm_global_store,
-            instance_slot: crate::dispatch_fast::wasm_instance::wasm_instance_slot,
-        };
-        Self {
-            globals: Some(globals),
-            ..Self::new(registers, view)
-        }
+        Self::derived(
+            registers,
+            view,
+            cx,
+            std::ptr::null(),
+            const {
+                &CapabilityTable {
+                    globals: |cx, _, _| {
+                        Some(WasmGlobals {
+                            context: cx.cast(),
+                            load: crate::dispatch_fast::wasm_instance::wasm_global_load,
+                            store: crate::dispatch_fast::wasm_instance::wasm_global_store,
+                            instance_slot: crate::dispatch_fast::wasm_instance::wasm_instance_slot,
+                        })
+                    },
+                    ..CapabilityTable::NONE
+                }
+            },
+        )
     }
 
     /// A frame whose allocation and deletion rows make their values in the lane context `cx`.
     #[inline(always)]
     pub(super) fn hosted(registers: Registers, view: Carried, cx: *mut LaneContext) -> Self {
-        let host = LaneHost {
-            cx: cx.cast(),
-            allocate: allocation_in_lane,
-            define: define_element_in_lane,
-            delete: delete_value_in_lane,
-            read_name: name_value_in_lane,
-            type_of: type_of_in_lane,
-            typeof_name: typeof_string_in_lane,
-            set_name: set_function_name_in_lane,
-            kept_values: kept_values,
-            name: None,
-            object_like: object_like_in_lane,
-            awaits: AwaitSource::of(),
-            constant_fields: constant_fields_value,
+        let capabilities = const {
+            &CapabilityTable {
+                host: hosted,
+                ..CapabilityTable::NONE
+            }
         };
-        Self {
-            host: Some(host),
-            ..Self::new(registers, view)
-        }
-    }
-
-    /// This frame running a by-name load whose record resolved its name to `binding`.
-    #[inline(always)]
-    pub(super) fn named(mut self, binding: NameBinding) -> Self {
-        if let Some(host) = self.host.as_mut() {
-            host.name = Some(binding);
-        }
-        self
+        Self::derived(registers, view, cx, std::ptr::null(), capabilities)
     }
 
     /// A frame that may read and write the activation's local slots.
@@ -135,9 +115,6 @@ impl<const ACC: u8> LaneFrame<ACC> {
             view,
             this,
             locals: Some((locals, len)),
-            host: None,
-            captures: None,
-            decisions: None,
             ..Self::new(registers, view)
         }
     }

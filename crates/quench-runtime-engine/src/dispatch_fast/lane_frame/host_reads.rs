@@ -70,11 +70,6 @@ impl GeometrySteps {
     }
 }
 
-/// The proof span of an array a proved element row names (`dispatch_fast::proof_span`): the lane
-/// context's bytes, the base register, its value, and whether a store writes it.
-pub(super) type ElementSpan =
-    unsafe fn(*mut u8, u16, Value, bool) -> Option<(std::ptr::NonNull<Value>, usize)>;
-
 /// The lane context's resolver of a Wasm memory value for a generic memory row: the bytes of the
 /// memory the value names, and whether its index is an i64 (`wasm_memory_of`).
 #[derive(Clone, Copy)]

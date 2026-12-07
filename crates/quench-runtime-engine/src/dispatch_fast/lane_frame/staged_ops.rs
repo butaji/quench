@@ -62,7 +62,7 @@ impl<const ACC: u8> quench_runtime::staged::PrologueFrame<Concrete> for LaneFram
         function: u32,
         parameters: u16,
     ) -> Option<LaneControl> {
-        let entry = self.entry?;
+        let entry = self.capabilities().entry()?;
         // SAFETY: the row runs in the lane context `entry` names, whose views outlive the run.
         let resumed = unsafe {
             (entry.tier)(
@@ -84,7 +84,7 @@ impl<const ACC: u8> quench_runtime::staged::PrologueFrame<Concrete> for LaneFram
         function: u32,
         binds_this: bool,
     ) -> Option<LaneControl> {
-        let entry = self.entry?;
+        let entry = self.capabilities().entry()?;
         // SAFETY: as `tier_prologue`; `entry.ip` is the prologue record the row runs at.
         let resumed = unsafe {
             (entry.body)(
@@ -126,14 +126,14 @@ impl<const ACC: u8> quench_runtime::staged::CallFrame<Concrete> for LaneFrame<AC
         if !Value::from_bits(value).is_heap() {
             return Some(false);
         }
-        let host = self.host?;
+        let host = self.capabilities().host()?;
         Some((host.awaits.object_like)(host.cx, Value::from_bits(value)))
     }
 
     /// PromiseResolve(%Promise%, `value`) where it observes nothing; `None` leaves a resolution
     /// that could run guest code, or throw into the frame's handlers, to the general path.
     fn promise_resolve(&mut self, _stage: &mut Concrete, value: u64) -> Option<u64> {
-        let host = self.host?;
+        let host = self.capabilities().host()?;
         (host.awaits.resolve)(host.cx, Value::from_bits(value)).map(Value::to_bits)
     }
 

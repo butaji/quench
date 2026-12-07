@@ -8,8 +8,8 @@ use super::*;
 #[inline(always)]
 pub(super) fn scope_reads<const FLAG: u8>(
     cx: *mut LaneContext,
+    _: Registers,
     ip: super::super::Ip,
-    i: &LaneInstruction,
 ) -> Option<ScopeReads> {
     if !matches!(
         FLAG,
@@ -17,6 +17,8 @@ pub(super) fn scope_reads<const FLAG: u8>(
     ) {
         return None;
     }
+    // SAFETY: the frame's record, live for the row.
+    let i = unsafe { &*ip };
     let (function, window) = super::super::environment_window_fields(i);
     let closure: unsafe fn(*mut (), Registers, super::super::Ip, u32, u16) -> Option<Value> =
         if FLAG == FLAG_WINDOW_CLOSURE {

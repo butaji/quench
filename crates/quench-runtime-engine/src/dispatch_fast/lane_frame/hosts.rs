@@ -32,6 +32,28 @@ pub(super) struct LaneHost {
     pub(super) object_like: unsafe fn(*mut (), Value) -> bool,
 }
 
+impl LaneHost {
+    /// The hosts of the lane context `cx`, which runs no by-name load.
+    #[inline(always)]
+    pub(super) fn of(cx: *mut LaneContext) -> Self {
+        Self {
+            cx: cx.cast(),
+            allocate: allocation_in_lane,
+            define: define_element_in_lane,
+            delete: delete_value_in_lane,
+            read_name: name_value_in_lane,
+            type_of: type_of_in_lane,
+            typeof_name: typeof_string_in_lane,
+            set_name: set_function_name_in_lane,
+            kept_values,
+            name: None,
+            object_like: object_like_in_lane,
+            awaits: AwaitSource::of(),
+            constant_fields: constant_fields_value,
+        }
+    }
+}
+
 /// The lane's environment clone for a `CloneEnv` row (`clone_environment_of`): the lane context, the
 /// register count of the environment window the record names (0 where it names none), and the clone.
 #[derive(Clone, Copy)]

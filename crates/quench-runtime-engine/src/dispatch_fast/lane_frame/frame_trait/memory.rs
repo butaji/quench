@@ -27,7 +27,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
             name,
             site,
             ..
-        } = self.scope?;
+        } = self.capabilities().scope()?;
         // SAFETY: the running lane's context and register file, live for the row's step.
         unsafe {
             name(
@@ -52,7 +52,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
     ) -> Option<()> {
         let ScopeReads {
             context, ip, store, ..
-        } = self.scope?;
+        } = self.capabilities().scope()?;
         // SAFETY: as `scoped_name`.
         unsafe { store(context, self.registers, ip, atom, value) }.then_some(())
     }
@@ -66,7 +66,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
     ) -> Option<()> {
         let ScopeReads {
             context, ip, local, ..
-        } = self.scope?;
+        } = self.capabilities().scope()?;
         // SAFETY: as `scoped_name`.
         unsafe { local(context, self.registers, ip, slot, value) }.then_some(())
     }
@@ -81,7 +81,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
     ) -> Option<(u64, Boxing)> {
         // The own scope's slot first, each test its own branch: the read is the hot capture.
         if depth == 0 && !root
-            && let Some(slots) = self.capture_slots
+            && let Some(slots) = self.capabilities().capture_slots()
             // SAFETY: the running function's dense storage, found this run
             // (`LaneContext::capture`); the scoped read retains the bounds and marker checks.
             && let Some(value) = unsafe { quench_runtime::tier_surface::EnvironmentSlots::read_storage(slots, slot) }
@@ -96,7 +96,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
 
     #[inline]
     pub(super) fn frame_environment(&mut self, _stage: &mut Concrete) -> Option<(u64, Boxing)> {
-        let EnvironmentReads { context, read, .. } = self.environment?;
+        let EnvironmentReads { context, read, .. } = self.capabilities().environment()?;
         // SAFETY: the running lane's context, live for the row's step.
         let storage = unsafe { read(context) }?;
         Some((storage as u64, Boxing::Value))
@@ -111,10 +111,11 @@ impl<const ACC: u8> LaneFrame<ACC> {
         initialize: bool,
     ) -> Option<()> {
         // A window whose names resolve through its scope leaves its local stores to the scope's rules (`scoped_local_store`).
-        if self.scope.is_some() {
+        let capabilities = self.capabilities();
+        if capabilities.scope().is_some() {
             return None;
         }
-        let EnvironmentReads { context, write, .. } = self.environment?;
+        let EnvironmentReads { context, write, .. } = capabilities.environment()?;
         // SAFETY: as `environment`; `write` took the environment's barrier, and no collection runs in the lane.
         let storage = unsafe { write(context, slot) }?;
         // An initializing store defines over the binding's dead zone; any other stores to a live binding.
@@ -173,7 +174,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
         stage: &mut Concrete,
         register: Register,
     ) -> Option<LaneControl> {
-        let (context, complete) = self.wasm_return?;
+        let (context, complete) = self.capabilities().wasm_return()?;
         let value = Value::from_bits64(self.raw_read(stage, register)?)?;
         // SAFETY: the running lane's context, which `row_frame` took the completion from.
         let resumed = unsafe { complete(context, value) }?;
@@ -200,7 +201,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
         _stage: &mut Concrete,
         binding: u64,
     ) -> Option<u64> {
-        let globals = self.globals?;
+        let globals = self.capabilities().globals()?;
         // SAFETY: the context is the running lane's, which `row_frame` took it from.
         let value = unsafe { (globals.load)(globals.context, Value::from_bits(binding))? };
         Some(value.to_bits())
@@ -213,7 +214,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
         binding: u64,
         value: u64,
     ) -> Option<()> {
-        let globals = self.globals?;
+        let globals = self.capabilities().globals()?;
         // SAFETY: as for `wasm_global_load`.
         let stored = unsafe {
             (globals.store)(
@@ -231,7 +232,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
         _stage: &mut Concrete,
         slot: u32,
     ) -> Option<u64> {
-        let globals = self.globals?;
+        let globals = self.capabilities().globals()?;
         // SAFETY: the context is the running lane's, which `row_frame` took it from.
         let value = unsafe { (globals.instance_slot)(globals.context, slot) }?;
         Some(value.to_bits())
@@ -243,7 +244,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
         stage: &mut Concrete,
         constant: Constant,
     ) -> Option<[u8; 16]> {
-        let vectors = self.vectors?;
+        let vectors = self.capabilities().vectors()?;
         let (word, _) = <Self as Frame<Concrete>>::constant(self, stage, constant);
         // SAFETY: as for `vector`.
         unsafe { (vectors.read)(vectors.context, Value::from_bits(word)) }
@@ -256,7 +257,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
         register: Register,
         bytes: [u8; 16],
     ) -> Option<u64> {
-        let vectors = self.vectors?;
+        let vectors = self.capabilities().vectors()?;
         // SAFETY: as for `vector`.
         let value = unsafe { (vectors.alloc)(vectors.context, bytes) }?;
         self.registers.set(register, value);
@@ -282,7 +283,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
     ) -> Option<(&mut [u8], bool)> {
         let WasmMemories {
             context, resolve, ..
-        } = self.memories?;
+        } = self.capabilities().memories()?;
         // SAFETY: the context is the running lane's, live for the row's step.
         let (bytes, length, wide) = unsafe { resolve(context, self.registers.get(register)) }?;
         if length == 0 {
@@ -304,7 +305,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
     ) -> Option<u32> {
         let WasmMemories {
             context, page_bits, ..
-        } = self.memories?;
+        } = self.capabilities().memories()?;
         // SAFETY: the context is the running lane's, live for the row's step.
         unsafe { page_bits(context, self.registers.get(register)) }
     }

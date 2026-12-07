@@ -123,7 +123,7 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
         index: u32,
         value: u64,
     ) -> Option<()> {
-        let host = self.host?;
+        let host = self.capabilities().host()?;
         // SAFETY: the definer was made for the lane context this frame runs in.
         unsafe { (host.define)(host.cx, array, index, value) }.then_some(())
     }
@@ -132,7 +132,7 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
     /// record test does not all prove.
     #[inline(always)]
     fn object_like(&mut self, _stage: &mut Concrete, word: u64) -> Option<()> {
-        let host = self.host?;
+        let host = self.capabilities().host()?;
         // SAFETY: the test was made for the lane context this frame runs in.
         unsafe { (host.object_like)(host.cx, Value::from_bits(word)) }.then_some(())
     }
@@ -163,7 +163,7 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
 
     #[inline(always)]
     fn iterator_pop(&mut self, _stage: &mut Concrete) -> Option<()> {
-        let cleanups = self.cleanups?;
+        let cleanups = self.capabilities().cleanups()?;
         // SAFETY: as `iterator_push`.
         unsafe { (cleanups.pop)(cleanups.context) }.then_some(())
     }
@@ -191,7 +191,7 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
         _stage: &mut Concrete,
         word: u64,
     ) -> Option<quench_runtime::staged::value::TypeofKind> {
-        let host = self.host?;
+        let host = self.capabilities().host()?;
         // SAFETY: the running lane's context, live for the row's step.
         unsafe { (host.type_of)(host.cx, Value::from_bits(word)) }
     }
@@ -199,7 +199,7 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
     /// The interned `typeof` result string of the name index `name` (`typeof_string_in_lane`).
     #[inline(always)]
     fn typeof_string(&mut self, _stage: &mut Concrete, name: u64) -> Option<(u64, Boxing)> {
-        let host = self.host?;
+        let host = self.capabilities().host()?;
         // SAFETY: as `type_of`.
         unsafe { (host.typeof_name)(host.cx, name) }.map(|text| (text.to_bits(), Boxing::Value))
     }
@@ -213,7 +213,7 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
         name: u32,
         site: u16,
     ) -> Option<()> {
-        let host = self.host?;
+        let host = self.capabilities().host()?;
         // SAFETY: as `type_of`.
         unsafe { (host.set_name)(host.cx, Value::from_bits(function), name, site) }
     }
@@ -237,7 +237,7 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
 
     #[inline(always)]
     fn callee_value(&mut self, _stage: &mut Concrete) -> Option<(u64, Boxing)> {
-        let (context, read) = self.callee?;
+        let (context, read) = self.capabilities().callee()?;
         // SAFETY: the running lane's context, live for the row's step.
         Some((unsafe { read(context) }?.to_bits(), Boxing::Value))
     }
@@ -261,14 +261,14 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
         slot: u16,
         value: u64,
     ) -> Option<()> {
-        let CaptureStores { context, store } = self.captures?;
+        let CaptureStores { context, store } = self.capabilities().captures()?;
         store(context, depth, slot, Value::from_bits(value)).then_some(())
     }
 
     /// The row of a raw return (`returns_raw_row`) holds the Wasm completion it hands its word to.
     #[inline(always)]
     fn returns_raw(&self) -> bool {
-        self.wasm_return.is_some()
+        self.capabilities().wasm_return().is_some()
     }
 
     /// A raw return's word completes the Wasm activation it returns from (`lane_complete_wasm_activation`),
@@ -355,7 +355,7 @@ impl<const ACC: u8> WasmFrame<Concrete> for LaneFrame<ACC> {
     /// The 16 bytes of the vector `register` holds, where the lane holds the vector rules (`vectors`).
     #[inline(always)]
     fn vector(&mut self, _stage: &mut Concrete, register: Register) -> Option<[u8; 16]> {
-        let vectors = self.vectors?;
+        let vectors = self.capabilities().vectors()?;
         // SAFETY: the context is the running lane's, which `row_frame` took it from.
         unsafe { (vectors.read)(vectors.context, self.registers.get(register)) }
     }
@@ -420,7 +420,7 @@ impl<const ACC: u8> EnvironmentFrame<Concrete> for LaneFrame<ACC> {
 
     #[inline(always)]
     fn arguments_length(&mut self, _stage: &mut Concrete, slot: u16) -> Option<(u64, Boxing)> {
-        let (context, count) = self.arguments?;
+        let (context, count) = self.capabilities().arguments()?;
         // SAFETY: the running lane's context, live for the row's step.
         Some((unsafe { count(context, slot) }?.to_bits(), Boxing::Value))
     }

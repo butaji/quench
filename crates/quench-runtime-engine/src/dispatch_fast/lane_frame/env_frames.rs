@@ -205,7 +205,7 @@ pub(super) unsafe fn environment_write_storage(
 impl<const ACC: u8> quench_runtime::staged::GlobalFrame<Concrete> for LaneFrame<ACC> {
     #[inline(always)]
     fn global_binding(&mut self, _proof: ()) -> GlobalBinding {
-        match self.host.and_then(|host| host.name) {
+        match self.capabilities().host().and_then(|host| host.name) {
             Some(NameBinding::Undefined) => GlobalBinding::Constant(Value::UNDEFINED),
             _ => GlobalBinding::Dynamic,
         }
@@ -232,7 +232,7 @@ impl<const ACC: u8> quench_runtime::staged::GlobalFrame<Concrete> for LaneFrame<
         _ty: Type,
         _proof: (),
     ) -> Option<()> {
-        let host = self.host?;
+        let host = self.capabilities().host()?;
         let Some(NameBinding::Read(read)) = host.name else {
             return None;
         };
@@ -252,7 +252,7 @@ impl<const ACC: u8> quench_runtime::staged::GlobalFrame<Concrete> for LaneFrame<
         atom: u32,
         _site: u16,
     ) -> Option<()> {
-        let host = self.host?;
+        let host = self.capabilities().host()?;
         let value = match host.name? {
             NameBinding::Undefined => Value::UNDEFINED,
             // SAFETY: the reader was made for the lane context this frame runs in.
@@ -271,7 +271,7 @@ impl<const ACC: u8> quench_runtime::staged::GlobalFrame<Concrete> for LaneFrame<
         value: u64,
         _initialize: bool,
     ) -> Option<()> {
-        let GlobalStore { cx, hint, store } = self.global_store?;
+        let GlobalStore { cx, hint, store } = self.capabilities().global_store()?;
         // SAFETY: the store was made for the lane context this frame runs in.
         unsafe { store(cx, hint, atom, Value::from_bits(value)) }.then_some(())
     }
@@ -283,7 +283,7 @@ impl<const ACC: u8> quench_runtime::staged::GlobalFrame<Concrete> for LaneFrame<
         _stage: &mut Concrete,
         declaration: u32,
     ) -> Option<(u64, Boxing)> {
-        let host = self.host?;
+        let host = self.capabilities().host()?;
         // SAFETY: the host's context is the running lane's.
         let value = unsafe { global_lexical_in_lane(host.cx.cast(), declaration) }?;
         Some((value.to_bits(), Boxing::Value))
@@ -297,7 +297,7 @@ impl<const ACC: u8> quench_runtime::staged::GlobalFrame<Concrete> for LaneFrame<
         declaration: u32,
         source: Register,
     ) -> Option<u64> {
-        let host = self.host?;
+        let host = self.capabilities().host()?;
         let value = self.read_value(source);
         // SAFETY: the host's context is the running lane's.
         unsafe { global_lexical_assign_in_lane(host.cx.cast(), declaration, value) }

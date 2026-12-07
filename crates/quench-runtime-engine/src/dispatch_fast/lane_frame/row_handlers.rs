@@ -239,7 +239,7 @@ script_handler! {
         let Some(operation) = row_decode!(OP, FLAG_REGISTERS, fields) else { sibling!(general, r, ip, view) };
         let mut stage = Concrete::new(std::ptr::null());
         let mut frame = row_frame::<OP, ACC_NONE, FLAG_REGISTERS>(cx, r, ip, i, view);
-        frame.binary = None;
+        frame.binary_declined = true;
         frame.operands_int = true;
         match row_step!(LaneFields::<OP, FLAG_REGISTERS>::OPCODE, &mut stage, &mut frame, operation) {
             Step::Value(value) => {

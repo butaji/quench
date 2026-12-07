@@ -93,7 +93,7 @@ impl<const ACC: u8> quench_runtime::staged::PropertyFrame<Concrete> for LaneFram
         key: u64,
         _miss: (),
     ) -> Option<u64> {
-        let steps = self.elements?;
+        let steps = self.capabilities().elements()?;
         // SAFETY: the steps were made for the lane context this frame runs in.
         (steps.read)(
             steps.context,
@@ -319,7 +319,7 @@ impl<const ACC: u8> quench_runtime::staged::PropertyFrame<Concrete> for LaneFram
         _strict: bool,
         _miss: (),
     ) -> Option<(u64, Boxing)> {
-        let host = self.host?;
+        let host = self.capabilities().host()?;
         // SAFETY: the deleter was made for the lane context this frame runs in.
         let deleted =
             unsafe { (host.delete)(host.cx, Value::from_bits(base), Value::from_bits(key)) }?;
@@ -334,7 +334,7 @@ impl<const ACC: u8> quench_runtime::staged::PropertyFrame<Concrete> for LaneFram
         }
         let Decisions {
             context, records, ..
-        } = self.decisions?;
+        } = self.capabilities().decisions()?;
         records(context)
     }
 }
@@ -361,7 +361,7 @@ impl<const ACC: u8> quench_runtime::staged::ElementFrame<Concrete> for LaneFrame
         value: u64,
         _miss: (),
     ) -> Option<()> {
-        let steps = self.elements?;
+        let steps = self.capabilities().elements()?;
         // SAFETY: as `index_get_host`.
         (steps.write)(
             steps.context,
@@ -383,29 +383,6 @@ impl<const ACC: u8> quench_runtime::staged::ElementFrame<Concrete> for LaneFrame
     #[inline(always)]
     fn typed_values(&self) -> bool {
         true
-    }
-
-    /// The array a proof of the lane's span gives (`proof_span`), where the row is one a proof names;
-    /// `None` where the slot does not prove the array, which proves it on the access's own check.
-    #[inline(always)]
-    fn proved_view(
-        &mut self,
-        _stage: &mut Concrete,
-        base: Register,
-        writable: bool,
-    ) -> Option<quench_runtime::staged::elements::DenseView<u64>> {
-        let (context, span) = self.element_span?;
-        let object = self.read_value(base);
-        // SAFETY: the context and its proofs are the running lane's, live for the row.
-        let (values, length) = unsafe { span(context, base, object, writable) }?;
-        Some(quench_runtime::staged::elements::DenseView {
-            values: values.as_ptr() as u64,
-            length: length as u64,
-            packed: false,
-            within: false,
-            double: None,
-            uncounted: false,
-        })
     }
 
     /// The typed view of `base` for the element kind the site observed (`TYPED_KIND_SITES`): the view

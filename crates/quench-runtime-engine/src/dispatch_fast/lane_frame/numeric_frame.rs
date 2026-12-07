@@ -84,7 +84,7 @@ impl<const ACC: u8> NumericFrame<Concrete> for LaneFrame<ACC> {
     fn stable_prototype(&mut self, _stage: &mut Concrete, constructor: Register) -> Option<u64> {
         let Decisions {
             context, prototype, ..
-        } = self.decisions?;
+        } = self.capabilities().decisions()?;
         prototype(context, self.read_value(constructor)).map(u64::from)
     }
 
@@ -130,6 +130,6 @@ impl<const ACC: u8> NumericFrame<Concrete> for LaneFrame<ACC> {
     /// words leave an operator, as a string key's `"k" + i`: an answer it declines stays unresolved.
     #[inline(always)]
     fn general_operators(&self) -> bool {
-        self.binary.is_some()
+        self.capabilities().binary().is_some()
     }
 }

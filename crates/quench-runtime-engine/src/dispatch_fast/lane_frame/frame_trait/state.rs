@@ -11,7 +11,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
         fixed: usize,
         key: Option<Register>,
     ) -> Option<(u64, Boxing)> {
-        let host = self.host?;
+        let host = self.capabilities().host()?;
         // SAFETY: the reader was made for the lane context this frame runs in.
         let (argc, first) = unsafe { (host.kept_values)(host.cx) }?;
         // A rest view's fixed parameters are a function's (`Function::params`), a `u16`.
@@ -58,7 +58,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
     #[inline]
     pub(super) fn frame_this(&mut self, _stage: &mut Concrete) -> u64 {
         if self.this.is_deleted()
-            && let Some((context, read)) = self.frame_this
+            && let Some((context, read)) = self.capabilities().frame_this()
         {
             // SAFETY: the running lane's context, live for the row's step.
             return unsafe { read(context) }.unwrap_or(Value::DELETED).to_bits();
@@ -139,10 +139,11 @@ impl<const ACC: u8> LaneFrame<ACC> {
         allocation: Allocation,
         _proof: (),
     ) -> Option<u64> {
-        let host = self.host?;
+        let capabilities = self.capabilities();
+        let host = capabilities.host()?;
         // SAFETY: the maker was made for the lane context this frame runs in; a window's closure is
         // made over the window's scope, at the record's ip (`ScopeReads::closure`).
-        let value = match (self.scope, &allocation) {
+        let value = match (capabilities.scope(), &allocation) {
             (Some(scope), Allocation::Closure { .. }) => unsafe {
                 (scope.closure)(
                     scope.context,
@@ -166,7 +167,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
         start: u32,
         count: u16,
     ) -> Option<(u64, Boxing)> {
-        let cases = self.string_cases?;
+        let cases = self.capabilities().string_cases()?;
         let value = self.read_value(source);
         // SAFETY: the running lane's context, and the filter the record's operand names (null where none).
         let index = unsafe {
@@ -188,7 +189,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
         iterator: Register,
         done: Register,
     ) -> Option<()> {
-        let cleanups = self.cleanups?;
+        let cleanups = self.capabilities().cleanups()?;
         // SAFETY: the context the cleanup stack was made for is the running lane's.
         unsafe { (cleanups.push)(cleanups.context, iterator, done) };
         Some(())
@@ -240,7 +241,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
         slot: u16,
         index: u64,
     ) -> Option<(u64, Boxing)> {
-        let (context, count) = self.arguments?;
+        let (context, count) = self.capabilities().arguments()?;
         // SAFETY: the running lane's context, live for the row's step.
         let count = unsafe { count(context, slot) }?.as_int()?;
         let index = Value::from_bits(index)
@@ -250,7 +251,9 @@ impl<const ACC: u8> LaneFrame<ACC> {
             return None;
         }
         Some((
-            self.registers.get(self.kept + index).to_bits(),
+            self.registers
+                .get(self.capabilities().kept() + index)
+                .to_bits(),
             Boxing::Value,
         ))
     }
@@ -261,7 +264,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
         _stage: &mut Concrete,
         slot: u16,
     ) -> Option<(u64, Boxing)> {
-        let (context, binding) = self.kept_binding?;
+        let (context, binding) = self.capabilities().kept_binding()?;
         // SAFETY: the running lane's context and register file, live for the row's step.
         Some((
             unsafe { binding(context, self.registers, slot) }?.to_bits(),
@@ -278,7 +281,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
     ) -> Option<bool> {
         let Decisions {
             context, instance, ..
-        } = self.decisions?;
+        } = self.capabilities().decisions()?;
         instance(
             context,
             Value::from_bits(value),

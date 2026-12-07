@@ -28,6 +28,7 @@ pub(super) fn hosted_frame<const OP: u16, const ACC: u8>(
 pub(super) fn value_frame<const OP: u16, const ACC: u8>(
     cx: *mut LaneContext,
     r: Registers,
+    ip: crate::dispatch_fast::Ip,
     view: Carried,
 ) -> Option<LaneFrame<ACC>> {
     if !(const {
@@ -38,21 +39,28 @@ pub(super) fn value_frame<const OP: u16, const ACC: u8>(
     }) {
         return None;
     }
-    let (capture_slots, captures) = (
-        Some(capture_reads(r.capture())),
-        Some(CaptureStores::own(r)),
-    );
     Some(LaneFrame::<ACC> {
         this: r.this(),
-        frame_this: Some((cx.cast(), this_reader())),
-        capture_slots,
-        captures,
-        callee: callee_of::<OP>(cx),
         reads: captured_reads_of::<OP>(cx),
-        binary: binary_of::<OP>(cx),
-        unary: unary_of::<OP>(),
-        ..LaneFrame::<ACC>::hosted(r, view, cx)
+        ..LaneFrame::derived(r, view, cx, ip, value_capabilities::<OP>())
     })
+}
+
+/// The capabilities of a value row (`value_frame`) of opcode `OP`.
+#[inline(always)]
+const fn value_capabilities<const OP: u16>() -> &'static CapabilityTable {
+    const {
+        &CapabilityTable {
+            host: hosted,
+            frame_this: |cx, _, _| Some((cx.cast(), this_reader())),
+            capture_slots: |_, r, _| Some(capture_reads(r.capture())),
+            captures: |_, r, _| Some(CaptureStores::own(r)),
+            callee: callee_of::<OP>,
+            binary: binary_of::<OP>,
+            unary: unary_of::<OP>,
+            ..CapabilityTable::NONE
+        }
+    }
 }
 
 /// The reader of `this` a value row holds: the lane context's word, else the frame's (`this_in_lane`).
@@ -79,6 +87,8 @@ fn captured_reads_of<const OP: u16>(cx: *mut LaneContext) -> Reads {
 #[inline]
 fn callee_of<const OP: u16>(
     cx: *mut LaneContext,
+    _: Registers,
+    _: crate::dispatch_fast::Ip,
 ) -> Option<(*mut (), unsafe fn(*mut ()) -> Option<Value>)> {
     if const { OP == quench_runtime::staged::LOAD_CALLEE_ROW } {
         let read: unsafe fn(*mut ()) -> Option<Value> = crate::dispatch_fast::running_callee;
@@ -92,6 +102,8 @@ fn callee_of<const OP: u16>(
 #[inline]
 fn binary_of<const OP: u16>(
     cx: *mut LaneContext,
+    _: Registers,
+    _: crate::dispatch_fast::Ip,
 ) -> Option<(
     *mut (),
     unsafe fn(*mut (), u32, Value, Value) -> Option<Value>,
@@ -107,7 +119,11 @@ fn binary_of<const OP: u16>(
 
 /// A `Unary` row's pure unary (`unary_values`), which a template part's ToString of a Number takes.
 #[inline]
-fn unary_of<const OP: u16>() -> Option<unsafe fn(*mut (), u32, Value) -> Option<Value>> {
+fn unary_of<const OP: u16>(
+    _: *mut LaneContext,
+    _: Registers,
+    _: crate::dispatch_fast::Ip,
+) -> Option<unsafe fn(*mut (), u32, Value) -> Option<Value>> {
     if const { OP == quench_runtime::staged::UNARY_ROW } {
         Some(|context, operator, operand| unsafe {
             crate::dispatch_fast::unary_values(context.cast(), operator, operand)
@@ -124,6 +140,7 @@ fn unary_of<const OP: u16>() -> Option<unsafe fn(*mut (), u32, Value) -> Option<
 pub(super) fn generic_frame<const OP: u16, const ACC: u8>(
     cx: *mut LaneContext,
     r: Registers,
+    ip: crate::dispatch_fast::Ip,
     view: Carried,
 ) -> Option<LaneFrame<ACC>> {
     if !(const {
@@ -134,20 +151,30 @@ pub(super) fn generic_frame<const OP: u16, const ACC: u8>(
     }) {
         return None;
     }
-    let binary: unsafe fn(*mut (), u32, Value, Value) -> Option<Value> = generic_binary_values;
-    let names: NamesStep = fast_names_step;
-    let unary: unsafe fn(*mut (), u32, Value) -> Option<Value> = |context, operator, operand| unsafe {
-        crate::dispatch_fast::unary_values(context.cast(), operator, operand)
-    };
     Some(LaneFrame::<ACC> {
-        binary: Some((cx.cast(), binary)),
-        unary: Some(unary),
-        decisions: Some(Decisions::of(cx)),
         reads: Reads::of_jump(cx, None),
-        names: Some((cx.cast(), names)),
-        ..LaneFrame::<ACC>::new(r, view)
+        ..LaneFrame::derived(r, view, cx, ip, &GENERIC_CAPABILITIES)
     })
 }
+
+/// The capabilities of a generic row (`generic_frame`).
+const GENERIC_CAPABILITIES: CapabilityTable = CapabilityTable {
+    binary: |cx, _, _| {
+        let binary: unsafe fn(*mut (), u32, Value, Value) -> Option<Value> = generic_binary_values;
+        Some((cx.cast(), binary))
+    },
+    unary: |_, _, _| {
+        Some(|context, operator, operand| unsafe {
+            crate::dispatch_fast::unary_values(context.cast(), operator, operand)
+        })
+    },
+    decisions: |cx, _, _| Some(Decisions::of(cx)),
+    names: |cx, _, _| {
+        let names: NamesStep = fast_names_step;
+        Some((cx.cast(), names))
+    },
+    ..CapabilityTable::NONE
+};
 
 /// A literal's allocation or element definition makes its value in the lane context (`LaneHost::allocate`,
 /// `LaneHost::define`), and a window's closure is made over the window's scope (`allocate_value`).
@@ -156,7 +183,6 @@ pub(super) fn literal_frame<const OP: u16, const ACC: u8, const FLAG: u8>(
     cx: *mut LaneContext,
     r: Registers,
     ip: crate::dispatch_fast::Ip,
-    i: &LaneInstruction,
     view: Carried,
 ) -> Option<LaneFrame<ACC>> {
     if !(const {
@@ -167,10 +193,14 @@ pub(super) fn literal_frame<const OP: u16, const ACC: u8, const FLAG: u8>(
     }) {
         return None;
     }
-    Some(LaneFrame::<ACC> {
-        scope: scope_reads::<FLAG>(cx, ip, i),
-        ..LaneFrame::<ACC>::hosted(r, view, cx)
-    })
+    let capabilities = const {
+        &CapabilityTable {
+            host: hosted,
+            scope: scope_reads::<FLAG>,
+            ..CapabilityTable::NONE
+        }
+    };
+    Some(LaneFrame::derived(r, view, cx, ip, capabilities))
 }
 
 /// A direct access addresses the memory its view resolved, as the hand handler did, and a generic access names
@@ -179,6 +209,7 @@ pub(super) fn literal_frame<const OP: u16, const ACC: u8, const FLAG: u8>(
 pub(super) fn wasm_memory_frame<const OP: u16, const ACC: u8>(
     cx: *mut LaneContext,
     r: Registers,
+    ip: crate::dispatch_fast::Ip,
     view: Carried,
 ) -> Option<LaneFrame<ACC>> {
     if !(const {
@@ -191,17 +222,23 @@ pub(super) fn wasm_memory_frame<const OP: u16, const ACC: u8>(
     }
     // SAFETY: the view resolved this memory in the current lane run (`MemoryView::extent`).
     let memory = unsafe { view.memory.extent() };
-    let memories = WasmMemories {
-        context: cx.cast(),
-        resolve: wasm_memory_of,
-        page_bits: wasm_memory_page_bits_of,
-    };
     Some(LaneFrame::<ACC> {
         memory: Some(memory),
-        memories: Some(memories),
-        ..LaneFrame::<ACC>::new(r, view)
+        ..LaneFrame::derived(r, view, cx, ip, &MEMORY_CAPABILITIES)
     })
 }
+
+/// The capabilities of a memory row: the lane context's resolver of a memory value.
+const MEMORY_CAPABILITIES: CapabilityTable = CapabilityTable {
+    memories: |cx, _, _| {
+        Some(WasmMemories {
+            context: cx.cast(),
+            resolve: wasm_memory_of,
+            page_bits: wasm_memory_page_bits_of,
+        })
+    },
+    ..CapabilityTable::NONE
+};
 
 /// An instance-state row reads and writes the VM's globals through the lane context.
 #[inline]
@@ -226,6 +263,7 @@ pub(super) fn wasm_state_frame<const OP: u16, const ACC: u8>(
 pub(super) fn wasm_vector_frame<const OP: u16, const ACC: u8>(
     cx: *mut LaneContext,
     r: Registers,
+    ip: crate::dispatch_fast::Ip,
     view: Carried,
 ) -> Option<LaneFrame<ACC>> {
     if !(const {
@@ -236,15 +274,19 @@ pub(super) fn wasm_vector_frame<const OP: u16, const ACC: u8>(
     }) {
         return None;
     }
-    let vectors = WasmVectors {
-        context: cx.cast(),
-        read: crate::dispatch_fast::wasm_instance::wasm_vector_read,
-        alloc: crate::dispatch_fast::wasm_instance::wasm_vector_alloc,
+    let capabilities = const {
+        &CapabilityTable {
+            vectors: |cx, _, _| {
+                Some(WasmVectors {
+                    context: cx.cast(),
+                    read: crate::dispatch_fast::wasm_instance::wasm_vector_read,
+                    alloc: crate::dispatch_fast::wasm_instance::wasm_vector_alloc,
+                })
+            },
+            ..CapabilityTable::NONE
+        }
     };
-    Some(LaneFrame::<ACC> {
-        vectors: Some(vectors),
-        ..LaneFrame::<ACC>::new(r, view)
-    })
+    Some(LaneFrame::derived(r, view, cx, ip, capabilities))
 }
 
 /// A `GetField` of a local slot reads the plain local its record names (`plain_local_operand`), which the
@@ -274,6 +316,7 @@ pub(super) fn local_object_frame<const ACC: u8, const FLAG: u8>(
 pub(super) fn local_frame<const OP: u16, const ACC: u8, const FLAG: u8>(
     cx: *mut LaneContext,
     r: Registers,
+    ip: crate::dispatch_fast::Ip,
     i: &LaneInstruction,
     view: Carried,
 ) -> LaneFrame<ACC> {
@@ -286,7 +329,7 @@ pub(super) fn local_frame<const OP: u16, const ACC: u8, const FLAG: u8>(
         return LaneFrame::<ACC>::new(r, view);
     }
     if const { FLAG == FLAG_KEPT_MARKER || FLAG == FLAG_KEPT_OBJECT } {
-        return kept_arguments_frame::<ACC, FLAG>(cx, r, view);
+        return LaneFrame::derived(r, view, cx, ip, kept_arguments_capabilities::<FLAG>());
     }
     // A window record (`FLAG_WINDOW`) in an activation that holds an environment reads the window's locals
     // instead. Any other leaves to its miss (`row_miss`).
@@ -308,23 +351,31 @@ pub(super) fn local_frame<const OP: u16, const ACC: u8, const FLAG: u8>(
     LaneFrame::<ACC>::with_locals(r, view, Value::DELETED, slots, len)
 }
 
+/// The capabilities of a local read of a keeping activation's `arguments` binding (`kept_binding_of`).
+#[inline(always)]
+const fn kept_arguments_capabilities<const FLAG: u8>() -> &'static CapabilityTable {
+    const {
+        &CapabilityTable {
+            kept_binding: kept_binding_of::<FLAG>,
+            ..CapabilityTable::NONE
+        }
+    }
+}
+
 /// A keeping activation's `arguments` binding is answered by the Vm (`kept_arguments_binding`) whatever the
 /// frame's locals hold, so the row needs no locals or window of its own: where the Vm declines it, the row
 /// leaves to its miss, as the slot's read would.
-#[inline]
-fn kept_arguments_frame<const ACC: u8, const FLAG: u8>(
+#[inline(always)]
+fn kept_binding_of<const FLAG: u8>(
     cx: *mut LaneContext,
-    r: Registers,
-    view: Carried,
-) -> LaneFrame<ACC> {
+    _: Registers,
+    _: crate::dispatch_fast::Ip,
+) -> Option<(*mut (), unsafe fn(*mut (), Registers, u16) -> Option<Value>)> {
     let binding: unsafe fn(*mut (), Registers, u16) -> Option<Value> =
         if const { FLAG == FLAG_KEPT_OBJECT } {
             crate::dispatch_fast::kept_arguments_binding::<true>
         } else {
             crate::dispatch_fast::kept_arguments_binding::<false>
         };
-    LaneFrame::<ACC> {
-        kept_binding: Some((cx.cast(), binding)),
-        ..LaneFrame::<ACC>::new(r, view)
-    }
+    Some((cx.cast(), binding))
 }
