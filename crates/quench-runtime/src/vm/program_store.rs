@@ -675,7 +675,7 @@ struct ProgramEntry {
     views_in_lane: LaneViews,
     /// Per Wasm function a collection found on the stack: the live registers holding raw
     /// words at each pc (`raw_webs::raw_live`), `None` for a function with no raw op.
-    raw_masks: std::cell::RefCell<Vec<Option<Option<Rc<crate::compile::liveness::RegisterMasks>>>>>,
+    raw_masks: std::cell::RefCell<Vec<Option<Option<Rc<crate::liveness::RegisterMasks>>>>>,
     /// Per function: what the JavaScript tier found at its entries (`js_entry_facts`).
     js_entry_facts: JsEntryFactsTable,
     /// Per function: the runs it has made without its lane view (`entry_lane_view`,
@@ -1105,7 +1105,7 @@ fn store_lane_view<'s>(
         &crate::bytecode::Function,
         &[Value],
         crate::bytecode::ProgramKind,
-        &dyn Fn() -> Option<&'s std::rc::Rc<crate::compile::liveness::RegisterMasks>>,
+        &dyn Fn() -> Option<&'s std::rc::Rc<crate::liveness::RegisterMasks>>,
         &[crate::bytecode::FieldSite],
     ) -> crate::vm::engine_types::LaneView,
 ) -> *const crate::vm::engine_types::LaneView {

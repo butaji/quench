@@ -80,7 +80,7 @@ pub struct RegisterRoots {
     /// solved sets at the same width. Kept only where a collection would keep them
     /// (`RegisterMasks::too_large_to_keep` is false), so a large function's table is not held
     /// before anything asks for it. Taken by that ask, so they are held once at most.
-    pub(super) solved: std::cell::RefCell<Option<crate::compile::liveness::RegisterMasks>>,
+    pub(super) solved: std::cell::RefCell<Option<crate::liveness::RegisterMasks>>,
 }
 
 /// Uncovered, which bounds no register live at entry.
@@ -111,7 +111,7 @@ impl RegisterRoots {
     /// derived it kept for the first mask ask (see `solved`).
     pub(crate) fn with_solved(
         entry_live: u16,
-        solved: Option<crate::compile::liveness::RegisterMasks>,
+        solved: Option<crate::liveness::RegisterMasks>,
     ) -> Self {
         Self {
             covered: true,
@@ -121,12 +121,12 @@ impl RegisterRoots {
     }
 
     /// Keeps `masks`, which a derivation of `entry_live` solved, for the first mask ask.
-    pub(crate) fn keep_solved(&self, masks: crate::compile::liveness::RegisterMasks) {
+    pub(crate) fn keep_solved(&self, masks: crate::liveness::RegisterMasks) {
         *self.solved.borrow_mut() = Some(masks);
     }
 
     /// The masks kept by `keep_solved` or `with_solved`, taken: a later call finds none.
-    pub(crate) fn take_solved(&self) -> Option<crate::compile::liveness::RegisterMasks> {
+    pub(crate) fn take_solved(&self) -> Option<crate::liveness::RegisterMasks> {
         self.solved.take()
     }
 

@@ -34,7 +34,7 @@ use quench_runtime::bytecode::{
     FieldBase, FieldLayout, FieldLookup, FieldSite, Function, ImmediateLayout, InstructionField,
     Operand, OperandKind, Register, WideInstruction,
 };
-use quench_runtime::compile::liveness::RegisterSet;
+use quench_runtime::liveness::RegisterSet;
 use quench_runtime::value::Value;
 use quench_runtime::vm::operations::{NumberArithmetic, NumberBitwise, NumberUnary};
 
@@ -321,7 +321,7 @@ fn field_candidates(
         .filter_map(object_reads)
         .chain(objects.iter().copied())
         .filter(|register| {
-            !quench_runtime::compile::liveness::register_in(header_live, usize::from(*register))
+            !quench_runtime::liveness::register_in(header_live, usize::from(*register))
                 && definitions_of(instructions, *register).next().is_some()
                 && definitions_of(instructions, *register)
                     .all(|instruction| quench_runtime::staged::reads_named_field(instruction.op()))

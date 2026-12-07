@@ -17,7 +17,7 @@ pub(crate) fn derive_lane_view<'live>(
     constants: &[Value],
     heap: quench_runtime::vm::tier_queries::HeapReads<'_>,
     kind: quench_runtime::bytecode::ProgramKind,
-    live: &dyn Fn() -> Option<&'live std::rc::Rc<quench_runtime::compile::liveness::RegisterMasks>>,
+    live: &dyn Fn() -> Option<&'live std::rc::Rc<quench_runtime::liveness::RegisterMasks>>,
     sites: &[quench_runtime::bytecode::FieldSite],
     plan: crate::compiled::admission::RecordPlan,
     diagnostics: bool,

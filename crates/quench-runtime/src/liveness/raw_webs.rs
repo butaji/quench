@@ -29,7 +29,7 @@ use super::RegisterSet;
 use crate::WasmType;
 use crate::bitset::BitSet;
 use crate::bytecode::{Function, Op, Successors, Traits, WideInstruction};
-use crate::compile::liveness::MethodSite;
+use crate::liveness::MethodSite;
 use crate::staged::wasm_operation::{Operand, WasmOperation};
 
 /// The raw webs of a function.

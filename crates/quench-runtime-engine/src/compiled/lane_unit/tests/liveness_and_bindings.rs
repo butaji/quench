@@ -86,7 +86,7 @@ fn assert_uncovered_widths_decline(
     program: &quench_runtime::ResidualProgram,
     caller: u32,
 ) {
-    unit.registers = quench_runtime::compile::liveness::ROOT_MAP_REGISTERS + 1;
+    unit.registers = quench_runtime::liveness::ROOT_MAP_REGISTERS + 1;
     assert!(
         unit.register_masks(&program, caller).is_none(),
         "uncovered widths retain conservative recovery"

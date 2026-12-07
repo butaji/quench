@@ -1,7 +1,7 @@
 //! The registers live at a suspended frame's last suspension point, as its record keeps them
 //! (`FrameRecord::suspension_live`).
 
-use crate::compile::liveness::RegisterSet;
+use crate::liveness::RegisterSet;
 
 /// The pc of a frame's last suspension and the registers live there, when liveness covers its
 /// function. Most functions use fewer than 128 registers, so the set is kept at two words,

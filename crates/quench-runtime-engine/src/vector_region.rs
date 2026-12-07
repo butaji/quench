@@ -20,7 +20,7 @@ use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 use quench_runtime::bytecode::{Operand, Register};
-use quench_runtime::compile::liveness::RegisterSet;
+use quench_runtime::liveness::RegisterSet;
 use quench_runtime::staged;
 use std::convert::Infallible;
 

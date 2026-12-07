@@ -30,7 +30,7 @@ pub(crate) fn analyze_osr_region_detailed(
     decoded: &[WideInstruction],
     constants: &[quench_runtime::value::Value],
     sites: &[quench_runtime::bytecode::FieldSite],
-    live: Option<&std::rc::Rc<quench_runtime::compile::liveness::RegisterMasks>>,
+    live: Option<&std::rc::Rc<quench_runtime::liveness::RegisterMasks>>,
     header: u32,
     backedge: u32,
     method_calls: MethodCalls,

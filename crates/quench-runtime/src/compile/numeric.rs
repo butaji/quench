@@ -1,8 +1,8 @@
-use super::liveness::{RegisterSet, register_dead};
 use crate::bytecode::{
     Function, Instr, NumericLocalStoreTarget, Op, Operand, REGISTER_MASK, Traits,
     specialized_numeric_op, the_op,
 };
+use crate::liveness::{RegisterSet, register_dead};
 
 use super::rewrite::{
     LOCAL_READERS, NOP, NUMERIC_INDEX_CONSUMERS, NUMERIC_LOCAL_PRODUCERS, OpSet, next_live,
@@ -365,7 +365,7 @@ mod tests {
             &[
                 RegisterSet::default(),
                 RegisterSet::default(),
-                crate::compile::liveness::register_bit(2),
+                crate::liveness::register_bit(2),
                 RegisterSet::default(),
             ],
         );
@@ -387,7 +387,7 @@ mod tests {
                 RegisterSet::default(),
                 RegisterSet::default(),
                 RegisterSet::default(),
-                crate::compile::liveness::register_bit(2),
+                crate::liveness::register_bit(2),
                 RegisterSet::default(),
             ],
         );
@@ -402,8 +402,7 @@ mod tests {
                 RegisterSet::default(),
                 RegisterSet::default(),
                 RegisterSet::default(),
-                crate::compile::liveness::register_bit(0)
-                    | crate::compile::liveness::register_bit(2),
+                crate::liveness::register_bit(0) | crate::liveness::register_bit(2),
                 RegisterSet::default(),
             ],
         );

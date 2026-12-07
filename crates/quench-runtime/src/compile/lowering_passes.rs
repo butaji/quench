@@ -64,7 +64,7 @@ pub(super) fn lower_numeric(
         tables.methods,
         tables.field_sites,
         tables.superinstructions,
-        scratch,
+        &mut scratch.liveness,
     );
     numeric::apply(function, live.as_deref());
 }
@@ -122,7 +122,7 @@ fn solve_final_code(
             tables.methods,
             tables.field_sites,
             tables.superinstructions,
-            scratch,
+            &mut scratch.liveness,
         );
         if !numeric::apply_plain_local_stores(function, live.as_deref()) {
             solved = live;

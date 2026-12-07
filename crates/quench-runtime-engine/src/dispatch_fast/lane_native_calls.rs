@@ -133,7 +133,7 @@ pub(super) fn call_result_dead_in_lane(cx: *mut LaneContext, ip: Ip, i: &LaneIns
     code.register_root_masks(function)
         .and_then(|masks| masks.get(pc + 1))
         .is_some_and(|after| {
-            quench_runtime::compile::liveness::register_dead(
+            quench_runtime::liveness::register_dead(
                 after,
                 usize::from(i.a & quench_runtime::bytecode::REGISTER_MASK),
             )

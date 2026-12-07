@@ -18,7 +18,7 @@ mod methods;
 pub(crate) mod raw_webs;
 mod roots;
 pub use masks::RegisterMasks;
-pub(super) use roots::live_masks;
+pub(crate) use roots::live_masks;
 #[cfg(test)]
 pub(crate) use roots::mark_register_roots;
 pub(crate) use roots::{derive_entry_live_keeping, register_roots_from};
@@ -80,13 +80,13 @@ pub(crate) fn analyze(
         methods,
         fields,
         superinstructions,
-        &mut crate::compile::CompileScratch::default(),
+        &mut buffers::Scratch::default(),
     )
 }
 
 /// Each instruction's (uses, definitions) register masks, for a function whose registers fit
 /// the masks; liveness iterates only the live sets over this fixed table.
-pub(super) fn transfers(
+pub(crate) fn transfers(
     function: &Function,
     methods: &(impl MethodArguments + ?Sized),
     fields: &[FieldSite],
@@ -98,7 +98,7 @@ pub(super) fn transfers(
 }
 
 /// Every instruction's transfers, at the set's width: a body past it is solved per window.
-pub(super) fn all_transfers(
+pub(crate) fn all_transfers(
     function: &Function,
     methods: &(impl MethodArguments + ?Sized),
     fields: &[FieldSite],
@@ -124,7 +124,7 @@ pub fn transfer(
 }
 
 /// The registers live after the instruction at `pc`: those live before any of its successors.
-pub(super) fn live_out(
+pub(crate) fn live_out(
     successors: &crate::bytecode::Successors,
     live: &[RegisterSet],
     pc: usize,
@@ -245,7 +245,7 @@ const FIXED_TRANSFERS: [Option<FixedTransfer>; Op::COUNT] = {
     table
 };
 
-pub(super) fn uses(
+pub(crate) fn uses(
     instruction: WideInstruction,
     methods: &(impl MethodArguments + ?Sized),
     fields: &[FieldSite],

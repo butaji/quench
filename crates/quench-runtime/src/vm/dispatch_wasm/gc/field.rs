@@ -18,7 +18,7 @@ pub struct FieldOperands {
     /// write, an array access, or an operand that does not carry it.
     pub offset: Option<u32>,
     /// Whether the access is a `*Raw` form: the data register holds the field's Wasm bits as a raw
-    /// word (`compile::liveness::raw_webs`), which moves to or from the storage untouched.
+    /// word (`liveness::raw_webs`), which moves to or from the storage untouched.
     pub raw: bool,
 }
 

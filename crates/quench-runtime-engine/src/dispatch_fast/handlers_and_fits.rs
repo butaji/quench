@@ -331,7 +331,7 @@ pub(super) fn call_awaited_marked_in_lane<'live>(
     operand: LaneOperand,
     decoded: &[WideInstruction],
     pc: usize,
-    live: &dyn Fn() -> Option<&'live std::rc::Rc<quench_runtime::compile::liveness::RegisterMasks>>,
+    live: &dyn Fn() -> Option<&'live std::rc::Rc<quench_runtime::liveness::RegisterMasks>>,
 ) -> LaneOperand {
     let call = decoded[pc];
     let Some(&awaited) = decoded.get(pc + 1) else {
@@ -349,7 +349,7 @@ pub(super) fn call_awaited_marked_in_lane<'live>(
             || live()
                 .and_then(|masks| masks.get(pc + MASK_AHEAD))
                 .is_some_and(|live| {
-                    quench_runtime::compile::liveness::register_dead(live, usize::from(result))
+                    quench_runtime::liveness::register_dead(live, usize::from(result))
                 }));
     if !feeds {
         return operand;
@@ -368,7 +368,7 @@ pub(super) fn call_result_marked_in_lane<'live>(
     operand: LaneOperand,
     instruction: WideInstruction,
     pc: usize,
-    live: &dyn Fn() -> Option<&'live std::rc::Rc<quench_runtime::compile::liveness::RegisterMasks>>,
+    live: &dyn Fn() -> Option<&'live std::rc::Rc<quench_runtime::liveness::RegisterMasks>>,
 ) -> LaneOperand {
     if !quench_runtime::staged::calls(instruction.op()) {
         return operand;
@@ -376,7 +376,7 @@ pub(super) fn call_result_marked_in_lane<'live>(
     let Some(masks) = live() else {
         return operand;
     };
-    if !quench_runtime::compile::liveness::call_result_dead(instruction, pc, masks) {
+    if !quench_runtime::liveness::call_result_dead(instruction, pc, masks) {
         return operand;
     }
     // SAFETY: a `Call`'s operand is its immediate (`operand_in_lane`).

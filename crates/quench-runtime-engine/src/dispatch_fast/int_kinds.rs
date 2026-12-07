@@ -24,7 +24,7 @@
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 use quench_runtime::bytecode::{ImmediateRole, OperandKind, WideInstruction};
-use quench_runtime::compile::liveness::RegisterMasks;
+use quench_runtime::liveness::RegisterMasks;
 
 #[path = "int_kinds/flow.rs"]
 mod flow;
@@ -101,9 +101,7 @@ pub(crate) fn covered(masks: &RegisterMasks) -> Option<usize> {
     match masks {
         RegisterMasks::Narrow(_) => Some(u64::BITS as usize),
         RegisterMasks::Half(_) => Some(u128::BITS as usize),
-        RegisterMasks::Wide(_) => {
-            Some(quench_runtime::compile::liveness::RegisterSet::BITS as usize)
-        }
+        RegisterMasks::Wide(_) => Some(quench_runtime::liveness::RegisterSet::BITS as usize),
         RegisterMasks::Windowed { .. } => None,
     }
 }
@@ -264,10 +262,8 @@ fn speculative(kinds: &[Kind], followed: &[u16], at: &[Kind]) -> Vec<u16> {
 }
 
 /// The registers the operands of operator and comparison-jump records read.
-fn operand_registers_read(
-    decoded: &[WideInstruction],
-) -> quench_runtime::compile::liveness::RegisterSet {
-    let mut read = quench_runtime::compile::liveness::RegisterSet::default();
+fn operand_registers_read(decoded: &[WideInstruction]) -> quench_runtime::liveness::RegisterSet {
+    let mut read = quench_runtime::liveness::RegisterSet::default();
     for &instruction in decoded {
         if quench_runtime::staged::meaning_facts::reads_operator_operands(instruction) {
             for operand in [instruction.operand_b(), instruction.operand_c()] {
@@ -308,15 +304,15 @@ fn mixed(
 }
 
 /// The registers an instruction writes, and its result register where that is the only one.
-type Defined = (quench_runtime::compile::liveness::RegisterSet, Option<u16>);
+type Defined = (quench_runtime::liveness::RegisterSet, Option<u16>);
 
 fn defined(instruction: WideInstruction) -> Defined {
-    let defined = quench_runtime::compile::liveness::definitions(instruction, &[]);
+    let defined = quench_runtime::liveness::definitions(instruction, &[]);
     (
         defined,
-        instruction.defined_register().filter(|&register| {
-            defined == quench_runtime::compile::liveness::register_bit(register)
-        }),
+        instruction
+            .defined_register()
+            .filter(|&register| defined == quench_runtime::liveness::register_bit(register)),
     )
 }
 

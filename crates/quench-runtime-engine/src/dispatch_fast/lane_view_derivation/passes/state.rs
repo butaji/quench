@@ -6,9 +6,8 @@ use super::*;
 pub(super) struct FunctionFacts<'a, 'live> {
     pub(super) function: &'a Function,
     pub(super) constants: &'a [Value],
-    pub(super) live: &'a dyn Fn() -> Option<
-        &'live std::rc::Rc<quench_runtime::compile::liveness::RegisterMasks>,
-    >,
+    pub(super) live:
+        &'a dyn Fn() -> Option<&'live std::rc::Rc<quench_runtime::liveness::RegisterMasks>>,
     pub(super) decoded: Vec<WideInstruction>,
     pub(super) wasm: bool,
     pub(super) loop_tier: bool,
@@ -39,9 +38,7 @@ impl<'a, 'live> FunctionFacts<'a, 'live> {
     pub(super) fn of(
         function: &'a Function,
         constants: &'a [Value],
-        live: &'a dyn Fn() -> Option<
-            &'live std::rc::Rc<quench_runtime::compile::liveness::RegisterMasks>,
-        >,
+        live: &'a dyn Fn() -> Option<&'live std::rc::Rc<quench_runtime::liveness::RegisterMasks>>,
         kind: quench_runtime::bytecode::ProgramKind,
         plan: crate::compiled::admission::RecordPlan,
         proper_tail_calls: bool,

@@ -3,11 +3,11 @@
 //! The residual program itself owns the promoted fields, so interpreter recovery
 //! and native execution see the same registers and need no virtual-object cache.
 use super::CompileScratch;
-use super::liveness::{self, MethodArguments, RegisterSet, register_bit};
 use crate::bytecode::{
     Atom, FieldLookup, FieldSite, Function, Instr, ObjectSite, REGISTER_MOVE, Superinstruction,
     Traits, WideInstruction,
 };
+use crate::liveness::{self, MethodArguments, RegisterSet, register_bit};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) struct Aliases {
@@ -112,7 +112,7 @@ fn propagate_aliases(
             let Some(before) = scratch.incoming[pc] else {
                 continue;
             };
-            let definitions = scratch.transfers[pc].1;
+            let definitions = scratch.liveness.transfers[pc].1;
             let mut after = Aliases {
                 may: before.may & !definitions,
                 must: before.must & !definitions,
@@ -141,7 +141,7 @@ fn propagate_aliases(
 /// Joins `after` into the incoming aliases of each successor of `pc`; whether any changed.
 fn join_successors(scratch: &mut CompileScratch, pc: usize, after: Aliases) -> bool {
     let mut changed = false;
-    for (target, _) in scratch.successors.at(pc) {
+    for (target, _) in scratch.liveness.successors.at(pc) {
         let Some(entry) = scratch.incoming.get_mut(target) else {
             continue;
         };
@@ -181,11 +181,16 @@ fn replacement(
     let values = literal_values(make)?;
     let site = promotable_site(function, make, &values, objects)?;
     // The tables are the scratch's own buffers, filled in place for this function.
-    if !liveness::buffers::transfers_into(function, methods, fields, supers, &mut scratch.transfers)
-    {
+    if !liveness::buffers::transfers_into(
+        function,
+        methods,
+        fields,
+        supers,
+        &mut scratch.liveness.transfers,
+    ) {
         return None;
     }
-    scratch.successors.refill(function);
+    scratch.liveness.successors.refill(function);
     scratch.incoming.clear();
     scratch.incoming.resize(function.code.len(), None);
     scratch.incoming[0] = Some(Aliases {
@@ -249,11 +254,12 @@ fn allocation_reentry_is_exact(
         return Some(());
     }
     // The transfer and successor tables above are this function's, so the solve reuses them.
-    let transfers = std::mem::take(&mut scratch.transfers);
-    let successors = std::mem::take(&mut scratch.successors);
-    let live = liveness::analyze_wide_with(function, &transfers, &successors, scratch);
-    scratch.transfers = transfers;
-    scratch.successors = successors;
+    let transfers = std::mem::take(&mut scratch.liveness.transfers);
+    let successors = std::mem::take(&mut scratch.liveness.successors);
+    let live =
+        liveness::analyze_wide_with(function, &transfers, &successors, &mut scratch.liveness);
+    scratch.liveness.transfers = transfers;
+    scratch.liveness.successors = successors;
     (escaping & live[allocation] == 0).then_some(())
 }
 
@@ -276,7 +282,7 @@ impl Promotion<'_> {
             if aliases.may & self.observable != 0 {
                 return None;
             }
-            let uses = scratch.transfers[pc].0 & aliases.may;
+            let uses = scratch.liveness.transfers[pc].0 & aliases.may;
             replacements[pc] = if pc == self.allocation {
                 Some(self.materialize(uses)?)
             } else if uses != 0 {

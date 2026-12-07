@@ -11,7 +11,7 @@ use crate::ext_traits::*;
 /// base and a store's value must not name the register. Liveness is asked only where the link shape holds.
 pub(super) fn chain_link_raw(
     records: &[LaneInstruction],
-    live: Option<&quench_runtime::compile::liveness::RegisterMasks>,
+    live: Option<&quench_runtime::liveness::RegisterMasks>,
     producer: usize,
     keyed: bool,
 ) -> bool {
@@ -20,7 +20,7 @@ pub(super) fn chain_link_raw(
     let dead_after = || {
         live.and_then(|masks| masks.get(producer + AFTER_PAIR))
             .is_some_and(|after| {
-                quench_runtime::compile::liveness::register_dead(after, usize::from(first.a))
+                quench_runtime::liveness::register_dead(after, usize::from(first.a))
             })
     };
     if keyed {
@@ -82,7 +82,7 @@ const RAW_PASS: usize = 6;
 /// (`number_operand`). `targets` is `None` where the function's jump targets are unknown: no record passes.
 pub(super) fn raw_out_link(
     records: &[LaneInstruction],
-    live: Option<&quench_runtime::compile::liveness::RegisterMasks>,
+    live: Option<&quench_runtime::liveness::RegisterMasks>,
     targets: Option<&quench_runtime::bitset::BitSet>,
     producer: usize,
 ) -> bool {
@@ -101,7 +101,7 @@ pub(super) fn raw_out_link(
             || live
                 .and_then(|masks| masks.get(consumer + 1))
                 .is_some_and(|after| {
-                    quench_runtime::compile::liveness::register_dead(after, usize::from(register))
+                    quench_runtime::liveness::register_dead(after, usize::from(register))
                 }))
 }
 

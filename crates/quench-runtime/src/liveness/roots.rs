@@ -71,7 +71,7 @@ pub(crate) fn derive_entry_live_keeping(
 
 /// `function`'s live registers before each instruction, solved at the width `M`, which holds
 /// every one of its registers.
-pub(in crate::compile) fn live_masks<M: LiveMask>(
+pub(crate) fn live_masks<M: LiveMask>(
     function: &Function,
     methods: &(impl MethodArguments + ?Sized),
     fields: &[FieldSite],

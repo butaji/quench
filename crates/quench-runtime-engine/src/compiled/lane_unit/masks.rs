@@ -1,13 +1,13 @@
 //! The liveness of a lane unit's registers: the mask of each origin, and the liveness solved over the unit's own graph.
 use super::*;
-use quench_runtime::compile::liveness::{RegisterMasks, RegisterSet, analyze_graph, register_bit};
+use quench_runtime::liveness::{RegisterMasks, RegisterSet, analyze_graph, register_bit};
 
 impl Unit {
     /// The mask of each origin of the unit, then the caller's mask past its last instruction (`end`).
     pub(super) fn origin_mask_table(
         &self,
         program: &quench_runtime::ResidualProgram,
-        caller_masks: &quench_runtime::compile::liveness::RegisterMasks,
+        caller_masks: &quench_runtime::liveness::RegisterMasks,
     ) -> Option<Vec<RegisterSet>> {
         let (suspended, callees) = self.frame_masks(program, caller_masks)?;
         let mut masks = self.origin_masks(caller_masks, &suspended, &callees)?;
@@ -27,7 +27,7 @@ impl Unit {
             .instructions
             .iter()
             .map(|instruction| {
-                quench_runtime::compile::liveness::transfer(
+                quench_runtime::liveness::transfer(
                     *instruction,
                     program,
                     &program.field_sites,
@@ -59,12 +59,12 @@ impl Unit {
     fn frame_masks<'a>(
         &self,
         program: &'a quench_runtime::ResidualProgram,
-        caller_masks: &'a quench_runtime::compile::liveness::RegisterMasks,
+        caller_masks: &'a quench_runtime::liveness::RegisterMasks,
     ) -> Option<(
-        Vec<quench_runtime::compile::liveness::RegisterSet>,
-        Vec<&'a quench_runtime::compile::liveness::RegisterMasks>,
+        Vec<quench_runtime::liveness::RegisterSet>,
+        Vec<&'a quench_runtime::liveness::RegisterMasks>,
     )> {
-        use quench_runtime::compile::liveness::{RegisterSet, register_bit};
+        use quench_runtime::liveness::{RegisterSet, register_bit};
         let mut suspended: Vec<RegisterSet> = Vec::with_capacity(self.frames.len());
         let mut callees = Vec::with_capacity(self.frames.len());
         for frame in &self.frames {
@@ -91,10 +91,10 @@ impl Unit {
     /// The mask of each origin: the caller's own, or an inlined instruction's within its frame.
     fn origin_masks(
         &self,
-        caller_masks: &quench_runtime::compile::liveness::RegisterMasks,
-        suspended: &[quench_runtime::compile::liveness::RegisterSet],
-        callees: &[&quench_runtime::compile::liveness::RegisterMasks],
-    ) -> Option<Vec<quench_runtime::compile::liveness::RegisterSet>> {
+        caller_masks: &quench_runtime::liveness::RegisterMasks,
+        suspended: &[quench_runtime::liveness::RegisterSet],
+        callees: &[&quench_runtime::liveness::RegisterMasks],
+    ) -> Option<Vec<quench_runtime::liveness::RegisterSet>> {
         self.origins
             .iter()
             .map(|origin| match *origin {

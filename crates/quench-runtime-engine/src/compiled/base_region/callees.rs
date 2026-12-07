@@ -17,7 +17,7 @@ use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 use quench_runtime::bytecode::Function;
-use quench_runtime::compile::liveness::RegisterMasks;
+use quench_runtime::liveness::RegisterMasks;
 use quench_runtime::tier_surface::GlobalFact;
 use std::rc::Rc;
 

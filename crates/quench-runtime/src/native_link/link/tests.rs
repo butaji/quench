@@ -50,7 +50,7 @@ fn compiler_audit_distinguishes_source_lowering_from_execution_analysis() {
         assert!(is_compiler_symbol(symbol), "{symbol}");
     }
     for symbol in [
-        "quench_runtime::compile::liveness::register_roots",
+        "quench_runtime::liveness::register_roots",
         "quench_runtime::compile::regexp::validate_pattern_text",
         "quench_runtime::compile::program_profile::ProgramFootprint",
         "quench::specialize_host_script",

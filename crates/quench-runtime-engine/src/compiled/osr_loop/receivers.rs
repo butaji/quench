@@ -32,7 +32,7 @@ pub(crate) fn captured(
     slots
         .into_iter()
         .filter(|(register, _)| {
-            !quench_runtime::compile::liveness::register_in(header_live, usize::from(*register))
+            !quench_runtime::liveness::register_in(header_live, usize::from(*register))
         })
         .filter_map(|(register, slot)| {
             Some((

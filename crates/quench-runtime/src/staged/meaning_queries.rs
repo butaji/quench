@@ -161,7 +161,7 @@ pub const fn leaf_binary_operation(op: Op) -> bool {
     op.is_leaf_binary()
 }
 /// Whether `op`'s record holds its i64 and f64 operands and result as raw machine words (the
-/// `*Raw` Wasm classes, `compile::liveness::raw_webs`, and a raw i64 return). Its row reads and
+/// `*Raw` Wasm classes, `liveness::raw_webs`, and a raw i64 return). Its row reads and
 /// writes those registers as they are (`WasmFrame::raw_read`, `WasmFrame::raw_write`): no tag check and
 /// no boxing, so a word a tag claims is an ordinary operand.
 // HAND-WRITTEN [dispatches per opcode or row]

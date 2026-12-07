@@ -1,6 +1,6 @@
 use crate::bytecode::{FieldSite, Function, Register, Superinstruction, Traits};
 
-type MethodSite = (u32, u16, Vec<Register>, Option<(u32, u16)>);
+use crate::liveness::MethodSite;
 type Excluded = (usize, usize, usize, usize);
 
 #[derive(Default)]
@@ -42,7 +42,7 @@ fn collect(
         census.total_registers += registers;
         census.moves += moves;
         census.max_registers = census.max_registers.max(function.registers);
-        match super::liveness::analyze(function, methods, fields, superinstructions) {
+        match crate::liveness::analyze(function, methods, fields, superinstructions) {
             Some(live) => {
                 census.analyzed += 1;
                 census.total_max_live +=

@@ -93,6 +93,8 @@ pub mod jit_coverage;
 pub mod jit_mode;
 /// What the runtime's library layers may name of the heap (`library_surface`).
 pub mod library_surface;
+#[doc(hidden)]
+pub mod liveness;
 /// What the tier crates may name of the heap (`tier_surface`).
 pub mod tier_surface;
 #[doc(hidden)]

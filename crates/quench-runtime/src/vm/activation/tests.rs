@@ -75,7 +75,7 @@ fn assert_collection_clears_dead(mut collected: Continuation) {
 /// only when a collection ran since it suspended.
 #[test]
 fn dead_registers_clear_on_resume_only_after_a_collection() {
-    use crate::compile::liveness::RegisterSet;
+    use crate::liveness::RegisterSet;
     let suspended = |epoch| {
         let mut frame = Box::new(super::super::Frame::empty(ProgramId::MAIN, 0));
         frame.registers = crate::vm::register_file::RegisterFile::from_registers(&[

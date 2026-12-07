@@ -91,7 +91,7 @@ fn drop_dead_temps(
     decoded: &[WideInstruction],
     header: usize,
     backedge: usize,
-    live: Option<&quench_runtime::compile::liveness::RegisterMasks>,
+    live: Option<&quench_runtime::liveness::RegisterMasks>,
 ) -> bool {
     let guarded = shape.guarded.is_empty();
     let Some(masks) = live else { return guarded };
@@ -128,7 +128,7 @@ fn never_number_scalar(
     decoded: &[WideInstruction],
     constants: &[Value],
 ) -> Option<u16> {
-    use quench_runtime::compile::liveness::{RegisterSet, definitions, register_in};
+    use quench_runtime::liveness::{RegisterSet, definitions, register_in};
     shape.scalars.iter().find_map(|scalar| {
         let shape::Scalar::Register(register) = *scalar else {
             return None;
@@ -165,7 +165,7 @@ impl LoopKernel {
         constants: &[Value],
         function: &Function,
         span: (usize, usize),
-        live: Option<&quench_runtime::compile::liveness::RegisterMasks>,
+        live: Option<&quench_runtime::liveness::RegisterMasks>,
     ) -> Option<recur::Recurrence> {
         Self::shaped(decoded, constants, function, span, live).map(|(_, recurrence)| recurrence)
     }
@@ -174,7 +174,7 @@ impl LoopKernel {
         constants: &[Value],
         function: &Function,
         (header, backedge): (usize, usize),
-        live: Option<&quench_runtime::compile::liveness::RegisterMasks>,
+        live: Option<&quench_runtime::liveness::RegisterMasks>,
     ) -> Option<(Shape, recur::Recurrence)> {
         let mut shape = Shape::of(
             decoded,
@@ -194,7 +194,7 @@ impl LoopKernel {
         constants: &[Value],
         function: &Function,
         span: (usize, usize),
-        live: Option<&quench_runtime::compile::liveness::RegisterMasks>,
+        live: Option<&quench_runtime::liveness::RegisterMasks>,
     ) -> bool {
         Self::shaped(decoded, constants, function, span, live).is_some_and(|(shape, recurrence)| recurrence.beats_rows() && !(recurrence.word_fold() && shape.scalars.iter().any(|scalar| matches!(scalar, shape::Scalar::Const(constant) if constant.fract() != 0.0))))
     }
@@ -206,7 +206,7 @@ impl LoopKernel {
         function: &Function,
         (header, backedge): (usize, usize),
         original: *const (),
-        live: Option<&quench_runtime::compile::liveness::RegisterMasks>,
+        live: Option<&quench_runtime::liveness::RegisterMasks>,
     ) -> Option<Box<Self>> {
         // The tiers judge the same shape and pass (`shaped`, `beats_rows`).
         let shaped = Self::shaped(decoded, constants, function, (header, backedge), live);
@@ -286,7 +286,7 @@ pub(crate) fn install_loop_kernels(
     function: &Function,
     exits: &BitSet,
     (records, loops): (&mut [LaneInstruction], &[LoopSite]),
-    live: Option<&quench_runtime::compile::liveness::RegisterMasks>,
+    live: Option<&quench_runtime::liveness::RegisterMasks>,
 ) -> Box<[Box<LoopKernel>]> {
     let mut kernels = Vec::new();
     for backedge in 0..decoded.len() {

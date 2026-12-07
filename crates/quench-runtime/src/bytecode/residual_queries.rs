@@ -32,7 +32,7 @@ impl ResidualProgram {
         &self,
         function: u32,
         pc: usize,
-    ) -> Option<crate::compile::liveness::RegisterSet> {
+    ) -> Option<crate::liveness::RegisterSet> {
         self.register_root_masks(function)?.get(pc)
     }
 
@@ -43,7 +43,7 @@ impl ResidualProgram {
         function
             .register_roots
             .entry_live_with(|| {
-                crate::compile::liveness::derive_entry_live_keeping(
+                crate::liveness::derive_entry_live_keeping(
                     function,
                     self,
                     &self.field_sites,
@@ -55,10 +55,7 @@ impl ResidualProgram {
 
     /// `function`'s live register masks by pc, one past its last instruction included, when
     /// liveness covers it.
-    pub fn register_root_masks(
-        &self,
-        function: u32,
-    ) -> Option<&crate::compile::liveness::RegisterMasks> {
+    pub fn register_root_masks(&self, function: u32) -> Option<&crate::liveness::RegisterMasks> {
         self.shared_register_root_masks(function)
             .map(|masks| &**masks)
     }
@@ -67,7 +64,7 @@ impl ResidualProgram {
     pub fn shared_register_root_masks(
         &self,
         function: u32,
-    ) -> Option<&std::rc::Rc<crate::compile::liveness::RegisterMasks>> {
+    ) -> Option<&std::rc::Rc<crate::liveness::RegisterMasks>> {
         let function = self.function_get(function as usize)?;
         if !function.register_roots.covered {
             return None;
@@ -75,7 +72,7 @@ impl ResidualProgram {
         let masks = function.caches().register_masks.get_or_init(|| {
             // The masks the lowering or the entry bound's derivation solved, when kept, else a solve.
             let masks = function.register_roots.take_solved().unwrap_or_else(|| {
-                crate::compile::liveness::RegisterMasks::of(
+                crate::liveness::RegisterMasks::of(
                     function,
                     self,
                     &self.field_sites,

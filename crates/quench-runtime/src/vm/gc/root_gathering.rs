@@ -295,7 +295,7 @@ impl Vm {
             roots.extend(frame.locals.iter().copied());
             roots.extend(frame.dynamic_bindings.iter().map(|(_, value)| *value));
             match self.programs.residual(frame.program).and_then(|program| {
-                crate::compile::liveness::RegisterMasks::for_collection(program, frame.function)
+                crate::liveness::RegisterMasks::for_collection(program, frame.function)
             }) {
                 // A frame parked inside a call (`pc_is_resume`) is scanned at the call itself, not
                 // the instruction after it: liveness before the call includes its callee and

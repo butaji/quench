@@ -201,6 +201,12 @@ impl<T: Clone> IndexMut<usize> for SiteTable<'_, T> {
     }
 }
 
+impl crate::liveness::MethodArguments for SiteTable<'_, crate::liveness::MethodSite> {
+    fn arguments(&self, site: usize) -> crate::liveness::RegisterSet {
+        self.as_slice().arguments(site)
+    }
+}
+
 impl<T> From<Vec<T>> for SiteTable<'_, T> {
     fn from(entries: Vec<T>) -> Self {
         Self::Owned(entries)

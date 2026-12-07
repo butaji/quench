@@ -151,10 +151,10 @@ pub struct LoopRegion {
     pub instructions: Vec<WideInstruction>,
     /// The Number constants the region reads, by constant index.
     pub constants: Vec<Option<f64>>,
-    /// The function's live registers before each instruction (`compile::liveness`), when
+    /// The function's live registers before each instruction (`liveness`), when
     /// liveness covers it; for an inlining region, by its own PCs (`Inlining`). A plain
     /// region shares its function's masks (`ResidualProgram::shared_register_root_masks`).
-    pub live: Option<std::rc::Rc<crate::compile::liveness::RegisterMasks>>,
+    pub live: Option<std::rc::Rc<crate::liveness::RegisterMasks>>,
     /// Where an inlining region's instructions come from, when the region inlines calls.
     pub inlining: Option<Box<Inlining>>,
     /// Whether its iterations leave natively (at a call no row completes, a throw), so only the stencil tier

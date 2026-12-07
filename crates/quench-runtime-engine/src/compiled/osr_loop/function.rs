@@ -12,7 +12,7 @@ impl LoopRegion {
     pub(crate) fn of_function(
         instructions: Vec<WideInstruction>,
         constants: &[Value],
-        live: Option<&std::rc::Rc<quench_runtime::compile::liveness::RegisterMasks>>,
+        live: Option<&std::rc::Rc<quench_runtime::liveness::RegisterMasks>>,
     ) -> Option<Self> {
         Self::span(instructions, constants, live, 0)
     }
@@ -23,7 +23,7 @@ impl LoopRegion {
     pub(crate) fn span(
         instructions: Vec<WideInstruction>,
         constants: &[Value],
-        live: Option<&std::rc::Rc<quench_runtime::compile::liveness::RegisterMasks>>,
+        live: Option<&std::rc::Rc<quench_runtime::liveness::RegisterMasks>>,
         header: u32,
     ) -> Option<Self> {
         if instructions.len() > MAX_REGION_INSTRUCTIONS {
@@ -39,7 +39,7 @@ impl LoopRegion {
     pub(crate) fn of_whole_function(
         instructions: Vec<WideInstruction>,
         constants: &[Value],
-        live: Option<&std::rc::Rc<quench_runtime::compile::liveness::RegisterMasks>>,
+        live: Option<&std::rc::Rc<quench_runtime::liveness::RegisterMasks>>,
     ) -> Option<Self> {
         Self::unbounded_span(instructions, constants, live, 0)
     }
@@ -47,7 +47,7 @@ impl LoopRegion {
     fn unbounded_span(
         instructions: Vec<WideInstruction>,
         constants: &[Value],
-        live: Option<&std::rc::Rc<quench_runtime::compile::liveness::RegisterMasks>>,
+        live: Option<&std::rc::Rc<quench_runtime::liveness::RegisterMasks>>,
         header: u32,
     ) -> Option<Self> {
         let backedge =

@@ -43,7 +43,7 @@ use quench_runtime::bytecode::unfold;
 use quench_runtime::bytecode::{
     Class, FieldBase, FieldLookup, REGISTER_MASK, Register, WideInstruction,
 };
-use quench_runtime::compile::liveness::RegisterMasks;
+use quench_runtime::liveness::RegisterMasks;
 use quench_runtime::tier_surface::GlobalFact;
 use quench_runtime::value::Value;
 
@@ -59,7 +59,7 @@ pub(crate) struct Callee<'f> {
     pub(crate) numbers: Numbers<'f>,
     /// The callee's other immediate constants its loads name, by pool index (`InlineBody::values`).
     pub(crate) values: &'f [Option<Value>],
-    /// The callee's live registers before each instruction (`compile::liveness`).
+    /// The callee's live registers before each instruction (`liveness`).
     pub(crate) live: &'f RegisterMasks,
     /// The Stable fact the callee register's by-name read took: the global cell holding `identity`.
     pub(crate) stable: Option<GlobalFact>,

@@ -35,13 +35,13 @@ fn webs(
     .unwrap();
     let program = &*module.program;
     let function = program.function(index);
-    let transfers = crate::compile::liveness::all_transfers(
+    let transfers = crate::liveness::all_transfers(
         function,
         program,
         &program.field_sites,
         &program.superinstructions,
     );
-    let live = crate::compile::liveness::analyze(
+    let live = crate::liveness::analyze(
         function,
         program,
         &program.field_sites,

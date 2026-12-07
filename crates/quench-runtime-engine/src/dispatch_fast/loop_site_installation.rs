@@ -73,7 +73,7 @@ pub(super) fn install_loop_sites<'live>(
     decoded: &[WideInstruction],
     constants: &[Value],
     sites: &[quench_runtime::bytecode::FieldSite],
-    live: &dyn Fn() -> Option<&'live std::rc::Rc<quench_runtime::compile::liveness::RegisterMasks>>,
+    live: &dyn Fn() -> Option<&'live std::rc::Rc<quench_runtime::liveness::RegisterMasks>>,
     (diagnostics, tiers): (bool, &'static Tiers),
     records: &mut [LaneInstruction],
 ) -> (
@@ -105,7 +105,7 @@ pub(super) fn install_loop_sites<'live>(
 /// with the rejections the region analysis counts where diagnostics run.
 fn collect_loop_sites<'live>(
     ctx: &SiteContext<'_>,
-    live: &dyn Fn() -> Option<&'live std::rc::Rc<quench_runtime::compile::liveness::RegisterMasks>>,
+    live: &dyn Fn() -> Option<&'live std::rc::Rc<quench_runtime::liveness::RegisterMasks>>,
 ) -> (
     Vec<(usize, LoopSite)>,
     Vec<(crate::compiled::RegionRejection, usize)>,
@@ -133,7 +133,7 @@ fn collect_loop_sites<'live>(
 fn parked_sites<'live>(
     ctx: &SiteContext<'_>,
     sites: &[(usize, LoopSite)],
-    live: &dyn Fn() -> Option<&'live std::rc::Rc<quench_runtime::compile::liveness::RegisterMasks>>,
+    live: &dyn Fn() -> Option<&'live std::rc::Rc<quench_runtime::liveness::RegisterMasks>>,
 ) -> BitSet {
     BitSet::from_fn(sites.len(), |index| {
         let (pc, site) = &sites[index];
@@ -185,7 +185,7 @@ fn finish_sites(
 /// `rejections` where diagnostics run.
 fn site_record<'live>(
     ctx: &SiteContext<'_>,
-    live: &dyn Fn() -> Option<&'live std::rc::Rc<quench_runtime::compile::liveness::RegisterMasks>>,
+    live: &dyn Fn() -> Option<&'live std::rc::Rc<quench_runtime::liveness::RegisterMasks>>,
     pc: usize,
     rejections: &mut Vec<(crate::compiled::RegionRejection, usize)>,
 ) -> LoopSite {
@@ -199,7 +199,7 @@ fn site_record<'live>(
 /// boundaries it leaves at.
 fn analyze_site<'live>(
     ctx: &SiteContext<'_>,
-    live: &dyn Fn() -> Option<&'live std::rc::Rc<quench_runtime::compile::liveness::RegisterMasks>>,
+    live: &dyn Fn() -> Option<&'live std::rc::Rc<quench_runtime::liveness::RegisterMasks>>,
     header: u32,
     pc: usize,
     rejections: &mut Vec<(crate::compiled::RegionRejection, usize)>,

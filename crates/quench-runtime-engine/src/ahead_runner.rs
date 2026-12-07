@@ -9,7 +9,7 @@ use crate::engine_prelude::*;
 use crate::ext_traits::*;
 use quench_runtime::Value;
 use quench_runtime::bytecode::{FieldSite, Function, ProgramKind};
-use quench_runtime::compile::liveness::RegisterMasks;
+use quench_runtime::liveness::RegisterMasks;
 #[cfg(not(feature = "jit"))]
 use quench_runtime::vm::ProgramId;
 #[cfg(not(feature = "jit"))]

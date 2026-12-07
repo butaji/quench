@@ -129,7 +129,7 @@ fn finish_rewrites(
     scratch: &mut CompileScratch,
 ) -> CodeFacts {
     drop(facts.live);
-    scratch.recycle_successors(facts.successors);
+    scratch.liveness.recycle_successors(facts.successors);
     update_transfers(
         &mut facts.transfers,
         rewritten,

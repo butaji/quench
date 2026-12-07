@@ -200,7 +200,7 @@ pub(crate) fn kernel_heads(
     ending: Ending,
     function: &Function,
     constants: &[Value],
-    live: Option<&quench_runtime::compile::liveness::RegisterMasks>,
+    live: Option<&quench_runtime::liveness::RegisterMasks>,
     entries: &mut Vec<(u32, u32)>,
 ) -> Vec<u32> {
     if ending != Ending::Body {
@@ -214,7 +214,7 @@ pub(crate) fn kernel_heads(
 fn body_kernel_heads(
     function: &Function,
     constants: &[Value],
-    live: Option<&quench_runtime::compile::liveness::RegisterMasks>,
+    live: Option<&quench_runtime::liveness::RegisterMasks>,
 ) -> Vec<u32> {
     let code: Vec<_> = function.instructions().collect();
     let jump = |word: quench_runtime::bytecode::WideInstruction| {

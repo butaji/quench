@@ -134,7 +134,7 @@ fn an_eager_image_reads_changed_globals_redefined_prototypes_and_string_constant
 
 #[test]
 fn functions_past_the_set_width_keep_a_windowed_map() {
-    let locals = quench_runtime::compile::liveness::ROOT_MAP_REGISTERS as usize + 1;
+    let locals = quench_runtime::liveness::ROOT_MAP_REGISTERS as usize + 1;
     let parameters = (0..locals)
         .map(|index| format!("p{index}"))
         .collect::<Vec<_>>()
@@ -144,7 +144,7 @@ fn functions_past_the_set_width_keep_a_windowed_map() {
     let wide = (0..program.function_count())
         .find(|index| {
             program.function_get(*index).is_some_and(|function| {
-                function.registers > quench_runtime::compile::liveness::ROOT_MAP_REGISTERS
+                function.registers > quench_runtime::liveness::ROOT_MAP_REGISTERS
             })
         })
         .expect("the wide body");

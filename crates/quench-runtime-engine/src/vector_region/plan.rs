@@ -2,7 +2,7 @@
 
 use super::*;
 use quench_runtime::bitset::BitSet;
-use quench_runtime::compile::liveness::{RegisterMasks, register_in};
+use quench_runtime::liveness::{RegisterMasks, register_in};
 use quench_runtime::vm::engine_types::RegionLoop;
 use quench_runtime::wasm::simd::SimdKernel;
 

@@ -9,7 +9,7 @@ pub(super) fn fresh_transfers(
     superinstructions: &[Superinstruction],
     scratch: &mut CompileScratch,
 ) -> Option<Vec<(RegisterSet, RegisterSet)>> {
-    let mut transfers = std::mem::take(&mut scratch.transfers);
+    let mut transfers = std::mem::take(&mut scratch.liveness.transfers);
     if !liveness::buffers::transfers_into(
         function,
         methods,
@@ -17,7 +17,7 @@ pub(super) fn fresh_transfers(
         superinstructions,
         &mut transfers,
     ) {
-        scratch.recycle_transfers(transfers);
+        scratch.liveness.recycle_transfers(transfers);
         return None;
     }
     Some(transfers)

@@ -1,10 +1,10 @@
-use super::liveness::{RegisterSet, register_bit};
 use super::*;
 use crate::bytecode::{
     ControlFlowLayout, FieldLayout, ImmediateRole, InstructionField, OPCODE_COUNT,
     Superinstruction, Traits, WideInstruction, negated_jump, op_table, row_ops, strict_variant,
     the_op, widen,
 };
+use crate::liveness::{RegisterSet, register_bit};
 mod copies;
 use copies::forward_move_sources;
 use dead_moves::*;
@@ -462,7 +462,7 @@ impl CodeFacts {
     fn recycle(self, scratch: &mut CompileScratch) {
         match self {
             CodeFacts::Live(analysis) => analysis.recycle(scratch),
-            CodeFacts::Transfers(transfers) => scratch.recycle_transfers(transfers),
+            CodeFacts::Transfers(transfers) => scratch.liveness.recycle_transfers(transfers),
         }
     }
 }
@@ -490,9 +490,10 @@ impl CodeLiveness {
             }
             None => fresh_transfers(function, methods, field_sites, superinstructions, scratch)?,
         };
-        let mut successors = std::mem::take(&mut scratch.successors);
+        let mut successors = std::mem::take(&mut scratch.liveness.successors);
         successors.refill(function);
-        let live = liveness::analyze_wide_with(function, &transfers, &successors, scratch);
+        let live =
+            liveness::analyze_wide_with(function, &transfers, &successors, &mut scratch.liveness);
         Some(Self {
             transfers,
             live,
@@ -502,8 +503,8 @@ impl CodeLiveness {
 
     /// Keeps this analysis's tables as the buffers of the next one.
     fn recycle(self, scratch: &mut CompileScratch) {
-        scratch.recycle_transfers(self.transfers);
-        scratch.recycle_successors(self.successors);
+        scratch.liveness.recycle_transfers(self.transfers);
+        scratch.liveness.recycle_successors(self.successors);
     }
 
     /// Updates the facts for one span `coalesce_distant_producer_moves` coalesced. A span is a

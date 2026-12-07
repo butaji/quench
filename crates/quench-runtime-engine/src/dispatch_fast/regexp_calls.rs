@@ -101,9 +101,7 @@ fn result_dead_after_read(
 ) -> bool {
     code.register_root_masks(function)
         .and_then(|masks| masks.get(pc + AFTER_CALL_READ))
-        .is_some_and(|after| {
-            quench_runtime::compile::liveness::register_dead(after, usize::from(result))
-        })
+        .is_some_and(|after| quench_runtime::liveness::register_dead(after, usize::from(result)))
 }
 
 /// `RegExp.prototype.exec` or `test`, or `String.prototype.replace` or `match` of a RegExp, made in

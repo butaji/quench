@@ -84,7 +84,7 @@ fn assert_loop_roots_hold_register(
     for pc in head..=back_edge {
         let root_map = program.register_root_mask(function_id as u32, pc).unwrap();
         assert_ne!(
-            root_map & crate::compile::liveness::register_bit(register),
+            root_map & crate::liveness::register_bit(register),
             0,
             "pc {pc} drops register {register}"
         );
@@ -115,7 +115,7 @@ fn call_spread_sources_stay_rooted_through_the_loop() {
         .register_root_mask(function_id as u32, call_pc)
         .unwrap();
     assert!(
-        crate::compile::liveness::register_in(call_roots, window as usize),
+        crate::liveness::register_in(call_roots, window as usize),
         "the call drops its window register {window}"
     );
     assert_source_rooted_through_loop(&program, function_id, function, call_pc, source_register);
@@ -141,7 +141,7 @@ fn assert_source_rooted_through_loop(
     for pc in head..=back_edge {
         let root_map = program.register_root_mask(function_id as u32, pc).unwrap();
         assert!(
-            crate::compile::liveness::register_in(root_map, source_register as usize),
+            crate::liveness::register_in(root_map, source_register as usize),
             "pc {pc} drops register {source_register}"
         );
     }
@@ -209,7 +209,7 @@ fn static_three_field_object_literals_share_the_shape_site() {
         let root_map = program.register_root_mask(function_id as u32, pc).unwrap();
         for register in window.base..window.base + window.count {
             assert_ne!(
-                root_map & crate::compile::liveness::register_bit(register),
+                root_map & crate::liveness::register_bit(register),
                 0,
                 "{mode}: register {register}"
             );

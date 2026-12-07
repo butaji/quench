@@ -128,7 +128,7 @@ impl ProgramStore {
             &crate::bytecode::Function,
             &[Value],
             crate::bytecode::ProgramKind,
-            &dyn Fn() -> Option<&'s std::rc::Rc<crate::compile::liveness::RegisterMasks>>,
+            &dyn Fn() -> Option<&'s std::rc::Rc<crate::liveness::RegisterMasks>>,
             &[crate::bytecode::FieldSite],
         ) -> crate::vm::engine_types::LaneView,
     ) -> Option<*const crate::vm::engine_types::LaneView> {
@@ -182,7 +182,7 @@ impl ProgramStore {
             &crate::bytecode::Function,
             &[Value],
             crate::bytecode::ProgramKind,
-            &dyn Fn() -> Option<&'s std::rc::Rc<crate::compile::liveness::RegisterMasks>>,
+            &dyn Fn() -> Option<&'s std::rc::Rc<crate::liveness::RegisterMasks>>,
             &[crate::bytecode::FieldSite],
         ) -> crate::vm::engine_types::LaneView,
     ) -> Option<*const crate::vm::engine_types::LaneView> {
@@ -206,7 +206,7 @@ impl ProgramStore {
             &crate::bytecode::Function,
             &[Value],
             crate::bytecode::ProgramKind,
-            &dyn Fn() -> Option<&'s std::rc::Rc<crate::compile::liveness::RegisterMasks>>,
+            &dyn Fn() -> Option<&'s std::rc::Rc<crate::liveness::RegisterMasks>>,
             &[crate::bytecode::FieldSite],
         ) -> crate::vm::engine_types::LaneView,
     ) -> Option<(

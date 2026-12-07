@@ -33,9 +33,8 @@ pub(super) struct Scan<'a, 'live> {
     pub(super) function: &'a Function,
     pub(super) decoded: &'a [WideInstruction],
     pub(super) constants: &'a [Value],
-    pub(super) live: &'a dyn Fn() -> Option<
-        &'live std::rc::Rc<quench_runtime::compile::liveness::RegisterMasks>,
-    >,
+    pub(super) live:
+        &'a dyn Fn() -> Option<&'live std::rc::Rc<quench_runtime::liveness::RegisterMasks>>,
     pub(super) memory_register: Option<u16>,
     pub(super) entries: &'a InstructionSet,
     pub(super) wasm: bool,

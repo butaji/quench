@@ -238,23 +238,15 @@ fn solve_function(
     returns_wide: bool,
 ) {
     // i64 values no boxed use reaches live in their registers as machine words: their ops
-    // then run as the C op plus dispatch and decode (`compile::liveness::raw_webs`).
+    // then run as the C op plus dispatch and decode (`liveness::raw_webs`).
     let constant_neutral = |index: usize| matches!(constants.get(settled, index), Some(Constant::WasmBits64(bits)) if crate::Value::from_bits64(*bits).is_some());
     // The raw switch solved the function's live sets; its root masks are built from them,
     // so the function is solved once.
-    let solved = crate::compile::liveness::raw_webs::use_raw_forms(
-        &mut *function,
-        &constant_neutral,
-        returns_wide,
-    );
-    let no_method_sites: &[crate::compile::liveness::MethodSite] = &[];
-    function.register_roots = crate::compile::liveness::register_roots_from(
-        &*function,
-        no_method_sites,
-        &[],
-        &[],
-        solved,
-    );
+    let solved =
+        crate::liveness::raw_webs::use_raw_forms(&mut *function, &constant_neutral, returns_wide);
+    let no_method_sites: &[crate::liveness::MethodSite] = &[];
+    function.register_roots =
+        crate::liveness::register_roots_from(&*function, no_method_sites, &[], &[], solved);
     // Every Wasm local is a frame slot by construction: no environment, dead zone or name
     // binding can observe it (`ResidualProgram::validate`). The lowering records that set,
     // as `compile::lower_settled` records a script function's proof, so the first query

@@ -145,7 +145,7 @@ fn window_pair_record(
 struct PairInstall<'a> {
     decoded: &'a [quench_runtime::bytecode::WideInstruction],
     constants: &'a [Value],
-    live: Option<&'a quench_runtime::compile::liveness::RegisterMasks>,
+    live: Option<&'a quench_runtime::liveness::RegisterMasks>,
     osr_loop: bool,
     raw_results: bool,
     targets: Option<quench_runtime::bitset::BitSet>,
@@ -164,7 +164,7 @@ pub(crate) fn fuse_rows(
     records: &mut [LaneInstruction],
     decoded: &[quench_runtime::bytecode::WideInstruction],
     constants: &[Value],
-    live: Option<&quench_runtime::compile::liveness::RegisterMasks>,
+    live: Option<&quench_runtime::liveness::RegisterMasks>,
     osr_loop: bool,
     raw_results: bool,
 ) -> Vec<(usize, usize)> {
@@ -301,7 +301,7 @@ fn pair_word(
 /// nothing after the pair reads it (`liveness`).
 fn dead_first_pair(
     records: &[LaneInstruction],
-    live: Option<&quench_runtime::compile::liveness::RegisterMasks>,
+    live: Option<&quench_runtime::liveness::RegisterMasks>,
     pc: usize,
 ) -> bool {
     let (first, second) = (&records[pc], &records[pc + 1]);
@@ -311,7 +311,7 @@ fn dead_first_pair(
         && live
             .and_then(|masks| masks.get(pc + AFTER_PAIR))
             .is_some_and(|after| {
-                quench_runtime::compile::liveness::register_dead(after, usize::from(first.a))
+                quench_runtime::liveness::register_dead(after, usize::from(first.a))
             })
 }
 
@@ -319,7 +319,7 @@ fn dead_first_pair(
 /// pair or overwritten by `B`.
 fn raw_pair_reads(
     records: &[LaneInstruction],
-    live: Option<&quench_runtime::compile::liveness::RegisterMasks>,
+    live: Option<&quench_runtime::liveness::RegisterMasks>,
     pc: usize,
 ) -> bool {
     let (producer, consumer) = (&records[pc], &records[pc + 1]);
@@ -331,6 +331,6 @@ fn raw_pair_reads(
             || live
                 .and_then(|masks| masks.get(pc + AFTER_PAIR))
                 .is_some_and(|after| {
-                    quench_runtime::compile::liveness::register_dead(after, usize::from(producer.a))
+                    quench_runtime::liveness::register_dead(after, usize::from(producer.a))
                 }))
 }

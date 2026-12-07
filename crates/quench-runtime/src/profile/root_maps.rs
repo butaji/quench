@@ -69,7 +69,7 @@ pub(super) fn report(profile: &Profile, program_id: u32, program: &ResidualProgr
     eprint!(
         ",\"root_maps\":{{\"full_entries\":{},\"full_bytes\":{},\"distinct_masks\":{},\"mask_runs\":{runs},\"observed_sites\":{},\"observed_masks\":{},\"frame_observations\":{observations},\"active_observations\":{active},\"suspended_observations\":{}}}",
         entries,
-        entries * size_of::<crate::compile::liveness::RegisterSet>(),
+        entries * size_of::<crate::liveness::RegisterSet>(),
         distinct,
         profile
             .gc_frame_pcs
@@ -85,6 +85,6 @@ fn root_mask(
     program: &ResidualProgram,
     function: u32,
     pc: u32,
-) -> Option<crate::compile::liveness::RegisterSet> {
+) -> Option<crate::liveness::RegisterSet> {
     program.register_root_mask(function, pc as usize)
 }

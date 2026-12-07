@@ -60,7 +60,7 @@ pub(crate) fn entry_fill(
     code: &quench_runtime::bytecode::ResidualProgram,
     function: &Function,
 ) -> u16 {
-    if quench_runtime::compile::liveness::RegisterMasks::too_large_to_keep(function) {
+    if quench_runtime::liveness::RegisterMasks::too_large_to_keep(function) {
         function.registers
     } else {
         code.entry_fill(function)
@@ -71,9 +71,7 @@ pub(crate) fn entry_fill(
 /// register (a fill that covers all is always sound).
 pub(super) fn entry_fill_known(function: &Function) -> u16 {
     match function.register_roots.entry_live_known() {
-        Some(live)
-            if !quench_runtime::compile::liveness::RegisterMasks::too_large_to_keep(function) =>
-        {
+        Some(live) if !quench_runtime::liveness::RegisterMasks::too_large_to_keep(function) => {
             live.min(function.registers)
         }
         _ => function.registers,

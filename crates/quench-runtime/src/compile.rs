@@ -102,7 +102,7 @@ pub(crate) use lazy_bodies::{expire_warm_arena, release_warm_arena};
 pub(crate) mod first_call;
 #[cfg(feature = "verify-replay")]
 mod free_names;
-pub mod liveness;
+use crate::liveness;
 mod locals;
 mod promotion;
 use promotion::{parameters_only_promotion, promotable_local_slots};

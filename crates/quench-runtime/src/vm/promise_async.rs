@@ -50,7 +50,7 @@ impl Vm {
         program: super::ProgramId,
         function: u32,
         pc: usize,
-    ) -> (Option<crate::compile::liveness::RegisterSet>, u64) {
+    ) -> (Option<crate::liveness::RegisterSet>, u64) {
         let masks = self
             .programs
             .residual(program)

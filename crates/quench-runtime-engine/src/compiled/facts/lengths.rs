@@ -8,7 +8,7 @@ use super::run::Model;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 use quench_runtime::bytecode::{FieldLookup, Operand, Register, ResidualProgram, WideInstruction};
-use quench_runtime::compile::liveness::RegisterSet;
+use quench_runtime::liveness::RegisterSet;
 use quench_runtime::staged::Operation;
 use quench_runtime::staged::numeric::IncDecOperation;
 use quench_runtime::typed_ir::IntRange;

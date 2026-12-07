@@ -75,7 +75,7 @@ fn window_chain_table() -> [ChainRow; 2] {
 /// record takes raw (`chain_link_raw`), and the last link's raw-out bit (`raw_out_link`).
 fn chain_raw_mask(
     records: &[LaneInstruction],
-    live: Option<&quench_runtime::compile::liveness::RegisterMasks>,
+    live: Option<&quench_runtime::liveness::RegisterMasks>,
     targets: Option<&quench_runtime::bitset::BitSet>,
     pc: usize,
     length: usize,
@@ -123,7 +123,7 @@ fn matching_chain<'a>(
 pub(crate) fn fuse_chains(
     records: &mut [LaneInstruction],
     decoded: &[quench_runtime::bytecode::WideInstruction],
-    live: Option<&quench_runtime::compile::liveness::RegisterMasks>,
+    live: Option<&quench_runtime::liveness::RegisterMasks>,
     raw_results: bool,
 ) -> Vec<(usize, usize)> {
     if const { quench_runtime::staged::FUSED_CHAINS.is_empty() } {
@@ -150,7 +150,7 @@ pub(crate) fn fuse_chains(
 /// direction, which a chain whose last link is a jump takes from that record's distance (`MODE_BACKWARD`).
 fn chain_mode_word(
     records: &[LaneInstruction],
-    live: Option<&quench_runtime::compile::liveness::RegisterMasks>,
+    live: Option<&quench_runtime::liveness::RegisterMasks>,
     targets: Option<&quench_runtime::bitset::BitSet>,
     raw_results: bool,
     pc: usize,

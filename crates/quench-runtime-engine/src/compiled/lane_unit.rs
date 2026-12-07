@@ -106,7 +106,7 @@ impl Unit {
         &self,
         program: &'a quench_runtime::ResidualProgram,
         caller: u32,
-    ) -> Option<std::borrow::Cow<'a, quench_runtime::compile::liveness::RegisterMasks>> {
+    ) -> Option<std::borrow::Cow<'a, quench_runtime::liveness::RegisterMasks>> {
         let caller_masks = program
             .register_root_masks(caller)
             .filter(|masks| !masks.is_windowed())?;
@@ -119,7 +119,7 @@ impl Unit {
         {
             return Some(std::borrow::Cow::Borrowed(caller_masks));
         }
-        if self.registers > quench_runtime::compile::liveness::ROOT_MAP_REGISTERS {
+        if self.registers > quench_runtime::liveness::ROOT_MAP_REGISTERS {
             return None;
         }
         let masks = self.origin_mask_table(program, caller_masks)?;

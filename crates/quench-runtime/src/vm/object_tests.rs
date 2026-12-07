@@ -119,7 +119,7 @@ fn mark_method_roots(program: &mut ResidualProgram) {
         .iter()
         .map(|site| (site.atom, site.cache, Vec::new(), site.receiver_path.get()))
         .collect::<Vec<_>>();
-    crate::compile::liveness::mark_register_roots(
+    crate::liveness::mark_register_roots(
         program.functions.iter_mut().map(|function| &mut **function),
         methods.as_slice(),
         &program.field_sites,

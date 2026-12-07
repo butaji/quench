@@ -33,7 +33,7 @@ pub(crate) fn admit_lifetime_roles(
     registers: usize,
     constants: &[Value],
     sites: &[FieldSite],
-    live: Option<std::rc::Rc<quench_runtime::compile::liveness::RegisterMasks>>,
+    live: Option<std::rc::Rc<quench_runtime::liveness::RegisterMasks>>,
     header: u32,
     objects: &BTreeSet<Register>,
     method_calls: MethodCalls,
@@ -98,7 +98,7 @@ fn admit_renamed(
 fn flow_region(
     instructions: Vec<WideInstruction>,
     registers: usize,
-    live: Option<std::rc::Rc<quench_runtime::compile::liveness::RegisterMasks>>,
+    live: Option<std::rc::Rc<quench_runtime::liveness::RegisterMasks>>,
     header: u32,
 ) -> LoopRegion {
     let len = instructions.len();

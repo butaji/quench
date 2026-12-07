@@ -158,7 +158,7 @@ fn wasm_storage_roles_select_their_ops() {
 
 /// The raw form of each Wasm opcode is its raw twin, and only those opcodes have one.
 fn raw_forms_are_the_raw_twins_of_their_ops() {
-    use crate::compile::liveness::raw_webs::raw_form;
+    use crate::liveness::raw_webs::raw_form;
     assert_eq!(raw_form(Op::WasmStructGet), Some(Op::WasmStructGetRaw));
     assert_eq!(raw_form(Op::WasmStructSet), Some(Op::WasmStructSetRaw));
     assert_eq!(raw_form(Op::WasmArrayGet), Some(Op::WasmArrayGetRaw));

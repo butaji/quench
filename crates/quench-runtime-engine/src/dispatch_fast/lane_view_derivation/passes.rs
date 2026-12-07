@@ -28,8 +28,8 @@ pub(super) struct Lane<'a, 'live> {
 
 /// The register masks of `live`, which the lane derives on first use.
 fn live_masks<'l>(
-    live: &dyn Fn() -> Option<&'l std::rc::Rc<quench_runtime::compile::liveness::RegisterMasks>>,
-) -> Option<&'l quench_runtime::compile::liveness::RegisterMasks> {
+    live: &dyn Fn() -> Option<&'l std::rc::Rc<quench_runtime::liveness::RegisterMasks>>,
+) -> Option<&'l quench_runtime::liveness::RegisterMasks> {
     live().map(|masks| &**masks)
 }
 
@@ -38,9 +38,7 @@ impl<'a, 'live> Lane<'a, 'live> {
     pub(super) fn scan(
         function: &'a Function,
         constants: &'a [Value],
-        live: &'a dyn Fn() -> Option<
-            &'live std::rc::Rc<quench_runtime::compile::liveness::RegisterMasks>,
-        >,
+        live: &'a dyn Fn() -> Option<&'live std::rc::Rc<quench_runtime::liveness::RegisterMasks>>,
         kind: quench_runtime::bytecode::ProgramKind,
         plan: crate::compiled::admission::RecordPlan,
         proper_tail_calls: bool,

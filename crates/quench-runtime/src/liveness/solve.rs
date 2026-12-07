@@ -7,7 +7,7 @@
 use super::{RegisterSet, register_bit};
 use crate::bitset::BitSet;
 use crate::bytecode::{ControlEdge, ControlFlowLayout, Function, Op};
-use crate::compile::CompileScratch;
+use super::buffers::Scratch;
 use std::ops::{BitAnd, BitOr, BitOrAssign, Not};
 
 /// A set of registers, one bit each, at a width that holds every register of the function.
@@ -84,7 +84,7 @@ pub(crate) fn analyze_wide(
         function,
         transfers,
         successors,
-        &mut CompileScratch::default(),
+        &mut Scratch::default(),
     )
 }
 
@@ -93,7 +93,7 @@ pub fn analyze_wide_with(
     function: &Function,
     transfers: &[(RegisterSet, RegisterSet)],
     successors: &crate::bytecode::Successors,
-    scratch: &mut CompileScratch,
+    scratch: &mut Scratch,
 ) -> Vec<RegisterSet> {
     match usize::from(function.registers) {
         registers if registers <= u64::BITS as usize => {

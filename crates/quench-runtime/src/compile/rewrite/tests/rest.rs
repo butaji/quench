@@ -97,7 +97,7 @@ fn binary_branch_discards_a_result_only_when_dead_on_every_successor() {
     assert_eq!(fused[0].op(), Op::JumpBinaryFalse);
     assert_eq!(fused[0].jump_target(), 2);
     assert_eq!(fused.len(), dead_branch.len() - 1);
-    assert_rewrite_preserves_code(dead_branch, super::super::liveness::ROOT_MAP_REGISTERS + 1);
+    assert_rewrite_preserves_code(dead_branch, crate::liveness::ROOT_MAP_REGISTERS + 1);
 }
 
 #[test]

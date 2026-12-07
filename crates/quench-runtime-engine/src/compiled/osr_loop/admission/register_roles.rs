@@ -62,7 +62,7 @@ pub(crate) fn admit_register_roles(
     registers: usize,
     constants: &[Value],
     sites: &[FieldSite],
-    live: Option<std::rc::Rc<quench_runtime::compile::liveness::RegisterMasks>>,
+    live: Option<std::rc::Rc<quench_runtime::liveness::RegisterMasks>>,
     header_live: Option<RegisterSet>,
     header: u32,
     objects: &std::collections::BTreeSet<Register>,
@@ -218,7 +218,7 @@ fn check_scanned(
 fn assemble(
     roles: RegionRoles,
     instructions: Vec<WideInstruction>,
-    live: Option<std::rc::Rc<quench_runtime::compile::liveness::RegisterMasks>>,
+    live: Option<std::rc::Rc<quench_runtime::liveness::RegisterMasks>>,
     header: u32,
     backedge: u32,
 ) -> LoopRegion {

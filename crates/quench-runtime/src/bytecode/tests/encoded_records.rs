@@ -208,7 +208,7 @@ fn dead_call_sites(program: &ResidualProgram, function: &Function, index: usize)
         .enumerate()
         .filter(|(pc, instruction)| {
             instruction.op() == Op::Call
-                && crate::compile::liveness::call_result_dead(*instruction, *pc, masks)
+                && crate::liveness::call_result_dead(*instruction, *pc, masks)
         })
         .map(|(pc, _)| pc as u32)
         .collect()

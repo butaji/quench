@@ -311,7 +311,7 @@ impl ResidualProgram {
             |atom| self.atoms.get(atom),
             &mut crate::compile::CompileScratch::default(),
         );
-        function.register_roots = crate::compile::liveness::register_roots_from(
+        function.register_roots = crate::liveness::register_roots_from(
             &function,
             self,
             &self.field_sites,

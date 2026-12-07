@@ -37,7 +37,7 @@ pub(crate) type LaneFusion = fn(
     &mut [crate::dispatch_fast::LaneInstruction],
     &[quench_runtime::bytecode::WideInstruction],
     &[quench_runtime::value::Value],
-    Option<&quench_runtime::compile::liveness::RegisterMasks>,
+    Option<&quench_runtime::liveness::RegisterMasks>,
     bool,
     bool,
 ) -> Vec<(usize, usize)>;

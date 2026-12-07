@@ -222,7 +222,7 @@ impl ProgramStore {
         &self,
         id: ProgramId,
         function: u32,
-    ) -> Option<Rc<crate::compile::liveness::RegisterMasks>> {
+    ) -> Option<Rc<crate::liveness::RegisterMasks>> {
         let entry = self.entry(id)?;
         if entry.residual.kind != crate::bytecode::ProgramKind::Wasm {
             return None;
@@ -239,8 +239,8 @@ impl ProgramStore {
         let masks = entry
             .residual
             .function_get(function as usize)
-            .and_then(|record| crate::compile::liveness::raw_webs::raw_live(record))
-            .map(|live| Rc::new(crate::compile::liveness::RegisterMasks::new(live)));
+            .and_then(|record| crate::liveness::raw_webs::raw_live(record))
+            .map(|live| Rc::new(crate::liveness::RegisterMasks::new(live)));
         let mut raw_masks = entry.raw_masks.borrow_mut();
         *grown_slot(&mut *raw_masks, function as usize) = Some(masks.clone());
         masks

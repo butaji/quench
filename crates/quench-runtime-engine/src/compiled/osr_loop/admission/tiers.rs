@@ -7,7 +7,7 @@ pub(super) fn base_tier_fallback(
     (decoded, start, end): (&[WideInstruction], usize, usize),
     (constants, live, header, backedge): (
         &[Value],
-        Option<&std::rc::Rc<quench_runtime::compile::liveness::RegisterMasks>>,
+        Option<&std::rc::Rc<quench_runtime::liveness::RegisterMasks>>,
         u32,
         u32,
     ),
