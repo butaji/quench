@@ -19,6 +19,14 @@
       (if-let true (let ((narrow_mask u64 (ty_mask narrow))) (u64_eq narrow_mask (u64_and mask narrow_mask))))
       x)
 
+;; Quench: a value masked by a constant whose sign bit is clear is never negative, so sign-extending it is
+;; zero-extending, which a 32-bit operation's result already is on x64 (a digit's `l & 0xfffffff` stored as a
+;; word: crypto's am3).
+(rule (simplify (sextend ty x @ (band narrow _ (iconst_u _ mask))))
+      (if-let true (let ((kept u64 (u64_and mask (ty_mask narrow))))
+                     (u64_eq kept (u64_and kept (ty_smax narrow)))))
+      (uextend ty x))
+
 ;; Masking out the sign-extended bits of an `sextend` turns it into a `uextend`.
 (rule (simplify (band wide (sextend _ x @ (value_type narrow)) (iconst_u _ mask)))
       (if-let true (u64_eq mask (ty_mask narrow)))
