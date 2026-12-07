@@ -1261,11 +1261,7 @@ pub(super) fn analyze(program: &mut ResidualProgram, host: Host) -> Result<Analy
     let instructions: usize = (0..program.function_count())
         .map(|index| program.function(index).instructions().count())
         .sum();
-    WORK_LEFT.with(|left| {
-        left.set(
-            instructions as u64 * quench_runtime::vm::tier_policy::RESIDUAL_WORK_PER_INSTRUCTION,
-        )
-    });
+    fund(instructions);
     STATE_LIMIT.with(|limit| {
         limit.set(
             instructions as u64
@@ -1502,6 +1498,13 @@ fn spend(values: usize) -> Result<(), String> {
             Err("the analysis spent its work budget".into())
         }
     })
+}
+
+/// Sets the work budget of a solve over `instructions` bytecodes (`tier_policy::RESIDUAL_WORK_PER_INSTRUCTION`).
+pub(super) fn fund(instructions: usize) {
+    WORK_LEFT.with(|left| {
+        left.set(instructions as u64 * quench_runtime::vm::tier_policy::RESIDUAL_WORK_PER_INSTRUCTION)
+    });
 }
 
 /// Whether the analysis has spent its work budget (`spend`).
