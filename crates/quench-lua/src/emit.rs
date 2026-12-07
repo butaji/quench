@@ -11,6 +11,7 @@
 //! it as well.
 
 mod call;
+mod tail;
 mod expr;
 mod stat;
 

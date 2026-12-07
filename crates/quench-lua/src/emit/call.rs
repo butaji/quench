@@ -1,6 +1,6 @@
 //! Calls, returns, and every place where Lua adjusts an expression list (manual §2.5).
 
-use super::{local_name, Emitter, SelfTail};
+use super::{local_name, Emitter};
 use crate::ast::{Block, Expr, Var};
 use crate::Error;
 
@@ -191,49 +191,13 @@ impl Emitter<'_> {
     pub(super) fn return_stat(&mut self, exprs: &[Expr]) -> Result<String, Error> {
         match exprs {
             [] => Ok("$r = []; $n = 0; return;\n".into()),
-            [Expr::Call(callee, args)] if self.self_tail_candidate(args) && !self.is_literal_setmetatable(callee, args) => self.self_tail(callee, None, args),
-            [Expr::Method(object, name, args)] if self.self_tail_candidate(args) => {
+            [Expr::Call(callee, args)] if self.self_tail_candidate() && !self.is_literal_setmetatable(callee, args) => self.self_tail(callee, None, args),
+            [Expr::Method(object, name, args)] if self.self_tail_candidate() => {
                 self.self_tail(object, Some(name), args)
             }
             [single] if single.is_multi() => Ok(format!("return {};\n", self.call_raw(single)?)),
             [single] => Ok(format!("return {};\n", self.expr(single)?)),
             _ => self.return_list(exprs),
-        }
-    }
-
-    /// A tail call may loop back into the running function: it has fixed parameters and
-    /// the call passes a fixed argument list.
-    fn self_tail_candidate(&self, args: &[Expr]) -> bool {
-        self.tails.last().is_some_and(Option::is_some) && !args.last().is_some_and(Expr::is_multi)
-    }
-
-    /// `return f(args)` (or `return o:m(args)`): callee then arguments into temporaries; when
-    /// the callee is the running function, rebind its parameters and loop.
-    fn self_tail(&mut self, callee: &Expr, method: Option<&String>, args: &[Expr]) -> Result<String, Error> {
-        let f = self.temp();
-        let (mut out, mut values) = self.tail_callee(&f, callee, method)?;
-        for arg in args {
-            let t = self.temp();
-            out.push_str(&format!("{t} = {};\n", self.expr(arg)?));
-            values.push(t);
-        }
-        let tail = self.tails.last_mut().and_then(Option::as_mut).expect("a self tail candidate");
-        tail.used = true;
-        out.push_str(&self_tail_rebind(tail, &f, &values));
-        out.push_str(&format!("return {f}({});\n", values.join(", ")));
-        Ok(out)
-    }
-
-    /// The callee assigned to `f`; for a method call, its receiver first, which is the first
-    /// argument value. Returns the statements and those values.
-    fn tail_callee(&mut self, f: &str, callee: &Expr, method: Option<&String>) -> Result<(String, Vec<String>), Error> {
-        match method {
-            Some(name) => {
-                let o = self.temp();
-                let out = format!("{o} = {};\n{f} = {o}{};\n", self.expr(callee)?, super::property(name.as_bytes()));
-                Ok((out, vec![o]))
-            }
-            None => Ok((format!("{f} = {};\n", self.expr(callee)?), Vec::new())),
         }
     }
 
@@ -361,16 +325,4 @@ impl IterState {
         }
         step
     }
-}
-
-/// The self tail call's dispatch: when the callee `f` is the running function, rebind its
-/// parameters to the `values` and loop.
-fn self_tail_rebind(tail: &SelfTail, f: &str, values: &[String]) -> String {
-    let rebind: String = tail
-        .params
-        .iter()
-        .enumerate()
-        .map(|(i, p)| format!("{p} = {}; ", values.get(i).map_or("undefined", String::as_str)))
-        .collect();
-    format!("if ({f} === {}) {{ {rebind}continue {}; }}\n", tail.name, tail.name)
 }
