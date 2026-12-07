@@ -13,6 +13,7 @@ impl Heap {
     /// The run's one thread owns the heap.
     pub(super) unsafe fn sweep(&mut self) {
         unsafe {
+            super::super::arena::swept();
             self.free = [0; KINDS];
             super::empty_runs();
             self.pool = 0;

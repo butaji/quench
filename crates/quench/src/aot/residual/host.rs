@@ -33,6 +33,8 @@ mod number_text;
 mod regexp_edges;
 #[path = "string_slice_edges.rs"]
 mod string_slice_edges;
+#[path = "wide_text.rs"]
+mod wide_text;
 /// The engine's `toFixed` and `toPrecision` texts, which the edge rows write as they are.
 #[path = "../../modules/readline_rules.rs"]
 mod readline_rules;

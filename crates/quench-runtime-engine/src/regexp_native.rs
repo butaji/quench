@@ -28,6 +28,13 @@ pub(crate) fn enable(enabled: bool, runs: (u32, u32)) {
     }
 }
 
+/// Compiles the hot regexp programs of a process that runs no VM, a residual image's matchers (`aot::residual`), at
+/// the measured thresholds, as a compiling mode does.
+pub fn enable_measured() {
+    use quench_runtime::vm::tier_policy::STATIC_ROWS;
+    enable_compiler(true, (STATIC_ROWS.regexp_stitch_runs(), STATIC_ROWS.regexp_native_runs));
+}
+
 /// `enable`'s route, which `jit_routes` installs.
 pub(crate) fn enable_compiler(enabled: bool, (stitch_runs, native_runs): (u32, u32)) {
     quench_regexp::backtrack::native::set_native_compiler(compiler(stitch_runs, native_runs));
