@@ -236,8 +236,9 @@ pub(super) enum Val {
     LineStep,
     Line,
     /// A value paths disagree on the kind of, each of which boxes (`dynamic`): one word that says what it holds, its
-    /// objects of these classes (sorted), each of which carries its class word (`union::tagged`).
-    Dynamic(Held<[u32]>),
+    /// objects of these classes (sorted), each of which carries its class word (`union::tagged`), its arrays literals
+    /// of these sites (sorted).
+    Dynamic(Held<[u32]>, Held<[(u32, u32)]>),
     /// Paths disagree on what it is: reading it ends the residual program.
     Top,
 }
@@ -510,7 +511,7 @@ impl Val {
                 | Self::Failure
                 | Self::Str
                 | Self::NullishStr
-                | Self::Dynamic(_)
+                | Self::Dynamic(..)
         )
     }
 
@@ -1303,11 +1304,7 @@ pub(super) enum Host {
 /// (`splice::unfolded`), where that solution holds, for the run `host` makes of its image.
 pub(super) fn analyze(program: &mut ResidualProgram, host: Host) -> Result<Analysis, String> {
     super::dynamic::admit(false);
-    analyze_copies(program, host).or_else(|reason| {
-        // A program no set of copies makes agree on its kinds is solved again with its disagreements boxed.
-        super::dynamic::admit(true);
-        analyze_copies(program, host).map_err(|boxed| format!("{reason}; boxed: {boxed}"))
-    })
+    analyze_copies(program, host)
 }
 
 /// The kinds of `program`, each call site whose arguments clash with the callee's others given a copy of the callee.
@@ -1337,6 +1334,8 @@ fn analyze_copies(program: &mut ResidualProgram, host: Host) -> Result<Analysis,
     // were counted past, until the next bodies renumber them.
     let (mut carried, mut counted): (Vec<super::enumerate::Enumeration>, Option<usize>) =
         (Vec::new(), None);
+    // Why the solve before boxing declined, once it boxes.
+    let mut unboxed: Option<String> = None;
     let first = loop {
         let mut splits = Vec::new();
         let bodies = super::bodies::Bodies::of(program, &clones)
@@ -1357,14 +1356,31 @@ fn analyze_copies(program: &mut ResidualProgram, host: Host) -> Result<Analysis,
             }
             // A carried unroll the solve did not hold proven is proved again over these copies.
             Ok(_) => (enumerations.clear(), carried.clear()).1,
-            Err(reason) if exhausted() => return Err(reason),
-            Err(_) if proved(&mut enumerations, &mut overwrites) => {}
+            Err(reason) if exhausted() && super::dynamic::admitted() => return Err(reason),
+            Err(_) if !exhausted() && proved(&mut enumerations, &mut overwrites) => {}
             Err(reason) => {
                 splits.retain(|split| !clones.contains(split));
                 let copies = super::bodies::copies_of(&clones).len()
                     + super::bodies::copies_of(&splits).len();
-                if splits.is_empty() || copies > MOST_COPIES {
-                    return Err(reason);
+                // Where copies cannot make the kinds agree, the program is solved again from no copies with the
+                // disagreements boxed (`dynamic`): its copies split only what boxing cannot join.
+                let spent = exhausted() || splits.is_empty() || copies > MOST_COPIES;
+                if spent && !super::dynamic::admitted() {
+                    super::dynamic::admit(true);
+                    unboxed = Some(reason);
+                    (clones, enumerations, carried, overwrites, counted) =
+                        (Vec::new(), Vec::new(), Vec::new(), Vec::new(), None);
+                    fund_at(
+                        instructions,
+                        quench_runtime::vm::tier_policy::RESIDUAL_BOXED_WORK_PER_INSTRUCTION,
+                    );
+                    continue;
+                }
+                if spent {
+                    return Err(match unboxed.take() {
+                        Some(unboxed) => format!("{unboxed}; boxed: {reason}"),
+                        None => reason,
+                    });
                 }
                 clones.extend(splits);
                 // A copy renumbers the classes an enumeration names: the program's own keep theirs, shifted.
@@ -1512,7 +1528,7 @@ pub(super) fn analyze_bodies(
         )?;
         // Past the exact rounds, a clash that names a copy the bodies lack decides the retry over copies (`analyze`):
         // the rounds left would settle kinds it discards.
-        if round >= EXACT_ARGUMENT_ROUNDS && bodies.lacks_copy(splits) {
+        if round >= EXACT_ARGUMENT_ROUNDS && bodies.lacks_copy(splits) && !super::dynamic::admitted() {
             return Err("calls of a function clash: each site takes a copy".into());
         }
         let mut changed = solved || entered;
@@ -1559,11 +1575,12 @@ fn spend(values: usize) -> Result<(), String> {
 
 /// Sets the work budget of a solve over `instructions` bytecodes (`tier_policy::RESIDUAL_WORK_PER_INSTRUCTION`).
 pub(super) fn fund(instructions: usize) {
-    WORK_LEFT.with(|left| {
-        left.set(
-            instructions as u64 * quench_runtime::vm::tier_policy::RESIDUAL_WORK_PER_INSTRUCTION,
-        )
-    });
+    fund_at(instructions, quench_runtime::vm::tier_policy::RESIDUAL_WORK_PER_INSTRUCTION);
+}
+
+/// Sets the work budget of a solve over `instructions` bytecodes at `per_instruction` units each.
+fn fund_at(instructions: usize, per_instruction: u64) {
+    WORK_LEFT.with(|left| left.set(instructions as u64 * per_instruction));
 }
 
 /// Whether the analysis has spent its work budget (`spend`).
@@ -2455,7 +2472,7 @@ pub(super) fn transfer(
     if let Some(()) = local(cx, instruction, state, out)? {
         return Ok(None);
     }
-    if let Some((register, kind)) = super::dynamic::assumed(cx, instruction, state) {
+    for (register, kind) in super::dynamic::assumed(cx, instruction, state).into_iter().flatten() {
         state[register] = kind;
     }
     // A read of a field through another reference than `this` may read `this`'s: what the activation stored there is

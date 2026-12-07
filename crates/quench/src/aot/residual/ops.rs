@@ -402,13 +402,13 @@ pub(super) fn string_equality(operator: u32, left: &Val, right: &Val) -> bool {
 
 /// Whether a comparison jump by `operator` is answered by a test of its operands' values rather than a row: an
 /// equality of strings, an absence test, an identity of dynamic words (`dynamic::identity`), or an `instanceof`
-/// whether a word addresses an object answers (`addresses_object`).
+/// a word's tag answers (`tag_test`).
 pub(super) fn tested_by_value(facts: &Facts, operator: u32, left: &Val, right: &Val) -> bool {
     string_equality(operator, left, right)
         || absence_test(operator, left, right)
         || boolean_equality(operator, left, right).is_some()
         || super::dynamic::identity(operator, left, right).is_some()
-        || addresses_object(facts, operator, left, right)
+        || tag_test(facts, operator, left, right).is_some()
         || super::instance::by_class(facts, operator, left, right).is_some()
 }
 
@@ -425,10 +425,12 @@ pub(super) fn boolean_equality(operator: u32, left: &Val, right: &Val) -> Option
         .then_some(*known)
 }
 
-/// Whether an `instanceof` by `operator` holds exactly where `left`'s word addresses an object (`instance::Instance`).
-pub(super) fn addresses_object(facts: &Facts, operator: u32, left: &Val, right: &Val) -> bool {
-    super::instance::instance(facts, operator, left, right)
-        == Some(super::instance::Instance::Object)
+/// The tag whose address a word holds exactly where an `instanceof` by `operator` holds (`instance::Instance::Tagged`).
+pub(super) fn tag_test(facts: &Facts, operator: u32, left: &Val, right: &Val) -> Option<i64> {
+    match super::instance::instance(facts, operator, left, right)? {
+        super::instance::Instance::Tagged(tag) => Some(tag),
+        super::instance::Instance::Decided(_) => None,
+    }
 }
 
 /// The answer of a comparison by `operator` of `left` and `right` that their kinds decide (`decided_comparison`), an
@@ -1865,7 +1867,7 @@ fn integer_step(range: IntRange, decrement: bool) -> Val {
 fn typeof_tested(index: usize, negated: bool, operand: Val) -> Result<Val, String> {
     match operand {
         Val::Unset => Ok(Val::Unset),
-        Val::Dynamic(_) => Ok(Val::Boolean),
+        Val::Dynamic(..) => Ok(Val::Boolean),
         operand => {
             let name = typeof_name(&operand).ok_or_else(|| format!("typeof of {operand:?}"))?;
             Ok(Val::Bool(

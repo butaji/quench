@@ -7,6 +7,7 @@
 //! - a Number is its binary64 bits, NaN canonical, plus `NUMBER_OFFSET`: every Number word is at least the offset,
 //!   above every address;
 //! - an object is its address, a multiple of the word;
+//! - an array is its address plus `ARRAY_TAG`;
 //! - a string value is its address plus `STRING_TAG`, inside its length word;
 //! - `null` is 0, `undefined` the residual's absent object word (`closed_code::UNDEFINED_WORD`), `false` and `true` `FALSE_WORD` and `TRUE_WORD`: constants below
 //!   `SMALL_WORDS`, which no address reaches (the first page is never mapped).
@@ -17,9 +18,13 @@ use crate::value::ValueLayout;
 pub const NUMBER_OFFSET: i64 = 1 << 49;
 /// What an object's address is tagged by: nothing.
 pub const OBJECT_TAG: i64 = 0;
+/// What an array's address is tagged by.
+pub const ARRAY_TAG: i64 = 4;
 /// What a string value's address is tagged by, and the low bits of a word its alignment leaves for a tag.
 pub const STRING_TAG: i64 = 2;
 pub const TAG_BITS: i64 = 7;
+/// The word of `null`.
+pub const NULL_WORD: i64 = 0;
 /// The words of `false` and `true`, which differ in their low bit alone.
 pub const FALSE_WORD: i64 = 6;
 pub const TRUE_WORD: i64 = 7;
@@ -96,9 +101,11 @@ pub fn typeof_is<M: MachineScalar>(
     match Some(name) {
         at if at == index("undefined") => machine.raw_compare_imm(Relation::Equal, word, undefined_word),
         at if at == index("object") => {
-            let null = machine.raw_compare_imm(Relation::Equal, word, 0);
+            let null = machine.raw_compare_imm(Relation::Equal, word, NULL_WORD);
             let object = is_tagged(machine, word, OBJECT_TAG);
-            machine.raw_binary(Binary::Or, null, object)
+            let array = is_tagged(machine, word, ARRAY_TAG);
+            let either = machine.raw_binary(Binary::Or, object, array);
+            machine.raw_binary(Binary::Or, null, either)
         }
         at if at == index("boolean") => is_boolean(machine, word),
         at if at == index("number") => is_number(machine, word),

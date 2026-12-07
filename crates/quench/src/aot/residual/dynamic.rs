@@ -6,14 +6,18 @@
 //!
 //! The word's encoding and its rows are `staged::residual_word`'s.
 use super::kinds::Context;
+use quench_runtime::staged::residual_word as word;
 use super::kinds::Val;
 use oxc_ast::ast::BinaryOperator as B;
-use quench_runtime::bytecode::{FieldLookup, ImmediateRole, WideInstruction};
+use quench_runtime::bytecode::{FieldLookup, Operand, WideInstruction};
+use quench_runtime::staged::meaning::is_jump_binary_false;
+use quench_runtime::staged::meaning_facts::is_binary_instruction;
+use quench_runtime::staged::meaning_residual::is_get_index_opcode;
 use std::cell::Cell;
 
 std::thread_local! {
-    /// Whether joins box (`joined`): only once the solve over copies has failed (`kinds::analyze`), so a program the
-    /// copies make monomorphic keeps its unboxed kinds.
+    /// Whether joins box (`joined`): only once copies cannot make the kinds agree (`kinds::analyze_copies`), so a
+    /// program the copies make monomorphic keeps its unboxed kinds.
     static ADMITTED: Cell<bool> = const { Cell::new(false) };
 }
 
@@ -28,11 +32,12 @@ pub(super) fn admitted() -> bool {
 }
 
 /// Whether a value of `kind` boxes into a dynamic word: a Number, a boolean, `null`, `undefined`, a string, an object
-/// of known classes, or a dynamic word. A kind whose word holds two values alike (`undefined` and `null` as 0, a hole
-/// as NaN) does not: the box could not tell them apart.
+/// of known classes (or `null` or `undefined`, words apart), an int32 or absent value, an array literal, or a dynamic
+/// word. A kind whose word holds two values alike (`undefined` and `null` as 0) does not: the box could not tell them
+/// apart.
 pub(super) fn boxable(kind: &Val) -> bool {
     match kind {
-        Val::Dynamic(_)
+        Val::Dynamic(..)
         | Val::Null
         | Val::Undefined
         | Val::Bool(_)
@@ -40,7 +45,9 @@ pub(super) fn boxable(kind: &Val) -> bool {
         | Val::Boolean
         | Val::Object(_)
         | Val::Ref(_)
-        | Val::Union(_, false) => true,
+        | Val::Union(..)
+        | Val::Optional(..)
+        | Val::Array(..) => true,
         Val::Wrapped(_) => false,
         kind => kind.string() || kind.rank().is_some(),
     }
@@ -49,7 +56,7 @@ pub(super) fn boxable(kind: &Val) -> bool {
 /// The classes of the objects a boxable kind may hold.
 pub(super) fn classes(kind: &Val) -> Vec<u32> {
     match kind {
-        Val::Dynamic(classes) | Val::Union(classes, _) => classes.get().to_vec(),
+        Val::Dynamic(classes, _) | Val::Union(classes, _) => classes.get().to_vec(),
         kind => kind.class().into_iter().collect(),
     }
 }
@@ -64,13 +71,26 @@ pub(super) fn joined(left: &Val, right: &Val) -> Option<Val> {
     held.extend(classes(right));
     held.sort_unstable();
     held.dedup();
-    Some(Val::Dynamic(held.into()))
+    let mut arrays = sites(left);
+    arrays.extend(sites(right));
+    arrays.sort_unstable();
+    arrays.dedup();
+    Some(Val::Dynamic(held.into(), arrays.into()))
+}
+
+/// The array literal sites a boxable kind may hold.
+fn sites(kind: &Val) -> Vec<(u32, u32)> {
+    match kind {
+        Val::Dynamic(_, sites) => sites.get().to_vec(),
+        Val::Array(function, pc) => vec![(*function, *pc)],
+        _ => Vec::new(),
+    }
 }
 
 /// The join of a dynamic word with any kind, ahead of every other arm of `Val::merged`: the word, where the kind boxes
 /// into it, else `Top`. `None` where neither is a word.
 pub(super) fn into_word(left: &Val, right: &Val) -> Option<Val> {
-    (matches!(left, Val::Dynamic(_)) || matches!(right, Val::Dynamic(_)))
+    (matches!(left, Val::Dynamic(..)) || matches!(right, Val::Dynamic(..)))
         .then(|| joined(left, right).unwrap_or(Val::Top))
 }
 
@@ -89,10 +109,10 @@ pub(super) enum Identity {
 /// How a comparison by `operator` of `left` and `right` compares a dynamic word with the other, where it is a strict
 /// (in)equality of one with a value of another boxable kind.
 pub(super) fn identity(operator: u32, left: &Val, right: &Val) -> Option<Identity> {
-    let ((Val::Dynamic(_), other) | (other, Val::Dynamic(_))) = (left, right) else {
+    let ((Val::Dynamic(..), other) | (other, Val::Dynamic(..))) = (left, right) else {
         return None;
     };
-    if !super::ops::strict(operator) || !boxable(other) || matches!(other, Val::Dynamic(_)) {
+    if !super::ops::strict(operator) || !boxable(other) || matches!(other, Val::Dynamic(..)) {
         return None;
     }
     Some(match other {
@@ -102,10 +122,10 @@ pub(super) fn identity(operator: u32, left: &Val, right: &Val) -> Option<Identit
     })
 }
 
-/// The kind a use of one kind reads a dynamic word as, once its check holds (`Emitter::objects_assumed`): an object of
-/// its classes; `None` for any other kind, or a word that holds no object.
+/// The kind a use of an object reads a dynamic word as, once its check holds (`Emitter::assume`): an object of its
+/// classes; `None` for any other kind, or a word that holds no object.
 pub(super) fn as_objects(kind: &Val) -> Option<Val> {
-    let Val::Dynamic(classes) = kind else {
+    let Val::Dynamic(classes, _) = kind else {
         return None;
     };
     Some(match classes.get()[..] {
@@ -115,49 +135,83 @@ pub(super) fn as_objects(kind: &Val) -> Option<Val> {
     })
 }
 
-/// The register a use of one kind reads a dynamic word from, and the kind it reads it as: a field read's base an
-/// object of its classes (a string, for a `length` no class holds), an arithmetic or relational operand a Number. The
-/// use checks the word once (`Emitter::assume`), the run restarting as the engine's where it holds another kind, and
-/// the register holds that kind from there on: the check proves it for every later use.
-pub(super) fn assumed(
-    cx: &Context<'_>,
-    instruction: WideInstruction,
-    state: &[Val],
-) -> Option<(usize, Val)> {
-    let dynamic = |register: u16| {
-        let register = usize::from(register);
-        matches!(state.get(register), Some(Val::Dynamic(_))).then(|| (register, &state[register]))
+/// The kind a use of an array reads a dynamic word as, once its check holds: the array literal of its one site.
+pub(super) fn as_array(kind: &Val) -> Option<Val> {
+    match kind {
+        Val::Dynamic(_, sites) => match sites.get()[..] {
+            [(function, pc)] => Some(Val::Array(function, pc)),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// The registers a use of one kind reads dynamic words from, and the kinds it reads them as: a field read's base an
+/// object of its classes (its array, or a string, for a `length` no class holds), an element read's base its array
+/// and its key a Number, an arithmetic or relational operand a Number. The use checks each word once
+/// (`Emitter::assume`), the run restarting as the engine's where it holds another kind, and the register holds that
+/// kind from there on: the check proves it for every later use.
+pub(super) fn assumed(cx: &Context<'_>, instruction: WideInstruction, state: &[Val]) -> [Option<(usize, Val)>; 2] {
+    let uses = used_as(cx, instruction, state);
+    // A check needs the run's exact fallback, which withholds the image's output until it ends (`heap::assume`).
+    match uses.iter().any(Option::is_some) && super::heap::assume() {
+        true => uses,
+        false => [None, None],
+    }
+}
+
+/// The registers `assumed` checks, before the fallback that lets it check them.
+fn used_as(cx: &Context<'_>, instruction: WideInstruction, state: &[Val]) -> [Option<(usize, Val)>; 2] {
+    let dynamic = |operand: Operand| {
+        let register = usize::from(operand.register_index()?);
+        matches!(state.get(register), Some(Val::Dynamic(..))).then_some(register)
     };
     if let Some(FieldLookup::Atom { atom, base, .. }) = instruction.field_lookup() {
-        let (register, kind) = dynamic(base.register_index()?)?;
-        let classes = classes(kind);
-        let length = cx.program.atoms.get(atom as usize) == Some("length")
-            && classes
-                .iter()
-                .all(|class| cx.facts.field(*class, atom).is_none());
-        return Some((register, if length { Val::Str } else { as_objects(kind)? }));
+        return [field_base(cx, atom, base.register_index(), state), None];
     }
-    let binary = instruction.op().immediate_role() == ImmediateRole::BinaryOperator
-        || quench_runtime::staged::meaning::is_jump_binary_false(instruction);
+    if is_get_index_opcode(instruction) {
+        let base = dynamic(instruction.operand_b()).and_then(|at| Some((at, as_array(&state[at])?)));
+        return [base, dynamic(instruction.operand_c()).map(|at| (at, Val::Number))];
+    }
+    let binary = is_binary_instruction(instruction) || is_jump_binary_false(instruction);
     if !binary || !numeric_operator(instruction.binary_operator_field()) {
-        return None;
+        return [None, None];
     }
-    [instruction.operand_b(), instruction.operand_c()]
-        .into_iter()
-        .find_map(|operand| dynamic(operand.register_index()?))
-        .map(|(register, _)| (register, Val::Number))
+    let [left, right] = [instruction.operand_b(), instruction.operand_c()].map(dynamic);
+    [left, right.filter(|at| Some(*at) != left)].map(|at| at.map(|at| (at, Val::Number)))
+}
+
+/// The kind a field read of atom `atom` reads the dynamic word in register `register` as (`assumed`).
+fn field_base(cx: &Context<'_>, atom: u32, register: Option<u16>, state: &[Val]) -> Option<(usize, Val)> {
+    let register = usize::from(register?);
+    let kind = state.get(register)?;
+    let Val::Dynamic(classes, sites) = kind else {
+        return None;
+    };
+    let by_class = classes.get().iter().any(|class| cx.facts.field(*class, atom).is_some());
+    let length = cx.program.atoms.get(atom as usize) == Some("length") && !by_class;
+    Some((register, match (length, as_array(kind)) {
+        (true, Some(array)) => array,
+        (true, None) if sites.get().is_empty() => Val::Str,
+        (true, None) => return None,
+        (false, _) => as_objects(kind)?,
+    }))
 }
 
 /// Whether binary operator `operator` reads a Number operand as its Number: arithmetic and the relations.
 fn numeric_operator(operator: u32) -> bool {
     super::ops::reads_text_as_number(operator)
-        || [
-            B::Addition,
-            B::LessThan,
-            B::LessEqualThan,
-            B::GreaterThan,
-            B::GreaterEqualThan,
-        ]
-        .iter()
-        .any(|op| *op as u32 == operator)
+        || [B::Addition, B::LessThan, B::LessEqualThan, B::GreaterThan, B::GreaterEqualThan]
+            .iter()
+            .any(|op| *op as u32 == operator)
+}
+
+/// The tag of the address a dynamic word holds a value of the pointer kind `kind` by: an array's, a string value's,
+/// an object's.
+pub(super) fn tag(kind: &Val) -> i64 {
+    match kind {
+        Val::Array(..) => word::ARRAY_TAG,
+        kind if kind.string() => word::STRING_TAG,
+        _ => word::OBJECT_TAG,
+    }
 }

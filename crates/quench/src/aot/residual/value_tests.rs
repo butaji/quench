@@ -45,8 +45,8 @@ impl Emitter<'_, '_> {
             } else if let Some(identity) = super::dynamic::identity(operator, left_kind, right_kind) {
                 let operands = ((left, left_kind), (right, right_kind));
                 (self.word_identical(identity, operands.0, operands.1)?, affirms)
-            } else if ops::addresses_object(self.context().facts, operator, left_kind, right_kind) {
-                (self.addresses(left, left_kind)?, true)
+            } else if let Some(tag) = ops::tag_test(self.context().facts, operator, left_kind, right_kind) {
+                (self.addresses(left, left_kind, tag)?, true)
             } else if let Some(classes) =
                 super::instance::by_class(self.context().facts, operator, left_kind, right_kind)
             {
@@ -94,7 +94,7 @@ impl Emitter<'_, '_> {
             return Ok(None);
         };
         let kind = kinds::register(state, instruction.register_b())?;
-        if !matches!(kind, Val::Dynamic(_)) {
+        if !matches!(kind, Val::Dynamic(..)) {
             return Ok(None);
         }
         let Held::Pointer(boxed) = self.read(usize::from(instruction.register_b()), &kind) else {
