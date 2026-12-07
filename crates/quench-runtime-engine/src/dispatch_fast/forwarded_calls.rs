@@ -6,7 +6,7 @@ use quench_runtime::staged::call_activation::step_activation_of;
 
 #[path = "forwarded_calls/linked_calls.rs"]
 mod linked_calls;
-pub(crate) use linked_calls::{passed_linked_call_in_lane, spread_linked_call_in_lane};
+pub(super) use linked_calls::{LinkedCall, passed_linked_binding_in_lane, spread_linked_binding_in_lane};
 
 /// Notes the function a forwarded call calls as the site's callee, through its native `through`, for a body that
 /// inlines it (`lane_unit::Planner::through_call`).

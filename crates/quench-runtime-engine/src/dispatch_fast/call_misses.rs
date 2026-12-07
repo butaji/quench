@@ -1,6 +1,19 @@
 //! Call misses: the slow paths of function, native and spread calls.
 
 use super::*;
+use quench_runtime::staged::Concrete;
+use quench_runtime::staged::call_activation::{step_activation_of, step_entry_of};
+
+/// The staged activation of a linked call's binding (`passed_linked_binding_in_lane`): a plain
+/// push's entry, or a gathering window's activation. `None` where the window declines.
+#[inline(always)]
+fn linked_step(call: LinkedCall<'_>) -> Option<(Registers, Ip)> {
+    let stage = &mut Concrete::new(std::ptr::null());
+    match call {
+        LinkedCall::Plain(mut entry, argc) => Some(step_entry_of(stage, &mut entry, (argc, ()))),
+        LinkedCall::Window(mut call) => step_activation_of(stage, &mut call, ()).ok(),
+    }
+}
 
 script_handler! {
     /// `new Array(...values)` of an intrinsic `Array`, which allocates without running guest
@@ -199,7 +212,10 @@ script_handler! {
             }
             return exit(ip);
         };
-        if let Some((registers, base)) = spread_linked_call_in_lane(cx, r, ip, i, list, length) {
+        let (mut decoded, mut slot) = ([Value::UNDEFINED; FRAME_CALL_INLINE_ARGUMENTS], None);
+        if let Some(call) = spread_linked_binding_in_lane(cx, (r, ip), i, (list, length), &mut decoded, &mut slot)
+            && let Some((registers, base)) = linked_step(call)
+        {
             next!(cx, registers, base, Carried::script_in(cx, view))
         }
         if let Some(resumed) = spread_native_call_in_lane(cx, ip, i, r.get(i.b), r.get(i.c), list) {
@@ -220,7 +236,7 @@ script_handler! {
     /// `CallRest`: the spread of a rest parameter kept as a view. Its window holds the rest
     /// register; `undefined` there means the keeping activation's entry kept the values passed,
     /// which, while array iteration is intact, a linked callee takes in place
-    /// (`passed_linked_call_in_lane`) with no array made. Otherwise the rest array they make is
+    /// (`passed_linked_binding_in_lane`) with no array made. Otherwise the rest array they make is
     /// put in the window and the call is `call_spread_miss`'s, an array spread as any.
     #[inline(never)]
     pub(super) fn call_rest_miss<>(cx, r, ip, i, view) {
@@ -234,8 +250,10 @@ script_handler! {
             let count = argc.saturating_sub(fixed);
             // SAFETY: the keeping activation keeps its `argc` values after its registers.
             let kept = unsafe { r.0.add(usize::from(body.registers) + usize::from(fixed)).cast_const() };
+            let mut slot = None;
             if vm.fresh_array_iteration_intact()
-                && let Some((registers, base)) = passed_linked_call_in_lane(cx, r, ip, i, kept, count, count)
+                && let Some(call) = passed_linked_binding_in_lane(cx, (r, ip), i, (kept, count, count), &mut slot)
+                && let Some((registers, base)) = linked_step(call)
             {
                 next!(cx, registers, base, Carried::script_in(cx, view))
             }

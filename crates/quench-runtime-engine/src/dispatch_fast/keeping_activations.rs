@@ -157,7 +157,7 @@ impl KeepingPlan {
         // A rest body keeps nothing its rest array holds, unless a kept `arguments` or legacy
         // reflection reads them (`TARGET_GATHERS_KEEPING`).
         let gathers = target.entry == CallEntry::Gathers;
-        // A rest view keeps them too, as `activate_gathering_in_lane` keeps them: its reads and
+        // A rest view keeps them too, as a gathering window (`LaneWindowCall::gathering`) keeps them: its reads and
         // its frame, once materialized, take the values passed, never a rest array.
         let keeps = forwarded
             || if gathers {
