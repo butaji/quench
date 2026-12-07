@@ -47,8 +47,11 @@ const PAGE_LARGE_BYTES: u8 = 0xfc;
 /// overcommit, or under valgrind) half of it is asked for, down to `LEAST_HEAP_BYTES`.
 const HEAP_BYTES: usize = 1 << 35;
 const LEAST_HEAP_BYTES: usize = 1 << 26;
-/// The least bytes of pages taken between two collections.
-const LEAST_BUDGET: usize = 1 << 20;
+/// The least bytes of pages taken between two collections: a young generation's size, as V8's semispaces grow to.
+/// A small live set allocated through fast (earley-boyer: 70 KB live, 10.7K collections at 1 MB) spends its time in
+/// each collection's fixed work, the roots, the marking's setup and the sweep's pages: 87K at 1 MB, 105-109K at 16 MB,
+/// resident memory unchanged; a program whose heap stays below it peaks at most this much higher.
+const LEAST_BUDGET: usize = 1 << 24;
 /// The budget past `LEAST_BUDGET`, as a multiple of the bytes the last collection found live: the heap peaks this many
 /// live sets past the live objects. Marking reads every live word once per collection, so each halving of the budget
 /// doubles its share of the run. The bound is resident memory below the least peak of a generational engine, at a
