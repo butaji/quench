@@ -396,7 +396,7 @@ script_handler! {
                     Err(next) => next,
                 }
             }
-            _ => resume!(cx, native_call_value_in_lane(cx, r, ip, i, Native::ReflectGet)),
+            _ => resume!(cx, native_call_value_in_lane(cx, r, ip, i, Native::ReflectGet).map_or_else(|resumed| resumed, |value| native_complete_in_lane(cx, ip, i, value))),
         }
     }
 }

@@ -398,8 +398,8 @@ pub(super) fn passed_frame_call_in_lane(
     push_frame_call_in_lane(cx, r, ip, i, target, callee, receiver, passed)
 }
 
-/// The native call `native_call_miss` makes in place (`native_value_in_lane`), completed in its
-/// result register or as its caller's return (`native_complete_in_lane`).
+/// The value of the native call `native_call_miss` makes in place (`native_value_in_lane`), which
+/// its caller completes (`native_complete_in_lane`); `Err` where the call went on otherwise.
 #[inline(always)]
 pub(super) fn native_call_value_in_lane(
     cx: *mut LaneContext,
@@ -407,25 +407,24 @@ pub(super) fn native_call_value_in_lane(
     ip: Ip,
     i: &LaneInstruction,
     native: Native,
-) -> Resumed {
+) -> Result<Option<Value>, Resumed> {
     // A call that returns its result completes its caller: an activation in the lane, or
     // the frame in the general loop (`frame_return`).
     let returns = i.a & quench_runtime::bytecode::RETURN_REGISTER != 0;
     // The running function is the same activation or, once the call made activations
     // frames (`lane_call_native`), the frame it became.
     if returns && !returning_call_admitted(cx) {
-        return Resumed::Exit(exit(ip));
+        return Err(Resumed::Exit(exit(ip)));
     }
     // A generator's `next` resumes it as an activation, which makes no frame of the caller's
     // (one-frame-one-call.md, frame switches).
     if let Some((registers, start)) =
         generator_windows::resume_called_generator(cx, r, ip, i, native)
     {
-        return Resumed::At(registers, start, Carried::script(cx));
+        return Err(Resumed::At(registers, start, Carried::script(cx)));
     }
     // SAFETY: the call's window is registers of the running function, which the native
     // call copies before anything can move them.
     let args = unsafe { call_window_in_lane(r, i) };
-    let value = native_value_in_lane(cx, ip, i, native, r.get(i.b), r.get(i.c), args);
-    native_complete_in_lane(cx, ip, i, value)
+    Ok(native_value_in_lane(cx, ip, i, native, r.get(i.b), r.get(i.c), args))
 }
