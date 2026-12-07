@@ -1,6 +1,8 @@
 //! dispatch_fast: forwarded calls.
 #![allow(unused_imports)]
 use super::*;
+use quench_runtime::staged::Concrete;
+use quench_runtime::staged::call_activation::step_activation_of;
 
 #[path = "forwarded_calls/linked_calls.rs"]
 mod linked_calls;
@@ -334,7 +336,7 @@ pub(super) fn activate_passed_in_lane(
     this: Value,
 ) -> Result<(Registers, Ip), Ip> {
     if target.entry == CallEntry::Environment {
-        return activate_environment_in_lane(cx, r, ip, target, passed, (this, false));
+        return step_activation_of(&mut Concrete::new(std::ptr::null()), &mut LaneEnvironmentCall { cx, r, ip, target, passed, this, constructs: false }, ());
     }
     activate_kept_in_lane::<true>(cx, r, ip, target, passed, this)
 }

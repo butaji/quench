@@ -7,6 +7,7 @@
 //! generator.
 use super::lane_frame::{LANE_YIELD, LaneControl, LaneFrame, Suspender, yield_star_kind};
 use super::*;
+use quench_runtime::staged::call_activation::step_activation_of;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 use quench_runtime::staged::{Concrete, Step, SuspendEffect, Suspending, Suspension};
@@ -448,7 +449,7 @@ pub(crate) fn activate_settling_environment(
     passed: &[Value],
     this: Value,
 ) -> Result<(Registers, Ip), Ip> {
-    let entered = activate_environment_in_lane(cx, r, ip, target, passed, (this, false));
+    let entered = step_activation_of(&mut Concrete::new(std::ptr::null()), &mut LaneEnvironmentCall { cx, r, ip, target, passed, this, constructs: false }, ());
     let vm = unsafe { vm(cx) };
     // The caller attaches the promise's root to the activation (`SidePayload::Settles`), and
     // releases it where the activation is refused.
