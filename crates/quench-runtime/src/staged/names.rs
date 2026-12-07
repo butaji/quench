@@ -127,7 +127,7 @@ pub(super) fn step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
 ) -> Step<S::Word, F::Control> {
     match operation {
         Operation::LoadEnvLocal { destination, slot } => {
-            admitted::<KIND, { op_kind::LOAD_ENV_LOCAL }, _, _>(|| {
+            admitted::<KIND, { op_kind::LOAD_ENV_LOCAL }, _, _>(#[inline(always)] || {
                 load_environment(stage, frame, destination, slot)
             })
         }
@@ -136,11 +136,11 @@ pub(super) fn step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
             slot,
             result,
             initialize,
-        } => admitted::<KIND, { op_kind::STORE_ENV_LOCAL }, _, _>(|| {
+        } => admitted::<KIND, { op_kind::STORE_ENV_LOCAL }, _, _>(#[inline(always)] || {
             store_environment(stage, frame, (source, slot, initialize), result)
         }),
         Operation::ArgumentsLength { destination, slot } => {
-            admitted::<KIND, { op_kind::ARGUMENTS_LENGTH }, _, _>(|| {
+            admitted::<KIND, { op_kind::ARGUMENTS_LENGTH }, _, _>(#[inline(always)] || {
                 arguments_length(stage, frame, destination, slot)
             })
         }
@@ -148,7 +148,7 @@ pub(super) fn step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
             destination,
             index,
             slot,
-        } => admitted::<KIND, { op_kind::ARGUMENT_GET }, _, _>(|| {
+        } => admitted::<KIND, { op_kind::ARGUMENT_GET }, _, _>(#[inline(always)] || {
             argument_get(stage, frame, destination, index, slot)
         }),
         _ => global_step::<KIND, S, F>(stage, frame, operation),
@@ -167,14 +167,14 @@ fn global_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
             destination,
             atom,
             site,
-        } => admitted::<KIND, { op_kind::GLOBAL_TYPEOF }, _, _>(|| {
+        } => admitted::<KIND, { op_kind::GLOBAL_TYPEOF }, _, _>(#[inline(always)] || {
             global_typeof(stage, frame, destination, (atom, site))
         }),
         Operation::SetFunctionName {
             function,
             name,
             site,
-        } => admitted::<KIND, { op_kind::SET_FUNCTION_NAME }, _, _>(|| {
+        } => admitted::<KIND, { op_kind::SET_FUNCTION_NAME }, _, _>(#[inline(always)] || {
             set_function_name(stage, frame, function, (name, site))
         }),
         Operation::GlobalWrite {
@@ -182,7 +182,7 @@ fn global_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
             atom,
             site,
             initialize,
-        } => admitted::<KIND, { op_kind::GLOBAL_WRITE }, _, _>(|| {
+        } => admitted::<KIND, { op_kind::GLOBAL_WRITE }, _, _>(#[inline(always)] || {
             global_write(stage, frame, source, (atom, site, initialize))
         }),
         _ => lexical_step::<KIND, S, F>(stage, frame, operation),
@@ -201,7 +201,7 @@ fn lexical_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
             destination,
             declaration,
             site,
-        } => admitted::<KIND, { op_kind::GLOBAL_LEXICAL_LOAD }, _, _>(|| {
+        } => admitted::<KIND, { op_kind::GLOBAL_LEXICAL_LOAD }, _, _>(#[inline(always)] || {
             global_lexical_load(stage, frame, destination, (declaration, site))
         }),
         Operation::GlobalLexicalStore {
@@ -209,7 +209,7 @@ fn lexical_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
             declaration,
             site,
             initialize,
-        } => admitted::<KIND, { op_kind::GLOBAL_LEXICAL_STORE }, _, _>(|| {
+        } => admitted::<KIND, { op_kind::GLOBAL_LEXICAL_STORE }, _, _>(#[inline(always)] || {
             global_lexical_store(stage, frame, source, (declaration, site, initialize))
         }),
         Operation::LoadName {
@@ -218,7 +218,7 @@ fn lexical_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
             site,
             receiver,
             proof,
-        } => admitted::<KIND, { op_kind::LOAD_NAME }, _, _>(|| {
+        } => admitted::<KIND, { op_kind::LOAD_NAME }, _, _>(#[inline(always)] || {
             load_name(stage, frame, (destination, receiver), (atom, site), proof)
         }),
         _ => protocol_step::<KIND, S, F>(stage, frame, operation),
@@ -240,7 +240,7 @@ fn protocol_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
             destination: Some(destination),
             operands,
         } if let Some((value, fact)) = frame.rest_view(stage, get, fixed, operands[0]) => {
-            admitted::<KIND, { op_kind::PROTOCOL }, _, _>(|| {
+            admitted::<KIND, { op_kind::PROTOCOL }, _, _>(#[inline(always)] || {
                 frame.write(stage, destination, value, fact);
                 Step::Value(value)
             })
@@ -249,7 +249,7 @@ fn protocol_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
             step,
             destination,
             operands,
-        } => admitted::<KIND, { op_kind::PROTOCOL }, _, _>(|| {
+        } => admitted::<KIND, { op_kind::PROTOCOL }, _, _>(#[inline(always)] || {
             calling(
                 stage,
                 frame,
@@ -257,7 +257,7 @@ fn protocol_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
                 destination,
             )
         }),
-        Operation::CloneEnv { plan } => admitted::<KIND, { op_kind::CLONE_ENV }, _, _>(|| {
+        Operation::CloneEnv { plan } => admitted::<KIND, { op_kind::CLONE_ENV }, _, _>(#[inline(always)] || {
             calling(stage, frame, CallOut::CloneEnv { plan }, None)
         }),
         _ => iteration_step::<KIND, S, F>(stage, frame, operation),
@@ -273,7 +273,7 @@ fn iteration_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
 ) -> Step<S::Word, F::Control> {
     match operation {
         Operation::ForInNext { destination, state } => {
-            admitted::<KIND, { op_kind::FOR_IN_NEXT }, _, _>(|| {
+            admitted::<KIND, { op_kind::FOR_IN_NEXT }, _, _>(#[inline(always)] || {
                 for_in_next(stage, frame, destination, state)
             })
         }
@@ -282,7 +282,7 @@ fn iteration_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
             state,
             base,
             key,
-        } => admitted::<KIND, { op_kind::ENUMERATED_GET }, _, _>(|| {
+        } => admitted::<KIND, { op_kind::ENUMERATED_GET }, _, _>(#[inline(always)] || {
             enumerated_get(stage, frame, destination, [state, base, key])
         }),
         _ => cleanup_step::<KIND, S, F>(stage, frame, operation),
@@ -299,12 +299,12 @@ fn cleanup_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
 ) -> Step<S::Word, F::Control> {
     match operation {
         Operation::IteratorCleanupPush { iterator, done } => {
-            admitted::<KIND, { op_kind::ITERATOR_CLEANUP_PUSH }, _, _>(|| {
+            admitted::<KIND, { op_kind::ITERATOR_CLEANUP_PUSH }, _, _>(#[inline(always)] || {
                 iterator_cleanup_push(stage, frame, iterator, done)
             })
         }
         Operation::IteratorCleanupPop => {
-            admitted::<KIND, { op_kind::ITERATOR_CLEANUP_POP }, _, _>(|| {
+            admitted::<KIND, { op_kind::ITERATOR_CLEANUP_POP }, _, _>(#[inline(always)] || {
                 iterator_cleanup_pop(stage, frame)
             })
         }

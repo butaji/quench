@@ -142,12 +142,12 @@ pub(super) fn step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
 ) -> Step<S::Word, F::Control> {
     match operation {
         Operation::Void { destination } => {
-            admitted_row::<KIND, { super::op_kind::VOID }, _>(|| void(stage, frame, destination))
+            admitted_row::<KIND, { super::op_kind::VOID }, _>(#[inline(always)] || void(stage, frame, destination))
         }
         Operation::PropertyKey {
             destination,
             source,
-        } => admitted_row::<KIND, { super::op_kind::PROPERTY_KEY }, _>(|| {
+        } => admitted_row::<KIND, { super::op_kind::PROPERTY_KEY }, _>(#[inline(always)] || {
             property_key(stage, frame, destination, source)
         }),
         Operation::Equality {
@@ -156,11 +156,11 @@ pub(super) fn step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
             right,
             strict,
             negated,
-        } => admitted_row::<KIND, { super::op_kind::EQUALITY }, _>(|| {
+        } => admitted_row::<KIND, { super::op_kind::EQUALITY }, _>(#[inline(always)] || {
             equality(stage, frame, destination, [left, right], (strict, negated))
         }),
         Operation::CompareJump { .. } => {
-            admitted_row::<KIND, { super::op_kind::COMPARE_JUMP }, _>(|| {
+            admitted_row::<KIND, { super::op_kind::COMPARE_JUMP }, _>(#[inline(always)] || {
                 super::compare::step_of::<KIND, _, _>(stage, frame, operation)
             })
         }
@@ -220,7 +220,7 @@ fn binary_row<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
         right,
         operator,
     };
-    admitted_row::<KIND, { super::op_kind::BINARY }, _>(|| {
+    admitted_row::<KIND, { super::op_kind::BINARY }, _>(#[inline(always)] || {
         super::callout::calling(stage, frame, call, Some(destination))
     })
 }
@@ -238,7 +238,7 @@ fn unary_row<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
         operator,
         value: source,
     };
-    admitted_row::<KIND, { super::op_kind::UNARY }, _>(|| {
+    admitted_row::<KIND, { super::op_kind::UNARY }, _>(#[inline(always)] || {
         super::callout::calling(stage, frame, call, Some(destination))
     })
 }

@@ -23,6 +23,7 @@ mod duplicates;
 mod fast_paths;
 mod fingerprints;
 mod fn_identity;
+mod outlined_closures;
 mod guest_names;
 mod hot_path;
 mod line_packing;
