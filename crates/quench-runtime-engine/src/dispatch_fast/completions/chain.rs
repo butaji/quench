@@ -4,6 +4,20 @@ use super::*;
 use quench_runtime::staged::call_complete::{concrete_side_completion, frame_packed};
 use quench_runtime::staged::call_return::ChainCompletion;
 
+/// The walk's frames as the chain reads them: a script activation's, or `None` for any other.
+/// Always inlined, as the walk is: an adapter's out-of-line `next` would build and copy each
+/// frame's whole view for the one or two fields the chain reads.
+struct ScriptFrames<I>(I);
+
+impl<I: Iterator<Item = ActivationView>> Iterator for ScriptFrames<I> {
+    type Item = Option<ActivationView>;
+
+    #[inline(always)]
+    fn next(&mut self) -> Option<Option<ActivationView>> {
+        self.0.next().map(|frame| frame.completion().map(|_| frame))
+    }
+}
+
 /// The lane's primitives of a returning chain and a crossing return (`call_return::ReturningChain`).
 pub(in crate::dispatch_fast) struct LaneChain {
     pub(in crate::dispatch_fast) cx: *mut LaneContext,
@@ -17,10 +31,7 @@ impl quench_runtime::staged::call_return::ReturningChain for LaneChain {
     fn frames(&mut self) -> impl Iterator<Item = Option<ActivationView>> {
         // The run walked where its frames are, headers with their side records, then records: no
         // spill and no record built (one-frame-one-call.md F4).
-        unsafe { vm(self.cx) }
-            .lane_stack
-            .frames_innermost()
-            .map(|frame| frame.completion().map(|_| frame))
+        ScriptFrames(unsafe { vm(self.cx) }.lane_stack.frames_innermost())
     }
     #[inline(always)]
     fn completion(frame: &ActivationView) -> ChainCompletion {
