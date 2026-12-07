@@ -42,8 +42,6 @@ pub(super) const MEASURED: Tiers = Tiers {
         warmup_entries: 400,
         base_entries: 8,
         reoptimize_share: 1,
-        retire_after_runs: 1000,
-        retire_share: 10,
         reoptimize_exits: 64,
         max_recompiles: 1,
         max_compiles: 3,

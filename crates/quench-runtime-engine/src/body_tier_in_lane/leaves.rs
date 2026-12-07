@@ -122,7 +122,7 @@ impl LaneView {
             leaves_at.get(),
             *stuck,
         ) else {
-            return self.retire_unfit_body(body, leaves, runs);
+            return self.retire_unfit_body(body);
         };
         let next = LaneBody::Unspecialized {
             entries: 0,
@@ -133,37 +133,20 @@ impl LaneView {
         true
     }
 
-    /// The body whose verdict finds no place to learn retires, or falls back, when it never
-    /// completed or leaves on more than `retire_share` percent of its runs; otherwise it keeps
-    /// running. Whether the body was retired.
-    fn retire_unfit_body(&self, body: &mut LaneBody, leaves: u64, runs: u64) -> bool {
-        let LaneBody::Specialized {
-            leaves_at,
-            completed,
-            recompiles,
-            stuck,
-            ..
-        } = body
-        else {
+    /// The body whose verdict finds no place to learn keeps running once any run of it completed,
+    /// however often it leaves: retired, its function would have no body, and every compiled caller
+    /// would leave at each call of it. One no run of which completed retires. Whether it retired.
+    fn retire_unfit_body(&self, body: &mut LaneBody) -> bool {
+        let LaneBody::Specialized { completed, .. } = body else {
             return false;
         };
-        // A body that keeps leaving where no other body would, and has never completed a
-        // run, gains nothing from its entry: its function runs in the lane again.
-        let costly = runs >= u64::from(self.tiers.lane_body.retire_after_runs)
-            && leaves * PERCENT > runs * u64::from(self.tiers.lane_body.retire_share);
-        if !completed.get() || costly {
-            // A body that leaves on more than `retire_share` of its runs costs its entry and
-            // exit on each: it retires even where some runs complete (richards' TaskControlBlock.run
-            // left on 85% of its calls and was kept because the rest completed).
-            let (keeps, leaves_at, recompiles, stuck) = (
-                completed.get() && !costly,
-                leaves_at.get(),
-                *recompiles,
-                *stuck,
-            );
-            return self.retire_stuck_body(body, keeps, leaves_at, recompiles, stuck);
+        if completed.get() {
+            return false;
         }
-        false
+        crate::dispatch_fast::lane_body_stats::decline("never completed");
+        self.retire_body(body, LaneBody::Declined);
+        self.release_from_tier();
+        true
     }
 
     /// A run that completed: counts it, credits the native callees on each credit period, and
@@ -202,50 +185,11 @@ impl LaneView {
         false
     }
 
-    /// A body that keeps leaving where no other body would, and has never completed, or leaves
-    /// too often to keep: it falls back to the tier below, or retires. `completed`: its runs
-    /// complete often enough to keep a stencil body that took over. Whether the body was retired.
-    fn retire_stuck_body(
-        &self,
-        body: &mut LaneBody,
-        completed: bool,
-        leaves_at: LaneLeaves,
-        recompiles: u8,
-        stuck: LaneLeaves,
-    ) -> bool {
-        // Where the stencil tier runs too, the tier below takes it over (`LaneBodyHistory::base_fallback`):
-        // its next entry stitches the b-jit body, whose rows take any shape the u-jit body guarded.
-        let history = self.tier().history.get();
-        // The stencil body reads the places this one left at generically (`base_body::left_read_sites`).
-        let left = stuck.union(leaves_at);
-        if false {
-            self.tier().history.set(LaneBodyHistory {
-                base_fallback: true,
-                ..history
-            });
-            let next = LaneBody::Unspecialized {
-                entries: u32::from(self.tiers.lane_body.warmup()).saturating_sub(1),
-                recompiles,
-                stuck: left,
-            };
-            self.retire_body(body, next);
-            return true;
-        }
-        // The stencil body that took over keeps running where it completes: retiring it would leave its
-        // function no body at all (`LaneBody::Declined`), whose every call from a compiled caller leaves it.
-        if history.base_fallback && completed {
-            return false;
-        }
-        self.retire_body(body, LaneBody::Declined);
-        self.release_from_tier();
-        true
-    }
-
     /// Retires the b-jit body the default mode started its function on once its `completions` repay the u-jit
     /// compile over it (`lane_facts::promotes_base_body`): its next entry compiles the u-jit body.
     fn promote_base_body(&self, completions: u32) -> bool {
         let history = self.tier().history.get();
-        if !history.base_first || history.base_fallback {
+        if !history.base_first {
             return false;
         }
         let length = self.records.len() as u64;
