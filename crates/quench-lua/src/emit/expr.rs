@@ -66,7 +66,6 @@ impl Emitter<'_> {
     pub(super) fn expr(&mut self, expr: &Expr) -> Result<String, Error> {
         Ok(match expr {
             Expr::Function(function) => format!("({})", self.function(function)?),
-            Expr::Name(name) => return Err(Error::new(0, &format!("unresolved name {name}"))),
             Expr::Paren(inner) => self.expr(inner)?,
             Expr::Index(object, key) => self.index(object, key)?,
             Expr::Call(..) | Expr::Method(..) => self.call_single(expr)?,

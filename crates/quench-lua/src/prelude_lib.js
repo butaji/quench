@@ -194,7 +194,7 @@ function $compileLua(source, name, chunk) {
   let text = "";
   for (let i = 0; i < out.length; i += 8192) text += String.fromCharCode.apply(null, out.subarray(i, i + 8192));
   if ($luac.result_ok() === 1) return {ok: true, text};
-  return {ok: false, text: $chunkid(name) + ":" + text};
+  return {ok: false, text: $chunkid(name) + ":" + text, reach: $luac.result_reach() >>> 0};
 }
 // Direct eval: a compiled chunk refers to the library's bindings in this scope.
 function $evalChunk(js, chunk) { return eval("(" + js + ")" + $CHUNK_URL + chunk); }
@@ -202,28 +202,37 @@ function loadstring(source, chunkname) {
   source = $tostr(source);
   if (source.startsWith($DUMP_SIGNATURE)) return $undump(source);
   const name = chunkname === undefined ? source : $tostr(chunkname);
-  const chunk = $chunks.length;
-  const compiled = $compileLua(source, name, chunk);
+  return $chunkOf($compileLua(source, name, $chunks.length), name);
+}
+// The function a chunk compiled as the next in the chunk table is, or nil and its error.
+function $chunkOf(compiled, name) {
   if (!compiled.ok) return $results([undefined, compiled.text]);
-  const fn = $evalChunk(compiled.text, chunk);
+  const fn = $evalChunk(compiled.text, $chunks.length);
   $register(fn, name);
   return fn;
 }
-function load(chunk, chunkname) {
-  if (typeof chunk === "string") return loadstring(chunk, chunkname);
-  let source = "";
+// Lua's lexer reads what the reader gives as it goes, so the reader is not called past a
+// syntax error the source read so far settles (`Error::reach`): each piece of source text is
+// compiled with what came before. A binary chunk is read whole.
+function load(reader, chunkname) {
+  if (typeof reader === "string") return loadstring(reader, chunkname);
+  const name = chunkname === undefined ? "=(load)" : $tostr(chunkname);
+  let source = "", compiled;
   try {
     for (;;) {
-      const piece = chunk();
+      const piece = reader();
       $n = 1;
       if (piece === undefined || piece === "") break;
       source += piece;
+      if (source[0] === $DUMP_SIGNATURE[0]) continue;
+      compiled = $compileLua(source, name, $chunks.length);
+      if (!compiled.ok && compiled.reach <= source.length) break;
     }
   } catch (e) {
     $n = 1;
     return $results([undefined, $tostr($errorValue(e))]);
   }
-  return loadstring(source, chunkname === undefined ? "=(load)" : chunkname);
+  return compiled === undefined ? loadstring(source, name) : $chunkOf(compiled, name);
 }
 function loadfile(path) {
   let source;

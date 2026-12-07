@@ -79,8 +79,9 @@ impl Lexer<'_> {
         self.src.get(self.pos + offset).copied().unwrap_or(0)
     }
 
+    /// An error at the byte the lexer is looking at.
     fn error(&self, message: &str) -> Error {
-        Error::new(self.line, message)
+        Error::settled(self.line, message.to_owned(), self.pos + 1)
     }
 
     /// `llex.c` `inclinenumber`: one newline (`\n`, `\r`, `\n\r` or `\r\n`), counted.

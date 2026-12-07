@@ -42,7 +42,7 @@ impl Emitter<'_> {
                 }
                 let k = self.temp();
                 out.push_str(&format!("{k} = {};\n", self.expr(key)?));
-                if self.ty(key) == Ty::Num { Place::Field(o, format!("[{k}]"), k) } else { Place::Dynamic(o, k) }
+                if self.stored_bare(key) { Place::Field(o, format!("[{k}]"), k) } else { Place::Dynamic(o, k) }
             }
             _ => return Err(Error::new(0, "cannot assign")),
         })
@@ -58,6 +58,12 @@ impl Emitter<'_> {
         }
     }
 
+    /// Whether a store under `key` is the bare JS assignment: the key is a number other than
+    /// NaN, which `$hset` rejects (§2.5.7).
+    fn stored_bare(&self, key: &Expr) -> bool {
+        self.ty(key) == Ty::Num && self.facts.is_ordered(key)
+    }
+
     fn global_store(&self, name: &str, value: &str, nil: bool) -> String {
         let key = string_literal(name.as_bytes());
         field_store(&self.globals(), &property(name.as_bytes()), &key, value, nil)
@@ -68,7 +74,7 @@ impl Emitter<'_> {
         let nil = self.ty(value) == Ty::Nil;
         let value = self.expr(value)?;
         match target {
-            Expr::Index(object, key) if name_key(key).is_none() && self.ty(key) != Ty::Num => {
+            Expr::Index(object, key) if name_key(key).is_none() && !self.stored_bare(key) => {
                 let (o, k, v) = (self.temp(), self.temp(), self.temp());
                 let object = self.expr(object)?;
                 let key = self.expr(key)?;

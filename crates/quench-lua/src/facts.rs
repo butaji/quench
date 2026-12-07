@@ -1,10 +1,14 @@
-//! Static facts the lowering reads: which locals are reassigned, which hold only numbers
-//! (a greatest fixpoint over their assignments), and whether any value can carry several
-//! results (so truncating call sites must close the multi-value window).
+//! Static facts the lowering reads: which locals are reassigned, which hold only numbers,
+//! which only numbers other than NaN (greatest fixpoints over their assignments), and whether
+//! any value can carry several results (so truncating call sites must close the multi-value
+//! window).
+
+mod classes;
 
 use crate::ast::{BinOp, Block, Expr, Field, Function, Stat, UnOp, Var};
 use crate::bitset::BitSet;
 use crate::modes::Modes;
+use classes::Classes;
 
 /// Library members that return a number of values other than one.
 const MULTI_RESULT_NAMES: [&str; 15] = [
@@ -21,6 +25,8 @@ pub struct Facts {
     reassigned: BitSet,
     /// Per slot: holds only numbers.
     numeric: BitSet,
+    /// Per slot: the classes of numbers it holds only numbers of.
+    classes: Classes,
     /// Some return statement or library call can yield a count other than one.
     pub multi_possible: bool,
     /// Global names the chunk assigns.
@@ -34,11 +40,28 @@ pub struct Facts {
 /// The library functions that give a function another environment (5.1 §5.1, §5.3).
 const ENVIRONMENT_SETTERS: [&str; 2] = ["setfenv", "module"];
 
-/// What may flow into a slot: its initializing and assigned expressions; `None` for an
-/// unknown value (a parameter, a missing initializer's nil, a multi-value tail).
+/// A value that may flow into a slot.
+#[derive(Clone, Copy)]
+enum Source<'a> {
+    /// A parameter, a missing initializer's nil, a multi-value tail.
+    Unknown,
+    Value(&'a Expr),
+    /// A numeric `for` control variable: its start and step (1 when absent). Lua counts in
+    /// numbers, and the body never sees NaN: the loop test fails on it.
+    Counter(&'a Expr, Option<&'a Expr>),
+}
+
+impl<'a> Source<'a> {
+    /// The value of an expression adjusted to one value: unknown when it may be several.
+    fn single(expr: Option<&'a Expr>) -> Self {
+        expr.filter(|e| !e.is_multi()).map_or(Source::Unknown, Source::Value)
+    }
+}
+
+/// What may flow into each slot: its initializing and assigned values.
 #[derive(Default)]
 struct Flows<'a> {
-    sources: Vec<Vec<Option<&'a Expr>>>,
+    sources: Vec<Vec<Source<'a>>>,
     reassigned: BitSet,
     multi: bool,
     assigned_globals: Vec<String>,
@@ -55,10 +78,10 @@ impl Facts {
             modes: Modes::default(),
         };
         flows.function(chunk);
-        let numeric = fixpoint(&flows.sources);
         Facts {
             reassigned: flows.reassigned,
-            numeric,
+            numeric: fixpoint(&flows.sources, numeric_under, |_, _, _| true),
+            classes: Classes::analyze(&flows.sources),
             // A function `coroutine.wrap` made returns what the coroutine yields, under any name.
             multi_possible: flows.multi || flows.modes.has(Modes::TWINS),
             assigned_globals: flows.assigned_globals,
@@ -78,28 +101,42 @@ impl Facts {
     pub fn is_numeric(&self, expr: &Expr) -> bool {
         numeric_under(&self.numeric, expr)
     }
+
+    /// Whether `expr` never evaluates to NaN (when it evaluates to a number).
+    pub fn is_ordered(&self, expr: &Expr) -> bool {
+        self.classes.is_ordered(expr)
+    }
 }
 
-/// Start from "every slot numeric" and clear slots with a non-numeric source until stable.
-fn fixpoint(sources: &[Vec<Option<&Expr>>]) -> BitSet {
-    let mut numeric = BitSet::new(sources.len());
+/// Start from "every assigned slot holds" and clear slots with a source that does not hold,
+/// given what holds so far, until stable: a value by `value`, a loop counter by `counter`.
+fn fixpoint(
+    sources: &[Vec<Source>],
+    value: impl Fn(&BitSet, &Expr) -> bool,
+    counter: impl Fn(&BitSet, &Expr, Option<&Expr>) -> bool,
+) -> BitSet {
+    let holds = |known: &BitSet, source: Source| match source {
+        Source::Unknown => false,
+        Source::Value(e) => value(known, e),
+        Source::Counter(start, step) => counter(known, start, step),
+    };
+    let mut known = BitSet::new(sources.len());
     for (slot, slot_sources) in sources.iter().enumerate() {
         if !slot_sources.is_empty() {
-            numeric.set(slot);
+            known.set(slot);
         }
     }
     let mut changed = true;
     while changed {
         changed = false;
         for (slot, slot_sources) in sources.iter().enumerate() {
-            let holds = slot_sources.iter().all(|s| s.is_some_and(|e| numeric_under(&numeric, e)));
-            if numeric.get(slot) && !holds {
-                numeric.clear(slot);
+            if known.get(slot) && !slot_sources.iter().all(|&s| holds(&known, s)) {
+                known.clear(slot);
                 changed = true;
             }
         }
     }
-    numeric
+    known
 }
 
 fn numeric_under(numeric: &BitSet, expr: &Expr) -> bool {
@@ -120,7 +157,7 @@ fn numeric_under(numeric: &BitSet, expr: &Expr) -> bool {
 }
 
 impl<'a> Flows<'a> {
-    fn flow(&mut self, var: &Var, source: Option<&'a Expr>) {
+    fn flow(&mut self, var: &Var, source: Source<'a>) {
         self.sources[var.slot as usize].push(source);
     }
 
@@ -128,7 +165,7 @@ impl<'a> Flows<'a> {
     /// multi-value expression fills, receives an unknown value.
     fn bind(&mut self, vars: &'a [Var], exprs: &'a [Expr]) {
         for (index, var) in vars.iter().enumerate() {
-            self.flow(var, exprs.get(index).filter(|e| !e.is_multi()));
+            self.flow(var, Source::single(exprs.get(index)));
         }
     }
 
@@ -136,7 +173,7 @@ impl<'a> Flows<'a> {
         // A body that can fall off its end returns no values.
         self.multi |= function.body.ret.is_none();
         for param in &function.params {
-            self.flow(param, None);
+            self.flow(param, Source::Unknown);
         }
         self.block(&function.body);
     }
@@ -163,7 +200,7 @@ impl<'a> Flows<'a> {
                     }
                     if let Expr::Local(var) = target {
                         self.reassigned.set(var.slot as usize);
-                        self.flow(var, exprs.get(index).filter(|e| !e.is_multi()));
+                        self.flow(var, Source::single(exprs.get(index)));
                     }
                 }
             }
@@ -172,7 +209,7 @@ impl<'a> Flows<'a> {
                 self.bind(vars, exprs);
             }
             Stat::LocalFunction(var, function) => {
-                self.flow(var, None);
+                self.flow(var, Source::Unknown);
                 self.function(function);
             }
             _ => self.control(stat),
@@ -197,14 +234,14 @@ impl<'a> Flows<'a> {
                 for expr in [Some(start), Some(limit), step.as_ref()].into_iter().flatten() {
                     self.expr(expr);
                 }
-                self.flow(var, Some(&NUMERIC_SOURCE));
+                self.flow(var, Source::Counter(start, step.as_ref()));
                 self.block(body);
             }
             Stat::GenericFor(vars, exprs, body, _) => {
                 // An iterator triple is the multi-value case: `pairs`, `ipairs`, `gmatch`, ….
                 self.multi = true;
                 exprs.iter().for_each(|e| self.expr(e));
-                vars.iter().for_each(|v| self.flow(v, None));
+                vars.iter().for_each(|v| self.flow(v, Source::Unknown));
                 self.block(body);
             }
             _ => {}
@@ -270,6 +307,3 @@ impl Flows<'_> {
 fn multi_key(key: &Expr) -> bool {
     matches!(key, Expr::Str(bytes) if MULTI_RESULT_NAMES.iter().any(|n| n.as_bytes() == bytes.as_slice()))
 }
-
-/// The source a numeric `for` control variable receives: Lua's loop counts in numbers.
-static NUMERIC_SOURCE: Expr = Expr::Num(0.0);

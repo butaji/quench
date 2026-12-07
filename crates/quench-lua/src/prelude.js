@@ -104,7 +104,14 @@ function $argTable(va) {
 const $proxies = new WeakMap();
 // The key every metatable proxy's target holds, so `$viaProxy in p` finds a proxy on a chain.
 const $viaProxy = Symbol("lua.proxy");
+// A metatable's tables take as prototype what `$handlersOf` gives, or, while it handles
+// neither event, a holder (`$holder`) that follows it.
 function $protoOf(mt) {
+  const proto = $handlersOf(mt);
+  return proto === null ? $holder(mt) : proto;
+}
+// The metatable's `__index` table, a proxy for any other handlers, or null for none.
+function $handlersOf(mt) {
   const idx = mt.__index;
   if (mt.__newindex === undefined && (idx === undefined || typeof idx === "object")) {
     return idx === undefined ? null : idx;
@@ -132,6 +139,25 @@ function $protoOf(mt) {
     $proxies.set(mt, proxy);
   }
   return proxy;
+}
+// The holder of a metatable without `__index` and `__newindex`: an empty object between its
+// tables and their prototype. Accessors on the metatable re-prototype it when either is
+// assigned, so the change takes effect on the tables (manual 2.8).
+const $holders = new WeakMap();
+function $holder(mt) {
+  let h = $holders.get(mt);
+  if (h !== undefined) return h;
+  h = {__proto__: null};
+  for (const event of ["__index", "__newindex"]) {
+    let handler;
+    Object.defineProperty(mt, event, {
+      get() { return handler; },
+      set(v) { handler = v; Object.setPrototypeOf(h, $handlersOf(mt)); },
+      enumerable: true, configurable: true,
+    });
+  }
+  $holders.set(mt, h);
+  return h;
 }
 function setmetatable(t, mt) {
   if (typeof t !== "object") $err("bad argument #1 to 'setmetatable' (table expected)");

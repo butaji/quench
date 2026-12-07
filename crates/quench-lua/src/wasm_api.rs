@@ -1,6 +1,7 @@
 //! The compiler as a WebAssembly module, so a running program's `load` compiles Lua on the same
 //! engine: the host copies source bytes into `alloc`ed memory, calls `compile`, then reads the
-//! result (`result_ptr`, `result_len`; `result_ok` is 1 for JavaScript, 0 for an error message).
+//! result (`result_ptr`, `result_len`; `result_ok` is 1 for JavaScript, 0 for an error message,
+//! whose `result_reach` is the error's `Error::reach`).
 //! `compile`'s argument is one options word (`Options::word`): the running program's lowering
 //! modes and the chunk's index in the library's chunk table.
 
@@ -9,6 +10,7 @@ use std::cell::RefCell;
 thread_local! {
     static INPUT: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
     static OUTPUT: RefCell<(bool, Vec<u8>)> = const { RefCell::new((false, Vec::new())) };
+    static REACH: RefCell<usize> = const { RefCell::new(0) };
 }
 
 #[unsafe(no_mangle)]
@@ -26,7 +28,10 @@ pub extern "C" fn compile(options: u32) {
     OUTPUT.with_borrow_mut(|output| {
         *output = match result {
             Ok(js) => (true, js.into_bytes()),
-            Err(error) => (false, message_bytes(&error.to_string())),
+            Err(error) => {
+                REACH.set(error.reach);
+                (false, message_bytes(&error.to_string()))
+            }
         };
     });
 }
@@ -39,6 +44,11 @@ fn message_bytes(message: &str) -> Vec<u8> {
 #[unsafe(no_mangle)]
 pub extern "C" fn result_ok() -> u32 {
     OUTPUT.with_borrow(|output| u32::from(output.0))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn result_reach() -> usize {
+    REACH.with_borrow(|reach| *reach)
 }
 
 #[unsafe(no_mangle)]

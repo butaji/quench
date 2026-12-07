@@ -1,4 +1,4 @@
-//! The Lua syntax tree. Names are resolved by `resolve` into `Var` slots before lowering.
+//! The Lua syntax tree. Names are resolved by `resolve` into `Var` slots as they are parsed.
 
 /// A block: statements, then an optional `return`.
 #[derive(Debug, Default)]
@@ -85,8 +85,7 @@ pub enum Expr {
     Str(Vec<u8>),
     Vararg,
     Function(Box<Function>),
-    /// A name: `Local` once `resolve` binds it, `Global` otherwise.
-    Name(String),
+    /// A name the local it denotes binds (`resolve`), or a global.
     Local(Var),
     Global(String),
     Index(Box<Expr>, Box<Expr>),

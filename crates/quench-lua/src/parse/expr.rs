@@ -92,11 +92,14 @@ impl Parser<'_> {
             Tok::Sym("nil") => Expr::Nil,
             Tok::Sym("true") => Expr::True,
             Tok::Sym("false") => Expr::False,
-            Tok::Sym("...") => Expr::Vararg,
+            Tok::Sym("...") => {
+                self.scopes.vararg();
+                Expr::Vararg
+            }
             Tok::Sym("{") => return self.table(),
             Tok::Sym("function") => {
                 self.pos += 1;
-                return Ok(Expr::Function(Box::new(self.function_body()?)));
+                return Ok(Expr::Function(Box::new(self.function_body(false)?)));
             }
             _ => return self.suffixed_expr(),
         };
@@ -112,7 +115,10 @@ impl Parser<'_> {
             return Ok(Expr::Paren(Box::new(inner)));
         }
         match self.tok() {
-            Tok::Name(_) => Ok(Expr::Name(self.name()?)),
+            Tok::Name(_) => {
+                let name = self.name()?;
+                self.resolve(name)
+            }
             _ => Err(self.error("unexpected symbol")),
         }
     }

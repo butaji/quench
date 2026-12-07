@@ -18,16 +18,25 @@ use std::path::{Path, PathBuf};
 
 pub use modes::{Modes, Options};
 
-/// A compile error with the line it was found on (0 when the line is not known).
+/// A compile error with the line it was found on (0 when the line is not known), and how
+/// many source bytes settle it: a source that extends those bytes has the same error, as Lua's
+/// lexer, reading incrementally, would have read no further (`load` with a reader stops there).
+/// It is past the source's length when the error rests on where the source ends.
 #[derive(Debug)]
 pub struct Error {
     pub line: u32,
     pub message: String,
+    pub reach: usize,
 }
 
 impl Error {
+    /// An error the whole source settles.
     pub fn new(line: u32, message: &str) -> Self {
-        Error { line, message: message.to_owned() }
+        Error::settled(line, message.to_owned(), usize::MAX)
+    }
+
+    pub fn settled(line: u32, message: String, reach: usize) -> Self {
+        Error { line, message, reach }
     }
 }
 
@@ -60,8 +69,7 @@ struct Analyzed {
 }
 
 fn analyze(source: &[u8]) -> Result<Analyzed, Error> {
-    let mut chunk = parse::parse_chunk(lex::tokenize(source)?, source)?;
-    let slots = resolve::resolve(&mut chunk);
+    let (chunk, slots) = parse::parse_chunk(lex::tokenize(source)?, source)?;
     let facts = facts::Facts::analyze(&chunk, slots);
     Ok(Analyzed { chunk, facts })
 }

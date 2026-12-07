@@ -1,9 +1,11 @@
-//! Recursive-descent parser for Lua 5.1 (manual §8), plus `goto`/labels.
+//! Recursive-descent parser for Lua 5.1 (manual §8), plus `goto`/labels. Names resolve as
+//! they are read (`resolve`).
 
 mod expr;
 
 use crate::ast::{Block, Expr, Function, Stat, Var};
 use crate::lex::{byte_text, Tok, Token};
+use crate::resolve::Resolver;
 use crate::Error;
 
 pub struct Parser<'s> {
@@ -15,19 +17,22 @@ pub struct Parser<'s> {
     src: &'s [u8],
     /// Nested blocks and subexpressions being parsed (`lparser.c` enterlevel).
     depth: u32,
+    scopes: Resolver,
 }
 
 /// `LUAI_MAXCCALLS`: the deepest nesting of blocks and subexpressions a chunk may have.
 const MAX_SYNTAX_LEVELS: u32 = 200;
 
-/// Parse a chunk of `src`: a block that is the body of a vararg function.
-pub fn parse_chunk(tokens: Vec<Token>, src: &[u8]) -> Result<Function, Error> {
-    let mut parser = Parser { tokens, pos: 0, calls: false, src, depth: 0 };
+/// Parse a chunk of `src`: a block that is the body of a vararg function. Returns it with the
+/// number of local slots it declares.
+pub fn parse_chunk(tokens: Vec<Token>, src: &[u8]) -> Result<(Function, u32), Error> {
+    let mut parser = Parser { tokens, pos: 0, calls: false, src, depth: 0, scopes: Resolver::chunk() };
     let body = parser.block()?;
     if parser.tok() != &Tok::Eof {
         return Err(parser.error("'<eof>' expected"));
     }
-    Ok(Function { params: Vec::new(), vararg: true, body, calls: parser.calls, compat_arg: None, lines: (0, 0), first_slot: 0, upvalues: 0 })
+    let chunk = Function { params: Vec::new(), vararg: true, body, calls: parser.calls, compat_arg: None, lines: (0, 0), first_slot: 0, upvalues: 0 };
+    Ok((chunk, parser.scopes.slots()))
 }
 
 /// Tokens that end a block.
@@ -46,14 +51,19 @@ impl Parser<'_> {
     fn error(&self, message: &str) -> Error {
         let token = &self.tokens[self.pos];
         let text = if token.tok == Tok::Eof { "<eof>".to_owned() } else { byte_text(&self.src[token.start..token.end]) };
-        Error::new(self.line(), &format!("{message} near '{text}'"))
+        self.error_here(format!("{message} near '{text}'"))
+    }
+
+    /// An error at the current token: the lexer has read it and the byte after it.
+    fn error_here(&self, message: String) -> Error {
+        Error::settled(self.line(), message, self.tokens[self.pos].end + 1)
     }
 
     /// One more level of nesting; the caller leaves it (`depth -= 1`) once parsed.
     fn enter_level(&mut self) -> Result<(), Error> {
         self.depth += 1;
         if self.depth > MAX_SYNTAX_LEVELS {
-            return Err(Error::new(self.line(), "chunk has too many syntax levels"));
+            return Err(self.error_here("chunk has too many syntax levels".to_owned()));
         }
         Ok(())
     }
@@ -101,7 +111,29 @@ impl Parser<'_> {
         Ok(Var { name: self.name()?, slot: 0 })
     }
 
+    /// Bring `vars` into scope; they are visible from the next statement.
+    fn declare(&mut self, vars: &mut [Var]) -> Result<(), Error> {
+        for var in vars {
+            self.scopes.declare(var).map_err(|message| self.error_here(message))?;
+        }
+        Ok(())
+    }
+
+    /// The local or global a name read here denotes.
+    fn resolve(&mut self, name: String) -> Result<Expr, Error> {
+        self.scopes.name(name).map_err(|message| self.error_here(message))
+    }
+
+    /// A block in a scope of its own.
     fn block(&mut self) -> Result<Block, Error> {
+        let mark = self.scopes.mark();
+        let block = self.block_contents()?;
+        self.scopes.close(mark);
+        Ok(block)
+    }
+
+    /// A block's statements, in the scope the caller opened.
+    fn block_contents(&mut self) -> Result<Block, Error> {
         self.enter_level()?;
         let mut block = Block::default();
         loop {
@@ -200,23 +232,27 @@ impl Parser<'_> {
         Ok(Stat::While(cond, body))
     }
 
+    /// The condition is in the body's scope (§2.4.4).
     fn repeat_statement(&mut self, line: u32) -> Result<Stat, Error> {
         self.pos += 1;
-        let body = self.block()?;
+        let mark = self.scopes.mark();
+        let body = self.block_contents()?;
         self.expect_match("until", "repeat", line)?;
-        Ok(Stat::Repeat(body, self.expr()?))
+        let cond = self.expr()?;
+        self.scopes.close(mark);
+        Ok(Stat::Repeat(body, cond))
     }
 
     fn for_statement(&mut self, line: u32) -> Result<Stat, Error> {
         self.pos += 1;
-        let first = self.var()?;
+        let mut first = self.var()?;
         if self.accept("=") {
             let start = self.expr()?;
             self.expect(",")?;
             let limit = self.expr()?;
             let step = if self.accept(",") { Some(self.expr()?) } else { None };
             self.expect("do")?;
-            let body = self.block()?;
+            let body = self.loop_body(std::slice::from_mut(&mut first))?;
             self.expect_match("end", "for", line)?;
             return Ok(Stat::NumericFor(first, start, limit, step, body));
         }
@@ -229,15 +265,25 @@ impl Parser<'_> {
         let explist_line = self.line();
         let exprs = self.expr_list()?;
         self.expect("do")?;
-        let body = self.block()?;
+        let body = self.loop_body(&mut vars)?;
         self.expect_match("end", "for", line)?;
         Ok(Stat::GenericFor(vars, exprs, body, explist_line))
+    }
+
+    /// A `for` body, its control variables in scope.
+    fn loop_body(&mut self, vars: &mut [Var]) -> Result<Block, Error> {
+        let mark = self.scopes.mark();
+        self.declare(vars)?;
+        let body = self.block_contents()?;
+        self.scopes.close(mark);
+        Ok(body)
     }
 
     /// `function a.b.c:m() end` assigns a function to a path; `:` adds `self`.
     fn function_statement(&mut self) -> Result<Stat, Error> {
         self.pos += 1;
-        let mut target = Expr::Name(self.name()?);
+        let name = self.name()?;
+        let mut target = self.resolve(name)?;
         while self.accept(".") {
             target = Expr::Index(Box::new(target), Box::new(Expr::Str(self.name()?.into_bytes())));
         }
@@ -245,24 +291,24 @@ impl Parser<'_> {
         if method {
             target = Expr::Index(Box::new(target), Box::new(Expr::Str(self.name()?.into_bytes())));
         }
-        let mut function = self.function_body()?;
-        if method {
-            function.params.insert(0, Var { name: "self".into(), slot: 0 });
-        }
+        let function = self.function_body(method)?;
         Ok(Stat::Assign(vec![target], vec![Expr::Function(Box::new(function))]))
     }
 
     fn local_statement(&mut self) -> Result<Stat, Error> {
         self.pos += 1;
         if self.accept("function") {
-            let var = self.var()?;
-            return Ok(Stat::LocalFunction(var, Box::new(self.function_body()?)));
+            let mut var = self.var()?;
+            self.declare(std::slice::from_mut(&mut var))?;
+            return Ok(Stat::LocalFunction(var, Box::new(self.function_body(false)?)));
         }
         let mut vars = vec![self.local_name()?];
         while self.accept(",") {
+            self.scopes.room(vars.len()).map_err(|message| self.error_here(message))?;
             vars.push(self.local_name()?);
         }
         let exprs = if self.accept("=") { self.expr_list()? } else { Vec::new() };
+        self.declare(&mut vars)?;
         Ok(Stat::Local(vars, exprs))
     }
 
@@ -281,7 +327,7 @@ impl Parser<'_> {
         if !self.is("=") && !self.is(",") {
             return match first {
                 Expr::Call(..) | Expr::Method(..) => Ok(Stat::Expr(first)),
-                Expr::Name(_) | Expr::Index(..) => Err(self.error("'=' expected")),
+                Expr::Local(_) | Expr::Global(_) | Expr::Index(..) => Err(self.error("'=' expected")),
                 _ => Err(self.error("syntax error")),
             };
         }
@@ -290,16 +336,32 @@ impl Parser<'_> {
             targets.push(self.suffixed_expr()?);
         }
         self.expect("=")?;
-        if targets.iter().any(|t| !matches!(t, Expr::Name(_) | Expr::Index(..))) {
+        if targets.iter().any(|t| !matches!(t, Expr::Local(_) | Expr::Global(_) | Expr::Index(..))) {
             return Err(self.error("cannot assign"));
         }
         Ok(Stat::Assign(targets, self.expr_list()?))
     }
 
-    fn function_body(&mut self) -> Result<Function, Error> {
+    /// A function's parameters and body; a method's first parameter is `self`.
+    fn function_body(&mut self, method: bool) -> Result<Function, Error> {
         let first_line = self.line();
+        let (params, vararg) = self.parameters(method)?;
+        let lines = (first_line, 0);
+        let mut function = Function { params, vararg, body: Block::default(), calls: false, compat_arg: None, lines, first_slot: 0, upvalues: 0 };
+        self.scopes.open_function(&mut function).map_err(|message| self.error_here(message))?;
+        let outer = std::mem::replace(&mut self.calls, false);
+        function.body = self.block_contents()?;
+        function.lines.1 = self.line();
+        self.expect_match("end", "function", first_line)?;
+        function.calls = std::mem::replace(&mut self.calls, outer);
+        self.scopes.close_function(&mut function);
+        Ok(function)
+    }
+
+    /// `(a, b, ...)`: the parameter names, and whether the function takes varargs.
+    fn parameters(&mut self, method: bool) -> Result<(Vec<Var>, bool), Error> {
         self.expect("(")?;
-        let mut params = Vec::new();
+        let mut params: Vec<Var> = method.then(|| Var { name: "self".into(), slot: 0 }).into_iter().collect();
         let mut vararg = false;
         if !self.is(")") {
             loop {
@@ -314,12 +376,6 @@ impl Parser<'_> {
             }
         }
         self.expect(")")?;
-        let outer = std::mem::replace(&mut self.calls, false);
-        let body = self.block()?;
-        let last_line = self.line();
-        self.expect_match("end", "function", first_line)?;
-        let calls = std::mem::replace(&mut self.calls, outer);
-        let lines = (first_line, last_line);
-        Ok(Function { params, vararg, body, calls, compat_arg: None, lines, first_slot: 0, upvalues: 0 })
+        Ok((params, vararg))
     }
 }
