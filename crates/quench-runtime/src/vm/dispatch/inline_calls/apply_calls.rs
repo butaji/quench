@@ -29,9 +29,9 @@ impl Vm {
     /// `f.call(this, ...args)`, `f.apply(this, list)` and `Reflect.apply(f, this, list)` of
     /// the intrinsic natives, and a call of `f.bind(this, ...bound)`, invoke `f` with no
     /// observable step of their own when `list` is a dense array, so when
-    /// `try_inline_user_call` declines a call whose callee is one of them and `f` is a user
+    /// The run-time activation (`Vm::user_call_activation`) declines a call whose callee is one of them and `f` is a user
     /// function the loop may push (`in_loop_call_target`), `f` is pushed directly, in its own
-    /// program. It applies `try_inline_user_call`'s conditions to the call; it stays out of
+    /// program. It applies its conditions to the call; it stays out of
     /// line so ordinary user calls keep their code.
     #[inline(never)]
     pub(in crate::vm) fn try_inline_call_apply(
