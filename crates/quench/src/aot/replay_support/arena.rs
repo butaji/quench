@@ -18,7 +18,7 @@ static mut BASE: usize = 0;
 static mut TOP: usize = 0;
 static mut END: usize = 0;
 /// The regions open: how many marks no release has closed (`set_open`, which a site reads in line as
-/// `collector::Bump::closed`). A
+/// `collector::Bump::open`). A
 /// throw past a region's return leaves one open until a release back to the arena's start, which no open region can
 /// have taken a mark above; meanwhile what is allocated stays in the region arena, which the collector reads as roots,
 /// and an outer release frees it only where it was allocated within that region.
@@ -35,16 +35,16 @@ unsafe fn open() -> usize {
     unsafe { OPEN }
 }
 
-/// Sets the regions open to `count`, and the bump record's mask to match (`collector::Bump::closed`).
+/// Sets the regions open to `count`, and the bump record's mask to match (`collector::Bump::open`).
 ///
 /// # Safety
 /// The run's one thread owns the arena.
 unsafe fn set_open(count: usize) {
     unsafe {
         OPEN = count;
-        (*core::ptr::addr_of_mut!(super::collector::quench_bump)).closed = match count {
-            0 => usize::MAX,
-            _ => 0,
+        (*core::ptr::addr_of_mut!(super::collector::quench_bump)).open = match count {
+            0 => 0,
+            _ => usize::MAX,
         };
     }
 }
