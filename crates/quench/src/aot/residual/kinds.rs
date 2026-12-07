@@ -2088,7 +2088,12 @@ fn solve(
     if held > STATE_LIMIT.with(std::cell::Cell::get) {
         WORK_LEFT.with(|left| left.set(0));
         return Err(format!(
-            "function {index}'s states would hold {held} values, past the program's budget"
+            "function {index}'s states would hold {held} values ({} pcs of {registers} registers, {} locals, {} captures, \
+             {} slots in all), past the program's budget",
+            code.len(),
+            function.locals,
+            cx.bodies.captures(cx.function).len(),
+            entry.len(),
         ));
     }
     let mut states: Vec<Option<Vec<Val>>> = vec![None; code.len()];
