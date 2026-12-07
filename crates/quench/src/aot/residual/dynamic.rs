@@ -166,12 +166,13 @@ fn used_as(cx: &Context<'_>, instruction: WideInstruction, state: &[Val]) -> [Op
         let register = usize::from(operand.register_index()?);
         matches!(state.get(register), Some(Val::Dynamic(..))).then_some(register)
     };
-    if let Some(FieldLookup::Atom { atom, base, .. }) = instruction.field_lookup() {
-        return [field_base(cx, atom, base.register_index(), state), None];
-    }
+    // An element read's operands decode as a field lookup too, so it is told apart first.
     if is_get_index_opcode(instruction) {
         let base = dynamic(instruction.operand_b()).and_then(|at| Some((at, as_array(&state[at])?)));
         return [base, dynamic(instruction.operand_c()).map(|at| (at, Val::Number))];
+    }
+    if let Some(FieldLookup::Atom { atom, base, .. }) = instruction.field_lookup() {
+        return [field_base(cx, atom, base.register_index(), state), None];
     }
     let binary = is_binary_instruction(instruction) || is_jump_binary_false(instruction);
     if !binary || !numeric_operator(instruction.binary_operator_field()) {
