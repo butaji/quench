@@ -54,10 +54,7 @@ pub(crate) fn lowered(
         _ => Decoded {
             own_step: own_step(instruction),
             ..locals::fast_row(sites.function, sites.id, instruction, sites.ending)
-                .unwrap_or_else(|| {
-                    let left = sites.left.contains(&(pc as usize));
-                    decode(region, (facts, sites.known), (pc, left), instruction, helpers)
-                })
+                .unwrap_or_else(|| decode(region, (facts, sites.known), pc, instruction, helpers))
         },
     }
 }
@@ -244,7 +241,7 @@ pub(crate) fn cover(
         return What::Row(decode(
             region,
             (facts, sites.known),
-            (pc, false),
+            pc,
             instruction,
             helpers,
         ));

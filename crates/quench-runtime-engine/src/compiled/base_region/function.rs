@@ -112,9 +112,6 @@ struct Sites<'a> {
     known: Known<'a>,
     ending: Ending,
     views: Views,
-    /// The caller PCs a predecessor body left at (`BodySpec::widened`): their heap rows take the
-    /// helper step behind the fast arm instead of a guarded row whose miss leaves again.
-    left: &'a [usize],
 }
 
 /// A row that runs no code: a row control never reaches, or one a tile covers.
@@ -252,7 +249,6 @@ unsafe fn build(
         known,
         ending,
         views,
-        left: spec.widened,
     };
     let built =
         assemble(region, spec, sites, helpers).map(|body| with_native_holders(body, callees));

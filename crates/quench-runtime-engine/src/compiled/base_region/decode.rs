@@ -381,12 +381,10 @@ fn heap_decoded(
 
 /// The row of `instruction` at `pc`: a numeric or heap row where one takes it, else the step the
 /// interpreter's own operation makes (`steps`), so no instruction is refused.
-/// A row `left` before (a predecessor body left at it) takes no heap row: the step's fast arm with the
-/// helper behind it, so its miss runs in place instead of leaving again.
 pub(crate) fn decode(
     region: &LoopRegion,
     (facts, known): (Facts, Known),
-    (pc, left): (u32, bool),
+    pc: u32,
     instruction: WideInstruction,
     helpers: LaneHelpers,
 ) -> Decoded {
@@ -394,11 +392,7 @@ pub(crate) fn decode(
         .flatten()
         .or_else(|| test_row(&|index| region.number_constant(index), known, instruction))
         .or_else(|| switch_row(instruction))
-        .or_else(|| {
-            (!left)
-                .then(|| heap_decoded(region, facts, known, pc, instruction, helpers))
-                .flatten()
-        })
+        .or_else(|| heap_decoded(region, facts, known, pc, instruction, helpers))
         .or_else(|| value_row(known, instruction))
         .unwrap_or_else(|| {
             names(
