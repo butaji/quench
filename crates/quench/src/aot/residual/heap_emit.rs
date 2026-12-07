@@ -102,7 +102,7 @@ impl Emitter<'_, '_> {
     pub(super) fn field_of(&self, object: &Val, atom: u32) -> Result<(usize, Val), String> {
         let classes: Vec<u32> = match object {
             Val::Union(classes, _) => classes.get().to_vec(),
-            object => vec![object.class().ok_or("a field of no object")?],
+            object => vec![object.class().ok_or_else(|| format!("a field of {object:?}, no object"))?],
         };
         // A decline names the field.
         self.module
@@ -466,6 +466,7 @@ impl Emitter<'_, '_> {
                 | Val::Push(_)
                 | Val::Pop(_)
                 | Val::Join(_)
+                | Val::FromCharCode
         ) {
             return Ok(FieldAt::Known(None));
         }
@@ -485,6 +486,22 @@ impl Emitter<'_, '_> {
         };
         if let Some(at) = self.line_field(instruction, slot.unwrap_or_default(), &kind, &result)? {
             return Ok(at);
+        }
+        // A run-time string's length, and its methods, which the build holds whole (`ops::string_field`).
+        if matches!(kind, Val::Str | Val::NullishStr) {
+            return Ok(FieldAt::Known(match result {
+                Val::Int(_) => Some((
+                    self.string_length(slot.ok_or("a length of this")?, &kind)?,
+                    Rep::Int32,
+                )),
+                _ => None,
+            }));
+        }
+        if let (Val::Bytes, Val::Int(_), Some(slot)) = (&kind, &result, slot) {
+            let Held::Bytes(_, count) = self.read(slot, &kind) else {
+                return Err("a length of no edge row's string".into());
+            };
+            return Ok(FieldAt::Known(Some((code::count(self.b, count), Rep::Int32))));
         }
         // A Static text's length is the constant the analysis folded (`ops::field`).
         if let (Val::Text(_), Val::Int(length)) = (&kind, &result) {
@@ -752,9 +769,7 @@ impl Emitter<'_, '_> {
                 "an integer field store of {value:?} held as no binary64"
             ));
         };
-        let (int32, exact) = code::exact_int32(self.b, number);
-        self.restart_unless(|b, held, restart| code::branch(b, exact, held, restart));
-        Ok(int32)
+        Ok(self.int32_or_restart(number))
     }
 
     /// The word an int32-or-absent field holds for the register's value at `slot`: an int32 sign-extended,

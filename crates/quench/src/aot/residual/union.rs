@@ -580,8 +580,18 @@ fn shared_atoms(facts: &Facts, classes: &[u32]) -> Vec<u32> {
     atoms
 }
 
-/// Gives a numeric field all of a union's `classes` hold the join of its kinds in each, so one read of the union finds
-/// one representation (`alike`): an int32 in one class and a binary64 in another are both binary64.
+/// Whether a field each class of a union holds as one of `kinds` can hold their join `joined` in every class: numbers
+/// as the wider word, closures as the set's word, strings as the string value's word.
+fn widens(kinds: &[Val], joined: &Val) -> bool {
+    let all = |test: fn(&Val) -> bool| kinds.iter().all(test) && test(joined);
+    all(|kind| kind.rank().is_some())
+        || all(|kind| kind.closures().is_some())
+        || (kinds.iter().all(Val::string) && *joined == Val::Str)
+}
+
+/// Gives a field all of a union's `classes` hold the join of its kinds in each, so one read of the union finds one
+/// representation (`alike`): an int32 in one class and a binary64 in another are both binary64; a closure in each, the
+/// set of them (`widens`).
 fn widen_shared(facts: &mut Facts, classes: &[u32]) {
     for atom in shared_atoms(facts, classes) {
         let kinds: Vec<Val> = classes
@@ -592,10 +602,7 @@ fn widen_shared(facts: &mut Facts, classes: &[u32]) {
         let joined = kinds
             .iter()
             .fold(Val::Unset, |joined, kind| joined.join(kind));
-        if alike(&kinds, &joined)
-            || !kinds.iter().all(|kind| kind.rank().is_some())
-            || joined.rank().is_none()
-        {
+        if alike(&kinds, &joined) || !widens(&kinds, &joined) {
             continue;
         }
         for class in classes {

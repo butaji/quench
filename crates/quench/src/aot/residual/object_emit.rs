@@ -625,7 +625,11 @@ impl Emitter<'_, '_> {
                 instruction.operand_c(),
             )?);
             return match key {
-                Val::Int(_) | Val::Number | Val::Real(..) | Val::Integer(_) => {
+                Val::Int(_)
+                | Val::Number
+                | Val::Real(..)
+                | Val::Integer(_)
+                | Val::NumberOptional(_) => {
                     self.unbounded_element_plan(at, instruction, site, &key)
                 }
                 other => Err(format!("an element of a union of arrays at {other:?}")),
@@ -904,7 +908,7 @@ impl Emitter<'_, '_> {
                 super::union::union_site(&self.module.analysis.facts, &sites.get())?,
                 true,
             ),
-            _ => return Err("an element store into no array literal".into()),
+            other => return Err(format!("an element store into {other:?}")),
         };
         let element = self.module.analysis.facts.values(site);
         let grown = self.module.analysis.facts.grown(site).is_some();
@@ -983,10 +987,15 @@ impl Emitter<'_, '_> {
             (Held::Number(key, super::kinds::RANK_NUMBER), Val::Integer(_)) => {
                 code::integer_key(self.b, key)
             }
+            // Any other Number is checked to be an int32: one that is not names a property.
+            (Held::Number(key, super::kinds::RANK_NUMBER), _) => {
+                let int32 = self.int32_or_restart(key);
+                code::sign_extended(self.b, int32)
+            }
             _ => return Err("an element store at no int32 or Integer key".into()),
         };
         // A key the analysis did not bound below 0 (`heap::store_element`) is checked: a negative one names a property.
-        if key_kind.integer().is_some_and(|range| range.min < 0) {
+        if key_kind.integer().is_none_or(|range| range.min < 0) {
             let zero = code::constant(self.b, ir::types::I64, 0);
             self.restart_unless(|b, held, restart| code::branch_below(b, key, zero, restart, held));
         }

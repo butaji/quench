@@ -129,6 +129,8 @@ setting! {
         AotLanes = "aot-lanes",
         /// Each residual loop's element-access summary (`loop_access`), or none: its counter, and its accesses by array.
         AotLoops = "aot-loops",
+        /// The residual check that restarted the run as the engine's (`fallback::quench_restart`): its function and pc.
+        AotRestart = "aot-restart",
     }
 }
 

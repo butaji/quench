@@ -114,6 +114,9 @@ pub(super) enum Val {
     /// `charAt` read from a text, a Static method of `String.prototype`: its call is the one-unit text there, Static
     /// at an index the build holds, else a string value read off a table of the text's units (`text_units`).
     CharAt,
+    /// `String.fromCharCode` (no program writes it): its call of one ASCII unit is that unit's one-unit string, a
+    /// record of a table of them (`text_units`).
+    FromCharCode,
     /// `substr` read from an edge row's ASCII string: its call from a Static start is the bytes past it (`text_units`).
     Substr,
     /// A string built of texts and values captured where it was built.
@@ -201,6 +204,11 @@ pub(super) enum Val {
     /// then its bytes (`closed_code::string_bytes`). A text the build holds conforms to it as its constant in the
     /// image's data; a value it builds, as the text the support object's text rows write (`Edge::TextString`).
     Str,
+    /// A string value (`Str`), `null` or `undefined` (a variable a path has not assigned yet, a return of `null`): its
+    /// pointer, `null`'s 0 or `undefined`'s word (`register_emit::UNDEFINED_WORD`), both below every string's. Only
+    /// what tells an absent value from a string reads it: a loose test against `null`, which narrows it to the string
+    /// (`heap::null_narrowed`), an equality with a string that is never absent (`ops::string_equality`), a copy.
+    NullishStr,
     /// A Number a non-writable, non-configurable global names (`ops::FROZEN_NUMBERS`): `Infinity`, `NaN`.
     Frozen(u8),
     /// Export `stdin_lines::EXPORTS[i]` of a built-in module, which an import binding names.
@@ -374,7 +382,7 @@ impl Val {
     /// Whether an object kind holds `undefined` apart from `null`, as its own word (`register_emit::UNDEFINED_WORD`):
     /// a maybe-null object or a union that joins `undefined`.
     pub(super) fn holds_undefined(&self) -> bool {
-        matches!(self, Val::Nullish(_) | Val::Union(_, true))
+        matches!(self, Val::Nullish(_) | Val::Union(_, true) | Val::NullishStr)
     }
 
     /// The numeric kinds, in widening order.
@@ -481,7 +489,17 @@ impl Val {
                 | Self::Closures(..)
                 | Self::Failure
                 | Self::Str
+                | Self::NullishStr
         )
+    }
+
+    /// Whether it is a string or an absent value with no class: a join of the two is a `NullishStr`.
+    fn string_or_absent(&self) -> bool {
+        self.string()
+            || matches!(
+                self,
+                Self::Null | Self::Undefined | Self::Nullish(None) | Self::NullishStr
+            )
     }
 
     /// Whether it is one value the build holds whole (a Static fact of the closed program): a word that holds it
@@ -503,6 +521,7 @@ impl Val {
                 | Self::NumberMethod(_)
                 | Self::CharCodeAt
                 | Self::CharAt
+                | Self::FromCharCode
                 | Self::Substr
                 | Self::Console
                 | Self::Log
@@ -543,6 +562,7 @@ impl Val {
             | Self::NumberMethod(_)
             | Self::CharCodeAt
             | Self::CharAt
+            | Self::FromCharCode
             | Self::Substr
             | Self::Date
             | Self::Failure
@@ -697,6 +717,8 @@ impl Val {
                 }
                 _ => Self::Str,
             },
+            // A string on some paths and `null` or `undefined` on others (two absent values met an arm above).
+            (left, right) if left.string_or_absent() && right.string_or_absent() => Self::NullishStr,
             // Booleans the build knows on different paths, or one it does not: a byte, 0 or 1.
             (Self::Bool(_) | Self::Boolean, Self::Bool(_) | Self::Boolean) => Self::Boolean,
             // Two indices below one array's length stay below it: below a length, which is at most int32's largest.
@@ -1033,6 +1055,7 @@ pub(super) fn called(
         | Val::NumberMethod(_)
         | Val::CharCodeAt
         | Val::CharAt
+        | Val::FromCharCode
         | Val::Substr
         | Val::Constructor(_)
         | Val::Export(_)
@@ -1293,6 +1316,7 @@ pub(super) fn analyze(program: &mut ResidualProgram, host: Host) -> Result<Analy
     );
     // The joins past the solve (the emitter's) stop at thresholds again.
     LATE_WIDENING.with(|cell| cell.set(false));
+    solved.facts.restarts = super::heap::assumed();
     Ok(solved)
 }
 
@@ -2121,8 +2145,8 @@ fn solve(
                 }
             }
         }
-        // A read of an unbound name raises: nothing runs past it.
-        if raises_unbound(code[pc]) {
+        // A read of an unbound name raises, and a trap restarts the run as the engine's: nothing runs past either.
+        if raises_unbound(code[pc]) || super::ops::traps(&cx, &state, code[pc]) {
             continue;
         }
         let mut rels = tables[pc].clone();
@@ -2359,7 +2383,7 @@ pub(super) fn transfer(
         return Ok(None);
     }
     if instruction.op().traits().has(Traits::CAPTURE_LOAD) {
-        let value = super::heap::capture(cx, state, instruction, &mut out.facts)?;
+        let value = super::heap::capture(cx, pc, state, instruction, &mut out.facts)?;
         *state
             .get_mut(usize::from(instruction.result_register()))
             .ok_or("a result past the frame")? = value.clone();
@@ -2430,7 +2454,10 @@ pub(super) fn transfer(
                 operand(cx, state, instruction.operand_b())?,
                 operand(cx, state, instruction.operand_c())?,
             );
-            if super::ops::decided_comparison(operator, &left, &right).is_none() {
+            if super::ops::decided_comparison(operator, &left, &right).is_none()
+                && !super::ops::string_equality(operator, &left, &right)
+                && !super::ops::absence_test(operator, &left, &right)
+            {
                 super::ops::comparison(operator, &left, &right)?;
             }
             return Ok(None);

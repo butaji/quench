@@ -6,8 +6,13 @@
 //! every tier that lowers it, over whatever instructions it lowers (its own or with calls unfolded).
 
 use crate::bitset::BitSet;
-use crate::bytecode::{Op, WideInstruction, for_each_instruction_successor};
-use crate::vm::operations::{NumberArithmetic, NumberBitwise};
+use crate::bytecode::{
+    FieldLayout, ImmediateLayout, ImmediateRole, InstructionField, Register, RegisterWindow, WideInstruction,
+    for_each_instruction_successor,
+};
+use crate::staged::numeric::ArithmeticOperation;
+use crate::staged::{NumberOperation, Operation};
+use crate::vm::operations::NumberArithmetic;
 
 /// The instructions of `code` that are an integer `+`, `-` or `*` (`Binary`) whose every use truncates.
 pub fn truncated(code: &[WideInstruction]) -> BitSet {
@@ -39,18 +44,22 @@ pub fn truncated(code: &[WideInstruction]) -> BitSet {
     }
 }
 
-/// Whether `instruction` is a plain `+`, `-` or `*` of two operands.
+/// Whether `instruction` is a plain `+`, `-` or `*` of two operands, whatever opcode denotes it (`Operation::number_of`).
 fn integral(instruction: WideInstruction) -> bool {
-    instruction.op() == Op::Binary
-        && instruction.result_flags() == 0
-        && NumberArithmetic::from_operator(instruction.binary_operator())
-            .is_some_and(|operation| operation != NumberArithmetic::Divide)
+    instruction.result_flags() == 0
+        && matches!(
+            Operation::<u64, ()>::number_of(instruction),
+            Some(NumberOperation::Arithmetic(ArithmeticOperation { operation, .. }))
+                if operation != NumberArithmetic::Divide
+        )
 }
 
 /// Whether `instruction` applies ToInt32 (or ToUint32, equal modulo 2^32) to each operand it reads: a bitwise operator.
 fn truncates(instruction: WideInstruction) -> bool {
-    instruction.op() == Op::Binary
-        && NumberBitwise::from_operator(instruction.binary_operator()).is_some()
+    matches!(
+        Operation::<u64, ()>::number_of(instruction),
+        Some(NumberOperation::Bitwise(_))
+    )
 }
 
 /// The instructions that read the value the instruction at `pc` defines: every reader on a path from it
@@ -64,7 +73,7 @@ fn uses(code: &[WideInstruction], pc: usize) -> Vec<usize> {
             continue;
         }
         let instruction = code[at];
-        if crate::bytecode::used_registers(instruction).contains(&register) {
+        if may_read(instruction, register) {
             found.push(at);
         }
         if instruction
@@ -76,4 +85,32 @@ fn uses(code: &[WideInstruction], pc: usize) -> Vec<usize> {
         for_each_instruction_successor(at, instruction, |next| work.push(next));
     }
     found
+}
+
+/// Whether `instruction` may read `register`: in a register or operand field, its result register where it reads it,
+/// a window it passes (a field pair's or a call immediate's), a register pair; and any register where its reads are a
+/// method site's or a superinstruction's, which the code alone does not tell.
+fn may_read(instruction: WideInstruction, register: Register) -> bool {
+    let op = instruction.op();
+    let holds = |window: RegisterWindow| (window.base..window.base.saturating_add(window.count)).contains(&register);
+    let windowed = InstructionField::ALL
+        .iter()
+        .any(|field| op.field_layout(*field) == FieldLayout::RegisterWindowBase);
+    crate::bytecode::used_registers(instruction).contains(&register)
+        || (op.result_layout().reads_result_register() && instruction.result_register() == register)
+        || (windowed && holds(instruction.register_window()))
+        || match op.immediate_layout() {
+            ImmediateLayout::CallWindow
+            | ImmediateLayout::CallWindowWithEvalFlags
+            | ImmediateLayout::SingleArgumentCallWindowWithEvalFlags => holds(instruction.call_window()),
+            ImmediateLayout::RegisterPair => {
+                let (first, second) = instruction.register_pair();
+                first == register || second == register
+            }
+            _ => false,
+        }
+        || matches!(
+            op.immediate_role(),
+            ImmediateRole::MethodSiteIndex | ImmediateRole::SuperinstructionIndex
+        )
 }

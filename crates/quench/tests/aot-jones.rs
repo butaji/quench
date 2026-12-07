@@ -266,9 +266,37 @@ fn this_field_clamp_print_what_node_prints() {
 /// and what the first run printed before the check is printed once, by the engine's run.
 #[test]
 fn a_failed_field_check_reruns_the_program_on_the_engine() {
-    let cache = directory("held_count_past_int32");
+    default_run_prints("held_count_past_int32", "before\n16327747672473600\n");
+}
+
+/// A run-time string's `length`, `charCodeAt` and `charAt` read its bytes where it is ASCII; one past ASCII fails
+/// the check, and the run starts again as the engine's.
+#[test]
+fn runtime_string_units_print_what_node_prints() {
+    default_run_prints(
+        "runtime_string_units",
+        "xff 3 324 x.f.f.\nx1000 5 313 x.1.0.0.0.\nx75bcd15 8 627 x.7.5.b.c.d.1.5.\n\u{e9}x7 3 408 \u{e9}.x.7.\n",
+    );
+}
+
+/// A capture read after its store in the same activation holds the word the slot holds (an int32 widened to the
+/// slot's Number), and a `var` compared before its first store is `undefined`, unequal to every Number.
+#[test]
+fn capture_forms_print_what_node_prints() {
+    residual_prints("capture_forms", "4503599627370496 24\n2080\n");
+}
+
+/// A sum computed into a call's argument window is read by the call, so it is no truncated residue.
+#[test]
+fn window_arguments_print_what_node_prints() {
+    residual_prints("window_arguments", "2147483648\n");
+}
+
+/// The default run of the fixture `name`, in-process with its exact fallback, prints `printed`.
+fn default_run_prints(name: &str, printed: &str) {
+    let cache = directory(name);
     let entry = format!(
-        "{}/tests/fixtures/residual/held_count_past_int32.js",
+        "{}/tests/fixtures/residual/{name}.js",
         env!("CARGO_MANIFEST_DIR")
     );
     let run = Command::new(env!("CARGO_BIN_EXE_quench"))
@@ -281,10 +309,7 @@ fn a_failed_field_check_reruns_the_program_on_the_engine() {
         "{}",
         String::from_utf8_lossy(&run.stderr)
     );
-    assert_eq!(
-        String::from_utf8_lossy(&run.stdout),
-        "before\n16327747672473600\n"
-    );
+    assert_eq!(String::from_utf8_lossy(&run.stdout), printed);
     fs::remove_dir_all(cache).unwrap();
 }
 

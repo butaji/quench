@@ -102,18 +102,47 @@ pub unsafe extern "C" fn quench_text_end(length: *mut usize) -> *const u8 {
 
 /// Bytes of a string's length word, before its bytes (`closed_code::STRING_LENGTH_BYTES`).
 const STRING_LENGTH_BYTES: usize = 8;
+/// The length word's flag of a string with a unit past ASCII (`closed_code::STRING_NON_ASCII`).
+const STRING_NON_ASCII: usize = 1 << (usize::BITS - 1);
 
-/// Ends the text as a string value: an arena copy of its length word then its bytes (`kinds::Val::Str`).
+/// Ends the text as a string value: an arena copy of its length word, flagged where a byte lies past ASCII, then its
+/// bytes (`kinds::Val::Str`).
 pub(crate) extern "C" fn text_string() -> *const u8 {
     // SAFETY: the run's one thread owns the text, whose `written` bytes are at `at`; the copy has room for them past
     // its length word.
     unsafe {
         let (at, written, _) = TEXT;
         let string = super::super::arena::bytes_allocate(STRING_LENGTH_BYTES + written);
-        string.cast::<usize>().write_unaligned(written);
+        let ascii = written == 0 || core::slice::from_raw_parts(at, written).is_ascii();
+        let flag = if ascii { 0 } else { STRING_NON_ASCII };
+        string.cast::<usize>().write_unaligned(written | flag);
         if written > 0 {
             core::ptr::copy_nonoverlapping(at, string.add(STRING_LENGTH_BYTES), written);
         }
         string
+    }
+}
+
+/// `undefined`'s word (`closed_code::UNDEFINED_WORD`): it and `null`'s 0 lie below every string value's address.
+const UNDEFINED_WORD: usize = 1;
+
+/// Whether the string values at `left` and `right` are equal: one length word (its flag a function of the bytes) and
+/// the same bytes. An absent value (`null`, `undefined`), which one of them may be, equals no string.
+///
+/// # Safety
+/// Each must address a string value, its length word then that many bytes, or be an absent word while the other
+/// addresses one.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn quench_strings_equal(left: *const u8, right: *const u8) -> bool {
+    if left.addr() <= UNDEFINED_WORD || right.addr() <= UNDEFINED_WORD {
+        return false;
+    }
+    // SAFETY: the caller's contract; equal words name the same count of bytes past each.
+    unsafe {
+        let word = left.cast::<usize>().read_unaligned();
+        let count = word & !STRING_NON_ASCII;
+        word == right.cast::<usize>().read_unaligned()
+            && core::slice::from_raw_parts(left.add(STRING_LENGTH_BYTES), count)
+                == core::slice::from_raw_parts(right.add(STRING_LENGTH_BYTES), count)
     }
 }
