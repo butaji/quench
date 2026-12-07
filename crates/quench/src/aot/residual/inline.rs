@@ -12,9 +12,8 @@ use quench_runtime::bytecode::{
 use quench_runtime::staged::meaning;
 use quench_runtime::vm::tier_policy;
 
-/// The longest callee inlined, in bytecodes: the accessors and predicates whose call costs more than their work. The
-/// b-jit stitcher's bound (`Stitch::max_instructions`), the one value both tiers splice by.
-pub(super) const INLINE_MAX_BYTECODES: usize = tier_policy::STATIC_ROWS.stitch.max_instructions;
+/// The longest callee inlined, in bytecodes: the accessors and predicates whose call costs more than their work.
+pub(super) const INLINE_MAX_BYTECODES: usize = tier_policy::RESIDUAL_INLINE_MAX_BYTECODES;
 
 /// The facts of every function a call site's decision reads, one column per fact.
 pub(super) struct CalleeFacts {
@@ -28,6 +27,8 @@ pub(super) struct CalleeFacts {
     unfolds: BitSet,
     /// Whether the body reads `this`, which the call's receiver must then be an object for.
     reads_this: BitSet,
+    /// Whether the body loops: its work outweighs its call, so unfolding it only grows the caller.
+    loops: BitSet,
 }
 
 /// A call as the decision reads it: the closure it names (the one callee it can run) and whether its receiver is an
@@ -54,17 +55,21 @@ impl CalleeFacts {
                 function != analysis.entry as usize && unfolds(code(function))
             }),
             reads_this: BitSet::from_fn(count, |function| reads_this(code(function))),
+            loops: BitSet::from_fn(count, |function| {
+                !super::loop_access::loops(code(function)).is_empty()
+            }),
         }
     }
 }
 
 /// Whether a call at a site unfolds into its caller: a callee it proves is one closure, which unfolds, catches nothing,
-/// is on no cycle, is short enough, and reads `this` only of an object receiver.
+/// is on no cycle, loops nowhere, is short enough, and reads `this` only of an object receiver.
 pub(super) fn inlines(facts: &CalleeFacts, site: &SiteFact) -> bool {
     let callee = site.callee as usize;
     facts.unfolds.contains(callee)
         && facts.handlers_empty.contains(callee)
         && !facts.recursive.contains(callee)
+        && !facts.loops.contains(callee)
         && facts.code_len[callee] <= INLINE_MAX_BYTECODES
         && (!facts.reads_this.contains(callee) || site.receiver_is_pointer)
 }

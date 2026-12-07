@@ -162,6 +162,12 @@ pub const JS_COMPILED_MAX_REGISTERS: usize = 256;
 
 pub const JS_COMPILED_MAX_CODE_BYTES: usize = 64 * 1024;
 
+/// The longest callee the residual compiler unfolds into its caller, in bytecodes (`aot::residual::inline`), apart from
+/// the b-jit stitcher's bound: an unfolded body's frame, moves and return fold away where a stitched one keeps its
+/// rows. Measured on V8-v7 (Dec 7 2026, 3 interleaved runs, default mode): 24 -> 40 moved deltablue 66.4K -> 77.7K,
+/// raytrace and crypto within noise, crypto's compile peak 17.4 -> 18.1 MB; 64 raised that peak to 20.1 MB.
+pub const RESIDUAL_INLINE_MAX_BYTECODES: usize = 40;
+
 /// The analysis work a residual compile may spend per bytecode instruction of the program before it declines
 /// (`aot::residual::kinds::analyze`): a unit is one value of a state the solve visits. A declined compile runs the
 /// engine, so the budget's only purpose is that a refusal costs time and memory linear in the program. Measured on
