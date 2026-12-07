@@ -153,6 +153,10 @@ impl Edge {
     }
 }
 
+/// The edge rows a leaf spliced into its callers may call (`native_object::inline_leaves`): plain safepoints, which
+/// raise nothing and read no site but their stack map.
+pub(super) const SAFEPOINTS: [&str; 1] = [EDGES[Edge::ArenaAllocate as usize].0];
+
 /// The ABI type of numeric rank `rank` (`Val::rank`).
 pub(super) fn rank_type(rank: u8) -> ir::Type {
     [types::I32, types::I64, types::F64][usize::from(rank)]
@@ -266,7 +270,7 @@ pub(super) fn object(
     program.freeze_native_diagnostics();
     let (functions, records, sites, provenance) = functions(program, analysis, entry_path, &*isa)?;
     Ok((
-        emit_native_module_with_sites("quench_residual_image", functions, records, target, sites)?,
+        emit_native_module_with_sites("quench_residual_image", functions, records, target, (sites, &SAFEPOINTS))?,
         provenance,
     ))
 }

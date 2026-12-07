@@ -228,7 +228,7 @@ fn link(
     isa: &dyn TargetIsa,
 ) -> Result<Mapping, String> {
     // The leaves splice into their callers here as an image's do (`native_object::inline_leaves`).
-    quench_layers::engine::inline_leaves(&mut functions, isa)?;
+    quench_layers::engine::inline_leaves(&mut functions, isa, &super::lower::SAFEPOINTS)?;
     let mut layout = compile(functions, isa)?;
     // The site table (`jit_backend::code_sites`): its bytes now, each function's address once the code is placed.
     let site_addresses = match sites.and_then(|at| records.get_mut(at)) {

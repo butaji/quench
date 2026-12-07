@@ -8,6 +8,7 @@ mod leaves;
 pub use leaves::inline_leaves;
 pub(crate) mod module;
 mod parallel;
+mod prune;
 use module::define_code;
 pub use module::{
     NativeCode, NativeJsModule, NativeReloc, lower_native_js_module, lower_native_js_module_for,
@@ -101,17 +102,18 @@ pub fn emit_native_module_for(
     data: Vec<NativeData>,
     target: &quench_runtime::vm::jit_backend::NativeTarget,
 ) -> Result<Vec<u8>, String> {
-    emit_native_module_with_sites(module_name, functions, data, target, None)
+    emit_native_module_with_sites(module_name, functions, data, target, (None, &[]))
 }
 
 /// `emit_native_module_for`, with data record `sites` (where given) filled with the defined functions' site table
-/// (`jit_backend::code_sites`), which an image's unwinder reads.
+/// (`jit_backend::code_sites`), which an image's unwinder reads; its leaves may call the imports named in `safepoints`
+/// (`inline_leaves`).
 pub fn emit_native_module_with_sites(
     module_name: &str,
     mut functions: Vec<NativeFunction>,
     mut data: Vec<NativeData>,
     target: &quench_runtime::vm::jit_backend::NativeTarget,
-    sites: Option<usize>,
+    (sites, safepoints): (Option<usize>, &[&str]),
 ) -> Result<Vec<u8>, String> {
     let isa = quench_runtime::vm::jit_backend::relocatable_isa(target)?;
     let builder = ObjectBuilder::new(
@@ -121,8 +123,9 @@ pub fn emit_native_module_with_sites(
     )
     .map_err(|error| error.to_string())?;
     let mut module = ObjectModule::new(builder);
-    leaves::inline_leaves(&mut functions, &*isa)?;
+    leaves::inline_leaves(&mut functions, &*isa, safepoints)?;
     let representatives = fold::fold(&mut functions);
+    prune::prune(&mut functions, &data);
     let symbols = declare_native_functions(&mut module, &functions, &representatives)?;
     let data_symbols = declare_native_data(&mut module, &data)?;
     let declared = (&symbols[..], &representatives[..]);
