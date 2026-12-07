@@ -27,7 +27,7 @@ pub(super) enum T {
 }
 
 /// The support object's edge rows the lowering may call, in declaration order (`Edge`).
-pub(super) const EDGES: [(&str, &[T], &[T]); 38] = [
+pub(super) const EDGES: [(&str, &[T], &[T]); 39] = [
     ("quench_ignore_sigpipe", &[], &[]),
     ("quench_argument_count", &[], &[T::I32]),
     ("quench_argument", &[T::F64, T::P, T::P, T::P], &[T::P]),
@@ -64,6 +64,7 @@ pub(super) const EDGES: [(&str, &[T], &[T]); 38] = [
     ("quench_withhold", &[], &[]),
     ("quench_restart", &[T::I64], &[]),
     ("quench_strings_equal", &[T::P, T::P], &[T::I8]),
+    ("quench_error_record", &[T::I64, T::P, T::I64], &[T::P]),
     ("quench_input_read", &[T::P, T::I64], &[T::I64]),
     (
         "quench_input_line_end",
@@ -131,6 +132,8 @@ pub(super) enum Edge {
     Restart,
     /// Whether two string values are equal (`text::quench_strings_equal`), as a byte.
     StringsEqual,
+    /// A new error record of a class word and a message (`edges::error_record`): every throw site's one call.
+    ErrorRecord,
 }
 
 impl Edge {
@@ -141,6 +144,7 @@ impl Edge {
         matches!(
             self,
             Edge::ArenaAllocate
+                | Edge::ErrorRecord
                 | Edge::NumberFixed
                 | Edge::NumberPrecision
                 | Edge::NumberRadix

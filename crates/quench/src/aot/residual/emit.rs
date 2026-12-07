@@ -585,7 +585,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
         let messages = [null, undefined].map(|message| self.data.address(self.b, message, pointer));
         let bytes = code::chosen(self.b, object, &messages);
         let length = code::chosen(self.b, object, &lengths);
-        let record = self.error_record(pc, super::host::unwind::TYPE_ERROR, bytes, length);
+        let record = self.error_record(super::host::unwind::TYPE_ERROR, bytes, length);
         self.catch(pc, handler, record)?;
         self.b.switch_to_block(present);
         Ok(())
@@ -1451,7 +1451,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
                 Ok(Held::Known)
             }
             Val::Constructor(intrinsic) if super::heap::ERRORS.contains(&intrinsic) => {
-                Ok(Held::Pointer(self.failure(pc, state, intrinsic, window)?))
+                Ok(Held::Pointer(self.failure(state, intrinsic, window)?))
             }
             // Standard input's next line; `createInterface`'s interface, a value the build holds whole (`stdin_lines`).
             Val::LineNext => self.next_line(),

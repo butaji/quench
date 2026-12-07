@@ -273,6 +273,20 @@ fn scaled(mut value: u64, mut exponent: i32, sign: u64) -> f64 {
 
 /// The longest shortest round-trip decimal of a binary64: 17 significant digits.
 
+/// A new error record (`unwind::ERROR_WORDS`): class word `class` (`unwind::ERROR_NAMES`), then the message of
+/// `length` bytes at `bytes`. Out of line, a throw site's one call: a raise is cold, and the record is the same three
+/// words at every site.
+pub(super) extern "C" fn error_record(class: usize, bytes: *const u8, length: usize) -> *mut usize {
+    let record = super::arena::arena_allocate(super::unwind::ERROR_WORDS * core::mem::size_of::<usize>()).cast::<usize>();
+    // SAFETY: the arena hands out `ERROR_WORDS` writable, aligned words.
+    unsafe {
+        for (word, value) in [class, bytes as usize, length].into_iter().enumerate() {
+            record.add(word).write(value);
+        }
+    }
+    record
+}
+
 /// `Number.prototype.toFixed(digits)` of `value` (`digits` in 0..=100, which the residual proved): the text in the
 /// arena, its length in `length`. A non-finite value or one of magnitude 1e21 or more writes `Number::toString`.
 ///

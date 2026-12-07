@@ -57,6 +57,7 @@ macro_rules! recorded {
 
 recorded! {
     quench_arena_allocate => super::arena::arena_allocate,
+    quench_error_record => super::edges::error_record,
     quench_number_fixed => super::edges::number_fixed,
     quench_number_precision => super::edges::number_precision,
     quench_number_radix => super::edges::number_radix,

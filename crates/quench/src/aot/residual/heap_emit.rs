@@ -384,7 +384,7 @@ impl Emitter<'_, '_> {
             // A read of a name no binding holds raises its ReferenceError, built here at the edge (`kinds::unbound`).
             Some(Decoder::Proved) if kinds::raises_unbound(instruction) => {
                 return Ok(ClosedPlans {
-                    unbound: Some(self.reference_error(pc, instruction.atom_index())?),
+                    unbound: Some(self.reference_error(instruction.atom_index())?),
                     ..ClosedPlans::default()
                 });
             }
@@ -825,7 +825,7 @@ impl Emitter<'_, '_> {
             Val::Constructor(Intrinsic::Array) => return self.holes(pc).map(Held::Pointer),
             Val::Constructor(Intrinsic::Object) => return Ok(Held::Pointer(self.object_at(pc)?)),
             Val::Constructor(intrinsic) => {
-                return Ok(Held::Pointer(self.failure(pc, state, intrinsic, window)?));
+                return Ok(Held::Pointer(self.failure(state, intrinsic, window)?));
             }
             callee => return Err(format!("a construction of {callee:?}")),
         };
@@ -863,7 +863,6 @@ impl Emitter<'_, '_> {
     /// message's bytes and length, which the text rows build from the message's pieces (`print::Sink::Text`).
     pub(super) fn failure(
         &mut self,
-        pc: usize,
         state: &[Val],
         intrinsic: Intrinsic,
         window: RegisterWindow,
@@ -900,12 +899,12 @@ impl Emitter<'_, '_> {
                 (bytes, code::slot_word(self.b, pointer, length_at))
             }
         };
-        Ok(self.error_record(pc, class, bytes, length))
+        Ok(self.error_record(class, bytes, length))
     }
 
     /// The ReferenceError a read of the unbound name `atom` raises (`kinds::unbound`): its message is the engine's,
     /// "`name` is not defined".
-    pub(super) fn reference_error(&mut self, pc: usize, atom: u32) -> Result<ir::Value, String> {
+    pub(super) fn reference_error(&mut self, atom: u32) -> Result<ir::Value, String> {
         let name = self
             .module
             .program
@@ -916,31 +915,14 @@ impl Emitter<'_, '_> {
         let pointer = self.module.pointer;
         let length = code::constant(self.b, pointer, message.len() as i64);
         let bytes = self.data.address(self.b, message.into_bytes(), pointer);
-        Ok(self.error_record(pc, super::host::unwind::REFERENCE_ERROR, bytes, length))
+        Ok(self.error_record(super::host::unwind::REFERENCE_ERROR, bytes, length))
     }
 
-    /// An error record of class word `class` (`unwind::ERROR_NAMES`) and the message of `length` bytes at `bytes`,
-    /// allocated at `pc`.
-    pub(super) fn error_record(
-        &mut self,
-        pc: usize,
-        class: usize,
-        bytes: ir::Value,
-        length: ir::Value,
-    ) -> ir::Value {
-        let pointer = self.module.pointer;
-        let words = super::host::unwind::ERROR_WORDS;
-        let record = self.allocate(pc, words * super::heap::FIELD_BYTES, words);
-        let class = code::constant(self.b, pointer, class as i64);
-        for (word, value) in [class, bytes, length].into_iter().enumerate() {
-            quench_layers::engine::closed::field_write(
-                self.b,
-                record,
-                sealed::Place::word(word, sealed::Held::Word),
-                value,
-            );
-        }
-        record
+    /// An error record of class word `class` (`unwind::ERROR_NAMES`) and the message of `length` bytes at `bytes`: the
+    /// support's row builds it (`Edge::ErrorRecord`), so a throw site is one call, not an allocation laid out in line.
+    pub(super) fn error_record(&mut self, class: usize, bytes: ir::Value, length: ir::Value) -> ir::Value {
+        let class = code::constant(self.b, ir::types::I64, class as i64);
+        self.edge_call(Edge::ErrorRecord, &[class, bytes, length])[0]
     }
 
     /// A call a handler protects: Cranelift's `try_call`, whose call site names the handler's landing in the site

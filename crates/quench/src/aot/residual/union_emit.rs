@@ -303,7 +303,7 @@ impl Emitter<'_, '_> {
         let pointer = self.module.pointer;
         let length = code::constant(self.b, pointer, message.len() as i64);
         let bytes = self.data.address(self.b, message.into_bytes(), pointer);
-        let record = self.error_record(pc, super::host::unwind::TYPE_ERROR, bytes, length);
+        let record = self.error_record(super::host::unwind::TYPE_ERROR, bytes, length);
         self.throw(pc, record)
     }
 
