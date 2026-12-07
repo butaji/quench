@@ -22,9 +22,8 @@ const MEANING_ROUTINES: &[&str] = &[
     // Native bodies run in place.
     "in_place_native_value",
     "in_place_native_value_inline",
-    // Operators the Number row declines, and a second definition of Number arithmetic.
-    "number_binary",
-    "number_binary_classified",
+    // Operators the Number row declines. (`Vm::number_binary` is not listed: it applies the one
+    // operator table, `vm/operations/number_rows.rs`, which the staged numeric rows run on every stage.)
     "binary_values_classified",
     "binary_values_declined",
     "relation_other",
