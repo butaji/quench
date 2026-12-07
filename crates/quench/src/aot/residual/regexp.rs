@@ -2,8 +2,7 @@
 //! site's pattern and flags; its `lastIndex`, which only its matcher reads (a program's read of the field declines),
 //! the site's matcher keeps (`regexp_edges`). `exec`, `split` and `match` answer what nothing reads, and `replace`
 //! of a string by a text holding no `$` pattern a string. Each call goes to the in-process matcher of its site
-//! (`regexp_edges`), over the subject's bytes where it is ASCII; anything else restarts the run as the engine's
-//! (`fallback`). Only `Host::Engine` runs them (`heap::assume`): an image of its own links no matcher.
+//! (`regexp_edges`); a search it does not serve restarts the run as the engine's (`fallback`). Only `Host::Engine` runs them (`heap::assume`): an image of its own links no matcher.
 use super::emit::{Emitter, Held};
 use super::kinds::Val;
 use super::lower::Edge;
@@ -71,7 +70,7 @@ pub(super) fn method(base: &Val, name: &str) -> Option<Val> {
 }
 
 /// Whether a matcher searches a value of kind `kind`: a string, or one that may be absent, which the call checks is
-/// present (`Emitter::ascii_subject`).
+/// present (`Emitter::subject_string`).
 fn subject(kind: &Val) -> bool {
     kind.string() || kind.string_value()
 }
@@ -142,7 +141,7 @@ impl Emitter<'_, '_> {
         (state, register): (&[Val], u16),
         scan: Scan,
     ) -> Result<Held, String> {
-        let subject = self.ascii_subject(state, register)?;
+        let subject = self.subject_string(state, register)?;
         let (pattern, flags) = self.pattern_texts(site)?;
         let site = code::constant(self.b, ir::types::I64, i64::from(site));
         let scan = code::constant(self.b, ir::types::I32, scan as i64);
@@ -162,7 +161,7 @@ impl Emitter<'_, '_> {
         let Val::RegExp(site) = super::kinds::register(state, window.base)? else {
             return Err("a replace by no RegExp literal".into());
         };
-        let subject = self.ascii_subject(state, receiver)?;
+        let subject = self.subject_string(state, receiver)?;
         let text = super::kinds::register(state, window.base + 1)?;
         let replacement = super::print::string(self, Held::Known, &text)?;
         let (pattern, flags) = self.pattern_texts(site)?;
@@ -173,8 +172,8 @@ impl Emitter<'_, '_> {
         Ok(Held::Pointer(self.edge_call(Edge::TextString, &[])[0]))
     }
 
-    /// The string value in `register`, checked to be present and ASCII (else the run restarts as the engine's).
-    fn ascii_subject(&mut self, state: &[Val], register: u16) -> Result<ir::Value, String> {
+    /// The string value in `register`, checked to be present (else the run restarts as the engine's).
+    fn subject_string(&mut self, state: &[Val], register: u16) -> Result<ir::Value, String> {
         let kind = super::kinds::register(state, register)?;
         let held = self.read(usize::from(register), &kind);
         let subject = super::print::string(self, held, &kind)?;
@@ -182,9 +181,6 @@ impl Emitter<'_, '_> {
             let present = code::string_present(self.b, subject);
             self.restart_unless(|b, held, restart| code::branch(b, present, held, restart));
         }
-        let word = code::string_word(self.b, subject);
-        let ascii = code::string_ascii(self.b, word);
-        self.restart_unless(|b, held, restart| code::branch(b, ascii, held, restart));
         Ok(subject)
     }
 

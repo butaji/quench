@@ -1,26 +1,75 @@
-//! The `substring` edge row of a residual image this process runs (`string_slices`): the units between two bounds of
-//! an ASCII string value, cut by the engine's one row of the cut (`staged::string_cut`), written into the text. A
-//! string past ASCII, whose bytes are no units, it does not serve: the image restarts as the engine's run.
+//! The string edge rows of a residual image this process runs (`string_slices`, `text_units`): what an ASCII string
+//! serves inline, by byte, a string past ASCII serves here, by the UTF-16 units of its UTF-8 bytes: its `length`, the
+//! unit `charCodeAt` reads, and `substring`, cut by the engine's one row of the cut (`staged::string_cut`) and written
+//! into the text. A cut that splits a surrogate pair, which no UTF-8 text holds, the image restarts as the engine's.
 use quench_layers::engine::closed_code::{STRING_LENGTH_BYTES, STRING_NON_ASCII};
 use quench_runtime::tier_surface::Native;
 
-/// Writes into the support's text `substring(start, end)` of the string value `string`, where it is ASCII; whether it
-/// did.
+/// The answer of `quench_string_unit` at an index past the string's units.
+pub(super) const NO_UNIT: i32 = -1;
+
+/// The length word and the text of the string value at `string`.
 ///
 /// # Safety
-/// `string` addresses a string value: its length word, then that many bytes.
+/// `string` addresses a string value alive for `'a`: its length word, then that many bytes of UTF-8 text
+/// (`text::text_string`).
+unsafe fn text<'a>(string: *const u8) -> (u64, &'a str) {
+    // SAFETY: the caller's contract.
+    unsafe {
+        let word = string.cast::<u64>().read_unaligned();
+        let count = (word & !STRING_NON_ASCII) as usize;
+        let bytes = core::slice::from_raw_parts(string.add(STRING_LENGTH_BYTES as usize), count);
+        (word, core::str::from_utf8_unchecked(bytes))
+    }
+}
+
+/// The count of UTF-16 units of the string value at `string`.
+///
+/// # Safety
+/// As `text`.
+pub(super) unsafe extern "C" fn quench_string_units(string: *const u8) -> i32 {
+    // SAFETY: the caller's contract.
+    let (_, text) = unsafe { text(string) };
+    text.encode_utf16().count() as i32
+}
+
+/// The UTF-16 unit at `index` of the string value at `string`, else `NO_UNIT`.
+///
+/// # Safety
+/// As `text`.
+pub(super) unsafe extern "C" fn quench_string_unit(string: *const u8, index: i32) -> i32 {
+    // SAFETY: the caller's contract.
+    let (_, text) = unsafe { text(string) };
+    usize::try_from(index)
+        .ok()
+        .and_then(|index| text.encode_utf16().nth(index))
+        .map_or(NO_UNIT, i32::from)
+}
+
+/// Writes into the support's text `substring(start, end)` of the string value `string`; whether it did.
+///
+/// # Safety
+/// As `text`.
 pub(super) unsafe extern "C" fn quench_text_substring(string: *const u8, start: i32, end: i32) -> bool {
     // SAFETY: the caller's contract.
-    let word = unsafe { string.cast::<u64>().read_unaligned() };
-    if word & STRING_NON_ASCII != 0 {
-        return false;
-    }
-    let units = quench_runtime::staged::string_cut(Native::StringSubstring, word as i64, start.into(), end.into());
+    let (word, text) = unsafe { text(string) };
+    let cut = |length: usize| {
+        quench_runtime::staged::string_cut(Native::StringSubstring, length as i64, start.into(), end.into())
+    };
+    let wide;
+    let piece = match word & STRING_NON_ASCII {
+        0 => &text[cut(text.len())],
+        _ => {
+            let units: Vec<u16> = text.encode_utf16().collect();
+            let Ok(piece) = String::from_utf16(&units[cut(units.len())]) else {
+                return false;
+            };
+            wide = piece;
+            wide.as_str()
+        }
+    };
     super::edges::quench_text_begin();
-    // SAFETY: `units` lies within the string's `word` bytes, past its length word.
-    unsafe {
-        let bytes = string.add(STRING_LENGTH_BYTES as usize + units.start);
-        super::edges::quench_text_bytes(bytes, units.len());
-    }
+    // SAFETY: `piece` is a whole slice.
+    unsafe { super::edges::quench_text_bytes(piece.as_ptr(), piece.len()) };
     true
 }

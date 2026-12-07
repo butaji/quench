@@ -352,6 +352,13 @@ fn string_slices_print_what_node_prints() {
     );
 }
 
+/// Strings past ASCII: `length`, `charCodeAt`, `substring` and the matchers count the UTF-16 units of their UTF-8
+/// bytes, a surrogate pair included, and print what Node prints with no restart.
+#[test]
+fn string_wide_prints_what_node_prints() {
+    default_run_prints("string_wide", "12:215:af\u{00e9} au lai:\u{00e9}  :caf- au lait|5:242:\u{2030}y\u{2014}:\u{2030}\u{2014}:x\u{2030}y-z|5:222:lai::plain|2:328::\u{00a4}\u{00a4}:\u{00a4}\u{00a4}|4:195:\u{1f600}:\u{1f600}:a\u{1f600}b\n");
+}
+
 /// The default run of the fixture `name`, in-process with its exact fallback, prints `printed`.
 fn default_run_prints(name: &str, printed: &str) {
     let cache = directory(name);

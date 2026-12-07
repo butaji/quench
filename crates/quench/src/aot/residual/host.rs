@@ -85,7 +85,7 @@ pub(super) fn set_arguments(arguments: &[String]) {
 
 /// The address of the edge row `name` (`lower::EDGES`).
 pub(super) fn edge(name: &str) -> Option<usize> {
-    let rows: [(&str, usize); 43] = [
+    let rows: [(&str, usize); 45] = [
         (
             "quench_ignore_sigpipe",
             quench_ignore_sigpipe as *const () as usize,
@@ -247,6 +247,14 @@ pub(super) fn edge(name: &str) -> Option<usize> {
         (
             "quench_text_substring",
             string_slice_edges::quench_text_substring as *const () as usize,
+        ),
+        (
+            "quench_string_units",
+            string_slice_edges::quench_string_units as *const () as usize,
+        ),
+        (
+            "quench_string_unit",
+            string_slice_edges::quench_string_unit as *const () as usize,
         ),
         // The bump record, the support symbol past the edge rows (`BUMP_SYMBOL`): a datum, linked by its address.
         (
