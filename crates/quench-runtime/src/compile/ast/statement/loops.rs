@@ -126,7 +126,7 @@ impl FunctionCompiler<'_, '_> {
             Some(ForStatementInit::VariableDeclaration(declaration))
                 if super::super::super::is_lexical_binding_declaration(declaration.kind) =>
             {
-                self.push_declaration_lexical_scope(declaration);
+                self.entering_loop_head(|this| this.push_declaration_lexical_scope(declaration));
                 true
             }
             _ => false,

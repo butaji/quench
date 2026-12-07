@@ -33,7 +33,7 @@ impl FunctionCompiler<'_, '_> {
         if declaration.kind == VariableDeclarationKind::Var {
             return false;
         }
-        self.push_declaration_lexical_scope(declaration);
+        self.entering_loop_head(|this| this.push_declaration_lexical_scope(declaration));
         true
     }
 

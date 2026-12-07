@@ -37,6 +37,14 @@ impl FunctionCompiler<'_, '_> {
         self.clone_plans.loop_depth -= 1;
     }
 
+    /// Runs `compile` for a loop's head scope, which each run of the loop enters once: it repeats
+    /// only as often as the loops around its own.
+    pub(in crate::compile) fn entering_loop_head(&mut self, compile: impl FnOnce(&mut Self)) {
+        self.clone_plans.loop_depth -= 1;
+        compile(self);
+        self.clone_plans.loop_depth += 1;
+    }
+
     /// Only a class evaluated again in one activation (inside a loop) needs its own copy of
     /// the environment; copying it costs every slot of the scope per class.
     pub(in crate::compile) fn open_class_clone(&mut self) -> Option<usize> {
@@ -113,9 +121,12 @@ impl FunctionCompiler<'_, '_> {
                     *body = slots;
                 }
             }
-            None => {
+            // A block entered once per activation finds its slots fresh in the activation's own
+            // environment, so only a block inside a loop copies it on entry.
+            None if self.clone_plans.loop_depth > 0 => {
                 self.clone_environment_slots(slots);
             }
+            None => {}
         }
     }
 

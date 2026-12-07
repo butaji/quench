@@ -39,6 +39,30 @@ print([new Once().m(), kept.map((k) => k.v + ":" + (new k().get() === k)).join()
 }
 
 #[test]
+fn blocks_clone_environment_only_inside_loops() {
+    // A block or loop head entered once per activation finds its slots fresh, so it copies no
+    // environment; the code after it keeps the activation's own. A loop whose iterations a
+    // closure captures still copies per iteration.
+    let source = r#"
+{ let a = 1; var read = () => a; }
+let total = 0;
+for (const n of [1, 2]) total += n;
+const kept = [];
+for (let i = 0; i < 2; i++) kept.push(() => i);
+print([read(), total, kept.map((f) => f()).join()].join("|"));
+"#;
+    let program = Engine::specialize(source, "block-clone.js").unwrap();
+    program.compile_released();
+    let clones = program.functions[0]
+        .instructions()
+        .filter(|instruction| instruction.op() == crate::bytecode::Op::CloneEnv)
+        .count();
+    assert_eq!(clones, 2, "only the capturing loop's iteration copies");
+    program.validate().unwrap();
+    assert_eq!(output(source), ["1|3|0,1"]);
+}
+
+#[test]
 fn direct_eval_cache_keeps_each_callers_origin_and_variables() {
     // One text evaluated from two callers shares no caller identity: each sees its own
     // variables and its stack names its own eval origin.
