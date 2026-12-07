@@ -104,8 +104,9 @@ impl Stage for Concrete {
     }
     #[inline(always)]
     fn load_u64(&mut self, _at: Access, base: u64, offset: i32) -> u64 {
-        // SAFETY: as `load_u32`; records and arena values are 8-byte aligned.
-        unsafe { ((base as *const u8).offset(offset as isize) as *const u64).read() }
+        // Unaligned (`read`): an object record is `packed(4)` (`ObjectHead`, 12 bytes), so an odd
+        // record's payload word lies on a 4-byte boundary.
+        self.read::<u64>(base, offset)
     }
     #[inline(always)]
     fn load_table(&mut self, at: Access, address: u64) -> u64 {
@@ -132,8 +133,8 @@ impl Stage for Concrete {
     }
     #[inline(always)]
     fn store_u64(&mut self, _at: Access, base: u64, offset: i32, value: u64) {
-        // SAFETY: as `store_u32`; values and backings are 8-byte aligned.
-        unsafe { ((base as *mut u8).offset(offset as isize) as *mut u64).write(value) }
+        // Unaligned (`write`), as `load_u64`: a `packed(4)` record's payload word.
+        self.write(base, offset, value)
     }
     #[inline(always)]
     fn load_u8(&mut self, _at: Access, base: u64, offset: i32) -> u64 {
