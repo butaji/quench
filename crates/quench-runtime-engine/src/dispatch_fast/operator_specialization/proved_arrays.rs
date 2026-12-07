@@ -28,16 +28,11 @@ pub(crate) unsafe fn proof_span(
     register: u16,
     base: Value,
     writable: bool,
-) -> Option<(std::ptr::NonNull<Value>, usize)> {
+) -> Option<quench_runtime::heap::ProvedSpan> {
     // SAFETY: the context's proofs are the running lane's, live for the run.
     let proofs = unsafe { &(*context.cast::<LaneContext>()).proofs };
-    let span = if writable {
-        proofs.write_span(register, base)
-    } else {
-        proofs.read_span(register, base)
-    };
     // SAFETY: as above.
-    span.or_else(|| unsafe { proved_span(context, register, base, writable) })
+    proofs.span(register, base, writable).or_else(|| unsafe { proved_span(context, register, base, writable) })
 }
 
 /// `proof_span` where the slot does not prove `base`: proves it (`Vm::prove_array_storage`), out of
@@ -52,7 +47,7 @@ unsafe fn proved_span(
     register: u16,
     base: Value,
     writable: bool,
-) -> Option<(std::ptr::NonNull<Value>, usize)> {
+) -> Option<quench_runtime::heap::ProvedSpan> {
     let cx = context.cast::<LaneContext>();
     // SAFETY: the context's proofs and its VM are distinct, both live for the run.
     let (proofs, vm) = unsafe { (&mut (*cx).proofs, vm(cx)) };
@@ -60,11 +55,7 @@ unsafe fn proved_span(
     if proofs.holds(register, base) || !vm.prove_array_storage(proofs, register, base) {
         return None;
     }
-    if writable {
-        proofs.write_span(register, base)
-    } else {
-        proofs.read_span(register, base)
-    }
+    proofs.span(register, base, writable)
 }
 
 /// Gives each element read and store whose register base its innermost loop does not

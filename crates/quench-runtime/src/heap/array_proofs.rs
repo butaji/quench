@@ -52,9 +52,16 @@ pub struct ArrayStorageProofs {
     writable: [usize; ARRAY_PROOF_SLOTS],
     /// The proved array value.
     bases: [MaybeUninit<Value>; ARRAY_PROOF_SLOTS],
-    /// Its first element.
+    /// Its first element's word: a `Value` of a wide backing, a binary64 of a double one.
     values: [MaybeUninit<NonNull<Value>>; ARRAY_PROOF_SLOTS],
+    /// Whether the proved backing holds raw binary64 words (`ArrayElements::is_double`), read
+    /// below a nonzero bound as its base and values are.
+    doubles: [bool; ARRAY_PROOF_SLOTS],
 }
+
+/// A proof's span (`ArrayStorageProofs::span`): the first element's word, the elements an access
+/// reaches there, and whether the words are binary64 (a double backing) rather than `Value`s.
+pub type ProvedSpan = (NonNull<Value>, usize, bool);
 
 impl ArrayStorageProofs {
     #[cfg(test)]
@@ -72,7 +79,11 @@ impl ArrayStorageProofs {
     ) -> bool {
         let slot = Self::slot(register);
         let bound = self.writable[slot];
-        if value.heap_index().is_some() || index >= bound || !self.proves(slot, bound, base) {
+        if value.heap_index().is_some()
+            || index >= bound
+            || !self.proves(slot, bound, base)
+            || self.doubles[slot]
+        {
             return false;
         }
         // SAFETY: as in `element`; a nonzero writable bound proves the backing this array's
@@ -94,7 +105,7 @@ impl ArrayStorageProofs {
     pub(crate) fn element(&self, register: u16, base: Value, index: usize) -> Option<Value> {
         let slot = Self::slot(register);
         let bound = self.readable[slot];
-        if index >= bound || !self.proves(slot, bound, base) {
+        if index >= bound || !self.proves(slot, bound, base) || self.doubles[slot] {
             return None;
         }
         // SAFETY: the proof holds (module documentation): `index` is below the length of
@@ -112,6 +123,7 @@ impl ArrayStorageProofs {
             // Initialized, so `dense` reads a retired or never proved slot's words without a branch.
             bases: [MaybeUninit::zeroed(); ARRAY_PROOF_SLOTS],
             values: [MaybeUninit::new(NonNull::dangling()); ARRAY_PROOF_SLOTS],
+            doubles: [false; ARRAY_PROOF_SLOTS],
         }
     }
 
@@ -128,48 +140,20 @@ impl ArrayStorageProofs {
         bound != 0 && unsafe { self.bases[slot].assume_init() } == base
     }
 
-    /// The first element and the elements a read through the proof in `register`'s slot may reach,
-    /// for a staged element row (`ElementFrame::proved_view`); `None` where the slot does not prove `base`.
+    /// The span the proof in `register`'s slot gives an access to `base` (`ElementFrame::proved_view`):
+    /// its readable elements, or where `writable` those a store may replace in place; `None` where the
+    /// slot does not prove `base` at that bound.
     #[inline(always)]
-    pub fn read_span(&self, register: u16, base: Value) -> Option<(NonNull<Value>, usize)> {
-        let slot = Self::slot(register);
-        let bound = self.readable[slot];
-        // SAFETY: a proved slot's values were written by `prove` with its bound.
-        self.proves(slot, bound, base)
-            .then(|| (unsafe { self.values[slot].assume_init() }, bound))
-    }
-
-    /// `read_span` for a store: the elements the proof in `register`'s slot lets a store replace in
-    /// place; `None` where the slot proves no in-place replacement of `base`.
-    #[inline(always)]
-    pub fn write_span(&self, register: u16, base: Value) -> Option<(NonNull<Value>, usize)> {
-        let slot = Self::slot(register);
-        let bound = self.writable[slot];
-        // SAFETY: as in `read_span`.
-        self.proves(slot, bound, base)
-            .then(|| (unsafe { self.values[slot].assume_init() }, bound))
-    }
-
-    /// The dense storage `register`'s slot proves of `base`: its first element and the elements an
-    /// access reaches there, the readable bound for a read and the writable one for a store that
-    /// replaces in place. `(null, 0)` where the slot does not prove `base` at that bound, so the
-    /// access reaches no element.
-    // merge: HEAD's `dense` kept, since lane_frame.rs still calls it; the closing brace below is shared.
-    #[inline(always)]
-    pub(crate) fn dense(&self, register: u16, base: Value, writable: bool) -> (*mut Value, usize) {
+    pub fn span(&self, register: u16, base: Value, writable: bool) -> Option<ProvedSpan> {
         let slot = Self::slot(register);
         let bound = if writable {
             self.writable[slot]
         } else {
             self.readable[slot]
         };
-        // SAFETY: every slot's base and values are initialized (`new`), and a nonzero bound was
-        // written by `prove` with them. A slot of another base selects no element, with no branch.
-        let proved = unsafe { self.bases[slot].assume_init() } == base;
-        (
-            unsafe { self.values[slot].assume_init() }.as_ptr(),
-            if proved { bound } else { 0 },
-        )
+        // SAFETY: a proved slot's values were written by `prove` with its bound.
+        self.proves(slot, bound, base)
+            .then(|| (unsafe { self.values[slot].assume_init() }, bound, self.doubles[slot]))
     }
 
     /// Whether `register`'s slot proves `base`, whether or not an access through it hit.
@@ -190,6 +174,21 @@ impl ArrayStorageProofs {
         // (`ElementFrame::index_offset`): a negative key lands at or above 2^31, past
         // every bound, so the bounds test is also the sign test. No dense backing is that long.
         // A narrow backing proves no index (`ArrayElements::is_narrow`): reads take the long way.
+        if let Some(words) = array.elements().double_values() {
+            // A double backing's words are its elements' binary64s: a store replaces one in place
+            // only where the backing is the array's own (`Heap::array_double_span`).
+            let length = words.len().min(i32::MAX as usize);
+            let replaces = replaces && array.elements().owns_double_words();
+            self.readable[slot] = length;
+            self.writable[slot] = if replaces { length } else { 0 };
+            self.bases[slot] = MaybeUninit::new(base);
+            // SAFETY: a slice's pointer is never null.
+            self.values[slot] =
+                MaybeUninit::new(unsafe { NonNull::new_unchecked(words.as_ptr().cast_mut().cast()) });
+            self.doubles[slot] = true;
+            return;
+        }
+        self.doubles[slot] = false;
         let length = if array.elements().is_encoded() {
             0
         } else {
@@ -258,15 +257,12 @@ impl Heap {
         // SAFETY: direct-array Values name live records; `&mut self` is exclusive; proving
         // writes nothing into the record, so no barrier applies.
         let array = unsafe { self.array_records.get_live_mut_unbarriered(record_id) };
-        // A proof's element reads read `Value` words, which a double backing's are not: such
-        // an array keeps its kind and takes the interpreter's element rows, which decode it.
-        // Widening it here would lose the kind for good (`KEEP_WIDE`).
-        if array.elements().is_double() {
-            return false;
+        // A double backing keeps its kind, its proof marking its words binary64 (`ProvedSpan`):
+        // widening it would lose the kind for good (`KEEP_WIDE`). Any other array a lane proves
+        // is hot: its reads take the proof's wide values, which widening copies.
+        if !array.elements().is_double() {
+            array.widen_elements();
         }
-        // An array a lane proves is hot: its reads take the proof's wide values. Widening
-        // copies the same values.
-        array.widen_elements();
         let armed: *mut ArrayStorageProofs = proofs;
         if ARMED_PROOFS.get() != armed {
             retire_array_storage_proofs();

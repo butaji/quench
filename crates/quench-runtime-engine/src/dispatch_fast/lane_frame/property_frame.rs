@@ -397,13 +397,13 @@ impl<const ACC: u8> quench_runtime::staged::ElementFrame<Concrete> for LaneFrame
         let (context, span) = self.element_span?;
         let object = self.read_value(base);
         // SAFETY: the context and its proofs are the running lane's, live for the row.
-        let (values, length) = unsafe { span(context, base, object, writable) }?;
+        let (values, length, double) = unsafe { span(context, base, object, writable) }?;
         Some(quench_runtime::staged::elements::DenseView {
             values: values.as_ptr() as u64,
             length: length as u64,
             packed: false,
             within: false,
-            double: None,
+            double: Some(u64::from(double)),
             uncounted: false,
         })
     }
