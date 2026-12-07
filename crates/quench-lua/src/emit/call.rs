@@ -1,8 +1,11 @@
 //! Calls, returns, and every place where Lua adjusts an expression list (manual §2.5).
 
-use super::{local_name, Emitter};
+use super::{local_name, Emitter, SelfTail};
 use crate::ast::{Block, Expr, Var};
 use crate::Error;
+
+/// The values a generic `for` takes from its explist: iterator function, state, control.
+const GENERIC_FOR_STATE: usize = 3;
 
 /// How names after an adjusted list's last value are filled.
 pub(super) struct Fill {
@@ -207,17 +210,8 @@ impl Emitter<'_> {
     /// `return f(args)` (or `return o:m(args)`): callee then arguments into temporaries; when
     /// the callee is the running function, rebind its parameters and loop.
     fn self_tail(&mut self, callee: &Expr, method: Option<&String>, args: &[Expr]) -> Result<String, Error> {
-        let mut out = String::new();
         let f = self.temp();
-        let mut values = Vec::new();
-        match method {
-            Some(name) => {
-                let o = self.temp();
-                out.push_str(&format!("{o} = {};\n{f} = {o}{};\n", self.expr(callee)?, super::property(name.as_bytes())));
-                values.push(o);
-            }
-            None => out.push_str(&format!("{f} = {};\n", self.expr(callee)?)),
-        }
+        let (mut out, mut values) = self.tail_callee(&f, callee, method)?;
         for arg in args {
             let t = self.temp();
             out.push_str(&format!("{t} = {};\n", self.expr(arg)?));
@@ -225,15 +219,22 @@ impl Emitter<'_> {
         }
         let tail = self.tails.last_mut().and_then(Option::as_mut).expect("a self tail candidate");
         tail.used = true;
-        let rebind: String = tail
-            .params
-            .iter()
-            .enumerate()
-            .map(|(i, p)| format!("{p} = {}; ", values.get(i).map_or("undefined", String::as_str)))
-            .collect();
-        out.push_str(&format!("if ({f} === {}) {{ {rebind}continue {}; }}\n", tail.name, tail.name));
+        out.push_str(&self_tail_rebind(tail, &f, &values));
         out.push_str(&format!("return {f}({});\n", values.join(", ")));
         Ok(out)
+    }
+
+    /// The callee assigned to `f`; for a method call, its receiver first, which is the first
+    /// argument value. Returns the statements and those values.
+    fn tail_callee(&mut self, f: &str, callee: &Expr, method: Option<&String>) -> Result<(String, Vec<String>), Error> {
+        match method {
+            Some(name) => {
+                let o = self.temp();
+                let out = format!("{o} = {};\n{f} = {o}{};\n", self.expr(callee)?, super::property(name.as_bytes()));
+                Ok((out, vec![o]))
+            }
+            None => Ok((format!("{f} = {};\n", self.expr(callee)?), Vec::new())),
+        }
     }
 
     /// `return a, b, …`: all values into `$r`, their count into `$n`, the first returned.
@@ -279,23 +280,69 @@ impl Emitter<'_> {
     /// `for vars in f, s, c do … end`, with the library's `ipairs` and `pairs` iterators
     /// walked in place: an array index, or a snapshot of the table's keys.
     pub(super) fn generic_for(&mut self, vars: &[Var], exprs: &[Expr], body: &Block) -> Result<String, Error> {
-        let (f, s, c, kind, keys, at) = (self.temp(), self.temp(), self.temp(), self.temp(), self.temp(), self.temp());
+        let state = IterState::new(self);
+        let (values, fill) = self.adjusted(exprs, GENERIC_FOR_STATE)?;
+        let names: Vec<String> = vars.iter().map(local_name).collect();
+        let mut out = state.init(&values, &fill);
+        out.push_str(&state.dispatch());
+        out.push_str(&format!("for (;;) {{\n{}{}}}\n", state.step(&names), self.block(body)?));
+        Ok(format!("{{\n{out}}}\n"))
+    }
+}
+
+/// The temporaries a generic `for` keeps its iterator in: the function, state and control
+/// values, the dispatch kind (1 for `ipairs`, 2 for `pairs`, 0 for any other iterator), and the
+/// snapshot of a table's keys with the cursor into it.
+struct IterState {
+    func: String,
+    state: String,
+    control: String,
+    kind: String,
+    keys: String,
+    at: String,
+}
+
+impl IterState {
+    fn new(emitter: &mut Emitter<'_>) -> Self {
+        IterState {
+            func: emitter.temp(),
+            state: emitter.temp(),
+            control: emitter.temp(),
+            kind: emitter.temp(),
+            keys: emitter.temp(),
+            at: emitter.temp(),
+        }
+    }
+
+    /// The iterator values from the explist, the missing ones filled as Lua adjusts them.
+    fn init(&self, values: &[String], fill: &Fill) -> String {
+        let slots = [&self.func, &self.state, &self.control];
         let mut out = String::new();
-        let (values, fill) = self.adjusted(exprs, 3)?;
-        let slots = [f.clone(), s.clone(), c.clone()];
-        for (slot, value) in slots.iter().zip(&values) {
+        for (slot, value) in slots.iter().zip(values) {
             out.push_str(&format!("{slot} = {value};\n"));
         }
-        let rest: Vec<String> = slots[values.len().min(3)..].to_vec();
+        let rest: Vec<String> = slots[values.len().min(GENERIC_FOR_STATE)..].iter().map(|slot| (*slot).clone()).collect();
         for slot in &rest {
             out.push_str(&format!("{slot} = undefined;\n"));
         }
         out.push_str(&fill.fill(&rest));
-        out.push_str(&format!(
+        out
+    }
+
+    /// Choose the dispatch kind, and snapshot a table's keys for the `pairs` walk.
+    fn dispatch(&self) -> String {
+        let IterState { func: f, state: s, control: c, kind, keys, at } = self;
+        format!(
             "{kind} = {f} === $inext ? 1 : {f} === $next && {c} === undefined ? 2 : 0;\n\
              if ({kind} === 2) {{ {keys} = $keys({s}); {at} = 0; }}\n"
-        ));
-        let names: Vec<String> = vars.iter().map(local_name).collect();
+        )
+    }
+
+    /// One iteration of the loop head: the loop variables, or `break` at the end.
+    fn step(&self, names: &[String]) -> String {
+        // A lone loop variable binds the key only.
+        const KEY_AND_VALUE: usize = 2;
+        let IterState { func: f, state: s, control: c, kind, keys, at } = self;
         let k = &names[0];
         let mut step = format!("let {};\n", names.join(", "));
         step.push_str(&format!(
@@ -309,10 +356,21 @@ impl Emitter<'_> {
                 .map(|(i, name)| format!("{name} = $n === 1 ? undefined : $r[{}];", i + 1))
                 .collect::<String>(),
         ));
-        if names.len() < 2 {
+        if names.len() < KEY_AND_VALUE {
             step = step.replacen("let ", "let $v, ", 1);
         }
-        out.push_str(&format!("for (;;) {{\n{step}{}}}\n", self.block(body)?));
-        Ok(format!("{{\n{out}}}\n"))
+        step
     }
+}
+
+/// The self tail call's dispatch: when the callee `f` is the running function, rebind its
+/// parameters to the `values` and loop.
+fn self_tail_rebind(tail: &SelfTail, f: &str, values: &[String]) -> String {
+    let rebind: String = tail
+        .params
+        .iter()
+        .enumerate()
+        .map(|(i, p)| format!("{p} = {}; ", values.get(i).map_or("undefined", String::as_str)))
+        .collect();
+    format!("if ({f} === {}) {{ {rebind}continue {}; }}\n", tail.name, tail.name)
 }

@@ -164,15 +164,24 @@ pub fn local_name(var: &crate::ast::Var) -> String {
     format!("{}_{}", var.name, var.slot)
 }
 
+/// The printable ASCII bytes, space through tilde, which a string literal spells as they are.
+const FIRST_PRINTABLE: u8 = 0x20;
+const LAST_PRINTABLE: u8 = 0x7e;
+
+/// Integers below this bound (2^53) are exact in a double and print as integers.
+const EXACT_INTEGER_LIMIT: f64 = 9.007_199_254_740_992e15;
+
 /// A JavaScript string literal holding `bytes` one per code unit.
 pub fn string_literal(bytes: &[u8]) -> String {
-    let mut out = String::with_capacity(bytes.len() + 2);
+    /// The two quotes around the literal.
+    const QUOTES: usize = 2;
+    let mut out = String::with_capacity(bytes.len() + QUOTES);
     out.push('"');
     for &byte in bytes {
         match byte {
             b'"' => out.push_str("\\\""),
             b'\\' => out.push_str("\\\\"),
-            0x20..=0x7e => out.push(char::from(byte)),
+            FIRST_PRINTABLE..=LAST_PRINTABLE => out.push(char::from(byte)),
             _ => out.push_str(&format!("\\x{byte:02x}")),
         }
     }
@@ -186,7 +195,7 @@ pub fn number_literal(n: f64) -> String {
         "Infinity".to_owned()
     } else if n.is_nan() {
         "NaN".to_owned()
-    } else if n.fract() == 0.0 && n.abs() < 9.007_199_254_740_992e15 {
+    } else if n.fract() == 0.0 && n.abs() < EXACT_INTEGER_LIMIT {
         format!("{}", n.abs() as i64)
     } else {
         format!("{:e}", n.abs())

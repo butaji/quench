@@ -13,6 +13,16 @@ impl Emitter<'_> {
                 format!("let {} = {};\n", local_name(var), self.function(function)?)
             }
             Stat::Assign(targets, exprs) => self.assign(targets, exprs)?,
+            Stat::Break => "break;\n".into(),
+            Stat::Goto(name) => self.goto(name)?,
+            Stat::Label(_) => String::new(),
+            _ => self.compound(stat)?,
+        })
+    }
+
+    /// A statement that holds a block: `do`, a loop, or a conditional.
+    fn compound(&mut self, stat: &Stat) -> Result<String, Error> {
+        Ok(match stat {
             Stat::Do(body) => format!("{{\n{}}}\n", self.block(body)?),
             Stat::While(cond, body) => {
                 format!("while ({}) {{\n{}}}\n", self.cond(cond)?, self.block(body)?)
@@ -23,9 +33,7 @@ impl Emitter<'_> {
                 self.numeric_for(var, start, limit, step.as_ref(), body)?
             }
             Stat::GenericFor(vars, exprs, body) => self.generic_for(vars, exprs, body)?,
-            Stat::Break => "break;\n".into(),
-            Stat::Goto(name) => self.goto(name)?,
-            Stat::Label(_) => String::new(),
+            _ => unreachable!("every simple statement is lowered by `stat`"),
         })
     }
 
@@ -113,20 +121,7 @@ impl Emitter<'_> {
         let limit_temp = self.temp();
         let limit = format!("{limit_temp} = {}", self.for_number(limit, "limit")?);
         let counter = if self.facts.is_reassigned(var) { self.temp() } else { name.clone() };
-        let (step_init, test, advance) = match step {
-            None => (String::new(), format!("{counter} <= {limit_temp}"), format!("{counter}++")),
-            Some(Expr::Num(n)) => {
-                let cmp = if *n >= 0.0 { "<=" } else { ">=" };
-                let lit = super::number_literal(*n);
-                (String::new(), format!("{counter} {cmp} {limit_temp}"), format!("{counter} += {lit}"))
-            }
-            Some(step) => {
-                let s = self.temp();
-                let init = format!("{s} = {}, ", self.for_number(step, "step")?);
-                let test = format!("({s} > 0 ? {counter} <= {limit_temp} : {counter} >= {limit_temp})");
-                (init, test, format!("{counter} += {s}"))
-            }
-        };
+        let (step_init, test, advance) = self.counting(step, &counter, &limit_temp)?;
         let head = format!("for (let {counter} = {start}, {step_init}{limit}; {test}; {advance})");
         let mut inner = String::new();
         if counter != name {
@@ -135,6 +130,25 @@ impl Emitter<'_> {
         inner.push_str(&self.block(body)?);
         // A declared temporary cannot be redeclared by `let`; loop heads use fresh names.
         Ok(format!("{head}{{\n{inner}}}\n"))
+    }
+
+    /// A numeric `for`'s step clauses: the initializer, the continuation test, and the advance.
+    /// A literal step is known in sign and value; any other step is a temporary, read once.
+    fn counting(&mut self, step: Option<&Expr>, counter: &str, limit: &str) -> Result<(String, String, String), Error> {
+        match step {
+            None => Ok((String::new(), format!("{counter} <= {limit}"), format!("{counter}++"))),
+            Some(Expr::Num(n)) => {
+                let cmp = if *n >= 0.0 { "<=" } else { ">=" };
+                let lit = super::number_literal(*n);
+                Ok((String::new(), format!("{counter} {cmp} {limit}"), format!("{counter} += {lit}")))
+            }
+            Some(step) => {
+                let s = self.temp();
+                let init = format!("{s} = {}, ", self.for_number(step, "step")?);
+                let test = format!("({s} > 0 ? {counter} <= {limit} : {counter} >= {limit})");
+                Ok((init, test, format!("{counter} += {s}")))
+            }
+        }
     }
 
     /// A numeric `for` control value: a number as it is, else coerced (§2.4.5, `forprep`).

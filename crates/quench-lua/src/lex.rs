@@ -3,6 +3,16 @@
 
 use crate::Error;
 
+/// Bytes in a two-character lexeme: a comment or long-bracket delimiter, the `0x` prefix,
+/// an exponent sign.
+const PAIR_LEN: usize = 2;
+
+/// The control bytes `\a`, `\b`, `\f`, `\v` name and whitespace skipping meets.
+const BELL: u8 = 7;
+const BACKSPACE: u8 = 8;
+const VERTICAL_TAB: u8 = 11;
+const FORM_FEED: u8 = 12;
+
 /// A token; strings are bytes, as Lua strings are.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Tok {
@@ -100,7 +110,7 @@ impl Lexer<'_> {
         loop {
             match self.peek(0) {
                 b'\n' | b'\r' => self.newline(),
-                b' ' | b'\t' | 0x0b | 0x0c => self.pos += 1,
+                b' ' | b'\t' | VERTICAL_TAB | FORM_FEED => self.pos += 1,
                 b'-' if self.peek(1) == b'-' => self.skip_comment()?,
                 _ => return Ok(()),
             }
@@ -108,7 +118,7 @@ impl Lexer<'_> {
     }
 
     fn skip_comment(&mut self) -> Result<(), Error> {
-        self.pos += 2;
+        self.pos += PAIR_LEN;
         if self.peek(0) == b'[' {
             if let Some(level) = self.long_bracket_level() {
                 self.long_string(level)?;
@@ -166,13 +176,13 @@ impl Lexer<'_> {
         let start = self.pos;
         let hex = self.peek(0) == b'0' && matches!(self.peek(1), b'x' | b'X');
         if hex {
-            self.pos += 2;
+            self.pos += PAIR_LEN;
         }
         loop {
             let c = self.peek(0);
             let exponent = if hex { b"pP" } else { b"eE" };
             if exponent.contains(&c) && matches!(self.peek(1), b'+' | b'-') {
-                self.pos += 2;
+                self.pos += PAIR_LEN;
             } else if c.is_ascii_alphanumeric() || c == b'.' {
                 self.pos += 1;
             } else {
@@ -192,7 +202,7 @@ impl Lexer<'_> {
     }
 
     fn long_string(&mut self, level: usize) -> Result<Vec<u8>, Error> {
-        self.pos += level + 2;
+        self.pos += level + PAIR_LEN;
         if matches!(self.peek(0), b'\n' | b'\r') {
             self.newline();
         }
@@ -201,7 +211,7 @@ impl Lexer<'_> {
             match self.peek(0) {
                 _ if self.pos >= self.src.len() => return Err(self.error("unfinished long string")),
                 b']' if self.closes_long(level) => {
-                    self.pos += level + 2;
+                    self.pos += level + PAIR_LEN;
                     return Ok(text);
                 }
                 b'\n' | b'\r' => {
@@ -251,18 +261,7 @@ impl Lexer<'_> {
         }
         let c = self.peek(0);
         self.pos += 1;
-        let simple = match c {
-            b'n' => Some(b'\n'),
-            b't' => Some(b'\t'),
-            b'r' => Some(b'\r'),
-            b'a' => Some(7),
-            b'b' => Some(8),
-            b'f' => Some(12),
-            b'v' => Some(11),
-            b'\\' | b'"' | b'\'' => Some(c),
-            _ => None,
-        };
-        match simple {
+        match simple_escape(c) {
             Some(byte) => bytes.push(byte),
             None => self.numeric_escape(c, bytes)?,
         }
@@ -270,12 +269,18 @@ impl Lexer<'_> {
     }
 
     fn numeric_escape(&mut self, c: u8, bytes: &mut Vec<u8>) -> Result<(), Error> {
+        /// The radixes and digit counts of `\x` and `\ddd` escapes.
+        const HEX_RADIX: u32 = 16;
+        const HEX_ESCAPE_DIGITS: usize = 2;
+        const DECIMAL_RADIX: u32 = 10;
+        /// Decimal digits after the first in a `\ddd` escape, which has three at most.
+        const DECIMAL_ESCAPE_TAIL: usize = 2;
         match c {
             b'x' => {
-                let text = self.src.get(self.pos..self.pos + 2).unwrap_or_default();
-                let value = std::str::from_utf8(text).ok().and_then(|t| u8::from_str_radix(t, 16).ok());
+                let text = self.src.get(self.pos..self.pos + HEX_ESCAPE_DIGITS).unwrap_or_default();
+                let value = std::str::from_utf8(text).ok().and_then(|t| u8::from_str_radix(t, HEX_RADIX).ok());
                 bytes.push(value.ok_or_else(|| self.error("hexadecimal digit expected"))?);
-                self.pos += 2;
+                self.pos += HEX_ESCAPE_DIGITS;
             }
             b'z' => {
                 while self.peek(0).is_ascii_whitespace() {
@@ -285,11 +290,11 @@ impl Lexer<'_> {
             }
             b'0'..=b'9' => {
                 let mut value = u32::from(c - b'0');
-                for _ in 0..2 {
+                for _ in 0..DECIMAL_ESCAPE_TAIL {
                     if !self.peek(0).is_ascii_digit() {
                         break;
                     }
-                    value = value * 10 + u32::from(self.peek(0) - b'0');
+                    value = value * DECIMAL_RADIX + u32::from(self.peek(0) - b'0');
                     self.pos += 1;
                 }
                 bytes.push(u8::try_from(value).map_err(|_| self.error("escape too large"))?);
@@ -298,4 +303,20 @@ impl Lexer<'_> {
         }
         Ok(())
     }
+}
+
+/// The byte a single-character escape (`\n`, `\\`, `\"`, `\a`…) stands for, if it is one.
+fn simple_escape(c: u8) -> Option<u8> {
+    let byte = match c {
+        b'n' => b'\n',
+        b't' => b'\t',
+        b'r' => b'\r',
+        b'a' => BELL,
+        b'b' => BACKSPACE,
+        b'f' => FORM_FEED,
+        b'v' => VERTICAL_TAB,
+        b'\\' | b'"' | b'\'' => c,
+        _ => return None,
+    };
+    Some(byte)
 }

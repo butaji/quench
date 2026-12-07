@@ -3,6 +3,7 @@
 //! results (so truncating call sites must close the multi-value window).
 
 use crate::ast::{BinOp, Block, Expr, Field, Function, Stat, UnOp, Var};
+use crate::bitset::BitSet;
 
 /// Library members that return a number of values other than one.
 const MULTI_RESULT_NAMES: [&str; 14] = [
@@ -12,9 +13,9 @@ const MULTI_RESULT_NAMES: [&str; 14] = [
 
 pub struct Facts {
     /// Per slot: assigned after its declaration.
-    reassigned: Vec<bool>,
+    reassigned: BitSet,
     /// Per slot: holds only numbers.
-    numeric: Vec<bool>,
+    numeric: BitSet,
     /// Some return statement or library call can yield a count other than one.
     pub multi_possible: bool,
     /// Global names the chunk assigns.
@@ -26,7 +27,7 @@ pub struct Facts {
 #[derive(Default)]
 struct Flows<'a> {
     sources: Vec<Vec<Option<&'a Expr>>>,
-    reassigned: Vec<bool>,
+    reassigned: BitSet,
     multi: bool,
     assigned_globals: Vec<String>,
 }
@@ -35,7 +36,7 @@ impl Facts {
     pub fn analyze(chunk: &Function, slots: u32) -> Facts {
         let mut flows = Flows {
             sources: (0..slots).map(|_| Vec::new()).collect(),
-            reassigned: vec![false; slots as usize],
+            reassigned: BitSet::new(slots as usize),
             multi: false,
             assigned_globals: Vec::new(),
         };
@@ -54,7 +55,7 @@ impl Facts {
     }
 
     pub fn is_reassigned(&self, var: &Var) -> bool {
-        self.reassigned[var.slot as usize]
+        self.reassigned.get(var.slot as usize)
     }
 
     /// Whether `expr` always evaluates to a number.
@@ -64,15 +65,20 @@ impl Facts {
 }
 
 /// Start from "every slot numeric" and clear slots with a non-numeric source until stable.
-fn fixpoint(sources: &[Vec<Option<&Expr>>]) -> Vec<bool> {
-    let mut numeric: Vec<bool> = sources.iter().map(|s| !s.is_empty()).collect();
+fn fixpoint(sources: &[Vec<Option<&Expr>>]) -> BitSet {
+    let mut numeric = BitSet::new(sources.len());
+    for (slot, slot_sources) in sources.iter().enumerate() {
+        if !slot_sources.is_empty() {
+            numeric.set(slot);
+        }
+    }
     let mut changed = true;
     while changed {
         changed = false;
         for (slot, slot_sources) in sources.iter().enumerate() {
             let holds = slot_sources.iter().all(|s| s.is_some_and(|e| numeric_under(&numeric, e)));
-            if numeric[slot] && !holds {
-                numeric[slot] = false;
+            if numeric.get(slot) && !holds {
+                numeric.clear(slot);
                 changed = true;
             }
         }
@@ -80,10 +86,10 @@ fn fixpoint(sources: &[Vec<Option<&Expr>>]) -> Vec<bool> {
     numeric
 }
 
-fn numeric_under(numeric: &[bool], expr: &Expr) -> bool {
+fn numeric_under(numeric: &BitSet, expr: &Expr) -> bool {
     match expr {
         Expr::Num(_) => true,
-        Expr::Local(var) => numeric[var.slot as usize],
+        Expr::Local(var) => numeric.get(var.slot as usize),
         Expr::Paren(inner) => numeric_under(numeric, inner),
         Expr::Unary(UnOp::Neg, operand) => numeric_under(numeric, operand),
         Expr::Unary(UnOp::BNot, _) => true,
@@ -140,7 +146,7 @@ impl<'a> Flows<'a> {
                         self.assigned_globals.push(name.clone());
                     }
                     if let Expr::Local(var) = target {
-                        self.reassigned[var.slot as usize] = true;
+                        self.reassigned.set(var.slot as usize);
                         self.flow(var, exprs.get(index).filter(|e| !e.is_multi()));
                     }
                 }
@@ -195,9 +201,7 @@ impl<'a> Flows<'a> {
             Expr::Function(function) => self.function(function),
             Expr::Index(object, key) => {
                 self.expr(object);
-                if let Expr::Str(bytes) = &**key {
-                    self.multi |= MULTI_RESULT_NAMES.iter().any(|n| n.as_bytes() == bytes.as_slice());
-                }
+                self.multi |= multi_key(key);
                 self.expr(key);
             }
             Expr::Call(callee, args) => {
@@ -224,6 +228,11 @@ impl<'a> Flows<'a> {
             _ => {}
         }
     }
+}
+
+/// Whether a string key names a library member that returns several values.
+fn multi_key(key: &Expr) -> bool {
+    matches!(key, Expr::Str(bytes) if MULTI_RESULT_NAMES.iter().any(|n| n.as_bytes() == bytes.as_slice()))
 }
 
 /// The source a numeric `for` control variable receives: Lua's loop counts in numbers.

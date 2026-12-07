@@ -32,6 +32,29 @@ pub(super) enum Place {
     Dynamic(String, String),
 }
 
+/// A value with no operands: a literal, a vararg or a variable.
+fn leaf(expr: &Expr) -> String {
+    match expr {
+        Expr::Nil => "undefined".into(),
+        Expr::True => "true".into(),
+        Expr::False => "false".into(),
+        Expr::Num(n) => number_literal(*n),
+        Expr::Str(bytes) => string_literal(bytes),
+        Expr::Vararg => "$va[0]".into(),
+        Expr::Local(var) => local_name(var),
+        Expr::Global(name) => format!("$G{}", property(name.as_bytes())),
+        _ => unreachable!("leaves are the expressions without operands"),
+    }
+}
+
+/// The multi-value last positional field of a table constructor, which spreads into it.
+fn multi_tail(fields: &[Field]) -> Option<&Expr> {
+    match fields.last() {
+        Some(Field::Positional(value)) if value.is_multi() => Some(value),
+        _ => None,
+    }
+}
+
 impl Emitter<'_> {
     /// An operand that may be evaluated twice: no effects, no cost.
     fn reusable(expr: &Expr) -> bool {
@@ -51,15 +74,7 @@ impl Emitter<'_> {
     /// The single value of `expr`.
     pub(super) fn expr(&mut self, expr: &Expr) -> Result<String, Error> {
         Ok(match expr {
-            Expr::Nil => "undefined".into(),
-            Expr::True => "true".into(),
-            Expr::False => "false".into(),
-            Expr::Num(n) => number_literal(*n),
-            Expr::Str(bytes) => string_literal(bytes),
-            Expr::Vararg => "$va[0]".into(),
             Expr::Function(function) => format!("({})", self.function(function)?),
-            Expr::Local(var) => local_name(var),
-            Expr::Global(name) => format!("$G{}", property(name.as_bytes())),
             Expr::Name(name) => return Err(Error::new(0, &format!("unresolved name {name}"))),
             Expr::Paren(inner) => self.expr(inner)?,
             Expr::Index(object, key) => self.index(object, key)?,
@@ -67,6 +82,7 @@ impl Emitter<'_> {
             Expr::Binary(op, left, right) => self.binary(*op, left, right)?,
             Expr::Unary(op, operand) => self.unary(*op, operand)?,
             Expr::Table(fields) => self.table(fields, None)?,
+            _ => leaf(expr),
         })
     }
 
@@ -175,6 +191,12 @@ impl Emitter<'_> {
             BinOp::IDiv => Ok(format!("Math.floor({})", self.arith("/", "div", left, right)?)),
             BinOp::Concat => self.concat(left, right),
             BinOp::And | BinOp::Or => self.logical(op, left, right),
+            _ => self.comparison(op, left, right),
+        }
+    }
+
+    fn comparison(&mut self, op: BinOp, left: &Expr, right: &Expr) -> Result<String, Error> {
+        match op {
             BinOp::Eq | BinOp::Ne => self.equality(op == BinOp::Ne, left, right),
             BinOp::Lt => self.order("<", "$lt", false, left, right),
             BinOp::Le => self.order("<=", "$le", false, left, right),
@@ -297,24 +319,14 @@ impl Emitter<'_> {
             Field::Positional(_) => true,
             Field::Named(key, _) => matches!(key, Expr::Str(_)) || self.ty(key) == Ty::Num && matches!(key, Expr::Num(_)),
         });
-        let tail = match fields.last() {
-            Some(Field::Positional(value)) if value.is_multi() => Some(value),
-            _ => None,
-        };
+        let tail = multi_tail(fields);
         let body_fields = &fields[..fields.len() - usize::from(tail.is_some())];
         let mut position = 0u32;
         if meta.is_some() && (!static_keys || tail.is_some()) {
             return Err(Error::new(0, "a metatable literal needs static keys"));
         }
         let object = if static_keys {
-            let mut parts = match meta {
-                Some(mt) => vec![format!("__proto__: $proto({mt})"), format!("[$M]: {mt}")],
-                None => vec!["__proto__: null".to_owned()],
-            };
-            for field in body_fields {
-                parts.push(self.literal_field(field, &mut position)?);
-            }
-            format!("{{{}}}", parts.join(", "))
+            self.literal_object(meta, body_fields, &mut position)?
         } else {
             self.assigned_table(body_fields, &mut position)?
         };
@@ -322,6 +334,18 @@ impl Emitter<'_> {
             None => Ok(object),
             Some(value) => self.spread_tail(object, position, value),
         }
+    }
+
+    /// An object literal of static keys, created with `meta` as its metatable when given.
+    fn literal_object(&mut self, meta: Option<&str>, fields: &[Field], position: &mut u32) -> Result<String, Error> {
+        let mut parts = match meta {
+            Some(mt) => vec![format!("__proto__: $proto({mt})"), format!("[$M]: {mt}")],
+            None => vec!["__proto__: null".to_owned()],
+        };
+        for field in fields {
+            parts.push(self.literal_field(field, position)?);
+        }
+        Ok(format!("{{{}}}", parts.join(", ")))
     }
 
     fn literal_field(&mut self, field: &Field, position: &mut u32) -> Result<String, Error> {
