@@ -128,7 +128,13 @@ impl<'f> Emitter<'f> {
             return Ty::Num;
         }
         match expr {
-            Expr::Str(_) | Expr::Binary(BinOp::Concat, ..) => Ty::Str,
+            Expr::Str(_) => Ty::Str,
+            // A concat of strings and numbers is a string; any other operand may meet `__concat`.
+            Expr::Binary(BinOp::Concat, a, b)
+                if [a, b].iter().all(|e| matches!(self.ty(e), Ty::Str | Ty::Num)) =>
+            {
+                Ty::Str
+            }
             Expr::True | Expr::False | Expr::Unary(UnOp::Not, _) => Ty::Bool,
             Expr::Binary(op, ..) if is_comparison(*op) => Ty::Bool,
             Expr::Nil => Ty::Nil,

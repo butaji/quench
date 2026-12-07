@@ -802,5 +802,6 @@ Object.assign($G, {
   loadstring, load, loadfile, dofile, debug: $debug,
   getfenv: () => $G, setfenv: (f) => f,
   gcinfo: () => process.memoryUsage().heapUsed / 1024,
+  newproxy: (meta) => { const u = {__proto__: null}; if (meta === true) u[$M] = {__proto__: null}; else if (meta) u[$M] = meta[$M]; return u; },
 });
 $loaded.debug = $debug;

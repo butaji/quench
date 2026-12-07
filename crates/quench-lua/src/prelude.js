@@ -357,18 +357,32 @@ function rawset(t, k, v) {
 }
 function rawequal(a, b) { return a === b; }
 function rawlen(v) { return $len(v); }
+// The traversal `next` last continued: its table, key snapshot and position, so a walk that
+// passes back the key it was given steps in O(1).
+let $walkT, $walkKeys, $walkAt = 0;
 function next(t, k) {
-  const ks = $keys(t);
   let i = 0;
-  if (k !== undefined) {
-    i = ks.indexOf(k) + 1;
+  if (k === undefined) {
+    $walkT = t; $walkKeys = $keys(t);
+  } else if (t === $walkT && $walkKeys[$walkAt] === k) {
+    i = $walkAt + 1;
+  } else {
+    $walkT = t; $walkKeys = $keys(t);
+    i = $walkKeys.indexOf(k) + 1;
     if (i === 0) $err("invalid key to 'next'");
   }
+  const ks = $walkKeys;
   for (; i < ks.length; i++) {
     const v = $pv(t, ks[i]);
-    if (v !== undefined) return $results([ks[i], v]);
+    if (v !== undefined) { $walkAt = i; return $results([ks[i], v]); }
   }
+  $walkT = undefined;
   return undefined;
+}
+function $fornum(v, what) {
+  const n = typeof v === "number" ? v : $tonum(v);
+  if (n === undefined) $err("'for' " + what + " value must be a number");
+  return n;
 }
 const $next = next;
 function $inext(t, i) {

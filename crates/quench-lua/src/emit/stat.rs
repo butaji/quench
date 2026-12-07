@@ -109,9 +109,9 @@ impl Emitter<'_> {
         body: &Block,
     ) -> Result<String, Error> {
         let name = local_name(var);
-        let start = self.expr(start)?;
+        let start = self.for_number(start, "initial")?;
         let limit_temp = self.temp();
-        let limit = format!("{limit_temp} = {}", self.expr(limit)?);
+        let limit = format!("{limit_temp} = {}", self.for_number(limit, "limit")?);
         let counter = if self.facts.is_reassigned(var) { self.temp() } else { name.clone() };
         let (step_init, test, advance) = match step {
             None => (String::new(), format!("{counter} <= {limit_temp}"), format!("{counter}++")),
@@ -122,22 +122,24 @@ impl Emitter<'_> {
             }
             Some(step) => {
                 let s = self.temp();
-                let init = format!("{s} = {}, ", self.expr(step)?);
+                let init = format!("{s} = {}, ", self.for_number(step, "step")?);
                 let test = format!("({s} > 0 ? {counter} <= {limit_temp} : {counter} >= {limit_temp})");
                 (init, test, format!("{counter} += {s}"))
             }
         };
-        let head = if counter == name {
-            format!("for (let {counter} = {start}, {step_init}{limit}; {test}; {advance})")
-        } else {
-            format!("for (let {counter} = {start}, {step_init}{limit}; {test}; {advance})")
-        };
+        let head = format!("for (let {counter} = {start}, {step_init}{limit}; {test}; {advance})");
         let mut inner = String::new();
         if counter != name {
             inner.push_str(&format!("let {name} = {counter};\n"));
         }
         inner.push_str(&self.block(body)?);
         // A declared temporary cannot be redeclared by `let`; loop heads use fresh names.
-        Ok(format!("{}{{\n{inner}}}\n", head.replacen("let $", "let $", 1)))
+        Ok(format!("{head}{{\n{inner}}}\n"))
+    }
+
+    /// A numeric `for` control value: a number as it is, else coerced (§2.4.5, `forprep`).
+    fn for_number(&mut self, expr: &Expr, what: &str) -> Result<String, Error> {
+        let value = self.expr(expr)?;
+        Ok(if self.ty(expr) == super::Ty::Num { value } else { format!("$fornum({value}, \"{what}\")") })
     }
 }
