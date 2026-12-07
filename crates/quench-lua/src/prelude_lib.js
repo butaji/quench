@@ -211,7 +211,7 @@ function $strFind(s, pat, init, plain, find) {
   s = $tostr(s); pat = $tostr(pat);
   init = $posrelat(init === undefined ? 1 : $tonum(init), s.length);
   if (init < 1) init = 1;
-  if (init > s.length + 1) return undefined;
+  if (init > s.length + 1) init = s.length + 1;
   if (find && ($truthy(plain) || !$SPECIALS.test(pat))) {
     const at = s.indexOf(pat, init - 1);
     return at < 0 ? undefined : $results([at + 1, at + pat.length]);
@@ -340,7 +340,7 @@ function $formatOne(conv, arg, flags, width, prec) {
       let body;
       if (!isFinite(a)) body = a !== a ? "nan" : "inf";
       else if (conv === "e" || conv === "E") body = $expC(a.toExponential(prec === undefined ? 6 : prec));
-      else if (conv === "f" || conv === "F") body = a.toFixed(prec === undefined ? 6 : prec);
+      else if (conv === "f" || conv === "F") body = $fixed(a, prec === undefined ? 6 : prec);
       else body = $fmtg(a, prec === undefined ? 6 : prec, flags.includes("#"));
       if (conv === "E" || conv === "G") body = body.toUpperCase();
       return $padTo(body, width, left, zero && isFinite(a), sign);
@@ -354,6 +354,12 @@ function $formatOne(conv, arg, flags, width, prec) {
     default: $err("invalid option '%" + conv + "' to 'format'");
   }
 }
+// C's %.<p>f: doubles at or above 1e21 are integers, which BigInt prints exactly.
+function $fixed(a, p) {
+  if (a < 1e21) return p <= 100 ? a.toFixed(p) : a.toFixed(100) + "0".repeat(p - 100);
+  return BigInt(a).toString() + (p > 0 ? "." + "0".repeat(p) : "");
+}
+// Lua 5.1 `addquoted`: quote, backslash and newline escaped, CR as \r, NUL as \000.
 function $quote(s) {
   let out = "\"";
   for (let i = 0; i < s.length; i++) {
@@ -432,14 +438,15 @@ const $string = {__proto__: null,
   byte: $strbyte,
   char: $strchar,
   rep: $strrep,
-  upper: (s) => $tostr(s).toUpperCase(),
-  lower: (s) => $tostr(s).toLowerCase(),
+  upper: (s) => $tostr(s).replace(/[a-z]+/g, (m) => m.toUpperCase()),
+  lower: (s) => $tostr(s).replace(/[A-Z]+/g, (m) => m.toLowerCase()),
   reverse: (s) => $tostr(s).split("").reverse().join(""),
   format: $format,
   find: (s, p, init, plain) => $strFind(s, p, init, plain, true),
   match: (s, p, init) => $strFind(s, p, init, false, false),
   gmatch: $gmatch,
   gsub: $gsub,
+  gfind: $gmatch,
 };
 const $stringmeta = {__proto__: null, __index: $string};
 for (const name of Object.keys($string)) {
@@ -596,6 +603,7 @@ const $os = {__proto__: null,
   exit: (code) => { $flush(); process.exit(code === undefined || code === true ? 0 : code === false ? 1 : code); },
   remove: (path) => { try { $fs.unlinkSync(path); return true; } catch (e) { return $results([undefined, e.message]); } },
   rename: (a, b) => { try { $fs.renameSync(a, b); return true; } catch (e) { return $results([undefined, e.message]); } },
+  setlocale: (locale) => (locale === undefined || locale === "" || locale === "C") ? "C" : undefined,
   tmpname: () => "/tmp/lua_" + Math.random().toString(36).slice(2),
 };
 function $readFormat(file, fmt) {
@@ -684,7 +692,7 @@ Object.assign($G, {
   _VERSION: "Lua 5.1",
 });
 $G._G = $G;
-$G.package = {__proto__: null, loaded: $loaded, preload: {__proto__: null}, path: "./?.lua"};
+$G.package = {__proto__: null, loaded: $loaded, preload: {__proto__: null}, path: "./?.lua", cpath: "./?.so"};
 Object.assign($loaded, {
   _G: $G, string: $string, table: $table, math: $math, bit: $bit, os: $os, io: $io,
   package: $G.package,
@@ -723,13 +731,19 @@ function $compileLua(source, name) {
   let text = "";
   for (let i = 0; i < out.length; i += 8192) text += String.fromCharCode.apply(null, out.subarray(i, i + 8192));
   if ($luac.result_ok() === 1) return {ok: true, text};
-  return {ok: false, text: "[string \"" + name + "\"]:" + text};
+  return {ok: false, text: $chunkid(name) + ":" + text};
+}
+// `lobject.c` `luaO_chunkid`: `=name` verbatim, `@file` as a file, else the source's first line.
+function $chunkid(name) {
+  if (name[0] === "=" || name[0] === "@") return name.slice(1);
+  const line = name.split("\n")[0];
+  return "[string \"" + (line.length < name.length ? line + "..." : line) + "\"]";
 }
 // Direct eval: a compiled chunk refers to the library's bindings in this scope.
 function $evalChunk(js) { return eval("(" + js + ")"); }
 function loadstring(source, chunkname) {
   source = $tostr(source);
-  const name = chunkname === undefined ? source.split("\n")[0].slice(0, 60) : $tostr(chunkname);
+  const name = chunkname === undefined ? source : $tostr(chunkname);
   const compiled = $compileLua(source, name);
   if (!compiled.ok) return $results([undefined, compiled.text]);
   return $evalChunk(compiled.text);
@@ -737,11 +751,16 @@ function loadstring(source, chunkname) {
 function load(chunk, chunkname) {
   if (typeof chunk === "string") return loadstring(chunk, chunkname);
   let source = "";
-  for (;;) {
-    const piece = chunk();
+  try {
+    for (;;) {
+      const piece = chunk();
+      $n = 1;
+      if (piece === undefined || piece === "") break;
+      source += piece;
+    }
+  } catch (e) {
     $n = 1;
-    if (piece === undefined || piece === "") break;
-    source += piece;
+    return $results([undefined, $tostr($errorValue(e))]);
   }
   return loadstring(source, chunkname === undefined ? "=(load)" : chunkname);
 }
@@ -772,12 +791,13 @@ Object.assign($table, {
 $math.mod = $math.fmod;
 let $output = $stdout;
 Object.assign($io, {
+  close: (file) => { const f = file === undefined ? $output : file; return f.close(f); },
   output: (file) => { if (typeof file === "string") $output = $open(file, "w"); else if (file !== undefined) $output = file; return $output; },
   input: (file) => { if (typeof file === "string") return $open(file, "r"); return $stdinFile; },
   type: (v) => (v === $stdout || v === $stderr || v === $stdinFile || (typeof v === "object" && v !== null && "sink" in v)) ? "file" : undefined,
 });
 $io.write = (...parts) => { for (const p of parts) $output.sink($tostr(p)); return $output; };
-$os.execute = (command) => command === undefined ? 0 : 1;
+$os.execute = (command) => command === undefined ? 1 : require("child_process").spawnSync("sh", ["-c", $tostr(command)], {stdio: "inherit"}).status;
 Object.assign($G, {
   loadstring, load, loadfile, dofile, debug: $debug,
   getfenv: () => $G, setfenv: (f) => f,

@@ -14,6 +14,19 @@ pub enum Tok {
     Eof,
 }
 
+impl Tok {
+    /// The token as `llex.c` `txtToken` quotes it in a message.
+    pub fn lua_text(&self) -> String {
+        match self {
+            Tok::Name(name) => format!("'{name}'"),
+            Tok::Str(bytes) => format!("'{}'", String::from_utf8_lossy(bytes)),
+            Tok::Num(n) => format!("'{n}'"),
+            Tok::Sym(sym) => format!("'{sym}'"),
+            Tok::Eof => "<eof>".to_owned(),
+        }
+    }
+}
+
 /// A token with the line it starts on.
 #[derive(Clone, Debug)]
 pub struct Token {
@@ -66,8 +79,19 @@ impl Lexer<'_> {
         Error::new(self.line, message)
     }
 
+    /// `llex.c` `inclinenumber`: one newline (`\n`, `\r`, `\n\r` or `\r\n`), counted.
+    fn newline(&mut self) {
+        let first = self.peek(0);
+        self.pos += 1;
+        let second = self.peek(0);
+        if matches!(second, b'\n' | b'\r') && second != first {
+            self.pos += 1;
+        }
+        self.line += 1;
+    }
+
     fn skip_line(&mut self) {
-        while self.pos < self.src.len() && self.peek(0) != b'\n' {
+        while self.pos < self.src.len() && !matches!(self.peek(0), b'\n' | b'\r') {
             self.pos += 1;
         }
     }
@@ -75,11 +99,8 @@ impl Lexer<'_> {
     fn skip_space(&mut self) -> Result<(), Error> {
         loop {
             match self.peek(0) {
-                b'\n' => {
-                    self.line += 1;
-                    self.pos += 1;
-                }
-                b' ' | b'\t' | b'\r' | 0x0b | 0x0c => self.pos += 1,
+                b'\n' | b'\r' => self.newline(),
+                b' ' | b'\t' | 0x0b | 0x0c => self.pos += 1,
                 b'-' if self.peek(1) == b'-' => self.skip_comment()?,
                 _ => return Ok(()),
             }
@@ -172,26 +193,26 @@ impl Lexer<'_> {
 
     fn long_string(&mut self, level: usize) -> Result<Vec<u8>, Error> {
         self.pos += level + 2;
-        if self.peek(0) == b'\r' {
-            self.pos += 1;
+        if matches!(self.peek(0), b'\n' | b'\r') {
+            self.newline();
         }
-        if self.peek(0) == b'\n' {
-            self.line += 1;
-            self.pos += 1;
-        }
-        let start = self.pos;
+        let mut text = Vec::new();
         loop {
             match self.peek(0) {
                 _ if self.pos >= self.src.len() => return Err(self.error("unfinished long string")),
                 b']' if self.closes_long(level) => {
-                    let text = self.src[start..self.pos].to_vec();
                     self.pos += level + 2;
                     return Ok(text);
                 }
-                b'\n' => self.line += 1,
-                _ => {}
+                b'\n' | b'\r' => {
+                    self.newline();
+                    text.push(b'\n');
+                }
+                c => {
+                    text.push(c);
+                    self.pos += 1;
+                }
             }
-            self.pos += 1;
         }
     }
 
@@ -205,7 +226,7 @@ impl Lexer<'_> {
         loop {
             let c = self.peek(0);
             match c {
-                _ if self.pos >= self.src.len() || c == b'\n' => {
+                _ if self.pos >= self.src.len() || c == b'\n' || c == b'\r' => {
                     return Err(self.error("unfinished string"))
                 }
                 _ if c == quote => {
@@ -223,6 +244,11 @@ impl Lexer<'_> {
 
     fn escape(&mut self, bytes: &mut Vec<u8>) -> Result<(), Error> {
         self.pos += 1;
+        if matches!(self.peek(0), b'\n' | b'\r') {
+            self.newline();
+            bytes.push(b'\n');
+            return Ok(());
+        }
         let c = self.peek(0);
         self.pos += 1;
         let simple = match c {
@@ -234,10 +260,6 @@ impl Lexer<'_> {
             b'f' => Some(12),
             b'v' => Some(11),
             b'\\' | b'"' | b'\'' => Some(c),
-            b'\n' => {
-                self.line += 1;
-                Some(b'\n')
-            }
             _ => None,
         };
         match simple {

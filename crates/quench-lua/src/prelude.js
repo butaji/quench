@@ -10,7 +10,7 @@ const $fs = require("fs");
 const $G = {__proto__: null};
 
 function $err(message) { throw message; }
-function $keyed(k) { const t = typeof k; return t === "string" || t === "number"; }
+function $keyed(k) { const t = typeof k; return t === "string" || (t === "number" && k === k); }
 function $type(v) {
   switch (typeof v) {
     case "undefined": return "nil";
@@ -303,7 +303,7 @@ function assert(v, message, ...rest) {
     if (process.env.QUENCH_LUA_TRACE) throw new Error(message === undefined ? "assertion failed!" : $tostr(message));
     $err(message === undefined ? "assertion failed!" : message);
   }
-  return v;
+  return message === undefined && rest.length === 0 ? v : $results([v, message, ...rest]);
 }
 function error(value, level) { throw value; }
 function $errorValue(e) {
@@ -327,8 +327,8 @@ function xpcall(f, handler, ...a) {
     const v = f(...a);
     return $results($n === 1 ? [true, v] : [true, ...$r]);
   } catch (e) {
-    $n = 1;
-    const h = handler($errorValue(e));
+    let h = "error in error handling";
+    try { $n = 1; h = handler($errorValue(e)); } catch (_) {}
     $n = 1;
     return $results([false, h]);
   }
@@ -385,6 +385,8 @@ function pairs(t) {
 }
 function collectgarbage(option) {
   if (option === "count") return process.memoryUsage().heapUsed / 1024;
+  // The host collector has no incremental cycle to report: a step completes one.
+  if (option === "step" || option === "isrunning") return true;
   return 0;
 }
 

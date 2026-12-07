@@ -25,6 +25,17 @@ pub struct Emitter<'f> {
     /// Labels that close an enclosing block: (Lua name, JS label); `goto` to one is `break`.
     labels: Vec<(String, String)>,
     next_label: u32,
+    /// Per enclosing function: where its self tail calls loop to, when it has fixed parameters.
+    tails: Vec<Option<SelfTail>>,
+}
+
+/// A function's self tail call (`return f(…)` where `f` is the running function, §2.5.8):
+/// it rebinds the parameters and loops instead of growing the host stack.
+struct SelfTail {
+    /// The function expression's own name, compared with the callee.
+    name: String,
+    params: Vec<String>,
+    used: bool,
 }
 
 /// The static type of an expression, where it is known without running it.
@@ -39,7 +50,7 @@ pub enum Ty {
 
 impl<'f> Emitter<'f> {
     pub fn new(facts: &'f Facts) -> Self {
-        Emitter { facts, temps: Vec::new(), labels: Vec::new(), next_label: 0 }
+        Emitter { facts, temps: Vec::new(), labels: Vec::new(), next_label: 0, tails: Vec::new() }
     }
 
     /// A fresh temporary of the current function.
@@ -52,23 +63,34 @@ impl<'f> Emitter<'f> {
     /// Lower a function to a JavaScript function expression.
     pub fn function(&mut self, function: &Function) -> Result<String, Error> {
         self.temps.push(0);
+        let mut params: Vec<String> = function.params.iter().map(local_name).collect();
+        self.next_label += 1;
+        let name = format!("$F{}", self.next_label);
+        let tail = (!function.vararg).then(|| SelfTail { name: name.clone(), params: params.clone(), used: false });
+        self.tails.push(tail);
         let saved_labels = std::mem::take(&mut self.labels);
         let body = self.block(&function.body);
         self.labels = saved_labels;
         let temps = self.temps.pop().unwrap_or_default();
-        let body = body?;
-        let mut params: Vec<String> = function.params.iter().map(local_name).collect();
+        let looped = self.tails.pop().flatten().is_some_and(|tail| tail.used);
+        let mut body = body?;
+        if function.body.ret.is_none() {
+            // Falling off the end returns no values.
+            body.push_str("$r = []; $n = 0;\n");
+        }
         if function.vararg {
             params.push("...$va".into());
         }
-        let mut out = format!("function ({}) {{\n", params.join(", "));
+        let mut out = String::new();
         if temps > 0 {
             let names: Vec<String> = (1..=temps).map(|t| format!("${t}")).collect();
             out.push_str(&format!("let {};\n", names.join(", ")));
         }
+        if looped {
+            return Ok(self_tail_loop(&name, &params, out, &body));
+        }
         out.push_str(&body);
-        out.push('}');
-        Ok(out)
+        Ok(format!("function ({}) {{\n{out}}}", params.join(", ")))
     }
 
     /// Lower a block's statements; a block ending in a label becomes a labeled JS block, so a
@@ -114,6 +136,16 @@ impl<'f> Emitter<'f> {
             _ => Ty::Any,
         }
     }
+}
+
+/// A function whose self tail calls loop: per-iteration parameter bindings, so a closure keeps
+/// the activation it was made in.
+fn self_tail_loop(name: &str, params: &[String], mut out: String, body: &str) -> String {
+    let incoming: Vec<String> = params.iter().map(|p| format!("{p}$in")).collect();
+    let lets: Vec<String> = params.iter().zip(&incoming).map(|(p, i)| format!("{p} = {i}")).collect();
+    let head = if lets.is_empty() { String::new() } else { format!("let {}", lets.join(", ")) };
+    out.push_str(&format!("{name}: for ({head};;) {{\n{body}return;\n}}\n"));
+    format!("function {name}({}) {{\n{out}}}", incoming.join(", "))
 }
 
 pub fn is_comparison(op: crate::ast::BinOp) -> bool {

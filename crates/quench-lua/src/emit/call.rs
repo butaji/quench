@@ -187,11 +187,53 @@ impl Emitter<'_> {
 
     pub(super) fn return_stat(&mut self, exprs: &[Expr]) -> Result<String, Error> {
         match exprs {
-            [] => Ok("return;\n".into()),
+            [] => Ok("$r = []; $n = 0; return;\n".into()),
+            [Expr::Call(callee, args)] if self.self_tail_candidate(args) && !self.is_literal_setmetatable(callee, args) => self.self_tail(callee, None, args),
+            [Expr::Method(object, name, args)] if self.self_tail_candidate(args) => {
+                self.self_tail(object, Some(name), args)
+            }
             [single] if single.is_multi() => Ok(format!("return {};\n", self.call_raw(single)?)),
             [single] => Ok(format!("return {};\n", self.expr(single)?)),
             _ => self.return_list(exprs),
         }
+    }
+
+    /// A tail call may loop back into the running function: it has fixed parameters and
+    /// the call passes a fixed argument list.
+    fn self_tail_candidate(&self, args: &[Expr]) -> bool {
+        self.tails.last().is_some_and(Option::is_some) && !args.last().is_some_and(Expr::is_multi)
+    }
+
+    /// `return f(args)` (or `return o:m(args)`): callee then arguments into temporaries; when
+    /// the callee is the running function, rebind its parameters and loop.
+    fn self_tail(&mut self, callee: &Expr, method: Option<&String>, args: &[Expr]) -> Result<String, Error> {
+        let mut out = String::new();
+        let f = self.temp();
+        let mut values = Vec::new();
+        match method {
+            Some(name) => {
+                let o = self.temp();
+                out.push_str(&format!("{o} = {};\n{f} = {o}{};\n", self.expr(callee)?, super::property(name.as_bytes())));
+                values.push(o);
+            }
+            None => out.push_str(&format!("{f} = {};\n", self.expr(callee)?)),
+        }
+        for arg in args {
+            let t = self.temp();
+            out.push_str(&format!("{t} = {};\n", self.expr(arg)?));
+            values.push(t);
+        }
+        let tail = self.tails.last_mut().and_then(Option::as_mut).expect("a self tail candidate");
+        tail.used = true;
+        let rebind: String = tail
+            .params
+            .iter()
+            .enumerate()
+            .map(|(i, p)| format!("{p} = {}; ", values.get(i).map_or("undefined", String::as_str)))
+            .collect();
+        out.push_str(&format!("if ({f} === {}) {{ {rebind}continue {}; }}\n", tail.name, tail.name));
+        out.push_str(&format!("return {f}({});\n", values.join(", ")));
+        Ok(out)
     }
 
     /// `return a, b, …`: all values into `$r`, their count into `$n`, the first returned.

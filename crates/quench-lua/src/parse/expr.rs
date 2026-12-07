@@ -108,7 +108,10 @@ impl Parser {
             self.expect(")")?;
             return Ok(Expr::Paren(Box::new(inner)));
         }
-        Ok(Expr::Name(self.name()?))
+        match self.tok() {
+            Tok::Name(_) => Ok(Expr::Name(self.name()?)),
+            _ => Err(self.error("unexpected symbol")),
+        }
     }
 
     pub(super) fn suffixed_expr(&mut self) -> Result<Expr, Error> {

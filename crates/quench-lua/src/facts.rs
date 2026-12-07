@@ -111,6 +111,8 @@ impl<'a> Flows<'a> {
     }
 
     fn function(&mut self, function: &'a Function) {
+        // A body that can fall off its end returns no values.
+        self.multi |= function.body.ret.is_none();
         for param in &function.params {
             self.flow(param, None);
         }
@@ -122,7 +124,7 @@ impl<'a> Flows<'a> {
             self.stat(stat);
         }
         if let Some(ret) = &block.ret {
-            self.multi |= ret.len() > 1 || ret.last().is_some_and(Expr::is_multi);
+            self.multi |= ret.len() != 1 || ret.last().is_some_and(Expr::is_multi);
             ret.iter().for_each(|e| self.expr(e));
         }
     }
@@ -177,6 +179,8 @@ impl<'a> Flows<'a> {
                 self.block(body);
             }
             Stat::GenericFor(vars, exprs, body) => {
+                // An iterator triple is the multi-value case: `pairs`, `ipairs`, `gmatch`, ….
+                self.multi = true;
                 exprs.iter().for_each(|e| self.expr(e));
                 vars.iter().for_each(|v| self.flow(v, None));
                 self.block(body);

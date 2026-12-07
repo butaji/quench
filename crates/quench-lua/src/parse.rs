@@ -34,7 +34,7 @@ impl Parser {
     }
 
     fn error(&self, message: &str) -> Error {
-        Error::new(self.line(), &format!("{message} near {:?}", self.tok()))
+        Error::new(self.line(), &format!("{message} near {}", self.tok().lua_text()))
     }
 
     fn is(&self, sym: &str) -> bool {
