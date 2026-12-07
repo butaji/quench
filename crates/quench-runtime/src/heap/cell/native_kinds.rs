@@ -132,6 +132,12 @@ impl Native {
             )
     }
 
+    /// The two RegExp methods that run the matcher on a subject (`exec`, `test`), the pair whose
+    /// steady call `Vm::steady_regexp_call` makes in place.
+    pub const fn is_regexp_match(self) -> bool {
+        matches!(self, Self::RegExpExec | Self::RegExpTest)
+    }
+
     /// The methods of `Date.prototype` (`Vm::date_native`): they read and write their receiver's
     /// time value, and call guest code only as conversions (`valueOf`, `toJSON`'s `toISOString`).
     pub const fn is_date_method(self) -> bool {

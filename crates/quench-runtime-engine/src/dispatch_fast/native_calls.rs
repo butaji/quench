@@ -127,19 +127,7 @@ const fn math_slot(row: u8) -> usize {
     BUILTIN_ROWS + row as usize
 }
 
-/// Whether `callee` is `native`, the native of identity slot `slot`: the row's admission, one
-/// compare of the callee word against the identity the lane proved
-/// (`staged::guard::same_word`), else the proof from the callee's record, made once a
-/// generation (`prove_native_identity`).
-#[inline(always)]
-fn native_admitted(vm: &mut Vm, callee: Value, slot: usize, native: Native) -> bool {
-    quench_runtime::staged::call_native::concrete_admit_identity(
-        callee.to_bits(),
-        vm.lane_stack.resolved.native_identities.0[slot],
-    ) || prove_native_identity(vm, callee, slot, native)
-}
-
-/// `native_admitted` past its compare: whether `callee`'s record is `native`'s, which the slot
+/// A native identity slot's proof, past its compare: whether `callee`'s record is `native`'s, which the slot
 /// then holds until the generation ends.
 #[cold]
 #[inline(never)]
@@ -172,48 +160,31 @@ in_place_rows!(
 
 script_handler! {
     /// A `Call` site whose callee was the native of builtin row `ROW` (`native_call_handler`): the
-    /// native's admission (`native_admitted`, the staged `guard::same_word`), then that call in its
+    /// native's in-place call (`in_place_call`: its admission, the staged `guard::same_word`), then that call in its
     /// steady case (`Vm::steady_native_value`). Any other callee or case takes
     /// `native_call_miss`.
     pub(crate) fn builtin_miss<ROW: u8>(cx, r, ip, i, view) {
+        let mut body = SteadyLane::<ROW> { cx, i, raised: None };
+        let called = in_place_call(cx, r, i, ROW as usize, const { row_native(ROW) }, &mut body);
         let vm = unsafe { vm(cx) };
-        let native = const { row_native(ROW) };
-        let value = if !native_admitted(vm, r.get(i.b), ROW as usize, native) {
-            None
-        } else if const { matches!(row_native(ROW), Native::RegExpTest | Native::RegExpExec) } {
-            // A RegExp method's steady call (`Vm::steady_regexp_call`), entered from the site
-            // without the general native protocol; an error it raises completes as
-            // `native_call_miss`'s does.
-            // SAFETY: the call's window is registers of the running function; the context's
-            // program outlives the lane run.
-            let (args, code) = unsafe { (call_window_in_lane(r, i), &*(*cx).code) };
-            let result_used = ImmediateLayout::call_result_used_in_lane(i.imm());
-            match args.first().and_then(|&subject| vm.steady_regexp_call(code, native, r.get(i.c), subject, result_used)) {
-                Some(Ok(value)) => Some(value),
-                Some(Err(error)) => {
-                    note_allocation(vm);
-                    vm.lane.completion.raise(error);
-                    resume!(cx, native_complete_in_lane(cx, ip, i, None))
-                }
-                None => None,
-            }
-        } else {
-            // SAFETY: the call's window is registers of the running function.
-            vm.steady_native_value(native, r.get(i.c), unsafe { call_window_in_lane(r, i) })
-        };
-        let Some(value) = value else {
-            sibling!(native_call_miss, r, ip, Carried::script(cx))
-        };
         // A steady case may allocate; a due collection runs at the lane's next safepoint.
+        if let Some(error) = body.raised {
+            // An error a RegExp method's steady call raised completes as `native_call_miss`'s does.
+            note_allocation(vm);
+            vm.lane.completion.raise(error);
+            resume!(cx, native_complete_in_lane(cx, ip, i, None))
+        }
+        if called.is_none() {
+            sibling!(native_call_miss, r, ip, Carried::script(cx))
+        }
         note_allocation(vm);
-        r.set(i.a, value);
         next!(cx, r, following(ip), Carried::script(cx))
     }
 }
 
 script_handler! {
     /// A `Call` site whose callee was the native of lean row `ROW` (`in_place_rows`): the
-    /// native's admission (`native_admitted`, one compare of the callee word), then its in-place
+    /// native's admission (`in_place_call`, one compare of the callee word), then its in-place
     /// body over the call's window, read where it lies, and the value stored to the call's
     /// register: the steps `native_call_miss` reaches through `native_value_in_lane` for this
     /// native, in the same order, without its dispatch. Any other callee or case takes
@@ -250,7 +221,7 @@ fn in_place_call<B: quench_runtime::staged::call_native::InPlaceBody<Concrete>>(
         arguments: ImmediateLayout::call_window_base(i.imm()),
         result: i.a,
     };
-    // A callee the slot does not hold yet is proved first, out of line, as `native_admitted` does.
+    // A callee the slot does not hold yet is proved first, out of line (`prove_native_identity`).
     let (callee, held) = (r.get(i.b), vm.lane_stack.resolved.native_identities.0[slot]);
     let identity = if callee.to_bits() == held {
         held
@@ -326,6 +297,37 @@ impl<const ROW: u8> quench_runtime::staged::call_native::InPlaceBody<Concrete>
         }
         vm.in_place_native_value_inline(self.code, native, self.callee, receiver, args)
             .map(Value::to_bits)
+    }
+}
+
+/// The steady case of builtin row `ROW`'s native (`call_native::InPlaceBody`): `Vm::steady_native_value`,
+/// or for a RegExp method its steady call (`Vm::steady_regexp_call`), entered from the site without the
+/// general native protocol; an error that call raises is kept in `raised` for the handler to complete.
+struct SteadyLane<'a, const ROW: u8> {
+    cx: *mut LaneContext,
+    i: &'a LaneInstruction,
+    raised: Option<JsError>,
+}
+
+impl<const ROW: u8> quench_runtime::staged::call_native::InPlaceBody<Concrete> for SteadyLane<'_, ROW> {
+    #[inline(always)]
+    fn in_place_value(&mut self, _stage: &mut Concrete, receiver: u64, arguments: u64, _miss: ()) -> Option<u64> {
+        let native = const { row_native(ROW) };
+        let count = usize::from(ImmediateLayout::argument_count(self.i.imm()));
+        // SAFETY: `in_place_call`'s window; the running lane's context, whose program outlives the run.
+        let (args, vm) = unsafe { (window_at(arguments, count), vm(self.cx)) };
+        let receiver = Value::from_bits(receiver);
+        if !const { row_native(ROW).is_regexp_match() } {
+            return vm.steady_native_value(native, receiver, args).map(Value::to_bits);
+        }
+        let (code, used) = (unsafe { &*(*self.cx).code }, ImmediateLayout::call_result_used_in_lane(self.i.imm()));
+        match args.first().and_then(|&subject| vm.steady_regexp_call(code, native, receiver, subject, used))? {
+            Ok(value) => Some(value.to_bits()),
+            Err(error) => {
+                self.raised = Some(error);
+                None
+            }
+        }
     }
 }
 
