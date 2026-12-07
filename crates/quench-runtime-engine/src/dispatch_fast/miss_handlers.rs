@@ -62,7 +62,7 @@ pub(crate) fn general_step(cx: *mut LaneContext, r: Registers, ip: Ip, view: Car
 
 /// The running frame's record at `ip`: the program, the frame, its PC, published as the general
 /// loop publishes it (the frame's registers are the lane's), and the instruction.
-fn frame_record(
+pub(super) fn frame_record(
     cx: *mut LaneContext,
     ip: Ip,
 ) -> (&'static ResidualProgram, usize, usize, WideInstruction) {
@@ -79,7 +79,7 @@ fn frame_record(
 /// The lane's continuation past a record its general step ran at `pc` and continued at `next`.
 /// A step that may allocate or call guest code can make a collection due. An opcode without
 /// `Traits::MAY_ALLOCATE` allocates nothing, so no collection can have become due by it.
-fn stepped_on(
+pub(super) fn stepped_on(
     cx: *mut LaneContext,
     r: Registers,
     view: Carried,

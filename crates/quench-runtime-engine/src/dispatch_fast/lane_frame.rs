@@ -336,11 +336,16 @@ pub(crate) struct LaneFrame<const ACC: u8> {
     /// The activation entries of the running lane context, for a staged prologue row (`PrologueFrame`);
     /// none elsewhere.
     entry: Option<EntryHost>,
+    /// The loop site a backward jump's `BackEdge` row polls and counts at (`at_loop_edge`); none elsewhere.
+    edge: Option<LoopEdge>,
 }
 
 #[path = "lane_frame/staged_ops.rs"]
 pub(crate) mod staged_ops;
 pub(crate) use staged_ops::*;
+#[path = "lane_frame/loop_edge.rs"]
+pub(crate) mod loop_edge;
+pub(crate) use loop_edge::{EdgeAt, LoopEdge};
 #[path = "lane_frame/suspends.rs"]
 pub(crate) mod suspends;
 pub(crate) use suspends::*;

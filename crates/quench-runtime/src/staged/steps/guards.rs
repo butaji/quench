@@ -3,6 +3,17 @@
 use super::dispatch::GUARD_KINDS;
 use super::*;
 
+/// `BackEdge` under `proof`: polls the interrupt flag, then counts the taken edge, run as its step. The
+/// b-jit's jump stencils and the interpreter's loop edges (`dispatch_fast::loop_edge_step`) run it.
+#[inline(always)]
+pub fn step_back_edge_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    proof: S::Proof,
+) -> Step<S::Word, F::Control> {
+    super::dispatch::step_of::<KIND, _, _>(stage, frame, Operation::BackEdge { proof })
+}
+
 /// A tier guard, or a taken back edge's poll and count (`step`): `Step::Value` where the proof holds,
 /// `Step::Unresolved` where the row leaves.
 #[inline(always)]

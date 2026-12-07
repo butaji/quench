@@ -179,6 +179,17 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
         self.frame_store_local(_stage, slot, value, _miss)
     }
 
+    /// A loop site's backward jump spends the lane's fuel (`LoopEdge`).
+    #[inline]
+    fn safepoint(&mut self, _stage: &mut Concrete, _proof: ()) -> Option<()> {
+        self.edge_poll()
+    }
+
+    /// A loop site's backward jump takes the site's turn (`LoopEdge`).
+    fn count_edge(&mut self, _stage: &mut Concrete) -> Option<()> {
+        self.edge_count()
+    }
+
     #[inline(always)]
     fn heap_records(&mut self, _stage: &mut Concrete) -> Option<(u64, u64, u64)> {
         self.frame_heap_records(_stage)
