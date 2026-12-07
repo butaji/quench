@@ -28,6 +28,7 @@ impl ReplaceResult {
 
     /// The result of a replacement of `length` units that builds no string: its length or
     /// nothing. A built string is its own result, so `Value` never asks.
+    #[inline]
     pub(super) fn value(self, length: usize) -> Value {
         match self {
             Self::Value => unreachable!("a built replacement answers itself"),

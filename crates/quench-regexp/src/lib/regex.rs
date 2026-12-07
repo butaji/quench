@@ -94,6 +94,7 @@ impl Regex {
         ascii || !(self.flags.unicode || self.flags.unicode_sets)
     }
 
+    #[inline]
     pub(super) fn complete(&self) -> &CompleteMatcher {
         self.complete.get_or_init(|| {
             self.with_parsed_source(|parsed| {
