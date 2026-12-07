@@ -122,7 +122,7 @@ pub(crate) fn char_at_ascii_within<S: Stage>(
 }
 
 /// The ASCII unit at `index` (inside the string) of the flat string at `units`, leaving at `miss`
-/// for a unit past ASCII in a wide string.
+/// for a unit past ASCII: a narrow unit may be Latin-1, so the width does not decide it.
 #[inline(always)]
 fn char_at_unit<S: Stage>(
     stage: &mut S,
@@ -132,12 +132,9 @@ fn char_at_unit<S: Stage>(
     miss: S::Miss,
 ) -> Option<S::Word> {
     let unit = unit_at(stage, width, units, index);
-    // A narrow string's units are ASCII by its form.
-    if width == UnitWidth::Wide {
-        let past = stage.ugt_imm(unit, ASCII_MAX);
-        let ascii = stage.not(past);
-        stage.guard(ascii, miss)?;
-    }
+    let past = stage.ugt_imm(unit, ASCII_MAX);
+    let ascii = stage.not(past);
+    stage.guard(ascii, miss)?;
     Some(unit)
 }
 

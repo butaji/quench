@@ -48,10 +48,35 @@ fn rows_read_every_flat_form_through_the_record() {
             "a double index leaves"
         );
     }
-    let wide = heap.alloc_string(JsString::from_units(&[0x61, 0x20ac]));
-    assert!(
-        read(&heap, wide, Value::integer(0)).is_none(),
-        "wide units are behind `Repr::Shared`: the row leaves"
+    // Latin-1 and UTF-16 units are behind `Repr::Shared`, read through the record's handle.
+    for units in [vec![0x61, 0x20ac, 0xd800], vec![0xa7, 0x61, 0xff]] {
+        let value = heap.alloc_string(JsString::from_units(&units));
+        for (at, unit) in units.iter().enumerate() {
+            let read = read(&heap, value, Value::integer(at as i32)).unwrap();
+            assert_eq!(read.0, Some(Value::integer(i32::from(*unit)).to_bits()));
+            assert_eq!(read.1, Some(Value::integer(units.len() as i32).to_bits()));
+        }
+    }
+}
+
+#[test]
+fn char_at_leaves_for_a_latin1_unit_past_ascii() {
+    let mut heap = Heap::new();
+    let value = heap.alloc_string(JsString::from_units(&[0x61, 0xa7]));
+    let base = heap.string_record_base().map_or(0, |base| base as u64);
+    let mut s = stage();
+    let string = flat_string(&mut s, base, value.to_bits(), ()).unwrap();
+    let unit =
+        |s: &mut Concrete, at: i32| string_unit_at(s, string, Value::integer(at).to_bits(), ());
+    assert_eq!(
+        unit(&mut s, 0),
+        Some(0x61),
+        "an ASCII unit has its one-unit string"
+    );
+    assert_eq!(
+        unit(&mut s, 1),
+        None,
+        "a Latin-1 unit has no ASCII string: the row leaves"
     );
 }
 

@@ -221,7 +221,8 @@ enum Repr {
     /// bytes. An ASCII string is its own host text and is never a rope, so it needs nothing
     /// a record holds.
     Flat(FlatUnits),
-    /// A rope, or wide units, whose host text is made on demand.
+    /// A rope, or Latin-1 or UTF-16 units, whose host text is made on demand. Native code
+    /// reads its flat units through the handle (`native_string::TAG_SHARED_REPR`).
     Shared(Rc<JsStringInner>),
 }
 #[cfg(target_pointer_width = "64")]
@@ -351,9 +352,15 @@ pub(super) fn latin1_text(bytes: &[u8]) -> String {
 }
 
 /// A string is a rope until its units are first read; flattening then releases the halves, so
-/// the text is held once.
+/// the text is held once. `#[repr(C)]` with `flat` first, where native code reads its units
+/// (`native_string::INNER_FLAT_OFFSET`); the small fields share the last word.
+#[repr(C)]
 struct JsStringInner {
-    /// Within `MAX_STRING_UNITS`, so a `u32`; with `ascii` it fills one word.
+    flat: OnceCell<FlatUnits>,
+    /// What the string holds beside its units, behind one word: see `Aside`. Mutated only
+    /// through the methods below, which keep a `Host` in place once made.
+    aside: UnsafeCell<Option<Rc<Aside>>>,
+    /// Within `MAX_STRING_UNITS`, so a `u32`.
     length: u32,
     /// Every unit is ASCII; known at construction, before a rope flattens.
     ascii: bool,
@@ -361,16 +368,11 @@ struct JsStringInner {
     narrow: bool,
     /// The low half of the units' text hash, made nonzero, once an equality compare
     /// computed it; zero before. Two strings whose halves differ have different units, so
-    /// a compare of strings compared before decides inequality without reading units. In
-    /// the first word's padding beside `length` and `ascii`.
+    /// a compare of strings compared before decides inequality without reading units.
     compare_hash: std::cell::Cell<u16>,
     /// Unit reads a long rope answered by walking its halves (`JsString::unit_at`) before
-    /// it is made flat; in the first word's last padding byte.
+    /// it is made flat.
     rope_reads: std::cell::Cell<u8>,
-    flat: OnceCell<FlatUnits>,
-    /// What the string holds beside its units, behind one word: see `Aside`. Mutated only
-    /// through the methods below, which keep a `Host` in place once made.
-    aside: UnsafeCell<Option<Rc<Aside>>>,
 }
 
 /// A string's rarely present parts, which never coexist: the concatenated halves, present

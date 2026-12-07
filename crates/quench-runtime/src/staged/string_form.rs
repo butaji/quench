@@ -23,8 +23,10 @@ pub(crate) struct ShortFormHead<Text> {
     pub(crate) text: Text,
 }
 
-/// A shared form: the tag byte, then the handle to the shared allocation (`FlatUnits::Ascii` and
-/// `FlatUnits::Wide`). The handle is an `Rc`: a pointer, then a length for `str` and `[u16]`.
+/// A shared form: the tag byte, then the handle to the shared allocation (`FlatUnits::Ascii`,
+/// `FlatUnits::Latin1` and `FlatUnits::Wide`). The handle is an `Rc`: a pointer, then a length for
+/// `str`, `[u8]` and `[u16]`. A record whose text is shared (`Repr::Shared`) has this head too, its
+/// handle a thin `Rc<JsStringInner>`.
 #[repr(C)]
 pub(crate) struct SharedFormHead<Storage> {
     pub(crate) tag: u8,
@@ -33,6 +35,8 @@ pub(crate) struct SharedFormHead<Storage> {
 
 /// The shared form with the stencil's words: the handle as a pointer and a length.
 pub(crate) type SharedFormWords = SharedFormHead<[usize; 2]>;
+/// The shared record with the stencil's words: the handle as a pointer.
+pub(crate) type SharedReprWords = SharedFormHead<usize>;
 /// The short form with the stencil's words: a byte-sized unit count and its units.
 pub(crate) type ShortFormWords = ShortFormHead<ShortAsciiHead<u8>>;
 
@@ -59,6 +63,15 @@ pub(crate) const SHARED_LENGTH_OFFSET: i32 = SHARED_POINTER_OFFSET + size_of::<u
 pub(crate) const fn shared_units_offset() -> u64 {
     SHARED_UNITS_OFFSET_WORDS * size_of::<usize>() as u64
 }
+
+#[cfg_attr(feature = "test-support", quench_macros::test_visible)]
+/// Where a `Repr::Shared` record keeps the address of its `Rc<JsStringInner>` allocation.
+pub(crate) const SHARED_REPR_INNER_OFFSET: i32 = offset_of!(SharedReprWords, storage) as i32;
+#[cfg_attr(feature = "test-support", quench_macros::test_visible)]
+/// How far into that allocation its flat units start, a `FlatUnits` laid out as a record is (or an
+/// unset cell, `TAG_SHARED_REPR`): `JsStringInner` is `#[repr(C)]` with `flat` first, and its
+/// `OnceCell<FlatUnits>` is the bytes of its `FlatUnits` (`native_string` asserts both).
+pub(crate) const INNER_FLAT_OFFSET: u64 = shared_units_offset();
 
 /// A prefix form: the tag byte, the handle to the append buffer, then the prefix's unit count
 /// (`FlatUnits::AsciiPrefix`).

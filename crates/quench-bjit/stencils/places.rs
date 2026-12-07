@@ -17,7 +17,7 @@ use crate::layout::{
 };
 use crate::staged::{
     Concrete, Constant, Float64, Frame, GlobalFrame, Int32, IntFact, NumberFact, NumericFrame,
-    NumericStage, Stage, Step, string_length, value,
+    NumericStage, Stage, Step, strings, value,
 };
 use crate::typed_ir::{Representation, Type};
 use crate::words::*;
@@ -317,13 +317,13 @@ fn truthy<const P: u8, const H: u8>(s: &S) -> Option<bool> {
 }
 
 /// ToBoolean of a flat string `word` names: its length is not zero, read from its record as the string rows read it
-/// (`string_length::flat_string`, the interpreter's `concrete_string_length`). `None` for any other heap value, or a
+/// (`strings::flat_string`, the interpreter's `concrete_string_length`). `None` for any other heap value, or a
 /// string form the record does not hold flat (a rope, a slice), which leaves the row.
 #[inline(always)]
 fn string_truthy(s: &S, word: u64) -> Option<bool> {
     let mut stage = stage();
     let records = word_at(payload(s), JS_STEP_STRING_RECORD_BASE);
-    let string = string_length::flat_string(&mut stage, records, word, ())?;
+    let string = strings::flat_string(&mut stage, records, word, ())?;
     Some(string.length != 0)
 }
 

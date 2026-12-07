@@ -23,14 +23,12 @@ fn the_row_reads_the_length_of_every_flat_form_through_the_record() {
             "the length of a {units}-unit string"
         );
     }
-    // A UTF-16 string is held shared (`Repr::Shared`, so a rope can flatten in place), never
-    // as a flat `Wide` record, so the row leaves for it and the caller reads its units.
+    // Latin-1 and UTF-16 strings are held shared (`Repr::Shared`, so a rope can flatten in
+    // place): the row reads them through the record's handle.
     let wide = heap.alloc_string(JsString::from_units(&[0x61, 0x20ac]));
-    assert_eq!(
-        length(&heap, wide),
-        None,
-        "a UTF-16 string has no flat record"
-    );
+    assert_eq!(length(&heap, wide), Some(Value::length(2)), "UTF-16");
+    let latin1 = heap.alloc_string(JsString::from_units(&[0xa7, 0x61, 0xff]));
+    assert_eq!(length(&heap, latin1), Some(Value::length(3)), "Latin-1");
     assert_eq!(length(&heap, Value::integer(3)), None, "no string");
 }
 

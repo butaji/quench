@@ -36,9 +36,11 @@ pub mod string_tag {
     /// `FlatUnits::AsciiPrefix`: the first units of an ASCII append buffer, text built by appends
     /// (`WideSlice` lies between it and `Wide`).
     pub const TAG_ASCII_PREFIX: u8 = TAG_WIDE + 2;
-    /// `FlatUnits::Latin1`: one byte per unit, units up to U+00FF, with some unit past ASCII. Not
-    /// a form a native row reads: its tag leaves each row at its miss.
-    /// The runtime reads it (`native_string`); the stencils never name it, so they allow it unused.
-    #[allow(dead_code)]
+    /// `FlatUnits::Latin1`: one byte per unit, units up to U+00FF, with some unit past ASCII, in
+    /// a shared allocation of its bytes (laid out as `Ascii` is).
     pub const TAG_LATIN1: u8 = 8;
+    /// The niche rustc gives the first variant past `FlatUnits`'s tags, the one value below
+    /// `TAG_SHORT` (wrapping): `Repr::Shared`, a record whose text is behind its
+    /// `Rc<JsStringInner>`, and an unset `OnceCell<FlatUnits>`. `native_string` proves both.
+    pub const TAG_SHARED_REPR: u8 = TAG_SHORT.wrapping_sub(1);
 }

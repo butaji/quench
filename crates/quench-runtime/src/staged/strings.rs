@@ -1,15 +1,15 @@
 //! A flat string's units as a staged read of its record, and the string rows of `builtins`
 //! over them where the width is the string's own: `charCodeAt`, `charAt` and `length` of a
 //! string in a specializer's code. The record's form is read in place
-//! (`vm::wtf16::native_string`): the two ASCII forms and the UTF-16 one; a rope, a slice, an
-//! append-buffer prefix and a parts string are other tags, and leave at the row's `miss`.
+//! (`vm::wtf16::native_string`, `string_length::unit_record`): the ASCII, Latin-1 and UTF-16
+//! forms and an ASCII prefix; a slice, another prefix, a parts string and an unflattened rope
+//! are other tags, and leave at the row's `miss`.
 //! The interpreter reads the same units through `FlatUnits::view`: `concrete_char_code_at` and
 //! `concrete_char_at` take the string in either form (`ConcreteString`).
 
 use super::Stage;
 use super::builtins::UnitWidth;
 use super::region::Region;
-use crate::vm::wtf16::native_string as form;
 
 #[path = "strings_trim.rs"]
 mod trim;
@@ -56,7 +56,7 @@ const TOP_BIT: u64 = 63;
 const LONE_MARK: u64 = 1 << TOP_BIT;
 
 /// A flat string's units as the words a row reads: the address of the first, how many there
-/// are, and whether each is two bytes (one) or one (zero).
+/// are, and whether each is two bytes (one) or one (zero, an ASCII or Latin-1 byte).
 #[derive(Clone, Copy)]
 pub struct FlatString<W> {
     pub units: W,
@@ -84,39 +84,6 @@ pub fn flat_string<S: Stage>(
         length,
         wide,
     })
-}
-
-/// The units of the flat string whose record is `record`, in the form `short` names: the record's
-/// own, else its shared buffer's. Every form keeps the words of both layouts inside the record, so
-/// each is read and the form selects. A record's suballocations may change when the VM runs, so a
-/// row reads them where it uses them, not held across a safepoint.
-#[inline(always)]
-pub fn record_units<S: Stage>(stage: &mut S, record: S::Word, short: S::Cond) -> S::Word {
-    let pointer = stage.load_u64(
-        Region::HeapMeta.mutable(),
-        record,
-        form::SHARED_POINTER_OFFSET,
-    );
-    let shared_units = stage.add_imm(pointer, form::shared_units_offset());
-    let short_units = stage.add_imm(record, form::SHORT_UNITS_OFFSET);
-    stage.select(short, short_units, shared_units)
-}
-
-/// The length of the flat string whose record is `record`, in the form `short` names. A string's
-/// length never changes, so a loop may hold it (`loop_strings`).
-#[inline(always)]
-pub fn record_length<S: Stage>(stage: &mut S, record: S::Word, short: S::Cond) -> S::Word {
-    let shared_length = stage.load_u64(
-        Region::HeapMeta.mutable(),
-        record,
-        form::SHARED_LENGTH_OFFSET,
-    );
-    let short_length = stage.load_u8(
-        Region::HeapMeta.mutable(),
-        record,
-        form::SHORT_LENGTH_OFFSET,
-    );
-    stage.select(short, short_length, shared_length)
 }
 
 /// `row` of `string` at its own width.

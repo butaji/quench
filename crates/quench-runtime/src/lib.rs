@@ -13,6 +13,9 @@
 // Staged rows mark their branch closures `#[inline]`, so the interpreter's stage runs them
 // in place: a closure is one instantiation per crate, which another unit only calls.
 #![feature(stmt_expr_attributes)]
+// `vm::wtf16::native_string` proves where a shared string record keeps its handle by the compiler's
+// own layout of `Repr::Shared`.
+#![feature(offset_of_enum)]
 
 #[doc(hidden)]
 pub mod execution_interrupt;
