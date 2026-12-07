@@ -160,7 +160,7 @@ impl Emitter<'_, '_> {
         if let Some(shared) = self.shared_array(site, constant, count) {
             return Ok(shared);
         }
-        let allocated = self.array_at(pc, usize::from(count));
+        let allocated = self.array_at(pc, usize::from(count), |_| false);
         for index in 0..usize::from(count) {
             let (offset, element) = self.element_at(site, index)?;
             if matches!(element, Val::Text(_)) {
@@ -232,17 +232,17 @@ impl Emitter<'_, '_> {
     }
 
     /// The array the literal or construction at `pc` builds with `length` elements: a growing array is its record
-    /// (length, values' address, capacity), empty, which the push edge grows; any other its words.
-    pub(super) fn array_at(&mut self, pc: usize, length: usize) -> ir::Value {
-        if self
-            .module
-            .analysis
-            .facts
-            .grown((self.index, pc as u32))
-            .is_none()
-        {
-            return self.allocate(pc, length.max(1) * FIELD_BYTES, |_| false);
+    /// (length, values' address, capacity), empty, which the push edge grows; any other its words, of which the caller
+    /// writes those `written` holds before anything reads them.
+    pub(super) fn array_at(&mut self, pc: usize, length: usize, written: impl Fn(usize) -> bool) -> ir::Value {
+        match self.module.analysis.facts.grown((self.index, pc as u32)) {
+            None => self.allocate(pc, length.max(1) * FIELD_BYTES, written),
+            Some(_) => self.grown_record(pc),
         }
+    }
+
+    /// The record of the growing array the literal or construction at `pc` builds, empty.
+    fn grown_record(&mut self, pc: usize) -> ir::Value {
         // The record holds its first values past its own words (`heap::INLINE_VALUES`): an array of a few pushes never
         // grows, and the record's one allocation is its values'. Every word is written, since a stack or region object
         // starts unzeroed and the marking reads every word of the record.
@@ -292,7 +292,7 @@ impl Emitter<'_, '_> {
         let Held::Number(length, RANK_INT32) = length else {
             return Err("a ranged array of no int32 length".into());
         };
-        let allocated = self.array_at(pc, 0);
+        let allocated = self.array_at(pc, 0, |_| false);
         let key = code::sign_extended(self.b, length);
         let element = self.module.analysis.facts.values((self.index, pc as u32));
         let absent = self.hole_word(&element)?;
@@ -309,21 +309,22 @@ impl Emitter<'_, '_> {
             .ok_or("an array construction of no length")?;
         // Every word in the kind of all elements, which an indexed read or store takes (`Facts::values`).
         let element = analysis.facts.values(site);
-        let allocated = self.array_at(pc, length);
-        // `new Array()` has no hole: an empty literal, which the push edge grows where it is pushed.
-        if length == 0 {
-            return Ok(allocated);
-        }
         let hole = match &element {
-            kind if kind.whole() || *kind == Val::Unset => return Ok(allocated),
-            kind if kind.is_pointer() => code::constant(
+            kind if kind.whole() || *kind == Val::Unset || length == 0 => None,
+            kind if kind.is_pointer() => Some(code::constant(
                 self.b,
                 self.module.pointer,
                 super::register_emit::UNDEFINED_WORD,
-            ),
-            Val::Optional(..) => code::constant(self.b, ir::types::I64, code::ABSENT_INT32),
-            Val::NumberOptional(_) => code::number(self.b, f64::NAN),
+            )),
+            Val::Optional(..) => Some(code::constant(self.b, ir::types::I64, code::ABSENT_INT32)),
+            Val::NumberOptional(_) => Some(code::number(self.b, f64::NAN)),
             kind => return Err(format!("a hole of an array of {kind:?}")),
+        };
+        // Every hole is a word written before any read, so the allocation zeroes none of them.
+        let allocated = self.array_at(pc, length, |word| hole.is_some() && word < length);
+        // `new Array()` has no hole: an empty literal, which the push edge grows where it is pushed.
+        let Some(hole) = hole else {
+            return Ok(allocated);
         };
         for index in 0..length {
             closed::element_write(
@@ -367,7 +368,7 @@ impl Emitter<'_, '_> {
             // A growing array is its record (length, values' address, capacity), empty: the push edge grows it.
             Some((_, Allocation::Array { length, .. })) => {
                 return Ok(ClosedPlans {
-                    allocated: Some(self.array_at(pc, length as usize)),
+                    allocated: Some(self.array_at(pc, length as usize, |_| false)),
                     ..ClosedPlans::default()
                 });
             }
