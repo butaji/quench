@@ -127,7 +127,7 @@ pub fn erase_calls(function: &mut ir::Function, callee: ir::FuncRef) {
         match function.dfg.inst_results(inst).first().copied() {
             Some(result) => {
                 let ty = function.dfg.value_type(result);
-                function.dfg.replace(inst).iconst(ty, 0);
+                function.replace(inst).iconst(ty, 0);
             }
             None => function.layout.remove_inst(inst),
         }
