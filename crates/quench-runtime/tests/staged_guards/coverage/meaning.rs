@@ -35,7 +35,6 @@ const MEANING_ROUTINES: &[&str] = &[
     "body_step_packed_in_lane",
     // Literals and closures made in Rust. (An array step's effect is no debt: the lane's
     // `apply_step_value_in_lane` runs `staged::array_iteration::apply` through `Vm::iteration_effect`.)
-    "closure_in_lane",
     "object_literal_value_in_lane",
     "literal_array_value_in_lane",
 ];
