@@ -17,7 +17,8 @@ const MEANING_ROUTINES: &[&str] = &[
     "try_inline_user_call",
     "try_inline_call_apply",
     "try_inline_construct",
-    "try_inline_getter",
+    // (A read that met a getter is no debt: the interpreter and the lane run the one getter row,
+    // `staged::call_getter::step_getter_call_of`, whose push is the frame's effect.)
     // Native bodies run in place.
     "in_place_native_value",
     "in_place_native_value_inline",
