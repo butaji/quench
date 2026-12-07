@@ -407,3 +407,10 @@ fn residual_prints(name: &str, printed: &str) {
     assert_eq!(String::from_utf8_lossy(&run.stdout), printed);
     fs::remove_dir_all(directory).unwrap();
 }
+
+/// Matcher calls whose answer nothing reads skip the search where nothing observes it, and keep it where a sticky
+/// literal's `lastIndex` moves: what Node prints, with no restart.
+#[test]
+fn regexp_unread_prints_what_node_prints() {
+    default_run_prints("regexp_unread", "axb,xab,axb;xab,aab,xab;aab,axb,aab;\n");
+}
