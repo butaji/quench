@@ -474,5 +474,11 @@ fn reads(instruction: WideInstruction) -> Vec<Register> {
     if instruction.defined_register().is_some() && !registers.is_empty() {
         registers.remove(0);
     }
+    // A call of no arguments reads no window: the rename names its base only to move it.
+    let imm = instruction.imm();
+    if crate::staged::calls(instruction.op()) && ImmediateLayout::argument_count(imm) == 0 {
+        let base = ImmediateLayout::call_window_base(imm);
+        registers.retain(|register| *register != base);
+    }
     registers
 }
