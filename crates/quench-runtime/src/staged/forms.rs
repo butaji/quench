@@ -327,6 +327,7 @@ pub enum CallForm {
 impl CallForm {
     /// The form of the call-family record `instruction`, whatever its result flags; `None` for a
     /// record of no call family.
+    #[inline]
     pub fn of(instruction: WideInstruction) -> Option<Self> {
         Some(match instruction.op() {
             Op::Call => Self::Plain,

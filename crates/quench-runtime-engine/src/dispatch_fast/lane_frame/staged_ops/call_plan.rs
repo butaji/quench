@@ -88,7 +88,7 @@ pub(super) fn getter_entry(
 #[cold]
 #[inline(never)]
 pub(super) fn relink_callee<'a>(
-    call: &LaneCall,
+    record: *const LaneInstruction,
     stack: &'a LaneStack,
     callee: Value,
 ) -> Option<&'a ScriptCallTarget> {
@@ -102,7 +102,7 @@ pub(super) fn relink_callee<'a>(
     })?;
     // SAFETY: the call record the row runs; the entry count stays below `PLAIN_LINK` (`SCRIPT_CALL_TARGETS`).
     unsafe {
-        (*call.record)
+        (*record)
             .call_link
             .set(way as u16 | crate::dispatch_fast::PLAIN_LINK)
     };
@@ -177,6 +177,6 @@ pub(super) fn cached_target<'a>(
     if linked.callee == callee {
         Some(linked)
     } else {
-        relink_callee(call, stack, callee)
+        relink_callee(call.record, stack, callee)
     }
 }
