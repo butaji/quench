@@ -27,7 +27,7 @@ pub(super) enum T {
 }
 
 /// The support object's edge rows the lowering may call, in declaration order (`Edge`).
-pub(super) const EDGES: [(&str, &[T], &[T]); 44] = [
+pub(super) const EDGES: [(&str, &[T], &[T]); 43] = [
     ("quench_ignore_sigpipe", &[], &[]),
     ("quench_argument_count", &[], &[T::I32]),
     ("quench_argument", &[T::F64, T::P, T::P, T::P], &[T::P]),
@@ -58,7 +58,6 @@ pub(super) const EDGES: [(&str, &[T], &[T]); 44] = [
     ("quench_line_number", &[T::F64], &[]),
     ("quench_text_number", &[T::F64], &[]),
     ("quench_text_string", &[], &[T::P]),
-    ("quench_array_pop", &[T::P, T::I64], &[T::I64]),
     ("quench_array_reserve", &[T::P, T::I64, T::I64, T::I64], &[]),
     ("quench_input_line", &[], &[T::P, T::I64]),
     ("quench_withhold", &[], &[]),
@@ -127,8 +126,6 @@ pub(super) enum Edge {
     TextNumber,
     /// Ends the text as a string value (`kinds::Val::Str`).
     TextString,
-    /// Removes a growing array's last value (`Array.prototype.pop`).
-    ArrayPop,
     /// Grows a growing array to hold a store at a key past its length (an indexed store's edge).
     ArrayReserve,
     /// Standard input's next line: its UTF-16 units' address (null past the last) and count (`input::quench_input_line`).
