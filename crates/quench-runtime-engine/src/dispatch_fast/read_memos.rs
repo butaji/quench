@@ -1,6 +1,7 @@
 //! dispatch_fast: read memos.
 #![allow(unused_imports)]
 use super::*;
+use quench_runtime::staged::Concrete;
 
 #[path = "read_memos/memoize.rs"]
 mod memoize;
@@ -231,40 +232,47 @@ pub(super) fn note_read_in_lane(
     }
 }
 
-/// The value the memo of the call record `i` answers its call with (`ReadMemo`); `None`
-/// where the memo is another site's or stale, the call is another callee's or a construction's
+/// The memo of the call record `i` as the in-place body its call runs (`call_native::InPlaceBody`,
+/// `step_in_place_call_of`, which admits the callee against the memo's): the value the memo answers
+/// the call with (`ReadMemo`), or `None` where the memo is stale, the call a construction's
 /// (`constructing_in_lane`), or a hit misses.
-///
-/// # Safety
-/// `cx` is the running lane's context and `i` its call record.
-#[inline(always)]
-pub(super) unsafe fn memo_read_in_lane<const SHAPE: u8>(
-    cx: *mut LaneContext,
+pub(super) struct MemoLane<'a, const SHAPE: u8> {
+    vm: &'a Vm,
+    pub(super) held: &'a ReadMemo,
     r: Registers,
-    i: &LaneInstruction,
-) -> Option<Value> {
-    let vm: &Vm = unsafe { vm(cx) };
-    let callee = r.get(i.b);
-    let held = site_read_memo(&vm.lane_stack.resolved.read_memos, i)?;
-    if held.callee != callee
-        // A pending construction refuses every memo (`LaneStack::set_refused`).
-        || held.admission != vm.lane_stack.admission
-    {
-        return None;
+    i: &'a LaneInstruction,
+}
+
+impl<'a, const SHAPE: u8> MemoLane<'a, SHAPE> {
+    /// The body of the memo the call record `i` made; `None` where the slot holds another site's.
+    ///
+    /// # Safety
+    /// `cx` is the running lane's context and `i` its call record.
+    pub(super) unsafe fn at(cx: *mut LaneContext, r: Registers, i: &'a LaneInstruction) -> Option<Self> {
+        let vm: &Vm = unsafe { vm(cx) };
+        let held = site_read_memo(&vm.lane_stack.resolved.read_memos, i)?;
+        Some(Self { vm, held, r, i })
     }
-    // A memo's steps read `this` only as a field base, which hits on a direct object alone: the
-    // receiver binds itself then (`receiver_this_in_lane`), and any other receiver, whatever it
-    // binds, misses the step as its binding would, so the receiver stands for `this` untested.
-    if held.this_binding == ThisBinding::Lexical {
-        return None;
+}
+
+impl<const SHAPE: u8> quench_runtime::staged::call_native::InPlaceBody<Concrete> for MemoLane<'_, SHAPE> {
+    #[inline(always)]
+    fn in_place_value(&mut self, _stage: &mut Concrete, receiver: u64, _arguments: u64, _miss: ()) -> Option<u64> {
+        let (vm, held, i) = (self.vm, self.held, self.i);
+        // A pending construction refuses every memo (`LaneStack::set_refused`). A memo's steps read
+        // `this` only as a field base, which hits on a direct object alone: the receiver binds
+        // itself then (`receiver_this_in_lane`), and any other receiver, whatever it binds, misses
+        // the step as its binding would, so the receiver stands for `this` untested.
+        if held.admission != vm.lane_stack.admission || held.this_binding == ThisBinding::Lexical {
+            return None;
+        }
+        let arguments = ReadArguments {
+            registers: self.r,
+            base: ImmediateLayout::call_window_base(i.imm()),
+            passed: ImmediateLayout::argument_count(i.imm()),
+        };
+        run_memo_steps::<SHAPE>(vm, held, arguments, Value::from_bits(receiver)).map(Value::to_bits)
     }
-    let this = r.get(i.c);
-    let arguments = ReadArguments {
-        registers: r,
-        base: ImmediateLayout::call_window_base(i.imm()),
-        passed: ImmediateLayout::argument_count(i.imm()),
-    };
-    run_memo_steps::<SHAPE>(vm, held, arguments, this)
 }
 
 /// The steps of memo `held` that shape `SHAPE` names, run on the call's `arguments` and `this`:

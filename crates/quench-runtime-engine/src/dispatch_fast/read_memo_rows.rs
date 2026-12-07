@@ -1,6 +1,9 @@
 //! Read memo rows: the memoized read handlers and the lane handler table entries.
 
 use super::*;
+use quench_runtime::staged::Concrete;
+use quench_runtime::staged::call_native::{InPlaceCall, step_in_place_call_of};
+use super::native_calls::in_place_site;
 
 /// Slots of the read memo table (`LaneStack::resolved.read_memos`): it bounds the table's memory, and a
 /// table that fills starts again empty, so the sites that read since make their memos again.
@@ -18,12 +21,19 @@ script_handler! {
         if !unsafe { (*cx).script_calls } || (returns && !returning_call_admitted(cx)) {
             sibling!(script_call_full_miss, r, ip, Carried::script_in(cx, view))
         }
-        let Some(value) = (unsafe { memo_read_in_lane::<SHAPE>(cx, r, i) }) else {
+        // The callee admitted against the memo's, then its steps (`MemoLane`); a returning call
+        // writes its own register before it completes.
+        let site = InPlaceCall { result: i.a & quench_runtime::bytecode::REGISTER_MASK, ..in_place_site(i) };
+        let registers = r.0.expose_provenance() as u64;
+        let value = unsafe { MemoLane::<SHAPE>::at(cx, r, i) }.and_then(|mut body| {
+            let identity = body.held.callee.to_bits();
+            step_in_place_call_of(&mut Concrete::new(std::ptr::null()), &mut body, registers, identity, site, ())
+        });
+        let Some(value) = value.map(Value::from_bits) else {
             requicken(ip, call_row::<{ protocol_family::SCRIPT_CALL | protocol_misses::script_call::FULL as u16 }>());
             sibling!(script_call_full_miss, r, ip, Carried::script_in(cx, view))
         };
         if !returns {
-            r.set(i.a, value);
             next!(cx, r, following(ip), Carried::script_in(cx, view))
         }
         lane_return_value!(cx, ip, value)
