@@ -235,7 +235,7 @@ pub use suspend::suspend_row;
 #[allow(unused_imports)]
 pub use suspend::{
     SuspendEffect, SuspendRow, Suspending, Suspension, YieldConversion, await_source,
-    suspend as suspension_step,
+    suspend as step_suspension_of,
 };
 mod delegation;
 pub use delegation::DelegationStep;

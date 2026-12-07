@@ -191,35 +191,23 @@ pub(crate) fn yield_star_kind(i: &LaneInstruction) -> Suspension {
     }
 }
 
-/// The suspension record `i` at `ip` of `kind`, in the lane context `cx` with registers `r`, by
-/// its staged row on the lane's frame, the activation suspending in place by `suspender`: a
-/// completed `yield*` continues after the record, a suspension or in-place step where the lane
-/// goes on, and a row the frame declined, before any effect, exits at the record.
-// Inlined into each handler, so a suspender known there folds the frame and the suspension.
-#[inline(always)]
-pub(crate) fn suspension_row_in_lane(
-    cx: *mut LaneContext,
-    r: Registers,
-    ip: Ip,
-    i: &LaneInstruction,
-    (kind, suspender): (Suspension, Suspender),
-) -> Resumed {
-    let mut stage = Concrete::new(std::ptr::null());
-    // Only an async activation's or an await's conversion resolves promises through the lane's host.
-    let mut frame = if suspender.asynchronous() || kind == Suspension::Await {
-        LaneFrame::<ACC_NONE>::hosted(r, Carried::script(cx), cx)
-    } else {
-        LaneFrame::<ACC_NONE>::new(r, Carried::script(cx))
-    };
-    frame.suspends = Some(LaneSuspends::of(cx, ip, suspender));
-    let destination = i.a & quench_runtime::bytecode::REGISTER_MASK;
-    match quench_runtime::staged::suspension_step(&mut stage, &mut frame, kind, destination, i.b) {
-        Step::Value(_) => Resumed::At(r, following(ip), Carried::script(cx)),
-        Step::Control(LaneControl::Suspend(suspending)) => {
-            super::super::generator_yields::suspend_at_in_lane(cx, r, ip, suspender, suspending)
-        }
-        Step::Control(LaneControl::Resumed(resumed)) => resumed,
-        Step::Control(LaneControl::Edge(_)) => unreachable!("a suspension row takes no edge"),
-        Step::Unresolved => Resumed::Exit(exit(ip)),
+impl LaneFrame<ACC_NONE> {
+    /// The frame a suspension row of `kind` runs on over `r`, its activation suspending in place by
+    /// `suspender` (`LaneSuspends`): only an async activation's or an await's conversion resolves
+    /// promises through the lane's host.
+    #[inline(always)]
+    pub(crate) fn suspending(
+        cx: *mut LaneContext,
+        r: Registers,
+        ip: Ip,
+        (kind, suspender): (Suspension, Suspender),
+    ) -> Self {
+        let mut frame = if suspender.asynchronous() || kind == Suspension::Await {
+            Self::hosted(r, Carried::script(cx), cx)
+        } else {
+            Self::new(r, Carried::script(cx))
+        };
+        frame.suspends = Some(LaneSuspends::of(cx, ip, suspender));
+        frame
     }
 }
