@@ -283,30 +283,30 @@ pub(super) fn object(
     // A call that may throw names its callee from the source (`throw_not_function`): the source's call sites are
     // parsed once here, not each function's text once per such call.
     program.freeze_native_diagnostics();
-    let (functions, records, sites, provenance) = functions(program, analysis, entry_path, &*isa)?;
+    let definition = |_, name, function| Ok(NativeFunction::Definition { name, function });
+    let (mut functions, defined, records, sites, provenance) =
+        functions(program, analysis, entry_path, &*isa, definition)?;
+    functions.extend(defined);
     Ok((
         emit_native_module_with_sites("quench_residual_image", functions, records, target, sites)?,
         provenance,
     ))
 }
 
-/// The functions of `program` for `isa`, the support object's edge rows first as imports
-/// (`EDGES`), then each reached function, the entry as `main`; the data they address; and where their
-/// instructions came from.
-pub(super) fn functions(
+/// A program's functions: the support object's edge rows as imports (`EDGES`), then what `define` made of each
+/// reached function, by declaration index after them; the data they address, the site table's record, and where
+/// their instructions came from.
+pub(super) type Functions<T> = (Vec<NativeFunction>, Vec<T>, Vec<NativeData>, Option<usize>, Provenance);
+
+/// The functions of `program` for `isa`, each reached function, the entry as `main`, handed to `define` with its
+/// declaration index as it is emitted, callees first (`define_functions`).
+pub(super) fn functions<T>(
     program: &ResidualProgram,
     analysis: &Analysis,
     entry_path: &str,
     isa: &dyn TargetIsa,
-) -> Result<
-    (
-        Vec<NativeFunction>,
-        Vec<NativeData>,
-        Option<usize>,
-        Provenance,
-    ),
-    String,
-> {
+    define: impl FnMut(usize, String, ir::Function) -> Result<T, String>,
+) -> Result<Functions<T>, String> {
     let mut module = Module {
         program,
         analysis,
@@ -339,23 +339,23 @@ pub(super) fn functions(
         signature: module.signature(&[], &[]),
     });
     let mut data = crate::aot::replay::Data::default();
-    let (defined, provenance) = define_functions(&module, &mut data, &reached)?;
-    functions.extend(defined);
+    let (defined, provenance) = define_functions(&module, &mut data, &reached, define)?;
     data.finish_roots();
     let sites = data.sites.map(|index| index as usize);
-    Ok((functions, data.records, sites, provenance))
+    Ok((functions, defined, data.records, sites, provenance))
 }
 
-/// The definitions of `reached`, in its order, emitted callees first (`collects::order`), and where their
-/// instructions came from.
-fn define_functions(
+/// What `define` made of each definition of `reached`, in its order, emitted callees first (`collects::order`), and
+/// where their instructions came from. Past the first refusal nothing more is defined: the program declines.
+fn define_functions<T>(
     module: &Module<'_>,
     data: &mut crate::aot::replay::Data,
     reached: &[(u32, &FunctionKinds)],
-) -> Result<(Vec<NativeFunction>, Provenance), String> {
+    mut define: impl FnMut(usize, String, ir::Function) -> Result<T, String>,
+) -> Result<(Vec<T>, Provenance), String> {
     let mut context = FunctionBuilderContext::new();
     let mut provenance = Provenance::default();
-    let mut defined: Vec<Option<NativeFunction>> = (0..reached.len()).map(|_| None).collect();
+    let mut defined: Vec<Option<T>> = (0..reached.len()).map(|_| None).collect();
     // Every function's refusal, not the first one's: one compile names each blocker (R-cb).
     let mut refusals = Vec::new();
     for at in super::collects::order(module.program, module.analysis, reached) {
@@ -375,7 +375,9 @@ fn define_functions(
         if quench_runtime::trace::Channel::AotIr.on() {
             eprintln!("QUENCH_TRACE aot-ir: {name}\n{}", function.display());
         }
-        defined[at] = Some(NativeFunction::Definition { name, function });
+        if refusals.is_empty() {
+            defined[at] = Some(define(DEFINED_FROM + at, name, function)?);
+        }
     }
     if !refusals.is_empty() {
         return Err(refusals.join("; "));
