@@ -1280,7 +1280,7 @@ pub(super) fn faults(state: &[Val], instruction: WideInstruction) -> bool {
     };
     is_get_field_opcode(instruction)
         && base.register_index().and_then(|register| state.get(usize::from(register))).is_some_and(|base| {
-            matches!(base, Val::Null | Val::Undefined | Val::Nullish(None) | Val::Unset)
+            matches!(base, Val::Null | Val::Undefined)
         })
 }
 
