@@ -98,22 +98,29 @@ fn identity_or_number<S: NumericStage, F: NumericFrame<S>>(
     Some(stage.ne_imm(word, 0u64))
 }
 
-/// Whether two words decide their equality by identity: either is a constant word (`undefined`,
-/// `null`, a Boolean) of a strict equality, or both are direct objects, arrays or functions
-/// (which `==` compares by identity too).
+/// Whether two words decide their equality by identity: the same tagged word (no double, whose
+/// NaN differs from itself), which equals itself under `==` and `===` alike; both direct objects,
+/// arrays or functions (which `==` compares by identity too); or, under `===`, either a constant
+/// word (`undefined`, `null`, a Boolean) or a direct object, array or function, which equal only
+/// their own words.
 #[cfg(not(stencil_build))]
 #[inline(always)]
 fn words_decide<S: NumericStage>(stage: &mut S, [left, right]: [S::Word; 2], strict: bool) -> S::Cond {
+    let same = stage.eq(left, right);
+    let double = crate::staged::value::is_double(stage, left);
+    let tagged = stage.not(double);
+    let itself = stage.all(same, tagged);
     let left_object = identity_reference(stage, left);
     let right_object = identity_reference(stage, right);
-    let objects = stage.all(left_object, right_object);
+    let identities = if strict { stage.any(left_object, right_object) } else { stage.all(left_object, right_object) };
+    let decided = stage.any(itself, identities);
     if !strict {
-        return objects;
+        return decided;
     }
     let left_constant = constant_word(stage, left);
     let right_constant = constant_word(stage, right);
     let constant = stage.any(left_constant, right_constant);
-    stage.any(constant, objects)
+    stage.any(constant, decided)
 }
 
 /// The predicate word of an equality the words' identity decides.
