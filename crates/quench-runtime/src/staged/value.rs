@@ -44,15 +44,22 @@ pub fn direct_object_id<S: Stage>(stage: &mut S, bits: S::Word) -> S::Word {
 /// distinct int-tagged words are two distinct values. At a machine it is a flag word.
 #[inline(always)]
 pub fn is_int<T: TagOps>(ops: &mut T, bits: T::Word) -> T::Flag {
-    let tag = ops.and_imm(bits, ValueLayout::TAG_MASK);
-    ops.eq_imm(tag, ValueLayout::INT_TAG)
+    tag_is(ops, bits, ValueLayout::INT_TAG)
 }
+
+/// Whether the tag field of `bits` is `tag`'s: one shift and a compare with a small immediate, so
+/// no 64-bit mask or tag is materialized (`TAG_MASK` is every bit from `TAG_SHIFT` up).
+#[inline(always)]
+fn tag_is<T: TagOps>(ops: &mut T, bits: T::Word, tag: u64) -> T::Flag {
+    let field = ops.shr_imm(bits, u64::from(ValueLayout::TAG_SHIFT));
+    ops.eq_imm(field, tag >> ValueLayout::TAG_SHIFT)
+}
+const _: () = assert!(ValueLayout::TAG_MASK == u64::MAX << ValueLayout::TAG_SHIFT);
 
 /// Whether `bits` is a heap reference (`Value::is_heap`).
 #[inline(always)]
 pub fn is_heap<S: Stage>(stage: &mut S, bits: S::Word) -> S::Cond {
-    let tag = stage.and_imm(bits, ValueLayout::TAG_MASK);
-    stage.eq_imm(tag, ValueLayout::HEAP_TAG)
+    tag_is(stage, bits, ValueLayout::HEAP_TAG)
 }
 
 /// The language bits of a declared parameter's mask (the
@@ -111,11 +118,7 @@ pub(crate) fn tag_languages<S: Stage>(stage: &mut S, bits: S::Word) -> S::Word {
 /// The Boolean, `null` and `undefined` tests of `bits`: the immediates whose tag alone names their language.
 #[inline(always)]
 fn immediate_classes<S: Stage>(stage: &mut S, bits: S::Word) -> (S::Cond, S::Cond, S::Cond) {
-    let unflagged = stage.and_imm(
-        bits,
-        !(crate::Value::TRUE.to_bits() ^ crate::Value::FALSE.to_bits()),
-    );
-    let boolean = stage.eq_imm(unflagged, crate::Value::FALSE.to_bits());
+    let boolean = is_boolean(stage, bits);
     let null = stage.eq_imm(bits, crate::Value::NULL.to_bits());
     let undefined = stage.eq_imm(bits, crate::Value::UNDEFINED.to_bits());
     (boolean, null, undefined)
@@ -138,14 +141,11 @@ fn class_language_bits<S: Stage, const N: usize>(
     languages
 }
 
-/// Whether `bits` is `true` or `false` (`Value::as_bool`).
+/// Whether `bits` is `true` or `false` (`Value::as_bool`): the boolean tag, whose only words are
+/// `FALSE` and `TRUE`.
 #[inline(always)]
 pub fn is_boolean<S: Stage>(stage: &mut S, bits: S::Word) -> S::Cond {
-    let (truthy, falsy) = (
-        stage.eq_imm(bits, crate::Value::TRUE.to_bits()),
-        stage.eq_imm(bits, crate::Value::FALSE.to_bits()),
-    );
-    stage.any(truthy, falsy)
+    tag_is(stage, bits, crate::Value::FALSE.to_bits())
 }
 
 /// Whether `bits` is `undefined`.
@@ -169,8 +169,7 @@ pub fn int_word<S: Stage>(stage: &mut S, payload: S::Word) -> S::Word {
 /// Whether `bits` is a direct string reference (`Value::as_direct_string`).
 #[inline(always)]
 pub fn is_direct_string<S: Stage>(stage: &mut S, bits: S::Word) -> S::Cond {
-    let family = stage.and_imm(bits, ValueLayout::HEAP_FAMILY_MASK);
-    stage.eq_imm(family, ValueLayout::DIRECT_STRING_TAG)
+    family_is(stage, bits, ValueLayout::DIRECT_STRING_TAG)
 }
 
 /// The int32 value word of a `length`: `None` (leaving at `miss`) past int32, which

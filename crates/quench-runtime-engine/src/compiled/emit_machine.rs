@@ -44,6 +44,18 @@ quench_runtime::projection!(crate::compiled::Body<'_> => Emit);
 /// written over.
 pub(crate) trait Builds<'b> {
     fn function_builder(&mut self) -> &mut FunctionBuilder<'b>;
+    /// The convention of a word call (`call_words`, `call_lanes`), whose target is Rust (an
+    /// `extern "C"` callout): the target ISA's default. A function under the default calls it
+    /// with its own; a Wasm body runs under `Tail` and carries its ISA's default (`Emitter`).
+    fn callout_call_conv(&mut self) -> cranelift_codegen::isa::CallConv {
+        let own = self.function_builder().func.signature.call_conv;
+        debug_assert_ne!(
+            own,
+            cranelift_codegen::isa::CallConv::Tail,
+            "a Tail body names its callout convention"
+        );
+        own
+    }
 }
 
 /// A bare builder as a backend: the emitters of a function that no tier owns (a stencil, a
@@ -102,6 +114,11 @@ impl<'b> Builds<'b> for Emit<'_, 'b> {
 impl<'b> Builds<'b> for Emitter<'_, 'b> {
     fn function_builder(&mut self) -> &mut FunctionBuilder<'b> {
         &mut self.body.core.builder
+    }
+    /// The ISA's default: the body itself runs under `Tail`, whose stack arguments (a seventh word
+    /// on x64) are the callee's to pop, which a callout never does.
+    fn callout_call_conv(&mut self) -> cranelift_codegen::isa::CallConv {
+        self.call_conv
     }
 }
 

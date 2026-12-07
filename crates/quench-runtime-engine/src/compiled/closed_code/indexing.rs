@@ -59,12 +59,9 @@ pub fn bounded_number_index(
     key: ir::Value,
     length: ir::Value,
 ) -> (ir::Value, ir::Value) {
-    let (truncated, integral) = integral_truncation(builder, key);
-    let within = in_bounds(builder, truncated, length);
+    let (truncated, present) = number_test(builder, key, length);
     let zero = builder.ins().iconst(ir::types::I32, 0);
-    let index = builder.ins().select(within, truncated, zero);
-    let present = builder.ins().band(integral, within);
-    (builder.ins().select(present, index, zero), present)
+    (builder.ins().select(present, truncated, zero), present)
 }
 
 /// A Number `key` that is an integer or an infinity (`Val::Integer`), against an array of `length` words: the int32
