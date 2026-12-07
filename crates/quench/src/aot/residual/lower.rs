@@ -27,7 +27,7 @@ pub(super) enum T {
 }
 
 /// The support object's edge rows the lowering may call, in declaration order (`Edge`).
-pub(super) const EDGES: [(&str, &[T], &[T]); 39] = [
+pub(super) const EDGES: [(&str, &[T], &[T]); 40] = [
     ("quench_ignore_sigpipe", &[], &[]),
     ("quench_argument_count", &[], &[T::I32]),
     ("quench_argument", &[T::F64, T::P, T::P, T::P], &[T::P]),
@@ -65,6 +65,7 @@ pub(super) const EDGES: [(&str, &[T], &[T]); 39] = [
     ("quench_restart", &[T::I64], &[]),
     ("quench_strings_equal", &[T::P, T::P], &[T::I8]),
     ("quench_error_record", &[T::I64, T::P, T::I64], &[T::P]),
+    ("quench_arena_allocate_preserving", &[T::P], &[T::P]),
     ("quench_input_read", &[T::P, T::I64], &[T::I64]),
     (
         "quench_input_line_end",
@@ -134,6 +135,8 @@ pub(super) enum Edge {
     StringsEqual,
     /// A new error record of a class word and a message (`edges::error_record`): every throw site's one call.
     ErrorRecord,
+    /// `ArenaAllocate` keeping every register but its result (`preserving::PRESERVING`), where a float outlives it.
+    ArenaAllocatePreserving,
 }
 
 impl Edge {
@@ -144,6 +147,7 @@ impl Edge {
         matches!(
             self,
             Edge::ArenaAllocate
+                | Edge::ArenaAllocatePreserving
                 | Edge::ErrorRecord
                 | Edge::NumberFixed
                 | Edge::NumberPrecision
@@ -155,7 +159,10 @@ impl Edge {
 
 /// The edge rows a leaf spliced into its callers may call (`native_object::inline_leaves`): plain safepoints, which
 /// raise nothing and read no site but their stack map.
-pub(super) const SAFEPOINTS: [&str; 1] = [EDGES[Edge::ArenaAllocate as usize].0];
+pub(super) const SAFEPOINTS: [&str; 2] = [
+    EDGES[Edge::ArenaAllocate as usize].0,
+    EDGES[Edge::ArenaAllocatePreserving as usize].0,
+];
 
 /// The ABI type of numeric rank `rank` (`Val::rank`).
 pub(super) fn rank_type(rank: u8) -> ir::Type {
@@ -197,6 +204,16 @@ impl Module<'_> {
         let mut signature = ir::Signature::new(self.call_conv);
         signature.params = abi(params);
         signature.returns = abi(returns);
+        signature
+    }
+
+    /// The signature of edge row `index` (`EDGES`), in its calling convention (`PRESERVING`).
+    pub(super) fn edge_signature(&self, index: usize) -> ir::Signature {
+        let (_, params, returns) = EDGES[index];
+        let mut signature = self.signature(params, returns);
+        if super::preserving::PRESERVING.iter().any(|(_, preserving)| *preserving as usize == index) {
+            signature.call_conv = ir::CallConv::PreserveAll;
+        }
         signature
     }
 
@@ -312,11 +329,10 @@ pub(super) fn functions(
         let signature = module.function_signature(*index, kinds)?;
         module.declared[*index as usize] = Some(((DEFINED_FROM + order) as u32, signature));
     }
-    let mut functions: Vec<NativeFunction> = EDGES
-        .iter()
-        .map(|(name, params, returns)| NativeFunction::Import {
-            name: (*name).to_owned(),
-            signature: module.signature(params, returns),
+    let mut functions: Vec<NativeFunction> = (0..EDGES.len())
+        .map(|index| NativeFunction::Import {
+            name: EDGES[index].0.to_owned(),
+            signature: module.edge_signature(index),
         })
         .collect();
     functions.push(NativeFunction::Import {
@@ -557,5 +573,6 @@ fn emit_with(
         *collects = builder.has_safepoint();
     }
     builder.finalize(module.frontend);
+    super::preserving::preserving(&mut function);
     Ok((function, provenance))
 }
