@@ -38,6 +38,24 @@ pub(super) fn mark_regions(
     }
 }
 
+/// A region nothing takes arena memory in needs no mark: every arena allocation is an edge call
+/// (`Emitter::arena_object`), and a call to another function may allocate, so where `function`'s only calls are its
+/// mark and its releases, the mark is the constant 0 its releases no longer read and the releases go. A function that
+/// keeps its objects in its frame (`Emitter::allocate`) then pays no edge call at all.
+pub(super) fn drop_unused_mark(
+    function: &mut quench_layers::engine::closed_code::ir::Function,
+    (mark, release): (
+        quench_layers::engine::closed_code::ir::FuncRef,
+        quench_layers::engine::closed_code::ir::FuncRef,
+    ),
+) {
+    use quench_layers::engine::closed_code as code;
+    if code::calls_only(function, &[mark, release]) {
+        code::erase_calls(function, release);
+        code::erase_calls(function, mark);
+    }
+}
+
 /// Whether `instruction` makes arena memory that outlives the activation, which an arena release at the return
 /// would free under it: an error's text in a concatenation (`Emitter::error_text`), an object stored where it
 /// outlives the activation (`stored_outside`), or an object read from there (`reaches_outside`).

@@ -198,6 +198,12 @@ impl<'a, 'f> Emitter<'a, 'f> {
                 self.index
             ));
         }
+        if let (Some(mark), Some(release)) = (
+            self.edges[Edge::ArenaMark as usize],
+            self.edges[Edge::ArenaRelease as usize],
+        ) {
+            super::regions::drop_unused_mark(&mut self.b.func, (mark, release));
+        }
         self.b.seal_all_blocks();
         Ok(self.provenance)
     }

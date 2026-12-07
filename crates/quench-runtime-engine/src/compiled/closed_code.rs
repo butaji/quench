@@ -42,6 +42,6 @@ pub use arithmetic::{
     conjoin, count, difference, incremented, is_null, offset, scaled, sign_extended, sum, truncated,
 };
 mod calls;
-pub use calls::{call, protected_call, table_call};
+pub use calls::{call, calls_only, erase_calls, protected_call, table_call};
 mod memory;
 pub use memory::{data_address, slot_address, slot_word, tagged, untagged};
