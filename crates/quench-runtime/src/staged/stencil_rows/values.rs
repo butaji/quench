@@ -94,6 +94,8 @@ pub(crate) fn step_relation_value_of<const KIND: u8, S: NumericStage, F: Numeric
             right: Operand::register(right),
             relation: relation_value_of(kind),
             domain,
+            // The row's operands are proven Numbers, which compare alike under `==` and `===`.
+            strict: true,
         }),
     )
 }

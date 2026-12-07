@@ -11,6 +11,8 @@ mod instanceof;
 mod nullish;
 
 pub use nullish::nullish_of;
+#[cfg(not(stencil_build))]
+pub(in crate::staged) use equality::equality;
 
 use super::{CallOut, Domain, NumericFrame, NumericStage, Operation, Step};
 use crate::bytecode::Operand;
