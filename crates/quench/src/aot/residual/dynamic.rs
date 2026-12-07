@@ -31,7 +31,8 @@ pub(super) fn admitted() -> bool {
     ADMITTED.with(Cell::get)
 }
 
-/// Whether a value of `kind` boxes into a dynamic word: a Number, a boolean, `null`, `undefined`, a string, an object
+/// Whether a value of `kind` boxes into a dynamic word: a Number, a boolean, `null`, `undefined`, a string (or `null`
+/// or `undefined`), an object
 /// of known classes (or `null` or `undefined`, words apart), an int32 or absent value, an array literal, or a dynamic
 /// word. A kind whose word holds two values alike (`undefined` and `null` as 0) does not: the box could not tell them
 /// apart.
@@ -47,6 +48,7 @@ pub(super) fn boxable(kind: &Val) -> bool {
         | Val::Ref(_)
         | Val::Union(..)
         | Val::Optional(..)
+        | Val::NullishStr
         | Val::Array(..) => true,
         Val::Wrapped(_) => false,
         kind => kind.string() || kind.rank().is_some(),
@@ -112,7 +114,7 @@ pub(super) fn identity(operator: u32, left: &Val, right: &Val) -> Option<Identit
     let ((Val::Dynamic(..), other) | (other, Val::Dynamic(..))) = (left, right) else {
         return None;
     };
-    if !super::ops::strict(operator) || !boxable(other) || matches!(other, Val::Dynamic(..)) {
+    if !super::ops::strict(operator) || !boxable(other) || matches!(other, Val::Dynamic(..) | Val::NullishStr) {
         return None;
     }
     Some(match other {
@@ -166,12 +168,11 @@ fn used_as(cx: &Context<'_>, instruction: WideInstruction, state: &[Val]) -> [Op
         let register = usize::from(operand.register_index()?);
         matches!(state.get(register), Some(Val::Dynamic(..))).then_some(register)
     };
-    // An element read's operands decode as a field lookup too, so it is told apart first.
     if is_get_index_opcode(instruction) {
         let base = dynamic(instruction.operand_b()).and_then(|at| Some((at, as_array(&state[at])?)));
         return [base, dynamic(instruction.operand_c()).map(|at| (at, Val::Number))];
     }
-    if let Some(FieldLookup::Atom { atom, base, .. }) = instruction.field_lookup() {
+    if let Some(FieldLookup::Atom { atom, base, .. }) = super::heap::field_lookup_if_role(instruction) {
         return [field_base(cx, atom, base.register_index(), state), None];
     }
     let binary = is_binary_instruction(instruction) || is_jump_binary_false(instruction);

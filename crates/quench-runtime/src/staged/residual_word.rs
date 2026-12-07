@@ -50,6 +50,14 @@ pub fn number_word(number: f64) -> i64 {
     (bits as i64).wrapping_add(NUMBER_OFFSET)
 }
 
+/// The word of `address`, an address tagged `tag` where it is one, and a constant word (`null`'s, `undefined`'s) where
+/// it is below `SMALL_WORDS`.
+pub fn boxed_nullable<M: MachineScalar>(machine: &mut M, address: M::Word, tag: i64) -> M::Word {
+    let tagged = machine.raw_binary_imm(Binary::Add, address, tag);
+    let constant = machine.raw_compare_imm(Relation::UnsignedLess, address, SMALL_WORDS);
+    machine.raw_select(constant, address, tagged)
+}
+
 /// The binary64 a word that holds a Number holds.
 #[inline(always)]
 pub fn unboxed_number<M: MachineScalar>(machine: &mut M, word: M::Word) -> M::Word {

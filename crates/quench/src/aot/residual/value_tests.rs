@@ -109,7 +109,7 @@ impl Emitter<'_, '_> {
         ))))
     }
 
-    /// A binary operator's boolean a value test answers, or an `instanceof` the classes decide (`Held::Known`).
+    /// A binary operator's boolean a value test answers, or a comparison the kinds decide (`Held::Known`).
     fn compared(
         &mut self,
         state: &[Val],
@@ -122,7 +122,7 @@ impl Emitter<'_, '_> {
         let cx = self.context();
         let left_kind = kinds::operand(&cx, state, instruction.operand_b())?;
         let right_kind = kinds::operand(&cx, state, instruction.operand_c())?;
-        if super::instance::decided(cx.facts, operator, &left_kind, &right_kind).is_some() {
+        if ops::decided(cx.facts, operator, &left_kind, &right_kind).is_some() {
             return Ok(Some(Held::Known));
         }
         if !ops::tested_by_value(cx.facts, operator, &left_kind, &right_kind) {

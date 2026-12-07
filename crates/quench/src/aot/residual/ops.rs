@@ -360,7 +360,7 @@ pub(super) fn decided_comparison(operator: u32, left: &Val, right: &Val) -> Opti
     }
     let same = match (left, right) {
         (Val::Null | Val::Undefined, other) | (other, Val::Null | Val::Undefined)
-            if never_absent(other) =>
+            if super::types::never_absent(other) =>
         {
             false
         }
@@ -369,7 +369,7 @@ pub(super) fn decided_comparison(operator: u32, left: &Val, right: &Val) -> Opti
         // A value is strictly equal to no value of another type.
         (left, right)
             if strict(operator)
-                && type_of(left).zip(type_of(right)).is_some_and(|(a, b)| a != b) =>
+                && super::types::types(left).zip(super::types::types(right)).is_some_and(|(a, b)| a & b == 0) =>
         {
             false
         }
@@ -455,34 +455,6 @@ pub(super) fn absence_test(operator: u32, left: &Val, right: &Val) -> bool {
 /// Whether `operator` is a strict (in)equality, which compares values of two types as unequal.
 pub(super) fn strict(operator: u32) -> bool {
     operator == B::StrictEquality as u32 || operator == B::StrictInequality as u32
-}
-
-/// The type (ECMAScript's Type, by its `typeof` name, `null` apart) every value of `kind` has, where one does.
-fn type_of(kind: &Val) -> Option<&'static str> {
-    Some(match kind {
-        kind if kind.rank().is_some() => "number",
-        kind if kind.string() => "string",
-        Val::Bool(_) | Val::Boolean => "boolean",
-        Val::Object(_) | Val::Union(_, false) => "object",
-        Val::Null => "null",
-        Val::Undefined => "undefined",
-        _ => return None,
-    })
-}
-
-/// Whether a kind's values are never `undefined` or `null`: a Number that is an int or a binary64, a text, a boolean.
-fn never_absent(kind: &Val) -> bool {
-    matches!(
-        kind,
-        Val::Number
-            | Val::Real(..)
-            | Val::Integer(_)
-            | Val::Int(_)
-            | Val::Text(_)
-            | Val::Concat(_)
-            | Val::Bool(_)
-            | Val::Boolean
-    )
 }
 
 /// Whether a relation (`<`, `<=`, `>`, `>=`) compares `null` with a Number: ToNumber reads `null` as 0, so the
@@ -1420,10 +1392,16 @@ pub(super) fn holder(cx: &Context<'_>, pc: usize, register: u16) -> u16 {
 }
 
 /// Whether `instruction` is an operation the image leaves to the engine where the run has an exact fallback: it
-/// restarts as the engine's run there (`Emitter::trap`), so nothing runs past it. A run-time string's indexed read.
+/// restarts as the engine's run there (`Emitter::trap`), so nothing runs past it. An indexed read of a run-time
+/// string, or of an object of classes (whose elements are fields no class lays out, or a `null` base's TypeError).
 pub(super) fn traps(cx: &Context<'_>, state: &[Val], instruction: WideInstruction) -> bool {
     is_get_index_opcode(instruction)
-        && operand(cx, state, instruction.operand_b()).is_ok_and(|base| base == Val::Str)
+        && operand(cx, state, instruction.operand_b()).is_ok_and(|base| {
+            matches!(
+                base,
+                Val::Str | Val::Object(_) | Val::Ref(_) | Val::Union(..) | Val::Nullish(Some(_))
+            )
+        })
         && super::heap::assume()
 }
 
@@ -1981,8 +1959,8 @@ fn binary(
     if left == Val::Unset || right == Val::Unset {
         return Ok(Val::Unset);
     }
-    // An `instanceof` the classes decide is a boolean the build holds; a comparison a value test answers a Boolean.
-    if let Some(holds) = super::instance::decided(cx.facts, operator, &left, &right) {
+    // A comparison the kinds decide is a boolean the build holds; one a value test answers a Boolean.
+    if let Some(holds) = decided(cx.facts, operator, &left, &right) {
         return Ok(Val::Bool(holds));
     }
     if tested_by_value(cx.facts, operator, &left, &right) {

@@ -32,11 +32,24 @@ impl Emitter<'_, '_> {
                 let number = self.widen(value, rank, RANK_NUMBER);
                 word::boxed_number(code::scalar_machine(self.b), number)
             }
+            (kind, held) => self.boxed_address(held, kind)?,
+        })
+    }
+
+    /// `held`, a value of a boxable kind held by its address (a string, an array, an object), as a dynamic word holds
+    /// it: the address tagged by its kind (`dynamic::tag`).
+    fn boxed_address(&mut self, held: Held, have: &Val) -> Result<ir::Value, String> {
+        Ok(match (have, held) {
+            (Val::NullishStr, Held::Pointer(string)) => {
+                word::boxed_nullable(code::scalar_machine(self.b), string, word::STRING_TAG)
+            }
             (kind, held) if kind.string() => {
                 let string = super::print::string(self, held, kind)?;
                 code::offset(self.b, string, word::STRING_TAG)
             }
-            (kind, Held::Pointer(address)) if matches!(kind, Val::Array(..)) || !super::dynamic::classes(kind).is_empty() => {
+            (kind, Held::Pointer(address))
+                if matches!(kind, Val::Array(..)) || !super::dynamic::classes(kind).is_empty() =>
+            {
                 code::offset(self.b, address, super::dynamic::tag(kind))
             }
             (kind, _) => return Err(format!("{kind:?} boxes into no dynamic word")),

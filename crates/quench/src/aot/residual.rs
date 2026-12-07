@@ -76,6 +76,7 @@ mod union;
 mod union_emit;
 mod unroll;
 mod value_tests;
+mod types;
 
 use serde_json::{json, Value};
 use std::path::Path;
