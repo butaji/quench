@@ -26,6 +26,7 @@ members = [
     "crates/quench-temporal",
     "crates/quench-test262",
     "crates/quench-wasm",
+    "crates/quench-lua",
     "crates/quench-wasm-test",
     "crates/quench-symbols",
     "crates/quench-fuzz",

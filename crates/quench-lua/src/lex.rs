@@ -1,0 +1,279 @@
+//! Lua 5.1 lexical grammar (manual §2.1): names, keywords, numerals, long brackets,
+//! strings as byte sequences and the operator set (with the 5.3 `//` and bitwise lexemes).
+
+use crate::Error;
+
+/// A token; strings are bytes, as Lua strings are.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Tok {
+    Name(String),
+    Str(Vec<u8>),
+    Num(f64),
+    /// A keyword or operator, spelled as in the source.
+    Sym(&'static str),
+    Eof,
+}
+
+/// A token with the line it starts on.
+#[derive(Clone, Debug)]
+pub struct Token {
+    pub tok: Tok,
+    pub line: u32,
+}
+
+const KEYWORDS: [&str; 22] = [
+    "and", "break", "do", "else", "elseif", "end", "false", "for", "function", "goto", "if",
+    "in", "local", "nil", "not", "or", "repeat", "return", "then", "true", "until", "while",
+];
+
+/// Operators, longest first so that maximal munch is a prefix scan.
+const OPERATORS: [&str; 33] = [
+    "...", "..", "==", "~=", "<=", ">=", "<<", ">>", "//", "::", "+", "-", "*", "/", "%", "^",
+    "#", "&", "~", "|", "<", ">", "=", "(", ")", "{", "}", "[", "]", ";", ":", ",", ".",
+];
+
+struct Lexer<'a> {
+    src: &'a [u8],
+    pos: usize,
+    line: u32,
+}
+
+/// Split `src` into tokens, ending with `Tok::Eof`.
+pub fn tokenize(src: &[u8]) -> Result<Vec<Token>, Error> {
+    let mut lexer = Lexer { src, pos: 0, line: 1 };
+    if src.starts_with(b"#") {
+        lexer.skip_line();
+    }
+    let mut tokens = Vec::new();
+    loop {
+        lexer.skip_space()?;
+        let line = lexer.line;
+        let tok = lexer.next_tok()?;
+        let end = tok == Tok::Eof;
+        tokens.push(Token { tok, line });
+        if end {
+            return Ok(tokens);
+        }
+    }
+}
+
+impl Lexer<'_> {
+    fn peek(&self, offset: usize) -> u8 {
+        self.src.get(self.pos + offset).copied().unwrap_or(0)
+    }
+
+    fn error(&self, message: &str) -> Error {
+        Error::new(self.line, message)
+    }
+
+    fn skip_line(&mut self) {
+        while self.pos < self.src.len() && self.peek(0) != b'\n' {
+            self.pos += 1;
+        }
+    }
+
+    fn skip_space(&mut self) -> Result<(), Error> {
+        loop {
+            match self.peek(0) {
+                b'\n' => {
+                    self.line += 1;
+                    self.pos += 1;
+                }
+                b' ' | b'\t' | b'\r' | 0x0b | 0x0c => self.pos += 1,
+                b'-' if self.peek(1) == b'-' => self.skip_comment()?,
+                _ => return Ok(()),
+            }
+        }
+    }
+
+    fn skip_comment(&mut self) -> Result<(), Error> {
+        self.pos += 2;
+        if self.peek(0) == b'[' {
+            if let Some(level) = self.long_bracket_level() {
+                self.long_string(level)?;
+                return Ok(());
+            }
+        }
+        self.skip_line();
+        Ok(())
+    }
+
+    fn next_tok(&mut self) -> Result<Tok, Error> {
+        let c = self.peek(0);
+        if self.pos >= self.src.len() {
+            return Ok(Tok::Eof);
+        }
+        if c.is_ascii_alphabetic() || c == b'_' {
+            return Ok(self.name());
+        }
+        if c.is_ascii_digit() || (c == b'.' && self.peek(1).is_ascii_digit()) {
+            return self.number();
+        }
+        match c {
+            b'"' | b'\'' => self.short_string(c),
+            b'[' => match self.long_bracket_level() {
+                Some(level) => Ok(Tok::Str(self.long_string(level)?)),
+                None => self.operator(),
+            },
+            _ => self.operator(),
+        }
+    }
+
+    fn name(&mut self) -> Tok {
+        let start = self.pos;
+        while self.peek(0).is_ascii_alphanumeric() || self.peek(0) == b'_' {
+            self.pos += 1;
+        }
+        let text = std::str::from_utf8(&self.src[start..self.pos]).unwrap_or_default();
+        match KEYWORDS.iter().find(|keyword| **keyword == text) {
+            Some(keyword) => Tok::Sym(keyword),
+            None => Tok::Name(text.to_owned()),
+        }
+    }
+
+    fn operator(&mut self) -> Result<Tok, Error> {
+        let rest = &self.src[self.pos..];
+        let op = OPERATORS
+            .iter()
+            .find(|op| rest.starts_with(op.as_bytes()))
+            .ok_or_else(|| self.error("unexpected symbol"))?;
+        self.pos += op.len();
+        Ok(Tok::Sym(op))
+    }
+
+    fn number(&mut self) -> Result<Tok, Error> {
+        let start = self.pos;
+        let hex = self.peek(0) == b'0' && matches!(self.peek(1), b'x' | b'X');
+        if hex {
+            self.pos += 2;
+        }
+        loop {
+            let c = self.peek(0);
+            let exponent = if hex { b"pP" } else { b"eE" };
+            if exponent.contains(&c) && matches!(self.peek(1), b'+' | b'-') {
+                self.pos += 2;
+            } else if c.is_ascii_alphanumeric() || c == b'.' {
+                self.pos += 1;
+            } else {
+                break;
+            }
+        }
+        let text = std::str::from_utf8(&self.src[start..self.pos]).unwrap_or_default();
+        crate::number::parse_numeral(text)
+            .map(Tok::Num)
+            .ok_or_else(|| self.error("malformed number"))
+    }
+
+    /// The level of a long bracket opening at `pos` (`[`, `=`*, `[`), if one opens there.
+    fn long_bracket_level(&self) -> Option<usize> {
+        let level = self.src[self.pos + 1..].iter().take_while(|c| **c == b'=').count();
+        (self.peek(level + 1) == b'[').then_some(level)
+    }
+
+    fn long_string(&mut self, level: usize) -> Result<Vec<u8>, Error> {
+        self.pos += level + 2;
+        if self.peek(0) == b'\r' {
+            self.pos += 1;
+        }
+        if self.peek(0) == b'\n' {
+            self.line += 1;
+            self.pos += 1;
+        }
+        let start = self.pos;
+        loop {
+            match self.peek(0) {
+                _ if self.pos >= self.src.len() => return Err(self.error("unfinished long string")),
+                b']' if self.closes_long(level) => {
+                    let text = self.src[start..self.pos].to_vec();
+                    self.pos += level + 2;
+                    return Ok(text);
+                }
+                b'\n' => self.line += 1,
+                _ => {}
+            }
+            self.pos += 1;
+        }
+    }
+
+    fn closes_long(&self, level: usize) -> bool {
+        (1..=level).all(|offset| self.peek(offset) == b'=') && self.peek(level + 1) == b']'
+    }
+
+    fn short_string(&mut self, quote: u8) -> Result<Tok, Error> {
+        self.pos += 1;
+        let mut bytes = Vec::new();
+        loop {
+            let c = self.peek(0);
+            match c {
+                _ if self.pos >= self.src.len() || c == b'\n' => {
+                    return Err(self.error("unfinished string"))
+                }
+                _ if c == quote => {
+                    self.pos += 1;
+                    return Ok(Tok::Str(bytes));
+                }
+                b'\\' => self.escape(&mut bytes)?,
+                _ => {
+                    bytes.push(c);
+                    self.pos += 1;
+                }
+            }
+        }
+    }
+
+    fn escape(&mut self, bytes: &mut Vec<u8>) -> Result<(), Error> {
+        self.pos += 1;
+        let c = self.peek(0);
+        self.pos += 1;
+        let simple = match c {
+            b'n' => Some(b'\n'),
+            b't' => Some(b'\t'),
+            b'r' => Some(b'\r'),
+            b'a' => Some(7),
+            b'b' => Some(8),
+            b'f' => Some(12),
+            b'v' => Some(11),
+            b'\\' | b'"' | b'\'' => Some(c),
+            b'\n' => {
+                self.line += 1;
+                Some(b'\n')
+            }
+            _ => None,
+        };
+        match simple {
+            Some(byte) => bytes.push(byte),
+            None => self.numeric_escape(c, bytes)?,
+        }
+        Ok(())
+    }
+
+    fn numeric_escape(&mut self, c: u8, bytes: &mut Vec<u8>) -> Result<(), Error> {
+        match c {
+            b'x' => {
+                let text = self.src.get(self.pos..self.pos + 2).unwrap_or_default();
+                let value = std::str::from_utf8(text).ok().and_then(|t| u8::from_str_radix(t, 16).ok());
+                bytes.push(value.ok_or_else(|| self.error("hexadecimal digit expected"))?);
+                self.pos += 2;
+            }
+            b'z' => {
+                while self.peek(0).is_ascii_whitespace() {
+                    self.line += u32::from(self.peek(0) == b'\n');
+                    self.pos += 1;
+                }
+            }
+            b'0'..=b'9' => {
+                let mut value = u32::from(c - b'0');
+                for _ in 0..2 {
+                    if !self.peek(0).is_ascii_digit() {
+                        break;
+                    }
+                    value = value * 10 + u32::from(self.peek(0) - b'0');
+                    self.pos += 1;
+                }
+                bytes.push(u8::try_from(value).map_err(|_| self.error("escape too large"))?);
+            }
+            _ => return Err(self.error("invalid escape sequence")),
+        }
+        Ok(())
+    }
+}
