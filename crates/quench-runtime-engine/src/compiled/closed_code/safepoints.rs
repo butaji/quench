@@ -16,8 +16,9 @@ pub fn quiet_call(
     builder.inst_results(call).to_vec()
 }
 
-/// Declares every word of type `pointer` a root at the function's safepoints: each one live across a call that may
-/// collect is spilled to a frame slot the call's stack map names, so the collector reads exactly the live words.
+/// Declares every word of type `pointer` that may hold a heap address a root at the function's safepoints: each one
+/// live across a call that may collect is spilled to a frame slot the call's stack map names, so the collector reads
+/// exactly the live words. A word the heap cannot have made (`never_heap`) is no root, so it stays in its register.
 /// The spills and reloads are frame accesses (`Region::Frame`): untagged, each would be a fence to alias analysis,
 /// and a loop that spills a root would reload every field it reads on each iteration.
 pub fn declare_roots(builder: &mut FunctionBuilder<'_>, pointer: ir::Type) {
@@ -32,10 +33,30 @@ pub fn declare_roots(builder: &mut FunctionBuilder<'_>, pointer: ir::Type) {
         .dfg
         .values()
         .filter(|value| {
-            builder.func.dfg.value_is_real(*value) && builder.func.dfg.value_type(*value) == pointer
+            let dfg = &builder.func.dfg;
+            dfg.value_is_real(*value) && dfg.value_type(*value) == pointer && !never_heap(dfg, *value)
         })
         .collect();
     for word in words {
         builder.declare_value_needs_stack_map(word);
     }
+}
+
+/// Whether `value` is made by an instruction whose result is never a heap address: a constant or a static symbol (the
+/// heap's addresses are known only at run time), a narrower integer widened, or an index scaled. A derived address
+/// (`iadd` of a base) stays a root: the collector marks the object a word points into.
+fn never_heap(dfg: &ir::DataFlowGraph, value: ir::Value) -> bool {
+    let ir::ValueDef::Result(inst, _) = dfg.value_def(value) else {
+        return false;
+    };
+    matches!(
+        dfg.insts[inst].opcode(),
+        ir::Opcode::Iconst
+            | ir::Opcode::SymbolValue
+            | ir::Opcode::FuncAddr
+            | ir::Opcode::Uextend
+            | ir::Opcode::Sextend
+            | ir::Opcode::Ishl
+            | ir::Opcode::Imul
+    )
 }

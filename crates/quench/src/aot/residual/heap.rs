@@ -317,14 +317,20 @@ impl Facts {
         None
     }
 
-    /// Whether objects of `class` replace the prototypes of two classes or more: one layout would join the fields
-    /// each replacement holds of its own, so each construction of `class` takes a copy (`kinds::group_sites`).
-    pub(super) fn replaces_prototypes(&self, class: u32) -> bool {
-        self.protos
-            .iter()
-            .filter(|proto| **proto == Val::Object(class))
-            .nth(1)
-            .is_some()
+    /// The classes whose objects replace the prototypes of two classes or more: one layout would join the fields each
+    /// replacement holds of its own, so each construction of such a class takes a copy (`kinds::group_sites`).
+    pub(super) fn replacing_classes(&self) -> quench_runtime::bitset::BitSet {
+        let mut once = quench_runtime::bitset::BitSet::new(self.protos.len());
+        let mut twice = quench_runtime::bitset::BitSet::new(self.protos.len());
+        for proto in &self.protos {
+            match proto {
+                Val::Object(class) if !once.insert_growing(*class as usize) => {
+                    twice.insert_growing(*class as usize);
+                }
+                _ => {}
+            }
+        }
+        twice
     }
 
     /// The class whose prototype `class`'s prototype is: its own, or the one its replacement aliases.

@@ -81,7 +81,7 @@ impl Emitter<'_, '_> {
     /// The int32 a binary64 `number` holds exactly, else a restart as the engine's run: past int32, a fraction, NaN
     /// and `-0` (whose IEEE bits differ from `+0`'s) all fail the check.
     pub(super) fn int32_or_restart(&mut self, number: ir::Value) -> ir::Value {
-        let (int32, exact) = code::exact_int32(self.b, number);
+        let (int32, exact) = quench_runtime::staged::value::exact_int32(code::scalar_machine(self.b), number);
         self.restart_unless(|b, held, restart| code::branch(b, exact, held, restart));
         int32
     }

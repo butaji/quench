@@ -10,7 +10,7 @@
 use crate::regexp_layout::*;
 use crate::words::{HIGH_SHIFT, S, hole64};
 
-use super::regexp_stage::machine::{self as m, Cursor, Machine, Resumed, Step};
+use super::regexp_stage::machine::{self as m, Cursor, Machine, Step};
 use super::regexp_stage::matcher::AssertionTest;
 use super::regexp_stage::{Stencil, UnitTest, Way, assertion, backtrack, enter, restart, test};
 /// A row's second flag bit in its code operand (the first is `1`).
@@ -221,8 +221,8 @@ fn look_step<const K: u8, const A: u8>(
 ) -> (Step<usize>, u32) {
     stage.look = (second as usize, A != 0, first as u32);
     match K {
-        LOOK => (stage.lookaround((A != 0, first as u32), at), NO_PC),
-        LOOK_SUCCEED => (stage.look_succeed(at), first as u32),
+        LOOK => (m::look(stage, (A != 0, first as u32), at), NO_PC),
+        LOOK_SUCCEED => (m::look_succeed(stage, at), first as u32),
         _ => (Step::Fail, NO_PC),
     }
 }
@@ -236,62 +236,13 @@ pub(crate) unsafe fn resume<const A: u8, const B: u8>(s: S) -> Way {
     let mut stage = unsafe { Stencil::of(s) };
     let pc = hole64::<HOLE_PC>() as u32;
     let [_, first, second] = Stencil::frame(stage.s.p[1]);
-    match resumed::<A, B>(pc, first, second) {
+    match Stencil::resumed::<A, B>(pc, first, second) {
         Some(entry) => {
             let step = m::resume(&mut stage, entry);
             stage.finish(step, NO_PC, pc)
         }
-        None => lookahead_mark::<B>(stage, first),
+        None => stage.look_failed::<B>(first),
     }
-}
-
-/// The entry of a resume of kind `A` at `pc`; `None` for the lookahead's mark, which is no
-/// resume the machine runs.
-#[inline(always)]
-fn resumed<const A: u8, const B: u8>(
-    pc: u32,
-    first: usize,
-    second: usize,
-) -> Option<Resumed<usize, UnitTest>> {
-    match A {
-        RESUME_CHOICE => Some(Resumed::Choice {
-            pc,
-            position: second,
-        }),
-        RESUME_GREEDY => Some(Resumed::Greedy {
-            pc,
-            floor: first,
-            position: second,
-        }),
-        RESUME_LAZY => Some(Resumed::Lazy {
-            pc,
-            test: test::<B, HOLE_FIRST>(),
-            ceiling: first,
-            position: second,
-        }),
-        RESUME_GREEDY_BACK => Some(Resumed::GreedyBack {
-            pc,
-            ceiling: first,
-            position: second,
-        }),
-        RESUME_LAZY_BACK => Some(Resumed::LazyBack {
-            pc,
-            test: test::<B, HOLE_FIRST>(),
-            floor: first,
-            position: second,
-        }),
-        _ => None,
-    }
-}
-
-/// A lookahead's mark: the body found no match. Hole 2 the lookahead's end.
-#[inline(always)]
-fn lookahead_mark<const B: u8>(mut stage: Stencil, first: usize) -> Way {
-    if B == 0 {
-        return Way::Fail(stage.s);
-    }
-    stage.s.p[0] = first;
-    Way::Taken(stage.s)
 }
 
 /// The row of codes `K`, `A`, `B`, whatever its kind.

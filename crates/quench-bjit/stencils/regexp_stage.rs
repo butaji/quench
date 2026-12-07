@@ -423,3 +423,5 @@ pub(crate) unsafe fn enter(s: S) -> Way {
 
 #[path = "regexp_stage/machine_stage.rs"]
 mod machine_stage;
+#[path = "regexp_stage/resumes.rs"]
+mod resumes;

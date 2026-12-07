@@ -1271,16 +1271,27 @@ pub(super) fn analyze(program: &mut ResidualProgram, host: Host) -> Result<Analy
     let mut enumerations: Vec<super::enumerate::Enumeration> = Vec::new();
     // Each literal default a solve proves a callee overwrites first is dead, and the program is solved again.
     let mut overwrites: Vec<super::overwritten::Overwritten> = Vec::new();
+    // The enumerations a retry over more copies kept (`enumerate::carried`), and the function count their classes
+    // were counted past, until the next bodies renumber them.
+    let (mut carried, mut counted): (Vec<super::enumerate::Enumeration>, Option<usize>) = (Vec::new(), None);
     let first = loop {
         let mut splits = Vec::new();
         let bodies = super::bodies::Bodies::of(program, &clones)
             .split_folded(program)
             .unrolled(program)
             .enumerated(program, &enumerations);
+        if let Some(from) = counted.take() {
+            super::enumerate::renumbered(&mut enumerations, (from, bodies.count()));
+            carried.clone_from(&enumerations);
+        }
+        let kept = super::enumerate::carried(&bodies, &enumerations);
+        let count = bodies.count();
         super::enumerate::take();
         super::overwritten::take();
         match analyze_bodies(program, bodies.overwriting(&overwrites), &mut splits) {
-            Ok(analysis) => break analysis,
+            Ok(analysis) if super::enumerate::unrolled_as_proved(&analysis, &carried) => break analysis,
+            // A carried unroll the solve did not hold proven is proved again over these copies.
+            Ok(_) => (enumerations.clear(), carried.clear()).1,
             Err(reason) if exhausted() => return Err(reason),
             Err(_) if proved(&mut enumerations, &mut overwrites) => {}
             Err(reason) => {
@@ -1291,8 +1302,8 @@ pub(super) fn analyze(program: &mut ResidualProgram, host: Host) -> Result<Analy
                     return Err(reason);
                 }
                 clones.extend(splits);
-                // A copy renumbers the functions and classes an enumeration names.
-                enumerations.clear();
+                // A copy renumbers the classes an enumeration names: the program's own keep theirs, shifted.
+                (enumerations, counted) = (kept, Some(count));
             }
         }
     };
@@ -1843,6 +1854,22 @@ fn makes_clashed_class(
         .any(|closure| facts.clashed.contains(closure))
 }
 
+/// The callees whose `calls` pass several argument counts.
+fn varying_counts(calls: &[Call], functions: usize) -> quench_runtime::bitset::BitSet {
+    let mut first: Vec<Option<usize>> = vec![None; functions];
+    let mut varying = quench_runtime::bitset::BitSet::new(functions);
+    for (callee, arguments, ..) in calls {
+        match first.get_mut(*callee as usize) {
+            Some(Some(count)) if *count != arguments.len() => {
+                varying.insert(*callee as usize);
+            }
+            Some(slot @ None) => *slot = Some(arguments.len()),
+            _ => {}
+        }
+    }
+    varying
+}
+
 /// Regroups the split sites of each callee that needs them this round: one whose parameters or `this` joined to `Top`
 /// (its sites join by kinds), and one that reads its arguments and whose calls pass several counts (its sites join by
 /// count, and by kinds within a count). A site joins the first group of its callee that holds its count and whose kinds
@@ -1869,15 +1896,9 @@ fn group_sites(
                     .any(|kind| *kind == Val::Top)
             })
     };
-    let varies = |callee: u32| {
-        let mut counts = calls
-            .iter()
-            .filter(|call| call.0 == callee)
-            .map(|call| call.1.len());
-        counts
-            .next()
-            .is_some_and(|first| counts.any(|count| count != first))
-    };
+    let varying = varying_counts(calls, bodies.count());
+    let varies = |callee: u32| varying.contains(callee as usize);
+    let replacing = facts.replacing_classes();
     let mut groups: Vec<Group> = Vec::new();
     let mut grouped: Vec<super::bodies::Specialized> = Vec::new();
     for (callee, arguments, this, site) in calls {
@@ -1886,7 +1907,7 @@ fn group_sites(
         // A maker of a class whose prototype clashes, or a `for-in` (`enumerate`), runs as one copy per site: each makes
         // a class of its own, or enumerates its own literal's keys.
         let maker = makes_clashed_class(bodies, facts, *callee)
-            || facts.replaces_prototypes(*callee)
+            || replacing.contains(*callee as usize)
             || bodies.enumerates(*callee);
         let needed = maker || clashing(*callee) || (reads && varies(*callee));
         let Some((target, copy_maker)) =
@@ -2174,6 +2195,18 @@ fn solve(
                     "{reason} (function {index} {name} pc {pc} {:?})",
                     code[pc].op()
                 ));
+                // The refusal fails the solve, which goes on only to find what the code past it calls: a store writes
+                // no register, so the state it started from flows on, and the copies those calls take join this retry
+                // rather than one retry each.
+                if code[pc].written_registers().next().is_none() && !code[pc].split_return().1 {
+                    state.clone_from(states[pc].as_ref().ok_or("an unreached instruction was queued")?);
+                    propagate(
+                        &cx,
+                        (&mut work, &mut states, &mut tables, &mut heads),
+                        (pc, code[pc]),
+                        (&state, &rels),
+                    )?;
+                }
                 continue;
             }
         };
@@ -2282,16 +2315,36 @@ fn join_into(slot: &mut Option<Vec<Val>>, state: &[Val], combine: fn(&Val, &Val)
     let mut changed = false;
     for (kept, incoming) in old.iter_mut().zip(state) {
         // Both joins are idempotent: a register that arrives as it is kept stays.
-        if kept == incoming {
+        if same(kept, incoming) {
             continue;
         }
         let joined = combine(kept, incoming);
-        if joined != *kept {
+        if !same(&joined, kept) {
             *kept = joined;
             changed = true;
         }
     }
     changed
+}
+
+/// `left == right`, decided in line for the kinds a state's registers mostly hold: the join compares every register of
+/// every successor's state, so the call the derived comparison costs was most of each comparison.
+#[inline(always)]
+fn same(left: &Val, right: &Val) -> bool {
+    match (left, right) {
+        (Val::Int(a), Val::Int(b)) | (Val::Integer(a), Val::Integer(b)) => a == b,
+        (Val::Object(a), Val::Object(b))
+        | (Val::Ref(a), Val::Ref(b))
+        | (Val::Closure(a), Val::Closure(b))
+        | (Val::Bound(a), Val::Bound(b)) => a == b,
+        (Val::Unset, Val::Unset)
+        | (Val::Undefined, Val::Undefined)
+        | (Val::Number, Val::Number)
+        | (Val::Null, Val::Null)
+        | (Val::Top, Val::Top) => true,
+        _ if std::mem::discriminant(left) != std::mem::discriminant(right) => false,
+        _ => left == right,
+    }
 }
 
 /// The value of `operand` in `state`.

@@ -4,22 +4,21 @@
 
 use crate::bytecode::{FieldBase, Register};
 use crate::codes::{
-    FIELD_ROW, HELD_LINK_AT, HELD_ROW, LIVE_ROW, MEM, REALM_ROW, SITE_ROW, SITE_STORE_ROW,
-    THIS_SITE_ROW, THIS_STORE_ROW,
+    FIELD_ROW, HELD_ROW, LIVE_ROW, MEM, REALM_ROW, SITE_ROW, SITE_STORE_ROW, THIS_SITE_ROW,
+    THIS_STORE_ROW,
 };
 use crate::heap_rows::{context_word, word_at};
-use crate::layout::words::TAG_SHIFT;
 use crate::layout::{CONTEXT_THIS, JS_STEP_PROPERTY_BUFFER, JS_STEP_VM, PROPERTY_BUFFER_BASE};
 use crate::numeric::{HOLE_A, HOLE_B, Out, S, deliver};
-use crate::places::{DEST, LEFT, Places, finish, settle, site_object, tagged_place};
+use crate::places::{DEST, LEFT, Places, finish, settle, site_object, stage, tagged_place};
 use crate::places_property::{Callout, HeldRead, PlannedPlaces, planned_frame};
 use crate::stage::StencilStage;
 use crate::staged::stencil_rows::{
     step_constant_of, step_field_read_of, step_guard_live_of, step_guard_realm_of,
     step_host_read_of, step_host_store_of,
 };
-use crate::staged::{Step, op_kind};
-use crate::words::{FIRST_TAG, HOLE_FOURTH, LAST_HOLE, hole, hole64, is_int};
+use crate::staged::{self, Step, op_kind};
+use crate::words::{HOLE_FOURTH, LAST_HOLE, hole, hole64};
 
 /// A field read of the loop entry's record (`FIELD_ROW`): the entry record's word, its byte offset
 /// in hole 1.
@@ -83,10 +82,12 @@ fn site_store_row<const A: u8, const GATED: bool>(
 /// observed type holds Number, as hole 3 says (`STORE_ADMITS_DOUBLES`, `STORE_ADMITS_INT32`).
 #[inline(always)]
 fn leaves_ungated_store<const A: u8, const GATED: bool>(value: u64) -> bool {
+    let admitted = u64::from(hole::<HOLE_FOURTH>() as u32);
+    let words = &mut stage();
     !GATED
         && A == MEM
-        && !is_int(value)
-        && (value.wrapping_sub(FIRST_TAG) >> TAG_SHIFT) < hole::<HOLE_FOURTH>() as u32 as u64
+        && !staged::value::is_int(words, value)
+        && !staged::value::past_tag_fields(words, value, admitted)
 }
 
 /// The store of `value` into the site's object through its cache entry (`StoreField`), which leaves
@@ -115,31 +116,12 @@ fn store_through_site<const A: u8, const GATED: bool>(
     Out::Next(places.s)
 }
 
-/// The held receiver a `HELD_ROW` reads: the object (the activation's receiver for an `ENTRY` row, else the
-/// site's), with its shape and prototype link (hole 1) and the link's constant (hole 2).
-#[inline(always)]
-fn held_read<const ENTRY: bool>(s: &S) -> HeldRead {
-    let object = if ENTRY {
-        context_word(s.frame, CONTEXT_THIS)
-    } else {
-        site_object(s)
-    };
-    let receiver = hole64::<HOLE_A>();
-    let link = (receiver >> HELD_LINK_AT) as u32;
-    HeldRead {
-        object,
-        shape: receiver as u32,
-        link,
-        constant: [(link, hole64::<HOLE_B>())],
-    }
-}
-
 /// A prototype-held field folded to its value (hole 2): the object, the activation's receiver for an `ENTRY` row and else
 /// the register the site names, is read as the staged `GetField` of its exact shape and prototype link (hole 1's low and
 /// high halves), which leaves the row otherwise (`PrototypeProof::Linked`, the planned frame of `PlannedPlaces::held`).
 #[inline(always)]
 fn held_row<const D: u8, const ENTRY: bool>(s: S, payload: usize) -> Out {
-    let held = held_read::<ENTRY>(&s);
+    let held = HeldRead::of::<ENTRY>(&s);
     let mut stage = StencilStage::from_hole(HOLE_B);
     let mut places = Places::new::<D, MEM, MEM>(s);
     let mut frame = PlannedPlaces {

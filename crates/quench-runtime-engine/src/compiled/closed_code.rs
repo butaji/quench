@@ -23,9 +23,9 @@ pub use strings::{
 
 mod numbers;
 pub use numbers::{
-    absent_as_null, absent_equal, constant, exact_int32, narrow, null_as_zero, null_number, number,
+    absent_as_null, absent_equal, constant, narrow, null_as_zero, null_number, number,
     number_bits, optional_as_number, optional_null_zero, optional_number, optional_of_number,
-    optional_present, present, widen,
+    optional_present, present, scalar_machine, widen,
 };
 mod indexing;
 pub use indexing::{
