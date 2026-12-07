@@ -114,29 +114,31 @@ static mut HEAP: Heap = Heap {
     roots: core::ptr::null(),
 };
 
-/// What a site of static size reads to take a cell in line, without the bump row's call (`bump`): the regions open
-/// (`arena`), and each class's cells not yet handed out of the run or page it carves, the next one and the end. A site
-/// takes the next cell where no region is open and the cursor is below the end, else calls the bump row. One record at
-/// one symbol (`BUMP_SYMBOL`), so a site addresses each word as a constant offset from it.
+/// What a site of static size reads to take a cell in line, without the bump row's call (`bump`): whether no region is
+/// open (`arena`), and each class's cells not yet handed out of the run or page it carves, the next one and the end. A
+/// site takes the next cell where the cursor is below the end masked by `closed`, else calls the bump row. One record
+/// at one symbol (`BUMP_SYMBOL`), so a site addresses each word as a constant offset from it.
 #[repr(C)]
 pub(super) struct Bump {
-    pub(super) open: usize,
+    /// All ones where no region is open, else zero (`arena::set_open`): an end masked by it bounds no cell while a
+    /// region is open, so one comparison tells a site both.
+    pub(super) closed: usize,
     cursor: [usize; KINDS],
     end: [usize; KINDS],
 }
 
 /// The symbol of the bump record, as the residual imports it.
 pub(super) const BUMP_SYMBOL: &str = "quench_bump";
-/// The offsets in the bump record of the open regions, and of the first class's cursor and end: a class's word is
-/// its index's word past them.
-pub(super) const BUMP_OPEN: usize = core::mem::offset_of!(Bump, open);
+/// The offsets in the bump record of the closed mask, and of the first class's cursor and end: a class's word is its
+/// index's word past them.
+pub(super) const BUMP_CLOSED: usize = core::mem::offset_of!(Bump, closed);
 pub(super) const BUMP_CURSOR: usize = core::mem::offset_of!(Bump, cursor);
 pub(super) const BUMP_END: usize = core::mem::offset_of!(Bump, end);
 
 #[unsafe(no_mangle)]
 #[allow(non_upper_case_globals)]
 pub(super) static mut quench_bump: Bump = Bump {
-    open: 0,
+    closed: usize::MAX,
     cursor: [0; KINDS],
     end: [0; KINDS],
 };

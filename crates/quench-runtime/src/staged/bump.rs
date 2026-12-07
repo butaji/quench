@@ -47,25 +47,25 @@ pub fn cursor_take<S: Stage>(stage: &mut S, cursor: S::Word, miss: S::Miss) -> O
 }
 
 /// Where a bump record keeps a collected heap's size class (`aot::replay_support::collector::Bump`): the byte offsets
-/// of the regions open, which send every allocation to the region arena, and of the class's cursor and end.
+/// of the mask that is zero while a region is open (which sends every allocation to the region arena) and all ones
+/// otherwise, and of the class's cursor and end.
 #[derive(Clone, Copy)]
 pub struct CellRun {
-    pub open: i32,
+    pub closed: i32,
     pub cursor: i32,
     pub end: i32,
 }
 
-/// The next cell of the class `run` names in the bump record at `record`, and whether a site may take it in line: no
-/// region is open and the cursor is below its run's end. Where it may not, the site calls the bump row, whose answer
-/// is the same cell where the record holds one.
+/// The next cell of the class `run` names in the bump record at `record`, and whether a site may take it in line: the
+/// cursor is below its run's end masked by `closed`, which bounds nothing while a region is open. Where it may not,
+/// the site calls the bump row, whose answer is the same cell where the record holds one.
 #[inline(always)]
 pub fn cell_next<S: Stage>(stage: &mut S, record: S::Word, run: CellRun) -> (S::Word, S::Cond) {
-    let open = stage.load_u64(Region::HeapMeta.mutable(), record, run.open);
+    let closed = stage.load_u64(Region::HeapMeta.mutable(), record, run.closed);
     let cell = stage.load_u64(Region::HeapMeta.mutable(), record, run.cursor);
     let end = stage.load_u64(Region::HeapMeta.mutable(), record, run.end);
-    let closed = stage.eq_imm(open, 0u64);
-    let room = stage.ult(cell, end);
-    (cell, stage.all(closed, room))
+    let limit = stage.and(end, closed);
+    (cell, stage.ult(cell, limit))
 }
 
 /// Moves the cursor of `run` in the bump record at `record` past `cell`, the cell of `size` bytes just taken.

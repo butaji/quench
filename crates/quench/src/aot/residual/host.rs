@@ -59,7 +59,7 @@ pub(super) const BUMP_SYMBOL: &str = collector::BUMP_SYMBOL;
 pub(super) fn cell_run(class: usize) -> quench_runtime::staged::bump::CellRun {
     let word = |first: usize| (first + class * std::mem::size_of::<usize>()) as i32;
     quench_runtime::staged::bump::CellRun {
-        open: collector::BUMP_OPEN as i32,
+        closed: collector::BUMP_CLOSED as i32,
         cursor: word(collector::BUMP_CURSOR),
         end: word(collector::BUMP_END),
     }
