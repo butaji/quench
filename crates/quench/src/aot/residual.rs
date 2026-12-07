@@ -60,6 +60,7 @@ mod regions;
 mod register_emit;
 mod reuse;
 mod splice;
+mod present;
 mod states;
 mod split_fold;
 mod stdin_lines;

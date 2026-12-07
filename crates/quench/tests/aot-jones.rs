@@ -292,6 +292,19 @@ fn window_arguments_print_what_node_prints() {
     residual_prints("window_arguments", "2147483648\n");
 }
 
+/// Int32 elements of an array with holes summed and stepped (each read checked present), integers past int32 stored
+/// into a growing array of int32s (checked), and products past int32 a program means (binary64) print what Node prints.
+#[test]
+fn int32_assumptions_print_what_node_prints() {
+    default_run_prints("int32_assumptions", "607545 202516 6052 3397654675456 176828486\n");
+}
+
+/// A sum that reads a hole is NaN: the presence check fails, and the engine's run prints what Node prints.
+#[test]
+fn hole_read_restarts_print_what_node_prints() {
+    default_run_prints("hole_read_restarts", "NaN\n");
+}
+
 /// The default run of the fixture `name`, in-process with its exact fallback, prints `printed`.
 fn default_run_prints(name: &str, printed: &str) {
     let cache = directory(name);

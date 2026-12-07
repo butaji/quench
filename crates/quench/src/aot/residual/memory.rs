@@ -350,7 +350,7 @@ fn compile(functions: Vec<NativeFunction>, isa: &dyn TargetIsa) -> Result<Layout
         match function {
             NativeFunction::Import { name, .. } => {
                 layout.addresses[index] =
-                    host::edge(&name).ok_or("an edge row this process lacks")? as u64
+                    host::edge(&name).ok_or_else(|| format!("an edge row this process lacks: {name}"))? as u64
             }
             NativeFunction::Definition { name, function } => {
                 let (code, sites) = quench_runtime::vm::jit_backend::compile_function(

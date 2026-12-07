@@ -133,10 +133,26 @@ fn int32_words((left, right): (&Val, &Val)) -> bool {
     left.rank() == Some(super::kinds::RANK_INT32) && right.rank() == Some(super::kinds::RANK_INT32)
 }
 
-/// Whether `operation` of two int32s computes as the int32 one with its overflow checked: a sum, difference or product,
-/// where the run has an exact fallback to restart from.
+/// The widest product of int32 operands' range magnitudes (as powers of two) that computes as a checked int32 product:
+/// one past it multiplies past int32 on purpose (crypto's 28-bit digit times `1<<24`, or times its 16-bit inverse, a
+/// binary64 product exact to 2^53), where a check would restart every run, so it stays a binary64 product. Within it,
+/// a product's operands are counters and digits whose products a program keeps in int32 (`2*i`, `xh*h` of 14-bit
+/// halves the ranges see as 17 bits).
+const CHECKED_PRODUCT_BITS: u32 = 40;
+
+/// Whether `operation` of two int32s computes as the int32 one with its overflow checked, where the run has an exact
+/// fallback to restart from: a sum, a difference, or a product within `CHECKED_PRODUCT_BITS`.
 fn checked_int32(operation: NumberArithmetic, kinds: (&Val, &Val)) -> bool {
-    operation != NumberArithmetic::Divide && int32_words(kinds) && super::heap::assume()
+    let bits = |kind: &Val| {
+        kind.range()
+            .map_or(i32::BITS, |range| u64::BITS - range.min.unsigned_abs().max(range.max.unsigned_abs()).leading_zeros())
+    };
+    let checked = match operation {
+        NumberArithmetic::Add | NumberArithmetic::Subtract => true,
+        NumberArithmetic::Multiply => bits(kinds.0) + bits(kinds.1) <= CHECKED_PRODUCT_BITS,
+        NumberArithmetic::Divide => false,
+    };
+    checked && int32_words(kinds) && super::heap::assume()
 }
 
 /// `a % b` of a dividend in `0..` and a divisor in `1..`, as the int32 remainder below both.
@@ -285,8 +301,9 @@ fn folded_bitwise(
 }
 
 /// The kind a bitwise operation defines: an int32 in `0..=k` for a mask by a constant `k` of
-/// `0..=i32::MAX` on either side (`x & k`), else an int32. A zero-fill shift is an int32 (of the range
-/// `IntRange::shift_right_unsigned` gives) only by a constant count of 1 to 31, where the row's test of a
+/// `0..=i32::MAX` on either side (`x & k`), an int32 of the range `IntRange::shift_right` gives for a signed shift by
+/// a constant count (`x >> 14` of any int32 is within 18 bits), else an int32. A zero-fill shift is an int32 (of the
+/// range `IntRange::shift_right_unsigned` gives) only by a constant count of 1 to 31, where the row's test of a
 /// zero count folds away (`None` otherwise).
 fn bitwise(operation: NumberBitwise, constants: [Option<f64>; 2]) -> Option<Val> {
     let whole = |constant: &f64| *constant == constant.trunc();
@@ -295,6 +312,12 @@ fn bitwise(operation: NumberBitwise, constants: [Option<f64>; 2]) -> Option<Val>
             Some(mask) if whole(&mask) && (0.0..=f64::from(i32::MAX)).contains(&mask) => {
                 Val::Int(IntRange::bounds(0, mask as i64)?)
             }
+            _ => INT32,
+        },
+        NumberBitwise::ShiftRight => match constants[1] {
+            Some(count) if whole(&count) => IntRange::FULL
+                .shift_right(IntRange::singleton(count as i64))
+                .map_or(INT32, Val::Int),
             _ => INT32,
         },
         NumberBitwise::ShiftRightUnsigned => match constants[1] {
@@ -551,7 +574,9 @@ pub(super) fn numeric_pair(operator: u32, left: &Val, right: &Val) -> (Val, Val)
         };
         return (convert(left), convert(right));
     }
-    let (left, right) = (numeric(operator, left), numeric(operator, right));
+    let present = |kind: &Val, other: &Val| checked_present(operator, kind, other).unwrap_or_else(|| kind.clone());
+    let (left, right) = (present(left, right), present(right, left));
+    let (left, right) = (numeric(operator, &left), numeric(operator, &right));
     let equalities = [
         B::StrictEquality,
         B::StrictInequality,
@@ -580,6 +605,29 @@ pub(super) fn numeric_pair(operator: u32, left: &Val, right: &Val) -> (Val, Val)
         as_number(left.clone(), &right),
         as_number(right.clone(), &left),
     )
+}
+
+/// Whether `instruction` is arithmetic: a `Binary` of an arithmetic operator or its specialized form (`NumericAdd`,
+/// `NumericMultiply`), which `number` types alike.
+pub(super) fn arithmetic(instruction: WideInstruction) -> bool {
+    matches!(
+        Operation::<u64, ()>::number_of(instruction),
+        Some(NumberOperation::Arithmetic(quench_runtime::staged::numeric::ArithmeticOperation { .. }))
+    )
+}
+
+/// The int32 a sum, difference or product reads an int32-or-hole `kind` (`Val::Optional`, never `null`) as beside a
+/// numeric `other`, where the run has an exact fallback: the row checks the hole once where it reads it and restarts
+/// the run as the engine's on one (`Emitter::present_operands`). Read as NaN instead, a sum of an array's elements
+/// with holes is a Number, which stored back widens the array's elements to Numbers for good.
+pub(super) fn checked_present(operator: u32, kind: &Val, other: &Val) -> Option<Val> {
+    let arithmetic = [B::Addition, B::Subtraction, B::Multiplication];
+    let Val::Optional(range, false) = kind else {
+        return None;
+    };
+    let numeric = other.rank().is_some() || matches!(other, Val::Optional(..));
+    (arithmetic.iter().any(|op| *op as u32 == operator) && numeric && super::heap::assume())
+        .then_some(Val::Int(*range))
 }
 
 /// The constant number `operand` names, if it is one.
@@ -1639,9 +1687,10 @@ pub(super) fn loaded_local(cx: &Context<'_>, pc: usize, register: u16) -> Option
 /// branch's bound below another int32, a narrow integer), or where the run has an exact fallback, which checks the
 /// step (`Overflow::Exit`, `Emitter::value_plan`); else a Number.
 pub(super) fn inc_dec(state: &[Val], instruction: WideInstruction) -> Result<Val, String> {
+    let kind = register(state, instruction.register_b())?;
     Ok(
         match (
-            register(state, instruction.register_b())?,
+            checked_present(B::Addition as u32, &kind, &STEP).unwrap_or(kind),
             instruction.boolean_flag(),
         ) {
             (kind @ (Val::Int(_) | Val::Below(..) | Val::Length(_)), Some(decrement)) => {
@@ -1661,6 +1710,9 @@ pub(super) fn inc_dec(state: &[Val], instruction: WideInstruction) -> Result<Val
         },
     )
 }
+
+/// The one an update adds or subtracts: the other operand of the sum it is (`checked_present`).
+pub(super) const STEP: Val = Val::Int(IntRange { min: 1, max: 1 });
 
 /// The range `++` (or, `decrement`, `--`) of an int32 in `range` steps to, `None` past the integers it holds.
 fn int32_step(range: IntRange, decrement: bool) -> Option<IntRange> {

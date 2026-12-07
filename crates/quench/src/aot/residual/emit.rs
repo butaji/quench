@@ -268,8 +268,11 @@ impl<'a, 'f> Emitter<'a, 'f> {
         self.at = pc;
         self.vars.at = pc;
         self.vars.steps = self.step_reads(pc);
-        let state = self.state(pc)?;
+        let mut state = self.state(pc)?;
         let (instruction, returning) = self.code[pc].split_return();
+        if self.module.analysis.facts.restarts {
+            self.present_operands(&mut state, instruction);
+        }
         if let Some(handler) = self.handler(pc) {
             self.own_fault(pc, &state, instruction, handler)?;
         }
@@ -1224,12 +1227,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
         }
         // A `Binary` of an arithmetic operator, or its specialized form (`NumericAdd`, `NumericMultiply`), which the
         // analysis types by the same `ops::number` (`ops::value`).
-        let arithmetic = matches!(
-            Operation::<u64, ()>::number_of(instruction),
-            Some(NumberOperation::Arithmetic(
-                quench_runtime::staged::numeric::ArithmeticOperation { .. }
-            ))
-        );
+        let arithmetic = ops::arithmetic(instruction);
         if !arithmetic
             && (op.immediate_role() != ImmediateRole::BinaryOperator
                 || op.control_flow_layout() == ControlFlowLayout::ConditionalJump)
