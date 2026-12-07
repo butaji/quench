@@ -28,14 +28,15 @@ const BITMAP_WORD_BITS: usize = 64;
 /// it, so a cell wastes at most a fifth of itself past the smallest ones.
 const CLASS_BYTES: [usize; CLASSES] = [
     16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 384, 448, 512, 640, 768,
-    1024, 1280, 1536, 2048,
+    1024, 1280, 1536, 2048, 2560, 3072, 4096, 5120, 6144, 8192, 10240, 12288, 16384,
 ];
-const CLASSES: usize = 25;
+const CLASSES: usize = 34;
 /// The size classes twice over: those past `CLASSES` hold objects with no pointer in them (a string's bytes), whose
 /// words the marking does not read.
 const KINDS: usize = 2 * CLASSES;
-/// The largest object a size class holds; a larger one takes a span of pages.
-const SMALL_MOST: usize = 2048;
+/// The largest object a size class holds, four to a page; a larger one takes a span of pages. A string of a few
+/// thousand bytes (a `replace` of a long text) shares its page: alone, it held a whole page.
+const SMALL_MOST: usize = CLASS_BYTES[CLASSES - 1];
 /// The page kinds past the class indices: a page of the pool, a large object's first page and one of its others.
 const PAGE_POOLED: u8 = 0xff;
 const PAGE_LARGE: u8 = 0xfe;
@@ -63,6 +64,8 @@ const PAGE_MARK_WORDS: usize = PAGE_BYTES / WORD_BYTES / BITMAP_WORD_BITS;
 mod cells;
 /// The sweep: free runs and the pool rebuilt from the marks.
 mod sweep;
+/// Large objects: spans of whole pages.
+mod spans;
 pub(super) use cells::class_bytes;
 use cells::{cells, CUTS, RECIPROCAL_SHIFT};
 
@@ -353,51 +356,6 @@ impl Heap {
                 return page;
             }
             self.take_span(1)
-        }
-    }
-
-    /// `pages` fresh pages at the heap's top.
-    ///
-    /// # Safety
-    /// The run's one thread owns the heap.
-    unsafe fn take_span(&mut self, pages: usize) -> usize {
-        let start = self.top;
-        if self.limit - start < pages << PAGE_SHIFT {
-            super::system::exit(super::arena::OUT_OF_MEMORY);
-        }
-        self.top = start + (pages << PAGE_SHIFT);
-        start
-    }
-
-    /// A large object of `bytes`: a span of whole pages at the heap's top.
-    ///
-    /// # Safety
-    /// The run's one thread owns the heap.
-    #[cold]
-    #[inline(never)]
-    unsafe fn large(&mut self, bytes: usize, collects: bool, scanned: bool) -> *mut u8 {
-        unsafe {
-            let pages = (bytes + PAGE_BYTES - 1) >> PAGE_SHIFT;
-            if self.base == 0 {
-                self.reserve();
-            }
-            if self.budget_spent() {
-                self.collect_where(collects);
-            }
-            self.spent += (pages << PAGE_SHIFT) as isize;
-            let start = self.take_span(pages);
-            let first = self.page_index(start);
-            *self.kinds.add(first) = if scanned {
-                PAGE_LARGE
-            } else {
-                PAGE_LARGE_BYTES
-            };
-            *self.spans.add(first) = pages as u32;
-            for page in first + 1..first + pages {
-                *self.kinds.add(page) = PAGE_SPANNED;
-                *self.spans.add(page) = first as u32;
-            }
-            start as *mut u8
         }
     }
 

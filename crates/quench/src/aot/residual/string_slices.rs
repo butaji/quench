@@ -8,6 +8,28 @@ use quench_layers::engine::closed_code::{self as code, ir};
 use quench_runtime::bytecode::RegisterWindow;
 
 impl Emitter<'_, '_> {
+    /// The int32 `inline` computes where `holds` (a byte), else the int32 `edge` answers for `arguments`, in a cold
+    /// block: a string's ASCII fast path and its row past ASCII (`string_slice_edges`).
+    pub(super) fn inline_or_edge(
+        &mut self,
+        holds: ir::Value,
+        inline: impl FnOnce(&mut Self) -> ir::Value,
+        (edge, arguments): (Edge, &[ir::Value]),
+    ) -> ir::Value {
+        let (fast, slow, done) = (self.b.create_block(), self.b.create_block(), self.b.create_block());
+        let joined = self.b.append_block_param(done, ir::types::I32);
+        self.b.set_cold_block(slow);
+        code::branch(self.b, holds, fast, slow);
+        self.b.switch_to_block(fast);
+        let value = inline(self);
+        code::jump(self.b, done, &[value]);
+        self.b.switch_to_block(slow);
+        let answered = self.edge_call(edge, arguments)[0];
+        code::jump(self.b, done, &[answered]);
+        self.b.switch_to_block(done);
+        joined
+    }
+
     /// The int32 in `register`: an int32's own, or a Number's where it holds one exactly, else a restart.
     pub(super) fn int32_register(&mut self, state: &[Val], register: u16) -> Result<ir::Value, String> {
         let kind = kinds::register(state, register)?;

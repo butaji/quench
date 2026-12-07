@@ -27,7 +27,7 @@ pub(super) enum T {
 }
 
 /// The support object's edge rows the lowering may call, in declaration order (`Edge`).
-pub(super) const EDGES: [(&str, &[T], &[T]); 42] = [
+pub(super) const EDGES: [(&str, &[T], &[T]); 44] = [
     ("quench_ignore_sigpipe", &[], &[]),
     ("quench_argument_count", &[], &[T::I32]),
     ("quench_argument", &[T::F64, T::P, T::P, T::P], &[T::P]),
@@ -72,6 +72,8 @@ pub(super) const EDGES: [(&str, &[T], &[T]); 42] = [
     ),
     ("quench_regexp_reset", &[T::I64], &[]),
     ("quench_text_substring", &[T::P, T::I32, T::I32], &[T::I8]),
+    ("quench_string_units", &[T::P], &[T::I32]),
+    ("quench_string_unit", &[T::P, T::I32], &[T::I32]),
     ("quench_input_read", &[T::P, T::I64], &[T::I64]),
     (
         "quench_input_line_end",
@@ -148,6 +150,10 @@ pub(super) enum Edge {
     /// `substring` of a string value written into the text, as a byte: whether it served the string
     /// (`string_slice_edges::quench_text_substring`).
     TextSubstring,
+    /// The UTF-16 unit count of a string past ASCII (`string_slice_edges::quench_string_units`).
+    StringUnits,
+    /// The UTF-16 unit of a string past ASCII at an index, or `NO_UNIT` (`string_slice_edges::quench_string_unit`).
+    StringUnit,
 }
 
 impl Edge {

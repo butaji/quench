@@ -1,11 +1,13 @@
 //! The matcher edge rows of a residual image this process runs (`regexp`): each literal site's matcher, compiled from
-//! its pattern and flags texts on the site's first call, searched over an ASCII subject's bytes. A pattern the byte
-//! backend does not serve answers `UNSERVED`, and the image restarts as the engine's run. A site keeps the
+//! its pattern and flags texts on the site's first call, searched over an ASCII subject's bytes in place, or over a
+//! subject past ASCII decoded to its UTF-16 units. A search the backend does not serve answers `UNSERVED`, and the
+//! image restarts as the engine's run. A site keeps the
 //! `lastIndex` of its latest object, which each evaluation of the literal resets (`quench_regexp_reset`): a global or
 //! sticky search starts there and moves it as `RegExpBuiltinExec` does.
 use super::super::regexp::{Scan, FOUND, NOT_FOUND, UNSERVED};
 use std::cell::RefCell;
 use std::ops::Range;
+use std::rc::Rc;
 
 use quench_layers::engine::closed_code::{STRING_LENGTH_BYTES, STRING_NON_ASCII};
 
@@ -31,6 +33,37 @@ unsafe fn bytes<'a>(string: *const u8) -> &'a [u8] {
     unsafe {
         let count = string.cast::<u64>().read_unaligned() & !STRING_NON_ASCII;
         core::slice::from_raw_parts(string.add(STRING_LENGTH_BYTES as usize), count as usize)
+    }
+}
+
+/// A subject as a matcher searches it: an ASCII string's bytes, whose offsets are its units, or a string past ASCII
+/// decoded to its UTF-16 units, as a matcher's subject.
+enum Text<'a> {
+    Ascii(&'a [u8]),
+    Wide(Rc<[u16]>, quench_regexp::Subject),
+}
+
+impl<'a> Text<'a> {
+    /// The subject of the string value at `string`.
+    ///
+    /// # Safety
+    /// `string` addresses a string value alive for `'a`, its bytes UTF-8 (`text::text_string`).
+    unsafe fn of(string: *const u8) -> Self {
+        // SAFETY: the caller's contract.
+        let (word, bytes) = unsafe { (string.cast::<u64>().read_unaligned(), bytes(string)) };
+        if word & STRING_NON_ASCII == 0 {
+            return Self::Ascii(bytes);
+        }
+        let units: Rc<[u16]> = String::from_utf8_lossy(bytes).encode_utf16().collect();
+        Self::Wide(units.clone(), quench_regexp::Subject::from_non_ascii(units))
+    }
+
+    /// Its count of units.
+    fn len(&self) -> usize {
+        match self {
+            Self::Ascii(bytes) => bytes.len(),
+            Self::Wide(units, _) => units.len(),
+        }
     }
 }
 
@@ -64,25 +97,48 @@ impl Site {
     /// The first match in `subject` (`RegExpBuiltinExec`): from `lastIndex` where the literal is global or sticky,
     /// which the match then moves past it, or to 0 where there is none; else from the start. `None` where the
     /// backend does not serve the subject.
-    fn first(&mut self, subject: &[u8]) -> Option<Option<Range<usize>>> {
+    fn first(&mut self, subject: &Text) -> Option<Option<Range<usize>>> {
         if !(self.global || self.sticky) {
-            return self.regex.find_range_ascii(subject, 0, false);
+            return self.search(subject, 0, false);
         }
         let found = match self.last_index <= subject.len() {
-            true => self.regex.find_range_ascii(subject, self.last_index, self.sticky)?,
+            true => self.search(subject, self.last_index, self.sticky)?,
             false => None,
         };
         self.last_index = found.as_ref().map_or(0, |range| range.end);
         Some(found)
     }
 
+    /// The match in `subject` from unit `start` (only there where `sticky`); `None` where the backend does not serve
+    /// the subject.
+    fn search(&self, subject: &Text, start: usize, sticky: bool) -> Option<Option<Range<usize>>> {
+        match subject {
+            Text::Ascii(bytes) => self.regex.find_range_ascii(bytes, start, sticky),
+            Text::Wide(_, subject) => Some(self.regex.find_range_in_subject(subject, start, sticky)),
+        }
+    }
+
     /// Every match in `subject`, each passed to `found`, leaving `lastIndex` at 0 where the literal is global (a
     /// global `match` or `replace`; a `split` reads none). False where the backend does not serve the subject.
-    fn all(&mut self, subject: &[u8], found: impl FnMut(Range<usize>)) -> bool {
+    fn all(&mut self, subject: &Text, mut found: impl FnMut(Range<usize>)) -> bool {
         if self.global {
             self.last_index = 0;
         }
-        self.regex.find_all_ranges_ascii(subject, found)
+        match subject {
+            Text::Ascii(bytes) => self.regex.find_all_ranges_ascii(bytes, found),
+            Text::Wide(units, subject) => {
+                // Each search starts past the last match, one unit past an empty one (`AdvanceStringIndex`).
+                let mut start = 0;
+                while start <= units.len() {
+                    let Some(range) = self.regex.find_range_in_subject(subject, start, false) else {
+                        break;
+                    };
+                    start = range.end + usize::from(range.is_empty());
+                    found(range);
+                }
+                true
+            }
+        }
     }
 }
 
@@ -98,11 +154,11 @@ pub(super) extern "C" fn quench_regexp_reset(site: i64) {
     });
 }
 
-/// Whether literal site `site`'s matcher finds a match in the ASCII string value `subject`, for `scan` its first match
-/// or every one (a `Scan`): `FOUND`, `NOT_FOUND`, or `UNSERVED`.
+/// Whether literal site `site`'s matcher finds a match in the string value `subject`, for `scan` its first match or
+/// every one (a `Scan`): `FOUND`, `NOT_FOUND`, or `UNSERVED`.
 ///
 /// # Safety
-/// `pattern`, `flags` and `subject` address string values; `subject` is ASCII.
+/// `pattern`, `flags` and `subject` address string values.
 pub(super) unsafe extern "C" fn quench_regexp_find(
     site: i64,
     pattern: *const u8,
@@ -111,13 +167,13 @@ pub(super) unsafe extern "C" fn quench_regexp_find(
     scan: i32,
 ) -> i32 {
     // SAFETY: the caller's contract.
-    let subject = unsafe { bytes(subject) };
+    let subject = unsafe { Text::of(subject) };
     let mut found = false;
     // SAFETY: the caller's contract.
     let served = unsafe {
         with_site(site, (pattern, flags), |site| match scan == Scan::All as i32 {
-            true => site.all(subject, |_| found = true),
-            false => site.first(subject).map(|range| found = range.is_some()).is_some(),
+            true => site.all(&subject, |_| found = true),
+            false => site.first(&subject).map(|range| found = range.is_some()).is_some(),
         })
     };
     let status = match (served, found) {
@@ -128,12 +184,13 @@ pub(super) unsafe extern "C" fn quench_regexp_find(
     status as i32
 }
 
-/// Writes into the support's text the ASCII string value `subject` with the matches of literal site `site`'s matcher
+/// Writes into the support's text the string value `subject` with the matches of literal site `site`'s matcher
 /// replaced by the string value `replacement`, which holds no `$` pattern: every match where the site is global,
-/// else the first. `NOT_FOUND` where it wrote it, `UNSERVED` where the matcher does not serve the subject.
+/// else the first. `NOT_FOUND` where it wrote it, `UNSERVED` where the matcher does not serve the subject or a match
+/// splits a surrogate pair, which no UTF-8 text holds.
 ///
 /// # Safety
-/// `pattern`, `flags`, `subject` and `replacement` address string values; `subject` is ASCII.
+/// `pattern`, `flags`, `subject` and `replacement` address string values.
 pub(super) unsafe extern "C" fn quench_regexp_replace(
     site: i64,
     pattern: *const u8,
@@ -142,20 +199,51 @@ pub(super) unsafe extern "C" fn quench_regexp_replace(
     replacement: *const u8,
 ) -> i32 {
     // SAFETY: the caller's contract.
-    let (subject, replacement) = unsafe { (bytes(subject), bytes(replacement)) };
+    let (subject, replacement) = unsafe { (Text::of(subject), bytes(replacement)) };
     let mut ranges = Vec::new();
     // SAFETY: the caller's contract.
     let served = unsafe {
         with_site(site, (pattern, flags), |site| match site.global {
-            true => site.all(subject, |range| ranges.push(range)),
-            false => site.first(subject).map(|found| ranges.extend(found)).is_some(),
+            true => site.all(&subject, |range| ranges.push(range)),
+            false => site.first(&subject).map(|found| ranges.extend(found)).is_some(),
         })
     };
-    if served != Some(true) {
-        return UNSERVED as i32;
+    let written = served == Some(true)
+        && match &subject {
+            Text::Ascii(bytes) => {
+                write_replaced(bytes, replacement, &ranges);
+                true
+            }
+            Text::Wide(units, _) => write_replaced_wide(units, replacement, &ranges),
+        };
+    match written {
+        true => NOT_FOUND as i32,
+        false => UNSERVED as i32,
     }
-    write_replaced(subject, replacement, &ranges);
-    NOT_FOUND as i32
+}
+
+/// `write_replaced` of a subject's UTF-16 `units`, where each piece kept is whole UTF-8 text; whether it wrote it.
+fn write_replaced_wide(units: &[u16], replacement: &[u8], ranges: &[Range<usize>]) -> bool {
+    let mut kept = 0;
+    let mut pieces = Vec::with_capacity(ranges.len() + 1);
+    for range in ranges.iter().chain(std::iter::once(&(units.len()..units.len()))) {
+        let Ok(piece) = String::from_utf16(&units[kept..range.start]) else {
+            return false;
+        };
+        pieces.push(piece);
+        kept = range.end;
+    }
+    super::edges::quench_text_begin();
+    for (at, piece) in pieces.iter().enumerate() {
+        // SAFETY: each is a whole slice.
+        unsafe {
+            if at > 0 {
+                super::edges::quench_text_bytes(replacement.as_ptr(), replacement.len());
+            }
+            super::edges::quench_text_bytes(piece.as_ptr(), piece.len());
+        }
+    }
+    true
 }
 
 /// Writes `subject` into the support's text with each of `ranges` (in order, apart) replaced by `replacement`.

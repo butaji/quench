@@ -1,10 +1,11 @@
 //! `charCodeAt` of a Static text at an index the build does not hold (`ops::text_unit`): a read of the text's wide
 //! units, laid out once as read-only data, at the index's int32; `charAt` of an ASCII one, the string value of one
 //! unit off a table of such strings, one record each; `substr` of an edge row's ASCII string, the bytes past a start.
-//! A run-time string's `length`, `charCodeAt` and `charAt` read its bytes where it is ASCII, else restart the run as
-//! the engine's (`fallback`).
+//! A run-time string's `length` and `charCodeAt` read its bytes where it is ASCII, else its row past ASCII
+//! (`string_slice_edges`); `charAt` of a unit past ASCII restarts the run as the engine's (`fallback`).
 use super::emit::{Emitter, Held};
 use super::kinds::{self, Val, RANK_INT32, RANK_NUMBER, RANK_OPTIONAL};
+use super::lower::Edge;
 use quench_layers::engine::closed;
 use quench_layers::engine::closed_code::{self as code, ir, STRING_LENGTH_BYTES};
 use quench_runtime::bytecode::RegisterWindow;
@@ -90,8 +91,8 @@ impl Emitter<'_, '_> {
         )))
     }
 
-    /// `length` of the run-time string in `slot`, of kind `kind`: its unit count where it is present and ASCII, else
-    /// a restart.
+    /// `length` of the run-time string in `slot`, of kind `kind`, where it is present (else a restart): an ASCII
+    /// string's byte count, else its row's count of units (`Edge::StringUnits`).
     pub(super) fn string_length(&mut self, slot: usize, kind: &Val) -> Result<ir::Value, String> {
         let Held::Pointer(string) = self.read(slot, kind) else {
             return Err("a length of no string value".into());
@@ -102,8 +103,8 @@ impl Emitter<'_, '_> {
         }
         let word = code::string_word(self.b, string);
         let ascii = code::string_ascii(self.b, word);
-        self.restart_unless(|b, held, restart| code::branch(b, ascii, held, restart));
-        Ok(code::count(self.b, word))
+        let count = |emitter: &mut Self| code::count(emitter.b, word);
+        Ok(self.inline_or_edge(ascii, count, (Edge::StringUnits, &[string])))
     }
 
     /// `charCodeAt` of the run-time string in `receiver` at the int32 in the window's first register.
@@ -126,7 +127,16 @@ impl Emitter<'_, '_> {
         window: RegisterWindow,
     ) -> Result<Held, String> {
         let unit = self.ascii_unit(state, receiver, window)?;
+        self.restart_unless_ascii(unit, ir::types::I32);
         Ok(Held::Pointer(self.ascii_string(unit)))
+    }
+
+    /// Goes on where the unit `word`, of `lane`, is ASCII, else restarts the run: the one-unit strings' table holds
+    /// those alone (`ascii_string`).
+    fn restart_unless_ascii(&mut self, word: ir::Value, lane: ir::Type) {
+        let units = code::constant(self.b, lane, i64::from(ASCII_MAX) + 1);
+        let ascii = code::in_bounds(self.b, word, units);
+        self.restart_unless(|b, held, restart| code::branch(b, ascii, held, restart));
     }
 
     /// `String.fromCharCode` of the number (narrowed to int32, else a restart) or int32-or-absent word in the window's first register: its one-unit string
@@ -147,9 +157,7 @@ impl Emitter<'_, '_> {
             },
             _ => (self.int32_register(state, window.base)?, ir::types::I32),
         };
-        let units = code::constant(self.b, lane, i64::from(ASCII_MAX) + 1);
-        let ascii = code::in_bounds(self.b, word, units);
-        self.restart_unless(|b, held, restart| code::branch(b, ascii, held, restart));
+        self.restart_unless_ascii(word, lane);
         let unit = match lane == ir::types::I64 {
             true => code::count(self.b, word),
             false => word,
@@ -168,8 +176,9 @@ impl Emitter<'_, '_> {
         closed::record_or(self.b, records, unit, layout, records)
     }
 
-    /// The unit of the run-time string in `receiver` at the int32 in the window's first register, where the string is
-    /// ASCII and the index lies within it; else a restart.
+    /// The unit of the run-time string in `receiver` at the int32 in the window's first register: read inline where
+    /// the string is ASCII and the index lies within it, else by the string's row (`Edge::StringUnit`); an index past
+    /// its units restarts the run.
     fn ascii_unit(
         &mut self,
         state: &[Val],
@@ -185,8 +194,12 @@ impl Emitter<'_, '_> {
         let index = self.int32_register(state, window.base)?;
         let word = code::string_word(self.b, string);
         let within = code::ascii_unit_within(self.b, word, index);
-        self.restart_unless(|b, held, restart| code::branch(b, within, held, restart));
-        Ok(code::ascii_unit(self.b, string, index))
+        let read = |emitter: &mut Self| code::ascii_unit(emitter.b, string, index);
+        let unit = self.inline_or_edge(within, read, (Edge::StringUnit, &[string, index]));
+        let units = code::constant(self.b, ir::types::I32, i64::from(u16::MAX) + 1);
+        let found = code::in_bounds(self.b, unit, units);
+        self.restart_unless(|b, held, restart| code::branch(b, found, held, restart));
+        Ok(unit)
     }
 
     /// `substr(start)` of the edge row's ASCII string in `receiver` from the Static start in the window's first
