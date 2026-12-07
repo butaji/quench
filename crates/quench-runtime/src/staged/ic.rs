@@ -145,6 +145,7 @@ impl<W, C> Reached<W, C> {
 /// `miss` where a guard fails. `None` where the stage leaves at `miss`, or the list ends
 /// before a load.
 #[inline(always)]
+#[cfg_attr(feature = "test-support", quench_macros::test_visible)]
 pub(crate) fn run<S: Stage>(
     stage: &mut S,
     ops: &[IcOp<'_>],

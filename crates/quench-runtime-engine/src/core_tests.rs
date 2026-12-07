@@ -4,4 +4,5 @@
 pub(crate) use quench_runtime::*;
 mod api;
 mod compile;
+mod staged_effects;
 mod vm;

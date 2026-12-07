@@ -299,8 +299,9 @@ pub mod wasm_simd_rules;
 pub mod wasm_step;
 pub mod wasm_table_ops;
 pub use wasm_concrete::ConcreteWasm;
-#[cfg(test)]
-pub(crate) mod trace;
+#[cfg(any(test, feature = "test-support"))]
+#[doc(hidden)]
+pub mod trace;
 #[allow(unused_imports)] // the Stage v2 vocabulary: stencil and UltraJIT stages use the rest
 pub use effects::{Effects, Region, RegionSet};
 #[allow(unused_imports)]

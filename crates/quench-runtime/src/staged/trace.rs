@@ -8,6 +8,7 @@ use super::{Stage, Table};
 
 /// An operand: a fixed constant, or the numbered hole a `site` call made.
 #[derive(Clone, Copy)]
+#[cfg_attr(feature = "test-support", quench_macros::test_visible)]
 pub(crate) struct Imm {
     value: u64,
     hole: Option<u32>,
@@ -26,9 +27,13 @@ impl From<u32> for Imm {
 
 /// The trace of one row run: operations with word numbers, and the value each hole took.
 #[derive(Default)]
+#[cfg_attr(feature = "test-support", quench_macros::test_visible)]
 pub(crate) struct Trace {
     pub(crate) ops: Vec<String>,
     pub(crate) holes: Vec<u64>,
+    /// The regions the row's loads and stores named (`Access::region`): its effect row as the row itself states it.
+    pub(crate) reads: super::RegionSet,
+    pub(crate) writes: super::RegionSet,
     words: u32,
 }
 
@@ -64,22 +69,28 @@ impl Stage for Trace {
     fn constant(&mut self, bits: u64) -> u32 {
         self.word(format!("constant {bits:#x}"))
     }
-    fn load_u32(&mut self, _at: Access, base: u32, offset: i32) -> u32 {
+    fn load_u32(&mut self, at: Access, base: u32, offset: i32) -> u32 {
+        self.reads = self.reads.with(at.region);
         self.word(format!("load_u32 w{base}+{offset}"))
     }
-    fn load_u64(&mut self, _at: Access, base: u32, offset: i32) -> u32 {
+    fn load_u64(&mut self, at: Access, base: u32, offset: i32) -> u32 {
+        self.reads = self.reads.with(at.region);
         self.word(format!("load_u64 w{base}+{offset}"))
     }
-    fn load_u8(&mut self, _at: Access, base: u32, offset: i32) -> u32 {
+    fn load_u8(&mut self, at: Access, base: u32, offset: i32) -> u32 {
+        self.reads = self.reads.with(at.region);
         self.word(format!("load_u8 w{base}+{offset}"))
     }
-    fn load_u16(&mut self, _at: Access, base: u32, offset: i32) -> u32 {
+    fn load_u16(&mut self, at: Access, base: u32, offset: i32) -> u32 {
+        self.reads = self.reads.with(at.region);
         self.word(format!("load_u16 w{base}+{offset}"))
     }
-    fn load_site(&mut self, _at: Access, base: u32, offset: Imm) -> u32 {
+    fn load_site(&mut self, at: Access, base: u32, offset: Imm) -> u32 {
+        self.reads = self.reads.with(at.region);
         self.word(format!("load_site w{base}+{}", Self::operand(offset)))
     }
-    fn load_table(&mut self, _at: Access, address: u32) -> u32 {
+    fn load_table(&mut self, at: Access, address: u32) -> u32 {
+        self.reads = self.reads.with(at.region);
         self.word(format!("load_table w{address}"))
     }
     fn add(&mut self, a: u32, b: u32) -> u32 {
@@ -139,44 +150,55 @@ impl Stage for Trace {
     fn select(&mut self, cond: u32, then: u32, otherwise: u32) -> u32 {
         self.word(format!("select w{cond} w{then} w{otherwise}"))
     }
-    fn store_u32(&mut self, _at: Access, base: u32, offset: i32, value: u32) {
+    fn store_u32(&mut self, at: Access, base: u32, offset: i32, value: u32) {
+        self.writes = self.writes.with(at.region);
         self.ops
             .push(format!("store_u32 w{base}+{offset} w{value}"));
     }
-    fn store_u64(&mut self, _at: Access, base: u32, offset: i32, value: u32) {
+    fn store_u64(&mut self, at: Access, base: u32, offset: i32, value: u32) {
+        self.writes = self.writes.with(at.region);
         self.ops
             .push(format!("store_u64 w{base}+{offset} w{value}"));
     }
-    fn load_i8(&mut self, _at: Access, base: u32, offset: i32) -> u32 {
+    fn load_i8(&mut self, at: Access, base: u32, offset: i32) -> u32 {
+        self.reads = self.reads.with(at.region);
         self.word(format!("load_i8 w{base}+{offset}"))
     }
-    fn load_i16(&mut self, _at: Access, base: u32, offset: i32) -> u32 {
+    fn load_i16(&mut self, at: Access, base: u32, offset: i32) -> u32 {
+        self.reads = self.reads.with(at.region);
         self.word(format!("load_i16 w{base}+{offset}"))
     }
-    fn load_i32(&mut self, _at: Access, base: u32, offset: i32) -> u32 {
+    fn load_i32(&mut self, at: Access, base: u32, offset: i32) -> u32 {
+        self.reads = self.reads.with(at.region);
         self.word(format!("load_i32 w{base}+{offset}"))
     }
-    fn load_f32(&mut self, _at: Access, base: u32, offset: i32) -> u32 {
+    fn load_f32(&mut self, at: Access, base: u32, offset: i32) -> u32 {
+        self.reads = self.reads.with(at.region);
         self.word(format!("load_f32 w{base}+{offset}"))
     }
-    fn load_f64(&mut self, _at: Access, base: u32, offset: i32) -> u32 {
+    fn load_f64(&mut self, at: Access, base: u32, offset: i32) -> u32 {
+        self.reads = self.reads.with(at.region);
         self.word(format!("load_f64 w{base}+{offset}"))
     }
     fn box_number(&mut self, number: super::Float64<u32>) -> u32 {
         self.word(format!("box_number w{}", number.word()))
     }
-    fn store_u8(&mut self, _at: Access, base: u32, offset: i32, value: u32) {
+    fn store_u8(&mut self, at: Access, base: u32, offset: i32, value: u32) {
+        self.writes = self.writes.with(at.region);
         self.ops.push(format!("store_u8 w{base}+{offset} w{value}"));
     }
-    fn store_u16(&mut self, _at: Access, base: u32, offset: i32, value: u32) {
+    fn store_u16(&mut self, at: Access, base: u32, offset: i32, value: u32) {
+        self.writes = self.writes.with(at.region);
         self.ops
             .push(format!("store_u16 w{base}+{offset} w{value}"));
     }
-    fn store_f32(&mut self, _at: Access, base: u32, offset: i32, value: u32) {
+    fn store_f32(&mut self, at: Access, base: u32, offset: i32, value: u32) {
+        self.writes = self.writes.with(at.region);
         self.ops
             .push(format!("store_f32 w{base}+{offset} w{value}"));
     }
-    fn store_f64(&mut self, _at: Access, base: u32, offset: i32, value: u32) {
+    fn store_f64(&mut self, at: Access, base: u32, offset: i32, value: u32) {
+        self.writes = self.writes.with(at.region);
         self.ops
             .push(format!("store_f64 w{base}+{offset} w{value}"));
     }

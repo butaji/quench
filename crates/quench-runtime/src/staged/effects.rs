@@ -8,9 +8,11 @@ use super::{Allocation, CallOperation, Operation};
 
 /// A set of regions, one bit each, so a fact's invalidation is a mask intersection.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[cfg_attr(feature = "test-support", quench_macros::test_visible)]
 pub struct RegionSet(pub(crate) u16);
 
 impl RegionSet {
+    #[cfg_attr(feature = "test-support", quench_macros::test_visible)]
     pub(crate) const NONE: Self = Self(0);
 
     pub(crate) const fn of(region: Region) -> Self {
@@ -33,6 +35,7 @@ impl RegionSet {
 /// An operation's effect row. `may_collect` is separate from `may_alloc`: an allocation whose
 /// fast path is inline does not collect; only a slow helper and a safepoint do.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[cfg_attr(feature = "test-support", quench_macros::test_visible)]
 pub struct Effects {
     pub(crate) reads: RegionSet,
     pub(crate) writes: RegionSet,
@@ -115,6 +118,7 @@ impl<W, P> Operation<W, P> {
     }
 
     /// The effect row of the operation, from its variant alone.
+    #[cfg_attr(feature = "test-support", quench_macros::test_visible)]
     pub(crate) const fn effects(&self) -> Effects {
         match self.memory_effects() {
             Some(effects) => effects,
@@ -143,11 +147,14 @@ impl<W, P> Operation<W, P> {
     /// shapes; a host callout may run guest code (a getter, a proxy trap) or reshape objects.
     const fn property_effects(&self) -> Option<Effects> {
         Some(match self {
+            // A flat-or-extras slot read loads the property arena's base (`Region::HeapMeta`), which
+            // an allocation may move.
             Self::GetField { .. } => Effects {
                 reads: RegionSet::of(Region::ObjectSlots)
                     .with(Region::ShapeWord)
                     .with(Region::Records)
-                    .with(Region::Payload),
+                    .with(Region::Payload)
+                    .with(Region::HeapMeta),
                 may_call_js: true,
                 may_throw: true,
                 ..Effects::NONE
