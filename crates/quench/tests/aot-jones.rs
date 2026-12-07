@@ -342,6 +342,16 @@ fn regexp_restarts_print_what_node_prints() {
     default_run_prints("regexp_restarts", "pln|cf\u{e9}  lt\n");
 }
 
+/// `substring` between Number bounds, `fromCharCode` of a Number and `charCodeAt` at a Number index print what Node
+/// prints, a NUL from `fromCharCode(NaN)` included (its run restarts as the engine's).
+#[test]
+fn string_slices_print_what_node_prints() {
+    default_run_prints(
+        "string_slices",
+        "abcdefgh|abcdefgh|abcdefgh,aecdefgh|bcdefgh|abcdefgh,abcjefgh|defgh|bcdefgh,abcdeogh|fgh|defgh,abcdefsh|gh|efgh,abcdefgh\0||gh\n",
+    );
+}
+
 /// The default run of the fixture `name`, in-process with its exact fallback, prints `printed`.
 fn default_run_prints(name: &str, printed: &str) {
     let cache = directory(name);

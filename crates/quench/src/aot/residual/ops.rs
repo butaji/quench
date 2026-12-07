@@ -3,7 +3,7 @@
 use super::builtins;
 use super::integral;
 use super::kinds::{
-    constant, operand, register, Argc, Bound, Context, Intrinsic, Piece, Val, INT32, RANK_INT32,
+    constant, operand, register, Argc, Bound, Context, Intrinsic, Piece, Val, INT32, RANK_INT32, RANK_NUMBER,
 };
 use super::reals;
 use super::trails::{self, LeTable};
@@ -1265,11 +1265,18 @@ fn string_field(base: &Val, name: Option<&str>) -> Option<Val> {
         (Val::Str, name) => match name {
             "charCodeAt" => Val::CharCodeAt,
             "charAt" => Val::CharAt,
+            "substring" => Val::Substring,
             _ => return None,
         },
         _ => return None,
     };
     super::heap::assume().then_some(value)
+}
+
+/// Whether a value of kind `kind` serves as a string's unit or its index: an int32, or a Number whose read checks it
+/// holds one (`Emitter::int32_or_restart`).
+fn narrows_to_int32(kind: &Val) -> bool {
+    matches!(kind.rank(), Some(RANK_INT32 | RANK_NUMBER))
 }
 
 /// `charCodeAt` of the Static `text` at an index of kind `index` (`None`: 0): the unit there, Static, at an index the
@@ -1864,6 +1871,7 @@ fn typeof_name(kind: &Val) -> Option<&'static str> {
         | Val::NumberMethod(_)
         | Val::CharCodeAt
         | Val::CharAt
+        | Val::Substring
         | Val::FromCharCode
         | Val::Substr
         | Val::Invoke(_)
@@ -1995,7 +2003,6 @@ pub(super) fn call(
         // A bound argument past `this` would prefix every line the bound function prints.
         Val::LogBind if arguments.len() <= 1 => Ok(Val::Log),
         Val::Matcher(method) => super::regexp::call(
-            cx.program,
             method,
             &register(state, instruction.register_c())?,
             &arguments,
@@ -2111,19 +2118,20 @@ pub(super) fn call(
             {
                 Ok(Val::Int(super::stdin_lines::UNITS))
             }
-            // A run-time string's unit at an int32 index, which the read checks lies within it, ASCII (`string_field`).
-            (Val::Str, Some(index)) if index.rank() == Some(RANK_INT32) => Ok(Val::Int(
+            // A run-time string's unit at an int32 index (or a Number's exact one), which the read checks lies within
+            // it, ASCII (`string_field`).
+            (Val::Str, Some(index)) if narrows_to_int32(index) => Ok(Val::Int(
                 IntRange::bounds(0, i64::from(super::text_units::ASCII_MAX))
                     .ok_or("no ASCII range")?,
             )),
             (receiver, _) => Err(format!("charCodeAt of {receiver:?}")),
         },
-        // `String.fromCharCode(unit)` of one int32 or int32-or-absent value, where the run has an exact fallback: the
+        // `String.fromCharCode(unit)` of one number or int32-or-absent value, where the run has an exact fallback: the
         // one-unit string of an ASCII unit, which the call checks it is (`Emitter::unit_string`).
         Val::FromCharCode => match arguments.as_slice() {
             [Val::Unset] => Ok(Val::Unset),
             [unit]
-                if (unit.rank() == Some(RANK_INT32) || matches!(unit, Val::Optional(..)))
+                if (narrows_to_int32(unit) || matches!(unit, Val::Optional(..)))
                     && super::heap::assume() =>
             {
                 Ok(Val::Str)
@@ -2136,8 +2144,22 @@ pub(super) fn call(
         ) {
             (Val::Unset, _) | (_, Some(Val::Unset)) => Ok(Val::Unset),
             (Val::Text(text), index) => text_char(&text.get(), index),
-            (Val::Str, Some(index)) if index.rank() == Some(RANK_INT32) => Ok(Val::Str),
+            (Val::Str, Some(index)) if narrows_to_int32(index) => Ok(Val::Str),
             (receiver, _) => Err(format!("charAt of {receiver:?}")),
+        },
+        // `substring` of a run-time string between one or two int32-narrowed bounds (`Emitter::string_slice`).
+        Val::Substring => match (
+            register(state, instruction.register_c())?,
+            arguments.as_slice(),
+        ) {
+            (Val::Unset, _) => Ok(Val::Unset),
+            (_, bounds) if bounds.contains(&Val::Unset) => Ok(Val::Unset),
+            (Val::Str, [start, end @ ..])
+                if end.len() <= 1 && narrows_to_int32(start) && end.iter().all(narrows_to_int32) =>
+            {
+                Ok(Val::Str)
+            }
+            (receiver, bounds) => Err(format!("substring of {receiver:?} at {bounds:?}")),
         },
         // `substr(start)` of an edge row's ASCII string from a Static start at least 0: the bytes past it.
         Val::Substr => match (
@@ -2172,17 +2194,9 @@ pub(super) fn call(
             if cx.facts.element(site, 0).is_some() {
                 return Err("a push to an array literal with elements".into());
             }
-            // A string is pushed as its string value's word (`Val::Str`, `Emitter::push`).
-            let value = match value {
-                value if value.string() || value.held_bytes() => &Val::Str,
-                value => value,
-            };
             // A number that may be absent is pushed as the word that keeps `undefined` and `null` apart
             // (`Emitter::pushed_word`).
-            if !value.numeric_or_undefined() && !value.is_pointer() && *value != Val::Unset {
-                return Err(format!("a push of {value:?}"));
-            }
-            out.facts.push(site, value);
+            out.facts.push(site, &super::heap::pushed_kind(value)?);
             Ok(Val::Int(
                 IntRange::bounds(1, IntRange::FULL.max).unwrap_or(IntRange::FULL),
             ))

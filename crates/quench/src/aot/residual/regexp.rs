@@ -1,6 +1,7 @@
 //! Regular expression literals and the methods that run their matchers. A literal's object is a Static value, its
-//! site's pattern and flags; `exec` of one with neither `g` nor `y` reads no state, and `replace` of a string by one
-//! with a text holding no `$` pattern resets what it reads. Each call goes to the in-process matcher of its site
+//! site's pattern and flags; its `lastIndex`, which only its matcher reads (a program's read of the field declines),
+//! the site's matcher keeps (`regexp_edges`). `exec`, `split` and `match` answer what nothing reads, and `replace`
+//! of a string by a text holding no `$` pattern a string. Each call goes to the in-process matcher of its site
 //! (`regexp_edges`), over the subject's bytes where it is ASCII; anything else restarts the run as the engine's
 //! (`fallback`). Only `Host::Engine` runs them (`heap::assume`): an image of its own links no matcher.
 use super::emit::{Emitter, Held};
@@ -9,11 +10,14 @@ use super::lower::Edge;
 use quench_layers::engine::closed_code::{self as code, ir};
 use quench_runtime::bytecode::{Constant, RegisterWindow, ResidualProgram};
 
-/// A method that runs a literal's matcher: `exec` of the literal at its site, or `replace` of a string.
+/// A method that runs a literal's matcher: `exec` of the literal at its site, or `replace`, `split` or `match` of a
+/// string.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub(super) enum Method {
     Exec(u32),
     Replace,
+    Split,
+    Match,
 }
 
 /// What a matcher edge row answers (`regexp_edges`): it ran and found nothing, found a match, or cannot serve the
@@ -21,6 +25,13 @@ pub(super) enum Method {
 pub(super) const NOT_FOUND: i64 = 0;
 pub(super) const FOUND: i64 = 1;
 pub(super) const UNSERVED: i64 = 2;
+
+/// How much of a subject a search reads (`regexp_edges::quench_regexp_find`): its first match, or every match.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Scan {
+    First,
+    All,
+}
 
 /// The `$` that opens a replacement pattern (`GetSubstitution`): a replacement holding none is its own text.
 const SUBSTITUTION: char = '$';
@@ -52,9 +63,9 @@ pub(super) fn literal(program: &ResidualProgram, site: u32) -> Result<Val, Strin
 pub(super) fn method(base: &Val, name: &str) -> Option<Val> {
     match (base, name) {
         (Val::RegExp(site), "exec") => Some(Val::Matcher(Method::Exec(*site))),
-        (base, "replace") if subject(base) => {
-            Some(Val::Matcher(Method::Replace))
-        }
+        (base, "replace") if subject(base) => Some(Val::Matcher(Method::Replace)),
+        (base, "split") if subject(base) => Some(Val::Matcher(Method::Split)),
+        (base, "match") if subject(base) => Some(Val::Matcher(Method::Match)),
         _ => None,
     }
 }
@@ -65,15 +76,8 @@ fn subject(kind: &Val) -> bool {
     kind.string() || kind.string_value()
 }
 
-/// Whether literal site `site` reads or writes its `lastIndex` on a match (`g` or `y`).
-fn stateful(program: &ResidualProgram, site: u32) -> Result<bool, String> {
-    let (_, flags) = texts(program, site)?;
-    Ok(flags.contains(['g', 'y']))
-}
-
 /// The value a call of `method` answers, its receiver `receiver` and its arguments `arguments`.
 pub(super) fn call(
-    program: &ResidualProgram,
     method: Method,
     receiver: &Val,
     arguments: &[Val],
@@ -82,14 +86,14 @@ pub(super) fn call(
         return Ok(Val::Unset);
     }
     match (method, arguments) {
-        (Method::Exec(site), [text, ..]) if subject(text) && !stateful(program, site)? => {
-            Ok(Val::Found)
-        }
+        (Method::Exec(_), [text, ..]) if subject(text) => Ok(Val::Found),
         (Method::Replace, [Val::RegExp(_), Val::Text(text), ..])
             if subject(receiver) && !text.get().contains(SUBSTITUTION) =>
         {
             Ok(Val::Str)
         }
+        // What `split` and `match` answer nothing reads (`Found`).
+        (Method::Split | Method::Match, [Val::RegExp(_)]) if subject(receiver) => Ok(Val::Found),
         (method, arguments) => Err(format!("{method:?} of {receiver:?} with {arguments:?}")),
     }
 }
@@ -104,16 +108,47 @@ impl Emitter<'_, '_> {
         window: RegisterWindow,
     ) -> Result<Held, String> {
         match method {
-            Method::Exec(site) => {
-                let subject = self.ascii_subject(state, window.base)?;
-                let (pattern, flags) = self.pattern_texts(site)?;
-                let site = code::constant(self.b, ir::types::I64, i64::from(site));
-                let status = self.edge_call(Edge::RegExpFind, &[site, pattern, flags, subject])[0];
-                self.restart_where_unserved(status);
-                Ok(Held::Known)
-            }
+            Method::Exec(site) => self.searched(site, (state, window.base), Scan::First),
             Method::Replace => self.replaced(state, receiver, window),
+            Method::Split | Method::Match => {
+                let Val::RegExp(site) = super::kinds::register(state, window.base)? else {
+                    return Err(format!("{method:?} by no RegExp literal"));
+                };
+                // A split's pieces lie between every match; a global `match` collects every match.
+                let (_, flags) = texts(self.module.program, site)?;
+                let scan = match method == Method::Split || flags.contains('g') {
+                    true => Scan::All,
+                    false => Scan::First,
+                };
+                self.searched(site, (state, receiver), scan)
+            }
         }
+    }
+
+    /// An evaluation of literal site `site`: where it is global or sticky, its new object's `lastIndex` is 0.
+    pub(super) fn regexp_evaluated(&mut self, site: u32) -> Result<(), String> {
+        let (_, flags) = texts(self.module.program, site)?;
+        if flags.contains(['g', 'y']) {
+            let site = code::constant(self.b, ir::types::I64, i64::from(site));
+            self.edge_call(Edge::RegExpReset, &[site]);
+        }
+        Ok(())
+    }
+
+    /// Runs literal site `site`'s matcher over the subject in `register`, for a call whose answer nothing reads.
+    fn searched(
+        &mut self,
+        site: u32,
+        (state, register): (&[Val], u16),
+        scan: Scan,
+    ) -> Result<Held, String> {
+        let subject = self.ascii_subject(state, register)?;
+        let (pattern, flags) = self.pattern_texts(site)?;
+        let site = code::constant(self.b, ir::types::I64, i64::from(site));
+        let scan = code::constant(self.b, ir::types::I32, scan as i64);
+        let status = self.edge_call(Edge::RegExpFind, &[site, pattern, flags, subject, scan])[0];
+        self.restart_where_unserved(status);
+        Ok(Held::Known)
     }
 
     /// `replace` of the string in `receiver` by the literal in the window's first register with the text in its

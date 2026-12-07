@@ -117,6 +117,9 @@ pub(super) enum Val {
     /// `String.fromCharCode` (no program writes it): its call of one ASCII unit is that unit's one-unit string, a
     /// record of a table of them (`text_units`).
     FromCharCode,
+    /// `substring` read from a run-time string: its call between int32 bounds is a string value, the bytes between
+    /// them where the string is ASCII (`string_slices`).
+    Substring,
     /// `substr` read from an edge row's ASCII string: its call from a Static start is the bytes past it (`text_units`).
     Substr,
     /// The object of regular expression literal site `site`, a Static value: its pattern and flags (`regexp`).
@@ -308,7 +311,7 @@ fn widened(a: IntRange, b: IntRange) -> IntRange {
     // literal of that size needs, and a chain of joins still ends, the thresholds being finite.
     let (low, high) = THRESHOLDS.with(|thresholds| {
         let thresholds = thresholds.borrow();
-        let thresholds = &thresholds[usize::from(LATE_WIDENING.with(std::cell::Cell::get))];
+        let thresholds = &thresholds[WIDENING.with(std::cell::Cell::get) as usize];
         (
             thresholds
                 .iter()
@@ -535,6 +538,7 @@ impl Val {
                 | Self::NumberMethod(_)
                 | Self::CharCodeAt
                 | Self::CharAt
+                | Self::Substring
                 | Self::FromCharCode
                 | Self::Substr
                 | Self::RegExp(_)
@@ -578,6 +582,7 @@ impl Val {
             | Self::NumberMethod(_)
             | Self::CharCodeAt
             | Self::CharAt
+            | Self::Substring
             | Self::FromCharCode
             | Self::Substr
             | Self::RegExp(_)
@@ -1079,6 +1084,7 @@ pub(super) fn called(
         | Val::NumberMethod(_)
         | Val::CharCodeAt
         | Val::CharAt
+        | Val::Substring
         | Val::FromCharCode
         | Val::Substr
         | Val::Matcher(_)
@@ -1196,13 +1202,12 @@ std::thread_local! {
     /// The most state values one function's solve may hold, a value per slot per pc
     /// (`tier_policy::RESIDUAL_STATE_VALUES_PER_INSTRUCTION`).
     static STATE_LIMIT: std::cell::Cell<u64> = const { std::cell::Cell::new(u64::MAX) };
-    /// The thresholds a widening bound stops at (`widened`), sorted, set by `analyze` for its run: every int32
-    /// constant of the program, and the ones it compares a value with (`compared_constants`), which the late rounds of
-    /// a solve keep (`LATE_WIDENING`).
-    static THRESHOLDS: std::cell::RefCell<[Vec<i64>; 2]> = const { std::cell::RefCell::new([Vec::new(), Vec::new()]) };
-    /// Whether the solve under way has run `tier_policy::RESIDUAL_THRESHOLD_ROUNDS` rounds past the last one that
-    /// reached a new function: its widening stops only at compared constants.
-    static LATE_WIDENING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// The thresholds a widening bound stops at (`widened`), sorted, by `Widening` stage, set by `analyze` for its
+    /// run: every int32 constant of the program, the ones it compares a value with (`compared_constants`), none.
+    static THRESHOLDS: std::cell::RefCell<[Vec<i64>; WIDENING_STAGES]> =
+        const { std::cell::RefCell::new([Vec::new(), Vec::new(), Vec::new()]) };
+    /// The widening stage of the solve under way (`Reach::observe`).
+    static WIDENING: std::cell::Cell<Widening> = const { std::cell::Cell::new(Widening::Every) };
     /// The atoms of the names the program reads that no binding of the engine's realm holds (`super::unbound`), set
     /// by `analyze` for its run: a read of one raises its ReferenceError, and `typeof` of one is `"undefined"`.
     static UNBOUND: std::cell::RefCell<Vec<u32>> = const { std::cell::RefCell::new(Vec::new()) };
@@ -1239,6 +1244,21 @@ fn compared_constants(program: &ResidualProgram) -> Vec<i64> {
         .collect()
 }
 
+/// Where a widening bound stops (`widened`), by how many rounds the solve under way has run past the last one that
+/// reached a new function (delayed widening with thresholds, then plain widening): at every int32 constant of the
+/// program; past `tier_policy::RESIDUAL_THRESHOLD_ROUNDS`, only at the constants it compares with; past
+/// `tier_policy::RESIDUAL_WIDTH_ROUNDS`, at no constant, a bound doubling its bits a join. The late stages also widen
+/// what a function answers against its last answer (`solve_round`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Widening {
+    Every,
+    Compared,
+    Width,
+}
+
+/// The count of `Widening` stages, each with its thresholds.
+const WIDENING_STAGES: usize = Widening::Width as usize + 1;
+
 /// Sets `THRESHOLDS` for a run over `program`: its int32 constants, and those it compares with.
 fn set_thresholds(program: &ResidualProgram) {
     let all = program
@@ -1248,7 +1268,7 @@ fn set_thresholds(program: &ResidualProgram) {
             Constant::Number(number) if is_int32(*number) => Some(*number as i64),
             _ => None,
         });
-    let thresholds = [all.collect(), compared_constants(program)].map(|mut list: Vec<i64>| {
+    let thresholds = [all.collect(), compared_constants(program), Vec::new()].map(|mut list: Vec<i64>| {
         list.sort_unstable();
         list.dedup();
         list
@@ -1350,7 +1370,7 @@ pub(super) fn analyze(program: &mut ResidualProgram, host: Host) -> Result<Analy
         &solved.facts,
     );
     // The joins past the solve (the emitter's) stop at thresholds again.
-    LATE_WIDENING.with(|cell| cell.set(false));
+    WIDENING.with(|cell| cell.set(Widening::Every));
     solved.facts.restarts = super::heap::assumed();
     Ok(solved)
 }
@@ -1444,7 +1464,7 @@ pub(super) fn analyze_bodies(
     let mut reuse = super::reuse::Reuse::default();
     for round in 0..MOST_ROUNDS {
         reach.observe(round, functions.iter().flatten().count());
-        reuse.observe(&facts, LATE_WIDENING.with(std::cell::Cell::get));
+        reuse.observe(&facts, WIDENING.with(std::cell::Cell::get));
         let mut out = Out {
             calls: Vec::new(),
             facts: facts.clone(),
@@ -1541,8 +1561,8 @@ fn refused(functions: &[Option<FunctionKinds>]) -> Result<(), String> {
     }
 }
 
-/// The functions a solve has reached and the round that last reached a new one: the late rounds
-/// (`LATE_WIDENING`) start `tier_policy::RESIDUAL_THRESHOLD_ROUNDS` past it.
+/// The functions a solve has reached and the round that last reached a new one, which the widening stage counts
+/// from (`Widening`).
 #[derive(Default)]
 struct Reach {
     functions: usize,
@@ -1635,7 +1655,7 @@ fn solve_pass(
         let reads = super::reuse::take_reads();
         // A late round widens what a function answers against its last answer, as it widens its joins: a recursion
         // whose result grows a step a round (`1 + f(tail)`) would otherwise never settle.
-        if LATE_WIDENING.with(std::cell::Cell::get) {
+        if WIDENING.with(std::cell::Cell::get) != Widening::Every {
             solved.returns = current.returns.join(&solved.returns);
             solved.throws = current.throws.join(&solved.throws);
         }
@@ -1695,13 +1715,18 @@ fn reach_callees(
 }
 
 impl Reach {
-    /// Notes that round `round` starts with `functions` reached, and sets whether it is a late one.
+    /// Notes that round `round` starts with `functions` reached, and sets its widening stage.
     fn observe(&mut self, round: usize, functions: usize) {
+        use quench_runtime::vm::tier_policy::{RESIDUAL_THRESHOLD_ROUNDS, RESIDUAL_WIDTH_ROUNDS};
         if functions != self.functions {
             (self.functions, self.since) = (functions, round);
         }
-        let late = round - self.since >= quench_runtime::vm::tier_policy::RESIDUAL_THRESHOLD_ROUNDS;
-        LATE_WIDENING.with(|cell| cell.set(late));
+        let stage = match round - self.since {
+            past if past < RESIDUAL_THRESHOLD_ROUNDS => Widening::Every,
+            past if past < RESIDUAL_WIDTH_ROUNDS => Widening::Compared,
+            _ => Widening::Width,
+        };
+        WIDENING.with(|cell| cell.set(stage));
     }
 }
 

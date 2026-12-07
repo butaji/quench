@@ -114,7 +114,7 @@ pub(super) struct Reuse {
     boxed: Vec<u64>,
     settled: u64,
     late: u64,
-    seen: Option<(Facts, bool)>,
+    seen: Option<(Facts, super::kinds::Widening)>,
 }
 
 /// What a caller reads of a function: whether it is reached, what it returns and what it throws.
@@ -133,9 +133,9 @@ pub(super) fn signatures(functions: &[Option<FunctionKinds>]) -> Vec<Signature> 
 }
 
 impl Reuse {
-    /// Starts a round over `facts`, with late widening `late`: raises the epoch of each part that changed since
-    /// the last round.
-    pub(super) fn observe(&mut self, facts: &Facts, late: bool) {
+    /// Starts a round over `facts`, at widening stage `late`: raises the epoch of each part that changed since the
+    /// last round.
+    pub(super) fn observe(&mut self, facts: &Facts, late: super::kinds::Widening) {
         if self.env.len() < facts.env.len() {
             self.env.resize(facts.env.len(), 0);
             self.slots.resize(facts.env.len(), Vec::new());
