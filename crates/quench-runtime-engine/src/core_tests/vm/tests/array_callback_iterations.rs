@@ -144,8 +144,8 @@ const FOR_EACH_OF_ONE_ELEMENT_WITH_A_DEAD_RESULT_KEEPS_CALLBACK_SEMANTICS_SOURCE
 
 #[test]
 fn for_each_of_one_element_with_a_dead_result_keeps_callback_semantics() {
-    // A `forEach` site whose result nothing reads calls the callback of a one-element array as
-    // a plain call (`call_for_each_once_in_lane`), and an array step re-enters its callback in
+    // A `forEach` site whose result nothing reads runs a one-element array's callback as any
+    // array step does (`begin_array_iteration_in_lane`), which re-enters its callback in
     // place (`reenter_prepared_values_in_lane`): a live or returned result, the arguments and
     // this passed, a callback mutating its array, a hole, a length past the storage with an
     // inherited index, a throwing callback's error and frames, generator, async and bound

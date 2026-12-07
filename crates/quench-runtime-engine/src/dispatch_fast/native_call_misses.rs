@@ -92,10 +92,8 @@ script_handler! {
     /// `Native::is_array_callback`), which no in-place shortcut of `native_value_in_lane` makes:
     /// the native's call out of the lane (`call_native_out_in_lane`), whose callback calls run in
     /// this lane (`Vm::native_callback_in_lane`). Any other callee takes `native_call_miss`.
-    /// Where `DISCARDS`, nothing reads the call's result, so a `forEach` of one element is its
-    /// callback's plain call (`call_for_each_once_in_lane`).
     #[inline(never)]
-    pub(super) fn call_array_callback_miss<DISCARDS: bool>(cx, r, ip, i, view) {
+    pub(super) fn call_array_callback_miss<>(cx, r, ip, i, view) {
         let callee = r.get(i.b);
         let native = match (unsafe { vm(cx) }).function_record(callee) {
             Some(FunctionRecord { kind: FunctionKind::Native(native), .. }) if native.is_array_callback() => *native,
@@ -105,14 +103,6 @@ script_handler! {
         // call copies before anything can move them, or reads in place where nothing does
         // (`call_native_out_in_lane`).
         let args = unsafe { call_window_in_lane(r, i) };
-        // One element, tested inline: a longer array takes the iteration at no further cost.
-        if DISCARDS
-            && native == Native::ArrayForEach
-            && array_object_in_lane(unsafe { vm(cx) }, r.get(i.c)).is_some_and(|object| object.elements().len() == 1)
-            && let Some((registers, start)) = call_for_each_once_in_lane(cx, ip, r.get(i.c), args)
-        {
-            next!(cx, registers, start, Carried::script_in(cx, view))
-        }
         if let Some(resumed) = begin_array_iteration_in_lane(cx, ip, native, r.get(i.c), args) {
             resume!(cx, resumed)
         }

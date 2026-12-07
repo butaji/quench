@@ -86,16 +86,16 @@ impl Vm {
         if let Some(value) = self.number_binary(op, left, right) {
             return Ok(value);
         }
+        // The operator's plan (`staged::operator_plan`), which every tier runs, before any coercion.
+        if let Some(value) = self.binary_without_guest(p, op, left, right) {
+            return Ok(value);
+        }
         if is_numeric_binary_operator(op) {
             return self.arithmetic_binary(p, op, left, right);
         }
         if let Some(operator) = RelationalOperator::from_immediate(op) {
-            return self.relational_binary(p, operator, op, left, right);
-        }
-        if op <= BinaryOperator::StrictInequality as u32
-            && let Some(value) = self.equality_fast_path(op, left, right)
-        {
-            return Ok(value);
+            let result = self.compare_relational(p, operator, left, right)?;
+            return Ok(Self::integrity_bool(result));
         }
         self.record_binary_value_path(op, left, right, crate::profile::BinaryValuePath::Fallback);
         self.binary_slow(p, op, left, right)
@@ -164,60 +164,6 @@ impl Vm {
                 }
             },
         );
-    }
-
-    /// A relational operator (`<`, `<=`, `>`, `>=`) of two values: the Number comparison when both are
-    /// numbers, else the relational comparison of their coerced operands.
-    fn relational_binary(
-        &mut self,
-        p: &ResidualProgram,
-        operator: RelationalOperator,
-        op: u32,
-        left: Value,
-        right: Value,
-    ) -> Result<Value, JsError> {
-        if let Some((left_number, right_number)) = Value::numeric_pair(left, right).as_doubles() {
-            self.record_binary_value_path(
-                op,
-                left,
-                right,
-                crate::profile::BinaryValuePath::NumberFastPath,
-            );
-            return Ok(Self::integrity_bool(
-                operator.compare_numbers(left_number, right_number),
-            ));
-        }
-        self.record_binary_value_path(op, left, right, crate::profile::BinaryValuePath::Fallback);
-        let result = self.compare_relational(p, operator, left, right)?;
-        return Ok(Self::integrity_bool(result));
-    }
-
-    /// The strict and loose equality of two integer or Number operands (the fast path of `binary`), or
-    /// `None` for any other operands.
-    fn equality_fast_path(&mut self, op: u32, left: Value, right: Value) -> Option<Value> {
-        let equality =
-            op == BinaryOperator::Equality as u32 || op == BinaryOperator::StrictEquality as u32;
-        let pair = Value::numeric_pair(left, right);
-        if let NumericPair::Ints(a, b) = pair {
-            self.record_binary_value_path(
-                op,
-                left,
-                right,
-                crate::profile::BinaryValuePath::IntegerFastPath,
-            );
-            return Some(Self::integrity_bool(if equality { a == b } else { a != b }));
-        }
-        if let Some((a, b)) = pair.as_doubles() {
-            self.record_binary_value_path(
-                op,
-                left,
-                right,
-                crate::profile::BinaryValuePath::NumberFastPath,
-            );
-            let equal = a == b;
-            return Some(Self::integrity_bool(if equality { equal } else { !equal }));
-        }
-        None
     }
 
     pub(in crate::vm) fn with_coerced_operands<R>(

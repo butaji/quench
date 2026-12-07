@@ -143,6 +143,7 @@ tier RECURRENT_TICKS readers=crates/quench-runtime-engine/src/body_tier_in_lane/
 tier REGEXP_NATIVE_MAX_CODE_BYTES readers=crates/quench-runtime-engine/src/compiled/admission.rs writers=crates/quench-runtime/src/vm/tier_policy/limits.rs
 tier RESIDUAL_BOXED_WORK_PER_INSTRUCTION readers=crates/quench/src/aot/residual/kinds.rs writers=crates/quench-runtime/src/vm/tier_policy/limits.rs
 tier RESIDUAL_INLINE_MAX_BYTECODES readers=crates/quench/src/aot/residual/inline.rs writers=crates/quench-runtime/src/vm/tier_policy/limits.rs
+tier RESIDUAL_LARGE_BODY_INSTRUCTIONS readers=crates/quench/src/aot/residual/body_compile.rs writers=crates/quench-runtime/src/vm/tier_policy.rs
 tier RESIDUAL_STATE_VALUES_PER_INSTRUCTION readers=crates/quench/src/aot/residual/kinds.rs writers=crates/quench-runtime/src/vm/tier_policy/limits.rs
 tier RESIDUAL_THRESHOLD_ROUNDS readers=crates/quench/src/aot/residual/kinds.rs writers=crates/quench-runtime/src/vm/tier_policy.rs
 tier RESIDUAL_WIDTH_ROUNDS readers=crates/quench/src/aot/residual/kinds.rs writers=crates/quench-runtime/src/vm/tier_policy.rs

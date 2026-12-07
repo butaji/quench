@@ -34,9 +34,8 @@ const MEANING_ROUTINES: &[&str] = &[
     // Compiled tiers' fallbacks that step an operation directly.
     "activation_value_step",
     "body_step_packed_in_lane",
-    // Iteration effects, literals and closures made in Rust.
-    "call_for_each_once_in_lane",
-    "apply_step_value_in_lane",
+    // Literals and closures made in Rust. (An array step's effect is no debt: the lane's
+    // `apply_step_value_in_lane` runs `staged::array_iteration::apply` through `Vm::iteration_effect`.)
     "closure_in_lane",
     "object_literal_value_in_lane",
     "literal_array_value_in_lane",

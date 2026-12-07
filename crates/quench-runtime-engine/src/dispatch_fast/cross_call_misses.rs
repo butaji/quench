@@ -147,7 +147,7 @@ pub(super) fn resolved_call_form(cx: *mut LaneContext, ip: Ip, i: &LaneInstructi
 fn native_call_form(cx: *mut LaneContext, ip: Ip, i: &LaneInstruction, callee: Value) -> Handler {
     if let Some(FunctionRecord { kind: FunctionKind::Native(native), .. }) = unsafe { vm(cx) }.function_record(callee) {
         let native = *native;
-        let handler = native_call_handler(native, i, || call_result_dead_in_lane(cx, ip, i), || regexp_calls::length_read(cx, ip, i));
+        let handler = native_call_handler(native, i, || regexp_calls::length_read(cx, ip, i));
         requicken(ip, handler);
         // A returning call keeps the general native row (`native_call_handler`), which no fused field read runs.
         if !quench_runtime::staged::call_complete::concrete_returns_callee_completion(i.a) {

@@ -53,7 +53,10 @@ impl Vm {
     fn relation_probe(&mut self, probe: RelationProbe, operator: u32, left: Value, right: Value) -> Option<bool> {
         match probe {
             RelationProbe::Numbers => number_relation(operator, left, right).map(|(holds, _)| holds),
-            RelationProbe::NullishNumber => nullish_against_number(operator, left, right),
+            RelationProbe::LooseUnconverted => {
+                let negated = equality_operator(operator)?.1;
+                Some(self.equal_without_conversion(left, right)? != negated)
+            }
             RelationProbe::StrictEqual => {
                 let negated = equality_operator(operator)?.1;
                 Some(self.strict_equal(left, right) != negated)
@@ -67,13 +70,4 @@ impl Vm {
             RelationProbe::NumberTruth => self.number_binary(operator, left, right)?.truthiness(),
         }
     }
-}
-
-/// A nullish value against a Number: unequal under both equalities, which no conversion hook or
-/// `document.all` can change.
-fn nullish_against_number(operator: u32, left: Value, right: Value) -> Option<bool> {
-    let nullish = |value: Value| value.is_null() || value.is_undefined();
-    let numeric = |value: Value| value.as_number().is_some();
-    let (_, negated) = equality_operator(operator)?;
-    ((nullish(left) && numeric(right)) || (nullish(right) && numeric(left))).then_some(negated)
 }
