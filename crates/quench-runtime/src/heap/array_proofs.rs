@@ -39,6 +39,7 @@ use std::ptr::NonNull;
 /// lane gives no proved record to a base whose slot another of its loop's bases takes
 /// (`specialize_proved_arrays`). Eight keep a run's bounds in two 64-byte lines.
 pub(crate) const ARRAY_PROOF_SLOTS: usize = 8;
+const _: () = assert!(ARRAY_PROOF_SLOTS <= u8::BITS as usize, "one `declined` bit per slot");
 
 /// A lane run's array storage proofs, by slot. The bounds come first and are the only words
 /// a run starts by writing; a slot's base and values are read only below a nonzero bound,
@@ -54,10 +55,10 @@ pub struct ArrayStorageProofs {
     bases: [MaybeUninit<Value>; ARRAY_PROOF_SLOTS],
     /// Its first element.
     values: [MaybeUninit<NonNull<Value>>; ARRAY_PROOF_SLOTS],
-    /// Whether the run settled the slot's base as a double backing, whose binary64 words no
-    /// proof spans (`ArrayStorageProofs::declines`): its accesses take their own check without
-    /// proving it again. Cleared with the bounds at each retirement.
-    declined: [bool; ARRAY_PROOF_SLOTS],
+    /// One bit per slot (`bit`): whether the run settled the slot's base as a double backing, whose
+    /// binary64 words no proof spans (`ArrayStorageProofs::declines`): its accesses take their own
+    /// check without proving it again. Cleared with the bounds at each retirement.
+    declined: u8,
 }
 
 impl ArrayStorageProofs {
@@ -116,7 +117,7 @@ impl ArrayStorageProofs {
             // Initialized, so `declines` reads a never proved slot's base.
             bases: [MaybeUninit::zeroed(); ARRAY_PROOF_SLOTS],
             values: [MaybeUninit::new(NonNull::dangling()); ARRAY_PROOF_SLOTS],
-            declined: [false; ARRAY_PROOF_SLOTS],
+            declined: 0,
         }
     }
 
@@ -124,6 +125,11 @@ impl ArrayStorageProofs {
     #[inline(always)]
     pub fn slot(register: u16) -> usize {
         usize::from(register) % ARRAY_PROOF_SLOTS
+    }
+
+    /// Slot `slot`'s bit in `declined`.
+    const fn bit(slot: usize) -> u8 {
+        1 << slot
     }
 
     /// Whether `register`'s slot proves `base` at a bound of `bound`, which is nonzero.
@@ -159,7 +165,7 @@ impl ArrayStorageProofs {
     pub fn declines(&self, register: u16, base: Value) -> bool {
         let slot = Self::slot(register);
         // SAFETY: every slot's base is initialized (`new`).
-        self.declined[slot] && unsafe { self.bases[slot].assume_init() } == base
+        self.declined & Self::bit(slot) != 0 && unsafe { self.bases[slot].assume_init() } == base
     }
 
     /// Whether `register`'s slot proves `base`, whether or not an access through it hit.
@@ -176,18 +182,31 @@ impl ArrayStorageProofs {
             && !array.is_frozen()
             && array.arguments_map().is_none()
             && !array.was_used_as_prototype();
-        // A bound below 2^31 lets an int32 key reach `element` and `replace` as its u32 bits
-        // (`ElementFrame::index_offset`): a negative key lands at or above 2^31, past
-        // every bound, so the bounds test is also the sign test. No dense backing is that long.
-        // A narrow backing proves no index (`ArrayElements::is_narrow`): reads take the long way.
         let double = array.elements().is_double();
-        self.declined[slot] = double;
+        self.declined = if double {
+            self.declined | Self::bit(slot)
+        } else {
+            self.declined & !Self::bit(slot)
+        };
         self.bases[slot] = MaybeUninit::new(base);
         if double {
             self.readable[slot] = 0;
             self.writable[slot] = 0;
             return;
         }
+        let (values, length, writable) = Self::wide_span(array, replaces);
+        self.readable[slot] = length;
+        self.writable[slot] = writable;
+        self.values[slot] = MaybeUninit::new(values);
+    }
+
+    /// A wide backing's span as `prove` proves it: its first element, the elements a read reaches,
+    /// and those a store replaces in place where `replaces` and the backing is the array's own.
+    fn wide_span(array: &ArrayObject, replaces: bool) -> (NonNull<Value>, usize, usize) {
+        // A bound below 2^31 lets an int32 key reach `element` and `replace` as its u32 bits
+        // (`ElementFrame::index_offset`): a negative key lands at or above 2^31, past
+        // every bound, so the bounds test is also the sign test. No dense backing is that long.
+        // A narrow backing proves no index (`ArrayElements::is_narrow`): reads take the long way.
         let length = if array.elements().is_encoded() {
             0
         } else {
@@ -204,16 +223,14 @@ impl ArrayStorageProofs {
                 None => (NonNull::dangling(), 0),
             },
         };
-        self.readable[slot] = length;
-        self.writable[slot] = writable;
-        self.values[slot] = MaybeUninit::new(values);
+        (values, length, writable)
     }
 
     /// Proves nothing, until the next `prove`.
     pub fn retire(&mut self) {
         self.readable = [0; ARRAY_PROOF_SLOTS];
         self.writable = [0; ARRAY_PROOF_SLOTS];
-        self.declined = [false; ARRAY_PROOF_SLOTS];
+        self.declined = 0;
     }
 }
 

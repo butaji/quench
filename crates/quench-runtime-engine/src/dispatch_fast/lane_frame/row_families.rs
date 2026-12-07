@@ -123,11 +123,7 @@ fn element_frame<const OP: u16, const ACC: u8, const FLAG: u8>(
             quench_runtime::bytecode::FieldLayout::ResultRegister
         )
     };
-    let elements = if reads {
-        None
-    } else {
-        Some(ElementSteps::of(script, ip))
-    };
+    let elements = (!reads).then(|| ElementSteps::of(script, ip));
     // A row a proof names (`FLAG_SET`, `proved_row`) reads and stores its array through the proof's span.
     let element_span = (FLAG == FLAG_SET)
         .then_some((script.cast::<u8>(), super::super::proof_span as ElementSpan));
