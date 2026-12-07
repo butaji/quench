@@ -9,9 +9,6 @@ mod frame_construct;
 pub(super) use frame_calls::push_frame_call_in_lane;
 pub(super) use frame_construct::frame_construct_in_lane;
 
-/// The caller depth a wasm export's return checks (`return_frame_in_lane`): the export's caller frame sits two below.
-const EXPORT_CALLER_GAP: usize = 2;
-
 /// `frame_call_in_lane` of an async function the general loop would push as a settling call
 /// (`Vm::in_loop_settling_target`): the callee starts as a job (`Vm::start_async_call`) beside
 /// the caller's activations, as a native that runs beside them does (`call_native_out_in_lane`),
@@ -275,71 +272,3 @@ fn caller_completion_value(vm: &mut Vm, call: &PendingGeneralCall, value: Value)
     vm.completed_call_value(&call.completion, call.caller, call.destination, value)
 }
 
-/// Return from a frame the general loop or a frame push made. Out of line
-/// so the activation return saves no registers.
-#[cold]
-#[inline(never)]
-pub(super) fn return_frame_in_lane(r: Registers, ip: Ip) -> Resumed {
-    let cx = context_in_lane();
-    // SAFETY: called only while a lane runs, from its return handler.
-    let i = unsafe { &*ip };
-    let vm = unsafe { vm(cx) };
-    if unsafe { (*cx).returns_script_frame } {
-        return Resumed::Exit(return_script_frame_in_lane(cx, ip, r.get(i.a), false));
-    }
-    let pending = unsafe { &mut *(*cx).pending };
-    #[cfg(feature = "wasm")]
-    if unsafe { (*cx).inline_calls }
-        && pending.last().is_some_and(|call| {
-            matches!(call.completion, CallCompletion::WasmExport(_))
-                && call.caller + EXPORT_CALLER_GAP == vm.frames.len()
-        })
-    {
-        return lane_return_wasm_export(cx, r.get(i.a));
-    }
-    if !plain_return_admitted(cx, pending) {
-        return Resumed::Exit(exit(ip));
-    }
-    let value = r.get(i.a);
-    let Some(call) = pending.pop() else {
-        return Resumed::Exit(exit(ip));
-    };
-    vm.retire_wasm_frame();
-    vm.active.registers = vm.frames[call.caller].registers.as_mut_ptr();
-    vm.write(call.caller, call.destination, value);
-    drop(call.call_guard);
-    let pc = vm.frames[call.caller].pc;
-    enter_frame_in_lane(cx, call.caller, pc)
-}
-
-/// Whether a frame's return completes its top pending call in the lane: a plain call's value into
-/// a caller of the same program. An in-loop `new` substitutes its receiver for a non-object result,
-/// which the general path's [[Construct]] step owns; a call into another program returns to the
-/// caller's, as the loop's return restores it.
-fn plain_return_admitted(cx: *mut LaneContext, pending: &[PendingGeneralCall]) -> bool {
-    (unsafe { (*cx).inline_calls })
-        && pending.last().is_some_and(|call| {
-            matches!(call.completion, CallCompletion::Value) && call.caller_program.is_none()
-        })
-}
-
-/// The return of an exported function's frame a JavaScript call pushed
-/// (`lane_wasm_export_frame`) with its encoded `value`: the frame retires, its caller's
-/// program runs again as the run's JavaScript (`LaneContext::script_calls`), and the call's
-/// register takes the value's JavaScript form (`CallCompletion::WasmExport`), or, for a call
-/// that completes its caller, the caller returns it.
-#[cold]
-#[inline(never)]
-pub(super) fn lane_return_wasm_export(cx: *mut LaneContext, value: Value) -> Resumed {
-    // The record is unused: a frame's return reads only its pending call.
-    quench_runtime::staged::wasm_activation::step_export_frame_return_of(
-        &mut LaneExportCall {
-            cx,
-            r: Registers(std::ptr::null_mut()),
-            ip: std::ptr::null(),
-            i: std::ptr::null(),
-            call: None,
-        },
-        value,
-    )
-}

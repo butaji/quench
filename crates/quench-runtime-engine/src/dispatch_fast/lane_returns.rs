@@ -110,13 +110,14 @@ lane_handler! {
 }
 
 lane_handler! {
-    /// `return_general_in_lane` of any other activation's completion, or the frame's return.
+    /// `return_general_in_lane` of any other activation's completion; a frame's return is the
+    /// general step's (`Vm::step` of the `Return` record, which leaves the lane to pop the frame).
     #[inline(never)]
     pub(super) fn return_other_in_lane<>(cx, r, ip, i, view) {
         if let Some(resumed) = complete_returning_in_lane(cx, ip, r.get(i.a)) {
             resume!(cx, resumed)
         }
-        resume!(cx, return_frame_in_lane(r, ip))
+        resume!(cx, general_step(cx, r, ip, view))
     }
 }
 
