@@ -35,27 +35,41 @@ pub(super) fn text_append(bytes: &[u8]) {
     }
 }
 
-/// Copies `bytes` to `to`: a count of one to two words as its first and last words, which overlap (a literal piece or a
-/// number's digits, where a call to `memcpy` costs more than the copy), any other by `memcpy`.
+/// Copies `bytes` to `to`: a count up to two words as two overlapping pieces of the widest unit it holds twice (a literal
+/// piece or a number's digits, where a call to `memcpy` costs more than the copy), a longer one by `memcpy`.
 ///
 /// # Safety
 /// `to` must have room for `bytes`, and not overlap them.
 #[inline(always)]
 unsafe fn copy_bytes(bytes: &[u8], to: *mut u8) {
-    const WORD: usize = size_of::<u64>();
-    let count = bytes.len();
-    // SAFETY: the caller's contract; both words lie within the `count` bytes at either end.
+    // SAFETY: the caller's contract; each piece lies within the `count` bytes at either end.
     unsafe {
-        if (WORD..=2 * WORD).contains(&count) {
-            let (first, last) = (
-                bytes.as_ptr().cast::<u64>().read_unaligned(),
-                bytes.as_ptr().add(count - WORD).cast::<u64>().read_unaligned(),
-            );
-            to.cast::<u64>().write_unaligned(first);
-            to.add(count - WORD).cast::<u64>().write_unaligned(last);
-        } else {
-            core::ptr::copy_nonoverlapping(bytes.as_ptr(), to, count);
+        match bytes.len() {
+            0 => {}
+            1 => *to = bytes[0],
+            2..4 => copy_ends::<u16>(bytes, to),
+            4..8 => copy_ends::<u32>(bytes, to),
+            8..=16 => copy_ends::<u64>(bytes, to),
+            count => core::ptr::copy_nonoverlapping(bytes.as_ptr(), to, count),
         }
+    }
+}
+
+/// Copies `bytes`, at least one `U` and at most two, to `to` as their first and last `U`, which overlap.
+///
+/// # Safety
+/// As `copy_bytes`, with `size_of::<U>() <= bytes.len() <= 2 * size_of::<U>()`.
+#[inline(always)]
+unsafe fn copy_ends<U: Copy>(bytes: &[u8], to: *mut u8) {
+    let last = bytes.len() - size_of::<U>();
+    // SAFETY: the caller's contract.
+    unsafe {
+        let (first, end) = (
+            bytes.as_ptr().cast::<U>().read_unaligned(),
+            bytes.as_ptr().add(last).cast::<U>().read_unaligned(),
+        );
+        to.cast::<U>().write_unaligned(first);
+        to.add(last).cast::<U>().write_unaligned(end);
     }
 }
 
@@ -134,13 +148,11 @@ pub(crate) extern "C" fn text_string() -> *const u8 {
     // its length word.
     unsafe {
         let (at, written, _) = TEXT;
+        let text = core::slice::from_raw_parts(at, written);
         let string = super::super::arena::bytes_allocate(STRING_LENGTH_BYTES + written);
-        let ascii = is_ascii(core::slice::from_raw_parts(at, written));
-        let flag = if ascii { 0 } else { STRING_NON_ASCII };
+        let flag = if is_ascii(text) { 0 } else { STRING_NON_ASCII };
         string.cast::<usize>().write_unaligned(written | flag);
-        if written > 0 {
-            core::ptr::copy_nonoverlapping(at, string.add(STRING_LENGTH_BYTES), written);
-        }
+        copy_bytes(text, string.add(STRING_LENGTH_BYTES));
         string
     }
 }
