@@ -111,57 +111,6 @@ pub(super) fn proven_compare_of<const BACKWARD: bool>(
     Some((proven_handler, formed))
 }
 
-/// The guarded instances of a register-register comparison jump, by `FORMED_COMPARISONS` entry (`compare_guarded_row`).
-pub(super) fn compare_guarded_instances<const BACKWARD: bool>()
--> [Handler; FORMED_COMPARISONS.len()] {
-    macro_rules! guarded { ($($n:literal)+) => { [$(compare_guarded_row::<BACKWARD, $n> as Handler),+] } }
-    guarded!(0 1 2 3 4 5 6 7)
-}
-
-/// The guarded instance of the plain comparison jump `record` (`COMPARE_JUMP_ROW`, not yet run) whose two operands are
-/// registers and whose operator is a `FORMED_COMPARISONS` one it decodes to (`formed_compare_of`). `None` otherwise.
-pub(crate) fn guarded_compare_jump(record: &LaneInstruction) -> Option<Handler> {
-    const OP: u16 = quench_runtime::staged::COMPARE_JUMP_ROW;
-    let backward = if record.handler == jump_row::<OP>(true) as *const () {
-        true
-    } else if record.handler == jump_row::<OP>(false) as *const () {
-        false
-    } else {
-        return None;
-    };
-    let (entry, left, right) = formed_compare_of(record)?;
-    if left.kind() != Some(quench_runtime::bytecode::OperandKind::Register)
-        || right.kind() != Some(quench_runtime::bytecode::OperandKind::Register)
-    {
-        return None;
-    }
-    if backward {
-        compare_guarded_instances::<true>().get(entry).copied()
-    } else {
-        compare_guarded_instances::<false>().get(entry).copied()
-    }
-}
-
-script_handler! {
-    /// The comparison jump over two registers, its operator `FORMED_COMPARISONS[ENTRY]`, that the view's int32 kinds do not
-    /// prove (`guarded_compare_jump`). It tests both registers' int32 tags, once per execution: an int32 pair runs the proven
-    /// instance (`proven_compare_row`) over the same record. Any other pair requickens the record to its formed register and
-    /// register instance (`compare_jump_row`) for good.
-    pub(crate) fn compare_guarded_row<BACKWARD: bool, ENTRY: u8>(cx, r, ip, i, view) {
-        // SAFETY: `guarded_compare_jump` installed this form on a record whose two operands are registers, which it keeps.
-        let (left, right) = unsafe { (Operand(i.b).register_index().unwrap_unchecked(), Operand(i.c).register_index().unwrap_unchecked()) };
-        if r.int(left).is_some() && r.int(right).is_some() {
-            if let Some(proven) = proven_compare_row::<BACKWARD>(2 * usize::from(ENTRY)) {
-                sibling!(proven, r, ip, view)
-            }
-        }
-        let general = compare_jump_row::<BACKWARD>(FORMED_COMPARISONS[usize::from(ENTRY)], Operand(i.b), Operand(i.c))
-            .unwrap_or(jump_row::<{ quench_runtime::staged::COMPARE_JUMP_ROW }>(BACKWARD));
-        requicken(ip, general);
-        sibling!(general, r, ip, view)
-    }
-}
-
 /// Whether `compare_jump_row` forms the comparison `operator` over `left` and `right` as one of its
 /// register-constant instances (`compare_operands`), which read the constant from the record's `mode`.
 pub(super) fn formed_with_constant(operator: u32, left: Operand, right: Operand) -> bool {
@@ -249,7 +198,6 @@ pub(crate) fn unformed_compare_jump(handler: *const ()) -> Option<Handler> {
 fn moved_compare_jump<const BACKWARD: bool>(handler: *const ()) -> bool {
     compare_jump_instances::<BACKWARD>()
         .into_iter()
-        .chain(compare_guarded_instances::<BACKWARD>())
         .any(|row| row as *const () == handler)
 }
 
