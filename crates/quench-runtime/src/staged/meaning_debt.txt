@@ -1,22 +1,17 @@
 # Meaning debt: each call of a routine that does an operation's meaning outside the staged rows
 # (`tests/staged_guards/coverage/meaning.rs`, `every_operation_meaning_is_a_row`). Lines are
 # `file routine count`; counts may only shrink, and a new line fails. Goal: an empty file.
-# total 51
+# total 40
 ../../quench-runtime-engine/src/compiled/base_body.rs activation_value_step 1
 ../../quench-runtime-engine/src/compiled/base_region/function/rows.rs call_out 1
 ../../quench-runtime-engine/src/compiled/base_region/steps/lowering.rs call_out 1
 ../../quench-runtime-engine/src/compiled/js_semantic_callouts/chain/execute.rs try_inline_user_call 1
 ../../quench-runtime-engine/src/dispatch_fast/array_steps/steps.rs apply_step_value_in_lane 3
-../../quench-runtime-engine/src/dispatch_fast/binary_operands.rs binary_values_classified 2
-../../quench-runtime-engine/src/dispatch_fast/binary_operands.rs binary_values_declined 1
-../../quench-runtime-engine/src/dispatch_fast/binary_operands.rs relation_other 1
 ../../quench-runtime-engine/src/dispatch_fast/captures_and_literals.rs closure_in_lane 1
 ../../quench-runtime-engine/src/dispatch_fast/field_define_rows.rs nested_value_in_lane 1
 ../../quench-runtime-engine/src/dispatch_fast/in_place_natives.rs in_place_native_value_inline 1
-../../quench-runtime-engine/src/dispatch_fast/lane_frame/hosts.rs comparison_decision 1
 ../../quench-runtime-engine/src/dispatch_fast/lane_frame/lane_values.rs literal_array_value_in_lane 1
 ../../quench-runtime-engine/src/dispatch_fast/lane_frame/lane_values.rs object_literal_value_in_lane 1
-../../quench-runtime-engine/src/dispatch_fast/lane_frame/row_families/value.rs unary_values 2
 ../../quench-runtime-engine/src/dispatch_fast/lane_native_calls.rs in_place_native_value_inline 1
 ../../quench-runtime-engine/src/dispatch_fast/native_call_misses.rs call_for_each_once_in_lane 1
 ../../quench-runtime-engine/src/dispatch_fast/native_calls.rs in_place_native_value_inline 1
@@ -24,12 +19,8 @@
 ../../quench-runtime-engine/src/dispatch_fast/nested_reads.rs nested_polymorphic_value_in_lane 1
 ../../quench-runtime-engine/src/dispatch_fast/operands_and_in_place.rs call_out 2
 ../../quench-runtime-engine/src/dispatch_fast/operands_and_in_place/window_closures.rs closure_in_lane 2
-../../quench-runtime-engine/src/dispatch_fast/read_memo_rows.rs comparison_decision 1
 ../../quench-runtime-engine/src/dispatch_fast/read_memo_rows.rs nested_value_in_lane 1
 ../../quench-runtime-engine/src/dispatch_fast/read_memo_rows.rs object_literal_value_in_lane 1
-../../quench-runtime-engine/src/dispatch_fast/store_and_loop_rows.rs relation_other 1
-../../quench-runtime-engine/src/dispatch_fast/unary_values.rs unary_values 1
-../../quench-runtime-engine/src/dispatch_fast/vm_steps.rs comparison_decision 1
 ../../quench-runtime-engine/src/dispatch_fast/vm_steps/activation_steps.rs activation_value_step 1
 ../../quench-runtime-engine/src/dispatch_fast/vm_steps/activation_steps.rs owner_step 2
 ../../quench-runtime-engine/src/dispatch_fast/vm_steps/call_outs.rs call_out 2

@@ -22,13 +22,10 @@ const MEANING_ROUTINES: &[&str] = &[
     // Native bodies run in place.
     "in_place_native_value",
     "in_place_native_value_inline",
-    // Operators the Number row declines. (`Vm::number_binary` is not listed: it applies the one
-    // operator table, `vm/operations/number_rows.rs`, which the staged numeric rows run on every stage.)
-    "binary_values_classified",
-    "binary_values_declined",
-    "relation_other",
-    "unary_values",
-    "comparison_decision",
+    // (Operators the Number row declines are no debt: the lane's answers are the one operator table,
+    // `vm/operations/number_rows.rs`, that the staged numeric rows run on every stage, then the
+    // operator's plan, `staged::operator_plan`, by `Vm::binary_without_guest`; and `Vm::unary` where
+    // `Vm::unary_runs_no_guest` admits it.)
     // Element and nested property reads in frame hooks.
     "row_index_read",
     "row_index_write",

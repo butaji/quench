@@ -110,7 +110,7 @@ impl CaptureStores {
 }
 
 /// The lane context's steady decisions of a pair the words leave, erased of its host so the frame
-/// names no `H` (`comparison_decision`).
+/// names no `H` (`Vm::relation_without_guest`).
 #[derive(Clone, Copy)]
 pub(super) struct Decisions {
     pub(super) context: *mut (),
@@ -131,12 +131,8 @@ impl Decisions {
         Self {
             context: cx.cast(),
             decide: |context, operator, left, right| {
-                super::super::vm_steps::comparison_decision(
-                    unsafe { vm(context.cast::<LaneContext>()) },
-                    operator,
-                    left,
-                    right,
-                )
+                unsafe { vm(context.cast::<LaneContext>()) }
+                    .relation_without_guest(operator, left, right)
             },
             prototype: |context, constructor| {
                 unsafe { vm(context.cast::<LaneContext>()) }

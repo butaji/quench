@@ -56,8 +56,9 @@ pub(super) unsafe fn binary_values_classified(
     }
 }
 
-/// `binary_values_classified` of operands the Number path declines, in the order their probes
-/// decide them. Out of line and cold: the lane's Number operations never reach it.
+/// `binary_values_classified` of operands the Number path declines: the operator's plan
+/// (`Vm::binary_without_guest`), whose value may be allocated. Out of line and cold: the lane's
+/// Number operations never reach it.
 ///
 /// # Safety
 /// `cx` is the running lane's context.
@@ -69,85 +70,11 @@ unsafe fn binary_values_declined(
     left: Value,
     right: Value,
 ) -> Option<Value> {
-    if let Some(value) = unsafe { heap_relation_value(cx, operator, left, right) } {
-        return Some(value);
-    }
-    // `undefined`, `null` or a Boolean among Numbers, as Sunspider's `x | 0` of a missing
-    // element or an emulator's `flag & mask`; a string key's `"k" + i` first.
-    if let Some(value) = concat_or_immediate(cx, operator, left, right) {
-        return Some(value);
-    }
-    if operator == quench_runtime::vm::operations::ADDITION {
-        return concat_value(cx, left, right).or_else(|| bigint_value(cx, operator, left, right));
-    }
-    // A comparison, `instanceof`, or an ordinary-object `in` (`relation_other`),
-    // decides from the operands; any other operator past Numbers may be a BigInt's.
-    if operator <= quench_runtime::vm::operations::LAST_COMPARISON_OPERATOR
-        || operator == INSTANCEOF_OPERATOR
-        || operator == IN_OPERATOR
-    {
-        return relation_outcome(operator, left, right).map(Value::boolean);
-    }
-    if let Some(value) = exponent_value(operator, left, right) {
-        return Some(value);
-    }
-    bigint_value(cx, operator, left, right)
-}
-
-/// The relation of two heap operands: two strings ordered (`a < b` over string keys, a sort's
-/// comparator) decide by their texts, then two BigInts ordered (`a < b` over BigInt keys) by their
-/// cells, before the immediate probes, which would only decline them. `None` for other operands.
-///
-/// # Safety
-/// `cx` is the running lane's context.
-unsafe fn heap_relation_value(
-    cx: *mut LaneContext,
-    operator: u32,
-    left: Value,
-    right: Value,
-) -> Option<Value> {
-    if !(left.is_heap() && right.is_heap()) {
-        return None;
-    }
     let vm = unsafe { vm(cx) };
-    let ordered_strings = (STRICT_INEQUALITY_OPERATOR + 1
-        ..=quench_runtime::vm::operations::LAST_COMPARISON_OPERATOR)
-        .contains(&operator);
-    let holds = ordered_strings
-        .then(|| vm.string_relation(operator, left, right))
-        .flatten()
-        .or_else(|| vm.bigint_relation(operator, left, right))?;
-    Some(Value::boolean(holds))
-}
-
-/// `**` of two Numbers (raytrace's `x ** 2`), which `number_binary` leaves.
-fn exponent_value(operator: u32, left: Value, right: Value) -> Option<Value> {
-    if operator != oxc_ast::ast::BinaryOperator::Exponential as u32 {
-        return None;
-    }
-    let (base, exponent) = (left.as_number()?, right.as_number()?);
-    Some(Value::number(quench_runtime::vm::operations::exponentiate(
-        base, exponent,
-    )))
-}
-
-/// `+` of a string operand (`concat_value`), as a key built as `"k" + i`, before the
-/// immediate operands' tests, which a string fails; else `Vm::immediate_binary`.
-#[inline(always)]
-pub(super) fn concat_or_immediate(
-    cx: *mut LaneContext,
-    operator: u32,
-    left: Value,
-    right: Value,
-) -> Option<Value> {
-    let heap = unsafe { vm(cx) }.heap_reads();
-    if operator == quench_runtime::vm::operations::ADDITION
-        && (heap.is_string(left) || heap.is_string(right))
-        && let Some(value) = concat_value(cx, left, right)
-    {
-        return Some(value);
-    }
-    unsafe { vm(cx) }.immediate_binary(operator, left, right)
+    // SAFETY: the context's program outlives the lane run.
+    let value = vm.binary_without_guest(unsafe { &*(*cx).code }, operator, left, right)?;
+    note_allocation(vm);
+    Some(value)
 }
 
 /// The value of a returning `Binary`, which keeps its operands encoded: each operand is read
@@ -187,21 +114,6 @@ pub(super) unsafe fn returning_binary_value_in_lane(
     unsafe { binary_values_classified(cx, i.imm(), left, right, Value::numeric_pair(left, right)) }
 }
 
-/// A BigInt operator of two BigInts that raises nothing (`Vm::bigint_binary_value`), which
-/// allocates the result; `None` leaves the operation, and any error, to the general path.
-#[inline(never)]
-pub(super) fn bigint_value(
-    cx: *mut LaneContext,
-    operator: u32,
-    left: Value,
-    right: Value,
-) -> Option<Value> {
-    let vm = unsafe { vm(cx) };
-    let value = vm.bigint_binary_value(operator, left, right)?;
-    note_allocation(vm);
-    Some(value)
-}
-
 /// `+` of operands that become strings without guest code (`Vm::primitive_concatenation`),
 /// which allocates the result; `None` leaves any other `+` to the general path. Out of line,
 /// so the numeric handlers that fall back to it keep their code.
@@ -212,29 +124,6 @@ pub(super) fn concat_value(cx: *mut LaneContext, left: Value, right: Value) -> O
     let value = vm.primitive_concatenation(unsafe { &*(*cx).code }, left, right)?;
     note_allocation(vm);
     Some(value)
-}
-
-/// A relation the lane decides without running guest code: Number comparison, identity
-/// decided from the operand words, then `relation_other`. Matches rather than
-/// `Option::or_else` closures, which capture the operands by reference and, left out of
-/// line, would cost the calling handler its tail call to the next record.
-#[inline(always)]
-pub(super) fn relation_outcome(operator: u32, left: Value, right: Value) -> Option<bool> {
-    // Two heap values are no Numbers: their identity decides without the Number decode.
-    if left.is_heap()
-        && right.is_heap()
-        && let Some(holds) = Vm::word_identity_equality(operator, left, right)
-    {
-        return Some(holds);
-    }
-    if let Some((holds, _)) = quench_runtime::vm::operations::number_relation(operator, left, right)
-    {
-        return Some(holds);
-    }
-    if let Some(holds) = Vm::word_identity_equality(operator, left, right) {
-        return Some(holds);
-    }
-    relation_other(operator, left, right)
 }
 
 /// `lane_return_value!` past the common return (`complete_plain_activation_in_lane`): any

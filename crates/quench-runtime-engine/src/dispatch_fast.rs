@@ -34,7 +34,6 @@ use quench_runtime::bytecode::{
     FieldLayout, FieldStore, Function, ImmediateLayout, ImmediateRole, InstructionField,
     RegisterList, StoreReceiver, Traits, WideInstruction,
 };
-use quench_runtime::staged::compare::{IN_OPERATOR, INSTANCEOF_OPERATOR};
 use quench_runtime::staged::{Concrete, Form, Step, op_kind::BACK_EDGE, step_back_edge_of};
 use quench_runtime::tier_surface::InlineObjectHeader;
 use quench_runtime::value_vec::INLINE_PROPERTY_COUNT;

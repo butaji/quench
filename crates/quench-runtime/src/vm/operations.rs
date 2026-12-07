@@ -17,6 +17,7 @@ mod equality_comparisons;
 mod list_creation;
 mod native_calls;
 mod native_table;
+mod operator_probes;
 mod string_relations;
 
 // The operator codes the shared rows name (`number_rows::binary_operator`, `unary_operator`) are the parser's.

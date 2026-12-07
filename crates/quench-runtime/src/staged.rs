@@ -109,6 +109,8 @@ pub use operation::{COMPARE_JUMP_ROW, METHOD_CALL_ROW};
 mod binary_class;
 #[allow(unused_imports)]
 pub use binary_class::BinaryClass;
+mod operator_plan;
+pub use operator_plan::{BinaryProbe, RelationProbe, binary_probes, is_relation, relation_probes};
 mod edge;
 pub use edge::Edge;
 
