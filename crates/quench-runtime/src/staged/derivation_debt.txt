@@ -1,7 +1,7 @@
 # Derivation debt: each place a tier decides an opcode's meaning outside its staged row
 # (`tests/staged_guards/coverage.rs`, `tiers_derive_opcode_meaning_from_the_interpreter`). Lines are
 # `file token count`; counts may only shrink, and a new line fails. Goal: an empty file.
-# total 48
+# total 46
 ../../quench-runtime-engine/src/dispatch_fast/array_steps/steps.rs fn:lane_* 1
 ../../quench-runtime-engine/src/dispatch_fast/call_misses.rs fn:lane_* 6
 ../../quench-runtime-engine/src/dispatch_fast/cross_call_misses.rs fn:lane_* 3
@@ -11,7 +11,6 @@
 ../../quench-runtime-engine/src/dispatch_fast/inlined_views.rs fn:lane_* 1
 ../../quench-runtime-engine/src/dispatch_fast/keeping_calls.rs fn:lane_* 1
 ../../quench-runtime-engine/src/dispatch_fast/lane_eval.rs fn:lane_* 1
-../../quench-runtime-engine/src/dispatch_fast/lane_frame/compare_jumps.rs fn:lane_* 2
 ../../quench-runtime-engine/src/dispatch_fast/lane_frame/jumps.rs fn:lane_* 1
 ../../quench-runtime-engine/src/dispatch_fast/lane_returns.rs fn:lane_* 1
 ../../quench-runtime-engine/src/dispatch_fast/leaf_calls.rs fn:lane_* 1
