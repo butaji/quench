@@ -5,7 +5,8 @@ use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 use quench_runtime::staged::call_getter::{
-    GetterAnswer, GetterCall, GetterKind, step_getter_call_of, step_getter_invoke_of,
+    GetterAnswer, GetterCall, GetterKind, step_getter_answer_of, step_getter_call_of,
+    step_getter_invoke_of,
 };
 use quench_runtime::staged::{Concrete, Step};
 use quench_runtime::vm::accessor_cache::GetterEntryRead;
@@ -437,11 +438,19 @@ unsafe fn enter_getter_leaf(
 script_handler! {
     /// The generated getter read (`GETTER_THIS`, `GETTER_REGISTER`) past its hint: the read the
     /// getter's answer makes (`step_getter_answer_of`), whose getter's own field becomes the
-    /// hint (`AccessorCall::hold_getter_hint`). A getter the answer declines takes `get_field_getter_miss`.
+    /// hint (`AccessorCall::hold_field_hint`). A getter the answer declines takes `get_field_getter_miss`.
     #[inline(never)]
     pub(crate) fn row_get_field_getter_refresh<>(cx, r, ip, i, view) {
         let base = unsafe { field_base_in_lane(cx, r, quench_runtime::bytecode::FieldBase(i.b)) };
-        let Some(value) = base.and_then(|base| unsafe { AccessorCall::of(cx).hold_getter_hint(ip, i, base) }) else {
+        let accessor = AccessorCall::of(cx);
+        let held = base.and_then(|base| {
+            let (site, getter) = unsafe { accessor.site_getter(i, base) }?;
+            let mut answer = LaneGetterAnswer { cx, memo: GetterMemo::Off };
+            let value = step_getter_answer_of(&mut Concrete::new(std::ptr::null()), &mut answer, getter, base)?;
+            accessor.hold_field_hint(ip, i, site, getter, base);
+            Some(value)
+        });
+        let Some(value) = held else {
             requicken(ip, protocol_handler::<{ quench_runtime::bytecode::FIELD_READ as u16 }, ACC_NONE, { protocol_family::ELEMENT | protocol_misses::element::GET_FIELD_GETTER as u16 }>());
             sibling!(get_field_getter_miss, r, ip, Carried::script(cx))
         };

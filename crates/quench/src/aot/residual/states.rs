@@ -25,10 +25,19 @@ pub(super) struct States {
     spacing: usize,
 }
 
-/// The pcs between checkpoints for `width` slots: a checkpoint's whole state spread over its pcs, `width / spacing`,
-/// against the changes that grow along them, about one per pc, is least at the square root of the width.
-fn spacing(width: usize) -> usize {
-    width.isqrt().max(1)
+/// The most kinds a function's states hold whole at every pc (`spacing`): 2^20 kinds of 16 bytes, 16 MB for its
+/// compile. Under it a set writes a pc's own state and a join moves no checkpoint's changes; past it the states shrink
+/// to about the square root of their width per pc, at a diff per set (raytrace's compile: 1.55G Ir to 1.29G).
+const DENSE_KINDS: usize = 1 << 20;
+
+/// The pcs between checkpoints for `len` pcs of `width` slots: every pc where the states held whole fit
+/// `DENSE_KINDS`, else the least of a checkpoint's whole state spread over its pcs, `width / spacing`, against the
+/// changes that grow along them, about one per pc: the square root of the width.
+fn spacing(len: usize, width: usize) -> usize {
+    match len.saturating_mul(width) <= DENSE_KINDS {
+        true => 1,
+        false => width.isqrt().max(1),
+    }
 }
 
 impl States {
@@ -36,14 +45,16 @@ impl States {
         Self {
             points: vec![Point::Unreached; len],
             width,
-            spacing: spacing(width),
+            spacing: spacing(len, width),
         }
     }
 
     /// The kinds the states of `len` pcs over `width` slots hold where each pc changes about one slot.
     pub(super) fn estimate(len: usize, width: usize) -> u64 {
-        let spacing = spacing(width);
-        (len * (width.div_ceil(spacing) + spacing)) as u64
+        match spacing(len, width) {
+            1 => (len * width) as u64,
+            spacing => (len * (width.div_ceil(spacing) + spacing)) as u64,
+        }
     }
 
     pub(super) fn len(&self) -> usize {
@@ -129,6 +140,10 @@ impl States {
 
     /// Makes `state` the kinds before `pc`.
     pub(super) fn set(&mut self, pc: usize, state: &[Val]) {
+        if let (1, Point::Whole(kept)) = (self.spacing, &mut self.points[pc]) {
+            kept.copy_from_slice(state);
+            return;
+        }
         let at = self.checkpoint(pc);
         if at == pc {
             let old = std::mem::replace(&mut self.points[pc], Point::Whole(state.into()));
@@ -178,15 +193,20 @@ impl States {
         }
     }
 
-    /// `join` of a point kept whole, in place: a checkpoint re-states its pcs' changes by the slots that moved.
+    /// `join` of a point kept whole, in place: a checkpoint with pcs past it re-states their changes by the slots that
+    /// moved.
     fn join_whole(&mut self, pc: usize, state: &[Val], combine: fn(&Val, &Val) -> Val) -> bool {
-        let checkpoint = self.checkpoint(pc) == pc;
+        let checkpoint = self.spacing > 1 && self.checkpoint(pc) == pc;
         let Point::Whole(kept) = &mut self.points[pc] else {
             unreachable!("a whole point joins whole");
         };
         let (mut moved, mut changed) = (Vec::new(), false);
         for (slot, (kept, incoming)) in kept.iter_mut().zip(state).enumerate() {
-            let joined = joined(kept, incoming, combine);
+            // Both joins are idempotent: a slot that arrives as it is kept stays.
+            if same(kept, incoming) {
+                continue;
+            }
+            let joined = combine(kept, incoming);
             if !same(&joined, kept) {
                 if checkpoint {
                     moved.push((slot as u32, *kept));
@@ -296,6 +316,7 @@ fn rebased(changed: &[(u32, Val)], moved: &[(u32, Val)], new: &[Val]) -> Box<[(u
 
 /// What a slot keeping `kept` holds once `incoming` joins it by `combine`; both joins are idempotent, so a slot that
 /// arrives as it is kept stays.
+#[inline(always)]
 fn joined(kept: &Val, incoming: &Val, combine: fn(&Val, &Val) -> Val) -> Val {
     match same(kept, incoming) {
         true => *kept,

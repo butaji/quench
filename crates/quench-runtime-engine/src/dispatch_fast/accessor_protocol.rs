@@ -87,47 +87,33 @@ impl AccessorCall {
         lane_read_getter(self.cx, r, ip, i, getter, base)
     }
 
-    /// What the getter the site cached answers for `base` (`step_getter_answer_of`), made the record's
-    /// hint where the getter returns an own field of its receiver; any other getter moves the record
-    /// to `get_field_getter_miss` for good.
+    /// The field cache site of the `GetField` record `i` and the getter it caches for `base`
+    /// (`Vm::cached_field_getter`): what `row_get_field_getter_refresh` answers.
     ///
     /// # Safety
-    /// `self.cx` is the running lane's context and `ip` the `GetField` record `i`.
-    pub(crate) unsafe fn hold_getter_hint(
+    /// `self.cx` is the running lane's context.
+    pub(crate) unsafe fn site_getter(
         &self,
-        ip: Ip,
         i: &LaneInstruction,
         base: Value,
-    ) -> Option<Value> {
+    ) -> Option<(usize, Value)> {
         let vm = unsafe { vm(self.cx) };
         let site = vm.field_cache_index(i.c);
-        let getter = vm.cached_field_getter(base, i.imm(), site)?;
-        let mut answer = LaneGetterAnswer {
-            cx: self.cx,
-            memo: GetterMemo::Off,
-        };
-        let value = step_getter_answer_of(
-            &mut Concrete::new(std::ptr::null()),
-            &mut answer,
-            getter,
-            base,
-        )?;
-        self.hold_field_hint(vm, ip, i, site, getter, base);
-        Some(value)
+        Some((site, vm.cached_field_getter(base, i.imm(), site)?))
     }
 
     /// The hint of the `GetField` record `ip` for `getter`, which answers `base` with its own field
     /// (`getter_field_slot`): `set_getter_hint` holds it, else the record moves to
     /// `get_field_getter_miss` for good.
-    fn hold_field_hint(
+    pub(crate) fn hold_field_hint(
         &self,
-        vm: &mut Vm,
         ip: Ip,
         i: &LaneInstruction,
         site: usize,
         getter: Value,
         base: Value,
     ) {
+        let vm = unsafe { vm(self.cx) };
         let slot = self.getter_field_slot(getter, base).filter(|_| {
             !vm.is_private_name(i.imm()) && vm.cached_accessor_on_prototype(base, i.imm(), site)
         });

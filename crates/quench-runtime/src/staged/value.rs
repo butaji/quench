@@ -44,22 +44,15 @@ pub fn direct_object_id<S: Stage>(stage: &mut S, bits: S::Word) -> S::Word {
 /// distinct int-tagged words are two distinct values. At a machine it is a flag word.
 #[inline(always)]
 pub fn is_int<T: TagOps>(ops: &mut T, bits: T::Word) -> T::Flag {
-    tag_is(ops, bits, ValueLayout::INT_TAG)
+    let tag = ops.and_imm(bits, ValueLayout::TAG_MASK);
+    ops.eq_imm(tag, ValueLayout::INT_TAG)
 }
-
-/// Whether the tag field of `bits` is `tag`'s: one shift and a compare with a small immediate, so
-/// no 64-bit mask or tag is materialized (`TAG_MASK` is every bit from `TAG_SHIFT` up).
-#[inline(always)]
-fn tag_is<T: TagOps>(ops: &mut T, bits: T::Word, tag: u64) -> T::Flag {
-    let field = ops.shr_imm(bits, u64::from(ValueLayout::TAG_SHIFT));
-    ops.eq_imm(field, tag >> ValueLayout::TAG_SHIFT)
-}
-const _: () = assert!(ValueLayout::TAG_MASK == u64::MAX << ValueLayout::TAG_SHIFT);
 
 /// Whether `bits` is a heap reference (`Value::is_heap`).
 #[inline(always)]
 pub fn is_heap<S: Stage>(stage: &mut S, bits: S::Word) -> S::Cond {
-    tag_is(stage, bits, ValueLayout::HEAP_TAG)
+    let tag = stage.and_imm(bits, ValueLayout::TAG_MASK);
+    stage.eq_imm(tag, ValueLayout::HEAP_TAG)
 }
 
 /// The language bits of a declared parameter's mask (the
@@ -141,11 +134,14 @@ fn class_language_bits<S: Stage, const N: usize>(
     languages
 }
 
-/// Whether `bits` is `true` or `false` (`Value::as_bool`): the boolean tag, whose only words are
-/// `FALSE` and `TRUE`.
+/// Whether `bits` is `true` or `false` (`Value::as_bool`).
 #[inline(always)]
 pub fn is_boolean<S: Stage>(stage: &mut S, bits: S::Word) -> S::Cond {
-    tag_is(stage, bits, crate::Value::FALSE.to_bits())
+    let (truthy, falsy) = (
+        stage.eq_imm(bits, crate::Value::TRUE.to_bits()),
+        stage.eq_imm(bits, crate::Value::FALSE.to_bits()),
+    );
+    stage.any(truthy, falsy)
 }
 
 /// Whether `bits` is `undefined`.
