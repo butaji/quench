@@ -36,6 +36,15 @@ pub fn boxed_number<M: MachineScalar>(machine: &mut M, number: M::Word) -> M::Wo
     machine.raw_binary_imm(Binary::Add, bits, NUMBER_OFFSET)
 }
 
+/// The word of the binary64 `number` the build holds: `boxed_number`'s, folded.
+pub fn number_word(number: f64) -> i64 {
+    let bits = match number.is_nan() {
+        true => ValueLayout::CANONICAL_NAN,
+        false => number.to_bits(),
+    };
+    (bits as i64).wrapping_add(NUMBER_OFFSET)
+}
+
 /// The binary64 a word that holds a Number holds.
 #[inline(always)]
 pub fn unboxed_number<M: MachineScalar>(machine: &mut M, word: M::Word) -> M::Word {
@@ -102,4 +111,13 @@ pub fn typeof_is<M: MachineScalar>(
 #[inline(always)]
 pub fn same<M: MachineScalar>(machine: &mut M, left: M::Word, right: M::Word) -> M::Word {
     machine.raw_compare(Relation::Equal, left, right)
+}
+
+/// Whether `word` holds the binary64 `number`: a Number equal to it (NaN equal to none, the zeros to each other).
+#[inline(always)]
+pub fn number_equal<M: MachineScalar>(machine: &mut M, word: M::Word, number: M::Word) -> M::Word {
+    let is = is_number(machine, word);
+    let held = unboxed_number(machine, word);
+    let equal = machine.raw_compare(Relation::FloatEqual, held, number);
+    machine.raw_binary(Binary::And, is, equal)
 }

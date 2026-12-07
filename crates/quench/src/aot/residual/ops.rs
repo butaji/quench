@@ -366,9 +366,10 @@ pub(super) fn decided_comparison(operator: u32, left: &Val, right: &Val) -> Opti
         }
         (Val::Text(a), Val::Text(b)) => a.get() == b.get(),
         (Val::Bool(a), Val::Bool(b)) => a == b,
-        // A boolean is strictly equal to no value of another type.
-        (Val::Bool(_) | Val::Boolean, other) | (other, Val::Bool(_) | Val::Boolean)
-            if strict(operator) && never_boolean(other) =>
+        // A value is strictly equal to no value of another type.
+        (left, right)
+            if strict(operator)
+                && type_of(left).zip(type_of(right)).is_some_and(|(a, b)| a != b) =>
         {
             false
         }
@@ -400,14 +401,15 @@ pub(super) fn string_equality(operator: u32, left: &Val, right: &Val) -> bool {
 }
 
 /// Whether a comparison jump by `operator` is answered by a test of its operands' values rather than a row: an
-/// equality of strings, an absence test, an identity of dynamic words (`dynamic::word_identity`), or an `instanceof`
+/// equality of strings, an absence test, an identity of dynamic words (`dynamic::identity`), or an `instanceof`
 /// whether a word addresses an object answers (`addresses_object`).
 pub(super) fn tested_by_value(facts: &Facts, operator: u32, left: &Val, right: &Val) -> bool {
     string_equality(operator, left, right)
         || absence_test(operator, left, right)
         || boolean_equality(operator, left, right).is_some()
-        || super::dynamic::word_identity(operator, left, right)
+        || super::dynamic::identity(operator, left, right).is_some()
         || addresses_object(facts, operator, left, right)
+        || super::instance::by_class(facts, operator, left, right).is_some()
 }
 
 /// The constant an equality by `operator` compares a boolean with (`true` or `false`), where one side is a boolean the
@@ -453,20 +455,17 @@ pub(super) fn strict(operator: u32) -> bool {
     operator == B::StrictEquality as u32 || operator == B::StrictInequality as u32
 }
 
-/// Whether a kind's values are never a boolean: a Number, a string, an object, `null` or `undefined`.
-fn never_boolean(kind: &Val) -> bool {
-    kind.rank().is_some()
-        || kind.string()
-        || matches!(
-            kind,
-            Val::Null
-                | Val::Undefined
-                | Val::Object(_)
-                | Val::Union(..)
-                | Val::Ref(_)
-                | Val::Nullish(_)
-                | Val::Closure(_)
-        )
+/// The type (ECMAScript's Type, by its `typeof` name, `null` apart) every value of `kind` has, where one does.
+fn type_of(kind: &Val) -> Option<&'static str> {
+    Some(match kind {
+        kind if kind.rank().is_some() => "number",
+        kind if kind.string() => "string",
+        Val::Bool(_) | Val::Boolean => "boolean",
+        Val::Object(_) | Val::Union(_, false) => "object",
+        Val::Null => "null",
+        Val::Undefined => "undefined",
+        _ => return None,
+    })
 }
 
 /// Whether a kind's values are never `undefined` or `null`: a Number that is an int or a binary64, a text, a boolean.

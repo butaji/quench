@@ -36,6 +36,7 @@ pub(super) fn boxable(kind: &Val) -> bool {
         | Val::Null
         | Val::Undefined
         | Val::Bool(_)
+        | Val::Frozen(_)
         | Val::Boolean
         | Val::Object(_)
         | Val::Ref(_)
@@ -73,18 +74,32 @@ pub(super) fn into_word(left: &Val, right: &Val) -> Option<Val> {
         .then(|| joined(left, right).unwrap_or(Val::Top))
 }
 
-/// Whether a comparison by `operator` is a strict (in)equality of a dynamic word with a value of a kind that is
-/// neither a Number nor a string nor a word: its words are equal exactly where the values are, a Number's and a
-/// string's word never equal to the other's.
-pub(super) fn word_identity(operator: u32, left: &Val, right: &Val) -> bool {
-    let single = |kind: &Val| {
-        boxable(kind) && !matches!(kind, Val::Dynamic(_)) && !kind.string() && kind.rank().is_none()
+/// How a strict (in)equality compares a dynamic word with a value of another kind.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Identity {
+    /// A kind of single words (neither a Number nor a string nor a word): the words are equal exactly where the values
+    /// are.
+    Word,
+    /// A Number: where the word holds a Number, by its binary64 (NaN unequal, the zeros equal).
+    Number,
+    /// A string: where the word holds a string value, by its units.
+    String,
+}
+
+/// How a comparison by `operator` of `left` and `right` compares a dynamic word with the other, where it is a strict
+/// (in)equality of one with a value of another boxable kind.
+pub(super) fn identity(operator: u32, left: &Val, right: &Val) -> Option<Identity> {
+    let ((Val::Dynamic(_), other) | (other, Val::Dynamic(_))) = (left, right) else {
+        return None;
     };
-    super::ops::strict(operator)
-        && match (left, right) {
-            (Val::Dynamic(_), other) | (other, Val::Dynamic(_)) => single(other),
-            _ => false,
-        }
+    if !super::ops::strict(operator) || !boxable(other) || matches!(other, Val::Dynamic(_)) {
+        return None;
+    }
+    Some(match other {
+        kind if kind.rank().is_some() => Identity::Number,
+        kind if kind.string() => Identity::String,
+        _ => Identity::Word,
+    })
 }
 
 /// The kind a use of one kind reads a dynamic word as, once its check holds (`Emitter::objects_assumed`): an object of

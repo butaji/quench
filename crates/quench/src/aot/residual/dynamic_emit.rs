@@ -1,10 +1,12 @@
 //! The code of dynamic words (`dynamic`): a value boxed where its kind joins into one, and a word's tag read where a
 //! use needs one kind, by the rows of `staged::residual_word`.
 use super::emit::{Emitter, Held};
+use super::dynamic::Identity;
 use super::kinds::{Val, RANK_NUMBER};
+use super::lower::Edge;
 use quench_layers::engine::closed_code::{self as code, ir};
 use quench_runtime::bytecode::WideInstruction;
-use quench_runtime::staged::machine::{Binary, MachineScalar};
+use quench_runtime::staged::machine::{Binary, MachineScalar, Relation};
 use quench_runtime::staged::residual_word as word;
 
 impl Emitter<'_, '_> {
@@ -17,6 +19,10 @@ impl Emitter<'_, '_> {
             (Val::Undefined, _) => code::constant(self.b, pointer, code::UNDEFINED_WORD),
             (Val::Bool(value), _) => {
                 code::constant(self.b, pointer, word::FALSE_WORD + i64::from(*value))
+            }
+            (Val::Frozen(at), _) => {
+                let number = super::ops::FROZEN_NUMBERS[usize::from(*at)].1;
+                code::constant(self.b, pointer, word::number_word(number))
             }
             (Val::Boolean, Held::Boolean(byte)) => {
                 word::boxed_boolean(code::scalar_machine(self.b), byte)
@@ -40,15 +46,46 @@ impl Emitter<'_, '_> {
         self.boxed(held, have)
     }
 
-    /// Whether two values, a dynamic word and a value of a single word (`dynamic::word_identity`), are one.
+    /// Whether two values, a dynamic word and a value of another boxable kind (`dynamic::identity`), are strictly
+    /// equal.
     pub(super) fn word_identical(
         &mut self,
+        identity: Identity,
         (left, left_kind): (Held, &Val),
         (right, right_kind): (Held, &Val),
     ) -> Result<ir::Value, String> {
-        let left = self.boxed(left, left_kind)?;
-        let right = self.boxed(right, right_kind)?;
-        Ok(word::same(code::scalar_machine(self.b), left, right))
+        let (boxed, (other, other_kind)) = match left_kind {
+            Val::Dynamic(_) => (left, (right, right_kind)),
+            _ => (right, (left, left_kind)),
+        };
+        let Held::Pointer(boxed) = boxed else {
+            return Err("a dynamic word held as no word".into());
+        };
+        match identity {
+            Identity::Word => {
+                let other = self.boxed(other, other_kind)?;
+                Ok(word::same(code::scalar_machine(self.b), boxed, other))
+            }
+            Identity::Number => {
+                let Held::Number(value, rank) = other else {
+                    return Err(format!("{other_kind:?} held as no Number"));
+                };
+                let number = self.widen(value, rank, RANK_NUMBER);
+                Ok(word::number_equal(code::scalar_machine(self.b), boxed, number))
+            }
+            Identity::String => {
+                let string = super::print::string(self, other, other_kind)?;
+                let machine = code::scalar_machine(self.b);
+                let is = word::is_tagged(machine, boxed, word::STRING_TAG);
+                // A word that holds no string compares the string with itself, which the tag test then answers.
+                let untagged = machine.raw_binary_imm(Binary::Sub, boxed, word::STRING_TAG);
+                let compared = machine.raw_select(is, untagged, string);
+                let equal = self.edge_call(Edge::StringsEqual, &[compared, string])[0];
+                let machine = code::scalar_machine(self.b);
+                let equal = machine.raw_compare_imm(Relation::NotEqual, equal, 0);
+                Ok(machine.raw_binary(Binary::And, is, equal))
+            }
+        }
     }
 
     /// Whether `held`, of a kind that may hold an object (`instance::Instance::Object`), addresses one.

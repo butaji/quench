@@ -15,6 +15,17 @@ pub(super) enum Instance {
     Object,
 }
 
+/// The classes of a union of objects (never absent) whose class word answers an `instanceof`: those it holds for.
+pub(super) fn by_class(facts: &Facts, operator: u32, left: &Val, right: &Val) -> Option<Vec<u32>> {
+    let (Val::Union(classes, false), Val::Closure(function)) = (left, right) else {
+        return None;
+    };
+    if operator != B::Instanceof as u32 || instance(facts, operator, left, right).is_some() {
+        return None;
+    }
+    Some(classes.get().iter().copied().filter(|class| instance_of(facts, *class, *function)).collect())
+}
+
 /// Whether an object of `class` is an instance of the constructor `function`.
 fn instance_of(facts: &Facts, class: u32, function: u32) -> bool {
     let prototype = facts.prototype(function);

@@ -6,9 +6,11 @@ use super::emit::{Emitter, Held};
 use super::kinds::{self, Val, RANK_OPTIONAL};
 use super::lower::Edge;
 use super::ops;
+use quench_layers::engine::closed;
 use quench_layers::engine::closed_code::{self as code, ir};
 use quench_runtime::bytecode::{typeof_test, ImmediateRole, WideInstruction};
-use quench_runtime::staged::machine::{Binary, MachineScalar, Relation};
+use quench_runtime::staged::machine::{Binary, Lane, MachineScalar, Relation};
+use quench_runtime::staged::sealed;
 use quench_runtime::staged::residual_word as word;
 
 impl Emitter<'_, '_> {
@@ -40,13 +42,15 @@ impl Emitter<'_, '_> {
                     return Err("a boolean held as no byte".into());
                 };
                 (byte, known == affirms)
-            } else if super::dynamic::word_identity(operator, left_kind, right_kind) {
-                (
-                    self.word_identical((left, left_kind), (right, right_kind))?,
-                    affirms,
-                )
+            } else if let Some(identity) = super::dynamic::identity(operator, left_kind, right_kind) {
+                let operands = ((left, left_kind), (right, right_kind));
+                (self.word_identical(identity, operands.0, operands.1)?, affirms)
             } else if ops::addresses_object(self.context().facts, operator, left_kind, right_kind) {
                 (self.addresses(left, left_kind)?, true)
+            } else if let Some(classes) =
+                super::instance::by_class(self.context().facts, operator, left_kind, right_kind)
+            {
+                (self.of_classes(left, &classes)?, true)
             } else {
                 return Ok(None);
             },
@@ -136,5 +140,19 @@ impl Emitter<'_, '_> {
             set,
             i64::from(!answer),
         ))))
+    }
+
+    /// Whether the object `held` (of a union, never absent) is of one of `classes`, by its class word.
+    fn of_classes(&mut self, held: Held, classes: &[u32]) -> Result<ir::Value, String> {
+        let Held::Pointer(object) = held else {
+            return Err("a union in no pointer".into());
+        };
+        let class = closed::field_read(self.b, object, sealed::Place::word(0, sealed::Held::Word));
+        let machine = code::scalar_machine(self.b);
+        let none = machine.raw_const(Lane::I8, 0);
+        Ok(classes.iter().fold(none, |any, member| {
+            let is = machine.raw_compare_imm(Relation::Equal, class, i64::from(*member));
+            machine.raw_binary(Binary::Or, any, is)
+        }))
     }
 }
