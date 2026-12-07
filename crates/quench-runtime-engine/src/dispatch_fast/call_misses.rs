@@ -177,7 +177,7 @@ script_handler! {
 
 script_handler! {
     /// `native_call_miss` of `Function.prototype.apply` or `Reflect.apply`: the applied
-    /// function's activation where its list allows one (`apply_activation_in_lane`), else the
+    /// function's activation where its list allows one (`apply_binding_in_lane` and `activate_passed_in_lane`), else the
     /// native's call. Apart, since the activation's result is a stack temporary of the
     /// handler that makes it, whose dispatch then is a call, not a sibling jump.
     #[inline(never)]
@@ -188,8 +188,8 @@ script_handler! {
             unreachable!("native_call_miss routes only a native apply here");
         };
         let native = *native;
-        if let Some(activation) = apply_activation_in_lane(cx, r, ip, i, native) {
-            return match activation {
+        if let Some(bound) = apply_binding_in_lane(cx, (r, ip), i, native) {
+            return match bound.map_or_else(|made| made, |call| activate_passed_in_lane(cx, r, ip, &call.target, call.values(), call.this)) {
                 Ok((registers, base)) => next!(cx, registers, base, Carried::script_in(cx, view)),
                 Err(next) => next,
             };
@@ -202,7 +202,7 @@ script_handler! {
     /// A call of one spread (`CallSpread`), whose window holds the iterable: an intact array
     /// (`Vm::array_iteration_intact`) of present own data elements (`present_dense_elements`)
     /// passes them, which iterating it would yield and the activation copies, as a spread call's argument array
-    /// (`list_activation_in_lane`); any other iterable takes the general path, which builds it.
+    /// (`list_binding_in_lane`); any other iterable takes the general path, which builds it.
     #[inline(never)]
     pub(super) fn call_spread_miss<>(cx, r, ip, i, view) {
         let list = r.get(ImmediateLayout::call_window_base(i.imm()));
@@ -221,10 +221,12 @@ script_handler! {
         if let Some(resumed) = spread_native_call_in_lane(cx, ip, i, r.get(i.b), r.get(i.c), list) {
             resume!(cx, resumed)
         }
-        match list_activation_in_lane(cx, r, ip, i, r.get(i.b), r.get(i.c), list, Some(length)) {
-            Some(Ok((registers, base))) => next!(cx, registers, base, Carried::script_in(cx, view)),
-            Some(Err(next)) => next,
-            None => exit(ip),
+        let Some(bound) = list_binding_in_lane(cx, (r, ip), i, (r.get(i.b), r.get(i.c)), list, Some(length)) else {
+            return exit(ip);
+        };
+        match bound.map_or_else(|made| made, |call| activate_passed_in_lane(cx, r, ip, &call.target, call.values(), call.this)) {
+            Ok((registers, base)) => next!(cx, registers, base, Carried::script_in(cx, view)),
+            Err(next) => next,
         }
     }
 }

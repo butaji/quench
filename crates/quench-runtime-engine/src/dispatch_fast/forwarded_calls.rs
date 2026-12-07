@@ -322,25 +322,6 @@ fn cross_or_own_target_in_lane(cx: *mut LaneContext, callee: Value) -> Option<Sc
     }
 }
 
-/// The activation of a `passed_target_in_lane` with receiver `this` and the `passed` values:
-/// an environment activation, a plain call's push where the callee keeps nothing past its
-/// parameters, or a keeping one, which keeps them; either may enter another program
-/// (`Completion::Cross`).
-#[inline(always)]
-pub(super) fn activate_passed_in_lane(
-    cx: *mut LaneContext,
-    r: Registers,
-    ip: Ip,
-    target: &ScriptCallTarget,
-    passed: &[Value],
-    this: Value,
-) -> Result<(Registers, Ip), Ip> {
-    if target.entry == CallEntry::Environment {
-        return step_activation_of(&mut Concrete::new(std::ptr::null()), &mut LaneEnvironmentCall { cx, r, ip, target, passed, this, constructs: false }, ());
-    }
-    activate_kept_in_lane::<true>(cx, r, ip, target, passed, this)
-}
-
 /// The activation of `target`, of the running program unless `MAY_CROSS`, for the record at
 /// `ip` with receiver `this` and the `passed` values, which lie outside the caller's call
 /// window (a forwarded or applied call's, a getter's none): a callee that keeps no passed
@@ -400,7 +381,7 @@ pub(super) fn forwarded_frame_call_in_lane(
 }
 
 /// The frame call of `callee` with `receiver` and `passed` that `forwarded_frame_call_in_lane`
-/// and an applied call (`apply_activation_in_lane`) make.
+/// and an applied call (`apply_binding_in_lane`) make.
 pub(super) fn passed_frame_call_in_lane(
     cx: *mut LaneContext,
     r: Registers,
