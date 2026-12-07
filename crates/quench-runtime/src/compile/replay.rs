@@ -202,7 +202,7 @@ impl<T: Clone> IndexMut<usize> for SiteTable<'_, T> {
 }
 
 impl crate::liveness::MethodArguments for SiteTable<'_, crate::liveness::MethodSite> {
-    fn arguments(&self, site: usize) -> crate::liveness::RegisterSet {
+    fn arguments(&self, site: usize) -> &[crate::bytecode::Register] {
         self.as_slice().arguments(site)
     }
 }

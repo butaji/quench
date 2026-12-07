@@ -205,7 +205,7 @@ fn replacement(
         values,
         atoms: &site.atoms,
         first_scalar: function.registers,
-        observable: liveness::windows::parameter_mask(function),
+        observable: liveness::windows::parameter_mask(function, liveness::Window::FIRST),
     }
     .plan(function, scratch)
 }

@@ -4,10 +4,10 @@
 //! solved, which for a function of a few hundred thousand instructions (an emitted data
 //! initializer, mandreel's `global_init`) is tens of megabytes at a load's peak.
 
-use super::{RegisterSet, register_bit};
+use super::buffers::Scratch;
+use super::{RegisterSet, Window};
 use crate::bitset::BitSet;
 use crate::bytecode::{ControlEdge, ControlFlowLayout, Function, Op};
-use super::buffers::Scratch;
 use std::ops::{BitAnd, BitOr, BitOrAssign, Not};
 
 /// A set of registers, one bit each, at a width that holds every register of the function.
@@ -80,12 +80,7 @@ pub(crate) fn analyze_wide(
     transfers: &[(RegisterSet, RegisterSet)],
     successors: &crate::bytecode::Successors,
 ) -> Vec<RegisterSet> {
-    analyze_wide_with(
-        function,
-        transfers,
-        successors,
-        &mut Scratch::default(),
-    )
+    analyze_wide_with(function, transfers, successors, &mut Scratch::default())
 }
 
 /// `analyze_wide`, narrowing its transfers into `scratch`'s buffers.
@@ -142,19 +137,7 @@ pub(crate) fn analyze_successors<M: LiveMask>(
     // Keep them even at terminal/exception PCs; consumers include GC and native recovery.
     // Without binding-name tables, conservatively retain every promoted parameter
     // of a function that permits legacy reflection.
-    let observable = if function.has_restricted_legacy_caller_access() {
-        M::default()
-    } else {
-        M::narrow(
-            function
-                .local_registers
-                .iter()
-                .filter(|entry| entry.local < function.params)
-                .fold(RegisterSet::default(), |mask, entry| {
-                    mask | register_bit(entry.register)
-                }),
-        )
-    };
+    let observable = M::narrow(super::windows::parameter_mask(function, Window::FIRST));
     let mut live = analyze_graph(
         transfers,
         successors.starts(),

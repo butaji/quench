@@ -35,8 +35,9 @@ fn webs(
     .unwrap();
     let program = &*module.program;
     let function = program.function(index);
-    let transfers = crate::liveness::all_transfers(
+    let transfers = crate::liveness::window_transfers(
         function,
+        crate::liveness::Window::FIRST,
         program,
         &program.field_sites,
         &program.superinstructions,

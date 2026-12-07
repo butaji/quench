@@ -185,3 +185,41 @@ fn rooted_execution_completion_survives_collection() {
     assert!(runtime.release_root(completion));
     assert!(!runtime.root_is_live(completion));
 }
+
+/// The objects `register_roots_source`'s loop allocates: enough that the heap collects while
+/// the loop runs.
+const ALLOCATIONS: usize = 300_000;
+
+/// A function whose `count` registers each hold the only reference to an object `{v: index}`
+/// across the collections its allocation loop triggers, whose objects reuse the cells they
+/// free: prints how many registers read another object.
+fn register_roots_source(count: usize) -> String {
+    let names: Vec<String> = (0..count).map(|index| format!("r{index}")).collect();
+    let (stores, checks): (String, String) = names
+        .iter()
+        .enumerate()
+        .map(|(index, name)| {
+            (
+                format!("{name} = {{v: {index}}};"),
+                format!("if ({name}.v !== {index}) lost++;"),
+            )
+        })
+        .unzip();
+    format!(
+        "function wide() {{ let {}; {stores} \
+         let reuse = []; for (let i = 0; i < {ALLOCATIONS}; i++) {{ \
+         reuse.push({{v: -1}}); if (reuse.length > {count}) reuse = []; }} \
+         let lost = 0; {checks} return lost; }} print(wide());",
+        names.join(", ")
+    )
+}
+
+#[test]
+fn regression_registers_past_the_first_liveness_window_survive_collection() {
+    // Past one register set's width (`ROOT_MAP_REGISTERS`), a body's live sets are solved one
+    // window per set: the collection keeps the live registers of every window, not the first's.
+    let width = usize::from(quench_runtime::liveness::ROOT_MAP_REGISTERS);
+    for count in [width - 8, width + 8, 2 * width + 8] {
+        assert_output_in_execution_modes(&register_roots_source(count), &["0"]);
+    }
+}

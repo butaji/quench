@@ -1,12 +1,12 @@
 //! Windowed liveness: a function wider than one register set is solved one window at a time.
 //!
-//! Liveness of each register is independent of the others, so the same transfer table shifted
-//! down by a window's width yields that window's live sets exactly. The windows are stored
-//! side by side per pc (`RegisterMasks::Windowed`).
+//! Liveness of each register is independent of the others, so the transfers over a window's
+//! registers alone (`window_transfers`) yield that window's live sets exactly. The windows are
+//! stored side by side per pc (`RegisterMasks::Windowed`).
 
 use super::{
-    MethodArguments, RegisterMasks, RegisterSet, add_suspended_exception_roots, analyze_graph,
-    register_bit,
+    MethodArguments, RegisterMasks, RegisterSet, Window, add_suspended_exception_roots,
+    analyze_graph, window_transfers,
 };
 use crate::bytecode::{FieldSite, Function, Successors, Superinstruction};
 
@@ -45,21 +45,19 @@ pub(super) fn masked(
     fields: &[FieldSite],
     superinstructions: &[Superinstruction],
 ) -> Option<RegisterMasks> {
-    let width = RegisterSet::BITS as usize;
-    let windows = usize::from(function.registers).div_ceil(width);
-    let transfers = super::all_transfers(function, methods, fields, superinstructions);
-    if over_budget(windows, transfers.len()) {
+    let windows = usize::from(function.registers).div_ceil(RegisterSet::BITS as usize);
+    let length = function.code.len();
+    if over_budget(windows, length) {
         return None;
     }
     let successors = Successors::of_code(function);
-    let parameters = parameter_mask(function);
-    let mut masks = vec![RegisterSet::default(); (transfers.len() + 1) * windows];
-    for window in 0..windows {
-        let shift = (window * width) as u32;
-        let shifted = shifted_transfers(&transfers, shift);
-        let observable = parameters >> shift;
+    let mut masks = vec![RegisterSet::default(); (length + 1) * windows];
+    for index in 0..windows {
+        let window = Window::of(index);
+        let transfers = window_transfers(function, window, methods, fields, superinstructions);
+        let observable = parameter_mask(function, window);
         let mut live = analyze_graph(
-            &shifted,
+            &transfers,
             successors.starts(),
             successors.targets(),
             successors.edges(),
@@ -67,7 +65,7 @@ pub(super) fn masked(
         );
         add_suspended_exception_roots(function, &mut live);
         for (pc, set) in live.into_iter().enumerate() {
-            masks[pc * windows + window] = set;
+            masks[pc * windows + index] = set;
         }
     }
     Some(RegisterMasks::Windowed {
@@ -76,9 +74,9 @@ pub(super) fn masked(
     })
 }
 
-/// The parameter registers a body's windowed liveness observes at its exit: none when its legacy
-/// caller access is restricted.
-pub(crate) fn parameter_mask(function: &Function) -> RegisterSet {
+/// The parameter registers of `window` a body's liveness observes at its exit: none when its
+/// legacy caller access is restricted.
+pub(crate) fn parameter_mask(function: &Function, window: Window) -> RegisterSet {
     if function.has_restricted_legacy_caller_access() {
         RegisterSet::default()
     } else {
@@ -87,20 +85,9 @@ pub(crate) fn parameter_mask(function: &Function) -> RegisterSet {
             .iter()
             .filter(|entry| entry.local < function.params)
             .fold(RegisterSet::default(), |mask, entry| {
-                mask | register_bit(entry.register)
+                mask | window.bit(entry.register)
             })
     }
-}
-
-/// The transfer masks of one window: each read and write shifted down by `shift` bits.
-fn shifted_transfers(
-    transfers: &[(RegisterSet, RegisterSet)],
-    shift: u32,
-) -> Vec<(RegisterSet, RegisterSet)> {
-    transfers
-        .iter()
-        .map(|&(read, written)| (read >> shift, written >> shift))
-        .collect()
 }
 
 #[cfg(test)]

@@ -139,7 +139,8 @@ fn functions_past_the_set_width_keep_a_windowed_map() {
         .map(|index| format!("p{index}"))
         .collect::<Vec<_>>()
         .join(", ");
-    let source = format!("function wide({parameters}) {{ return p0; }}\nwide(1);\n");
+    let last = locals - 1;
+    let source = format!("function wide({parameters}) {{ return p0 + p{last}; }}\nwide(1);\n");
     let program = Engine::specialize(&source, "wide-frame.js").unwrap();
     let wide = (0..program.function_count())
         .find(|index| {
@@ -155,9 +156,10 @@ fn functions_past_the_set_width_keep_a_windowed_map() {
         masks.is_windowed(),
         "the mask holds one set per register window"
     );
-    assert!(
-        masks.live_at(0, 512).is_some(),
-        "the second window has a per-pc entry"
+    assert_eq!(
+        masks.live_at(0, last),
+        Some(true),
+        "the second window holds the parameter the body reads"
     );
     let native = quench_runtime::NativeJsProgram::compile_eager(program).unwrap();
     assert_eq!(

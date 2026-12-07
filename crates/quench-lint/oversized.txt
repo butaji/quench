@@ -638,7 +638,7 @@ dod-bool-array crates/quench/src/modules/util_comparisons_shared_vm.rs 1
 dod-bool-array crates/quench-runtime/src/bytecode/validate.rs 3
 dod-bool-array crates/quench-runtime/src/compile/ast.rs 2
 dod-bool-array crates/quench-runtime/src/compile/capture_profile.rs 1
-dod-bool-array crates/quench-runtime/src/liveness.rs 3
+dod-bool-array crates/quench-runtime/src/liveness/transfer.rs 3
 dod-bool-array crates/quench-runtime/src/compile/native_sources/constructors.rs 1
 dod-bool-array crates/quench-runtime/src/heap/cell.rs 1
 dod-bool-array crates/quench-runtime/src/heap/records/memory_profile.rs 2
@@ -2873,7 +2873,7 @@ magic crates/quench-runtime/src/compile/data_literal.rs::skip_trivia 2
 magic crates/quench-runtime/src/compile/early.rs::normalize_dynamic_function_body 3
 magic crates/quench-runtime/src/compile/early.rs::validate_modifier_groups 2
 magic crates/quench-runtime/src/compile/lazy_bodies.rs::passes_early_checks 1
-magic crates/quench-runtime/src/liveness.rs::FixedTransfer::of 2
+magic crates/quench-runtime/src/liveness/transfer.rs::FixedTransfer::of 2
 magic crates/quench-runtime/src/compile/regexp.rs::character_class_end 1
 magic crates/quench-runtime/src/compile/regexp.rs::collect_group_names 1
 magic crates/quench-runtime/src/compile/regexp.rs::has_named_backreference_escape 1

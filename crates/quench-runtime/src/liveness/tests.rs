@@ -1,61 +1,7 @@
 use super::*;
-use crate::bytecode::Instr;
+use crate::bytecode::{Instr, Op};
 
-#[test]
-fn fixed_transfers_match_the_general_derivation() {
-    // Every op with a fixed transfer, over field values in and past the set's width and
-    // every result flag combination the A field can carry.
-    let values: [u16; 6] = [0, 1, 63, 127, 128, u16::MAX >> 4];
-    let mut checked = 0;
-    for (index, transfer) in FIXED_TRANSFERS.iter().enumerate() {
-        let op = Op::from_index(index).unwrap();
-        if transfer.is_none() {
-            continue;
-        }
-        for &a in values.iter().chain(&[
-            crate::bytecode::RETURN_REGISTER,
-            crate::bytecode::NUMERIC_LOCAL_TARGET,
-            5 | crate::bytecode::RETURN_REGISTER,
-        ]) {
-            for &b in &values {
-                for &c in &values {
-                    let instruction = WideInstruction::new(op, a, b, c, 0);
-                    let no_methods: &[MethodSite] = &[];
-                    assert_eq!(
-                        uses(instruction, no_methods, &[], &[]),
-                        general_uses(instruction, no_methods, &[], &[]),
-                        "{op:?} {a} {b} {c}"
-                    );
-                    assert_eq!(
-                        definitions(instruction, &[]),
-                        general_definitions(instruction, &[]),
-                        "{op:?} {a} {b} {c}"
-                    );
-                    checked += 1;
-                }
-            }
-        }
-    }
-    assert!(checked > 0);
-}
-
-#[test]
-fn register_ranges_are_their_registers_bits() {
-    let width = RegisterSet::BITS as u16;
-    for base in (0..width + 4).chain([u16::MAX - 2, u16::MAX]) {
-        for count in (0..width + 4).chain([u16::MAX - base]) {
-            let expected = (0..count)
-                .filter_map(|offset| base.checked_add(offset))
-                .fold(RegisterSet::default(), |mask, register| {
-                    mask | register_bit(register)
-                });
-            assert_eq!(range(base, count), expected, "base {base} count {count}");
-        }
-    }
-}
-use crate::bytecode::Op;
-
-const NO_METHODS: &[MethodSite] = &[];
+pub(super) const NO_METHODS: &[MethodSite] = &[];
 
 /// `Function` with each field a test does not vary at its empty value; `code`, `registers`
 /// and `handlers` are given.
