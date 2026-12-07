@@ -175,7 +175,6 @@ fn register_inlined_view(
         end,
         origins: unit.origins.into_boxed_slice(),
         frames: unit.frames.into_boxed_slice(),
-        caller_registers: unit.caller_registers,
         view,
         original,
     });
