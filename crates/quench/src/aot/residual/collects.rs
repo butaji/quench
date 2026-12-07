@@ -23,8 +23,8 @@ fn callees(
     };
     let mut callees = Vec::new();
     for (pc, instruction) in analysis.bodies.code(index).iter().enumerate() {
-        if let Some(Some(state)) = kinds.states.get(pc) {
-            callees.extend(super::kinds::called(&cx, state, pc, *instruction)?);
+        if let Some(state) = kinds.states.get(pc) {
+            callees.extend(super::kinds::called(&cx, &state, pc, *instruction)?);
         }
     }
     Some(callees)

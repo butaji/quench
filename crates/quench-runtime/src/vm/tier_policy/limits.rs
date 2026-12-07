@@ -170,8 +170,7 @@ pub const JS_COMPILED_MAX_CODE_BYTES: usize = 64 * 1024;
 pub const RESIDUAL_WORK_PER_INSTRUCTION: u64 = 32 * 1024;
 
 /// The state values one function's residual solve may hold, per bytecode instruction of the program: its states
-/// keep a value per slot per pc, so a function with many slots and many pcs (a module body declaring hundreds of
-/// bindings) holds their product, quadratic in the program. Past this the compile declines before it allocates
-/// them. Measured on the V8-v7 programs (Dec 5 2026), the whole program's states hold 2.5 to 54 values per
-/// instruction; earley-boyer's module body alone held 472 (967 slots at 6,848 pcs, 212 MB).
+/// keep a whole state per checkpoint and each other pc's changes (`residual::states`), about the square root of its
+/// slots per pc. Past this the compile declines before it allocates them. Dense, earley-boyer's module body held 472
+/// per instruction (967 slots at 6,848 pcs, 212 MB); sparse, about 63 per pc of the body (Dec 7 2026).
 pub const RESIDUAL_STATE_VALUES_PER_INSTRUCTION: u64 = 128;

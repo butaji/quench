@@ -162,8 +162,7 @@ pub(super) fn unrolled_as_proved(analysis: &super::kinds::Analysis, carried: &[E
     carried.iter().all(|e| {
         let at = analysis.bodies.sites(e.function).iter().position(|site| *site == e.site);
         let kinds = analysis.functions.get(e.function as usize).and_then(Option::as_ref);
-        let state = at.and_then(|pc| kinds?.states.get(pc)?.as_ref());
-        state.and_then(|state| state.get(usize::from(e.object))) == Some(&Val::Object(e.class))
+        at.and_then(|pc| kinds?.states.slot(pc, usize::from(e.object))) == Some(&Val::Object(e.class))
     })
 }
 

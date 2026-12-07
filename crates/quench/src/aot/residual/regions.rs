@@ -44,7 +44,7 @@ pub(super) fn mark_regions(
 fn outlives(
     instruction: WideInstruction,
     state: &[Val],
-    after: Option<&Option<Vec<Val>>>,
+    after: Option<&[Val]>,
     facts: &Facts,
 ) -> bool {
     let failure_text = instruction.op().immediate_role() == ImmediateRole::BinaryOperator
@@ -80,7 +80,7 @@ fn stored_outside(instruction: WideInstruction, state: &[Val], facts: &Facts) ->
 fn reaches_outside(
     instruction: WideInstruction,
     state: &[Val],
-    after: Option<&Option<Vec<Val>>>,
+    after: Option<&[Val]>,
     facts: &Facts,
 ) -> bool {
     let reads_record = matches!(
@@ -97,7 +97,7 @@ fn reaches_outside(
     loads_outside
         && instruction
             .defined_register()
-            .and_then(|reg| after.and_then(Option::as_ref)?.get(usize::from(reg)))
+            .and_then(|reg| after?.get(usize::from(reg)))
             .is_some_and(holds_object)
 }
 
@@ -122,10 +122,10 @@ fn pushing(
                 return (push, callees, any);
             };
             for (pc, instruction) in bodies.code(index as u32).iter().enumerate() {
-                let Some(Some(state)) = kinds.states.get(pc) else {
+                let Some(state) = kinds.states.get(pc) else {
                     continue;
                 };
-                push |= outlives(*instruction, state, kinds.states.get(pc + 1), facts);
+                push |= outlives(*instruction, &state, kinds.states.get(pc + 1).as_deref(), facts);
                 if instruction.op().control_flow_layout()
                     != quench_runtime::bytecode::ControlFlowLayout::Call
                 {

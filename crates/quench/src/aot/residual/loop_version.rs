@@ -106,7 +106,7 @@ fn version(
 
 /// Whether the access's array holds the same kind at the head and at the access, with a length the guard can read.
 fn covers(module: &Module<'_>, kinds: &FunctionKinds, head: usize, access: &Access) -> bool {
-    let state = |pc: usize| kinds.states.get(pc).and_then(Option::as_ref);
+    let state = |pc: usize| kinds.states.get(pc);
     let (Some(at), Some(entry)) = (state(access.pc), state(head)) else {
         return false;
     };

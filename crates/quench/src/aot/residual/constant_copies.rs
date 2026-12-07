@@ -138,7 +138,7 @@ pub(super) fn splits(program: &ResidualProgram, analysis: &Analysis) -> Vec<Spec
             continue;
         };
         let code = analysis.bodies.code(caller);
-        for (pc, (instruction, state)) in code.iter().zip(&kinds.states).enumerate() {
+        for (pc, (instruction, state)) in code.iter().zip(kinds.states.iter()).enumerate() {
             let Some(state) = state.as_deref() else {
                 continue;
             };

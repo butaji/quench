@@ -860,7 +860,7 @@ pub(super) struct FunctionKinds {
     /// What a throw that leaves it may throw: the errors it, or a function it calls, raises and no handler of its
     /// own catches (`Val::Failure`), else `Unset`.
     pub(super) throws: Val,
-    pub(super) states: Vec<Option<Vec<Val>>>,
+    pub(super) states: super::states::States,
     /// The relations between int registers that hold at each pc, beside its `states` (`trails::LeTable`).
     pub(super) relations: Vec<LeTable>,
     /// Whether the objects it allocates die when it returns (`heap::owns_region`).
@@ -919,7 +919,7 @@ impl FunctionKinds {
             plain: false,
             returns: Val::Unset,
             throws: Val::Unset,
-            states: Vec::new(),
+            states: super::states::States::default(),
             relations: Vec::new(),
             region: false,
             loops: Vec::new(),
@@ -1084,7 +1084,7 @@ fn closure_sets(
         known.params.iter().for_each(&mut add);
         add(&known.this);
         add(&known.returns);
-        known.states.iter().flatten().flatten().for_each(&mut add);
+        known.states.values().for_each(&mut add);
     }
     facts.each_kind(&mut add);
     sets
@@ -2084,7 +2084,7 @@ fn solve(
                 .store_env(index as u32, usize::from(argument), param);
         }
     }
-    let held = (code.len() * entry.len()) as u64;
+    let held = super::states::States::estimate(code.len(), entry.len());
     if held > STATE_LIMIT.with(std::cell::Cell::get) {
         WORK_LEFT.with(|left| left.set(0));
         return Err(format!(
@@ -2096,22 +2096,20 @@ fn solve(
             entry.len(),
         ));
     }
-    let mut states: Vec<Option<Vec<Val>>> = vec![None; code.len()];
+    let mut states = super::states::States::new(code.len(), entry.len());
     let mut tables = vec![LeTable::default(); code.len()];
     let mut heads = trails::Heads::new(code, trails::indexed_keys(&cx, code));
     let mut returns = Val::Unset;
     let mut throws = Val::Unset;
     let mut work = Worklist::starting(code.len());
     let mut refusals = Vec::new();
-    states[0] = Some(entry);
+    states.set(0, &entry);
     // The point's state the instruction steps, and the one it started from: buffers each step refills.
     let (mut state, mut before) = (Vec::new(), Vec::new());
     while let Some(pc) = work.pop() {
-        state.clone_from(
-            states[pc]
-                .as_ref()
-                .ok_or("an unreached instruction was queued")?,
-        );
+        if !states.load(pc, &mut state) {
+            return Err("an unreached instruction was queued".into());
+        }
         spend(state.len())?;
         // What the instruction may raise goes to the handler that protects it, with the state before it, or leaves
         // the function.
@@ -2150,13 +2148,10 @@ fn solve(
                             .ok_or("a thrown value past the frame")? = thrown;
                     }
                     let target = handler.target as usize;
-                    let changed = join_into(
-                        states
-                            .get_mut(target)
-                            .ok_or("a handler past the function")?,
-                        &caught,
-                        Val::join,
-                    );
+                    if target >= states.len() {
+                        return Err("a handler past the function".into());
+                    }
+                    let changed = states.join(target, &caught, Val::join);
                     // A handler is entered from any point its range raises at, so it holds no relation.
                     if changed || !tables[target].is_empty() {
                         tables[target] = LeTable::default();
@@ -2204,7 +2199,7 @@ fn solve(
                 // no register, so the state it started from flows on, and the copies those calls take join this retry
                 // rather than one retry each.
                 if code[pc].written_registers().next().is_none() && !code[pc].split_return().1 {
-                    state.clone_from(states[pc].as_ref().ok_or("an unreached instruction was queued")?);
+                    states.load(pc, &mut state);
                     propagate(
                         &cx,
                         (&mut work, &mut states, &mut tables, &mut heads),
@@ -2236,9 +2231,7 @@ fn solve(
     }
     let state_unions = super::union::last_distinct(
         states
-            .iter()
-            .flatten()
-            .flatten()
+            .values()
             .filter_map(|kind| match kind {
                 Val::Arrays(sites) => Some(sites.get()),
                 _ => None,
@@ -2285,14 +2278,16 @@ fn propagate(
         let state = &*trails::narrowed(&bounded, rels);
         // Only a back edge widens (a loop's head); a forward one keeps the hull, so a comparison's narrowing holds.
         let combine: fn(&Val, &Val) -> Val = if next <= pc { Val::join } else { Val::hull };
-        let previous = states.get(next).ok_or("a jump past the function")?;
+        if next >= states.len() {
+            return Err("a jump past the function".into());
+        }
         let table = heads.arriving(
             rels,
             state,
             (pc, next),
-            previous.as_ref().map(|_| &tables[next]),
+            states.reached(next).then(|| &tables[next]),
         );
-        if join_into(&mut states[next], state, combine) | table.is_some() {
+        if states.join(next, state, combine) | table.is_some() {
             work.push(next);
         }
         if let Some(table) = table {
@@ -2305,52 +2300,10 @@ fn propagate(
 /// What a solve keeps per point: the worklist, each pc's register values and relations, and the loop heads.
 type Points<'a> = (
     &'a mut Worklist,
-    &'a mut [Option<Vec<Val>>],
+    &'a mut super::states::States,
     &'a mut [LeTable],
     &'a trails::Heads,
 );
-
-/// Joins `state` into the values a point holds (`slot`) in place, each register by `combine` (`Val::join` widens a
-/// back edge, `Val::hull` keeps a forward one). An empty point takes `state`. Returns whether the point changed.
-fn join_into(slot: &mut Option<Vec<Val>>, state: &[Val], combine: fn(&Val, &Val) -> Val) -> bool {
-    let Some(old) = slot else {
-        *slot = Some(state.to_vec());
-        return true;
-    };
-    let mut changed = false;
-    for (kept, incoming) in old.iter_mut().zip(state) {
-        // Both joins are idempotent: a register that arrives as it is kept stays.
-        if same(kept, incoming) {
-            continue;
-        }
-        let joined = combine(kept, incoming);
-        if !same(&joined, kept) {
-            *kept = joined;
-            changed = true;
-        }
-    }
-    changed
-}
-
-/// `left == right`, decided in line for the kinds a state's registers mostly hold: the join compares every register of
-/// every successor's state, so the call the derived comparison costs was most of each comparison.
-#[inline(always)]
-fn same(left: &Val, right: &Val) -> bool {
-    match (left, right) {
-        (Val::Int(a), Val::Int(b)) | (Val::Integer(a), Val::Integer(b)) => a == b,
-        (Val::Object(a), Val::Object(b))
-        | (Val::Ref(a), Val::Ref(b))
-        | (Val::Closure(a), Val::Closure(b))
-        | (Val::Bound(a), Val::Bound(b)) => a == b,
-        (Val::Unset, Val::Unset)
-        | (Val::Undefined, Val::Undefined)
-        | (Val::Number, Val::Number)
-        | (Val::Null, Val::Null)
-        | (Val::Top, Val::Top) => true,
-        _ if std::mem::discriminant(left) != std::mem::discriminant(right) => false,
-        _ => left == right,
-    }
-}
 
 /// The value of `operand` in `state`.
 pub(super) fn operand(cx: &Context<'_>, state: &[Val], operand: Operand) -> Result<Val, String> {

@@ -95,7 +95,7 @@ fn callees(analysis: &Analysis, function: u32) -> Vec<usize> {
         .bodies
         .code(function)
         .iter()
-        .zip(&kinds.states)
+        .zip(kinds.states.iter())
         .filter_map(|(instruction, state)| {
             closure_callee(*instruction, state.as_deref()?).map(|callee| callee as usize)
         })

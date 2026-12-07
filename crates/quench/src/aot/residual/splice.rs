@@ -85,10 +85,10 @@ fn spliced_body(
     let mut top = analysis.bodies.registers(function) as u16;
     let mut unfolded: Vec<Option<(Vec<WideInstruction>, Vec<ProgramPc>)>> = vec![None; code.len()];
     for (pc, instruction) in code.iter().enumerate() {
-        let Some(state) = kinds.states.get(pc).and_then(Option::as_ref) else {
+        let Some(state) = kinds.states.get(pc) else {
             continue;
         };
-        let Some(planned) = call_site(facts, state, *instruction, top) else {
+        let Some(planned) = call_site(facts, &state, *instruction, top) else {
             continue;
         };
         splice(cx, planned.callee, spliced);

@@ -109,11 +109,10 @@ impl<'a, 'f> Emitter<'a, 'f> {
                 *leader = true;
             }
         }
-        let blocks: Vec<Option<ir::Block>> = kinds
-            .states
+        let blocks: Vec<Option<ir::Block>> = leaders
             .iter()
-            .zip(&leaders)
-            .map(|(state, leader)| (state.is_some() && *leader).then(|| b.create_block()))
+            .enumerate()
+            .map(|(pc, leader)| (kinds.states.reached(pc) && *leader).then(|| b.create_block()))
             .collect();
         let copies = super::loop_copy::build(b, &blocks, super::loop_version::plan(module, kinds));
         let loops = super::loop_access::innermost_loops(&code);
@@ -177,7 +176,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
         let first = self.edge_block(None, 0).ok_or("an empty function")?;
         code::jump(self.b, first, &[]);
         for pc in 0..self.code.len() {
-            if self.kinds.states[pc].is_none() || self.skipped == Some(pc) {
+            if !self.kinds.states.reached(pc) || self.skipped == Some(pc) {
                 continue;
             }
             if let Some(block) = self.blocks[pc] {
@@ -204,8 +203,10 @@ impl<'a, 'f> Emitter<'a, 'f> {
     }
 
     pub(super) fn state(&self, pc: usize) -> Result<Vec<Val>, String> {
-        self.kinds.states[pc]
-            .clone()
+        self.kinds
+            .states
+            .get(pc)
+            .map(std::borrow::Cow::into_owned)
             .ok_or_else(|| "an unreached instruction".into())
     }
 
@@ -438,8 +439,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
             .kinds
             .states
             .get(to)
-            .cloned()
-            .flatten()
+            .map(std::borrow::Cow::into_owned)
             .ok_or_else(|| {
                 format!(
                     "a jump to the unreached instruction {to} of function {}",
@@ -615,9 +615,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
             let operand = self
                 .kinds
                 .states
-                .get(pc)
-                .and_then(Option::as_ref)
-                .and_then(|state| state.get(usize::from(instruction.register_b())));
+                .slot(pc, usize::from(instruction.register_b()));
             return operand
                 .filter(|kind| super::kinds::present(kind))
                 .map(|_| pc + 1);
@@ -636,7 +634,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
                 });
             }
         }
-        let reached = |to: usize| self.kinds.states.get(to).is_some_and(Option::is_some);
+        let reached = |to: usize| self.kinds.states.reached(to);
         let (on, taken) = (pc + 1, instruction.jump_target() as usize);
         match (reached(on), reached(taken)) {
             (true, false) => Some(on),
@@ -765,8 +763,8 @@ impl<'a, 'f> Emitter<'a, 'f> {
     /// Defines the header variables of the growing arrays the instruction at `pc` finds in registers.
     fn load_headers(&mut self, pc: usize) {
         let kinds = self.kinds;
-        if let Some(Some(state)) = kinds.states.get(pc) {
-            super::register_emit::reload_headers(self.b, &mut self.vars, state);
+        if let Some(state) = kinds.states.get(pc) {
+            super::register_emit::reload_headers(self.b, &mut self.vars, &state);
         }
     }
 
@@ -1052,7 +1050,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
     /// The answer of the comparison a jump at `pc` makes, where its operands' kinds decide it (`ops::decided_comparison`).
     fn decided_comparison(&self, pc: usize, instruction: WideInstruction) -> Option<bool> {
         let cx = self.context();
-        let state = self.kinds.states.get(pc)?.as_ref()?;
+        let state = &*self.kinds.states.get(pc)?;
         let left = kinds::operand(&cx, state, instruction.operand_b()).ok()?;
         let right = kinds::operand(&cx, state, instruction.operand_c()).ok()?;
         ops::decided_comparison(instruction.binary_operator_field(), &left, &right)

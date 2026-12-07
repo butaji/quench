@@ -726,7 +726,7 @@ impl Emitter<'_, '_> {
     fn enters_elsewhere(&self, to: usize, from: usize) -> bool {
         self.code.iter().enumerate().any(|(pc, instruction)| {
             let mut enters = false;
-            if pc != from && self.kinds.states[pc].is_some() {
+            if pc != from && self.kinds.states.reached(pc) {
                 quench_runtime::bytecode::for_each_instruction_successor(
                     pc,
                     *instruction,
