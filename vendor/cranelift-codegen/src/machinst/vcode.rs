@@ -77,9 +77,12 @@ pub trait VCodeInst: MachInst + MachInstEmit {}
 impl<I: MachInst + MachInstEmit> VCodeInst for I {}
 
 /// Quench: the most instructions a loop body may hold for its header to be
-/// aligned (see `VCode::small_loop_headers`): about one 64-byte fetch window
-/// of typical x64 encodings.
-const SMALL_LOOP_INSTS: usize = 16;
+/// aligned (see `VCode::small_loop_headers`): about four 64-byte fetch windows
+/// of typical x64 encodings. A body that size still decodes from the fewest
+/// windows once its header is aligned: V8-v7 crypto's `am3` loop (45
+/// instructions) placed anywhere swung its score 49.6K-56.5K, aligned
+/// 55.5K-58.0K.
+const SMALL_LOOP_INSTS: usize = 64;
 
 /// A function in "VCode" (virtualized-register code) form, after
 /// lowering.  This is essentially a standard CFG of basic blocks,
@@ -818,6 +821,11 @@ impl<I: VCodeInst> VCode<I> {
 
         let final_order = self.block_order.emission_order();
         let aligned_loops = self.small_loop_headers(final_order);
+        // Quench: a header aligned from the function's start is aligned in memory only where the function is, so the
+        // buffer requires that alignment of whoever places it.
+        if aligned_loops.iter().any(|aligned| *aligned) {
+            buffer.set_log2_min_function_alignment(I::small_loop_alignment().trailing_zeros() as u8);
+        }
 
         // Compute/save info we need for the prologue: clobbers and
         // number of spillslots.
