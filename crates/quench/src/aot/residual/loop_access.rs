@@ -154,6 +154,17 @@ pub(super) fn loops(code: &[WideInstruction]) -> Vec<(usize, usize)> {
         .collect()
 }
 
+/// The pcs of `code` inside a loop (`loops`): those that may run more than once per entry.
+pub(super) fn in_loops(code: &[WideInstruction]) -> quench_runtime::bitset::BitSet {
+    let mut inside = quench_runtime::bitset::BitSet::new(code.len());
+    for (head, latch) in loops(code) {
+        (head..=latch).for_each(|pc| {
+            inside.insert(pc);
+        });
+    }
+    inside
+}
+
 /// The loops of `code` (`loops`) that hold no other loop. In head order, a loop holds another exactly where the next
 /// loop's head lies inside it.
 pub(super) fn innermost_loops(code: &[WideInstruction]) -> Vec<(usize, usize)> {

@@ -65,7 +65,10 @@ impl Emitter<'_, '_> {
             let size = code::constant(self.b, pointer, bytes.next_multiple_of(FIELD_BYTES) as i64);
             return self.edge_call(Edge::RegionAllocate, &[size])[0];
         }
-        let Some(class) = super::host::allocation_class(bytes) else {
+        // A site that runs once per program (the entry's, outside its loops) calls the allocating row: a fast path in
+        // line would run once, and costs the build its code.
+        let once = self.repeated.as_ref().is_some_and(|repeated| !repeated.contains(self.at));
+        let Some(class) = super::host::allocation_class(bytes).filter(|_| !once) else {
             let size = code::constant(self.b, pointer, bytes as i64);
             return self.edge_call(Edge::ArenaAllocate, &[size])[0];
         };
