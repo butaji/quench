@@ -17,12 +17,37 @@ pub(crate) fn proved_row(handler: *const ()) -> Option<Handler> {
 }
 
 /// The span a proved element row reads or stores through (`ElementFrame::proved_view`): the proof in
-/// `register`'s slot, made on the access where the slot does not yet prove `base`
-/// (`Vm::prove_array_storage`); `None` where `base` is no array the lane proves.
+/// `register`'s slot, made on the access where the slot does not yet prove `base` (`proved_span`);
+/// `None` where `base` is no array the lane proves.
 ///
 /// # Safety
 /// `context` is the running lane context, live for the row.
+#[inline(always)]
 pub(crate) unsafe fn proof_span(
+    context: *mut u8,
+    register: u16,
+    base: Value,
+    writable: bool,
+) -> Option<(std::ptr::NonNull<Value>, usize)> {
+    // SAFETY: the context's proofs are the running lane's, live for the run.
+    let proofs = unsafe { &(*context.cast::<LaneContext>()).proofs };
+    let span = if writable {
+        proofs.write_span(register, base)
+    } else {
+        proofs.read_span(register, base)
+    };
+    // SAFETY: as above.
+    span.or_else(|| unsafe { proved_span(context, register, base, writable) })
+}
+
+/// `proof_span` where the slot does not prove `base`: proves it (`Vm::prove_array_storage`), out of
+/// line, as a loop's first access to an array does once per run.
+///
+/// # Safety
+/// As `proof_span`.
+#[cold]
+#[inline(never)]
+unsafe fn proved_span(
     context: *mut u8,
     register: u16,
     base: Value,
@@ -31,7 +56,8 @@ pub(crate) unsafe fn proof_span(
     let cx = context.cast::<LaneContext>();
     // SAFETY: the context's proofs and its VM are distinct, both live for the run.
     let (proofs, vm) = unsafe { (&mut (*cx).proofs, vm(cx)) };
-    if !proofs.holds(register, base) && !vm.prove_array_storage(proofs, register, base) {
+    // A slot that proves `base` already proves no in-place store of it: nothing to prove again.
+    if proofs.holds(register, base) || !vm.prove_array_storage(proofs, register, base) {
         return None;
     }
     if writable {
