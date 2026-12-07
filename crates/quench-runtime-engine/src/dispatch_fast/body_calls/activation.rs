@@ -1,6 +1,8 @@
 //! The activation a lane body's call pushes for its target: the form the activation row chooses
 //! (`activation_form`), the push of it (`body_activate_in_lane`) and the warming of a constructor it enters.
 use super::*;
+use quench_runtime::staged::Concrete;
+use quench_runtime::staged::call_activation::step_activation_of;
 use crate::dispatch_fast::body_forms::Gathered;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
@@ -8,7 +10,7 @@ use quench_runtime::staged::call_body::CallActivation;
 
 /// How the lane activates a call of `target` passed `argc` values, the activation row's three
 /// exclusive conditions (`staged::call_body::activation`): its registers alone (`plain`), as
-/// `activate_in_lane`; by the keeping form (`keeping`) where it keeps or gathers values or is passed
+/// `LanePlainActivation`; by the keeping form (`keeping`) where it keeps or gathers values or is passed
 /// more than it has parameters; by the environment form (`environment`, a window holding its
 /// environment and locals). A frame or a settling entry takes the lane's own call, which is
 /// `None`, where none holds. The one chooser of the lane's own calls and of a body's: the interpreter's
@@ -33,7 +35,7 @@ pub(crate) fn activation_form(
 /// own body where it has one (`body_run_in_lane`). It is pushed by the form the activation row chose
 /// (`how`, `activation_form`: `staged::call_body::activation`), consumed here, each form's
 /// words its push's: `push_plain` (`BodyCall::push_plain`), `activate_keeping_in_lane`,
-/// `activate_environment_in_lane`; a form that routes the call to the general path is the helper's
+/// `LaneEnvironmentCall`; a form that routes the call to the general path is the helper's
 /// miss.
 pub(super) fn body_activate_in_lane(
     cx: *mut LaneContext,
@@ -107,14 +109,7 @@ fn activate_form_in_lane(
     );
     // SAFETY: the call's values are registers of the running function.
     let values = unsafe { call.values() };
-    activate_environment_in_lane(
-        cx,
-        call.registers,
-        call.ip,
-        target,
-        &values,
-        (this, constructs),
-    )
+    step_activation_of(&mut Concrete::new(std::ptr::null()), &mut LaneEnvironmentCall { cx, r: call.registers, ip: call.ip, target, passed: &values, this, constructs }, ())
     .ok()
 }
 

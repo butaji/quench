@@ -1,46 +1,71 @@
 //! dispatch_fast: body entry.
 #![allow(unused_imports)]
 use super::*;
+use quench_runtime::staged::Concrete;
+use quench_runtime::staged::call_activation::{ActivationCall, PlainWindow, step_activation_of};
 
-/// Activate `target`, which keeps no passed values (callers route those to
-/// `activate_keeping_in_lane`), for the call record at `ip` with the arguments from register
-/// `arguments` on: the activation's registers and the callee's
-/// first record, or the record to continue at when the call takes the general path.
-#[inline(always)]
-pub(super) fn activate_in_lane(
-    cx: *mut LaneContext,
-    r: Registers,
-    ip: Ip,
-    target: &ScriptCallTarget,
-    arguments: u16,
-    this: Value,
-    constructs: bool,
-) -> Result<(Registers, Ip), Ip> {
-    let vm = unsafe { vm(cx) };
-    // SAFETY: `ip` is a record of the running view.
-    let i = unsafe { &*ip };
-    let argc = ImmediateLayout::argument_count(i.imm());
-    if plain_activation_refused(cx, vm, ip) {
-        return Err(exit(ip));
+/// A plain activation of the lane (`staged::call_activation::step_activation_of`): the call at `ip`
+/// of `target` from registers `r`, its values from register `arguments` on, with receiver `this`.
+/// A call passing more values than `target` keeps as parameters takes the keeping form; the step
+/// answers the activation's registers and the callee's first record, or the record to continue at.
+pub(super) struct LanePlainActivation<'a> {
+    pub(super) cx: *mut LaneContext,
+    pub(super) r: Registers,
+    pub(super) ip: Ip,
+    pub(super) target: &'a ScriptCallTarget,
+    pub(super) arguments: u16,
+    pub(super) this: Value,
+    pub(super) constructs: bool,
+}
+
+impl ActivationCall<Concrete> for LanePlainActivation<'_> {
+    type Out = Result<(Registers, Ip), Ip>;
+    type Bound = ();
+    type Window = PlainWindow<u64>;
+
+    fn bind(&mut self) -> Result<(u16, ()), Self::Out> {
+        let (cx, ip, target) = (self.cx, self.ip, self.target);
+        // SAFETY: `ip` is a record of the running view.
+        let argc = ImmediateLayout::argument_count(unsafe { (*ip).imm() });
+        if plain_activation_refused(cx, unsafe { vm(cx) }, ip) {
+            return Err(Err(exit(ip)));
+        }
+        if keeps_passed_values(target, argc) {
+            return Err(keeping_form_entry_in_lane(cx, self.r, ip, target, self.arguments, self.this, self.constructs));
+        }
+        Ok((argc.min(target.params), ()))
     }
-    if keeps_passed_values(target, argc) {
-        return keeping_form_entry_in_lane(cx, r, ip, target, arguments, this, constructs);
+
+    fn room(&mut self, _stage: &mut Concrete, _argc: u16) -> [(u64, u64); 2] {
+        let stack = &unsafe { vm(self.cx) }.lane_stack;
+        [
+            (stack.activation_count() as u64, stack.activation_limit.get() as u64),
+            (stack.values.room() as u64, u64::from(self.target.room)),
+        ]
     }
-    if !activation_room_in_lane(vm, target) {
-        return Err(script_call_frame_in_lane(ip, usize::from(target.room)));
+
+    fn no_room(&mut self, _argc: u16) -> Self::Out {
+        Err(script_call_frame_in_lane(self.ip, usize::from(self.target.room)))
     }
-    // SAFETY: the call's window of `r` holds its `argc` values.
-    let passed = unsafe { r.0.add(usize::from(arguments)).cast_const() };
-    Ok(push_passed_in_lane::<true, false>(
-        cx,
-        r,
-        ip,
-        target,
-        passed,
-        argc.min(target.params),
-        this,
-        constructs,
-    ))
+
+    fn window(&mut self, _stage: &mut Concrete, argc: u16) -> (u64, PlainWindow<u64>) {
+        // SAFETY: the call's window of `r` holds its `argc` values.
+        let arguments = unsafe { self.r.0.add(usize::from(self.arguments)) }.expose_provenance() as u64;
+        let registers = unsafe { vm(self.cx) }.lane_stack.values.top().expose_provenance() as u64;
+        (registers, PlainWindow { arguments, count: argc, live: u16::from(self.target.fill).max(argc) })
+    }
+
+    fn entered(&mut self, _stage: &mut Concrete, registers: u64, (argc, ()): (u16, ())) -> Self::Out {
+        let vm = unsafe { vm(self.cx) };
+        let target = self.target;
+        let registers = std::ptr::with_exposed_provenance_mut::<Value>(registers as usize);
+        // SAFETY: capacity holds the window's admitted room (`ScriptCallTarget::room`).
+        unsafe { vm.lane_stack.values.set_top(registers.add(usize::from(target.registers) + lane_values::CONTEXT)) };
+        let (r, ip, this, constructs) = (self.r, self.ip, self.this, self.constructs);
+        Ok(enter_window_of_in_lane::<true, false, true>(
+            self.cx, vm, r, ip, target, Registers(registers), argc, this, constructs, None, None,
+        ))
+    }
 }
 
 /// Whether the lane refuses the plain activation of the call record `ip`: a call that returns its callee's

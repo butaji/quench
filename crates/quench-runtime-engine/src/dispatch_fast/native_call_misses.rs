@@ -1,6 +1,8 @@
 //! Native call misses: array and math callbacks and the construction slow paths.
 
 use super::*;
+use quench_runtime::staged::Concrete;
+use quench_runtime::staged::call_activation::step_activation_of;
 
 #[quench_macros::ext(DispatchFastVm4)]
 impl Vm {
@@ -237,9 +239,9 @@ script_handler! {
         }
         let activated = if target.entry == CallEntry::Environment {
             // SAFETY: the construction's arguments are a window of the running function's registers.
-            activate_environment_in_lane(cx, r, ip, &target, unsafe { window_in_lane(r, i.c, i) }, (this, true))
+            step_activation_of(&mut Concrete::new(std::ptr::null()), &mut LaneEnvironmentCall { cx, r, ip, target: &target, passed: unsafe { window_in_lane(r, i.c, i) }, this, constructs: true }, ())
         } else {
-            activate_in_lane(cx, r, ip, &target, i.c, this, true)
+            step_activation_of(&mut Concrete::new(std::ptr::null()), &mut LanePlainActivation { cx, r, ip, target: &target, arguments: i.c, this, constructs: true }, ())
         };
         match activated {
             Ok((registers, base)) => next!(cx, registers, base, Carried::script_in(cx, view)),

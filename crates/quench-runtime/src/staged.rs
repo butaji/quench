@@ -183,6 +183,7 @@ pub mod array_search;
 /// BigInt small-magnitude arithmetic and comparison: one body.
 pub(crate) mod bigint_small;
 pub mod call;
+pub mod call_activation;
 pub mod call_body;
 pub mod call_callback;
 pub mod call_complete;
