@@ -104,8 +104,10 @@ fn heap_frame<const ACC: u8>(cx: *mut LaneContext, r: Registers, view: Carried) 
     }
 }
 
-/// An element row reads and stores its array through the heap; a read's host path is its miss sibling
-/// (the general step), so a read of a result register takes no element steps.
+/// An element row reads and stores its array through the heap, and past the dense and any-backing
+/// arms through the VM's element steps at its site (`ElementSteps`). The steps are a capability the
+/// host arm derives only when it runs, so the decided path of a read pays nothing for them, and a
+/// read the arrays do not answer (an ordinary object's index key, a hole) stays in the lane.
 #[inline]
 fn element_frame<const OP: u16, const ACC: u8>(
     r: Registers,
@@ -123,25 +125,13 @@ fn element_frame<const OP: u16, const ACC: u8>(
     // A JavaScript view carries its context (`script_handler!`), so no thread-local load.
     let script = view.memory.bytes.cast::<LaneContext>();
     let heap: *const Vm = unsafe { vm(script) };
-    // A call inside the row would cost its fast path a stack frame.
-    let reads = const {
-        matches!(
-            LaneFields::<OP>::OPCODE.field_layout(quench_runtime::bytecode::InstructionField::A),
-            quench_runtime::bytecode::FieldLayout::ResultRegister
-        )
-    };
-    let capabilities = if reads {
-        &CapabilityTable::NONE
-    } else {
-        &ELEMENT_CAPABILITIES
-    };
     Some(LaneFrame::<ACC> {
         heap: Some(heap),
-        ..LaneFrame::derived(r, view, script, ip, capabilities)
+        ..LaneFrame::derived(r, view, script, ip, &ELEMENT_CAPABILITIES)
     })
 }
 
-/// The capabilities of an element row that stores or reads past a result register: the VM's element steps at its site.
+/// The capabilities of an element row: the VM's element steps at its site.
 const ELEMENT_CAPABILITIES: CapabilityTable = CapabilityTable {
     elements: |cx, _, ip| Some(ElementSteps::of(cx, ip)),
     ..CapabilityTable::NONE

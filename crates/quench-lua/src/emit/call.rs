@@ -190,7 +190,7 @@ impl Emitter<'_> {
 
     pub(super) fn return_stat(&mut self, exprs: &[Expr]) -> Result<String, Error> {
         match exprs {
-            [] => Ok("$r = []; $n = 0; return;\n".into()),
+            [] => Ok("$r = $none; $n = 0; return;\n".into()),
             [Expr::Call(callee, args)] if self.self_tail_candidate() && !self.is_literal_setmetatable(callee, args) => self.self_tail(callee, None, args),
             [Expr::Method(object, name, args)] if self.self_tail_candidate() => {
                 self.self_tail(object, Some(name), args)

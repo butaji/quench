@@ -77,7 +77,7 @@ impl<'f> Emitter<'f> {
         let mut body = body?;
         if function.body.ret.is_none() {
             // Falling off the end returns no values.
-            body.push_str("$r = []; $n = 0;\n");
+            body.push_str("$r = $none; $n = 0;\n");
         }
         if function.vararg {
             params.push("...$va".into());

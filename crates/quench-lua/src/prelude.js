@@ -2,6 +2,8 @@
 // Lua 5.1 base library for programs lowered by quench-lua. Strings hold one byte per code
 // unit; nil is undefined; tables are null-prototype objects (see emit.rs for the mapping).
 let $n = 1, $r = undefined;
+// The results of a call that returns none: shared, since no reader writes into `$r`.
+const $none = [];
 const $H = Symbol("lua.hash"), $N = Symbol("lua.border");
 const $M = Symbol("lua.metatable");
 function $mtOf(t) { return $hasOwn.call(t, $M) ? t[$M] : undefined; }
