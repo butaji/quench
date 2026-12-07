@@ -165,6 +165,10 @@ impl Stage for Concrete {
         self.read::<u64>(base, offset)
     }
     #[inline(always)]
+    fn f64_from_bits(&mut self, bits: u64) -> u64 {
+        bits
+    }
+    #[inline(always)]
     // `Value::number` without its call (`Value::number_inline`): an element or slot read boxes its Number in
     // place, as the row's other arms make their words.
     fn box_number(&mut self, number: super::Float64<u64>) -> u64 {

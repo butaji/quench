@@ -139,10 +139,10 @@ fn double_element<S: Stage>(
     index: S::Word,
     miss: S::Miss,
 ) -> Option<S::Word> {
-    let (address, word) = loaded_element(stage, values, index);
+    let word = loaded_element(stage, values, index).1;
     let present = stage.ne_imm(word, crate::Value::DELETED.to_bits());
     stage.guard(present, miss)?;
-    let number = stage.load_f64(Region::Elements.mutable(), address, 0);
+    let number = stage.f64_from_bits(word);
     Some(stage.box_number(super::Float64::of_row(number)))
 }
 
