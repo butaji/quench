@@ -123,22 +123,3 @@ pub(super) fn activate_keeping_window_in_lane<const GENERAL: bool>(
     let call = &mut LaneWindowCall::<GENERAL>::keeping(cx, (r, ip), target, arguments, this);
     step_activation_of(&mut Concrete::new(std::ptr::null()), call, ())
 }
-
-/// The activation of a rest body of the running program that keeps nothing, passed the `argc` values at
-/// `passed` (its window of `r`, or the elements of the array a spread call passes) (`LaneWindowCall::gathering`).
-/// The entry, which callers read in place, is copied where the rest array allocates.
-#[inline(always)]
-pub(crate) fn activate_gathering_in_lane(
-    cx: *mut LaneContext,
-    r: Registers,
-    ip: Ip,
-    target: &ScriptCallTarget,
-    passed: *const Value,
-    argc: u16,
-    this: Value,
-) -> Result<(Registers, Ip), Ip> {
-    let copy;
-    let target = if target.forms & TARGET_REST_VIEW != 0 { target } else { copy = *target; &copy };
-    let call = &mut LaneWindowCall::<false>::gathering(cx, (r, ip), target, (passed, argc), this);
-    step_activation_of(&mut Concrete::new(std::ptr::null()), call, ())
-}

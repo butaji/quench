@@ -4,6 +4,8 @@ use super::*;
 use quench_runtime::staged::Concrete;
 use quench_runtime::staged::call_activation::step_activation_of;
 use quench_runtime::staged::call_construct::step_planned_construct_of;
+use quench_runtime::staged::call_native::step_in_place_call_of;
+use super::native_calls::{MathLane, in_place_site};
 
 #[quench_macros::ext(DispatchFastVm4)]
 impl Vm {
@@ -121,21 +123,17 @@ script_handler! {
 
 script_handler! {
     /// A `Call` site whose callee was a Math function of Numbers (`native_call_handler`): the
-    /// call of Number arguments in place (`number::math_inline_call`). Any other callee or
+    /// call of Number arguments in place (`step_in_place_call_of` over `MathLane`). Any other callee or
     /// argument takes `native_call_miss`.
     pub(super) fn call_math_miss<>(cx, r, ip, i, view) {
-        let vm = unsafe { vm(cx) };
-        let value = match vm.function_record(r.get(i.b)) {
-            // SAFETY: the call's window is registers of the running function.
-            Some(FunctionRecord { kind: FunctionKind::Native(native), .. }) => {
-                quench_runtime::vm::number::math_inline_call(*native, unsafe { call_window_in_lane(r, i) })
-            }
-            _ => None,
-        };
-        let Some(value) = value else {
+        let callee = r.get(i.b);
+        let Some(mut body) = MathLane::of(unsafe { vm(cx) }, callee, i) else {
             sibling!(native_call_miss, r, ip, Carried::script_in(cx, view))
         };
-        r.set(i.a, value);
+        let registers = r.0.expose_provenance() as u64;
+        if step_in_place_call_of(&mut Concrete::new(std::ptr::null()), &mut body, registers, callee.to_bits(), in_place_site(i), ()).is_none() {
+            sibling!(native_call_miss, r, ip, Carried::script_in(cx, view))
+        }
         next!(cx, r, following(ip), Carried::script_in(cx, view))
     }
 }
