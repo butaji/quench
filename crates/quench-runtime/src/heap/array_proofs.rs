@@ -55,7 +55,7 @@ pub struct ArrayStorageProofs {
     bases: [MaybeUninit<Value>; ARRAY_PROOF_SLOTS],
     /// Its first element.
     values: [MaybeUninit<NonNull<Value>>; ARRAY_PROOF_SLOTS],
-    /// One bit per slot (`bit`): whether the run settled the slot's base as a double backing, whose
+    /// One bit per slot, bit `slot`: whether the run settled the slot's base as a double backing, whose
     /// binary64 words no proof spans (`ArrayStorageProofs::declines`): its accesses take their own
     /// check without proving it again. Cleared with the bounds at each retirement.
     declined: u8,
@@ -127,11 +127,6 @@ impl ArrayStorageProofs {
         usize::from(register) % ARRAY_PROOF_SLOTS
     }
 
-    /// Slot `slot`'s bit in `declined`.
-    const fn bit(slot: usize) -> u8 {
-        1 << slot
-    }
-
     /// Whether `register`'s slot proves `base` at a bound of `bound`, which is nonzero.
     #[inline(always)]
     fn proves(&self, slot: usize, bound: usize, base: Value) -> bool {
@@ -165,7 +160,7 @@ impl ArrayStorageProofs {
     pub fn declines(&self, register: u16, base: Value) -> bool {
         let slot = Self::slot(register);
         // SAFETY: every slot's base is initialized (`new`).
-        self.declined & Self::bit(slot) != 0 && unsafe { self.bases[slot].assume_init() } == base
+        self.declined >> slot & 1 != 0 && unsafe { self.bases[slot].assume_init() } == base
     }
 
     /// Whether `register`'s slot proves `base`, whether or not an access through it hit.
@@ -183,11 +178,7 @@ impl ArrayStorageProofs {
             && array.arguments_map().is_none()
             && !array.was_used_as_prototype();
         let double = array.elements().is_double();
-        self.declined = if double {
-            self.declined | Self::bit(slot)
-        } else {
-            self.declined & !Self::bit(slot)
-        };
+        self.declined = self.declined & !(1 << slot) | u8::from(double) << slot;
         self.bases[slot] = MaybeUninit::new(base);
         if double {
             self.readable[slot] = 0;
