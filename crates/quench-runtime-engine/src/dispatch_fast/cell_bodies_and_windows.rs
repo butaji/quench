@@ -4,32 +4,6 @@ use super::*;
 use quench_runtime::staged::Concrete;
 use quench_runtime::staged::call_activation::step_entry_of;
 
-/// `activate_in_lane` past its checks: the call passes at most `target`'s parameters, the lane
-/// stack has room (`activation_room_in_lane`), and the call may complete its caller. Pushes
-/// the activation and returns its registers and the callee's first record; it makes no
-/// call, so a handler activating through it keeps its registers. Without `GENERAL` its
-/// callers (the fast call forms) have sent another program's target to the general form
-/// (`crosses_in_lane`).
-#[inline(always)]
-pub(super) fn push_activation_in_lane<const GENERAL: bool, const SETTLES: bool>(
-    cx: *mut LaneContext,
-    r: Registers,
-    ip: Ip,
-    target: &ScriptCallTarget,
-    arguments: u16,
-    this: Value,
-    constructs: bool,
-) -> (Registers, Ip) {
-    // SAFETY: `ip` is a record of the running view, whose window of `r` holds its values.
-    let (passed, argc) = unsafe {
-        (
-            r.0.add(usize::from(arguments)).cast_const(),
-            ImmediateLayout::argument_count((*ip).imm()),
-        )
-    };
-    step_entry_of(&mut Concrete::new(std::ptr::null()), &mut LanePlainEntry::<GENERAL, SETTLES> { cx, r, ip, target, passed, this, constructs }, (argc, ()))
-}
-
 /// A plain call of `target`, of the running program, passed the `argc` values at `passed` (at
 /// most its parameters) and not completing its caller, whose entry cell holds a published body
 /// (`LaneView::cell_method`): the body runs on the activation's window before the activation
