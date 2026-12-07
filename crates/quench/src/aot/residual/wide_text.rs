@@ -2,9 +2,12 @@
 //! of units, the byte where a unit starts (`Cursor`), and, for a matcher, its units decoded in one pass that copies
 //! the ASCII runs between its other characters a word at a time.
 
-/// The bytes a word of ASCII test reads at once, and the high bit of each, which no ASCII byte sets.
-const WORD_BYTES: usize = core::mem::size_of::<u64>();
-const NON_ASCII_BITS: u64 = u64::from_ne_bytes([0x80; WORD_BYTES]);
+/// The bytes one ASCII test reads at once, and the high bit of each, which no ASCII byte sets.
+const ASCII_RUN: usize = core::mem::size_of::<u64>();
+const NON_ASCII_BITS: u64 = u64::from_ne_bytes([0x80; ASCII_RUN]);
+
+/// The most UTF-16 units one character encodes to: a surrogate pair.
+const MOST_UNITS: usize = 2;
 
 /// The count of UTF-16 units of `text`: one per character, two per character past the Basic Multilingual Plane,
 /// whose UTF-8 lead byte is the first of four.
@@ -32,16 +35,16 @@ pub(super) fn units(text: &str) -> Vec<u16> {
     let mut units = Vec::with_capacity(bytes.len());
     let mut at = 0;
     while at < bytes.len() {
-        let word = bytes.get(at..at + WORD_BYTES).map(|word| {
+        let word = bytes.get(at..at + ASCII_RUN).map(|word| {
             u64::from_ne_bytes(word.try_into().expect("a word of bytes"))
         });
         if word.is_some_and(|word| word & NON_ASCII_BITS == 0) {
-            units.extend(bytes[at..at + WORD_BYTES].iter().map(|byte| u16::from(*byte)));
-            at += WORD_BYTES;
+            units.extend(bytes[at..at + ASCII_RUN].iter().map(|byte| u16::from(*byte)));
+            at += ASCII_RUN;
             continue;
         }
         let character = text[at..].chars().next().expect("a character at a boundary");
-        units.extend_from_slice(character.encode_utf16(&mut [0; 2]));
+        units.extend_from_slice(character.encode_utf16(&mut [0; MOST_UNITS]));
         at += character.len_utf8();
     }
     units
@@ -95,7 +98,7 @@ impl<'a> Cursor<'a> {
     pub(super) fn unit(&mut self, unit: usize) -> Option<u16> {
         let (byte, within) = self.locate(unit)?;
         let character = self.text[byte..].chars().next()?;
-        Some(character.encode_utf16(&mut [0; 2])[within])
+        Some(character.encode_utf16(&mut [0; MOST_UNITS])[within])
     }
 
     /// The text of units `range` (in order, at or past the cursor's); `None` where either end is no cut (`byte`).

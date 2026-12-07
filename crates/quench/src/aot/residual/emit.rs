@@ -1435,7 +1435,9 @@ impl<'a, 'f> Emitter<'a, 'f> {
                 self.string_unit(state, receiver, window)
             }
             Val::FromCharCode => self.unit_string(state, window),
-            Val::Matcher(method) => self.regexp_call(state, method, receiver, window),
+            Val::Matcher(method) => {
+                self.regexp_call(state, method, (pc, site.result), (receiver, window))
+            }
             Val::CharAt if kinds::register(state, receiver)? == Val::Str => {
                 self.string_char(state, receiver, window)
             }

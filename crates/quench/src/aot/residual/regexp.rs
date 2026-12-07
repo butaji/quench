@@ -32,6 +32,29 @@ pub(super) enum Scan {
     All,
 }
 
+/// What a call whose answer nothing reads must still do (RegExp.prototype's methods, which no program writes): its
+/// search where the match moves `lastIndex` (an `exec` of a global or sticky literal, a sticky `replace` or `match`);
+/// the `lastIndex` of 0 a global `replace` or `match` leaves, whatever it matched; else nothing, as a `split`, which
+/// searches a copy of the literal, does.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Unread {
+    Search,
+    Reset,
+    Nothing,
+}
+
+impl Unread {
+    fn of(method: Method, flags: &str) -> Self {
+        let (global, sticky) = (flags.contains('g'), flags.contains('y'));
+        match method {
+            Method::Exec(_) if global || sticky => Self::Search,
+            Method::Replace | Method::Match if global => Self::Reset,
+            Method::Replace | Method::Match if sticky => Self::Search,
+            _ => Self::Nothing,
+        }
+    }
+}
+
 /// The `$` that opens a replacement pattern (`GetSubstitution`): a replacement holding none is its own text.
 const SUBSTITUTION: char = '$';
 
@@ -98,28 +121,61 @@ pub(super) fn call(
 }
 
 impl Emitter<'_, '_> {
-    /// A call of `method` with the receiver in `receiver` and the arguments in `window` (`call`).
+    /// A call of `method` at `pc`, its answer to register `result`, with the receiver in `receiver` and the arguments
+    /// in `window` (`call`). One whose answer nothing reads does only what it must (`Unread`).
     pub(super) fn regexp_call(
         &mut self,
         state: &[Val],
         method: Method,
-        receiver: u16,
-        window: RegisterWindow,
+        (pc, result): (usize, u16),
+        (receiver, window): (u16, RegisterWindow),
     ) -> Result<Held, String> {
-        match method {
-            Method::Exec(site) => self.searched(site, (state, window.base), Scan::First),
-            Method::Replace => self.replaced(state, receiver, window),
-            Method::Split | Method::Match => {
-                let Val::RegExp(site) = super::kinds::register(state, window.base)? else {
-                    return Err(format!("{method:?} by no RegExp literal"));
-                };
-                // A split's pieces lie between every match; a global `match` collects every match.
-                let (_, flags) = texts(self.module.program, site)?;
+        let site = match method {
+            Method::Exec(site) => site,
+            _ => match super::kinds::register(state, window.base)? {
+                Val::RegExp(site) => site,
+                _ => return Err(format!("{method:?} by no RegExp literal")),
+            },
+        };
+        let (_, flags) = texts(self.module.program, site)?;
+        let unread = super::split_fold::dead_after(self.module.program, &self.code, pc, result)
+            .then(|| Unread::of(method, flags))
+            .filter(|unread| *unread != Unread::Search);
+        match (unread, method) {
+            (Some(unread), _) => self.unread(state, (site, unread), method, receiver),
+            (None, Method::Exec(_)) => self.searched(site, (state, window.base), Scan::First),
+            (None, Method::Replace) => self.replaced(state, receiver, window),
+            // A split's pieces lie between every match; a global `match` collects every match.
+            (None, Method::Split | Method::Match) => {
                 let scan = match method == Method::Split || flags.contains('g') {
                     true => Scan::All,
                     false => Scan::First,
                 };
                 self.searched(site, (state, receiver), scan)
+            }
+        }
+    }
+
+    /// A call of `method` by literal site `site` whose answer nothing reads, which does `unread`: a string method still
+    /// checks its receiver is present (its TypeError the engine's run raises), and a `replace` answers its subject, a
+    /// string value no path reads.
+    fn unread(
+        &mut self,
+        state: &[Val],
+        (site, unread): (u32, Unread),
+        method: Method,
+        receiver: u16,
+    ) -> Result<Held, String> {
+        if unread == Unread::Reset {
+            let site = code::constant(self.b, ir::types::I64, i64::from(site));
+            self.edge_call(Edge::RegExpReset, &[site]);
+        }
+        match method {
+            Method::Exec(_) => Ok(Held::Known),
+            Method::Replace => Ok(Held::Pointer(self.subject_string(state, receiver)?)),
+            Method::Split | Method::Match => {
+                self.subject_string(state, receiver)?;
+                Ok(Held::Known)
             }
         }
     }
