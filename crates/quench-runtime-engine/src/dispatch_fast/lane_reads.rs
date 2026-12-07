@@ -150,6 +150,19 @@ fn capture_slot_read(cx: *mut LaneContext, depth: u16, slot: u16, root: bool) ->
     Some(value)
 }
 
+/// The environment the running lane activation's captures start at, depth 0 of its capture
+/// records: a frame run's from its frame (`Vm::owner_capture_env`), as the general step finds it,
+/// an activation's its own environment register.
+#[inline(always)]
+pub(super) fn capture_origin(cx: *mut LaneContext) -> Option<Value> {
+    let env = unsafe { (*cx).registers }.env();
+    if env.is_deleted() {
+        unsafe { vm(cx) }.owner_capture_env(VarOwner::Frame(unsafe { (*cx).frame() }), 0)
+    } else {
+        Some(env)
+    }
+}
+
 /// The store of `value` to the capture `slot` `depth` scopes past the running function's own, as the
 /// general step stores it (`Vm::store_capture`) where that store is direct: the VM's direct environment
 /// store, which runs no guest code and takes the environment's barrier. A store from the environment the

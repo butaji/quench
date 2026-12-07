@@ -1,6 +1,7 @@
 //! Call target resolution: resolving a call site to the target body it runs in the lane.
 
 use super::*;
+use quench_runtime::vm::environment::environment_admits_every_direct_store;
 
 #[path = "call_target_resolution/forms.rs"]
 mod forms;
@@ -443,9 +444,7 @@ impl Vm {
         let Some(capture) = slots.dense_storage() else {
             return std::ptr::null();
         };
-        if quench_runtime::vm::environment::direct_store_owner(code, program, *function, scope)
-            .is_some_and(quench_runtime::vm::environment::owner_admits_every_direct_store)
-        {
+        if environment_admits_every_direct_store(code, &self.programs, program, *function, scope) {
             self.write_barrier(env);
             return capture.map_addr(|address| address | CAPTURE_STORES);
         }
