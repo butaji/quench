@@ -232,5 +232,5 @@ natives! {
     ProxyInitialize: unshared, WeakRefInitialize: unshared, FinalizationRegistryInitialize: unshared,
     DataViewInitialize: unshared,
     /// The `console` family's stderr writer (`warn`/`error`).
-    PrintError,
+    PrintError, CallSiteGetScriptNameOrSourceURL,
 }

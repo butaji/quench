@@ -336,11 +336,11 @@ impl Vm {
             .store_dynamic_program(residual)
             .ok_or_else(|| self.type_error(p, "dynamic program store is full".into()))?;
         self.programs.inherit_scope(chunk, program);
-        if let Some(caller) = self.programs.eval_origin(program) {
+        if let Some(origin) = self.programs.eval_origin(program) {
             self.programs.set_origin(
                 chunk,
                 program_store::CompilationOrigin::Eval {
-                    caller: Some(caller),
+                    origin: Some(origin),
                 },
             );
         }

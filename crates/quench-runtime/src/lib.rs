@@ -109,6 +109,7 @@ pub mod host;
 #[doc(hidden)]
 pub mod integer_conversion;
 mod line_terminators;
+pub mod magic_comment;
 #[cfg(any(feature = "profile-memory", feature = "profile-allocator"))]
 #[doc(hidden)]
 pub mod memory_edge;

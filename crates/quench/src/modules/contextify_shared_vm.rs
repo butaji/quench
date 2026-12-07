@@ -9,6 +9,7 @@
 //! lives exactly as long as the sandbox.
 use crate::host::NodeHost;
 use crate::modules::js::{arg, functions, get, is_null, node_state, Context};
+use quench_runtime::magic_comment::{SOURCE_MAPPING_URL, SOURCE_URL};
 use quench_runtime::{CompiledScript, DescriptorFields, HostWeakRoot, RootId, RootedError};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -31,7 +32,6 @@ pub(crate) struct State {
 static NEXT_SCRIPT: AtomicU64 = AtomicU64::new(1);
 
 mod globals;
-mod magic_comment;
 mod realm;
 mod scripts;
 
@@ -45,7 +45,7 @@ pub(crate) use scripts::create_cached_data;
 use scripts::{
     compile, context_extensions, decorate, function_result, magic_comment, parameter_names,
     parsing_global, parsing_record, register_script, registered_script, report_cache, source_hash,
-    wrapped_function, wrapper_prefix, Offsets, SOURCE_MAP_URL_DIRECTIVE, SOURCE_URL_DIRECTIVE,
+    wrapped_function, wrapper_prefix, Offsets,
 };
 
 /// The private symbols the binding keeps its facts under, built once per VM.
@@ -229,9 +229,9 @@ pub(crate) fn script(
     let cached = arg(c, args, 4);
     let produce = arg(c, args, 5);
     report_cache(c, receiver, &source, cached, produce)?;
-    let source_url = magic_comment(c, &source, SOURCE_URL_DIRECTIVE);
+    let source_url = magic_comment(c, &source, SOURCE_URL);
     c.assign_named_property_rooted(receiver, "sourceURL", source_url)?;
-    let source_map_url = magic_comment(c, &source, SOURCE_MAP_URL_DIRECTIVE);
+    let source_map_url = magic_comment(c, &source, SOURCE_MAPPING_URL);
     c.assign_named_property_rooted(receiver, "sourceMapURL", source_map_url)?;
     register_script(c, receiver, compiled, source_hash(&source))?;
     Ok(receiver)

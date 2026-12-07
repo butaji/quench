@@ -17,6 +17,10 @@ const CALL_SITE_METHODS: &[(&str, Native)] = &[
     ("getFunctionName", Native::CallSiteGetFunctionName),
     ("getLineNumber", Native::CallSiteGetLineNumber),
     ("getMethodName", Native::CallSiteGetMethodName),
+    (
+        "getScriptNameOrSourceURL",
+        Native::CallSiteGetScriptNameOrSourceURL,
+    ),
     ("getThis", Native::CallSiteGetThis),
     ("getTypeName", Native::CallSiteGetTypeName),
     ("isConstructor", Native::CallSiteIsConstructor),
@@ -46,6 +50,7 @@ pub(super) const fn error_native_length(native: Native) -> Option<f64> {
         | Native::CallSiteConstructor
         | Native::ErrorStackGetter
         | Native::CallSiteGetFileName
+        | Native::CallSiteGetScriptNameOrSourceURL
         | Native::CallSiteGetThis
         | Native::CallSiteGetFunction
         | Native::CallSiteGetFunctionName

@@ -299,7 +299,7 @@ impl Vm {
         self.programs.set_origin(
             program_id,
             super::super::program_store::CompilationOrigin::Eval {
-                caller: Some(caller.origin),
+                origin: Some(self.programs.dynamic_code_origin(program_id, caller.origin)),
             },
         );
         // Eval code belongs to its caller's Script or Module (PerformEval).

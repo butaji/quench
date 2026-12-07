@@ -20,6 +20,25 @@ pub enum CallSiteName {
     Anonymous,
 }
 
+/// Where eval or `Function` code came from, as its call sites report it.
+#[derive(Clone, Debug)]
+pub enum EvalOrigin {
+    /// The `eval at <caller> (<location>)` text of the compiling caller.
+    Caller(JsString),
+    /// The code's own `//# sourceURL`, which V8 shows in place of both its caller and the
+    /// `<anonymous>` script name.
+    SourceUrl(JsString),
+}
+
+impl EvalOrigin {
+    /// What `getEvalOrigin` reports and an eval nested in this code quotes as its caller.
+    pub(crate) fn text(&self) -> &JsString {
+        match self {
+            Self::Caller(text) | Self::SourceUrl(text) => text,
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct CallSiteRecord {
     pub(crate) location: CallSiteLocation,
@@ -27,7 +46,7 @@ pub struct CallSiteRecord {
     pub(crate) this_value: Value,
     pub(crate) hide_identity: bool,
     pub(crate) is_constructor: bool,
-    pub(crate) eval_origin: Option<JsString>,
+    pub(crate) eval_origin: Option<EvalOrigin>,
 }
 
 impl CallSiteRecord {

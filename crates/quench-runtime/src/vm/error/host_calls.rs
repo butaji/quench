@@ -93,10 +93,11 @@ impl Vm {
             Some(id) => id,
             None => self.compile_dynamic_function(program, kind, &parameters, &source)?,
         };
-        let origin = self.capture_eval_origin(program)?;
+        let caller = self.capture_eval_origin(program)?;
+        let origin = self.programs.dynamic_code_origin(program_id, caller);
         self.programs.set_origin(
             program_id,
-            super::super::program_store::CompilationOrigin::FunctionConstructor { caller: origin },
+            super::super::program_store::CompilationOrigin::FunctionConstructor { origin },
         );
         let function = self.run_dynamic_function(program, program_id, function_realm)?;
         self.finish_dynamic_function(function, kind, &parameters, &source)?;

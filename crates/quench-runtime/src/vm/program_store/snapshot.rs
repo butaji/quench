@@ -158,7 +158,7 @@ impl ProgramEntry {
         write_module_imports(writer, module_imports);
         writer.bool(*module);
         program_scope::write(writer, *scope);
-        write_origin(writer, origin);
+        write_origin(writer, origin)?;
         script_or_module.snap(writer)?;
         reclaimable.snap(writer)?;
         writer.u64(*pass);
@@ -273,25 +273,26 @@ fn write_module_imports(writer: &mut Writer, module_imports: &[(u16, ModuleImpor
 }
 
 /// The compilation origin's tag, then the program or caller it names.
-fn write_origin(writer: &mut Writer, origin: &CompilationOrigin) {
+fn write_origin(writer: &mut Writer, origin: &CompilationOrigin) -> SnapshotResult<()> {
     match origin {
         CompilationOrigin::Source => writer.u8(0),
         CompilationOrigin::SharedScript { source } => {
             writer.u8(1);
             writer.u32(source.raw());
         }
-        CompilationOrigin::Eval { caller } => {
+        CompilationOrigin::Eval { origin } => {
             writer.u8(EVAL_ORIGIN_TAG);
-            writer.bool(caller.is_some());
-            if let Some(caller) = caller {
-                caller.write_snapshot(writer);
+            writer.bool(origin.is_some());
+            if let Some(origin) = origin {
+                origin.snap(writer)?;
             }
         }
-        CompilationOrigin::FunctionConstructor { caller } => {
+        CompilationOrigin::FunctionConstructor { origin } => {
             writer.u8(FUNCTION_CONSTRUCTOR_ORIGIN_TAG);
-            caller.write_snapshot(writer);
+            origin.snap(writer)?;
         }
     }
+    Ok(())
 }
 
 /// Reads the module's import table written by `write_module_imports`.
@@ -319,14 +320,14 @@ fn read_origin(reader: &mut Reader<'_>) -> SnapshotResult<CompilationOrigin> {
             source: ProgramId::from_raw(reader.u32()?),
         },
         EVAL_ORIGIN_TAG => CompilationOrigin::Eval {
-            caller: if reader.bool()? {
-                Some(JsString::read_snapshot(reader)?)
+            origin: if reader.bool()? {
+                Some(EvalOrigin::unsnap(reader)?)
             } else {
                 None
             },
         },
         FUNCTION_CONSTRUCTOR_ORIGIN_TAG => CompilationOrigin::FunctionConstructor {
-            caller: JsString::read_snapshot(reader)?,
+            origin: EvalOrigin::unsnap(reader)?,
         },
         _ => return Err(SnapshotError("invalid snapshot program origin".into())),
     })

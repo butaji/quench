@@ -1,5 +1,11 @@
-//! The `//# name=value` directives of a script's source (`sourceURL`, `sourceMappingURL`)
-//! that `vm.Script` reports: the last comment of that form that begins its line.
+//! The `//# name=value` directives of a script's source (`sourceURL`, `sourceMappingURL`):
+//! the last comment of that form that begins its line. `vm.Script` reports them, and a
+//! `sourceURL` names eval and `Function` code in its stack frames, as V8 does.
+
+/// The directive that names a script's source.
+pub const SOURCE_URL: &str = "sourceURL";
+/// The directive that names a script's source map.
+pub const SOURCE_MAPPING_URL: &str = "sourceMappingURL";
 
 /// What opens a line comment.
 const COMMENT: &str = "//";
@@ -11,7 +17,7 @@ const MARKERS: [char; 2] = ['#', '@'];
 /// any other is read line by line from the end, each byte once: only a line's first comment
 /// opener can begin it, so a long line of many `//` (URLs in a minified bundle) costs one pass,
 /// not a search back to its start per opener (json-stringify-inspector: 94% of its run).
-pub(super) fn value<'s>(source: &'s str, name: &str) -> Option<&'s str> {
+pub fn value<'s>(source: &'s str, name: &str) -> Option<&'s str> {
     if !source.contains(name) {
         return None;
     }
@@ -35,15 +41,15 @@ fn directive<'s>(line: &'s str, name: &str) -> Option<&'s str> {
 
 #[cfg(test)]
 mod tests {
-    use super::value;
+    use super::{SOURCE_MAPPING_URL, SOURCE_URL, value};
 
     #[test]
     fn the_last_directive_that_begins_its_line_wins() {
         let source = "a();\n//# sourceURL=first.js\n  //@ sourceURL = second.js \r\nb(); //# sourceURL=inline.js\n";
-        assert_eq!(value(source, "sourceURL"), Some("second.js"));
-        assert_eq!(value(source, "sourceMappingURL"), None);
+        assert_eq!(value(source, SOURCE_URL), Some("second.js"));
+        assert_eq!(value(source, SOURCE_MAPPING_URL), None);
         assert_eq!(
-            value("//# sourceMappingURL=x.map", "sourceMappingURL"),
+            value("//# sourceMappingURL=x.map", SOURCE_MAPPING_URL),
             Some("x.map")
         );
     }
@@ -58,11 +64,8 @@ mod tests {
             "//#sourceURLx=a",
             "x //# sourceURL=a",
         ] {
-            assert_eq!(value(source, "sourceURL"), None, "{source:?}");
+            assert_eq!(value(source, SOURCE_URL), None, "{source:?}");
         }
-        assert_eq!(
-            value("\t//#\tsourceURL\t=\ta.js", "sourceURL"),
-            Some("a.js")
-        );
+        assert_eq!(value("\t//#\tsourceURL\t=\ta.js", SOURCE_URL), Some("a.js"));
     }
 }

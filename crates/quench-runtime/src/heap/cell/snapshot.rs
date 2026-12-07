@@ -63,7 +63,7 @@ mod tag {
 
 impl Native {
     /// One past the last native's discriminant.
-    pub const COUNT: u16 = Native::PrintError as u16 + 1;
+    pub const COUNT: u16 = Native::CallSiteGetScriptNameOrSourceURL as u16 + 1;
 
     pub const fn from_discriminant(index: u16) -> Option<Self> {
         if index >= Self::COUNT {
@@ -209,7 +209,7 @@ fn read_call_site(reader: &mut Reader<'_>) -> SnapshotResult<CallSiteRecord> {
         hide_identity: reader.bool()?,
         is_constructor: reader.bool()?,
         eval_origin: if reader.bool()? {
-            Some(JsString::read_snapshot(reader)?)
+            Some(EvalOrigin::unsnap(reader)?)
         } else {
             None
         },

@@ -197,6 +197,7 @@ impl Vm {
             | Native::CallSiteGetMethodName
             | Native::CallSiteIsEval
             | Native::CallSiteGetEvalOrigin
+            | Native::CallSiteGetScriptNameOrSourceURL
             | Native::CallSiteIsConstructor
             | Native::CallSiteIsNative
             | Native::CallSiteToString => Some(self.call_site_native(p, native, this)),

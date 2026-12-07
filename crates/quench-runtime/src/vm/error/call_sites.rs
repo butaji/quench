@@ -88,11 +88,13 @@ impl Vm {
                 column,
             } => {
                 let mut text = super::super::wtf16::JsStringBuilder::default();
-                if let Some(origin) = &record.eval_origin {
-                    text.append(origin);
-                    text.append(&JsString::from_str(", <anonymous>"));
-                } else {
-                    text.append(&JsString::from_str(file_name));
+                match &record.eval_origin {
+                    Some(EvalOrigin::SourceUrl(url)) => text.append(url),
+                    Some(EvalOrigin::Caller(caller)) => {
+                        text.append(caller);
+                        text.append(&JsString::from_str(", <anonymous>"));
+                    }
+                    None => text.append(&JsString::from_str(file_name)),
                 }
                 text.append(&JsString::from_str(&format!(":{line}:{column}")));
                 text.finish()
@@ -205,13 +207,9 @@ impl Vm {
         record: CallSiteRecord,
     ) -> Result<Value, JsError> {
         match native {
-            Native::CallSiteGetFileName if record.eval_origin.is_some() => Ok(Value::UNDEFINED),
-            Native::CallSiteGetFileName => Ok(match record.location {
-                CallSiteLocation::Source { file_name, .. } => {
-                    self.heap.alloc_string(file_name.into())
-                }
-                CallSiteLocation::Native => Value::NULL,
-            }),
+            Native::CallSiteGetFileName | Native::CallSiteGetScriptNameOrSourceURL => {
+                Ok(self.call_site_script_name(native, record))
+            }
             Native::CallSiteGetThis => Ok(if record.hide_identity {
                 Value::UNDEFINED
             } else {
@@ -222,6 +220,23 @@ impl Vm {
                 _ => Value::UNDEFINED,
             }),
             _ => self.call_site_flag_native(program, native, record),
+        }
+    }
+
+    /// The script a call site names: its file, which eval code has none of, or for
+    /// `getScriptNameOrSourceURL` eval code's own source URL (V8's `GetNameOrSourceURL`).
+    fn call_site_script_name(&mut self, native: Native, record: CallSiteRecord) -> Value {
+        match (record.eval_origin, record.location) {
+            (Some(EvalOrigin::SourceUrl(url)), _)
+                if native == Native::CallSiteGetScriptNameOrSourceURL =>
+            {
+                self.heap.alloc_string(url)
+            }
+            (Some(_), _) => Value::UNDEFINED,
+            (None, CallSiteLocation::Source { file_name, .. }) => {
+                self.heap.alloc_string(file_name.into())
+            }
+            (None, CallSiteLocation::Native) => Value::NULL,
         }
     }
 
@@ -268,7 +283,7 @@ impl Vm {
                 .unwrap_or(Value::NULL)),
             Native::CallSiteGetEvalOrigin => Ok(record
                 .eval_origin
-                .map(|origin| self.heap.alloc_string(origin))
+                .map(|origin| self.heap.alloc_string(origin.text().clone()))
                 .unwrap_or(Value::UNDEFINED)),
             Native::CallSiteToString => {
                 let text = self.format_call_site(program, &record)?;

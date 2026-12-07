@@ -35,7 +35,25 @@ fn write_call_site_name(writer: &mut Writer, name: &CallSiteName) {
     }
 }
 
-pub(super) fn write_call_site(writer: &mut Writer, record: &CallSiteRecord) {
+impl Snap for EvalOrigin {
+    fn snap(&self, writer: &mut Writer) -> SnapshotResult<()> {
+        writer.bool(matches!(self, Self::SourceUrl(_)));
+        self.text().write_snapshot(writer);
+        Ok(())
+    }
+
+    fn unsnap(reader: &mut Reader<'_>) -> SnapshotResult<Self> {
+        let source_url = reader.bool()?;
+        let text = JsString::read_snapshot(reader)?;
+        Ok(if source_url {
+            Self::SourceUrl(text)
+        } else {
+            Self::Caller(text)
+        })
+    }
+}
+
+pub(super) fn write_call_site(writer: &mut Writer, record: &CallSiteRecord) -> SnapshotResult<()> {
     let CallSiteRecord {
         location,
         name,
@@ -51,8 +69,9 @@ pub(super) fn write_call_site(writer: &mut Writer, record: &CallSiteRecord) {
     writer.bool(*is_constructor);
     writer.bool(eval_origin.is_some());
     if let Some(origin) = eval_origin {
-        origin.write_snapshot(writer);
+        origin.snap(writer)?;
     }
+    Ok(())
 }
 pub(super) fn write_stack_data(writer: &mut Writer, stack: &StackData) -> SnapshotResult<()> {
     match stack {
@@ -60,7 +79,7 @@ pub(super) fn write_stack_data(writer: &mut Writer, stack: &StackData) -> Snapsh
             writer.u8(0);
             writer.len(records.len());
             for record in records {
-                write_call_site(writer, record);
+                write_call_site(writer, record)?;
             }
             writer.bool(source.is_some());
             if let Some(source) = source {
@@ -73,7 +92,7 @@ pub(super) fn write_stack_data(writer: &mut Writer, stack: &StackData) -> Snapsh
         }
         StackData::CallSite(record) => {
             writer.u8(CALL_SITE_STACK_TAG);
-            write_call_site(writer, record);
+            write_call_site(writer, record)?;
         }
     }
     Ok(())

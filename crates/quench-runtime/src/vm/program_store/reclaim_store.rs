@@ -244,7 +244,7 @@ impl ProgramStore {
     /// Eval code keeps the origin it was compiled for; other shared code is compiled from source.
     fn shared_origin(program: &ResidualProgram) -> CompilationOrigin {
         if program.kind == crate::bytecode::ProgramKind::Eval {
-            CompilationOrigin::Eval { caller: None }
+            CompilationOrigin::Eval { origin: None }
         } else {
             CompilationOrigin::Source
         }

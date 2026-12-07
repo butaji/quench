@@ -86,16 +86,30 @@ impl ProgramStore {
         }
     }
 
-    pub(in crate::vm) fn eval_origin(&self, id: ProgramId) -> Option<JsString> {
+    pub(in crate::vm) fn eval_origin(&self, id: ProgramId) -> Option<EvalOrigin> {
         match &self.entry(id)?.origin {
             CompilationOrigin::Source | CompilationOrigin::SharedScript { .. } => None,
-            CompilationOrigin::Eval { caller } => Some(
-                caller
-                    .clone()
-                    .unwrap_or_else(|| JsString::from_str(ANONYMOUS_EVAL_ORIGIN)),
-            ),
-            CompilationOrigin::FunctionConstructor { caller } => Some(caller.clone()),
+            CompilationOrigin::Eval { origin } => {
+                Some(origin.clone().unwrap_or_else(|| {
+                    EvalOrigin::Caller(JsString::from_str(ANONYMOUS_EVAL_ORIGIN))
+                }))
+            }
+            CompilationOrigin::FunctionConstructor { origin } => Some(origin.clone()),
         }
+    }
+
+    /// The origin of the eval or `Function` code stored at `id` that `caller` compiled: the
+    /// code's own `//# sourceURL`, read from its source once as its origin is installed, else
+    /// its caller.
+    pub(in crate::vm) fn dynamic_code_origin(&self, id: ProgramId, caller: JsString) -> EvalOrigin {
+        self.entry(id)
+            .and_then(|entry| entry.residual.source.as_ref())
+            .and_then(|source| {
+                crate::magic_comment::value(&source.text, crate::magic_comment::SOURCE_URL)
+            })
+            .map_or(EvalOrigin::Caller(caller), |url| {
+                EvalOrigin::SourceUrl(JsString::from_str(url))
+            })
     }
 
     pub(in crate::vm) fn is_function_constructor_body(&self, id: ProgramId, function: u32) -> bool {

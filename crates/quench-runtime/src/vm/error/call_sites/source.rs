@@ -142,7 +142,7 @@ fn eval_origin_text(
     text.append(&name.unwrap_or_else(|| JsString::from_str("<anonymous>")));
     text.append(&JsString::from_str(" ("));
     if let Some(origin) = &record.eval_origin {
-        text.append(origin);
+        text.append(origin.text());
     } else if let CallSiteLocation::Source {
         file_name,
         line,

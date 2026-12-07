@@ -168,6 +168,7 @@ pub(super) use record_cells::NATIVE_VIEW_OFFSET;
 pub use stack_records::CallSiteLocation;
 pub use stack_records::CallSiteName;
 pub use stack_records::CallSiteRecord;
+pub use stack_records::EvalOrigin;
 pub use stack_records::StackData;
 pub(crate) use wasm_cells::WasmGlobalHeader;
 #[quench_macros::test_visible]

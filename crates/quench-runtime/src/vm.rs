@@ -69,10 +69,10 @@ use crate::bytecode::{
 #[cfg(feature = "profile-memory")]
 use crate::heap::CellKind;
 use crate::heap::{
-    CallSiteLocation, CallSiteName, CallSiteRecord, Cell, CollectionStorage, FunctionKind,
-    FunctionRecord, GcTraceKind, Heap, IteratorConsumer, IteratorHelper, IteratorKind,
-    IteratorRecord, Native, Object, ProtoLink, ProxyKind, RootId, StackData, TypedArrayKind,
-    WeakHandle,
+    CallSiteLocation, CallSiteName, CallSiteRecord, Cell, CollectionStorage, EvalOrigin,
+    FunctionKind, FunctionRecord, GcTraceKind, Heap, IteratorConsumer, IteratorHelper,
+    IteratorKind, IteratorRecord, Native, Object, ProtoLink, ProxyKind, RootId, StackData,
+    TypedArrayKind, WeakHandle,
 };
 use crate::host::{CapabilityId, Host, HostContext};
 use crate::profile::{CallSource, Profile, TerminalCall};

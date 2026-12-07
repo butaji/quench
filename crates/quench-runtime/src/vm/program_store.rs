@@ -1,7 +1,7 @@
 use super::wtf16::JsString;
 use crate::Value;
 use crate::bytecode::ResidualProgram;
-use crate::heap::{PromotionAge, WeakHandle};
+use crate::heap::{EvalOrigin, PromotionAge, WeakHandle};
 use crate::vm::EngineLaneView;
 use crate::vm::tier_policy::{TierRows, Tiers};
 use residual::{EncodedResidual, Residual};
@@ -716,11 +716,12 @@ pub(super) enum CompilationOrigin {
     SharedScript {
         source: ProgramId,
     },
+    /// Eval code; `None` until its caller installs it, as shared code restored without one.
     Eval {
-        caller: Option<JsString>,
+        origin: Option<EvalOrigin>,
     },
     FunctionConstructor {
-        caller: JsString,
+        origin: EvalOrigin,
     },
 }
 

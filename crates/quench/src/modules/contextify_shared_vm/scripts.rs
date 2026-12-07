@@ -6,14 +6,12 @@ use super::*;
 /// wrapper origin (a count of lines and columns discounted) cannot express.
 const LINE_PADDING: &str = "\n";
 const COLUMN_PADDING: &str = " ";
-pub(super) const SOURCE_URL_DIRECTIVE: &str = "sourceURL";
-pub(super) const SOURCE_MAP_URL_DIRECTIVE: &str = "sourceMappingURL";
 const FNV64_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
 const FNV64_PRIME: u64 = 0x0000_0100_0000_01b3;
 
 /// The value of the last `//# name=value` directive in `source`, or undefined.
 pub(super) fn magic_comment(c: &mut Context<'_>, source: &str, name: &str) -> RootId {
-    match magic_comment::value(source, name) {
+    match quench_runtime::magic_comment::value(source, name) {
         Some(value) => c.string_rooted(value),
         None => c.undefined(),
     }
@@ -300,7 +298,7 @@ pub(super) fn function_result(
 ) -> Result<RootId, RootedError> {
     let result = c.object_rooted()?;
     c.assign_named_property_rooted(result, "function", function)?;
-    let source_map_url = magic_comment(c, source, SOURCE_MAP_URL_DIRECTIVE);
+    let source_map_url = magic_comment(c, source, SOURCE_MAPPING_URL);
     c.assign_named_property_rooted(result, "sourceMapURL", source_map_url)?;
     report_cache(c, result, source, cached, produce)?;
     Ok(result)
