@@ -75,7 +75,8 @@ return_handler! {
         if let Some(resumed) = complete_plain_activation_in_lane::<LEAF>(cx, value) {
             resume!(cx, resumed)
         }
-        resume!(cx, general_step(cx, r, ip, view))
+        r.set(i.a, value);
+        next!(cx, r, following(ip), view)
     }
 }
 

@@ -253,8 +253,8 @@ fn unary_step<const KIND: u8, S: NumericStage, F: NumericFrame<S>>(
 
 /// The general binary operation a Number operation computes where its words do not decide it: the
 /// `Binary` of its operator over its operands (`CallOut::Binary`), with the register it defines. `None`
-/// for an operation that is no binary operator's. A relation's value is left out where it is `==` or `===`,
-/// which one relation names both of: the `Binary` row of that record asks the VM for it.
+/// for an operation that is no binary operator's. An equality's operator is its relation with its
+/// strictness (`relation_operator`), so two strings compare by the VM's pure equality in the lane.
 #[cfg(not(stencil_build))]
 #[cold]
 #[inline(never)]
@@ -295,15 +295,26 @@ fn binary_parts(operation: &NumberOperation) -> Option<(Register, Operand, Opera
             right,
             operation,
         }) => (destination, left, right, operation.binary_operator()),
-        NumberOperation::RelationValue(RelationValueOperation {
-            destination,
-            left,
-            right,
-            relation,
-            ..
-        }) if !relation.is_equality() => (destination, left, right, relation.binary_operator()),
+        NumberOperation::RelationValue(op) => {
+            (op.destination, op.left, op.right, relation_operator(op))
+        }
         _ => return None,
     })
+}
+
+/// The `Binary` operator of a relation's value: an equality's names its strictness, which the relation
+/// leaves open (`==` and `===` are both `Equal`).
+#[cfg(not(stencil_build))]
+fn relation_operator(op: RelationValueOperation) -> u32 {
+    match op.relation {
+        NumberRelation::Equal | NumberRelation::NotEqual => {
+            crate::vm::operations::equality_binary_operator(
+                op.strict,
+                matches!(op.relation, NumberRelation::NotEqual),
+            )
+        }
+        relation => relation.binary_operator(),
+    }
 }
 
 #[cfg(test)]
