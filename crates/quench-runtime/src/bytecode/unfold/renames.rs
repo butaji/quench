@@ -13,7 +13,11 @@ pub fn renamed(
 ) -> Option<WideInstruction> {
     let op = instruction.op();
     let a = renamed_field(op, InstructionField::A, instruction.a(), register, this)?;
-    let b = renamed_field(op, InstructionField::B, instruction.b(), register, this)?;
+    let b = match op.field_layout(InstructionField::B) {
+        // A window of registers its C field counts (a concatenation's pieces): renamed as one block, as a call's.
+        FieldLayout::RegisterWindowBase => renamed_window(instruction.b(), instruction.c(), register)?,
+        _ => renamed_field(op, InstructionField::B, instruction.b(), register, this)?,
+    };
     let c = match op.field_layout(InstructionField::C) {
         // A construction's arguments: its window (renamed as one block, as a call's) or its spread list.
         FieldLayout::ConstructArguments => match instruction.construct_arguments() {
@@ -41,7 +45,8 @@ fn renamed_field(
         | FieldLayout::BooleanFlag
         | FieldLayout::BinaryOperator
         | FieldLayout::CacheSiteIndex
-        | FieldLayout::FieldLookupCacheSiteIndex => raw,
+        | FieldLayout::FieldLookupCacheSiteIndex
+        | FieldLayout::RegisterCount => raw,
         FieldLayout::ResultRegister
         | FieldLayout::Register
         | FieldLayout::WriteRegister
