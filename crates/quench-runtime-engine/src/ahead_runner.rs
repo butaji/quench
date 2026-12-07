@@ -47,7 +47,7 @@ pub(crate) fn view_in_lane<'a>(
             vm.tier_may_run(crate::compiled::admission::Tier::ANY),
         ),
         vm.programs.reports_on_drop(),
-        vm.host.proper_tail_calls(),
+        vm.execution.proper_tail_calls,
         vm.programs.tiers(),
     );
     // Where an image's bodies are the only code, the lane takes on every record they leave at.

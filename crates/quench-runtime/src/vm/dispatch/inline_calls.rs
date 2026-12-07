@@ -22,7 +22,7 @@ impl Vm {
             || p.kind == crate::bytecode::ProgramKind::Wasm
             || f + 1 != self.frames.len()
             || self.frames[f].function == super::super::ROOT_FUNCTION_ID
-            || (self.host.proper_tail_calls()
+            || (self.execution.proper_tail_calls
                 && i.returns_from_frame()
                 && p.function(self.frames[f].function as usize).strict)
     }
@@ -37,7 +37,7 @@ impl Vm {
         i: WideInstruction,
         pc: usize,
     ) -> bool {
-        self.host.proper_tail_calls()
+        self.execution.proper_tail_calls
             && i.returns_from_frame()
             && p.function(self.frames[f].function as usize)
                 .permits_js_tail_call_at(pc.saturating_sub(1) as u32)

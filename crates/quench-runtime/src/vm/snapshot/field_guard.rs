@@ -106,6 +106,7 @@ macro_rules! vm_field_guard {
             execution: ExecutionState {
                 host_statics: _,
                 runs_lane: _,
+                proper_tail_calls: _,
                 mode: _,
                 interrupt: _,
             },

@@ -10,6 +10,9 @@ pub struct ExecutionState {
     pub(crate) host_statics: crate::host::HostStatics,
     /// `Host::runs_lane`, read once: whether bodies run in the lane (`dispatch_fast`).
     pub runs_lane: bool,
+    /// `Host::proper_tail_calls`, read once: whether a strict caller's terminal calls discard
+    /// its activation, which every returning call site asks.
+    pub proper_tail_calls: bool,
     /// Whether Wasm functions with a compiled denotation run as native code.
     pub mode: ExecutionMode,
     pub interrupt: crate::ExecutionInterrupt,
@@ -20,11 +23,12 @@ impl ExecutionState {
     pub(super) fn new(
         interrupt: crate::ExecutionInterrupt,
         host_statics: crate::host::HostStatics,
-        runs_lane: bool,
+        (runs_lane, proper_tail_calls): (bool, bool),
     ) -> Self {
         Self {
             host_statics,
             runs_lane,
+            proper_tail_calls,
             mode: ExecutionMode::default(),
             interrupt,
         }
