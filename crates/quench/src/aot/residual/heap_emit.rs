@@ -834,7 +834,7 @@ impl Emitter<'_, '_> {
         let body = bodies.callee(self.index, pc, class);
         // A bound construction runs its own constructor: its record is the forwarded method's maker, not the class's.
         let constructor = record.map_or_else(|| self.forwarded_constructor(body).unwrap_or(body), |_| body);
-        let object = self.constructed(pc, body, constructor);
+        let object = self.constructed(pc, body, (constructor, record.is_none()));
         // The fields its prototype holds `null` for start as `null` (`heap::Facts::defaults`).
         let facts = &self.module.analysis.facts;
         let defaults = facts
@@ -852,18 +852,6 @@ impl Emitter<'_, '_> {
         }
         self.call_function(state, constructor, record, Some(object), window)?;
         Ok(Held::Pointer(object))
-    }
-
-    /// The object a construction at `pc` of `class` makes, tagged: its words the tag or `constructor` writes first
-    /// left as the cell holds them (`stored_first`).
-    fn constructed(&mut self, pc: usize, class: u32, constructor: u32) -> ir::Value {
-        let stored = self.stored_words(class, constructor);
-        let tagged = self.tagged(class);
-        let object = self.allocate(pc, self.module.analysis.object_bytes(class), |word| {
-            tagged(word) || stored.contains(&word)
-        });
-        self.tag(object, class);
-        object
     }
 
     /// `new Error(message)` (`heap::construct`): an error record (`unwind::ERROR_WORDS`): its class word, then its

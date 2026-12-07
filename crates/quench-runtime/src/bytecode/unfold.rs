@@ -462,17 +462,23 @@ fn this_store(op: Op) -> Option<Op> {
     }
 }
 
-/// The registers `instruction` reads: every register it names, but its result (field A, named first).
+/// The registers `instruction` reads (`read_registers`), as far as the renamer names them.
 fn reads(instruction: WideInstruction) -> Vec<Register> {
+    read_registers(instruction).unwrap_or_else(|named| named)
+}
+
+/// The registers `instruction` reads: every register it names, windows whole, but its result (field A, named first);
+/// `Err` with those named so far where the renamer refuses it.
+pub fn read_registers(instruction: WideInstruction) -> Result<Vec<Register>, Vec<Register>> {
     let named = std::cell::RefCell::new(Vec::new());
     let record = |register: Register| {
         named.borrow_mut().push(register);
         register
     };
-    let _ = renamed(instruction, &record, 0, &|target| Some(target));
+    let renames = renamed(instruction, &record, 0, &|target| Some(target)).is_some();
     let mut registers = named.into_inner();
     if instruction.defined_register().is_some() && !registers.is_empty() {
         registers.remove(0);
     }
-    registers
+    if renames { Ok(registers) } else { Err(registers) }
 }
