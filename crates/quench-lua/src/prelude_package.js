@@ -1,4 +1,4 @@
-// ---- modules (5.1 §5.3, `loadlib.c`): `require` asks each of `package.loaders` in turn ------
+// ---- modules (5.1 5.3, `loadlib.c`): `require` asks each of `package.loaders` in turn ------
 // A loader returns the function that opens the module, or a string saying where it looked.
 // `$modules` holds the program's own module files, lowered with it (`lib.rs`).
 const $package = $G.package;

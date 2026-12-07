@@ -1,4 +1,4 @@
-// ---- error messages and positions (manual §2.7, `ldebug.c`, `lauxlib.c`) ---------------------
+// ---- error messages and positions (manual 2.7, `ldebug.c`, `lauxlib.c`) ---------------------
 // A raise site reads the stack once, for the position ("chunk:line: ") and the name of the
 // variable involved; a program pays only when it raises.
 
@@ -17,11 +17,12 @@ function $stackNow(limit) {
   const at = frames.findIndex((frame) => frame.name === "xpcall");
   return frames.slice(0, at).concat($handlerFrames);
 }
-// The frames at a raise site: a few, or inside an xpcall all of them, kept for its handler.
+// The frames at a raise site up to the caller of the function `levels` out, which is all a raise
+// reads (`$raiser`, `error`); inside an xpcall the whole stack is kept for its handler.
 function $raiseFrames(levels) {
   const stack = $captureStack($xpcalls > 0 ? Infinity : $HELPER_FRAMES + levels);
   if ($xpcalls > 0) $raisedStack = stack;
-  return $visibleFrames(stack);
+  return $visibleFrames(stack, levels + 2);
 }
 function $raise(value) { $raised = value; throw value; }
 // Call an xpcall handler with the error `e`, at the frames it was raised in.

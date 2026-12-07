@@ -1,4 +1,4 @@
-// ---- debug information (manual §5.9) --------------------------------------------------------
+// ---- debug information (manual 5.9) --------------------------------------------------------
 // Derived from the lowered text, and only when a program asks (`debug`, error messages): every
 // lowered function opens with its descriptor comment (`@F` chunk linedefined lastlinedefined
 // first-slot nups) and every statement with its source line (`@N`). A stack frame's position in
@@ -16,7 +16,7 @@ const $FRAME = /^\s+at (?:(.*) \()?(.*):(\d+):(\d+)\)?$/;
 const $TRACE_HEAD = 12, $TRACE_TAIL = 10;
 
 // `lobject.c` `luaO_chunkid` with `LUA_IDSIZE` 60: `=name` verbatim, `@file` as a file name
-// (its last part when long), else the source's first line as `[string "…"]`.
+// (its last part when long), else the source's first line as `[string "..."]`.
 const $ID_SIZE = 60, $FILE_ROOM = $ID_SIZE - " '...' ".length - 1, $STRING_ROOM = $ID_SIZE - " [string \"...\"] ".length - 1;
 function $chunkid(name) {
   if (name[0] === "=") return name.slice(1, $ID_SIZE);
@@ -86,14 +86,25 @@ function $lineAt(map, at, f) {
 }
 
 // ---- texts and maps, built on first use ------------------------------------------------------
-let $mainMap;
+let $mainText, $mainStart, $mainMap;
 const $loadedMaps = new WeakMap();
+function $mainSource() { return $mainText ??= $fs.readFileSync(__filename, "utf8"); }
+// Where the lowered program starts in the main file, as a frame names it (line, column): the
+// prelude before it holds library frames, told apart by their positions alone.
+function $programStart() {
+  if ($mainStart !== undefined) return $mainStart;
+  const text = $mainSource(), from = text.indexOf($DESCRIPTOR) - 1;
+  let line = 1, start = 0;
+  for (let i = text.indexOf("\n"); i >= 0 && i < from; i = text.indexOf("\n", i + 1)) { line++; start = i + 1; }
+  return $mainStart = {line, col: from - start + 1};
+}
+function $beforeProgram(line, col) {
+  const start = $programStart();
+  return line < start.line || line === start.line && col < start.col;
+}
 function $mapOfFile(file) {
   if (file === __filename) {
-    if ($mainMap === undefined) {
-      const text = $fs.readFileSync(__filename, "utf8");
-      $mainMap = $scanText(text, text.indexOf($DESCRIPTOR) - 1);
-    }
+    if ($mainMap === undefined) { const text = $mainSource(); $mainMap = $scanText(text, text.indexOf($DESCRIPTOR) - 1); }
     return $mainMap;
   }
   if (!file.startsWith($CHUNK_FILE)) return undefined;
@@ -108,32 +119,34 @@ function $mapOfFile(file) {
 }
 
 // ---- stack frames: a Lua frame {map, at, func}, a library ("C") frame {name} -------------------
+// The Lua name of each library function, by the host name its frames carry (`$require` is
+// `require`).
 let $libNames;
 function $libraryNames() {
   if ($libNames !== undefined) return $libNames;
-  $libNames = new Set();
+  $libNames = new Map();
   for (const lib of [$G, ...Object.values($loaded)]) {
     if (typeof lib !== "object") continue;
-    for (const k in lib) if (typeof lib[k] === "function" && !lib[k].name.startsWith("$")) $libNames.add(lib[k].name);
+    for (const k in lib) if (typeof lib[k] === "function" && !$libNames.has(lib[k].name)) $libNames.set(lib[k].name, k);
   }
   return $libNames;
 }
 function $frameOf(name, file, line, col) {
+  if (file === __filename && $beforeProgram(line, col)) {
+    const own = $libraryNames().get(name === undefined ? "" : name.slice(name.lastIndexOf(".") + 1));
+    return own === undefined ? undefined : {map: undefined, name: own};
+  }
   const map = $mapOfFile(file);
   if (map === undefined) return undefined;
-  const at = map.lineStarts[line - 1] + col - 1;
-  if (at >= map.from) {
-    const func = $funcAt(map, at);
-    return func < 0 ? undefined : {map, at, func};
-  }
-  const own = name === undefined ? "" : name.slice(name.lastIndexOf(".") + 1);
-  return $libraryNames().has(own) ? {map: undefined, name: own} : undefined;
+  const at = map.lineStarts[line - 1] + col - 1, func = $funcAt(map, at);
+  return func < 0 ? undefined : {map, at, func};
 }
 function $luaFrame(frame) { return frame !== undefined && frame.map !== undefined ? frame : undefined; }
-// The frames of a captured stack Lua can see, innermost first.
-function $visibleFrames(stack) {
+// The innermost `count` frames of a captured stack Lua can see, innermost first.
+function $visibleFrames(stack, count = Infinity) {
   const frames = [];
   for (const line of String(stack).split("\n")) {
+    if (frames.length === count) break;
     const m = $FRAME.exec(line);
     const frame = m === null ? undefined : $frameOf(m[1], m[2], +m[3], +m[4]);
     if (frame !== undefined) frames.push(frame);

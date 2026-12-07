@@ -17,10 +17,12 @@ const $G = {__proto__: null};
 function $err(message) { $raise($where($raiser($raiseFrames(0))) + message); }
 // Whether `k` is a property key: a number other than NaN, or a string that does not spell a
 // canonical number (whose property the number owns; such strings are hashed like other keys).
+// Each `typeof k === name` is one fused type test, numbers (array indices) first.
 function $keyed(k) {
-  const t = typeof k;
-  if (t === "string") { const c = k.charCodeAt(0); return !(c >= 48 && c <= 57 || c === 45) || String(+k) !== k; }
-  return t === "number" && k === k;
+  if (typeof k === "number") return k === k;
+  if (typeof k !== "string") return false;
+  const c = k.charCodeAt(0);
+  return !(c >= 48 && c <= 57 || c === 45) || String(+k) !== k;
 }
 function $type(v) {
   switch (typeof v) {

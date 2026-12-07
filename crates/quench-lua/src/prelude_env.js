@@ -1,4 +1,4 @@
-// ---- function environments (5.1 §2.9): a closure of a chunk lowered with environments
+// ---- function environments (5.1 2.9): a closure of a chunk lowered with environments
 // (`modes.rs` `Modes::ENVIRONMENTS`) carries its global table as `$env`, and is on `$frames`,
 // innermost last, while it runs; its generator twin reaches it as `$plain`. Any other
 // function's environment is `$G`. The running coroutine's frames start at `$frameBase`
