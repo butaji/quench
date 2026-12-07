@@ -48,7 +48,7 @@ impl Emitter<'_, '_> {
                 code::offset(self.b, string, word::STRING_TAG)
             }
             (kind, Held::Pointer(address))
-                if matches!(kind, Val::Array(..)) || !super::dynamic::classes(kind).is_empty() =>
+                if kind.is_array() || !super::dynamic::classes(kind).is_empty() =>
             {
                 code::offset(self.b, address, super::dynamic::tag(kind))
             }
@@ -92,6 +92,12 @@ impl Emitter<'_, '_> {
             return Err("a dynamic word held as no word".into());
         };
         match identity {
+            Identity::Words => {
+                let Held::Pointer(other) = other else {
+                    return Err("a dynamic word held as no word".into());
+                };
+                Ok(self.words_identical(boxed, other))
+            }
             Identity::Word => {
                 let other = self.boxed(other, other_kind)?;
                 Ok(word::same(code::scalar_machine(self.b), boxed, other))
@@ -118,6 +124,35 @@ impl Emitter<'_, '_> {
         }
     }
 
+    /// Whether two dynamic words hold strictly equal values: equal words are (but NaN's), two Numbers are where their
+    /// binary64s are, and two strings of other words where their units are, which only they call the edge to compare.
+    fn words_identical(&mut self, left: ir::Value, right: ir::Value) -> ir::Value {
+        let machine = code::scalar_machine(self.b);
+        let same = word::same(machine, left, right);
+        let right_number_word = word::is_number(machine, right);
+        let right_number = word::unboxed_number(machine, right);
+        let numbers_equal = word::number_equal(machine, left, right_number);
+        let quick = machine.raw_select(right_number_word, numbers_equal, same);
+        let strings = [left, right].map(|held| word::is_tagged(machine, held, word::STRING_TAG));
+        let both_strings = machine.raw_binary(Binary::And, strings[0], strings[1]);
+        let apart = machine.raw_compare(Relation::NotEqual, left, right);
+        let compared = machine.raw_binary(Binary::And, both_strings, apart);
+        let (call, skip, done) = (self.b.create_block(), self.b.create_block(), self.b.create_block());
+        let equal = self.b.append_block_param(done, ir::types::I8);
+        code::branch(self.b, compared, call, skip);
+        self.b.switch_to_block(skip);
+        code::jump(self.b, done, &[quick]);
+        self.b.switch_to_block(call);
+        let units = [left, right].map(|held| {
+            code::scalar_machine(self.b).raw_binary_imm(Binary::Sub, held, word::STRING_TAG)
+        });
+        let compared = self.edge_call(Edge::StringsEqual, &units)[0];
+        let flag = code::scalar_machine(self.b).raw_compare_imm(Relation::NotEqual, compared, 0);
+        code::jump(self.b, done, &[flag]);
+        self.b.switch_to_block(done);
+        equal
+    }
+
     /// Whether `held`, of a kind that may hold a value of another tag (`instance::Instance::Tagged`), holds an address
     /// tagged `tag`.
     pub(super) fn addresses(&mut self, held: Held, kind: &Val, tag: i64) -> Result<ir::Value, String> {
@@ -125,6 +160,25 @@ impl Emitter<'_, '_> {
             return Err(format!("{kind:?} held as no word"));
         };
         Ok(word::is_tagged(code::scalar_machine(self.b), address, tag))
+    }
+
+    /// Checks the dynamic word in `slot` holds neither `null` nor `undefined`, the run restarting as the engine's (which
+    /// raises the read's TypeError itself) where it holds either.
+    pub(super) fn non_nullish(&mut self, slot: usize, kind: &Val) -> Result<(), String> {
+        let Held::Pointer(boxed) = self.read(slot, kind) else {
+            return Err("a dynamic word held as no word".into());
+        };
+        let nullish = word::is_nullish(code::scalar_machine(self.b), boxed, code::UNDEFINED_WORD);
+        self.restart_unless(|b, on, restart| code::branch(b, nullish, restart, on));
+        Ok(())
+    }
+
+    /// The string the dynamic word in `slot` holds, as a test proved it does (`Val::StringProbe`): its address.
+    pub(super) fn unboxed_string(&mut self, slot: usize, have: &Val) {
+        if let Held::Pointer(boxed) = self.read(slot, have) {
+            let address = code::scalar_machine(self.b).raw_binary_imm(Binary::Sub, boxed, word::STRING_TAG);
+            self.write(slot, &Val::Str, Held::Pointer(address));
+        }
     }
 
     /// Checks each dynamic word a use of one kind reads (`dynamic::assumed`), the run restarting as the engine's where

@@ -102,6 +102,12 @@ pub(super) const GROWN_WORDS: usize = 3;
 /// array's values move out only past them (`arena::quench_array_push`), as the C analogue's first block holds four.
 pub(super) const INLINE_VALUES: usize = 4;
 
+/// The intrinsic constructors whose prototypes the program may store methods on, beside `Object.prototype`: their
+/// methods are no array's or string's read the image models, so they fold as the closures they are.
+const PROTOTYPED: [Intrinsic; 2] = [Intrinsic::Array, Intrinsic::String];
+/// The prototypes past every class's: `PROTOTYPED`'s, then `Object.prototype`.
+const INTRINSIC_PROTOTYPES: usize = PROTOTYPED.len() + 1;
+
 std::thread_local! {
     /// Whether the engine runs the program again where an assumed fact fails its check (`kinds::Host::Engine`), set
     /// by `begin`.
@@ -147,8 +153,8 @@ impl Facts {
             parents: vec![None; functions],
             env: vec![Vec::new(); functions],
             classes: vec![Vec::new(); classes],
-            methods: vec![Vec::new(); classes + 1],
-            protos: vec![Val::Unset; classes + 1],
+            methods: vec![Vec::new(); classes + INTRINSIC_PROTOTYPES],
+            protos: vec![Val::Unset; classes + INTRINSIC_PROTOTYPES],
             clashed: Vec::new(),
             prototype_objects: Vec::new(),
             defaults: vec![Vec::new(); classes],
@@ -184,7 +190,8 @@ impl Facts {
         self.grown.iter().for_each(|(_, kind)| visit(kind));
     }
 
-    /// Joins `value` into environment local `slot` of `function`.
+    /// Joins `value` into environment local `slot` of `function`. A concatenation is stored as the string value it
+    /// makes (`Val::as_word`, `Emitter::converted_capture`).
     pub(super) fn store_env(&mut self, function: u32, slot: usize, value: &Val) {
         let Some(locals) = self.env.get_mut(function as usize) else {
             return;
@@ -192,7 +199,7 @@ impl Facts {
         if locals.len() <= slot {
             locals.resize(slot + 1, Val::Unset);
         }
-        locals[slot] = locals[slot].join(value);
+        locals[slot] = locals[slot].join(&value.as_word());
     }
 
     /// Joins `value` into field `atom` of `class`, which gains the field at its end. A concatenation is stored as the
@@ -356,6 +363,13 @@ impl Facts {
     /// The index of `Object.prototype` among the prototypes (`Val::Prototype`), past every class's.
     pub(super) fn object_prototype(&self) -> u32 {
         self.methods.len() as u32 - 1
+    }
+
+    /// The index among the prototypes of intrinsic constructor `intrinsic`'s (`PROTOTYPED`), before `Object.prototype`'s,
+    /// its chain's next link.
+    pub(super) fn intrinsic_prototype(&self, intrinsic: Intrinsic) -> Option<u32> {
+        let at = PROTOTYPED.iter().position(|prototyped| *prototyped == intrinsic)?;
+        Some(self.object_prototype() - (PROTOTYPED.len() - at) as u32)
     }
 
     /// Joins a replacement of `class`'s prototype (`C.prototype = value`): an object, or another class's prototype.
@@ -899,8 +913,13 @@ pub(super) fn construct(
                     sized_holes(facts, site, range.min as usize)?;
                 }
                 // An n the build bounds but does not know: a growing array of n holes, whose record takes n at run
-                // time (`heap_emit::construct`).
-                Val::Int(range) if range.min >= 0 => facts.push(site, &Val::Undefined),
+                // time (`heap_emit::construct`); one that may be negative checks it is not, the run restarting as the
+                // engine's where it is (whose RangeError it raises).
+                Val::Int(range) if range.min >= 0 || assume() => facts.push(site, &Val::Undefined),
+                // A Number n is checked an int32 as well (`Emitter::constructed_length`).
+                Val::Number | Val::Real(..) | Val::Integer(_) if assume() => {
+                    facts.push(site, &Val::Undefined)
+                }
                 Val::Unset => return Ok(Val::Unset),
                 other => return Err(format!("new Array of {other:?}")),
             }
@@ -960,7 +979,7 @@ fn seed_defaults(facts: &mut Facts, origin: usize, copy: u32) {
 }
 
 /// The object a field store writes: `this` or a register, which must be an object.
-fn store_target(
+pub(super) fn store_target(
     cx: &Context<'_>,
     state: &[Val],
     instruction: WideInstruction,
@@ -1524,6 +1543,14 @@ fn maybe_null_narrowed<'s>(
         (Some(Val::Ref(class) | Val::Nullish(Some(class))), true) => Val::Object(class),
         // A closure set that may be absent is not a closure on its falsy edge, where `undefined` may still be it.
         (Some(Val::Closures(functions, true)), true) => Val::Closures(functions, false),
+        // A probe that holds: the method, read from the string the word holds.
+        (Some(Val::StringProbe(method)), true) => {
+            let state = match super::ops::probed_word(cx, pc, instruction.register_a()) {
+                Some(word) => with_kind(Cow::Borrowed(state), word, Val::Str),
+                None => Cow::Borrowed(state),
+            };
+            return with_kind(state, usize::from(instruction.register_a()), Val::Closure(method));
+        }
         (Some(kind), _) => kind,
         (None, _) => return Cow::Borrowed(state),
     };

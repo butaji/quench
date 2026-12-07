@@ -13,7 +13,7 @@ mod safepoints;
 pub use safepoints::{declare_roots, quiet_call};
 mod words;
 pub use words::{
-    ABSENT_INT32, CLOSURE_TAG_MASK, NULL_INT32, NULL_NUMBER, UNDEFINED_WORD,
+    ABSENT_INT32, CLOSURE_RECORD_ALIGN, CLOSURE_TAG_MASK, NULL_INT32, NULL_NUMBER, UNDEFINED_WORD,
 };
 mod strings;
 pub use strings::{

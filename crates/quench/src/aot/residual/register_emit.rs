@@ -32,7 +32,7 @@ fn loosely(instruction: WideInstruction) -> bool {
 }
 
 /// The binary operator `instruction` applies to its two operands (`operand_b`, `operand_c`), if it has one.
-fn binary_operator_of(instruction: WideInstruction) -> Option<u32> {
+pub(super) fn binary_operator_of(instruction: WideInstruction) -> Option<u32> {
     use quench_runtime::bytecode::{FieldLayout, ImmediateRole, InstructionField};
     let op = instruction.op();
     if op.field_layout(InstructionField::A) == FieldLayout::BinaryOperator {
@@ -141,7 +141,7 @@ pub(super) fn read_slot(
             Held::Bytes(use_key(Key::Bytes(slot)), use_key(Key::Length(slot)))
         }
         kind if kind.is_pointer() => Held::Pointer(use_key(Key::Pointer(slot))),
-        Val::Boolean => Held::Boolean(use_key(Key::Boolean(slot))),
+        Val::Boolean | Val::StringProbe(_) => Held::Boolean(use_key(Key::Boolean(slot))),
         kind => kind.held_rank().map_or(Held::Known, |rank| {
             Held::Number(use_key(Key::Numeric(slot, rank)), rank)
         }),
@@ -182,7 +182,9 @@ pub(super) fn write_slot(
                 define_header(b, vars, slot, value);
             }
         }
-        (Val::Boolean, Held::Boolean(value)) => def(b, vars, Key::Boolean(slot), value),
+        (Val::Boolean | Val::StringProbe(_), Held::Boolean(value)) => {
+            def(b, vars, Key::Boolean(slot), value)
+        }
         _ => {}
     }
 }
@@ -257,7 +259,7 @@ impl Registers<'_> {
             kind if kind.held_pair() => Rep::Static,
             Val::Null => Rep::Word,
             kind if kind.is_pointer() => Rep::Word,
-            Val::Boolean => Rep::Byte,
+            Val::Boolean | Val::StringProbe(_) => Rep::Byte,
             kind => match kind.held_rank() {
                 Some(RANK_INT32) => Rep::Int32,
                 Some(RANK_OPTIONAL) => Rep::Optional,

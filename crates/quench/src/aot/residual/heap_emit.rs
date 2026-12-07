@@ -12,6 +12,8 @@ use quench_runtime::bytecode::{
     Traits, WideInstruction,
 };
 use quench_runtime::staged::{sealed, Domain, NumberOperation};
+use quench_runtime::staged::machine::{Binary, MachineScalar, Relation};
+use quench_runtime::staged::residual_word as word;
 
 impl Emitter<'_, '_> {
     /// `null`: the address 0.
@@ -197,6 +199,20 @@ impl Emitter<'_, '_> {
         self.b.use_var(var)
     }
 
+    /// `bytes` for an environment record, aligned to `closed_code::CLOSURE_RECORD_ALIGN`, so a closure set's word holds
+    /// its tag in the address's low bits: a collected cell of a size class of that multiple is (its page's cells lie
+    /// side by side from the page's start), and a region's bump, which keeps words, is aligned up past one more word.
+    fn aligned_record(&mut self, bytes: usize) -> ir::Value {
+        const ALIGN: usize = code::CLOSURE_RECORD_ALIGN as usize;
+        if !self.kinds.region {
+            return self.arena_object(bytes.next_multiple_of(ALIGN), 1);
+        }
+        let bumped = self.arena_object(bytes + ALIGN - super::heap::FIELD_BYTES, 1);
+        let machine = code::scalar_machine(self.b);
+        let raised = machine.raw_binary_imm(Binary::Add, bumped, code::CLOSURE_TAG_MASK);
+        machine.raw_binary_imm(Binary::And, raised, !code::CLOSURE_TAG_MASK)
+    }
+
     /// The function's environment record, where it keeps one (`Facts::records`): its words (the maker's record,
     /// then each slot) from the arena, the first its maker's record where it is a bound closure, else 0.
     pub(super) fn environment_record(&mut self) -> Result<(), String> {
@@ -206,7 +222,7 @@ impl Emitter<'_, '_> {
         }
         let words = 1 + facts.env.get(self.index as usize).map_or(0, Vec::len);
         let bound = facts.bound(self.index);
-        let record = self.arena_object(words * super::heap::FIELD_BYTES, 1);
+        let record = self.aligned_record(words * super::heap::FIELD_BYTES);
         let maker = match bound {
             true => {
                 let var = self.vars.get(self.b, Key::Environment);
@@ -488,6 +504,20 @@ impl Emitter<'_, '_> {
                 .ok_or("a field base past the frame")?,
             None => self.kinds.this.clone(),
         };
+        // A probe of a dynamic word's tag (`Val::StringProbe`): whether it holds a string, once it holds no nullish.
+        if let (Val::Dynamic(..), Val::StringProbe(_), Some(slot)) = (&kind, &result, slot) {
+            self.non_nullish(slot, &kind)?;
+            let Held::Pointer(boxed) = self.read(slot, &kind) else {
+                return Err("a dynamic word held as no word".into());
+            };
+            let string = word::is_tagged(code::scalar_machine(self.b), boxed, word::STRING_TAG);
+            return Ok(FieldAt::Known(Some((string, Rep::Byte))));
+        }
+        // A primitive's absent field (`ops::absent_from_primitive`): `undefined`, once a dynamic word holds no nullish.
+        if let (Val::Dynamic(..), Val::Undefined, Some(slot)) = (&kind, &result, slot) {
+            self.non_nullish(slot, &kind)?;
+            return Ok(FieldAt::Known(None));
+        }
         if let Some(at) = self.line_field(instruction, slot.unwrap_or_default(), &kind, &result)? {
             return Ok(at);
         }
@@ -766,6 +796,23 @@ impl Emitter<'_, '_> {
         Ok(self.int32_or_restart(number))
     }
 
+    /// The length `new Array(n)` takes of the `n` in `register`: its int32, where it is one at or above 0. A Number no
+    /// int32 holds, or a negative one, restarts the run as the engine's (whose RangeError it raises).
+    fn constructed_length(&mut self, state: &[Val], register: Register) -> Result<Held, String> {
+        let kind = kinds::register(state, register)?;
+        let length = match self.read(usize::from(register), &kind) {
+            Held::Number(number, kinds::RANK_NUMBER) => self.int32_or_restart(number),
+            Held::Number(int32, _) => int32,
+            _ => return Err(format!("an array length of {kind:?}")),
+        };
+        if kind.range().is_none_or(|range| range.min < 0) {
+            let machine = code::scalar_machine(self.b);
+            let sized = machine.raw_compare_imm(Relation::SignedGreaterEqual, length, 0);
+            self.restart_unless(|b, on, restart| code::branch(b, sized, on, restart));
+        }
+        Ok(Held::Number(length, kinds::RANK_INT32))
+    }
+
     /// The word an int32-or-absent field holds for the register's value at `slot`: an int32 sign-extended,
     /// `undefined` and `null` as the absent word (`closed_code::ABSENT_INT32`).
     fn optional_word(&mut self, slot: usize, value: &Val) -> ir::Value {
@@ -806,10 +853,7 @@ impl Emitter<'_, '_> {
                         .grown((self.index, pc as u32))
                         .is_some() =>
             {
-                let length = self.read(
-                    usize::from(window.base),
-                    &kinds::register(state, window.base)?,
-                );
+                let length = self.constructed_length(state, window.base)?;
                 return self.ranged_holes(pc, length).map(Held::Pointer);
             }
             // `new Array()` and `new Object()`: the literals `[]` and `{}` of this site (`heap::construct`).

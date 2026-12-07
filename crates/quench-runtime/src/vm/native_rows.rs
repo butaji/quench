@@ -253,6 +253,22 @@ pub fn object_prototype_has(name: &str) -> bool {
             .any(|row| row.holder == Holder::ObjectPrototype && row.name == name)
 }
 
+/// Whether a property `name` is absent from what the engine installs on every primitive's prototype chain
+/// (`String.prototype`, `Number.prototype`, `Boolean.prototype`, `Object.prototype`) and from a string's own
+/// properties (`length`, its indices).
+pub fn primitive_chain_lacks(name: &str) -> bool {
+    !(object_prototype_has(name)
+        || name == "length"
+        || name.parse::<u32>().is_ok()
+        || NATIVE_ROWS.iter().any(|row| {
+            row.name == name
+                && matches!(
+                    row.holder,
+                    Holder::StringPrototype | Holder::NumberPrototype | Holder::BooleanPrototype
+                )
+        }))
+}
+
 /// The rows a compiled lane runs inline by name (`LANE_METHOD`).
 pub fn method_inlined_in_lane(name: &str) -> Option<NativeRow> {
     NATIVE_ROWS
