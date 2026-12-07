@@ -1,7 +1,8 @@
 //! dispatch_fast: environment activation.
 #![allow(unused_imports)]
 use super::*;
-use quench_runtime::staged::call_activation::{ActivationCall, step_activation_of};
+use quench_runtime::staged::Concrete;
+use quench_runtime::staged::call_activation::{ActivationCall, EntersCall};
 use quench_runtime::staged::call_environment as environment_row;
 
 /// The activation of an environment target (`CallEntry::Environment`): its window holds
@@ -37,12 +38,11 @@ impl LaneEnvironmentCall<'_> {
     }
 }
 
-impl ActivationCall<quench_runtime::staged::Concrete> for LaneEnvironmentCall<'_> {
-    type Out = Result<(Registers, Ip), Ip>;
-    type Bound = Option<(u16, Value)>;
-    type Window = environment_row::EnvironmentEntry<u64>;
+impl ActivationCall<Concrete> for LaneEnvironmentCall<'_> {
+    type Entry = Self;
+    type Declined = Ip;
 
-    fn bind(&mut self) -> Result<(u16, Self::Bound), Self::Out> {
+    fn bind(&mut self) -> Result<(u16, Option<(u16, Value)>), Result<(Registers, Ip), Ip>> {
         let vm = unsafe { vm(self.cx) };
         let layout = self.layout();
         let (_, argc) = environment_arguments(self.cx, vm, self.ip, self.target, layout.rest, self.passed).map_err(Err)?;
@@ -50,19 +50,25 @@ impl ActivationCall<quench_runtime::staged::Concrete> for LaneEnvironmentCall<'_
         Ok((argc, arguments))
     }
 
-    fn room(&mut self, _stage: &mut quench_runtime::staged::Concrete, argc: u16) -> [(u64, u64); 2] {
-        let stack = &unsafe { vm(self.cx) }.lane_stack;
-        [
-            (stack.activation_count() as u64, stack.activation_limit.get() as u64),
-            (stack.values.room() as u64, environment_room(self.target, argc) as u64),
-        ]
+    fn room(&mut self, _stage: &mut Concrete, argc: u16) -> [(u64, u64); 2] {
+        lane_room(unsafe { vm(self.cx) }, environment_room(self.target, argc))
     }
 
-    fn no_room(&mut self, argc: u16) -> Self::Out {
-        Err(script_call_frame_in_lane(self.ip, environment_room(self.target, argc)))
+    fn no_room(&mut self, argc: u16) -> Ip {
+        script_call_frame_in_lane(self.ip, environment_room(self.target, argc))
     }
 
-    fn window(&mut self, _stage: &mut quench_runtime::staged::Concrete, argc: u16) -> (u64, Self::Window) {
+    fn entry(&mut self) -> &mut Self {
+        self
+    }
+}
+
+impl EntersCall<Concrete> for LaneEnvironmentCall<'_> {
+    type Out = (Registers, Ip);
+    type Bound = Option<(u16, Value)>;
+    type Window = environment_row::EnvironmentEntry<u64>;
+
+    fn window(&mut self, _stage: &mut Concrete, argc: u16) -> (u64, Self::Window) {
         let vm = unsafe { vm(self.cx) };
         let (target, layout) = (self.target, self.layout());
         let kept = &self.passed[..usize::from(argc)];
@@ -83,7 +89,7 @@ impl ActivationCall<quench_runtime::staged::Concrete> for LaneEnvironmentCall<'_
         })
     }
 
-    fn entered(&mut self, _stage: &mut quench_runtime::staged::Concrete, registers: u64, (argc, arguments): (u16, Self::Bound)) -> Self::Out {
+    fn entered(&mut self, _stage: &mut Concrete, registers: u64, (argc, arguments): (u16, Self::Bound)) -> Self::Out {
         let vm = unsafe { vm(self.cx) };
         let target = self.target;
         let held = environment_shape(target, self.layout()).held();
@@ -98,7 +104,7 @@ impl ActivationCall<quench_runtime::staged::Concrete> for LaneEnvironmentCall<'_
         }
         let callee_registers = Registers(registers);
         let base = push_environment_activation(self.cx, vm, self.r, self.ip, target, (argc, self.constructs, self.crosses()), callee_registers);
-        Ok((callee_registers, base))
+        (callee_registers, base)
     }
 }
 

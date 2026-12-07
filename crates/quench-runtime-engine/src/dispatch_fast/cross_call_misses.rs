@@ -1,6 +1,7 @@
 //! Cross-program call misses: the slow paths of calls into another program.
 
 use super::*;
+use quench_runtime::staged::call_activation::step_entry_of;
 use quench_runtime::staged::Concrete;
 use quench_runtime::staged::call_activation::step_activation_of;
 
@@ -53,7 +54,7 @@ script_handler! {
             requicken(ip, cross_plain_handler(argc));
             // SAFETY: the record's window of `r` holds its values.
             let passed = unsafe { r.0.add(usize::from(arguments)).cast_const() };
-            let (registers, base) = push_passed_in_lane::<true, false>(cx, r, ip, target, passed, argc, this, false);
+            let (registers, base) = step_entry_of(&mut Concrete::new(std::ptr::null()), &mut LanePlainEntry::<true, false> { cx, r, ip, target, passed, this, constructs: false }, (argc, ()));
             next!(cx, registers, base, Carried::script(cx))
         }
         let activated = if target.entry == CallEntry::Environment {
@@ -62,7 +63,7 @@ script_handler! {
         } else if target.forwards() {
             activate_keeping_in_lane::<true>(cx, r, ip, target, ActivationArguments::Window(arguments), this, false, None)
         } else {
-            step_activation_of(&mut Concrete::new(std::ptr::null()), &mut LanePlainActivation { cx, r, ip, target, arguments, this, constructs: false }, ())
+            step_activation_of(&mut Concrete::new(std::ptr::null()), &mut LanePlainActivation::new(cx, r, ip, target, arguments, (this, false)), ())
         };
         match activated {
             Ok((registers, base)) => next!(cx, registers, base, Carried::script_in(cx, view)),
@@ -101,7 +102,7 @@ script_handler! {
         };
         // SAFETY: the record's window of `r` holds its values.
         let passed = unsafe { r.0.add(usize::from(ImmediateLayout::call_window_base(i.imm()))).cast_const() };
-        let (registers, base) = push_passed_in_lane::<true, false>(cx, r, ip, target, passed, ARGC, this, false);
+        let (registers, base) = step_entry_of(&mut Concrete::new(std::ptr::null()), &mut LanePlainEntry::<true, false> { cx, r, ip, target, passed, this, constructs: false }, (ARGC, ()));
         next!(cx, registers, base, Carried::script(cx))
     }
 }

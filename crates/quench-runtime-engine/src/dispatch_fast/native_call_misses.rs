@@ -241,7 +241,7 @@ script_handler! {
             // SAFETY: the construction's arguments are a window of the running function's registers.
             step_activation_of(&mut Concrete::new(std::ptr::null()), &mut LaneEnvironmentCall { cx, r, ip, target: &target, passed: unsafe { window_in_lane(r, i.c, i) }, this, constructs: true }, ())
         } else {
-            step_activation_of(&mut Concrete::new(std::ptr::null()), &mut LanePlainActivation { cx, r, ip, target: &target, arguments: i.c, this, constructs: true }, ())
+            step_activation_of(&mut Concrete::new(std::ptr::null()), &mut LanePlainActivation::new(cx, r, ip, &target, i.c, (this, true)), ())
         };
         match activated {
             Ok((registers, base)) => next!(cx, registers, base, Carried::script_in(cx, view)),

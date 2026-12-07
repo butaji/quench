@@ -1,6 +1,7 @@
 //! Script call misses: the slow paths of script call records.
 
 use super::*;
+use quench_runtime::staged::call_activation::step_entry_of;
 use quench_runtime::staged::call_activation::step_activation_of;
 use quench_runtime::staged::Concrete;
 
@@ -156,7 +157,7 @@ script_handler! {
             // SAFETY: the call's window of `r` holds its `argc` values.
             let passed = unsafe { r.0.add(usize::from(arguments)).cast_const() };
             let (registers, base) =
-                push_passed_in_lane::<false, false>(cx, r, ip, target, passed, argc.min(target.params), this, false);
+                step_entry_of(&mut Concrete::new(std::ptr::null()), &mut LanePlainEntry::<false, false> { cx, r, ip, target, passed, this, constructs: false }, (argc.min(target.params), ()));
             next!(cx, registers, base, Carried::script_in(cx, view))
         };
         if !returns {
@@ -191,7 +192,7 @@ script_handler! {
             return exit(ip);
         };
         let arguments = ImmediateLayout::call_window_base(i.imm());
-        match step_activation_of(&mut Concrete::new(std::ptr::null()), &mut LanePlainActivation { cx, r, ip, target, arguments, this, constructs: false }, ()) {
+        match step_activation_of(&mut Concrete::new(std::ptr::null()), &mut LanePlainActivation::new(cx, r, ip, target, arguments, (this, false)), ()) {
             Ok((registers, base)) => next!(cx, registers, base, Carried::script_in(cx, view)),
             Err(next) => next,
         }

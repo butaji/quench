@@ -577,6 +577,10 @@ impl Val {
             Self::Text(text) => Some(!text.get().is_empty()),
             Self::Int(range) if range.min == 0 && range.max == 0 => Some(false),
             Self::Int(range) if range.min > 0 || range.max < 0 => Some(true),
+            // A binary64 range: falsy where it holds only zeros (either sign) and NaN, truthy where it excludes zero
+            // and NaN.
+            Self::Real(low, high, _, _) if *low == 0.0 && *high == 0.0 => Some(false),
+            Self::Real(low, high, _, false) if *low > 0.0 || *high < 0.0 => Some(true),
             _ => None,
         }
     }

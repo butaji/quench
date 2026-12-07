@@ -96,7 +96,7 @@ pub(crate) unsafe fn lane_run_leaf<const LEAF: u8, const ARGC: u16>(
     target: &ScriptCallTarget,
     this: Value,
 ) -> (Registers, Ip) {
-    // SAFETY: the function's contract; the window is `push_passed_in_lane`'s, which the
+    // SAFETY: the function's contract; the window is `LanePlainEntry`'s, which the
     // stack's length covers only once the leaf is materialized: no collection runs before.
     unsafe {
         let window = Registers(vm(cx).lane_stack.values.top());

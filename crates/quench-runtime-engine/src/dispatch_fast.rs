@@ -318,6 +318,9 @@ pub use kept_arguments::*;
 mod body_entry;
 #[allow(unused_imports)]
 pub use body_entry::*;
+mod plain_entry;
+#[allow(unused_imports)]
+pub use plain_entry::*;
 mod body_targets_and_rooms;
 #[allow(unused_imports)]
 pub use body_targets_and_rooms::*;
