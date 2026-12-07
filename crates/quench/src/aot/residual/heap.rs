@@ -590,7 +590,7 @@ pub(super) fn capture(
     // reads as the stores' kind.
     if first_read_of_stored(cx, pc, instruction) && !assigned_in_scope(cx, *frame, instruction) {
         let absent = value.join(&Val::Undefined);
-        if !matches!(absent, Val::Optional(..) | Val::NumberOptional(_)) {
+        if !absent.may_be_absent() {
             value = absent;
         }
     }

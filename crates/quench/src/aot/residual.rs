@@ -12,6 +12,8 @@ mod call_emit;
 mod capture_slots;
 mod collects;
 mod constant_copies;
+mod dynamic;
+mod dynamic_emit;
 #[path = "residual/emit.rs"]
 mod emit;
 mod enumerate;
@@ -58,8 +60,8 @@ mod present;
 mod print;
 mod reals;
 mod refine;
-mod regions;
 mod regexp;
+mod regions;
 mod register_emit;
 mod reuse;
 mod splice;

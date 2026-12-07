@@ -3,7 +3,8 @@
 use super::builtins;
 use super::integral;
 use super::kinds::{
-    constant, operand, register, Argc, Bound, Context, Intrinsic, Piece, Val, INT32, RANK_INT32, RANK_NUMBER,
+    constant, operand, register, Argc, Bound, Context, Intrinsic, Piece, Val, INT32, RANK_INT32,
+    RANK_NUMBER,
 };
 use super::reals;
 use super::trails::{self, LeTable};
@@ -452,11 +453,6 @@ const EQUALITIES: [B; 4] = [
     B::Inequality,
 ];
 
-/// Whether a numeric kind may hold `undefined` or `null` (`Val::Optional`, `Val::NumberOptional`).
-fn may_be_absent(kind: &Val) -> bool {
-    matches!(kind, Val::Optional(..) | Val::NumberOptional(_))
-}
-
 /// How the operator of `instruction` reads its operands that may be absent (`closed::Absence`): an equality of two
 /// such operands by the absence-aware equality, any other operator `null` as 0 where an operand may hold it, else
 /// absent as NaN.
@@ -469,7 +465,7 @@ pub(super) fn absence(instruction: WideInstruction, operands: [&Val; 2]) -> Abse
         .iter()
         .any(|kind| matches!(kind, Val::NumberOptional(true) | Val::Optional(_, true)));
     match equality {
-        true if operands.iter().all(|kind| may_be_absent(kind)) => Absence::Equal,
+        true if operands.iter().all(|kind| kind.may_be_absent()) => Absence::Equal,
         false if null => Absence::NullZero,
         _ => Absence::Nan,
     }
@@ -602,14 +598,14 @@ pub(super) fn numeric_pair(operator: u32, left: &Val, right: &Val) -> (Val, Val)
     ];
     let adds = |kind: &Val, other: &Val| {
         operator == B::Addition as u32
-            && matches!(kind, Val::Optional(..) | Val::NumberOptional(_))
+            && kind.may_be_absent()
             && !matches!(other, Val::Date)
             && numeric(B::Subtraction as u32, other).rank().is_some()
     };
     let equals = |kind: &Val, other: &Val| {
         equalities.iter().any(|op| *op as u32 == operator)
-            && matches!(kind, Val::Optional(..) | Val::NumberOptional(_))
-            && (other.rank().is_some() || may_be_absent(other))
+            && kind.may_be_absent()
+            && other.numeric_or_undefined()
     };
     let as_number = |kind: Val, other: &Val| {
         if adds(&kind, other) || equals(&kind, other) {
@@ -1367,13 +1363,15 @@ pub(super) fn traps(cx: &Context<'_>, state: &[Val], instruction: WideInstructio
 /// Whether `instruction` reads a field of a value the solve holds `null` or `undefined` (`heap::load_field`'s nullish
 /// arm, whose read of word 0 faults): it raises its TypeError there, and nothing runs past it.
 pub(super) fn faults(state: &[Val], instruction: WideInstruction) -> bool {
-    let Some(quench_runtime::bytecode::FieldLookup::Atom { base, .. }) = instruction.field_lookup() else {
+    let Some(quench_runtime::bytecode::FieldLookup::Atom { base, .. }) = instruction.field_lookup()
+    else {
         return false;
     };
     is_get_field_opcode(instruction)
-        && base.register_index().and_then(|register| state.get(usize::from(register))).is_some_and(|base| {
-            matches!(base, Val::Null | Val::Undefined)
-        })
+        && base
+            .register_index()
+            .and_then(|register| state.get(usize::from(register)))
+            .is_some_and(|base| matches!(base, Val::Null | Val::Undefined))
 }
 
 /// The element of `process.argv` a numeric index reads.
@@ -1797,16 +1795,24 @@ fn integer_step(range: IntRange, decrement: bool) -> Val {
     integral::arithmetic(operation, range, IntRange::singleton(1)).map_or(Val::Number, Val::Integer)
 }
 
-fn unary(operator: u32, operand: Val) -> Result<Val, String> {
-    // `typeof x === name` of a kind that decides its `typeof`: a boolean the build knows.
-    if let Some((index, negated)) = quench_runtime::bytecode::typeof_test(operator) {
-        if operand == Val::Unset {
-            return Ok(Val::Unset);
+/// `typeof x === TYPEOF_NAMES[index]` (`!==` where `negated`): a boolean the build knows of a kind that decides its
+/// `typeof`, and a dynamic word's tag's answer, read where it runs (`Emitter::typeof_tested`).
+fn typeof_tested(index: usize, negated: bool, operand: Val) -> Result<Val, String> {
+    match operand {
+        Val::Unset => Ok(Val::Unset),
+        Val::Dynamic(_) => Ok(Val::Boolean),
+        operand => {
+            let name = typeof_name(&operand).ok_or_else(|| format!("typeof of {operand:?}"))?;
+            Ok(Val::Bool(
+                (quench_runtime::bytecode::TYPEOF_NAMES[index] == name) != negated,
+            ))
         }
-        let name = typeof_name(&operand).ok_or_else(|| format!("typeof of {operand:?}"))?;
-        return Ok(Val::Bool(
-            (quench_runtime::bytecode::TYPEOF_NAMES[index] == name) != negated,
-        ));
+    }
+}
+
+fn unary(operator: u32, operand: Val) -> Result<Val, String> {
+    if let Some((index, negated)) = quench_runtime::bytecode::typeof_test(operator) {
+        return typeof_tested(index, negated, operand);
     }
     match (operand, operator) {
         (Val::Unset, _) => Ok(Val::Unset),
@@ -2155,7 +2161,9 @@ pub(super) fn call(
             (Val::Unset, _) => Ok(Val::Unset),
             (_, bounds) if bounds.contains(&Val::Unset) => Ok(Val::Unset),
             (Val::Str, [start, end @ ..])
-                if end.len() <= 1 && narrows_to_int32(start) && end.iter().all(narrows_to_int32) =>
+                if end.len() <= 1
+                    && narrows_to_int32(start)
+                    && end.iter().all(narrows_to_int32) =>
             {
                 Ok(Val::Str)
             }
