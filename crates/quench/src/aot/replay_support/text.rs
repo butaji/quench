@@ -113,7 +113,7 @@ pub(crate) extern "C" fn text_string() -> *const u8 {
     unsafe {
         let (at, written, _) = TEXT;
         let string = super::super::arena::bytes_allocate(STRING_LENGTH_BYTES + written);
-        let ascii = written == 0 || core::slice::from_raw_parts(at, written).is_ascii();
+        let ascii = is_ascii(core::slice::from_raw_parts(at, written));
         let flag = if ascii { 0 } else { STRING_NON_ASCII };
         string.cast::<usize>().write_unaligned(written | flag);
         if written > 0 {
@@ -121,6 +121,19 @@ pub(crate) extern "C" fn text_string() -> *const u8 {
         }
         string
     }
+}
+
+/// Whether `bytes` are ASCII, a word at a time: their whole words, and for a count past a whole word its last word,
+/// which overlaps the one before it, so no byte is tested alone.
+fn is_ascii(bytes: &[u8]) -> bool {
+    const WORD: usize = size_of::<u64>();
+    const HIGH_BITS: u64 = u64::from_ne_bytes([0x80; WORD]);
+    let Some(last) = bytes.len().checked_sub(WORD) else {
+        return bytes.is_ascii();
+    };
+    let word = |chunk: &[u8]| chunk.try_into().map_or(0, u64::from_ne_bytes);
+    let tail = word(&bytes[last..]);
+    bytes.chunks_exact(WORD).fold(tail, |any, chunk| any | word(chunk)) & HIGH_BITS == 0
 }
 
 /// `undefined`'s word (`closed_code::UNDEFINED_WORD`): it and `null`'s 0 lie below every string value's address.
