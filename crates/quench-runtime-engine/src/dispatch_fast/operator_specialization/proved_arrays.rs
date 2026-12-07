@@ -28,7 +28,7 @@ pub(crate) unsafe fn proof_span(
     register: u16,
     base: Value,
     writable: bool,
-) -> Option<quench_runtime::heap::ProvedSpan> {
+) -> Option<quench_runtime::tier_surface::ProvedSpan> {
     // SAFETY: the context's proofs are the running lane's, live for the run.
     let proofs = unsafe { &(*context.cast::<LaneContext>()).proofs };
     // SAFETY: as above.
@@ -47,7 +47,7 @@ unsafe fn proved_span(
     register: u16,
     base: Value,
     writable: bool,
-) -> Option<quench_runtime::heap::ProvedSpan> {
+) -> Option<quench_runtime::tier_surface::ProvedSpan> {
     let cx = context.cast::<LaneContext>();
     // SAFETY: the context's proofs and its VM are distinct, both live for the run.
     let (proofs, vm) = unsafe { (&mut (*cx).proofs, vm(cx)) };
