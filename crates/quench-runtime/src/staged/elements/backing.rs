@@ -105,42 +105,25 @@ fn narrow_backing_element<S: Stage>(
     Some(value)
 }
 
-/// `any_backing_element` of an encoded backing (`ArrayElements::is_encoded`, a narrow or a double
-/// one) at `index`: a double backing's Number (`double_element`), else a narrow backing's element
-/// decoded from its narrow form; `None` (leaving at `miss`) past the end or at a hole. Out of line,
-/// as the wide reads are the common case.
+/// `any_backing_element` of a narrow backing (`ArrayElements::is_narrow`): the element decoded from its
+/// narrow form, a hole leaving at `miss`. Out of line, as the wide and double reads are the common
+/// case.
 #[cfg_attr(not(stencil_build), cold, inline(never))]
 #[cfg_attr(stencil_build, inline(always))]
-fn encoded_element<S: Stage>(
+fn narrow_element<S: Stage>(
     stage: &mut S,
     values: S::Word,
-    length: S::Word,
     index: S::Word,
     miss: S::Miss,
 ) -> Option<S::Word> {
-    use crate::heap::{DOUBLE_LEN, ENCODED_LEN};
-    let count = stage.and_imm(length, u64::from(!ENCODED_LEN));
-    let in_bounds = stage.ult(index, count);
-    stage.guard(in_bounds, miss)?;
-    let flag = stage.and_imm(length, u64::from(DOUBLE_LEN));
-    let double = stage.ne_imm(flag, 0u32);
-    stage.choose_leaving(
-        double,
-        #[inline(always)]
-        |stage| double_element(stage, values, index, miss),
-        #[inline(always)]
-        |stage| {
-            // A narrow backing (`ArrayElements::is_narrow`): the element decoded from its narrow form.
-            let offset = stage.uextend32(index);
-            let offset = stage.mul_imm(offset, std::mem::size_of::<u32>() as u64);
-            let address = stage.add(values, offset);
-            let narrow = stage.load_u32(Region::Elements.mutable(), address, 0);
-            let value = super::super::object::decode_narrow(stage, narrow);
-            let present = stage.ne_imm(value, crate::Value::DELETED.to_bits());
-            stage.guard(present, miss)?;
-            Some(value)
-        },
-    )
+    let offset = stage.uextend32(index);
+    let offset = stage.mul_imm(offset, std::mem::size_of::<u32>() as u64);
+    let address = stage.add(values, offset);
+    let narrow = stage.load_u32(Region::Elements.mutable(), address, 0);
+    let value = super::super::object::decode_narrow(stage, narrow);
+    let present = stage.ne_imm(value, crate::Value::DELETED.to_bits());
+    stage.guard(present, miss)?;
+    Some(value)
 }
 
 /// Element `index` of the direct array `base` among the array records at `record_base`, of any
@@ -155,14 +138,29 @@ pub(crate) fn any_backing_element<S: Stage>(
     index: S::Word,
     miss: S::Miss,
 ) -> Option<S::Word> {
-    use crate::heap::ENCODED_LEN;
+    use crate::heap::{DOUBLE_LEN, ENCODED_LEN};
     let Backing { values, length, .. } = flagged_backing(stage, record_base, base, miss)?;
     // A narrow or double backing flags one of its length's top two bits (`ArrayElements::is_encoded`).
     let encoded = stage.ugt_imm(length, u64::from(!ENCODED_LEN));
     stage.choose_leaving(
         encoded,
+        // An encoded backing: a double one's Number inline, as a Float64 kernel's every read takes
+        // it, a narrow one's out of line (`narrow_element`).
         #[inline(always)]
-        |stage| encoded_element(stage, values, length, index, miss),
+        |stage| {
+            let count = stage.and_imm(length, u64::from(!ENCODED_LEN));
+            let in_bounds = stage.ult(index, count);
+            stage.guard(in_bounds, miss)?;
+            let flag = stage.and_imm(length, u64::from(DOUBLE_LEN));
+            let double = stage.ne_imm(flag, 0u32);
+            stage.choose_leaving(
+                double,
+                #[inline(always)]
+                |stage| double_element(stage, values, index, miss),
+                #[inline(always)]
+                |stage| narrow_element(stage, values, index, miss),
+            )
+        },
         #[inline(always)]
         |stage| dense_element(stage, values, length, index, miss).map(|(_, value)| value),
     )

@@ -480,11 +480,11 @@ view_handler! {
             }
             // A row that left the lane run ends the run.
             Step::Control(LaneControl::Edge(Edge::Leave)) => return exit(ip),
-            // A keyed read past its in-place arm: the record's keyed paths (a slot, a getter).
+            // A keyed read past its in-place arm: its protocol miss's keyed paths (`get_index_miss_in_lane`).
             Step::Unresolved if const { matches!(LaneFields::<OP, FLAG>::OPCODE.staged(), Some(quench_runtime::bytecode::Decoder::Element))
                 && matches!(LaneFields::<OP, FLAG>::OPCODE.field_layout(quench_runtime::bytecode::InstructionField::A), quench_runtime::bytecode::FieldLayout::ResultRegister) } => {
                 let script: *mut LaneContext = view.memory.bytes.cast();
-                sibling!(general_step_in_lane, r, ip, Carried::script_in(script, view))
+                sibling!(get_index_miss_in_lane, r, ip, Carried::script_in(script, view))
             }
             // A keyed write past its in-place replacement: an append, a hole, a typed array, a key.
             Step::Unresolved if const { matches!(LaneFields::<OP, FLAG>::OPCODE.staged(), Some(quench_runtime::bytecode::Decoder::Element)) } => {

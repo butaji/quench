@@ -40,6 +40,24 @@ script_handler! {
     }
 }
 
+script_handler! {
+    /// A `GetIndex` its row leaves (a hole, a key past the dense elements, a typed or string
+    /// element): the lane's element read (`row_index_read`), which runs no guest code (a hole
+    /// reads `undefined` under the prototypes' index proof), before the general step, which beside
+    /// activations would make them frames, every return into them leaving the lane again.
+    #[inline(never)]
+    pub(crate) fn get_index_miss_in_lane<>(cx, r, ip, i, view) {
+        let (Some(base), Some(key)) = (operand_value_in_lane(cx, r, i.b), operand_value_in_lane(cx, r, i.c)) else {
+            sibling!(general_step_in_lane, r, ip, Carried::script_in(cx, view))
+        };
+        if let Some(value) = row_index_read(cx.cast(), ip, base, key) {
+            r.set(i.a, value);
+            next!(cx, r, following(ip), Carried { acc: Slot::of(value), ..Carried::script_in(cx, view) })
+        }
+        sibling!(general_step_in_lane, r, ip, Carried::script_in(cx, view))
+    }
+}
+
 /// The record at `ip` run by its staged row on `Concrete` (`Vm::step`) in the frame's own run
 /// (`frame_record`), or beside frameless activations; a throw is stashed in `Vm::lane_raised`
 /// for the general path to raise at it. A cache miss its own row does not answer continues here.
