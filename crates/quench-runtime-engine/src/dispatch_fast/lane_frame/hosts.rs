@@ -95,8 +95,7 @@ pub(super) struct ScopeReads {
     pub(super) closure: unsafe fn(*mut (), Registers, super::super::Ip, u32, u16) -> Option<Value>,
 }
 
-/// The lane context's capture stores, erased of its host so the frame names no `H`
-/// (`store_to_capture`).
+/// The lane context's capture stores, erased of its host so the frame names no `H`.
 #[derive(Clone, Copy)]
 pub(super) struct CaptureStores {
     pub(super) context: *mut (),
@@ -104,9 +103,10 @@ pub(super) struct CaptureStores {
 }
 
 impl CaptureStores {
-    /// The running function's own initialized slot written directly through its dense slots
-    /// (`store_own_capture`), over the register file `r`; an outer slot by the VM's direct store
-    /// (`outer_capture_store`); any other store is the row's miss (`row_miss`: the general step).
+    /// The running function's own initialized slot written directly through its dense slots,
+    /// tagged in the register file `r` at the run's first store (`admit_own_capture_stores`);
+    /// an outer slot by the VM's direct store (`outer_capture_store`); any other store is the
+    /// row's miss (`row_miss`: the general step).
     #[inline(always)]
     pub(super) fn own(r: Registers) -> Self {
         Self {
@@ -115,7 +115,9 @@ impl CaptureStores {
                 if depth != 0 {
                     return super::super::lane_reads::outer_capture_store(depth, slot, value);
                 }
-                super::super::capture_stores(Registers(context.cast()).capture())
+                let registers = Registers(context.cast());
+                super::super::capture_stores(registers.capture())
+                    .or_else(|| super::super::admit_own_capture_stores(registers))
                     // SAFETY: the running function's dense capture slots, which admit this write
                     // (`CAPTURE_STORES`); no collection runs in the lane.
                     .and_then(|slots| unsafe {

@@ -193,6 +193,37 @@ fn lane_capture_stores_write_like_the_interpreter() {
 }
 
 #[test]
+fn lane_frame_stores_to_enclosing_bindings_write_like_the_interpreter() {
+    // A frame run's own-scope capture stores (a module wrapper's `let` and `var`, written from a
+    // function with no environment of its own; a captured `let` written from an arrow) write the
+    // dense slot directly once admitted, keeping the barrier for object values, the dead zone of
+    // a binding not yet initialized, and a mapped `arguments` object's aliasing.
+    let source = r#"
+      (function (exports) {
+        let top = 0, objs = null;
+        var vtop = 0;
+        function f(n) {
+          let cap = 0;
+          const inner = () => { for (let i = 0; i < n; i++) { cap = i; objs = { i, next: objs }; } return cap; };
+          for (let i = 0; i < n; i++) { top = i; vtop = vtop + 1; }
+          return inner() + top;
+        }
+        function aliased(a) { const s = (v) => { a = v; }; for (let i = 0; i < 3000; i++) s(i); return a + arguments[0]; }
+        function dead() { let r = 0; for (let i = 0; i < 300; i++) { try { late = i; } catch (e) { r++; } } return r; }
+        let total = dead();
+        let late;
+        late = 0;
+        for (let k = 0; k < 20; k++) total += f(500 + k);
+        let len = 0; for (let o = objs; o; o = o.next) len++;
+        globalThis.answer = total * 3 + vtop + len + aliased(1) + dead() + late;
+      })({});
+    "#;
+    let run = assert_tier_agrees(source, Tier::Full, Expect::ENGAGED);
+    // Node's answer for the same program.
+    assert_eq!(run.outcome.answer_number(), Some(88597.0));
+}
+
+#[test]
 fn lane_outer_captures_read_like_the_interpreter() {
     // A lane body reads a capture of an outer scope by the lane's own lookup, so a
     // reassigned `var`, a `let` and a widened value read as the interpreter's.

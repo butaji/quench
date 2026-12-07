@@ -145,24 +145,33 @@ fn capture_slot_read(cx: *mut LaneContext, depth: u16, slot: u16, root: bool) ->
     Some(value)
 }
 
+/// The environment the running lane activation's captures start at, depth 0 of its capture
+/// records: a frame run's from its frame (`Vm::owner_capture_env`), as the general step finds it,
+/// an activation's its own environment register.
+#[inline(always)]
+pub(super) fn capture_origin(cx: *mut LaneContext) -> Option<Value> {
+    let env = unsafe { (*cx).registers }.env();
+    if env.is_deleted() {
+        unsafe { vm(cx) }.owner_capture_env(VarOwner::Frame(unsafe { (*cx).frame() }), 0)
+    } else {
+        Some(env)
+    }
+}
+
 /// The store of `value` to the capture `slot` `depth` scopes past the running function's own, as the
 /// general step stores it (`Vm::store_capture`) where that store is direct: the VM's direct environment
-/// store, which runs no guest code and takes the environment's barrier. A store from the environment the
-/// run's last outer store admitted (`LaneWalks::outer_store`) writes its dense slot, as an activation's
-/// own captures are stored (`CAPTURE_STORES`). A frame run whose function made no environment of its own
-/// walks from its frame's, as its reads do (`read_capture_value`). `false` where it declines (a binding in
-/// its dead zone, a `with` or foreign scope), which the general step decides.
+/// store, which runs no guest code and takes the environment's barrier. A store from the origin
+/// (`capture_origin`) the run's last outer store admitted (`LaneWalks::outer_store`) writes its dense
+/// slot, as an activation's own captures are stored (`CAPTURE_STORES`), a frame run's as an
+/// activation's. `false` where it declines (a binding in its dead zone, a `with` or foreign scope),
+/// which the general step decides.
 #[inline(never)]
 pub(super) fn outer_capture_store(depth: u16, slot: u16, value: Value) -> bool {
     let cx = context_in_lane();
-    let env = unsafe { (*cx).registers }.env();
-    if env.is_deleted() {
-        let vm = unsafe { vm(cx) };
-        return vm
-            .frame_capture_env(unsafe { (*cx).frame() }, depth)
-            .is_some_and(|target| direct_capture_store(cx, target, slot, value));
-    }
-    let target = match outer_store_slots(cx, env, depth) {
+    let Some(origin) = capture_origin(cx) else {
+        return false;
+    };
+    let target = match outer_store_slots(cx, origin, depth) {
         // SAFETY: as `LaneWalks::outer_store`: the slots of a live environment this collection,
         // admitted and barriered; no collection runs in the lane. A slot in its dead zone or shared
         // with an owner declines the dense write, and the direct store decides.
@@ -180,13 +189,13 @@ pub(super) fn outer_capture_store(depth: u16, slot: u16, value: Value) -> bool {
         {
             return true;
         }
-        Ok(_) => unsafe { vm(cx) }.environment_capture_env(env, false, depth),
+        Ok(_) => unsafe { vm(cx) }.environment_capture_env(origin, false, depth),
         Err(target) => target,
     };
     target.is_some_and(|target| direct_capture_store(cx, target, slot, value))
 }
 
-/// The slots a store `depth` scopes out from the running activation's environment `env` writes
+/// The slots a store `depth` scopes out from the running activation's capture origin `env` writes
 /// directly: the run's last admitted outer store (`LaneWalks::outer_store`), or the target's, which
 /// that then remembers. `Err` with the target where it admits no direct write, or none is reached.
 fn outer_store_slots(
