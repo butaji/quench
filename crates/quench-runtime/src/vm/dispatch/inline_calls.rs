@@ -6,10 +6,20 @@ use super::*;
 mod apply_calls;
 
 impl Vm {
-    /// Whether the dispatch loop may not push a call made by frame `f` as an activation of its
-    /// own: an eval is in progress, `p` is a Wasm program (its calls keep Wasm's own activation
-    /// and exhaustion accounting), `f` is not the top frame, `f` is the root activation, or the
-    /// call is a strict terminal one that the host makes a proper tail call (`call_forms`).
+    /// Whether the dispatch loop may not push an activation for frame `f`: an eval is in progress,
+    /// `p` is a Wasm program (its calls keep Wasm's own activation and exhaustion accounting), `f`
+    /// is not the top frame, or `f` is the root activation.
+    #[inline(always)]
+    pub(in crate::vm) fn push_blocked(&self, p: &ResidualProgram, f: usize) -> bool {
+        self.eval.direct
+            || self.eval.parameter
+            || p.kind == crate::bytecode::ProgramKind::Wasm
+            || f + 1 != self.frames.len()
+            || self.frames[f].function == super::super::ROOT_FUNCTION_ID
+    }
+
+    /// Whether the dispatch loop may not push the call `i` made by frame `f` (`push_blocked`), or
+    /// the call is a strict terminal one that the host makes a proper tail call (`call_forms`).
     #[inline(always)]
     pub(super) fn inline_call_blocked(
         &self,
@@ -17,11 +27,7 @@ impl Vm {
         f: usize,
         i: WideInstruction,
     ) -> bool {
-        self.eval.direct
-            || self.eval.parameter
-            || p.kind == crate::bytecode::ProgramKind::Wasm
-            || f + 1 != self.frames.len()
-            || self.frames[f].function == super::super::ROOT_FUNCTION_ID
+        self.push_blocked(p, f)
             || (self.host.proper_tail_calls()
                 && i.returns_from_frame()
                 && p.function(self.frames[f].function as usize).strict)
@@ -297,30 +303,6 @@ impl Vm {
             i.result_register(),
             construction.completion,
         )
-    }
-
-    /// A field read's `getter`, a user function the loop may push in place, run as the next
-    /// in-loop activation with receiver `this` and no arguments, writing `destination`.
-    #[inline(never)]
-    pub(in crate::vm) fn try_inline_getter(
-        &mut self,
-        p: &ResidualProgram,
-        f: usize,
-        pc: usize,
-        getter: Value,
-        this: Value,
-        destination: crate::bytecode::Register,
-    ) -> Option<Result<StepResult, JsError>> {
-        if self.eval.direct
-            || self.eval.parameter
-            || p.kind == crate::bytecode::ProgramKind::Wasm
-            || f + 1 != self.frames.len()
-            || self.frames[f].function == super::super::ROOT_FUNCTION_ID
-        {
-            return None;
-        }
-        let target = self.in_loop_call_target(p, getter)?;
-        self.push_in_loop_call(p, f, pc, target, getter, this, &[], destination)
     }
 
     /// The program, function and environment of `callee` when it is a user function of a

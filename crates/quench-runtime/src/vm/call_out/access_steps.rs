@@ -137,7 +137,7 @@ impl Vm {
 
     /// The named read `lookup` of frame `frame` at resume PC `pc`: a nested chain's value, or the atom's value
     /// through its base. Where `destination` names the register the read writes and `allow_inline_calls` holds,
-    /// a cached getter runs as an in-place activation (`try_inline_getter`), which pushes.
+    /// a cached getter takes the staged getter row (`Vm::getter_read`), which may push it.
     pub(in crate::vm) fn load_field_step(
         &mut self,
         p: &ResidualProgram,
@@ -164,16 +164,16 @@ impl Vm {
             && let Some(destination) = destination
             && let Some(getter) =
                 self.cached_field_getter(base, atom, self.field_cache_index(cache_site))
-            && let Some(result) = self.try_inline_getter(p, frame, pc, getter, base, destination)
         {
-            return result.map(Loaded::Pushed);
+            let read = getter_reads::GetterRead::Named { atom, cache_site };
+            return self.getter_read(p, (frame, pc), getter, base, destination, read);
         }
         self.named_field_value(p, base, atom, cache_site)
             .map(Loaded::Value)
     }
 
     /// The value of the named read `base.atom`: a private field's element, else the ordinary [[Get]].
-    fn named_field_value(
+    pub(super) fn named_field_value(
         &mut self,
         p: &ResidualProgram,
         base: Value,
@@ -206,9 +206,9 @@ impl Vm {
         if allow_inline_calls
             && let Some(destination) = destination
             && let Some(getter) = self.proved_symbol_getter(base, key)
-            && let Some(result) = self.try_inline_getter(p, frame, pc, getter, base, destination)
         {
-            return result.map(Loaded::Pushed);
+            let read = getter_reads::GetterRead::Keyed(key);
+            return self.getter_read(p, (frame, pc), getter, base, destination, read);
         }
         self.get_index(p, base, key).map(Loaded::Value)
     }
