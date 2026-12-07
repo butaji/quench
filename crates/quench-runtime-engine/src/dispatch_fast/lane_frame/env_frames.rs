@@ -38,8 +38,9 @@ pub(super) unsafe fn environment_of(
     let vm = unsafe { vm(cx) };
     let frame = &vm.frames[unsafe { (*cx).frame() }];
     let function = unsafe { &*(*cx).code }.function(frame.function as usize);
-    if function.selective_capture_slots.is_some()
-        || aliases_arguments(function)
+    // A selectively captured function's environment rows address only the slots its environment
+    // holds (`capture_layout::rewrite_local_ownership`), at their own index, as a whole storage's do.
+    if aliases_arguments(function)
         || store.is_some_and(|slot| function.is_self_binding_slot(usize::from(slot)))
     {
         return None;
