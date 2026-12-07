@@ -20,10 +20,10 @@ view_handler! {
             requicken(ip, flagged);
             sibling!(flagged, r, ip, view)
         }
-        // Where a planned named read misses: the own read past its record's hint, which reads
-        // through the site's cache and rebinds the hint; a held read, the site's holder entry.
+        // Where a planned named read misses (`property_miss_of`): the own read past its record's hint,
+        // which reads through the site's cache and rebinds the hint; a held read, the site's holder entry.
         macro_rules! property_miss { () => {
-            sibling!(property_miss_row::<OP, ACC, FLAG>, r, ip, view)
+            sibling!(property_miss_of::<OP, ACC, FLAG>(reads_this::<FLAG>(i)), r, ip, Carried::script_in(view.memory.bytes.cast(), view))
         } }
         // A deletion shares the property decoder but reads no named property: its misses and results are
         // the generic ones (the call-out's, below), not a named read's plan.

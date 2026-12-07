@@ -107,6 +107,9 @@ pub(crate) use row_handlers::*;
 #[path = "lane_frame/jumps.rs"]
 mod jumps;
 pub(crate) use jumps::*;
+#[path = "lane_frame/property_misses.rs"]
+mod property_misses;
+pub(crate) use property_misses::{property_miss_of, reads_this};
 #[path = "lane_frame/target_runs.rs"]
 mod target_runs;
 pub(crate) use target_runs::*;
