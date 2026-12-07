@@ -84,6 +84,12 @@ pub(crate) fn admit_activation<S: Stage>(
     admit_room(stage, free, needed, miss)
 }
 
+/// `admit_activation` on machine words, for the interpreter's own admission.
+#[inline(always)]
+pub fn concrete_admits_activation([records, values]: [(u64, u64); 2]) -> bool {
+    admit_activation(&mut super::Concrete::new(core::ptr::null()), records, values, ()).is_some()
+}
+
 /// An admitted window's entry: the window is laid out (`EntersWindow`), then the host pushes the
 /// activation.
 #[inline(always)]
@@ -112,10 +118,9 @@ pub fn step_activation_of<S: Stage, A: ActivationCall<S>>(stage: &mut S, call: &
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::staged::Concrete;
 
     fn admits(activations: u64, limit: u64, free: u64, needed: u64) -> bool {
-        admit_activation(&mut Concrete::new(std::ptr::null()), (activations, limit), (free, needed), ()).is_some()
+        concrete_admits_activation([(activations, limit), (free, needed)])
     }
 
     #[test]

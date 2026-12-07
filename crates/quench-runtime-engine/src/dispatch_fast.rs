@@ -321,6 +321,9 @@ pub use body_entry::*;
 mod plain_entry;
 #[allow(unused_imports)]
 pub use plain_entry::*;
+mod window_activation;
+#[allow(unused_imports)]
+pub use window_activation::*;
 mod body_targets_and_rooms;
 #[allow(unused_imports)]
 pub use body_targets_and_rooms::*;
