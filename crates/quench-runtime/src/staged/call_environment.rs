@@ -11,7 +11,10 @@
 //! callee plan's legacy-reflection test for values past the parameters, the `with` scope test,
 //! the rest array's allocation, the values' top, and the activation record's push.
 
-use super::call::admit_room;
+#[path = "call_environment/step.rs"]
+mod step;
+pub use step::EnvironmentEntry;
+
 use super::frame;
 use super::region::Region;
 use super::{Passed, Stage, word_bytes};
@@ -42,36 +45,6 @@ const fn words_at(index: u32) -> i32 {
 #[inline(always)]
 const fn context_at(word: usize) -> i32 {
     -((word * std::mem::size_of::<u64>()) as i32)
-}
-
-/// Continues where an environment activation fits both stacks: `activations` records below
-/// `limit` (the record stack's one more must fit), and `needed` words (the target's room plus the
-/// values kept past its parameters) within the values' `free` words. Leaves at `miss` otherwise,
-/// where the tier grows the stack in a frame (`lane_script_call_frame`).
-///
-/// Reads nothing; the tier loaded the four words.
-#[inline(always)]
-pub(crate) fn admit_environment<S: Stage>(
-    stage: &mut S,
-    (activations, limit): (S::Word, S::Word),
-    (free, needed): (S::Word, S::Word),
-    miss: S::Miss,
-) -> Option<()> {
-    let next = stage.add_imm(activations, 1u64);
-    admit_room(stage, limit, next, miss)?;
-    admit_room(stage, free, needed, miss)
-}
-
-/// `admit_environment` on machine words: the interpreter's admission of an environment window.
-#[inline(always)]
-pub fn concrete_admit_environment(activations: u64, limit: u64, free: u64, needed: u64) -> bool {
-    admit_environment(
-        &mut super::Concrete::new(std::ptr::null()),
-        (activations, limit),
-        (free, needed),
-        (),
-    )
-    .is_some()
 }
 
 /// Lays out the environment entries at `entries` (the word after the window's registers) over
@@ -213,7 +186,7 @@ pub struct EnvironmentPassed<W> {
 }
 
 /// Enters an environment callee's window at `registers` (register 0), past its admission
-/// (`admit_environment`): the composite row of the family.
+/// (`call_activation::admit_activation`): the composite row of the family.
 ///
 /// Writes, in order: the `live` registers, the first `passed.in_registers` their arguments and the
 /// others `undefined` (`protocol::fill_call`); the environment
@@ -302,16 +275,6 @@ mod tests {
 
     /// The words a test window covers: the frame context, then the largest window the tests enter.
     const WINDOW_WORDS: usize = frame::CONTEXT_WORDS + 3 + ENTRY_WORDS as usize + 3 + 3;
-
-    #[test]
-    fn admission_is_the_record_limit_and_the_values_room() {
-        assert!(concrete_admit_environment(3, 4, 10, 10));
-        assert!(
-            !concrete_admit_environment(4, 4, 10, 10),
-            "the limit counts the records, the new one included"
-        );
-        assert!(!concrete_admit_environment(3, 4, 9, 10));
-    }
 
     /// Enters a window over `words`, whose first words are the frame context, for `shape` and
     /// `passed`, with the context `this` 7, `env` 8, `capture` 9; returns the first local.

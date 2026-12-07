@@ -5,11 +5,12 @@
 //! (`suspend_at_in_lane`); any other `yield` or `yield*`, a materialized generator frame's, and any
 //! step the lane's frame declines take the general path, which suspends the frame back into its
 //! generator.
-use super::lane_frame::{LANE_YIELD, Suspender, suspension_row_in_lane, yield_star_kind};
+use super::lane_frame::{LANE_YIELD, LaneControl, LaneFrame, Suspender, yield_star_kind};
 use super::*;
+use quench_runtime::staged::call_activation::step_activation_of;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use quench_runtime::staged::{SuspendEffect, Suspending, Suspension};
+use quench_runtime::staged::{Concrete, Step, SuspendEffect, Suspending, Suspension};
 use quench_runtime::vm::activation::{JobRoot, SuspendKind};
 
 script_handler! {
@@ -28,6 +29,33 @@ script_handler! {
             return exit(ip);
         };
         resume!(cx, suspension_row_in_lane(cx, r, ip, i, (LANE_YIELD, suspender)))
+    }
+}
+
+/// The suspension record `i` at `ip` of `kind`, in the lane context `cx` with registers `r`, by
+/// its staged row on the lane's frame, the activation suspending in place by `suspender`: a
+/// completed `yield*` continues after the record, a suspension or in-place step where the lane
+/// goes on, and a row the frame declined, before any effect, exits at the record.
+// Inlined into each handler, so a suspender known there folds the frame and the suspension.
+#[inline(always)]
+fn suspension_row_in_lane(
+    cx: *mut LaneContext,
+    r: Registers,
+    ip: Ip,
+    i: &LaneInstruction,
+    (kind, suspender): (Suspension, Suspender),
+) -> Resumed {
+    let mut stage = Concrete::new(std::ptr::null());
+    let mut frame = LaneFrame::<ACC_NONE>::suspending(cx, r, ip, (kind, suspender));
+    let destination = i.a & quench_runtime::bytecode::REGISTER_MASK;
+    match quench_runtime::staged::step_suspension_of(&mut stage, &mut frame, kind, destination, i.b) {
+        Step::Value(_) => Resumed::At(r, following(ip), Carried::script(cx)),
+        Step::Control(LaneControl::Suspend(suspending)) => {
+            suspend_at_in_lane(cx, r, ip, suspender, suspending)
+        }
+        Step::Control(LaneControl::Resumed(resumed)) => resumed,
+        Step::Control(LaneControl::Edge(_)) => unreachable!("a suspension row takes no edge"),
+        Step::Unresolved => Resumed::Exit(exit(ip)),
     }
 }
 
@@ -421,7 +449,7 @@ pub(crate) fn activate_settling_environment(
     passed: &[Value],
     this: Value,
 ) -> Result<(Registers, Ip), Ip> {
-    let entered = activate_environment_in_lane(cx, r, ip, target, passed, (this, false));
+    let entered = step_activation_of(&mut Concrete::new(std::ptr::null()), &mut LaneEnvironmentCall { cx, r, ip, target, passed, this, constructs: false }, ());
     let vm = unsafe { vm(cx) };
     // The caller attaches the promise's root to the activation (`SidePayload::Settles`), and
     // releases it where the activation is refused.

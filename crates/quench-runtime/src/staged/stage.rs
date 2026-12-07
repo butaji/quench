@@ -150,6 +150,9 @@ pub trait Stage: crate::projection::Sealed {
     fn load_f32(&mut self, at: Access, base: Self::Word, offset: i32) -> Self::Word;
     /// A binary64 element: an `f64` word (the IEEE bits in an interpreter's word).
     fn load_f64(&mut self, at: Access, base: Self::Word, offset: i32) -> Self::Word;
+    /// The binary64 word whose IEEE bits are the 64-bit word `bits` (a double's value word): one
+    /// `load_u64` serves both a test of an element's bits and its number.
+    fn f64_from_bits(&mut self, bits: Self::Word) -> Self::Word;
     /// The `Value` bits of an `f64` word, as `Value::number` makes them: an integral double in
     /// int32 range is an int32, NaN is the canonical NaN, any other double its own bits.
     /// The binary64 is a proof (`staged::Float64`), so only a proved Number is boxed.

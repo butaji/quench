@@ -1,6 +1,8 @@
 //! Script call misses: the slow paths of script call records.
 
 use super::*;
+use quench_runtime::staged::call_activation::step_activation_of;
+use quench_runtime::staged::Concrete;
 
 script_handler! {
     /// The miss of a linked target whose entry is not a plain activation: the site
@@ -189,7 +191,7 @@ script_handler! {
             return exit(ip);
         };
         let arguments = ImmediateLayout::call_window_base(i.imm());
-        match activate_in_lane(cx, r, ip, target, arguments, this, false) {
+        match step_activation_of(&mut Concrete::new(std::ptr::null()), &mut LanePlainActivation { cx, r, ip, target, arguments, this, constructs: false }, ()) {
             Ok((registers, base)) => next!(cx, registers, base, Carried::script_in(cx, view)),
             Err(next) => next,
         }
@@ -227,7 +229,8 @@ script_handler! {
         };
         // SAFETY: the call's window is registers of the running function.
         let passed = unsafe { call_window_in_lane(r, i) };
-        match activate_environment_in_lane(cx, r, ip, target, passed, (this, false)) {
+        let mut call = LaneEnvironmentCall { cx, r, ip, target, passed, this, constructs: false };
+        match step_activation_of(&mut Concrete::new(std::ptr::null()), &mut call, ()) {
             Ok((registers, base)) => next!(cx, registers, base, Carried::script_in(cx, view)),
             Err(next) => next,
         }

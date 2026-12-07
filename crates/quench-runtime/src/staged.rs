@@ -183,6 +183,7 @@ pub mod array_search;
 /// BigInt small-magnitude arithmetic and comparison: one body.
 pub(crate) mod bigint_small;
 pub mod call;
+pub mod call_activation;
 pub mod call_body;
 pub mod call_callback;
 pub mod call_complete;
@@ -235,7 +236,7 @@ pub use suspend::suspend_row;
 #[allow(unused_imports)]
 pub use suspend::{
     SuspendEffect, SuspendRow, Suspending, Suspension, YieldConversion, await_source,
-    suspend as suspension_step,
+    suspend as step_suspension_of,
 };
 mod delegation;
 pub use delegation::DelegationStep;

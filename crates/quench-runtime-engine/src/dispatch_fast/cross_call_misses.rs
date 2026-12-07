@@ -1,6 +1,8 @@
 //! Cross-program call misses: the slow paths of calls into another program.
 
 use super::*;
+use quench_runtime::staged::Concrete;
+use quench_runtime::staged::call_activation::step_activation_of;
 
 script_handler! {
     /// A JavaScript `Call` of another program's frameless callee (`LaneStack::resolved.cross_targets`):
@@ -56,11 +58,11 @@ script_handler! {
         }
         let activated = if target.entry == CallEntry::Environment {
             // SAFETY: the call's window is registers of the running function.
-            activate_environment_in_lane(cx, r, ip, target, unsafe { call_window_in_lane(r, i) }, (this, false))
+            step_activation_of(&mut Concrete::new(std::ptr::null()), &mut LaneEnvironmentCall { cx, r, ip, target, passed: unsafe { call_window_in_lane(r, i) }, this, constructs: false }, ())
         } else if target.forwards() {
             activate_keeping_in_lane::<true>(cx, r, ip, target, ActivationArguments::Window(arguments), this, false, None)
         } else {
-            activate_in_lane(cx, r, ip, target, arguments, this, false)
+            step_activation_of(&mut Concrete::new(std::ptr::null()), &mut LanePlainActivation { cx, r, ip, target, arguments, this, constructs: false }, ())
         };
         match activated {
             Ok((registers, base)) => next!(cx, registers, base, Carried::script_in(cx, view)),
