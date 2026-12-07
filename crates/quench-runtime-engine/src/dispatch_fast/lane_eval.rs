@@ -256,15 +256,15 @@ unsafe fn end_direct_eval(
 
 script_handler! {
     /// The direct-eval call row of a window record (`window_records`, `WindowRecord::Eval`): the call-out
-    /// the window's activation makes (`direct_eval_in_window`), its value in the call's register. A call the
+    /// the window's activation makes (`direct_eval_in_window`), its value the call's completion
+    /// (`native_complete_in_lane`). A call the
     /// window declines, or whose eval raised, leaves to `direct_eval_miss`.
     #[inline(never)]
     fn direct_eval_row<>(cx, r, ip, i, view) {
         let Some(value) = direct_eval_in_window(cx, r, ip, i) else {
             sibling!(direct_eval_miss, r, ip, Carried::script(cx))
         };
-        r.set(i.a, value);
-        next!(cx, r, following(ip), Carried::script(cx))
+        resume!(cx, native_complete_in_lane(cx, ip, i, Some(value)))
     }
 }
 

@@ -47,13 +47,8 @@ script_handler! {
                 let argc = usize::from(ImmediateLayout::argument_count(i.imm()));
                 // SAFETY: the construction's window is registers of the running function.
                 let args = unsafe { std::slice::from_raw_parts(r.0.add(usize::from(i.c)), argc) };
-                let Some(value) = construct_native_in_lane(cx, ip, callee, callee, args) else {
-                    return exit(ip);
-                };
                 // The construction ran from the innermost frame, whose registers are the lane's.
-                let r = unsafe { (*cx).registers };
-                r.set(i.a, value);
-                next!(cx, r, following(ip), Carried::script_in(cx, view))
+                resume!(cx, native_complete_in_lane(cx, ip, i, construct_native_in_lane(cx, ip, callee, callee, args)))
             }
             _ => {}
         }
@@ -67,14 +62,7 @@ script_handler! {
             return exit(ip);
         };
         note_allocation(vm);
-        if returns {
-            let Some(resumed) = complete_activation_in_lane(cx, ip, array) else {
-                unreachable!("a returning lane construction has an activation caller");
-            };
-            resume!(cx, resumed)
-        }
-        r.set(i.a, array);
-        next!(cx, r, following(ip), Carried::script_in(cx, view))
+        resume!(cx, native_complete_in_lane(cx, ip, i, Some(array)))
     }
 }
 
@@ -225,7 +213,7 @@ script_handler! {
         {
             resume!(cx, resumed)
         }
-        resume!(cx, native_call_value_in_lane(cx, r, ip, i, native))
+        resume!(cx, native_call_value_in_lane(cx, r, ip, i, native).map_or_else(|resumed| resumed, |value| native_complete_in_lane(cx, ip, i, value)))
     }
 }
 
@@ -248,7 +236,7 @@ script_handler! {
                 Err(next) => next,
             };
         }
-        resume!(cx, native_call_value_in_lane(cx, r, ip, i, native))
+        resume!(cx, native_call_value_in_lane(cx, r, ip, i, native).map_or_else(|resumed| resumed, |value| native_complete_in_lane(cx, ip, i, value)))
     }
 }
 

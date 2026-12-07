@@ -47,6 +47,38 @@ pub(crate) fn write_call_result<S: Stage>(
     );
 }
 
+/// A tier's side of a call record completing with a value (`step_call_completed_of`): the caller's
+/// window, the caller's completion where the record returns its callee's, and the run going on past
+/// the record.
+pub trait CallCompleted<S: Stage> {
+    type Out;
+    /// The address of the caller's window, the call record's registers.
+    fn registers(&mut self, stage: &mut S) -> S::Word;
+    /// The caller completed with `value`, as its own return would complete it.
+    fn returned(&mut self, stage: &mut S, value: S::Word) -> Self::Out;
+    /// The run going on at the record after the call.
+    fn following(&mut self, stage: &mut S) -> Self::Out;
+}
+
+/// The call record whose result register word is `result` (a Static field of the record) completed
+/// with `value`: a record that returns its callee's completion (`RETURN_REGISTER`) completes its
+/// caller with it; any other writes it to its result register (`write_call_result`) and the run goes
+/// on past the record.
+#[inline(always)]
+pub fn step_call_completed_of<S: Stage, C: CallCompleted<S>>(
+    stage: &mut S,
+    call: &mut C,
+    result: Register,
+    value: S::Word,
+) -> C::Out {
+    if result & RETURN_REGISTER != 0 {
+        return call.returned(stage, value);
+    }
+    let registers = call.registers(stage);
+    write_call_result(stage, registers, result, value);
+    call.following(stage)
+}
+
 /// `write_call_result` on machine words: `registers` is the caller's window address.
 #[inline(always)]
 pub fn concrete_write_call_result(registers: u64, result: Register, value: Value) {
