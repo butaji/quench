@@ -6,19 +6,14 @@ use super::*;
 /// the same opcode with `FLAG_SET`, which reads or replaces its base's element through the proof of
 /// the array's storage (`proof_span`) and runs its own full check where that declines.
 pub(crate) fn proved_row(handler: *const ()) -> Option<Handler> {
-    if plain_row::<ELEMENT_READ>(handler) {
+    // A keyed record keeps its protocol row (its miss the general step) until a proof names it: neither
+    // the read nor the store has a plain row of its own in the lane, so this is where their proved rows
+    // are installed.
+    if plain_row::<ELEMENT_READ>(handler) || handler == element_protocol_row(true) as *const () {
         return Some(generated_row!(ELEMENT_READ, ACC_NONE, FLAG_SET));
     }
-    // A store keeps its generic record (the general step on a miss) until a proof names it: the keyed store
-    // has no row of its own in the lane, so this is the one place a store's row is installed.
-    if handler
-        == protocol_row!(ELEMENT_WRITE, ACC_NONE, {
-            protocol_family::ELEMENT | protocol_misses::element::SET_INDEX as u16
-        }) as Handler as *const ()
-    {
-        return Some(generated_row!(ELEMENT_WRITE, ACC_NONE, FLAG_SET));
-    }
-    None
+    (handler == element_protocol_row(false) as *const ())
+        .then(|| generated_row!(ELEMENT_WRITE, ACC_NONE, FLAG_SET) as Handler)
 }
 
 /// Gives each element read and store whose register base its innermost loop does not

@@ -41,17 +41,25 @@ pub(super) const fn element_and_step_handler(opcode: Op) -> Option<Handler> {
             { protocol_family::PRIVATE | protocol_misses::private::COPY_DATA_PROPERTIES as u16 }
         ) as Handler),
         _ if opcode.steps_in_lane() => Some(general_step_in_lane),
-        _ if quench_runtime::staged::element_read_family(opcode) => {
-            Some(protocol_row!(ELEMENT_READ, ACC_NONE, {
-                protocol_family::ELEMENT | protocol_misses::element::GET_INDEX as u16
-            }) as Handler)
-        }
+        _ if quench_runtime::staged::element_read_family(opcode) => Some(element_protocol_row(true)),
         _ if quench_runtime::staged::element_write_family(opcode) => {
-            Some(protocol_row!(ELEMENT_WRITE, ACC_NONE, {
-                protocol_family::ELEMENT | protocol_misses::element::SET_INDEX as u16
-            }) as Handler)
+            Some(element_protocol_row(false))
         }
         _ => None,
+    }
+}
+
+/// The protocol row a keyed read (`read`) or write record is installed with, until a loop's proof of
+/// its base's storage gives it the proved row (`proved_row`).
+pub(crate) const fn element_protocol_row(read: bool) -> Handler {
+    if read {
+        protocol_row!(ELEMENT_READ, ACC_NONE, {
+            protocol_family::ELEMENT | protocol_misses::element::GET_INDEX as u16
+        }) as Handler
+    } else {
+        protocol_row!(ELEMENT_WRITE, ACC_NONE, {
+            protocol_family::ELEMENT | protocol_misses::element::SET_INDEX as u16
+        }) as Handler
     }
 }
 

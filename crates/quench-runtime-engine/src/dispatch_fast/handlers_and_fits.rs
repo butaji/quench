@@ -7,6 +7,7 @@ use groups::{
     call_and_delete_handler, construction_and_return_handler, element_and_step_handler,
     record_handler,
 };
+pub(crate) use groups::element_protocol_row;
 
 /// The liveness mask the record two past the call's `pc` reads (`call_awaited_marked_in_lane`).
 const MASK_AHEAD: usize = 2;
