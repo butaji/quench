@@ -39,6 +39,19 @@ impl Iterator for Walk<'_> {
     }
 }
 
+/// The walk's frames alone (`LaneStack::frames_innermost`), always inlined: a reader asking one
+/// frame's completion reads that field, not a whole view built out of line and copied back.
+pub struct Frames<'a>(pub Walk<'a>);
+
+impl Iterator for Frames<'_> {
+    type Item = ActivationView;
+
+    #[inline(always)]
+    fn next(&mut self) -> Option<ActivationView> {
+        self.0.next().map(|(frame, _)| frame)
+    }
+}
+
 /// Where a walked frame is, for a writer that edits it there (`LaneStack::recomplete_at`).
 #[derive(Clone, Copy)]
 pub enum Walked {
