@@ -1272,6 +1272,18 @@ pub(super) fn traps(cx: &Context<'_>, state: &[Val], instruction: WideInstructio
         && super::heap::assume()
 }
 
+/// Whether `instruction` reads a field of a value the solve holds `null` or `undefined` (`heap::load_field`'s nullish
+/// arm, whose read of word 0 faults): it raises its TypeError there, and nothing runs past it.
+pub(super) fn faults(state: &[Val], instruction: WideInstruction) -> bool {
+    let Some(quench_runtime::bytecode::FieldLookup::Atom { base, .. }) = instruction.field_lookup() else {
+        return false;
+    };
+    is_get_field_opcode(instruction)
+        && base.register_index().and_then(|register| state.get(usize::from(register))).is_some_and(|base| {
+            matches!(base, Val::Null | Val::Undefined)
+        })
+}
+
 /// The element of `process.argv` a numeric index reads.
 fn element(
     cx: &Context<'_>,

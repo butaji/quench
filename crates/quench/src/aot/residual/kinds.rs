@@ -2166,8 +2166,9 @@ fn solve(
                 }
             }
         }
-        // A read of an unbound name raises, and a trap restarts the run as the engine's: nothing runs past either.
-        if raises_unbound(code[pc]) || super::ops::traps(&cx, &state, code[pc]) {
+        // A read of an unbound name raises, a field read of `null` or `undefined` faults, and a trap restarts the run as
+        // the engine's: nothing runs past any.
+        if raises_unbound(code[pc]) || super::ops::faults(&state, code[pc]) || super::ops::traps(&cx, &state, code[pc]) {
             continue;
         }
         let mut rels = tables[pc].clone();

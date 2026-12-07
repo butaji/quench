@@ -384,6 +384,12 @@ impl<'a, 'f> Emitter<'a, 'f> {
 
     /// Goes from the instruction at `from` to `to`, widening what `to`'s kinds widen.
     pub(super) fn jump(&mut self, from: usize, to: usize) -> Result<(), String> {
+        // A field read of `null` or `undefined` faults at its load and raises there (`ops::faults`): control never
+        // leaves it, and the solve reached nothing past it.
+        if !self.kinds.states.reached(to) && ops::faults(&self.state(from)?, self.code[from]) {
+            code::unreachable(self.b);
+            return Ok(());
+        }
         let after = self.after(from)?;
         // The kinds the edge leaves, as the analysis narrowed them where it joined them into `to` (`heap::narrowed`:
         // a maybe-null object is `null` on its falsy edge).
