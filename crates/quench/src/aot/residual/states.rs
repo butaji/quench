@@ -23,13 +23,11 @@ pub(super) struct States {
     points: Vec<Point>,
     width: usize,
     spacing: usize,
-    /// The kinds a join reads a point into, refilled by each join.
-    scratch: Vec<Val>,
 }
 
 /// The most kinds a function's states hold whole at every pc (`spacing`): 2^20 kinds of 16 bytes, 16 MB for its
-/// compile. Under it each join reads and writes a pc's state in place; past it the states shrink to about the square
-/// root of their width per pc, at a decode and an encode per join (raytrace: joins and sets were 58% of its compile).
+/// compile. Under it a set writes a pc's own state and a join moves no checkpoint's changes; past it the states shrink
+/// to about the square root of their width per pc, at a diff per set (raytrace's compile: 1.55G Ir to 1.29G).
 const DENSE_KINDS: usize = 1 << 20;
 
 /// The pcs between checkpoints for `len` pcs of `width` slots: every pc where the states held whole fit
@@ -48,7 +46,6 @@ impl States {
             points: vec![Point::Unreached; len],
             width,
             spacing: spacing(len, width),
-            scratch: Vec::new(),
         }
     }
 
@@ -151,7 +148,14 @@ impl States {
         if at == pc {
             let old = std::mem::replace(&mut self.points[pc], Point::Whole(state.into()));
             if let Point::Whole(old) = old {
-                self.rebase(pc, &old);
+                let moved: Vec<(u32, Val)> = old
+                    .iter()
+                    .zip(state)
+                    .enumerate()
+                    .filter(|(_, (old, new))| !same(old, new))
+                    .map(|(slot, (old, _))| (slot as u32, *old))
+                    .collect();
+                self.rebase(pc, &moved);
             }
             return;
         }
@@ -161,21 +165,19 @@ impl States {
         };
     }
 
-    /// Re-states the changes of the pcs past the checkpoint at `at` against its new state, where they held `old`.
-    fn rebase(&mut self, at: usize, old: &[Val]) {
+    /// Re-states the changes of the pcs past the checkpoint at `at` against its new state, which moved from the kinds
+    /// `moved` names (slots, ascending, and their old kinds).
+    fn rebase(&mut self, at: usize, moved: &[(u32, Val)]) {
+        if moved.is_empty() {
+            return;
+        }
         let Point::Whole(new) = std::mem::take(&mut self.points[at]) else {
             unreachable!("a checkpoint rebases once it holds its state whole");
         };
-        let moved: Vec<u32> = (0..new.len())
-            .filter(|slot| !same(&old[*slot], &new[*slot]))
-            .map(|slot| slot as u32)
-            .collect();
-        if !moved.is_empty() {
-            let end = (at + self.spacing).min(self.len());
-            for point in &mut self.points[at + 1..end] {
-                if let Point::Changed(changed) = point {
-                    *changed = rebased(changed, &moved, old, &new);
-                }
+        let end = (at + self.spacing).min(self.len());
+        for point in &mut self.points[at + 1..end] {
+            if let Point::Changed(changed) = point {
+                *changed = rebased(changed, moved, &new);
             }
         }
         self.points[at] = Point::Whole(new);
@@ -184,20 +186,65 @@ impl States {
     /// Joins `state` into the kinds before `pc`, each slot by `combine` (`Val::join` widens a back edge, `Val::hull`
     /// keeps a forward one); an unreached `pc` takes `state`. Whether the kinds before `pc` changed.
     pub(super) fn join(&mut self, pc: usize, state: &[Val], combine: fn(&Val, &Val) -> Val) -> bool {
-        if let (1, Point::Whole(kept)) = (self.spacing, &mut self.points[pc]) {
-            return join_values(kept, state, combine);
+        match &self.points[pc] {
+            Point::Unreached => (self.set(pc, state), true).1,
+            Point::Whole(_) => self.join_whole(pc, state, combine),
+            Point::Changed(_) => self.join_changed(pc, state, combine),
         }
-        let mut kept = std::mem::take(&mut self.scratch);
-        let changed = if self.load(pc, &mut kept) {
-            join_values(&mut kept, state, combine)
-        } else {
-            refill(&mut kept, state);
-            true
+    }
+
+    /// `join` of a point kept whole, in place: a checkpoint with pcs past it re-states their changes by the slots that
+    /// moved.
+    fn join_whole(&mut self, pc: usize, state: &[Val], combine: fn(&Val, &Val) -> Val) -> bool {
+        let checkpoint = self.spacing > 1 && self.checkpoint(pc) == pc;
+        let Point::Whole(kept) = &mut self.points[pc] else {
+            unreachable!("a whole point joins whole");
         };
-        if changed {
-            self.set(pc, &kept);
+        let (mut moved, mut changed) = (Vec::new(), false);
+        for (slot, (kept, incoming)) in kept.iter_mut().zip(state).enumerate() {
+            // Both joins are idempotent: a slot that arrives as it is kept stays.
+            if same(kept, incoming) {
+                continue;
+            }
+            let joined = combine(kept, incoming);
+            if !same(&joined, kept) {
+                if checkpoint {
+                    moved.push((slot as u32, *kept));
+                }
+                (*kept, changed) = (joined, true);
+            }
         }
-        self.scratch = kept;
+        self.rebase(pc, &moved);
+        changed
+    }
+
+    /// `join` of a point kept as its changes, in one walk of its checkpoint's state beside them.
+    fn join_changed(&mut self, pc: usize, state: &[Val], combine: fn(&Val, &Val) -> Val) -> bool {
+        let Point::Changed(old) = std::mem::take(&mut self.points[pc]) else {
+            unreachable!("a changed point joins its changes");
+        };
+        let base = self.base(pc);
+        let (mut next, mut at, mut changed) = (Vec::with_capacity(old.len()), 0, false);
+        for (slot, (incoming, based)) in state.iter().zip(base).enumerate() {
+            let kept = match old.get(at) {
+                Some((held, kind)) if *held as usize == slot => (at += 1, *kind).1,
+                _ => *based,
+            };
+            let joined = joined(&kept, incoming, combine);
+            changed |= !same(&joined, &kept);
+            if !same(&joined, based) {
+                next.push((slot as u32, joined));
+            }
+        }
+        self.points[pc] = match (changed, next.len() * 2 < base.len()) {
+            (false, _) => Point::Changed(old),
+            (true, true) => Point::Changed(next.into()),
+            (true, false) => {
+                let mut whole = base.to_vec();
+                apply(&mut whole, &next);
+                Point::Whole(whole.into())
+            }
+        };
         changed
     }
 
@@ -233,50 +280,48 @@ fn apply(values: &mut [Val], changed: &[(u32, Val)]) {
 
 /// `state` against its checkpoint's `base`: its changes, or itself whole where they would hold half its slots.
 fn changes(base: &[Val], state: &[Val]) -> Point {
-    let changed: Vec<(u32, Val)> = state
-        .iter()
-        .enumerate()
-        .filter(|(slot, kind)| !same(&base[*slot], kind))
-        .map(|(slot, kind)| (slot as u32, *kind))
-        .collect();
-    match changed.len() * 2 < state.len() {
-        true => Point::Changed(changed.into()),
-        false => Point::Whole(state.into()),
-    }
-}
-
-/// `changed`, stated against `old`, re-stated against `new`, which differs from `old` at the `moved` slots: a slot
-/// stays changed where its kind differs from `new`'s, and a moved slot it did not change keeps `old`'s kind.
-fn rebased(changed: &[(u32, Val)], moved: &[u32], old: &[Val], new: &[Val]) -> Box<[(u32, Val)]> {
-    let mut slots: Vec<u32> = changed.iter().map(|(slot, _)| *slot).chain(moved.iter().copied()).collect();
-    slots.sort_unstable();
-    slots.dedup();
-    slots
-        .into_iter()
-        .filter_map(|slot| {
-            let kind = changed
-                .binary_search_by_key(&slot, |(at, _)| *at)
-                .map_or(old[slot as usize], |at| changed[at].1);
-            (!same(&kind, &new[slot as usize])).then_some((slot, kind))
-        })
-        .collect()
-}
-
-/// Joins `state` into `kept` slot by slot: whether any slot changed.
-fn join_values(kept: &mut [Val], state: &[Val], combine: fn(&Val, &Val) -> Val) -> bool {
-    let mut changed = false;
-    for (kept, incoming) in kept.iter_mut().zip(state) {
-        // Both joins are idempotent: a slot that arrives as it is kept stays.
-        if same(kept, incoming) {
-            continue;
-        }
-        let joined = combine(kept, incoming);
-        if !same(&joined, kept) {
-            *kept = joined;
-            changed = true;
+    let mut changed = Vec::new();
+    for (slot, (based, kind)) in base.iter().zip(state).enumerate() {
+        if !same(based, kind) {
+            if (changed.len() + 1) * 2 >= state.len() {
+                return Point::Whole(state.into());
+            }
+            changed.push((slot as u32, *kind));
         }
     }
-    changed
+    Point::Changed(changed.into())
+}
+
+/// `changed`, stated against a checkpoint that moved from the old kinds `moved` names to `new`, re-stated against
+/// `new`: a slot stays changed where its kind differs from `new`'s, and a moved slot it did not change keeps its old
+/// kind.
+fn rebased(changed: &[(u32, Val)], moved: &[(u32, Val)], new: &[Val]) -> Box<[(u32, Val)]> {
+    let (mut kept, mut old) = (changed.iter().peekable(), moved.iter().peekable());
+    let mut next = Vec::with_capacity(changed.len() + moved.len());
+    // A merge of the two ascending lists: a slot both name keeps its change, which the move does not undo.
+    while let Some(&(slot, kind)) = match (kept.peek(), old.peek()) {
+        (Some(a), Some(b)) if a.0 <= b.0 => {
+            old.next_if(|b| b.0 == a.0);
+            kept.next()
+        }
+        (_, Some(_)) => old.next(),
+        _ => kept.next(),
+    } {
+        if !same(&kind, &new[slot as usize]) {
+            next.push((slot, kind));
+        }
+    }
+    next.into()
+}
+
+/// What a slot keeping `kept` holds once `incoming` joins it by `combine`; both joins are idempotent, so a slot that
+/// arrives as it is kept stays.
+#[inline(always)]
+fn joined(kept: &Val, incoming: &Val, combine: fn(&Val, &Val) -> Val) -> Val {
+    match same(kept, incoming) {
+        true => *kept,
+        false => combine(kept, incoming),
+    }
 }
 
 /// `left == right`, decided in line for the kinds a state's slots mostly hold: a join compares every slot of every
