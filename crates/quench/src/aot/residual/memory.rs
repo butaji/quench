@@ -222,11 +222,13 @@ struct Layout {
 
 /// Compiles and links `functions` and `records` into one executable mapping: the entry.
 fn link(
-    functions: Vec<NativeFunction>,
+    mut functions: Vec<NativeFunction>,
     mut records: Vec<NativeData>,
     sites: Option<usize>,
     isa: &dyn TargetIsa,
 ) -> Result<Mapping, String> {
+    // The leaves splice into their callers here as an image's do (`native_object::inline_leaves`).
+    quench_layers::engine::inline_leaves(&mut functions, isa)?;
     let mut layout = compile(functions, isa)?;
     // The site table (`jit_backend::code_sites`): its bytes now, each function's address once the code is placed.
     let site_addresses = match sites.and_then(|at| records.get_mut(at)) {
@@ -270,6 +272,9 @@ fn link(
     place(&mut layout, true);
     let trailer = layout.size.next_multiple_of(unit);
     let mapping = Mapping::new(trailer + TRAILER_BYTES)?;
+    if quench_runtime::trace::Channel::AotIr.on() {
+        eprintln!("QUENCH_TRACE aot-ir: mapped at {:#x}", mapping.address(0));
+    }
     for place in &layout.placed {
         layout.addresses[place.index] = mapping.address(place.offset);
     }
@@ -366,6 +371,9 @@ fn compile(functions: Vec<NativeFunction>, isa: &dyn TargetIsa) -> Result<Layout
                 let offset = layout.size.next_multiple_of(FUNCTION_ALIGNMENT);
                 layout.size = offset + code.code.len();
                 layout.main = layout.main.or((name == "main").then_some(index));
+                if quench_runtime::trace::Channel::AotIr.on() {
+                    eprintln!("QUENCH_TRACE aot-ir: placed {name} at {offset:#x} for {:#x}", code.code.len());
+                }
                 layout.placed.push(Placed {
                     index,
                     code,

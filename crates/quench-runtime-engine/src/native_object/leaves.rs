@@ -5,6 +5,8 @@
 //! stays defined for any caller that keeps its call.
 use super::{NATIVE_FUNCTION_NAMESPACE, NativeFunction};
 use cranelift_codegen::control::ControlPlane;
+use cranelift_codegen::entity::EntitySet;
+use cranelift_codegen::flowgraph::ControlFlowGraph;
 use cranelift_codegen::inline::{Inline, InlineCommand};
 use cranelift_codegen::isa::TargetIsa;
 use cranelift_codegen::{Context, ir};
@@ -15,11 +17,12 @@ use std::borrow::Cow;
 /// same image pages; a longer body would add more to each caller than its call costs.
 const LEAF_MOST_INSTRUCTIONS: usize = 32;
 
-/// The instructions of `function`, or `None` where one calls (it has a call signature) or may trap: a trap's site
-/// is its function's (a fault under a protected call resumes at that call's handler), which a splice would move.
+/// The instructions of `function` a path from its entry reaches, or `None` where one calls (it has a call signature)
+/// or may trap: a trap's site is its function's (a fault under a protected call resumes at that call's handler),
+/// which a splice would move. A block no path reaches (a restart block no row's check took) is not the leaf's.
 fn call_free_size(function: &ir::Function) -> Option<usize> {
     let mut count = 0;
-    for block in function.layout.blocks() {
+    for block in reached_blocks(function) {
         for inst in function.layout.block_insts(block) {
             let data = &function.dfg.insts[inst];
             let traps = data.opcode().can_trap()
@@ -32,6 +35,22 @@ fn call_free_size(function: &ir::Function) -> Option<usize> {
         }
     }
     Some(count)
+}
+
+/// The blocks of `function` a path from its entry reaches.
+fn reached_blocks(function: &ir::Function) -> Vec<ir::Block> {
+    let graph = ControlFlowGraph::with_function(function);
+    let mut seen = EntitySet::<ir::Block>::new();
+    let mut reached: Vec<ir::Block> = function.layout.entry_block().into_iter().collect();
+    reached.iter().for_each(|block| {
+        seen.insert(*block);
+    });
+    let mut next = 0;
+    while let Some(&block) = reached.get(next) {
+        next += 1;
+        reached.extend(graph.succ_iter(block).filter(|successor| seen.insert(*successor)));
+    }
+    reached
 }
 
 /// `function` as a leaf body: optimized for `isa` (folded, legalized, as the inliner takes a callee), where it calls
@@ -84,7 +103,7 @@ impl Inline for Leaves<'_> {
 }
 
 /// Splices every leaf of `functions` (`leaf`, for `isa`) into each defined function that calls it.
-pub(super) fn inline_leaves(
+pub fn inline_leaves(
     functions: &mut [NativeFunction],
     isa: &dyn TargetIsa,
 ) -> Result<(), String> {

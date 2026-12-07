@@ -131,6 +131,8 @@ setting! {
         AotLoops = "aot-loops",
         /// The residual check that restarted the run as the engine's (`fallback::quench_restart`): its function and pc.
         AotRestart = "aot-restart",
+        /// Each residual function's Cranelift IR as the image defines it, under its symbol name.
+        AotIr = "aot-ir",
     }
 }
 

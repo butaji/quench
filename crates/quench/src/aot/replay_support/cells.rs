@@ -1,68 +1,43 @@
 //! The cells of a page (`collector`): how many a size class's page holds, and which one holds an address, found by a
 //! multiply where a division would cost tens of cycles per pointer the marking reads.
 
-use super::{CLASSES, CLASS_BYTES, PAGE_BYTES, SMALL_MOST};
+use super::{CLASSES, CLASS_BYTES, KINDS, PAGE_BYTES, SMALL_MOST};
 
-/// `CLASS_BYTES` as the run reads them, by class: each fits 16 bits (`SMALL_MOST`), so the table is a quarter of
-/// its words, and one table serves both halves of `KINDS` (`class_index`).
-static CELL_BYTES: [u16; CLASSES] = cell_bytes();
-
-/// `CLASS_BYTES`, narrowed.
-const fn cell_bytes() -> [u16; CLASSES] {
-    let mut table = [0; CLASSES];
-    let mut class = 0;
-    while class < CLASSES {
-        table[class] = CLASS_BYTES[class] as u16;
-        class += 1;
-    }
-    table
+/// What finding a cell under an address reads of its page's kind, in one word so one load serves the lookup: the
+/// cell's bytes, the cells a page holds (at most a page over the least cell, 2^12) and `ceil(2^32 / bytes)`. For every
+/// offset in a page and every cell size, both below 2^16, `offset * reciprocal >> RECIPROCAL_SHIFT` is the quotient
+/// exactly, so the cell takes a multiply, not a division; each reciprocal is below 2^29 (the least cell is 16 bytes).
+#[derive(Clone, Copy)]
+pub(super) struct Cut {
+    pub(super) reciprocal: u32,
+    pub(super) bytes: u16,
+    pub(super) cells: u16,
 }
 
-/// The size class of a kind of either half of `KINDS`.
-pub(super) const fn class_index(kind: usize) -> usize {
-    if kind < CLASSES {
-        kind
-    } else {
-        kind - CLASSES
-    }
-}
-
-/// The cell bytes of class `class`, a class index (either half of `KINDS`).
-pub(crate) fn class_bytes(class: usize) -> usize {
-    CELL_BYTES
-        .get(class_index(class))
-        .map_or(SMALL_MOST, |bytes| usize::from(*bytes))
-}
-
-/// The bits a reciprocal is scaled by: `offset * CLASS_RECIPROCALS[class] >> RECIPROCAL_SHIFT` is `offset / bytes`.
+/// The bits a reciprocal is scaled by (`Cut`).
 pub(super) const RECIPROCAL_SHIFT: u32 = 32;
-/// Per class, `ceil(2^32 / bytes)`: for every offset in a page and every cell size, both below 2^16, the scaled
-/// product is the quotient exactly, so finding the cell under an address takes a multiply, not a division. Each is
-/// below 2^29 (the least cell is 16 bytes), a 32-bit word.
-pub(super) static CLASS_RECIPROCALS: [u32; CLASSES] = class_reciprocals();
-/// Per class, the cells a page holds: at most a page over the least cell, 2^12, a 16-bit word.
-pub(super) static CLASS_CELLS: [u16; CLASSES] = class_cells();
+/// Each kind's `Cut`: both halves of `KINDS` share their class's `CLASS_BYTES`.
+pub(super) static CUTS: [Cut; KINDS] = cuts();
 
-/// `CLASS_RECIPROCALS`.
-const fn class_reciprocals() -> [u32; CLASSES] {
-    let mut table = [0; CLASSES];
-    let mut class = 0;
-    while class < CLASSES {
-        table[class] = (1u64 << RECIPROCAL_SHIFT).div_ceil(CLASS_BYTES[class] as u64) as u32;
-        class += 1;
+/// `CUTS`.
+const fn cuts() -> [Cut; KINDS] {
+    let mut table = [Cut { reciprocal: 0, bytes: 0, cells: 0 }; KINDS];
+    let mut kind = 0;
+    while kind < KINDS {
+        let bytes = CLASS_BYTES[kind % CLASSES];
+        table[kind] = Cut {
+            reciprocal: (1u64 << RECIPROCAL_SHIFT).div_ceil(bytes as u64) as u32,
+            bytes: bytes as u16,
+            cells: cells(bytes) as u16,
+        };
+        kind += 1;
     }
     table
 }
 
-/// `CLASS_CELLS`.
-const fn class_cells() -> [u16; CLASSES] {
-    let mut table = [0; CLASSES];
-    let mut class = 0;
-    while class < CLASSES {
-        table[class] = cells(CLASS_BYTES[class]) as u16;
-        class += 1;
-    }
-    table
+/// The cell bytes of kind `kind` (either half of `KINDS`).
+pub(crate) fn class_bytes(kind: usize) -> usize {
+    CUTS.get(kind).map_or(SMALL_MOST, |cut| usize::from(cut.bytes))
 }
 
 /// The cells of `size` bytes a page holds.
@@ -79,22 +54,17 @@ mod tests {
 
     /// The reciprocal finds the cell of every offset of a page, for every class, as the division does, and each class's
     /// cells fit their narrowed word.
+    /// The reciprocal finds the cell of every offset of a page, for every kind, as the division does, and each kind's
+    /// cells fit their narrowed word.
     #[test]
     fn reciprocal_cell_is_the_quotient_for_every_page_offset() {
-        for class in 0..CLASSES {
-            assert_eq!(
-                usize::from(CLASS_CELLS[class]),
-                PAGE_BYTES / CLASS_BYTES[class],
-                "class {class}"
-            );
+        for (kind, cut) in CUTS.iter().enumerate() {
+            let bytes = usize::from(cut.bytes);
+            assert_eq!(bytes, CLASS_BYTES[kind % CLASSES], "kind {kind}");
+            assert_eq!(usize::from(cut.cells), PAGE_BYTES / bytes, "kind {kind}");
             for offset in 0..PAGE_BYTES {
-                let cell = (offset as u64 * u64::from(CLASS_RECIPROCALS[class]) >> RECIPROCAL_SHIFT)
-                    as usize;
-                assert_eq!(
-                    cell,
-                    offset / CLASS_BYTES[class],
-                    "class {class} offset {offset}"
-                );
+                let cell = (offset as u64 * u64::from(cut.reciprocal) >> RECIPROCAL_SHIFT) as usize;
+                assert_eq!(cell, offset / bytes, "kind {kind} offset {offset}");
             }
         }
     }
