@@ -246,30 +246,26 @@ fn leave_callee_program(
 
 script_handler! {
     /// `InitializeThis` (the catalog's `binds_this`): `super(...)` binding `this` in the frame the
-    /// lane runs, made in place as the general step makes it (`Vm::initialize_this_binding`: the
-    /// binding stored, the frames that resolve it refreshed, the instance initializer run, whose
-    /// throw unwinds from this record, `unwound_in_place`). The binding is initialized for good
-    /// then, so the frame fixes it (`Vm::current_this`) and it becomes the lane's `this` word, as
-    /// the frame's next entry would set it (`Vm::frame_lane_this`): the stores to `this` after
-    /// `super(...)` read the receiver from the word. Beside frameless activations, whose binding
-    /// no frame holds, it takes the general path.
+    /// lane runs, by the record's own row (`general_step`, `Vm::initialize_this_binding`: the binding
+    /// stored, the frames that resolve it refreshed, the instance initializer run, whose throw the
+    /// general path raises). The binding is initialized for good then, so the frame fixes it
+    /// (`Vm::current_this`) and it becomes the lane's `this` word, as the frame's next entry would
+    /// set it (`Vm::frame_lane_this`): the stores to `this` after `super(...)` read the receiver
+    /// from the word. Beside frameless activations, whose binding no frame holds, it takes the
+    /// general path.
     #[inline(never)]
     pub(crate) fn bind_this_in_frame<>(cx, r, ip, i, view) {
         let vm = unsafe { vm(cx) };
         if vm.lane_stack.has_frames() {
             return exit(ip);
         }
-        // SAFETY: the running lane's context.
-        let frame = unsafe { (*cx).frame() };
-        let value = r.get(i.a);
-        if let Err(next) = unwound_in_place(cx, ip, |vm, code| vm.initialize_this_binding(code, frame, value)) {
-            return next;
+        let stepped = general_step(cx, r, ip, view);
+        if let Resumed::At(r, ..) = stepped {
+            // SAFETY: the running lane's context.
+            let this = vm.current_this(unsafe { (*cx).frame() }).unwrap_or(Value::DELETED);
+            crate::dispatch_fast::note_lane_this(vm, this, || true);
+            r.set_this(this);
         }
-        // SAFETY: as above; the frame's registers are the lane's after the step.
-        let r = unsafe { (*cx).registers };
-        let this = vm.current_this(frame).unwrap_or(Value::DELETED);
-        crate::dispatch_fast::note_lane_this(vm, this, || true);
-        r.set_this(this);
-        next!(cx, r, following(ip), Carried::script_in(cx, view))
+        resume!(cx, stepped)
     }
 }
