@@ -27,10 +27,19 @@ pub(super) struct States {
     scratch: Vec<Val>,
 }
 
-/// The pcs between checkpoints for `width` slots: a checkpoint's whole state spread over its pcs, `width / spacing`,
-/// against the changes that grow along them, about one per pc, is least at the square root of the width.
-fn spacing(width: usize) -> usize {
-    width.isqrt().max(1)
+/// The most kinds a function's states hold whole at every pc (`spacing`): 2^20 kinds of 16 bytes, 16 MB for its
+/// compile. Under it each join reads and writes a pc's state in place; past it the states shrink to about the square
+/// root of their width per pc, at a decode and an encode per join (raytrace: joins and sets were 58% of its compile).
+const DENSE_KINDS: usize = 1 << 20;
+
+/// The pcs between checkpoints for `len` pcs of `width` slots: every pc where the states held whole fit
+/// `DENSE_KINDS`, else the least of a checkpoint's whole state spread over its pcs, `width / spacing`, against the
+/// changes that grow along them, about one per pc: the square root of the width.
+fn spacing(len: usize, width: usize) -> usize {
+    match len.saturating_mul(width) <= DENSE_KINDS {
+        true => 1,
+        false => width.isqrt().max(1),
+    }
 }
 
 impl States {
@@ -38,15 +47,17 @@ impl States {
         Self {
             points: vec![Point::Unreached; len],
             width,
-            spacing: spacing(width),
+            spacing: spacing(len, width),
             scratch: Vec::new(),
         }
     }
 
     /// The kinds the states of `len` pcs over `width` slots hold where each pc changes about one slot.
     pub(super) fn estimate(len: usize, width: usize) -> u64 {
-        let spacing = spacing(width);
-        (len * (width.div_ceil(spacing) + spacing)) as u64
+        match spacing(len, width) {
+            1 => (len * width) as u64,
+            spacing => (len * (width.div_ceil(spacing) + spacing)) as u64,
+        }
     }
 
     pub(super) fn len(&self) -> usize {
@@ -132,6 +143,10 @@ impl States {
 
     /// Makes `state` the kinds before `pc`.
     pub(super) fn set(&mut self, pc: usize, state: &[Val]) {
+        if let (1, Point::Whole(kept)) = (self.spacing, &mut self.points[pc]) {
+            kept.copy_from_slice(state);
+            return;
+        }
         let at = self.checkpoint(pc);
         if at == pc {
             let old = std::mem::replace(&mut self.points[pc], Point::Whole(state.into()));
@@ -169,6 +184,9 @@ impl States {
     /// Joins `state` into the kinds before `pc`, each slot by `combine` (`Val::join` widens a back edge, `Val::hull`
     /// keeps a forward one); an unreached `pc` takes `state`. Whether the kinds before `pc` changed.
     pub(super) fn join(&mut self, pc: usize, state: &[Val], combine: fn(&Val, &Val) -> Val) -> bool {
+        if let (1, Point::Whole(kept)) = (self.spacing, &mut self.points[pc]) {
+            return join_values(kept, state, combine);
+        }
         let mut kept = std::mem::take(&mut self.scratch);
         let changed = if self.load(pc, &mut kept) {
             join_values(&mut kept, state, combine)
