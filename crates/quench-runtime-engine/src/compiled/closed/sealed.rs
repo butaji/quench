@@ -11,6 +11,26 @@ fn stage<'a, 'b>(builder: &'a mut FunctionBuilder<'b>) -> Emit<'a, 'b> {
     }
 }
 
+/// The next cell of a size class in the bump record at `record`, and whether it may be taken in line
+/// (`staged::bump::cell_next`).
+pub fn cell_next(
+    builder: &mut FunctionBuilder<'_>,
+    record: ir::Value,
+    run: staged::bump::CellRun,
+) -> (ir::Value, ir::Value) {
+    staged::bump::cell_next(&mut stage(builder), record, run)
+}
+
+/// Moves a size class's cursor in the bump record at `record` past `cell`, `size` bytes (`staged::bump::cell_bump`).
+pub fn cell_bump(
+    builder: &mut FunctionBuilder<'_>,
+    record: ir::Value,
+    run: staged::bump::CellRun,
+    (cell, size): (ir::Value, u64),
+) {
+    staged::bump::cell_bump(&mut stage(builder), record, run, cell, size)
+}
+
 /// The field at `place` of the sealed record `record` (`staged::sealed::read`).
 pub fn field_read(
     builder: &mut FunctionBuilder<'_>,

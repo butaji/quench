@@ -27,7 +27,7 @@ pub(super) enum T {
 }
 
 /// The support object's edge rows the lowering may call, in declaration order (`Edge`).
-pub(super) const EDGES: [(&str, &[T], &[T]); 38] = [
+pub(super) const EDGES: [(&str, &[T], &[T]); 37] = [
     ("quench_ignore_sigpipe", &[], &[]),
     ("quench_argument_count", &[], &[T::I32]),
     ("quench_argument", &[T::F64, T::P, T::P, T::P], &[T::P]),
@@ -37,7 +37,6 @@ pub(super) const EDGES: [(&str, &[T], &[T]); 38] = [
     ("quench_line_space", &[], &[]),
     ("quench_line_end", &[], &[]),
     ("quench_arena_allocate", &[T::P], &[T::P]),
-    ("quench_arena_bump", &[T::P, T::P], &[T::P]),
     ("quench_region_allocate", &[T::P], &[T::P]),
     ("quench_arena_mark", &[], &[T::P]),
     ("quench_arena_release", &[T::P], &[]),
@@ -72,6 +71,11 @@ pub(super) const EDGES: [(&str, &[T], &[T]); 38] = [
     ),
 ];
 
+/// The import index of the bump record (`host::BUMP_SYMBOL`), the one support symbol past the edge rows the residual
+/// takes the address of rather than calls; the reached functions are declared after it.
+pub(super) const BUMP_IMPORT: u32 = EDGES.len() as u32;
+const DEFINED_FROM: usize = BUMP_IMPORT as usize + 1;
+
 /// An edge row by its index in `EDGES`.
 #[derive(Clone, Copy)]
 pub(super) enum Edge {
@@ -84,8 +88,6 @@ pub(super) enum Edge {
     LineSpace,
     LineEnd,
     ArenaAllocate,
-    /// A new object's memory where neither arena must grow, else null (`arena::quench_arena_bump`): never collects.
-    ArenaBump,
     /// A new object's memory in the open region of a function whose objects die when it returns
     /// (`arena::quench_region_allocate`): never null, never collects.
     RegionAllocate,
@@ -297,7 +299,7 @@ pub(super) fn functions(
         .collect();
     for (order, (index, kinds)) in reached.iter().enumerate() {
         let signature = module.function_signature(*index, kinds)?;
-        module.declared[*index as usize] = Some(((EDGES.len() + order) as u32, signature));
+        module.declared[*index as usize] = Some(((DEFINED_FROM + order) as u32, signature));
     }
     let mut functions: Vec<NativeFunction> = EDGES
         .iter()
@@ -306,6 +308,10 @@ pub(super) fn functions(
             signature: module.signature(params, returns),
         })
         .collect();
+    functions.push(NativeFunction::Import {
+        name: super::host::BUMP_SYMBOL.to_owned(),
+        signature: module.signature(&[], &[]),
+    });
     let mut data = crate::aot::replay::Data::default();
     let (defined, provenance) = define_functions(&module, &mut data, &reached)?;
     functions.extend(defined);

@@ -84,9 +84,6 @@ struct Heap {
     /// Each class's free cells, linked through their first word, and the pool's pages, linked the same way.
     free: [usize; KINDS],
     pool: usize,
-    /// Each class's cells not yet handed out of the page it carves: the next one and the end.
-    cursor: [usize; KINDS],
-    end: [usize; KINDS],
     /// Bytes handed out since the last collection (each run of free cells its sweep left as allocation takes it, then
     /// each page taken) less the budget's bytes past `LEAST_BUDGET`, as a signed count: the next collection starts
     /// where it reaches `LEAST_BUDGET`, one compare with a constant on each run or page taken (`budget_spent`). A
@@ -112,13 +109,60 @@ static mut HEAP: Heap = Heap {
     stack: core::ptr::null_mut(),
     free: [0; KINDS],
     pool: 0,
-    cursor: [0; KINDS],
-    end: [0; KINDS],
     spent: 0,
     live: 0,
     stack_base: 0,
     roots: core::ptr::null(),
 };
+
+/// What a site of static size reads to take a cell in line, without the bump row's call (`bump`): the regions open
+/// (`arena`), and each class's cells not yet handed out of the run or page it carves, the next one and the end. A site
+/// takes the next cell where no region is open and the cursor is below the end, else calls the bump row. One record at
+/// one symbol (`BUMP_SYMBOL`), so a site addresses each word as a constant offset from it.
+#[repr(C)]
+pub(super) struct Bump {
+    pub(super) open: usize,
+    cursor: [usize; KINDS],
+    end: [usize; KINDS],
+}
+
+/// The symbol of the bump record, as the residual imports it.
+pub(super) const BUMP_SYMBOL: &str = "quench_bump";
+/// The offsets in the bump record of the open regions, and of the first class's cursor and end: a class's word is
+/// its index's word past them.
+pub(super) const BUMP_OPEN: usize = core::mem::offset_of!(Bump, open);
+pub(super) const BUMP_CURSOR: usize = core::mem::offset_of!(Bump, cursor);
+pub(super) const BUMP_END: usize = core::mem::offset_of!(Bump, end);
+
+#[unsafe(no_mangle)]
+#[allow(non_upper_case_globals)]
+pub(super) static mut quench_bump: Bump = Bump {
+    open: 0,
+    cursor: [0; KINDS],
+    end: [0; KINDS],
+};
+
+/// Each class's cursor and end in the bump record.
+///
+/// # Safety
+/// The run's one thread owns the heap.
+unsafe fn carve(class: usize) -> (*mut usize, *mut usize) {
+    unsafe {
+        let bump = &mut *core::ptr::addr_of_mut!(quench_bump);
+        (bump.cursor.as_mut_ptr().add(class), bump.end.as_mut_ptr().add(class))
+    }
+}
+
+/// Empties every class's run in the bump record, as the sweep rebuilds the free lists the runs come from.
+///
+/// # Safety
+/// The run's one thread owns the heap.
+unsafe fn empty_runs() {
+    unsafe {
+        let bump = &mut *core::ptr::addr_of_mut!(quench_bump);
+        (bump.cursor, bump.end) = ([0; KINDS], [0; KINDS]);
+    }
+}
 
 /// Records the residual entry's frame, the last frame the marking reads, and the image's root table: a count,
 /// then each writable record's start and end. The entry calls it first (`frames::quench_sites`).
@@ -175,8 +219,8 @@ pub(super) fn allocate_unzeroed(bytes: usize, collects: bool, scanned: bool) -> 
             );
             return (large, 0);
         };
-        let cursor = heap.cursor.as_mut_ptr().add(class);
-        if *cursor >= *heap.end.as_ptr().add(class) && heap.take_run(class) == 0 {
+        let (cursor, end) = carve(class);
+        if *cursor >= *end && heap.take_run(class) == 0 {
             heap.refill(class, collects);
         }
         let (cell, size) = (*cursor, class_bytes(class));
@@ -192,30 +236,6 @@ pub(super) fn small_class(bytes: usize, scanned: bool) -> Option<usize> {
     let words = (bytes + WORD_BYTES - 1) >> WORD_SHIFT;
     let class = usize::from(*CLASS_OF.get(words)?);
     Some(if scanned { class } else { class + CLASSES })
-}
-
-/// The next cell of `class` where its cursor has one, else the first of its next run of free cells, else null:
-/// `allocate`'s fast path, which never collects. A swept heap's runs are short where live objects lie between dead
-/// ones (splay's tree after each collection), so taking the next run here keeps the site off the collecting row,
-/// whose entry costs tens of instructions more than this pop. The cell is not zeroed: its site writes every word of
-/// it, as its compile knows the class's bytes (`class_bytes`), which it passes as `size`, so the run reads no table.
-#[inline(always)]
-pub(super) fn bump(class: usize, size: usize) -> *mut u8 {
-    // SAFETY: the run's one thread owns the heap; `class` is a class index and `size` its cell bytes.
-    unsafe {
-        let heap = &mut *core::ptr::addr_of_mut!(HEAP);
-        let cursor = heap.cursor.as_mut_ptr().add(class);
-        let cell = *cursor;
-        if cell < *heap.end.as_ptr().add(class) {
-            *cursor = cell + size;
-            return cell as *mut u8;
-        }
-        let run = heap.take_run(class);
-        if run != 0 {
-            *cursor = run + size;
-        }
-        run as *mut u8
-    }
 }
 
 impl Heap {
@@ -271,8 +291,8 @@ impl Heap {
             let page = self.take_page();
             *self.kinds.add(self.page_index(page)) = class as u8;
             let size = class_bytes(class);
-            *self.cursor.as_mut_ptr().add(class) = page;
-            *self.end.as_mut_ptr().add(class) = page + cells(size) * size;
+            let (cursor, end) = carve(class);
+            (*cursor, *end) = (page, page + cells(size) * size);
         }
     }
 
@@ -290,8 +310,8 @@ impl Heap {
             }
             *list = *(run as *const usize);
             let end = *(run as *const usize).add(1);
-            *self.cursor.as_mut_ptr().add(class) = run;
-            *self.end.as_mut_ptr().add(class) = end;
+            let (cursor, limit) = carve(class);
+            (*cursor, *limit) = (run, end);
             self.spent += (end - run) as isize;
             run
         }

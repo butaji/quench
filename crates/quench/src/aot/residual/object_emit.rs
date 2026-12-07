@@ -52,10 +52,11 @@ impl Emitter<'_, '_> {
         self.arena_object(bytes, written)
     }
 
-    /// `bytes` of arena memory for a new object: the bump row with the class its static size takes, where neither
-    /// arena must grow (`arena::quench_arena_bump`), else the allocating row, which may collect. The class is the
-    /// size's fact, read when the site compiles, so the run neither computes it nor enters the collecting stub. The
-    /// caller writes the first `written` words before anything reads the object; the site zeroes the rest of a cell.
+    /// `bytes` of arena memory for a new object: the next cell of the class its static size takes, taken in line from
+    /// the bump record where no region is open and the class's run has one (`closed::cell_next`), else the allocating
+    /// row, which may collect and is the site's one call, on its cold way. The class is the size's fact, read when the
+    /// site compiles. The caller writes the first `written` words before anything reads the object; a cell taken in
+    /// line is not zeroed, and the marking reads every word of it, so the site zeroes the rest (`host::cell_bytes`).
     pub(super) fn arena_object(&mut self, bytes: usize, written: usize) -> ir::Value {
         let pointer = self.module.pointer;
         // A function whose objects die when it returns has its region open (`regions::mark_regions`): its objects
@@ -68,36 +69,60 @@ impl Emitter<'_, '_> {
             let size = code::constant(self.b, pointer, bytes as i64);
             return self.edge_call(Edge::ArenaAllocate, &[size])[0];
         };
-        // The bump row takes the class's whole cell and zeroes none of it: the marking reads every word of a cell, so
-        // the site writes each its caller does not, their count the class's fact (`host::cell_bytes`).
+        self.class_cell(class, bytes, written)
+    }
+
+    /// A new object's cell of the collected heap's class `class` (`bytes` of it the object's): taken in line where it
+    /// may be, its words past the first `written` zeroed, else the allocating row's, zeroed already (`arena_object`).
+    fn class_cell(&mut self, class: usize, bytes: usize, written: usize) -> ir::Value {
+        let pointer = self.module.pointer;
         let cell = super::host::cell_bytes(class);
-        let size = code::constant(self.b, pointer, cell as i64);
-        let class = code::constant(self.b, pointer, class as i64);
-        let bumped = self.edge_call(Edge::ArenaBump, &[size, class])[0];
-        let (have, grow, done) = (
+        let (record, run) = (self.bump_record(), super::host::cell_run(class));
+        let (next, room) = closed::cell_next(self.b, record, run);
+        let (take, grow, done) = (
             self.b.create_block(),
             self.b.create_block(),
             self.b.create_block(),
         );
         let object = self.b.append_block_param(done, pointer);
-        code::branch(self.b, bumped, have, grow);
-        self.b.switch_to_block(have);
+        code::branch(self.b, room, take, grow);
+        self.b.set_cold_block(grow);
+        self.b.switch_to_block(take);
+        closed::cell_bump(self.b, record, run, (next, cell as u64));
         let zero = code::constant(self.b, pointer, 0);
         for word in written..cell / FIELD_BYTES {
             closed::field_write(
                 self.b,
-                bumped,
+                next,
                 sealed::Place::word(word, sealed::Held::Word),
                 zero,
             );
         }
-        code::jump(self.b, done, &[bumped]);
+        code::jump(self.b, done, &[next]);
         self.b.switch_to_block(grow);
         let size = code::constant(self.b, pointer, bytes as i64);
         let grown = self.edge_call(Edge::ArenaAllocate, &[size])[0];
         code::jump(self.b, done, &[grown]);
         self.b.switch_to_block(done);
         object
+    }
+
+    /// The address of the bump record (`host::BUMP_SYMBOL`), the support symbol imported past the edge rows.
+    fn bump_record(&mut self) -> ir::Value {
+        let name = self
+            .b
+            .func
+            .declare_imported_user_function(ir::UserExternalName::new(
+                quench_layers::engine::NATIVE_FUNCTION_NAMESPACE,
+                super::lower::BUMP_IMPORT,
+            ));
+        let symbol = self.b.create_global_value(ir::GlobalValueData::Symbol {
+            name: ir::ExternalName::user(name),
+            offset: ir::Imm64::new(0),
+            colocated: true,
+            tls: false,
+        });
+        code::data_address(self.b, self.module.pointer, symbol)
     }
 
     /// The address of element `index` of the array literal at `site`, and the element's kind.
