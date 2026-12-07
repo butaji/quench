@@ -18,7 +18,8 @@ pub(crate) fn proved_row(handler: *const ()) -> Option<Handler> {
 
 /// The span a proved element row reads or stores through (`ElementFrame::proved_view`): the proof in
 /// `register`'s slot, made on the access where the slot does not yet prove `base` (`proved_span`);
-/// `None` where `base` is no array the lane proves.
+/// `None` where `base` is no array the lane proves, or one the run settled as a double backing
+/// (`ArrayStorageProofs::declines`), which proves nothing again.
 ///
 /// # Safety
 /// `context` is the running lane context, live for the row.
@@ -28,11 +29,17 @@ pub(crate) unsafe fn proof_span(
     register: u16,
     base: Value,
     writable: bool,
-) -> Option<quench_runtime::tier_surface::ProvedSpan> {
+) -> Option<(std::ptr::NonNull<Value>, usize)> {
     // SAFETY: the context's proofs are the running lane's, live for the run.
     let proofs = unsafe { &(*context.cast::<LaneContext>()).proofs };
+    if let Some(span) = proofs.span(register, base, writable) {
+        return Some(span);
+    }
+    if proofs.declines(register, base) {
+        return None;
+    }
     // SAFETY: as above.
-    proofs.span(register, base, writable).or_else(|| unsafe { proved_span(context, register, base, writable) })
+    unsafe { proved_span(context, register, base, writable) }
 }
 
 /// `proof_span` where the slot does not prove `base`: proves it (`Vm::prove_array_storage`), out of
@@ -47,7 +54,7 @@ unsafe fn proved_span(
     register: u16,
     base: Value,
     writable: bool,
-) -> Option<quench_runtime::tier_surface::ProvedSpan> {
+) -> Option<(std::ptr::NonNull<Value>, usize)> {
     let cx = context.cast::<LaneContext>();
     // SAFETY: the context's proofs and its VM are distinct, both live for the run.
     let (proofs, vm) = unsafe { (&mut (*cx).proofs, vm(cx)) };

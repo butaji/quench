@@ -32,7 +32,7 @@ pub use crate::heap::{
 /// that fire them.
 pub use crate::heap::{
     ArrayStorageProofs, GlobalCell, GlobalFact, GlobalLayoutFact, INHERITED_FIELD_CACHE_MAX_DEPTH,
-    InheritedFieldAnswer, InheritedFieldCache, LaneProofScope, PropertyStoreLayout, ProvedSpan,
+    InheritedFieldAnswer, InheritedFieldCache, LaneProofScope, PropertyStoreLayout,
     global_value_fact, hold_prototype_values, note_global_write, retire_array_storage_proofs,
     retire_this_holders, subscribe_global_layout, subscribe_global_value,
     subscribe_prototype_values, subscribe_this_trust, subscribe_typed_views, typed_views_stable,

@@ -52,16 +52,13 @@ pub struct ArrayStorageProofs {
     writable: [usize; ARRAY_PROOF_SLOTS],
     /// The proved array value.
     bases: [MaybeUninit<Value>; ARRAY_PROOF_SLOTS],
-    /// Its first element's word: a `Value` of a wide backing, a binary64 of a double one.
+    /// Its first element.
     values: [MaybeUninit<NonNull<Value>>; ARRAY_PROOF_SLOTS],
-    /// Whether the proved backing holds raw binary64 words (`ArrayElements::is_double`), read
-    /// below a nonzero bound as its base and values are.
-    doubles: [bool; ARRAY_PROOF_SLOTS],
+    /// Whether the run settled the slot's base as a double backing, whose binary64 words no
+    /// proof spans (`ArrayStorageProofs::declines`): its accesses take their own check without
+    /// proving it again. Cleared with the bounds at each retirement.
+    declined: [bool; ARRAY_PROOF_SLOTS],
 }
-
-/// A proof's span (`ArrayStorageProofs::span`): the first element's word, the elements an access
-/// reaches there, and whether the words are binary64 (a double backing) rather than `Value`s.
-pub type ProvedSpan = (NonNull<Value>, usize, bool);
 
 impl ArrayStorageProofs {
     #[cfg(test)]
@@ -79,11 +76,7 @@ impl ArrayStorageProofs {
     ) -> bool {
         let slot = Self::slot(register);
         let bound = self.writable[slot];
-        if value.heap_index().is_some()
-            || index >= bound
-            || !self.proves(slot, bound, base)
-            || self.doubles[slot]
-        {
+        if value.heap_index().is_some() || index >= bound || !self.proves(slot, bound, base) {
             return false;
         }
         // SAFETY: as in `element`; a nonzero writable bound proves the backing this array's
@@ -105,7 +98,7 @@ impl ArrayStorageProofs {
     pub(crate) fn element(&self, register: u16, base: Value, index: usize) -> Option<Value> {
         let slot = Self::slot(register);
         let bound = self.readable[slot];
-        if index >= bound || !self.proves(slot, bound, base) || self.doubles[slot] {
+        if index >= bound || !self.proves(slot, bound, base) {
             return None;
         }
         // SAFETY: the proof holds (module documentation): `index` is below the length of
@@ -120,10 +113,10 @@ impl ArrayStorageProofs {
         Self {
             readable: [0; ARRAY_PROOF_SLOTS],
             writable: [0; ARRAY_PROOF_SLOTS],
-            // Initialized, so `dense` reads a retired or never proved slot's words without a branch.
+            // Initialized, so `declines` reads a never proved slot's base.
             bases: [MaybeUninit::zeroed(); ARRAY_PROOF_SLOTS],
             values: [MaybeUninit::new(NonNull::dangling()); ARRAY_PROOF_SLOTS],
-            doubles: [false; ARRAY_PROOF_SLOTS],
+            declined: [false; ARRAY_PROOF_SLOTS],
         }
     }
 
@@ -144,7 +137,12 @@ impl ArrayStorageProofs {
     /// its readable elements, or where `writable` those a store may replace in place; `None` where the
     /// slot does not prove `base` at that bound.
     #[inline(always)]
-    pub fn span(&self, register: u16, base: Value, writable: bool) -> Option<ProvedSpan> {
+    pub fn span(
+        &self,
+        register: u16,
+        base: Value,
+        writable: bool,
+    ) -> Option<(NonNull<Value>, usize)> {
         let slot = Self::slot(register);
         let bound = if writable {
             self.writable[slot]
@@ -153,7 +151,15 @@ impl ArrayStorageProofs {
         };
         // SAFETY: a proved slot's values were written by `prove` with its bound.
         self.proves(slot, bound, base)
-            .then(|| (unsafe { self.values[slot].assume_init() }, bound, self.doubles[slot]))
+            .then(|| (unsafe { self.values[slot].assume_init() }, bound))
+    }
+
+    /// Whether this run settled `base` in `register`'s slot as a double backing no proof spans.
+    #[inline(always)]
+    pub fn declines(&self, register: u16, base: Value) -> bool {
+        let slot = Self::slot(register);
+        // SAFETY: every slot's base is initialized (`new`).
+        self.declined[slot] && unsafe { self.bases[slot].assume_init() } == base
     }
 
     /// Whether `register`'s slot proves `base`, whether or not an access through it hit.
@@ -174,21 +180,14 @@ impl ArrayStorageProofs {
         // (`ElementFrame::index_offset`): a negative key lands at or above 2^31, past
         // every bound, so the bounds test is also the sign test. No dense backing is that long.
         // A narrow backing proves no index (`ArrayElements::is_narrow`): reads take the long way.
-        if let Some(words) = array.elements().double_values() {
-            // A double backing's words are its elements' binary64s: a store replaces one in place
-            // only where the backing is the array's own (`Heap::array_double_span`).
-            let length = words.len().min(i32::MAX as usize);
-            let replaces = replaces && array.elements().owns_double_words();
-            self.readable[slot] = length;
-            self.writable[slot] = if replaces { length } else { 0 };
-            self.bases[slot] = MaybeUninit::new(base);
-            // SAFETY: a slice's pointer is never null.
-            self.values[slot] =
-                MaybeUninit::new(unsafe { NonNull::new_unchecked(words.as_ptr().cast_mut().cast()) });
-            self.doubles[slot] = true;
+        let double = array.elements().is_double();
+        self.declined[slot] = double;
+        self.bases[slot] = MaybeUninit::new(base);
+        if double {
+            self.readable[slot] = 0;
+            self.writable[slot] = 0;
             return;
         }
-        self.doubles[slot] = false;
         let length = if array.elements().is_encoded() {
             0
         } else {
@@ -207,7 +206,6 @@ impl ArrayStorageProofs {
         };
         self.readable[slot] = length;
         self.writable[slot] = writable;
-        self.bases[slot] = MaybeUninit::new(base);
         self.values[slot] = MaybeUninit::new(values);
     }
 
@@ -215,6 +213,7 @@ impl ArrayStorageProofs {
     pub fn retire(&mut self) {
         self.readable = [0; ARRAY_PROOF_SLOTS];
         self.writable = [0; ARRAY_PROOF_SLOTS];
+        self.declined = [false; ARRAY_PROOF_SLOTS];
     }
 }
 
@@ -257,9 +256,10 @@ impl Heap {
         // SAFETY: direct-array Values name live records; `&mut self` is exclusive; proving
         // writes nothing into the record, so no barrier applies.
         let array = unsafe { self.array_records.get_live_mut_unbarriered(record_id) };
-        // A double backing keeps its kind, its proof marking its words binary64 (`ProvedSpan`):
-        // widening it would lose the kind for good (`KEEP_WIDE`). Any other array a lane proves
-        // is hot: its reads take the proof's wide values, which widening copies.
+        // A proof's reads read `Value` words, which a double backing's are not: such an array keeps
+        // its kind, settled as declined (`ArrayStorageProofs::declines`), and takes the element rows'
+        // own check, which decodes it. Widening it would lose the kind for good (`KEEP_WIDE`). Any
+        // other array a lane proves is hot: its reads take the proof's wide values.
         if !array.elements().is_double() {
             array.widen_elements();
         }
