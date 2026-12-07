@@ -129,7 +129,7 @@ impl Emitter<'_, '_> {
         Ok(Held::Pointer(self.ascii_string(unit)))
     }
 
-    /// `String.fromCharCode` of the int32 or int32-or-absent word in the window's first register: its one-unit string
+    /// `String.fromCharCode` of the number (narrowed to int32, else a restart) or int32-or-absent word in the window's first register: its one-unit string
     /// where it is ASCII, else a restart. An absent word, sign-extended below every int32, is no ASCII unit either.
     pub(super) fn unit_string(
         &mut self,
@@ -137,13 +137,15 @@ impl Emitter<'_, '_> {
         window: RegisterWindow,
     ) -> Result<Held, String> {
         let kind = kinds::register(state, window.base)?;
-        let (word, lane) = match (
-            self.read(usize::from(window.base), &kind),
-            window.count == 1,
-        ) {
-            (Held::Number(unit, RANK_INT32), true) => (unit, ir::types::I32),
-            (Held::Number(word, RANK_OPTIONAL), true) => (word, ir::types::I64),
-            _ => return Err(format!("a fromCharCode of {kind:?}")),
+        if window.count != 1 {
+            return Err(format!("a fromCharCode of {} units", window.count));
+        }
+        let (word, lane) = match kind {
+            Val::Optional(..) => match self.read(usize::from(window.base), &kind) {
+                Held::Number(word, RANK_OPTIONAL) => (word, ir::types::I64),
+                _ => return Err(format!("a fromCharCode of {kind:?}")),
+            },
+            _ => (self.int32_register(state, window.base)?, ir::types::I32),
         };
         let units = code::constant(self.b, lane, i64::from(ASCII_MAX) + 1);
         let ascii = code::in_bounds(self.b, word, units);
@@ -180,11 +182,7 @@ impl Emitter<'_, '_> {
         ) else {
             return Err("a unit of no string value".into());
         };
-        let index_kind = kinds::register(state, window.base)?;
-        let Held::Number(index, RANK_INT32) = self.read(usize::from(window.base), &index_kind)
-        else {
-            return Err(format!("a unit at {index_kind:?}"));
-        };
+        let index = self.int32_register(state, window.base)?;
         let word = code::string_word(self.b, string);
         let within = code::ascii_unit_within(self.b, word, index);
         self.restart_unless(|b, held, restart| code::branch(b, within, held, restart));

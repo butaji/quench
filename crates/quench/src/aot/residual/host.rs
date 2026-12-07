@@ -31,6 +31,8 @@ mod number_text;
 /// The matcher edge rows (`regexp`), which only this process links.
 #[path = "regexp_edges.rs"]
 mod regexp_edges;
+#[path = "string_slice_edges.rs"]
+mod string_slice_edges;
 /// The engine's `toFixed` and `toPrecision` texts, which the edge rows write as they are.
 #[path = "../../modules/readline_rules.rs"]
 mod readline_rules;
@@ -83,7 +85,7 @@ pub(super) fn set_arguments(arguments: &[String]) {
 
 /// The address of the edge row `name` (`lower::EDGES`).
 pub(super) fn edge(name: &str) -> Option<usize> {
-    let rows: [(&str, usize); 41] = [
+    let rows: [(&str, usize); 43] = [
         (
             "quench_ignore_sigpipe",
             quench_ignore_sigpipe as *const () as usize,
@@ -237,6 +239,14 @@ pub(super) fn edge(name: &str) -> Option<usize> {
         (
             "quench_regexp_replace",
             regexp_edges::quench_regexp_replace as *const () as usize,
+        ),
+        (
+            "quench_regexp_reset",
+            regexp_edges::quench_regexp_reset as *const () as usize,
+        ),
+        (
+            "quench_text_substring",
+            string_slice_edges::quench_text_substring as *const () as usize,
         ),
         // The bump record, the support symbol past the edge rows (`BUMP_SYMBOL`): a datum, linked by its address.
         (

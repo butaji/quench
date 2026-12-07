@@ -1185,8 +1185,10 @@ pub(super) fn define_element(
     let Val::Array(function, pc) = register(state, instruction.register_b())? else {
         return Err("an element of no array literal".into());
     };
+    // A literal that grows is built empty and its elements pushed in order (`grow_literal` keeps one of no holes).
     if facts.grown((function, pc)).is_some() {
-        return Err("an element of an array literal a push grows".into());
+        facts.push((function, pc), &pushed_kind(&value)?);
+        return Ok(());
     }
     let index = instruction.imm() as usize;
     let elements = match facts
@@ -1204,6 +1206,33 @@ pub(super) fn define_element(
         elements.resize(index + 1, Val::Unset);
     }
     elements[index] = elements[index].join(&value);
+    Ok(())
+}
+
+/// The kind a growing array holds a value of kind `value` as: a string as its string value's word (`Val::Str`); a
+/// number, `undefined` or a pointer as itself.
+pub(super) fn pushed_kind(value: &Val) -> Result<Val, String> {
+    match value {
+        value if value.string() || value.held_bytes() => Ok(Val::Str),
+        value if value.numeric_or_undefined() || value.is_pointer() || *value == Val::Unset => {
+            Ok(value.clone())
+        }
+        value => Err(format!("a growing array of {value:?}")),
+    }
+}
+
+/// Makes the array literal at `site`, of `length` elements, a growing array: its elements, which leave no hole, become
+/// the values it is built with by pushes (`define_element`).
+fn grow_literal(facts: &mut Facts, site: (u32, u32), length: usize) -> Result<(), String> {
+    let at = facts.arrays.iter().position(|(at, _)| *at == site);
+    let elements = at.map(|at| facts.arrays.remove(at).1).unwrap_or_default();
+    if elements.len() != length || elements.contains(&Val::Unset) {
+        return Err(format!("a literal of holes at {site:?} past its end"));
+    }
+    facts.stored.retain(|at| *at != site);
+    for element in &elements {
+        facts.push(site, &pushed_kind(element)?);
+    }
     Ok(())
 }
 
@@ -1251,19 +1280,7 @@ pub(super) fn store_element(
                 ));
             }
         };
-        let value = match value {
-            value if value.string() || value.held_bytes() => Val::Str,
-            value => value,
-        };
-        // A number past the end joins the holes it grows with, `undefined`: the values are then a `NumberOptional`.
-        if past && !(value.is_pointer() || value == Val::Unset || value.numeric_or_undefined()) {
-            return Err(format!("a store of {value:?} past a growing array's end"));
-        }
-        if !value.numeric_or_undefined() && !value.is_pointer() && value != Val::Unset {
-            return Err(format!(
-                "an element store of {value:?} into a growing array"
-            ));
-        }
+        let value = pushed_kind(&value)?;
         facts.push(site, &value);
         if past {
             facts.push(site, &Val::Undefined);
@@ -1282,6 +1299,12 @@ pub(super) fn store_element(
         }
         Val::Int(range) if range.min >= 0 && (range.max as i64) < length as i64 => {
             (range.min as usize, range.max as usize)
+        }
+        // A key past the literal, where the run has an exact fallback, makes it a growing array; the store then
+        // joins its values (`grow_literal`).
+        other if !shared && other.rank().is_some() && assume() => {
+            grow_literal(facts, site, length)?;
+            return store_element(cx, (pc, state), rels, instruction, facts);
         }
         other => {
             return Err(format!(

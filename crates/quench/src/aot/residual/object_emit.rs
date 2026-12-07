@@ -465,12 +465,22 @@ impl Emitter<'_, '_> {
                     ..ClosedPlans::default()
                 });
             }
+            // A literal whose matcher reads its `lastIndex` starts a new object of 0 (`regexp_edges`).
+            Some((_, Allocation::RegExp { site, .. })) => {
+                self.regexp_evaluated(site)?;
+                return Ok(ClosedPlans::default());
+            }
             Some(_) => return Ok(ClosedPlans::default()),
             None => {}
         }
         let Val::Array(function, at) = kinds::register(state, instruction.register_b())? else {
             return Err("an element of no array".into());
         };
+        // A growing literal's elements are pushed in order onto its record (`heap::define_element`).
+        if self.module.analysis.facts.grown((function, at)).is_some() {
+            self.push_register(state, (function, at), instruction.register_b(), instruction.register_a())?;
+            return Ok(ClosedPlans::default());
+        }
         let (offset, element) = self.element_at((function, at), instruction.imm() as usize)?;
         let kind = kinds::register(state, instruction.register_a())?;
         let widen = match (kind.held_rank(), element.held_rank()) {
@@ -984,6 +994,8 @@ impl Emitter<'_, '_> {
             (Some(RANK_INT32), Some(_)) => true,
             (Some(RANK_OPTIONAL), Some(RANK_NUMBER)) => false,
             (None, None) if kind.is_pointer() && element.is_pointer() => false,
+            // A string in another form is its string value (`Emitter::converted_element`).
+            (None, None) if kind.string() && element.string_value() => false,
             _ => {
                 return Err(format!(
                     "an element store of {kind:?} in an array of {element:?}"

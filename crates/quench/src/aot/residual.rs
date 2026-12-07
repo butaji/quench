@@ -66,6 +66,7 @@ mod splice;
 mod split_fold;
 mod states;
 mod stdin_lines;
+mod string_slices;
 mod text_units;
 mod trails;
 mod union;

@@ -49,16 +49,40 @@ impl Emitter<'_, '_> {
     }
 
     /// The converted word of a row's register (`Registers::converted`): a capture store's closure-set word
-    /// (`converted_capture`), else a field store's form (`converted_store`).
+    /// (`converted_capture`), an element store's string value (`converted_element`), else a field store's form
+    /// (`converted_store`).
     pub(super) fn converted_row(
         &mut self,
         state: &[Val],
         instruction: WideInstruction,
     ) -> Result<Option<(usize, ir::Value, Rep)>, String> {
+        if instruction.op().stores_element() {
+            return self.converted_element(state, instruction);
+        }
         match instruction.op().traits().has(Traits::CAPTURE_STORE) {
             true => self.converted_capture(state, instruction),
             false => self.converted_store(state, instruction),
         }
+    }
+
+    /// The string value an element store writes into an array of string values for a string its register holds in
+    /// another form (a text, bytes, a concatenation); any other value keeps its own word.
+    fn converted_element(
+        &mut self,
+        state: &[Val],
+        instruction: WideInstruction,
+    ) -> Result<Option<(usize, ir::Value, Rep)>, String> {
+        let value = kinds::register(state, instruction.register_a())?;
+        let Val::Array(function, pc) = kinds::register(state, instruction.register_b())? else {
+            return Ok(None);
+        };
+        if !value.string() || value == Val::Str || !self.module.analysis.facts.values((function, pc)).string_value() {
+            return Ok(None);
+        }
+        let slot = usize::from(instruction.register_a());
+        let held = self.read(slot, &value);
+        let word = super::print::string(self, held, &value)?;
+        Ok(Some((slot, word, Rep::Word)))
     }
 
     /// The word a capture store writes into a closure-set slot (`Val::Closures`) for the closure, bound closure or

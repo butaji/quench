@@ -1411,7 +1411,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
                 self.forwarded(pc, state, function, window)
             }
             Val::Method(atom) => self.dispatch(pc, state, instruction, atom),
-            Val::Push(site) => self.push(state, site, receiver, window),
+            Val::Push(site) => self.push_register(state, site, receiver, window.base),
             Val::Pop(array) => self.pop(pc, state, array, receiver, site.result),
             Val::Join(site) => self.join(state, site, receiver, window),
             Val::MathFunction(native) => self.math_call(state, native, window),
@@ -1453,6 +1453,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
                 _ => self.text_char(state, receiver, window),
             },
             Val::Substr => self.bytes_suffix(state, receiver, window),
+            Val::Substring => self.string_slice(state, receiver, window),
             // `String(value)`: the value captured as its text's one part (`ops::call`).
             Val::Constructor(kinds::Intrinsic::String) => {
                 if window.count > 0 {
@@ -1604,14 +1605,14 @@ impl<'a, 'f> Emitter<'a, 'f> {
         Ok(Held::Number(result, RANK_NUMBER))
     }
 
-    /// A push of the window's one value onto the growing array in `receiver`: the value as a word of the kind its
-    /// values are held in, appended by the push edge, which answers the new length.
-    fn push(
+    /// A push of the value in `value` onto the growing array of literal `site` in `receiver`: the value as a word of
+    /// the kind its values are held in, appended by the push edge, which answers the new length.
+    pub(super) fn push_register(
         &mut self,
         state: &[Val],
         site: (u32, u32),
         receiver: u16,
-        window: RegisterWindow,
+        value: u16,
     ) -> Result<Held, String> {
         let values = self
             .module
@@ -1624,8 +1625,8 @@ impl<'a, 'f> Emitter<'a, 'f> {
             Held::Pointer(array) => array,
             _ => return Err("a push to no array".into()),
         };
-        let kind = kinds::register(state, window.base)?;
-        let held = self.read(usize::from(window.base), &kind);
+        let kind = kinds::register(state, value)?;
+        let held = self.read(usize::from(value), &kind);
         let (edge, word) = self.pushed_word(held, &kind, &values)?;
         Ok(Held::Number(
             self.pushed(array, edge, word),
