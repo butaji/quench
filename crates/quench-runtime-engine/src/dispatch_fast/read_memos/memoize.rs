@@ -129,7 +129,7 @@ pub(super) fn memoize_read_in_lane(
     // SAFETY: the context's program outlives the lane run.
     let (vm, code) = unsafe { (vm(cx), &*(*cx).code) };
     note_memo_callee(vm, site, target);
-    if target.this_binding == ThisBinding::Lexical || quench_runtime::vm::switches::no_read_memo() {
+    if target.this_binding == ThisBinding::Lexical {
         return;
     }
     let Some(read) = memo_read_of(vm, code, target, arguments, this) else {
