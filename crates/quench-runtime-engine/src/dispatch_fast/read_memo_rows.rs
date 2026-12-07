@@ -44,7 +44,8 @@ script_handler! {
     /// A value record that returns its result from the frame (`returning_kind`): the value
     /// as the record's own handler computes it, then the activation's completion, or the VM
     /// frame's return of it from the general loop (`frame_return`). A value the
-    /// handler does not compute takes the general path.
+    /// handler does not compute takes the record's general step, which completes the activation
+    /// with it as well (`general_step`).
     pub(super) fn returning_miss<KIND: u8, LEAF: u8>(cx, r, ip, i, view) {
         let value = unsafe {
             match KIND {
@@ -120,7 +121,7 @@ script_handler! {
             }
         };
         let Some(value) = value else {
-            return exit(ip);
+            resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
         };
         lane_return_value!(cx, ip, value, LEAF)
     }

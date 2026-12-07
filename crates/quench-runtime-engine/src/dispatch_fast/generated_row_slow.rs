@@ -26,6 +26,9 @@ view_handler! {
                 r.set(i.a, value);
                 next!(script, r, following(ip), Carried::script_in(script, view))
             }
+            // A general read its quick reads leave is the record's general step (`property_miss_of`'s
+            // general arm); a private read's miss is the general private read.
+            None if const { crate::dispatch_fast::general_site(FLAG) } => resume!(script, general_step(script, r, ip, Carried::script_in(script, view))),
             None => sibling!(property_miss_of::<OP, ACC, FLAG>(reads_this::<FLAG>(i)), r, ip, Carried::script_in(script, view)),
         }
     }
