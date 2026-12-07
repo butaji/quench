@@ -120,27 +120,6 @@ pub(crate) const fn in_place_in_loop(native: Native) -> bool {
     in_place_natives::in_place_in_loop(native)
 }
 
-/// Whether liveness proves the result register of the running function's call record `i`
-/// at `ip` dead once the call completes (`liveness::register_dead` before the next PC), so
-/// its value is never read: what the call writes there is unobservable.
-#[cold]
-pub(super) fn call_result_dead_in_lane(cx: *mut LaneContext, ip: Ip, i: &LaneInstruction) -> bool {
-    // SAFETY: the context's program outlives the lane run.
-    let code = unsafe { &*(*cx).code };
-    // A leaf makes no call, so the innermost activation, or else the frame, runs `i`.
-    let function = running_function_in_lane(cx);
-    // SAFETY: `ip` is a record of the running view, which starts at the context's base.
-    let pc = unsafe { record_pc(cx, ip) } as usize;
-    code.register_root_masks(function)
-        .and_then(|masks| masks.get(pc + 1))
-        .is_some_and(|after| {
-            quench_runtime::compile::liveness::register_dead(
-                after,
-                usize::from(i.a & quench_runtime::bytecode::REGISTER_MASK),
-            )
-        })
-}
-
 /// Whether `callee` is a function whose behavior is the native `native`'s.
 #[inline(always)]
 pub(super) fn callee_is_native(vm: &Vm, callee: Value, native: Native) -> bool {

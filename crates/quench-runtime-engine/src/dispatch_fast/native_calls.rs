@@ -313,15 +313,12 @@ impl<const ROW: u8> quench_runtime::staged::call_native::InPlaceBody<Concrete>
 /// (`resolved_call_form`): a native whose common case the lane makes in place has its
 /// own handler, which tests the callee's identity once and hands any other call to
 /// `native_call_miss`, the handler of every other native. A call returning its result
-/// completes its caller, which only `native_call_miss` makes. An array callback method's site
-/// whose result nothing reads (`result_dead`, asked only there) takes the form that may
-/// discard it (`call_array_callback_miss`'s `DISCARDS`). A `String.prototype.replace` whose
+/// completes its caller, which only `native_call_miss` makes. A `String.prototype.replace` whose
 /// result only the `GetField "length"` after it reads (`length_only`, asked only there) takes
 /// the replacement's length without building it (`regexp_calls::replace_length_handler`).
 pub(crate) fn native_call_handler(
     native: Native,
     i: &LaneInstruction,
-    result_dead: impl FnOnce() -> bool,
     length_only: impl FnOnce() -> bool,
 ) -> Handler {
     if concrete_returns_callee_completion(i.a) {
@@ -339,32 +336,20 @@ pub(crate) fn native_call_handler(
             ACC_NONE,
             { protocol_family::ENTRY | protocol_misses::entry::CALL_MATH as u16 },
         >(),
-        native if native.is_array_callback() => array_callback_handler(result_dead()),
+        native if native.is_array_callback() => array_callback_handler(),
         _ => call_row::<
             { protocol_family::NATIVE_CALL | protocol_misses::native_call::NATIVE as u16 },
         >(),
     }
 }
 
-/// The handler of an array callback method's call site: the form that may discard its result where
-/// `result_dead` (`call_array_callback_miss`'s `DISCARDS`).
-fn array_callback_handler(result_dead: bool) -> Handler {
-    if result_dead {
-        protocol_handler::<
-            { quench_runtime::staged::forms::PLAIN_CALL_ROW },
-            ACC_NONE,
-            {
-                protocol_family::ENTRY
-                    | protocol_misses::entry::CALL_ARRAY_CALLBACK_DISCARDING as u16
-            },
-        >()
-    } else {
-        protocol_handler::<
-            { quench_runtime::staged::forms::PLAIN_CALL_ROW },
-            ACC_NONE,
-            { protocol_family::ENTRY | protocol_misses::entry::CALL_ARRAY_CALLBACK as u16 },
-        >()
-    }
+/// The handler of an array callback method's call site (`call_array_callback_miss`).
+fn array_callback_handler() -> Handler {
+    protocol_handler::<
+        { quench_runtime::staged::forms::PLAIN_CALL_ROW },
+        ACC_NONE,
+        { protocol_family::ENTRY | protocol_misses::entry::CALL_ARRAY_CALLBACK as u16 },
+    >()
 }
 
 script_handler! {

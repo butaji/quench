@@ -11,11 +11,12 @@ use crate::vm::operations::{LAST_COMPARISON_OPERATOR, binary_operator, equality_
 pub enum RelationProbe {
     /// Two Numbers (`operations::number_relation`).
     Numbers,
-    /// A nullish value against a Number, unequal under either equality.
-    NullishNumber,
     /// `===` of any two values (`Vm::strict_equal`), which converts nothing.
     StrictEqual,
-    /// A loose equality no conversion decides (`Vm::identity_equality`).
+    /// A loose equality decided before any boolean or object conversion (`Vm::equal_without_conversion`,
+    /// the first step of the full `==`): the primitive table, identity, nullish values, BigInts.
+    LooseUnconverted,
+    /// Two distinct objects, loosely unequal without conversion (`Vm::identity_equality`).
     Identity,
     /// `instanceof` by the proved constructor, else the ordinary walk.
     InstanceOf,
@@ -34,7 +35,7 @@ pub enum RelationProbe {
 use RelationProbe::*;
 
 const STRICT: &[RelationProbe] = &[Numbers, StrictEqual];
-const LOOSE: &[RelationProbe] = &[Numbers, NullishNumber, Identity, Strings, BigInts, Primitives];
+const LOOSE: &[RelationProbe] = &[Numbers, LooseUnconverted, Identity];
 const ORDERING: &[RelationProbe] = &[Numbers, Strings, BigInts, Primitives];
 const INSTANCE: &[RelationProbe] = &[InstanceOf];
 const MEMBERSHIP: &[RelationProbe] = &[PlainIn];
