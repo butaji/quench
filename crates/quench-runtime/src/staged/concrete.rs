@@ -86,7 +86,7 @@ impl Stage for Concrete {
     #[inline(always)]
     fn load_site(&mut self, _at: Access, base: u64, offset: u64) -> u64 {
         // SAFETY: as `load_u64`; the offset is a layout offset the site proved.
-        unsafe { ((base as *const u8).offset(offset as isize) as *const u64).read() }
+        unsafe { ((base as *const u8).offset(offset as isize) as *const u64).read_unaligned() }
     }
     #[inline(always)]
     fn shape_in_site(&mut self, shape: u64, shapes: &[u32]) -> bool {
@@ -104,8 +104,9 @@ impl Stage for Concrete {
     }
     #[inline(always)]
     fn load_u64(&mut self, _at: Access, base: u64, offset: i32) -> u64 {
-        // SAFETY: as `load_u32`; records and arena values are 8-byte aligned.
-        unsafe { ((base as *const u8).offset(offset as isize) as *const u64).read() }
+        // SAFETY: as `load_u32`. Unaligned: an `ObjectHead` is `packed(4)`, so the payload word of every other record
+        // in its space sits 4 bytes off an 8-byte boundary (the same `mov` on x86-64 and AArch64).
+        unsafe { ((base as *const u8).offset(offset as isize) as *const u64).read_unaligned() }
     }
     #[inline(always)]
     fn load_table(&mut self, at: Access, address: u64) -> u64 {
@@ -132,8 +133,8 @@ impl Stage for Concrete {
     }
     #[inline(always)]
     fn store_u64(&mut self, _at: Access, base: u64, offset: i32, value: u64) {
-        // SAFETY: as `store_u32`; values and backings are 8-byte aligned.
-        unsafe { ((base as *mut u8).offset(offset as isize) as *mut u64).write(value) }
+        // SAFETY: as `store_u32`; unaligned for the payload word of a `packed(4)` record (`load_u64`).
+        unsafe { ((base as *mut u8).offset(offset as isize) as *mut u64).write_unaligned(value) }
     }
     #[inline(always)]
     fn load_u8(&mut self, _at: Access, base: u64, offset: i32) -> u64 {
