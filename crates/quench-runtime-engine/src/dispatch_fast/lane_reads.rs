@@ -116,7 +116,12 @@ impl Reads {
     #[inline(always)]
     pub(crate) fn capture(&self, depth: u16, slot: u16, root: bool) -> Option<Value> {
         let CaptureReads { context, read } = self.captures?;
-        if !root && depth != 0 {
+        // The function's own scope is the walk handler's (`capture_slot_read`): no call, so a row
+        // whose read misses only tail-calls its miss and keeps no stack frame.
+        if !root && depth == 0 {
+            return None;
+        }
+        if !root {
             let cx = context.cast::<LaneContext>();
             let env = unsafe { (*cx).registers }.env();
             if !env.is_deleted()
@@ -137,9 +142,6 @@ impl Reads {
 fn capture_slot_read(cx: *mut LaneContext, depth: u16, slot: u16, root: bool) -> Option<Value> {
     if root {
         return projected_capture(cx, depth, slot);
-    }
-    if depth == 0 {
-        return None;
     }
     let vm = unsafe { vm(cx) };
     let env = unsafe { (*cx).registers }.env();
