@@ -32,7 +32,7 @@ impl FieldCache {
     /// that catches or branches by table is not forwarded: its successors are not all known here.
     pub(super) fn of(
         code: &[WideInstruction],
-        states: &[Option<Vec<Val>>],
+        states: &super::states::States,
         this_object: bool,
         catches: bool,
     ) -> Self {
@@ -126,7 +126,7 @@ fn marks(stores: &[Option<Store>]) -> (Vec<u32>, Vec<Option<usize>>, Vec<Option<
 }
 
 /// The named field store at `pc`, if it is one: its atom, and whether it stores an object pointer to `this`.
-fn store(code: &[WideInstruction], states: &[Option<Vec<Val>>], pc: usize) -> Option<Store> {
+fn store(code: &[WideInstruction], states: &super::states::States, pc: usize) -> Option<Store> {
     let instruction = code[pc];
     let traits = instruction.op().traits();
     if !(traits.has(Traits::THIS_FIELD_STORE) || traits.has(Traits::NAMED_FIELD_WRITE)) {
@@ -135,9 +135,7 @@ fn store(code: &[WideInstruction], states: &[Option<Vec<Val>>], pc: usize) -> Op
     let atom = instruction.atom_index();
     // A `this` store names its object by its op (its base is unused).
     let this_store = traits.has(Traits::THIS_FIELD_STORE);
-    let kind = states[pc]
-        .as_deref()?
-        .get(usize::from(instruction.register_a()))?;
+    let kind = states.slot(pc, usize::from(instruction.register_a()))?;
     Some(Store {
         atom,
         makes: this_store && pointer(kind),
@@ -148,12 +146,12 @@ fn store(code: &[WideInstruction], states: &[Option<Vec<Val>>], pc: usize) -> Op
 /// and intersecting its reached predecessors' outputs until nothing changes.
 fn must_available(
     code: &[WideInstruction],
-    states: &[Option<Vec<Val>>],
+    states: &super::states::States,
     keys: usize,
     effects: &Effects<'_>,
 ) -> Vec<BitSet> {
     let n = code.len();
-    let reached = |pc: usize| states[pc].is_some();
+    let reached = |pc: usize| states.reached(pc);
     let preds = predecessors(code, states);
     let mut avail: Vec<BitSet> = (0..n)
         .map(|pc| BitSet::from_fn(keys, |_| pc != 0 && reached(pc)))
@@ -180,9 +178,9 @@ fn must_available(
 }
 
 /// The reached predecessors of each pc.
-fn predecessors(code: &[WideInstruction], states: &[Option<Vec<Val>>]) -> Vec<Vec<usize>> {
+fn predecessors(code: &[WideInstruction], states: &super::states::States) -> Vec<Vec<usize>> {
     let mut preds: Vec<Vec<usize>> = vec![Vec::new(); code.len()];
-    for pc in (0..code.len()).filter(|pc| states[*pc].is_some()) {
+    for pc in (0..code.len()).filter(|pc| states.reached(*pc)) {
         for next in successors(code, pc) {
             preds[next].push(pc);
         }

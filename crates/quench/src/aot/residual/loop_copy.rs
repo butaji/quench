@@ -114,7 +114,7 @@ impl Emitter<'_, '_> {
         self.skipped = None;
         let test = self.copies[copy].version.counter.test;
         for pc in head..=latch {
-            if self.kinds.states[pc].is_none()
+            if !self.kinds.states.reached(pc)
                 || self.skipped == Some(pc)
                 || (head..test).contains(&pc)
             {
