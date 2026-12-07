@@ -129,7 +129,7 @@ pub(super) unsafe fn read_exact_slot(
 /// Whether a store that `widened` its slot's owner is left to the caller: a native-preserving
 /// store declines it, and so does one where Number slots hold raw doubles, whose widening may change
 /// the encoding of the words of other objects, which the caller's generic path recodes
-/// (`Heap::settle_widened`) before it stores.
+/// (`Heap::settle_arena`) before it stores.
 #[inline(always)]
 pub(super) fn declines_widening(
     widened: bool,

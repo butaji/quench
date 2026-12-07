@@ -22,7 +22,12 @@ const MODULE_FILE: &str = "mod.rs";
 /// File stems whose modules live beside the file, not in a directory named for it.
 const MODULE_ROOTS: &[&str] = &["mod", "lib", "main"];
 /// The attributes that gate the item after them to test builds.
-const TEST_GATES: &[&str] = &["#[cfg(test)]", "#[cfg(all(test"];
+/// `any(test, feature = "test-support")` is the test-support gate: compiled only for the tests that enable it.
+const TEST_GATES: &[&str] = &[
+    "#[cfg(test)]",
+    "#[cfg(all(test",
+    "#[cfg(any(test, feature = \"test-support\"))]",
+];
 const ATTRIBUTE: &str = "#[";
 const LINE_COMMENT: &str = "//";
 

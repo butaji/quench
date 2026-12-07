@@ -39,18 +39,24 @@ impl ValueArena {
             nursery: _,
             narrowed_words: _,
             settled_values: _,
+            grown_values: _,
             widened_shapes: _,
             reservations: _,
             reservation_cycle: _,
             owner_epoch: _,
         } = self;
         writer.values(&self.tagged_values(runs));
-        for bucket in 0..BUCKETS {
-            writer.u32s(&self.free_starts(bucket));
-        }
+        self.write_free_starts(writer);
         writer.len(*released_values);
         writer.u32s(shape_lengths);
         self.write_dictionaries(writer);
+    }
+
+    /// The free ranges a snapshot keeps: each size class's starts, smallest class first.
+    fn write_free_starts(&self, writer: &mut crate::snapshot::Writer) {
+        for bucket in 0..BUCKETS {
+            writer.u32s(&self.free_starts(bucket));
+        }
     }
 
     /// The dictionaries a snapshot keeps: each one's entries by key, then the free ids and the

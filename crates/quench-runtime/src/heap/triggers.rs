@@ -12,10 +12,14 @@ impl Heap {
     /// collection, at the weight `alloc` gives a cell's own payload.
     pub fn charge_payload_growth(&mut self, bytes: usize) {
         self.payload_bytes = self.payload_bytes.saturating_add(bytes);
+        self.charge_weight_bytes(bytes);
+    }
+    /// Charges `bytes` as allocation weight alone, carrying what falls short of a unit: memory
+    /// that no sweep releases from the payload ledger (`charge_payload_growth`).
+    pub(super) fn charge_weight_bytes(&mut self, bytes: usize) {
         let pending = self.uncharged_payload_bytes.saturating_add(bytes);
-        let weight = pending / payload_unit();
+        self.allocated += pending / payload_unit();
         self.uncharged_payload_bytes = pending % payload_unit();
-        self.allocated += weight;
     }
     /// Accounts new backing-store bytes; past the external budget a collection is due.
     pub(crate) fn charge_external_growth(&mut self, bytes: usize) {

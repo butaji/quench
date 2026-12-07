@@ -73,10 +73,20 @@ impl Heap {
         runs
     }
 
-    /// Recodes the words of the slots whose owners entered or left the Number type, in every live
-    /// object: a store that widened an owner, or a join of new values, does it before it returns.
+    /// Settles what a store left in the arena before it returns: the runs it grew are charged as
+    /// allocation weight, and the words of the slots whose owners entered or left the Number type
+    /// (a store that widened an owner, or a join of new values) are recoded in every live object.
     #[inline(always)]
-    pub(super) fn settle_widened(&mut self) {
+    pub(super) fn settle_arena(&mut self) {
+        if self.properties.has_notices() {
+            self.settle_arena_notices();
+        }
+    }
+
+    #[inline(never)]
+    fn settle_arena_notices(&mut self) {
+        let grown = self.properties.take_grown_values();
+        self.charge_weight_bytes(grown * size_of::<Value>());
         if self.properties.has_widened() {
             self.recode_widened_slots();
         }
@@ -107,9 +117,9 @@ impl Heap {
     }
 
     /// Recodes a new object's words, made as tagged values, once its values are joined into their
-    /// owners' types: the object is no live record yet, so `settle_widened` does not reach it.
+    /// owners' types: the object is no live record yet, so `settle_arena` does not reach it.
     pub(super) fn recode_new_object(&mut self, object: &Object) {
-        self.settle_widened();
+        self.settle_arena();
         if let Some((start, shape, len)) = arena_run_of(&self.properties, object) {
             self.properties.recode_run(start, shape, len);
         }

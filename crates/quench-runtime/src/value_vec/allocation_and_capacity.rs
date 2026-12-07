@@ -28,6 +28,7 @@ impl ValueArena {
         let in_place = young && vector.start() + capacity == self.nursery.top;
         let (next, predicted) = self.grown_target(*vector, in_place, young, class, want);
         if in_place && self.bump_in_nursery(*vector, next, class) {
+            self.grown_values += next - capacity;
             return;
         }
         let Some(start) = self.take_run(young, next, max_start) else {
@@ -38,6 +39,7 @@ impl ValueArena {
             self.reserve_predicted_run(start, next, class);
         }
         self.relocate_values(*vector, start, len);
+        self.grown_values += next;
         vector.start = start as u32 | (vector.start & !START_MASK);
     }
 

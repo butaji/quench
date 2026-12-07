@@ -122,17 +122,20 @@ fn guest_call_limit(exec_argv: &[String]) -> Option<usize> {
         }
     }
     requested_kb.map(|stack_kb| {
+        // A larger stack than the default admits proportionally deeper recursion, as V8's does.
         if stack_kb >= quench_stack::DEFAULT_GUEST_STACK_SIZE_KB {
-            return quench_stack::MAX_GUEST_CALL_DEPTH;
+            return (stack_kb.saturating_mul(quench_stack::DEFAULT_GUEST_CALL_DEPTH)
+                / quench_stack::DEFAULT_GUEST_STACK_SIZE_KB)
+                .min(quench_stack::MAX_GUEST_CALL_DEPTH);
         }
-        let scaled = stack_kb.saturating_mul(quench_stack::MAX_GUEST_CALL_DEPTH)
+        let scaled = stack_kb.saturating_mul(quench_stack::DEFAULT_GUEST_CALL_DEPTH)
             / quench_stack::DEFAULT_GUEST_STACK_SIZE_KB
             / 16;
         // Preserve enough frames for the host's normal builtin startup while
         // retaining a substantial reduction for deliberately small stacks.
         // The divisor accounts for Quench's recursive Rust dispatch frames,
         // which are much larger than V8's per-call stack records.
-        scaled.clamp(128, quench_stack::MAX_GUEST_CALL_DEPTH)
+        scaled.clamp(128, quench_stack::DEFAULT_GUEST_CALL_DEPTH)
     })
 }
 

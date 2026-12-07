@@ -18,9 +18,15 @@ const MAX_RECURSIVE_TRANSITIONS: usize = STACK_BUDGET_BYTES / STACK_TRANSITION_R
 const OPTIONAL_TRANSITIONS: usize = MAX_RECURSIVE_TRANSITIONS / 2;
 const OPTIONAL_STACK_BYTES: usize = STACK_BUDGET_BYTES / 2;
 
-/// Maximum live guest function activations, including suspended callers. The
-/// host's `--stack_size` lowers the active limit below it (`GuestCallLimitGuard`).
-pub const MAX_GUEST_CALL_DEPTH: usize = 8_192;
+/// Live guest function activations, including suspended callers, at the default stack
+/// (`DEFAULT_GUEST_STACK_SIZE_KB`): the limit a thread starts with. The host's `--stack_size`
+/// scales the active limit from it (`GuestCallLimitGuard`).
+pub const DEFAULT_GUEST_CALL_DEPTH: usize = 8_192;
+/// The most activations a requested stack admits: Lua's own ceiling (`LUAI_MAXSTACK`, one
+/// million stack slots), so a recursion the reference Lua VM runs is not refused by the depth
+/// limit. The native stack guard (`STACK_BUDGET_BYTES`) and `MAX_GUEST_FRAME_STORAGE_BYTES`
+/// still bound what a run holds, each raising the same RangeError.
+pub const MAX_GUEST_CALL_DEPTH: usize = 1_000_000;
 /// Maximum requested locals and registers for live Wasm frames on one thread.
 /// This bounds retained guest frame payload independently of activation count.
 pub const MAX_GUEST_FRAME_STORAGE_BYTES: usize = 32 * 1024 * 1024;
@@ -36,7 +42,7 @@ thread_local! {
     static STACK_ORIGIN: Cell<usize> = const { Cell::new(0) };
     static ACTIVE_GUEST_CALLS: Cell<usize> = const { Cell::new(0) };
     static ACTIVE_GUEST_FRAME_STORAGE_BYTES: Cell<usize> = const { Cell::new(0) };
-    static GUEST_CALL_LIMIT: Cell<usize> = const { Cell::new(MAX_GUEST_CALL_DEPTH) };
+    static GUEST_CALL_LIMIT: Cell<usize> = const { Cell::new(DEFAULT_GUEST_CALL_DEPTH) };
 }
 
 /// The thread's stack budget, guest call depth or Wasm frame storage is spent: the caller
@@ -272,7 +278,7 @@ mod tests {
 
     #[test]
     fn independent_threads_have_independent_guest_call_depth() {
-        let guards = (0..MAX_GUEST_CALL_DEPTH)
+        let guards = (0..DEFAULT_GUEST_CALL_DEPTH)
             .map(|_| GuestCallGuard::enter().unwrap())
             .collect::<Vec<_>>();
         std::thread::spawn(|| assert!(GuestCallGuard::enter().is_ok()))
@@ -297,7 +303,7 @@ mod tests {
 
     #[test]
     fn guest_call_depth_recovers_after_exhaustion() {
-        let guards = (0..MAX_GUEST_CALL_DEPTH)
+        let guards = (0..DEFAULT_GUEST_CALL_DEPTH)
             .map(|_| GuestCallGuard::enter().unwrap())
             .collect::<Vec<_>>();
         assert!(GuestCallGuard::enter().is_err());

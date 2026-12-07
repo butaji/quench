@@ -449,6 +449,11 @@ pub(crate) struct ValueArena {
     /// Values the arena held, past its idle nursery and released runs, after the last full
     /// collection (`GenerationalPacing::arena_growth_reached`).
     settled_values: usize,
+    /// Values the runs `grow` took since the heap last charged them as allocation weight
+    /// (`Heap::settle_arena`). A run is no cell's payload: uncharged, a loop that grows few
+    /// objects' runs never made a collection due (a table of 5000 index keys per iteration
+    /// held every dead table, 127 MB after 3000).
+    grown_values: usize,
     /// Young runs reserved for constructors' receivers (`Reservation`).
     reservations: [Reservation; RESERVATIONS],
     /// The young cycle the valid `reservations` belong to (`Reservation::cycle`).
@@ -478,6 +483,7 @@ impl Default for ValueArena {
             next_dictionary: 0,
             nursery: Nursery::default(),
             settled_values: 0,
+            grown_values: 0,
             reservations: [Reservation::default(); RESERVATIONS],
             reservation_cycle: 0,
         }

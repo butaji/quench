@@ -23,6 +23,13 @@ impl Vm {
         Some(env)
     }
 
+    /// `environment_capture_env` from frame `frame`'s environment, as its cached reads walk it
+    /// (`cached_capture`): a frame whose function made no environment of its own holds its closure's.
+    pub fn frame_capture_env(&self, frame: usize, depth: u16) -> Option<Value> {
+        let frame = &self.frames[frame];
+        self.environment_capture_env(frame.env, frame.captured, depth)
+    }
+
     #[inline(never)]
     pub(super) fn skip_function_less_layers(&self, mut env: Value) -> Option<Value> {
         while let Some(crate::heap::EnvironmentRecord {

@@ -157,7 +157,7 @@ pub struct SavedProgram {
 /// stack. A Wasm call in the loop pushes a heap frame instead of recursing
 /// natively, so the native stack guard does not bound it; the guest call
 /// depth does.
-pub const WASM_ACTIVATION_LIMIT: usize = crate::stack::MAX_GUEST_CALL_DEPTH;
+pub const WASM_ACTIVATION_LIMIT: usize = crate::stack::DEFAULT_GUEST_CALL_DEPTH;
 
 impl GeneralCodeCursor {
     #[inline(always)]

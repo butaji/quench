@@ -41,7 +41,7 @@ impl Heap {
             return false;
         }
         let stored = store_exact_slot(data, properties, slot, value, layout);
-        self.settle_widened();
+        self.settle_arena();
         if stored && value.heap_index().is_some() {
             self.remember(index);
         }
@@ -74,7 +74,7 @@ impl Heap {
             append_property(data, properties, slot, value, shape, 0);
             slot
         };
-        self.settle_widened();
+        self.settle_arena();
         #[cfg(feature = "profile-memory")]
         self.note_object_slots(object, _slot + 1);
     }
@@ -115,7 +115,7 @@ impl Heap {
         let data = unsafe { object_records.get_live_mut_storing(record_id, value, properties) };
         debug_assert_eq!(slot, properties.len(data.properties()));
         append_property(data, properties, slot, value, shape, want);
-        self.settle_widened();
+        self.settle_arena();
         #[cfg(feature = "profile-memory")]
         self.note_object_slots(object, slot + 1);
     }
@@ -161,7 +161,7 @@ impl Heap {
         // exclusive, and the barrier logs nothing for this store.
         let data = unsafe { object_records.get_live_mut_unbarriered(record_id) };
         data.append_plain(properties, slot, value, shape);
-        self.settle_widened();
+        self.settle_arena();
         #[cfg(feature = "profile-memory")]
         self.note_object_slots(Value::direct_object(record_id), slot + 1);
         true

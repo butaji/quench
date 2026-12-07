@@ -249,6 +249,18 @@ impl ValueArena {
         !self.widened.is_empty()
     }
 
+    /// Whether the heap has a store's aftermath to settle (`Heap::settle_arena`): owners to
+    /// recode, or grown runs to charge.
+    #[inline(always)]
+    pub(crate) fn has_notices(&self) -> bool {
+        self.grown_values != 0 || self.has_widened()
+    }
+
+    /// The values grown runs took since the last call.
+    pub(crate) fn take_grown_values(&mut self) -> usize {
+        std::mem::take(&mut self.grown_values)
+    }
+
     /// The owners whose words wait for recoding (`recode_owned_run`), sorted, each once.
     pub(crate) fn take_widened(&mut self) -> Vec<u32> {
         let mut owners = std::mem::take(&mut self.widened);

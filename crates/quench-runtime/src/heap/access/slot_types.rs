@@ -15,7 +15,7 @@ impl Heap {
             return false;
         }
         let widened = self.properties.note_slot_type(shape, slot, writes);
-        self.settle_widened();
+        self.settle_arena();
         // A raw writer stores tagged values; a slot of raw doubles takes none.
         !widened && !self.properties.holds_raw_doubles(shape, slot)
     }
@@ -39,7 +39,7 @@ impl Heap {
             return false;
         }
         let widened = self.properties.note_slot_type(shape, slot, writes);
-        self.settle_widened();
+        self.settle_arena();
         !widened && self.properties.holds_raw_doubles(shape, slot)
     }
 
@@ -62,7 +62,7 @@ impl Heap {
             return;
         }
         let _widened = self.properties.note_slot_type(shape, slot, ty);
-        self.settle_widened();
+        self.settle_arena();
     }
 
     /// Whether the word of `slot` of an object of `shape` is a raw double (`ValueArena::holds_raw_doubles`).

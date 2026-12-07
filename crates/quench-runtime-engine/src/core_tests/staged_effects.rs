@@ -22,22 +22,40 @@ fn a_field_reads_rows_stay_within_its_declared_effects() {
         destination: 0,
     }
     .effects();
+    for ops in field_reads() {
+        let mut trace = Trace::default();
+        let (record, records) = (trace.constant(0), trace.constant(1));
+        let at = Reached {
+            record,
+            ..Reached::bare(0)
+        };
+        let _ = run(&mut trace, &ops, at, Some(records), ());
+        assert_eq!(
+            beyond(trace.reads, declared.reads),
+            0,
+            "{ops:?} reads past its declared row: {:#06x} beyond {:#06x}",
+            trace.reads.0,
+            declared.reads.0
+        );
+        assert_eq!(trace.writes, RegionSet::NONE, "a read stores nothing");
+    }
+}
+
+/// A field read's op lists: an own slot, and a prototype's slot past the receiver's shape.
+fn field_reads() -> [Vec<IcOp<'static>>; 2] {
     let load = IcOp::LoadSlot {
         slot: 1,
         form: quench_runtime::staged::object::Form::Either,
         storage_len: 2,
         rep: Representation::Tagged,
     };
-    let reads: [&[IcOp]; 2] = [
-        &[IcOp::GuardShape(1), load],
-        &[IcOp::GuardShape(1), IcOp::Prototype, IcOp::GuardShape(2), IcOp::LoadPrototypeSlot(0)],
-    ];
-    for ops in reads {
-        let mut trace = Trace::default();
-        let (record, records) = (trace.constant(0), trace.constant(1));
-        let at = Reached { record, ..Reached::bare(0) };
-        let _ = run(&mut trace, ops, at, Some(records), ());
-        assert_eq!(beyond(trace.reads, declared.reads), 0, "{ops:?} reads past its declared row: {:#06x} beyond {:#06x}", trace.reads.0, declared.reads.0);
-        assert_eq!(trace.writes, RegionSet::NONE, "a read stores nothing");
-    }
+    [
+        vec![IcOp::GuardShape(1), load],
+        vec![
+            IcOp::GuardShape(1),
+            IcOp::Prototype,
+            IcOp::GuardShape(2),
+            IcOp::LoadPrototypeSlot(0),
+        ],
+    ]
 }

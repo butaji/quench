@@ -30,7 +30,7 @@ impl Heap {
         debug_assert!(self.prototype_flagged(prototype));
         self.properties
             .note_plan_values(header.shape(), &values[..len]);
-        self.settle_widened();
+        self.settle_arena();
         let object = if len <= INLINE_PROPERTY_COUNT {
             Object::from_inline_header(header, inline_slots(values, len))
         } else if cfg!(feature = "profile-aggregate") {
@@ -217,7 +217,7 @@ impl Heap {
             return false;
         }
         data.append_reserved(properties, slot, value, shape);
-        self.settle_widened();
+        self.settle_arena();
         #[cfg(feature = "profile-memory")]
         self.note_object_slots(Value::direct_object(record_id), slot + 1);
         true

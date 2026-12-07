@@ -21,7 +21,7 @@ impl Heap {
                 self.properties.note_slot_value(shape, slot, value);
             }
         }
-        self.settle_widened();
+        self.settle_arena();
     }
 
     /// `property_set` of a primitive `value` over a primitive in `slot` of a cell object
@@ -176,7 +176,7 @@ impl Heap {
                 .get_live_mut_storing(record_id, value, &self.properties)
         };
         let stored = store_exact_slot(data, &mut self.properties, slot, value, layout);
-        self.settle_widened();
+        self.settle_arena();
         stored
     }
 
@@ -205,7 +205,7 @@ impl Heap {
         // SAFETY: the caller's contract; `&mut self` is exclusive.
         let data = unsafe { self.object_records.get_live_mut_unbarriered(record_id) };
         let stored = store_exact_slot(data, &mut self.properties, slot, value, layout);
-        self.settle_widened();
+        self.settle_arena();
         stored
     }
 
