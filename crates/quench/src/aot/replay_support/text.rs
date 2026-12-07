@@ -24,33 +24,55 @@ pub extern "C" fn quench_text_begin() {
 
 /// Appends `bytes` to the message.
 pub(super) fn text_append(bytes: &[u8]) {
-    // SAFETY: the run's one thread owns the text; a full block is copied to one with room first. The copy comes last,
-    // so the append ends in a jump to `memcpy`.
+    // SAFETY: the run's one thread owns the text; a full block is copied to one with room first.
     unsafe {
         let (at, length, capacity) = TEXT;
-        let at = if length + bytes.len() > capacity {
-            grown(length + bytes.len())
-        } else {
-            at
-        };
+        if length + bytes.len() > capacity {
+            return grown_append(bytes);
+        }
         TEXT.1 = length + bytes.len();
-        core::ptr::copy_nonoverlapping(bytes.as_ptr(), at.add(length), bytes.len());
+        copy_bytes(bytes, at.add(length));
     }
 }
 
-/// Moves the text to an arena block with room for `needed` bytes: twice its capacity, or `needed` where that is more.
-/// Its block's address.
+/// Copies `bytes` to `to`: a count of one to two words as its first and last words, which overlap (a literal piece or a
+/// number's digits, where a call to `memcpy` costs more than the copy), any other by `memcpy`.
+///
+/// # Safety
+/// `to` must have room for `bytes`, and not overlap them.
+#[inline(always)]
+unsafe fn copy_bytes(bytes: &[u8], to: *mut u8) {
+    const WORD: usize = size_of::<u64>();
+    let count = bytes.len();
+    // SAFETY: the caller's contract; both words lie within the `count` bytes at either end.
+    unsafe {
+        if (WORD..=2 * WORD).contains(&count) {
+            let (first, last) = (
+                bytes.as_ptr().cast::<u64>().read_unaligned(),
+                bytes.as_ptr().add(count - WORD).cast::<u64>().read_unaligned(),
+            );
+            to.cast::<u64>().write_unaligned(first);
+            to.add(count - WORD).cast::<u64>().write_unaligned(last);
+        } else {
+            core::ptr::copy_nonoverlapping(bytes.as_ptr(), to, count);
+        }
+    }
+}
+
+/// Appends `bytes` to a text with no room for them, moved first to an arena block with room: twice its capacity, or
+/// the room needed where that is more. Out of line, so the append with room saves no registers.
 #[cold]
 #[inline(never)]
-fn grown(needed: usize) -> *mut u8 {
+fn grown_append(bytes: &[u8]) {
     // SAFETY: the run's one thread owns the text, whose `length` bytes lie at `at`.
     unsafe {
         let (at, length, capacity) = TEXT;
+        let needed = length + bytes.len();
         let capacity = (2 * capacity).max(needed);
         let (grown, _) = super::super::arena::grow_unzeroed(capacity, false);
         core::ptr::copy_nonoverlapping(at, grown, length);
-        TEXT = (grown, length, capacity);
-        grown
+        core::ptr::copy_nonoverlapping(bytes.as_ptr(), grown.add(length), bytes.len());
+        TEXT = (grown, needed, capacity);
     }
 }
 
