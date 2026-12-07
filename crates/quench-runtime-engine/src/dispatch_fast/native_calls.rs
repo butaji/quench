@@ -310,7 +310,7 @@ impl<const ROW: u8> quench_runtime::staged::call_native::InPlaceBody<Concrete>
 }
 
 /// The handler a `Call` site whose callee resolved to `native` takes from then on
-/// (`script_call_resolve_miss`): a native whose common case the lane makes in place has its
+/// (`resolved_call_form`): a native whose common case the lane makes in place has its
 /// own handler, which tests the callee's identity once and hands any other call to
 /// `native_call_miss`, the handler of every other native. A call returning its result
 /// completes its caller, which only `native_call_miss` makes. An array callback method's site

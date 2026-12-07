@@ -36,7 +36,8 @@ script_handler! {
         }
         let vm = unsafe { vm(cx) };
         let Some(target) = vm.linked_script_call_entry(r.get(i.b), &i.call_link) else {
-            sibling!(script_call_resolve_miss, r, ip, Carried::script_in(cx, view))
+            let Some(form) = resolved_call_form(cx, ip, i, r.get(i.b)) else { return exit(ip) };
+            sibling!(form, r, ip, Carried::script_in(cx, view))
         };
         // SAFETY: as `Vm::script_call_entry`; nothing below resolves a target or collects.
         let target = unsafe { &*target };
@@ -103,7 +104,8 @@ script_handler! {
             sibling!(native_call_miss, r, ip, Carried::script_in(cx, view))
         }
         let Some(target) = vm.linked_script_call_entry(callee, &i.call_link) else {
-            sibling!(script_call_resolve_miss, r, ip, Carried::script_in(cx, view))
+            let Some(form) = resolved_call_form(cx, ip, i, callee) else { return exit(ip) };
+            sibling!(form, r, ip, Carried::script_in(cx, view))
         };
         // SAFETY: as `Vm::script_call_entry`; a read resolves no target and collects nothing.
         let target = unsafe { &*target };
