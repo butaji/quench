@@ -110,7 +110,8 @@ script_handler! {
         // SAFETY: as `Vm::script_call_entry`; a read resolves no target and collects nothing.
         let target = unsafe { &*target };
         if target.entry == CallEntry::Frame {
-            sibling!(frame_call_in_lane, r, ip, Carried::script_in(cx, view))
+            let Some(row) = frame_call_form(cx, ip, i) else { return exit(ip) };
+            sibling!(row, r, ip, Carried::script_in(cx, view))
         }
         if target.entry == CallEntry::Environment {
             // The site calls its environment target's form directly from now on.

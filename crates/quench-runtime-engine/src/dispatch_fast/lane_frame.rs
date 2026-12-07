@@ -166,6 +166,8 @@ pub(crate) struct CallForm {
     argc: u16,
     plain: bool,
     returns: bool,
+    /// The callee runs in a VM frame its activation pushes (`frame_call_activation`), with no lane entry.
+    frame: bool,
 }
 
 /// The call record a call row runs (`protocol_row`), erased of its host so the frame names no `H`:
