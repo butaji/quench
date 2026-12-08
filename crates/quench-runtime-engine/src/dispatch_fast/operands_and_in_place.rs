@@ -274,6 +274,7 @@ pub(super) fn step_beside_activations_in_lane(
     let (code, pc) = unsafe { (&*(*cx).code, record_pc(cx, ip) as usize) };
     let body = code.function(function as usize);
     let instruction = body.widened(body.code[pc]);
+    lane_exit_census::note(lane_exit_census::Departure::Step, instruction.op());
     let r = match beside_call_out(cx, code, r, ip, (function, pc), instruction) {
         Ok(r) => r,
         Err(next) => return Resumed::Exit(next),

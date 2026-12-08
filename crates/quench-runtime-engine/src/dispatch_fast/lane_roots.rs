@@ -316,12 +316,31 @@ impl Vm {
             dispatch_in_lane(cx, first)
         };
         self.materialize_lane_exit(cx);
+        self.note_lane_exit(cx, ip);
         std::mem::forget(tls_guard);
         LANE_FUEL.with(|current| current.set(outer_fuel));
         retire_outer_binding(outer, self.cache_epochs.gc != epoch);
         self.leave_lane(outer, entered);
         self.lane_stack.set_script_calls(outer_script_calls);
         ip
+    }
+
+    /// Counts the record the lane exited at for the `lane-exit` trace: `ip`, a record of the view of the
+    /// innermost frame materialization made.
+    fn note_lane_exit(&mut self, cx: *mut LaneContext, ip: Ip) {
+        if !quench_runtime::trace::Channel::LaneExit.on() {
+            return;
+        }
+        // SAFETY: the context's program outlives the lane run.
+        let (code, frame, pc) =
+            unsafe { (&*(*cx).code, (*cx).frame(), record_pc(cx, ip) as usize) };
+        let function = code.function(self.frames[frame].function as usize);
+        if let Some(&word) = function.code.get(pc) {
+            lane_exit_census::note(
+                lane_exit_census::Departure::Exit,
+                function.widened(word).op(),
+            );
+        }
     }
 
     /// Makes the lane that was running, whose context was `outer`, the running one again, and

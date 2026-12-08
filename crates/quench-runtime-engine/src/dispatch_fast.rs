@@ -66,6 +66,7 @@ use quench_runtime::wasm::memory::{MemoryLoad, MemoryStore};
 use smallvec::SmallVec;
 pub(crate) mod closure_targets;
 use closure_targets::target_entry;
+mod lane_exit_census;
 pub(crate) mod window_records;
 use window_records::{WindowRecord, window_local_handler, window_record};
 pub(crate) mod lane_stack_growth;

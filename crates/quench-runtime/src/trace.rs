@@ -120,6 +120,8 @@ setting! {
         StartupSnapshot = "startup-snapshot",
         /// No-JIT loop kernels: each loop's kernel or the reason it has none.
         LoopKernel = "loop-kernel",
+        /// Per opcode, the records that left the lane or took their general step in it (`lane_exit_census`).
+        LaneExit = "lane-exit",
         /// Every run of a lane body that ends anywhere but its completion: function and exit.
         BodyLeave = "body-leave",
         /// The Jones census of each compiled region and body: residual computations whose every

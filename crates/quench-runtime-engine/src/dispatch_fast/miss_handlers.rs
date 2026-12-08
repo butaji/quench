@@ -73,7 +73,9 @@ fn frame_record(
     let function = code.function(vm.frames[frame].function as usize);
     vm.frames[frame].pc = pc;
     vm.frames[frame].pc_is_resume = false;
-    (code, frame, pc, function.widened(function.code[pc]))
+    let instruction = function.widened(function.code[pc]);
+    lane_exit_census::note(lane_exit_census::Departure::Step, instruction.op());
+    (code, frame, pc, instruction)
 }
 
 /// The lane's continuation past a record its general step ran at `pc` and continued at `next`.
