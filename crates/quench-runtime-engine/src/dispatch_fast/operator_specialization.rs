@@ -27,7 +27,7 @@ pub(super) fn specialize_returning_binaries(
     }
 }
 
-/// Whether `instruction` is a plain `Binary` of an arithmetic operator (`arithmetic_operators!`), which
+/// Whether `instruction` is a plain `Binary` of an operator with its own row (`operator_row_operators!`), which
 /// `specialize_plain_operators` gives its operator's row.
 pub(super) fn arithmetic_binary(instruction: WideInstruction) -> bool {
     macro_rules! pick {
@@ -37,7 +37,7 @@ pub(super) fn arithmetic_binary(instruction: WideInstruction) -> bool {
     }
     quench_runtime::staged::meaning_facts::is_binary_instruction(instruction)
         && instruction.result_flags() == 0
-        && arithmetic_operators!(instruction.binary_operator(), pick).is_some()
+        && operator_row_operators!(instruction.binary_operator(), pick).is_some()
 }
 
 /// Gives each plain `Binary` record of an arithmetic operator that still runs its generated row, at
@@ -186,7 +186,7 @@ fn arithmetic_row(acc: usize, form: u8, operator: u32) -> Option<Handler> {
             }
         };
     }
-    arithmetic_operators!(operator, pick)
+    operator_row_operators!(operator, pick)
 }
 
 /// The row of arithmetic operator `OPERATOR` at accumulator `ACC` for the operand form `form`
@@ -290,7 +290,7 @@ fn proven_operator_row(proven_form: u8, operator: u32) -> Option<Handler> {
             proven_form_row::<{ $op as u8 }>(proven_form)
         };
     }
-    arithmetic_operators!(operator, proven_at)
+    operator_row_operators!(operator, proven_at)
 }
 
 /// The instance of the proven operator row of `OPERATOR` at `proven_form` (`OPERANDS_PROVEN` or
@@ -328,7 +328,7 @@ fn specialize_guarded_operator(
     if form == OPERANDS_REGISTERS
         && acc == 0
         && let Some(guarded_handler) =
-            arithmetic_operators!(instruction.binary_operator(), guarded_at)
+            operator_row_operators!(instruction.binary_operator(), guarded_at)
     {
         record.handler = guarded_handler as *const ();
     }
