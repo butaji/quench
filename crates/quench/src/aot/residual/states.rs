@@ -186,10 +186,10 @@ impl States {
         self.points[at] = Point::Whole(new);
     }
 
-    /// Joins `state` into the kinds before `pc`, each slot by `combine` (`Val::join` widens a back edge, `Val::hull`
-    /// keeps a forward one); an unreached `pc` takes `state`. Whether the kinds before `pc` changed, and whether they
-    /// are now `state` itself (`false` where a point kept as its changes does not tell), which spares a solve the
-    /// reload of the state it holds (`kinds::solve`).
+    /// Joins `state` into the kinds before `pc`, each slot by `combine` (`Val::head_join` widens a back edge,
+    /// `Val::hull` keeps a forward one); an unreached `pc` takes `state`. Whether the kinds before `pc` changed, and
+    /// whether they are now `state` itself (`false` where a point kept as its changes does not tell), which spares a
+    /// solve the reload of the state it holds (`kinds::solve`).
     pub(super) fn join(
         &mut self,
         pc: usize,

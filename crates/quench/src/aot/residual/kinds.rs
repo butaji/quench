@@ -320,6 +320,18 @@ type Widen = fn(IntRange, IntRange) -> IntRange;
 /// A comparison narrows a widened index again where it is tested (`ops::bounded`), and a forward join keeps that
 /// (`Val::hull`).
 fn widened(a: IntRange, b: IntRange) -> IntRange {
+    widened_in(a, b, WIDENING.with(std::cell::Cell::get))
+}
+
+/// `widened` at a loop's head (a back edge's join, `propagate`): a counter's climb there stops only at the constants
+/// the program compares with, where its test narrows it again (`ops::bounded`), not at every constant on its way, each
+/// of which cost the solve another walk of the loop's body (raytrace's compile: 1.60G Ir to 1.16G).
+fn head_widened(a: IntRange, b: IntRange) -> IntRange {
+    widened_in(a, b, WIDENING.with(std::cell::Cell::get).max(Widening::Compared))
+}
+
+/// `widened` at the thresholds of widening stage `stage`.
+fn widened_in(a: IntRange, b: IntRange, stage: Widening) -> IntRange {
     if a.contains(b) {
         return a;
     }
@@ -330,7 +342,7 @@ fn widened(a: IntRange, b: IntRange) -> IntRange {
     // literal of that size needs, and a chain of joins still ends, the thresholds being finite.
     let (low, high) = THRESHOLDS.with(|thresholds| {
         let thresholds = thresholds.borrow();
-        let thresholds = &thresholds[WIDENING.with(std::cell::Cell::get) as usize];
+        let thresholds = &thresholds[stage as usize];
         (
             thresholds
                 .iter()
@@ -712,6 +724,11 @@ impl Val {
 
     pub(super) fn join(&self, other: &Self) -> Self {
         self.merged(other, widened)
+    }
+
+    /// `join` at a loop's head (`head_widened`).
+    pub(super) fn head_join(&self, other: &Self) -> Self {
+        self.merged(other, head_widened)
     }
 
     /// The join of `self` and `other` with no bound rounded out (`IntRange::join`): where control arrives other than by
@@ -1280,7 +1297,7 @@ fn compared_constants(program: &ResidualProgram) -> Vec<i64> {
 /// program; past `tier_policy::RESIDUAL_THRESHOLD_ROUNDS`, only at the constants it compares with; past
 /// `tier_policy::RESIDUAL_WIDTH_ROUNDS`, at no constant, a bound doubling its bits a join. The late stages also widen
 /// what a function answers against its last answer (`solve_round`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Widening {
     Every,
     Compared,
@@ -2401,7 +2418,7 @@ fn propagate(
         };
         let state = &*trails::narrowed(&bounded, rels);
         // Only a back edge widens (a loop's head); a forward one keeps the hull, so a comparison's narrowing holds.
-        let combine: fn(&Val, &Val) -> Val = if next <= pc { Val::join } else { Val::hull };
+        let combine: fn(&Val, &Val) -> Val = if next <= pc { Val::head_join } else { Val::hull };
         if next >= states.len() {
             return Err("a jump past the function".into());
         }
