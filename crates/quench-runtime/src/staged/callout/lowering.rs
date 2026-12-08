@@ -103,6 +103,12 @@ impl<W, P> Operation<W, P> {
                 names_activation: step.names_activation(),
             });
         }
+        if let Some((_, destination)) = self.gathered_call() {
+            return Some(HostStep {
+                destination,
+                names_activation: false,
+            });
+        }
         if let Some((_, destination)) = self.host_global_name() {
             return Some(HostStep {
                 destination,
@@ -199,13 +205,13 @@ impl<W, P> Operation<W, P> {
                 },
                 None,
             ),
-            _ => return self.call_out_of_call(),
+            _ => return None,
         })
     }
 
-    /// The VM operation of a call row the VM gathers the arguments of (`spread`), and the register it
-    /// defines; `None` for any other row.
-    fn call_out_of_call(&self) -> Option<(CallOut, Option<Register>)> {
+    /// The call a row leaves to the host whose arguments the VM gathers (`HostStepFrame::gathered_call`),
+    /// and the register it defines: a spread call, a `super(...)` construction.
+    pub fn gathered_call(&self) -> Option<(GatheredCall, Option<Register>)> {
         Some(match *self {
             Self::SpreadCall {
                 destination,
@@ -214,9 +220,9 @@ impl<W, P> Operation<W, P> {
                 arguments,
                 passing,
             } => (
-                CallOut::Spread {
+                GatheredCall {
                     callee,
-                    receiver,
+                    receiver: Some(receiver),
                     arguments,
                     passing,
                 },
@@ -228,8 +234,9 @@ impl<W, P> Operation<W, P> {
                 arguments,
                 passing,
             } => (
-                CallOut::SuperCall {
+                GatheredCall {
                     callee,
+                    receiver: None,
                     arguments,
                     passing,
                 },

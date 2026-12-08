@@ -3,7 +3,7 @@
 //! method, the lane specializer's frame calls the lane helper that decodes the record and makes
 //! the same step (`dispatch_fast::vm_operation_step`), and a frame with no host declines.
 
-use super::{Arguments, GlobalName, LocalStep, NumericFrame, NumericStage, Operation, Register, Step};
+use super::{Arguments, GatheredCall, GlobalName, LocalStep, NumericFrame, NumericStage, Operation, Register, Step};
 use crate::bytecode::Operand;
 #[cfg(not(stencil_build))]
 use smallvec::SmallVec;
@@ -165,36 +165,11 @@ impl CallOut {
         let fixed = match self {
             Self::LoadField { .. } => [None, None],
             Self::Accessor { receiver, .. } => [Some(receiver), None],
-            _ => return self.call_operands(),
+            _ => unreachable!("{self:?} names its operands in an earlier group"),
         };
         Operands::of_fixed(fixed)
     }
 
-    /// `operands` of the call rows: a spread call's callee and receiver with its argument list, and
-    /// a `super` call's callee with its argument list.
-    fn call_operands(self) -> Operands {
-        match self {
-            Self::Spread {
-                callee,
-                receiver,
-                arguments,
-                ..
-            } => Operands {
-                fixed: [
-                    Some(Operand::register(callee)),
-                    Some(Operand::register(receiver)),
-                ],
-                list: Some(arguments),
-            },
-            Self::SuperCall {
-                callee, arguments, ..
-            } => Operands {
-                fixed: [Some(Operand::register(callee)), None],
-                list: Some(arguments),
-            },
-            _ => unreachable!("`operands` takes the first group"),
-        }
-    }
 }
 
 /// A store row's VM call-out where the frame takes the general operations in place

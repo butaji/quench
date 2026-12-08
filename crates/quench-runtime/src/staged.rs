@@ -137,7 +137,7 @@ pub use names::{GlobalName, LocalStep, Protocol};
 pub use names::{GlobalLexicalAccess, global_lexical_access};
 #[allow(unused_imports)]
 pub use numeric::{Domain, NegativeZero, NumberOperation, NumericFrame, NumericStage, Overflow};
-pub use spread::Passing;
+pub use spread::{GatheredCall, Passing};
 pub mod add;
 pub mod add_plan;
 pub mod builtins;

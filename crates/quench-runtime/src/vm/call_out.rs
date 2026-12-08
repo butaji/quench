@@ -13,7 +13,7 @@ pub use host_frame::HostRegisters;
 use super::*;
 use crate::bytecode::{FieldLookup, Operand, Register, WideInstruction};
 use crate::staged::{
-    CallOut, Concrete, Constant, Edge, EnvironmentFrame, Frame, GlobalFrame, GlobalName, LocalStep, NoPlans, NumericFrame,
+    CallOut, Concrete, Constant, Edge, EnvironmentFrame, Frame, GatheredCall, GlobalFrame, GlobalName, LocalStep, NoPlans, NumericFrame,
     OperandValues, Operation, PropertyFrame, Protocol, Step,
 };
 
@@ -112,30 +112,7 @@ impl Vm {
             CallOut::StoreField { .. } | CallOut::StoreElement { .. } => {
                 self.store_step(p, site, operation, first, operand, list)
             }
-            CallOut::Spread { .. } | CallOut::SuperCall { .. } => {
-                self.call_step(p, site, operation, (first, second), list)
-            }
             _ => self.operator_step(p, site, operation, (first, operand)),
-        }
-    }
-
-    /// The spread and super call steps of `call_out`.
-    fn call_step(
-        &mut self,
-        p: &ResidualProgram,
-        site: CallSite,
-        operation: CallOut,
-        (first, second): (Option<Value>, Option<Value>),
-        list: &[Value],
-    ) -> Result<Option<Value>, JsError> {
-        match operation {
-            CallOut::Spread { passing, .. } => self
-                .spread_call(p, site, passing, [first, second], list)
-                .map(Some),
-            CallOut::SuperCall { passing, .. } => {
-                self.super_call(p, passing, first, list).map(Some)
-            }
-            _ => unreachable!("{operation:?} is no call step"),
         }
     }
 

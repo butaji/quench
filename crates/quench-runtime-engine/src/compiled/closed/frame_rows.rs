@@ -229,6 +229,14 @@ impl<H: Homes> quench_runtime::staged::HostStepFrame<Emit<'_, '_>> for ClosedFra
     ) -> Option<(ir::Value, Rep)> {
         self.plans.host
     }
+    /// The call the caller made at the program's edge (`ClosedPlans::host`).
+    fn gathered_call(
+        &mut self,
+        _stage: &mut Emit<'_, '_>,
+        _call: staged::GatheredCall,
+    ) -> Option<(ir::Value, Rep)> {
+        self.plans.host
+    }
     /// The name step the caller made at the program's edge (`ClosedPlans::host`).
     fn global_name(
         &mut self,

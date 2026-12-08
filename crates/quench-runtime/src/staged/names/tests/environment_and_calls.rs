@@ -1,7 +1,7 @@
 //! Staged name tests: environment and calls.
 
 use super::*;
-use crate::staged::LocalStep;
+use crate::staged::{GatheredCall, LocalStep};
 
 #[test]
 fn an_environment_local_reads_the_dense_slot_and_leaves_at_a_marker_or_past_the_run() {
@@ -213,16 +213,13 @@ fn a_spread_call_outs_with_its_registers_and_defines_the_result_or_declines() {
     };
     assert!(matches!(run(&mut frame, spread), Step::Value(_)));
     assert_eq!(
-        frame.calls,
-        [(
-            CallOut::Spread {
-                callee: 1,
-                receiver: 2,
-                arguments: one,
-                passing: Passing::Iterable
-            },
-            Some(4)
-        )]
+        frame.gathered_calls,
+        [GatheredCall {
+            callee: 1,
+            receiver: Some(2),
+            arguments: one,
+            passing: Passing::Iterable
+        }]
     );
     assert_eq!(Value::from_bits(frame.registers[4]), Value::number(9.0));
     frame.declines = true;
@@ -245,15 +242,13 @@ fn a_super_construction_call_outs_with_its_registers_and_defines_the_result() {
     };
     assert!(matches!(run(&mut frame, construct), Step::Value(_)));
     assert_eq!(
-        frame.calls,
-        [(
-            CallOut::SuperCall {
-                callee: 1,
-                arguments: window,
-                passing: Passing::Values
-            },
-            Some(5)
-        )]
+        frame.gathered_calls,
+        [GatheredCall {
+            callee: 1,
+            receiver: None,
+            arguments: window,
+            passing: Passing::Values
+        }]
     );
     assert_eq!(Value::from_bits(frame.registers[5]), Value::number(9.0));
 }

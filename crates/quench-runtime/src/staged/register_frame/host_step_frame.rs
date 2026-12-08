@@ -1,7 +1,7 @@
 //! The host part of a register frame: the steps a row's words leave to the host, each a typed capability
 //! the frame answers in place by the interpreter's own definition.
 
-use super::{CallOut, Frame, GlobalName, LocalStep, Protocol, Stage};
+use super::{CallOut, Frame, GatheredCall, GlobalName, LocalStep, Protocol, Stage};
 use crate::bytecode::Register;
 
 /// A frame's answer to the steps a row leaves to the host; a frame with no host declines each, leaving the
@@ -58,6 +58,14 @@ pub trait HostStepFrame<S: Stage>: Frame<S> {
         _step: LocalStep,
         _operand: Option<Register>,
     ) -> Option<(S::Word, Self::Fact)> {
+        None
+    }
+
+    /// The call `call` whose arguments the VM gathers (a spread call, a `super(...)` construction): the
+    /// value it returns with the fact the frame keeps of it. `None` where the frame has no host, or the call
+    /// raised, leaving the instruction to the interpreter.
+    #[inline(always)]
+    fn gathered_call(&mut self, _stage: &mut S, _call: GatheredCall) -> Option<(S::Word, Self::Fact)> {
         None
     }
 

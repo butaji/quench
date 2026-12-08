@@ -1,16 +1,13 @@
 //! The VM operations of the staged rows as data: the `CallOut` enum and the tag byte each of its
 //! variants passes as a helper-call row's immediate.
 
-use super::super::spread::Passing;
-use super::super::{Arguments, Register};
+use super::super::Register;
 use crate::bytecode::{FieldLookup, Operand};
 
 /// The tag byte of each `CallOut`, which a helper-call row passes as its immediate.
 pub(crate) const TAG_EQUALITY: u8 = 0;
 pub(crate) const TAG_BINARY: u8 = 1;
-pub(crate) const TAG_SPREAD: u8 = 10;
 pub(crate) const TAG_DELETE: u8 = 11;
-pub(crate) const TAG_SUPER_CALL: u8 = 13;
 pub(crate) const TAG_DECIDE: u8 = 14;
 pub(crate) const TAG_ENUMERATED_GET: u8 = 15;
 // merge: HEAD's Accessor keeps its variant (used by vm/call_out.rs) under a fresh tag, since theirs took 16 and 17.
@@ -55,21 +52,6 @@ pub enum CallOut {
         key: Register,
         strict: bool,
     } = TAG_DELETE,
-    /// `callee` called with `receiver` and the arguments a spread makes of the registers in
-    /// `arguments` (`Passing`), by the VM's call: the argument iteration runs guest code.
-    Spread {
-        callee: Register,
-        receiver: Register,
-        arguments: Arguments,
-        passing: Passing,
-    } = TAG_SPREAD,
-    /// `callee` constructed by `super(...)` with the arguments in `arguments`, by the VM's
-    /// construction with the running activation's `new.target`.
-    SuperCall {
-        callee: Register,
-        arguments: Arguments,
-        passing: Passing,
-    } = TAG_SUPER_CALL,
     /// `left operator right` decided by the VM (`Vm::binary_truthy`): a comparison jump's slow
     /// case. It defines no register; its answer is a canonical boolean, which a lane's helper
     /// reports as its status (`LANE_CALL_HOLDS`).

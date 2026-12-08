@@ -211,6 +211,24 @@ impl<R: HostRegisters> crate::staged::HostStepFrame<Concrete> for HostFrame<'_, 
         self.answer(value)
     }
 
+    /// The VM's call or construction whose arguments it gathers, of the operand values read from the
+    /// frame's registers. A raise is stashed for the runner.
+    fn gathered_call(&mut self, _stage: &mut Concrete, call: GatheredCall) -> Option<(u64, ())> {
+        let (vm, registers, owner) = (&mut *self.vm, &mut self.registers, self.site.owner);
+        let OperandValues {
+            fixed: [callee, receiver],
+            list,
+        } = call
+            .operands()
+            .read(&self.program.method_arguments, |operand| registers.operand(vm, owner, operand));
+        let site = self.step_site(false);
+        let value = match call.receiver {
+            Some(_) => self.vm.spread_call(self.program, site, call.passing, [callee, receiver], &list),
+            None => self.vm.super_call(self.program, call.passing, callee, &list),
+        };
+        self.answer(value.map(Some))
+    }
+
     /// The VM's global-name step `name`, made for the running activation. A raise is stashed for the runner.
     fn global_name(
         &mut self,
