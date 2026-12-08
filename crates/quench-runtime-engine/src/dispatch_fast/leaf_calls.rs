@@ -8,6 +8,7 @@ const REG_SLOT_BYTES: u64 = 8;
 use super::*;
 use quench_runtime::staged::Concrete;
 use quench_runtime::staged::call_leaf::LeafWindow;
+use quench_runtime::staged::call_activation::step_entry_of;
 
 #[path = "leaf_calls/cross.rs"]
 mod cross;
@@ -33,16 +34,22 @@ script_handler! {
         let Some(target) = target.map(|target| unsafe { &*target }) else {
             sibling!(script_call_full_miss, r, ip, Carried::script(cx))
         };
-        // The link names another form's callee: the record takes that callee's form, as a plain
-        // row's miss requickens it (`script_call_requicken_miss`), so a site that settled on it
-        // pays this miss once per relink, not per call (V8-v7 DeltaBlue: 0.6M misses, 3% of its run).
+        // A site meeting other callees too calls each as its own form would: a plain
+        // activation's in place, another leaf form's through it, any other through the
+        // full form.
         if target.entry != CallEntry::leaf(LEAF) {
             if target.entry == CallEntry::Activates {
-                let row = script_call_handler(i.imm());
-                requicken(ip, row);
-                sibling!(row, r, ip, Carried::script(cx))
+                match unproven_binding_in_lane::<ARGC>(cx, (r, ip), i, target) {
+                    Some(Ok((passed, argc, this))) => {
+                        let entry = &mut LanePlainEntry::<false, false> { cx, r, ip, target, passed, this, constructs: false };
+                        let (registers, base) = step_entry_of(&mut Concrete::new(std::ptr::null()), entry, (argc, ()));
+                        next!(cx, registers, base, Carried::script(cx))
+                    }
+                    Some(Err(resumed)) => resume!(cx, resumed),
+                    None => sibling!(script_call_full_miss, r, ip, Carried::script(cx)),
+                }
             }
-            sibling!(script_call_requicken_miss, r, ip, Carried::script(cx))
+            sibling!(other_leaf_form::<ARGC>(target.entry), r, ip, Carried::script(cx))
         }
         // The proof: a leaf call runs its leaf here whether its cell holds a body or not, so the
         // proved form makes the same call; a leaf entry activates as `Activates` from a plain
@@ -95,7 +102,7 @@ pub(crate) unsafe fn lane_run_leaf<const LEAF: u8, const ARGC: u16>(
     target: &ScriptCallTarget,
     this: Value,
 ) -> (Registers, Ip) {
-    // SAFETY: the function's contract; the window is `push_passed_in_lane`'s, which the
+    // SAFETY: the function's contract; the window is `LanePlainEntry`'s, which the
     // stack's length covers only once the leaf is materialized: no collection runs before.
     unsafe {
         let window = Registers(vm(cx).lane_stack.values.top());
@@ -115,6 +122,15 @@ pub(crate) unsafe fn lane_run_leaf<const LEAF: u8, const ARGC: u16>(
             true,
         )
     }
+}
+
+/// The handler of a site meeting another leaf form's callee: `entry`'s leaf form at the record's
+/// argument count (`leaf_arm`), or `script_call_full_miss` for no leaf, out of line: a site
+/// meeting another form's callee takes it from the leaf it was made for.
+#[cold]
+#[inline(never)]
+fn other_leaf_form<const ARGC: u16>(entry: CallEntry) -> Handler {
+    leaf_arm(entry.leaf_form(), ARGC)
 }
 
 /// The protocol row of a leaf call of the literal form `$form` at argument count `$argc` for

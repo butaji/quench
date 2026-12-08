@@ -177,7 +177,7 @@ impl Vm {
         result
     }
 
-    fn embedding_arguments(&self, args: &[RootId]) -> Result<Vec<Value>, JsError> {
+    pub(super) fn embedding_arguments(&self, args: &[RootId]) -> Result<Vec<Value>, JsError> {
         args.iter()
             .map(|root| self.embedding_value(*root))
             .collect()

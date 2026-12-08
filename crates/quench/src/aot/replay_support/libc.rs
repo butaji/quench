@@ -4,8 +4,9 @@
 use crate::{MILLISECONDS_PER_SECOND, NANOSECONDS_PER_MILLISECOND, TIMESPEC_WORDS};
 
 unsafe extern "C" {
-    #[link_name = "write"]
+    #[link_name = "read"]
     fn c_read(fd: i32, buf: *mut u8, n: usize) -> isize;
+    #[link_name = "write"]
     fn c_write(fd: i32, buf: *const u8, n: usize) -> isize;
     fn isatty(fd: i32) -> i32;
     fn getenv(name: *const u8) -> *const u8;
@@ -16,6 +17,9 @@ unsafe extern "C" {
     fn clock_gettime(clock: i32, time: *mut i64) -> i32;
     fn mmap(address: usize, length: usize, protection: i32, flags: i32, fd: i32, offset: i64) -> usize;
 }
+
+/// The shortest digits of a Number (`number_shortest`): the exact algorithm, which links no crate.
+pub(super) use super::number_shortest::shortest as shortest_digits;
 
 /// Ends the process with `status`.
 pub(super) fn exit(status: i32) -> ! {
@@ -139,13 +143,19 @@ pub(super) fn argument(_: usize) -> Option<&'static [u8]> {
 
 /// The time now, in whole milliseconds since the epoch, as `Date.now()` reads it.
 pub(super) fn time_value() -> f64 {
-    let mut time = [0i64; TIMESPEC_WORDS];
-    // SAFETY: `clock_gettime` writes a `timespec` (two words) at `time`.
-    unsafe { clock_gettime(CLOCK_REALTIME, time.as_mut_ptr()) };
+    let time = clock(CLOCK_REALTIME);
     time[0] as f64 * MILLISECONDS_PER_SECOND + (time[1] / NANOSECONDS_PER_MILLISECOND) as f64
 }
 
-/// The wall clock (`CLOCK_REALTIME`).
+/// The `timespec` of clock `id`.
+fn clock(id: i32) -> [i64; TIMESPEC_WORDS] {
+    let mut time = [0i64; TIMESPEC_WORDS];
+    // SAFETY: `clock_gettime` writes a `timespec` (two words) at `time`.
+    unsafe { clock_gettime(id, time.as_mut_ptr()) };
+    time
+}
+
+/// The wall clock's id.
 const CLOCK_REALTIME: i32 = 0;
 
 pub(super) fn executable_path(_: &mut [u8]) -> usize {

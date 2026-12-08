@@ -35,18 +35,40 @@ pub(super) fn relation_value<S: NumericStage, F: NumericFrame<S>>(
         right,
         relation,
         domain,
+        ..
     } = op;
     // An equality of two direct objects or `null`s by their types is their words' identity.
     #[cfg(not(stencil_build))]
     if relation.is_equality() && frame.identity_typed(stage, [left, right]) {
         return identical_value(stage, frame, destination, [left, right], relation);
     }
-    let Some(holds) = relation_holds(stage, frame, left, right, relation, domain) else {
-        return Step::Unresolved;
+    let holds = match relation_holds(stage, frame, left, right, relation, domain) {
+        Some(holds) => holds,
+        #[cfg(not(stencil_build))]
+        None if relation.is_equality() => match operand_equality(stage, frame, op) {
+            Some(holds) => holds,
+            None => return Step::Unresolved,
+        },
+        None => return Step::Unresolved,
     };
     let (value, fact) = frame.boolean(stage, holds);
     frame.write(stage, destination, value, fact);
     Step::Value(value)
+}
+
+/// An equality `op` of a pair that is not two Numbers: the equality of any two operands, which the words decide
+/// for the common pairs (a singleton such as `undefined`, two objects) and the VM for the rest. It is the row the
+/// fused `JumpBinaryFalse` runs, so a `Binary` that keeps its Boolean stays in the row as well.
+#[cfg(not(stencil_build))]
+#[cold]
+#[inline(never)]
+fn operand_equality<S: NumericStage, F: NumericFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    op: RelationValueOperation,
+) -> Option<S::Cond> {
+    let negated = op.relation == NumberRelation::NotEqual;
+    crate::staged::compare::equality(stage, frame, [op.left, op.right], (op.strict, negated))
 }
 
 /// The Boolean of an equality (`NotEqual` for `!=`, `!==`) of two operands the frame types as direct objects or

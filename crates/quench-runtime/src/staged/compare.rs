@@ -11,6 +11,8 @@ mod instanceof;
 mod nullish;
 
 pub use nullish::nullish_of;
+#[cfg(not(stencil_build))]
+pub(in crate::staged) use equality::equality;
 
 use super::{CallOut, Domain, NumericFrame, NumericStage, Operation, Step};
 use crate::bytecode::Operand;
@@ -237,7 +239,7 @@ fn by_vm<S: NumericStage, F: NumericFrame<S>>(
     if !frame.general_operators() {
         return None;
     }
-    by_vm_operator(stage, frame, comparison, [left, right])
+    frame.out_of_line(|frame| by_vm_operator(stage, frame, comparison, [left, right]))
 }
 
 /// No stencil frame takes the VM's general operators, and the stencil build has no parser's operator codes.

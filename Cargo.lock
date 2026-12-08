@@ -2135,6 +2135,7 @@ dependencies = [
  "quench-alloc",
  "quench-js-check",
  "quench-layers",
+ "quench-regexp",
  "quench-runtime",
  "quench-stack",
  "quench-wasm",

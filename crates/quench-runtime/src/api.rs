@@ -15,7 +15,7 @@ mod snapshots;
 mod wasm;
 pub(crate) use native::CompiledScriptState;
 pub use native::{
-    BufferStorage, BuiltinBrand, BuiltinData, CollectionContext, CollectionPreview, CompiledScript,
+    ArrayPrimordial, BufferStorage, BuiltinBrand, BuiltinData, CollectionContext, CollectionPreview, CompiledScript,
     DescriptorFields, DeserializerDelegate, Detach, ErrorSourcePosition, HostCallback,
     HostFunction, HostFunctionDescriptor, HostFunctionId, HostWeakRoot, IntactBuiltin,
     ModuleAcceptArguments, ModuleAcceptCallback, NativeArithmetic, NativeContext, PreparedScript,

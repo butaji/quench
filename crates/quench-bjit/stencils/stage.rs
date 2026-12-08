@@ -243,6 +243,10 @@ impl Stage for StencilStage {
         self.read::<u64>(base, offset)
     }
     #[inline(always)]
+    fn f64_from_bits(&mut self, bits: u64) -> u64 {
+        bits
+    }
+    #[inline(always)]
     fn box_number(&mut self, number: crate::staged::Float64<u64>) -> u64 {
         // `Value::number` (`words::canonical`): its truncation is the target's own instruction, where
         // a saturating `as` cast would load its bounds from a constant pool a stencil may not use.

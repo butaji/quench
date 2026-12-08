@@ -62,12 +62,12 @@ script_handler! {
 /// (`frame_record`), or beside frameless activations; a throw is stashed in `Vm::lane_raised`
 /// for the general path to raise at it. A cache miss its own row does not answer continues here.
 #[inline(never)]
-pub(super) fn general_step(cx: *mut LaneContext, r: Registers, ip: Ip, view: Carried) -> Resumed {
+pub(crate) fn general_step(cx: *mut LaneContext, r: Registers, ip: Ip, view: Carried) -> Resumed {
     let vm = unsafe { vm(cx) };
     // A running leaf becomes the activation its call would have pushed.
     materialize_running_leaf_in_lane(cx);
     if vm.lane_stack.has_frames() {
-        return step_beside_activations_in_lane(cx, r, ip);
+        return step_beside_activations_in_lane(cx, ip);
     }
     let (code, frame, pc, instruction) = frame_record(cx, ip);
     // A return op itself (a raw return such as `WasmReturn64`) completes the frame, which the general path does.
@@ -158,22 +158,21 @@ pub(super) enum InPlaceMade {
 
 script_handler! {
     /// `lane_load_capture` before the running function's slots are known: the walk from
-    /// the frame's cache, or from the activation's environment, which keeps them.
+    /// the frame's cache, or from the activation's environment, which keeps them, completes the read
+    /// with the binding it finds. A binding in its dead zone takes the general step, which throws.
     #[inline(never)]
     pub(super) fn load_capture_walk_miss<>(cx, r, ip, i, view) {
         let depth = ImmediateLayout::capture_depth(i.imm());
-        // The walk's value is the read's: the lane continues with it, as a frameless activation
-        // reads its captures without becoming a frame (`general_step` would materialize it).
-        if let Some(value) = read_capture_value::<true>(cx, depth, ImmediateLayout::capture_slot(i.imm())) {
-            r.set(i.a, value);
-            // A walk that settles on a root binding requickens the record to its root row
-            // (`FLAG_ROOT`), which reads the binding through the same reads the walk takes.
-            if capture_settles_on_root(cx, depth) {
-                requicken(ip, generated_row!(quench_runtime::staged::LOAD_CAPTURE_ROW, ACC_NONE, FLAG_ROOT) as Handler);
-            }
-            next!(cx, r, following(ip), view)
+        let Some(value) = read_capture_value::<true>(cx, depth, ImmediateLayout::capture_slot(i.imm())) else {
+            resume!(cx, general_step(cx, r, ip, view))
+        };
+        // A walk that settles on a root binding requickens the record to its root row (`FLAG_ROOT`),
+        // which reads the binding through the same reads the walk takes.
+        if capture_settles_on_root(cx, depth) {
+            requicken(ip, generated_row!(quench_runtime::staged::LOAD_CAPTURE_ROW, ACC_NONE, FLAG_ROOT) as Handler);
         }
-        resume!(cx, general_step(cx, r, ip, view))
+        r.set(i.a, value);
+        next!(cx, r, following(ip), Carried::script_in(cx, view))
     }
 }
 

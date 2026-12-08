@@ -10,11 +10,11 @@ use quench_runtime::bytecode::{
     FieldBase, FieldLookup, ImmediateLayout, ResidualProgram, Traits, WideInstruction,
 };
 use quench_runtime::staged::meaning;
+use quench_runtime::staged::Operation;
 use quench_runtime::vm::tier_policy;
 
-/// The longest callee inlined, in bytecodes: the accessors and predicates whose call costs more than their work. The
-/// b-jit stitcher's bound (`Stitch::max_instructions`), the one value both tiers splice by.
-pub(super) const INLINE_MAX_BYTECODES: usize = tier_policy::STATIC_ROWS.stitch.max_instructions;
+/// The longest callee inlined, in bytecodes: the accessors and predicates whose call costs more than their work.
+pub(super) const INLINE_MAX_BYTECODES: usize = tier_policy::RESIDUAL_INLINE_MAX_BYTECODES;
 
 /// The facts of every function a call site's decision reads, one column per fact.
 pub(super) struct CalleeFacts {
@@ -28,6 +28,8 @@ pub(super) struct CalleeFacts {
     unfolds: BitSet,
     /// Whether the body reads `this`, which the call's receiver must then be an object for.
     reads_this: BitSet,
+    /// Whether the body loops: its work outweighs its call, so unfolding it only grows the caller.
+    loops: BitSet,
 }
 
 /// A call as the decision reads it: the closure it names (the one callee it can run) and whether its receiver is an
@@ -54,17 +56,21 @@ impl CalleeFacts {
                 function != analysis.entry as usize && unfolds(code(function))
             }),
             reads_this: BitSet::from_fn(count, |function| reads_this(code(function))),
+            loops: BitSet::from_fn(count, |function| {
+                !super::loop_access::loops(code(function)).is_empty()
+            }),
         }
     }
 }
 
 /// Whether a call at a site unfolds into its caller: a callee it proves is one closure, which unfolds, catches nothing,
-/// is on no cycle, is short enough, and reads `this` only of an object receiver.
+/// is on no cycle, loops nowhere, is short enough, and reads `this` only of an object receiver.
 pub(super) fn inlines(facts: &CalleeFacts, site: &SiteFact) -> bool {
     let callee = site.callee as usize;
     facts.unfolds.contains(callee)
         && facts.handlers_empty.contains(callee)
         && !facts.recursive.contains(callee)
+        && !facts.loops.contains(callee)
         && facts.code_len[callee] <= INLINE_MAX_BYTECODES
         && (!facts.reads_this.contains(callee) || site.receiver_is_pointer)
 }
@@ -95,7 +101,7 @@ fn callees(analysis: &Analysis, function: u32) -> Vec<usize> {
         .bodies
         .code(function)
         .iter()
-        .zip(&kinds.states)
+        .zip(kinds.states.iter())
         .filter_map(|(instruction, state)| {
             closure_callee(*instruction, state.as_deref()?).map(|callee| callee as usize)
         })
@@ -127,7 +133,43 @@ fn unfolds(code: &[WideInstruction]) -> bool {
             || traits.has(Traits::THIS_FIELD_STORE)
             || traits.has(Traits::NAMED_FIELD_WRITE)
             || traits.has(Traits::INLINABLE)
+            || local_move(*instruction, 0).is_some()
     })
+}
+
+/// `code`, a callee's body of `registers` registers, with each plain local access a move from or to the register past
+/// them its slot names, and the registers it then needs: a plain local is a slot of the callee's frame alone, so its
+/// unfolding holds it in a register of its own. Every other instruction is as it is.
+pub(super) fn registered_locals(code: &[WideInstruction], registers: u16) -> Option<(Vec<WideInstruction>, u16)> {
+    let mut top = registers;
+    let code = code
+        .iter()
+        .map(|instruction| match instruction.op().traits().has(Traits::ACCESSES_LOCAL_SLOT) {
+            false => Some(*instruction),
+            true => local_move(*instruction, registers).map(|(moved, slot)| {
+                top = top.max(registers + slot + 1);
+                moved
+            }),
+        })
+        .collect::<Option<Vec<_>>>()?;
+    Some((code, top))
+}
+
+/// The move a plain local access `instruction` is once its slot is the register `registers + slot`, and the slot;
+/// `None` for any other instruction, a slot of an environment window, or a store that also defines a register.
+fn local_move(instruction: WideInstruction, registers: u16) -> Option<(WideInstruction, u16)> {
+    if quench_runtime::staged::window_base(instruction.imm()) != 0 {
+        return None;
+    }
+    match Operation::<u64, ()>::decode_local(instruction)? {
+        Operation::LoadLocalPlain { destination, slot } => {
+            Some((meaning::move_instruction(destination, registers + slot), slot))
+        }
+        Operation::StoreLocalPlain { source, slot, result: None } => {
+            Some((meaning::move_instruction(registers + slot, source), slot))
+        }
+        _ => None,
+    }
 }
 
 /// `callee`'s code with each capture read at the depth `caller` reads the same binding by, for its unfolding into
@@ -138,19 +180,6 @@ pub(super) fn entry_captures(
     (caller, callee): (u32, u32),
     code: &[WideInstruction],
 ) -> Option<Vec<WideInstruction>> {
-    let entry = analysis.entry;
-    let depth_of = |function: u32| {
-        let mut frame = analysis.facts.parent(function);
-        let mut depth = 0usize;
-        while let Some(scope) = frame {
-            if scope == entry {
-                return Some(depth);
-            }
-            depth += 1;
-            frame = analysis.facts.parent(scope);
-        }
-        None
-    };
     let mut caller_depth = None;
     let mut code = code.to_vec();
     for instruction in &mut code {
@@ -158,8 +187,8 @@ pub(super) fn entry_captures(
             continue;
         }
         let depth = usize::from(instruction.capture_depth());
-        (depth_of(callee)? == depth).then_some(())?;
-        let at = *caller_depth.get_or_insert(depth_of(caller)?);
+        (depth_below_entry(analysis, callee)? == depth).then_some(())?;
+        let at = *caller_depth.get_or_insert(depth_below_entry(analysis, caller)?);
         let imm = ImmediateLayout::capture_immediate(at, instruction.capture_slot());
         *instruction = WideInstruction::new(
             instruction.op(),
@@ -170,6 +199,22 @@ pub(super) fn entry_captures(
         );
     }
     Some(code)
+}
+
+/// The number of scopes between `function`'s frame and the program's own scope (`Analysis::entry`), where its chain of
+/// parents reaches it; `None` where no scope of its chain is the program's.
+fn depth_below_entry(analysis: &Analysis, function: u32) -> Option<usize> {
+    let entry = analysis.entry;
+    let mut frame = analysis.facts.parent(function);
+    let mut depth = 0usize;
+    while let Some(scope) = frame {
+        if scope == entry {
+            return Some(depth);
+        }
+        depth += 1;
+        frame = analysis.facts.parent(scope);
+    }
+    None
 }
 
 /// Whether a body names `this`: a `this` read or `this` field store, or a field of the `this` base.

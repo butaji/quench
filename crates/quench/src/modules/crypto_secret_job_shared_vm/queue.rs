@@ -1,11 +1,9 @@
-//! Parks a crypto job's poll until its worker finishes, and queues its completion callback.
-use super::super::shared_event_loop::{SharedCallback, SharedImmediateOwner};
+//! Queues a crypto job's poll or completion callback on the shared immediate queue.
 use super::*;
 use crate::host::shared_vm::operation;
 
-/// Parks the job's `poll` until the pool notifies a completion (`park_shared_native_immediate`),
-/// or queues its `complete` when `completion` is set. A completion releases the job's running
-/// resource once its callback owns the destruction.
+/// Queues the job's `poll`, or its `complete` when `completion` is set. A completion
+/// releases the job's running resource once its callback owns the destruction.
 pub(super) fn queue(
     c: &mut Context<'_>,
     data: RootId,
@@ -23,20 +21,20 @@ pub(super) fn queue(
         .transpose()?;
     let (callback, receiver) = queued_roots(c, callback)?;
     let execution = resource_execution(c, resource, callback, receiver)?;
-    let queued = SharedCallback {
-        execution,
-        callback,
-        receiver,
-        args: Vec::new(),
-    };
-    {
-        let scheduler = &mut shared.borrow_mut().scheduler;
+    shared.borrow_mut().scheduler.queue_shared_immediate(
+        id,
         if completion {
-            scheduler.queue_shared_immediate(id, SharedImmediateOwner::Host, queued);
+            super::super::shared_event_loop::SharedImmediateOwner::Host
         } else {
-            scheduler.park_shared_native_immediate(id, queued);
-        }
-    }
+            super::super::shared_event_loop::SharedImmediateOwner::Worker
+        },
+        super::super::shared_event_loop::SharedCallback {
+            execution,
+            callback,
+            receiver,
+            args: Vec::new(),
+        },
+    );
     if let Some((_, resource_id)) = resource {
         release_resource(c, resource_id);
     }

@@ -24,33 +24,60 @@ pub extern "C" fn quench_text_begin() {
 
 /// Appends `bytes` to the message.
 pub(super) fn text_append(bytes: &[u8]) {
-    // SAFETY: the run's one thread owns the text; a full block is copied to one with room first. The copy comes last,
-    // so the append ends in a jump to `memcpy`.
+    // SAFETY: the run's one thread owns the text; a full block is copied to one with room first.
     unsafe {
         let (at, length, capacity) = TEXT;
-        let at = if length + bytes.len() > capacity {
-            grown(length + bytes.len())
-        } else {
-            at
-        };
+        if length + bytes.len() > capacity {
+            return grown_append(bytes);
+        }
         TEXT.1 = length + bytes.len();
-        core::ptr::copy_nonoverlapping(bytes.as_ptr(), at.add(length), bytes.len());
+        copy_bytes(bytes, at.add(length));
     }
 }
 
-/// Moves the text to an arena block with room for `needed` bytes: twice its capacity, or `needed` where that is more.
-/// Its block's address.
+/// The most words a copy by two overlapping words covers: a copy of a count up to this many words is two words.
+const OVERLAPPING_COPY_WORDS: usize = 2;
+/// The capacity a full text grows by.
+const TEXT_GROWTH: usize = 2;
+
+/// Copies `bytes` to `to`: a count of one to two words as its first and last words, which overlap (a literal piece or a
+/// number's digits, where a call to `memcpy` costs more than the copy), any other by `memcpy`.
+///
+/// # Safety
+/// `to` must have room for `bytes`, and not overlap them.
+#[inline(always)]
+unsafe fn copy_bytes(bytes: &[u8], to: *mut u8) {
+    const WORD: usize = size_of::<u64>();
+    let count = bytes.len();
+    // SAFETY: the caller's contract; both words lie within the `count` bytes at either end.
+    unsafe {
+        if (WORD..=OVERLAPPING_COPY_WORDS * WORD).contains(&count) {
+            let (first, last) = (
+                bytes.as_ptr().cast::<u64>().read_unaligned(),
+                bytes.as_ptr().add(count - WORD).cast::<u64>().read_unaligned(),
+            );
+            to.cast::<u64>().write_unaligned(first);
+            to.add(count - WORD).cast::<u64>().write_unaligned(last);
+        } else {
+            core::ptr::copy_nonoverlapping(bytes.as_ptr(), to, count);
+        }
+    }
+}
+
+/// Appends `bytes` to a text with no room for them, moved first to an arena block with room: twice its capacity, or
+/// the room needed where that is more. Out of line, so the append with room saves no registers.
 #[cold]
 #[inline(never)]
-fn grown(needed: usize) -> *mut u8 {
+fn grown_append(bytes: &[u8]) {
     // SAFETY: the run's one thread owns the text, whose `length` bytes lie at `at`.
     unsafe {
         let (at, length, capacity) = TEXT;
-        let capacity = (2 * capacity).max(needed);
+        let needed = length + bytes.len();
+        let capacity = (TEXT_GROWTH * capacity).max(needed);
         let (grown, _) = super::super::arena::grow_unzeroed(capacity, false);
         core::ptr::copy_nonoverlapping(at, grown, length);
-        TEXT = (grown, length, capacity);
-        grown
+        core::ptr::copy_nonoverlapping(bytes.as_ptr(), grown.add(length), bytes.len());
+        TEXT = (grown, needed, capacity);
     }
 }
 
@@ -102,18 +129,61 @@ pub unsafe extern "C" fn quench_text_end(length: *mut usize) -> *const u8 {
 
 /// Bytes of a string's length word, before its bytes (`closed_code::STRING_LENGTH_BYTES`).
 const STRING_LENGTH_BYTES: usize = 8;
+/// The length word's flag of a string with a unit past ASCII (`closed_code::STRING_NON_ASCII`).
+const STRING_NON_ASCII: usize = 1 << (usize::BITS - 1);
 
-/// Ends the text as a string value: an arena copy of its length word then its bytes (`kinds::Val::Str`).
+/// Ends the text as a string value: an arena copy of its length word, flagged where a byte lies past ASCII, then its
+/// bytes (`kinds::Val::Str`).
+#[unsafe(export_name = "quench_text_string")]
 pub(crate) extern "C" fn text_string() -> *const u8 {
     // SAFETY: the run's one thread owns the text, whose `written` bytes are at `at`; the copy has room for them past
     // its length word.
     unsafe {
         let (at, written, _) = TEXT;
         let string = super::super::arena::bytes_allocate(STRING_LENGTH_BYTES + written);
-        string.cast::<usize>().write_unaligned(written);
+        let ascii = is_ascii(core::slice::from_raw_parts(at, written));
+        let flag = if ascii { 0 } else { STRING_NON_ASCII };
+        string.cast::<usize>().write_unaligned(written | flag);
         if written > 0 {
             core::ptr::copy_nonoverlapping(at, string.add(STRING_LENGTH_BYTES), written);
         }
         string
+    }
+}
+
+/// Whether `bytes` are ASCII, a word at a time: their whole words, and for a count past a whole word its last word,
+/// which overlaps the one before it, so no byte is tested alone.
+fn is_ascii(bytes: &[u8]) -> bool {
+    const WORD: usize = size_of::<u64>();
+    const HIGH_BITS: u64 = u64::from_ne_bytes([0x80; WORD]);
+    let Some(last) = bytes.len().checked_sub(WORD) else {
+        return bytes.is_ascii();
+    };
+    let word = |chunk: &[u8]| chunk.try_into().map_or(0, u64::from_ne_bytes);
+    let tail = word(&bytes[last..]);
+    bytes.chunks_exact(WORD).fold(tail, |any, chunk| any | word(chunk)) & HIGH_BITS == 0
+}
+
+/// `undefined`'s word (`closed_code::UNDEFINED_WORD`): it and `null`'s 0 lie below every string value's address.
+const UNDEFINED_WORD: usize = 1;
+
+/// Whether the string values at `left` and `right` are equal: one length word (its flag a function of the bytes) and
+/// the same bytes. An absent value (`null`, `undefined`), which one of them may be, equals no string.
+///
+/// # Safety
+/// Each must address a string value, its length word then that many bytes, or be an absent word while the other
+/// addresses one.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn quench_strings_equal(left: *const u8, right: *const u8) -> bool {
+    if left.addr() <= UNDEFINED_WORD || right.addr() <= UNDEFINED_WORD {
+        return false;
+    }
+    // SAFETY: the caller's contract; equal words name the same count of bytes past each.
+    unsafe {
+        let word = left.cast::<usize>().read_unaligned();
+        let count = word & !STRING_NON_ASCII;
+        word == right.cast::<usize>().read_unaligned()
+            && core::slice::from_raw_parts(left.add(STRING_LENGTH_BYTES), count)
+                == core::slice::from_raw_parts(right.add(STRING_LENGTH_BYTES), count)
     }
 }

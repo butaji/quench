@@ -88,8 +88,7 @@ impl<T: CollectionEntry> WeakEntries<T> {
         self.entries.len()
     }
 
-    /// Keeps the entries `keep` accepts. The positions are rebuilt only when an entry went: a
-    /// collection prunes every weak cell it reaches, and most lose no key.
+    /// Keeps the entries `keep` admits; the key index is rebuilt only when one left.
     pub(crate) fn retain(&mut self, keep: impl FnMut(&T) -> bool) {
         let before = self.entries.len();
         self.entries.retain(keep);

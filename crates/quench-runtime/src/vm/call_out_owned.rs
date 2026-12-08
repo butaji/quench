@@ -46,9 +46,9 @@ impl Vm {
     }
 
     /// The `StoreLocal` store of `value` to local `slot` of `owner`: the function-name, initialization and
-    /// constant rules, then the binding with its mirrors. This is the body of `Vm::store_local_step` (`vm/owner_step.rs`),
-    /// which takes the whole instruction and so cannot be called from a step that stores only its immediates.
-    fn store_local_value(
+    /// constant rules, then the binding with its mirrors: the `StoreLocal` row's call-out and the owner's
+    /// step (`Vm::store_local_step`) alike.
+    pub(super) fn store_local_value(
         &mut self,
         p: &ResidualProgram,
         owner: VarOwner,

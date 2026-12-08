@@ -97,18 +97,7 @@ unsafe fn window_storage<'a>(
 pub(super) unsafe fn environment_slot_read(cx: *mut (), slot: u16) -> Option<Value> {
     let cx = cx.cast::<LaneContext>();
     if !unsafe { (*cx).registers }.env().is_deleted() {
-        let (storage, _, function) = unsafe { window_storage(cx) }?;
-        if !function.local_slot_uses_environment(usize::from(slot)) || aliases_arguments(function) {
-            return None;
-        }
-        let mut stage = Concrete::new(std::ptr::null());
-        return quench_runtime::staged::environment::environment_slot(
-            &mut stage,
-            storage as u64,
-            slot,
-            (),
-        )
-        .map(Value::from_bits);
+        return unsafe { window_slot_read(cx, slot) };
     }
     let storage = super::super::frame_storage_in_lane(cx)?;
     let vm = unsafe { vm(cx) };
@@ -126,6 +115,21 @@ pub(super) unsafe fn environment_slot_read(cx: *mut (), slot: u16) -> Option<Val
     // A per-iteration copy shares every slot it does not renew with the slot's owner, which holds it
     // (`EnvironmentSlots::iteration_copy`): one hop, not the general path's binding search.
     vm.environment_slot_ordinary(frame.env, usize::from(slot))
+}
+
+/// The slot read of a window whose environment is deleted: slot `slot` of the window's storage where its function
+/// keeps that slot there, else the general path's (`None`).
+///
+/// # Safety
+/// `cx` is the running lane's context.
+unsafe fn window_slot_read(cx: *mut LaneContext, slot: u16) -> Option<Value> {
+    let (storage, _, function) = unsafe { window_storage(cx) }?;
+    if !function.local_slot_uses_environment(usize::from(slot)) || aliases_arguments(function) {
+        return None;
+    }
+    let mut stage = Concrete::new(std::ptr::null());
+    quench_runtime::staged::environment::environment_slot(&mut stage, storage as u64, slot, ())
+        .map(Value::from_bits)
 }
 
 /// `EnvironmentReads::slot_write`: the store to slot `slot` of the frame's environment where its function

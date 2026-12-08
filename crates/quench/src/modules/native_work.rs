@@ -57,3 +57,33 @@ pub(crate) fn submit(job: impl FnOnce() + Send + 'static) -> Result<(), String> 
         }))
         .map_err(|e| e.to_string())
 }
+
+/// Queues `poll` (a host function of the VM) as a worker poll: it runs on the loop's check
+/// phase, and the loop waits for a worker's wake instead of spinning on it.
+pub(crate) fn queue_worker_poll(
+    c: &mut crate::modules::js::Context<'_>,
+    poll: quench_runtime::RootId,
+) -> Result<(), quench_runtime::RootedError> {
+    let shared = crate::modules::js::node_state(c);
+    let id = shared
+        .borrow_mut()
+        .scheduler
+        .reserve_shared_immediate_id()
+        .ok_or_else(|| {
+            quench_runtime::RootedError::host("native work completion identifiers exhausted")
+        })?;
+    let callback = c.retain(poll)?;
+    let undefined = c.undefined();
+    let receiver = c.retain(undefined)?;
+    shared.borrow_mut().scheduler.queue_shared_immediate(
+        id,
+        crate::modules::shared_event_loop::SharedImmediateOwner::Worker,
+        crate::modules::shared_event_loop::SharedCallback {
+            execution: None,
+            callback,
+            receiver,
+            args: Vec::new(),
+        },
+    );
+    Ok(())
+}

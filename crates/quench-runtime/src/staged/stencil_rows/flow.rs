@@ -1,5 +1,6 @@
 //! The flow rows: moves, jumps, comparison jumps, safepoints and back edges, `!` of a stencil, run as each row's own step.
 
+pub(crate) use super::super::steps::step_back_edge_of;
 use super::super::steps::{step_arith_of, step_flow_of, step_generic_of, step_of};
 use super::super::{Comparison, NumericFrame, NumericStage, Operation, Step};
 use crate::bytecode::{Operand, Register};
@@ -90,14 +91,4 @@ pub(crate) fn step_safepoint_of<const KIND: u16, S: NumericStage, F: NumericFram
     proof: S::Proof,
 ) -> Step<S::Word, F::Control> {
     step_of::<KIND, _, _>(stage, frame, Operation::Safepoint { proof })
-}
-
-/// `BackEdge` under `proof`: polls the interrupt flag, then counts the taken edge, run as its step.
-#[inline(always)]
-pub(crate) fn step_back_edge_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
-    stage: &mut S,
-    frame: &mut F,
-    proof: S::Proof,
-) -> Step<S::Word, F::Control> {
-    step_of::<KIND, _, _>(stage, frame, Operation::BackEdge { proof })
 }

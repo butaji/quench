@@ -5,6 +5,42 @@ use super::*;
 use crate::Value;
 use crate::typed_ir::Type;
 
+/// A global-name step the host makes by the binding rules of the running activation
+/// (`HostStepFrame::global_name`): a name's read, `typeof` and write, and a script-top-level lexical
+/// binding's load and store.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum GlobalName {
+    /// The value of the name `atom` through cache `site` (`Vm::load_name`: a `with` scope, a global, an
+    /// uninitialized binding).
+    Load { atom: u32, site: u16 },
+    /// The `typeof` name of the global `atom` through cache `site`.
+    Typeof { atom: u32, site: u16 },
+    /// The store to the global name `atom` through cache `site`, `initialize` for a declaration.
+    Write { atom: u32, site: u16, initialize: bool },
+    /// The script-top-level binding `declaration` names, read through cache `site` (`LoadGlobalLexical`).
+    LexicalLoad { declaration: u32, site: u16 },
+    /// The store to the script-top-level binding `declaration` names, through cache `site`, `initialize`
+    /// for a declaration (`StoreGlobalLexical`).
+    LexicalStore {
+        declaration: u32,
+        site: u16,
+        initialize: bool,
+    },
+}
+
+/// The host's step `name`, storing the register `source` where it has one, defining `destination` where
+/// it has one.
+#[inline(always)]
+fn host_name<S: NumericStage, F: NumericFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    name: GlobalName,
+    (source, destination): (Option<Register>, Option<Register>),
+) -> Step<S::Word, F::Control> {
+    let answer = frame.global_name(stage, name, source);
+    defining(stage, frame, answer, destination)
+}
+
 /// `GlobalTypeof`: the frame's own `typeof` of the global, else the VM's.
 #[inline(always)]
 pub(super) fn global_typeof<S: NumericStage, F: NumericFrame<S>>(
@@ -15,11 +51,11 @@ pub(super) fn global_typeof<S: NumericStage, F: NumericFrame<S>>(
 ) -> Step<S::Word, F::Control> {
     match frame.global_typeof(stage, destination, atom, site) {
         Some(()) => Step::Value(stage.constant(0)),
-        None => calling(
+        None => host_name(
             stage,
             frame,
-            CallOut::GlobalTypeof { atom, site },
-            Some(destination),
+            GlobalName::Typeof { atom, site },
+            (None, Some(destination)),
         ),
     }
 }
@@ -55,16 +91,15 @@ pub(super) fn global_write<S: NumericStage, F: NumericFrame<S>>(
     }
     match frame.global_write(stage, source, atom, site, value, initialize) {
         Some(()) => Step::Value(value),
-        None => calling(
+        None => host_name(
             stage,
             frame,
-            CallOut::GlobalWrite {
-                source,
+            GlobalName::Write {
                 atom,
                 site,
                 initialize,
             },
-            None,
+            (Some(source), None),
         ),
     }
 }
@@ -81,11 +116,11 @@ pub(super) fn global_lexical_load<S: NumericStage, F: NumericFrame<S>>(
 ) -> Step<S::Word, F::Control> {
     match frame.global_lexical_declared(stage, declaration) {
         read @ Some(_) => defined(stage, frame, destination, read),
-        None => calling(
+        None => host_name(
             stage,
             frame,
-            CallOut::GlobalLexicalLoad { declaration, site },
-            Some(destination),
+            GlobalName::LexicalLoad { declaration, site },
+            (None, Some(destination)),
         ),
     }
 }
@@ -103,16 +138,15 @@ pub(super) fn global_lexical_store<S: NumericStage, F: NumericFrame<S>>(
     if !initialize && let Some(value) = frame.global_lexical_assign(stage, declaration, source) {
         return Step::Value(value);
     }
-    calling(
+    host_name(
         stage,
         frame,
-        CallOut::GlobalLexicalStore {
-            source,
+        GlobalName::LexicalStore {
             declaration,
             site,
             initialize,
         },
-        None,
+        (Some(source), None),
     )
 }
 
@@ -167,11 +201,11 @@ pub(super) fn load_name<S: NumericStage, F: NumericFrame<S>>(
         global_row(stage, frame, destination, (atom, site), proof),
         receiver,
     ) {
-        (None, None) => calling(
+        (None, None) => host_name(
             stage,
             frame,
-            CallOut::LoadName { atom, site },
-            Some(destination),
+            GlobalName::Load { atom, site },
+            (None, Some(destination)),
         ),
         (None, Some(_)) => Step::Unresolved,
         (Some(()), receiver) => {

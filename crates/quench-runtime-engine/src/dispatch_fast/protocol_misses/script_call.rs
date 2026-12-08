@@ -55,6 +55,8 @@ pub(crate) const CROSS_PLAIN_2: u8 = 22;
 pub(crate) const CROSS_PLAIN_3: u8 = 23;
 /// `script_call_cross_plain_miss::<4>`.
 pub(crate) const CROSS_PLAIN_4: u8 = 24;
+/// The frame call row (`CallForm::frame`) and its miss, `script_call_frame_miss`.
+pub(crate) const FRAME: u8 = 25;
 
 /// The miss body of a record of this family with static parameters `parameters`
 /// (`protocol_row!(OP, ACC, { protocol_family::SCRIPT_CALL | parameters })`).
@@ -107,12 +109,20 @@ const fn plain_argc_miss_of(parameters: u8) -> Option<Handler> {
 }
 
 /// The miss body of the script-call forms of `parameters` (its `RETURNS` cleared) that are not
-/// counted by their arguments: the full, environment, settling and cross-program forms.
+/// counted by their arguments: the full, environment, settling and frame forms, then the cross-program ones.
 const fn family_miss_of(parameters: u8) -> Option<Handler> {
     Some(match parameters {
         FULL => script_call_full_miss as Handler,
         ENVIRONMENT => script_call_environment_miss as Handler,
         SETTLES => script_call_settles_miss as Handler,
+        FRAME => script_call_frame_miss as Handler,
+        _ => return cross_miss_of(parameters),
+    })
+}
+
+/// The miss body of the cross-program script-call forms of `parameters`, or `None` for the other forms.
+const fn cross_miss_of(parameters: u8) -> Option<Handler> {
+    Some(match parameters {
         CROSS => script_call_cross_miss as Handler,
         CROSS_PLAIN_0 => script_call_cross_plain_miss::<0> as Handler,
         CROSS_PLAIN_1 => script_call_cross_plain_miss::<1> as Handler,

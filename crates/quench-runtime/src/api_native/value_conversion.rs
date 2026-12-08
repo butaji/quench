@@ -139,6 +139,17 @@ impl<'a> NativeContext<'a> {
         self.completion(result)
     }
 
+    /// `method` over `this` with `args`, by the builtin's own steps (`ArrayPrimordial`).
+    pub fn array_primordial_rooted(
+        &mut self,
+        method: crate::ArrayPrimordial,
+        this: RootId,
+        args: &[RootId],
+    ) -> Result<RootId, RootedError> {
+        let result = self.vm.embedding_array_primordial(method, this, args);
+        self.completion(result)
+    }
+
     /// Apply ToNumeric and the shared ++/-- numeric update, preserving BigInt.
     pub fn numeric_update_rooted(
         &mut self,

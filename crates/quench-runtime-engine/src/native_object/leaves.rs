@@ -1,10 +1,14 @@
 //! Splicing a module's leaf functions into their callers (Cranelift's inliner, `cranelift_codegen::inline`): a defined
 //! function that calls nothing, cannot trap and is a few instructions long is the composition of its caller's call with its body,
-//! so the caller holds the body itself, and the call's argument moves, frame and return fold away. A leaf has no
-//! safepoint, raises nothing and needs no site of its own, so the splice changes no table the image reads. The leaf
-//! stays defined for any caller that keeps its call.
+//! so the caller holds the body itself, and the call's argument moves, frame and return fold away. A leaf raises
+//! nothing and needs no site of its own, so the splice changes no table the image reads. The leaf stays defined for
+//! any caller that keeps its call. A leaf may not call even where no site is needed: measured on the V8 images
+//! (2026-12-08), splicing bodies that call the allocation's slow way grew each image 0.5-1.7 KB for 1.5% of deltablue's
+//! instructions.
 use super::{NATIVE_FUNCTION_NAMESPACE, NativeFunction};
 use cranelift_codegen::control::ControlPlane;
+use cranelift_codegen::entity::EntitySet;
+use cranelift_codegen::flowgraph::ControlFlowGraph;
 use cranelift_codegen::inline::{Inline, InlineCommand};
 use cranelift_codegen::isa::TargetIsa;
 use cranelift_codegen::{Context, ir};
@@ -15,11 +19,12 @@ use std::borrow::Cow;
 /// same image pages; a longer body would add more to each caller than its call costs.
 const LEAF_MOST_INSTRUCTIONS: usize = 32;
 
-/// The instructions of `function`, or `None` where one calls (it has a call signature) or may trap: a trap's site
-/// is its function's (a fault under a protected call resumes at that call's handler), which a splice would move.
+/// The instructions of `function` a path from its entry reaches, or `None` where one calls (it has a call signature)
+/// or may trap: a trap's site is its function's (a fault under a protected call resumes at that call's handler),
+/// which a splice would move. A block no path reaches (a restart block no row's check took) is not the leaf's.
 fn call_free_size(function: &ir::Function) -> Option<usize> {
     let mut count = 0;
-    for block in function.layout.blocks() {
+    for block in reached_blocks(function) {
         for inst in function.layout.block_insts(block) {
             let data = &function.dfg.insts[inst];
             let traps = data.opcode().can_trap()
@@ -32,6 +37,22 @@ fn call_free_size(function: &ir::Function) -> Option<usize> {
         }
     }
     Some(count)
+}
+
+/// The blocks of `function` a path from its entry reaches.
+fn reached_blocks(function: &ir::Function) -> Vec<ir::Block> {
+    let graph = ControlFlowGraph::with_function(function);
+    let mut seen = EntitySet::<ir::Block>::new();
+    let mut reached: Vec<ir::Block> = function.layout.entry_block().into_iter().collect();
+    reached.iter().for_each(|block| {
+        seen.insert(*block);
+    });
+    let mut next = 0;
+    while let Some(&block) = reached.get(next) {
+        next += 1;
+        reached.extend(graph.succ_iter(block).filter(|successor| seen.insert(*successor)));
+    }
+    reached
 }
 
 /// `function` as a leaf body: optimized for `isa` (folded, legalized, as the inliner takes a callee), where it calls
@@ -99,11 +120,44 @@ pub(super) fn inline_leaves(
         let NativeFunction::Definition { function, .. } = function else {
             continue;
         };
-        let mut context = Context::for_function(std::mem::replace(function, ir::Function::new()));
-        context
-            .inline(Leaves { functions: &leaves })
-            .map_err(|error| format!("splicing leaves: {error}"))?;
-        *function = context.func;
+        *function = spliced(std::mem::replace(function, ir::Function::new()), &leaves)?;
     }
     Ok(())
+}
+
+/// `function` with each call of a leaf among `leaves` (by declaration index) spliced in.
+fn spliced(function: ir::Function, leaves: &[Option<ir::Function>]) -> Result<ir::Function, String> {
+    let mut context = Context::for_function(function);
+    context
+        .inline(Leaves { functions: leaves })
+        .map_err(|error| format!("splicing leaves: {error}"))?;
+    Ok(context.func)
+}
+
+/// Splices leaves into each definition as it is defined, callees first, so a caller sees every leaf it calls: its
+/// IR can then be compiled and dropped at once, where `inline_leaves` holds every definition's until the module's
+/// last. Only the leaves' own bodies are kept.
+pub struct LeafSplicer<'i> {
+    leaves: Vec<Option<ir::Function>>,
+    isa: &'i dyn TargetIsa,
+}
+
+impl<'i> LeafSplicer<'i> {
+    /// A splicer for the module's functions, compiled for `isa`.
+    pub fn new(isa: &'i dyn TargetIsa) -> Self {
+        LeafSplicer {
+            leaves: Vec::new(),
+            isa,
+        }
+    }
+
+    /// Definition `index`'s `function` with the leaves defined so far spliced in, kept as a leaf itself where it is one.
+    pub fn splice(&mut self, index: usize, function: ir::Function) -> Result<ir::Function, String> {
+        let function = spliced(function, &self.leaves)?;
+        if self.leaves.len() <= index {
+            self.leaves.resize(index + 1, None);
+        }
+        self.leaves[index] = leaf(&function, self.isa);
+        Ok(function)
+    }
 }

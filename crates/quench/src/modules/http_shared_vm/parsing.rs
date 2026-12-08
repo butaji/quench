@@ -134,7 +134,7 @@ pub(crate) fn execute(
         if !parser.in_message() && !bytes.is_empty() {
             parser.started = Some(std::time::Instant::now());
         }
-        parser.push(&bytes);
+        parser.push(bytes);
     });
     loop {
         let Some(event) = with_parser(c, id, Parser::next) else {

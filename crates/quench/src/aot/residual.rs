@@ -2,24 +2,30 @@
 //! as its typed residual instead of on the engine. Each register's kind is solved over the
 //! program (`kinds`), the program lowers to one object of Cranelift functions (`lower`, `emit`)
 //! that calls the support object's edge rows where a value crosses the edge, and it links
-//! with that support object alone (`strict::link_object`). A program outside the forms the
+//! with that support object alone (`image_link::link_object`). A program outside the forms the
 //! analysis keeps falls back to the engine image, and the report names why.
 mod bodies;
+mod body_compile;
 #[path = "residual/builtins.rs"]
 mod builtins;
 #[path = "residual/call_emit.rs"]
 mod call_emit;
+mod callees_first;
 mod capture_slots;
-mod collects;
 mod constant_copies;
+mod dynamic;
+mod dynamic_emit;
 #[path = "residual/emit.rs"]
 mod emit;
 mod enumerate;
 #[path = "residual/fallback.rs"]
 mod fallback;
 mod field_cache;
+mod preserving;
+mod frame_objects;
 mod folded;
 mod fresh_this;
+mod heads;
 #[path = "residual/heap.rs"]
 mod heap;
 #[path = "residual/heap_emit.rs"]
@@ -29,6 +35,7 @@ mod held;
 #[path = "residual/host.rs"]
 mod host;
 mod inline;
+mod instance;
 /// The ranges of `Val::Integer`: integral binary64s, both infinities among them.
 mod integral;
 #[path = "residual/kinds.rs"]
@@ -36,6 +43,7 @@ mod kinds;
 #[path = "residual/loop_access.rs"]
 mod loop_access;
 mod loop_copy;
+mod loop_counter;
 #[path = "residual/loop_forms.rs"]
 mod loop_forms;
 mod loop_guard;
@@ -52,21 +60,30 @@ mod ops;
 mod overwritten;
 /// Access-path identity of field reads: the holder a bound keeps across reads of one path.
 mod paths;
+mod present;
 #[path = "residual/print.rs"]
 mod print;
 mod reals;
 mod refine;
+mod regexp;
 mod regions;
 mod register_emit;
 mod reuse;
 mod splice;
+mod stored_first;
 mod split_fold;
+mod states;
 mod stdin_lines;
+mod string_slices;
 mod text_units;
+mod threading;
 mod trails;
 mod union;
 mod union_emit;
+mod unread;
 mod unroll;
+mod value_tests;
+mod types;
 
 use serde_json::{json, Value};
 use std::path::Path;
@@ -87,9 +104,8 @@ pub(super) fn compile(
 ) -> Result<bool, String> {
     match built {
         Ok((object, provenance)) => {
-            super::strict::link_object(&object, output, work)?;
-            report["residual"] = json!({"status": "image",
-                "instructions": {"row": provenance.row, "folded": provenance.folded, "hand": provenance.hand}});
+            super::image_link::link_object(&object, output, work)?;
+            report["residual"] = json!({"status": "image", "instructions": instructions(&provenance)});
             report["engine_linked"] = json!(false);
             Ok(true)
         }
@@ -103,26 +119,67 @@ pub(super) fn compile(
     }
 }
 
+/// Writes the residual object an engine image runs before its engine (`engine_object`) to `path`: whether there is
+/// one; `report` names what it holds, or why the engine runs alone.
+pub(super) fn write_engine_object(
+    entry: &Path,
+    target: &quench_runtime::vm::jit_backend::NativeTarget,
+    path: &Path,
+    report: &mut Value,
+) -> Result<bool, String> {
+    match engine_object(entry, target) {
+        Ok((object, provenance)) => {
+            std::fs::write(path, object).map_err(|error| error.to_string())?;
+            report["residual"] = json!({"status": "linked", "instructions": instructions(&provenance)});
+            Ok(true)
+        }
+        Err(reason) => {
+            report["residual"] = json!({"status": "engine", "reason": reason});
+            Ok(false)
+        }
+    }
+}
+
+/// Where a residual object's instructions came from, as a report records it.
+fn instructions(provenance: &emit::Provenance) -> Value {
+    json!({"row": provenance.row, "folded": provenance.folded, "hand": provenance.hand})
+}
+
 /// The residual object of a program with its provenance, or why the residual declines (`program_object`).
 /// A program's script `entry` is the path it sees as `process.argv[1]`; `stdin_alone` is the build-time run's
 /// proof that it waited with standard input its sole pending source (`strict::Outcome::Waits`), which a program
 /// that reads standard input's lines needs.
 pub(super) type Built = Result<(Vec<u8>, emit::Provenance), String>;
 
-pub(super) fn program_object(entry: &Path, stdin_alone: bool) -> Built {
+pub(super) fn program_object(
+    entry: &Path,
+    target: &quench_runtime::vm::jit_backend::NativeTarget,
+    stdin_alone: bool,
+) -> Built {
     if !BARE {
         return Err("no bare support object on this target".into());
     }
+    object_for(entry, target, kinds::Host::Image { stdin_alone })
+}
+
+/// The residual object of `entry` that its engine's process runs first, as `quench` runs a script (`memory::run`):
+/// the same analysis, whose failed check restarts the run as the engine's. An engine image links it (`run_linked`).
+pub(super) fn engine_object(entry: &Path, target: &quench_runtime::vm::jit_backend::NativeTarget) -> Built {
+    object_for(entry, target, kinds::Host::Engine)
+}
+
+/// The residual object of `entry` for `host`, lowered for `target`.
+fn object_for(entry: &Path, target: &quench_runtime::vm::jit_backend::NativeTarget, host: kinds::Host) -> Built {
     let path = std::fs::canonicalize(entry).map_err(|error| error.to_string())?;
     kinds::lowered(
         || specialized(entry),
-        kinds::Host::Image { stdin_alone },
+        host,
         |program, analysis| {
             lower::object(
                 program,
                 analysis,
                 &path.display().to_string(),
-                &quench_runtime::vm::jit_backend::NativeTarget::default(),
+                target,
             )
         },
     )
@@ -230,6 +287,12 @@ fn specialized_source(
 /// status, or `None` where the engine runs it.
 pub(crate) fn run(entry: &Path, arguments: &[String]) -> Option<i32> {
     memory::run(entry, arguments)
+}
+
+/// Runs the residual program an engine image links (`engine_object`), whose entry is `main`, with `arguments`
+/// (`process.argv.slice(2)`): its exit status, or `None` in the engine's run after a failed check.
+pub fn run_linked(main: unsafe extern "C" fn() -> i32, arguments: &[String]) -> Option<i32> {
+    fallback::run_entry(main as usize, arguments)
 }
 
 #[cfg(test)]

@@ -170,35 +170,17 @@ pub fn concrete_step_finished(registers: *mut Value, reads: StepReads) {
     );
 }
 
-/// What an iteration step's body made in place (`IterationBody::step_in_place`): the value it
-/// yielded, or its iterator finished.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Stepped<W> {
+/// The outcome of an iterator's step made in place (`IterationFrame::step_in_place`): the value
+/// it yielded, or its end.
+pub enum InPlace<W> {
     Yielded(W),
     Finished,
-    /// The step's call is an activation the tier entered: a generator's `next` resumes the
-    /// generator, whose yield or return delivers the step to the reads' registers itself.
-    Resumed,
 }
 
-/// A tier's in-place body of an iteration step: the heap work no row makes, an array's or a
-/// String, Map or Set iterator's step (`Vm::step_in_place`). `None` (leaving at `miss`, before any
-/// write) where the step makes its call: a user iterator's, a hole's, or a generator's the tier
-/// does not enter (`Stepped::Resumed` where it does).
-pub trait IterationBody<S: Stage> {
-    fn step_in_place(
-        &mut self,
-        stage: &mut S,
-        iterator: S::Word,
-        method: S::Word,
-        miss: S::Miss,
-    ) -> Option<Stepped<S::Word>>;
-}
-
-/// The operands of a for-of or destructuring step: the registers of its `next` method and its
-/// iterator, the atoms its `done` and `value` reads name, and the registers they write.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct IterationSite {
+/// The records of an iteration step a tier delivers (`step_iteration_of`): the call's method and
+/// iterator registers, the atom operands of the reads after it, and the registers those reads write.
+#[derive(Clone, Copy)]
+pub struct StepSite {
     pub method: Register,
     pub iterator: Register,
     pub done_atom: u32,
@@ -206,35 +188,53 @@ pub struct IterationSite {
     pub reads: StepReads,
 }
 
-/// The step of an iteration site whose reads take its `done` and `value` (`reads_step`), in the
-/// register file at `registers`: the body's step in place, delivered to the registers those reads
-/// write (`step_yielded`, `step_finished`) with no result object. The tier continues past the last
-/// read of a yielded step and at the exit of a finished one. `None` (leaving at `miss`, before any
-/// write) where the reads name other atoms or the body declines.
-pub fn step_iteration_reads_of<S: Stage, B: IterationBody<S>>(
+/// A frame the iteration row steps over: its registers, the realm's step atoms, the heap step of an
+/// iterator that runs no guest code, and where the step continues.
+pub trait IterationFrame<S: Stage> {
+    type Control;
+    /// The frame's register window: register 0's address.
+    fn window(&mut self, stage: &mut S) -> S::Word;
+    /// `register`'s tagged word.
+    fn register(&mut self, stage: &mut S, register: Register) -> S::Word;
+    /// The atoms `done` and `value` of the running realm.
+    fn atoms(&mut self) -> StepAtoms;
+    /// `iterator`'s step by `method` where it runs no guest code (an array, String, Map or Set
+    /// iterator over its intact `next`); `None` where the frame does not make it.
+    fn step_in_place(&mut self, stage: &mut S, method: S::Word, iterator: S::Word) -> Option<InPlace<S::Word>>;
+    /// The continuation of a delivered step: past its value read where it `yielded`, else at its exit.
+    fn continues(&mut self, yielded: bool) -> Self::Control;
+}
+
+/// The iteration step's row: where the records after the step read its `done` and `value`
+/// (`reads_step`) and the frame steps the iterator in place, the step's delivery into those
+/// registers (`step_yielded`, `step_finished`) with no result object, then its continuation.
+/// Leaves at `miss` (`None`) for any other step, which the full call makes.
+#[inline(always)]
+pub fn step_iteration_of<S: Stage, F: IterationFrame<S>>(
     stage: &mut S,
-    body: &mut B,
-    registers: S::Word,
-    site: IterationSite,
-    atoms: StepAtoms,
+    frame: &mut F,
+    site: StepSite,
     miss: S::Miss,
-) -> Option<Stepped<S::Word>> {
+) -> Option<F::Control> {
+    let atoms = frame.atoms();
     let done = stage.constant(u64::from(site.done_atom));
     let value = stage.constant(u64::from(site.value_atom));
     let reads = reads_step(stage, done, value, atoms);
     stage.guard(reads, miss)?;
-    let at = Region::Frame.mutable();
-    let method = stage.load_u64(at, registers, word_bytes(site.method) as i32);
-    let iterator = stage.load_u64(at, registers, word_bytes(site.iterator) as i32);
-    let stepped = body.step_in_place(stage, iterator, method, miss)?;
-    match stepped {
-        Stepped::Yielded(value) => step_yielded(stage, registers, site.reads, value),
-        Stepped::Finished => {
-            step_finished(stage, registers, site.reads);
+    let method = frame.register(stage, site.method);
+    let iterator = frame.register(stage, site.iterator);
+    let step = frame.step_in_place(stage, method, iterator)?;
+    let window = frame.window(stage);
+    Some(match step {
+        InPlace::Yielded(value) => {
+            step_yielded(stage, window, site.reads, value);
+            frame.continues(true)
         }
-        Stepped::Resumed => {}
-    }
-    Some(stepped)
+        InPlace::Finished => {
+            step_finished(stage, window, site.reads);
+            frame.continues(false)
+        }
+    })
 }
 
 #[cfg(test)]

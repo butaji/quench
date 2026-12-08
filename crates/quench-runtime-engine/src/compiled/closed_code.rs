@@ -5,15 +5,21 @@
 //! builder: every instruction it wants is one of these or a row, so a hand-written handler does not compile.
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use calls::call_site;
 
 pub mod frontend;
 pub mod ir;
-mod safepoints;
-pub use safepoints::{declare_roots, quiet_call};
+mod float_live;
+pub use float_live::keep_floats;
+mod trivial_params;
+pub use trivial_params::remove_trivial_params;
 mod words;
 pub use words::{
-    ABSENT_INT32, CLOSURE_TAG_MASK, NULL_INT32, NULL_NUMBER, STRING_LENGTH_BYTES, UNDEFINED_WORD,
+    ABSENT_INT32, CLOSURE_RECORD_ALIGN, CLOSURE_TAG_MASK, NULL_INT32, NULL_NUMBER, UNDEFINED_WORD,
+};
+mod strings;
+pub use strings::{
+    ascii_unit, ascii_unit_within, string_ascii, string_bytes, string_present, string_text, string_word,
+    STRING_LENGTH_BYTES, STRING_NON_ASCII,
 };
 
 mod numbers;
@@ -34,9 +40,10 @@ pub use control::{
 };
 mod arithmetic;
 pub use arithmetic::{
-    conjoin, count, difference, incremented, is_null, offset, scaled, sign_extended, sum, truncated,
+    conjoin, count, difference, incremented, is_null, non_negative, offset, scaled, sign_extended, sum,
+    truncated,
 };
 mod calls;
 pub use calls::{call, protected_call, table_call};
 mod memory;
-pub use memory::{data_address, slot_address, slot_word, string_bytes, tagged, untagged};
+pub use memory::{data_address, slot_address, slot_word, tagged, untagged};

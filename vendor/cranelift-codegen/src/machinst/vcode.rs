@@ -77,9 +77,12 @@ pub trait VCodeInst: MachInst + MachInstEmit {}
 impl<I: MachInst + MachInstEmit> VCodeInst for I {}
 
 /// Quench: the most instructions a loop body may hold for its header to be
-/// aligned (see `VCode::small_loop_headers`): about one 64-byte fetch window
-/// of typical x64 encodings.
-const SMALL_LOOP_INSTS: usize = 16;
+/// aligned (see `VCode::small_loop_headers`): about four 64-byte fetch windows
+/// of typical x64 encodings. A body that size still decodes from the fewest
+/// windows once its header is aligned: V8-v7 crypto's `am3` loop (45
+/// instructions) placed anywhere swung its score 49.6K-56.5K, aligned
+/// 55.5K-58.0K.
+const SMALL_LOOP_INSTS: usize = 64;
 
 /// A function in "VCode" (virtualized-register code) form, after
 /// lowering.  This is essentially a standard CFG of basic blocks,
@@ -818,6 +821,11 @@ impl<I: VCodeInst> VCode<I> {
 
         let final_order = self.block_order.emission_order();
         let aligned_loops = self.small_loop_headers(final_order);
+        // Quench: a header aligned from the function's start is aligned in memory only where the function is, so the
+        // buffer requires that alignment of whoever places it.
+        if aligned_loops.iter().any(|aligned| *aligned) {
+            buffer.set_log2_min_function_alignment(I::small_loop_alignment().trailing_zeros() as u8);
+        }
 
         // Compute/save info we need for the prologue: clobbers and
         // number of spillslots.
@@ -1843,6 +1851,7 @@ pub struct VCodeConstants {
     pool_uses: crate::FxHashMap<Constant, VCodeConstant>,
     well_known_uses: crate::FxHashMap<*const [u8], VCodeConstant>,
     u64s: crate::FxHashMap<[u8; 8], VCodeConstant>,
+    generated: crate::FxHashMap<ConstantData, VCodeConstant>,
 }
 impl VCodeConstants {
     /// Initialize the structure with the expected number of constants.
@@ -1852,16 +1861,24 @@ impl VCodeConstants {
             pool_uses: crate::FxHashMap::with_capacity_and_hasher(expected_num_constants, Default::default()),
             well_known_uses: crate::FxHashMap::default(),
             u64s: crate::FxHashMap::default(),
+            generated: crate::FxHashMap::default(),
         }
     }
 
     /// Insert a constant; using this method indicates that a constant value will be used and thus
-    /// will be emitted to the `MachBuffer`. The current implementation can deduplicate constants
-    /// that are [VCodeConstantData::Pool] or [VCodeConstantData::WellKnown] but not
-    /// [VCodeConstantData::Generated].
+    /// will be emitted to the `MachBuffer`. Equal constants share one entry: a [VCodeConstantData::Pool] or
+    /// [VCodeConstantData::WellKnown] one by its identity, a [VCodeConstantData::Generated] or
+    /// [VCodeConstantData::U64] one by its bytes, which alone decide what the entry holds and how it aligns.
     pub fn insert(&mut self, data: VCodeConstantData) -> VCodeConstant {
         match data {
-            VCodeConstantData::Generated(_) => self.constants.push(data),
+            VCodeConstantData::Generated(bytes) => match self.generated.entry(bytes) {
+                Entry::Vacant(v) => {
+                    let vcode_constant = self.constants.push(VCodeConstantData::Generated(v.key().clone()));
+                    v.insert(vcode_constant);
+                    vcode_constant
+                }
+                Entry::Occupied(o) => *o.get(),
+            },
             VCodeConstantData::Pool(constant, _) => match self.pool_uses.get(&constant) {
                 None => {
                     let vcode_constant = self.constants.push(data);

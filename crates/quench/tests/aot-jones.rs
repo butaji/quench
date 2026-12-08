@@ -1,5 +1,5 @@
-//! The Typed-Jones gate of `quench compile`: a program that is not pure is refused by default,
-//! and `--engine-fallback` builds it as an engine image.
+//! The Typed-Jones gate of `quench compile`: a pure program writes its replay or residual image, and
+//! any other its engine image, which runs the residual `quench` would run first.
 use std::{fs, path::PathBuf, process::Command};
 
 /// A fresh directory for one test's files.
@@ -20,40 +20,7 @@ fn report(path: &PathBuf) -> serde_json::Value {
 const DECLINED: &str = "console.log(JSON.parse(process.argv[2] || '1'));\n";
 
 #[test]
-fn declined_program_is_refused_without_output() {
-    let directory = directory("refused");
-    let entry = directory.join("entry.js");
-    let output = directory.join("program");
-    let report_path = directory.join("report.json");
-    fs::write(&entry, DECLINED).unwrap();
-    let compile = Command::new(env!("CARGO_BIN_EXE_quench"))
-        .arg("compile")
-        .arg(&entry)
-        .arg("-o")
-        .arg(&output)
-        .arg("--report")
-        .arg(&report_path)
-        .output()
-        .unwrap();
-    assert!(!compile.status.success());
-    let stderr = String::from_utf8_lossy(&compile.stderr);
-    assert!(stderr.contains("not Typed-Jones-pure"), "{stderr}");
-    assert!(stderr.contains("residual declined"), "{stderr}");
-    assert!(!output.exists());
-    let report = report(&report_path);
-    assert_eq!(report["status"], "refused");
-    assert!(
-        report["reason"]
-            .as_str()
-            .is_some_and(|reason| reason.starts_with("residual declined: ")),
-        "{}",
-        report["reason"]
-    );
-    fs::remove_dir_all(directory).unwrap();
-}
-
-#[test]
-fn engine_fallback_builds_the_declined_program() {
+fn declined_program_builds_its_engine_image() {
     let directory = directory("fallback");
     let entry = directory.join("entry.js");
     let output = directory.join("program");
@@ -66,7 +33,7 @@ fn engine_fallback_builds_the_declined_program() {
         .arg(&output)
         .arg("--report")
         .arg(&report_path)
-        .args(["--engine-fallback", "--profile", "experiment"])
+        .args(["--profile", "experiment"])
         .output()
         .unwrap();
     assert!(
@@ -74,11 +41,9 @@ fn engine_fallback_builds_the_declined_program() {
         "{}",
         String::from_utf8_lossy(&compile.stderr)
     );
-    assert!(output.exists());
     let report = report(&report_path);
     assert_eq!(report["status"], "compiled");
     assert_eq!(report["execution_mode"], "native_only");
-    assert_eq!(report["engine_fallback"]["requested"], true);
     assert!(
         report["engine_fallback"]["declined"]
             .as_str()
@@ -86,6 +51,8 @@ fn engine_fallback_builds_the_declined_program() {
         "{}",
         report["engine_fallback"]
     );
+    let run = Command::new(&output).arg("[2]").output().unwrap();
+    assert_eq!(String::from_utf8_lossy(&run.stdout), "[ 2 ]\n");
     fs::remove_dir_all(directory).unwrap();
 }
 
@@ -266,9 +233,104 @@ fn this_field_clamp_print_what_node_prints() {
 /// and what the first run printed before the check is printed once, by the engine's run.
 #[test]
 fn a_failed_field_check_reruns_the_program_on_the_engine() {
-    let cache = directory("held_count_past_int32");
+    default_run_prints("held_count_past_int32", "before\n16327747672473600\n");
+}
+
+/// A run-time string's `length`, `charCodeAt` and `charAt` read its bytes where it is ASCII; one past ASCII fails
+/// the check, and the run starts again as the engine's.
+#[test]
+fn runtime_string_units_print_what_node_prints() {
+    default_run_prints(
+        "runtime_string_units",
+        "xff 3 324 x.f.f.\nx1000 5 313 x.1.0.0.0.\nx75bcd15 8 627 x.7.5.b.c.d.1.5.\n\u{e9}x7 3 408 \u{e9}.x.7.\n",
+    );
+}
+
+/// A capture read after its store in the same activation holds the word the slot holds (an int32 widened to the
+/// slot's Number), and a `var` compared before its first store is `undefined`, unequal to every Number.
+#[test]
+fn capture_forms_print_what_node_prints() {
+    residual_prints("capture_forms", "4503599627370496 24\n2080\n");
+}
+
+/// A sum computed into a call's argument window is read by the call, so it is no truncated residue.
+#[test]
+fn window_arguments_print_what_node_prints() {
+    residual_prints("window_arguments", "2147483648\n");
+}
+
+/// Int32 elements of an array with holes summed and stepped (each read checked present), integers past int32 stored
+/// into a growing array of int32s (checked), and products past int32 a program means (binary64) print what Node prints.
+#[test]
+fn int32_assumptions_print_what_node_prints() {
+    default_run_prints(
+        "int32_assumptions",
+        "607545 202516 6052 3397654675456 176828486\n",
+    );
+}
+
+/// `Date.now()`, `getTime` and `valueOf` read the clock edge in a residual image, as Node reads the clock.
+#[test]
+fn date_now_compiles_residual() {
+    residual_prints("date_now", "499500 true true function true\n");
+}
+
+/// Loops that count down print what Node prints: their guards hold, or fail and run the checked copy.
+#[test]
+fn countdown_guard_prints_what_node_prints() {
+    default_run_prints("countdown_guard", "14850 3675 594 NaN\n");
+}
+
+/// A sum that reads a hole is NaN: the presence check fails, and the engine's run prints what Node prints.
+#[test]
+fn hole_read_restarts_print_what_node_prints() {
+    default_run_prints("hole_read_restarts", "NaN\n");
+}
+
+/// A constant array of different texts read at keys only the run knows: each word holds its text's string value.
+#[test]
+fn constant_text_elements_print_what_node_prints() {
+    default_run_prints("constant_text_elements", "alpha;be;gam; 10 3\n");
+}
+
+/// RegExp literals' `exec` and `replace` by a text, global and not, run the in-process matcher over ASCII subjects.
+#[test]
+fn regexp_literals_print_what_node_prints() {
+    default_run_prints(
+        "regexp_literals",
+        "[hello world|hello world|  hello world  |  hello world  |  hll wrld  ][a.b.c#d#|a.b.c#d#|a.b.cd|a.-.c#d#|.b.c#d#]\
+         [||||][||   |   |   ][abbbc|abbbc|abbbc|a-c|bbbc][x\t y|x\t y|x\t y|x\t y|x\t y][bad|bad|bad|-ad|bd]\n",
+    );
+}
+
+/// A subject past ASCII fails the matcher's check, and the run starts again as the engine's.
+#[test]
+fn regexp_restarts_print_what_node_prints() {
+    default_run_prints("regexp_restarts", "pln|cf\u{e9}  lt\n");
+}
+
+/// `substring` between Number bounds, `fromCharCode` of a Number and `charCodeAt` at a Number index print what Node
+/// prints, a NUL from `fromCharCode(NaN)` included (its run restarts as the engine's).
+#[test]
+fn string_slices_print_what_node_prints() {
+    default_run_prints(
+        "string_slices",
+        "abcdefgh|abcdefgh|abcdefgh,aecdefgh|bcdefgh|abcdefgh,abcjefgh|defgh|bcdefgh,abcdeogh|fgh|defgh,abcdefsh|gh|efgh,abcdefgh\0||gh\n",
+    );
+}
+
+/// Strings past ASCII: `length`, `charCodeAt`, `substring` and the matchers count the UTF-16 units of their UTF-8
+/// bytes, a surrogate pair included, and print what Node prints with no restart.
+#[test]
+fn string_wide_prints_what_node_prints() {
+    default_run_prints("string_wide", "12:215:af\u{00e9} au lai:\u{00e9}  :caf- au lait|5:242:\u{2030}y\u{2014}:\u{2030}\u{2014}:x\u{2030}y-z|5:222:lai::plain|2:328::\u{00a4}\u{00a4}:\u{00a4}\u{00a4}|4:195:\u{1f600}:\u{1f600}:a\u{1f600}b\n");
+}
+
+/// The default run of the fixture `name`, in-process with its exact fallback, prints `printed`.
+fn default_run_prints(name: &str, printed: &str) {
+    let cache = directory(name);
     let entry = format!(
-        "{}/tests/fixtures/residual/held_count_past_int32.js",
+        "{}/tests/fixtures/residual/{name}.js",
         env!("CARGO_MANIFEST_DIR")
     );
     let run = Command::new(env!("CARGO_BIN_EXE_quench"))
@@ -281,10 +343,7 @@ fn a_failed_field_check_reruns_the_program_on_the_engine() {
         "{}",
         String::from_utf8_lossy(&run.stderr)
     );
-    assert_eq!(
-        String::from_utf8_lossy(&run.stdout),
-        "before\n16327747672473600\n"
-    );
+    assert_eq!(String::from_utf8_lossy(&run.stdout), printed);
     fs::remove_dir_all(cache).unwrap();
 }
 
@@ -314,4 +373,24 @@ fn residual_prints(name: &str, printed: &str) {
     let run = Command::new(&output).output().unwrap();
     assert_eq!(String::from_utf8_lossy(&run.stdout), printed);
     fs::remove_dir_all(directory).unwrap();
+}
+
+/// Matcher calls whose answer nothing reads skip the search where nothing observes it, and keep it where a sticky
+/// literal's `lastIndex` moves: what Node prints, with no restart.
+#[test]
+fn regexp_unread_prints_what_node_prints() {
+    default_run_prints("regexp_unread", "axb,xab,axb;xab,aab,xab;aab,axb,aab;\n");
+}
+
+#[test]
+fn string_probes_print_what_node_prints() {
+    let round = |n: u32| format!("equal,equal,1.5,(){n};");
+    let rounds: String = (0..3).map(round).collect();
+    default_run_prints("string_probes", &format!("6 3 {rounds}\n"));
+}
+
+#[test]
+fn dynamic_words_print_what_node_prints() {
+    let round = "oP,n,nz,nN,sa,se,bT,bF,o,nf,;";
+    default_run_prints("dynamic_words", &format!("{}\n", round.repeat(3)));
 }

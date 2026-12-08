@@ -1,7 +1,7 @@
 //! The unfolding of calls into their callers (`unfolded`): each function's code with every call `inline`
 //! unfolds replaced by its callee's code, the callee's own calls unfolded first, so one splicing reaches every level a
 //! cycle-free call chain has.
-use super::bodies::{relocate, Bodies, ProgramPc};
+use super::bodies::{relocate, starts_of, Bodies, ProgramPc};
 use super::inline::{self, CalleeFacts, SiteFact};
 use super::kinds::{Analysis, Val};
 use quench_runtime::bytecode::unfold::{self, Body, Site, Unfolded};
@@ -17,17 +17,18 @@ pub(super) fn unfolded(program: &ResidualProgram, analysis: &Analysis) -> Option
 }
 
 /// `bodies` with each call `analysis` names a small leaf closure at unfolded, and whether any call unfolds. Only a
-/// program function whose code `bodies` share with `analysis`'s unfolds, and a function that holds a specialized call
-/// site keeps its own instructions, so the site's pc still names it.
+/// program function whose code `bodies` share with `analysis`'s unfolds. A call that runs a copy (`Bodies::copy_sites`)
+/// stays a call, and its site moves with its instruction (`Bodies::set_spliced`).
 pub(super) fn unfolded_into(
     mut bodies: Bodies,
     program: &ResidualProgram,
     analysis: &Analysis,
 ) -> (Bodies, bool) {
     let facts = CalleeFacts::of(program, analysis);
+    let copied = bodies.copy_sites();
     let mut spliced: Vec<Option<Option<Spliced>>> = vec![None; analysis.bodies.count()];
     for function in 0..program.function_count() as u32 {
-        splice((program, analysis, &facts), function, &mut spliced);
+        splice((program, analysis, &facts, &copied), function, &mut spliced);
     }
     let mut any = false;
     for (function, body) in spliced.into_iter().enumerate() {
@@ -42,62 +43,53 @@ pub(super) fn unfolded_into(
     (bodies, any)
 }
 
-/// Whether `function` runs in `bodies` the code `other` gives it, and calls no copy there (`Bodies::calls_a_copy`).
+/// Whether `function` runs in `bodies` the code `other` gives it.
 fn shares_code(bodies: &Bodies, other: &Bodies, function: u32) -> bool {
     let words = |code: &[WideInstruction]| {
         code.iter()
             .map(|instruction| instruction.words())
             .collect::<Vec<_>>()
     };
-    !bodies.calls_a_copy(function) && words(bodies.code(function)) == words(other.code(function))
+    words(bodies.code(function)) == words(other.code(function))
 }
 
-/// Records in `spliced` the code of `function` with its calls unfolded (`spliced_body`), each callee's first: a program
-/// function a specialized site's pc names, or a copy, keeps its own.
-fn splice(
-    cx: (&ResidualProgram, &Analysis, &CalleeFacts),
-    function: u32,
-    spliced: &mut [Option<Option<Spliced>>],
-) {
+/// The program, its solve, its callees' facts, and the (caller, pc) of each call that runs a copy.
+type Cx<'a> = (
+    &'a ResidualProgram,
+    &'a Analysis,
+    &'a CalleeFacts,
+    &'a [(u32, u32)],
+);
+
+/// Records in `spliced` the code of `function` with its calls unfolded (`spliced_body`), each callee's first: a copy
+/// keeps its own.
+fn splice(cx: Cx<'_>, function: u32, spliced: &mut [Option<Option<Spliced>>]) {
     if spliced[function as usize].is_some() {
         return;
     }
-    let (program, analysis, _) = cx;
-    let body = (function < program.function_count() as u32
-        && !analysis.bodies.calls_a_copy(function))
-    .then(|| spliced_body(cx, function, spliced))
-    .flatten();
+    let body = (function < cx.0.function_count() as u32)
+        .then(|| spliced_body(cx, function, spliced))
+        .flatten();
     spliced[function as usize] = Some(body);
 }
 
 /// `function`'s code with each call `inline` unfolds replaced by its callee's spliced code; `None` where none unfolds.
 fn spliced_body(
-    cx: (&ResidualProgram, &Analysis, &CalleeFacts),
+    cx: Cx<'_>,
     function: u32,
     spliced: &mut [Option<Option<Spliced>>],
 ) -> Option<Spliced> {
-    let (program, analysis, facts) = cx;
-    let kinds = analysis.functions.get(function as usize)?.as_ref()?;
+    let (program, analysis, ..) = cx;
     if !spliceable(program, analysis, function) {
         return None;
     }
     let code = analysis.bodies.code(function);
-    let mut top = analysis.bodies.registers(function) as u16;
+    let (base, mut window) = (analysis.bodies.registers(function) as u16, 0);
     let mut unfolded: Vec<Option<(Vec<WideInstruction>, Vec<ProgramPc>)>> = vec![None; code.len()];
-    for (pc, instruction) in code.iter().enumerate() {
-        let Some(state) = kinds.states.get(pc).and_then(Option::as_ref) else {
-            continue;
-        };
-        let Some(planned) = call_site(facts, state, *instruction, top) else {
-            continue;
-        };
-        splice(cx, planned.callee, spliced);
-        let callee = callee_body(analysis, planned.callee, spliced);
-        if let Some(done) = unfold_planned(program, analysis, (function, &callee), &planned) {
-            top += done.registers;
-            let call = analysis.bodies.site(function, pc);
-            let sites = unfolded_sites(callee.sites, &done, call);
-            unfolded[pc] = Some((done.code, sites));
+    for pc in 0..code.len() {
+        if let Some((done, sites, registers)) = unfolded_call(cx, (function, pc), base, spliced) {
+            window = window.max(registers);
+            unfolded[pc] = Some((done, sites));
         }
     }
     unfolded.iter().any(Option::is_some).then(|| {
@@ -106,9 +98,31 @@ fn spliced_body(
         Spliced {
             code,
             sites,
-            registers: top,
+            registers: base + window,
+            starts: starts_of(&unfolded),
         }
     })
+}
+
+/// The call at `pc` of `function` unfolded into the window at `base`: its code, their sites and the registers it takes;
+/// `None` where `inline` keeps the call or the call runs a copy.
+fn unfolded_call(
+    cx: Cx<'_>,
+    (function, pc): (u32, usize),
+    base: Register,
+    spliced: &mut [Option<Option<Spliced>>],
+) -> Option<(Vec<WideInstruction>, Vec<ProgramPc>, u16)> {
+    let (program, analysis, facts, copied) = cx;
+    if copied.contains(&(function, pc as u32)) {
+        return None;
+    }
+    let state = analysis.functions.get(function as usize)?.as_ref()?.states.get(pc)?;
+    let planned = call_site(facts, &state, analysis.bodies.code(function)[pc], base)?;
+    splice(cx, planned.callee, spliced);
+    let callee = callee_body(analysis, planned.callee, spliced);
+    let done = unfold_planned(program, analysis, (function, &callee), &planned)?;
+    let sites = unfolded_sites(callee.sites, &done, analysis.bodies.site(function, pc));
+    Some((done.code, sites, done.registers))
 }
 
 /// A function's code as a caller unfolds it: with its own calls unfolded where they fit, else as it is.
@@ -116,17 +130,23 @@ fn spliced_body(
 pub(super) struct Spliced {
     pub(super) code: Vec<WideInstruction>,
     pub(super) sites: Vec<ProgramPc>,
+    /// The caller's registers and the widest unfolding's window above them: every unfolding takes that one window, as
+    /// an unfolded body runs whole within its call, so its registers are dead past it and the next body names them
+    /// afresh.
     pub(super) registers: u16,
+    /// Where each instruction of the code before the splicing starts in it (`bodies::starts_of`).
+    pub(super) starts: Vec<u32>,
 }
 
-/// The code a call of `callee` unfolds: its spliced code where that stays short enough to inline, else its own.
+/// The code a call of `callee` unfolds: its spliced code, its own calls unfolded too (`inline` bounds the callee by its own
+/// length, so a chain of short leaves unfolds whole), else its own.
 fn callee_body<'a>(
     analysis: &'a Analysis,
     callee: u32,
     spliced: &'a [Option<Option<Spliced>>],
 ) -> CalleeCode<'a> {
     match &spliced[callee as usize] {
-        Some(Some(body)) if body.code.len() <= inline::INLINE_MAX_BYTECODES => CalleeCode {
+        Some(Some(body)) => CalleeCode {
             code: &body.code,
             sites: &body.sites,
             registers: body.registers,
@@ -224,9 +244,10 @@ fn unfold_planned(
 ) -> Option<Unfolded> {
     let homes = unfold::parameter_homes(program.function(analysis.bodies.origin(planned.callee)));
     let code = inline::entry_captures(analysis, (caller, planned.callee), callee.code)?;
+    let (code, registers) = inline::registered_locals(&code, callee.registers)?;
     let body = Body {
         code: &code,
-        registers: callee.registers,
+        registers,
         homes: &homes,
     };
     let mut done = unfold::unfold(body, planned.site).ok()?;

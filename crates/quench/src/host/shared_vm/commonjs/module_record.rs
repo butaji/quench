@@ -237,64 +237,47 @@ pub(super) fn throw_module_load_error(
     }
     Ok(context.throw(exception))
 }
+/// A change to a parent's `children`, as Node's loader makes it (`updateChildren`, a failed
+/// load's unlink), by the array primordials its loader uses.
 pub(super) enum ChildTransition {
+    /// A new module's record joins its parent: appended without a search.
+    Adopt,
+    /// A loaded module joins a parent unless already among its children.
     Attach,
+    /// The module leaves its parent's children.
     Detach,
 }
 
-/// Node's `updateChildren`: a module attaches to its parent's `children` unless already there
-/// (`ArrayPrototypeIncludes`, run as the intrinsic: every cached `require` checks it), and a
-/// detached one leaves its place.
 pub(super) fn transition_child(
     context: &mut Context<'_>,
     parent: RootId,
     module: RootId,
     transition: ChildTransition,
 ) -> Result<(), RootedError> {
+    use quench_runtime::ArrayPrimordial;
     let children = get(context, parent, "children")?;
-    match transition {
-        ChildTransition::Attach if context.array_includes_rooted(children, module)? => Ok(()),
-        ChildTransition::Attach => {
-            let length = children_length(context, children)?;
-            set(context, children, &length.to_string(), module)
-        }
-        ChildTransition::Detach => detach_child(context, children, module),
-    }
-}
-
-fn children_length(context: &mut Context<'_>, children: RootId) -> Result<usize, RootedError> {
-    let length = get(context, children, "length")?;
-    context
-        .rooted_value(length)
-        .and_then(|value| value.as_number())
-        .map(|length| length as usize)
-        .ok_or_else(|| RootedError::host("invalid module children length"))
-}
-
-/// Removes `module` from `children`, closing its gap.
-fn detach_child(
-    context: &mut Context<'_>,
-    children: RootId,
-    module: RootId,
-) -> Result<(), RootedError> {
-    let length = children_length(context, children)?;
-    let mut position = None;
-    for index in 0..length {
-        let child = get(context, children, &index.to_string())?;
-        if context.rooted_value(child) == context.rooted_value(module) {
-            position = Some(index);
-            break;
-        }
-    }
-    let Some(position) = position else {
+    if !context.is_object_rooted(children)? {
         return Ok(());
-    };
-    for index in position..length - 1 {
-        let next = get(context, children, &(index + 1).to_string())?;
-        set(context, children, &index.to_string(), next)?;
     }
-    let length = context.number((length - 1) as f64);
-    set(context, children, "length", length)
+    let position = match transition {
+        ChildTransition::Adopt => None,
+        ChildTransition::Attach | ChildTransition::Detach => {
+            let found = context.array_primordial_rooted(ArrayPrimordial::IndexOf, children, &[module])?;
+            context.rooted_value(found).and_then(|value| value.as_number()).filter(|&index| index >= 0.0)
+        }
+    };
+    match (transition, position) {
+        (ChildTransition::Adopt | ChildTransition::Attach, None) => {
+            context.array_primordial_rooted(ArrayPrimordial::Push, children, &[module])?;
+        }
+        (ChildTransition::Detach, Some(index)) => {
+            let start = context.number(index);
+            let count = context.number(1.0);
+            context.array_primordial_rooted(ArrayPrimordial::Splice, children, &[start, count])?;
+        }
+        _ => {}
+    }
+    Ok(())
 }
 
 pub(super) fn set(

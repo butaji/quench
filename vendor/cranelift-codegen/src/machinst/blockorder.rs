@@ -374,11 +374,23 @@ impl BlockLoweringOrder {
                 tops[lp] = None;
             }
         }
+        let headed = self.headed_loops(f, &membership, &tops);
         let mut emitted = CompoundBitSet::<usize>::with_capacity(self.lowered_order.len());
         let mut order = SmallVec::new();
         for (index, lp) in membership.iter().copied().enumerate() {
             let block = BlockIndex::new(index);
             if self.is_cold(block) || emitted.contains(index) { continue; }
+            if let Some(lp) = lp && let Some((latch, exit)) = headed[lp]
+                && index + 1 <= latch.index() && !emitted.contains(exit.index()) {
+                let body = (index + 1..=latch.index())
+                    .filter(|at| membership[*at] == Some(lp) && !self.is_cold(BlockIndex::new(*at)) && !emitted.contains(*at))
+                    .collect::<SmallVec<[usize; INLINE_EMISSION_BLOCKS]>>();
+                for at in body.into_iter().chain([index, exit.index()]) {
+                    order.push(BlockIndex::new(at));
+                    emitted.insert(at);
+                }
+                continue;
+            }
             if let Some(lp) = lp && let Some(top) = tops[lp] {
                 let exit = exits[lp].expect("conditional cycle exit");
                 if !emitted.contains(exit.index()) {
@@ -403,6 +415,40 @@ impl BlockLoweringOrder {
         order.extend((0..self.lowered_order.len()).map(BlockIndex::new)
             .filter(|block| self.is_cold(*block)));
         order
+    }
+
+    /// Quench: the branching loops that close at their header, by loop: its latch and exit. A loop qualifies when the
+    /// simple-cycle rotation (`plan_emission`) does not take it, its header is its first block in the lowering RPO
+    /// and ends in a `brif` with one edge out to a hot block, and no block from the header to its last hot block (the
+    /// latch, a predecessor of the header) belongs to another loop. Its own hot blocks are emitted together; the code
+    /// outside it that the RPO interleaves (its exits' paths) follows it.
+    /// Emitting the header after the latch (Muchnick's loop inversion done by placement) lets the latch fall into
+    /// the test and the test fall out to the exit, so each iteration takes one branch rather than a jump and a branch.
+    fn headed_loops(&self, f: &Function, membership: &[Option<Loop>], tops: &SecondaryMap<Loop, Option<BlockIndex>>)
+        -> SecondaryMap<Loop, Option<(BlockIndex, BlockIndex)>>
+    {
+        let mut headed = SecondaryMap::<Loop, Option<(BlockIndex, BlockIndex)>>::new();
+        let mut first = SecondaryMap::<Loop, Option<usize>>::new();
+        let mut last = SecondaryMap::<Loop, usize>::new();
+        for (index, lp) in membership.iter().enumerate() {
+            let Some(lp) = *lp else { continue; };
+            first[lp].get_or_insert(index);
+            if !self.is_cold(BlockIndex::new(index)) { last[lp] = index; }
+        }
+        for (lp, header) in first.iter() {
+            let Some(header) = *header else { continue; };
+            let (latch, block) = (BlockIndex::new(last[lp]), BlockIndex::new(header));
+            let (terminator, successors) = self.succ_indices(block);
+            let brif = terminator.is_some_and(|inst| f.dfg.insts[inst].opcode() == Opcode::Brif);
+            let out: SmallVec<[BlockIndex; 2]> = successors.iter().copied()
+                .filter(|succ| membership[succ.index()] != Some(lp)).collect();
+            let own = (header..=latch.index()).all(|at| membership[at].is_none_or(|other| other == lp));
+            let closes = self.succ_indices(latch).1.contains(&block);
+            if header != 0 && tops[lp].is_none() && brif && own && closes && out.len() == 1 && !self.is_cold(out[0]) {
+                headed[lp] = Some((latch, out[0]));
+            }
+        }
+        headed
     }
 
     /// Final machine-code placement, independent of the lowering RPO.

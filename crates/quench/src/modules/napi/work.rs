@@ -22,7 +22,7 @@ use std::os::fd::AsRawFd;
 use std::os::fd::RawFd;
 #[cfg(not(target_os = "linux"))]
 use std::os::unix::net::UnixStream;
-use std::sync::atomic::{AtomicU64, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 
 type Execute = unsafe extern "C" fn(*mut Env, *mut c_void);
@@ -48,9 +48,6 @@ pub(super) struct EventQueue {
 }
 
 pub(crate) struct WakeSignal {
-    /// How many times the signal was notified: a parked poll (`park_shared_native_immediate`)
-    /// runs again once this moves past the count it was parked under.
-    notified: AtomicU64,
     #[cfg(target_os = "linux")]
     fd: RawFd,
     #[cfg(not(target_os = "linux"))]
@@ -68,10 +65,7 @@ impl WakeSignal {
             if fd < 0 {
                 return Err(std::io::Error::last_os_error());
             }
-            Ok(Self {
-                notified: AtomicU64::new(0),
-                fd,
-            })
+            Ok(Self { fd })
         }
         #[cfg(not(target_os = "linux"))]
         {
@@ -79,7 +73,6 @@ impl WakeSignal {
             reader.set_nonblocking(true)?;
             writer.set_nonblocking(true)?;
             Ok(Self {
-                notified: AtomicU64::new(0),
                 reader: Mutex::new(reader),
                 writer: Mutex::new(writer),
             })
@@ -87,7 +80,6 @@ impl WakeSignal {
     }
 
     pub(crate) fn notify(&self) {
-        self.notified.fetch_add(1, Ordering::Release);
         #[cfg(target_os = "linux")]
         {
             let value: u64 = 1;
@@ -224,15 +216,6 @@ pub(super) fn push(events: &Events, event: Event) {
 
 pub(crate) fn wake_fd() -> Option<RawFd> {
     WAKE_SIGNAL.with(|slot| slot.borrow().as_ref().map(|signal| signal.raw_fd()))
-}
-
-/// How many times the calling thread's wake signal was notified (`WakeSignal::notified`).
-pub(crate) fn wake_notifications() -> u64 {
-    WAKE_SIGNAL.with(|slot| {
-        slot.borrow()
-            .as_ref()
-            .map_or(0, |signal| signal.notified.load(Ordering::Acquire))
-    })
 }
 
 pub(crate) fn drain_wake() {

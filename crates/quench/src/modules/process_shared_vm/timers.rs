@@ -143,7 +143,7 @@ pub(super) fn run_check_phase(
     };
     let _check_span =
         crate::modules::trace_state::EnvironmentSpan::enter(shared_state, "CheckImmediate");
-    let mut ran_immediate = run_and_clear_native_immediates(runtime, program, shared_state)?;
+    let mut ran_immediate = run_native_immediates(runtime, program, shared_state, cutoff)?;
     let cutoff = shared_state
         .borrow()
         .scheduler
@@ -158,7 +158,7 @@ pub(super) fn run_check_phase(
         ran_immediate = true;
         run_shared_immediate(runtime, program, shared_state, immediate)?;
     }
-    Ok(ran_immediate)
+    Ok(ran_immediate || shared_state.borrow().scheduler.has_runnable_shared_immediates())
 }
 
 /// One queued immediate: its reference is settled, its callback runs, and the jobs it queued
@@ -189,20 +189,22 @@ fn run_shared_immediate(
     Ok(())
 }
 
-fn run_and_clear_native_immediates(
+/// The host immediates queued through `cutoff`; whether any but a worker poll ran.
+fn run_native_immediates(
     runtime: &mut quench_runtime::Runtime<NodeHost>,
     program: &quench_runtime::ResidualProgram,
     state: &Rc<RefCell<crate::host::SharedNodeState>>,
+    cutoff: u64,
 ) -> Result<bool, String> {
     let _span =
         crate::modules::trace_state::EnvironmentSpan::enter(state, "RunAndClearNativeImmediates");
     let mut ran = false;
     loop {
-        let immediate = state.borrow_mut().scheduler.take_shared_native_immediate();
+        let immediate = state.borrow_mut().scheduler.take_shared_native_immediate_through(cutoff);
         let Some(immediate) = immediate else {
             return Ok(ran);
         };
-        ran = true;
+        ran |= immediate.owner != crate::modules::shared_event_loop::SharedImmediateOwner::Worker;
         if let Err(error) = invoke_async_callback(runtime, program, immediate.callback)
             .and_then(|()| drain_shared_jobs(runtime, program, state))
         {
@@ -232,7 +234,8 @@ fn settle_immediate_reference(
     handle: RootId,
 ) -> Result<(), String> {
     match owner {
-        crate::modules::shared_event_loop::SharedImmediateOwner::Host => Ok(()),
+        crate::modules::shared_event_loop::SharedImmediateOwner::Host
+        | crate::modules::shared_event_loop::SharedImmediateOwner::Worker => Ok(()),
         crate::modules::shared_event_loop::SharedImmediateOwner::Guest => {
             mark_timer_destroyed(runtime, handle)
                 .map_err(|error| runtime.format_error(program, &error.error))?;

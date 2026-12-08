@@ -28,6 +28,7 @@ pub(super) fn count_decisions(
 fn decision_tokens(code: &str, family: &[String], file: &str, words: &Vocabulary) -> Vec<String> {
     let mut tokens = opcode_identity_tokens(code, words);
     tokens.extend(predicate_tokens(code, words));
+    tokens.extend(query_tokens(code, words));
     tokens.extend(family_tag_tokens(code, words));
     tokens.extend(lane_handler_tokens(code, family));
     if file.contains("quench-bjit/stencils/") && file.ends_with("_rows.rs") {
@@ -64,6 +65,23 @@ fn predicate_tokens(code: &str, words: &Vocabulary) -> Vec<String> {
         let name = ident_at(code, at + 1);
         if words.predicates.contains(name) && code[at + 1 + name.len()..].starts_with('(') {
             tokens.push(format!("is:{name}"));
+        }
+    }
+    tokens
+}
+
+/// Calls of the staged meaning modules' opcode queries (`is_get_field_opcode(instruction)`).
+fn query_tokens(code: &str, words: &Vocabulary) -> Vec<String> {
+    let mut tokens = Vec::new();
+    for (at, _) in code.match_indices("is_") {
+        let before = code[..at].chars().next_back();
+        if before.is_some_and(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.') {
+            continue;
+        }
+        let name = ident_at(code, at);
+        let defines = code[..at].trim_end().ends_with("fn");
+        if words.queries.contains(name) && !defines && code[at + name.len()..].starts_with('(') {
+            tokens.push(format!("query:{name}"));
         }
     }
     tokens

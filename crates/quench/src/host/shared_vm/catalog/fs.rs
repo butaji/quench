@@ -47,6 +47,7 @@ macro_rules! fs {
         method "fsCall" (0) => api::call,
         method "fsHandleCall" (0) => file_handle::call,
         method "fsSettle" (2) => api::settle,
+        method "fsOffloadPoll" (0) => offload::poll,
         method "fsTemporaryRemove" (0) => ops::remove_temporary,
         method "fsPromisesGlob" (2) => glob::promise_glob,
         method "fsAbortGuard" (0) => api::abort_guard,

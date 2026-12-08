@@ -41,6 +41,13 @@ pub fn truncated(builder: &mut FunctionBuilder<'_>, wide: ir::Value) -> ir::Valu
     builder.ins().ireduce(ir::types::I32, wide)
 }
 
+/// Whether the int64 `value` is at least 0, as a boolean byte (a loop's reach over its iterations).
+pub fn non_negative(builder: &mut FunctionBuilder<'_>, value: ir::Value) -> ir::Value {
+    builder
+        .ins()
+        .icmp_imm_s(IntCC::SignedGreaterThanOrEqual, value, 0)
+}
+
 /// The int64 tests `first` and `second` both hold (each is 0 or 1).
 pub fn conjoin(
     builder: &mut FunctionBuilder<'_>,

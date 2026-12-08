@@ -152,24 +152,25 @@ pub(super) fn executable_path(buffer: &mut [u8]) -> usize {
 pub(super) const CONTIGUOUS: bool = true;
 
 /// Ends the process with `status`.
-/// The wall clock (`CLOCK_REALTIME`).
+/// The wall clock's id.
 const CLOCK_REALTIME: usize = 0;
 
 /// The time now, in whole milliseconds since the epoch, as `Date.now()` reads it.
 pub(super) fn time_value() -> f64 {
-    let mut time = [0i64; TIMESPEC_WORDS];
-    // SAFETY: the call writes a `timespec` (two words) at `time`.
-    unsafe {
-        syscall(
-            call::CLOCK_GETTIME,
-            CLOCK_REALTIME,
-            time.as_mut_ptr() as usize,
-            0,
-            0,
-        );
-    }
+    let time = clock(CLOCK_REALTIME);
     time[0] as f64 * MILLISECONDS_PER_SECOND + (time[1] / NANOSECONDS_PER_MILLISECOND) as f64
 }
+
+/// The `timespec` of clock `id`.
+fn clock(id: usize) -> [i64; TIMESPEC_WORDS] {
+    let mut time = [0i64; TIMESPEC_WORDS];
+    // SAFETY: the call writes a `timespec` (two words) at `time`.
+    unsafe { syscall(call::CLOCK_GETTIME, id, time.as_mut_ptr() as usize, 0, 0) };
+    time
+}
+
+/// The shortest digits of a Number (`number_shortest`): the exact algorithm, which links no crate.
+pub(super) use super::number_shortest::shortest as shortest_digits;
 
 pub(super) fn exit(status: i32) -> ! {
     // SAFETY: `exit_group` reads only the status and does not return.
@@ -451,11 +452,26 @@ unsafe extern "C" fn memmove(to: *mut u8, from: *const u8, length: usize) -> *mu
     to
 }
 
+/// Fills `length` bytes with `byte`: a word a step, the last word written over the step's end; byte by byte below a word.
 #[unsafe(no_mangle)]
 unsafe extern "C" fn memset(to: *mut u8, byte: i32, length: usize) -> *mut u8 {
-    for at in 0..length {
-        // SAFETY: the caller's contract.
-        unsafe { *to.add(at) = byte as u8 };
+    const WORD: usize = core::mem::size_of::<u64>();
+    let fill = u64::from_ne_bytes([byte as u8; WORD]);
+    let Some(end) = length.checked_sub(WORD) else {
+        for at in 0..length {
+            // SAFETY: the caller's contract.
+            unsafe { *to.add(at) = byte as u8 };
+        }
+        return to;
+    };
+    // SAFETY: the caller's contract; a word written below `end` lies below `length`.
+    unsafe {
+        let mut at = 0;
+        while at < end {
+            to.add(at).cast::<u64>().write_unaligned(fill);
+            at += WORD;
+        }
+        to.add(end).cast::<u64>().write_unaligned(fill);
     }
     to
 }

@@ -81,6 +81,26 @@ impl Vm {
         };
         match cached {
             Some(closure) => Ok(closure),
+            None => self.closure_value(p, function, env),
+        }
+    }
+
+    /// The closure of `function` over `env`: a call-only one (`Function::prototype_unobservable`, whose
+    /// value only ever reaches a binding read as a callee) as a `Value::known_closure`, with no function
+    /// object, while no `with` was ever entered (a `with` object could take the binding's store); any
+    /// other through `Vm::closure`.
+    pub fn closure_value(
+        &mut self,
+        p: &ResidualProgram,
+        function: u32,
+        env: Value,
+    ) -> Result<Value, JsError> {
+        let call_only = !self.scope.with_entered
+            && p.functions
+                .get(function as usize)
+                .is_some_and(|slot| slot.header().prototype_unobservable);
+        match call_only.then(|| Value::known_closure(function, env)).flatten() {
+            Some(known) => Ok(known),
             None => self.closure(p, function, env),
         }
     }

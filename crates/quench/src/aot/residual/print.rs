@@ -44,6 +44,8 @@ fn print_held(
     match (kind, held) {
         (Val::Text(value), _) => text(emitter, sink, &value.get()),
         (Val::Undefined, _) => text(emitter, sink, "undefined"),
+        (Val::Bool(value), _) => text(emitter, sink, BOOLEAN_TEXTS[usize::from(!*value)]),
+        (Val::Boolean, Held::Boolean(flag)) => either_text(emitter, sink, flag, BOOLEAN_TEXTS),
         (Val::Concat(pieces), _) => {
             for piece in pieces.get().iter() {
                 self::piece(emitter, sink, piece)?;
@@ -51,15 +53,7 @@ fn print_held(
         }
         // A string value: its bytes past its length word.
         (Val::Str, Held::Pointer(string)) => {
-            let length = quench_layers::engine::closed::field_read(
-                emitter.b,
-                string,
-                quench_runtime::staged::sealed::Place::word(
-                    0,
-                    quench_runtime::staged::sealed::Held::Word,
-                ),
-            );
-            let bytes = code::string_bytes(emitter.b, string);
+            let (bytes, length) = code::string_text(emitter.b, string);
             write(emitter, sink, Held::Bytes(bytes, length))?;
         }
         (Val::Optional(..) | Val::NumberOptional(_), Held::Number(value, rank)) => {
@@ -73,6 +67,23 @@ fn print_held(
     }
     Ok(())
 }
+
+/// Writes `texts[0]` where `flag` is nonzero, else `texts[1]`, choosing the bytes without a branch.
+fn either_text(emitter: &mut Emitter<'_, '_>, sink: Sink, flag: ir::Value, texts: [&str; 2]) {
+    let pointer = emitter.module.pointer;
+    let [yes, no] = texts.map(|text| {
+        emitter
+            .data
+            .address(emitter.b, text.as_bytes().to_vec(), pointer)
+    });
+    let bytes = code::nonzero_or(emitter.b, flag, yes, no);
+    let [yes, no] = texts.map(|text| code::constant(emitter.b, pointer, text.len() as i64));
+    let length = code::nonzero_or(emitter.b, flag, yes, no);
+    emitter.edge_call(sink.edges().0, &[bytes, length]);
+}
+
+/// The texts ToString gives the booleans, `true`'s first.
+const BOOLEAN_TEXTS: [&str; 2] = ["true", "false"];
 
 /// Writes a Number-or-absent binary64: its number where it holds one, else `null` for `code::NULL_NUMBER` and
 /// `undefined` for any other NaN, the texts ToString gives them.
@@ -91,20 +102,8 @@ fn absent_or_number(emitter: &mut Emitter<'_, '_>, sink: Sink, number: ir::Value
     emitter.edge_call(sink.edges().2, &[number]);
     code::jump(emitter.b, done, &[]);
     emitter.b.switch_to_block(absent_block);
-    let pointer = emitter.module.pointer;
     let null = code::null_number(emitter.b, number);
-    let [null_bytes, undefined_bytes] = ["null", "undefined"].map(|text| {
-        emitter
-            .data
-            .address(emitter.b, text.as_bytes().to_vec(), pointer)
-    });
-    let bytes = code::nonzero_or(emitter.b, null, null_bytes, undefined_bytes);
-    let (four, nine) = (
-        code::constant(emitter.b, pointer, 4),
-        code::constant(emitter.b, pointer, 9),
-    );
-    let length = code::nonzero_or(emitter.b, null, four, nine);
-    emitter.edge_call(sink.edges().0, &[bytes, length]);
+    either_text(emitter, sink, null, ["null", "undefined"]);
     code::jump(emitter.b, done, &[]);
     emitter.b.seal_block(done);
     emitter.b.switch_to_block(done);
@@ -118,12 +117,19 @@ pub(super) fn string(
     kind: &Val,
 ) -> Result<ir::Value, String> {
     match (kind, held) {
-        (Val::Str, Held::Pointer(string)) => Ok(string),
+        (Val::Str | Val::NullishStr, Held::Pointer(string)) => Ok(string),
         (Val::Text(value), _) => {
-            let mut bytes = (value.get().len() as u64).to_le_bytes().to_vec();
-            bytes.extend_from_slice(value.get().as_bytes());
+            let text = value.get();
+            let flag = if text.is_ascii() {
+                0
+            } else {
+                code::STRING_NON_ASCII
+            };
+            let mut bytes = (text.len() as u64 | flag).to_le_bytes().to_vec();
+            bytes.extend_from_slice(text.as_bytes());
+            // Word-aligned: a dynamic word tags the address in its low bits (`staged::residual_word::STRING_TAG`).
             let pointer = emitter.module.pointer;
-            Ok(emitter.data.address(emitter.b, bytes, pointer))
+            Ok(emitter.data.words(emitter.b, bytes, pointer))
         }
         (kind, held) if kind.string() => {
             emitter.edge_call(Edge::TextBegin, &[]);

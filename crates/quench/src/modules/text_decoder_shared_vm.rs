@@ -237,27 +237,23 @@ pub(crate) fn decoder_decode(
     let stream = stream_option(context, options)?;
     let (encoding, fatal, ignore_bom) = decoder_settings(context, state)?;
     let pending = context.get_named_property_rooted(state, PENDING)?;
-    let mut bytes = context.view_bytes_rooted(pending).unwrap_or_default();
-    bytes.extend(context.view_bytes_rooted(input).unwrap_or_default());
-    let complete = if stream {
-        bytes.len() - crate::modules::text_decoder_codec::incomplete_tail(&encoding, &bytes)
-    } else {
-        bytes.len()
-    };
-    let tail = bytes.split_off(complete);
+    let pending = context.view_bytes_rooted(pending).unwrap_or_default();
+    let chunk = with_input_bytes(context, input, |bytes| {
+        split_chunk(&encoding, &pending, bytes, stream, fatal)
+    })?;
     let bom_seen = context.get_named_property_rooted(state, BOM_SEEN)?;
     let bom_seen = context.truthy_rooted(bom_seen)?;
     let result = decoded_text(
         context,
         state,
         &encoding,
-        &bytes,
-        (fatal, ignore_bom, bom_seen),
+        chunk.text,
+        (ignore_bom, bom_seen),
     )?;
     if stream {
-        let tail = context.uint8_array_from_rooted(tail)?;
+        let tail = context.uint8_array_from_rooted(chunk.tail)?;
         context.assign_named_property_rooted(state, PENDING, tail)?;
-        let seen = context.boolean(bom_seen || !bytes.is_empty());
+        let seen = context.boolean(bom_seen || chunk.emitted);
         context.assign_named_property_rooted(state, BOM_SEEN, seen)?;
     } else {
         reset_stream(context, state)?;
@@ -265,22 +261,65 @@ pub(crate) fn decoder_decode(
     Ok(result)
 }
 
-/// The Uint8Array `decode` reads: an absent input is empty, a view or buffer is copied, and
-/// anything else is an `ERR_INVALID_ARG_TYPE`.
-fn decode_input(context: &mut NativeContext<'_>, input: RootId) -> Result<RootId, RootedError> {
+/// One `decode` call's split input: the text of its complete sequences, the incomplete tail
+/// a stream keeps, and whether any complete bytes were decoded.
+struct Chunk {
+    text: Result<String, ()>,
+    tail: Vec<u8>,
+    emitted: bool,
+}
+
+/// Decodes the pending bytes followed by `chunk`, holding back an incomplete tail when
+/// streaming. The pending bytes are joined only when there are any.
+fn split_chunk(encoding: &str, pending: &[u8], chunk: &[u8], stream: bool, fatal: bool) -> Chunk {
+    let joined = if pending.is_empty() {
+        std::borrow::Cow::Borrowed(chunk)
+    } else {
+        std::borrow::Cow::Owned([pending, chunk].concat())
+    };
+    let complete = if stream {
+        joined.len() - crate::modules::text_decoder_codec::incomplete_tail(encoding, &joined)
+    } else {
+        joined.len()
+    };
+    let (complete_bytes, tail) = joined.split_at(complete);
+    Chunk {
+        text: crate::modules::text_decoder_codec::decode_bytes(encoding, complete_bytes, fatal),
+        tail: tail.to_vec(),
+        emitted: !complete_bytes.is_empty(),
+    }
+}
+
+/// Runs `read` over the bytes of a validated `decode` input in place; an absent input is empty.
+fn with_input_bytes<T>(
+    context: &mut NativeContext<'_>,
+    input: Option<RootId>,
+    read: impl FnOnce(&[u8]) -> T,
+) -> Result<T, RootedError> {
+    match input {
+        None => Ok(read(&[])),
+        Some(input) => context
+            .with_buffer_bytes_rooted(input, read)
+            .ok_or_else(|| RootedError::host("TextDecoder input is not a byte view")),
+    }
+}
+
+/// The input `decode` reads: `None` when absent, the view or buffer otherwise. Anything else is
+/// an `ERR_INVALID_ARG_TYPE`.
+fn decode_input(
+    context: &mut NativeContext<'_>,
+    input: RootId,
+) -> Result<Option<RootId>, RootedError> {
     if context
         .rooted_value(input)
         .is_some_and(|value| value.is_undefined())
     {
-        context.uint8_array_from_rooted(Vec::new())
+        Ok(None)
     } else if context
         .has_builtin_brand_rooted(input, quench_runtime::BuiltinBrand::ArrayBufferView)?
         || context.has_builtin_brand_rooted(input, quench_runtime::BuiltinBrand::AnyArrayBuffer)?
     {
-        let bytes = context
-            .with_buffer_bytes_rooted(input, <[u8]>::to_vec)
-            .unwrap_or_default();
-        context.uint8_array_from_rooted(bytes)
+        Ok(Some(input))
     } else {
         // Node's decoder binding names its argument "list" and reports no received value.
         let error = context.type_error_rooted(
@@ -325,10 +364,10 @@ fn decoded_text(
     context: &mut NativeContext<'_>,
     state: RootId,
     encoding: &str,
-    bytes: &[u8],
-    (fatal, ignore_bom, bom_seen): (bool, bool, bool),
+    decoded: Result<String, ()>,
+    (ignore_bom, bom_seen): (bool, bool),
 ) -> Result<RootId, RootedError> {
-    let Ok(text) = crate::modules::text_decoder_codec::decode_bytes(encoding, bytes, fatal) else {
+    let Ok(text) = decoded else {
         reset_stream(context, state)?;
         return Err(invalid_encoded_data(context, encoding)?);
     };

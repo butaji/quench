@@ -8,6 +8,8 @@ mod memory;
 mod state;
 #[path = "frame_trait/vm_step.rs"]
 mod vm_step;
+#[path = "frame_trait/wasm.rs"]
+mod wasm;
 
 impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
     type Fact = Boxing;
@@ -179,6 +181,17 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
         self.frame_store_local(_stage, slot, value, _miss)
     }
 
+    /// A loop site's backward jump spends the lane's fuel (`LoopEdge`).
+    #[inline]
+    fn safepoint(&mut self, _stage: &mut Concrete, _proof: ()) -> Option<()> {
+        self.edge_poll()
+    }
+
+    /// A loop site's backward jump takes the site's turn (`LoopEdge`).
+    fn count_edge(&mut self, _stage: &mut Concrete) -> Option<()> {
+        self.edge_count()
+    }
+
     #[inline(always)]
     fn heap_records(&mut self, _stage: &mut Concrete) -> Option<(u64, u64, u64)> {
         self.frame_heap_records(_stage)
@@ -218,15 +231,21 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
         unsafe { (host.set_name)(host.cx, Value::from_bits(function), name, site) }
     }
 
+    /// A row builds its frame anew, with every capability field set: where a call took its address, every field was
+    /// stored before the row's first test (a fused loop step's `i++`, back edge and test ran 190 stores of 220
+    /// instructions). The call runs over a copy instead, made and written back on its own cold path.
     #[inline(always)]
-    fn vm_step(
-        &mut self,
-        stage: &mut Concrete,
-        operation: CallOut,
-        _result: Option<Register>,
-    ) -> Option<(u64, Boxing)> {
-        self.frame_vm_step(stage, operation, _result)
+    fn out_of_line<R>(&mut self, run: impl FnOnce(&mut Self) -> R) -> R {
+        // SAFETY: the copy stands for the frame while the call runs, which reads nothing else of it, and is written
+        // back over it; a frame owns nothing to drop, and a call that unwinds leaves the frame as it was.
+        let mut copy = std::mem::ManuallyDrop::new(unsafe { std::ptr::read(self) });
+        let result = run(&mut copy);
+        unsafe { std::ptr::write(self, std::mem::ManuallyDrop::into_inner(copy)) };
+        result
     }
+
+
+
 
     /// `value instanceof constructor` by the VM's proof of the constructor's chain, else the ordinary walk
     /// (`Decisions::instance`), which runs no guest code; `None` where only the full algorithm decides.
@@ -289,117 +308,54 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
     }
 }
 
-impl<const ACC: u8> WasmFrame<Concrete> for LaneFrame<ACC> {
-    /// A Wasm scalar read straight from the register file (never the carried accumulator, which
-    /// stands for one operand only). An i32 or f32 is its encoded integer; a 64-bit payload is held
-    /// in place where untagged; a raw f64 is its word.
+impl<const ACC: u8> quench_runtime::staged::HostStepFrame<Concrete> for LaneFrame<ACC> {
     #[inline(always)]
-    fn wasm_read(
+    fn vm_step(
+        &mut self,
+        stage: &mut Concrete,
+        operation: CallOut,
+        result: Option<Register>,
+    ) -> Option<(u64, Boxing)> {
+        self.out_of_line(|frame| frame.out_of_line_vm_step(stage, operation, result))
+    }
+    /// A protocol step by the lane's fast arms (`frame_protocol`), out of line as every host step is.
+    #[inline(always)]
+    fn protocol(
+        &mut self,
+        stage: &mut Concrete,
+        step: Protocol,
+        operands: [Option<Register>; 2],
+    ) -> Option<(u64, Boxing)> {
+        self.out_of_line(|frame| frame.out_of_line_protocol(stage, step, operands))
+    }
+    /// An environment slot or clone by the lane's own steps (`frame_local_step`), out of line as every host
+    /// step is.
+    #[inline(always)]
+    fn local_step(
         &mut self,
         _stage: &mut Concrete,
-        register: Register,
-        rep: WasmRep,
-    ) -> Option<u64> {
-        self.frame_wasm_read(_stage, register, rep)
+        step: LocalStep,
+        operand: Option<Register>,
+    ) -> Option<(u64, Boxing)> {
+        self.out_of_line(|frame| frame.out_of_line_local_step(step, operand))
     }
 
-    /// Define `register` with a Wasm scalar `word` in `rep`'s representation: an i32 or f32 as an
-    /// encoded integer, a boxed 64-bit payload only where it is untagged (else the row leaves), a
-    /// raw f64 or a tagged word as it is.
+    /// The next key of a listed for-in snapshot (`listed_for_in_next`).
     #[inline(always)]
-    fn wasm_write(
-        &mut self,
-        _stage: &mut Concrete,
-        register: Register,
-        word: u64,
-        rep: WasmRep,
-    ) -> Option<u64> {
-        self.frame_wasm_write(_stage, register, word, rep)
+    fn for_in_next(&mut self, stage: &mut Concrete, state: Register) -> Option<(u64, Boxing)> {
+        let state = Value::from_bits(self.read(stage, state));
+        // SAFETY: the running lane's context, live for the row's step.
+        unsafe { names_step::listed_for_in_next(self.names?.0, state) }.map(|key| (key.to_bits(), Boxing::Value))
     }
-
-    /// A raw register's word, read as it is: a raw i64 or f64 record's operand (`raw_representation`)
-    /// is its machine word, so no tag is checked and nothing is unboxed.
+    /// ToPropertyKey of a primitive (`primitive_property_key`); an object's conversion is the general step's.
     #[inline(always)]
-    fn raw_read(&mut self, _stage: &mut Concrete, register: Register) -> Option<u64> {
-        Some(self.registers.get(register).to_bits())
-    }
-
-    /// Define `register` with the raw machine word `word`, as the raw record's result: stored as the
-    /// register's bits, with no boxing (a word a tag claims is stored as it is).
-    #[inline(always)]
-    fn raw_write(&mut self, _stage: &mut Concrete, register: Register, word: u64) -> Option<u64> {
-        self.registers.set(register, Value::from_bits(word));
-        Some(word)
-    }
-
-    /// The VM's load of the global bound in `binding`, where the frame holds the rules (`globals`).
-    #[inline(always)]
-    fn wasm_global_load(&mut self, _stage: &mut Concrete, binding: u64) -> Option<u64> {
-        self.frame_wasm_global_load(_stage, binding)
-    }
-
-    /// The VM's store of `value` to the mutable global bound in `binding`, where the frame holds the
-    /// rules (`globals`); a binding that is no such global leaves the row to its miss.
-    #[inline(always)]
-    fn wasm_global_store(&mut self, _stage: &mut Concrete, binding: u64, value: u64) -> Option<()> {
-        self.frame_wasm_global_store(_stage, binding, value)
-    }
-
-    /// The running instance's slot `slot`, as its register encoding, where the lane holds the
-    /// instance-state rules (`globals`).
-    #[inline(always)]
-    fn wasm_instance_slot(&mut self, _stage: &mut Concrete, slot: u32) -> Option<u64> {
-        self.frame_wasm_instance_slot(_stage, slot)
-    }
-
-    /// The 16 bytes of the vector `register` holds, where the lane holds the vector rules (`vectors`).
-    #[inline(always)]
-    fn vector(&mut self, _stage: &mut Concrete, register: Register) -> Option<[u8; 16]> {
-        let vectors = self.vectors?;
-        // SAFETY: the context is the running lane's, which `row_frame` took it from.
-        unsafe { (vectors.read)(vectors.context, self.registers.get(register)) }
-    }
-
-    /// The 16 bytes of the vector constant `constant` names: the constant's word, read as a vector.
-    #[inline(always)]
-    fn vector_constant(&mut self, stage: &mut Concrete, constant: Constant) -> Option<[u8; 16]> {
-        self.frame_vector_constant(stage, constant)
-    }
-
-    /// Define `register` with the vector `bytes` in a fresh cell, answering its word.
-    #[inline(always)]
-    fn set_vector(
-        &mut self,
-        _stage: &mut Concrete,
-        register: Register,
-        bytes: [u8; 16],
-    ) -> Option<u64> {
-        self.frame_set_vector(_stage, register, bytes)
-    }
-
-    /// The bytes of the function's memory, where the row addresses them directly (`memory`).
-    #[inline(always)]
-    fn direct_memory(&mut self) -> Option<&mut [u8]> {
-        self.frame_direct_memory()
-    }
-
-    /// The bytes of the Wasm memory value in `register`, resolved through the lane context
-    /// (`wasm_memory_of`), and its index type. A memory the lane cannot address leaves the row.
-    #[inline(always)]
-    fn wasm_memory(
-        &mut self,
-        _stage: &mut Concrete,
-        register: Register,
-    ) -> Option<(&mut [u8], bool)> {
-        self.frame_wasm_memory(_stage, register)
-    }
-
-    /// The page size of the Wasm memory value in `register`, through the lane context.
-    #[inline(always)]
-    fn wasm_memory_page_bits(&mut self, _stage: &mut Concrete, register: Register) -> Option<u32> {
-        self.frame_wasm_memory_page_bits(_stage, register)
+    fn property_key(&mut self, stage: &mut Concrete, source: Register) -> Option<(u64, Boxing)> {
+        let value = Value::from_bits(self.read(stage, source));
+        // SAFETY: the running lane's context, live for the row's step.
+        unsafe { names_step::primitive_property_key(self.names?.0, value) }.map(|key| (key.to_bits(), Boxing::Value))
     }
 }
+
 
 impl<const ACC: u8> EnvironmentFrame<Concrete> for LaneFrame<ACC> {
     #[inline(always)]

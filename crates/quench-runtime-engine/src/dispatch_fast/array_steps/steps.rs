@@ -4,7 +4,9 @@
 use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
+use quench_runtime::staged::Concrete;
 use quench_runtime::staged::array_iteration::{self as step_rules, Kind};
+use quench_runtime::staged::call_callback::{CallbackReturned, step_callback_returned_of};
 
 /// The return of an array callback method's callback `activation` with `mapped`, its
 /// caller restored (`restore_caller_in_lane`): the step of the innermost lane iteration, then
@@ -206,49 +208,70 @@ script_handler! {
     /// window and wrote its value to the trampoline's result register; the innermost step takes
     /// it (`array_step_returned_in_lane`).
     pub(crate) fn array_step_returned<>(cx, r, ip, i, view) {
-        resume!(cx, array_step_returned_in_lane(cx, r.get(i.a)))
+        let mut call = LaneCallbackReturned::innermost(cx);
+        resume!(cx, step_callback_returned_of(&mut Concrete::new(std::ptr::null()), &mut call, r.get(i.a).to_bits(), ()))
     }
 }
 
-/// The innermost array step's plain callback returned `mapped` (`array_step_returned`): the
-/// step applies it (`apply_step_value_in_lane`: a map's element stored, a filter's kept, a reducer's
-/// accumulator, a find's answer; a `forEach` applies nothing), then the callback's header is
-/// pushed again for the next element without leaving the handler (`step_header_again_in_lane`),
-/// or the iteration finishes in the callback's caller (`finish_step_header_in_lane`). As
+/// The innermost array step whose plain callback returned (`array_step_returned`), as the staged step
+/// reads it (`step_callback_returned_of`): the step applies the result (`apply_step_value_in_lane`: a
+/// map's element stored, a filter's kept, a reducer's accumulator, a find's answer), pushes the
+/// callback's header again for the next element without leaving the handler (`again`), or finishes
+/// the iteration in the callback's caller (`finish_step_header_in_lane`). As
 /// `step_array_iteration_in_place_in_lane` steps a callback that is a record, the same steps.
-#[inline(always)]
-fn array_step_returned_in_lane(cx: *mut LaneContext, mapped: Value) -> Resumed {
-    let vm = unsafe { vm(cx) };
-    let step: *mut LaneArrayStep = vm
-        .lane_stack
-        .steps
-        .last_mut()
-        .expect("each array step activation has its entry");
-    // SAFETY: the entry stays in place while the step, which pushes no entry, runs and the
-    // callback's window is filled again.
-    let step = unsafe { &mut *step };
-    let header = step
-        .header
-        .expect("an array step's plain callback has its header");
-    // The pop named the trampoline's result window as the innermost plain one; it is the
-    // callback's caller's where plain activations remain below it.
-    vm.lane_stack.plain.registers.set(header.caller_registers.0);
-    let applied = apply_step_if_results(vm, step, mapped);
-    if applied.is_none()
-        && let Some(start) = step_header_again_in_lane(cx, step, &header)
-    {
-        // SAFETY: the entry made the callback's registers the context's.
-        return Resumed::At(unsafe { (*cx).registers }, start, Carried::script(cx));
-    }
-    finish_step_header_in_lane(cx, &header, applied)
+struct LaneCallbackReturned<'a> {
+    cx: *mut LaneContext,
+    step: &'a mut LaneArrayStep,
+    header: CallbackHeader,
 }
 
-/// `array_step_returned_in_lane` going on to `step`'s next element: where the activation limit
-/// admits the callback again (the callback family's depth row, which a due collection refuses)
-/// and the next element is a present dense one, `header` is pushed again over the window the
-/// return released, at the values' top, which holds the room its first admission found (no
-/// window moves while activations exist), and the callback entered for the element. `None`
-/// leaves the step to finish with its iteration as it was.
+impl LaneCallbackReturned<'_> {
+    /// The innermost step of the lane, whose callback's caller's registers the plain pop named: the
+    /// trampoline's result window was the innermost plain one; it is the caller's where plain
+    /// activations remain below it.
+    fn innermost(cx: *mut LaneContext) -> Self {
+        let vm = unsafe { vm(cx) };
+        let step: *mut LaneArrayStep = vm.lane_stack.steps.last_mut().expect("each array step activation has its entry");
+        // SAFETY: the entry stays in place while the step, which pushes no entry, runs and the
+        // callback's window is filled again.
+        let step = unsafe { &mut *step };
+        let header = step.header.expect("an array step's plain callback has its header");
+        vm.lane_stack.plain.registers.set(header.caller_registers.0);
+        Self { cx, step, header }
+    }
+}
+
+impl CallbackReturned<Concrete> for LaneCallbackReturned<'_> {
+    type Out = Resumed;
+
+    fn kind(&self) -> Kind {
+        Kind::of(self.step.iteration.native)
+    }
+
+    fn apply(&mut self, _: &mut Concrete, result: u64) -> Option<u64> {
+        apply_step_value_in_lane(unsafe { vm(self.cx) }, self.step, Value::from_bits(result)).map(Value::to_bits)
+    }
+
+    fn depth(&mut self, _: &mut Concrete) -> (u64, u64) {
+        let stack = &unsafe { vm(self.cx) }.lane_stack;
+        (stack.activation_count() as u64, stack.activation_limit.get() as u64)
+    }
+
+    fn again(&mut self, _: &mut Concrete) -> Option<Resumed> {
+        let start = step_header_again_in_lane(self.cx, self.step, &self.header)?;
+        // SAFETY: the entry made the callback's registers the context's.
+        Some(Resumed::At(unsafe { (*self.cx).registers }, start, Carried::script(self.cx)))
+    }
+
+    fn finish(&mut self, _: &mut Concrete, applied: Option<u64>) -> Resumed {
+        finish_step_header_in_lane(self.cx, &self.header, applied.map(Value::from_bits))
+    }
+}
+
+/// `LaneCallbackReturned::again`: where the next element is a present dense one, `header` is pushed
+/// again over the window the return released, at the values' top, which holds the room its first
+/// admission found (no window moves while activations exist), and the callback entered for the
+/// element. `None` leaves the step to finish with its iteration as it was.
 #[inline(always)]
 fn step_header_again_in_lane(
     cx: *mut LaneContext,
@@ -257,12 +280,6 @@ fn step_header_again_in_lane(
 ) -> Option<Ip> {
     let vm = unsafe { vm(cx) };
     let depth = vm.lane_stack.activation_count();
-    if !quench_runtime::staged::call_callback::concrete_below(
-        depth as u64,
-        vm.lane_stack.activation_limit.get() as u64,
-    ) {
-        return None;
-    }
     let index = step.iteration.advance()?;
     let Some(element) = dense_element_in_lane(vm, step.iteration.receiver, index) else {
         step.iteration.visited -= 1;
@@ -281,7 +298,7 @@ fn step_header_again_in_lane(
     })
 }
 
-/// `array_step_returned_in_lane` past the step's last callback, which `applied`: the callback's
+/// `LaneCallbackReturned::finish`: past the step's last callback, which `applied`: the callback's
 /// caller's registers and records the context's again (`header`'s call record and registers,
 /// its step's base), what the callback owned dropped, as a record's retirement
 /// (`retire_array_step_in_lane`) restores them, then the iteration finishes

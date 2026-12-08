@@ -199,7 +199,7 @@ pub use api::{
     BufferStorage, BuiltinBrand, BuiltinData, CollectionContext, CollectionPreview, CompiledScript,
     DescriptorFields, DeserializerDelegate, Detach, ErrorSourcePosition, ExecutionRequest,
     HostCallback, HostFunction, HostFunctionDescriptor, HostFunctionId, HostWeakRoot,
-    IntactBuiltin, ModuleAcceptArguments, ModuleAcceptCallback, NativeArithmetic, NativeContext,
+    ArrayPrimordial, IntactBuiltin, ModuleAcceptArguments, ModuleAcceptCallback, NativeArithmetic, NativeContext,
     PreparedScript, PromiseRejectionEvent, PromiseSnapshot, RootScopeMark, RootedError,
     RootedIterator, Runtime, RuntimeError, SerializerDelegate, SourceKind, SourceStackFrame,
     SynchronousModule, UNSETTLED_TOP_LEVEL_AWAIT_EXIT, ValueType, wrapper_origin,

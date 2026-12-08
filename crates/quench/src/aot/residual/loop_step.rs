@@ -1,11 +1,13 @@
 //! The stepped accesses of a fast loop copy (`loop_copy`). A covered access whose key advances by one per iteration is
-//! addressed from the loop counter: its address is the array's elements advanced by the key's entry offset, computed once
-//! where the guard runs (`emit_steps`), plus the counter's int32 scaled to the element size. A register such accesses step
+//! addressed from the loop's pivot (`pivot`, the counter where it counts up): its address is the array's elements advanced
+//! by the key's entry offset, computed once where the guard runs (`emit_steps`), plus the pivot's int32 scaled to the
+//! element size. A register such accesses step
 //! through reads its value the same way (`step_reads`), so the fast copy never advances it: its increments define values
 //! no read takes, and the optimizer drops them. The guard runs before the fast copy, so these values dominate it.
 use super::emit::{Emitter, Held};
 use super::kinds::{Val, RANK_INT32};
 use super::loop_access::Access;
+use super::loop_counter::UP;
 use super::loop_forms::{self, Form, Forms};
 use super::loop_version::Version;
 use super::lower::Key;
@@ -23,8 +25,9 @@ pub(super) struct Steps {
     /// Each register a stepped access advances, with `rel`: its entry value less the counter's entry value (int64).
     pub(super) bases: Vec<(u16, ir::Value)>,
     /// Each stepped access's pc and address: the array's elements at the key's offset from the counter (`elements + 8 *
-    /// (rel + delta - counter delta + counter)`), an int64.
-    pub(super) addresses: Vec<(usize, ir::Value)>,
+    /// (rel + delta - counter delta + counter)`), an int64; and whether the counter there is non-negative
+    /// (`covers_counter`).
+    pub(super) addresses: Vec<(usize, ir::Value, bool)>,
 }
 
 /// A register the fast copy reads at its stepped value: the counter's int32, plus `rel`, plus `adjust`.
@@ -36,9 +39,19 @@ pub(super) struct StepRead {
     pub(super) adjust: i64,
 }
 
-/// Whether `access` is one the fast copy steps: its key advances by one per iteration, and not as the counter itself.
-fn stepped(access: &Access, counter: u16) -> bool {
-    access.stride == 1 && access.base != counter
+/// Whether `access` is one the fast copy steps from `pivot`: its key advances by one per iteration, as the pivot does,
+/// and it is not the pivot's own (a key's address is the pivot's offset, `rel`).
+fn stepped(access: &Access, pivot: u16) -> bool {
+    access.stride == UP && access.base != pivot
+}
+
+/// Whether the counter `counter`, at its delta `cd` from its head value, is non-negative over every iteration: a guard of
+/// `version` covers its keys stepping up from a delta at most `cd`, so its value there is at least a covered key.
+fn covers_counter(version: &Version, counter: u16, cd: i64) -> bool {
+    version
+        .guards
+        .iter()
+        .any(|guard| guard.base == counter && guard.stride == UP && guard.low <= cd)
 }
 
 /// The form of the registers before `pc` of the span of `version`.
@@ -58,7 +71,9 @@ impl Emitter<'_, '_> {
     /// Emits the stepped bases and addresses of the copy `copy`, in its guard block (its head's captured loads run first).
     pub(super) fn emit_steps(&mut self, copy: usize) -> Result<(), String> {
         let version = self.copies[copy].version.clone();
-        let counter = version.counter.register;
+        let Some(counter) = self.pivot(&version) else {
+            return Ok(());
+        };
         let entry = self.state(version.head)?;
         let counter_entry = self.counter_entry(counter, &entry)?;
         let mut steps = Steps {
@@ -85,10 +100,25 @@ impl Emitter<'_, '_> {
             let offset = code::offset(self.b, rel, access.delta - cd);
             let scaled = code::scaled(self.b, offset, FIELD_BYTES as i64);
             let address = code::sum(self.b, elements, scaled);
-            steps.addresses.push((access.pc, address));
+            steps.addresses.push((access.pc, address, covers_counter(&version, counter, cd)));
         }
         self.copies[copy].steps = Some(steps);
         Ok(())
+    }
+
+    /// The register the stepped keys of `version` advance with, one per iteration: its counter where that counts up, else
+    /// the base of its first covered key that steps up and keeps its own form over the span (`steppable`), so that key keeps
+    /// its register and the others read theirs as its offsets (`am3`'s `j` from `i`, while `n` counts down).
+    fn pivot(&self, version: &Version) -> Option<u16> {
+        if version.counter.step == UP {
+            return Some(version.counter.register);
+        }
+        version
+            .accesses
+            .iter()
+            .filter(|access| access.stride == UP)
+            .map(|access| access.base)
+            .find(|&base| self.steppable(version, base))
     }
 
     /// Whether the register `slot` steps over the span of `version`: an int at every reachable pc of the span and at each
@@ -99,25 +129,21 @@ impl Emitter<'_, '_> {
         let int_at = |pc: usize| {
             self.kinds
                 .states
-                .get(pc)
-                .and_then(Option::as_ref)
-                .and_then(|state| state.get(usize::from(slot)))
+                .slot(pc, usize::from(slot))
                 .is_some_and(|kind| matches!(kind, Val::Int(_)))
         };
         let own_form = |forms: Option<&Forms>| matches!(forms.and_then(|forms| loop_forms::form_of(forms, slot)), Some(Form { head, .. }) if head == slot);
         span.clone().all(|pc| {
-            if self.kinds.states[pc].is_none() {
+            if !self.kinds.states.reached(pc) {
                 return true;
             }
             let before = forms_at(version, pc);
             let after = before.map(|forms| self.transfer_at(pc, forms));
             int_at(pc) && own_form(before) && own_form(after.as_ref())
         }) && span.clone().all(|pc| {
-            self.exit_targets(pc).into_iter().all(|to| {
-                span.contains(&to)
-                    || self.kinds.states.get(to).and_then(Option::as_ref).is_none()
-                    || int_at(to)
-            })
+            self.exit_targets(pc)
+                .into_iter()
+                .all(|to| span.contains(&to) || !self.kinds.states.reached(to) || int_at(to))
         })
     }
 
@@ -235,8 +261,23 @@ impl Emitter<'_, '_> {
                 _ => None,
             };
         }
-        matches!(kind, Val::Array(..) | Val::Arrays(_))
+        kind.is_array()
             .then(|| self.grown_values(usize::from(slot)))
+    }
+
+    /// Whether `++` of `register` before `pc` in the fast copy being emitted steps a covered key: its form there is a
+    /// guard's base plus a delta the guard covers, so it holds a key below an array's length, an int32 word, and the step stays int32.
+    pub(super) fn steps_covered_key(&self, pc: usize, register: u16) -> bool {
+        let Some(version) = self.active.map(|active| &self.copies[active].version) else {
+            return false;
+        };
+        let form = forms_at(version, pc).and_then(|forms| loop_forms::form_of(forms, register));
+        let Some(Form { head, delta }) = form else {
+            return false;
+        };
+        version.guards.iter().any(|guard| {
+            guard.base == head && guard.stride == UP && (guard.low..=guard.high).contains(&delta)
+        })
     }
 
     /// The registers the fast copy reads at their stepped values before the instruction at `pc`.
@@ -271,10 +312,11 @@ impl Emitter<'_, '_> {
     /// The stepped address of the access at `pc` in the fast copy being emitted, if it has one.
     pub(super) fn step_at(&self, pc: usize) -> Option<StepAt> {
         let steps = self.copies[self.active?].steps.as_ref()?;
-        let (_, address) = steps.addresses.iter().find(|(at, _)| *at == pc)?;
+        let &(_, address, non_negative) = steps.addresses.iter().find(|(at, ..)| *at == pc)?;
         Some(StepAt {
-            address: *address,
+            address,
             index: steps.counter,
+            non_negative,
         })
     }
 

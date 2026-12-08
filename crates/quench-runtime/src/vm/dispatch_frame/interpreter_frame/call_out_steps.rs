@@ -6,29 +6,12 @@ use crate::staged::OperandValues;
 pub(super) fn answered_by_frame(operation: &CallOut) -> bool {
     matches!(
         operation,
-        CallOut::LoadName { .. }
-            | CallOut::GlobalTypeof { .. }
-            | CallOut::GlobalWrite { .. }
-            | CallOut::ForInNext { .. }
-            | CallOut::Binary { .. }
+        CallOut::Binary { .. }
             | CallOut::Equality { .. }
-            | CallOut::PropertyKey { .. }
             | CallOut::Decide { .. }
             | CallOut::DecideOperand { .. }
-            | CallOut::ToNumeric { .. }
-            | CallOut::IncDec { .. }
-            | CallOut::Unary { .. }
             | CallOut::StoreField { .. }
             | CallOut::StoreElement { .. }
-            | CallOut::Protocol {
-                step: crate::staged::Protocol::Value(
-                    crate::staged::protocol_values::ValueStep::GetAsyncIterator
-                ) | crate::staged::Protocol::Literal(
-                    crate::staged::protocol_literals::LiteralStep::CacheTemplate { .. }
-                        | crate::staged::protocol_literals::LiteralStep::LoadTemplate { .. }
-                ),
-                ..
-            }
     )
 }
 

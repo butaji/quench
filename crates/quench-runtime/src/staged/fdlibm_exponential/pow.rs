@@ -221,7 +221,11 @@ fn infinite_exponent(y: f64, w: PowWords) -> f64 {
     if ((w.ix - ONE_HIGH) | (w.lx as i32)) == 0 {
         y - y
     } else if w.ix >= ONE_HIGH {
-        if w.hy >= 0 { y } else { 0.0 }
+        if w.hy >= 0 {
+            y
+        } else {
+            0.0
+        }
     } else if w.hy < 0 {
         -y
     } else {

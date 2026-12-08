@@ -3,16 +3,13 @@
 use super::*;
 use crate::modules::node_errors_shared_vm::{plain_coded, Plain};
 
-/// Dispatch from the canonical store.
+/// Dispatch from the canonical store: `target.emit(event, ...arguments)`.
 pub(crate) fn emit(
     context: &mut NativeContext<'_>,
-    _: RootId,
-    args: &[RootId],
+    target: RootId,
+    event: RootId,
+    arguments: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let missing = context.undefined();
-    let target = args.first().copied().unwrap_or(missing);
-    let event = args.get(1).copied().unwrap_or(missing);
-    let arguments = args.get(THIRD_ARGUMENT).copied().unwrap_or(missing);
     let error = error_event_name(context)?;
     if !context.strict_equal_rooted(event, error)? {
         let events = get(context, target, "_events")?;
@@ -20,7 +17,7 @@ pub(crate) fn emit(
             return Ok(context.boolean(false));
         }
         let record = context.get_property_rooted(events, event)?;
-        return emit_listeners(context, missing, &[target, event, arguments, record]);
+        return emit_listeners(context, target, event, arguments, record);
     }
     let data = context.host_function_data()?;
     let events = get(context, target, "_events")?;
@@ -30,13 +27,14 @@ pub(crate) fn emit(
         if !is_undefined(context, monitor) {
             // Node dispatches through the public emit hook, including overrides.
             let public_emit = get(context, target, "emit")?;
-            let mut values = vec![monitor_key];
-            values.extend(listener_arguments(context, arguments)?);
+            let mut values = Vec::with_capacity(arguments.len() + 1);
+            values.push(monitor_key);
+            values.extend_from_slice(arguments);
             context.call_rooted(public_emit, target, &values)?;
         }
     }
     let listeners = if is_undefined(context, events) {
-        missing
+        context.undefined()
     } else {
         context.get_property_rooted(events, event)?
     };
@@ -65,17 +63,6 @@ fn listener_values(
     } else {
         Ok(vec![listeners])
     }
-}
-
-/// The arguments an event was emitted with: none, or the list.
-fn emitted_arguments(
-    context: &mut NativeContext<'_>,
-    arguments: RootId,
-) -> Result<Vec<RootId>, RootedError> {
-    if is_undefined(context, arguments) {
-        return Ok(Vec::new());
-    }
-    entries(context, arguments)
 }
 
 /// Whether the stream that owns `target` has been destroyed.
@@ -159,39 +146,33 @@ fn unhandled_error(
 /// Throws the first emitted argument: an Error as it is, anything else inside `ERR_UNHANDLED_ERROR`.
 fn throw_error_event(
     context: &mut NativeContext<'_>,
-    call_arguments: &[RootId],
+    arguments: &[RootId],
 ) -> Result<RootId, RootedError> {
     let missing = context.undefined();
-    let error = call_arguments.first().copied().unwrap_or(missing);
+    let error = arguments.first().copied().unwrap_or(missing);
     if context.is_error_rooted(error)? {
         return Err(context.throw(error));
     }
     Err(unhandled_error(context, error)?)
 }
 
-/// Node's `emit` for an event with no listener left to take it: an `'error'` event that no
-/// listener (or only internal listeners of a destroyed stream) handles throws its error, or
-/// `ERR_UNHANDLED_ERROR` describing a non-Error value; anything else dispatches to its
-/// listeners.
+/// Settles an `'error'` event with no listener left to take it: it throws its error, or
+/// `ERR_UNHANDLED_ERROR` describing a non-Error value. Only internal listeners of a destroyed
+/// stream run first. Every other event never reaches here.
 fn unhandled_or_dispatch(
     context: &mut NativeContext<'_>,
     target: RootId,
     event: RootId,
-    arguments: RootId,
+    arguments: &[RootId],
     listeners: RootId,
 ) -> Result<RootId, RootedError> {
     let values = listener_values(context, listeners)?;
-    let error_event = error_event_name(context)?;
-    if !context.strict_equal_rooted(event, error_event)? {
-        return emit_listeners(context, target, &[target, event, arguments, listeners]);
-    }
     let disposition = error_disposition(context, target, &values)?;
     if matches!(disposition, ErrorDisposition::Dispatch) {
-        return emit_listeners(context, target, &[target, event, arguments, listeners]);
+        return emit_listeners(context, target, event, arguments, listeners);
     }
-    let call_arguments = emitted_arguments(context, arguments)?;
     if matches!(disposition, ErrorDisposition::InternalOnly) {
-        call_internal_listeners(context, target, &values, &call_arguments)?;
+        call_internal_listeners(context, target, &values, arguments)?;
     }
-    throw_error_event(context, &call_arguments)
+    throw_error_event(context, arguments)
 }

@@ -98,8 +98,8 @@ fn heap_frame<const ACC: u8>(cx: *mut LaneContext, r: Registers, view: Carried) 
 }
 
 /// An element row reads and stores its array through the heap; a read's host path is its miss sibling
-/// (the general step), so a read of a result register takes no element steps.
-#[inline(always)]
+/// (`get_index_miss`), so a read of a result register takes no element steps.
+#[inline]
 fn element_frame<const OP: u16, const ACC: u8, const FLAG: u8>(
     r: Registers,
     ip: super::super::Ip,
@@ -193,8 +193,8 @@ fn gc_frame<const OP: u16, const ACC: u8>(
 }
 
 /// The frame of a name's read, write and call rows: the arguments count, the environment and its window
-/// clones, the iterator cleanups, and the names step (`fast_names_step`).
-#[inline(always)]
+/// clones, the iterator cleanups, and the protocol step (`fast_protocol_step`).
+#[inline]
 fn names_frame<const OP: u16, const ACC: u8, const FLAG: u8>(
     cx: *mut LaneContext,
     r: Registers,
@@ -217,7 +217,7 @@ fn names_frame<const OP: u16, const ACC: u8, const FLAG: u8>(
     } else {
         0
     };
-    let names: NamesStep = fast_names_step;
+    let names: NamesStep = fast_protocol_step;
     Some(LaneFrame::<ACC> {
         heap: Some(heap),
         arguments: Some((cx.cast(), arguments_count_of::<FLAG>())),

@@ -1,71 +1,8 @@
 //! dispatch_fast: cell bodies and windows.
 #![allow(unused_imports)]
 use super::*;
-
-/// `activate_in_lane` past its checks: the call passes at most `target`'s parameters, the lane
-/// stack has room (`activation_room_in_lane`), and the call may complete its caller. Pushes
-/// the activation and returns its registers and the callee's first record; it makes no
-/// call, so a handler activating through it keeps its registers. Without `GENERAL` its
-/// callers (the fast call forms) have sent another program's target to the general form
-/// (`crosses_in_lane`).
-#[inline(always)]
-pub(super) fn push_activation_in_lane<const GENERAL: bool, const SETTLES: bool>(
-    cx: *mut LaneContext,
-    r: Registers,
-    ip: Ip,
-    target: &ScriptCallTarget,
-    arguments: u16,
-    this: Value,
-    constructs: bool,
-) -> (Registers, Ip) {
-    // SAFETY: `ip` is a record of the running view, whose window of `r` holds its values.
-    let (passed, argc) = unsafe {
-        (
-            r.0.add(usize::from(arguments)).cast_const(),
-            ImmediateLayout::argument_count((*ip).imm()),
-        )
-    };
-    push_passed_in_lane::<GENERAL, SETTLES>(cx, r, ip, target, passed, argc, this, constructs)
-}
-
-/// `push_activation_in_lane` of the `argc` values at `passed`, at most `target`'s parameters
-/// and `FIXED_ARGUMENT_COPIES`, for the call record at `ip`; `SETTLES` for a settling
-/// target's call (`Completion::SettlesPromise`).
-#[inline(always)]
-#[allow(clippy::too_many_arguments)]
-pub(super) fn push_passed_in_lane<const GENERAL: bool, const SETTLES: bool>(
-    cx: *mut LaneContext,
-    r: Registers,
-    ip: Ip,
-    target: &ScriptCallTarget,
-    passed: *const Value,
-    argc: u16,
-    this: Value,
-    constructs: bool,
-) -> (Registers, Ip) {
-    // Only `script_call_settles_miss` activates a settling target, and it says so statically,
-    // so the other call forms decide the completion without reading the target's entry.
-    debug_assert_eq!(
-        SETTLES,
-        target.settles(),
-        "a settling target activates through its own call form"
-    );
-    let vm = unsafe { vm(cx) };
-    let callee_registers = fill_window_in_lane(vm, target, passed, argc);
-    enter_window_of_in_lane::<GENERAL, SETTLES, true>(
-        cx,
-        vm,
-        r,
-        ip,
-        target,
-        callee_registers,
-        argc,
-        this,
-        constructs,
-        None,
-        None,
-    )
-}
+use quench_runtime::staged::Concrete;
+use quench_runtime::staged::call_activation::step_entry_of;
 
 /// A plain call of `target`, of the running program, passed the `argc` values at `passed` (at
 /// most its parameters) and not completing its caller, whose entry cell holds a published body
@@ -271,7 +208,7 @@ pub(super) fn fill_window_in_lane(
     }
 }
 
-/// `push_passed_in_lane` past its window, which the stack's values cover from `window` on and
+/// A plain window's entry (`LanePlainEntry`) past its window, which the stack's values cover from `window` on and
 /// which holds the callee's registers: the activation, and the context made the callee's.
 /// A native frame's materialization enters its window here too (`native_frames::advance_into_frames`).
 #[inline(always)]

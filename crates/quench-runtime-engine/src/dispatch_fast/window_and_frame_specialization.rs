@@ -40,7 +40,14 @@ pub(super) fn specialize_environment_window(
         }
         records[pc].operand = LaneOperand { imm };
     }
-    Some(EnvironmentWindow {
+    Some(window_shape(function))
+}
+
+/// The window a function's activation holds: its local count, the mask of locals that closures capture,
+/// its rest, self-binding and promoted parameter registers, and the arguments slot with whether only
+/// passed arguments are read.
+fn window_shape(function: &Function) -> EnvironmentWindow {
+    EnvironmentWindow {
         locals: function.locals,
         captured: (0..usize::from(function.locals))
             .filter(|slot| function.local_slot_uses_environment(*slot))
@@ -48,8 +55,10 @@ pub(super) fn specialize_environment_window(
         rest: function.rest,
         self_binding: function.self_binding_slot,
         parameter_registers: function.parameters_promoted_in_place(),
-        arguments: function.arguments_slot.map(|slot| (slot, reads_passed)),
-    })
+        arguments: function
+            .arguments_slot
+            .map(|slot| (slot, function.reads_passed_arguments_only())),
+    }
 }
 
 /// The replacement of each record of `decoded` in the environment window of `function`: its handler

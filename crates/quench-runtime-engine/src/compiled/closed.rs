@@ -35,8 +35,8 @@ pub use plans::{
     StoreAt,
 };
 pub use sealed::{
-    element, element_read, element_write, field_read, field_write, record_or, suffix, unit_or_nan,
-    wide_unit,
+    cell_bump, cell_next, element, element_read, element_write, field_read, field_write, record_or,
+    suffix, unit_or_nan, wide_unit,
 };
 pub use step::{Stepped, step};
 

@@ -67,7 +67,7 @@ fn deliver_stream_event(
             path,
         } => deliver_local_connect_error(runtime, shared_state, socket, &error, &path),
         TransportEvent::Data { socket, bytes } => {
-            deliver_data(runtime, shared_state, socket, &bytes)
+            deliver_data(runtime, shared_state, socket, bytes)
         }
         TransportEvent::End { socket } => deliver_end(runtime, shared_state, socket),
         TransportEvent::DatagramCloseCompleted { id } => {
@@ -178,15 +178,10 @@ fn deliver_data(
     runtime: &mut Runtime<NodeHost>,
     shared_state: &Rc<RefCell<SharedNodeState>>,
     socket: u64,
-    bytes: &[u8],
+    bytes: Vec<u8>,
 ) -> Result<bool, String> {
-    if queue_native_read(
-        runtime,
-        shared_state,
-        socket,
-        Some(bytes),
-        bytes.len() as i32,
-    )? {
+    let length = bytes.len();
+    if queue_native_read(runtime, shared_state, socket, Some(bytes.as_slice()), length as i32)? {
         return Ok(true);
     }
     if let Some(root) = live_net_socket_root(shared_state, socket) {
@@ -197,7 +192,7 @@ fn deliver_data(
             root,
             "push",
             &[chunk],
-            Some(NetDelivery::Data(socket, bytes.len())),
+            Some(NetDelivery::Data(socket, length)),
         )?;
         runtime.release_root(chunk);
         return Ok(true);

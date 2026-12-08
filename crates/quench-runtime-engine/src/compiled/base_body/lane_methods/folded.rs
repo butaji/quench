@@ -140,6 +140,14 @@ impl Vm {
     ) -> Result<Body, String> {
         let speculated = widened(generic);
         let typed = self.typed_element_kinds(function, &inputs.region);
+        // What the interpreter's sites saw of their operands, as a region reads it (`region_facts`): a site whose result
+        // left int32 (an overflowing product) is planned widened up front, not learned leave by leave.
+        let region = &inputs.region;
+        let kinds = self.region_operand_kinds(
+            self.active.program,
+            function,
+            region.header as usize..=region.backedge as usize,
+        );
         let spec = BodySpec {
             function,
             registers,
@@ -147,7 +155,7 @@ impl Vm {
             realm: Some(self.realm_proof()),
             widened: &speculated,
             seen: &inputs.seen,
-            kinds: &[],
+            kinds: &kinds,
             typed: &typed,
         };
         // SAFETY: the callees' views and entry cells outlive the body that owns them (`DirectCallee`).

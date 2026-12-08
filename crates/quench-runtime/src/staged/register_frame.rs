@@ -3,7 +3,7 @@
 //! and the specializers use.
 
 use super::value::TypeofKind;
-use super::{Allocation, CallOut, Edge, Stage};
+use super::{Allocation, CallOut, Edge, GatheredCall, GlobalName, LocalStep, Protocol, Stage};
 use crate::bytecode::Register;
 use crate::typed_ir::Type;
 
@@ -23,6 +23,9 @@ pub use wasm_frame::WasmFrame;
 #[path = "register_frame/environment_frame.rs"]
 mod environment_frame;
 pub use environment_frame::EnvironmentFrame;
+#[path = "register_frame/host_step_frame.rs"]
+mod host_step_frame;
+pub use host_step_frame::HostStepFrame;
 
 /// A register frame: each register's word and the static fact the stage keeps about it. A
 /// stage with no register facts uses `()`.
@@ -290,19 +293,17 @@ pub trait Frame<S: Stage> {
         None
     }
 
-    /// The VM's own operation `operation` (`CallOut`), run in place where a row's words do not
-    /// decide it, defining `result` where the operation has one: the word it defined with the
-    /// fact the frame keeps of it, or a placeholder word where it defines none. `None` where the
-    /// frame has no host, or the operation raised, leaving the instruction to the interpreter.
+    /// Runs `call_out`, an out-of-line step a row's words leave to the host, over the frame. A frame a row builds
+    /// anew (the lane's) overrides it to run the call over a copy it writes back, so no call takes the frame's
+    /// address: its fields stay values, and the optimizer drops the ones the row's own path never reads.
     #[inline(always)]
-    fn vm_step(
-        &mut self,
-        _stage: &mut S,
-        _operation: CallOut,
-        _result: Option<Register>,
-    ) -> Option<(S::Word, Self::Fact)> {
-        None
+    fn out_of_line<R>(&mut self, call_out: impl FnOnce(&mut Self) -> R) -> R {
+        call_out(self)
     }
+
+
+
+
 
     /// The `typeof` kind of the heap value `word`, which its cell decides (a string, a BigInt, a
     /// symbol, an object or a function), where the frame proves it; `None` leaves the row at the

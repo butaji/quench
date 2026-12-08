@@ -201,6 +201,7 @@ impl staged::WasmFrame<staged::Concrete> for RegionFrame<'_> {
 }
 
 impl staged::EnvironmentFrame<staged::Concrete> for RegionFrame<'_> {}
+impl staged::HostStepFrame<staged::Concrete> for RegionFrame<'_> {}
 
 impl staged::GlobalFrame<staged::Concrete> for RegionFrame<'_> {}
 
@@ -328,8 +329,8 @@ impl VectorRegion {
 }
 
 lane_handler! {
-    /// A vector region (`VectorRegion`): its run of records as one, continuing after them,
-    /// or at the record the general path executes.
+    /// A vector region (`VectorRegion`): its run of records as one, each by its staged row
+    /// (`run_row`), continuing after them, or at the record the run leaves at, by its general step.
     fn vector_region_row<>(cx, r, ip, i, view) {
         // SAFETY: the view owns the region its record names (`LaneView::vector_regions`).
         let region = unsafe { &*i.vector_region() };
@@ -343,8 +344,9 @@ lane_handler! {
             // SAFETY: the context outlives the lane run.
             unsafe { if (*cx).fuel == 0 { true } else { (*cx).fuel -= 1; false } }
         }) {
+            // The record the run left at runs by its general step (`general_step`), in the lane.
             // SAFETY: `at` is a record of the run.
-            return exit(unsafe { ip.add(at as usize) });
+            resume!(cx, crate::dispatch_fast::general_step(cx, r, unsafe { ip.add(at as usize) }, view))
         }
         let acc = if region.acc == NO_ACCUMULATOR { view.acc } else { Slot::of(r.get(region.acc)) };
         // SAFETY: a run ends before its function's terminator.

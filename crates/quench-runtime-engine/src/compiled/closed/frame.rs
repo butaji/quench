@@ -133,12 +133,21 @@ impl<H: Homes> ClosedFrame<'_, H> {
         place: staged::sealed::Place,
         word: ir::Value,
     ) -> Option<ir::Value> {
+        let address = self.stepped_address(stage, step)?;
+        staged::sealed::write_element(stage, address, place, word);
+        Some(word)
+    }
+
+    /// The address of a stepped access's element: `step`'s, at the int32 `step.index`, widened by zero-extension where
+    /// it is non-negative and by sign-extension otherwise.
+    pub(super) fn stepped_address(&mut self, stage: &mut Emit<'_, '_>, step: StepAt) -> Option<ir::Value> {
         let (index, Rep::Int32) = self.operand(stage, Operand::register(step.index))? else {
             return None;
         };
-        let address = staged::sealed::element_signed(stage, step.address, index);
-        staged::sealed::write_element(stage, address, place, word);
-        Some(word)
+        Some(match step.non_negative {
+            true => staged::sealed::element(stage, step.address, index),
+            false => staged::sealed::element_signed(stage, step.address, index),
+        })
     }
 }
 

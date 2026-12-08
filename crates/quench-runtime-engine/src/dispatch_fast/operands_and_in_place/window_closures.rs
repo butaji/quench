@@ -80,7 +80,7 @@ fn closure_over_window(
         }
         None => {
             let environment = window(vm);
-            closure_in_lane(vm, code, function, environment)
+            vm.closure_value(code, function, environment).ok()
         }
     }
 }
@@ -106,7 +106,7 @@ fn unwindowed_closure(
     if !code.closure_takes_no_environment(function) {
         return None;
     }
-    let value = closure_in_lane(vm, code, function, Value::NULL);
+    let value = vm.closure_value(code, function, Value::NULL).ok();
     note_allocation(vm);
     Some(value)
 }

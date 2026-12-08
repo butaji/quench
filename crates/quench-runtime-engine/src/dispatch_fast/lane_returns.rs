@@ -116,13 +116,14 @@ lane_handler! {
 }
 
 lane_handler! {
-    /// `return_general_in_lane` of any other activation's completion, or the frame's return.
+    /// `return_general_in_lane` of any other activation's completion; a frame's return is the
+    /// general step's (`Vm::step` of the `Return` record, which leaves the lane to pop the frame).
     #[inline(never)]
     pub(super) fn return_other_in_lane<>(cx, r, ip, i, view) {
         if let Some(resumed) = complete_returning_in_lane(cx, ip, r.get(i.a)) {
             resume!(cx, resumed)
         }
-        resume!(cx, return_frame_in_lane(r, ip))
+        resume!(cx, general_step(cx, r, ip, view))
     }
 }
 
@@ -245,7 +246,7 @@ pub(super) const RETURNING_FIELD_HOLDER: u8 = 7;
 pub(super) const RETURNING_FIELD_INHERITED: u8 = 8;
 
 /// `RETURNING_FIELD` of a nested site whose steps hit primary own entries
-/// (`nested_value_in_lane`).
+/// (`nested_hit_in_lane`).
 pub(super) const RETURNING_FIELD_NESTED: u8 = 9;
 
 /// A returning `MakeObjectLiteral` (`return { ... }`): the literal the `MakeObjectLiteral` row

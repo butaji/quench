@@ -27,11 +27,6 @@ pub fn slot_word(
     )
 }
 
-/// The address of the bytes of the string value at `string`: past its length word.
-pub fn string_bytes(builder: &mut FunctionBuilder<'_>, string: ir::Value) -> ir::Value {
-    builder.ins().iadd_imm_u(string, STRING_LENGTH_BYTES)
-}
-
 /// The address of the data symbol `symbol`.
 pub fn data_address(
     builder: &mut FunctionBuilder<'_>,
@@ -41,8 +36,8 @@ pub fn data_address(
     builder.ins().symbol_value(pointer, symbol)
 }
 
-/// The word of a closure set's member (`tag` in 1..8): the record address `word` (8-aligned, 0 for a closure with no
-/// record) with the member's tag in its low bits.
+/// The word of a closure set's member (`tag` in 1..=`CLOSURE_TAG_MASK`): the record address `word`
+/// (`CLOSURE_RECORD_ALIGN`-aligned, 0 for a closure with no record) with the member's tag in its low bits.
 pub fn tagged(builder: &mut FunctionBuilder<'_>, word: ir::Value, tag: i64) -> ir::Value {
     builder.ins().bor_imm_s(word, tag)
 }

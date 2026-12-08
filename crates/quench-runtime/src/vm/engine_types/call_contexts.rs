@@ -83,7 +83,7 @@ pub type CallContextFields = CallContextHead<
 /// Lane state that handlers read rarely; the hot state travels in handler
 /// arguments so it stays in machine registers across dispatches. Its fields keep their
 /// declared order: a plain call saves and restores `this`, `env` and `capture` together
-/// (`push_passed_in_lane`), so they stay adjacent, and the Wasm tier's rarely read counters
+/// (`LanePlainEntry`), so they stay adjacent, and the Wasm tier's rarely read counters
 /// come last.
 #[repr(C)]
 pub struct LaneContext {
@@ -121,7 +121,7 @@ pub struct LaneContext {
     /// it instead of resolving the binding again.
     pub resolved: (Value, MemoryView),
     /// JavaScript calls may activate their callees without frames: the general loop
-    /// would push them in place (`Vm::try_inline_user_call`).
+    /// would push them in place (`Vm::user_call_activation`).
     pub script_calls: bool,
     /// `new` may activate its callee without a frame too: the run's frame is an ordinary
     /// body, from which the general loop pushes constructions (`Vm::inline_construct_target`).

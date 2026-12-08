@@ -127,7 +127,7 @@ fn first_entry_bits(count: usize) -> Box<[u64]> {
 }
 
 /// The body's records without handlers: the bytecode's result, operands and immediate metadata,
-/// which its helpers read (`body_calls::ends_run`, `push_passed_in_lane`, the general step).
+/// which its helpers read (`body_calls::ends_run`, `LanePlainEntry`, the general step).
 #[cfg(not(feature = "jit"))]
 fn body_records(function: &Function, constants: &[Value]) -> Box<[LaneInstruction]> {
     function

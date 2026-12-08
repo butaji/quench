@@ -62,6 +62,7 @@ impl Frame<Concrete> for Typed {
 impl GlobalFrame<Concrete> for Typed {}
 
 impl EnvironmentFrame<Concrete> for Typed {}
+impl crate::staged::HostStepFrame<Concrete> for Typed {}
 
 impl PropertyFrame<Concrete> for Typed {
     type Plans = NoPlans;

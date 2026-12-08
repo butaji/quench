@@ -38,10 +38,10 @@ const fn context_at(word: usize) -> i32 {
 /// construction is pending (`Vm::construct_target`) or the lane stack refuses
 /// (`LaneStack::refuses`).
 #[derive(Clone, Copy)]
-pub(crate) struct ConstructGate<W> {
-    pub(crate) calls: W,
-    pub(crate) constructs: W,
-    pub(crate) pending: W,
+pub struct ConstructGate<W> {
+    pub calls: W,
+    pub constructs: W,
+    pub pending: W,
 }
 
 /// Continues where the run activates script calls and constructs in place: reads `calls` and
@@ -81,6 +81,35 @@ pub(crate) fn admit_construct<S: Stage>(
 ) -> Option<()> {
     admit_construct_run(stage, gate.calls, gate.constructs, miss)?;
     guard_unpending(stage, gate.pending, miss)
+}
+
+/// The host work of a planned construction (`step_planned_construct_of`): the run's admission words,
+/// or none where the form that moved here proved them; the receiver the callee's plan makes, which
+/// the host allocates; and the construction's completion with it.
+pub trait PlannedConstruct<S: Stage> {
+    type Out;
+    type Declined;
+    fn gate(&mut self, stage: &mut S) -> Option<ConstructGate<S::Word>>;
+    fn receiver(&mut self, stage: &mut S) -> Result<S::Word, Self::Declined>;
+    fn finish(&mut self, stage: &mut S, this: S::Word) -> Self::Out;
+}
+
+/// A construction the callee's plan makes without its call target: the admission
+/// (`admit_construct`, leaving at `miss` as `Err(None)`), then the planned receiver, which the plan
+/// may decline (`Err(Some)`), then the completion.
+#[inline(always)]
+pub fn step_planned_construct_of<S: Stage, P: PlannedConstruct<S>>(
+    stage: &mut S,
+    call: &mut P,
+    miss: S::Miss,
+) -> Result<P::Out, Option<P::Declined>> {
+    if let Some(gate) = call.gate(stage)
+        && admit_construct(stage, gate, miss).is_none()
+    {
+        return Err(None);
+    }
+    let this = call.receiver(stage).map_err(Some)?;
+    Ok(call.finish(stage, this))
 }
 
 /// `admit_construct` on machine words, for the interpreter's construct handlers.

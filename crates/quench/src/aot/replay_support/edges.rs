@@ -10,7 +10,8 @@ use super::readline_rules;
 mod text;
 use text::text_append;
 pub(super) use text::{
-    quench_text_begin, quench_text_bytes, quench_text_end, quench_text_integer, text_string, TEXT,
+    quench_strings_equal, quench_text_begin, quench_text_bytes, quench_text_end,
+    quench_text_integer, text_string, TEXT,
 };
 /// The line feed and carriage return as bytes (`readline_rules::line_ending` over bytes).
 const BYTE_LINE_FEED: u8 = b'\n';
@@ -277,6 +278,7 @@ fn scaled(mut value: u64, mut exponent: i32, sign: u64) -> f64 {
 ///
 /// # Safety
 /// `length` must be writable.
+#[unsafe(export_name = "quench_number_fixed")]
 pub(super) unsafe extern "C" fn number_fixed(
     value: f64,
     digits: i32,
@@ -297,6 +299,7 @@ pub(super) unsafe extern "C" fn number_fixed(
 ///
 /// # Safety
 /// `length` must be writable.
+#[unsafe(export_name = "quench_number_precision")]
 pub(super) unsafe extern "C" fn number_precision(
     value: f64,
     digits: i32,
@@ -316,6 +319,7 @@ pub(super) unsafe extern "C" fn number_precision(
 ///
 /// # Safety
 /// `length` must be writable.
+#[unsafe(export_name = "quench_number_radix")]
 pub(super) unsafe extern "C" fn number_radix(
     value: f64,
     radix: i32,
@@ -342,7 +346,7 @@ fn to_string(value: f64, text: &mut [u8; super::number_format::FORMAT_BYTES]) ->
         value if value == f64::NEG_INFINITY => b"-Infinity",
         0.0 => b"0",
         value => {
-            let (digits, count, point) = super::number_shortest::shortest(value);
+            let (digits, count, point) = super::system::shortest_digits(value);
             let mut at = 0;
             let mut put = |piece: &[u8]| {
                 if let Some(slot) = text.get_mut(at..at + piece.len()) {

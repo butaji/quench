@@ -1,9 +1,9 @@
 //! The `Places` methods the key, iteration and naming rows reach through the staged steps: the
-//! for-in fast arm the frame answers `CallOut::ForInNext` with, the `typeof` result table at hole 2,
+//! for-in fast arm the frame answers `Frame::for_in_next` with, the `typeof` result table at hole 2,
 //! and the record and empty-string words the site rows read from the payload.
 //!
 //! `Frame<Concrete> for Places` is one impl in `places.rs`, so that impl forwards to these methods:
-//! `vm_step` to `call_out_fast`, `typeof_string` to `typeof_entry` (the lead adds the forwarders).
+//! `for_in_next` to `listed_next_key`, `typeof_string` to `typeof_entry` (the lead adds the forwarders).
 
 use crate::heap_rows::{payload, word_at};
 use crate::layout::{
@@ -12,7 +12,7 @@ use crate::layout::{
 use crate::numeric::HOLE_B;
 use crate::places::Places;
 use crate::staged::region::Region;
-use crate::staged::{CallOut, Concrete, Frame, Stage, iteration};
+use crate::staged::{Concrete, Frame, Register, Stage, iteration};
 use crate::typed_ir::Representation;
 use crate::words::hole64;
 
@@ -35,25 +35,19 @@ impl Places {
         word_at(payload(&self.s), JS_STEP_EMPTY_STRING)
     }
 
-    /// The fast arm of the VM's operations the frame answers in place: `CallOut::ForInNext` yields the
-    /// state's next key where its memo proves the snapshot current (`iteration::for_in_next`, over the
-    /// payload's record tables and epoch, `heap_records`); every other operation, and a state the
-    /// memo does not prove, is `None` and leaves the row.
+    /// The fast arm of `ForInNext`: the state's next key where its memo proves the snapshot current
+    /// (`iteration::for_in_next`, over the payload's record tables and epoch, `heap_records`); a state the
+    /// memo does not prove is `None` and leaves the row.
     #[inline(always)]
-    pub(crate) fn call_out_fast(
+    pub(crate) fn listed_next_key(
         &mut self,
         stage: &mut Concrete,
-        operation: CallOut,
+        state: Register,
     ) -> Option<(u64, Representation)> {
-        match operation {
-            CallOut::ForInNext { state } => {
-                let state = self.tagged(stage, state);
-                let (arrays, objects, epoch) = self.heap_records(stage)?;
-                iteration::for_in_next(stage, (arrays, objects), state, epoch, ())
-                    .map(|key| (key, Representation::Tagged))
-            }
-            _ => None,
-        }
+        let state = self.tagged(stage, state);
+        let (arrays, objects, epoch) = self.heap_records(stage)?;
+        iteration::for_in_next(stage, (arrays, objects), state, epoch, ())
+            .map(|key| (key, Representation::Tagged))
     }
 
     /// The interned `typeof` result string of the name index `name`: the entry at that index of the

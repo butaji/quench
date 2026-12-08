@@ -35,6 +35,11 @@ pub(crate) const fn call_form(miss: u16) -> Option<CallForm> {
 /// one the arms instantiate or any count.
 const fn script_call_form(parameters: u8) -> Option<CallForm> {
     use super::super::protocol_misses::script_call as code;
+    let returns = parameters & code::RETURNS != 0;
+    if parameters & !code::RETURNS == code::FRAME {
+        let (leaf, argc, plain, frame) = (NOT_LEAF, ANY_ARGC, false, true);
+        return Some(CallForm { leaf, argc, plain, returns, frame });
+    }
     if parameters & !(code::PLAIN | code::RETURNS) > code::ARGC_ANY {
         return None;
     }
@@ -48,7 +53,8 @@ const fn script_call_form(parameters: u8) -> Option<CallForm> {
         leaf: NOT_LEAF,
         argc,
         plain: parameters & code::PLAIN != 0,
-        returns: parameters & code::RETURNS != 0,
+        returns,
+        frame: false,
     })
 }
 
@@ -64,6 +70,7 @@ const fn leaf_call_form(parameters: u8) -> Option<CallForm> {
                 argc,
                 plain: false,
                 returns: false,
+                frame: false,
             })
         }
         _ => None,
@@ -83,6 +90,9 @@ pub(super) const fn call_activation(miss: u16) -> CallActivation {
     let Some(form) = call_form(miss) else {
         return plain_call_activation::<ANY_ARGC>;
     };
+    if form.frame {
+        return super::super::frame_call_activation;
+    }
     macro_rules! leaf {
         ($form:ident) => {
             match form.argc {
@@ -99,14 +109,19 @@ pub(super) const fn call_activation(miss: u16) -> CallActivation {
         CAPTURE_LEAF => leaf!(CAPTURE_LEAF),
         CONTEXT_LEAF => leaf!(CONTEXT_LEAF),
         THIS_LEAF => leaf!(THIS_LEAF),
-        _ => match form.argc {
-            0 => plain_call_activation::<0> as CallActivation,
-            1 => plain_call_activation::<1>,
-            ARGC_TWO => plain_call_activation::<ARGC_TWO>,
-            ARGC_THREE => plain_call_activation::<ARGC_THREE>,
-            LAST_FIXED_ARGC => plain_call_activation::<LAST_FIXED_ARGC>,
-            _ => plain_call_activation::<ANY_ARGC>,
-        },
+        _ => plain_activation(form.argc),
+    }
+}
+
+/// The plain activation at argument count `argc` (`plain_call_activation`), each count an instantiation.
+const fn plain_activation(argc: u16) -> CallActivation {
+    match argc {
+        0 => plain_call_activation::<0> as CallActivation,
+        1 => plain_call_activation::<1>,
+        ARGC_TWO => plain_call_activation::<ARGC_TWO>,
+        ARGC_THREE => plain_call_activation::<ARGC_THREE>,
+        LAST_FIXED_ARGC => plain_call_activation::<LAST_FIXED_ARGC>,
+        _ => plain_call_activation::<ANY_ARGC>,
     }
 }
 
@@ -315,6 +330,7 @@ pub(crate) fn getter_frame(
             argc: 0,
             plain: false,
             returns: false,
+            frame: false,
         },
         target: std::cell::Cell::new(target),
         depth: 0,

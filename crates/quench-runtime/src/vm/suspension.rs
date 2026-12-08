@@ -3,7 +3,7 @@
 //! call-out with the VM's own operation and turns the row's suspension into the step result the
 //! general loop suspends the activation with.
 
-use super::call_out::{CallSite, HostControl, HostFrame};
+use super::call_out::{CallSite, HostControl, HostFrame, HostRegisters, OwnerRegisters};
 use super::*;
 use crate::bytecode::WideInstruction;
 use crate::staged::{
@@ -28,6 +28,7 @@ impl Vm {
             vm: self,
             program: p,
             site,
+            registers: OwnerRegisters,
             raised: None,
         };
         match crate::staged::step(&mut Concrete::new(std::ptr::null()), &mut frame, row) {
@@ -129,7 +130,7 @@ fn suspended_step(suspending: Suspending<u64>, pc: &mut usize) -> StepResult {
     })
 }
 
-impl HostFrame<'_> {
+impl<R: HostRegisters> HostFrame<'_, R> {
     /// The value of `answer`, or `None` with its error kept for the step's caller to throw.
     fn answered(&mut self, answer: Result<Value, JsError>) -> Option<u64> {
         match answer {
@@ -142,7 +143,7 @@ impl HostFrame<'_> {
     }
 }
 
-impl CallFrame<Concrete> for HostFrame<'_> {
+impl<R: HostRegisters> CallFrame<Concrete> for HostFrame<'_, R> {
     /// The suspension as the frame's control, which `Vm::staged_suspend` makes the step result.
     fn suspend(
         &mut self,

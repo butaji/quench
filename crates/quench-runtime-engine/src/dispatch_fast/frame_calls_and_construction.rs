@@ -285,198 +285,94 @@ fn forwarded_arguments_in_lane(
         .collect()
 }
 
-/// `script_call_keeping_miss`'s activation: the callee's registers and first record, the
-/// record to continue at, or `None` for a callee whose target keeps nothing, which the full
-/// form calls. Inline in its one handler, which is itself out of line.
+/// A forwarding target's staged activation (`step_activation_of`): its window's own
+/// (`LaneWindowCall`), or a keeping activation's (`LaneKeepingCall`).
+pub(super) enum ForwardingCall<'a> {
+    Window(LaneWindowCall<'a, false>),
+    Keeping(LaneKeepingCall<'a>),
+}
+
+/// `script_call_keeping_miss`'s binding: the activation of a callee whose target forwards its
+/// window, which gathers or keeps it; the record to continue at; or `None` for a callee whose target
+/// keeps nothing, which the full form calls. The site's linked entry is read in place, as
+/// `script_call_environment_miss` reads it, unless its activation allocates (a rest array): then,
+/// as for a target the general lookup resolves, `slot` holds a copy. Inline in its one handler, which
+/// is itself out of line.
 #[inline(always)]
-pub(super) fn call_keeping_activation_in_lane(
+pub(super) fn keeping_binding_in_lane<'a>(
     cx: *mut LaneContext,
-    r: Registers,
-    ip: Ip,
+    (r, ip): (Registers, Ip),
     i: &LaneInstruction,
-) -> Result<(Registers, Ip), Option<Ip>> {
+    slot: &'a mut Option<ScriptCallTarget>,
+) -> Result<ForwardingCall<'a>, Option<Ip>> {
     if !unsafe { (*cx).script_calls } {
         return Err(Some(exit(ip)));
     }
-    let vm = unsafe { vm(cx) };
-    let callee = r.get(i.b);
-    // The site's linked entry, as `script_call_environment_miss` reads it, read in place: only
-    // an activation that allocates (a rest array) copies it first; any other callee takes the
-    // general lookup.
-    let linked = if constructing_in_lane(vm, callee) {
-        None
-    } else {
-        // SAFETY: as `Vm::script_call_entry`; nothing before the activation resolves a target.
-        vm.linked_script_call_entry(callee, &i.call_link)
-            .map(|target| unsafe { &*target })
-            .filter(|target| admits_activation_in_lane(target))
-    };
-    let resolved;
-    let target: &ScriptCallTarget = match linked {
-        Some(target) => target,
-        None => {
-            let Some(target) = script_target_in_lane(cx, callee) else {
-                return Err(None);
-            };
-            resolved = target;
-            &resolved
-        }
-    };
-    resolved_target_entry_in_lane(vm, cx, r, ip, i, target)
-}
-
-/// The activation of a call's resolved `target` (`call_keeping_activation_in_lane`): a target
-/// that forwards its window gathers or keeps it, and any other is activated as a plain call's
-/// push is, with its rest array allocated from a copy of the target.
-#[inline]
-fn resolved_target_entry_in_lane(
-    vm: &mut Vm,
-    cx: *mut LaneContext,
-    r: Registers,
-    ip: Ip,
-    i: &LaneInstruction,
-    target: &ScriptCallTarget,
-) -> Result<(Registers, Ip), Option<Ip>> {
+    let target = forwarding_target_in_lane(cx, r.get(i.b), i, slot).ok_or(None)?;
     if !target.forwards() {
         return Err(None);
     }
-    let receiver = r.get(i.c);
-    let Some(this) = call_this_in_lane(vm, &target, receiver) else {
-        return Err(Some(exit(ip)));
-    };
+    let this = call_this_in_lane(unsafe { vm(cx) }, target, r.get(i.c)).ok_or_else(|| Some(exit(ip)))?;
+    Ok(forwarding_call(cx, (r, ip), i, target, this))
+}
+
+/// The staged activation of a forwarding `target` (`keeping_binding_in_lane`) with receiver `this`:
+/// its gathering or keeping window, else a keeping activation.
+#[inline(always)]
+fn forwarding_call<'a>(
+    cx: *mut LaneContext,
+    (r, ip): (Registers, Ip),
+    i: &LaneInstruction,
+    target: &'a ScriptCallTarget,
+    this: Value,
+) -> ForwardingCall<'a> {
     let window = ImmediateLayout::call_window_base(i.imm());
-    if target.entry == CallEntry::Gathers && target.forms & TARGET_GATHERS_KEEPING == 0 {
-        return gather_window_in_lane(cx, r, ip, i, target, window, this).map_err(Some);
+    if gathers_window(target) {
+        // SAFETY: the call's window of `r` holds its `argc` values.
+        let passed = unsafe { r.0.add(usize::from(window)).cast_const() };
+        let argc = ImmediateLayout::argument_count(i.imm());
+        return ForwardingCall::Window(LaneWindowCall::gathering(cx, (r, ip), target, (passed, argc), this));
     }
     if target.entry == CallEntry::Keeps {
-        return activate_keeping_window_in_lane::<false>(cx, r, ip, &target, window, this)
-            .map_err(Some);
+        return ForwardingCall::Window(LaneWindowCall::keeping(cx, (r, ip), target, window, this));
     }
     let arguments = ActivationArguments::Window(window);
-    // This activation may allocate its rest array before it reads the target: a copy.
-    activate_keeping_in_lane::<false>(cx, r, ip, &{ *target }, arguments, this, false, None)
-        .map_err(Some)
+    ForwardingCall::Keeping(LaneKeepingCall::new::<false>(cx, (r, ip), target, arguments, (this, false), None))
 }
 
-/// The gathering activation of `target` over the call's window at `window` of `r`, whose
-/// `argc` values gather in its frame (`activate_gathering_in_lane`).
-#[inline]
-fn gather_window_in_lane(
-    cx: *mut LaneContext,
-    r: Registers,
-    ip: Ip,
-    i: &LaneInstruction,
-    target: &ScriptCallTarget,
-    window: u16,
-    this: Value,
-) -> Result<(Registers, Ip), Ip> {
-    // SAFETY: the call's window of `r` holds its `argc` values.
-    let passed = unsafe { r.0.add(usize::from(window)).cast_const() };
-    activate_gathering_in_lane(
-        cx,
-        r,
-        ip,
-        target,
-        passed,
-        ImmediateLayout::argument_count(i.imm()),
-        this,
-    )
-}
-
-/// The keeping activation of a target of the running program that keeps the values it was
-/// passed (`CallEntry::Keeps`), called with its window at `arguments` of `r`, made as a plain
-/// call's push is (`fill_window_in_lane`, `enter_window_in_lane`) with the values kept after its
-/// registers, as `activate_keeping_in_lane` keeps them, and the activation marked keeping.
+/// The target of `callee` a forwarding call activates (`keeping_binding_in_lane`): the site's linked
+/// entry in place, or a copy in `slot` of it or of the general lookup's.
 #[inline(always)]
-pub(super) fn activate_keeping_window_in_lane<const GENERAL: bool>(
+fn forwarding_target_in_lane<'a>(
     cx: *mut LaneContext,
-    r: Registers,
-    ip: Ip,
-    target: &ScriptCallTarget,
-    arguments: u16,
-    this: Value,
-) -> Result<(Registers, Ip), Ip> {
+    callee: Value,
+    i: &LaneInstruction,
+    slot: &'a mut Option<ScriptCallTarget>,
+) -> Option<&'a ScriptCallTarget> {
     let vm = unsafe { vm(cx) };
-    // SAFETY: `ip` is a record of the running view.
-    let i = unsafe { &*ip };
-    let argc = ImmediateLayout::argument_count(i.imm());
-    let window_size = quench_runtime::staged::call_keeping::keeping_window_words(
-        target.registers,
-        usize::from(argc),
-        true,
-    );
-    admit_keeping_window_in_lane(vm, cx, ip, i, target, window_size)?;
-    let callee_registers = fill_keeping_window_in_lane(vm, r, arguments, target, argc, window_size);
-    Ok(enter_window_in_lane::<GENERAL, false>(
-        cx,
-        r,
-        ip,
-        target,
-        callee_registers,
-        argc,
-        this,
-        false,
-        None,
-        Some(target.registers),
-    ))
+    // SAFETY: as `Vm::script_call_entry`; nothing before the activation resolves a target.
+    let linked = (!constructing_in_lane(vm, callee))
+        .then(|| vm.linked_script_call_entry(callee, &i.call_link).map(|target| unsafe { &*target }))
+        .flatten()
+        .filter(|target| admits_activation_in_lane(target));
+    Some(match linked {
+        Some(target) if !forwarding_allocates(target) => target,
+        Some(target) => slot.insert(*target),
+        None => slot.insert(script_target_in_lane(cx, callee)?),
+    })
 }
 
-/// Whether a keeping activation of `target`, whose window is `window_size` words, may start in
-/// the lane: its return and scope are admitted and the stack certificate holds its room.
-/// Otherwise the call exits to `ip`, or takes the full form.
-#[inline(always)]
-fn admit_keeping_window_in_lane(
-    vm: &Vm,
-    cx: *mut LaneContext,
-    ip: Ip,
-    i: &LaneInstruction,
-    target: &ScriptCallTarget,
-    window_size: usize,
-) -> Result<(), Ip> {
-    let returns = i.a & quench_runtime::bytecode::RETURN_REGISTER != 0;
-    if (returns && !returning_call_admitted(cx)) || vm.scope.with_entered {
-        return Err(exit(ip));
-    }
-    let room = fill_room::<ACTIVATION_FILL_BLOCK>(window_size).max(usize::from(target.room));
-    if !quench_runtime::staged::call_keeping::concrete_admits_keeping(
-        vm.lane_stack.activation_count(),
-        vm.lane_stack.activation_limit.get(),
-        vm.lane_stack.values.room(),
-        room,
-    ) {
-        return Err(script_call_frame_in_lane(ip, room));
-    }
-    Ok(())
+/// Whether a forwarding target's window gathers its rest without keeping the values passed.
+fn gathers_window(target: &ScriptCallTarget) -> bool {
+    target.entry == CallEntry::Gathers && target.forms & TARGET_GATHERS_KEEPING == 0
 }
 
-/// The callee's registers of a keeping activation: its fill from the call's window at `arguments`
-/// (`fill_window_in_lane`), with the `argc` passed values kept after its registers, and the lane's
-/// value stack top set past both.
-#[inline(always)]
-fn fill_keeping_window_in_lane(
-    vm: &mut Vm,
-    r: Registers,
-    arguments: u16,
-    target: &ScriptCallTarget,
-    argc: u16,
-    window_size: usize,
-) -> Registers {
-    let count = usize::from(target.registers);
-    // SAFETY: the call's window of `r` holds its `argc` values; capacity holds the window
-    // and the kept values after it, each written before the length covers it. The registers
-    // are the admitted fill's (`fill_window_in_lane`), the kept values the keeping row's.
-    unsafe {
-        let passed = r.0.add(usize::from(arguments)).cast_const();
-        let registers = fill_window_in_lane(vm, target, passed, argc.min(target.params));
-        quench_runtime::staged::call_keeping::keep_passed(
-            &mut quench_runtime::staged::Concrete::new(std::ptr::null()),
-            registers.0.add(count).expose_provenance() as u64,
-            passed.expose_provenance() as u64,
-            argc,
-        );
-        vm.lane_stack
-            .values
-            .set_top(registers.0.add(window_size + lane_values::CONTEXT));
-        registers
+/// Whether a forwarding target's activation allocates before it reads the target: a rest array,
+/// which a gathering window makes unless it is a rest view, and a keeping activation may make.
+fn forwarding_allocates(target: &ScriptCallTarget) -> bool {
+    if gathers_window(target) {
+        return target.forms & TARGET_REST_VIEW == 0;
     }
+    target.forwards() && target.entry != CallEntry::Keeps
 }
+

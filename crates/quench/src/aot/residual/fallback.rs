@@ -14,6 +14,9 @@ static WITHHELD: Mutex<Option<Withheld>> = Mutex::new(None);
 /// run's output is never held whole.
 const MOST_WITHHELD_BYTES: usize = 1 << 22;
 
+/// The site of a restart no check made: the withheld output passed `MOST_WITHHELD_BYTES`.
+const WITHHELD_FULL: i64 = -1;
+
 /// The variable the engine's run starts with, which `memory::run` removes before the program can read it: the
 /// residual image does not run the program a second time.
 pub(super) const RESTARTED: &str = "QUENCH_RESIDUAL_RESTARTED";
@@ -25,6 +28,7 @@ struct Withheld {
 }
 
 /// Starts withholding the image's output: its entry's first call where it checks an assumed fact.
+#[unsafe(no_mangle)]
 pub(super) extern "C" fn quench_withhold() {
     *lock() = Some(Withheld::default());
 }
@@ -42,7 +46,7 @@ pub(super) fn withheld(fd: i32, bytes: &[u8]) -> bool {
     withheld.bytes += bytes.len();
     if withheld.bytes > MOST_WITHHELD_BYTES {
         drop(guard);
-        quench_restart();
+        quench_restart(WITHHELD_FULL);
     }
     true
 }
@@ -59,7 +63,15 @@ pub(super) fn release() {
 }
 
 /// Starts the process again as the engine's run of the same command (a check failed): nothing withheld is written.
-pub(super) extern "C" fn quench_restart() -> ! {
+#[unsafe(no_mangle)]
+pub(super) extern "C" fn quench_restart(site: i64) -> ! {
+    if quench_runtime::trace::Channel::AotRestart.on() {
+        let (function, pc) = (site >> u32::BITS, site & i64::from(u32::MAX));
+        match site {
+            WITHHELD_FULL => eprintln!("QUENCH_TRACE aot-restart: the withheld output is full"),
+            _ => eprintln!("QUENCH_TRACE aot-restart: function {function} pc {pc}"),
+        }
+    }
     let failed = std::env::current_exe().map_or_else(
         |error| error,
         |executable| {
@@ -77,4 +89,26 @@ fn lock() -> std::sync::MutexGuard<'static, Option<Withheld>> {
     WITHHELD
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// Whether this process is the engine's run after a failed check (`fallback::quench_restart`), which runs the program
+/// itself; the variable that says so is removed before the program can read it.
+pub(super) fn restarted() -> bool {
+    let restarted = !cfg!(target_arch = "x86_64") || std::env::var_os(RESTARTED).is_some();
+    std::env::remove_var(RESTARTED);
+    restarted
+}
+
+/// Runs the linked entry `main` with `arguments`, unless this process restarted after a failed check.
+pub(super) fn run_entry(main: usize, arguments: &[String]) -> Option<i32> {
+    (!restarted()).then(|| call(main, arguments))
+}
+
+/// Calls the linked entry `main` with `arguments`: its exit status, once the output it withheld is written.
+pub(super) fn call(main: usize, arguments: &[String]) -> i32 {
+    super::host::set_arguments(arguments);
+    // SAFETY: `main` is a linked entry, `() -> i32` on this ISA's calling convention.
+    let status = unsafe { std::mem::transmute::<usize, unsafe extern "C" fn() -> i32>(main)() };
+    release();
+    status
 }

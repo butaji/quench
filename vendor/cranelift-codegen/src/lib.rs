@@ -91,6 +91,7 @@ mod loop_constants;
 mod loop_loads;
 mod loop_entry_split;
 mod known_branch;
+mod known_branch_repair;
 mod sibling_call;
 mod loop_rotate;
 mod operand_reuse;

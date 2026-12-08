@@ -17,7 +17,9 @@ pub(crate) mod encrypted;
 pub(crate) mod transport_poll;
 
 const FIRST_TRANSPORT_ID: u64 = 1;
-const TCP_READ_CHUNK: usize = 16 * 1024;
+/// The bytes one socket read takes per turn: libuv's 64 KiB read buffer (`uv__read`), so a
+/// stream reaches Node's throughput rather than four times as many turns.
+const TCP_READ_CHUNK: usize = 64 * 1024;
 const TCP_CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 
 mod connection_poll;
@@ -169,7 +171,7 @@ mod tests {
         });
         let transport = Transport::new();
         let started = Instant::now();
-        super::wait_ready(&transport, &[], Some(Duration::from_secs(5)));
+        super::wait_ready(&transport, &[], None);
         let elapsed = started.elapsed();
         notifier.join().expect("notifier thread");
         assert!(

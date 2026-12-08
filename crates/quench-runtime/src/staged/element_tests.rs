@@ -55,6 +55,7 @@ impl Frame<Concrete> for Probe {
 impl GlobalFrame<Concrete> for Probe {}
 
 impl EnvironmentFrame<Concrete> for Probe {}
+impl crate::staged::HostStepFrame<Concrete> for Probe {}
 
 impl PropertyFrame<Concrete> for Probe {
     type Plans = NoPlans;

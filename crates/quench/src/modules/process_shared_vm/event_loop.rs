@@ -251,11 +251,6 @@ fn poll_io(
         let alone = !has_work_besides_stdin(shared_state);
         return Err(crate::aot::prefix::reach_wait(runtime, program, alone));
     }
-    let notified = crate::modules::napi::wake_notifications();
-    shared_state
-        .borrow_mut()
-        .scheduler
-        .release_parked_immediates(notified);
     let mut progressed = poll_host_sources(runtime, program, shared_state)?;
     progressed |= poll_transport_sources(runtime, program, shared_state)?;
     progressed |= poll_watch_sources(runtime, program, shared_state)?;
@@ -385,29 +380,24 @@ fn poll_source(
     source.map_or(Ok(false), |poll| poll(runtime, program, shared_state))
 }
 
-/// The poll phase's wait with nothing ready: until the next timer, or for polled I/O at the
-/// subsystems' poll interval. Polled I/O whose every source a watched descriptor signals
-/// (`has_unwatched_shared_work`) waits for that readiness or the next timer, not the interval:
-/// an idle server sleeps instead of polling every source a thousand times a second.
+/// The poll phase's wait with nothing ready: until the next timer, or until a descriptor reports.
+/// Work no descriptor reports bounds the wait by the child-process poll interval.
 fn wait_for_work(shared_state: &Rc<RefCell<crate::host::SharedNodeState>>) {
     let next_timer = shared_state.borrow().scheduler.next_shared_timer_due();
-    let poll_interval = crate::modules::net_shared_vm::poll_interval()
-        .min(crate::modules::child_process_shared_vm::poll_interval());
-    let polled = has_polled_shared_work(shared_state);
     if let Some(due) = next_timer {
-        if !polled && quench_runtime::clock::skip_to(due) {
+        if !has_polled_shared_work(shared_state) && quench_runtime::clock::skip_to(due) {
             return;
         }
     }
     let until_timer =
         next_timer.map(|due| due.saturating_duration_since(quench_runtime::clock::instant_now()));
-    let wait = match until_timer {
-        Some(delay) if !polled => Some(delay),
-        _ if polled && !has_unwatched_shared_work(shared_state) => until_timer,
-        Some(delay) => Some(delay.min(poll_interval)),
-        None => Some(poll_interval),
+    let bound = has_unwatched_polled_work(shared_state)
+        .then(crate::modules::child_process_shared_vm::poll_interval);
+    let wait = match (until_timer, bound) {
+        (Some(timer), Some(bound)) => Some(timer.min(bound)),
+        (timer, bound) => timer.or(bound),
     };
-    if wait.is_some_and(|wait| wait.is_zero()) {
+    if wait.is_some_and(|delay| delay.is_zero()) {
         return;
     }
     #[cfg(unix)]
@@ -445,42 +435,41 @@ fn has_polled_shared_work(shared_state: &Rc<RefCell<crate::host::SharedNodeState
         || has_polled_work_besides_stdin(shared_state)
 }
 
+/// The polled work that no descriptor in the idle wait reports, so the wait must be bounded:
+/// standard input, child processes (exit is polled), pipes, IPC, watchers, UDP, c-ares, workers'
+/// immediates and messaging, and the transport's transitional states. Completions that wake the
+/// loop through its wake descriptor (napi, DNS, native connects and tasks) are not listed.
+fn has_unwatched_polled_work(shared_state: &Rc<RefCell<crate::host::SharedNodeState>>) -> bool {
+    let state = shared_state.borrow();
+    crate::modules::process_stdin_shared_vm::has_work(&state.stdin)
+        || state.scheduler.has_shared_worker_polls()
+        || state.udp.has_work()
+        || state.dns.has_work()
+        || crate::modules::pipe_binding::has_work(&state)
+        || crate::modules::child_process_ipc_shared_vm::has_work(&state)
+        || crate::modules::worker_shared_vm::has_work(shared_state)
+        || crate::modules::net_shared_vm::has_unwatched_work(&state.tcp)
+        || has_polled_watch_work(shared_state)
+        || crate::modules::child_process_shared_vm::has_pending(shared_state)
+}
+
 /// The polled sources other than standard input (`has_polled_shared_work`).
 fn has_polled_work_besides_stdin(shared_state: &Rc<RefCell<crate::host::SharedNodeState>>) -> bool {
     crate::modules::dns_shared_vm::has_work(shared_state)
+        || shared_state.borrow().scheduler.has_shared_worker_polls()
         || has_polled_io_work(shared_state)
         || has_polled_watch_work(shared_state)
 }
 
 /// Whether a pipe, socket, child process, napi, worker or DNS source has work to poll.
 fn has_polled_io_work(shared_state: &Rc<RefCell<crate::host::SharedNodeState>>) -> bool {
-    has_unwatched_io_work(shared_state)
-        || crate::modules::net_shared_vm::has_work(&shared_state.borrow().tcp)
-        || shared_state.borrow().scheduler.has_parked_immediates()
-}
-
-/// Whether polled work has a source no descriptor of the idle wait signals
-/// (`net_shared_vm::wait_ready`), which bounds the wait by the poll interval.
-fn has_unwatched_shared_work(shared_state: &Rc<RefCell<crate::host::SharedNodeState>>) -> bool {
-    crate::modules::process_stdin_shared_vm::has_work(&shared_state.borrow().stdin)
-        || crate::modules::dns_shared_vm::has_work(shared_state)
-        || has_polled_watch_work(shared_state)
-        || has_unwatched_io_work(shared_state)
-}
-
-/// The polled I/O no watched descriptor signals: every source but the transport's open listeners
-/// and delivered sockets (`net_shared_vm::has_unwatched_work`), and parked polls, which the pool's
-/// wake descriptor releases.
-fn has_unwatched_io_work(shared_state: &Rc<RefCell<crate::host::SharedNodeState>>) -> bool {
     crate::modules::pipe_binding::has_work(&shared_state.borrow())
         || shared_state.borrow().udp.has_work()
         || shared_state.borrow().dns.has_work()
         || crate::modules::child_process_ipc_shared_vm::has_work(&shared_state.borrow())
         || crate::modules::child_process_shared_vm::has_pending(shared_state)
-        || crate::modules::net_shared_vm::has_unwatched_work(&shared_state.borrow().tcp)
+        || crate::modules::net_shared_vm::has_work(&shared_state.borrow().tcp)
         || crate::modules::napi::has_work()
-        || (shared_state.borrow().scheduler.has_parked_immediates()
-            && crate::modules::napi::wake_fd().is_none())
         || crate::modules::worker_shared_vm::has_work(shared_state)
 }
 

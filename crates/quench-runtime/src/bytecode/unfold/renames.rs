@@ -13,8 +13,21 @@ pub fn renamed(
 ) -> Option<WideInstruction> {
     let op = instruction.op();
     let a = renamed_field(op, InstructionField::A, instruction.a(), register, this)?;
-    let b = renamed_field(op, InstructionField::B, instruction.b(), register, this)?;
-    let c = renamed_field(op, InstructionField::C, instruction.c(), register, this)?;
+    let b = match op.field_layout(InstructionField::B) {
+        // A window of registers its C field counts (a concatenation's pieces): renamed as one block, as a call's.
+        FieldLayout::RegisterWindowBase => renamed_window(instruction.b(), instruction.c(), register)?,
+        _ => renamed_field(op, InstructionField::B, instruction.b(), register, this)?,
+    };
+    let c = match op.field_layout(InstructionField::C) {
+        // A construction's arguments: its window (renamed as one block, as a call's) or its spread list.
+        FieldLayout::ConstructArguments => match instruction.construct_arguments() {
+            super::super::ConstructArguments::Registers(window) => {
+                renamed_window(window.base, window.count, register)?
+            }
+            super::super::ConstructArguments::Array(list) => register(list),
+        },
+        _ => renamed_field(op, InstructionField::C, instruction.c(), register, this)?,
+    };
     let imm = renamed_immediate(instruction, register, target)?;
     Some(WideInstruction::new(op, a, b, c, imm))
 }
@@ -32,7 +45,8 @@ fn renamed_field(
         | FieldLayout::BooleanFlag
         | FieldLayout::BinaryOperator
         | FieldLayout::CacheSiteIndex
-        | FieldLayout::FieldLookupCacheSiteIndex => raw,
+        | FieldLayout::FieldLookupCacheSiteIndex
+        | FieldLayout::RegisterCount => raw,
         FieldLayout::ResultRegister
         | FieldLayout::Register
         | FieldLayout::WriteRegister
@@ -69,17 +83,11 @@ fn renamed_immediate(
     let op = instruction.op();
     Some(match op.immediate_role() {
         ImmediateRole::JumpTarget => target(instruction.imm())?,
-        // A call's argument window renames as one block: each of its registers to the one after the base's rename.
         _ if crate::staged::calls(op) => {
             let imm = instruction.imm();
-            let base = ImmediateLayout::call_window_base(imm);
             let count = ImmediateLayout::argument_count(imm);
-            let renamed_base = register(base);
-            (0..count)
-                .all(|offset| register(base + offset) == renamed_base + offset)
-                .then_some(())?;
             ImmediateLayout::call_immediate(
-                renamed_base,
+                renamed_window(ImmediateLayout::call_window_base(imm), count, register)?,
                 count,
                 ImmediateLayout::direct_eval(imm),
                 ImmediateLayout::parameter_eval(imm),
@@ -87,4 +95,17 @@ fn renamed_immediate(
         }
         _ => instruction.imm(),
     })
+}
+
+/// The base of an argument window of `count` registers from `base` once renamed: a window renames as one block, each
+/// of its registers to the one after the base's rename; `None` where the rename splits it. An empty window reads no
+/// register, so it names none: its base is the first.
+fn renamed_window(base: Register, count: u16, register: &dyn Fn(Register) -> Register) -> Option<Register> {
+    if count == 0 {
+        return Some(0);
+    }
+    let renamed_base = register(base);
+    (0..count)
+        .all(|offset| register(base + offset) == renamed_base + offset)
+        .then_some(renamed_base)
 }

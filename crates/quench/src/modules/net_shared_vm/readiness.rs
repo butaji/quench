@@ -61,39 +61,12 @@ fn listeners_have_work(transport: &Transport) -> bool {
 }
 
 fn sockets_have_work(transport: &Transport) -> bool {
-    transport.sockets.values().any(socket_has_work)
-}
-
-fn socket_has_work(socket: &SharedSocket) -> bool {
-    (socket.referenced && !socket.read_ended && socket.read_demand == ReadDemand::Active)
-        || socket.write_offset < socket.pending_write.len()
-        || !socket.completions.is_empty()
-        || (socket.end_after_write && !socket.write_ended)
-}
-
-/// Whether the transport has work that no descriptor `wait_ready` watches signals: a connection
-/// or close in progress, a listener closing, a socket's queued completions, or a socket's work
-/// before its delivery or past its readiness. Only such work bounds the idle wait by the poll
-/// interval; an open listener and a delivered socket's reads and writes end the wait themselves.
-pub(crate) fn has_unwatched_work(transport: &Transport) -> bool {
-    !transport.native_tcp_connecting.is_empty()
-        || !transport.closing_sockets.is_empty()
-        || transport
-            .connecting
-            .values()
-            .any(|socket| matches!(socket.completion, ConnectCompletion::NativeRequest(_)))
-        || transport
-            .listeners
-            .values()
-            .any(|listener| match listener.state {
-                ListenerState::Open(_) => listener.referenced && listener.socket().is_none(),
-                ListenerState::CloseRequested | ListenerState::Closing => true,
-            })
-        || transport.sockets.values().any(|socket| {
-            let watched =
-                matches!(socket.delivery, DeliveryPhase::Delivered) && socket_events(socket) != 0;
-            !socket.completions.is_empty() || (socket_has_work(socket) && !watched)
-        })
+    transport.sockets.values().any(|socket| {
+        (socket.referenced && !socket.read_ended && socket.read_demand == ReadDemand::Active)
+            || socket.write_offset < socket.pending_write.len()
+            || !socket.completions.is_empty()
+            || (socket.end_after_write && !socket.write_ended)
+    })
 }
 
 pub(crate) fn cleanup(transport: &mut Transport) {
@@ -105,12 +78,11 @@ pub(crate) fn cleanup(transport: &mut Transport) {
     transport.closing_sockets.clear();
 }
 
-/// Wait up to `timeout` for the transport to have work: a pending connection on a listener,
-/// data or end on a socket the host reads, or room for a socket's queued bytes. The event
-/// loop's idle wait: readiness ends it at once, where a fixed sleep made every arrival wait
-/// out the interval. A watched signal's arrival ends it too (`process_signals_state::wake_fd`).
-/// Sources polled outside the transport (`extra`) keep the interval as their bound, and with
-/// nothing to watch the wait sleeps. No `timeout` waits until a watched descriptor is ready.
+/// Wait until a watched descriptor reports (`timeout` `None`) or until `timeout`: a pending
+/// connection on a listener, data or end on a socket the host reads, or room for a socket's
+/// queued bytes. Completions wake it through the thread's wake descriptor, and a watched signal
+/// through `process_signals_state::wake_fd`. The caller bounds the wait for sources without a
+/// descriptor; with nothing to watch the wait sleeps.
 pub(crate) fn wait_ready(
     transport: &Transport,
     extra: &[RawFd],
@@ -118,7 +90,9 @@ pub(crate) fn wait_ready(
 ) {
     let mut descriptors = watched_descriptors(transport, extra);
     if descriptors.is_empty() {
-        std::thread::sleep(timeout.unwrap_or_else(poll_interval));
+        std::thread::sleep(
+            timeout.unwrap_or_else(crate::modules::child_process_shared_vm::poll_interval),
+        );
         return;
     }
     block_until_ready(&mut descriptors, timeout);
@@ -126,12 +100,9 @@ pub(crate) fn wait_ready(
 }
 
 fn watched_descriptors(transport: &Transport, extra: &[RawFd]) -> Vec<libc::pollfd> {
-    let mut descriptors = transport
-        .listeners
-        .values()
-        .filter_map(Listener::socket)
-        .map(|listener| watch(listener_fd(listener), libc::POLLIN))
-        .collect::<Vec<_>>();
+    let listeners = transport.listeners.values().filter_map(Listener::socket);
+    let mut descriptors =
+        listeners.map(|listener| watch(listener_fd(listener), libc::POLLIN)).collect::<Vec<_>>();
     for socket in transport
         .sockets
         .values()
@@ -142,11 +113,36 @@ fn watched_descriptors(transport: &Transport, extra: &[RawFd]) -> Vec<libc::poll
             descriptors.push(watch(stream_fd(&socket.stream), events));
         }
     }
-    descriptors.extend(extra.iter().map(|&fd| watch(fd, libc::POLLIN)));
-    descriptors.extend(crate::modules::napi::wake_fd().map(|fd| watch(fd, libc::POLLIN)));
+    let wakes = crate::modules::napi::wake_fd().into_iter();
+    let wakes = wakes.chain(crate::modules::process_signals_state::wake_fd());
+    descriptors.extend(extra.iter().copied().chain(wakes).map(|fd| watch(fd, libc::POLLIN)));
     descriptors
-        .extend(crate::modules::process_signals_state::wake_fd().map(|fd| watch(fd, libc::POLLIN)));
-    descriptors
+}
+
+/// Whether the transport has work no descriptor reports, so the idle wait keeps its poll
+/// interval: a close or connect the poll phase advances, a listener closing, and a delivered
+/// socket whose TLS session or write boundaries progress without an event.
+pub(crate) fn has_unwatched_work(transport: &Transport) -> bool {
+    !transport.closing_sockets.is_empty()
+        || transport
+            .listeners
+            .values()
+            .any(|listener| !matches!(listener.state, ListenerState::Open(_)))
+        || transport
+            .connecting
+            .values()
+            .any(|socket| matches!(socket.completion, ConnectCompletion::ExternalLookup))
+        || transport.sockets.values().any(|socket| {
+            matches!(socket.delivery, DeliveryPhase::Delivered) && progresses_unpolled(socket)
+        })
+}
+
+/// Whether a socket progresses with no descriptor event: a TLS session (its handshake and the
+/// plaintext it buffers), write completions awaiting delivery, or a write end awaiting shutdown.
+fn progresses_unpolled(socket: &SharedSocket) -> bool {
+    matches!(socket.stream, SocketStream::Encrypted(_))
+        || !socket.completions.is_empty()
+        || (socket.end_after_write && !socket.write_ended)
 }
 
 fn watch(fd: RawFd, events: libc::c_short) -> libc::pollfd {
@@ -180,34 +176,38 @@ fn socket_events(socket: &SharedSocket) -> libc::c_short {
     (if reads { libc::POLLIN } else { 0 }) | (if writes { libc::POLLOUT } else { 0 })
 }
 
+/// `None` waits until a descriptor reports.
 #[cfg(any(target_os = "linux", target_os = "android"))]
-fn block_until_ready(descriptors: &mut [libc::pollfd], duration: Option<std::time::Duration>) {
-    let timeout = duration.map(|duration| libc::timespec {
+fn block_until_ready(descriptors: &mut [libc::pollfd], timeout: Option<std::time::Duration>) {
+    let timespec = timeout.map(|duration| libc::timespec {
         tv_sec: duration.as_secs() as libc::time_t,
         tv_nsec: libc::c_long::from(duration.subsec_nanos() as i32),
     });
+    let timeout_pointer = timespec
+        .as_ref()
+        .map_or(std::ptr::null(), std::ptr::from_ref);
     // SAFETY: the descriptors are open for the duration of the call, which only writes
-    // their `revents`; a null timeout waits for readiness.
+    // their `revents`.
     unsafe {
         libc::ppoll(
             descriptors.as_mut_ptr(),
             descriptors.len() as libc::nfds_t,
-            timeout
-                .as_ref()
-                .map_or(std::ptr::null(), std::ptr::from_ref),
+            timeout_pointer,
             std::ptr::null(),
         );
     }
 }
 
+/// `poll`'s timeout that waits without bound.
+#[cfg(not(any(target_os = "linux", target_os = "android")))]
+const POLL_UNBOUNDED: libc::c_int = -1;
+
 // Darwin has no ppoll; `poll`'s millisecond timeout rounds up so a
 // sub-millisecond wait never turns into a busy spin.
 #[cfg(not(any(target_os = "linux", target_os = "android")))]
-fn block_until_ready(descriptors: &mut [libc::pollfd], duration: Option<std::time::Duration>) {
-    /// `poll`'s timeout that waits for readiness.
-    const INFINITE: i32 = -1;
-    let millis = duration.map_or(INFINITE, |duration| {
-        let millis = duration.as_millis().min(i32::MAX as u128) as i32;
+fn block_until_ready(descriptors: &mut [libc::pollfd], timeout: Option<std::time::Duration>) {
+    let millis = timeout.map_or(POLL_UNBOUNDED, |duration| {
+        let millis = duration.as_millis().min(libc::c_int::MAX as u128) as libc::c_int;
         if duration.subsec_nanos() > 0 && millis == 0 {
             1
         } else {
@@ -221,8 +221,4 @@ fn block_until_ready(descriptors: &mut [libc::pollfd], duration: Option<std::tim
             millis,
         );
     }
-}
-
-pub(crate) const fn poll_interval() -> std::time::Duration {
-    std::time::Duration::from_millis(1)
 }

@@ -58,6 +58,7 @@ macro_rules! vacant_frame {
             entry: None,
             call: None,
             returns: None,
+            edge: None,
         }
     };
 }

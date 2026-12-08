@@ -42,6 +42,16 @@ pub enum NativeArithmetic {
     BitwiseAnd,
 }
 
+/// An `Array.prototype` method the host runs as Node's primordials do (`ArrayPrototypeIndexOf`,
+/// `ArrayPrototypePush`, `ArrayPrototypeSplice`): the builtin's own steps, whatever the guest
+/// wrote on the prototype since.
+#[derive(Clone, Copy)]
+pub enum ArrayPrimordial {
+    IndexOf,
+    Push,
+    Splice,
+}
+
 /// A copied projection of a genuine JavaScript activation. Native helper frames are excluded.
 pub struct SourceStackFrame {
     /// UTF-16 code units preserve function names, including lone surrogates.
