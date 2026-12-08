@@ -166,16 +166,11 @@ pub(super) unsafe fn plain_call_activation<const ARGC: u16>(
     plain_window_entry(cx, vm, r, ip, target, passed, argc, depth, this)
 }
 
-/// The entry of a plain call's target activates and does not settle; a leaf entry's own call form proves it
-/// published or not (`script_call_leaf_prove_miss`).
+/// The entry of a plain call's target activates and does not settle. Its view may have published a body
+/// since the entry was proved again (`script_call_prove_miss`): `entered_body_of` enters that body first.
 #[inline]
 fn debug_plain_target(target: &ScriptCallTarget) {
     debug_assert!(target.entry.activates() && !target.settles());
-    debug_assert!(
-        target.entry != super::super::CallEntry::Activates
-            || !unsafe { (*target.view).entry_published() },
-        "publishing unproves the view's entries"
-    );
 }
 
 /// The plain activation of `target` over its argument window `passed`: the callee's registers filled from it,
