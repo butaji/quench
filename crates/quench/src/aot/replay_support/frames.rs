@@ -168,34 +168,36 @@ extern "C" fn start(table: usize, roots: *const usize, entry: usize) {
     super::collector::heap_start(roots, entry);
 }
 
-/// Calls `root` with the address of each word the residual frames hold live at the recorded call, from its frame to
-/// the entry's (whose frame pointer is `entry`).
-///
-/// # Safety
-/// A collection is running inside a collecting row entered by its stub, and `entry` is the residual entry's frame.
-pub(super) unsafe fn each_root(entry: usize, mut root: impl FnMut(usize)) {
-    // SAFETY: the caller's contract: the record names a live residual call, whose frames keep their frame records.
+/// The registers a callee keeps for its caller (System V: rbx, rbp, r12-r15; AAPCS64: x19-x29), as words: a residual
+/// frame's value may live in one across the call into a collecting row, which the marking reads with the stack
+/// (`collector::Heap::mark_stack`).
+#[cfg(target_arch = "x86_64")]
+pub(super) fn callee_saved() -> [usize; 6] {
+    let mut words = [0usize; 6];
+    // SAFETY: the stores write the six words of `words`.
     unsafe {
-        let call = &*core::ptr::addr_of!(CALL);
-        let table = super::unwind::registered();
-        let (mut pc, mut fp) = (call[0], call[1]);
-        while table.holds(pc) {
-            if let Some((frame, bitmap)) = table.roots(pc) {
-                let sp = fp - frame;
-                for (at, word) in bitmap.iter().enumerate() {
-                    let mut bits = *word;
-                    while bits != 0 {
-                        let slot = at * u32::BITS as usize + bits.trailing_zeros() as usize;
-                        root(sp + slot * super::unwind::ROOT_SLOT_BYTES);
-                        bits &= bits - 1;
-                    }
-                }
-            }
-            if fp == entry || fp == 0 {
-                break;
-            }
-            pc = *(fp as *const usize).add(1);
-            fp = *(fp as *const usize);
-        }
+        core::arch::asm!(
+            "mov [{w}], rbx", "mov [{w} + 8], rbp", "mov [{w} + 16], r12",
+            "mov [{w} + 24], r13", "mov [{w} + 32], r14", "mov [{w} + 40], r15",
+            w = in(reg) words.as_mut_ptr(),
+            options(nostack, preserves_flags),
+        );
     }
+    words
+}
+
+/// `callee_saved` on aarch64.
+#[cfg(target_arch = "aarch64")]
+pub(super) fn callee_saved() -> [usize; 12] {
+    let mut words = [0usize; 12];
+    // SAFETY: the stores write the twelve words of `words`.
+    unsafe {
+        core::arch::asm!(
+            "stp x19, x20, [{w}]", "stp x21, x22, [{w}, #16]", "stp x23, x24, [{w}, #32]",
+            "stp x25, x26, [{w}, #48]", "stp x27, x28, [{w}, #64]", "str x29, [{w}, #80]",
+            w = in(reg) words.as_mut_ptr(),
+            options(nostack, preserves_flags),
+        );
+    }
+    words
 }

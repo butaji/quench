@@ -10,7 +10,7 @@ use calls::call_site;
 pub mod frontend;
 pub mod ir;
 mod safepoints;
-pub use safepoints::{declare_roots, quiet_call};
+pub use safepoints::quiet_call;
 mod float_live;
 pub use float_live::keep_floats;
 mod trivial_params;

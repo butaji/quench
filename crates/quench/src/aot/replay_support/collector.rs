@@ -358,9 +358,7 @@ impl Heap {
     unsafe fn collect(&mut self) {
         unsafe {
             self.live = 0;
-            super::frames::each_root(self.stack_base, |slot| {
-                self.mark_range(slot, slot + WORD_BYTES)
-            });
+            self.mark_stack();
             let text = core::ptr::addr_of!(super::edges::TEXT.0) as usize;
             self.mark_range(text, text + WORD_BYTES);
             if !self.roots.is_null() {
@@ -382,6 +380,22 @@ impl Heap {
     /// least `LEAST_BUDGET`.
     fn next_budget(&self) -> usize {
         (self.live * LIVE_BUDGET).max(LEAST_BUDGET)
+    }
+
+    /// Marks the objects every word of the stack names, from this frame to the residual entry's, with the registers a
+    /// callee keeps: conservative roots (Boehm and Weiser 1988; Shahriyar, Blackburn and McKinley 2014). The residual
+    /// frames, the stubs' saves and the support's own frames are all words of it, so a pointer stays in whatever
+    /// register or slot the code generator chose, with no stack map and no spill around a call that may collect. A
+    /// word that only looks like an address keeps its cell until it changes: the heap never moves.
+    ///
+    /// # Safety
+    /// The run's one thread owns the heap, and the residual entry's frame (`stack_base`) is above this one.
+    #[inline(never)]
+    unsafe fn mark_stack(&mut self) {
+        let registers = super::frames::callee_saved();
+        let here = core::ptr::addr_of!(registers) as usize;
+        unsafe { self.mark_range(here, self.stack_base) };
+        core::hint::black_box(&registers);
     }
 
     /// Marks the objects the words in `start..end` name, and every object they reach.

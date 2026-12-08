@@ -45,15 +45,14 @@ impl Emitter<'_, '_> {
         self.arena_object(bytes, written)
     }
 
-    /// `bytes` of the frame for an object that dies with the activation: unzeroed, its words read by the marking.
+    /// `bytes` of the frame for an object that dies with the activation: unzeroed, its words read by the marking,
+    /// which scans every frame (`collector::Heap::mark_stack`).
     pub(super) fn frame_object(&mut self, bytes: usize) -> ir::Value {
         let slot = self.b.create_sized_stack_slot(ir::StackSlotData::new(
             ir::StackSlotKind::ExplicitSlot,
             bytes as u32,
             WORD_ALIGN_SHIFT,
         ));
-        self.b
-            .declare_slot_needs_stack_map(slot, bytes.div_ceil(FIELD_BYTES) as u32);
         code::slot_address(self.b, self.module.pointer, slot)
     }
 

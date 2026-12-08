@@ -4,15 +4,10 @@
 //! record (the saved frame pointer, then the return address), so the path that throws nothing pays nothing.
 //! Shared by the support object (`replay_support`) and the process's own residual run (`host`): one definition.
 
-use super::site_layout::{
-    CATCH_BYTES, FRAMED, FRAME_BITS, HEADER_BYTES, HEADER_COUNTS, SITE_BYTES, SPAN_BYTES,
-};
+use super::site_layout::{FRAMED, HEADER_BYTES, HEADER_COUNTS, SITE_BYTES, SPAN_BYTES};
 
 /// The exit status of a process an uncaught throw ends.
 pub(crate) const UNCAUGHT_STATUS: i32 = 1;
-
-/// The bytes of a root slot, the unit of a site's root bitmap, as an address step.
-pub(crate) const ROOT_SLOT_BYTES: usize = super::site_layout::ROOT_SLOT_BYTES as usize;
 
 /// The names of the errors a residual program builds (`kinds::Val::Failure`), by the class word of the record.
 pub(crate) const ERROR_NAMES: [&str; 4] = ["Error", "TypeError", "RangeError", "ReferenceError"];
@@ -33,39 +28,16 @@ pub(crate) struct Span {
     end: u32,
 }
 
-/// A call site: its return address's offset in its span's code, the stack pointer's distance below the frame pointer
-/// there with the count of its root words above `FRAME_BITS`, and where its root bitmap starts among the root words,
-/// which follow the catches: a bitmap of the slots above the stack pointer at the call, held once for every site
-/// that holds the same.
+/// A catching call site: its return address's offset in its span's code, the stack pointer's distance below the frame
+/// pointer there, and its handler's offset in the code.
 #[repr(C)]
 pub(crate) struct Site {
     ret: u32,
-    frame_roots: u32,
-    roots: u32,
-}
-
-/// A catching call site: its index among the sites, and its handler's offset in its span's code.
-#[repr(C)]
-pub(crate) struct Catch {
-    site: u32,
+    frame: u32,
     handler: u32,
 }
 
-const _: () = assert!(
-    size_of::<Span>() == SPAN_BYTES && size_of::<Site>() == SITE_BYTES && size_of::<Catch>() == CATCH_BYTES
-);
-
-impl Site {
-    fn frame(&self) -> usize {
-        (self.frame_roots & ((1 << FRAME_BITS) - 1)) as usize
-    }
-
-    /// Where its root bitmap lies among the root words.
-    fn bitmap(&self) -> core::ops::Range<usize> {
-        let start = self.roots as usize;
-        start..start + (self.frame_roots >> FRAME_BITS) as usize
-    }
-}
+const _: () = assert!(size_of::<Span>() == SPAN_BYTES && size_of::<Site>() == SITE_BYTES);
 
 /// Where a throw resumes: the handler's code, and the stack and frame pointers of its frame.
 pub(crate) struct Resume {
@@ -78,9 +50,6 @@ pub(crate) struct Resume {
 pub(crate) struct Table {
     spans: &'static [Span],
     sites: &'static [Site],
-    catches: &'static [Catch],
-    /// Each site's root bitmap, in the sites' order.
-    roots: &'static [u32],
 }
 
 impl Table {
@@ -90,24 +59,15 @@ impl Table {
     /// A non-zero `address` must be a site table the build wrote, live for the run.
     pub(crate) unsafe fn at(address: usize) -> Self {
         if address == 0 {
-            return Self {
-                spans: &[],
-                sites: &[],
-                catches: &[],
-                roots: &[],
-            };
+            return Self { spans: &[], sites: &[] };
         }
-        // SAFETY: the caller's contract: the counts, then the spans, the sites, the catches and the roots.
+        // SAFETY: the caller's contract: the counts, then the spans and the sites.
         unsafe {
-            let [spans, sites, catches, roots] = *(address as *const [u32; HEADER_COUNTS]);
+            let [spans, sites] = *(address as *const [u32; HEADER_COUNTS]);
             let first = (address + HEADER_BYTES) as *const Span;
             let spans = core::slice::from_raw_parts(first, spans as usize);
             let first_site = first.add(spans.len()) as *const Site;
-            let sites = core::slice::from_raw_parts(first_site, sites as usize);
-            let first_catch = first_site.add(sites.len()) as *const Catch;
-            let catches = core::slice::from_raw_parts(first_catch, catches as usize);
-            let first_root = first_catch.add(catches.len()) as *const u32;
-            Self { spans, sites, catches, roots: core::slice::from_raw_parts(first_root, roots as usize) }
+            Self { spans, sites: core::slice::from_raw_parts(first_site, sites as usize) }
         }
     }
 
@@ -118,34 +78,22 @@ impl Table {
         })
     }
 
-    /// The index of the call site whose return address is `pc` in the function whose code holds it, with the span.
-    fn site(&self, pc: usize) -> Option<(Option<usize>, &Span)> {
+    /// The catching call site whose return address is `pc`, if one is, in the function whose code holds it, with the
+    /// span.
+    fn site(&self, pc: usize) -> Option<(Option<&Site>, &Span)> {
         let (at, span) = self.span(pc)?;
         let start = at
             .checked_sub(1)
             .and_then(|before| self.spans.get(before))
             .map_or(0, |before| before.end as usize);
         let offset = (pc - span.function) as u32;
-        let found = self
-            .sites
-            .get(start..span.end as usize)?
-            .iter()
-            .position(|site| site.ret == offset);
-        Some((found.map(|index| start + index), span))
+        let site = self.sites.get(start..span.end as usize)?.iter().find(|site| site.ret == offset);
+        Some((site, span))
     }
 
     /// Whether `pc` is in the image's code.
     pub(crate) fn holds(&self, pc: usize) -> bool {
         self.span(pc).is_some()
-    }
-
-    /// The call site whose return address is `pc`: the stack pointer's distance below the frame pointer there, and
-    /// its root bitmap (bit `i` of word `w` the slot at `(w * 32 + i) * ROOT_SLOT_BYTES` above it); `None` for a call
-    /// no site names.
-    pub(crate) fn roots(&self, pc: usize) -> Option<(usize, &[u32])> {
-        let index = self.site(pc)?.0?;
-        let site = self.sites.get(index)?;
-        Some((site.frame(), self.roots.get(site.bitmap())?))
     }
 
     /// Where a throw from the call whose return address is `pc`, in the frame whose frame pointer is `fp`, resumes:
@@ -155,10 +103,9 @@ impl Table {
     /// `pc` and `fp` must be a live call's return address and frame pointer in the image's code.
     pub(crate) unsafe fn from_call(&self, mut pc: usize, mut fp: usize) -> Option<Resume> {
         loop {
-            let (index, span) = self.site(pc)?;
-            let catch = index.and_then(|at| self.catches.iter().find(|catch| catch.site as usize == at));
-            if let (Some(catch), Some(site)) = (catch, index.and_then(|at| self.sites.get(at))) {
-                return Some(Resume { pc: span.function + catch.handler as usize, sp: fp - site.frame(), fp });
+            let (site, span) = self.site(pc)?;
+            if let Some(site) = site {
+                return Some(Resume { pc: span.function + site.handler as usize, sp: fp - site.frame as usize, fp });
             }
             // SAFETY: a frame that calls keeps its frame record at its frame pointer: the caller's frame pointer,
             // then the return address into the caller.
