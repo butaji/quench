@@ -133,6 +133,8 @@ fn queue_timeout(
     delay: &TimerDelay,
     repeating: bool,
 ) -> Result<(), RootedError> {
+    let refed = context.get_property_rooted(handle, api.refed_key)?;
+    let refed = context.truthy_rooted(refed)?;
     // The public callback/argument slots are canonical; the scheduler retains
     // only an invocation view and the original handle.
     let callback = SharedCallback {
@@ -150,13 +152,7 @@ fn queue_timeout(
     node_state(context)
         .borrow_mut()
         .scheduler
-        .queue_shared_timer(id, delay.duration, interval, callback);
-    let refed = context.get_property_rooted(handle, api.refed_key)?;
-    let refed = context.truthy_rooted(refed)?;
-    node_state(context)
-        .borrow_mut()
-        .scheduler
-        .set_shared_timer_ref(id, refed);
+        .queue_shared_timer(id, delay.duration, interval, refed, callback);
     Ok(())
 }
 

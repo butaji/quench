@@ -439,6 +439,7 @@ fn has_polled_shared_work(shared_state: &Rc<RefCell<crate::host::SharedNodeState
 /// The polled sources other than standard input (`has_polled_shared_work`).
 fn has_polled_work_besides_stdin(shared_state: &Rc<RefCell<crate::host::SharedNodeState>>) -> bool {
     crate::modules::dns_shared_vm::has_work(shared_state)
+        || shared_state.borrow().scheduler.has_shared_worker_polls()
         || has_polled_io_work(shared_state)
         || has_polled_watch_work(shared_state)
 }

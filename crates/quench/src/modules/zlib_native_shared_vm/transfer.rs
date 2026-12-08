@@ -312,7 +312,7 @@ fn queue_poll(c: &mut Context<'_>, data: RootId) -> Result<(), RootedError> {
     let receiver = c.retain(undefined)?;
     shared.borrow_mut().scheduler.queue_shared_immediate(
         id,
-        crate::modules::shared_event_loop::SharedImmediateOwner::Host,
+        crate::modules::shared_event_loop::SharedImmediateOwner::Worker,
         crate::modules::shared_event_loop::SharedCallback {
             execution: None,
             callback,

@@ -194,6 +194,6 @@ fn requeue_if_new(
     node_state(context)
         .borrow_mut()
         .scheduler
-        .queue_shared_timer(id, delay, None, callback);
+        .queue_shared_timer(id, delay, None, true, callback);
     Ok(())
 }
