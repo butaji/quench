@@ -141,8 +141,9 @@ pub(super) struct EnvironmentReads {
     /// The value of one slot where `read` declines the whole storage (`environment_slot_read`): a
     /// function that captures selectively reads each slot its environment holds.
     pub(super) slot_read: unsafe fn(*mut (), u16) -> Option<Value>,
-    /// The store of one slot where `write` declines the whole storage (`environment_slot_write`).
-    pub(super) slot_write: unsafe fn(*mut (), u16, Value) -> bool,
+    /// The store, or with its flag the definition, of one slot where `write` declines the whole
+    /// storage (`environment_slot_write`).
+    pub(super) slot_write: unsafe fn(*mut (), u16, Value, bool) -> bool,
 }
 
 /// The lane context's iterator cleanup stack for an `IteratorCleanupPush`/`Pop` row (`iterator_push_in_lane`,

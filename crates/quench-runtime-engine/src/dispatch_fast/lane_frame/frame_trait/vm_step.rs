@@ -134,7 +134,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
         unsafe { step(context, operation, operands) }.map(|value| (value.to_bits(), Boxing::Value))
     }
 
-    /// A slot of a selectively captured environment (`environment_slot_read`), or a non-initializing
+    /// A slot of a selectively captured or not yet made environment (`environment_slot_read`), or a
     /// store to a slot the frame's whole-storage write declines (`environment_slot_write`), or a clone.
     #[inline]
     fn frame_environment_operation(
@@ -153,7 +153,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
             CallOut::StoreEnvLocal {
                 source,
                 slot,
-                initialize: false,
+                initialize,
             } if capabilities.scope().is_none() => {
                 let EnvironmentReads {
                     context,
@@ -162,7 +162,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
                 } = capabilities.environment()?;
                 let value = self.registers.get(source);
                 // SAFETY: the running lane's context, live for the row's step.
-                unsafe { slot_write(context, slot, value) }
+                unsafe { slot_write(context, slot, value, initialize) }
                     .then_some((value.to_bits(), Boxing::Value))
             }
             CallOut::CloneEnv { plan } => {
