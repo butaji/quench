@@ -5,7 +5,7 @@ use super::{Emitter, Held};
 use quench_layers::engine::closed_code::ir::types;
 use quench_layers::engine::closed_code::{self as code, ir};
 use quench_runtime::bytecode::{Operand, OperandKind, WideInstruction};
-use quench_runtime::staged::{meaning_residual, Operation};
+use quench_runtime::staged::{meaning, meaning_residual, Operation};
 
 impl<'a, 'f> Emitter<'a, 'f> {
     /// `value` of rank `from` as rank `to` (never narrower).
@@ -116,6 +116,16 @@ impl<'a, 'f> Emitter<'a, 'f> {
         ))
     }
 
+    /// Whether `instruction` is a binary row (a Number row or a comparison's jump) an operand of which no value
+    /// reaches (`Val::Unset`): the solve proved it never runs, as `ret` holds a return of no value, so it is the
+    /// restart's (`trap`), never a decline.
+    pub(super) fn unreached(&self, state: &[Val], instruction: WideInstruction) -> bool {
+        let cx = self.context();
+        let unset = |operand| matches!(kinds::operand(&cx, state, operand), Ok(Val::Unset));
+        (Operation::<u64, ()>::number_of(instruction).is_some() || meaning::is_jump_binary_false(instruction))
+            && (unset(instruction.operand_b()) || unset(instruction.operand_c()))
+    }
+
     /// The value a non-call instruction defines.
     pub(super) fn value(
         &mut self,
@@ -125,7 +135,13 @@ impl<'a, 'f> Emitter<'a, 'f> {
         Ok(match instruction.op() {
             // A Number row its kinds did not plan (an update of a non-number) has no hand form.
             _ if Operation::<u64, ()>::number_of(instruction).is_some() => {
-                return Err("a Number row of no numbers".into());
+                let cx = self.context();
+                let kind = |operand| kinds::operand(&cx, state, operand).ok();
+                return Err(format!(
+                    "a Number row of no numbers ({} of {:?})",
+                    quench_runtime::bytecode::Op::NAMES[instruction.op() as usize],
+                    [kind(instruction.operand_b()), kind(instruction.operand_c())]
+                ));
             }
             _ if meaning_residual::is_arguments_length_opcode(instruction) => {
                 let Argc::Count(count) = self.kinds.argc else {

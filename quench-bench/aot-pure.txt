@@ -2,7 +2,7 @@
 # as a pure residual image, with its image's Ir per run (tools/aot-pure.py). tools/aot-pure.py fails when one refuses
 # or its Ir per run rises above its number. Lines only grow; numbers only shrink.
 richards 383722
-deltablue 681131
-splay 1401393
+deltablue 630192
+splay 1308185
 navier-stokes 12948569
-raytrace 3290316
+raytrace 3139714
