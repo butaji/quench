@@ -74,13 +74,13 @@ script_handler! {
         debug_assert!(!crosses_in_lane::<true>(cx, target));
         // An admitted target runs under no `with` scope (`LaneStack::refuse_cached_calls`).
         debug_assert!(!vm.scope.with_entered);
-        if !admits_window_in_lane(vm, target, ARGC) {
+        let Some(argc) = leaf_window_argc(vm, target, ARGC) else {
             sibling!(script_call_full_miss, r, ip, Carried::script(cx))
-        }
+        };
         vm.programs.record_js_jit_lane_entry(target.program(), target.function);
         // SAFETY: the target is the running program's admitted leaf of form `LEAF`, whose
-        // parameters take `ARGC` values and whose window the stack holds.
-        let (registers, base) = unsafe { lane_run_leaf::<LEAF, ARGC>(cx, r, ip, i, target, this) };
+        // window takes `argc` values and the stack holds.
+        let (registers, base) = unsafe { lane_run_leaf::<LEAF>(cx, r, ip, i, target, this, argc) };
         next!(cx, registers, base, Carried::script(cx))
     }
 }
@@ -91,16 +91,17 @@ script_handler! {
 ///
 /// # Safety
 /// `cx` is the running lane's context; `target` is the running program's leaf of form `LEAF`,
-/// cached, whose parameters take `ARGC` values and whose activation's room the stack holds;
-/// `this` is the receiver its form binds.
+/// cached, whose parameters take the `argc` values its window copies and whose activation's room
+/// the stack holds; `this` is the receiver its form binds.
 #[inline(always)]
-pub(crate) unsafe fn lane_run_leaf<const LEAF: u8, const ARGC: u16>(
+pub(crate) unsafe fn lane_run_leaf<const LEAF: u8>(
     cx: *mut LaneContext,
     r: Registers,
     ip: Ip,
     i: &LaneInstruction,
     target: &ScriptCallTarget,
     this: Value,
+    argc: u16,
 ) -> (Registers, Ip) {
     // SAFETY: the function's contract; the window is `LanePlainEntry`'s, which the
     // stack's length covers only once the leaf is materialized: no collection runs before.
@@ -110,13 +111,13 @@ pub(crate) unsafe fn lane_run_leaf<const LEAF: u8, const ARGC: u16>(
             r.0.add(usize::from(ImmediateLayout::call_window_base(i.imm())));
         lane_enter_leaf(
             cx,
-            AdmittedWindow::of(target, passed, ARGC),
+            AdmittedWindow::of(target, passed, argc),
             window,
             ip,
             r,
             target,
             LEAF,
-            ARGC,
+            argc,
             this,
             None,
             true,

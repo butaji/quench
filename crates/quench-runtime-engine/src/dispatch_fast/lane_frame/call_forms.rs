@@ -263,13 +263,14 @@ pub(super) unsafe fn leaf_call_activation<const LEAF: u8, const ARGC: u16>(
 ) -> Resumed {
     // SAFETY: the function's contract.
     let (registers, base) = unsafe {
-        super::super::leaf_calls::lane_run_leaf::<LEAF, ARGC>(
+        super::super::leaf_calls::lane_run_leaf::<LEAF>(
             context.cast(),
             r,
             ip,
             &*record,
             &*target,
             this,
+            ARGC,
         )
     };
     Resumed::At(registers, base, Carried::script(context.cast()))
