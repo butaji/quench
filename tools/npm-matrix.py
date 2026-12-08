@@ -10,8 +10,9 @@ in each engine's default mode and with its JIT off. Each cell has three metrics:
            operating for at least --min-ms so the clock resolves the span, median of RUNS
   rss      peak resident set (ru_maxrss from wait4) of those perf runs, median
 
-Each engine runs as shipped: its own caches stay enabled (`--cold` gives Quench an unusable cache
-home and no startup snapshot, as tests/npm-perf/run-workload.mjs does). Quench's score against a
+Every engine runs cold: Quench with an unusable cache home and no startup snapshot (as
+tests/npm-perf/run-workload.mjs does), Bun without its transpiler cache, Node without a compile
+cache (NODE_COMPILE_CACHE is never set). Quench's score against a
 peer is the weighted geometric mean over workloads of
   (peer startup / quench startup)^1.0 * (quench perf / peer perf)^1.5 * (peer rss / quench rss)^0.5,
 taken to the 1/3 power (the weights' sum), so 1.0 is parity and above 1.0 Quench wins.
@@ -28,16 +29,29 @@ WORKLOADS = [
     "express-json-http", "fastify-json-route", "koa-json-http", "hono-json-http",
 ]
 BASE_ENV = {k: v for k, v in os.environ.items()
-            if k not in ("NODE_OPTIONS", "BUN_OPTIONS", "BUN_JSC_useJIT") and not k.startswith("QUENCH_")}
+            if k not in ("NODE_OPTIONS", "NODE_COMPILE_CACHE", "BUN_OPTIONS", "BUN_JSC_useJIT") and not k.startswith("QUENCH_")}
 BASE_ENV["NODE_ENV"] = "production"
 
 
-def engines(quench, mode, cold):
-    quench_env = {"XDG_CACHE_HOME": "/dev/null", "QUENCH_STARTUP_SNAPSHOT": "off"} if cold else {}
-    if mode == "default":
-        return {"quench": ([quench], quench_env), "node": (["node"], {}), "bun": (["bun"], {})}
-    return {"quench": ([quench, "--no-jit"], quench_env), "node": (["node", "--jitless"], {}),
-            "bun": (["bun"], {"BUN_JSC_useJIT": "0"})}
+COLD = {
+    "quench": {"XDG_CACHE_HOME": "/dev/null", "QUENCH_STARTUP_SNAPSHOT": "off"},
+    "bun": {"BUN_RUNTIME_TRANSPILER_CACHE_PATH": "0"},
+}
+
+
+NO_JIT = {
+    "quench": (["--no-jit"], {}),
+    "node": (["--jitless"], {}),
+    "bun": ([], {"BUN_JSC_useJIT": "0"}),
+}
+
+
+def engines(quench, mode):
+    binaries = {"quench": quench, "node": "node", "bun": "bun"}
+    flags = NO_JIT if mode == "no-jit" else {}
+    return {name: ([binary, *flags.get(name, ([], {}))[0]],
+                   {**COLD.get(name, {}), **flags.get(name, ([], {}))[1]})
+            for name, binary in binaries.items()}
 
 
 def run_rusage(command, env):
@@ -126,7 +140,6 @@ def main():
     parser.add_argument("--workloads", default=",".join(WORKLOADS))
     parser.add_argument("--engines", default="quench,node,bun")
     parser.add_argument("--runs", type=int, default=3)
-    parser.add_argument("--cold", action="store_true")
     parser.add_argument("--rounds", help="QUENCH_BENCH_ROUNDS of the perf runs, the same for every engine")
     parser.add_argument("--min-ms", default="300", help="QUENCH_BENCH_MIN_MS of the perf runs")
     parser.add_argument("--out")
@@ -136,7 +149,7 @@ def main():
         cells = {}
         for workload in args.workloads.split(","):
             cells[workload] = {}
-            for name, (command, env) in engines(args.quench, mode, args.cold).items():
+            for name, (command, env) in engines(args.quench, mode).items():
                 if name not in args.engines.split(","):
                     continue
                 try:
