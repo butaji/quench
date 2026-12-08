@@ -127,6 +127,30 @@ impl Vm {
         Some(unsafe { self.heap.property_get_unchecked(data, slot as usize) })
     }
 
+    /// An array-index read of an ordinary object's own data slot that a proof already gave the
+    /// index's atom on `object`'s layout (`plain_proved_get`'s own hit), whatever its chain
+    /// holds: the atom is derived once and the slot recorded at lane site `site` for
+    /// `site_keyed_own_read`. `None` leaves the read to the walks that prove it.
+    pub fn proved_own_index_read(&self, site: usize, object: Value, key: Value) -> Option<Value> {
+        let index = usize::try_from(key.as_int()?).ok()?;
+        let data = self.heap.ordinary_object(object)?;
+        if data.is_arguments_object() {
+            return None;
+        }
+        let atom = self.lookup_array_index_atom(index)?;
+        let word = self
+            .proof
+            .symbol_load
+            .word(data.layout_id(), PropertyKey::string(atom).key32()?)
+            .filter(|word| word.kind() == super::super::symbol_load_proof::KIND_OWN)?;
+        let slot = word.slot();
+        self.proof
+            .symbol_load
+            .set_site_own_slot(site, data.layout_id(), key, slot as u32);
+        // SAFETY: the proof recorded this slot for an own data property of this layout's shape.
+        Some(unsafe { self.heap.property_get_unchecked(data, slot) })
+    }
+
     /// Records at lane site `site` the own slot a proof gives `key`, a symbol or an array
     /// index, on `object`'s shape, for `site_keyed_own_read`; nothing for any other key or
     /// answer.
