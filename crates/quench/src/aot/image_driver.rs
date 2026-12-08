@@ -94,7 +94,20 @@ fn execute_entry(
     }
 }
 
+#[cfg(quench_residual_linked)]
+unsafe extern "C" {
+    /// The residual program's entry (`residual::engine_object`).
+    fn quench_residual_main() -> i32;
+}
+
 fn run() -> Result<u8, String> {
+    // The residual program runs first, as `quench` runs a script; the engine runs only after a failed check.
+    #[cfg(quench_residual_linked)]
+    if let Some(status) =
+        quench::aot::run_linked_residual(quench_residual_main, &std::env::args().skip(1).collect::<Vec<_>>())
+    {
+        return Ok(status as u8);
+    }
     // The lane handlers this image's programs run.
     install_lanes();
     quench::host::resident_pages::phase_peak("native worker entry");

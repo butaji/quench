@@ -12,9 +12,8 @@ the pinned base.js + bench + the stock reporting runner; peak RSS is the engine'
 analogue's timed iterations. AOT rows also compare compile time: `quench compile` vs `cc -O2` wall, the median of RUNS cold builds each: no warm-up build, fresh empty cache.
 Every Quench run starts cold: a fresh empty XDG_CACHE_HOME and, for images, a fresh copy of the image, with QUENCH_STARTUP_SNAPSHOT=off.
 AOT must be a pure residual image (typed Jones optimality): each AOT table opens with a pure-residual row,
-read from the compile report (`--report`). `quench compile` refuses a program that is not pure, with the reason
-in the report (status "refused"); such a row FAILS and its timed runs are skipped. --allow-fallback passes
-`--engine-fallback`, so the engine image is built and timed anyway, still marked FAIL.
+read from the compile report (`--report`). `quench compile` builds a program that is not pure as its engine image,
+with the reason in the report; such a row FAILS and its timed runs are skipped unless --allow-fallback times them.
 Prints each bench's table as soon as it is done, and a Markdown table, with the build and run count, and writes it to WORK/board.md.
 """
 import argparse, json, os, re, shutil, statistics, subprocess, sys, tempfile, time
@@ -122,15 +121,13 @@ def fresh_copy(image):
 # (release) starts a fat-LTO build this host's memory cannot hold.
 COMPILE_PROFILE = "experiment"
 PURE_REPLAY = "replay"
-def compile_image(q, program, image, env, allow_fallback):
+def compile_image(q, program, image, env):
     """Compiles `program` with `q` into `image`: (compiled, compile seconds, residual instructions, reason).
     reason is None only for a pure image (execution_mode replay, or residual with no hand lowerings);
     otherwise it is the refusal or the engine fallback's decline reason, cut to REASON_CHARS.
-    allow_fallback adds --engine-fallback, so a program that is not pure still builds an engine image."""
+    A program that is not pure builds its engine image, which runs the residual `quench` would run first."""
     report_path = image + ".report.json"
     command = [q, "compile", program, "-o", image, "--report", report_path, "--profile", COMPILE_PROFILE]
-    if allow_fallback:
-        command.append("--engine-fallback")
     began = time.perf_counter()
     proc = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
     seconds = time.perf_counter() - began
@@ -214,7 +211,7 @@ def main():
     ap.add_argument("--aot-only", action="store_true", help="only the AOT vs C tables (skip no-jit and JIT)")
     ap.add_argument("--base", default=None, help="LABEL=PATH of a second Quench build shown beside the first")
     ap.add_argument("--allow-fallback", action="store_true",
-                    help="build engine-fallback images (--engine-fallback) and time them too, still marked FAIL")
+                    help="time engine images too, still marked FAIL")
     a = ap.parse_args()
     if a.aot_only and a.no_aot:
         ap.error("--aot-only and --no-aot are exclusive")
@@ -245,7 +242,7 @@ def main():
     start_q = {}
     for i, (label, q) in enumerate(builds if not a.no_aot else []):
         empty_image = os.path.join(work, f"empty{i}.aot")
-        compiled, _, _, reason = compile_image(q, empty, empty_image, fresh_env(env), a.allow_fallback)
+        compiled, _, _, reason = compile_image(q, empty, empty_image, fresh_env(env))
         timed = compiled and (reason is None or a.allow_fallback)
         start_q[label] = measure([empty_image], None, env, max(a.runs, 5), fresh_cache=True, fresh_copy_of=empty_image)[2] if timed else None
     start_c = measure([hello], None, None, max(a.runs, 5))[2]
@@ -281,7 +278,7 @@ def main():
         for i, (label, q) in enumerate(builds if not a.no_aot else []):
             image = os.path.join(work, f"{bench}{i}.aot")
             # Compile time is the median of `runs` cold compiles, as the C analogue's build time is of its builds.
-            compiles = [compile_image(q, program, image, fresh_env(env), a.allow_fallback) for _ in range(a.runs)]
+            compiles = [compile_image(q, program, image, fresh_env(env)) for _ in range(a.runs)]
             compiled, _, instructions, reason = compiles[-1]
             compile_q = statistics.median(c[1] for c in compiles) if all(c[0] for c in compiles) else None
             timed = compiled and (reason is None or a.allow_fallback)

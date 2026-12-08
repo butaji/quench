@@ -303,7 +303,7 @@ fn write<S: NumericStage, F: NumericFrame<S>>(
 }
 
 /// `ElementRead`: the present element, else the VM's indexed read where the frame takes it
-/// (`CallOut::LoadElement`).
+/// (`NumericFrame::element_load`).
 #[cfg_attr(not(stencil_build), inline)]
 #[cfg_attr(stencil_build, inline(always))]
 fn read_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
@@ -341,7 +341,7 @@ fn load_operand_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
 }
 
 /// `ElementWrite`: the present element replaced, else the VM's keyed store where the frame takes
-/// it (`CallOut::StoreElement`).
+/// it (`NumericFrame::element_store`).
 #[cfg_attr(not(stencil_build), inline)]
 #[cfg_attr(stencil_build, inline(always))]
 fn write_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
@@ -363,7 +363,8 @@ fn write_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
 }
 
 /// The VM's indexed read of `base[key]` into `destination`, which the frame takes where the dense
-/// arm leaves it; its VM step is out of line behind the frame's gate (`callout::loading`).
+/// arm leaves it. The gate is tested inline and only the host step is out of line (`element_load_out`): a lane
+/// frame, whose gate is false, passes itself to no call, so its 1.8 KB frame is not written whole per read.
 #[inline(always)]
 fn load_element<S: NumericStage, F: NumericFrame<S>>(
     stage: &mut S,
@@ -371,16 +372,28 @@ fn load_element<S: NumericStage, F: NumericFrame<S>>(
     (base, key): (Operand, Operand),
     destination: Register,
 ) -> Step<S::Word, F::Control> {
-    super::callout::loading(
-        stage,
-        frame,
-        super::CallOut::LoadElement { base, key },
-        destination,
-    )
+    if !frame.general_loads() {
+        return Step::Unresolved;
+    }
+    let answer = element_load_out(stage, frame, [base, key], destination);
+    super::callout::defining(stage, frame, answer, Some(destination))
+}
+
+/// The frame's element load behind `load_element`'s gate, out of line.
+#[cold]
+#[cfg_attr(not(stencil_build), inline(never))]
+#[cfg_attr(stencil_build, inline(always))]
+fn element_load_out<S: NumericStage, F: NumericFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    operands: [Operand; 2],
+    destination: Register,
+) -> Option<(S::Word, F::Fact)> {
+    frame.element_load(stage, operands, destination)
 }
 
 /// The VM's keyed store of `object[index] = value`, which the frame takes where the dense arm
-/// leaves it; its VM step is out of line behind the frame's gate (`callout::storing`).
+/// leaves it: the gate inline, the host step out of line (`element_store_out`), as `load_element`.
 #[inline(always)]
 fn store_element<S: NumericStage, F: NumericFrame<S>>(
     stage: &mut S,
@@ -388,17 +401,28 @@ fn store_element<S: NumericStage, F: NumericFrame<S>>(
     (object, index, value): (Register, Register, Register),
     strict: bool,
 ) -> Step<S::Word, F::Control> {
-    super::callout::storing(
-        stage,
-        frame,
-        super::CallOut::StoreElement {
-            object,
-            index,
-            value,
-            strict,
-        },
-    )
-    .map_or(Step::Unresolved, Step::Value)
+    if !frame.general_stores() {
+        return Step::Unresolved;
+    }
+    let store = super::KeyedStore {
+        object,
+        index,
+        value,
+        strict,
+    };
+    element_store_out(stage, frame, store).map_or(Step::Unresolved, Step::Value)
+}
+
+/// The frame's element store behind `store_element`'s gate, out of line.
+#[cold]
+#[cfg_attr(not(stencil_build), inline(never))]
+#[cfg_attr(stencil_build, inline(always))]
+fn element_store_out<S: NumericStage, F: NumericFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    store: super::KeyedStore,
+) -> Option<S::Word> {
+    frame.element_store(stage, store)
 }
 
 /// The element rows of an operation no element row admits: the frame's catch-all arm.

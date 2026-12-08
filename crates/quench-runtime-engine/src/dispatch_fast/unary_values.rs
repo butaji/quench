@@ -18,8 +18,8 @@ pub(crate) unsafe fn unary_value(
     unsafe { unary_values(cx, i.imm(), r.get(i.b)) }
 }
 
-/// `unary_value` of `operator` over `operand` (the lane frame's answer to a row's `Unary`
-/// call-out, `LaneFrame::vm_step`): `Vm::unary` where it runs no guest code
+/// `unary_value` of `operator` over `operand` (the lane frame's answer to a row's unary
+/// operator, `NumericFrame::general_unary`): `Vm::unary` where it runs no guest code
 /// (`Vm::unary_runs_no_guest`), a raise left to the general path.
 ///
 /// # Safety

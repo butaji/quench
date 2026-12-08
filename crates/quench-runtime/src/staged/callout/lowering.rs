@@ -1,7 +1,8 @@
-//! The lowering of a staged row to the VM operation it calls out for (`call_out`), split along
-//! the families the operations group by.
+//! The lowering of a staged row to the host step it leaves where its words leave it, split along
+//! the families the steps group by.
 
 use super::*;
+use crate::vm::operations::equality_binary_operator;
 
 /// What the host completes in place of a row whose words leave part of it (`Vm::call_out_row`): the
 /// register it defines, and whether its owner is the running activation (`LocalStep::names_activation`).
@@ -125,14 +126,14 @@ impl<W, P> Operation<W, P> {
     }
 
     /// `host_step` of the rows that define one register and touch no activation: a property key, a for-in step,
-    /// an enumerated read, a `delete`, and the call-outs.
+    /// an enumerated read, a `delete`, and the general binary operators.
     fn keyed_host_step(&self) -> Option<HostStep> {
         let destination = match *self {
             Self::PropertyKey { destination, .. }
             | Self::ForInNext { destination, .. }
             | Self::EnumeratedGet { destination, .. }
             | Self::Delete { destination, .. } => Some(destination),
-            _ => self.call_out()?.1,
+            _ => self.general_binary()?.1,
         };
         Some(HostStep {
             destination,
@@ -140,9 +141,10 @@ impl<W, P> Operation<W, P> {
         })
     }
 
-    /// The VM operation of a row that calls out, and the register it defines, if any; `None`
-    /// for a row that never does.
-    pub fn call_out(&self) -> Option<(CallOut, Option<Register>)> {
+    /// The VM's binary operator a row leaves to the host where its words leave it (`NumericFrame::general_binary`,
+    /// `general_decision`), with the register it defines: an equality, a general `Binary`, and a comparison jump's
+    /// decision of two registers, which defines none.
+    pub fn general_binary(&self) -> Option<(GeneralBinary, Option<Register>)> {
         Some(match *self {
             Self::Equality {
                 destination,
@@ -150,50 +152,33 @@ impl<W, P> Operation<W, P> {
                 right,
                 strict,
                 negated,
-            } => (
-                CallOut::Equality {
-                    left,
-                    right,
-                    strict,
-                    negated,
-                },
-                Some(destination),
-            ),
+            } => {
+                let operator = equality_binary_operator(strict, negated);
+                (GeneralBinary { operator, left, right }, Some(destination))
+            }
             Self::Binary {
                 destination,
                 left,
                 right,
                 operator,
-            } => (
-                CallOut::Binary {
-                    left,
-                    right,
-                    operator,
-                },
-                Some(destination),
-            ),
-            _ => return self.operator_call_out(),
+            } => (GeneralBinary { operator, left, right }, Some(destination)),
+            _ => return self.jump_decision(),
         })
     }
 
-    /// The operator rows of `call_out`: a comparison jump's decision.
-    fn operator_call_out(&self) -> Option<(CallOut, Option<Register>)> {
-        Some(match *self {
+    /// `general_binary` of a comparison jump: its decision of two registers, which defines no register.
+    fn jump_decision(&self) -> Option<(GeneralBinary, Option<Register>)> {
+        match *self {
             Self::CompareJump {
                 comparison,
                 left,
                 right,
                 ..
-            } => (
-                CallOut::Decide {
-                    left: left.register_index()?,
-                    right: right.register_index()?,
-                    operator: comparison.operator()?,
-                },
-                None,
-            ),
-            _ => return None,
-        })
+            } if left.register_index().is_some() && right.register_index().is_some() => {
+                Some((GeneralBinary { operator: comparison.operator()?, left, right }, None))
+            }
+            _ => None,
+        }
     }
 
     /// The call a row leaves to the host whose arguments the VM gathers (`HostStepFrame::gathered_call`),

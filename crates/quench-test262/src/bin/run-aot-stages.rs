@@ -285,7 +285,6 @@ fn compile_case(
         run.root.join("harness").to_string_lossy().into_owned(),
         "--sdk-report".into(),
         run.sdk.to_string_lossy().into_owned(),
-        "--engine-fallback".into(),
     ];
     if run.dynamic {
         arguments.push("--dynamic-source".into());

@@ -412,7 +412,12 @@
 ;; compile-time evaluation in a cross-compilation scenario
 ;; risks producing different NaN bit patterns than the target
 ;; would have at run-time.
-;; TODO: fcmp, fma, demote, promote, to-int ops
+;; TODO: fma, demote, promote, to-int ops
+;; Quench: a comparison of two binary64 constants is its 0 or 1 (no NaN is
+;; produced), so a select or branch on it folds (a constant argument of a
+;; spliced leaf's `x ? x : 0`, raytrace's Vector).
+(rule (simplify (fcmp ty cc (f64const $F64 lhs) (f64const $F64 rhs)))
+      (subsume (iconst_u ty (f64_compare cc lhs rhs))))
 (rule (simplify (fadd $F32 (f32const $F32 lhs) (f32const $F32 rhs)))
       (if-let r (f32_add lhs rhs))
       (subsume (f32const $F32 r)))

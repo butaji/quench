@@ -206,7 +206,7 @@ mod control;
 #[path = "../../quench-runtime/src/staged/generic.rs"]
 mod generic;
 #[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
-pub(crate) use callout::{CallOut, NumericUpdate, OperandValues};
+pub(crate) use callout::{GeneralBinary, KeyedStore, NamedStore, NumericUpdate};
 #[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
 #[path = "../../quench-runtime/src/staged/spread.rs"]
 mod spread;

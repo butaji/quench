@@ -162,9 +162,14 @@ fn held_integer(range: IntRange, held: bool) -> bool {
 /// Whether the run has an exact fallback (`begin`), where a fact the analysis assumes is checked as it is made: an
 /// analysis that relies on it records that the image checks one (`assumed`).
 pub(super) fn assume() -> bool {
-    let fallback = FALLBACK.with(std::cell::Cell::get);
+    let fallback = fallback();
     ASSUMED.with(|cell| cell.set(cell.get() || fallback));
     fallback
+}
+
+/// Whether the run has the exact fallback an assumption needs, noting no assumption (`assume` notes one).
+pub(super) fn fallback() -> bool {
+    FALLBACK.with(std::cell::Cell::get)
 }
 
 /// Whether the analysis since `begin` assumed a fact the image checks, and restarts on the engine where one fails.
@@ -218,7 +223,8 @@ impl Facts {
     }
 
     /// Joins `value` into environment local `slot` of `function`. A concatenation is stored as the string value it
-    /// makes (`Val::as_word`, `Emitter::converted_capture`).
+    /// makes (`Val::as_word`, `Emitter::converted_capture`). A captured counter climbs a step per round as a loop's
+    /// does per pass, so it widens as a loop's head (`Val::head_join`): raytrace's counters took a round per constant.
     pub(super) fn store_env(&mut self, function: u32, slot: usize, value: &Val) {
         let Some(locals) = self.env.get_mut(function as usize) else {
             return;
@@ -226,7 +232,7 @@ impl Facts {
         if locals.len() <= slot {
             locals.resize(slot + 1, Val::Unset);
         }
-        locals[slot] = locals[slot].join(&value.as_word());
+        locals[slot] = locals[slot].head_join(&value.as_word());
     }
 
     /// Makes each environment of `scopes` a shared record.

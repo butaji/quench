@@ -17,10 +17,10 @@ use quench_runtime::staged::{Allocation, InlineEmpty};
 mod index;
 mod relocation;
 mod rewrites;
-mod threading;
 
 use index::Index;
-pub(super) use relocation::{relocate, retargeted};
+pub(super) use index::landed;
+pub(super) use relocation::{relocate, retargeted, starts_of};
 use relocation::body_of;
 
 
@@ -275,9 +275,12 @@ impl Bodies {
         &self.sites[function as usize]
     }
 
-    /// Whether a call site of `function` calls a copy of its callee (`Specialized::caller`).
-    pub(super) fn calls_a_copy(&self, function: u32) -> bool {
-        self.clones.iter().any(|clone| clone.caller == function)
+    /// The (caller, pc) of each call that runs a copy of its callee (`Specialized`).
+    pub(super) fn copy_sites(&self) -> Vec<(u32, u32)> {
+        self.clones
+            .iter()
+            .map(|clone| (clone.caller, clone.pc))
+            .collect()
     }
 
     /// The captures `function`'s code reads or writes, as (depth, slot), each once, in order (`heap::captures`).

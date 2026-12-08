@@ -50,9 +50,9 @@ impl Emitter<'_, '_> {
     fn aligned_record(&mut self, bytes: usize) -> ir::Value {
         const ALIGN: usize = code::CLOSURE_RECORD_ALIGN as usize;
         if !self.kinds.region {
-            return self.arena_object(bytes.next_multiple_of(ALIGN), 1);
+            return self.arena_object(bytes.next_multiple_of(ALIGN), |word| word == 0);
         }
-        let bumped = self.arena_object(bytes + ALIGN - super::super::heap::FIELD_BYTES, 1);
+        let bumped = self.arena_object(bytes + ALIGN - super::super::heap::FIELD_BYTES, |word| word == 0);
         let machine = code::scalar_machine(self.b);
         let raised = machine.raw_binary_imm(Binary::Add, bumped, code::CLOSURE_TAG_MASK);
         machine.raw_binary_imm(Binary::And, raised, !code::CLOSURE_TAG_MASK)

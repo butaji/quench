@@ -1,13 +1,8 @@
-//! The call sites of compiled functions, as a residual image's site table holds them (`aot::residual::unwind`), in
-//! the words `site_layout` names: each function's span, then each call site that catches or may collect, in its
-//! function's order, then each site's roots: a bitmap of the word slots above the stack pointer at the call
-//! (Cranelift's stack map), bit `i` of word `w` the slot at `(w * 32 + i) * ROOT_SLOT_BYTES`, which the collector
-//! reads (`collector`). A bitmap, not an offset per root: the roots were most of the table (richards, 2026-12-05: 987
-//! roots of 60 sites, 3.9 of the table's 6.4 KB). A site names no address of its own, being its span's: 24 -> 12
-//! bytes a site, 24 -> 16 a span (deltablue, 2026-12-05: 6240 -> 3624 bytes).
-use super::site_layout::{
-    FRAME_BITS, FRAMED, HEADER_BYTES, NO_HANDLER, ROOT_SLOT_BYTES, SITE_BYTES, SPAN_BYTES,
-};
+//! The catching call sites of compiled functions, as a residual image's site table holds them
+//! (`aot::residual::unwind`), in the words `site_layout` names: the spans a throw or a fault reads, then each call
+//! site that catches, in its function's order. A site names no address of its own, being its span's. The collector
+//! reads no site: it scans the stack (`replay_support::collector`), so a call that may collect needs no entry.
+use super::site_layout::{FRAMED, HEADER_BYTES, SITE_BYTES, SPAN_BYTES};
 use cranelift_codegen::{CompiledCode, MachExceptionHandler};
 
 /// What a function's compiled code says of its frames.
@@ -15,55 +10,32 @@ use cranelift_codegen::{CompiledCode, MachExceptionHandler};
 pub struct CodeSites {
     pub bytes: u32,
     pub framed: bool,
-    /// Each catching call site: its return address's offset, its handler's offset, and the stack pointer's
-    /// distance below the frame pointer at the call.
-    pub sites: Vec<(u32, u32, u32)>,
-    /// Each call site that may collect: its return address's offset, the stack pointer's distance below the frame
-    /// pointer at the call, and its roots' frame slots, as offsets from that stack pointer (each a whole slot,
-    /// `ROOT_SLOT_BYTES`).
-    pub roots: Vec<(u32, u32, Vec<u32>)>,
+    /// Whether an instruction may fault (a null object's field read): a fault in a function that keeps no frame
+    /// record is read off its span (`unwind::Table::from_fault`).
+    pub traps: bool,
+    /// Each catching call site: its return address's offset, the stack pointer's distance below the frame pointer at
+    /// the call, and its handler's offset.
+    pub sites: Vec<[u32; 3]>,
 }
 
 impl CodeSites {
     /// The sites of `compiled`: a call with a default handler catches; any other call site is passed by its frame
-    /// record. `None` where a catching site has no frame offset or names a handler other than a default, or a root
-    /// is no whole slot.
+    /// record. `None` where a catching site has no frame offset or names a handler other than a default, or the code's
+    /// bytes reach `FRAMED`.
     pub fn of(compiled: &CompiledCode) -> Option<Self> {
+        let bytes = u32::try_from(compiled.code_buffer().len()).ok().filter(|bytes| *bytes < FRAMED)?;
         Some(Self {
-            roots: root_sites(compiled)?,
-            bytes: u32::try_from(compiled.code_buffer().len()).ok()?,
-            framed: compiled
-                .buffer
-                .frame_layout()
-                .is_some_and(|layout| layout.framed),
+            bytes,
+            framed: compiled.buffer.frame_layout().is_some_and(|layout| layout.framed),
+            traps: !compiled.buffer.traps().is_empty(),
             sites: catching_sites(compiled)?,
         })
-        .filter(Self::encodable)
-    }
-
-    /// Whether the site table's words hold these sites: the code's bytes below `FRAMED`, each frame distance within
-    /// `FRAME_BITS`, and each root bitmap's count of words in the bits above them.
-    fn encodable(&self) -> bool {
-        let frames = self
-            .sites
-            .iter()
-            .map(|site| site.2)
-            .chain(self.roots.iter().map(|root| root.1));
-        let words = self
-            .roots
-            .iter()
-            .map(|root| slot_bitmap(&root.2).len() as u64);
-        self.bytes < FRAMED
-            && frames.into_iter().all(|frame| frame < 1 << FRAME_BITS)
-            && words
-                .into_iter()
-                .all(|count| count < 1 << (u32::BITS - FRAME_BITS))
     }
 }
 
 /// The catching call sites of `compiled` (`CodeSites::sites`); `None` where one has no frame offset or names a
 /// handler other than a default.
-fn catching_sites(compiled: &CompiledCode) -> Option<Vec<(u32, u32, u32)>> {
+fn catching_sites(compiled: &CompiledCode) -> Option<Vec<[u32; 3]>> {
     let mut sites = Vec::new();
     for site in compiled.buffer.call_sites() {
         let Some(handler) = site.exception_handlers.first() else {
@@ -75,96 +47,42 @@ fn catching_sites(compiled: &CompiledCode) -> Option<Vec<(u32, u32, u32)>> {
         if !target.is_offset() {
             return None;
         }
-        sites.push((site.ret_addr, target.as_offset(), site.frame_offset?));
+        sites.push([site.ret_addr, site.frame_offset?, target.as_offset()]);
     }
     Some(sites)
 }
 
-/// The call sites of `compiled` that may collect, with their roots (`CodeSites::roots`); `None` where a root is no
-/// whole slot.
-fn root_sites(compiled: &CompiledCode) -> Option<Vec<(u32, u32, Vec<u32>)>> {
-    let roots: Vec<(u32, u32, Vec<u32>)> = compiled
-        .buffer
-        .user_stack_maps()
-        .iter()
-        .map(|(ret, frame, map)| {
-            (
-                *ret,
-                *frame,
-                map.entries().map(|(_, offset)| offset).collect(),
-            )
-        })
-        .collect();
-    let whole = roots
-        .iter()
-        .flat_map(|root| &root.2)
-        .all(|offset| offset % ROOT_SLOT_BYTES == 0);
-    whole.then_some(roots)
+/// Whether the site table holds the span of `code`, the function at `at` of `count` in address order: the first and
+/// the last bound the image's code (`unwind::Table::holds`), a function with catching sites names them, and one that
+/// keeps no frame record but may fault tells the fault where its return address is. Any other frame is passed by its
+/// frame record and needs no span.
+fn spanned(at: usize, count: usize, code: &CodeSites) -> bool {
+    at == 0 || at + 1 == count || !code.sites.is_empty() || (code.traps && !code.framed)
 }
 
-/// The site table of `functions` (each a function's declaration index and its sites): its bytes, with each span's
-/// function address 0, and where each address goes (the byte offset, the function's declaration index).
+/// The site table of `functions` (each a function's declaration index and its sites, in address order): its bytes,
+/// with each span's function address 0, and where each address goes (the byte offset, the function's declaration
+/// index).
 pub fn site_table(functions: &[(u32, CodeSites)]) -> (Vec<u8>, Vec<(u32, u32)>) {
-    let (mut spans, mut sites, mut roots) = (Vec::new(), Vec::new(), Vec::new());
-    for (function, code) in functions {
-        function_sites(code, (&mut sites, &mut roots));
-        let framed = if code.framed { FRAMED } else { 0 };
-        spans.push((*function, [code.bytes | framed, sites.len() as u32]));
-    }
-    let mut bytes = Vec::with_capacity(
-        HEADER_BYTES
-            + spans.len() * SPAN_BYTES
-            + sites.len() * SITE_BYTES
-            + roots.len() * size_of::<u32>(),
-    );
-    for count in [spans.len(), sites.len()] {
+    let count = functions.len();
+    let functions: Vec<&(u32, CodeSites)> =
+        functions.iter().enumerate().filter(|(at, (_, code))| spanned(*at, count, code)).map(|(_, f)| f).collect();
+    let sites: usize = functions.iter().map(|(_, code)| code.sites.len()).sum();
+    let mut bytes = Vec::with_capacity(HEADER_BYTES + functions.len() * SPAN_BYTES + sites * SITE_BYTES);
+    for count in [functions.len(), sites] {
         bytes.extend_from_slice(&(count as u32).to_ne_bytes());
     }
-    let mut addresses = Vec::with_capacity(spans.len());
-    for (function, words) in spans {
-        addresses.push((bytes.len() as u32, function));
+    bytes.resize(HEADER_BYTES, 0);
+    let mut addresses = Vec::with_capacity(functions.len());
+    let mut end = 0;
+    for (function, code) in &functions {
+        end += code.sites.len() as u32;
+        addresses.push((bytes.len() as u32, *function));
         bytes.extend_from_slice(&0u64.to_ne_bytes());
-        words
-            .iter()
-            .for_each(|word| bytes.extend_from_slice(&word.to_ne_bytes()));
+        let framed = if code.framed { FRAMED } else { 0 };
+        [code.bytes | framed, end].iter().for_each(|word| bytes.extend_from_slice(&word.to_ne_bytes()));
     }
-    for word in sites.into_iter().flatten().chain(roots) {
-        bytes.extend_from_slice(&word.to_ne_bytes());
-    }
+    let words = functions.iter().flat_map(|(_, code)| code.sites.iter().flatten());
+    words.for_each(|word| bytes.extend_from_slice(&word.to_ne_bytes()));
     (bytes, addresses)
-}
-
-/// The call sites of a function (`code`), in order of their return addresses: each a site's words, its roots appended
-/// to `roots`.
-fn function_sites(code: &CodeSites, (sites, roots): (&mut Vec<[u32; 3]>, &mut Vec<u32>)) {
-    let mut rets: Vec<u32> = code
-        .sites
-        .iter()
-        .map(|site| site.0)
-        .chain(code.roots.iter().map(|root| root.0))
-        .collect();
-    rets.sort_unstable();
-    rets.dedup();
-    for ret in rets {
-        let site = code.sites.iter().find(|site| site.0 == ret);
-        let (handler, frame) = site.map_or((NO_HANDLER, 0), |site| (site.1, site.2));
-        let root = code.roots.iter().find(|root| root.0 == ret);
-        let frame = root.map_or(frame, |root| root.1);
-        let bitmap = slot_bitmap(root.map_or(&[][..], |root| &root.2[..]));
-        sites.push([ret, handler, frame | (bitmap.len() as u32) << FRAME_BITS]);
-        roots.extend(bitmap);
-    }
-}
-
-/// The bitmap of root `offsets` (whole slots, `CodeSites::of`): bit `i` of word `w` is the slot `w * 32 + i`.
-fn slot_bitmap(offsets: &[u32]) -> Vec<u32> {
-    let mut words = Vec::new();
-    for slot in offsets.iter().map(|offset| offset / ROOT_SLOT_BYTES) {
-        let word = (slot / u32::BITS) as usize;
-        if words.len() <= word {
-            words.resize(word + 1, 0);
-        }
-        words[word] |= 1 << (slot % u32::BITS);
-    }
-    words
 }

@@ -322,7 +322,7 @@ pub trait PropertyFrame<S: Stage>: Frame<S> {
     ) -> Option<()> {
         None
     }
-    /// The VM's Math call of `callee` on the first `count` of `arguments` (`CallOut`'s Math
+    /// The VM's Math call of `callee` on the first `count` of `arguments` (a Math
     /// function of Numbers, `number::math_inline_call`), which runs no guest code: the value, or
     /// `None` where the call is not one the frame computes in place. The callee's identity is
     /// the VM's, read from the function record, so no row names the native.

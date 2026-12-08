@@ -169,11 +169,7 @@ fn assert_cells_are_the_vms_decision(world: &World) {
         );
         assert_eq!(
             frame.calls,
-            [CallOut::Decide {
-                left: 0,
-                right: 1,
-                operator: BinaryOperator::Instanceof as u32
-            }],
+            [registers_decision(BinaryOperator::Instanceof as u32)],
             "a cell the walk does not follow is the VM's"
         );
     }

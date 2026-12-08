@@ -36,7 +36,6 @@ pub(super) fn compile_report_first_entry(
     use std::process::Command;
     let compile = Command::new(env!("CARGO_BIN_EXE_quench"))
         .arg("compile")
-        .arg("--engine-fallback")
         .arg(&entry)
         .arg("-o")
         .arg(&binary)
@@ -62,7 +61,6 @@ pub(super) fn compile_report_last_entry(
     use std::process::Command;
     let compile = Command::new(env!("CARGO_BIN_EXE_quench"))
         .arg("compile")
-        .arg("--engine-fallback")
         .arg(&entry)
         .arg("-o")
         .arg(&binary)

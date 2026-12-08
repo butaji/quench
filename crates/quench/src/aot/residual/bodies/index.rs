@@ -58,7 +58,7 @@ fn reads_arguments(code: &[WideInstruction]) -> bool {
 }
 
 /// Per pc of `code` (and the pc past its end), whether some edge other than a fall-through lands there.
-pub(super) fn landed(code: &[WideInstruction]) -> BitSet {
+pub(in crate::aot::residual) fn landed(code: &[WideInstruction]) -> BitSet {
     let mut landed = BitSet::new(code.len() + 1);
     for (from, instruction) in code.iter().enumerate() {
         quench_runtime::bytecode::for_each_instruction_successor(from, *instruction, |to| {

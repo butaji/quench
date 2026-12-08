@@ -11,7 +11,7 @@ pub(crate) mod protocol_family {
     const FAMILY_MASK: u16 = 0xff00;
     const PARAMETER_MASK: u16 = 0xff;
 
-    /// Keyed reads and writes, deletes and named reads past their rows (the general step).
+    /// Keyed reads and writes, deletes and named reads past their rows (`element_miss_of`).
     pub(crate) const ELEMENT: u16 = 1 << 8;
     /// Private names and defined fields (the general step).
     pub(crate) const PRIVATE: u16 = 2 << 8;
@@ -49,6 +49,7 @@ pub(crate) mod protocol_family {
 pub(crate) const fn protocol_miss(miss: u16) -> Handler {
     use protocol_family as F;
     match F::of(miss) {
+        F::ELEMENT => super::super::element_miss_of(F::parameters(miss)),
         F::SCRIPT_CALL => super::super::script_call_miss_of(F::parameters(miss)),
         F::NATIVE_CALL => super::super::native_call_miss_of(F::parameters(miss)),
         F::LOOP => super::super::loop_miss_of(F::parameters(miss)),

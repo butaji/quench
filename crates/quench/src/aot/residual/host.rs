@@ -130,6 +130,7 @@ fn arena_edges(name: &str) -> Option<usize> {
         name,
         &[
             ("quench_arena_allocate", frames::quench_arena_allocate as *const () as usize),
+            ("quench_arena_allocate_preserving", frames::quench_arena_allocate_preserving as *const () as usize),
             ("quench_region_allocate", arena::quench_region_allocate as *const () as usize),
             ("quench_arena_mark", arena::quench_arena_mark as *const () as usize),
             ("quench_arena_release", arena::quench_arena_release as *const () as usize),
@@ -205,7 +206,7 @@ fn string_edges(name: &str) -> Option<usize> {
     )
 }
 
-/// The trampolines of the rare rows a caller keeps every register across (`lower::PRESERVING`).
+/// The trampolines of the rare rows a caller keeps every register across (`preserving::RECORDED`).
 #[cfg(target_arch = "x86_64")]
 fn preserving_rows() -> [(&'static str, usize); 1] {
     [(
@@ -219,6 +220,7 @@ fn preserving_rows() -> [(&'static str, usize); 0] {
 }
 
 /// Ignores `SIGPIPE`, as Node does.
+#[unsafe(no_mangle)]
 extern "C" fn quench_ignore_sigpipe() {
     // SAFETY: setting a signal's disposition to ignore.
     unsafe { libc::signal(libc::SIGPIPE, libc::SIG_IGN) };

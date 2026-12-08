@@ -1,5 +1,5 @@
-//! The Typed-Jones gate of `quench compile`: a program that is not pure is refused by default,
-//! and `--engine-fallback` builds it as an engine image.
+//! The Typed-Jones gate of `quench compile`: a pure program writes its replay or residual image, and
+//! any other its engine image, which runs the residual `quench` would run first.
 use std::{fs, path::PathBuf, process::Command};
 
 /// A fresh directory for one test's files.
@@ -20,40 +20,7 @@ fn report(path: &PathBuf) -> serde_json::Value {
 const DECLINED: &str = "console.log(JSON.parse(process.argv[2] || '1'));\n";
 
 #[test]
-fn declined_program_is_refused_without_output() {
-    let directory = directory("refused");
-    let entry = directory.join("entry.js");
-    let output = directory.join("program");
-    let report_path = directory.join("report.json");
-    fs::write(&entry, DECLINED).unwrap();
-    let compile = Command::new(env!("CARGO_BIN_EXE_quench"))
-        .arg("compile")
-        .arg(&entry)
-        .arg("-o")
-        .arg(&output)
-        .arg("--report")
-        .arg(&report_path)
-        .output()
-        .unwrap();
-    assert!(!compile.status.success());
-    let stderr = String::from_utf8_lossy(&compile.stderr);
-    assert!(stderr.contains("not Typed-Jones-pure"), "{stderr}");
-    assert!(stderr.contains("residual declined"), "{stderr}");
-    assert!(!output.exists());
-    let report = report(&report_path);
-    assert_eq!(report["status"], "refused");
-    assert!(
-        report["reason"]
-            .as_str()
-            .is_some_and(|reason| reason.starts_with("residual declined: ")),
-        "{}",
-        report["reason"]
-    );
-    fs::remove_dir_all(directory).unwrap();
-}
-
-#[test]
-fn engine_fallback_builds_the_declined_program() {
+fn declined_program_builds_its_engine_image() {
     let directory = directory("fallback");
     let entry = directory.join("entry.js");
     let output = directory.join("program");
@@ -66,7 +33,7 @@ fn engine_fallback_builds_the_declined_program() {
         .arg(&output)
         .arg("--report")
         .arg(&report_path)
-        .args(["--engine-fallback", "--profile", "experiment"])
+        .args(["--profile", "experiment"])
         .output()
         .unwrap();
     assert!(
@@ -74,11 +41,9 @@ fn engine_fallback_builds_the_declined_program() {
         "{}",
         String::from_utf8_lossy(&compile.stderr)
     );
-    assert!(output.exists());
     let report = report(&report_path);
     assert_eq!(report["status"], "compiled");
     assert_eq!(report["execution_mode"], "native_only");
-    assert_eq!(report["engine_fallback"]["requested"], true);
     assert!(
         report["engine_fallback"]["declined"]
             .as_str()
@@ -86,6 +51,8 @@ fn engine_fallback_builds_the_declined_program() {
         "{}",
         report["engine_fallback"]
     );
+    let run = Command::new(&output).arg("[2]").output().unwrap();
+    assert_eq!(String::from_utf8_lossy(&run.stdout), "[ 2 ]\n");
     fs::remove_dir_all(directory).unwrap();
 }
 

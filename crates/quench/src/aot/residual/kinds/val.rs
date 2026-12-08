@@ -313,6 +313,11 @@ impl Val {
         self.merged(other, widened)
     }
 
+    /// `join` at a loop's head (`head_widened`).
+    pub(in crate::aot::residual) fn head_join(&self, other: &Self) -> Self {
+        self.merged(other, head_widened)
+    }
+
     /// The join of `self` and `other` with no bound rounded out (`IntRange::join`): where control arrives other than by
     /// a back edge, which `join` widens, so a range a comparison narrowed stays narrowed past the branch.
     pub(in crate::aot::residual) fn hull(&self, other: &Self) -> Self {

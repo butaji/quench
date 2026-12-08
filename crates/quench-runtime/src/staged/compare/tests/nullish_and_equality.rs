@@ -55,11 +55,7 @@ fn an_equality_the_words_leave_is_the_vms_decision() {
         );
         assert_eq!(
             frame.calls,
-            [CallOut::Decide {
-                left: 0,
-                right: 1,
-                operator: BinaryOperator::Inequality as u32
-            }]
+            [registers_decision(BinaryOperator::Inequality as u32)]
         );
     }
     let mut frame = Probe::of(&pair);

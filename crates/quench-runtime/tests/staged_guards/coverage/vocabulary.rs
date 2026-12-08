@@ -14,6 +14,11 @@ pub(super) struct Vocabulary {
     /// tier that matches one and writes its own code for it is a hand-written arm of that row.
     pub(super) operations: BTreeSet<String>,
     pub(super) meanings: BTreeSet<String>,
+    /// The staged meaning modules' opcode queries (`meaning_residual::is_get_field_opcode`): a free
+    /// function over an instruction or operation that answers which opcode or family it is. A tier
+    /// that asks one and writes its own code for the answer decides that opcode's meaning by hand,
+    /// as it does when it names the opcode.
+    pub(super) queries: BTreeSet<String>,
 }
 
 pub(super) fn vocabulary() -> Vocabulary {
@@ -47,7 +52,38 @@ pub(super) fn vocabulary() -> Vocabulary {
         meanings: enum_variants(&read("staged/meaning.rs"), "Meaning")
             .into_iter()
             .collect(),
+        queries: opcode_queries(&root.join("staged")),
     }
+}
+
+/// The `pub fn is_*` opcode queries of the staged meaning modules (`staged/meaning*.rs` and
+/// `staged/meaning/`): those whose first parameter is an instruction, an opcode or an operation.
+fn opcode_queries(staged: &std::path::Path) -> BTreeSet<String> {
+    let mut files: Vec<std::path::PathBuf> = std::fs::read_dir(staged)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| {
+            let name = path.file_name().unwrap().to_string_lossy();
+            name.starts_with("meaning") && name.ends_with(".rs")
+        })
+        .collect();
+    if let Ok(entries) = std::fs::read_dir(staged.join("meaning")) {
+        files.extend(entries.map(|entry| entry.unwrap().path()));
+    }
+    let mut queries = BTreeSet::new();
+    for file in files.iter().filter(|path| path.extension().is_some_and(|e| e == "rs")) {
+        for line in std::fs::read_to_string(file).unwrap().lines() {
+            let Some(rest) = line.trim_start().strip_prefix("pub fn is_") else {
+                continue;
+            };
+            let name: String = rest.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
+            let first = rest[name.len()..].split(',').next().unwrap_or("");
+            if ["WideInstruction", "Op)", ": Op", "Operation<"].iter().any(|ty| first.contains(ty)) {
+                queries.insert(format!("is_{name}"));
+            }
+        }
+    }
+    queries
 }
 
 /// The `is_*(self)` methods of every `impl Op` block in `source`: opcode predicates.

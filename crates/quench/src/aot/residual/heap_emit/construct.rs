@@ -34,18 +34,10 @@ impl Emitter<'_, '_> {
         };
         // The object is the class of the copy that runs (`heap::construct`), whose origin's prototype holds its defaults.
         let body = self.module.analysis.bodies.callee(self.index, pc, class);
-        let object = self.allocate(
-            pc,
-            self.module.analysis.object_bytes(body),
-            self.tagged_words(body),
-        );
-        self.tag(object, body);
-        self.null_defaults(object, body)?;
         // A bound construction runs its own constructor: its record is the forwarded method's maker, not the class's.
-        let constructor = record.map_or_else(
-            || self.forwarded_constructor(body).unwrap_or(body),
-            |_| body,
-        );
+        let constructor = record.map_or_else(|| self.forwarded_constructor(body).unwrap_or(body), |_| body);
+        let object = self.constructed(pc, body, (constructor, record.is_none()));
+        self.null_defaults(object, body)?;
         self.call_function(state, constructor, record, Some(object), window)?;
         Ok(Held::Pointer(object))
     }
@@ -205,7 +197,8 @@ impl Emitter<'_, '_> {
     }
 
     /// An error record of class word `class` (`unwind::ERROR_NAMES`) and the message of `length` bytes at `bytes`,
-    /// allocated at `pc`.
+    /// allocated at `pc`. A record is built to be thrown, or beside the text rows that build its message: the in-line
+    /// fast path of a hot site (`arena_object`) saves nothing there, so outside a region it is the allocating row's.
     pub(in crate::aot::residual) fn error_record(
         &mut self,
         pc: usize,
@@ -215,7 +208,14 @@ impl Emitter<'_, '_> {
     ) -> ir::Value {
         let pointer = self.module.pointer;
         let words = super::super::host::unwind::ERROR_WORDS;
-        let record = self.allocate(pc, words * super::super::heap::FIELD_BYTES, words);
+        let bytes_of = words * super::super::heap::FIELD_BYTES;
+        let record = match self.kinds.region {
+            true => self.allocate(pc, bytes_of, |word| word < words),
+            false => {
+                let size = code::constant(self.b, pointer, bytes_of as i64);
+                self.edge_call(Edge::ArenaAllocate, &[size])[0]
+            }
+        };
         let class = code::constant(self.b, pointer, class as i64);
         for (word, value) in [class, bytes, length].into_iter().enumerate() {
             closed::field_write(

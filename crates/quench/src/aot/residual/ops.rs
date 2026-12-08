@@ -1187,18 +1187,7 @@ fn field(
     else {
         return Err("a field read by site".into());
     };
-    let base = match base.register_index() {
-        Some(register) => super::kinds::register(state, register)?,
-        None if base == quench_runtime::bytecode::FieldBase::THIS => cx.this.clone(),
-        // A local base (a local read fused into the lookup): the frame's local, past its registers.
-        None => match base.local_index() {
-            Some(slot) => state
-                .get(cx.registers + usize::from(slot))
-                .cloned()
-                .ok_or("a local past the frame")?,
-            None => return Err("a field of no register".into()),
-        },
-    };
+    let base = super::unread::read_base((&cx.this, cx.registers), state, base)?;
     if let Some(method) = fresh_method(cx, pc, &base, atom) {
         return Ok(method);
     }
@@ -1460,10 +1449,12 @@ pub(super) fn holder(cx: &Context<'_>, pc: usize, register: u16) -> u16 {
     let slot = loaded_local(cx, pc, register)
         .or_else(|| super::paths::first_read(cx, pc, register).map(usize::from))
         .unwrap_or(usize::from(register));
-    u16::try_from(slot)
+    let held = u16::try_from(slot)
         .ok()
         .filter(|slot| *slot != super::kinds::UNHELD)
-        .unwrap_or(super::kinds::UNHELD)
+        .unwrap_or(super::kinds::UNHELD);
+    super::kinds::note_holder(held);
+    held
 }
 
 /// Whether `instruction` is an operation the image leaves to the engine where the run has an exact fallback: it
@@ -1472,6 +1463,10 @@ pub(super) fn holder(cx: &Context<'_>, pc: usize, register: u16) -> u16 {
 /// throw of a value other than an error record, which no handler of the image catches as one; a read of a field some
 /// classes of a union hold as a method and some as a field (`union::load_field`).
 pub(super) fn traps(cx: &Context<'_>, state: &[Val], instruction: WideInstruction) -> bool {
+    // A trap needs the run's exact fallback (`heap::assume`): without one, nothing traps, whatever the operands.
+    if !super::heap::fallback() {
+        return false;
+    }
     let element = is_get_index_opcode(instruction)
         && operand(cx, state, instruction.operand_b()).is_ok_and(|base| {
             matches!(

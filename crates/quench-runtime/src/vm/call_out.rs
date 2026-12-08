@@ -1,4 +1,4 @@
-//! The VM operations staged rows call out for (`staged::CallOut`), and the interpreter's frame
+//! The VM's answers to the host steps a staged row leaves (`Operation::host_step`), and the host frame
 //! that runs those rows in place. The lane's helper (`dispatch_fast::vm_operation_step`) runs the
 //! same row on that frame over its own registers (`Vm::call_out_row`), so every tier shares the one
 //! definition.
@@ -13,7 +13,7 @@ pub use host_frame::HostRegisters;
 use super::*;
 use crate::bytecode::{FieldLookup, Operand, Register, WideInstruction};
 use crate::staged::{
-    CallOut, Concrete, Constant, Edge, EnvironmentFrame, Frame, GatheredCall, GlobalFrame, GlobalName, LocalStep, NoPlans, NumericFrame,
+    Concrete, Constant, Edge, EnvironmentFrame, Frame, GatheredCall, GeneralBinary, GlobalFrame, KeyedStore, NamedStore, GlobalName, LocalStep, NoPlans, NumericFrame,
     OperandValues, Operation, PropertyFrame, Protocol, Step,
 };
 
@@ -75,44 +75,6 @@ pub struct CallSite {
 }
 
 impl Vm {
-    /// The VM's operation `operation` at `site` of its operand values (`CallOut::operands`): the
-    /// value it defines, if any. A for-in step defines `Value::DELETED` once no key is left.
-    pub fn call_out(
-        &mut self,
-        p: &ResidualProgram,
-        site: CallSite,
-        operation: CallOut,
-        operands: OperandValues<Value>,
-    ) -> Result<Option<Value>, JsError> {
-        let OperandValues {
-            fixed: [first, second],
-            list,
-        } = operands;
-        self.call_out_step(p, site, operation, (first, second), &list)
-    }
-
-    /// `call_out`'s route by operation family: a property read or for-in step, a store, a call's
-    /// protocol step, else the conversions, operators and names (`operand_step`).
-    fn call_out_step(
-        &mut self,
-        p: &ResidualProgram,
-        site: CallSite,
-        operation: CallOut,
-        (first, second): (Option<Value>, Option<Value>),
-        list: &[Value],
-    ) -> Result<Option<Value>, JsError> {
-        let operand = second.unwrap_or(Value::UNDEFINED);
-        match operation {
-            CallOut::LoadField { .. } | CallOut::LoadElement { .. } => {
-                self.frame_read_step(p, site, operation, first, operand)
-            }
-            CallOut::StoreField { .. } | CallOut::StoreElement { .. } => {
-                self.store_step(p, site, operation, first, operand, list)
-            }
-            _ => self.operator_step(p, operation, (first, operand)),
-        }
-    }
-
     /// The value of a call-out's operand `operand` read by `owner`: a register of the owner, a program constant,
     /// or the field or local the owner's frame names (`resolve_operand`).
     pub(super) fn call_out_operand(
@@ -193,37 +155,37 @@ impl Vm {
         }
     }
 
-    /// The operator steps of `call_out` over the operands `(left, right)`: equality, a binary
-    /// operator and a branch decision.
-    fn operator_step(
+    /// The VM's binary operator `binary` of its operands read by `owner` (`NumericFrame::general_binary`).
+    pub(super) fn general_binary(
         &mut self,
         p: &ResidualProgram,
-        operation: CallOut,
-        (left, right): (Option<Value>, Value),
-    ) -> Result<Option<Value>, JsError> {
-        let left = left.expect("an operator names its left operand");
-        match operation {
-            CallOut::Equality {
-                strict, negated, ..
-            } => {
-                let equal = if strict {
-                    self.strict_equal(left, right)
-                } else {
-                    self.equal(p, left, right)?
-                };
-                Ok(Some(Value::boolean(equal != negated)))
-            }
-            CallOut::Binary { operator, .. } => self.binary(p, operator, left, right).map(Some),
-            CallOut::Decide { operator, .. } => self
-                .binary_truthy(p, operator, left, right)
-                .map(|holds| Some(Value::boolean(holds))),
-            // ToBoolean of the general `Binary` result, which a constant operand's comparison takes as its decision.
-            CallOut::DecideOperand { operator, .. } => {
-                let value = self.binary(p, operator, left, right)?;
-                Ok(Some(Value::boolean(self.truthy(value))))
-            }
-            _ => unreachable!("{operation:?} is no operator step"),
-        }
+        owner: VarOwner,
+        binary: GeneralBinary,
+    ) -> Result<Value, JsError> {
+        let [left, right] = self.binary_operands(p, owner, binary)?;
+        self.binary(p, binary.operator, left, right)
+    }
+
+    /// The truth of the VM's binary operator `binary` of its operands read by `owner`
+    /// (`NumericFrame::general_decision`).
+    pub(super) fn general_decision(
+        &mut self,
+        p: &ResidualProgram,
+        owner: VarOwner,
+        binary: GeneralBinary,
+    ) -> Result<bool, JsError> {
+        let [left, right] = self.binary_operands(p, owner, binary)?;
+        self.binary_truthy(p, binary.operator, left, right)
+    }
+
+    /// The values of a binary operator's operands read by `owner` (`call_out_operand`).
+    fn binary_operands(
+        &mut self,
+        p: &ResidualProgram,
+        owner: VarOwner,
+        GeneralBinary { left, right, .. }: GeneralBinary,
+    ) -> Result<[Value; 2], JsError> {
+        Ok([self.call_out_operand(p, owner, left)?, self.call_out_operand(p, owner, right)?])
     }
 
     /// An iteration or spread `step` of its operand values, or a receiver's constant fields
@@ -306,7 +268,7 @@ impl Vm {
     }
 
     /// The owner a call-out of `operation` made by a lane's helper runs for: the running
-    /// activation where the step reads its names or locals (`CallOut::names_activation`), else
+    /// activation where the step reads its names or locals (`LocalStep::names_activation`), else
     /// the innermost frame.
     pub fn call_out_owner(&mut self, names_activation: bool) -> VarOwner {
         if names_activation {

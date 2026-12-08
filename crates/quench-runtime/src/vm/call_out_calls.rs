@@ -1,4 +1,4 @@
-//! The calls a staged row leaves to the VM (`staged::CallOut::Spread`, `SuperCall`): a call with a
+//! The calls a staged row leaves to the VM (`HostStepFrame::gathered_call`): a call with a
 //! spread argument and `super(...)`. The argument values are gathered once from the operand
 //! registers the tier read (`staged::Passing`), then the VM's own call or construction runs, as
 //! the interpreter's `CallSpread`, `CallArray` and super `Construct` do, so every tier shares the

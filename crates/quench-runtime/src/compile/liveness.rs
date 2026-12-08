@@ -153,11 +153,7 @@ struct FixedTransfer {
 /// Whether `op`'s immediate is a packed operand pair or window, or an indexed one whose reads
 /// are not fixed.
 const fn has_packed_or_indexed_immediate(op: Op) -> bool {
-    op.immediate_layout().packs_registers()
-        || matches!(
-            op.immediate_role(),
-            ImmediateRole::MethodSiteIndex | ImmediateRole::SuperinstructionIndex
-        )
+    op.immediate_layout().packs_registers() || op.immediate_role().indexes_reads()
 }
 
 impl FixedTransfer {

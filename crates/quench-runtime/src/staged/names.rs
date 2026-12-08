@@ -2,7 +2,7 @@
 //! writes, the arguments length, the global-name store and `typeof`, and the iteration and
 //! spread steps. Each is one definition every tier runs; what runs guest code or the host's
 //! binding rules (the generic iterator protocol, a store's TDZ and constant checks) is a
-//! `Frame` callout the frame answers or declines (`Frame::vm_step`).
+//! host step the frame answers or declines (`HostStepFrame::global_name`, `local_step`, `protocol`).
 use super::callout::defining;
 use super::op_kind;
 use super::{NumericFrame, NumericStage, Operation, Register, Step};
@@ -81,7 +81,7 @@ impl Protocol {
     /// Whether the step is an activation variable's (`Owned`: a local, a `var` binding or a TDZ of the running
     /// activation), resolves or deletes a name through its scope (`ResolveName`, `DeleteName`: a `with` object or
     /// a direct eval's binding of a resumed generator's window), or makes a closure over its environment at its
-    /// binding site: the owner of the running activation makes it (`CallOut::names_activation`).
+    /// binding site: the owner of the running activation makes it (`LocalStep::names_activation`).
     #[cfg(not(stencil_build))]
     pub const fn names_activation(self) -> bool {
         use super::protocol_literals::LiteralStep;

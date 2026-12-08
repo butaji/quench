@@ -18,12 +18,14 @@ mod jones;
 pub use graph::{DependencyGraph, GraphRequirement};
 mod builtin_families;
 mod compiler;
+mod image_link;
 pub(crate) mod prefix;
 mod replay;
 mod residual;
 mod strict;
 mod variant;
 pub(crate) use residual::run as run_residual;
+pub use residual::run_linked as run_linked_residual;
 pub(crate) mod image_dump;
 pub use compiler::{
     CompiledSource, CompiledSources, DeferredSourceSyntaxError, ImageHost, SourceManifest,

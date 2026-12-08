@@ -208,6 +208,8 @@
 (extern constructor f32_abs f32_abs)
 (decl pure f32_copysign (Ieee32 Ieee32) Ieee32)
 (extern constructor f32_copysign f32_copysign)
+(decl pure f64_compare (FloatCC Ieee64 Ieee64) u64)
+(extern constructor f64_compare f64_compare)
 (decl pure partial f64_add (Ieee64 Ieee64) Ieee64)
 (extern constructor f64_add f64_add)
 (decl pure partial f64_sub (Ieee64 Ieee64) Ieee64)

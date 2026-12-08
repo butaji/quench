@@ -114,6 +114,7 @@ fn binary_value_cases(left: Operand, right: Operand, destination: Register) -> V
                 right,
                 relation: NumberRelation::LessThan,
                 domain: Float64,
+                strict: false,
             }),
         },
         Case {

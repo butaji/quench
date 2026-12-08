@@ -65,7 +65,7 @@ pub(super) fn compared_constants(program: &ResidualProgram) -> Vec<i64> {
 /// program; past `tier_policy::RESIDUAL_THRESHOLD_ROUNDS`, only at the constants it compares with; past
 /// `tier_policy::RESIDUAL_WIDTH_ROUNDS`, at no constant, a bound doubling its bits a join. The late stages also widen
 /// what a function answers against its last answer (`solve_round`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(in crate::aot::residual) enum Widening {
     Every,
     Compared,
@@ -117,6 +117,7 @@ pub(super) fn analyze_copies(program: &mut ResidualProgram, host: Host) -> Resul
     crate::aot::residual::stdin_lines::begin(matches!(host, Host::Image { stdin_alone: true }));
     crate::aot::residual::heap::begin(matches!(host, Host::Engine));
     set_thresholds(program);
+    crate::aot::residual::kinds::HOLDERS.with(|holders| holders.borrow_mut().clear());
     let instructions: usize = (0..program.function_count())
         .map(|index| program.function(index).instructions().count())
         .sum();
@@ -211,6 +212,7 @@ pub(super) fn analyze_copies(program: &mut ResidualProgram, host: Host) -> Resul
         &mut solved.functions,
         &solved.facts,
     );
+    crate::aot::residual::unread::fold_unread(program, &mut solved);
     // The joins past the solve (the emitter's) stop at thresholds again.
     WIDENING.with(|cell| cell.set(Widening::Every));
     solved.facts.restarts = crate::aot::residual::heap::assumed();

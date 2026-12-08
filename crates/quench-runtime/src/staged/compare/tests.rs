@@ -15,7 +15,7 @@ mod relation_jumps;
 /// the facts a jump proves along its edges; `types` are the registers' proved types.
 struct Probe {
     registers: Vec<u64>,
-    calls: Vec<CallOut>,
+    calls: Vec<GeneralBinary>,
     answer: Option<bool>,
     types: Vec<Option<Type>>,
     refined: Vec<(Register, Type, Edge)>,
@@ -84,19 +84,7 @@ impl Frame<Concrete> for Probe {
     }
 }
 
-impl crate::staged::HostStepFrame<Concrete> for Probe {
-    fn vm_step(
-        &mut self,
-        _stage: &mut Concrete,
-        operation: CallOut,
-        _result: Option<Register>,
-    ) -> Option<(u64, ())> {
-        self.calls.push(operation);
-        self.answer
-            .map(|holds| (Value::boolean(holds).to_bits(), ()))
-    }
-}
-
+impl crate::staged::HostStepFrame<Concrete> for Probe {}
 
 impl GlobalFrame<Concrete> for Probe {}
 
@@ -115,6 +103,11 @@ impl PropertyFrame<Concrete> for Probe {
 }
 
 impl NumericFrame<Concrete> for Probe {
+    fn general_decision(&mut self, _stage: &mut Concrete, binary: GeneralBinary) -> Option<(u64, ())> {
+        self.calls.push(binary);
+        self.answer
+            .map(|holds| (Value::boolean(holds).to_bits(), ()))
+    }
     fn int_operand(
         &mut self,
         _stage: &mut Concrete,
@@ -326,3 +319,12 @@ fn bits(operation: NumberBitwise, left: i32, right: i32) -> i32 {
 }
 
 mod walk;
+
+/// The VM's decision of `operator` over the registers 0 and 1, as a jump asks for it.
+fn registers_decision(operator: u32) -> GeneralBinary {
+    GeneralBinary {
+        operator,
+        left: Operand::register(0),
+        right: Operand::register(1),
+    }
+}

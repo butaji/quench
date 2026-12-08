@@ -58,6 +58,9 @@ pub(in crate::aot::residual) const UNHELD: u16 = u16::MAX;
 /// Ends each bound of `state` that holds to frame slot `slot`, which an instruction rewrites: a `Below` index is then
 /// the int32 it is, a `Length` the count it was.
 pub(in crate::aot::residual) fn unbind(state: &mut [Val], slot: usize) {
+    if !holds_bounds(slot) {
+        return;
+    }
     for kind in state.iter_mut() {
         *kind = match kind {
             Val::Below(bound, range) if usize::from(bound.holder) == slot => Val::Int(*range),
@@ -67,6 +70,32 @@ pub(in crate::aot::residual) fn unbind(state: &mut [Val], slot: usize) {
             _ => continue,
         };
     }
+}
+
+std::thread_local! {
+    /// Each frame slot a bound of the analysis under way was held to (`ops::holder`), as a bitset: a write of any other
+    /// slot ends no bound, so it spares the scan of the state (`unbind`). It spans every function, so a bound that
+    /// moved to another function's state is still counted.
+    static HOLDERS: std::cell::RefCell<Vec<u64>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Notes that a bound holds to frame slot `slot` (`HOLDERS`).
+pub(super) fn note_holder(slot: u16) {
+    let (word, mask) = bit(usize::from(slot));
+    HOLDERS.with(|holders| {
+        let mut holders = holders.borrow_mut();
+        if holders.len() <= word {
+            holders.resize(word + 1, 0);
+        }
+        holders[word] |= mask;
+    });
+}
+
+/// Whether a bound may hold to frame slot `slot` (`HOLDERS`, or `UNHELD`, which no slot names but a bound may hold).
+fn holds_bounds(slot: usize) -> bool {
+    let (word, mask) = bit(slot);
+    slot == usize::from(UNHELD)
+        || HOLDERS.with(|holders| holders.borrow().get(word).is_some_and(|bits| bits & mask != 0))
 }
 
 /// An element key's kind as a read of an array the key may not bound reads it: a `Below` index proves its own array's
