@@ -1,6 +1,6 @@
-//! dispatch_fast: private-name misses. The protocol misses of `CheckPrivate` and `PrivateIn`
-//! (`protocol_misses::private`): a brand the lane proves answers the record, any other check takes the
-//! record's general step (`general_step`), which runs its staged row.
+//! dispatch_fast: private-name and field-definition misses. The protocol misses of `CheckPrivate`,
+//! `PrivateIn` and `DefineField` (`protocol_misses::private`): what the lane proves answers the record,
+//! anything else takes the record's general step (`general_step`), which runs its staged row.
 use super::*;
 
 script_handler! {
@@ -86,5 +86,32 @@ fn record_carrier(
             .private
             .site_homes
             .record_brand_shape(ip.addr(), brand.home, shape),
+    }
+}
+
+script_handler! {
+    /// `DefineField` its row leaves: the site's proved define, else the cached define in place
+    /// (`Vm::define_field_cached`). A proxy, whose trap is guest code, and a define that throws take
+    /// the general step.
+    #[inline(never)]
+    pub(super) fn define_field_miss<>(cx, r, ip, i, view) {
+        let vm = unsafe { vm(cx) };
+        let object = r.get(i.b);
+        let defined = vm.proved_field_define_hit(object, i.imm(), r.get(i.a), i.c);
+        if !defined && vm.proxy_parts(object).is_some() {
+            resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
+        }
+        if !defined {
+            // SAFETY: the context's program outlives the lane run.
+            let code = unsafe { &*(*cx).code };
+            let function = running_function_in_lane(cx);
+            // A define that throws changes nothing: the general step defines again and raises.
+            if vm.define_field_cached(code, object, i.imm(), r.get(i.a), i.c, function).is_err() {
+                resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
+            }
+        }
+        // Adding a property can allocate.
+        note_allocation(vm);
+        next!(cx, r, following(ip), Carried::script_in(cx, view))
     }
 }

@@ -4,7 +4,7 @@ use super::super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 
-/// `DefineField`'s miss (the general step).
+/// `DefineField`'s miss (`define_field_miss`).
 pub(crate) const DEFINE_FIELD: u8 = 0;
 /// `DefinePrivateField`'s miss (the general step).
 pub(crate) const DEFINE_PRIVATE_FIELD: u8 = 1;
@@ -25,6 +25,7 @@ pub(crate) const GET_PRIVATE_FIELD: u8 = 7;
 /// (`protocol_row!(OP, ACC, { protocol_family::PRIVATE | parameters })`).
 pub(crate) const fn private_miss_of(parameters: u8) -> Handler {
     match parameters {
+        DEFINE_FIELD => super::super::define_field_miss as Handler,
         CHECK_PRIVATE => super::super::check_private_miss as Handler,
         PRIVATE_IN => super::super::private_in_miss as Handler,
         GET_PRIVATE_FIELD => super::super::get_private_field_miss as Handler,
