@@ -340,11 +340,15 @@ impl FunctionCompiler<'_, '_> {
 
     /// The operands of `value`: a static one as a constant, a register local as itself.
     pub(super) fn binary_operands(&mut self, value: &BinaryExpression<'_>) -> (Operand, Operand) {
+        // A static right operand evaluates nothing, so the left one is the last the operator takes
+        // (`--n >= 0` decrements `n` in place and compares it).
+        let right_static = self.static_value(&value.right);
         let left = match self.static_value(&value.left) {
             Some(constant) => self.constant_operand(constant),
+            None if right_static.is_some() => Operand::register(self.last_operand(&value.left)),
             None => Operand::register(self.expression(&value.left)),
         };
-        let right = if let Some(constant) = self.static_value(&value.right) {
+        let right = if let Some(constant) = right_static {
             self.constant_operand(constant)
         } else if let Expression::Identifier(identifier) = &value.right
             && let Some(operand) = self.local_operand(identifier.name.as_str())
