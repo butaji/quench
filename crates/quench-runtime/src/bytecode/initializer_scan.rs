@@ -9,6 +9,9 @@ pub(super) struct InitializerScan {
     pub(super) fallbacks: SmallVec<[Option<f64>; 4]>,
     pub(super) stores: Vec<InitializerStore>,
     pub(super) temporaries: initializer_stores::Temporaries,
+    /// The register a base class constructor loaded its receiver into, which its field defines
+    /// name (`receiver_load`).
+    pub(super) receiver: Option<Register>,
 }
 
 /// The records an initializer scan reads from `pc` on, with what they are read against.
@@ -49,6 +52,10 @@ impl<'a> ScanCursor<'a> {
     }
 }
 
+/// Records of a base class constructor's skip over the constant fields its receiver may hold
+/// (`compile::class::emit_instance_fields`): the `ConstantFieldsHeld` test and its jump.
+pub(super) const HELD_FIELDS_SKIP_RECORDS: usize = 2;
+
 /// Records of the defaulted parameter pattern `if (!p) p = k`: its jump and its constant load.
 pub(super) const DEFAULTED_PARAMETER_RECORDS: usize = 2;
 /// Records of `this.f = (p ? p : k)`: its jump, copy, skip, load and store.
@@ -65,7 +72,77 @@ impl InitializerScan {
         self.defaulted_parameter(cursor)
             .or_else(|| self.conditional_store(cursor))
             .or_else(|| self.initializer_store(cursor))
+            .or_else(|| self.field_define(cursor))
+            .or_else(|| self.held_fields_skip(cursor))
+            .or_else(|| self.receiver_load(cursor))
             .or_else(|| self.temporary_writes(cursor))
+    }
+
+    /// Adds `store` to the stores in order, or, where an earlier store gave its field, gives that
+    /// field the later value in place: a field a define or store made is an own writable data
+    /// property of the fresh receiver, which a later store of it overwrites without moving it.
+    fn record(&mut self, store: InitializerStore) {
+        match self.stores.iter_mut().find(|stored| stored.atom == store.atom) {
+            Some(stored) => stored.value = store.value,
+            None => self.stores.push(store),
+        }
+    }
+
+    /// The receiver's register while it still holds the receiver: no temporary wrote it since.
+    fn receiver_register(&self) -> Option<Register> {
+        self.receiver
+            .filter(|register| self.temporaries.value(*register).is_none())
+    }
+
+    /// A base class constructor's load of its receiver, before any store, which its field
+    /// defines then name (`field_define`).
+    pub(super) fn receiver_load(&mut self, cursor: ScanCursor<'_>) -> Option<usize> {
+        let [load] = cursor.window::<1>()?;
+        let loads = load.op().traits().has(Traits::THIS_LEAF)
+            && load.result_flags() == 0
+            && load.result_register() >= cursor.params
+            && self.receiver.is_none()
+            && self.stores.is_empty();
+        loads.then(|| {
+            self.receiver = Some(load.result_register());
+            1
+        })
+    }
+
+    /// The skip over the leading constant fields a preshaped receiver holds
+    /// (`Op::ConstantFieldsHeld`): taken or not, the receiver ends holding the fields its defines
+    /// give, so the scan reads those defines. It covers only constant loads and field defines.
+    pub(super) fn held_fields_skip(&mut self, cursor: ScanCursor<'_>) -> Option<usize> {
+        let [test, jump] = cursor.window::<HELD_FIELDS_SKIP_RECORDS>()?;
+        let receiver = self.receiver_register()?;
+        let covered = cursor
+            .instructions
+            .get(cursor.pc + HELD_FIELDS_SKIP_RECORDS..jump.jump_target() as usize)?;
+        let defines_only = covered.iter().all(|record| {
+            record.op().traits().has(Traits::CONSTANT_LOAD)
+                || (record.op() == Op::DefineField && record.register_b() == receiver)
+        });
+        (test.op() == Op::ConstantFieldsHeld
+            && test.register_b() == receiver
+            && jump.op() == Op::JumpTrue
+            && jump.register_a() == test.result_register()
+            && defines_only)
+            .then_some(HELD_FIELDS_SKIP_RECORDS)
+    }
+
+    /// A field define on the receiver of the value a temporary holds.
+    pub(super) fn field_define(&mut self, cursor: ScanCursor<'_>) -> Option<usize> {
+        let [define] = cursor.window::<1>()?;
+        if define.op() != Op::DefineField || Some(define.register_b()) != self.receiver_register() {
+            return None;
+        }
+        let value = self.temporaries.value(define.register_a())?;
+        self.record(InitializerStore {
+            atom: define.imm(),
+            site: define.c(),
+            value,
+        });
+        Some(1)
     }
 
     /// Whether every defaulted parameter is read by one of the stores: a store the model
@@ -119,7 +196,7 @@ impl InitializerScan {
         if !shaped || self.fallbacks[usize::from(p)].is_some() {
             return None;
         }
-        self.stores.push(InitializerStore {
+        self.record(InitializerStore {
             atom: set.imm(),
             site: set.c(),
             value: InitializerValue::Parameter {
@@ -143,7 +220,7 @@ impl InitializerScan {
             },
             None => self.temporaries.value(set.register_a())?,
         };
-        self.stores.push(InitializerStore {
+        self.record(InitializerStore {
             atom: set.imm(),
             site: set.c(),
             value,

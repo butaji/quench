@@ -31,6 +31,7 @@ impl Function {
             fallbacks: smallvec::smallvec![None; usize::from(self.params)],
             stores: Vec::new(),
             temporaries: initializer_stores::Temporaries::default(),
+            receiver: None,
         };
         let end = self.scan_initializer_records(&instructions, constants, &mut scan)?;
         let completes = self.completes_with_undefined(&instructions[end..], constants, &scan);

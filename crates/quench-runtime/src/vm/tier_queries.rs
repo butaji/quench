@@ -77,6 +77,22 @@ impl Vm {
         self.heap.alloc_object(object)
     }
 
+    /// A new receiver of template `object` for a construction whose body `constructor` runs
+    /// first, with `new_target`, in the constructor's constant layout (`preshape_receiver`), as
+    /// its [[Construct]] allocates it.
+    #[inline]
+    pub fn allocate_construct_receiver(
+        &mut self,
+        object: Object,
+        constructor: Value,
+        new_target: Value,
+    ) -> Value {
+        let start = object.shape();
+        let this = self.heap.alloc_object(object);
+        self.preshape_receiver(this, start, constructor, new_target);
+        this
+    }
+
     /// A new object of `proto` and `shape` holding `values` (`Heap::alloc_object_with_properties`).
     #[inline(always)]
     pub fn allocate_object_with_properties(

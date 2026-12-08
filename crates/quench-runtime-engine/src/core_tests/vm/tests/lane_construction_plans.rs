@@ -222,3 +222,46 @@ fn forwarded_calls_cross_into_cell_bodies() {
     })();"#,
     );
 }
+
+#[test]
+fn class_field_constructions_take_a_plan_and_define_past_prototype_setters() {
+    // Base classes whose constant fields precede same-name constructor stores, a class of fields
+    // alone and one that adds a field: their constructions allocate from a plan (the fields are
+    // the receiver's constant layout, a later store overwriting one in place). A field is a
+    // define, so a setter the prototype gains later never runs for it, and a constructor store
+    // then writes the own field. Expected values are Node's (v26).
+    let source = r#"
+      class V { x = 0; y = 0; z = 0; constructor(x, y, z) { this.x = x; this.y = y; this.z = z; } }
+      class C { red = 0; green = 0; constructor(r) { this.red = r; this.extra = r + 1; } }
+      class K { a = 1; b = "s"; c = null; }
+      class S { only = 7; }
+      var out = [], s = 0;
+      for (var i = 0; i < 3000; i++) { var v = new V(i, 1, 2); s += v.x + v.y + v.z; var c = new C(i); s += c.red + c.green + c.extra; s += new K().a + new S().only; }
+      out.push(s, JSON.stringify(new V(1, 2, 3)), Object.keys(new C(5)).join(), JSON.stringify(new K()), JSON.stringify(new S()));
+      planned = [V, C, K];
+    "#;
+    let later = r#"
+      Object.defineProperty(V.prototype, "y", { set(v) { out.push("setter"); }, get() { return -1; }, configurable: true });
+      var w = new V(4, 5, 6); out.push(JSON.stringify(w), w.y);
+      Object.defineProperty(K.prototype, "a", { set(v) { out.push("ksetter"); }, configurable: true });
+      out.push(JSON.stringify(new K()));
+      print(out.join(" "));
+    "#;
+    let output = Rc::new(RefCell::new(Vec::new()));
+    let mut vm = Vm::new(TestHost::writing_to(output.clone()));
+    let program = Engine::specialize(source, "class-field-plans.js").unwrap();
+    vm.execute(&program).unwrap();
+    let planned_fields = |fields: u8| {
+        vm.lane_stack
+            .construct_plans
+            .iter()
+            .any(|plan| !plan.callee.is_undefined() && plan.fields == fields)
+    };
+    assert!(planned_fields(3), "the classes' constructions allocate from plans");
+    let program = Engine::specialize(later, "class-field-plans-later.js").unwrap();
+    vm.execute(&program).unwrap();
+    assert_eq!(
+        output.borrow().as_slice(),
+        [r#"13531500 {"x":1,"y":2,"z":3} red,green,extra {"a":1,"b":"s","c":null} {"only":7} {"x":4,"y":5,"z":6} 5 {"a":1,"b":"s","c":null}"#]
+    );
+}

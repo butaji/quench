@@ -336,7 +336,9 @@ pub(crate) fn initialize_stores_in_lane(
 ) -> Option<(Value, bool)> {
     let template = vm.inline_construct_template_by(callee, constructor)?;
     let (prototype, source_shape) = (template.proto(), template.shape());
-    let this = vm.allocate_object(template);
+    // The receiver as the constructor's [[Construct]] makes it: in its constant layout, whose
+    // fields the stores then write in place (`Vm::held_field_write`).
+    let this = vm.allocate_construct_receiver(template, constructor, callee);
     let mut planned = Some(initial_construct_plan(callee, prototype, source_shape));
     let nested = std::cell::Cell::new(None);
     let added = adds(
