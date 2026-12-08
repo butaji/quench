@@ -237,7 +237,7 @@ fn by_vm<S: NumericStage, F: NumericFrame<S>>(
     if !frame.general_operators() {
         return None;
     }
-    frame.out_of_line(|frame| by_vm_operator(stage, frame, comparison, [left, right]))
+    by_vm_operator(stage, frame, comparison, [left, right])
 }
 
 /// No stencil frame takes the VM's general operators, and the stencil build has no parser's operator codes.
@@ -253,9 +253,9 @@ fn by_vm_operator<S: NumericStage, F: NumericFrame<S>>(
 }
 
 /// `by_vm` of a frame that takes the VM's general operators: the VM decides the comparison the words left.
+/// In line: the frame's step answers a binary call by its words, with no frame handed over (`vm_step`).
 #[cfg(not(stencil_build))]
-#[cold]
-#[inline(never)]
+#[inline(always)]
 fn by_vm_operator<S: NumericStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -313,10 +313,9 @@ fn vm_decision<S: NumericStage, F: NumericFrame<S>>(
     Some(stage.eq_imm(decision, Value::TRUE.to_bits()))
 }
 
-/// The word the VM defines for `call`, where it decides it; `None` leaves the row. Out of line: a
-/// leaving path, which the hit test never reaches.
-#[cfg_attr(not(stencil_build), cold, inline(never))]
-#[cfg_attr(stencil_build, inline(always))]
+/// The word the VM defines for `call`, where it decides it; `None` leaves the row. In line: the
+/// frame's step keeps whatever it hands out of line to itself (`NumericFrame::vm_step`).
+#[inline(always)]
 fn vm_word<S: NumericStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,

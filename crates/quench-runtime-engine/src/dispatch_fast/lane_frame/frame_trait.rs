@@ -249,6 +249,15 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
         operation: CallOut,
         result: Option<Register>,
     ) -> Option<(u64, Boxing)> {
+        // A binary or equality call is the lane's pure operation over its operands' words: no frame handed over.
+        if let Some((context, binary)) = self.binary
+            && let Some((left, right, operator)) = super::frame_state::binary_call(operation)
+        {
+            let (left, right) = (self.operand_word(stage, left)?, self.operand_word(stage, right)?);
+            // SAFETY: the running lane's context, live for the row's step.
+            return unsafe { binary(context, operator, Value::from_bits(left), Value::from_bits(right)) }
+                .map(|value| (value.to_bits(), Boxing::Value));
+        }
         self.out_of_line(|frame| frame.out_of_line_vm_step(stage, operation, result))
     }
 

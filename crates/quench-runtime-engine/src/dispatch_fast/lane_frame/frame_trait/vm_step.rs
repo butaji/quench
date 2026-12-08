@@ -32,18 +32,6 @@ impl<const ACC: u8> LaneFrame<ACC> {
         {
             return self.frame_constant_field_held(receiver, site);
         }
-        if let Some((context, binary)) = self.binary
-            && let Some((left, right, operator)) = binary_call(operation)
-        {
-            let (left, right) = (
-                self.operand_word(stage, left)?,
-                self.operand_word(stage, right)?,
-            );
-            let (left, right) = (Value::from_bits(left), Value::from_bits(right));
-            // SAFETY: the running lane's context, live for the row's step.
-            return unsafe { binary(context, operator, left, right) }
-                .map(|value| (value.to_bits(), Boxing::Value));
-        }
         if let (CallOut::Unary { operator, value }, Some((context, _)), Some(unary)) =
             (operation, self.binary, self.unary)
         {
