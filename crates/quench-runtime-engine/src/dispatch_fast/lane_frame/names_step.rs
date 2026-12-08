@@ -59,6 +59,9 @@ fn fast_protocol_step(
         Protocol::Class(ClassStep::DefineComputedField { key }) => {
             fast_define_computed_field(cx, vm, key, first, second)
         }
+        Protocol::Class(ClassStep::DefineField { atom, site }) => {
+            fast_define_field(cx, vm, (atom, site), first, second)
+        }
         // A spread onto the literal's array with no elisions before it, from a source whose
         // iteration runs no guest code: the append defines no register, so its value is unused.
         Protocol::AppendArray {
@@ -196,6 +199,31 @@ fn fast_define_computed_field(
         return None;
     };
     vm.define_class_field(program, object, key, value).ok()?;
+    note_allocation(vm);
+    Some(Value::UNDEFINED)
+}
+
+/// `DefineField` of `atom` on `second` with `first` (`Vm::define_field_cached`), in a lane activation
+/// too: its immediates and the running function name everything the define reads, so no frame
+/// materializes for it (each class field a constructor defined left the lane, ~7K instructions).
+/// A proxy's define runs its trap, and a define that throws leaves, both to the general step.
+#[inline(always)]
+fn fast_define_field(
+    cx: *mut (),
+    vm: &mut Vm,
+    (atom, site): (u32, u16),
+    first: Option<Value>,
+    second: Option<Value>,
+) -> Option<Value> {
+    let (value, object) = (first?, second?);
+    if vm.proxy_parts(object).is_some() {
+        return None;
+    }
+    let context = cx.cast::<LaneContext>();
+    let function = super::super::running_function_in_lane(context);
+    // SAFETY: the context's program outlives the lane run.
+    let program = unsafe { &*(*context).code };
+    vm.define_field_cached(program, object, atom, value, site, function).ok()?;
     note_allocation(vm);
     Some(Value::UNDEFINED)
 }
