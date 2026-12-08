@@ -10,6 +10,7 @@ mod body_compile;
 mod builtins;
 #[path = "residual/call_emit.rs"]
 mod call_emit;
+mod callees_first;
 mod capture_slots;
 mod constant_copies;
 mod dynamic;

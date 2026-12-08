@@ -275,12 +275,17 @@ pub(super) fn object(
     // A call that may throw names its callee from the source (`throw_not_function`): the source's call sites are
     // parsed once here, not each function's text once per such call.
     program.freeze_native_diagnostics();
-    let definition = |_, name, function| Ok(NativeFunction::Definition { name, function });
+    // Leaves are spliced as each definition is emitted, callees first (`callees_first`), as the in-process build does.
+    let mut splicer = quench_layers::engine::LeafSplicer::new(&*isa);
+    let definition = |index, name, function| {
+        let function = splicer.splice(index, function)?;
+        Ok(NativeFunction::Definition { name, function })
+    };
     let (mut functions, defined, records, sites, provenance) =
         functions(program, analysis, entry_path, &*isa, definition)?;
     functions.extend(defined);
     Ok((
-        emit_native_module_with_sites("quench_residual_image", functions, records, target, sites)?,
+        emit_native_module_with_sites("quench_residual_image", functions, records, isa, sites)?,
         provenance,
     ))
 }
@@ -335,7 +340,7 @@ pub(super) fn functions<T>(
     Ok((functions, defined, data.records, sites, provenance))
 }
 
-/// What `define` made of each definition of `reached`, in its order, and
+/// What `define` made of each definition of `reached`, in its order, emitted callees first (`callees_first`), and
 /// where their instructions came from. Past the first refusal nothing more is defined: the program declines.
 fn define_functions<T>(
     module: &Module<'_>,
@@ -348,7 +353,7 @@ fn define_functions<T>(
     let mut defined: Vec<Option<T>> = (0..reached.len()).map(|_| None).collect();
     // Every function's refusal, not the first one's: one compile names each blocker (R-cb).
     let mut refusals = Vec::new();
-    for at in 0..reached.len() {
+    for at in super::callees_first::order(module.program, module.analysis, reached) {
         let (index, kinds) = reached[at];
         let (function, emitted) = match emit_function(module, data, &mut context, index, kinds) {
             Ok(emitted) => emitted,
