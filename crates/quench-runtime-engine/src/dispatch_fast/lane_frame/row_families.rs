@@ -160,7 +160,7 @@ fn name_frame<const OP: u16, const ACC: u8, const FLAG: u8>(
 }
 
 /// The lane's hosts for a by-name load, with the binding its record resolved.
-#[inline(always)]
+#[inline]
 fn named_host<const FLAG: u8>(
     cx: *mut LaneContext,
     _: Registers,
@@ -238,7 +238,7 @@ fn names_frame<const OP: u16, const ACC: u8, const FLAG: u8>(
 }
 
 /// The capabilities of a name's read, write and call rows (`names_frame`).
-#[inline(always)]
+#[inline]
 const fn names_capabilities<const OP: u16, const FLAG: u8>() -> &'static CapabilityTable {
     const {
         &CapabilityTable {

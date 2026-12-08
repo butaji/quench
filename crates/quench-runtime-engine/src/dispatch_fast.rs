@@ -130,9 +130,6 @@ use quench_runtime::staged::frame::{
     CONTEXT_BODY, CONTEXT_CALL, CONTEXT_CALLEE, CONTEXT_CALLER_BASE, CONTEXT_CALLER_REGISTERS,
     CONTEXT_CAPTURE, CONTEXT_ENV, CONTEXT_PACKED, CONTEXT_THIS,
 };
-/// The tags of `ActivationKind`: the discriminants, which emitted code writes as the first
-/// word of the kind (`NATIVE_TAG`) and the lane reads to tell a native frame from an activation.
-/// The widest access a lane record makes directly.
 pub use quench_runtime::vm::engine_types::copy_arguments;
 pub use quench_runtime::vm::engine_types::fill_window;
 pub(crate) mod call_entry;
@@ -141,7 +138,6 @@ use call_entry::CallEntry;
 #[path = "call_body_forms.rs"]
 pub(crate) mod call_body_forms;
 use call_body_forms::{body_entry, leaf_body};
-/// A `ConstructPlan::epoch` no epoch reaches: the entry plans nothing.
 #[path = "dispatch_fast/lane_frame.rs"]
 pub(crate) mod lane_frame;
 pub(crate) mod protocol_misses;

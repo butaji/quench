@@ -34,7 +34,7 @@ pub(super) struct LaneHost {
 
 impl LaneHost {
     /// The hosts of the lane context `cx`, which runs no by-name load.
-    #[inline(always)]
+    #[inline]
     pub(super) fn of(cx: *mut LaneContext) -> Self {
         Self {
             cx: cx.cast(),

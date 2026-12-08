@@ -47,7 +47,7 @@ pub(super) fn value_frame<const OP: u16, const ACC: u8>(
 }
 
 /// The capabilities of a value row (`value_frame`) of opcode `OP`.
-#[inline(always)]
+#[inline]
 const fn value_capabilities<const OP: u16>() -> &'static CapabilityTable {
     const {
         &CapabilityTable {
@@ -386,7 +386,7 @@ const fn environment_capabilities() -> &'static CapabilityTable {
 }
 
 /// The capabilities of a local read of a keeping activation's `arguments` binding (`kept_binding_of`).
-#[inline(always)]
+#[inline]
 const fn kept_arguments_capabilities<const FLAG: u8>() -> &'static CapabilityTable {
     const {
         &CapabilityTable {
@@ -399,7 +399,7 @@ const fn kept_arguments_capabilities<const FLAG: u8>() -> &'static CapabilityTab
 /// A keeping activation's `arguments` binding is answered by the Vm (`kept_arguments_binding`) whatever the
 /// frame's locals hold, so the row needs no locals or window of its own: where the Vm declines it, the row
 /// leaves to its miss, as the slot's read would.
-#[inline(always)]
+#[inline]
 fn kept_binding_of<const FLAG: u8>(
     cx: *mut LaneContext,
     _: Registers,

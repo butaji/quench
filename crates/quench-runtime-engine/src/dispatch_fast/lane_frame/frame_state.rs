@@ -47,7 +47,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
 
     /// A frame whose call-outs call back into what its family derives from the lane context `cx`
     /// at the record `ip` (`CapabilityTable`).
-    #[inline(always)]
+    #[inline]
     pub(super) fn derived(
         registers: Registers,
         view: Carried,

@@ -22,3 +22,18 @@ pub(super) fn fresh_transfers(
     }
     Some(transfers)
 }
+
+/// Re-derives the transfer masks of the instructions at `changed`, which were rewritten in place.
+pub(super) fn update_transfers(
+    transfers: &mut [(RegisterSet, RegisterSet)],
+    changed: &[usize],
+    function: &BcFunction,
+    methods: &(impl liveness::MethodArguments + ?Sized),
+    field_sites: &[FieldSite],
+    superinstructions: &[Superinstruction],
+) {
+    for &pc in changed {
+        let instruction = function.widened(function.code[pc]);
+        transfers[pc] = liveness::transfer(instruction, methods, field_sites, superinstructions);
+    }
+}

@@ -164,7 +164,7 @@ pub fn environment_admits_every_direct_store(
 /// The function owning an environment of `function` with `scope` whose slots
 /// `environment_admits_direct_store` may admit: not the root's, a function-less layer's or
 /// another program's.
-#[inline(always)]
+#[inline]
 fn direct_store_owner<'p>(
     p: &'p ResidualProgram,
     program: super::ProgramId,

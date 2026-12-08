@@ -48,7 +48,7 @@ fn string_form<S: Stage>(
 /// allocation holds (`INNER_FLAT_OFFSET`), laid out as a record is, whose tag is an unset cell's
 /// until the units are made. The handle word is read inside the record whatever its form, and
 /// only the selected form is read through, so no load leaves memory a form owns.
-#[inline(always)]
+#[inline]
 fn record_form<S: Stage>(stage: &mut S, record: S::Word) -> (S::Word, S::Word) {
     let record_tag = stage.load_u8(Region::HeapMeta.mutable(), record, form::TAG_OFFSET);
     let shared = stage.eq_imm(record_tag, u64::from(form::TAG_SHARED_REPR));
@@ -66,7 +66,7 @@ fn record_form<S: Stage>(stage: &mut S, record: S::Word) -> (S::Word, S::Word) {
 /// The flat forms a row reads its units in place from, by the form's `tag`: whether it is the
 /// short one, whether the wide (UTF-16) one, and whether it is any of them (short, ASCII, Latin-1
 /// or wide). ASCII and Latin-1 units are a byte each, read alike.
-#[inline(always)]
+#[inline]
 fn flat_tags<S: Stage>(stage: &mut S, tag: S::Word) -> (S::Cond, S::Cond, S::Cond) {
     let short = stage.eq_imm(tag, u64::from(form::TAG_SHORT));
     let ascii = stage.eq_imm(tag, u64::from(form::TAG_ASCII));

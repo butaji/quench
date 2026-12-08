@@ -164,6 +164,23 @@ pub(super) fn step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
         } => admitted::<KIND, { op_kind::STORE_ENV_LOCAL }, _, _>(#[inline(always)] || {
             store_environment(stage, frame, (source, slot, initialize), result)
         }),
+        Operation::CloneEnv { plan } => {
+            admitted::<KIND, { op_kind::CLONE_ENV }, _, _>(#[inline(always)] || {
+                locals::by_host(stage, frame, LocalStep::Clone { plan }, (None, None))
+            })
+        }
+        _ => arguments_step::<KIND, S, F>(stage, frame, operation),
+    }
+}
+
+/// `step_of` for the arguments object's length and element reads.
+#[inline(always)]
+fn arguments_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    operation: Operation<S::Word, S::Proof>,
+) -> Step<S::Word, F::Control> {
+    match operation {
         Operation::ArgumentsLength { destination, slot } => {
             admitted::<KIND, { op_kind::ARGUMENTS_LENGTH }, _, _>(#[inline(always)] || {
                 arguments_length(stage, frame, destination, slot)
@@ -250,7 +267,7 @@ fn lexical_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
     }
 }
 
-/// `step_of` for the protocol steps and the callouts that name no register of their own.
+/// `step_of` for the protocol steps.
 #[inline(always)]
 fn protocol_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
     stage: &mut S,
@@ -277,9 +294,6 @@ fn protocol_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
         } => admitted::<KIND, { op_kind::PROTOCOL }, _, _>(#[inline(always)] || {
             let answer = frame.protocol(stage, step, operands);
             defining(stage, frame, answer, destination)
-        }),
-        Operation::CloneEnv { plan } => admitted::<KIND, { op_kind::CLONE_ENV }, _, _>(#[inline(always)] || {
-            locals::by_host(stage, frame, LocalStep::Clone { plan }, (None, None))
         }),
         _ => iteration_step::<KIND, S, F>(stage, frame, operation),
     }

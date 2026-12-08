@@ -251,7 +251,7 @@ impl ValueArena {
 
     /// Whether the heap has a store's aftermath to settle (`Heap::settle_arena`): owners to
     /// recode, or grown runs to charge.
-    #[inline(always)]
+    #[inline]
     pub(crate) fn has_notices(&self) -> bool {
         self.grown_values != 0 || self.has_widened()
     }

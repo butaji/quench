@@ -9,7 +9,7 @@ mod copies;
 use copies::forward_move_sources;
 use dead_moves::*;
 mod transfers;
-use transfers::fresh_transfers;
+use transfers::{fresh_transfers, update_transfers};
 mod coalesce;
 mod dead_moves;
 mod loop_constants;
@@ -542,21 +542,6 @@ impl CodeLiveness {
             superinstructions,
         );
         CodeFacts::Transfers(transfers)
-    }
-}
-
-/// Re-derives the transfer masks of the instructions at `changed`, which were rewritten in place.
-fn update_transfers(
-    transfers: &mut [(RegisterSet, RegisterSet)],
-    changed: &[usize],
-    function: &BcFunction,
-    methods: &(impl liveness::MethodArguments + ?Sized),
-    field_sites: &[FieldSite],
-    superinstructions: &[Superinstruction],
-) {
-    for &pc in changed {
-        let instruction = function.widened(function.code[pc]);
-        transfers[pc] = liveness::transfer(instruction, methods, field_sites, superinstructions);
     }
 }
 

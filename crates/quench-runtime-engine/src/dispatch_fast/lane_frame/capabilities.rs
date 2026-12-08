@@ -131,7 +131,7 @@ impl CapabilitySource {
         &CapabilityTable::NONE,
     );
 
-    #[inline(always)]
+    #[inline]
     pub(super) const fn of(cx: *mut LaneContext, ip: Ip, table: &'static CapabilityTable) -> Self {
         Self { cx, ip, table }
     }
@@ -139,14 +139,14 @@ impl CapabilitySource {
 
 /// The lane's hosts in the lane context `cx`, for a family whose allocation and deletion call-outs make
 /// their values there.
-#[inline(always)]
+#[inline]
 pub(super) fn hosted(cx: *mut LaneContext, _: Registers, _: Ip) -> Option<LaneHost> {
     Some(LaneHost::of(cx))
 }
 
 impl<const ACC: u8> LaneFrame<ACC> {
     /// The capabilities the row's family gives it over its register file.
-    #[inline(always)]
+    #[inline]
     pub(super) fn capabilities(&self) -> Capabilities {
         let CapabilitySource { cx, ip, table } = self.source;
         Capabilities {

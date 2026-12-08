@@ -201,7 +201,7 @@ pub(crate) fn is_legacy_slot<S: Stage>(stage: &mut S, bits: S::Word) -> S::Cond 
 /// Whether `bits` may be an [[IsHTMLDDA]] object (Annex B: `typeof` "undefined", falsy, `== null`): only a
 /// legacy slot may (`Vm::is_html_dda`, an undetectable proxy cell), so every other word, a direct function's
 /// included, proves it is none, as V8's map bit does.
-#[inline(always)]
+#[inline]
 pub(crate) fn may_be_undetectable<S: Stage>(stage: &mut S, bits: S::Word) -> S::Cond {
     is_legacy_slot(stage, bits)
 }

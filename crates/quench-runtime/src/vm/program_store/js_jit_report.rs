@@ -14,6 +14,33 @@ use osr_report::write_osr;
 /// A JSON object's number members: each name with the value it prints.
 type Members<'a> = &'a [(&'a str, &'a dyn Display)];
 
+/// The diagnostics report's ratios are parts per million.
+const PARTS_PER_MILLION: u128 = 1_000_000;
+
+/// `part` of `whole` in parts per million, capped at the whole; zero of nothing is zero.
+fn parts_per_million(part: u64, whole: u64) -> u64 {
+    if whole == 0 {
+        return 0;
+    }
+    (u128::from(part) * PARTS_PER_MILLION / u128::from(whole)).min(PARTS_PER_MILLION) as u64
+}
+
+fn write_json_string(output: &mut impl std::io::Write, value: &str) -> std::io::Result<()> {
+    write!(output, "\"")?;
+    for character in value.chars() {
+        match character {
+            '"' => write!(output, "\\\"")?,
+            '\\' => write!(output, "\\\\")?,
+            '\n' => write!(output, "\\n")?,
+            '\r' => write!(output, "\\r")?,
+            '\t' => write!(output, "\\t")?,
+            character if character <= '\u{1f}' => write!(output, "\\u{:04x}", character as u32)?,
+            character => write!(output, "{character}")?,
+        }
+    }
+    write!(output, "\"")
+}
+
 fn write_separator(out: &mut impl Write, index: usize) -> io::Result<()> {
     if index == 0 { Ok(()) } else { write!(out, ",") }
 }

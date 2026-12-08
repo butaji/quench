@@ -180,7 +180,28 @@ fn replacement(
     let make = function.code[allocation];
     let values = literal_values(make)?;
     let site = promotable_site(function, make, &values, objects)?;
-    // The tables are the scratch's own buffers, filled in place for this function.
+    seed_flow(function, (methods, fields, supers), scratch)?;
+    propagate_aliases(function, allocation, make, scratch);
+    allocation_reentry_is_exact(function, allocation, make, scratch)?;
+    Promotion {
+        allocation,
+        make,
+        values,
+        atoms: &site.atoms,
+        first_scalar: function.registers,
+        observable: liveness::windows::parameter_mask(function, liveness::Window::FIRST),
+    }
+    .plan(function, scratch)
+}
+
+/// Fills the scratch's transfer and successor tables for `function` in place, and starts the
+/// alias flow at its entry with no aliases; `None` where the registers overflow the masks or the
+/// budget declines.
+fn seed_flow(
+    function: &Function,
+    (methods, fields, supers): (&dyn MethodArguments, &[FieldSite], &[Superinstruction]),
+    scratch: &mut CompileScratch,
+) -> Option<()> {
     if !liveness::buffers::transfers_into(
         function,
         methods,
@@ -197,17 +218,7 @@ fn replacement(
         may: RegisterSet::default(),
         must: RegisterSet::default(),
     });
-    propagate_aliases(function, allocation, make, scratch);
-    allocation_reentry_is_exact(function, allocation, make, scratch)?;
-    Promotion {
-        allocation,
-        make,
-        values,
-        atoms: &site.atoms,
-        first_scalar: function.registers,
-        observable: liveness::windows::parameter_mask(function, liveness::Window::FIRST),
-    }
-    .plan(function, scratch)
+    Some(())
 }
 
 /// The object site of an allocation whose field atoms are distinct and match its values one to

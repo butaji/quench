@@ -52,7 +52,7 @@ const FAMILY_TYPEOF: u64 = {
 
 /// The `typeof` index of the heap word `bits` of a direct family (no legacy slot): its entry in
 /// `FAMILY_TYPEOF`, by a shift of the word and one of the table, with no branch.
-#[inline(always)]
+#[inline]
 pub(crate) fn direct_typeof_index<S: Stage>(stage: &mut S, bits: S::Word) -> S::Word {
     let offset = stage.shr_imm(bits, FAMILY_LOW - ENTRY_BITS.ilog2());
     let offset = stage.and_imm(offset, u64::from((FAMILIES - 1) * ENTRY_BITS));
