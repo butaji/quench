@@ -217,6 +217,8 @@ pub(crate) struct Native {
     pub(crate) stream: crate::modules::stream_binding::State,
     pub(crate) tcp_listeners: std::collections::HashMap<u64, quench_runtime::RootId>,
     pub(crate) zlib: crate::modules::zlib_native_shared_vm::State,
+    /// `fs` reads and stats running on native workers, by poll slot.
+    pub(crate) fs_offload: crate::modules::fs_shared_vm::offload::Table,
 }
 
 /// The bootstrap's intrinsics of `node:util` and `node:stream`.
