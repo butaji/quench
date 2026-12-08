@@ -12,7 +12,6 @@ unsafe extern "C" {
     fn getenv(name: *const u8) -> *const u8;
     fn signal(signal: i32, handler: usize) -> usize;
     fn sigaction(signal: i32, action: *const SignalAction, old: *mut SignalAction) -> i32;
-    fn sbrk(increment: isize) -> usize;
     fn _exit(status: i32) -> !;
     fn clock_gettime(clock: i32, time: *mut i64) -> i32;
     fn mmap(address: usize, length: usize, protection: i32, flags: i32, fd: i32, offset: i64) -> usize;
@@ -44,21 +43,6 @@ pub(super) fn reserve(bytes: usize) -> *mut u8 {
     match address == MAP_FAILED {
         true => core::ptr::null_mut(),
         false => address as *mut u8,
-    }
-}
-
-/// Whether `grow` extends one region: `sbrk` may hand out memory past another allocator's.
-pub(super) const CONTIGUOUS: bool = false;
-
-/// Moves the program break to `end`, `0` asking where it is: the break then.
-pub(super) fn grow(end: usize) -> usize {
-    // SAFETY: `sbrk` moves only the break.
-    unsafe {
-        let now = sbrk(0);
-        if end > now {
-            sbrk((end - now) as isize);
-        }
-        sbrk(0)
     }
 }
 

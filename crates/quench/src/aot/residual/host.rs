@@ -186,6 +186,7 @@ fn input_edges(name: &str) -> Option<usize> {
             ("quench_withhold", super::fallback::quench_withhold as *const () as usize),
             ("quench_restart", super::fallback::quench_restart as *const () as usize),
             ("quench_strings_equal", edges::quench_strings_equal as *const () as usize),
+            ("quench_strings_order", edges::quench_strings_order as *const () as usize),
         ],
     )
 }

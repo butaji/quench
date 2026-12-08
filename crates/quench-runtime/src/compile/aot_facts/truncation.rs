@@ -54,11 +54,12 @@ fn integral(instruction: WideInstruction) -> bool {
         )
 }
 
-/// Whether `instruction` applies ToInt32 (or ToUint32, equal modulo 2^32) to each operand it reads: a bitwise operator.
+/// Whether `instruction` applies ToInt32 (or ToUint32, equal modulo 2^32) to each operand it reads: a bitwise operator,
+/// whatever completes its result (`return (a + b) | 0` is the bitwise record with its return flag).
 fn truncates(instruction: WideInstruction) -> bool {
     matches!(
-        Operation::<u64, ()>::number_of(instruction),
-        Some(NumberOperation::Bitwise(_))
+        Operation::<u64, ()>::decode_completed(instruction, crate::staged::DecodeContext::EMPTY),
+        Some((Operation::Number(NumberOperation::Bitwise(_)), _))
     )
 }
 

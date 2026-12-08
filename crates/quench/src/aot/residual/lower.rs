@@ -27,7 +27,7 @@ pub(super) enum T {
 }
 
 /// The support object's edge rows the lowering may call, in declaration order (`Edge`).
-pub(super) const EDGES: [(&str, &[T], &[T]); 44] = [
+pub(super) const EDGES: [(&str, &[T], &[T]); 45] = [
     ("quench_ignore_sigpipe", &[], &[]),
     ("quench_argument_count", &[], &[T::I32]),
     ("quench_argument", &[T::F64, T::P, T::P, T::P], &[T::P]),
@@ -74,6 +74,7 @@ pub(super) const EDGES: [(&str, &[T], &[T]); 44] = [
     ("quench_string_units", &[T::P], &[T::I32]),
     ("quench_string_unit", &[T::P, T::I32], &[T::I32]),
     ("quench_arena_allocate_preserving", &[T::P], &[T::P]),
+    ("quench_strings_order", &[T::P, T::P], &[T::I32]),
     ("quench_input_read", &[T::P, T::I64], &[T::I64]),
     (
         "quench_input_line_end",
@@ -166,6 +167,8 @@ pub(super) enum Edge {
     StringUnit,
     /// `ArenaAllocate` keeping every register but its result (`preserving::PRESERVING`), where a float outlives it.
     ArenaAllocatePreserving,
+    /// The order of two string values by their UTF-16 units (`text::quench_strings_order`): -1, 0 or 1.
+    StringsOrder,
 }
 
 impl Edge {
