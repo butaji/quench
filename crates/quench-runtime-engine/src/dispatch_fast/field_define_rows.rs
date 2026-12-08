@@ -36,7 +36,7 @@ script_handler! {
     /// (`nested_value_in_lane`); any other read takes the general row (`general_step_in_lane`). A miss
     /// retires a formed instance to `NESTED_SITE`, and a hit re-chooses the instance from the hops read
     /// (`requicken_nested`).
-    pub(super) fn get_field_nested_miss<>(cx, r, ip, i, view) {
+    pub(crate) fn get_field_nested_miss<>(cx, r, ip, i, view) {
         requicken(ip, generated_row!(FIELD_LEAF_READ, ACC_NONE, NESTED_SITE));
         let Some(value) = (unsafe { nested_value_in_lane(cx, r, ip, i) }) else {
             resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
@@ -55,7 +55,7 @@ script_handler! {
     /// the running function's registers read again (the rollup npm scenario's
     /// `childNodeKeys[this.type]` was written to the emptied lane stack, not its frame).
     #[inline(never)]
-    pub(super) fn get_field_getter_miss<>(cx, r, ip, i, view) {
+    pub(crate) fn get_field_getter_miss<>(cx, r, ip, i, view) {
         // One walk of the site's accessor entries: a trivial getter's forward, or the getter
         // to call with no second lookup (`getters::lane_getter_step`).
         let read = match getters::lane_getter_step(cx, r, ip, i) {

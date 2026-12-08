@@ -247,6 +247,8 @@ use on_demand_metadata::{completes_return_in_lane, record_late_call};
 #[cfg(all(test, feature = "profile-field-primitives"))]
 pub(crate) mod field_pair_census_tests;
 #[cfg(test)]
+pub(crate) mod getter_site_tests;
+#[cfg(test)]
 pub(crate) mod leaf_call_tests;
 #[cfg(test)]
 pub(crate) mod numeric_pair_tests;
