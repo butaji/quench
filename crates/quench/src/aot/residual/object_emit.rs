@@ -11,10 +11,15 @@ use super::trails;
 use quench_layers::engine::closed::{self, ClosedPlans, ElementAt, ElementWrite, Rep};
 use quench_layers::engine::closed_code::{self as code, ir};
 use quench_runtime::bytecode::{Constant, RegisterWindow, WideInstruction};
+use quench_runtime::staged::machine::{MachineScalar, Relation};
 use quench_runtime::staged::{sealed, Allocation};
 
 /// The alignment of an object in a frame slot as a power of two: a word, its fields' unit.
 const WORD_ALIGN_SHIFT: u8 = 3;
+
+/// The most holes of `new Array(n)` written by one store each; past it a loop writes them (`Emitter::holes`), so code
+/// grows with no constant `n`: four cache lines of stores.
+const UNROLLED_HOLES: usize = 32;
 
 impl Emitter<'_, '_> {
     /// `process.argv[index]`: the edge row's bytes and length.
@@ -286,10 +291,6 @@ impl Emitter<'_, '_> {
         allocated
     }
 
-    /// The array `new Array(n)` at `pc` builds: `n` words (`heap::literal_length`), each hole `undefined` as its
-    /// elements' kind holds it (`register_emit::UNDEFINED_WORD` among objects, `Val::Nullish`; an int32's NaN,
-    /// `Val::NumberOptional`; an int32's absent word, `Val::Optional`); elements no store
-    /// fills hold no word.
     /// The word a hole of a growing array of `element` holds, which `Edge::ArrayReserve` fills the holes it grows with:
     /// `undefined` among objects (`register_emit::UNDEFINED_WORD`), the absent word of an int32-or-absent
     /// (`Val::Optional`, `closed_code::ABSENT_INT32`), the NaN of a binary64 `undefined` (`Val::NumberOptional`).
@@ -320,6 +321,10 @@ impl Emitter<'_, '_> {
         Ok(allocated)
     }
 
+    /// The array `new Array(n)` at `pc` builds: `n` words (`heap::literal_length`), each hole `undefined` as its
+    /// elements' kind holds it (`register_emit::UNDEFINED_WORD` among objects, `Val::Nullish`; an int32's NaN,
+    /// `Val::NumberOptional`; an int32's absent word, `Val::Optional`); elements no store
+    /// fills hold no word. Past `UNROLLED_HOLES` a loop writes them, which C's `memset` of a large array is.
     pub(super) fn holes(&mut self, pc: usize) -> Result<ir::Value, String> {
         let site = (self.index, pc as u32);
         let analysis = &self.module.analysis;
@@ -343,15 +348,29 @@ impl Emitter<'_, '_> {
             Val::NumberOptional(_) => code::number(self.b, f64::NAN),
             kind => return Err(format!("a hole of an array of {kind:?}")),
         };
-        for index in 0..length {
-            closed::element_write(
-                self.b,
-                allocated,
-                place(index * FIELD_BYTES, &element)?,
-                hole,
-            );
+        if length <= UNROLLED_HOLES {
+            for index in 0..length {
+                closed::element_write(self.b, allocated, place(index * FIELD_BYTES, &element)?, hole);
+            }
+        } else {
+            self.fill_words(allocated, length, place(0, &element)?, hole);
         }
         Ok(allocated)
+    }
+
+    /// Writes `value` to each of the `count` words from `base`, through `slot` (the place of word 0), by a loop.
+    fn fill_words(&mut self, base: ir::Value, count: usize, slot: sealed::Place, value: ir::Value) {
+        let pointer = self.module.pointer;
+        let end = code::offset(self.b, base, (count * FIELD_BYTES) as i64);
+        let (body, done) = (self.b.create_block(), self.b.create_block());
+        let at = self.b.append_block_param(body, pointer);
+        code::jump(self.b, body, &[base]);
+        self.b.switch_to_block(body);
+        closed::element_write(self.b, at, slot, value);
+        let next = code::offset(self.b, at, FIELD_BYTES as i64);
+        let more = code::scalar_machine(self.b).raw_compare(Relation::UnsignedLess, next, end);
+        code::branch_with(self.b, more, (body, &[next]), done);
+        self.b.switch_to_block(done);
     }
 
     /// The empty object the literal or construction at `pc` builds: an object of its site's class
