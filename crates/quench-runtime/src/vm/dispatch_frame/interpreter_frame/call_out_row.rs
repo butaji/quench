@@ -56,6 +56,16 @@ impl InterpreterFrame<'_> {
             }
             _ => return None,
         };
+        self.answered(value)
+    }
+
+    /// The answer of a VM step: the word it defines, a placeholder where it defines none. A raise is
+    /// stashed for the runner.
+    #[inline]
+    pub(super) fn answered(
+        &mut self,
+        value: Result<Option<Value>, JsError>,
+    ) -> Option<(u64, InterpreterFact)> {
         crate::vm::call_out::stash_raise(&mut self.raised, value)
             .map(|value| (value.map_or(0, Value::to_bits), InterpreterFact::Value))
     }

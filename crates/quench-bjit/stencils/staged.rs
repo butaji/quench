@@ -192,7 +192,7 @@ pub(crate) use steps::{
 #[path = "../../quench-runtime/src/staged/names.rs"]
 mod names;
 #[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
-pub(crate) use names::Protocol;
+pub(crate) use names::{GlobalName, Protocol};
 #[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
 #[path = "../../quench-runtime/src/staged/callout.rs"]
 mod callout;

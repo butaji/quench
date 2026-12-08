@@ -191,12 +191,23 @@ impl<R: HostRegisters> crate::staged::HostStepFrame<Concrete> for HostFrame<'_, 
         step: Protocol,
         [first, second]: [Option<Register>; 2],
     ) -> Option<(u64, ())> {
-        let first = first.map(|register| Value::from_bits(self.read(stage, register)));
-        let second = second.map(|register| Value::from_bits(self.read(stage, register)));
-        let owner = self.registers.call_owner(self.vm, self.site.owner, step.names_activation());
-        let site = CallSite { owner, ..self.site };
+        let (first, second) = (self.operand_value(stage, first), self.operand_value(stage, second));
+        let site = self.step_site(step.names_activation());
         let value = self.vm.protocol_step(self.program, site, step, first, second);
-        stash_raise(&mut self.raised, value).map(|value| (value.map_or(0, Value::to_bits), ()))
+        self.answer(value)
+    }
+
+    /// The VM's global-name step `name`, made for the running activation. A raise is stashed for the runner.
+    fn global_name(
+        &mut self,
+        stage: &mut Concrete,
+        name: GlobalName,
+        source: Option<Register>,
+    ) -> Option<(u64, ())> {
+        let value = self.operand_value(stage, source);
+        let site = self.step_site(true);
+        let value = self.vm.global_name_step(self.program, site, name, value);
+        self.answer(value)
     }
     /// The VM's next for-in key of the state in register `state`. A raise is stashed for the runner.
     fn for_in_next(&mut self, stage: &mut Concrete, state: Register) -> Option<(u64, ())> {
@@ -212,6 +223,25 @@ impl<R: HostRegisters> crate::staged::HostStepFrame<Concrete> for HostFrame<'_, 
     }
 }
 
+
+impl<R: HostRegisters> HostFrame<'_, R> {
+    /// The value of a step's operand register, where the step names one.
+    fn operand_value(&mut self, stage: &mut Concrete, register: Option<Register>) -> Option<Value> {
+        Some(Value::from_bits(self.read(stage, register?)))
+    }
+
+    /// The site a step is made at: the owner it names (`HostRegisters::call_owner`).
+    fn step_site(&mut self, names_activation: bool) -> CallSite {
+        let owner = self.registers.call_owner(self.vm, self.site.owner, names_activation);
+        CallSite { owner, ..self.site }
+    }
+
+    /// The answer of a VM step: the word it defines, a placeholder where it defines none. A raise is
+    /// stashed for the runner.
+    fn answer(&mut self, value: Result<Option<Value>, JsError>) -> Option<(u64, ())> {
+        stash_raise(&mut self.raised, value).map(|value| (value.map_or(0, Value::to_bits), ()))
+    }
+}
 
 impl<R: HostRegisters> GlobalFrame<Concrete> for HostFrame<'_, R> {}
 

@@ -19,6 +19,7 @@ mod locals;
 pub(super) use decoders::decode;
 #[cfg(not(stencil_build))]
 pub use decoders::{GlobalLexicalAccess, global_lexical_access};
+pub use globals::GlobalName;
 use globals::{
     global_lexical_load, global_lexical_store, global_typeof, global_write, load_name,
     set_function_name,

@@ -6,10 +6,7 @@ use crate::staged::OperandValues;
 pub(super) fn answered_by_frame(operation: &CallOut) -> bool {
     matches!(
         operation,
-        CallOut::LoadName { .. }
-            | CallOut::GlobalTypeof { .. }
-            | CallOut::GlobalWrite { .. }
-            | CallOut::Binary { .. }
+        CallOut::Binary { .. }
             | CallOut::Equality { .. }
             | CallOut::Decide { .. }
             | CallOut::DecideOperand { .. }

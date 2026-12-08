@@ -132,7 +132,7 @@ pub use decode::{DecodeContext, Fields};
 pub use generic::{decide as equality_decided, number_strict_equal};
 #[allow(unused_imports)]
 pub use global::{GlobalBinding, GlobalFrame, lexical_read};
-pub use names::Protocol;
+pub use names::{GlobalName, Protocol};
 #[cfg(not(stencil_build))]
 pub use names::{GlobalLexicalAccess, global_lexical_access};
 #[allow(unused_imports)]

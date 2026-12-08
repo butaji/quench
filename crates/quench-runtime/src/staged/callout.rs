@@ -3,7 +3,7 @@
 //! method, the lane specializer's frame calls the lane helper that decodes the record and makes
 //! the same step (`dispatch_fast::vm_operation_step`), and a frame with no host declines.
 
-use super::{Arguments, NumericFrame, NumericStage, Operation, Register, Step};
+use super::{Arguments, GlobalName, NumericFrame, NumericStage, Operation, Register, Step};
 use crate::bytecode::Operand;
 #[cfg(not(stencil_build))]
 use smallvec::SmallVec;
@@ -110,8 +110,7 @@ impl CallOut {
         }
     }
 
-    /// Whether the step reads or writes the locals of the running activation, or resolves a name
-    /// through its bindings (`Vm::load_name` searches its scope): its owner is the activation's
+    /// Whether the step reads or writes the locals or `arguments` of the running activation: its owner is the activation's
     /// (`Vm::running_owner`), not the innermost frame's, which beside the lane's frameless
     /// activations is their caller's.
     pub fn names_activation(self) -> bool {
@@ -119,11 +118,6 @@ impl CallOut {
             self,
             Self::LoadEnvLocal { .. }
                 | Self::StoreEnvLocal { .. }
-                | Self::LoadName { .. }
-                | Self::GlobalTypeof { .. }
-                | Self::GlobalWrite { .. }
-                | Self::GlobalLexicalLoad { .. }
-                | Self::GlobalLexicalStore { .. }
                 | Self::ArgumentsLength { .. }
                 | Self::ArgumentGet { .. }
         )
@@ -185,20 +179,11 @@ impl CallOut {
         let fixed = match self {
             Self::StoreEnvLocal {
                 source: operand, ..
-            }
-            | Self::GlobalWrite {
-                source: operand, ..
-            }
-            | Self::GlobalLexicalStore {
-                source: operand, ..
             } => [Some(operand), None],
             Self::LoadEnvLocal { .. }
             | Self::ArgumentsLength { .. }
-            | Self::GlobalTypeof { .. }
-            | Self::LoadName { .. }
             | Self::CloneEnv { .. }
-            | Self::LoadField { .. }
-            | Self::GlobalLexicalLoad { .. } => [None, None],
+            | Self::LoadField { .. } => [None, None],
             Self::Accessor { receiver, .. } => [Some(receiver), None],
             _ => return self.call_operands(),
         };

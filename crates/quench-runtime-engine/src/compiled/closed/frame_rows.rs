@@ -222,6 +222,15 @@ impl<H: Homes> quench_runtime::staged::HostStepFrame<Emit<'_, '_>> for ClosedFra
     ) -> Option<(ir::Value, Rep)> {
         self.plans.host
     }
+    /// The name step the caller made at the program's edge (`ClosedPlans::host`).
+    fn global_name(
+        &mut self,
+        _stage: &mut Emit<'_, '_>,
+        _name: staged::GlobalName,
+        _source: Option<Register>,
+    ) -> Option<(ir::Value, Rep)> {
+        self.plans.host
+    }
     /// The key the caller stepped at the program's edge (`ClosedPlans::host`).
     fn for_in_next(&mut self, _stage: &mut Emit<'_, '_>, _state: Register) -> Option<(ir::Value, Rep)> {
         self.plans.host

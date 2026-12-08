@@ -1,10 +1,10 @@
-//! The binding steps of `call_out`: environment locals, arguments and global names, by the binding
+//! The binding steps: environment locals and arguments (`call_out`), and global names (`global_name_step`), by the binding
 //! rules of the running activation.
 
 use super::*;
 
 impl Vm {
-    /// The name, environment and arguments steps of `call_out`, by the binding rules of the
+    /// The environment and arguments steps of `call_out`, by the binding rules of the
     /// running activation; `value` is the operand a store takes.
     pub(super) fn name_step(
         &mut self,
@@ -18,13 +18,7 @@ impl Vm {
             CallOut::LoadEnvLocal { .. }
             | CallOut::StoreEnvLocal { .. }
             | CallOut::CloneEnv { .. } => self.env_name_step(p, site, operation, value),
-            CallOut::ArgumentsLength { .. } | CallOut::ArgumentGet { .. } => {
-                self.arguments_name_step(p, site.owner, operation, value)
-            }
-            CallOut::GlobalLexicalLoad { .. } | CallOut::GlobalLexicalStore { .. } => {
-                self.lexical_name_step(p, site, operation, value)
-            }
-            _ => self.global_name_step(p, site, operation, value),
+            _ => self.arguments_name_step(p, site.owner, operation, value),
         }
     }
 
@@ -135,68 +129,49 @@ impl Vm {
         Some(unsafe { *window.locals.add(window.local_count + index as usize) })
     }
 
-    /// The lexical global steps of `name_step`: a read of a global lexical binding and its store.
-    fn lexical_name_step(
+    /// The global-name step `name` at `site`, by the binding rules of the running activation; `value` is
+    /// the operand a store takes. The value it defines, if any.
+    pub fn global_name_step(
         &mut self,
         p: &ResidualProgram,
         site: CallSite,
-        operation: CallOut,
-        value: Value,
+        name: GlobalName,
+        value: Option<Value>,
     ) -> Result<Option<Value>, JsError> {
-        let CallSite { owner, resume, .. } = site;
-        match operation {
-            CallOut::GlobalLexicalLoad { declaration, site } => self
+        let (CallSite { owner, resume, .. }, value) = (site, value.unwrap_or(Value::UNDEFINED));
+        #[cfg(any(test, feature = "test-support"))]
+        if matches!(name, GlobalName::Write { .. } | GlobalName::Typeof { .. }) {
+            counts::bump(&counts::GLOBAL_CALL_OUTS);
+        }
+        match name {
+            GlobalName::Typeof { atom, site } => self
+                .at_binding_site(owner, resume, |vm| vm.load_name_typeof(p, owner, atom, site))
+                .map(Some),
+            GlobalName::Load { atom, site } => self
+                .at_binding_site(owner, resume, |vm| vm.load_name(p, owner, atom, Some(site)))
+                .map(Some),
+            GlobalName::LexicalLoad { declaration, site } => self
                 .global_lexical_load(p, owner, (declaration, site), resume)
                 .map(Some),
-            CallOut::GlobalLexicalStore {
-                declaration,
-                site,
-                initialize,
-                ..
-            } => {
-                self.global_lexical_store(
-                    p,
-                    owner,
-                    (declaration, site, initialize),
-                    value,
-                    resume,
-                )?;
-                Ok(None)
-            }
-            _ => unreachable!("{operation:?} is no lexical name step"),
+            _ => self.global_name_store(p, site, name, value).map(|()| None),
         }
     }
 
-    /// The global name steps of `name_step`: a global write, a typeof, a lexical binding and a name read.
-    fn global_name_step(
+    /// `global_name_step` of the stores: of `value` to a global name, or to a script-top-level lexical binding.
+    fn global_name_store(
         &mut self,
         p: &ResidualProgram,
-        site: CallSite,
-        operation: CallOut,
+        CallSite { owner, resume, .. }: CallSite,
+        name: GlobalName,
         value: Value,
-    ) -> Result<Option<Value>, JsError> {
-        let CallSite { owner, resume, .. } = site;
-        match operation {
-            CallOut::GlobalWrite {
-                atom,
-                site,
-                initialize,
-                ..
-            } => {
-                self.at_binding_site(owner, resume, |vm| {
-                    vm.store_name(p, owner, atom, value, site, initialize)
-                })?;
-                Ok(None)
+    ) -> Result<(), JsError> {
+        match name {
+            GlobalName::Write { atom, site, initialize } => self
+                .at_binding_site(owner, resume, |vm| vm.store_name(p, owner, atom, value, site, initialize)),
+            GlobalName::LexicalStore { declaration, site, initialize } => {
+                self.global_lexical_store(p, owner, (declaration, site, initialize), value, resume)
             }
-            CallOut::GlobalTypeof { atom, site } => self
-                .at_binding_site(owner, resume, |vm| {
-                    vm.load_name_typeof(p, owner, atom, site)
-                })
-                .map(Some),
-            CallOut::LoadName { atom, site } => self
-                .at_binding_site(owner, resume, |vm| vm.load_name(p, owner, atom, Some(site)))
-                .map(Some),
-            _ => unreachable!("{operation:?} is no global name step"),
+            _ => unreachable!("{name:?} is no global name store"),
         }
     }
 

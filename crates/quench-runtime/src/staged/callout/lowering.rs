@@ -13,9 +13,70 @@ pub struct HostStep {
 
 impl<W, P> Operation<W, P> {
     /// The host's step of a row it completes in place: a row that calls out, or one whose words
-    /// leave the rest to a typed frame capability the host answers (`Frame::property_key`,
-    /// `Frame::for_in_next`, `Frame::protocol`).
+    /// leave the rest to a typed frame capability the host answers (`HostStepFrame::property_key`,
+    /// `for_in_next`, `protocol`, `global_name`).
+    /// The global-name step a row leaves to the host where its words leave it (`HostStepFrame::global_name`),
+    /// with the register it defines: a write, a `typeof`, a script-top-level lexical binding's load or store.
+    /// A name read's row decides by the frame's binding proof first, and takes no in-place host step.
+    pub fn host_global_name(&self) -> Option<(GlobalName, Option<Register>)> {
+        Some(match *self {
+            Self::GlobalWrite {
+                atom,
+                site,
+                initialize,
+                ..
+            } => (
+                GlobalName::Write {
+                    atom,
+                    site,
+                    initialize,
+                },
+                None,
+            ),
+            Self::GlobalLexicalStore {
+                declaration,
+                site,
+                initialize,
+                ..
+            } => (
+                GlobalName::LexicalStore {
+                    declaration,
+                    site,
+                    initialize,
+                },
+                None,
+            ),
+            _ => return self.host_global_read(),
+        })
+    }
+
+    /// `host_global_name` of the reads: a `typeof`, and a script-top-level lexical binding's load.
+    fn host_global_read(&self) -> Option<(GlobalName, Option<Register>)> {
+        Some(match *self {
+            Self::GlobalTypeof {
+                destination,
+                atom,
+                site,
+            } => (GlobalName::Typeof { atom, site }, Some(destination)),
+            Self::GlobalLexicalLoad {
+                destination,
+                declaration,
+                site,
+            } => (
+                GlobalName::LexicalLoad { declaration, site },
+                Some(destination),
+            ),
+            _ => return None,
+        })
+    }
+
     pub fn host_step(&self) -> Option<HostStep> {
+        if let Some((_, destination)) = self.host_global_name() {
+            return Some(HostStep {
+                destination,
+                names_activation: true,
+            });
+        }
         if let Self::Protocol { step, destination, .. } = *self {
             return Some(HostStep {
                 destination,
@@ -112,61 +173,6 @@ impl<W, P> Operation<W, P> {
                 slot,
             } => (CallOut::ArgumentGet { index, slot }, Some(destination)),
             Self::CloneEnv { plan } => (CallOut::CloneEnv { plan }, None),
-            _ => return self.global_call_out(),
-        })
-    }
-
-    /// The global name stores of `call_out`: a sloppy global write and a script-top-level store.
-    fn global_call_out(&self) -> Option<(CallOut, Option<Register>)> {
-        Some(match *self {
-            Self::GlobalWrite {
-                source,
-                atom,
-                site,
-                initialize,
-            } => (
-                CallOut::GlobalWrite {
-                    source,
-                    atom,
-                    site,
-                    initialize,
-                },
-                None,
-            ),
-            Self::GlobalLexicalStore {
-                source,
-                declaration,
-                site,
-                initialize,
-            } => (
-                CallOut::GlobalLexicalStore {
-                    source,
-                    declaration,
-                    site,
-                    initialize,
-                },
-                None,
-            ),
-            _ => return self.global_read_call_out(),
-        })
-    }
-
-    /// The global name reads of `call_out`: a `typeof` and a script-top-level load.
-    fn global_read_call_out(&self) -> Option<(CallOut, Option<Register>)> {
-        Some(match *self {
-            Self::GlobalTypeof {
-                destination,
-                atom,
-                site,
-            } => (CallOut::GlobalTypeof { atom, site }, Some(destination)),
-            Self::GlobalLexicalLoad {
-                destination,
-                declaration,
-                site,
-            } => (
-                CallOut::GlobalLexicalLoad { declaration, site },
-                Some(destination),
-            ),
             _ => return self.operator_call_out(),
         })
     }

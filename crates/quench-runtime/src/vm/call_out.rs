@@ -13,7 +13,7 @@ pub use host_frame::HostRegisters;
 use super::*;
 use crate::bytecode::{FieldLookup, Operand, Register, WideInstruction};
 use crate::staged::{
-    CallOut, Concrete, Constant, Edge, EnvironmentFrame, Frame, GlobalFrame, NoPlans, NumericFrame,
+    CallOut, Concrete, Constant, Edge, EnvironmentFrame, Frame, GlobalFrame, GlobalName, NoPlans, NumericFrame,
     OperandValues, Operation, PropertyFrame, Protocol, Step,
 };
 
@@ -88,13 +88,6 @@ impl Vm {
             fixed: [first, second],
             list,
         } = operands;
-        #[cfg(any(test, feature = "test-support"))]
-        if matches!(
-            operation,
-            CallOut::GlobalWrite { .. } | CallOut::GlobalTypeof { .. }
-        ) {
-            counts::bump(&counts::GLOBAL_CALL_OUTS);
-        }
         self.call_out_step(p, site, operation, (first, second), &list)
     }
 

@@ -11,11 +11,8 @@ pub(crate) const TAG_BINARY: u8 = 1;
 pub(crate) const TAG_LOAD_ENV_LOCAL: u8 = 5;
 pub(crate) const TAG_STORE_ENV_LOCAL: u8 = 6;
 pub(crate) const TAG_ARGUMENTS_LENGTH: u8 = 7;
-pub(crate) const TAG_GLOBAL_WRITE: u8 = 8;
-pub(crate) const TAG_GLOBAL_TYPEOF: u8 = 9;
 pub(crate) const TAG_SPREAD: u8 = 10;
 pub(crate) const TAG_DELETE: u8 = 11;
-pub(crate) const TAG_LOAD_NAME: u8 = 12;
 pub(crate) const TAG_SUPER_CALL: u8 = 13;
 pub(crate) const TAG_DECIDE: u8 = 14;
 pub(crate) const TAG_ENUMERATED_GET: u8 = 15;
@@ -28,8 +25,6 @@ pub(crate) const TAG_STORE_ELEMENT: u8 = 23;
 pub(crate) const TAG_LOAD_FIELD: u8 = 24;
 pub(crate) const TAG_LOAD_ELEMENT: u8 = 25;
 pub(crate) const TAG_DECIDE_OPERAND: u8 = 26;
-pub(crate) const TAG_GLOBAL_LEXICAL_LOAD: u8 = 27;
-pub(crate) const TAG_GLOBAL_LEXICAL_STORE: u8 = 28;
 
 /// The VM's numeric update of a value (`Frame::general_update`): ToNumeric, or a `++`/`--` step.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -71,25 +66,6 @@ pub enum CallOut {
     ArgumentsLength { slot: u16 } = TAG_ARGUMENTS_LENGTH,
     /// The element `index` of the arguments binding in local `slot` (the VM's read, by the binding rules).
     ArgumentGet { index: Register, slot: u16 } = TAG_ARGUMENT_GET,
-    /// `source` to the global name `atom` through cache `site`, `initialize` for a declaration.
-    GlobalWrite {
-        source: Register,
-        atom: u32,
-        site: u16,
-        initialize: bool,
-    } = TAG_GLOBAL_WRITE,
-    /// The `typeof` name of the global `atom` through cache `site`.
-    GlobalTypeof { atom: u32, site: u16 } = TAG_GLOBAL_TYPEOF,
-    /// The script-top-level binding `declaration` names, read through cache `site` (`LoadGlobalLexical`).
-    GlobalLexicalLoad { declaration: u32, site: u16 } = TAG_GLOBAL_LEXICAL_LOAD,
-    /// `source` to the script-top-level binding `declaration` names, through cache `site`, `initialize`
-    /// for a declaration (`StoreGlobalLexical`).
-    GlobalLexicalStore {
-        source: Register,
-        declaration: u32,
-        site: u16,
-        initialize: bool,
-    } = TAG_GLOBAL_LEXICAL_STORE,
     /// `delete base[key]` by the VM's `delete_reference_property_mode`, which throws on a
     /// refusal where `strict` or the running function is strict.
     Delete {
@@ -97,9 +73,6 @@ pub enum CallOut {
         key: Register,
         strict: bool,
     } = TAG_DELETE,
-    /// The value of the name `atom` through cache `site`, by the binding rules of the running
-    /// frame (`Vm::load_name`: a `with` scope, a global, an uninitialized binding).
-    LoadName { atom: u32, site: u16 } = TAG_LOAD_NAME,
     /// `callee` called with `receiver` and the arguments a spread makes of the registers in
     /// `arguments` (`Passing`), by the VM's call: the argument iteration runs guest code.
     Spread {
