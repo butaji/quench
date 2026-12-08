@@ -138,6 +138,9 @@ pub struct ElementStore {
 pub struct StepAt {
     pub address: ir::Value,
     pub index: Register,
+    /// Whether `index` holds a non-negative int32 wherever the access runs (a key a guard covers), so it widens by
+    /// zero-extension, which the 32-bit operation that wrote it already did.
+    pub non_negative: bool,
 }
 
 /// The plans of the running instruction, which the caller reads off its layout facts: at most one
