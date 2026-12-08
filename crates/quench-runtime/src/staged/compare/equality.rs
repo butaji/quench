@@ -66,6 +66,7 @@ fn equality_word<S: NumericStage, F: NumericFrame<S>>(
         Some(call) => stage.choose_leaving(
             decided,
             |_| Some(decision),
+            #[inline(always)]
             |stage| vm_word(stage, frame, call),
         ),
         None => {
