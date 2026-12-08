@@ -47,6 +47,14 @@ impl LaneView {
         matches!(unsafe { &*self.tier().tier_lane.get() }, LaneBody::Declined)
     }
 
+    /// Whether the view's unspecialized body has counted the mode's warm-up entries (`LaneBody::warmup`): the
+    /// interpreter's runs have left the feedback its compile reads (operand kinds, field sites).
+    pub(crate) fn warmed_in_lane(&self) -> bool {
+        // SAFETY: as `body_view_in_lane`; read only.
+        matches!(unsafe { &*self.tier().tier_lane.get() },
+            LaneBody::Unspecialized { entries, .. } if *entries >= u32::from(self.tiers.lane_body.warmup()))
+    }
+
     /// Whether a leave at `exit` resumed in a direct callee's own body, `ran`, which the frame ran rather than the
     /// root body (`root`) and which is still its current one: that leave takes the verdict its own runs' leaves
     /// take (`note_lane_body_end`), so a body that leaves at every native call recompiles, or falls back to the
