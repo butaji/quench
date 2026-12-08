@@ -99,7 +99,12 @@ for entry in hello.cjs hello.mjs; do
     for mode in no-jit default; do
         flags=(--no-jit)
         [ "$mode" = default ] && flags=()
-        start_run "$entry" "$start/bin/quench" "${flags[@]}"
+        # The warm-up runs under valgrind too: its emulated processor keys native code caches
+        # apart from the host's, so a natively warmed start compiles again under the profiler.
+        # It may schedule builders (snapshots, the image), which run this executable: a profile
+        # taken beside them races them and records a cold start.
+        start_run "$entry" valgrind --tool=none "$start/bin/quench" "${flags[@]}" 2>/dev/null
+        while pgrep -f "$start/bin/quench" >/dev/null; do sleep 1; done
         start_run "$entry" valgrind --tool=cachegrind --cache-sim=no --demangle=no --smc-check=all \
             --cachegrind-out-file="$start/profiles/$mode-$entry.out" "$start/bin/quench" "${flags[@]}" 2>/dev/null
     done
