@@ -249,11 +249,13 @@ script_handler! {
                     operator_row::<OP, ACC, OPERATOR, OPERANDS_REGISTER_CONSTANT> as Handler
                 } else if const { FORM == OPERANDS_REGISTER_INT32 } {
                     operator_row::<OP, ACC, OPERATOR, OPERANDS_REGISTER_CONSTANT> as Handler
-                } else if const { FORM == OPERANDS_INT32 } {
-                    operator_row::<OP, ACC, OPERATOR, OPERANDS_ANY> as Handler
-                } else {
-                    // The Number form's operand pair is no Number pair: the general step's row.
+                } else if const { FORM == OPERANDS_ANY } {
+                    // A pair the VM's pure operator refuses too (a conversion that runs guest code).
                     general_step_in_lane as Handler
+                } else {
+                    // The Number form's operand pair is no Number pair (a concatenation, a BigInt): the `ANY`
+                    // form, whose binary call-out answers any pair that runs no guest code.
+                    operator_row::<OP, ACC, OPERATOR, OPERANDS_ANY> as Handler
                 };
                 requicken(ip, widened);
                 sibling!(widened, r, ip, view)
