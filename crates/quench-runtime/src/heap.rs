@@ -215,9 +215,9 @@ mod string_alloc;
 mod string_atoms;
 #[allow(unused_imports)]
 pub use record_layouts::{
-    NATIVE_ARRAY_LAYOUT, NATIVE_COLLECTION_LAYOUT, NATIVE_ENVIRONMENT_LAYOUT, NATIVE_ITERATOR_LAYOUT,
-    NATIVE_FUNCTION_LAYOUT, NATIVE_OBJECT_LAYOUT, NATIVE_RECORD_CURSOR_LAYOUT, PropertyStoreLayout,
-    absent_environment_storage,
+    NATIVE_ARRAY_LAYOUT, NATIVE_COLLECTION_LAYOUT, NATIVE_ENVIRONMENT_LAYOUT,
+    NATIVE_FUNCTION_LAYOUT, NATIVE_ITERATOR_LAYOUT, NATIVE_OBJECT_LAYOUT,
+    NATIVE_RECORD_CURSOR_LAYOUT, PropertyStoreLayout, absent_environment_storage,
 };
 mod small_strings;
 mod string_parts;

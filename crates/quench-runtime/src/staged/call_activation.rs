@@ -24,7 +24,10 @@ pub struct PlainWindow<W> {
 impl<S: Stage> EntersWindow<S> for PlainWindow<S::Word> {
     #[inline(always)]
     fn enter(self, stage: &mut S, registers: S::Word) {
-        let passed = Passed::Window { arguments: self.arguments, count: self.count };
+        let passed = Passed::Window {
+            arguments: self.arguments,
+            count: self.count,
+        };
         super::protocol::fill_call(stage, registers, &[], passed, self.live);
     }
 }
@@ -41,7 +44,12 @@ pub trait EntersCall<S: Stage> {
     fn window(&mut self, stage: &mut S, argc: u16) -> (S::Word, Self::Window);
     /// The window entered at `registers`: the bound locals written, the values' top moved, the
     /// activation pushed.
-    fn entered(&mut self, stage: &mut S, registers: S::Word, bound: (u16, Self::Bound)) -> Self::Out;
+    fn entered(
+        &mut self,
+        stage: &mut S,
+        registers: S::Word,
+        bound: (u16, Self::Bound),
+    ) -> Self::Out;
 }
 
 /// The host work of an activation before its window: binding the passed values and the stacks' room.
@@ -64,7 +72,10 @@ pub trait ActivationCall<S: Stage> {
 /// What an activation's window binds past its values.
 pub type Bound<S, A> = <<A as ActivationCall<S>>::Entry as EntersCall<S>>::Bound;
 /// An activation's answer: its entry's continuation, or where the declined call continues.
-pub type Activated<S, A> = Result<<<A as ActivationCall<S>>::Entry as EntersCall<S>>::Out, <A as ActivationCall<S>>::Declined>;
+pub type Activated<S, A> = Result<
+    <<A as ActivationCall<S>>::Entry as EntersCall<S>>::Out,
+    <A as ActivationCall<S>>::Declined,
+>;
 
 /// Continues where an activation fits both stacks: `activations` records below `limit` (the
 /// record stack's one more must fit), and `needed` words (the target's room plus the values kept
@@ -87,13 +98,23 @@ pub(crate) fn admit_activation<S: Stage>(
 /// `admit_activation` on machine words, for the interpreter's own admission.
 #[inline(always)]
 pub fn concrete_admits_activation([records, values]: [(u64, u64); 2]) -> bool {
-    admit_activation(&mut super::Concrete::new(core::ptr::null()), records, values, ()).is_some()
+    admit_activation(
+        &mut super::Concrete::new(core::ptr::null()),
+        records,
+        values,
+        (),
+    )
+    .is_some()
 }
 
 /// An admitted window's entry: the window is laid out (`EntersWindow`), then the host pushes the
 /// activation.
 #[inline(always)]
-pub fn step_entry_of<S: Stage, E: EntersCall<S>>(stage: &mut S, call: &mut E, bound: (u16, E::Bound)) -> E::Out {
+pub fn step_entry_of<S: Stage, E: EntersCall<S>>(
+    stage: &mut S,
+    call: &mut E,
+    bound: (u16, E::Bound),
+) -> E::Out {
     let (registers, window) = call.window(stage, bound.0);
     window.enter(stage, registers);
     call.entered(stage, registers, bound)
@@ -103,7 +124,11 @@ pub fn step_entry_of<S: Stage, E: EntersCall<S>>(stage: &mut S, call: &mut E, bo
 /// (`admit_activation`, leaving at `miss` to `ActivationCall::no_room`), and the window is entered
 /// (`step_entry_of`).
 #[inline(always)]
-pub fn step_activation_of<S: Stage, A: ActivationCall<S>>(stage: &mut S, call: &mut A, miss: S::Miss) -> Activated<S, A> {
+pub fn step_activation_of<S: Stage, A: ActivationCall<S>>(
+    stage: &mut S,
+    call: &mut A,
+    miss: S::Miss,
+) -> Activated<S, A> {
     let (argc, bound) = match call.bind() {
         Ok(bound) => bound,
         Err(out) => return out,
@@ -126,7 +151,10 @@ mod tests {
     #[test]
     fn admission_is_the_record_limit_and_the_values_room() {
         assert!(admits(3, 4, 10, 10));
-        assert!(!admits(4, 4, 10, 10), "the limit counts the records, the new one included");
+        assert!(
+            !admits(4, 4, 10, 10),
+            "the limit counts the records, the new one included"
+        );
         assert!(!admits(3, 4, 9, 10));
     }
 }

@@ -140,7 +140,11 @@ impl<H: Homes> ClosedFrame<'_, H> {
 
     /// The address of a stepped access's element: `step`'s, at the int32 `step.index`, widened by zero-extension where
     /// it is non-negative and by sign-extension otherwise.
-    pub(super) fn stepped_address(&mut self, stage: &mut Emit<'_, '_>, step: StepAt) -> Option<ir::Value> {
+    pub(super) fn stepped_address(
+        &mut self,
+        stage: &mut Emit<'_, '_>,
+        step: StepAt,
+    ) -> Option<ir::Value> {
         let (index, Rep::Int32) = self.operand(stage, Operand::register(step.index))? else {
             return None;
         };

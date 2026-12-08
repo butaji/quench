@@ -166,7 +166,12 @@ pub(super) fn to_numeric<S: NumericStage, F: NumericFrame<S>>(
     let miss = frame.miss();
     match frame.prove_number(stage, source, miss) {
         Some(()) => Step::Value(frame.move_register(stage, destination, source)),
-        None => general_update(stage, frame, (NumericUpdate::ToNumeric, source), destination),
+        None => general_update(
+            stage,
+            frame,
+            (NumericUpdate::ToNumeric, source),
+            destination,
+        ),
     }
 }
 
@@ -183,7 +188,12 @@ pub(super) fn increment<S: NumericStage, F: NumericFrame<S>>(
     } else {
         NumberArithmetic::Add
     };
-    let update = (NumericUpdate::Step { decrement: op.decrement }, op.source);
+    let update = (
+        NumericUpdate::Step {
+            decrement: op.decrement,
+        },
+        op.source,
+    );
     let Some(value) = frame
         .int_operand(stage, Operand::register(op.source), miss)
         .map(Int32::word)

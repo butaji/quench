@@ -1,11 +1,11 @@
 //! Native call misses: array and math callbacks and the construction slow paths.
 
+use super::native_calls::{MathLane, in_place_site};
 use super::*;
 use quench_runtime::staged::Concrete;
 use quench_runtime::staged::call_activation::step_activation_of;
 use quench_runtime::staged::call_construct::step_planned_construct_of;
 use quench_runtime::staged::call_native::step_in_place_call_of;
-use super::native_calls::{MathLane, in_place_site};
 
 #[quench_macros::ext(DispatchFastVm4)]
 impl Vm {

@@ -187,9 +187,7 @@ impl Vm {
         };
         let cache_key = retained.is_none().then(|| options.cache_goal());
         let goal = cache_key.as_deref();
-        if let Some(prepared) =
-            self.cached_embedding_script(&program, name, source, goal)?
-        {
+        if let Some(prepared) = self.cached_embedding_script(&program, name, source, goal)? {
             return Ok(prepared);
         }
         let (compiled, scratch) =

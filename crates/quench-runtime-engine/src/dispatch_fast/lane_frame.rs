@@ -10,8 +10,8 @@ use quench_runtime::bytecode::RegisterWindow;
 use quench_runtime::bytecode::{Operand, Register};
 use quench_runtime::staged::{
     Allocation, CallOut, Comparison, Concrete, Constant, Edge, EnvironmentFrame, Float64, Form,
-    Frame, GlobalBinding, Int32, IntFact, NumberOperation, NumericFrame, LocalStep, Operation, Protocol, Step,
-    WasmFrame, WasmRep,
+    Frame, GlobalBinding, Int32, IntFact, LocalStep, NumberOperation, NumericFrame, Operation,
+    Protocol, Step, WasmFrame, WasmRep,
 };
 use quench_runtime::typed_ir::Type;
 
@@ -87,8 +87,8 @@ pub(crate) use frame_state::*;
 mod env_frames;
 #[path = "lane_frame/frame_trait.rs"]
 mod frame_trait;
-use env_frames::*;
 pub(crate) use env_frames::open_environment_slot;
+use env_frames::*;
 #[path = "lane_frame/fields.rs"]
 mod fields;
 #[path = "lane_frame/numeric_frame.rs"]

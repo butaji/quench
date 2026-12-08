@@ -20,11 +20,11 @@ pub(super) use decoders::decode;
 #[cfg(not(stencil_build))]
 pub use decoders::{GlobalLexicalAccess, global_lexical_access};
 pub use globals::GlobalName;
-pub use locals::LocalStep;
 use globals::{
     global_lexical_load, global_lexical_store, global_typeof, global_write, load_name,
     set_function_name,
 };
+pub use locals::LocalStep;
 use locals::{
     argument_get, arguments_length, enumerated_get, for_in_next, iterator_cleanup_pop,
     iterator_cleanup_push, load_environment, store_environment,

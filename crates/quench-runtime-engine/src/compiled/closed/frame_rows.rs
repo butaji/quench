@@ -266,15 +266,22 @@ impl<H: Homes> quench_runtime::staged::HostStepFrame<Emit<'_, '_>> for ClosedFra
         self.plans.host
     }
     /// The key the caller stepped at the program's edge (`ClosedPlans::host`).
-    fn for_in_next(&mut self, _stage: &mut Emit<'_, '_>, _state: Register) -> Option<(ir::Value, Rep)> {
+    fn for_in_next(
+        &mut self,
+        _stage: &mut Emit<'_, '_>,
+        _state: Register,
+    ) -> Option<(ir::Value, Rep)> {
         self.plans.host
     }
     /// The key the caller converted at the program's edge (`ClosedPlans::host`).
-    fn property_key(&mut self, _stage: &mut Emit<'_, '_>, _source: Register) -> Option<(ir::Value, Rep)> {
+    fn property_key(
+        &mut self,
+        _stage: &mut Emit<'_, '_>,
+        _source: Register,
+    ) -> Option<(ir::Value, Rep)> {
         self.plans.host
     }
 }
-
 
 impl<H: Homes> staged::EnvironmentFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
     fn environment_copy(

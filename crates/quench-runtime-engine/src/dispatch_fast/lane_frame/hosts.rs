@@ -384,8 +384,15 @@ fn field_general_store(
 /// (`private_site_in_lane`), as `private_miss_value` reads it: `false`, nothing written, for an
 /// object without the field or a method or accessor of the name, which the general store decides.
 #[inline(never)]
-fn private_store_in_lane(cx: *mut LaneContext, code: &ResidualProgram, object: Value, atom: u32, value: Value) -> bool {
-    let Some((environment, function, frame)) = crate::dispatch_fast::private_site_in_lane(cx) else {
+fn private_store_in_lane(
+    cx: *mut LaneContext,
+    code: &ResidualProgram,
+    object: Value,
+    atom: u32,
+    value: Value,
+) -> bool {
+    let Some((environment, function, frame)) = crate::dispatch_fast::private_site_in_lane(cx)
+    else {
         return false;
     };
     let vm = unsafe { vm(cx) };

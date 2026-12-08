@@ -9,7 +9,9 @@ use super::*;
 pub(crate) fn checked_local_hand(op: Op) -> Handler {
     // An environment slot's dead zone opens in place (`open_environment_slot_in_lane`).
     match quench_runtime::staged::local_access_row(op) {
-        Some(quench_runtime::staged::LOCAL_INITIALIZE_ROW) => super::super::environment_steps::open_environment_slot_in_lane,
+        Some(quench_runtime::staged::LOCAL_INITIALIZE_ROW) => {
+            super::super::environment_steps::open_environment_slot_in_lane
+        }
         _ => row_miss::<FLAG_UNREAD>(op),
     }
 }

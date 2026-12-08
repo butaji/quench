@@ -10,9 +10,9 @@ mod instanceof;
 #[path = "compare/nullish.rs"]
 mod nullish;
 
-pub use nullish::nullish_of;
 #[cfg(not(stencil_build))]
 pub(in crate::staged) use equality::equality;
+pub use nullish::nullish_of;
 
 use super::{CallOut, Domain, NumericFrame, NumericStage, Operation, Step};
 use crate::bytecode::Operand;

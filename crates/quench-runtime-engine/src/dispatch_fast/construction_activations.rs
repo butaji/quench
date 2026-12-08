@@ -59,7 +59,10 @@ pub(super) fn construct_keeping_binding_in_lane<'a>(
     cx: *mut LaneContext,
     (r, ip): (Registers, Ip),
     i: &LaneInstruction,
-    (slot, forwarded): (&'a mut Option<ScriptCallTarget>, &'a mut Option<ScriptCallTarget>),
+    (slot, forwarded): (
+        &'a mut Option<ScriptCallTarget>,
+        &'a mut Option<ScriptCallTarget>,
+    ),
 ) -> Result<KeepingConstruction<'a>, Option<Ip>> {
     let vm = unsafe { vm(cx) };
     let callee = r.get(i.b);
@@ -72,14 +75,29 @@ pub(super) fn construct_keeping_binding_in_lane<'a>(
     }
     let target = constructing_forwarder_in_lane(cx, callee, slot).ok_or(None)?;
     let (plan, this) = planned_construction_in_lane(vm, callee).ok_or_else(|| Some(exit(ip)))?;
-    constructed_entry_in_lane(cx, (r, ip), i, (callee, target, plan), this, finishes, forwarded)
+    constructed_entry_in_lane(
+        cx,
+        (r, ip),
+        i,
+        (callee, target, plan),
+        this,
+        finishes,
+        forwarded,
+    )
 }
 
 /// The receiver a plan holding for `callee` finishes alone, when the construction finishes in the lane:
 /// the plan fixes its function, so it answers before its target is resolved.
 #[inline(always)]
-fn plan_finished_in_lane(vm: &mut Vm, r: Registers, i: &LaneInstruction, callee: Value, finishes: bool) -> Option<Value> {
-    let this = finishes.then(|| forwarded_fields_in_lane(vm, callee, construct_argument_in_lane(r, i)))??;
+fn plan_finished_in_lane(
+    vm: &mut Vm,
+    r: Registers,
+    i: &LaneInstruction,
+    callee: Value,
+    finishes: bool,
+) -> Option<Value> {
+    let this = finishes
+        .then(|| forwarded_fields_in_lane(vm, callee, construct_argument_in_lane(r, i)))??;
     // Allocating the receiver can make a collection due.
     note_allocation(vm);
     Some(this)
@@ -88,7 +106,10 @@ fn plan_finished_in_lane(vm: &mut Vm, r: Registers, i: &LaneInstruction, callee:
 /// The plan holding for `callee` and the receiver it allocates: one look at the plan serves the
 /// receiver and the forwarding, as a plan the receiver's allocation leaves records no resolution yet.
 #[inline(always)]
-fn planned_construction_in_lane(vm: &mut Vm, callee: Value) -> Option<(Option<ConstructPlan>, Value)> {
+fn planned_construction_in_lane(
+    vm: &mut Vm,
+    callee: Value,
+) -> Option<(Option<ConstructPlan>, Value)> {
     let plan = holding_construct_plan(vm, callee);
     let this = planned_receiver_in_lane(vm, callee, plan.as_ref())?;
     note_allocation(vm);
@@ -121,10 +142,18 @@ fn constructed_entry_in_lane<'a>(
 ) -> Result<KeepingConstruction<'a>, Option<Ip>> {
     let Some(skipped) = forwarded_target_in_lane(cx, callee, target, this, plan.as_ref()) else {
         let arguments = ActivationArguments::Window(i.c);
-        let call = LaneKeepingCall::new::<false>(cx, (r, ip), target, arguments, (this, true), None);
+        let call =
+            LaneKeepingCall::new::<false>(cx, (r, ip), target, arguments, (this, true), None);
         return Ok(KeepingConstruction::Activate(call));
     };
-    Ok(forwarded_entry_in_lane(cx, (r, ip), i, skipped, (this, finishes), slot))
+    Ok(forwarded_entry_in_lane(
+        cx,
+        (r, ip),
+        i,
+        skipped,
+        (this, finishes),
+        slot,
+    ))
 }
 
 /// The construction of a forwarding constructor whose forwarded method `forwarded` resolved, held in
@@ -140,12 +169,27 @@ fn forwarded_entry_in_lane<'a>(
     slot: &'a mut Option<ScriptCallTarget>,
 ) -> KeepingConstruction<'a> {
     let vm = unsafe { vm(cx) };
-    if finish_forwarded_initializer_in_lane(vm, cx, forwarder.callee, &forwarded, this, finishes, construct_argument_in_lane(r, i)) {
+    if finish_forwarded_initializer_in_lane(
+        vm,
+        cx,
+        forwarder.callee,
+        &forwarded,
+        this,
+        finishes,
+        construct_argument_in_lane(r, i),
+    ) {
         return KeepingConstruction::Finished(this);
     }
     note_construct_site(vm, i, forwarder.callee, &forwarded);
     let arguments = ActivationArguments::Window(i.c);
-    KeepingConstruction::Activate(LaneKeepingCall::new::<false>(cx, (r, ip), slot.insert(forwarded), arguments, (this, false), Some(forwarder)))
+    KeepingConstruction::Activate(LaneKeepingCall::new::<false>(
+        cx,
+        (r, ip),
+        slot.insert(forwarded),
+        arguments,
+        (this, false),
+        Some(forwarder),
+    ))
 }
 
 /// The method a forwarding constructor's body would call on `this` under `plan` (or read afresh,

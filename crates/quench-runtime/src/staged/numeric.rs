@@ -186,7 +186,11 @@ pub fn step_of<const KIND: u8, S: NumericStage, F: NumericFrame<S>>(
 /// of line in a lane row, so the row's operands and kinds never reach the step (a proven loop step's `i++` ran 64 instructions out of line).
 macro_rules! gated {
     ($kind:ident, $variant:expr, $step:expr) => {
-        if const { $kind == kind::ANY || $kind == $variant } { $step } else { Step::Unresolved }
+        if const { $kind == kind::ANY || $kind == $variant } {
+            $step
+        } else {
+            Step::Unresolved
+        }
     };
 }
 

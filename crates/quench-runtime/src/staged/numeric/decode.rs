@@ -63,7 +63,8 @@ fn bitwise_or_relation(
             right,
             relation,
             domain: Domain::Float64,
-            strict: crate::vm::operations::equality_operator(operator).is_some_and(|(strict, _)| strict),
+            strict: crate::vm::operations::equality_operator(operator)
+                .is_some_and(|(strict, _)| strict),
         })
     })
 }

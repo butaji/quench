@@ -25,9 +25,11 @@ pub(crate) fn local_field_handler(cx: *mut LaneContext, i: &LaneInstruction) -> 
     // inherited cached read, a plain read of another shape, an array's or a string's length),
     // entered directly rather than through a row that always misses.
     Some(match field_site_tier_in_lane(vm, code, i) {
-        FieldSiteTier::Own if object => {
-            generated_row!(quench_runtime::staged::GET_FIELD_ROW, ACC_NONE, LOCAL_FIELD_SITE) as Handler
-        }
+        FieldSiteTier::Own if object => generated_row!(
+            quench_runtime::staged::GET_FIELD_ROW,
+            ACC_NONE,
+            LOCAL_FIELD_SITE
+        ) as Handler,
         _ => local_field_miss as Handler,
     })
 }

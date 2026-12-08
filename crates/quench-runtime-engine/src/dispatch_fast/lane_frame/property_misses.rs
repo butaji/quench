@@ -8,7 +8,9 @@ use super::*;
 
 /// The handler the read of site `FLAG` in row `OP` (accumulator field `ACC`) continues at where its
 /// plan misses.
-pub(crate) const fn property_miss_of<const OP: u16, const ACC: u8, const FLAG: u8>(this: bool) -> Handler {
+pub(crate) const fn property_miss_of<const OP: u16, const ACC: u8, const FLAG: u8>(
+    this: bool,
+) -> Handler {
     if let Some(handler) = general_miss_of::<FLAG>() {
         return handler;
     }
@@ -22,7 +24,8 @@ pub(crate) const fn property_miss_of<const OP: u16, const ACC: u8, const FLAG: u
 /// runtime base that names `this`.
 pub(crate) fn reads_this<const FLAG: u8>(i: &LaneInstruction) -> bool {
     (const { crate::dispatch_fast::own_site_this(FLAG) })
-        || (const { crate::dispatch_fast::runtime_base(FLAG) } && i.b == quench_runtime::bytecode::FieldBase::THIS.0)
+        || (const { crate::dispatch_fast::runtime_base(FLAG) }
+            && i.b == quench_runtime::bytecode::FieldBase::THIS.0)
 }
 
 /// The misses a general, cached or returning read takes: the reads whose site answers through the
@@ -46,7 +49,9 @@ const fn general_miss_of<const FLAG: u8>() -> Option<Handler> {
     }
     // A returning read's stale hint: the returning miss answers and moves the record on.
     if crate::dispatch_fast::returning_field_site(FLAG) {
-        by_leaf!(crate::dispatch_fast::returning_leaf(FLAG), |L| return Some(crate::dispatch_fast::row_returning_field_miss::<L>));
+        by_leaf!(crate::dispatch_fast::returning_leaf(FLAG), |L| return Some(
+            crate::dispatch_fast::row_returning_field_miss::<L>
+        ));
     }
     // A method, accessor or missing private field: the general private read.
     if crate::dispatch_fast::private_field_site(FLAG) {
@@ -80,9 +85,17 @@ const fn held_miss_of<const OP: u16, const ACC: u8, const FLAG: u8>(this: bool) 
     // (a shadowed or ordinary one), take the general read.
     match FLAG {
         crate::dispatch_fast::STRING_SITE => return Some(row_get_field_string_refresh),
-        crate::dispatch_fast::NUMBER_SITE | crate::dispatch_fast::GEOMETRY_SITE => return Some(general_step_in_lane),
+        crate::dispatch_fast::NUMBER_SITE | crate::dispatch_fast::GEOMETRY_SITE => {
+            return Some(general_step_in_lane);
+        }
         // A receiver the host read does not answer: an array's or a string's length is the array row's.
-        crate::dispatch_fast::TYPED_LENGTH_SITE => return Some(generated_row!(OP, ACC, crate::dispatch_fast::ARRAY_LENGTH_SITE)),
+        crate::dispatch_fast::TYPED_LENGTH_SITE => {
+            return Some(generated_row!(
+                OP,
+                ACC,
+                crate::dispatch_fast::ARRAY_LENGTH_SITE
+            ));
+        }
         _ => {}
     }
     form_miss_of::<FLAG>()
@@ -119,7 +132,9 @@ const fn receiver_miss_of<const OP: u16, const ACC: u8, const FLAG: u8>(this: bo
         return crate::dispatch_fast::getters::row_get_field_getter_refresh;
     }
     // A direct object's miss; the read of any other receiver's object part.
-    if crate::dispatch_fast::inherited_site(FLAG) && !crate::dispatch_fast::inherited_other_site(FLAG) {
+    if crate::dispatch_fast::inherited_site(FLAG)
+        && !crate::dispatch_fast::inherited_other_site(FLAG)
+    {
         return if this {
             generated_row!(OP, ACC, crate::dispatch_fast::INHERITED_OTHER_THIS)
         } else {

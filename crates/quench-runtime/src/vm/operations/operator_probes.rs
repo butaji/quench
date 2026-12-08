@@ -16,7 +16,9 @@ impl Vm {
         right: Value,
     ) -> Option<Value> {
         if is_relation(operator) {
-            return self.relation_without_guest(operator, left, right).map(Value::boolean);
+            return self
+                .relation_without_guest(operator, left, right)
+                .map(Value::boolean);
         }
         binary_probes(operator)
             .iter()
@@ -34,25 +36,39 @@ impl Vm {
         match probe {
             BinaryProbe::Concat => self.primitive_concatenation(p, left, right),
             BinaryProbe::Immediate => self.immediate_binary(operator, left, right),
-            BinaryProbe::Exponent => {
-                Some(Value::number(exponentiate(left.as_number()?, right.as_number()?)))
-            }
+            BinaryProbe::Exponent => Some(Value::number(exponentiate(
+                left.as_number()?,
+                right.as_number()?,
+            ))),
             BinaryProbe::BigInts => self.bigint_binary_value(operator, left, right),
         }
     }
 
     /// `left operator right` where a probe of the operator's plan decides it without guest code;
     /// `None` leaves it to the full algorithm.
-    pub fn relation_without_guest(&mut self, operator: u32, left: Value, right: Value) -> Option<bool> {
+    pub fn relation_without_guest(
+        &mut self,
+        operator: u32,
+        left: Value,
+        right: Value,
+    ) -> Option<bool> {
         relation_probes(operator)
             .iter()
             .find_map(|probe| self.relation_probe(*probe, operator, left, right))
     }
 
     /// One probe's answer, or `None` where it declines.
-    fn relation_probe(&mut self, probe: RelationProbe, operator: u32, left: Value, right: Value) -> Option<bool> {
+    fn relation_probe(
+        &mut self,
+        probe: RelationProbe,
+        operator: u32,
+        left: Value,
+        right: Value,
+    ) -> Option<bool> {
         match probe {
-            RelationProbe::Numbers => number_relation(operator, left, right).map(|(holds, _)| holds),
+            RelationProbe::Numbers => {
+                number_relation(operator, left, right).map(|(holds, _)| holds)
+            }
             RelationProbe::LooseUnconverted => {
                 let negated = equality_operator(operator)?.1;
                 Some(self.equal_without_conversion(left, right)? != negated)

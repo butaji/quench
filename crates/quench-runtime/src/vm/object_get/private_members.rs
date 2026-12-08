@@ -159,7 +159,13 @@ impl Vm {
 
     /// `initialize_private_field` where it defines the field: an object that may gain a private element
     /// and lacks this one. `false`, nothing written, where `initialize_private_field` raises.
-    pub fn defined_private_field(&mut self, target: Value, home: Value, atom: Atom, value: Value) -> bool {
+    pub fn defined_private_field(
+        &mut self,
+        target: Value,
+        home: Value,
+        atom: Atom,
+        value: Value,
+    ) -> bool {
         self.object_data(target)
             .is_some_and(|object| self.private_element_addable(object))
             && self.add_private_field(target, PrivateBrand { home, name: atom }, value)

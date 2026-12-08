@@ -301,10 +301,6 @@ pub trait Frame<S: Stage> {
         call_out(self)
     }
 
-
-
-
-
     /// The `typeof` kind of the heap value `word`, which its cell decides (a string, a BigInt, a
     /// symbol, an object or a function), where the frame proves it; `None` leaves the row at the
     /// frame's miss edge, where the interpreter names it.

@@ -15,12 +15,12 @@ mod snapshots;
 mod wasm;
 pub(crate) use native::CompiledScriptState;
 pub use native::{
-    ArrayPrimordial, BufferStorage, BuiltinBrand, BuiltinData, CollectionContext, CollectionPreview, CompiledScript,
-    DescriptorFields, DeserializerDelegate, Detach, ErrorSourcePosition, HostCallback,
-    HostFunction, HostFunctionDescriptor, HostFunctionId, HostWeakRoot, IntactBuiltin,
-    ModuleAcceptArguments, ModuleAcceptCallback, NativeArithmetic, NativeContext, PreparedScript,
-    PromiseSnapshot, RootScopeMark, RootedIterator, SerializerDelegate, SourceStackFrame,
-    SynchronousModule, ValueType,
+    ArrayPrimordial, BufferStorage, BuiltinBrand, BuiltinData, CollectionContext,
+    CollectionPreview, CompiledScript, DescriptorFields, DeserializerDelegate, Detach,
+    ErrorSourcePosition, HostCallback, HostFunction, HostFunctionDescriptor, HostFunctionId,
+    HostWeakRoot, IntactBuiltin, ModuleAcceptArguments, ModuleAcceptCallback, NativeArithmetic,
+    NativeContext, PreparedScript, PromiseSnapshot, RootScopeMark, RootedIterator,
+    SerializerDelegate, SourceStackFrame, SynchronousModule, ValueType,
 };
 
 /// The syntax context used when compiling source. Script and Module use

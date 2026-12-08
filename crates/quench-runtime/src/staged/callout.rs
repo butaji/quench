@@ -3,7 +3,10 @@
 //! method, the lane specializer's frame calls the lane helper that decodes the record and makes
 //! the same step (`dispatch_fast::vm_operation_step`), and a frame with no host declines.
 
-use super::{Arguments, GatheredCall, GlobalName, LocalStep, NumericFrame, NumericStage, Operation, Register, Step};
+use super::{
+    Arguments, GatheredCall, GlobalName, LocalStep, NumericFrame, NumericStage, Operation,
+    Register, Step,
+};
 use crate::bytecode::Operand;
 #[cfg(not(stencil_build))]
 use smallvec::SmallVec;
@@ -159,7 +162,6 @@ impl CallOut {
         };
         Operands::of_fixed(fixed)
     }
-
 }
 
 /// A store row's VM call-out where the frame takes the general operations in place

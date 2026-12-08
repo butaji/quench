@@ -190,7 +190,8 @@ fn length_scalar(cx: *mut LaneContext, base: Value, atom: u32) -> Option<f64> {
     // Another name is an own data field of a plain object, read once: the body calls
     // nothing and stores only elements, so the field holds for the whole run.
     let length = if atom == vm.atom.length {
-        vm.own_length(base).or_else(|| vm.typed_array_geometry_read(base, atom))
+        vm.own_length(base)
+            .or_else(|| vm.typed_array_geometry_read(base, atom))
     } else {
         None
     };

@@ -250,7 +250,13 @@ impl Vm {
         let moved_from = self.cache_epochs.field_entries;
         // SAFETY: as above.
         let binding = unsafe { context_binding(&(*frame).context) };
-        NestedEntry { frame, saved, admits_frames, moved_from, binding }
+        NestedEntry {
+            frame,
+            saved,
+            admits_frames,
+            moved_from,
+            binding,
+        }
     }
 
     /// Hands the lane frame back to the caller of a nested entry (`enter_nested_entry`): the entry words it found,
@@ -259,7 +265,13 @@ impl Vm {
     /// # Safety
     /// `nested.frame` is the running frame (`frame_in_lane`), which no reference outlives.
     unsafe fn leave_nested_entry(&self, nested: NestedEntry) {
-        let NestedEntry { frame, saved, admits_frames, moved_from, binding } = nested;
+        let NestedEntry {
+            frame,
+            saved,
+            admits_frames,
+            moved_from,
+            binding,
+        } = nested;
         // SAFETY: as the caller's.
         unsafe {
             let saved = entry_words_to_restore(saved, &(*frame).dispatch);

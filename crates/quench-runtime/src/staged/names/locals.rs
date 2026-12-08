@@ -125,7 +125,12 @@ pub(super) fn load_environment<S: NumericStage, F: NumericFrame<S>>(
     slot: u16,
 ) -> Step<S::Word, F::Control> {
     let Some((storage, fact)) = frame.environment(stage) else {
-        return by_host(stage, frame, LocalStep::Load { slot }, (None, Some(destination)));
+        return by_host(
+            stage,
+            frame,
+            LocalStep::Load { slot },
+            (None, Some(destination)),
+        );
     };
     let miss = frame.miss();
     let read = environment_slot(stage, storage, slot, miss).map(|value| (value, fact));

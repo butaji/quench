@@ -4,8 +4,9 @@ use crate::bytecode::{Op, Operand, Register, WideInstruction};
 use crate::heap::EnvironmentSlots;
 use crate::staged::Operation as Row;
 use crate::staged::{
-    CallOut, Concrete, Constant, Edge, EnvironmentFrame, Frame, GlobalBinding, GlobalFrame,
-    GatheredCall, GlobalName, LocalStep, NoPlans, NumericFrame, Operation, PropertyFrame, Protocol, Step, step,
+    CallOut, Concrete, Constant, Edge, EnvironmentFrame, Frame, GatheredCall, GlobalBinding,
+    GlobalFrame, GlobalName, LocalStep, NoPlans, NumericFrame, Operation, PropertyFrame, Protocol,
+    Step, step,
 };
 use crate::typed_ir::Type;
 mod environment_and_calls;
@@ -171,7 +172,6 @@ impl crate::staged::HostStepFrame<Concrete> for Probe {
         Some((Value::number(9.0).to_bits(), ()))
     }
 }
-
 
 impl EnvironmentFrame<Concrete> for Probe {
     fn environment(&mut self, _stage: &mut Concrete) -> Option<(u64, ())> {

@@ -99,7 +99,10 @@ impl Vm {
             && p.functions
                 .get(function as usize)
                 .is_some_and(|slot| slot.header().prototype_unobservable);
-        match call_only.then(|| Value::known_closure(function, env)).flatten() {
+        match call_only
+            .then(|| Value::known_closure(function, env))
+            .flatten()
+        {
             Some(known) => Ok(known),
             None => self.closure(p, function, env),
         }

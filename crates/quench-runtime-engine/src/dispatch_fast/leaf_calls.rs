@@ -7,8 +7,8 @@ use crate::ext_traits::*;
 const REG_SLOT_BYTES: u64 = 8;
 use super::*;
 use quench_runtime::staged::Concrete;
-use quench_runtime::staged::call_leaf::LeafWindow;
 use quench_runtime::staged::call_activation::step_entry_of;
+use quench_runtime::staged::call_leaf::LeafWindow;
 
 #[path = "leaf_calls/cross.rs"]
 mod cross;

@@ -1,9 +1,9 @@
 //! Cross-program call misses: the slow paths of calls into another program.
 
 use super::*;
-use quench_runtime::staged::call_activation::step_entry_of;
 use quench_runtime::staged::Concrete;
 use quench_runtime::staged::call_activation::step_activation_of;
+use quench_runtime::staged::call_activation::step_entry_of;
 
 script_handler! {
     /// A JavaScript `Call` of another program's frameless callee (`LaneStack::resolved.cross_targets`):
@@ -114,11 +114,17 @@ script_handler! {
 /// at `native_call_miss`. `None` leaves the lane.
 #[cold]
 #[inline(never)]
-pub(super) fn resolved_call_form(cx: *mut LaneContext, ip: Ip, i: &LaneInstruction, callee: Value) -> Option<Handler> {
+pub(super) fn resolved_call_form(
+    cx: *mut LaneContext,
+    ip: Ip,
+    i: &LaneInstruction,
+    callee: Value,
+) -> Option<Handler> {
     // SAFETY: the context's program outlives the lane run.
     let code = unsafe { &*(*cx).code };
     let vm = unsafe { vm(cx) };
-    let cross: Handler = call_row::<{ protocol_family::SCRIPT_CALL | protocol_misses::script_call::CROSS as u16 }>();
+    let cross: Handler =
+        call_row::<{ protocol_family::SCRIPT_CALL | protocol_misses::script_call::CROSS as u16 }>();
     if vm.cross_call_entry(callee).is_some() {
         requicken(ip, cross);
         return Some(script_call_cross_miss);
@@ -145,7 +151,11 @@ pub(super) fn resolved_call_form(cx: *mut LaneContext, ip: Ip, i: &LaneInstructi
 /// `resolved_call_form` of a callee no script target resolves: a site calling a native takes the
 /// native handler from now on, which hands any other callee back; the call runs at `native_call_miss`.
 fn native_call_form(cx: *mut LaneContext, ip: Ip, i: &LaneInstruction, callee: Value) -> Handler {
-    if let Some(FunctionRecord { kind: FunctionKind::Native(native), .. }) = unsafe { vm(cx) }.function_record(callee) {
+    if let Some(FunctionRecord {
+        kind: FunctionKind::Native(native),
+        ..
+    }) = unsafe { vm(cx) }.function_record(callee)
+    {
         let native = *native;
         let handler = native_call_handler(native, i, || regexp_calls::length_read(cx, ip, i));
         requicken(ip, handler);

@@ -47,7 +47,8 @@ fn suspension_row_in_lane(
     let mut stage = Concrete::new(std::ptr::null());
     let mut frame = LaneFrame::<ACC_NONE>::suspending(cx, r, ip, (kind, suspender));
     let destination = i.a & quench_runtime::bytecode::REGISTER_MASK;
-    match quench_runtime::staged::step_suspension_of(&mut stage, &mut frame, kind, destination, i.b) {
+    match quench_runtime::staged::step_suspension_of(&mut stage, &mut frame, kind, destination, i.b)
+    {
         Step::Value(_) => Resumed::At(r, following(ip), Carried::script(cx)),
         Step::Control(LaneControl::Suspend(suspending)) => {
             suspend_at_in_lane(cx, r, ip, suspender, suspending)
@@ -435,4 +436,3 @@ unsafe fn environment_passed<'a>(
     // SAFETY: as the caller guarantees.
     &(unsafe { activation.window(kept + argc) })[kept..]
 }
-

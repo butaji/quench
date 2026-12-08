@@ -28,13 +28,14 @@ pub(super) fn admits_window_in_lane(vm: &Vm, target: &ScriptCallTarget, argc: u1
 /// logger's arguments shows.
 #[inline(always)]
 pub(super) fn leaf_window_argc(vm: &Vm, target: &ScriptCallTarget, argc: u16) -> Option<u16> {
-    let copied = if quench_runtime::staged::call::concrete_fits(u64::from(target.params), u64::from(argc)) {
-        argc
-    } else if target.this_binding != ThisBinding::Sloppy {
-        target.params
-    } else {
-        return None;
-    };
+    let copied =
+        if quench_runtime::staged::call::concrete_fits(u64::from(target.params), u64::from(argc)) {
+            argc
+        } else if target.this_binding != ThisBinding::Sloppy {
+            target.params
+        } else {
+            return None;
+        };
     activation_room_in_lane(vm, target).then_some(copied)
 }
 

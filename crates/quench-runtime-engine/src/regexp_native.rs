@@ -32,7 +32,13 @@ pub(crate) fn enable(enabled: bool, runs: (u32, u32)) {
 /// the measured thresholds, as a compiling mode does.
 pub fn enable_measured() {
     use quench_runtime::vm::tier_policy::STATIC_ROWS;
-    enable_compiler(true, (STATIC_ROWS.regexp_stitch_runs(), STATIC_ROWS.regexp_native_runs));
+    enable_compiler(
+        true,
+        (
+            STATIC_ROWS.regexp_stitch_runs(),
+            STATIC_ROWS.regexp_native_runs,
+        ),
+    );
 }
 
 /// `enable`'s route, which `jit_routes` installs.

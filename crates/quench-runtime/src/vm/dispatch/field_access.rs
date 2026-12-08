@@ -115,8 +115,13 @@ impl Vm {
         let base = self.resolve_field_base(p, frame, site.base)?;
         if self.specialized_operations_enabled(p)
             && self.field_site_runs_no_guest(&site)
-            && let Some(value) =
-                self.nested_field_without_guest(p, &site, base, crate::vm::field_entries::EMPTY_CACHE, |_| {})
+            && let Some(value) = self.nested_field_without_guest(
+                p,
+                &site,
+                base,
+                crate::vm::field_entries::EMPTY_CACHE,
+                |_| {},
+            )
         {
             return Ok(value);
         }

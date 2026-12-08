@@ -35,7 +35,12 @@ impl Vm {
 
     /// The frame's own clone of its environment by plan `plan`, as the environment-clone row makes it and the
     /// lane's clone did: the frame's environment becomes its iteration copy where a closure captured it.
-    fn clone_environment(&mut self, p: &ResidualProgram, owner: VarOwner, plan: u32) -> Result<(), JsError> {
+    fn clone_environment(
+        &mut self,
+        p: &ResidualProgram,
+        owner: VarOwner,
+        plan: u32,
+    ) -> Result<(), JsError> {
         let frame = self.owner_frame(owner).expect("a clone names its frame");
         let body = p.function(self.frames[frame].function as usize);
         let clones = &body.environment_clones;
@@ -114,7 +119,9 @@ impl Vm {
         }
         match name {
             GlobalName::Typeof { atom, site } => self
-                .at_binding_site(owner, resume, |vm| vm.load_name_typeof(p, owner, atom, site))
+                .at_binding_site(owner, resume, |vm| {
+                    vm.load_name_typeof(p, owner, atom, site)
+                })
                 .map(Some),
             GlobalName::Load { atom, site } => self
                 .at_binding_site(owner, resume, |vm| vm.load_name(p, owner, atom, Some(site)))
@@ -135,9 +142,18 @@ impl Vm {
         value: Value,
     ) -> Result<(), JsError> {
         match name {
-            GlobalName::Write { atom, site, initialize } => self
-                .at_binding_site(owner, resume, |vm| vm.store_name(p, owner, atom, value, site, initialize)),
-            GlobalName::LexicalStore { declaration, site, initialize } => {
+            GlobalName::Write {
+                atom,
+                site,
+                initialize,
+            } => self.at_binding_site(owner, resume, |vm| {
+                vm.store_name(p, owner, atom, value, site, initialize)
+            }),
+            GlobalName::LexicalStore {
+                declaration,
+                site,
+                initialize,
+            } => {
                 self.global_lexical_store(p, owner, (declaration, site, initialize), value, resume)
             }
             _ => unreachable!("{name:?} is no global name store"),

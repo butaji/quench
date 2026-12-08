@@ -141,7 +141,11 @@ impl<W, P> Operation<W, P> {
 /// A macro for `numeric::gated`'s reason: a closure's body stays out of line, away from the row's facts.
 macro_rules! admitted_row {
     ($kind:ident, $row:expr, $step:expr) => {
-        if const { super::op_kind::admits($kind, &[$row]) } { $step } else { unreachable!() }
+        if const { super::op_kind::admits($kind, &[$row]) } {
+            $step
+        } else {
+            unreachable!()
+        }
     };
 }
 

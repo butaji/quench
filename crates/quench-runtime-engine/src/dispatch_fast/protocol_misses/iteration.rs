@@ -37,7 +37,13 @@ pub(crate) const fn iteration_miss_of(parameters: u8) -> Handler {
 #[inline(always)]
 fn step_records(form: u8) -> (usize, usize, Option<usize>, usize, usize) {
     match form {
-        BINDING => (BINDING_DONE_READ, BINDING_VALUE_READ, Some(BINDING_DONE_MOVE), BINDING_DONE_TEST, BINDING_VALUE_READ + 1),
+        BINDING => (
+            BINDING_DONE_READ,
+            BINDING_VALUE_READ,
+            Some(BINDING_DONE_MOVE),
+            BINDING_DONE_TEST,
+            BINDING_VALUE_READ + 1,
+        ),
         READS_THREADED => step_reads_records(ForOfTest::Threaded),
         _ => step_reads_records(ForOfTest::Emitted),
     }
@@ -46,7 +52,13 @@ fn step_records(form: u8) -> (usize, usize, Option<usize>, usize, usize) {
 /// `step_records` of a for-of step of test form `form`.
 #[inline(always)]
 fn step_reads_records(form: ForOfTest) -> (usize, usize, Option<usize>, usize, usize) {
-    (FOR_OF_DONE_READ, form.value_read(), None, form.exit(), form.records())
+    (
+        FOR_OF_DONE_READ,
+        form.value_read(),
+        None,
+        form.exit(),
+        form.records(),
+    )
 }
 
 /// The lane's frame of the iteration row: the step's registers and record.
@@ -71,10 +83,18 @@ impl IterationFrame<Concrete> for LaneIteration {
 
     fn atoms(&mut self) -> StepAtoms {
         let atoms = &unsafe { vm(self.cx) }.atom.runtime;
-        StepAtoms { done: u64::from(atoms.done), value: u64::from(atoms.value) }
+        StepAtoms {
+            done: u64::from(atoms.done),
+            value: u64::from(atoms.value),
+        }
     }
 
-    fn step_in_place(&mut self, _stage: &mut Concrete, method: u64, iterator: u64) -> Option<InPlace<u64>> {
+    fn step_in_place(
+        &mut self,
+        _stage: &mut Concrete,
+        method: u64,
+        iterator: u64,
+    ) -> Option<InPlace<u64>> {
         let vm = unsafe { vm(self.cx) };
         let step = match vm.step_in_place(Value::from_bits(iterator), Value::from_bits(method)) {
             InPlaceStep::Element(step) => step,

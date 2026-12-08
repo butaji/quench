@@ -131,6 +131,12 @@ impl Vm {
             destination,
             read,
         };
-        step_getter_call_of(&mut Concrete::new(std::ptr::null()), &mut call, getter, base, true)
+        step_getter_call_of(
+            &mut Concrete::new(std::ptr::null()),
+            &mut call,
+            getter,
+            base,
+            true,
+        )
     }
 }

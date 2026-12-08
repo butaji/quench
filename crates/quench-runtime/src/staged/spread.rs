@@ -6,9 +6,9 @@
 
 use super::callout::{Operands, defining};
 use super::{Arguments, NumericFrame, NumericStage, Operation, Step};
-use crate::bytecode::{Operand, Register};
 #[cfg(not(stencil_build))]
 use crate::bytecode::{ConstructArguments, Op, WideInstruction};
+use crate::bytecode::{Operand, Register};
 
 /// What the argument registers of a call-out call hold.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

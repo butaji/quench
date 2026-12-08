@@ -4,7 +4,12 @@ use super::*;
 
 impl<const ACC: u8> NumericFrame<Concrete> for LaneFrame<ACC> {
     #[inline(always)]
-    fn general_unary(&mut self, _stage: &mut Concrete, operator: u32, source: Register) -> Option<(u64, Boxing)> {
+    fn general_unary(
+        &mut self,
+        _stage: &mut Concrete,
+        operator: u32,
+        source: Register,
+    ) -> Option<(u64, Boxing)> {
         self.out_of_line(|frame| frame.frame_general_unary(operator, source))
     }
 

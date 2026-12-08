@@ -129,9 +129,9 @@ pub use decode::{DecodeContext, Fields};
 pub use generic::{decide as equality_decided, number_strict_equal};
 #[allow(unused_imports)]
 pub use global::{GlobalBinding, GlobalFrame, lexical_read};
-pub use names::{GlobalName, LocalStep, Protocol};
 #[cfg(not(stencil_build))]
 pub use names::{GlobalLexicalAccess, global_lexical_access};
+pub use names::{GlobalName, LocalStep, Protocol};
 #[allow(unused_imports)]
 pub use numeric::{Domain, NegativeZero, NumberOperation, NumericFrame, NumericStage, Overflow};
 pub use spread::{GatheredCall, Passing};
@@ -189,7 +189,6 @@ pub mod call_complete;
 pub mod call_construct;
 pub mod call_environment;
 pub mod call_getter;
-pub mod runtime_activation;
 pub mod call_iteration;
 pub mod call_keeping;
 pub mod call_leaf;
@@ -208,6 +207,7 @@ pub mod iteration_steps;
 pub mod naming;
 pub(crate) mod native_frame;
 pub mod protocol;
+pub mod runtime_activation;
 /// String.prototype.replace/replaceAll with a string pattern: the plan and the write, once.
 pub(crate) mod string_replace;
 /// String search builtins (indexOf, lastIndexOf, includes, startsWith, endsWith) and cuts (slice, substring, substr).
@@ -255,17 +255,17 @@ mod guard;
 #[cfg(not(stencil_build))]
 pub mod int32;
 pub mod poll;
-mod steps;
-pub mod value;
 /// The residual image's dynamic word (`aot::residual`): boxing and tag rows.
 pub mod residual_word;
+mod steps;
+pub mod value;
 pub use apart::step_apart;
 mod control;
 mod generic;
 #[allow(unused_imports)]
 pub use steps::{
-    RowStep, row_step, step, step_arith, step_back_edge_of, step_flow, step_generic, step_keyed, step_local,
-    step_names, step_number, step_of, step_out_of_line, step_property, step_value,
+    RowStep, row_step, step, step_arith, step_back_edge_of, step_flow, step_generic, step_keyed,
+    step_local, step_names, step_number, step_of, step_out_of_line, step_property, step_value,
     step_wasm_access, step_wasm_float, step_wasm_int, step_wasm_jump, step_wasm_state,
     step_wasm_vector,
 };
@@ -326,9 +326,9 @@ pub use stage::{
 mod register_frame;
 #[allow(unused_imports)]
 pub use register_frame::{
-    Constant, EnvironmentFrame, Frame, HostStepFrame, Step, WasmFrame, WasmRep, jump_if, load_this, logical_not,
-    read_arguments_binding, read_initialized_local, read_local, write_initialized_local,
-    write_local,
+    Constant, EnvironmentFrame, Frame, HostStepFrame, Step, WasmFrame, WasmRep, jump_if, load_this,
+    logical_not, read_arguments_binding, read_initialized_local, read_local,
+    write_initialized_local, write_local,
 };
 
 #[path = "staged/miss_routes.rs"]

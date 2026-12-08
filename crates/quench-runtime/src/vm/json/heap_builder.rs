@@ -2,7 +2,7 @@
 //! their keys lead to, and the cache of layouts and strings later parses reuse.
 
 pub(super) mod parse_cache;
-use parse_cache::{JsonParseCache, JsonParseState, JSON_CACHE_STRING_BYTES};
+use parse_cache::{JSON_CACHE_STRING_BYTES, JsonParseCache, JsonParseState};
 
 mod revival;
 pub(super) use revival::JsonRevivalBuilder;

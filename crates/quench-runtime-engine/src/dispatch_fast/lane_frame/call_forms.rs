@@ -38,7 +38,13 @@ const fn script_call_form(parameters: u8) -> Option<CallForm> {
     let returns = parameters & code::RETURNS != 0;
     if parameters & !code::RETURNS == code::FRAME {
         let (leaf, argc, plain, frame) = (NOT_LEAF, ANY_ARGC, false, true);
-        return Some(CallForm { leaf, argc, plain, returns, frame });
+        return Some(CallForm {
+            leaf,
+            argc,
+            plain,
+            returns,
+            frame,
+        });
     }
     if parameters & !(code::PLAIN | code::RETURNS) > code::ARGC_ANY {
         return None;

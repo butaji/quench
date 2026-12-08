@@ -248,16 +248,28 @@ impl<'a, const SHAPE: u8> MemoLane<'a, SHAPE> {
     ///
     /// # Safety
     /// `cx` is the running lane's context and `i` its call record.
-    pub(super) unsafe fn at(cx: *mut LaneContext, r: Registers, i: &'a LaneInstruction) -> Option<Self> {
+    pub(super) unsafe fn at(
+        cx: *mut LaneContext,
+        r: Registers,
+        i: &'a LaneInstruction,
+    ) -> Option<Self> {
         let vm: &Vm = unsafe { vm(cx) };
         let held = site_read_memo(&vm.lane_stack.resolved.read_memos, i)?;
         Some(Self { vm, held, r, i })
     }
 }
 
-impl<const SHAPE: u8> quench_runtime::staged::call_native::InPlaceBody<Concrete> for MemoLane<'_, SHAPE> {
+impl<const SHAPE: u8> quench_runtime::staged::call_native::InPlaceBody<Concrete>
+    for MemoLane<'_, SHAPE>
+{
     #[inline(always)]
-    fn in_place_value(&mut self, _stage: &mut Concrete, receiver: u64, _arguments: u64, _miss: ()) -> Option<u64> {
+    fn in_place_value(
+        &mut self,
+        _stage: &mut Concrete,
+        receiver: u64,
+        _arguments: u64,
+        _miss: (),
+    ) -> Option<u64> {
         let (vm, held, i) = (self.vm, self.held, self.i);
         // A pending construction refuses every memo (`LaneStack::set_refused`). A memo's steps read
         // `this` only as a field base, which hits on a direct object alone: the receiver binds

@@ -14,7 +14,11 @@ impl crate::staged::CallFrame<Concrete> for InterpreterFrame<'_> {
     /// The call's run-time activation (`Vm::user_call_activation`, the staged activation row): the run
     /// stops on the activation it made (`pushed`), and the control is the edge the caller resumes past.
     #[inline(always)]
-    fn call_activate(&mut self, _: &mut Concrete, _: &crate::staged::Invocation) -> Option<InterpreterControl> {
+    fn call_activate(
+        &mut self,
+        _: &mut Concrete,
+        _: &crate::staged::Invocation,
+    ) -> Option<InterpreterControl> {
         let VarOwner::Frame(frame) = self.site.owner else {
             return None;
         };

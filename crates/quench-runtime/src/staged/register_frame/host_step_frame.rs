@@ -65,7 +65,11 @@ pub trait HostStepFrame<S: Stage>: Frame<S> {
     /// value it returns with the fact the frame keeps of it. `None` where the frame has no host, or the call
     /// raised, leaving the instruction to the interpreter.
     #[inline(always)]
-    fn gathered_call(&mut self, _stage: &mut S, _call: GatheredCall) -> Option<(S::Word, Self::Fact)> {
+    fn gathered_call(
+        &mut self,
+        _stage: &mut S,
+        _call: GatheredCall,
+    ) -> Option<(S::Word, Self::Fact)> {
         None
     }
 

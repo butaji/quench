@@ -220,7 +220,8 @@ fn fast_copy_data_properties(
 #[inline]
 pub(super) unsafe fn listed_for_in_next(cx: *mut (), state: Value) -> Option<Value> {
     let vm = unsafe { vm(cx.cast::<LaneContext>()) };
-    vm.for_in_step_listed(state).map(|key| key.unwrap_or(Value::DELETED))
+    vm.for_in_step_listed(state)
+        .map(|key| key.unwrap_or(Value::DELETED))
 }
 
 /// `ToPropertyKey` of the primitive `source`, which the VM converts without guest code. An object's

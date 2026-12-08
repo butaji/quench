@@ -307,7 +307,6 @@ impl DynamicImportJob {
     }
 }
 
-
 /// The slot of each atom among a function's locals: the first slot naming it, as a scan from
 /// the first local finds it. Module linking looks up every import, export and hoisted binding.
 fn local_slots(function: &crate::bytecode::Function) -> FxHashMap<Atom, usize> {

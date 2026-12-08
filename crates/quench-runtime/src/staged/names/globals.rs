@@ -16,7 +16,11 @@ pub enum GlobalName {
     /// The `typeof` name of the global `atom` through cache `site`.
     Typeof { atom: u32, site: u16 },
     /// The store to the global name `atom` through cache `site`, `initialize` for a declaration.
-    Write { atom: u32, site: u16, initialize: bool },
+    Write {
+        atom: u32,
+        site: u16,
+        initialize: bool,
+    },
     /// The script-top-level binding `declaration` names, read through cache `site` (`LoadGlobalLexical`).
     LexicalLoad { declaration: u32, site: u16 },
     /// The store to the script-top-level binding `declaration` names, through cache `site`, `initialize`

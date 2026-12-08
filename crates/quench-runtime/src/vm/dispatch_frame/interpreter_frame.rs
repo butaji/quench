@@ -10,7 +10,9 @@ use crate::staged::invoke::CallForm;
 use crate::staged::protocol_literals::LiteralStep;
 use crate::staged::protocol_values::ValueStep;
 use crate::staged::value::TypeofKind;
-use crate::staged::{Allocation, CallOut, Concrete, Constant, Edge, GlobalName, Operation, Protocol, Step};
+use crate::staged::{
+    Allocation, CallOut, Concrete, Constant, Edge, GlobalName, Operation, Protocol, Step,
+};
 use crate::vm::call_out::{CallSite, Loaded};
 use crate::vm::var_owner::VarOwner;
 use crate::vm::{ProgramId, StepResult, Suspended, Vm};
@@ -247,10 +249,6 @@ impl crate::staged::Frame<Concrete> for InterpreterFrame<'_> {
         true
     }
 
-
-
-
-
     /// Read the capture `slot`, `depth` scopes out, by the VM's binding rules. A raise (a binding in
     /// its temporal dead zone) is stashed for the runner.
     #[inline(always)]
@@ -442,4 +440,3 @@ impl crate::staged::Frame<Concrete> for InterpreterFrame<'_> {
         }
     }
 }
-

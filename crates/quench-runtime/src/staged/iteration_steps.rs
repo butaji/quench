@@ -67,8 +67,8 @@ pub(crate) fn array_values_next<S: Stage>(
     let position = values_position(stage, record, miss)?;
     let at = Region::Records.mutable();
     let source = stage.load_u64(at, record, ITERATOR.source_offset as i32);
-    let header = super::proof::ArrayRecord::guard(stage, arrays, source, miss)?
-        .plain_header(stage, miss)?;
+    let header =
+        super::proof::ArrayRecord::guard(stage, arrays, source, miss)?.plain_header(stage, miss)?;
     let length = stage.load_u32(
         Region::Elements.mutable(),
         header,
@@ -90,7 +90,10 @@ pub(crate) fn array_values_next<S: Stage>(
 /// the array records at `arrays`; `None` leaves the step to the general one.
 #[inline(always)]
 pub fn concrete_array_values_next(
-    (iterators, arrays): (*const crate::heap::IteratorRecord, *const crate::heap::ArrayObject),
+    (iterators, arrays): (
+        *const crate::heap::IteratorRecord,
+        *const crate::heap::ArrayObject,
+    ),
     (iterator, method, next): (crate::Value, crate::Value, crate::Value),
 ) -> Option<crate::Value> {
     array_values_next(

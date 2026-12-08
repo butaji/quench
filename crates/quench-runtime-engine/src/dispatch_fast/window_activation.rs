@@ -5,8 +5,8 @@
 #![allow(unused_imports)]
 use super::*;
 use quench_runtime::staged::Concrete;
-use quench_runtime::staged::call_activation::{step_activation_of, ActivationCall, EntersCall};
-use quench_runtime::staged::call_keeping::{keeping_window_words, KeepingFill, KeepingWindow};
+use quench_runtime::staged::call_activation::{ActivationCall, EntersCall, step_activation_of};
+use quench_runtime::staged::call_keeping::{KeepingFill, KeepingWindow, keeping_window_words};
 
 /// A window activation of the lane: `target`'s call at `ip` from registers `r`, passed the `argc`
 /// values at `passed`, its window `shape` needing `room` value words. The entry reports `entered`
@@ -28,34 +28,88 @@ pub(super) struct LaneWindowCall<'a, const GENERAL: bool> {
 impl<'a, const GENERAL: bool> LaneWindowCall<'a, GENERAL> {
     /// A target that keeps every value passed (`CallEntry::Keeps`), called with its window at
     /// `arguments` of `r`.
-        pub(super) fn keeping(cx: *mut LaneContext, (r, ip): (Registers, Ip), target: &'a ScriptCallTarget, arguments: u16, this: Value) -> Self {
+    pub(super) fn keeping(
+        cx: *mut LaneContext,
+        (r, ip): (Registers, Ip),
+        target: &'a ScriptCallTarget,
+        arguments: u16,
+        this: Value,
+    ) -> Self {
         // SAFETY: `ip` is a record of the running view, whose window of `r` holds its values.
-        let (argc, passed) = unsafe { (ImmediateLayout::argument_count((*ip).imm()), r.0.add(usize::from(arguments)).cast_const()) };
-        let shape = KeepingWindow { registers: target.registers, params: target.params, keeps: true, gathers: false };
+        let (argc, passed) = unsafe {
+            (
+                ImmediateLayout::argument_count((*ip).imm()),
+                r.0.add(usize::from(arguments)).cast_const(),
+            )
+        };
+        let shape = KeepingWindow {
+            registers: target.registers,
+            params: target.params,
+            keeps: true,
+            gathers: false,
+        };
         let words = keeping_window_words(target.registers, usize::from(argc), true);
         let room = fill_room::<ACTIVATION_FILL_BLOCK>(words).max(usize::from(target.room));
-        Self { cx, r, ip, target, passed, argc, this, shape, room, entered: argc }
+        Self {
+            cx,
+            r,
+            ip,
+            target,
+            passed,
+            argc,
+            this,
+            shape,
+            room,
+            entered: argc,
+        }
     }
 
     /// A rest body that keeps nothing (`TARGET_GATHERS_KEEPING` clear): its rest register the
     /// array of the values past its fixed parameters, or for a rest view `undefined`, the values
     /// kept past its registers.
-        pub(super) fn gathering(cx: *mut LaneContext, (r, ip): (Registers, Ip), target: &'a ScriptCallTarget, (passed, argc): (*const Value, u16), this: Value) -> Self {
+    pub(super) fn gathering(
+        cx: *mut LaneContext,
+        (r, ip): (Registers, Ip),
+        target: &'a ScriptCallTarget,
+        (passed, argc): (*const Value, u16),
+        this: Value,
+    ) -> Self {
         let view = target.forms & TARGET_REST_VIEW != 0;
-        let shape = KeepingWindow { registers: target.registers, params: target.params, keeps: view, gathers: true };
+        let shape = KeepingWindow {
+            registers: target.registers,
+            params: target.params,
+            keeps: view,
+            gathers: true,
+        };
         let room = usize::from(target.room) + if view { usize::from(argc) } else { 0 };
         let entered = if view { argc } else { argc.min(target.params) };
-        Self { cx, r, ip, target, passed, argc, this, shape, room, entered }
+        Self {
+            cx,
+            r,
+            ip,
+            target,
+            passed,
+            argc,
+            this,
+            shape,
+            room,
+            entered,
+        }
     }
 
     /// The rest register's word: the gathered array where the window keeps nothing.
-        fn rest(&self) -> Value {
+    fn rest(&self) -> Value {
         if self.shape.keeps || !self.shape.gathers {
             return Value::UNDEFINED;
         }
         let fixed = self.target.params - 1;
         // SAFETY: the `argc` values at `passed` outlive the activation's entry.
-        let past = unsafe { std::slice::from_raw_parts(self.passed.add(usize::from(fixed.min(self.argc))), usize::from(self.argc.saturating_sub(fixed))) };
+        let past = unsafe {
+            std::slice::from_raw_parts(
+                self.passed.add(usize::from(fixed.min(self.argc))),
+                usize::from(self.argc.saturating_sub(fixed)),
+            )
+        };
         unsafe { vm(self.cx) }.rest_parameter_array(past)
     }
 }
@@ -64,22 +118,22 @@ impl<const GENERAL: bool> ActivationCall<Concrete> for LaneWindowCall<'_, GENERA
     type Entry = Self;
     type Declined = Ip;
 
-        fn bind(&mut self) -> Result<(u16, ()), Result<(Registers, Ip), Ip>> {
+    fn bind(&mut self) -> Result<(u16, ()), Result<(Registers, Ip), Ip>> {
         if plain_activation_refused(self.cx, unsafe { vm(self.cx) }, self.ip) {
             return Err(Err(exit(self.ip)));
         }
         Ok((self.argc, ()))
     }
 
-        fn room(&mut self, _stage: &mut Concrete, _argc: u16) -> [(u64, u64); 2] {
+    fn room(&mut self, _stage: &mut Concrete, _argc: u16) -> [(u64, u64); 2] {
         lane_room(unsafe { vm(self.cx) }, self.room)
     }
 
-        fn no_room(&mut self, _argc: u16) -> Ip {
+    fn no_room(&mut self, _argc: u16) -> Ip {
         script_call_frame_in_lane(self.ip, self.room)
     }
 
-        fn entry(&mut self) -> &mut Self {
+    fn entry(&mut self) -> &mut Self {
         self
     }
 }
@@ -92,20 +146,56 @@ impl<const GENERAL: bool> EntersCall<Concrete> for LaneWindowCall<'_, GENERAL> {
     #[inline(always)]
     fn window(&mut self, _stage: &mut Concrete, argc: u16) -> (u64, KeepingFill<u64>) {
         let rest = self.rest().to_bits();
-        let registers = unsafe { vm(self.cx) }.lane_stack.values.top().expose_provenance() as u64;
-        (registers, KeepingFill { arguments: self.passed.expose_provenance() as u64, argc, shape: self.shape, rest })
+        let registers = unsafe { vm(self.cx) }
+            .lane_stack
+            .values
+            .top()
+            .expose_provenance() as u64;
+        (
+            registers,
+            KeepingFill {
+                arguments: self.passed.expose_provenance() as u64,
+                argc,
+                shape: self.shape,
+                rest,
+            },
+        )
     }
 
     #[inline(always)]
-    fn entered(&mut self, _stage: &mut Concrete, registers: u64, _bound: (u16, ())) -> (Registers, Ip) {
+    fn entered(
+        &mut self,
+        _stage: &mut Concrete,
+        registers: u64,
+        _bound: (u16, ()),
+    ) -> (Registers, Ip) {
         let vm = unsafe { vm(self.cx) };
         let registers = std::ptr::with_exposed_provenance_mut::<Value>(registers as usize);
-        let words = keeping_window_words(self.shape.registers, usize::from(self.argc), self.shape.keeps);
+        let words = keeping_window_words(
+            self.shape.registers,
+            usize::from(self.argc),
+            self.shape.keeps,
+        );
         // SAFETY: capacity holds the admitted window and the values it keeps.
-        unsafe { vm.lane_stack.values.set_top(registers.add(words + lane_values::CONTEXT)) };
+        unsafe {
+            vm.lane_stack
+                .values
+                .set_top(registers.add(words + lane_values::CONTEXT))
+        };
         let kept = self.shape.keeps.then_some(self.shape.registers);
         let (r, ip, target, this) = (self.r, self.ip, self.target, self.this);
-        enter_window_in_lane::<GENERAL, false>(self.cx, r, ip, target, Registers(registers), self.entered, this, false, None, kept)
+        enter_window_in_lane::<GENERAL, false>(
+            self.cx,
+            r,
+            ip,
+            target,
+            Registers(registers),
+            self.entered,
+            this,
+            false,
+            None,
+            kept,
+        )
     }
 }
 

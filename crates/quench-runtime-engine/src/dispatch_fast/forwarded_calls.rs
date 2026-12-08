@@ -6,7 +6,9 @@ use quench_runtime::staged::call_activation::step_activation_of;
 
 #[path = "forwarded_calls/linked_calls.rs"]
 mod linked_calls;
-pub(super) use linked_calls::{LinkedCall, passed_linked_binding_in_lane, spread_linked_binding_in_lane};
+pub(super) use linked_calls::{
+    LinkedCall, passed_linked_binding_in_lane, spread_linked_binding_in_lane,
+};
 
 /// Notes the function a forwarded call calls as the site's callee, through its native `through`, for a body that
 /// inlines it (`lane_unit::Planner::through_call`).
@@ -184,7 +186,9 @@ pub(super) fn forwarded_binding_in_lane<'a>(
 ) -> Result<(&'a ScriptCallTarget, Value), Resumed> {
     let vm = unsafe { vm(cx) };
     let Some(target) = forwarded_target_in_lane(cx, ip, callee, args.len(), resolved) else {
-        return Err(Resumed::Exit(forwarded_frame_call_in_lane(cx, r, ip, i, callee, receiver, args)));
+        return Err(Resumed::Exit(forwarded_frame_call_in_lane(
+            cx, r, ip, i, callee, receiver, args,
+        )));
     };
     // `call_this_value` without its boxing of primitives, which allocates.
     let Some(this) = call_this_in_lane(vm, target, receiver) else {
@@ -340,7 +344,13 @@ pub(super) fn activate_kept_in_lane<const MAY_CROSS: bool>(
         && !vm.scope.with_entered
         && activation_room_in_lane(vm, target)
     {
-        let entry = LanePlainEntry::<MAY_CROSS, false>::new(cx, (r, ip), target, passed.as_ptr(), (this, false));
+        let entry = LanePlainEntry::<MAY_CROSS, false>::new(
+            cx,
+            (r, ip),
+            target,
+            passed.as_ptr(),
+            (this, false),
+        );
         return Ok(entry.enter(argc.min(target.params)));
     }
     let arguments = ActivationArguments::Kept(passed.as_ptr(), passed.len());
@@ -426,5 +436,13 @@ pub(super) fn native_call_value_in_lane(
     // SAFETY: the call's window is registers of the running function, which the native
     // call copies before anything can move them.
     let args = unsafe { call_window_in_lane(r, i) };
-    Ok(native_value_in_lane(cx, ip, i, native, r.get(i.b), r.get(i.c), args))
+    Ok(native_value_in_lane(
+        cx,
+        ip,
+        i,
+        native,
+        r.get(i.b),
+        r.get(i.c),
+        args,
+    ))
 }

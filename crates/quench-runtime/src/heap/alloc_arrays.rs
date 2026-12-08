@@ -38,11 +38,7 @@ impl Heap {
     /// array (`ArrayObject::fresh`) has none to note, and `alloc_array` admitted the named
     /// properties of any other (an arguments object's) first.
     #[inline(always)]
-    pub(super) fn alloc_admitted_array(
-        &mut self,
-        object: ArrayObject,
-        prototype: Value,
-    ) -> Value {
+    pub(super) fn alloc_admitted_array(&mut self, object: ArrayObject, prototype: Value) -> Value {
         self.mark_prototype(prototype);
         self.charge_array_payload(array_payload_bytes(&object));
         #[cfg(feature = "profile-aggregate")]

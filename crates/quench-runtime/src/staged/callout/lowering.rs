@@ -115,7 +115,10 @@ impl<W, P> Operation<W, P> {
                 names_activation: true,
             });
         }
-        if let Self::Protocol { step, destination, .. } = *self {
+        if let Self::Protocol {
+            step, destination, ..
+        } = *self
+        {
             return Some(HostStep {
                 destination,
                 names_activation: step.names_activation(),

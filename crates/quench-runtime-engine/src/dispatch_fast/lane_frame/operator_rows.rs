@@ -1,8 +1,8 @@
 //! Operator rows: the arithmetic and returning operator instances, and the Number step of a fixed operator.
 
 use super::*;
-use quench_runtime::staged::numeric::RelationValueOperation;
 use quench_runtime::bytecode::OperandKind;
+use quench_runtime::staged::numeric::RelationValueOperation;
 
 script_handler! {
     /// The lane handler of a returning `Binary` of arithmetic operator `OPERATOR` (a `BinaryOperator`'s

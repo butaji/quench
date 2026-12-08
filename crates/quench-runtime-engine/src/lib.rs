@@ -3,7 +3,10 @@
 //! They hold most of the runtime's generated code, so they build in their own crate.
 #![deny(warnings)]
 // Without the base JIT the compiled tiers are unreachable: an image of static support interprets.
-#![cfg_attr(not(feature = "jit"), allow(dead_code, unused_imports, unused_variables, unused_mut))]
+#![cfg_attr(
+    not(feature = "jit"),
+    allow(dead_code, unused_imports, unused_variables, unused_mut)
+)]
 #![allow(private_interfaces, private_bounds)]
 #![feature(rust_preserve_none_cc)]
 #![cfg_attr(quench_lane_tail_calls, feature(explicit_tail_calls))]
@@ -175,7 +178,6 @@ pub(crate) mod engine_prelude {
 /// engine adds to the core's types read as inherent ones.
 #[allow(unused_imports)]
 pub(crate) mod ext_traits {
-    pub use crate::dispatch_fast::DispatchFastNativeCallbacks as _;
     pub use crate::aot_image::AotImageOps1 as _;
     pub use crate::aot_image::base::BaseImageOps1 as _;
     pub use crate::aot_image::bound::BoundCallsOps1 as _;
@@ -268,6 +270,7 @@ pub(crate) mod ext_traits {
     pub use crate::dispatch_fast::CallbackTrampolineOps1 as _;
     pub use crate::dispatch_fast::CompletionOps1 as _;
     pub use crate::dispatch_fast::DispatchFastCallTargets as _;
+    pub use crate::dispatch_fast::DispatchFastNativeCallbacks as _;
     pub use crate::dispatch_fast::DispatchFastScriptCalls as _;
     pub use crate::dispatch_fast::DispatchFastStackAccess as _;
     pub use crate::dispatch_fast::DispatchFastVm as _;
@@ -382,10 +385,10 @@ pub mod api {
         LANE_ROW_GROUP, LaneRow, install_all_lane_rows, install_lane_rows, lane_rows,
     };
     pub use crate::native_object::{
-        NATIVE_DATA_NAMESPACE, NATIVE_FUNCTION_NAMESPACE, NativeCode, NativeData,
+        LeafSplicer, NATIVE_DATA_NAMESPACE, NATIVE_FUNCTION_NAMESPACE, NativeCode, NativeData,
         NativeDataAddress, NativeFunction, NativeFunctionAddress, NativeJsModule, NativeReloc,
         emit_native_module, emit_native_module_for, emit_native_module_with_sites,
-        emit_native_object, LeafSplicer, lower_native_js_module, lower_native_js_module_for,
+        emit_native_object, lower_native_js_module, lower_native_js_module_for,
     };
     pub use crate::native_program::NativeJsProgramOps1;
     /// The native search of a residual image's hot regexp programs (`regexp_native::enable_measured`).
