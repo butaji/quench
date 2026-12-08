@@ -51,13 +51,24 @@ impl Vm {
     }
     #[inline(always)]
     pub fn object_site_shape(&mut self, program: &ResidualProgram, site: usize) -> u32 {
+        self.object_site_header(program, site).shape()
+    }
+
+    /// The run header of an ordinary object of literal `site`'s shape (`InlineObjectHeader::of_run`),
+    /// derived with the shape once per site, so an allocation interns no layout.
+    #[inline(always)]
+    pub fn object_site_header(
+        &mut self,
+        program: &ResidualProgram,
+        site: usize,
+    ) -> crate::heap::InlineObjectHeader {
         if self.specialized && program.specialized {
-            let shape = self.shape.object.get(self.object_cache_index(site));
-            if shape != NO_OBJECT_SHAPE {
-                return shape;
+            let header = self.shape.object.get(self.object_cache_index(site));
+            if !header.is_empty() {
+                return header;
             }
         }
-        self.derive_object_site_shape(program, site)
+        self.derive_object_site_header(program, site)
     }
 
     /// A nested literal of constants built from its template (`LiteralStep`). No guest code
@@ -132,13 +143,18 @@ impl Vm {
     /// Walks a literal site's transitions from the empty shape, recording the result when
     /// shape caches are active.
     #[inline(never)]
-    fn derive_object_site_shape(&mut self, program: &ResidualProgram, site: usize) -> u32 {
+    fn derive_object_site_header(
+        &mut self,
+        program: &ResidualProgram,
+        site: usize,
+    ) -> crate::heap::InlineObjectHeader {
         let shape = self.literal_shape(&program.object_sites[site].atoms);
+        let header = crate::heap::InlineObjectHeader::of_run(self.proto.object, shape);
         if self.specialized && program.specialized {
             let cache_site = self.object_cache_index(site);
-            self.shape.object.set(cache_site, shape);
+            self.shape.object.set(cache_site, header);
         }
-        shape
+        header
     }
     /// The shape an empty object reaches by adding `atoms` as data properties in order: the
     /// transitions an object literal with those keys walks.
