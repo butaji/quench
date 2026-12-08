@@ -175,7 +175,6 @@ impl CallOut {
                 base: left,
                 key: right,
             } => [Some(left), Some(right)],
-            Self::ForInNext { state: operand } => [None, Some(operand)],
             Self::ArgumentGet { index, .. } => [Some(index), None],
             _ => return self.store_operands(),
         };

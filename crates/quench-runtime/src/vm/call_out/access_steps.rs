@@ -69,9 +69,6 @@ impl Vm {
                     cache,
                 )
                 .map(Some),
-            CallOut::ForInNext { .. } => Ok(Some(
-                self.for_in_next(p, operand)?.unwrap_or(Value::DELETED),
-            )),
             _ => unreachable!("{operation:?} is no read step"),
         }
     }

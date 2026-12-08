@@ -13,9 +13,10 @@ pub struct HostStep {
 
 impl<W, P> Operation<W, P> {
     /// The host's step of a row it completes in place: a row that calls out, or one whose words
-    /// leave the rest to a typed frame capability the host answers (`Frame::property_key`).
+    /// leave the rest to a typed frame capability the host answers (`Frame::property_key`,
+    /// `Frame::for_in_next`).
     pub fn host_step(&self) -> Option<HostStep> {
-        if let Self::PropertyKey { destination, .. } = *self {
+        if let Self::PropertyKey { destination, .. } | Self::ForInNext { destination, .. } = *self {
             return Some(HostStep {
                 destination: Some(destination),
                 names_activation: false,
@@ -72,9 +73,6 @@ impl<W, P> Operation<W, P> {
                 destination,
                 operands,
             } => (CallOut::Protocol { step, operands }, destination),
-            Self::ForInNext { destination, state } => {
-                (CallOut::ForInNext { state }, Some(destination))
-            }
             Self::EnumeratedGet {
                 destination,
                 base,

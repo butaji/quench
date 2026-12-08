@@ -9,7 +9,6 @@ use crate::bytecode::{FieldLookup, Operand};
 pub(crate) const TAG_EQUALITY: u8 = 0;
 pub(crate) const TAG_BINARY: u8 = 1;
 pub(crate) const TAG_PROTOCOL: u8 = 3;
-pub(crate) const TAG_FOR_IN_NEXT: u8 = 4;
 pub(crate) const TAG_LOAD_ENV_LOCAL: u8 = 5;
 pub(crate) const TAG_STORE_ENV_LOCAL: u8 = 6;
 pub(crate) const TAG_ARGUMENTS_LENGTH: u8 = 7;
@@ -65,9 +64,6 @@ pub enum CallOut {
         step: Protocol,
         operands: [Option<Register>; 2],
     } = TAG_PROTOCOL,
-    /// The next key of the for-in state in `state`; `Value::DELETED`, which no key is, once
-    /// none is left.
-    ForInNext { state: Register } = TAG_FOR_IN_NEXT,
     /// The environment local `slot` of the running frame, by the binding rules.
     LoadEnvLocal { slot: u16 } = TAG_LOAD_ENV_LOCAL,
     /// `source` to the environment local `slot` of the running frame, by the binding rules (a

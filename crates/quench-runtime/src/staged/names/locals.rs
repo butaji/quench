@@ -174,7 +174,7 @@ pub(super) fn for_in_next<S: NumericStage, F: NumericFrame<S>>(
     destination: Register,
     state: Register,
 ) -> Step<S::Word, F::Control> {
-    match frame.vm_step(stage, CallOut::ForInNext { state }, Some(destination)) {
+    match frame.for_in_next(stage, state) {
         Some((key, fact)) => {
             let exhausted = stage.eq_imm(key, Value::DELETED.to_bits());
             let kept = frame.tagged(stage, destination);
