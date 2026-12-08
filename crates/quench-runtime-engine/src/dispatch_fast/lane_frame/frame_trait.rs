@@ -231,15 +231,15 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
 
     /// A row builds its frame anew, with every capability field set: where a call took its address, every field was
     /// stored before the row's first test (a fused loop step's `i++`, back edge and test ran 190 stores of 220
-    /// instructions). The call runs over a copy instead, made and written back on its own cold path.
+    /// instructions). The call runs over a copy instead. Its routes (`out_of_line_vm_step`) read the frame's fields
+    /// and write none, so the copy is not written back: a `CloneEnv`, a closure or a protocol step takes this path
+    /// on every execution, and the frame is 1,624 bytes.
     #[inline(always)]
     fn out_of_line<R>(&mut self, call_out: impl FnOnce(&mut Self) -> R) -> R {
-        // SAFETY: the copy stands for the frame while the call runs, which reads nothing else of it, and is written
-        // back over it; a frame owns nothing to drop, and a call that unwinds leaves the frame as it was.
+        // SAFETY: the copy stands for the frame while the call runs, which reads nothing else of it; a frame owns
+        // nothing to drop.
         let mut copy = std::mem::ManuallyDrop::new(unsafe { std::ptr::read(self) });
-        let result = call_out(&mut copy);
-        unsafe { std::ptr::write(self, std::mem::ManuallyDrop::into_inner(copy)) };
-        result
+        call_out(&mut copy)
     }
 
     #[inline(always)]

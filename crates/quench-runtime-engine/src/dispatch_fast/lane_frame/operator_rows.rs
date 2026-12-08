@@ -183,6 +183,15 @@ script_handler! {
                 std::hint::assert_unchecked(Operand(i.c).kind() == Some(quench_runtime::bytecode::OperandKind::Constant));
             }
         }
+        // The general form of `+` over a string: the VM's concatenation, before the Number step and the
+        // operand notes, which decide nothing for it.
+        if const { FORM == OPERANDS_ANY && OPERATOR as u32 == quench_runtime::vm::operations::binary_operator::Addition }
+            // SAFETY: the running lane's context and registers.
+            && let Some(value) = unsafe { crate::dispatch_fast::binary_operands::concatenation_in_lane(cx, r, i) }
+        {
+            r.set(i.a, value);
+            next!(cx, r, following(ip), Carried { acc: Slot::of(value), ..view })
+        }
         // The guarded form: each register's int32 tag is tested here, once per execution; an int32 pair runs the
         // proven instance over the same record, and any other pair requickens the record to its general form for
         // good. The register kinds are asserted above.
