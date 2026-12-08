@@ -137,6 +137,28 @@ impl FunctionCompiler<'_, '_> {
         dst
     }
 
+    /// `conditional` computed into `dst`, a register the caller holds, which may be a local the
+    /// arms read: each arm writes `dst` only as its last step (`expression_into_named`), so the
+    /// local keeps its value until the arm that runs completes, and no copy follows.
+    pub(in crate::compile) fn conditional_into(
+        &mut self,
+        value: &ConditionalExpression<'_>,
+        debug_name: Option<Atom>,
+        dst: Register,
+    ) {
+        let temporaries = self.next_reg;
+        let test = self.expression(&value.test);
+        let other = self.emit(Op::JumpFalse, test, 0, 0, 0);
+        self.next_reg = temporaries;
+        self.expression_into_named(&value.consequent, debug_name, dst);
+        let end = self.emit(Op::Jump, 0, 0, 0, 0);
+        self.patch(other);
+        self.next_reg = temporaries;
+        self.expression_into_named(&value.alternate, debug_name, dst);
+        self.patch(end);
+        self.next_reg = temporaries;
+    }
+
     pub(super) fn call(&mut self, value: &CallExpression<'_>) -> Register {
         self.owner.note_invoked_callee(&value.callee);
         if Self::has_spread(&value.arguments) {

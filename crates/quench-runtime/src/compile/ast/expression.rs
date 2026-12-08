@@ -65,6 +65,9 @@ impl FunctionCompiler<'_, '_> {
         debug_name: Option<Atom>,
         dst: Register,
     ) {
+        if self.compose_into(expression, debug_name, dst) {
+            return;
+        }
         let first_pc = self.code.len();
         let start = self.next_reg;
         let value = self.expression_with_debug_name(expression, debug_name);

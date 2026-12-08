@@ -1,4 +1,7 @@
 use super::*;
+use join::{JoinFacts, coalesce_join};
+
+mod join;
 
 const MOVE_REGISTERS: u32 = 2;
 
@@ -87,9 +90,17 @@ fn coalesce_moves(
     let storage = parameter_storage(function);
     let mut changed = Vec::new();
     let mut live_exact = true;
+    let mut joining = (None, storage);
+    let scope = (methods, field_sites, superinstructions);
     for target in 0..function.code.len() {
         let mov = function.code[target];
-        if mov.op() != MOVE || mov.is_wide() || protected.contains(target) {
+        if mov.op() != MOVE || mov.is_wide() {
+            continue;
+        }
+        if protected.contains(target) {
+            if live_exact {
+                changed.extend(join_at(function, analysis, scope, &mut joining, target));
+            }
             continue;
         }
         if mov.register_b() == mov.result_register() {
@@ -98,21 +109,40 @@ fn coalesce_moves(
             continue;
         }
         if live_exact
-            && let Some(producer) = coalesce_move(
-                function,
-                methods,
-                field_sites,
-                superinstructions,
-                analysis,
-                &protected,
-                storage,
-                target,
-            )
+            && let Some(producer) =
+                coalesce_move(function, scope, analysis, (&protected, storage), target)
         {
             changed.extend([producer, target]);
         }
     }
     (changed, live_exact)
+}
+
+/// Coalesces the join whose `Move` is at `target` (`coalesce_join`) and updates the transfers of
+/// the pcs it changed, which it returns.
+fn join_at(
+    function: &mut BcFunction,
+    analysis: &mut CodeLiveness,
+    (methods, field_sites, superinstructions): (
+        &(impl liveness::MethodArguments + ?Sized),
+        &[FieldSite],
+        &[Superinstruction],
+    ),
+    (joins, storage): &mut (Option<JoinFacts>, RegisterSet),
+    target: usize,
+) -> smallvec::SmallVec<[usize; 3]> {
+    let facts = joins.get_or_insert_with(|| JoinFacts::of(function, analysis));
+    let pcs =
+        coalesce_join(function, analysis, facts.parts(), *storage, target).unwrap_or_default();
+    update_transfers(
+        &mut analysis.transfers,
+        &pcs,
+        function,
+        methods,
+        field_sites,
+        superinstructions,
+    );
+    pcs
 }
 
 /// Drops the `Move` at `target`, which copies a register onto itself. A move of a register onto
@@ -177,12 +207,13 @@ pub(super) fn parameter_storage(function: &BcFunction) -> RegisterSet {
 /// read (`CodeLiveness::coalesce`), so spans may nest and chain within one pass.
 fn coalesce_move(
     function: &mut BcFunction,
-    methods: &(impl liveness::MethodArguments + ?Sized),
-    field_sites: &[FieldSite],
-    superinstructions: &[Superinstruction],
+    (methods, field_sites, superinstructions): (
+        &(impl liveness::MethodArguments + ?Sized),
+        &[FieldSite],
+        &[Superinstruction],
+    ),
     analysis: &mut CodeLiveness,
-    protected: &crate::bitset::BitSet,
-    storage: RegisterSet,
+    (protected, storage): (&crate::bitset::BitSet, RegisterSet),
     target: usize,
 ) -> Option<usize> {
     let mov = function.code[target];
