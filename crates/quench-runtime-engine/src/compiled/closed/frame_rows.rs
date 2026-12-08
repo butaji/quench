@@ -196,18 +196,25 @@ impl<H: Homes> staged::Frame<Emit<'_, '_>> for ClosedFrame<'_, H> {
 }
 
 impl<H: Homes> quench_runtime::staged::HostStepFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
-    /// There is no VM: an environment local's load is the caller's frame slot (`ClosedPlans::environment`).
+    /// The operation the caller made at the program's edge (`ClosedPlans::host`).
     fn vm_step(
         &mut self,
-        stage: &mut Emit<'_, '_>,
-        call: staged::CallOut,
+        _stage: &mut Emit<'_, '_>,
+        _call: staged::CallOut,
         _result: Option<Register>,
     ) -> Option<(ir::Value, Rep)> {
-        match call {
-            staged::CallOut::LoadEnvLocal { .. } if self.plans.slot.is_some() => {
-                self.slot_read(stage)
-            }
-            staged::CallOut::LoadEnvLocal { slot } if self.plans.environment => {
+        self.plans.host
+    }
+    /// There is no VM: an environment local's load is the caller's frame slot (`ClosedPlans::environment`).
+    fn local_step(
+        &mut self,
+        stage: &mut Emit<'_, '_>,
+        step: staged::LocalStep,
+        _operand: Option<Register>,
+    ) -> Option<(ir::Value, Rep)> {
+        match step {
+            staged::LocalStep::Load { .. } if self.plans.slot.is_some() => self.slot_read(stage),
+            staged::LocalStep::Load { slot } if self.plans.environment => {
                 self.homes.local_load(stage.builder, slot)
             }
             _ => self.plans.host,

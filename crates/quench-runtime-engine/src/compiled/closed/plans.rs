@@ -162,7 +162,7 @@ pub struct ClosedPlans {
     /// Every binary64 operand of the bitwise operator is within int32's range (a truncation is its ToInt32, NaN as 0): its
     /// ToInt32 is the truncation alone (`staged::int32::truncated_int32`), with no range or exactness test.
     pub truncated: bool,
-    /// The row's environment steps (`CallOut::LoadEnvLocal`, `StoreEnvLocal`) and frame-local rows are the
+    /// The row's environment steps (`LocalStep::Load`, `Store`) and frame-local rows are the
     /// caller's frame slots (`Homes::local_load`, `local_store`): a closed function's environment is
     /// scalar-replaced into its frame, as its own locals are.
     pub environment: bool,

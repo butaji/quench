@@ -13,7 +13,7 @@ pub use host_frame::HostRegisters;
 use super::*;
 use crate::bytecode::{FieldLookup, Operand, Register, WideInstruction};
 use crate::staged::{
-    CallOut, Concrete, Constant, Edge, EnvironmentFrame, Frame, GlobalFrame, GlobalName, NoPlans, NumericFrame,
+    CallOut, Concrete, Constant, Edge, EnvironmentFrame, Frame, GlobalFrame, GlobalName, LocalStep, NoPlans, NumericFrame,
     OperandValues, Operation, PropertyFrame, Protocol, Step,
 };
 
@@ -115,28 +115,7 @@ impl Vm {
             CallOut::Spread { .. } | CallOut::SuperCall { .. } => {
                 self.call_step(p, site, operation, (first, second), list)
             }
-            _ => self.operand_step(p, site, operation, first, operand),
-        }
-    }
-
-    /// The conversion and operator steps of `call_out` over its operand, else the name steps.
-    fn operand_step(
-        &mut self,
-        p: &ResidualProgram,
-        site: CallSite,
-        operation: CallOut,
-        first: Option<Value>,
-        operand: Value,
-    ) -> Result<Option<Value>, JsError> {
-        match operation {
-            CallOut::Equality { .. }
-            | CallOut::Binary { .. }
-            | CallOut::Delete { .. }
-            | CallOut::Decide { .. }
-            | CallOut::DecideOperand { .. } => {
-                self.operator_step(p, site, operation, (first, operand))
-            }
-            _ => self.name_step(p, site, operation, first),
+            _ => self.operator_step(p, site, operation, (first, operand)),
         }
     }
 

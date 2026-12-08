@@ -8,16 +8,11 @@ use crate::bytecode::{FieldLookup, Operand};
 /// The tag byte of each `CallOut`, which a helper-call row passes as its immediate.
 pub(crate) const TAG_EQUALITY: u8 = 0;
 pub(crate) const TAG_BINARY: u8 = 1;
-pub(crate) const TAG_LOAD_ENV_LOCAL: u8 = 5;
-pub(crate) const TAG_STORE_ENV_LOCAL: u8 = 6;
-pub(crate) const TAG_ARGUMENTS_LENGTH: u8 = 7;
 pub(crate) const TAG_SPREAD: u8 = 10;
 pub(crate) const TAG_DELETE: u8 = 11;
 pub(crate) const TAG_SUPER_CALL: u8 = 13;
 pub(crate) const TAG_DECIDE: u8 = 14;
 pub(crate) const TAG_ENUMERATED_GET: u8 = 15;
-pub(crate) const TAG_CLONE_ENV: u8 = 16;
-pub(crate) const TAG_ARGUMENT_GET: u8 = 17;
 // merge: HEAD's Accessor keeps its variant (used by vm/call_out.rs) under a fresh tag, since theirs took 16 and 17.
 pub(crate) const TAG_ACCESSOR: u8 = 18;
 pub(crate) const TAG_STORE_FIELD: u8 = 22;
@@ -53,19 +48,6 @@ pub enum CallOut {
         right: Operand,
         operator: u32,
     } = TAG_BINARY,
-    /// The environment local `slot` of the running frame, by the binding rules.
-    LoadEnvLocal { slot: u16 } = TAG_LOAD_ENV_LOCAL,
-    /// `source` to the environment local `slot` of the running frame, by the binding rules (a
-    /// `with` scope, TDZ, a constant), `initialize` where it declares the binding.
-    StoreEnvLocal {
-        source: Register,
-        slot: u16,
-        initialize: bool,
-    } = TAG_STORE_ENV_LOCAL,
-    /// The length of the arguments binding in local `slot`.
-    ArgumentsLength { slot: u16 } = TAG_ARGUMENTS_LENGTH,
-    /// The element `index` of the arguments binding in local `slot` (the VM's read, by the binding rules).
-    ArgumentGet { index: Register, slot: u16 } = TAG_ARGUMENT_GET,
     /// `delete base[key]` by the VM's `delete_reference_property_mode`, which throws on a
     /// refusal where `strict` or the running function is strict.
     Delete {
@@ -106,9 +88,6 @@ pub enum CallOut {
     } = TAG_DECIDE_OPERAND,
     /// `base[key]` of a for-in's enumerated read whose state's memo did not answer: the element read.
     EnumeratedGet { base: Register, key: Register } = TAG_ENUMERATED_GET,
-    /// The running activation's environment cloned by environment clone plan `plan`, the copy a
-    /// `for (let ...)` iteration's closures capture. It defines no register.
-    CloneEnv { plan: u32 } = TAG_CLONE_ENV,
     /// The `[[Get]]` of `atom` on `receiver` through cache `site` by the VM's field read
     /// (`Vm::get_field_cached`): where the site cached a getter, the getter runs by the
     /// interpreter's own activation (`call_value`) with `receiver` as `this`. The getter is the

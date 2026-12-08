@@ -1,79 +1,48 @@
-//! The binding steps: environment locals and arguments (`call_out`), and global names (`global_name_step`), by the binding
+//! The binding steps: the running activation's locals and arguments (`local_step`), and global names
+//! (`global_name_step`), by the binding
 //! rules of the running activation.
 
 use super::*;
 
 impl Vm {
-    /// The environment and arguments steps of `call_out`, by the binding rules of the
-    /// running activation; `value` is the operand a store takes.
-    pub(super) fn name_step(
+    /// The step `step` over the running activation's locals at `site`, by its binding rules; `operand` is the
+    /// value a store takes or the index an `arguments` element reads. The value it defines, if any: a store
+    /// defines the stored value unless it is a sloppy assignment to a function's own name.
+    pub fn local_step(
         &mut self,
         p: &ResidualProgram,
         site: CallSite,
-        operation: CallOut,
-        value: Option<Value>,
+        step: LocalStep,
+        operand: Option<Value>,
     ) -> Result<Option<Value>, JsError> {
-        let value = value.unwrap_or(Value::UNDEFINED);
-        match operation {
-            CallOut::LoadEnvLocal { .. }
-            | CallOut::StoreEnvLocal { .. }
-            | CallOut::CloneEnv { .. } => self.env_name_step(p, site, operation, value),
-            _ => self.arguments_name_step(p, site.owner, operation, value),
-        }
-    }
-
-    /// The environment steps of `name_step`: a local's load or store, and an iteration's clone of
-    /// its environment. The frame's own clone, as the environment-clone row makes it and the lane's clone
-    /// did: the frame's environment becomes its iteration copy where a closure captured it. Defines no register.
-    fn env_name_step(
-        &mut self,
-        p: &ResidualProgram,
-        site: CallSite,
-        operation: CallOut,
-        value: Value,
-    ) -> Result<Option<Value>, JsError> {
-        let owner = site.owner;
-        match operation {
-            CallOut::LoadEnvLocal { slot } => self
+        let (owner, value) = (site.owner, operand.unwrap_or(Value::UNDEFINED));
+        match step {
+            LocalStep::Load { slot } => self
                 .load_local_binding(p, owner, usize::from(slot), None)
                 .map(Some),
-            CallOut::StoreEnvLocal {
-                slot, initialize, ..
-            } => Ok(self
+            LocalStep::Store { slot, initialize } => Ok(self
                 .store_env_local(p, owner, usize::from(slot), value, initialize)?
                 .then_some(value)),
-            CallOut::CloneEnv { plan } => {
-                let frame = self.owner_frame(owner).expect("a clone names its frame");
-                let body = p.function(self.frames[frame].function as usize);
-                let clones = &body.environment_clones;
-                let clone = clones
-                    .get(plan as usize)
-                    .expect("a clone's plan belongs to the running function");
-                self.clone_frame_environment(frame, &clone.fresh, clones.resets(clone))?;
-                Ok(None)
+            LocalStep::ArgumentsLength { slot } => {
+                self.owner_arguments_read(p, owner, slot, None).map(Some)
             }
-            _ => unreachable!("{operation:?} is no environment step"),
+            LocalStep::Argument { slot } => self
+                .owner_arguments_read(p, owner, slot, Some(value))
+                .map(Some),
+            LocalStep::Clone { plan } => self.clone_environment(p, owner, plan).map(|()| None),
         }
     }
 
-    /// The arguments steps of `name_step`: the length of the running activation `owner`'s
-    /// `arguments`, and the element at `value` (the index operand), as the argument-get row reads it.
-    fn arguments_name_step(
-        &mut self,
-        p: &ResidualProgram,
-        owner: VarOwner,
-        operation: CallOut,
-        value: Value,
-    ) -> Result<Option<Value>, JsError> {
-        match operation {
-            CallOut::ArgumentsLength { slot } => {
-                self.owner_arguments_read(p, owner, slot, None).map(Some)
-            }
-            CallOut::ArgumentGet { slot, .. } => self
-                .owner_arguments_read(p, owner, slot, Some(value))
-                .map(Some),
-            _ => unreachable!("{operation:?} is no arguments step"),
-        }
+    /// The frame's own clone of its environment by plan `plan`, as the environment-clone row makes it and the
+    /// lane's clone did: the frame's environment becomes its iteration copy where a closure captured it.
+    fn clone_environment(&mut self, p: &ResidualProgram, owner: VarOwner, plan: u32) -> Result<(), JsError> {
+        let frame = self.owner_frame(owner).expect("a clone names its frame");
+        let body = p.function(self.frames[frame].function as usize);
+        let clones = &body.environment_clones;
+        let clone = clones
+            .get(plan as usize)
+            .expect("a clone's plan belongs to the running function");
+        self.clone_frame_environment(frame, &clone.fresh, clones.resets(clone))
     }
 
     /// The length (`key` `None`) or element of the running activation `owner`'s `arguments`

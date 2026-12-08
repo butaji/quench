@@ -20,6 +20,7 @@ pub(super) use decoders::decode;
 #[cfg(not(stencil_build))]
 pub use decoders::{GlobalLexicalAccess, global_lexical_access};
 pub use globals::GlobalName;
+pub use locals::LocalStep;
 use globals::{
     global_lexical_load, global_lexical_store, global_typeof, global_write, load_name,
     set_function_name,
@@ -278,7 +279,7 @@ fn protocol_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
             defining(stage, frame, answer, destination)
         }),
         Operation::CloneEnv { plan } => admitted::<KIND, { op_kind::CLONE_ENV }, _, _>(|| {
-            calling(stage, frame, CallOut::CloneEnv { plan }, None)
+            locals::by_host(stage, frame, LocalStep::Clone { plan }, (None, None))
         }),
         _ => iteration_step::<KIND, S, F>(stage, frame, operation),
     }

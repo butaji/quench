@@ -172,7 +172,7 @@ impl<R: HostRegisters> crate::staged::HostStepFrame<Concrete> for HostFrame<'_, 
             .read(&self.program.method_arguments, |operand| {
                 registers.operand(vm, owner, operand)
             });
-        let owner = self.registers.call_owner(self.vm, owner, operation.names_activation());
+        let owner = self.registers.call_owner(self.vm, owner, false);
         let site = CallSite { owner, ..self.site };
         match self.vm.call_out(self.program, site, operation, operands)
         {
@@ -194,6 +194,20 @@ impl<R: HostRegisters> crate::staged::HostStepFrame<Concrete> for HostFrame<'_, 
         let (first, second) = (self.operand_value(stage, first), self.operand_value(stage, second));
         let site = self.step_site(step.names_activation());
         let value = self.vm.protocol_step(self.program, site, step, first, second);
+        self.answer(value)
+    }
+
+    /// The VM's step over the running activation's locals, made for the owner the step names. A raise is
+    /// stashed for the runner.
+    fn local_step(
+        &mut self,
+        stage: &mut Concrete,
+        step: LocalStep,
+        operand: Option<Register>,
+    ) -> Option<(u64, ())> {
+        let value = self.operand_value(stage, operand);
+        let site = self.step_site(step.names_activation());
+        let value = self.vm.local_step(self.program, site, step, value);
         self.answer(value)
     }
 

@@ -1,6 +1,7 @@
 //! Staged name tests: environment and calls.
 
 use super::*;
+use crate::staged::LocalStep;
 
 #[test]
 fn an_environment_local_reads_the_dense_slot_and_leaves_at_a_marker_or_past_the_run() {
@@ -36,7 +37,7 @@ fn an_environment_local_without_storage_is_read_by_the_vm_and_declines_with_the_
         ),
         "the VM reads it"
     );
-    assert_eq!(frame.calls, [(CallOut::LoadEnvLocal { slot: 0 }, Some(0))]);
+    assert_eq!(frame.local_steps, [(LocalStep::Load { slot: 0 }, None)]);
     frame.declines = true;
     assert!(matches!(
         run(

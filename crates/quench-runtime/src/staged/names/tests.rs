@@ -5,7 +5,7 @@ use crate::heap::EnvironmentSlots;
 use crate::staged::Operation as Row;
 use crate::staged::{
     CallOut, Concrete, Constant, Edge, EnvironmentFrame, Frame, GlobalBinding, GlobalFrame,
-    GlobalName, NoPlans, NumericFrame, Operation, PropertyFrame, Protocol, Step, step,
+    GlobalName, LocalStep, NoPlans, NumericFrame, Operation, PropertyFrame, Protocol, Step, step,
 };
 use crate::typed_ir::Type;
 mod environment_and_calls;
@@ -24,6 +24,7 @@ struct Probe {
     property_keys: Vec<Register>,
     protocols: Vec<(Protocol, [Option<Register>; 2])>,
     global_names: Vec<(GlobalName, Option<Register>)>,
+    local_steps: Vec<(LocalStep, Option<Register>)>,
     global_writes: Vec<(u32, u16, u64, bool)>,
     /// The immutable global a read of this frame resolves, if any.
     constant: Option<Value>,
@@ -120,6 +121,18 @@ impl crate::staged::HostStepFrame<Concrete> for Probe {
             return None;
         }
         self.global_names.push((name, source));
+        Some((Value::number(9.0).to_bits(), ()))
+    }
+    fn local_step(
+        &mut self,
+        _stage: &mut Concrete,
+        step: LocalStep,
+        operand: Option<Register>,
+    ) -> Option<(u64, ())> {
+        if !self.answers() {
+            return None;
+        }
+        self.local_steps.push((step, operand));
         Some((Value::number(9.0).to_bits(), ()))
     }
     fn for_in_next(&mut self, _stage: &mut Concrete, _state: Register) -> Option<(u64, ())> {

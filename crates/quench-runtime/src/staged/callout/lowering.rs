@@ -4,7 +4,7 @@
 use super::*;
 
 /// What the host completes in place of a row whose words leave part of it (`Vm::call_out_row`): the
-/// register it defines, and whether its owner is the running activation (`CallOut::names_activation`).
+/// register it defines, and whether its owner is the running activation (`LocalStep::names_activation`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct HostStep {
     pub destination: Option<Register>,
@@ -70,7 +70,39 @@ impl<W, P> Operation<W, P> {
         })
     }
 
+    /// The step over the running activation's locals a row leaves to the host where its words leave it
+    /// (`HostStepFrame::local_step`), with the register it takes and the register it defines.
+    pub fn host_local_step(&self) -> Option<(LocalStep, Option<Register>, Option<Register>)> {
+        Some(match *self {
+            Self::LoadEnvLocal { destination, slot } => {
+                (LocalStep::Load { slot }, None, Some(destination))
+            }
+            Self::StoreEnvLocal {
+                source,
+                slot,
+                result,
+                initialize,
+            } => (LocalStep::Store { slot, initialize }, Some(source), result),
+            Self::ArgumentsLength { destination, slot } => {
+                (LocalStep::ArgumentsLength { slot }, None, Some(destination))
+            }
+            Self::ArgumentGet {
+                destination,
+                index,
+                slot,
+            } => (LocalStep::Argument { slot }, Some(index), Some(destination)),
+            Self::CloneEnv { plan } => (LocalStep::Clone { plan }, None, None),
+            _ => return None,
+        })
+    }
+
     pub fn host_step(&self) -> Option<HostStep> {
+        if let Some((step, _, destination)) = self.host_local_step() {
+            return Some(HostStep {
+                destination,
+                names_activation: step.names_activation(),
+            });
+        }
         if let Some((_, destination)) = self.host_global_name() {
             return Some(HostStep {
                 destination,
@@ -89,10 +121,10 @@ impl<W, P> Operation<W, P> {
                 names_activation: false,
             });
         }
-        let (call, destination) = self.call_out()?;
+        let (_, destination) = self.call_out()?;
         Some(HostStep {
             destination,
-            names_activation: call.names_activation(),
+            names_activation: false,
         })
     }
 
@@ -141,38 +173,6 @@ impl<W, P> Operation<W, P> {
                 key,
                 ..
             } => (CallOut::EnumeratedGet { base, key }, Some(destination)),
-            _ => return self.binding_call_out(),
-        })
-    }
-
-    /// The environment rows of `call_out`: the locals, the arguments and the environment clone.
-    fn binding_call_out(&self) -> Option<(CallOut, Option<Register>)> {
-        Some(match *self {
-            Self::LoadEnvLocal { destination, slot } => {
-                (CallOut::LoadEnvLocal { slot }, Some(destination))
-            }
-            Self::StoreEnvLocal {
-                source,
-                slot,
-                result,
-                initialize,
-            } => (
-                CallOut::StoreEnvLocal {
-                    source,
-                    slot,
-                    initialize,
-                },
-                result,
-            ),
-            Self::ArgumentsLength { destination, slot } => {
-                (CallOut::ArgumentsLength { slot }, Some(destination))
-            }
-            Self::ArgumentGet {
-                destination,
-                index,
-                slot,
-            } => (CallOut::ArgumentGet { index, slot }, Some(destination)),
-            Self::CloneEnv { plan } => (CallOut::CloneEnv { plan }, None),
             _ => return self.operator_call_out(),
         })
     }

@@ -251,14 +251,14 @@ pub enum Operation<W, P> {
     /// Define `destination` with the length of the arguments binding in local `slot`.
     ArgumentsLength { destination: Register, slot: u16 },
     /// Define `destination` with element `index` of the arguments binding in local `slot`: a keeping
-    /// activation's kept value, else the frame's or the VM's read (`CallOut::ArgumentGet`).
+    /// activation's kept value, else the frame's or the VM's read (`LocalStep::Argument`).
     ArgumentGet {
         destination: Register,
         index: Register,
         slot: u16,
     },
     /// Clone the running activation's environment by environment clone plan `plan`: a frame's own
-    /// environment, or an environment window's (`CallOut::CloneEnv`). Defines no register.
+    /// environment, or an environment window's (`LocalStep::Clone`). Defines no register.
     CloneEnv { plan: u32 },
     /// Define `destination` with the `typeof` name of the global `atom` through cache `site`
     /// (the lane's own read); an unresolvable name is `undefined`, not an error.
