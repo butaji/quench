@@ -36,7 +36,7 @@ script_handler! {
             r.set(i.a, value);
             next!(cx, r, following(ip), Carried { acc: Slot::of(value), ..Carried::script_in(cx, view) })
         }
-        sibling!(general_step_in_lane, r, ip, Carried::script_in(cx, view))
+        resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
     }
 }
 
@@ -54,7 +54,7 @@ script_handler! {
             r.set(i.a, value);
             next!(cx, r, following(ip), Carried { acc: Slot::of(value), ..Carried::script_in(cx, view) })
         }
-        sibling!(general_step_in_lane, r, ip, Carried::script_in(cx, view))
+        resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
     }
 }
 

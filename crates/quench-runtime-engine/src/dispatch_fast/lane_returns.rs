@@ -72,8 +72,12 @@ return_handler! {
     /// the `Return` record's own path.
     pub(super) fn return_constant_miss<LEAF: u8>(cx, r, ip, i, view) {
         let value = i.constant();
-        if let Some(resumed) = complete_plain_activation_in_lane::<LEAF>(cx, value) {
-            resume!(cx, resumed)
+        // The common return is the `Return` row's own staged step (`step_activation_return_of`).
+        if let Some(returned) = quench_runtime::staged::call_return::step_activation_return_of(
+            &mut completions::LaneScriptReturn::<LEAF>::running(cx),
+            value,
+        ) {
+            resume!(cx, completions::resumed_script(cx, returned))
         }
         // Any other completion is the `Return` record's, of the constant written to its register.
         r.set(i.a, value);
