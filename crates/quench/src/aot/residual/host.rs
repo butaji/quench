@@ -25,6 +25,7 @@ mod number_format;
 #[path = "../../../../quench-runtime/src/number_radix.rs"]
 mod number_radix;
 #[path = "../../../../quench-runtime/src/number_shortest.rs"]
+#[allow(dead_code)] // Its layout only: the digits are the VM's (`system::shortest_digits`).
 mod number_shortest;
 #[path = "../replay_support/number_text.rs"]
 mod number_text;
@@ -367,6 +368,9 @@ pub(super) unsafe fn write_all(fd: i32, bytes: *const u8, length: usize) {
 /// The calls the edge rows make of the system (`replay_support/bare.rs` in an image).
 mod system {
     use std::sync::atomic::{AtomicUsize, Ordering};
+
+    /// The shortest digits of a Number: the VM's own (Ryu), which match the strict image's exact ones.
+    pub(super) use quench_runtime::number_to_string::shortest_digits;
 
     /// The arena's reservation: address space only, which the kernel backs as it is touched.
     /// Where the system refuses that much (strict overcommit, or under valgrind), half of it is

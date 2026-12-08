@@ -17,6 +17,9 @@ unsafe extern "C" {
     fn mmap(address: usize, length: usize, protection: i32, flags: i32, fd: i32, offset: i64) -> usize;
 }
 
+/// The shortest digits of a Number (`number_shortest`): the exact algorithm, which links no crate.
+pub(super) use super::number_shortest::shortest as shortest_digits;
+
 /// Ends the process with `status`.
 pub(super) fn exit(status: i32) -> ! {
     // SAFETY: `_exit` reads only the status.
