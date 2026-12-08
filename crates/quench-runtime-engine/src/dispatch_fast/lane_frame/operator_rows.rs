@@ -263,10 +263,7 @@ script_handler! {
                 } else if const { FORM == OPERANDS_INT32 } {
                     operator_row::<OP, ACC, OPERATOR, OPERANDS_ANY> as Handler
                 } else {
-                    // The Number form's operand pair is no Number pair: the opcode's row miss, whose
-                    // pure operation (a string's `+`, a string relation) answers in place before the
-                    // general step (`row_miss`).
-                    row_miss::<FLAG_UNREAD>(LaneFields::<OP>::OPCODE)
+                    general_step_in_lane as Handler
                 };
                 requicken(ip, widened);
                 sibling!(widened, r, ip, view)
