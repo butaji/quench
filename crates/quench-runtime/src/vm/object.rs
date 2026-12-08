@@ -157,7 +157,7 @@ pub enum PolymorphicHit {
 impl PolymorphicHit {
     /// The own hit at `slot` of `receiver`, whose exact shape an entry matched: that match
     /// rules out dictionary storage, so its layout id names shape and form at once.
-    #[inline(always)]
+    #[inline]
     pub(crate) fn own(receiver: &Object, slot: u16) -> Self {
         Self::Own {
             entry: FieldCache::own(receiver.exact_shape(), slot),
@@ -167,7 +167,7 @@ impl PolymorphicHit {
 
     /// An own hit's entry as a lane record's hint: keyed by the receiver's layout id, which the
     /// hinted hits compare whole (`hinted_polymorphic_field_hit`). `None` for the other hits.
-    #[inline(always)]
+    #[inline]
     pub fn hint(self) -> Option<FieldCache> {
         match self {
             Self::Own { entry, layout } => Some(FieldCache {
