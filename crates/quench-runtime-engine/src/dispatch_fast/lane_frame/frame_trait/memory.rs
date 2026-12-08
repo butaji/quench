@@ -71,7 +71,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
         unsafe { local(context, self.registers, ip, slot, value) }.then_some(())
     }
 
-    #[inline]
+    #[inline(always)]
     pub(super) fn frame_capture_slot(
         &mut self,
         _stage: &mut Concrete,
