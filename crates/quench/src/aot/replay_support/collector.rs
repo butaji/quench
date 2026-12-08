@@ -70,7 +70,7 @@ mod sweep;
 /// Large objects: spans of whole pages.
 mod spans;
 pub(super) use cells::class_bytes;
-use cells::{cells, CUTS, RECIPROCAL_SHIFT};
+use cells::{cells, cut, RECIPROCAL_SHIFT};
 
 /// The collector's state: the reservation and its tables, the free lists and the roots. One thread owns it.
 struct Heap {
@@ -440,7 +440,7 @@ impl Heap {
         let page = self.page_index(word);
         // SAFETY: the kind table covers the heap.
         let kind = usize::from(unsafe { *self.kinds.add(page) });
-        let Some(cut) = CUTS.get(kind) else {
+        let Some(cut) = cut(kind) else {
             // SAFETY: the caller's contract.
             return unsafe { self.mark_spanned(page, trace) };
         };
