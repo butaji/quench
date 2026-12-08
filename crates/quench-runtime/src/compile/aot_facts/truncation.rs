@@ -7,7 +7,7 @@
 
 use crate::bitset::BitSet;
 use crate::bytecode::{
-    ConstructArguments, FieldBase, FieldLayout, ImmediateLayout, ImmediateRole, InstructionField, Register, RegisterWindow, WideInstruction,
+    ConstructArguments, FieldBase, FieldLayout, ImmediateLayout, InstructionField, Register, RegisterWindow, WideInstruction,
     for_each_instruction_successor,
 };
 use crate::staged::numeric::ArithmeticOperation;
@@ -127,7 +127,7 @@ fn immediate_reads(instruction: WideInstruction, register: Register) -> bool {
         }
         _ => false,
     };
-    named || matches!(op.immediate_role(), ImmediateRole::MethodSiteIndex | ImmediateRole::SuperinstructionIndex)
+    named || op.immediate_role().indexes_reads()
 }
 
 fn holds(window: RegisterWindow, register: Register) -> bool {
