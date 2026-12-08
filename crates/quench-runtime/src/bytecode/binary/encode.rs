@@ -209,17 +209,22 @@ fn write_function_entry(
     sink: &mut RecordSink,
 ) -> bool {
     let deferred = index != ROOT_FUNCTION;
-    let unlowered = unlowered_record(index, function, &sink.load_records);
+    let unlowered = encodes_unlowered(index, function, &sink.load_records);
     let rewrites_pending = program.rewrite_ranges.defers(index);
-    out.u8(match (deferred, unlowered.is_some(), rewrites_pending) {
+    out.u8(match (deferred, unlowered, rewrites_pending) {
         (false, _, _) => 0,
         (true, false, _) => 1,
         (true, true, false) => DEFERRED_UNLOWERED,
         (true, true, true) => DEFERRED_UNREWRITTEN,
     });
     write_function_header(out, &function.header());
-    if let Some(record) = unlowered {
-        return write_unlowered_entry(out, program, &record, sink);
+    if unlowered {
+        return function.unlowered.with(|held| {
+            held.expect("an unlowered slot holds its record")
+                .read(function.header(), |record| {
+                    write_unlowered_entry(out, program, record, sink)
+                })
+        });
     }
     match sink.load_records.get(index as u32).cloned() {
         Some(range) => write_loaded_entry(
@@ -234,23 +239,18 @@ fn write_function_entry(
     }
 }
 
-/// The unlowered record of function `index`, when it is encoded so: a function that no load
+/// Whether function `index` is encoded as its unlowered record: a function that no load
 /// encoded, of a dynamic execution, whose record is not yet lowered.
-fn unlowered_record(
+fn encodes_unlowered(
     index: usize,
     function: &crate::bytecode::FunctionSlot,
     load_records: &RecordRanges,
-) -> Option<crate::bytecode::Function> {
-    (index != ROOT_FUNCTION
+) -> bool {
+    index != ROOT_FUNCTION
         && crate::DYNAMIC_EXECUTION_ENABLED
         && !load_records.contains(index as u32)
-        && function.record.get().is_none())
-    .then(|| {
-        function
-            .unlowered
-            .with(|unlowered| unlowered.map(|unlowered| unlowered.function(function.header())))
-    })
-    .flatten()
+        && function.record.get().is_none()
+        && !function.unlowered.is_none()
 }
 
 /// An unlowered record, which its first read lowers: its own names settle against its enclosing

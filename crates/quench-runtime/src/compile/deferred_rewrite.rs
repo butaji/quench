@@ -66,10 +66,10 @@ impl<'a> Compiler<'a> {
     /// Whether function `id`, which the program keeps, leaves its rewrites to its first read.
     /// A program that keeps most of its functions without running them pays for the rewrites
     /// of only the ones that run: an eval of a bundle, and a host script's kept form, which
-    /// the load encodes whole (`load_encoding`) and whose records a first read decodes. The
-    /// root runs at once, so its rewrites stay in the load.
+    /// the load encodes whole (`ReplayState::encoded`, an entry's included) and whose records
+    /// a first read decodes. The root runs at once, so its rewrites stay in the load.
     fn defers_kept_rewrites(&mut self, id: usize, function: &BcFunction) -> bool {
-        let kept_form = self.eval_context.is_some() || self.replays.load_encoding.is_some();
+        let kept_form = self.eval_context.is_some() || self.replays.encoded;
         let defers = kept_form
             && id != crate::vm::ROOT_FUNCTION_ID as usize
             && self.may_defer_kept_rewrites();

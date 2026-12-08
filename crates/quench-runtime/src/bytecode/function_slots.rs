@@ -123,6 +123,14 @@ impl Unlowered {
         }
     }
 
+    /// `read` over the record, borrowed where the slot holds it as compiled.
+    pub(super) fn read<R>(&self, header: FunctionHeader, read: impl FnOnce(&Function) -> R) -> R {
+        match self {
+            Self::Record(function) => read(function),
+            _ => read(&self.function(header)),
+        }
+    }
+
     pub(super) fn into_function(self, header: FunctionHeader) -> Function {
         match self {
             Self::Record(function) => std::rc::Rc::unwrap_or_clone(function),

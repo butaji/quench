@@ -19,9 +19,10 @@ mod reparse;
 use oxc_allocator::Allocator;
 pub(super) use reparse::{Nesting, ReparseFailure, parse_chunk, reparse};
 mod parse_arena;
+mod syntax_check;
 use oxc_ast::ast::{
-    Argument, CallExpression, Expression, ExpressionStatement, Function, FunctionBody,
-    IdentifierReference, Program, Statement,
+    Argument, CallExpression, Expression, ExpressionStatement, FunctionBody, IdentifierReference,
+    Program, Statement,
 };
 use oxc_ast_visit::{VisitMut, walk_mut};
 use oxc_span::SourceType;
@@ -29,10 +30,11 @@ pub(crate) use parse_arena::sized_arena;
 pub(super) use parse_arena::{arena, release_after, release_parsed_free_pages};
 pub(crate) use parse_arena::{expire_warm_arena, release_warm_arena};
 use rustc_hash::FxHashSet;
+pub(crate) use syntax_check::{syntax_valid, syntax_valid_skimming};
 #[cfg(feature = "verify-replay")]
 use {
     oxc_ast::ast::{
-        Class, FunctionType, MethodDefinition, ObjectProperty, ParenthesizedExpression,
+        Class, Function, FunctionType, MethodDefinition, ObjectProperty, ParenthesizedExpression,
         PropertyKind,
     },
     oxc_ast_visit::{Visit, walk},
@@ -340,144 +342,14 @@ pub(super) fn text_alone(
 }
 
 /// The wrapper of a plain function parsed alone: an expression parses parenthesized.
-fn plain_wrapper(expression: bool) -> (&'static str, &'static str) {
+pub(super) fn plain_wrapper(expression: bool) -> (&'static str, &'static str) {
     if expression { ("(", ")") } else { ("", "") }
 }
 
-/// Whether `source` parses as `source_type` with no syntax error OXC reports, parsing and
-/// checking the bodies of its functions one at a time: a lazily parsed body is checked as
-/// its source parsed alone, which reports every error the whole program reports inside it
-/// (TOD-929 stage 1), so the whole program's tree never exists at once. A body can fail
-/// alone and not in its program (a private name of an enclosing class), so a failure inside
-/// one is settled by checking the whole program.
-pub(crate) fn syntax_valid(source: &str, source_type: SourceType) -> bool {
-    match syntax_verdict(source, source_type, 0) {
-        Verdict::Valid => true,
-        Verdict::Invalid => false,
-        Verdict::BodyFailed => syntax_valid_whole(source, source_type),
-    }
-}
-
-/// The whole program's tree checked at once.
-fn syntax_valid_whole(source: &str, source_type: SourceType) -> bool {
-    let allocator = arena(source);
-    let parsed = oxc_parser::Parser::new(&allocator, source, source_type).parse();
-    parsed.diagnostics.is_empty()
-        && oxc_semantic::SemanticBuilder::new()
-            .with_check_syntax_error(true)
-            .build(&parsed.program)
-            .diagnostics
-            .is_empty()
-}
-
-/// What a lazily parsed check of a text found.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Verdict {
-    Valid,
-    /// The code outside its lazily parsed bodies has an error, which the whole text has too.
-    Invalid,
-    /// A body parsed alone has an error, which the whole text may not.
-    BodyFailed,
-}
-
-fn syntax_verdict(text: &str, source_type: SourceType, lazy_from: u32) -> Verdict {
-    let allocator = arena(text);
-    let parsed = oxc_parser::Parser::new(&allocator, text, source_type)
-        .with_options(oxc_parser::ParseOptions {
-            lazy_function_bodies: Some(lazy_from),
-            ..oxc_parser::ParseOptions::default()
-        })
-        .parse();
-    if !parsed.diagnostics.is_empty()
-        || !oxc_semantic::SemanticBuilder::new()
-            .with_check_syntax_error(true)
-            .build(&parsed.program)
-            .diagnostics
-            .is_empty()
-    {
-        return Verdict::Invalid;
-    }
-    if parsed.lazy_function_bodies.is_empty() {
-        return Verdict::Valid;
-    }
-    let mut lazy = LazyFunctions {
-        starts: parsed.lazy_function_bodies.iter().copied().collect(),
-        strict: source_type.is_module() || has_use_strict(&parsed.program.directives),
-        found: Vec::new(),
-    };
-    oxc_ast_visit::Visit::visit_program(&mut lazy, &parsed.program);
-    let found = lazy.found;
-    drop(parsed);
-    drop(allocator);
-    if found
-        .into_iter()
-        .all(|function| lazy_body_valid(text, source_type, function))
-    {
-        Verdict::Valid
-    } else {
-        Verdict::BodyFailed
-    }
-}
-
-/// Whether one lazily parsed function body is valid, parsed alone inside its wrapper.
-fn lazy_body_valid(text: &str, source_type: SourceType, function: LazyFunction) -> bool {
-    let snippet = &text[function.start as usize..function.end as usize];
-    let (alone, offset) = text_alone(
-        ("", snippet),
-        plain_wrapper(function.expression),
-        function.inherited_strict,
-        source_type,
-    );
-    syntax_verdict(&alone, source_type, offset + 1) == Verdict::Valid
-}
-
-fn has_use_strict(directives: &[oxc_ast::ast::Directive<'_>]) -> bool {
+pub(super) fn has_use_strict(directives: &[oxc_ast::ast::Directive<'_>]) -> bool {
     directives
         .iter()
         .any(|directive| directive.directive == "use strict")
-}
-
-/// A function whose body was parsed lazily, as it parses alone.
-struct LazyFunction {
-    start: u32,
-    end: u32,
-    expression: bool,
-    inherited_strict: bool,
-}
-
-/// The functions of a program whose bodies were parsed lazily, with the strictness each
-/// inherits.
-struct LazyFunctions {
-    starts: FxHashSet<u32>,
-    strict: bool,
-    found: Vec<LazyFunction>,
-}
-
-impl<'a> oxc_ast_visit::Visit<'a> for LazyFunctions {
-    fn visit_function(&mut self, function: &Function<'a>, flags: oxc_syntax::scope::ScopeFlags) {
-        let Some(body) = function.body.as_deref() else {
-            return oxc_ast_visit::walk::walk_function(self, function, flags);
-        };
-        if self.starts.contains(&body.span.start) {
-            self.found.push(LazyFunction {
-                start: function.span.start,
-                end: function.span.end,
-                expression: function.r#type == oxc_ast::ast::FunctionType::FunctionExpression,
-                inherited_strict: self.strict,
-            });
-            return;
-        }
-        let strict = self.strict;
-        self.strict |= has_use_strict(&body.directives);
-        oxc_ast_visit::walk::walk_function(self, function, flags);
-        self.strict = strict;
-    }
-
-    fn visit_class(&mut self, class: &oxc_ast::ast::Class<'a>) {
-        let strict = std::mem::replace(&mut self.strict, true);
-        oxc_ast_visit::walk::walk_class(self, class);
-        self.strict = strict;
-    }
 }
 
 #[cfg(test)]

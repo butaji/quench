@@ -364,7 +364,8 @@ pub(super) fn detect_text_kind(text: &str) -> quench_runtime::SourceKind {
             return quench_runtime::SourceKind::Script;
         }
         let wrapper = [WRAPPER_PREFIX, text, WRAPPER_SUFFIX].concat();
-        if valid_source(&wrapper, oxc_span::SourceType::cjs()) {
+        // The wrapper is only tested, so the bodies the skim decides are not built.
+        if quench_runtime::Engine::syntax_valid_skimming(&wrapper, oxc_span::SourceType::cjs()) {
             return quench_runtime::SourceKind::Script;
         }
         module_syntax_kind(text)

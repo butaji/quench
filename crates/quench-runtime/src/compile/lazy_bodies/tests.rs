@@ -1,4 +1,5 @@
-use super::{syntax_valid, syntax_valid_whole as valid_whole};
+use super::syntax_check::syntax_valid_whole as valid_whole;
+use super::{syntax_valid, syntax_valid_skimming};
 use oxc_span::SourceType;
 
 #[test]
@@ -27,6 +28,30 @@ fn lazy_syntax_check_agrees_with_the_whole_program() {
                 syntax_valid(source, source_type),
                 valid_whole(source, source_type),
                 "{source_type:?}: {source}"
+            );
+        }
+    }
+}
+
+/// Skimming the bodies it decides loses no error the whole program reports.
+#[test]
+fn skimming_check_agrees_with_the_whole_program() {
+    let cases = [
+        "var a = 1; function f() { let a; let a; }",
+        "let a; let a; function f() { return 1 }",
+        "function f() { return 1 } function g() { import.meta }",
+        "function f() { return 1 } function g() { super.x }",
+        "function f(a, b) { 'use strict'; with (a) {} }",
+        "function f() { return 1 }",
+        "function f() { var g = function () { return arguments }; return g }",
+    ];
+    for source in cases {
+        for source_type in [SourceType::script(), SourceType::cjs(), SourceType::mjs()] {
+            let whole = valid_whole(source, source_type);
+            assert_eq!(
+                syntax_valid_skimming(source, source_type),
+                whole,
+                "{source}"
             );
         }
     }

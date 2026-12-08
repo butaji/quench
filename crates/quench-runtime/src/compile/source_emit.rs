@@ -142,9 +142,9 @@ fn plan_first_calls(
     if let ParsedProgramShape::FirstCallChunk(window) = request.expected_shape {
         shift_chunk_positions(compiler, window.start());
     }
-    compiler.replays.load_encoding = (compiler.replays.replayable_source
-        && request.released == ReleasedRecords::Encoded)
-        .then(Default::default);
+    compiler.replays.encoded = request.released == ReleasedRecords::Encoded;
+    compiler.replays.load_encoding =
+        (compiler.replays.replayable_source && compiler.replays.encoded).then(Default::default);
 }
 
 /// Moves a first-call chunk's positions, which its text parsed alone gave, to where its

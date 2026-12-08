@@ -361,6 +361,12 @@ impl Engine {
         lazy_bodies::syntax_valid(source, source_type)
     }
 
+    /// `syntax_valid` by one parse that skims every body it can decide unbuilt
+    /// (`lazy_bodies::syntax_valid_skimming`), for a caller that keeps no tree.
+    pub fn syntax_valid_skimming(source: &str, source_type: SourceType) -> bool {
+        lazy_bodies::syntax_valid_skimming(source, source_type)
+    }
+
     /// Parse TypeScript directly: annotations remain available to analysis and
     /// replay. They do not establish runtime representation invariants.
     pub fn specialize_typescript(

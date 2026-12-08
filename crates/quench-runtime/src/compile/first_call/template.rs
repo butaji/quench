@@ -36,14 +36,21 @@ impl StubTemplates {
 
     /// The finished program's slot of function `id`, unlowered: a templated stub shares the
     /// first such record of its slot, which its header makes its own on first read
-    /// (`FunctionSlot::unlowered_template`); any other function is packed.
+    /// (`FunctionSlot::unlowered_template`); any other function is packed, unless the program
+    /// is `encoded` whole next: the encoding reads every record once and the program is then
+    /// dropped, so packing would only be undone for it.
     pub(in crate::compile) fn unlowered(
         &mut self,
         id: usize,
         function: BcFunction,
+        encoded: bool,
     ) -> crate::bytecode::FunctionSlot {
         let Some(kind) = self.kinds.get(id).copied().flatten() else {
-            return crate::bytecode::FunctionSlot::unlowered_packed(function);
+            return if encoded {
+                crate::bytecode::FunctionSlot::unlowered(function)
+            } else {
+                crate::bytecode::FunctionSlot::unlowered_packed(function)
+            };
         };
         let template = self.shared[usize::from(kind)]
             .get_or_insert_with(|| std::rc::Rc::new(function.clone()))

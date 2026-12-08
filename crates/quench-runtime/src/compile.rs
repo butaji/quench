@@ -382,11 +382,8 @@ impl Engine {
             };
             (shape, released, SourceType::script().with_typescript(true))
         } else if options.keep_records {
-            (
-                ParsedProgramShape::KeptRecords,
-                ReleasedRecords::Dropped,
-                SourceType::script(),
-            )
+            // It releases no record; `released` still says whether its host encodes it whole.
+            (ParsedProgramShape::KeptRecords, released, SourceType::script())
         } else if first_call {
             (
                 ParsedProgramShape::FirstCallScript,
@@ -914,6 +911,9 @@ struct ReplayState<'a> {
     /// The compile-cache records of the functions released during the load, when its
     /// program will be encoded (`ReleasedRecords::Encoded`).
     load_encoding: Option<crate::bytecode::LoadEncoding>,
+    /// Whether the host encodes the finished program whole and runs it from that kept form
+    /// (`ReleasedRecords::Encoded`): its records are read once more, by the encoding.
+    encoded: bool,
 }
 
 impl ReplayState<'_> {

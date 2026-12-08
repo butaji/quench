@@ -319,6 +319,7 @@ impl Compiler<'_> {
     ) -> AppendVec<FunctionSlot> {
         let released = &lowered.released;
         let lower_at_load = lowered.lower_at_load;
+        let encoded = self.replays.encoded;
         // Collected into a table of its own size: an in-place collect would keep the records'
         // larger allocation.
         let mut slots = Vec::with_capacity(lowered.functions.len());
@@ -330,7 +331,7 @@ impl Compiler<'_> {
                     Some(function) if lowered_here(lower_at_load, id) => {
                         FunctionSlot::compiled(function)
                     }
-                    Some(function) => self.first_call.templates.unlowered(id, function),
+                    Some(function) => self.first_call.templates.unlowered(id, function, encoded),
                     None => FunctionSlot::released(released[&(id as u32)].header),
                 }),
         );
