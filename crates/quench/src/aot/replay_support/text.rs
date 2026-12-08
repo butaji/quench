@@ -35,6 +35,11 @@ pub(super) fn text_append(bytes: &[u8]) {
     }
 }
 
+/// The most words a copy by two overlapping words covers: a copy of a count up to this many words is two words.
+const OVERLAPPING_COPY_WORDS: usize = 2;
+/// The capacity a full text grows by.
+const TEXT_GROWTH: usize = 2;
+
 /// Copies `bytes` to `to`: a count of one to two words as its first and last words, which overlap (a literal piece or a
 /// number's digits, where a call to `memcpy` costs more than the copy), any other by `memcpy`.
 ///
@@ -46,7 +51,7 @@ unsafe fn copy_bytes(bytes: &[u8], to: *mut u8) {
     let count = bytes.len();
     // SAFETY: the caller's contract; both words lie within the `count` bytes at either end.
     unsafe {
-        if (WORD..=2 * WORD).contains(&count) {
+        if (WORD..=OVERLAPPING_COPY_WORDS * WORD).contains(&count) {
             let (first, last) = (
                 bytes.as_ptr().cast::<u64>().read_unaligned(),
                 bytes.as_ptr().add(count - WORD).cast::<u64>().read_unaligned(),
@@ -68,7 +73,7 @@ fn grown_append(bytes: &[u8]) {
     unsafe {
         let (at, length, capacity) = TEXT;
         let needed = length + bytes.len();
-        let capacity = (2 * capacity).max(needed);
+        let capacity = (TEXT_GROWTH * capacity).max(needed);
         let (grown, _) = super::super::arena::grow_unzeroed(capacity, false);
         core::ptr::copy_nonoverlapping(at, grown, length);
         core::ptr::copy_nonoverlapping(bytes.as_ptr(), grown.add(length), bytes.len());
