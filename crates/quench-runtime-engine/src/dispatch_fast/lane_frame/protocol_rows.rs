@@ -17,7 +17,7 @@ pub(crate) mod protocol_family {
     pub(crate) const PRIVATE: u16 = 2 << 8;
     /// Script calls (`script_call_miss_of`).
     pub(crate) const SCRIPT_CALL: u16 = 3 << 8;
-    /// Iterator and generator steps (the general step).
+    /// Iterator and generator steps (`iteration_miss_of`).
     pub(crate) const ITERATION: u16 = 4 << 8;
     /// Native, applied, spread and array calls (`native_call_miss_of`).
     pub(crate) const NATIVE_CALL: u16 = 5 << 8;
@@ -65,6 +65,7 @@ pub(super) const fn later_protocol_miss(miss: u16) -> Handler {
         F::RETURN => super::super::return_miss_of(F::parameters(miss)),
         F::FRAME_CALL => super::super::frame_call_miss_of(F::parameters(miss)),
         F::LEAF_CALL => super::super::leaf_call_miss_of(F::parameters(miss)),
+        F::ITERATION => super::super::protocol_misses::iteration::iteration_miss_of(F::parameters(miss)),
         _ => general_step_in_lane,
     }
 }
