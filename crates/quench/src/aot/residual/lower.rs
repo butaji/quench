@@ -213,7 +213,15 @@ impl Module<'_> {
                 .collect::<Vec<_>>()
         };
         let mut signature = ir::Signature::new(self.call_conv);
-        signature.params = abi(params);
+        // An int32 parameter arrives zero-extended to the word: each caller extends it once, and the callee's
+        // 64-bit uses of it (an index, a loop counter it seeds) need no extension of their own.
+        signature.params = abi(params)
+            .into_iter()
+            .map(|param| match param.value_type == types::I32 {
+                true => param.uext(),
+                false => param,
+            })
+            .collect();
         signature.returns = abi(returns);
         signature
     }
