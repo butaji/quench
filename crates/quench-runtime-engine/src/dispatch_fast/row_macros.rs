@@ -163,6 +163,23 @@ macro_rules! arithmetic_operators {
     };
 }
 
+/// The operators whose plain `Binary` record runs its operator's row (`operator_row`,
+/// `specialize_plain_operators`): the arithmetic ones and the Number order relations, whose
+/// Boolean the same Number step decides. `$pick!(OPERATOR)` of `$operator`'s, else `None`.
+macro_rules! operator_row_operators {
+    ($operator:expr, $pick:ident) => {{
+        use quench_runtime::vm::operations::binary_operator as operator;
+        const LESS_THAN: u32 = operator::LessThan;
+        const LESS_EQUAL: u32 = operator::LessEqualThan;
+        const GREATER_THAN: u32 = operator::GreaterThan;
+        const GREATER_EQUAL: u32 = operator::GreaterEqualThan;
+        match arithmetic_operators!($operator, $pick) {
+            Some(row) => Some(row),
+            None => arithmetic_match!($operator, $pick; LESS_THAN, LESS_EQUAL, GREATER_THAN, GREATER_EQUAL),
+        }
+    }};
+}
+
 /// The relational operators a returning constant-right `Binary` decides per operator
 /// (`returning_operator_row`, its Number relation): `$pick!(OPERATOR)` of `$operator`'s, else
 /// `None`; or with `all`, the array of every operator's `$pick!`. Their miss is
