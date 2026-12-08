@@ -1052,8 +1052,10 @@ impl<'a, 'f> Emitter<'a, 'f> {
                 overflow: match ops::update_overflows(
                     &kinds::register(state, instruction.register_b())?,
                     decrement,
-                ) && (decrement || !self.steps_covered_key(self.at, instruction.register_b()))
-                {
+                ) && match decrement {
+                    true => !self.counter_decrement_held(instruction.register_b()),
+                    false => !self.steps_covered_key(self.at, instruction.register_b()),
+                } {
                     true => Overflow::Exit,
                     false => Overflow::Impossible,
                 },
