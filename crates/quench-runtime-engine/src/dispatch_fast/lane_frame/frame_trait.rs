@@ -328,6 +328,18 @@ impl<const ACC: u8> quench_runtime::staged::HostStepFrame<Concrete> for LaneFram
     ) -> Option<(u64, Boxing)> {
         self.out_of_line(|frame| frame.out_of_line_protocol(stage, step, operands))
     }
+    /// An environment slot or clone by the lane's own steps (`frame_local_step`), out of line as every host
+    /// step is.
+    #[inline(always)]
+    fn local_step(
+        &mut self,
+        _stage: &mut Concrete,
+        step: LocalStep,
+        operand: Option<Register>,
+    ) -> Option<(u64, Boxing)> {
+        self.out_of_line(|frame| frame.out_of_line_local_step(step, operand))
+    }
+
     /// The next key of a listed for-in snapshot (`listed_for_in_next`).
     #[inline(always)]
     fn for_in_next(&mut self, stage: &mut Concrete, state: Register) -> Option<(u64, Boxing)> {

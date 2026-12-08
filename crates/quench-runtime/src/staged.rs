@@ -132,12 +132,12 @@ pub use decode::{DecodeContext, Fields};
 pub use generic::{decide as equality_decided, number_strict_equal};
 #[allow(unused_imports)]
 pub use global::{GlobalBinding, GlobalFrame, lexical_read};
-pub use names::Protocol;
+pub use names::{GlobalName, LocalStep, Protocol};
 #[cfg(not(stencil_build))]
 pub use names::{GlobalLexicalAccess, global_lexical_access};
 #[allow(unused_imports)]
 pub use numeric::{Domain, NegativeZero, NumberOperation, NumericFrame, NumericStage, Overflow};
-pub use spread::Passing;
+pub use spread::{GatheredCall, Passing};
 pub mod add;
 pub mod add_plan;
 pub mod builtins;

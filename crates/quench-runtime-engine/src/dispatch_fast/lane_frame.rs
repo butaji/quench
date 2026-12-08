@@ -10,7 +10,7 @@ use quench_runtime::bytecode::RegisterWindow;
 use quench_runtime::bytecode::{Operand, Register};
 use quench_runtime::staged::{
     Allocation, CallOut, Comparison, Concrete, Constant, Edge, EnvironmentFrame, Float64, Form,
-    Frame, GlobalBinding, Int32, IntFact, NumberOperation, NumericFrame, Operation, Protocol, Step,
+    Frame, GlobalBinding, Int32, IntFact, NumberOperation, NumericFrame, LocalStep, Operation, Protocol, Step,
     WasmFrame, WasmRep,
 };
 use quench_runtime::typed_ir::Type;

@@ -13,7 +13,7 @@ pub use host_frame::HostRegisters;
 use super::*;
 use crate::bytecode::{FieldLookup, Operand, Register, WideInstruction};
 use crate::staged::{
-    CallOut, Concrete, Constant, Edge, EnvironmentFrame, Frame, GlobalFrame, NoPlans, NumericFrame,
+    CallOut, Concrete, Constant, Edge, EnvironmentFrame, Frame, GatheredCall, GlobalFrame, GlobalName, LocalStep, NoPlans, NumericFrame,
     OperandValues, Operation, PropertyFrame, Protocol, Step,
 };
 
@@ -88,13 +88,6 @@ impl Vm {
             fixed: [first, second],
             list,
         } = operands;
-        #[cfg(any(test, feature = "test-support"))]
-        if matches!(
-            operation,
-            CallOut::GlobalWrite { .. } | CallOut::GlobalTypeof { .. }
-        ) {
-            counts::bump(&counts::GLOBAL_CALL_OUTS);
-        }
         self.call_out_step(p, site, operation, (first, second), &list)
     }
 
@@ -113,57 +106,10 @@ impl Vm {
             CallOut::LoadField { .. } | CallOut::LoadElement { .. } => {
                 self.frame_read_step(p, site, operation, first, operand)
             }
-            CallOut::EnumeratedGet { .. } | CallOut::Accessor { .. } => {
-                self.read_step(p, operation, first, operand)
-            }
             CallOut::StoreField { .. } | CallOut::StoreElement { .. } => {
                 self.store_step(p, site, operation, first, operand, list)
             }
-            CallOut::Spread { .. } | CallOut::SuperCall { .. } => {
-                self.call_step(p, site, operation, (first, second), list)
-            }
-            _ => self.operand_step(p, site, operation, first, operand),
-        }
-    }
-
-    /// The conversion and operator steps of `call_out` over its operand, else the name steps.
-    fn operand_step(
-        &mut self,
-        p: &ResidualProgram,
-        site: CallSite,
-        operation: CallOut,
-        first: Option<Value>,
-        operand: Value,
-    ) -> Result<Option<Value>, JsError> {
-        match operation {
-            CallOut::Equality { .. }
-            | CallOut::Binary { .. }
-            | CallOut::Delete { .. }
-            | CallOut::Decide { .. }
-            | CallOut::DecideOperand { .. } => {
-                self.operator_step(p, site, operation, (first, operand))
-            }
-            _ => self.name_step(p, site, operation, first),
-        }
-    }
-
-    /// The spread and super call steps of `call_out`.
-    fn call_step(
-        &mut self,
-        p: &ResidualProgram,
-        site: CallSite,
-        operation: CallOut,
-        (first, second): (Option<Value>, Option<Value>),
-        list: &[Value],
-    ) -> Result<Option<Value>, JsError> {
-        match operation {
-            CallOut::Spread { passing, .. } => self
-                .spread_call(p, site, passing, [first, second], list)
-                .map(Some),
-            CallOut::SuperCall { passing, .. } => {
-                self.super_call(p, passing, first, list).map(Some)
-            }
-            _ => unreachable!("{operation:?} is no call step"),
+            _ => self.operator_step(p, operation, (first, operand)),
         }
     }
 
@@ -248,11 +194,10 @@ impl Vm {
     }
 
     /// The operator steps of `call_out` over the operands `(left, right)`: equality, a binary
-    /// operator, a delete and a branch decision.
+    /// operator and a branch decision.
     fn operator_step(
         &mut self,
         p: &ResidualProgram,
-        site: CallSite,
         operation: CallOut,
         (left, right): (Option<Value>, Value),
     ) -> Result<Option<Value>, JsError> {
@@ -269,11 +214,6 @@ impl Vm {
                 Ok(Some(Value::boolean(equal != negated)))
             }
             CallOut::Binary { operator, .. } => self.binary(p, operator, left, right).map(Some),
-            CallOut::Delete { strict, .. } => {
-                let strict = strict || p.function(site.function as usize).strict;
-                self.delete_reference_property_mode(p, left, right, strict)
-                    .map(Some)
-            }
             CallOut::Decide { operator, .. } => self
                 .binary_truthy(p, operator, left, right)
                 .map(|holds| Some(Value::boolean(holds))),

@@ -4,7 +4,7 @@
 use super::*;
 
 /// What the host completes in place of a row whose words leave part of it (`Vm::call_out_row`): the
-/// register it defines, and whether its owner is the running activation (`CallOut::names_activation`).
+/// register it defines, and whether its owner is the running activation (`LocalStep::names_activation`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct HostStep {
     pub destination: Option<Register>,
@@ -13,25 +13,130 @@ pub struct HostStep {
 
 impl<W, P> Operation<W, P> {
     /// The host's step of a row it completes in place: a row that calls out, or one whose words
-    /// leave the rest to a typed frame capability the host answers (`Frame::property_key`,
-    /// `Frame::for_in_next`, `Frame::protocol`).
+    /// leave the rest to a typed frame capability the host answers (`HostStepFrame::property_key`,
+    /// `for_in_next`, `protocol`, `global_name`).
+    /// The global-name step a row leaves to the host where its words leave it (`HostStepFrame::global_name`),
+    /// with the register it defines: a write, a `typeof`, a script-top-level lexical binding's load or store.
+    /// A name read's row decides by the frame's binding proof first, and takes no in-place host step.
+    pub fn host_global_name(&self) -> Option<(GlobalName, Option<Register>)> {
+        Some(match *self {
+            Self::GlobalWrite {
+                atom,
+                site,
+                initialize,
+                ..
+            } => (
+                GlobalName::Write {
+                    atom,
+                    site,
+                    initialize,
+                },
+                None,
+            ),
+            Self::GlobalLexicalStore {
+                declaration,
+                site,
+                initialize,
+                ..
+            } => (
+                GlobalName::LexicalStore {
+                    declaration,
+                    site,
+                    initialize,
+                },
+                None,
+            ),
+            _ => return self.host_global_read(),
+        })
+    }
+
+    /// `host_global_name` of the reads: a `typeof`, and a script-top-level lexical binding's load.
+    fn host_global_read(&self) -> Option<(GlobalName, Option<Register>)> {
+        Some(match *self {
+            Self::GlobalTypeof {
+                destination,
+                atom,
+                site,
+            } => (GlobalName::Typeof { atom, site }, Some(destination)),
+            Self::GlobalLexicalLoad {
+                destination,
+                declaration,
+                site,
+            } => (
+                GlobalName::LexicalLoad { declaration, site },
+                Some(destination),
+            ),
+            _ => return None,
+        })
+    }
+
+    /// The step over the running activation's locals a row leaves to the host where its words leave it
+    /// (`HostStepFrame::local_step`), with the register it takes and the register it defines.
+    pub fn host_local_step(&self) -> Option<(LocalStep, Option<Register>, Option<Register>)> {
+        Some(match *self {
+            Self::LoadEnvLocal { destination, slot } => {
+                (LocalStep::Load { slot }, None, Some(destination))
+            }
+            Self::StoreEnvLocal {
+                source,
+                slot,
+                result,
+                initialize,
+            } => (LocalStep::Store { slot, initialize }, Some(source), result),
+            Self::ArgumentsLength { destination, slot } => {
+                (LocalStep::ArgumentsLength { slot }, None, Some(destination))
+            }
+            Self::ArgumentGet {
+                destination,
+                index,
+                slot,
+            } => (LocalStep::Argument { slot }, Some(index), Some(destination)),
+            Self::CloneEnv { plan } => (LocalStep::Clone { plan }, None, None),
+            _ => return None,
+        })
+    }
+
     pub fn host_step(&self) -> Option<HostStep> {
+        if let Some((step, _, destination)) = self.host_local_step() {
+            return Some(HostStep {
+                destination,
+                names_activation: step.names_activation(),
+            });
+        }
+        if let Some((_, destination)) = self.gathered_call() {
+            return Some(HostStep {
+                destination,
+                names_activation: false,
+            });
+        }
+        if let Some((_, destination)) = self.host_global_name() {
+            return Some(HostStep {
+                destination,
+                names_activation: true,
+            });
+        }
         if let Self::Protocol { step, destination, .. } = *self {
             return Some(HostStep {
                 destination,
                 names_activation: step.names_activation(),
             });
         }
-        if let Self::PropertyKey { destination, .. } | Self::ForInNext { destination, .. } = *self {
-            return Some(HostStep {
-                destination: Some(destination),
-                names_activation: false,
-            });
-        }
-        let (call, destination) = self.call_out()?;
+        self.keyed_host_step()
+    }
+
+    /// `host_step` of the rows that define one register and touch no activation: a property key, a for-in step,
+    /// an enumerated read, a `delete`, and the call-outs.
+    fn keyed_host_step(&self) -> Option<HostStep> {
+        let destination = match *self {
+            Self::PropertyKey { destination, .. }
+            | Self::ForInNext { destination, .. }
+            | Self::EnumeratedGet { destination, .. }
+            | Self::Delete { destination, .. } => Some(destination),
+            _ => self.call_out()?.1,
+        };
         Some(HostStep {
             destination,
-            names_activation: call.names_activation(),
+            names_activation: false,
         })
     }
 
@@ -67,119 +172,13 @@ impl<W, P> Operation<W, P> {
                 },
                 Some(destination),
             ),
-            _ => return self.iteration_call_out(),
-        })
-    }
-
-    /// The iteration rows of `call_out`: a protocol step, a for-in key and an enumerated read.
-    fn iteration_call_out(&self) -> Option<(CallOut, Option<Register>)> {
-        Some(match *self {
-            Self::EnumeratedGet {
-                destination,
-                base,
-                key,
-                ..
-            } => (CallOut::EnumeratedGet { base, key }, Some(destination)),
-            _ => return self.binding_call_out(),
-        })
-    }
-
-    /// The environment rows of `call_out`: the locals, the arguments and the environment clone.
-    fn binding_call_out(&self) -> Option<(CallOut, Option<Register>)> {
-        Some(match *self {
-            Self::LoadEnvLocal { destination, slot } => {
-                (CallOut::LoadEnvLocal { slot }, Some(destination))
-            }
-            Self::StoreEnvLocal {
-                source,
-                slot,
-                result,
-                initialize,
-            } => (
-                CallOut::StoreEnvLocal {
-                    source,
-                    slot,
-                    initialize,
-                },
-                result,
-            ),
-            Self::ArgumentsLength { destination, slot } => {
-                (CallOut::ArgumentsLength { slot }, Some(destination))
-            }
-            Self::ArgumentGet {
-                destination,
-                index,
-                slot,
-            } => (CallOut::ArgumentGet { index, slot }, Some(destination)),
-            Self::CloneEnv { plan } => (CallOut::CloneEnv { plan }, None),
-            _ => return self.global_call_out(),
-        })
-    }
-
-    /// The global name stores of `call_out`: a sloppy global write and a script-top-level store.
-    fn global_call_out(&self) -> Option<(CallOut, Option<Register>)> {
-        Some(match *self {
-            Self::GlobalWrite {
-                source,
-                atom,
-                site,
-                initialize,
-            } => (
-                CallOut::GlobalWrite {
-                    source,
-                    atom,
-                    site,
-                    initialize,
-                },
-                None,
-            ),
-            Self::GlobalLexicalStore {
-                source,
-                declaration,
-                site,
-                initialize,
-            } => (
-                CallOut::GlobalLexicalStore {
-                    source,
-                    declaration,
-                    site,
-                    initialize,
-                },
-                None,
-            ),
-            _ => return self.global_read_call_out(),
-        })
-    }
-
-    /// The global name reads of `call_out`: a `typeof` and a script-top-level load.
-    fn global_read_call_out(&self) -> Option<(CallOut, Option<Register>)> {
-        Some(match *self {
-            Self::GlobalTypeof {
-                destination,
-                atom,
-                site,
-            } => (CallOut::GlobalTypeof { atom, site }, Some(destination)),
-            Self::GlobalLexicalLoad {
-                destination,
-                declaration,
-                site,
-            } => (
-                CallOut::GlobalLexicalLoad { declaration, site },
-                Some(destination),
-            ),
             _ => return self.operator_call_out(),
         })
     }
 
-    /// The operator rows of `call_out`: a `delete`, and a comparison jump's decision.
+    /// The operator rows of `call_out`: a comparison jump's decision.
     fn operator_call_out(&self) -> Option<(CallOut, Option<Register>)> {
         Some(match *self {
-            Self::Delete {
-                destination,
-                base,
-                key,
-                strict,
-            } => (CallOut::Delete { base, key, strict }, Some(destination)),
             Self::CompareJump {
                 comparison,
                 left,
@@ -193,13 +192,13 @@ impl<W, P> Operation<W, P> {
                 },
                 None,
             ),
-            _ => return self.call_out_of_call(),
+            _ => return None,
         })
     }
 
-    /// The VM operation of a call row the VM gathers the arguments of (`spread`), and the register it
-    /// defines; `None` for any other row.
-    fn call_out_of_call(&self) -> Option<(CallOut, Option<Register>)> {
+    /// The call a row leaves to the host whose arguments the VM gathers (`HostStepFrame::gathered_call`),
+    /// and the register it defines: a spread call, a `super(...)` construction.
+    pub fn gathered_call(&self) -> Option<(GatheredCall, Option<Register>)> {
         Some(match *self {
             Self::SpreadCall {
                 destination,
@@ -208,9 +207,9 @@ impl<W, P> Operation<W, P> {
                 arguments,
                 passing,
             } => (
-                CallOut::Spread {
+                GatheredCall {
                     callee,
-                    receiver,
+                    receiver: Some(receiver),
                     arguments,
                     passing,
                 },
@@ -222,8 +221,9 @@ impl<W, P> Operation<W, P> {
                 arguments,
                 passing,
             } => (
-                CallOut::SuperCall {
+                GatheredCall {
                     callee,
+                    receiver: None,
                     arguments,
                     passing,
                 },

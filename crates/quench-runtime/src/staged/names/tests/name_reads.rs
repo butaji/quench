@@ -1,7 +1,7 @@
 //! Staged name tests: name reads.
 
 use super::*;
-use crate::staged::HostStep;
+use crate::staged::{GlobalName, HostStep};
 
 #[test]
 fn a_global_store_passes_its_value_to_the_host_and_declines_with_it() {
@@ -206,28 +206,8 @@ fn a_delete_the_frame_does_not_answer_is_the_vms_and_defines_its_result() {
         strict: true,
     };
     assert!(matches!(run(&mut frame, delete), Step::Value(_)));
-    assert_eq!(
-        frame.calls,
-        [(
-            CallOut::Delete {
-                base: 1,
-                key: 2,
-                strict: true
-            },
-            Some(0)
-        )]
-    );
+    assert_eq!(frame.deletes, [(1, 2, true)]);
     assert_eq!(Value::from_bits(frame.registers[0]), Value::number(9.0));
-    assert_eq!(
-        CallOut::Delete {
-            base: 1,
-            key: 2,
-            strict: true
-        }
-        .operands()
-        .fixed,
-        [Some(Operand::register(1)), Some(Operand::register(2))]
-    );
     frame.declines = true;
     assert!(matches!(run(&mut frame, delete), Step::Unresolved));
 }
@@ -244,8 +224,8 @@ fn a_name_read_the_frame_does_not_resolve_is_the_vms_and_a_call_receiver_is_the_
     };
     assert!(matches!(run(&mut frame, read), Step::Value(_)));
     assert_eq!(
-        frame.calls,
-        [(CallOut::LoadName { atom: 8, site: 3 }, Some(0))]
+        frame.global_names,
+        [(GlobalName::Load { atom: 8, site: 3 }, None)]
     );
     let call = Row::LoadName {
         destination: 0,
@@ -349,8 +329,8 @@ fn a_name_the_frame_cannot_read_leaves_its_refill_to_the_vm_and_a_call_to_the_in
     };
     assert!(matches!(run(&mut frame, read), Step::Value(_)));
     assert_eq!(
-        frame.calls,
-        [(CallOut::LoadName { atom: 8, site: 3 }, Some(0))]
+        frame.global_names,
+        [(GlobalName::Load { atom: 8, site: 3 }, None)]
     );
     frame.declines = true;
     assert!(

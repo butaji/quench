@@ -3,7 +3,7 @@
 //! method, the lane specializer's frame calls the lane helper that decodes the record and makes
 //! the same step (`dispatch_fast::vm_operation_step`), and a frame with no host declines.
 
-use super::{Arguments, NumericFrame, NumericStage, Operation, Register, Step};
+use super::{Arguments, GatheredCall, GlobalName, LocalStep, NumericFrame, NumericStage, Operation, Register, Step};
 use crate::bytecode::Operand;
 #[cfg(not(stencil_build))]
 use smallvec::SmallVec;
@@ -110,25 +110,6 @@ impl CallOut {
         }
     }
 
-    /// Whether the step reads or writes the locals of the running activation, or resolves a name
-    /// through its bindings (`Vm::load_name` searches its scope): its owner is the activation's
-    /// (`Vm::running_owner`), not the innermost frame's, which beside the lane's frameless
-    /// activations is their caller's.
-    pub fn names_activation(self) -> bool {
-        matches!(
-            self,
-            Self::LoadEnvLocal { .. }
-                | Self::StoreEnvLocal { .. }
-                | Self::LoadName { .. }
-                | Self::GlobalTypeof { .. }
-                | Self::GlobalWrite { .. }
-                | Self::GlobalLexicalLoad { .. }
-                | Self::GlobalLexicalStore { .. }
-                | Self::ArgumentsLength { .. }
-                | Self::ArgumentGet { .. }
-        )
-    }
-
     /// The registers the VM reads, in the order its operation takes them: the first operand
     /// then the second, which is the only one an operation of a single operand has, then the
     /// list of arguments a call passes.
@@ -141,17 +122,7 @@ impl CallOut {
                 base: left,
                 key: right,
             } => return Operands::of_operands([Some(left), Some(right)]),
-            Self::Delete {
-                base: left,
-                key: right,
-                ..
-            }
-            | Self::Decide { left, right, .. }
-            | Self::EnumeratedGet {
-                base: left,
-                key: right,
-            } => [Some(left), Some(right)],
-            Self::ArgumentGet { index, .. } => [Some(index), None],
+            Self::Decide { left, right, .. } => [Some(left), Some(right)],
             _ => return self.store_operands(),
         };
         Operands::of_fixed(fixed)
@@ -180,56 +151,15 @@ impl CallOut {
         }
     }
 
-    /// `operands` of the rows past its first group: the environment, accessor, protocol and call rows.
+    /// `operands` of the rows past its first group: a field read's.
     fn operands_rest(self) -> Operands {
         let fixed = match self {
-            Self::StoreEnvLocal {
-                source: operand, ..
-            }
-            | Self::GlobalWrite {
-                source: operand, ..
-            }
-            | Self::GlobalLexicalStore {
-                source: operand, ..
-            } => [Some(operand), None],
-            Self::LoadEnvLocal { .. }
-            | Self::ArgumentsLength { .. }
-            | Self::GlobalTypeof { .. }
-            | Self::LoadName { .. }
-            | Self::CloneEnv { .. }
-            | Self::LoadField { .. }
-            | Self::GlobalLexicalLoad { .. } => [None, None],
-            Self::Accessor { receiver, .. } => [Some(receiver), None],
-            _ => return self.call_operands(),
+            Self::LoadField { .. } => [None, None],
+            _ => unreachable!("{self:?} names its operands in an earlier group"),
         };
         Operands::of_fixed(fixed)
     }
 
-    /// `operands` of the call rows: a spread call's callee and receiver with its argument list, and
-    /// a `super` call's callee with its argument list.
-    fn call_operands(self) -> Operands {
-        match self {
-            Self::Spread {
-                callee,
-                receiver,
-                arguments,
-                ..
-            } => Operands {
-                fixed: [
-                    Some(Operand::register(callee)),
-                    Some(Operand::register(receiver)),
-                ],
-                list: Some(arguments),
-            },
-            Self::SuperCall {
-                callee, arguments, ..
-            } => Operands {
-                fixed: [Some(Operand::register(callee)), None],
-                list: Some(arguments),
-            },
-            _ => unreachable!("`operands` takes the first group"),
-        }
-    }
 }
 
 /// A store row's VM call-out where the frame takes the general operations in place

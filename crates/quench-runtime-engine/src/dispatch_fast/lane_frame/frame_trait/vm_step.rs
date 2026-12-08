@@ -73,8 +73,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
         Some((Value::boolean(held).to_bits(), Boxing::Value))
     }
 
-    /// The decision, Wasm GC and protocol call-outs, and the environment slots and clones the rest of
-    /// the frame answers (`frame_environment_operation`).
+    /// The decision call-out.
     #[inline]
     pub(super) fn frame_operation(&mut self, operation: CallOut) -> Option<(u64, Boxing)> {
         match operation {
@@ -90,7 +89,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
                 decide(context, operator, left, right)
                     .map(|holds| (Value::boolean(holds).to_bits(), Boxing::Value))
             }
-            _ => self.frame_environment_operation(operation),
+            _ => None,
         }
     }
 
@@ -132,20 +131,29 @@ impl<const ACC: u8> LaneFrame<ACC> {
         self.operand_word(stage, Operand::register(register?)).map(Value::from_bits)
     }
 
+    /// `frame_local_step` out of line (`Frame::out_of_line`).
+    #[inline(never)]
+    pub(super) fn out_of_line_local_step(
+        &mut self,
+        step: LocalStep,
+        operand: Option<Register>,
+    ) -> Option<(u64, Boxing)> {
+        self.frame_local_step(step, operand)
+    }
+
     /// A slot of a selectively captured environment (`environment_slot_read`), or a non-initializing
     /// store to a slot the frame's whole-storage write declines (`environment_slot_write`), or a clone.
     #[inline]
-    fn frame_environment_operation(&mut self, operation: CallOut) -> Option<(u64, Boxing)> {
-        match operation {
-            CallOut::LoadEnvLocal { slot } => {
+    fn frame_local_step(&mut self, step: LocalStep, operand: Option<Register>) -> Option<(u64, Boxing)> {
+        match step {
+            LocalStep::Load { slot } => {
                 let EnvironmentReads {
                     context, slot_read, ..
                 } = self.environment?;
                 // SAFETY: the running lane's context, live for the row's step.
                 unsafe { slot_read(context, slot) }.map(|value| (value.to_bits(), Boxing::Value))
             }
-            CallOut::StoreEnvLocal {
-                source,
+            LocalStep::Store {
                 slot,
                 initialize: false,
             } if self.scope.is_none() => {
@@ -154,12 +162,12 @@ impl<const ACC: u8> LaneFrame<ACC> {
                     slot_write,
                     ..
                 } = self.environment?;
-                let value = self.registers.get(source);
+                let value = self.registers.get(operand?);
                 // SAFETY: the running lane's context, live for the row's step.
                 unsafe { slot_write(context, slot, value) }
                     .then_some((value.to_bits(), Boxing::Value))
             }
-            CallOut::CloneEnv { plan } => self.frame_environment_clone(plan),
+            LocalStep::Clone { plan } => self.frame_environment_clone(plan),
             _ => None,
         }
     }

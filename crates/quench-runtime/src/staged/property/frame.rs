@@ -422,7 +422,7 @@ pub trait PropertyFrame<S: Stage>: Frame<S> {
 
     /// `delete base[key]` where the frame's own deletion answers it (an ordinary object's
     /// configurable property, which runs no guest code): the boolean word with its fact; `None`
-    /// leaves the deletion to the VM's call-out (`CallOut::Delete`), which refuses by `strict`.
+    /// leaves the deletion to the host (`HostStepFrame::delete_reference`), which refuses by `strict`.
     #[inline(always)]
     fn delete_property(
         &mut self,

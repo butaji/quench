@@ -6,6 +6,47 @@ use super::super::iteration::for_in_keyed_get;
 use super::*;
 use crate::Value;
 
+/// A step over the running activation's locals the host makes by its binding rules
+/// (`HostStepFrame::local_step`): an environment slot's load or store, the length or an element of its
+/// `arguments` binding, and an iteration's clone of its environment.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum LocalStep {
+    /// The environment local `slot` (`LoadEnvLocal`).
+    Load { slot: u16 },
+    /// The store to the environment local `slot`, by the binding rules (a `with` scope, TDZ, a constant),
+    /// `initialize` where it declares the binding (`StoreEnvLocal`).
+    Store { slot: u16, initialize: bool },
+    /// The length of the arguments binding in local `slot` (`ArgumentsLength`).
+    ArgumentsLength { slot: u16 },
+    /// The element at the index operand of the arguments binding in local `slot` (`ArgumentGet`).
+    Argument { slot: u16 },
+    /// The clone of the activation's environment by its clone plan `plan` (`CloneEnv`), which defines no
+    /// register.
+    Clone { plan: u32 },
+}
+
+impl LocalStep {
+    /// Whether the step reads or writes the running activation's locals or `arguments`: its owner is the
+    /// activation's (`Vm::running_owner`), not the innermost frame's, which beside the lane's frameless
+    /// activations is their caller's. A clone names its frame's environment.
+    pub const fn names_activation(self) -> bool {
+        !matches!(self, Self::Clone { .. })
+    }
+}
+
+/// The host's step `step` over its operand register, where it has one, defining `destination` where it
+/// has one.
+#[inline(always)]
+pub(super) fn by_host<S: NumericStage, F: NumericFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    step: LocalStep,
+    (operand, destination): (Option<Register>, Option<Register>),
+) -> Step<S::Word, F::Control> {
+    let answer = frame.local_step(stage, step, operand);
+    defining(stage, frame, answer, destination)
+}
+
 /// `ArgumentsLength`: the frame's own length, else the VM's.
 #[inline(always)]
 pub(super) fn arguments_length<S: NumericStage, F: NumericFrame<S>>(
@@ -16,11 +57,11 @@ pub(super) fn arguments_length<S: NumericStage, F: NumericFrame<S>>(
 ) -> Step<S::Word, F::Control> {
     match frame.arguments_length(stage, slot) {
         Some(length) => defined(stage, frame, destination, Some(length)),
-        None => calling(
+        None => by_host(
             stage,
             frame,
-            CallOut::ArgumentsLength { slot },
-            Some(destination),
+            LocalStep::ArgumentsLength { slot },
+            (None, Some(destination)),
         ),
     }
 }
@@ -37,11 +78,11 @@ pub(super) fn argument_get<S: NumericStage, F: NumericFrame<S>>(
     let word = frame.tagged(stage, index);
     match frame.argument(stage, slot, word) {
         Some(read) => defined(stage, frame, destination, Some(read)),
-        None => calling(
+        None => by_host(
             stage,
             frame,
-            CallOut::ArgumentGet { index, slot },
-            Some(destination),
+            LocalStep::Argument { slot },
+            (Some(index), Some(destination)),
         ),
     }
 }
@@ -84,12 +125,7 @@ pub(super) fn load_environment<S: NumericStage, F: NumericFrame<S>>(
     slot: u16,
 ) -> Step<S::Word, F::Control> {
     let Some((storage, fact)) = frame.environment(stage) else {
-        return calling(
-            stage,
-            frame,
-            CallOut::LoadEnvLocal { slot },
-            Some(destination),
-        );
+        return by_host(stage, frame, LocalStep::Load { slot }, (None, Some(destination)));
     };
     let miss = frame.miss();
     let read = environment_slot(stage, storage, slot, miss).map(|value| (value, fact));
@@ -150,15 +186,11 @@ pub(super) fn store_environment<S: NumericStage, F: NumericFrame<S>>(
         .environment_write(stage, slot, value, initialize)
         .is_none()
     {
-        return calling(
+        return by_host(
             stage,
             frame,
-            CallOut::StoreEnvLocal {
-                source,
-                slot,
-                initialize,
-            },
-            result,
+            LocalStep::Store { slot, initialize },
+            (Some(source), result),
         );
     }
     define_store_result(stage, frame, result, source, value);
@@ -215,10 +247,6 @@ pub(super) fn enumerated_get<S: NumericStage, F: NumericFrame<S>>(
             return Step::Value(value);
         }
     }
-    calling(
-        stage,
-        frame,
-        CallOut::EnumeratedGet { base, key },
-        Some(destination),
-    )
+    let answer = frame.enumerated_get(stage, base, key);
+    defining(stage, frame, answer, Some(destination))
 }

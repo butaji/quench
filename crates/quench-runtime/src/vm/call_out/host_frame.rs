@@ -172,7 +172,7 @@ impl<R: HostRegisters> crate::staged::HostStepFrame<Concrete> for HostFrame<'_, 
             .read(&self.program.method_arguments, |operand| {
                 registers.operand(vm, owner, operand)
             });
-        let owner = self.registers.call_owner(self.vm, owner, operation.names_activation());
+        let owner = self.registers.call_owner(self.vm, owner, false);
         let site = CallSite { owner, ..self.site };
         match self.vm.call_out(self.program, site, operation, operands)
         {
@@ -191,12 +191,77 @@ impl<R: HostRegisters> crate::staged::HostStepFrame<Concrete> for HostFrame<'_, 
         step: Protocol,
         [first, second]: [Option<Register>; 2],
     ) -> Option<(u64, ())> {
-        let first = first.map(|register| Value::from_bits(self.read(stage, register)));
-        let second = second.map(|register| Value::from_bits(self.read(stage, register)));
-        let owner = self.registers.call_owner(self.vm, self.site.owner, step.names_activation());
-        let site = CallSite { owner, ..self.site };
+        let (first, second) = (self.operand_value(stage, first), self.operand_value(stage, second));
+        let site = self.step_site(step.names_activation());
         let value = self.vm.protocol_step(self.program, site, step, first, second);
-        stash_raise(&mut self.raised, value).map(|value| (value.map_or(0, Value::to_bits), ()))
+        self.answer(value)
+    }
+
+    /// The VM's step over the running activation's locals, made for the owner the step names. A raise is
+    /// stashed for the runner.
+    fn local_step(
+        &mut self,
+        stage: &mut Concrete,
+        step: LocalStep,
+        operand: Option<Register>,
+    ) -> Option<(u64, ())> {
+        let value = self.operand_value(stage, operand);
+        let site = self.step_site(step.names_activation());
+        let value = self.vm.local_step(self.program, site, step, value);
+        self.answer(value)
+    }
+
+    /// The VM's call or construction whose arguments it gathers, of the operand values read from the
+    /// frame's registers. A raise is stashed for the runner.
+    fn gathered_call(&mut self, _stage: &mut Concrete, call: GatheredCall) -> Option<(u64, ())> {
+        let (vm, registers, owner) = (&mut *self.vm, &mut self.registers, self.site.owner);
+        let OperandValues {
+            fixed: [callee, receiver],
+            list,
+        } = call
+            .operands()
+            .read(&self.program.method_arguments, |operand| registers.operand(vm, owner, operand));
+        let site = self.step_site(false);
+        let value = match call.receiver {
+            Some(_) => self.vm.spread_call(self.program, site, call.passing, [callee, receiver], &list),
+            None => self.vm.super_call(self.program, call.passing, callee, &list),
+        };
+        self.answer(value.map(Some))
+    }
+
+    /// The VM's element read of a for-in's enumerated key. A raise is stashed for the runner.
+    fn enumerated_get(&mut self, stage: &mut Concrete, base: Register, key: Register) -> Option<(u64, ())> {
+        let (base, key) = (self.register_value(stage, base), self.register_value(stage, key));
+        let value = self.vm.get_index(self.program, base, key);
+        self.answer(value.map(Some))
+    }
+
+    /// The VM's deletion of a reference, strict where the row or the running function is. A raise is
+    /// stashed for the runner.
+    fn delete_reference(
+        &mut self,
+        stage: &mut Concrete,
+        base: Register,
+        key: Register,
+        strict: bool,
+    ) -> Option<(u64, ())> {
+        let (base, key) = (self.register_value(stage, base), self.register_value(stage, key));
+        let strict = strict || self.program.function(self.site.function as usize).strict;
+        let value = self.vm.delete_reference_property_mode(self.program, base, key, strict);
+        self.answer(value.map(Some))
+    }
+
+    /// The VM's global-name step `name`, made for the running activation. A raise is stashed for the runner.
+    fn global_name(
+        &mut self,
+        stage: &mut Concrete,
+        name: GlobalName,
+        source: Option<Register>,
+    ) -> Option<(u64, ())> {
+        let value = self.operand_value(stage, source);
+        let site = self.step_site(true);
+        let value = self.vm.global_name_step(self.program, site, name, value);
+        self.answer(value)
     }
     /// The VM's next for-in key of the state in register `state`. A raise is stashed for the runner.
     fn for_in_next(&mut self, stage: &mut Concrete, state: Register) -> Option<(u64, ())> {
@@ -212,6 +277,30 @@ impl<R: HostRegisters> crate::staged::HostStepFrame<Concrete> for HostFrame<'_, 
     }
 }
 
+
+impl<R: HostRegisters> HostFrame<'_, R> {
+    /// The value of a step's operand register, where the step names one.
+    fn operand_value(&mut self, stage: &mut Concrete, register: Option<Register>) -> Option<Value> {
+        Some(self.register_value(stage, register?))
+    }
+
+    /// The value in `register`.
+    fn register_value(&mut self, stage: &mut Concrete, register: Register) -> Value {
+        Value::from_bits(self.read(stage, register))
+    }
+
+    /// The site a step is made at: the owner it names (`HostRegisters::call_owner`).
+    fn step_site(&mut self, names_activation: bool) -> CallSite {
+        let owner = self.registers.call_owner(self.vm, self.site.owner, names_activation);
+        CallSite { owner, ..self.site }
+    }
+
+    /// The answer of a VM step: the word it defines, a placeholder where it defines none. A raise is
+    /// stashed for the runner.
+    fn answer(&mut self, value: Result<Option<Value>, JsError>) -> Option<(u64, ())> {
+        stash_raise(&mut self.raised, value).map(|value| (value.map_or(0, Value::to_bits), ()))
+    }
+}
 
 impl<R: HostRegisters> GlobalFrame<Concrete> for HostFrame<'_, R> {}
 

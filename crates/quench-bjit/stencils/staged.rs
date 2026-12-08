@@ -192,7 +192,7 @@ pub(crate) use steps::{
 #[path = "../../quench-runtime/src/staged/names.rs"]
 mod names;
 #[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
-pub(crate) use names::Protocol;
+pub(crate) use names::{GlobalName, LocalStep, Protocol};
 #[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
 #[path = "../../quench-runtime/src/staged/callout.rs"]
 mod callout;
@@ -211,7 +211,7 @@ pub(crate) use callout::{CallOut, NumericUpdate, OperandValues};
 #[path = "../../quench-runtime/src/staged/spread.rs"]
 mod spread;
 #[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
-pub(crate) use spread::Passing;
+pub(crate) use spread::{GatheredCall, Passing};
 #[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
 #[path = "../../quench-runtime/src/staged/compare.rs"]
 pub(crate) mod compare;
