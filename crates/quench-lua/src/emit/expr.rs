@@ -137,13 +137,15 @@ impl Emitter<'_> {
         }
     }
 
-    /// A guard that both operands are numbers, omitting operands known numeric.
+    /// A guard that both operands are numbers, omitting operands known numeric and testing an
+    /// operand both sides name (`z * z`) once.
     fn numeric_guard(&self, left: (&Expr, &str), right: (&Expr, &str)) -> String {
-        let checks: Vec<String> = [left, right]
+        let mut checks: Vec<String> = [left, right]
             .into_iter()
             .filter(|(expr, _)| self.ty(expr) != Ty::Num)
             .map(|(_, text)| format!("typeof {text} === \"number\""))
             .collect();
+        checks.dedup();
         checks.join(" && ")
     }
 

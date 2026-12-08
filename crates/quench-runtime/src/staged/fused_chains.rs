@@ -4,11 +4,11 @@
 use super::*;
 
 /// Runs of three or four generated rows the lane runs as one record (`chain_rows`): each
-/// entry's links in record order, `NO_LINK` padding a three-link chain. Only the last link may
-/// be a jump. A chain at a record wins over a `FUSED_ROWS` pair there. A link whose result only the
+/// entry's links in record order, `NO_LINK` padding a three-link chain. A jump link before the
+/// last leaves the record where it is taken. A chain at a record wins over a `FUSED_ROWS` pair there. A link whose result only the
 /// next link reads, and dies there, keeps its double result raw where `chain_raw_links` allows it
 /// (the record's raw mask, `staged::raw_bit`).
-pub const FUSED_CHAINS: [[u16; 4]; 42] = [
+pub const FUSED_CHAINS: [[u16; 4]; 43] = [
     // A local or capture read, then a register comparison, then its branch. Subsumes the value
     // jump of `specialize_value_jumps` (`lane_value_jump`) after a read.
     [
@@ -136,6 +136,14 @@ pub const FUSED_CHAINS: [[u16; 4]; 42] = [
         Op::Binary as u16,
         Op::StoreCapture as u16,
         NO_LINK,
+    ],
+    // The type tests of a guarded Number operator, `typeof a === "number" && typeof b === "number"
+    // ? a * b : slow(a, b)`, each with its branch to the other arm.
+    [
+        Op::Unary as u16,
+        Op::JumpFalse as u16,
+        Op::Unary as u16,
+        Op::JumpFalse as u16,
     ],
     // A move pair then the unconditional jump after it (a parallel copy at a loop's latch).
     [Op::Move as u16, Op::Move as u16, Op::Jump as u16, NO_LINK],
