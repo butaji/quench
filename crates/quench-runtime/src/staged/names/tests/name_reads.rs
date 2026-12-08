@@ -107,7 +107,7 @@ fn a_protocol_row_steps_in_place_on_its_host() {
             names_activation: false
         })
     );
-    assert!(close.call_out().is_none());
+    assert!(close.general_binary().is_none());
     assert!(Row::<u64, ()>::Jump.host_step().is_none());
 }
 
@@ -238,7 +238,7 @@ fn a_name_read_the_frame_does_not_resolve_is_the_vms_and_a_call_receiver_is_the_
         matches!(run(&mut frame, call), Step::Unresolved),
         "a `with` object may be the receiver"
     );
-    assert_eq!(frame.calls.len(), 1, "no call-out was made for it");
+    assert_eq!(frame.global_names.len(), 1, "no call-out was made for it");
 }
 
 #[test]
@@ -256,7 +256,7 @@ fn a_resolved_global_defines_the_name_and_a_calls_receiver_as_undefined() {
     assert!(matches!(run(&mut frame, call), Step::Value(_)));
     assert_eq!(Value::from_bits(frame.registers[0]), Value::number(5.0));
     assert_eq!(Value::from_bits(frame.registers[1]), Value::UNDEFINED);
-    assert!(frame.calls.is_empty(), "the frame's fact answered it");
+    assert!(frame.global_names.is_empty(), "the frame's fact answered it");
 }
 
 #[test]
@@ -311,7 +311,7 @@ fn a_name_the_frame_reads_defines_the_name_and_a_calls_receiver_without_the_vm()
     frame.read = Some(Value::number(7.0));
     assert!(matches!(run(&mut frame, read), Step::Value(_)));
     assert_eq!(Value::from_bits(frame.registers[0]), Value::number(7.0));
-    assert!(frame.calls.is_empty());
+    assert!(frame.global_names.is_empty());
 }
 
 /// A read the frame does not answer (a hint the global object's shape no longer fits, a global
@@ -368,7 +368,7 @@ fn a_global_a_dependency_holds_is_defined_from_the_fact_with_no_read() {
         "the held fact, not the read"
     );
     assert_eq!(Value::from_bits(frame.registers[1]), Value::UNDEFINED);
-    assert!(frame.calls.is_empty());
+    assert!(frame.global_names.is_empty());
 }
 
 /// The global `undefined` is a constant: it defines the name and a call's receiver without a
@@ -394,5 +394,5 @@ fn the_global_undefined_is_a_constant_no_read_or_call_answers() {
         ),
         (Value::UNDEFINED, Value::UNDEFINED)
     );
-    assert!(frame.calls.is_empty());
+    assert!(frame.global_names.is_empty());
 }

@@ -209,7 +209,7 @@ pub enum Operation<W, P> {
     /// Define `destination` as `undefined` (`void`).
     Void { destination: Register },
     /// The VM's unary `operator` (a `UnaryOperator`, or an internal unary test) of register `source`, defining
-    /// `destination` (`CallOut::Unary`): an operator no staged row decides.
+    /// `destination` (`NumericFrame::general_unary`): an operator no staged row decides.
     Unary {
         destination: Register,
         source: Register,

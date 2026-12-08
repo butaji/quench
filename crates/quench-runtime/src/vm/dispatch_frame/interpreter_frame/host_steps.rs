@@ -4,21 +4,6 @@
 use super::*;
 
 impl crate::staged::HostStepFrame<Concrete> for InterpreterFrame<'_> {
-    /// The VM's operation for a name read, a global `typeof` or a store, a for-in step, an async
-    /// iterator and a template object (`CallOut`), at the frame's site. A raise is stashed for the runner.
-    #[inline(always)]
-    fn vm_step(
-        &mut self,
-        _stage: &mut Concrete,
-        operation: CallOut,
-        result: Option<Register>,
-    ) -> Option<(u64, InterpreterFact)> {
-        match operation {
-            CallOut::LoadField { lookup } => self.load_field_row(lookup, result),
-            CallOut::LoadElement { base, key } => self.load_element_row(base, key, result),
-            operation => self.call_out_row(operation),
-        }
-    }
     /// A name's read, `typeof` and write at the frame's site; a script-top-level lexical binding is left to
     /// the VM's own call path.
     #[inline(always)]

@@ -1,19 +1,4 @@
 use super::*;
-use crate::staged::OperandValues;
-
-/// Whether the frame answers `operation` itself: the name reads and writes, `typeof`, for-in steps, operators,
-/// the async iterator and the template objects. Any other call-out is left to the VM's own call path.
-pub(super) fn answered_by_frame(operation: &CallOut) -> bool {
-    matches!(
-        operation,
-        CallOut::Binary { .. }
-            | CallOut::Equality { .. }
-            | CallOut::Decide { .. }
-            | CallOut::DecideOperand { .. }
-            | CallOut::StoreField { .. }
-            | CallOut::StoreElement { .. }
-    )
-}
 
 /// The value of template object step `step` for the frame `frame`: a template object is cached in that
 /// frame's program and function, `CacheTemplate` storing its first operand and `LoadTemplate` reading it.
@@ -40,26 +25,4 @@ pub(super) fn template_object_value(
             .unwrap_or(Value::UNDEFINED),
         _ => unreachable!("{step:?} is no template object step"),
     }
-}
-
-/// The operands of `operation` read in the running frame `site`, and the first error a read raised.
-pub(super) fn read_call_out_operands(
-    vm: &mut Vm,
-    program: &ResidualProgram,
-    site: CallSite,
-    operation: &CallOut,
-) -> (OperandValues<Value>, Option<JsError>) {
-    let mut failure = None;
-    let operands = operation
-        .operands()
-        .read(&program.method_arguments, |operand| {
-            match vm.call_out_operand(program, site.owner, operand) {
-                Ok(value) => value,
-                Err(error) => {
-                    failure.get_or_insert(error);
-                    Value::UNDEFINED
-                }
-            }
-        });
-    (operands, failure)
 }

@@ -1,6 +1,6 @@
-//! A lane body's call-outs (`staged::CallOut`: the value steps, `ForInNext`, a `Binary`, the
+//! A lane body's host steps (`Operation::host_step`: the value steps, `ForInNext`, a `Binary`, the
 //! environment, arguments and global-name steps), the one helper a row's slow
-//! case calls: it makes the step by the interpreter's own definition (`Vm::call_out`), as
+//! case calls: it makes the step by the interpreter's own definition (`Vm::call_out_row`), as
 //! `step_beside_activations_in_lane` does for a frameless activation, and continues, so no such
 //! record hands its body back.
 use super::body_calls::left_at;

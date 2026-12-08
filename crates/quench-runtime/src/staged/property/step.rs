@@ -2,7 +2,7 @@
 //! word its plan or its frame produces. The stores go through `property_write`.
 
 use super::super::{
-    CallOut, NumericFrame, NumericStage, Operation, Step, callout, op_kind, property_write,
+    NamedStore, NumericFrame, NumericStage, Operation, Step, callout, op_kind, property_write,
 };
 use super::Owner;
 use super::read::get_field;
@@ -62,7 +62,11 @@ fn get_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
         };
         match get_field(stage, frame, base, lookup, miss) {
             Some(word) => Step::Value(word),
-            None => callout::loading(stage, frame, CallOut::LoadField { lookup }, destination),
+            None if frame.general_loads() => {
+                let answer = frame.field_load(stage, lookup, destination);
+                callout::defining(stage, frame, answer, Some(destination))
+            }
+            None => Step::Unresolved,
         }
     } else {
         unreachable!()
@@ -112,10 +116,12 @@ fn store_callout<S: NumericStage, F: NumericFrame<S>>(
     object: Option<Register>,
     (value, atom, site, strict): (Register, u32, u16, bool),
 ) -> Option<S::Word> {
-    callout::storing(
+    if !frame.general_stores() {
+        return None;
+    }
+    frame.field_store(
         stage,
-        frame,
-        CallOut::StoreField {
+        NamedStore {
             object,
             value,
             atom,

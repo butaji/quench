@@ -121,7 +121,7 @@ pub mod meaning_fast;
 mod meaning_instructions;
 mod meaning_parts;
 pub mod meaning_residual;
-pub use callout::{CallOut, HostStep, NumericUpdate, OperandValues};
+pub use callout::{GeneralBinary, HostStep, KeyedStore, NamedStore, NumericUpdate};
 #[allow(unused_imports)]
 pub use compare::{Comparison, nullish_of};
 pub use concrete::Concrete;
@@ -134,7 +134,7 @@ pub use names::{GlobalName, LocalStep, Protocol};
 pub use names::{GlobalLexicalAccess, global_lexical_access};
 #[allow(unused_imports)]
 pub use numeric::{Domain, NegativeZero, NumberOperation, NumericFrame, NumericStage, Overflow};
-pub use spread::{GatheredCall, Passing};
+pub use spread::{GatheredCall, OperandValues, Passing};
 pub mod add;
 pub mod add_plan;
 pub mod builtins;

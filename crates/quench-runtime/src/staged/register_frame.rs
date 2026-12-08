@@ -3,7 +3,7 @@
 //! and the specializers use.
 
 use super::value::TypeofKind;
-use super::{Allocation, CallOut, Edge, GatheredCall, GlobalName, LocalStep, Protocol, Stage};
+use super::{Allocation, Edge, GatheredCall, GlobalName, LocalStep, Protocol, Stage};
 use crate::bytecode::Register;
 use crate::typed_ir::Type;
 

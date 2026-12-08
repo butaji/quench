@@ -1,33 +1,10 @@
-//! The interpreter frame's VM answers at its site: the call-outs it answers, the string case table
+//! The interpreter frame's VM answers at its site: the protocol steps it answers, the string case table
 //! it reads, and the template objects it caches under its own frame.
 
-use super::call_out_steps::{answered_by_frame, read_call_out_operands, template_object_value};
+use super::call_out_steps::template_object_value;
 use super::*;
 
 impl InterpreterFrame<'_> {
-    /// The VM's operation for a call-out the frame answers (`answered_by_frame`) at the frame's site:
-    /// its operands are read from the frame, and a raise is stashed for the runner.
-    #[inline]
-    pub(super) fn call_out_row(&mut self, operation: CallOut) -> Option<(u64, InterpreterFact)> {
-        if !answered_by_frame(&operation) {
-            return None;
-        }
-        let (program, site) = (self.program, self.site);
-        let vm = self.vm();
-        let (operands, failure) = read_call_out_operands(vm, program, site, &operation);
-        if let Some(error) = failure {
-            self.raised = Some(error);
-            return None;
-        }
-        match vm.call_out(program, site, operation, operands) {
-            Ok(value) => Some((value.map_or(0, Value::to_bits), InterpreterFact::Value)),
-            Err(error) => {
-                self.raised = Some(error);
-                None
-            }
-        }
-    }
-
     /// The protocol steps the frame answers at its site: the async iterator, by the VM's step, and the
     /// template objects. Any other step is left to the VM's own call path.
     #[inline]

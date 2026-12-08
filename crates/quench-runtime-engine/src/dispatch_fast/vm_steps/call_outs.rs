@@ -6,7 +6,7 @@ use super::*;
 /// `LANE_CALL_COMPLETED` with the result written to its register, `LANE_CALL_MISSED` where it
 /// raised (the error stashed for the general path, which re-runs the record and raises it), or
 /// `LANE_CALL_LEFT` where guest code it ran made the lane's activations frames, which leave the
-/// body at the next record. A decision (`CallOut::Decide`) completes with `LANE_CALL_HOLDS` where
+/// body at the next record. A decision (`NumericFrame::general_decision`) completes with `LANE_CALL_HOLDS` where
 /// the comparison held.
 pub(crate) unsafe extern "C" fn vm_operation_step(
     _vm: u64,

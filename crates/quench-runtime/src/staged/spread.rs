@@ -4,11 +4,17 @@
 //! registers are operands (`GatheredCall::operands`), and the VM's call or construction is the one
 //! definition every tier runs (`HostStepFrame::gathered_call`).
 
-use super::callout::{Operands, defining};
+use super::callout::defining;
 use super::{Arguments, NumericFrame, NumericStage, Operation, Step};
 use crate::bytecode::{Operand, Register};
 #[cfg(not(stencil_build))]
 use crate::bytecode::{ConstructArguments, Op, WideInstruction};
+#[cfg(not(stencil_build))]
+use smallvec::SmallVec;
+
+/// Argument values a gathered call's list holds inline on the stack before it spills to the heap.
+#[cfg(not(stencil_build))]
+const GATHERED_INLINE_ARGUMENTS: usize = 8;
 
 /// What the argument registers of a call-out call hold.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -45,8 +51,45 @@ impl GatheredCall {
                 Some(Operand::register(self.callee)),
                 self.receiver.map(Operand::register),
             ],
-            list: Some(self.arguments),
+            list: self.arguments,
         }
+    }
+}
+
+/// The registers the VM reads for a `GatheredCall`: up to two of fixed place, and the list the call passes
+/// (`Arguments`), which a handle names without copying it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Operands {
+    pub fixed: [Option<Operand>; 2],
+    pub(crate) list: Arguments,
+}
+
+/// The values of a `GatheredCall`'s operands, read by the tier from its own registers.
+pub struct OperandValues<V> {
+    pub(crate) fixed: [Option<V>; 2],
+    #[cfg(not(stencil_build))]
+    pub(crate) list: SmallVec<[V; GATHERED_INLINE_ARGUMENTS]>,
+}
+
+impl Operands {
+    /// Every register the operands name, with the list's resolved by `records` (the call records
+    /// of a method site; a window needs none).
+    pub fn registers<'a>(self, records: &'a [Register]) -> impl Iterator<Item = Register> + 'a {
+        self.fixed
+            .into_iter()
+            .flatten()
+            .filter_map(Operand::register_index)
+            .chain(self.list.registers(records))
+    }
+
+    /// The operands' values, each operand read by `read` in the order `registers` names them, the
+    /// list's as registers.
+    #[cfg(not(stencil_build))]
+    pub fn read<V>(self, records: &[Register], mut read: impl FnMut(Operand) -> V) -> OperandValues<V> {
+        let fixed = self.fixed.map(|operand| operand.map(&mut read));
+        let mut list = SmallVec::new();
+        list.extend(self.list.registers(records).map(Operand::register).map(&mut read));
+        OperandValues { fixed, list }
     }
 }
 
@@ -185,7 +228,7 @@ mod tests {
                         Some(crate::bytecode::Operand::register(5)),
                         Some(crate::bytecode::Operand::register(6))
                     ],
-                    Some(arguments)
+                    arguments
                 )
             );
             assert_eq!(operands.registers(&[]).collect::<Vec<_>>(), [5, 6, 7]);

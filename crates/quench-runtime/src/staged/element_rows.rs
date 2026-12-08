@@ -302,7 +302,7 @@ fn write<S: NumericStage, F: NumericFrame<S>>(
 }
 
 /// `ElementRead`: the present element, else the VM's indexed read where the frame takes it
-/// (`CallOut::LoadElement`).
+/// (`NumericFrame::element_load`).
 #[cfg_attr(not(stencil_build), inline)]
 #[cfg_attr(stencil_build, inline(always))]
 fn read_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
@@ -340,7 +340,7 @@ fn load_operand_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
 }
 
 /// `ElementWrite`: the present element replaced, else the VM's keyed store where the frame takes
-/// it (`CallOut::StoreElement`).
+/// it (`NumericFrame::element_store`).
 #[cfg_attr(not(stencil_build), inline)]
 #[cfg_attr(stencil_build, inline(always))]
 fn write_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
@@ -372,12 +372,11 @@ fn load_element<S: NumericStage, F: NumericFrame<S>>(
     (base, key): (Operand, Operand),
     destination: Register,
 ) -> Step<S::Word, F::Control> {
-    super::callout::loading(
-        stage,
-        frame,
-        super::CallOut::LoadElement { base, key },
-        destination,
-    )
+    if !frame.general_loads() {
+        return Step::Unresolved;
+    }
+    let answer = frame.element_load(stage, [base, key], destination);
+    super::callout::defining(stage, frame, answer, Some(destination))
 }
 
 /// The VM's keyed store of `object[index] = value`, which the frame takes where the dense arm
@@ -391,17 +390,16 @@ fn store_element<S: NumericStage, F: NumericFrame<S>>(
     (object, index, value): (Register, Register, Register),
     strict: bool,
 ) -> Step<S::Word, F::Control> {
-    super::callout::storing(
-        stage,
-        frame,
-        super::CallOut::StoreElement {
-            object,
-            index,
-            value,
-            strict,
-        },
-    )
-    .map_or(Step::Unresolved, Step::Value)
+    if !frame.general_stores() {
+        return Step::Unresolved;
+    }
+    let store = super::KeyedStore {
+        object,
+        index,
+        value,
+        strict,
+    };
+    frame.element_store(stage, store).map_or(Step::Unresolved, Step::Value)
 }
 
 /// The element rows of an operation no element row admits: the frame's catch-all arm.

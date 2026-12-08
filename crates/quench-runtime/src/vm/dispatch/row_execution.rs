@@ -348,7 +348,7 @@ impl Vm {
 
     /// `Runner::RowThenGeneralBinary`: an arithmetic binary, its staged row first, then the record's general `Binary`
     /// on a miss. The Number relation of `==` or `===` leaves a pair that is no Number, and that relation names both
-    /// operators, so the general `Binary` of the record (`CallOut::Binary`) answers it.
+    /// operators, so the general `Binary` of the record (`NumericFrame::general_binary`) answers it.
     fn run_row_then_general_binary(
         &mut self,
         p: &ResidualProgram,

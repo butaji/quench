@@ -155,16 +155,12 @@ fn an_equality_on_undecided_words_calls_the_vm() {
     };
     assert!(matches!(run(&mut frame, equality), Step::Value(_)));
     assert_eq!(
-        frame.calls,
-        [(
-            CallOut::Equality {
-                left: Operand::register(0),
-                right: Operand::register(1),
-                strict: true,
-                negated: true
-            },
-            Some(2)
-        )]
+        frame.binaries,
+        [GeneralBinary {
+            operator: crate::vm::operations::equality_binary_operator(true, true),
+            left: Operand::register(0),
+            right: Operand::register(1),
+        }]
     );
 }
 
@@ -181,7 +177,7 @@ fn a_decided_equality_or_key_does_not_call_the_vm_and_a_declining_host_leaves_th
         negated,
     };
     assert!(matches!(run(&mut frame, equality(true)), Step::Value(_)));
-    assert!(frame.calls.is_empty(), "the same word decides it");
+    assert!(frame.binaries.is_empty(), "the same word decides it");
     assert_eq!(Value::from_bits(frame.registers[2]), Value::FALSE);
     let key = Row::PropertyKey {
         destination: 2,

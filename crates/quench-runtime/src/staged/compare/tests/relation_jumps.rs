@@ -107,11 +107,7 @@ fn assert_jump_is_the_vms_decision_of_registers(comparison: Comparison, operator
         );
         assert_eq!(
             frame.calls,
-            [CallOut::Decide {
-                left: 0,
-                right: 1,
-                operator
-            }]
+            [registers_decision(operator)]
         );
     }
 }

@@ -7,6 +7,14 @@ impl<const ACC: u8> NumericFrame<Concrete> for LaneFrame<ACC> {
     fn general_unary(&mut self, _stage: &mut Concrete, operator: u32, source: Register) -> Option<(u64, Boxing)> {
         self.out_of_line(|frame| frame.frame_general_unary(operator, source))
     }
+    #[inline(always)]
+    fn general_binary(&mut self, stage: &mut Concrete, binary: GeneralBinary) -> Option<(u64, Boxing)> {
+        self.out_of_line(|frame| frame.frame_general_binary(stage, binary))
+    }
+    #[inline(always)]
+    fn general_decision(&mut self, stage: &mut Concrete, binary: GeneralBinary) -> Option<(u64, Boxing)> {
+        self.out_of_line(|frame| frame.frame_general_decision(stage, binary))
+    }
 
     const STEP_SHARD: u8 = ACC;
     #[inline(always)]
