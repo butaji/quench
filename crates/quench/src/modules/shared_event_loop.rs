@@ -132,6 +132,9 @@ struct SharedCallbacks {
     /// Node toggles the host's Immediate reference only at counter zero
     /// crossings; wrapping can make this differ from `immediate_ref_count`.
     immediate_ref_latch: bool,
+    /// Host job polls waiting on a worker (`park_host_poll`): the poll phase runs each once, so an
+    /// unfinished job waits on its worker's wake, not on an immediate that requeues itself.
+    parked_polls: Vec<SharedCallback>,
     timers: VecDeque<SharedTimer>,
     next_timer_id: u64,
     /// Live scheduler projections of each timer handle's private `refed` slot.
@@ -177,6 +180,7 @@ impl Default for SharedCallbacks {
             next_immediate_id: FIRST_SHARED_IMMEDIATE_ID,
             immediate_ref_count: 0,
             immediate_ref_latch: false,
+            parked_polls: Vec::new(),
             timers: VecDeque::new(),
             next_timer_id: FIRST_SHARED_IMMEDIATE_ID,
             firing_timers: HashMap::new(),
@@ -278,6 +282,22 @@ impl SharedEventLoop {
             .iter()
             .position(|immediate| immediate.id <= cutoff)?;
         self.shared.immediates.remove(index)
+    }
+
+    /// Parks the poll of a host job its worker has not finished until the next poll phase
+    /// (`take_parked_host_polls`), which the worker's completion wakes.
+    pub fn park_host_poll(&mut self, callback: SharedCallback) {
+        self.shared.parked_polls.push(callback);
+    }
+
+    /// The parked host job polls, each to run once (`park_host_poll`).
+    pub fn take_parked_host_polls(&mut self) -> Vec<SharedCallback> {
+        std::mem::take(&mut self.shared.parked_polls)
+    }
+
+    /// How many host job polls wait on a worker: referenced work the loop waits for.
+    pub fn parked_host_polls(&self) -> usize {
+        self.shared.parked_polls.len()
     }
 
     pub fn take_shared_native_immediate(&mut self) -> Option<SharedImmediate> {
@@ -386,6 +406,7 @@ impl SharedEventLoop {
             next_immediate_id: _,
             immediate_ref_count,
             immediate_ref_latch,
+            parked_polls,
             timers,
             next_timer_id: _,
             firing_timers,
@@ -396,6 +417,7 @@ impl SharedEventLoop {
             && immediates.is_empty()
             && *immediate_ref_count == 0
             && !immediate_ref_latch
+            && parked_polls.is_empty()
             && timers.is_empty()
             && firing_timers.is_empty()
             && cancelled_timers.is_empty()

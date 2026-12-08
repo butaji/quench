@@ -272,9 +272,32 @@ fn release_pending_shared_immediates(
         .borrow_mut()
         .scheduler
         .take_all_shared_immediates();
-    for immediate in immediates {
-        release_callback(runtime, immediate.callback);
+    let parked = shared_state.borrow_mut().scheduler.take_parked_host_polls();
+    for callback in immediates.into_iter().map(|immediate| immediate.callback).chain(parked) {
+        release_callback(runtime, callback);
     }
+}
+
+/// The poll phase's host jobs (`SharedEventLoop::park_host_poll`): each parked poll runs once, and
+/// a job its worker has not finished parks again; whether any job finished.
+pub(super) fn run_parked_host_polls(
+    runtime: &mut quench_runtime::Runtime<NodeHost>,
+    program: &quench_runtime::ResidualProgram,
+    state: &Rc<RefCell<crate::host::SharedNodeState>>,
+) -> Result<bool, String> {
+    let polls = state.borrow_mut().scheduler.take_parked_host_polls();
+    let taken = polls.len();
+    let mut polls = polls.into_iter();
+    for poll in polls.by_ref() {
+        if let Err(error) = invoke_async_callback(runtime, program, poll)
+            .and_then(|()| drain_shared_jobs(runtime, program, state))
+        {
+            polls.for_each(|poll| release_callback(runtime, poll));
+            release_pending_shared_immediates(runtime, state);
+            return Err(error);
+        }
+    }
+    Ok(state.borrow().scheduler.parked_host_polls() < taken)
 }
 
 pub(super) fn release_unreferenced_shared_callbacks(
