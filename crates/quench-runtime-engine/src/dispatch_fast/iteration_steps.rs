@@ -40,7 +40,9 @@ script_handler! {
         };
         let form = for_of_form(READS);
         // SAFETY: the step's records follow its call in the live view (`for_of_step_in_lane`).
-        let (done, value) = unsafe { ((*ip.add(FOR_OF_DONE_READ)).a, (*ip.add(form.value_read())).a) };
+        // A read's `a` may carry its site's flags above the register (`carries_property_flags`).
+        let register = |offset: usize| unsafe { (*ip.add(offset)).a } & quench_runtime::bytecode::REGISTER_MASK;
+        let (done, value) = (register(FOR_OF_DONE_READ), register(form.value_read()));
         r.set(done, Value::FALSE);
         r.set(value, element);
         next!(cx, r, unsafe { ip.add(form.records()) }, Carried::script(cx))

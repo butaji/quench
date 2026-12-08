@@ -11,7 +11,7 @@ pub(crate) mod protocol_family {
     const FAMILY_MASK: u16 = 0xff00;
     const PARAMETER_MASK: u16 = 0xff;
 
-    /// Keyed reads and writes, deletes and named reads past their rows (the general step).
+    /// Keyed reads and writes, deletes and named reads past their rows (`element_miss_of`).
     pub(crate) const ELEMENT: u16 = 1 << 8;
     /// Private names and defined fields (the general step).
     pub(crate) const PRIVATE: u16 = 2 << 8;
@@ -67,6 +67,7 @@ pub(super) const fn later_protocol_miss(miss: u16) -> Handler {
         F::LEAF_CALL => super::super::leaf_call_miss_of(F::parameters(miss)),
         // Every iteration form's `Call` is the one step; its `done` and `value` reads are their own records.
         F::ITERATION => super::super::iteration_steps::iteration_miss_of(F::parameters(miss)),
+        F::ELEMENT => super::super::protocol_misses::element::element_miss_of(F::parameters(miss)),
         _ => general_step_in_lane,
     }
 }

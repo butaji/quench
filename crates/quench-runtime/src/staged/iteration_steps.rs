@@ -52,8 +52,8 @@ fn values_position<S: Stage>(stage: &mut S, record: S::Word, miss: S::Miss) -> O
 /// The element the step of `iterator` by `method` yields, the iterator moved past it: `method` is
 /// `next`, the shared `%ArrayIteratorPrototype%.next` the native table roots, `iterator` a direct
 /// array values iterator not done (among the records at `iterators`), its source a direct array
-/// without extras (among the records at `arrays`: no indexed descriptor, arguments map or sparse
-/// elements) and a present element at its position. Anything else leaves at `miss` before any
+/// without extras with a wide backing (among the records at `arrays`: no indexed descriptor,
+/// arguments map, sparse or encoded elements) and a present element at its position. Anything else leaves at `miss` before any
 /// write: the general step decides it.
 #[inline(always)]
 pub(crate) fn array_values_next<S: Stage>(
@@ -74,6 +74,11 @@ pub(crate) fn array_values_next<S: Stage>(
         header,
         ARRAY.header_length_offset as i32,
     );
+    // A narrow or double backing (`ArrayElements::is_encoded`) flags its length's top bits:
+    // its words are no values.
+    let encoded = stage.ugt_imm(length, u64::from(!crate::heap::ENCODED_LEN));
+    let wide = stage.not(encoded);
+    stage.guard(wide, miss)?;
     let values = stage.add_imm(header, ARRAY.header_values_offset as u64);
     let (_, element) = elements::dense_element(stage, values, length, position, miss)?;
     let moved = stage.add_imm(position, 1u32);

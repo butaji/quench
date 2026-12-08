@@ -68,7 +68,7 @@ sharded_handler! { view_handler, fused_rows_shards, fused_rows_handler, [A, B];
             // A fixed equality (`plain_equality`) is the Number relation its operator denotes (`binary_operation`), over the
             // record's own operands: the operator and form are constants, so nothing is decoded. An int32 right constant
             // is answered by the record's `mode` (`EQUALITY_IMMEDIATE_SHIFT`), as the formed compare jumps answer theirs.
-            let step = if const { plain_equality(FAMILY, CMP).is_some() } {
+            let fixed = if const { plain_equality(FAMILY, CMP).is_some() } {
                 if const { fixed_equality(FAMILY, CMP).1 == 1 } {
                     frame.reads = frame.reads.with_immediate(Value::integer((mode >> EQUALITY_IMMEDIATE_SHIFT) as u32 as i32));
                 }
@@ -92,9 +92,18 @@ sharded_handler! { view_handler, fused_rows_shards, fused_rows_handler, [A, B];
                 };
                 quench_runtime::staged::numeric::step_of::<{ quench_runtime::staged::numeric::kind::RELATION_VALUE }, _, _>(&mut stage, &mut frame, number)
             } else {
-                let fields = LaneFields::<A, { $flag }>(i);
-                let Some(operation) = row_decode!(A, { $flag }, fields) else { sibling!(general_step_in_lane, r, ip, view) };
-                row_step!(LaneFields::<A>::OPCODE, &mut stage, &mut frame, operation)
+                Step::Unresolved
+            };
+            // A pair the fixed Number relation leaves (`x !== undefined`, a string) is `A`'s own row's, which decides
+            // any equality by its words (`generic::equality`); a leave made no effect.
+            let step = match fixed {
+                Step::Unresolved => {
+                    let fields = LaneFields::<A, { $flag }>(i);
+                    let Some(operation) = row_decode!(A, { $flag }, fields) else { sibling!(general_step_in_lane, r, ip, view) };
+                    if const { plain_equality(FAMILY, CMP).is_some() } { frame.reads = Reads::of_jump(cx, None); }
+                    row_step!(LaneFields::<A>::OPCODE, &mut stage, &mut frame, operation)
+                }
+                step => step,
             };
             match step {
                 Step::Value(value) => {

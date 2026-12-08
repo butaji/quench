@@ -17,6 +17,22 @@ pub(super) fn site_keyed_get_in_lane(
     Some(value)
 }
 
+script_handler! {
+    /// A keyed read the element row leaves (`protocol_misses::element::GET_INDEX`): the row's host
+    /// read in place (`row_index_read`), which runs no guest code; a read it declines, or a result
+    /// that carries flags, is the general step's.
+    #[inline(never)]
+    pub(crate) fn get_index_miss<>(cx, r, ip, i, view) {
+        let read = (i.a <= quench_runtime::bytecode::REGISTER_MASK)
+            .then(|| Some((operand_value_in_lane(cx, r, i.b)?, operand_value_in_lane(cx, r, i.c)?)))
+            .flatten()
+            .and_then(|(base, key)| row_index_read(cx.cast(), ip, base, key));
+        let Some(value) = read else { sibling!(general_step_in_lane, r, ip, view) };
+        r.set(i.a, value);
+        next!(cx, r, following(ip), Carried::script_in(cx, view))
+    }
+}
+
 /// An element whose lane `read` allocates: a one-unit string (`Vm::string_element`) or a BigInt (`Vm::bigint_typed_element`).
 #[inline(never)]
 pub(super) fn allocated_element_in_lane(

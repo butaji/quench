@@ -1,6 +1,16 @@
 //! Protocol misses of keyed reads and writes, deletes and named reads past their rows (`protocol_family::ELEMENT`).
 
-/// `GetIndex`'s miss (the general step).
+use super::super::*;
+
+/// The miss body of an element record whose site parameters are `parameters`.
+pub(crate) const fn element_miss_of(parameters: u8) -> Handler {
+    match parameters {
+        GET_INDEX => super::super::indexed_rows::get_index_miss as Handler,
+        _ => general_step_in_lane,
+    }
+}
+
+/// `GetIndex`'s miss (`indexed_rows::get_index_miss`).
 pub(crate) const GET_INDEX: u8 = 0;
 /// `SetIndex`'s miss (the general step).
 pub(crate) const SET_INDEX: u8 = 1;

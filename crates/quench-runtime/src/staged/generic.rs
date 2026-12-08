@@ -102,24 +102,28 @@ impl<W, P> Operation<W, P> {
         }
         let destination = instruction.result_register();
         let (left, right) = (instruction.operand_b(), instruction.operand_c());
-        if let Some(number) = super::numeric::binary_operation(operator, destination, left, right) {
-            return Some(Self::Number(number));
-        }
-        Some(match equality_operator(operator) {
-            Some((strict, negated)) => Self::Equality {
+        // An equality is any pair's (`equality`), its Number relation only one case of it: decoded as
+        // a Number relation, every pair with a non-Number (`x !== undefined`) would leave the row.
+        if let Some((strict, negated)) = equality_operator(operator) {
+            return Some(Self::Equality {
                 destination,
                 left,
                 right,
                 strict,
                 negated,
+            });
+        }
+        Some(
+            match super::numeric::binary_operation(operator, destination, left, right) {
+                Some(number) => Self::Number(number),
+                None => Self::Binary {
+                    destination,
+                    left,
+                    right,
+                    operator,
+                },
             },
-            None => Self::Binary {
-                destination,
-                left,
-                right,
-                operator,
-            },
-        })
+        )
     }
 }
 
@@ -392,6 +396,11 @@ fn equality<S: NumericStage, F: NumericFrame<S>>(
     [left, right]: [Operand; 2],
     (strict, negated): (bool, bool),
 ) -> Step<S::Word, F::Control> {
+    // Two operands the frame's Static facts type as Numbers compare in their domain (rule 1: no tag is read).
+    #[cfg(not(stencil_build))]
+    if let Some(super::compare::PairFact::Number(domain)) = frame.static_operands(stage, [left, right]) {
+        return number_equality(stage, frame, destination, [left, right], (negated, domain));
+    }
     let call = CallOut::Equality {
         left,
         right,
@@ -410,6 +419,31 @@ fn equality<S: NumericStage, F: NumericFrame<S>>(
     let Some(value) = decided_equality(stage, frame, destination, (decided, decision), call) else {
         return Step::Unresolved;
     };
+    frame.write(stage, destination, value, fact);
+    Step::Value(value)
+}
+
+/// The Boolean of an equality of two operands typed as Numbers of `domain`, negated for `!=` and `!==`:
+/// their Number relation (`numeric::relation_holds`), which `==` and `===` share for Numbers.
+#[cfg(not(stencil_build))]
+#[inline(always)]
+fn number_equality<S: NumericStage, F: NumericFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    destination: Register,
+    [left, right]: [Operand; 2],
+    (negated, domain): (bool, super::numeric::Domain),
+) -> Step<S::Word, F::Control> {
+    let relation = if negated {
+        crate::vm::operations::NumberRelation::NotEqual
+    } else {
+        crate::vm::operations::NumberRelation::Equal
+    };
+    let Some(holds) = super::numeric::relation_holds(stage, frame, left, right, relation, domain)
+    else {
+        return Step::Unresolved;
+    };
+    let (value, fact) = frame.boolean(stage, holds);
     frame.write(stage, destination, value, fact);
     Step::Value(value)
 }

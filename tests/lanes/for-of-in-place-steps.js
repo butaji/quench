@@ -35,4 +35,7 @@ function framed(list) {
   return s;
 }
 out.push(hot(() => framed([1, 2, 3])));
+// Encoded backings (doubles, narrow arrays) and arrays of arrays, warmed.
+out.push(hot(() => { let s = 0; for (const d of [1.5, 2.25, -0.5]) s += d; return s; }));
+out.push(hot(() => { let s = ''; for (const [k, v] of Object.entries({ p: 1, q: 2 })) s += k + v; return s; }));
 console.log(out.join(' '));
