@@ -2,7 +2,7 @@
 //! arguments, as each parameter of the callee holds them, and its value, as its return holds it.
 use super::emit::{Emitter, Held};
 use super::kinds::{self, Val};
-use super::lower::{Edge, EDGES};
+use super::lower::Edge;
 use quench_layers::engine::closed_code::{self as code, ir};
 use quench_layers::engine::NATIVE_FUNCTION_NAMESPACE;
 use quench_runtime::bytecode::RegisterWindow;
@@ -126,7 +126,6 @@ impl Emitter<'_, '_> {
         match self.edges[index] {
             Some(callee) => callee,
             None => {
-                let (_, params, returns) = EDGES[index];
                 let name = self
                     .b
                     .func
@@ -136,7 +135,7 @@ impl Emitter<'_, '_> {
                     ));
                 let signature = self
                     .b
-                    .import_signature(self.module.signature(params, returns));
+                    .import_signature(self.module.edge_import(index).1);
                 let callee = self.b.import_function(ir::ExtFuncData {
                     name: ir::ExternalName::user(name),
                     signature,
