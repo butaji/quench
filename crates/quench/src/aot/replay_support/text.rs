@@ -8,11 +8,6 @@ pub(crate) static mut TEXT: (*mut u8, usize, usize) = (core::ptr::null_mut(), 0,
 /// The capacity of a text's first block: a static one, reused by every text.
 const TEXT_FIRST_BYTES: usize = 256;
 static mut TEXT_FIRST: [u8; TEXT_FIRST_BYTES] = [0; TEXT_FIRST_BYTES];
-/// The text's bytes past ASCII, as the high bits of the units its appends copied (`copy_bytes`): proved as each piece is
-/// copied, so ending the text as a string reads its flag without testing its bytes again.
-static mut TEXT_HIGH: u64 = 0;
-/// The high bit of every byte of a word: a word's bytes are ASCII where it has none of them.
-const HIGH_BITS: u64 = u64::from_ne_bytes([0x80; size_of::<u64>()]);
 
 /// Starts a text.
 #[unsafe(no_mangle)]
@@ -23,8 +18,7 @@ pub extern "C" fn quench_text_begin() {
             core::ptr::addr_of_mut!(TEXT_FIRST).cast::<u8>(),
             0,
             TEXT_FIRST_BYTES,
-        );
-        TEXT_HIGH = 0;
+        )
     };
 }
 
@@ -37,54 +31,31 @@ pub(super) fn text_append(bytes: &[u8]) {
             return grown_append(bytes);
         }
         TEXT.1 = length + bytes.len();
-        TEXT_HIGH |= copy_bytes(bytes, at.add(length));
+        copy_bytes(bytes, at.add(length));
     }
 }
 
-/// Copies `bytes` to `to`: a count up to two words as two overlapping pieces of the widest unit it holds twice (a literal
-/// piece or a number's digits, where a call to `memcpy` costs more than the copy), a longer one by `memcpy`. Answers the
-/// copied units ORed, whose `HIGH_BITS` mark a byte past ASCII (a long piece's, tested apart: `is_ascii`).
+/// Copies `bytes` to `to`: a count of one to two words as its first and last words, which overlap (a literal piece or a
+/// number's digits, where a call to `memcpy` costs more than the copy), any other by `memcpy`.
 ///
 /// # Safety
 /// `to` must have room for `bytes`, and not overlap them.
 #[inline(always)]
-unsafe fn copy_bytes(bytes: &[u8], to: *mut u8) -> u64 {
-    // SAFETY: the caller's contract; each piece lies within the `count` bytes at either end.
+unsafe fn copy_bytes(bytes: &[u8], to: *mut u8) {
+    const WORD: usize = size_of::<u64>();
+    let count = bytes.len();
+    // SAFETY: the caller's contract; both words lie within the `count` bytes at either end.
     unsafe {
-        match bytes.len() {
-            0 => 0,
-            1 => {
-                *to = bytes[0];
-                u64::from(bytes[0])
-            }
-            2..4 => copy_ends::<u16>(bytes, to).into(),
-            4..8 => copy_ends::<u32>(bytes, to).into(),
-            8..=16 => copy_ends::<u64>(bytes, to),
-            count => {
-                core::ptr::copy_nonoverlapping(bytes.as_ptr(), to, count);
-                if is_ascii(bytes) { 0 } else { HIGH_BITS }
-            }
+        if (WORD..=2 * WORD).contains(&count) {
+            let (first, last) = (
+                bytes.as_ptr().cast::<u64>().read_unaligned(),
+                bytes.as_ptr().add(count - WORD).cast::<u64>().read_unaligned(),
+            );
+            to.cast::<u64>().write_unaligned(first);
+            to.add(count - WORD).cast::<u64>().write_unaligned(last);
+        } else {
+            core::ptr::copy_nonoverlapping(bytes.as_ptr(), to, count);
         }
-    }
-}
-
-/// Copies `bytes`, at least one `U` and at most two, to `to` as their first and last `U`, which overlap; answers the
-/// two ORed.
-///
-/// # Safety
-/// As `copy_bytes`, with `size_of::<U>() <= bytes.len() <= 2 * size_of::<U>()`.
-#[inline(always)]
-unsafe fn copy_ends<U: Copy + core::ops::BitOr<Output = U>>(bytes: &[u8], to: *mut u8) -> U {
-    let last = bytes.len() - size_of::<U>();
-    // SAFETY: the caller's contract.
-    unsafe {
-        let (first, end) = (
-            bytes.as_ptr().cast::<U>().read_unaligned(),
-            bytes.as_ptr().add(last).cast::<U>().read_unaligned(),
-        );
-        to.cast::<U>().write_unaligned(first);
-        to.add(last).cast::<U>().write_unaligned(end);
-        first | end
     }
 }
 
@@ -100,7 +71,7 @@ fn grown_append(bytes: &[u8]) {
         let capacity = (2 * capacity).max(needed);
         let (grown, _) = super::super::arena::grow_unzeroed(capacity, false);
         core::ptr::copy_nonoverlapping(at, grown, length);
-        TEXT_HIGH |= copy_bytes(bytes, grown.add(length));
+        core::ptr::copy_nonoverlapping(bytes.as_ptr(), grown.add(length), bytes.len());
         TEXT = (grown, needed, capacity);
     }
 }
@@ -163,11 +134,13 @@ pub(crate) extern "C" fn text_string() -> *const u8 {
     // its length word.
     unsafe {
         let (at, written, _) = TEXT;
-        let text = core::slice::from_raw_parts(at, written);
         let string = super::super::arena::bytes_allocate(STRING_LENGTH_BYTES + written);
-        let flag = if TEXT_HIGH & HIGH_BITS == 0 { 0 } else { STRING_NON_ASCII };
+        let ascii = is_ascii(core::slice::from_raw_parts(at, written));
+        let flag = if ascii { 0 } else { STRING_NON_ASCII };
         string.cast::<usize>().write_unaligned(written | flag);
-        copy_bytes(text, string.add(STRING_LENGTH_BYTES));
+        if written > 0 {
+            core::ptr::copy_nonoverlapping(at, string.add(STRING_LENGTH_BYTES), written);
+        }
         string
     }
 }
@@ -176,6 +149,7 @@ pub(crate) extern "C" fn text_string() -> *const u8 {
 /// which overlaps the one before it, so no byte is tested alone.
 fn is_ascii(bytes: &[u8]) -> bool {
     const WORD: usize = size_of::<u64>();
+    const HIGH_BITS: u64 = u64::from_ne_bytes([0x80; WORD]);
     let Some(last) = bytes.len().checked_sub(WORD) else {
         return bytes.is_ascii();
     };
