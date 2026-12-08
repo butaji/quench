@@ -312,6 +312,14 @@ pub trait Frame<S: Stage> {
         None
     }
 
+    /// The next key of the for-in state in register `state`, `Value::DELETED` once none is left (which takes the
+    /// loop's exit), with the fact the frame keeps of it. `None` where the frame has no host or its fast arm does
+    /// not prove the snapshot current, or the step raised, leaving the instruction to the interpreter.
+    #[inline(always)]
+    fn for_in_next(&mut self, _stage: &mut S, _state: Register) -> Option<(S::Word, Self::Fact)> {
+        None
+    }
+
     /// ToPropertyKey of the register `source` where its word is no direct string (a row decides those): the key
     /// the frame defines with the fact it keeps of it. `None` where the frame has no host, or the conversion
     /// raised or would run guest code the frame does not run, leaving the instruction to the interpreter.

@@ -154,6 +154,13 @@ impl<R: HostRegisters> Frame<Concrete> for HostFrame<'_, R> {
         stash_raise(&mut self.raised, result)
     }
 
+    /// The VM's next for-in key of the state in register `state`. A raise is stashed for the runner.
+    fn for_in_next(&mut self, stage: &mut Concrete, state: Register) -> Option<(u64, ())> {
+        let state = Value::from_bits(self.read(stage, state));
+        let key = self.vm.for_in_next(self.program, state);
+        stash_raise(&mut self.raised, key).map(|key| (key.unwrap_or(Value::DELETED).to_bits(), ()))
+    }
+
     /// The VM's ToPropertyKey of the register `source`. A raise is stashed for the runner.
     fn property_key(&mut self, stage: &mut Concrete, source: Register) -> Option<(u64, ())> {
         let value = Value::from_bits(self.read(stage, source));

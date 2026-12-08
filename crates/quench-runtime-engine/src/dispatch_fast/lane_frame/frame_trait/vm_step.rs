@@ -104,7 +104,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
                 unsafe { gc_step(context.cast(), self.registers, instruction, next) }
                     .map(|value| (value.to_bits(), Boxing::Value))
             }
-            CallOut::Protocol { .. } | CallOut::ForInNext { .. } => {
+            CallOut::Protocol { .. } => {
                 self.frame_named_step(stage, operation)
             }
             _ => self.frame_environment_operation(operation),

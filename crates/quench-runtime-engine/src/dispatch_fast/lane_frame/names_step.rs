@@ -20,10 +20,6 @@ pub(super) unsafe fn fast_names_step(
     let vm = unsafe { vm(cx.cast::<LaneContext>()) };
     match call {
         CallOut::Protocol { step, .. } => fast_protocol_step(cx, vm, step, first, second),
-        // The next key of a listed snapshot, `Value::DELETED` once none is left (which takes the exit).
-        CallOut::ForInNext { .. } => vm
-            .for_in_step_listed(second?)
-            .map(|key| key.unwrap_or(Value::DELETED)),
         _ => None,
     }
 }
@@ -217,6 +213,17 @@ fn fast_copy_data_properties(
     }
     note_allocation(vm);
     Some(Value::UNDEFINED)
+}
+
+/// The next key of the for-in state `state` where its snapshot is listed, `Value::DELETED` once none is
+/// left (which takes the exit); any other state is the general step's.
+///
+/// # Safety
+/// `cx` is the running lane's context.
+#[inline]
+pub(super) unsafe fn listed_for_in_next(cx: *mut (), state: Value) -> Option<Value> {
+    let vm = unsafe { vm(cx.cast::<LaneContext>()) };
+    vm.for_in_step_listed(state).map(|key| key.unwrap_or(Value::DELETED))
 }
 
 /// `ToPropertyKey` of the primitive `source`, which the VM converts without guest code. An object's

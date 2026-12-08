@@ -78,6 +78,12 @@ impl Frame<Concrete> for Probe {
     fn boolean(&mut self, _stage: &mut Concrete, condition: bool) -> (u64, ()) {
         (Value::boolean(condition).to_bits(), ())
     }
+    fn for_in_next(&mut self, _stage: &mut Concrete, _state: Register) -> Option<(u64, ())> {
+        if !self.answers() {
+            return None;
+        }
+        Some((self.keys.pop().unwrap_or(Value::DELETED.to_bits()), ()))
+    }
     fn property_key(&mut self, _stage: &mut Concrete, source: Register) -> Option<(u64, ())> {
         if !self.answers() {
             return None;
@@ -96,7 +102,6 @@ impl Frame<Concrete> for Probe {
         }
         self.calls.push((operation, result));
         Some(match operation {
-            CallOut::ForInNext { .. } => (self.keys.pop().unwrap_or(Value::DELETED.to_bits()), ()),
             _ if result.is_some() => (Value::number(9.0).to_bits(), ()),
             _ => (0, ()),
         })

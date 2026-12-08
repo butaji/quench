@@ -244,6 +244,16 @@ impl crate::staged::Frame<Concrete> for InterpreterFrame<'_> {
         true
     }
 
+    /// The VM's next for-in key of the state in register `state`. A raise is stashed for the runner.
+    #[inline(always)]
+    fn for_in_next(&mut self, stage: &mut Concrete, state: Register) -> Option<(u64, InterpreterFact)> {
+        let state = Value::from_bits(self.read(stage, state));
+        let program = self.program;
+        let key = self.vm().for_in_next(program, state);
+        crate::vm::call_out::stash_raise(&mut self.raised, key)
+            .map(|key| (key.unwrap_or(Value::DELETED).to_bits(), InterpreterFact::Value))
+    }
+
     /// The VM's ToPropertyKey of the register `source` at the frame's site. A raise is stashed for the runner.
     #[inline(always)]
     fn property_key(&mut self, stage: &mut Concrete, source: Register) -> Option<(u64, InterpreterFact)> {

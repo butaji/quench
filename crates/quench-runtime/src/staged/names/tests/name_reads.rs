@@ -110,20 +110,12 @@ fn a_row_that_calls_out_names_the_call_its_frame_receives() {
             destination: Some(2),
             operands: [None, Some(1)],
         },
-        Row::ForInNext {
-            destination: 2,
-            state: 1,
-        },
     ];
     for row in rows {
         run(&mut frame, row);
         let (call, result) = row.call_out().expect("a calling row");
         assert_eq!(frame.calls.last(), Some(&(call, result)));
     }
-    assert_eq!(
-        CallOut::ForInNext { state: 1 }.operands().fixed,
-        [None, Some(Operand::register(1))]
-    );
     assert!(Row::<u64, ()>::Jump.call_out().is_none());
 }
 

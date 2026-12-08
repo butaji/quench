@@ -113,9 +113,9 @@ impl Vm {
             CallOut::LoadField { .. } | CallOut::LoadElement { .. } => {
                 self.frame_read_step(p, site, operation, first, operand)
             }
-            CallOut::EnumeratedGet { .. }
-            | CallOut::Accessor { .. }
-            | CallOut::ForInNext { .. } => self.read_step(p, operation, first, operand),
+            CallOut::EnumeratedGet { .. } | CallOut::Accessor { .. } => {
+                self.read_step(p, operation, first, operand)
+            }
             CallOut::StoreField { .. } | CallOut::StoreElement { .. } => {
                 self.store_step(p, site, operation, first, operand, list)
             }

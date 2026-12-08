@@ -9,7 +9,6 @@ pub(super) fn answered_by_frame(operation: &CallOut) -> bool {
         CallOut::LoadName { .. }
             | CallOut::GlobalTypeof { .. }
             | CallOut::GlobalWrite { .. }
-            | CallOut::ForInNext { .. }
             | CallOut::Binary { .. }
             | CallOut::Equality { .. }
             | CallOut::Decide { .. }

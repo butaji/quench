@@ -133,6 +133,10 @@ impl<H: Homes> staged::Frame<Emit<'_, '_>> for ClosedFrame<'_, H> {
         }
         Some(())
     }
+    /// The key the caller stepped at the program's edge (`ClosedPlans::host`).
+    fn for_in_next(&mut self, _stage: &mut Emit<'_, '_>, _state: Register) -> Option<(ir::Value, Rep)> {
+        self.plans.host
+    }
     /// The key the caller converted at the program's edge (`ClosedPlans::host`).
     fn property_key(&mut self, _stage: &mut Emit<'_, '_>, _source: Register) -> Option<(ir::Value, Rep)> {
         self.plans.host
