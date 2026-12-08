@@ -155,16 +155,12 @@ script_handler! {
 }
 
 script_handler! {
-    /// The element row's read past its in-place arms (a hole, a string or symbol key, a typed or
-    /// string element): the VM's read at the site (`row_index_read`), else the index getter's
-    /// path (`index_getter_resumed`).
+    /// The element row's read past its host arm: the row already asked the VM's read at the site
+    /// (`PropertyFrame::index_get_host`, `row_index_read`), so the index getter's path answers
+    /// (`index_getter_resumed`).
     #[inline(never)]
     pub(super) fn row_index_read_miss<>(cx, r, ip, i, view) {
-        let Some(value) = row_index_read(cx.cast(), ip, r.get(i.b), r.get(i.c)) else {
-            resume!(cx, index_getter_resumed(cx, r, ip, i, Carried::script_in(cx, view)))
-        };
-        r.set(i.a, value);
-        next!(cx, r, following(ip), Carried::script_in(cx, view))
+        resume!(cx, index_getter_resumed(cx, r, ip, i, Carried::script_in(cx, view)))
     }
 }
 
