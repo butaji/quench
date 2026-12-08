@@ -125,30 +125,23 @@ impl<H: Homes> ClosedFrame<'_, H> {
         }
     }
 
-    /// Stores `word` at the element of a stepped access: its address is `step`'s, at its index (`stepped_address`).
+    /// Stores `word` at the element of a stepped access: its address is `step`'s, at the int32 `step.index`.
     pub(super) fn stepped_store(
         &mut self,
         stage: &mut Emit<'_, '_>,
         step: StepAt,
-        key: Register,
         place: staged::sealed::Place,
         word: ir::Value,
     ) -> Option<ir::Value> {
-        let address = self.stepped_address(stage, step, Operand::register(key))?;
+        let address = self.stepped_address(stage, step)?;
         staged::sealed::write_element(stage, address, place, word);
         Some(word)
     }
 
-    /// The address of a stepped access's element: `step`'s, at the int32 `step.index` (else the access's `key`), widened
-    /// by zero-extension where it is non-negative and by sign-extension otherwise.
-    pub(super) fn stepped_address(
-        &mut self,
-        stage: &mut Emit<'_, '_>,
-        step: StepAt,
-        key: Operand,
-    ) -> Option<ir::Value> {
-        let index = step.index.map_or(key, Operand::register);
-        let (index, Rep::Int32) = self.operand(stage, index)? else {
+    /// The address of a stepped access's element: `step`'s, at the int32 `step.index`, widened by zero-extension where
+    /// it is non-negative and by sign-extension otherwise.
+    pub(super) fn stepped_address(&mut self, stage: &mut Emit<'_, '_>, step: StepAt) -> Option<ir::Value> {
+        let (index, Rep::Int32) = self.operand(stage, Operand::register(step.index))? else {
             return None;
         };
         Some(match step.non_negative {
