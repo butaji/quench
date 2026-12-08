@@ -182,16 +182,11 @@ pub fn step_of<const KIND: u8, S: NumericStage, F: NumericFrame<S>>(
 }
 
 /// The variant `KIND` names, run when `KIND` is `ANY` or `VARIANT`; `if const` leaves the other arms out of a stencil.
-/// `step` where `KIND` admits the `VARIANT` arm (every arm for `ANY`), else `Unresolved`: a constant test and a
-/// direct call of an `#[inline(always)]` arm, so each instance holds only its admitted arm's code, inlined (a
-/// closure would leave the arm's body out of line, an indirect step on every operation).
+/// A macro, not a function taking a closure: a closure's body is a function of its own, which the optimizer keeps out
+/// of line in a lane row, so the row's operands and kinds never reach the step (a proven loop step's `i++` ran 64 instructions out of line).
 macro_rules! gated {
     ($kind:ident, $variant:expr, $step:expr) => {
-        if const { $kind == kind::ANY || $kind == $variant } {
-            $step
-        } else {
-            Step::Unresolved
-        }
+        if const { $kind == kind::ANY || $kind == $variant } { $step } else { Step::Unresolved }
     };
 }
 

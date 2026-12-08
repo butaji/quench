@@ -126,16 +126,17 @@ fn capture_slot_read(cx: *mut LaneContext, depth: u16, slot: u16, root: bool) ->
         let frame = &vm.frames[unsafe { (*cx).frame() }];
         return vm.remembered_capture(frame.env, frame.captured, depth, slot);
     }
-    if let Some(value) = linked_capture(vm, env, depth, slot) {
-        return Some(value);
-    }
+    // The walk is a fact of the activation's environment: proved once, then each read is a compare
+    // and a load (the memo), never a walk per read.
     let memo = unsafe { (*cx).walks.outer };
     let slots = if memo.env == env && memo.depth == depth {
         memo.slots
     } else {
         vm.link_capture_chain(env, depth);
-        let (slots, root) = vm.walked_capture_slots(env, false, depth)?;
-        root.is_none().then_some(slots)?
+        match vm.walked_capture_slots(env, false, depth) {
+            Some((slots, None)) => slots,
+            _ => return linked_capture(vm, env, depth, slot),
+        }
     };
     // SAFETY: as `OuterWalk`; no collection runs in the lane.
     let value = unsafe { &*slots }

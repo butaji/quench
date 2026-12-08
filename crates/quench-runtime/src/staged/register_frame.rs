@@ -290,6 +290,14 @@ pub trait Frame<S: Stage> {
         None
     }
 
+    /// Runs `call_out`, an out-of-line step a row's words leave to the host, over the frame. A frame a row builds
+    /// anew (the lane's) overrides it to run the call over a copy it writes back, so no call takes the frame's
+    /// address: its fields stay values, and the optimizer drops the ones the row's own path never reads.
+    #[inline(always)]
+    fn out_of_line<R>(&mut self, call_out: impl FnOnce(&mut Self) -> R) -> R {
+        call_out(self)
+    }
+
     /// The VM's own operation `operation` (`CallOut`), run in place where a row's words do not
     /// decide it, defining `result` where the operation has one: the word it defined with the
     /// fact the frame keeps of it, or a placeholder word where it defines none. `None` where the

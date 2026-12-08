@@ -1723,8 +1723,9 @@ impl<'a, 'f> Emitter<'a, 'f> {
         })
     }
 
-    /// `array.pop()` of a growing array of pointers (`ops::call`): the pop edge removes its last word and answers it, or
-    /// the word the result's kind holds `undefined` as where the array is empty.
+    /// `array.pop()` of a growing array of pointers (`ops::call`), in place: its last word, cleared in its values (a popped
+    /// value stays alive only while the caller holds it), or the word the result's kind holds `undefined` as where the
+    /// array is empty.
     fn pop(
         &mut self,
         pc: usize,
@@ -1746,8 +1747,32 @@ impl<'a, 'f> Emitter<'a, 'f> {
             kind => return Err(format!("a pop answering {kind:?}")),
         };
         let absent = code::constant(self.b, types::I64, absent as i64);
-        let word = self.edge_call(Edge::ArrayPop, &[array, absent])[0];
-        Ok(Held::Pointer(word))
+        Ok(Held::Pointer(self.popped(array, absent)))
+    }
+
+    /// Removes the last word of the growing array `array` and answers it, else `absent` where it is empty; the arrays'
+    /// headers are reloaded after.
+    fn popped(&mut self, array: ir::Value, absent: ir::Value) -> ir::Value {
+        let length_place = sealed::Place::word(super::heap::GROWN_LENGTH, sealed::Held::Int32);
+        let length = closed::field_read(self.b, array, length_place);
+        let (held, empty, done) = (self.b.create_block(), self.b.create_block(), self.b.create_block());
+        let word = self.b.append_block_param(done, types::I64);
+        code::branch(self.b, length, held, empty);
+        self.b.switch_to_block(empty);
+        code::jump(self.b, done, &[absent]);
+        self.b.switch_to_block(held);
+        let shorter = code::offset(self.b, length, -1);
+        closed::field_write(self.b, array, length_place, shorter);
+        let values = closed::field_read(self.b, array, sealed::Place::word(super::heap::GROWN_VALUES, sealed::Held::Word));
+        let address = closed::element(self.b, values, shorter);
+        let slot = sealed::Place::word(0, sealed::Held::Word);
+        let last = closed::element_read(self.b, address, slot);
+        let cleared = code::constant(self.b, types::I64, 0);
+        closed::element_write(self.b, address, slot, cleared);
+        self.reload_headers();
+        code::jump(self.b, done, &[last]);
+        self.b.switch_to_block(done);
+        word
     }
 
     /// `array.join(separator)` of a growing array of strings (`ops::call`): each string value's bytes, the
