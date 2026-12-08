@@ -608,7 +608,6 @@ function-lines crates/quench-runtime/src/compile/ast/call/typeof_and_delete.rs::
 function-lines crates/quench-runtime/src/compile/ast/destructure/binding_patterns.rs::FunctionCompiler<'_,'_>::bind_pattern_with_reference 43
 function-lines crates/quench-runtime/src/compile/ast/destructure/binding_iterators.rs::FunctionCompiler<'_,'_>::binding_iterator_step 49
 function-lines crates/quench-runtime/src/compile/ast/destructure/binding_iterators.rs::FunctionCompiler<'_,'_>::end_binding_iterator_protection 43
-function-lines crates/quench-runtime/src/compile/ast/destructure/assignment_references.rs::FunctionCompiler<'_,'_>::load_assignment_reference 44
 function-lines crates/quench-runtime/src/compile/ast/destructure/assignment_references.rs::FunctionCompiler<'_,'_>::store_assignment_reference 51
 function-lines crates/quench-runtime/src/compile/ast/disposal.rs::FunctionCompiler<'_,'_>::emit_disposal_scope_exit 41
 function-lines crates/quench-runtime/src/compile/ast/expression/property_access.rs::FunctionCompiler<'_,'_>::computed_get 43
@@ -1222,5 +1221,4 @@ native_form StoreName 1
 native_form StringCaseIndex 1
 native_form SuperConstArrayObject2 1
 inline_always_count total 4285
-inline_always_lines crates/quench-bjit/stencils/heap_rows.rs::run 41
 inline_always_step crates/quench-runtime/src/vm/dispatch_frame/interpreter_frame.rs::InterpreterFrame<'a>::step_row 1

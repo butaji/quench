@@ -9,6 +9,27 @@ use std::{
     process::Command,
 };
 
+/// Width of a `\x` escape: the backslash and the byte it escapes.
+const ESCAPE_WIDTH: usize = 2;
+/// Width of a comment's opening or closing delimiter (`//`, `/*`, `*/`).
+const DELIMITER_WIDTH: usize = 2;
+/// Width of a character literal's two quotes.
+const CHAR_QUOTES_WIDTH: usize = 2;
+/// Width of a raw string's opening `r` and quote, before its hashes.
+const RAW_OPEN_WIDTH: usize = 2;
+/// How far before a literal the byte that could end an identifier lies, past a `b` prefix.
+const BYTE_PREFIX_LOOKBEHIND: usize = 2;
+/// The first byte of a multi-byte UTF-8 sequence is at or above this value.
+const UTF8_LEAD_LIMIT: u8 = 0x80;
+/// Leading bytes from which a UTF-8 sequence is four bytes long.
+const UTF8_FOUR_BYTE_LEAD: u8 = 0xf0;
+/// Leading bytes from which a UTF-8 sequence is three bytes long.
+const UTF8_THREE_BYTE_LEAD: u8 = 0xe0;
+/// Byte widths of the UTF-8 sequences led by a byte at or above `UTF8_LEAD_LIMIT`.
+const UTF8_TWO_BYTES: usize = 2;
+const UTF8_THREE_BYTES: usize = 3;
+const UTF8_FOUR_BYTES: usize = 4;
+
 /// FNV-1a over 128 bits: a stable hash (the standard library's is not promised across releases), wide enough that
 /// two different inputs never share a key in practice.
 #[derive(Clone, Copy)]
@@ -108,9 +129,9 @@ fn comment(text: &[u8]) -> Option<usize> {
     let (mut depth, mut at) = (0usize, 0);
     while at < text.len() {
         if text[at..].starts_with(b"/*") {
-            (depth, at) = (depth + 1, at + 2);
+            (depth, at) = (depth + 1, at + DELIMITER_WIDTH);
         } else if text[at..].starts_with(b"*/") {
-            (depth, at) = (depth - 1, at + 2);
+            (depth, at) = (depth - 1, at + DELIMITER_WIDTH);
             if depth == 0 {
                 return Some(at);
             }
@@ -125,8 +146,10 @@ fn comment(text: &[u8]) -> Option<usize> {
 fn literal(source: &[u8], at: usize) -> Option<usize> {
     let text = &source[at..];
     let ident = |i: usize| source[i].is_ascii_alphanumeric() || source[i] == b'_';
-    let prefix_free =
-        at == 0 || !ident(at - 1) || (source[at - 1] == b'b' && (at < 2 || !ident(at - 2)));
+    let prefix_free = at == 0
+        || !ident(at - 1)
+        || (source[at - 1] == b'b'
+            && (at < BYTE_PREFIX_LOOKBEHIND || !ident(at - BYTE_PREFIX_LOOKBEHIND)));
     match text[0] {
         b'"' => Some(escaped(text, b'"')),
         b'\'' => character(text),
@@ -140,7 +163,7 @@ fn escaped(text: &[u8], close: u8) -> usize {
     let mut at = 1;
     while at < text.len() {
         match text[at] {
-            b'\\' => at += 2,
+            b'\\' => at += ESCAPE_WIDTH,
             byte if byte == close => return at + 1,
             _ => at += 1,
         }
@@ -153,13 +176,18 @@ fn character(text: &[u8]) -> Option<usize> {
     if text.get(1) == Some(&b'\\') {
         return Some(escaped(text, b'\''));
     }
-    let width = match text.get(1)? {
-        byte if *byte < 0x80 => 1,
-        byte if *byte >= 0xf0 => 4,
-        byte if *byte >= 0xe0 => 3,
-        _ => 2,
-    };
-    (text.get(1 + width) == Some(&b'\'')).then_some(2 + width)
+    let width = utf8_width(*text.get(1)?);
+    (text.get(1 + width) == Some(&b'\'')).then_some(CHAR_QUOTES_WIDTH + width)
+}
+
+/// The byte width of the UTF-8 sequence that starts with `lead`.
+fn utf8_width(lead: u8) -> usize {
+    match lead {
+        byte if byte < UTF8_LEAD_LIMIT => 1,
+        byte if byte >= UTF8_FOUR_BYTE_LEAD => UTF8_FOUR_BYTES,
+        byte if byte >= UTF8_THREE_BYTE_LEAD => UTF8_THREE_BYTES,
+        _ => UTF8_TWO_BYTES,
+    }
 }
 
 /// The width of the raw string `text` starts with (`r"…"`, `r#"…"#`); `None` where `r` starts no raw string.
@@ -171,7 +199,7 @@ fn raw(text: &[u8]) -> Option<usize> {
     let close: Vec<u8> = std::iter::once(b'"')
         .chain(std::iter::repeat_n(b'#', hashes))
         .collect();
-    let body = 2 + hashes;
+    let body = RAW_OPEN_WIDTH + hashes;
     let end = text[body..]
         .windows(close.len())
         .position(|window| window == close.as_slice())?;

@@ -4,6 +4,15 @@ use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 
+/// The caller's lane frame, saved by a nested entry (`enter_nested_entry`) and handed back by `leave_nested_entry`.
+struct NestedEntry {
+    frame: *mut BodyRunContext,
+    saved: LaneEntry,
+    admits_frames: bool,
+    moved_from: u64,
+    binding: ContextBinding,
+}
+
 #[quench_macros::ext(CompiledVm3)]
 impl Vm {
     /// The value a global read of `atom` through cache `site` takes as the lane's own read
@@ -209,14 +218,7 @@ impl Vm {
         captures: *const usize,
         lane_context: *mut (),
     ) -> LaneExit {
-        let frame = frame_in_lane();
-        // SAFETY: as `run_lane_method`; the caller's entry made the frame.
-        let (saved, admits_frames) =
-            unsafe { (LaneEntry::of(&(*frame).dispatch), (*frame).admits_frames) };
-        let moved_from = self.cache_epochs.field_entries;
-        // A reentrant entry lends the TLS context: the outer landing and its binding are kept first.
-        // SAFETY: as above.
-        let binding = unsafe { context_binding(&(*frame).context) };
+        let nested = self.enter_nested_entry();
         // The callee runs in the caller's program, whose bases its helper left standing (`bases_stand`).
         let exit = self.run_lane_body(&BodyRun {
             method,
@@ -229,27 +231,35 @@ impl Vm {
             lane_context,
             // An entry from outside any body (`saved.residual == 0`) checks them as any entry does.
             pending: NO_PENDING_ACTIVATIONS,
-            bases_stand: saved.residual != 0,
+            bases_stand: nested.saved.residual != 0,
             locals: None,
         });
-        // SAFETY: as above.
-        unsafe { self.leave_nested_entry(frame, saved, admits_frames, moved_from, binding) };
+        // SAFETY: as `enter_nested_entry`.
+        unsafe { self.leave_nested_entry(nested) };
         exit
     }
 
-    /// Hands the lane frame back to the caller of a nested entry: the entry words it found, its frame
-    /// admission, the field cache entries if the table moved since `moved_from`, and the context binding.
+    /// Saves the caller's lane frame for a nested entry: the entry words it entered with, its frame admission,
+    /// the field cache table's epoch, and the context binding. A reentrant entry lends the TLS context, so the
+    /// outer landing and its binding are kept first.
+    fn enter_nested_entry(&self) -> NestedEntry {
+        let frame = frame_in_lane();
+        // SAFETY: as `run_lane_method`; the caller's entry made the frame.
+        let (saved, admits_frames) =
+            unsafe { (LaneEntry::of(&(*frame).dispatch), (*frame).admits_frames) };
+        let moved_from = self.cache_epochs.field_entries;
+        // SAFETY: as above.
+        let binding = unsafe { context_binding(&(*frame).context) };
+        NestedEntry { frame, saved, admits_frames, moved_from, binding }
+    }
+
+    /// Hands the lane frame back to the caller of a nested entry (`enter_nested_entry`): the entry words it found,
+    /// its frame admission, the field cache entries if the table moved since `moved_from`, and the context binding.
     ///
     /// # Safety
-    /// `frame` is the running frame (`frame_in_lane`), which no reference outlives.
-    unsafe fn leave_nested_entry(
-        &self,
-        frame: *mut BodyRunContext,
-        saved: LaneEntry,
-        admits_frames: bool,
-        moved_from: u64,
-        binding: ContextBinding,
-    ) {
+    /// `nested.frame` is the running frame (`frame_in_lane`), which no reference outlives.
+    unsafe fn leave_nested_entry(&self, nested: NestedEntry) {
+        let NestedEntry { frame, saved, admits_frames, moved_from, binding } = nested;
         // SAFETY: as the caller's.
         unsafe {
             let saved = entry_words_to_restore(saved, &(*frame).dispatch);
