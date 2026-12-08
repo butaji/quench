@@ -423,12 +423,6 @@ mod system {
             .map_or(0.0, |since| since.as_millis() as f64)
     }
 
-    /// The monotonic clock, in nanoseconds: what the collector times its work and the run's between collections by.
-    pub(super) fn monotonic_nanos() -> u64 {
-        static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
-        START.get_or_init(std::time::Instant::now).elapsed().as_nanos() as u64
-    }
-
     /// The arena grows within one reservation, so memory past a mark stays next to it.
     pub(super) const CONTIGUOUS: bool = true;
 

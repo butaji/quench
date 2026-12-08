@@ -14,8 +14,7 @@
 //!
 //! Allocation pops its class's free list. A page comes from the pool or the heap's top when the list is empty, and a
 //! collection runs first once the bytes handed out since the last one (its free cells, then pages) reach its budget:
-//! a multiple of the bytes it found live (`LIVE_BUDGET`), at least `LEAST_BUDGET`, and at least what keeps the run's
-//! time a multiple of the collector's (`MUTATOR_PER_COLLECTION`), up to `YOUNG_MOST`.
+//! a multiple of the bytes it found live (`LIVE_BUDGET`), at least `LEAST_BUDGET`.
 
 /// A page's bytes, as a shift: the unit of a size class's cells and of a large object's span.
 const PAGE_SHIFT: u32 = 16;
@@ -48,16 +47,11 @@ const PAGE_LARGE_BYTES: u8 = 0xfc;
 /// overcommit, or under valgrind) half of it is asked for, down to `LEAST_HEAP_BYTES`.
 const HEAP_BYTES: usize = 1 << 35;
 const LEAST_HEAP_BYTES: usize = 1 << 26;
-/// The least bytes of pages taken between two collections, a young generation that stays in a core's cache: crypto's
-/// numbers churn through it at 57.9K, through 16 MB at 55.4K.
+/// The least bytes of pages taken between two collections: a young generation that stays in a core's cache and keeps
+/// the peak near C's, which frees each object as it dies. A larger one bought no score where the live set is small
+/// (deltablue, raytrace at 16 MB: the same score in ten times the memory) and cost splay a fifth at a twelfth of the
+/// memory; earley-boyer measured a fifth more at 16 MB (87K, 105-109K) when it last built.
 const LEAST_BUDGET: usize = 1 << 20;
-/// The most a collection's cost grows the budget past `LEAST_BUDGET` (`Heap::next_budget`): V8's largest semispace.
-const YOUNG_MOST: usize = 1 << 24;
-/// The run's time per unit of collection time that the budget keeps: V8's heap controller's target mutator
-/// utilization, 0.97. A small live set allocated through fast pays each collection's fixed work, the roots, the
-/// marking and the sweep's pages, far more often than its bytes ask for (earley-boyer: 70 KB live, 10.7K
-/// collections at 1 MB, a quarter of its run collecting, 87K; 105-109K at 16 MB).
-const MUTATOR_PER_COLLECTION: f64 = 32.0;
 /// The budget past `LEAST_BUDGET`, as a multiple of the bytes the last collection found live: the heap peaks this many
 /// live sets past the live objects. Marking reads every live word once per collection, so each halving of the budget
 /// doubles its share of the run. The bound is resident memory below the least peak of a generational engine, at a
@@ -105,9 +99,6 @@ struct Heap {
     spent: isize,
     /// The bytes the marking found live.
     live: usize,
-    /// The last collection's budget in bytes, 0 before the first (`LEAST_BUDGET`), and the monotonic time it ended.
-    budget: usize,
-    mutator_from: u64,
     /// The frame of the residual entry, the last frame the marking reads; the image's root table.
     stack_base: usize,
     roots: *const usize,
@@ -125,8 +116,6 @@ static mut HEAP: Heap = Heap {
     pool: 0,
     spent: 0,
     live: 0,
-    budget: 0,
-    mutator_from: 0,
     stack_base: 0,
     roots: core::ptr::null(),
 };
@@ -368,7 +357,6 @@ impl Heap {
     #[inline(never)]
     unsafe fn collect(&mut self) {
         unsafe {
-            let start = super::system::monotonic_nanos();
             self.live = 0;
             super::frames::each_root(self.stack_base, |slot| {
                 self.mark_range(slot, slot + WORD_BYTES)
@@ -385,24 +373,15 @@ impl Heap {
             let (region, region_top) = super::arena::live_range();
             self.mark_range(region, region_top);
             self.sweep();
-            let end = super::system::monotonic_nanos();
             // What lies past `LEAST_BUDGET` starts the count negative, and a free run counts as allocation takes it.
-            self.budget = self.next_budget(end - start, start - self.mutator_from);
-            self.spent = -((self.budget - LEAST_BUDGET) as isize);
-            self.mutator_from = end;
+            self.spent = -((self.next_budget() - LEAST_BUDGET) as isize);
         }
     }
 
-    /// The bytes the next collection waits for: a multiple of the bytes the marking found live (`LIVE_BUDGET`), and
-    /// at least what keeps the run's time `MUTATOR_PER_COLLECTION` times the collection's, as the last budget's bytes
-    /// were allocated in `mutator` nanoseconds and this collection took `collection`, between `LEAST_BUDGET` and
-    /// `YOUNG_MOST`.
-    fn next_budget(&self, collection: u64, mutator: u64) -> usize {
-        // In binary64: the product passes 64 bits, and a strict image links no 128-bit division.
-        let allocated = self.budget.max(LEAST_BUDGET) as f64;
-        let young = allocated * collection as f64 * MUTATOR_PER_COLLECTION / mutator.max(1) as f64;
-        let young = (young.min(YOUNG_MOST as f64) as usize).max(LEAST_BUDGET);
-        (self.live * LIVE_BUDGET).max(young)
+    /// The bytes the next collection waits for: a multiple of the bytes the marking found live (`LIVE_BUDGET`), at
+    /// least `LEAST_BUDGET`.
+    fn next_budget(&self) -> usize {
+        (self.live * LIVE_BUDGET).max(LEAST_BUDGET)
     }
 
     /// Marks the objects the words in `start..end` name, and every object they reach.
