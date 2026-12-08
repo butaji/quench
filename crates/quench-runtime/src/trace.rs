@@ -193,6 +193,8 @@ setting! {
         WasmRootFirst = "wasm-root-first",
         /// Functions of a direct eval's source compile on first call.
         DirectEvalStubs = "direct-eval-stubs",
+        /// Functions of a classic script of any size compile on first call (`stubbing`).
+        ScriptStubs = "script-stubs",
         /// Old records keep reference counts, and minor collections free the records whose
         /// count drops to zero (`heap::rc`).
         RcGc = "rc-gc",

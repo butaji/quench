@@ -85,7 +85,7 @@ impl ParsedProgramShape<'_> {
         let direct = self.direct_eval_stubbed(replayable, source_bytes);
         let script = matches!(self, Self::FirstCallScript)
             && !module
-            && source_bytes >= FIRST_CALL_SCRIPT_BYTES;
+            && (source_bytes >= FIRST_CALL_SCRIPT_BYTES || crate::trace::Dev::ScriptStubs.on());
         let dynamic = matches!(self, Self::DynamicFunction { eager: false, .. })
             && source_bytes >= FIRST_CALL_SCRIPT_BYTES;
         let eval = matches!(self, Self::Eval(..));
