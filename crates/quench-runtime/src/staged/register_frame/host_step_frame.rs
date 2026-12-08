@@ -69,6 +69,34 @@ pub trait HostStepFrame<S: Stage>: Frame<S> {
         None
     }
 
+    /// `base[key]` of a for-in's enumerated read whose state's memo did not answer, by the VM's element read:
+    /// the value with the fact the frame keeps of it. `None` where the frame has no host, or the read raised,
+    /// leaving the instruction to the interpreter.
+    #[inline(always)]
+    fn enumerated_get(
+        &mut self,
+        _stage: &mut S,
+        _base: Register,
+        _key: Register,
+    ) -> Option<(S::Word, Self::Fact)> {
+        None
+    }
+
+    /// `delete base[key]` by the VM's deletion of a reference (a non-configurable property, a proxy, an exotic
+    /// object), which refuses by throwing where `strict` or the running function is strict: the boolean it
+    /// defines with the fact the frame keeps of it. `None` where the frame has no host, or the deletion raised,
+    /// leaving the instruction to the interpreter.
+    #[inline(always)]
+    fn delete_reference(
+        &mut self,
+        _stage: &mut S,
+        _base: Register,
+        _key: Register,
+        _strict: bool,
+    ) -> Option<(S::Word, Self::Fact)> {
+        None
+    }
+
     /// The next key of the for-in state in register `state`, `Value::DELETED` once none is left (which takes the
     /// loop's exit), with the fact the frame keeps of it. `None` where the frame has no host or its fast arm does
     /// not prove the snapshot current, or the step raised, leaving the instruction to the interpreter.

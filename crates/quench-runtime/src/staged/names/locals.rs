@@ -247,10 +247,6 @@ pub(super) fn enumerated_get<S: NumericStage, F: NumericFrame<S>>(
             return Step::Value(value);
         }
     }
-    calling(
-        stage,
-        frame,
-        CallOut::EnumeratedGet { base, key },
-        Some(destination),
-    )
+    let answer = frame.enumerated_get(stage, base, key);
+    defining(stage, frame, answer, Some(destination))
 }

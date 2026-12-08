@@ -3,9 +3,9 @@
 //! spread steps. Each is one definition every tier runs; what runs guest code or the host's
 //! binding rules (the generic iterator protocol, a store's TDZ and constant checks) is a
 //! `Frame` callout the frame answers or declines (`Frame::vm_step`).
-use super::callout::{calling, defining};
+use super::callout::defining;
 use super::op_kind;
-use super::{CallOut, NumericFrame, NumericStage, Operation, Register, Step};
+use super::{NumericFrame, NumericStage, Operation, Register, Step};
 
 #[cfg(not(stencil_build))]
 #[path = "names/decoders.rs"]

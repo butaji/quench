@@ -229,6 +229,25 @@ impl<H: Homes> quench_runtime::staged::HostStepFrame<Emit<'_, '_>> for ClosedFra
     ) -> Option<(ir::Value, Rep)> {
         self.plans.host
     }
+    /// The read the caller made at the program's edge (`ClosedPlans::host`).
+    fn enumerated_get(
+        &mut self,
+        _stage: &mut Emit<'_, '_>,
+        _base: Register,
+        _key: Register,
+    ) -> Option<(ir::Value, Rep)> {
+        self.plans.host
+    }
+    /// The deletion the caller made at the program's edge (`ClosedPlans::host`).
+    fn delete_reference(
+        &mut self,
+        _stage: &mut Emit<'_, '_>,
+        _base: Register,
+        _key: Register,
+        _strict: bool,
+    ) -> Option<(ir::Value, Rep)> {
+        self.plans.host
+    }
     /// The call the caller made at the program's edge (`ClosedPlans::host`).
     fn gathered_call(
         &mut self,

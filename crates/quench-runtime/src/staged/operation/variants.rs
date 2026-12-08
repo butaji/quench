@@ -384,7 +384,7 @@ pub enum Operation<W, P> {
         value: W,
     },
     /// `delete base[key]` into `destination`, throwing on a refusal where `strict`
-    /// (`PropertyFrame::delete_property`, else `CallOut::Delete`).
+    /// (`PropertyFrame::delete_property`, else `HostStepFrame::delete_reference`).
     Delete {
         destination: Register,
         base: Register,

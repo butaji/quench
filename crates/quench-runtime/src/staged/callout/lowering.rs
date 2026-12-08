@@ -121,13 +121,19 @@ impl<W, P> Operation<W, P> {
                 names_activation: step.names_activation(),
             });
         }
-        if let Self::PropertyKey { destination, .. } | Self::ForInNext { destination, .. } = *self {
-            return Some(HostStep {
-                destination: Some(destination),
-                names_activation: false,
-            });
-        }
-        let (_, destination) = self.call_out()?;
+        self.keyed_host_step()
+    }
+
+    /// `host_step` of the rows that define one register and touch no activation: a property key, a for-in step,
+    /// an enumerated read, a `delete`, and the call-outs.
+    fn keyed_host_step(&self) -> Option<HostStep> {
+        let destination = match *self {
+            Self::PropertyKey { destination, .. }
+            | Self::ForInNext { destination, .. }
+            | Self::EnumeratedGet { destination, .. }
+            | Self::Delete { destination, .. } => Some(destination),
+            _ => self.call_out()?.1,
+        };
         Some(HostStep {
             destination,
             names_activation: false,
@@ -166,32 +172,13 @@ impl<W, P> Operation<W, P> {
                 },
                 Some(destination),
             ),
-            _ => return self.iteration_call_out(),
-        })
-    }
-
-    /// The iteration rows of `call_out`: a protocol step, a for-in key and an enumerated read.
-    fn iteration_call_out(&self) -> Option<(CallOut, Option<Register>)> {
-        Some(match *self {
-            Self::EnumeratedGet {
-                destination,
-                base,
-                key,
-                ..
-            } => (CallOut::EnumeratedGet { base, key }, Some(destination)),
             _ => return self.operator_call_out(),
         })
     }
 
-    /// The operator rows of `call_out`: a `delete`, and a comparison jump's decision.
+    /// The operator rows of `call_out`: a comparison jump's decision.
     fn operator_call_out(&self) -> Option<(CallOut, Option<Register>)> {
         Some(match *self {
-            Self::Delete {
-                destination,
-                base,
-                key,
-                strict,
-            } => (CallOut::Delete { base, key, strict }, Some(destination)),
             Self::CompareJump {
                 comparison,
                 left,

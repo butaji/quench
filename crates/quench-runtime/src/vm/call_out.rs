@@ -106,13 +106,10 @@ impl Vm {
             CallOut::LoadField { .. } | CallOut::LoadElement { .. } => {
                 self.frame_read_step(p, site, operation, first, operand)
             }
-            CallOut::EnumeratedGet { .. } | CallOut::Accessor { .. } => {
-                self.read_step(p, operation, first, operand)
-            }
             CallOut::StoreField { .. } | CallOut::StoreElement { .. } => {
                 self.store_step(p, site, operation, first, operand, list)
             }
-            _ => self.operator_step(p, site, operation, (first, operand)),
+            _ => self.operator_step(p, operation, (first, operand)),
         }
     }
 
@@ -197,11 +194,10 @@ impl Vm {
     }
 
     /// The operator steps of `call_out` over the operands `(left, right)`: equality, a binary
-    /// operator, a delete and a branch decision.
+    /// operator and a branch decision.
     fn operator_step(
         &mut self,
         p: &ResidualProgram,
-        site: CallSite,
         operation: CallOut,
         (left, right): (Option<Value>, Value),
     ) -> Result<Option<Value>, JsError> {
@@ -218,11 +214,6 @@ impl Vm {
                 Ok(Some(Value::boolean(equal != negated)))
             }
             CallOut::Binary { operator, .. } => self.binary(p, operator, left, right).map(Some),
-            CallOut::Delete { strict, .. } => {
-                let strict = strict || p.function(site.function as usize).strict;
-                self.delete_reference_property_mode(p, left, right, strict)
-                    .map(Some)
-            }
             CallOut::Decide { operator, .. } => self
                 .binary_truthy(p, operator, left, right)
                 .map(|holds| Some(Value::boolean(holds))),

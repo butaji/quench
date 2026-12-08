@@ -229,6 +229,28 @@ impl<R: HostRegisters> crate::staged::HostStepFrame<Concrete> for HostFrame<'_, 
         self.answer(value.map(Some))
     }
 
+    /// The VM's element read of a for-in's enumerated key. A raise is stashed for the runner.
+    fn enumerated_get(&mut self, stage: &mut Concrete, base: Register, key: Register) -> Option<(u64, ())> {
+        let (base, key) = (self.register_value(stage, base), self.register_value(stage, key));
+        let value = self.vm.get_index(self.program, base, key);
+        self.answer(value.map(Some))
+    }
+
+    /// The VM's deletion of a reference, strict where the row or the running function is. A raise is
+    /// stashed for the runner.
+    fn delete_reference(
+        &mut self,
+        stage: &mut Concrete,
+        base: Register,
+        key: Register,
+        strict: bool,
+    ) -> Option<(u64, ())> {
+        let (base, key) = (self.register_value(stage, base), self.register_value(stage, key));
+        let strict = strict || self.program.function(self.site.function as usize).strict;
+        let value = self.vm.delete_reference_property_mode(self.program, base, key, strict);
+        self.answer(value.map(Some))
+    }
+
     /// The VM's global-name step `name`, made for the running activation. A raise is stashed for the runner.
     fn global_name(
         &mut self,
@@ -259,7 +281,12 @@ impl<R: HostRegisters> crate::staged::HostStepFrame<Concrete> for HostFrame<'_, 
 impl<R: HostRegisters> HostFrame<'_, R> {
     /// The value of a step's operand register, where the step names one.
     fn operand_value(&mut self, stage: &mut Concrete, register: Option<Register>) -> Option<Value> {
-        Some(Value::from_bits(self.read(stage, register?)))
+        Some(self.register_value(stage, register?))
+    }
+
+    /// The value in `register`.
+    fn register_value(&mut self, stage: &mut Concrete, register: Register) -> Value {
+        Value::from_bits(self.read(stage, register))
     }
 
     /// The site a step is made at: the owner it names (`HostRegisters::call_owner`).

@@ -26,6 +26,7 @@ struct Probe {
     global_names: Vec<(GlobalName, Option<Register>)>,
     local_steps: Vec<(LocalStep, Option<Register>)>,
     gathered_calls: Vec<GatheredCall>,
+    deletes: Vec<(Register, Register, bool)>,
     global_writes: Vec<(u32, u16, u64, bool)>,
     /// The immutable global a read of this frame resolves, if any.
     constant: Option<Value>,
@@ -141,6 +142,19 @@ impl crate::staged::HostStepFrame<Concrete> for Probe {
             return None;
         }
         self.gathered_calls.push(call);
+        Some((Value::number(9.0).to_bits(), ()))
+    }
+    fn delete_reference(
+        &mut self,
+        _stage: &mut Concrete,
+        base: Register,
+        key: Register,
+        strict: bool,
+    ) -> Option<(u64, ())> {
+        if !self.answers() {
+            return None;
+        }
+        self.deletes.push((base, key, strict));
         Some((Value::number(9.0).to_bits(), ()))
     }
     fn for_in_next(&mut self, _stage: &mut Concrete, _state: Register) -> Option<(u64, ())> {

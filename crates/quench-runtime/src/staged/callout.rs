@@ -122,16 +122,7 @@ impl CallOut {
                 base: left,
                 key: right,
             } => return Operands::of_operands([Some(left), Some(right)]),
-            Self::Delete {
-                base: left,
-                key: right,
-                ..
-            }
-            | Self::Decide { left, right, .. }
-            | Self::EnumeratedGet {
-                base: left,
-                key: right,
-            } => [Some(left), Some(right)],
+            Self::Decide { left, right, .. } => [Some(left), Some(right)],
             _ => return self.store_operands(),
         };
         Operands::of_fixed(fixed)
@@ -160,11 +151,10 @@ impl CallOut {
         }
     }
 
-    /// `operands` of the rows past its first group: the environment, accessor, protocol and call rows.
+    /// `operands` of the rows past its first group: a field read's.
     fn operands_rest(self) -> Operands {
         let fixed = match self {
             Self::LoadField { .. } => [None, None],
-            Self::Accessor { receiver, .. } => [Some(receiver), None],
             _ => unreachable!("{self:?} names its operands in an earlier group"),
         };
         Operands::of_fixed(fixed)

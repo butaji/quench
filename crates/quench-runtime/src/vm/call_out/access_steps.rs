@@ -1,5 +1,5 @@
-//! The property access steps of `call_out`: the named and indexed reads, the for-in key read, and
-//! the named and keyed stores.
+//! The property access steps of `call_out`: the named and indexed reads, and the named and keyed
+//! stores.
 
 use super::*;
 
@@ -39,37 +39,6 @@ impl Vm {
                     .map(unpushed)
             }
             _ => unreachable!("{operation:?} is no frame read step"),
-        }
-    }
-
-    /// The read steps of `call_out`: an enumerated key's read, a getter accessor, and the next
-    /// for-in key.
-    pub(super) fn read_step(
-        &mut self,
-        p: &ResidualProgram,
-        operation: CallOut,
-        first: Option<Value>,
-        operand: Value,
-    ) -> Result<Option<Value>, JsError> {
-        match operation {
-            CallOut::EnumeratedGet { .. } => self
-                .get_index(
-                    p,
-                    first.expect("an enumerated read names its base"),
-                    operand,
-                )
-                .map(Some),
-            CallOut::Accessor {
-                atom, site: cache, ..
-            } => self
-                .get_field_cached(
-                    p,
-                    first.expect("an accessor read names its receiver"),
-                    atom,
-                    cache,
-                )
-                .map(Some),
-            _ => unreachable!("{operation:?} is no read step"),
         }
     }
 

@@ -7,11 +7,8 @@ use crate::bytecode::{FieldLookup, Operand};
 /// The tag byte of each `CallOut`, which a helper-call row passes as its immediate.
 pub(crate) const TAG_EQUALITY: u8 = 0;
 pub(crate) const TAG_BINARY: u8 = 1;
-pub(crate) const TAG_DELETE: u8 = 11;
 pub(crate) const TAG_DECIDE: u8 = 14;
-pub(crate) const TAG_ENUMERATED_GET: u8 = 15;
 // merge: HEAD's Accessor keeps its variant (used by vm/call_out.rs) under a fresh tag, since theirs took 16 and 17.
-pub(crate) const TAG_ACCESSOR: u8 = 18;
 pub(crate) const TAG_STORE_FIELD: u8 = 22;
 pub(crate) const TAG_STORE_ELEMENT: u8 = 23;
 pub(crate) const TAG_LOAD_FIELD: u8 = 24;
@@ -45,13 +42,6 @@ pub enum CallOut {
         right: Operand,
         operator: u32,
     } = TAG_BINARY,
-    /// `delete base[key]` by the VM's `delete_reference_property_mode`, which throws on a
-    /// refusal where `strict` or the running function is strict.
-    Delete {
-        base: Register,
-        key: Register,
-        strict: bool,
-    } = TAG_DELETE,
     /// `left operator right` decided by the VM (`Vm::binary_truthy`): a comparison jump's slow
     /// case. It defines no register; its answer is a canonical boolean, which a lane's helper
     /// reports as its status (`LANE_CALL_HOLDS`).
@@ -68,18 +58,6 @@ pub enum CallOut {
         right: Operand,
         operator: u32,
     } = TAG_DECIDE_OPERAND,
-    /// `base[key]` of a for-in's enumerated read whose state's memo did not answer: the element read.
-    EnumeratedGet { base: Register, key: Register } = TAG_ENUMERATED_GET,
-    /// The `[[Get]]` of `atom` on `receiver` through cache `site` by the VM's field read
-    /// (`Vm::get_field_cached`): where the site cached a getter, the getter runs by the
-    /// interpreter's own activation (`call_value`) with `receiver` as `this`. The getter is the
-    /// site's cached accessor, which no register holds, so the VM resolves it from the site.
-    #[allow(dead_code)]
-    Accessor {
-        receiver: Register,
-        atom: u32,
-        site: u16,
-    } = TAG_ACCESSOR,
     /// `object.atom = value` through cache `site` by the VM's named store (`Vm::set_field_cached`), which
     /// refuses by throwing where `strict`. `object` is the register the store names, or `None` for the frame's
     /// `this` (a store to `this`, which the VM reads with `checked_this_binding`). Defines no register.
