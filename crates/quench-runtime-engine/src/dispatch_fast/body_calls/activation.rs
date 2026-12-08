@@ -70,7 +70,7 @@ pub(super) fn body_activate_in_lane(
 }
 
 /// Warms the callee a body's call leaves for toward its own body (`specialize_in_lane`), so the call stops leaving.
-/// A plain callee with no body specializes now: native code called it, and such a caller wants its body whatever
+/// A plain callee with no body that still warms (a declined one stays declined) specializes now: native code called it, and such a caller wants its body whatever
 /// its length or entries (`LaneView::note_native_caller`); warming it from zero instead left the caller at every call
 /// until the caller's body was given up (a polymorphic site's callees never compiled). A constructor, which only `new`
 /// sites reach, counts the construction as its warming. A callee with a body it has not respecialized is left as it is.
@@ -83,7 +83,7 @@ fn warm_callee_in_lane(cx: *mut LaneContext, target: &ScriptCallTarget, construc
         return;
     };
     let respecializes = own.respecializes();
-    if respecializes || own.body_view_in_lane().is_none() {
+    if respecializes || (own.body_view_in_lane().is_none() && (constructs || own.warming())) {
         specialize_in_lane(cx, own, target.function, respecializes || !constructs, &[], None);
     }
 }
