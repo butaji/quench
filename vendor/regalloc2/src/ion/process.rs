@@ -23,7 +23,7 @@ use crate::{
         MINIMAL_BUNDLE_SPILL_WEIGHT, MINIMAL_FIXED_BUNDLE_SPILL_WEIGHT,
         MINIMAL_LIMITED_BUNDLE_SPILL_WEIGHT,
     },
-    Allocation, Block, Function, Inst, InstPosition, OperandConstraint, OperandKind, PReg, ProgPoint,
+    Allocation, Function, Inst, InstPosition, OperandConstraint, OperandKind, PReg, ProgPoint,
     RegAllocError,
 };
 use core::fmt::Debug;
@@ -670,7 +670,7 @@ impl<'a, F: Function> Env<'a, F> {
                     continue;
                 }
                 let last_use = last_use.unwrap();
-                let split = self.loop_exit_after(last_use.inst(), end);
+                let split = ProgPoint::before(last_use.inst().next());
                 if split < end {
                     let spill = self
                         .get_or_create_spill_bundle(bundle, /* create_if_absent = */ true)
@@ -730,7 +730,7 @@ impl<'a, F: Function> Env<'a, F> {
                     continue;
                 }
                 let first_use = first_use.unwrap();
-                let split = self.loop_entry_before(start, first_use.inst());
+                let split = ProgPoint::before(first_use.inst());
                 if split > start {
                     let spill = self
                         .get_or_create_spill_bundle(new_bundle, /* create_if_absent = */ true)
@@ -788,49 +788,6 @@ impl<'a, F: Function> Env<'a, F> {
                 .allocation_queue
                 .insert(new_bundle, prio as usize, hint);
         }
-    }
-
-    /// Quench: where a leading trim of a range starting at `start` ends, before its first use
-    /// `first_use`. Just before the use, unless a loop that contains the use starts between
-    /// them: then at that loop's header, so the value is loaded once before the loop rather
-    /// than on every iteration. A block is such a header when a predecessor at or after the
-    /// use's block (in the linear block order) branches back to it.
-    fn loop_entry_before(&self, start: ProgPoint, first_use: Inst) -> ProgPoint {
-        let cfg = &self.ctx.cfginfo;
-        let from = cfg.insn_block[start.inst().index()].index();
-        let to = cfg.insn_block[first_use.index()].index();
-        (from + 1..=to)
-            .find(|&block| {
-                self.func
-                    .block_preds(Block::new(block))
-                    .iter()
-                    .any(|pred| pred.index() >= to)
-            })
-            .map_or(ProgPoint::before(first_use), |block| {
-                core::cmp::max(start, cfg.block_entry[block])
-            })
-    }
-
-    /// Quench: where a trailing trim of a range ending at `end` starts, after its last use
-    /// `last_use`. Just after the use, unless a loop that contains the use ends between them:
-    /// then at that loop's last block's exit, so the value stays in its register around the
-    /// back edge. A block ends such a loop when it branches back to a block at or before the
-    /// use's block.
-    fn loop_exit_after(&self, last_use: Inst, end: ProgPoint) -> ProgPoint {
-        let cfg = &self.ctx.cfginfo;
-        let from = cfg.insn_block[last_use.index()].index();
-        let to = cfg.insn_block[end.prev().inst().index()].index();
-        (from..to)
-            .rev()
-            .find(|&block| {
-                self.func
-                    .block_succs(Block::new(block))
-                    .iter()
-                    .any(|succ| succ.index() <= from)
-            })
-            .map_or(ProgPoint::before(last_use.next()), |block| {
-                core::cmp::min(end, cfg.block_exit[block].next())
-            })
     }
 
     /// Splits the given bundle into minimal bundles per Use, falling
