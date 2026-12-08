@@ -31,12 +31,19 @@ pub(super) fn allocated_element_in_lane(
 }
 
 /// The element row's host read (`ElementFrame`'s `index_get_host`) at site `ip` of `base[key]`
-/// past the row's dense arm: a symbol-keyed read this site made of the same shape and key reads
-/// its own slot; else a dense or absent array element, a keyed read this site recorded, a typed
-/// array's or a string's element. Out of line, as `row_index_write`.
+/// past the row's dense arm (`index_read`), a typed element switching the site to its typed row
+/// (`row_typed_element`). Out of line, as `row_index_write`.
 #[inline(never)]
 pub(super) fn row_index_read(context: *mut (), ip: Ip, base: Value, key: Value) -> Option<Value> {
-    let vm = unsafe { vm(context.cast::<LaneContext>()) };
+    index_read(unsafe { vm(context.cast::<LaneContext>()) }, ip, base, key, row_typed_element)
+}
+
+/// `base[key]` at site `ip` past the element row's dense arm, where no lookup runs guest code: a
+/// symbol-keyed read this site made of the same shape and key reads its own slot; else a dense or
+/// absent array element, a keyed read this site recorded, a typed array's element (`typed`) or a
+/// string's element.
+#[inline(always)]
+fn index_read(vm: &mut Vm, ip: Ip, base: Value, key: Value, typed: TypedRead) -> Option<Value> {
     if let Some(value) = vm.site_keyed_own_read(ip.addr(), base, key) {
         return Some(value);
     }
@@ -47,11 +54,39 @@ pub(super) fn row_index_read(context: *mut (), ip: Ip, base: Value, key: Value) 
     vm.dense_array_element(base, key)
         .or_else(|| named_key_element(vm, base, key))
         .or_else(|| allocated_element_in_lane(vm, base, key, Vm::bigint_typed_element))
-        .or_else(|| row_typed_element(ip, vm, base, key))
+        .or_else(|| typed(ip, vm, base, key))
         .or_else(|| allocated_element_in_lane(vm, base, key, Vm::string_element))
         .or_else(|| vm.absent_array_element(base, key))
         .or_else(|| site_keyed_get_in_lane(vm, ip, base, key))
         .or_else(|| vm.keyed_array_length(base, key))
+}
+
+/// A typed array's element read at a site (`index_read`).
+type TypedRead = fn(Ip, &mut Vm, Value, Value) -> Option<Value>;
+
+/// A typed array's element at a site whose record has an operand that is no register: its typed row
+/// reads registers only, so the site keeps its record.
+fn operand_typed_element(_: Ip, vm: &mut Vm, base: Value, key: Value) -> Option<Value> {
+    vm.plain_typed_element(base, key)
+}
+
+script_handler! {
+    /// `GetIndex` past the element row's dense arm (`protocol_misses::element::GET_INDEX`): the site's
+    /// host read (`index_read`), which runs no guest code. A read it refuses (a getter, a proxy, a key to
+    /// convert, a nullish base) takes the general step; the row keeps no host call so its dense read
+    /// makes none.
+    pub(crate) fn get_index_miss<>(cx, r, ip, i, view) {
+        let (Some(base), Some(key)) = (operand_value_in_lane(cx, r, i.b), operand_value_in_lane(cx, r, i.c)) else {
+            resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
+        };
+        let registers = [i.b, i.c].iter().all(|&field| field <= quench_runtime::bytecode::REGISTER_MASK);
+        let typed: TypedRead = if registers { row_typed_element } else { operand_typed_element };
+        let Some(value) = index_read(unsafe { vm(cx) }, ip, base, key, typed) else {
+            resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
+        };
+        r.set(i.a, value);
+        next!(cx, r, following(ip), Carried::script_in(cx, view))
+    }
 }
 
 /// A typed array's element at an index key (`Vm::plain_typed_element`), which no dense array

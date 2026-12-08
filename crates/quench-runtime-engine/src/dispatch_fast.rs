@@ -378,6 +378,7 @@ mod callback_runs;
 mod cross_call_misses;
 mod deferred_callbacks;
 mod field_define_rows;
+mod iteration_steps;
 mod field_read_rows;
 mod frame_pushes;
 mod handler_table;
@@ -419,7 +420,7 @@ pub use {
     script_call_target_tables::*, stack_access::*,
 };
 use {
-    call_misses::*, cross_call_misses::*, field_define_rows::*, field_read_rows::*,
+    call_misses::*, cross_call_misses::*, field_define_rows::*, field_read_rows::*, iteration_steps::*,
     instruction_words::*, leaf_reads::*, miss_handlers::*, name_resolution_misses::*,
     store_and_loop_rows::*,
 };

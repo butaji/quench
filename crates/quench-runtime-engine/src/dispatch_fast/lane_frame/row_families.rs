@@ -98,7 +98,7 @@ fn heap_frame<const ACC: u8>(cx: *mut LaneContext, r: Registers, view: Carried) 
 }
 
 /// An element row reads and stores its array through the heap; a read's host path is its miss sibling
-/// (the general step), so a read of a result register takes no element steps.
+/// (`get_index_miss`), so a read of a result register takes no element steps.
 #[inline]
 fn element_frame<const OP: u16, const ACC: u8>(
     r: Registers,

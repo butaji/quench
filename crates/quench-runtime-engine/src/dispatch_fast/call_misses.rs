@@ -186,12 +186,30 @@ script_handler! {
 }
 
 script_handler! {
+    /// A spread call (`CallArray`), whose window holds the argument array the spread built: the callee's
+    /// activation with its elements, as an applied call's (`list_activation_in_lane`); any other call takes the
+    /// general path. The general step would make the call through the VM's frame entry.
+    #[inline(never)]
+    pub(crate) fn call_array_miss<>(cx, r, ip, i, view) {
+        let list = r.get(ImmediateLayout::call_window_base(i.imm()));
+        let Some(length) = (unsafe { vm(cx) }).dense_list_length(list) else {
+            return exit(ip);
+        };
+        match list_activation_in_lane(cx, r, ip, i, r.get(i.b), r.get(i.c), list, Some(length)) {
+            Some(Ok((registers, base))) => next!(cx, registers, base, Carried::script_in(cx, view)),
+            Some(Err(next)) => next,
+            None => exit(ip),
+        }
+    }
+}
+
+script_handler! {
     /// A call of one spread (`CallSpread`), whose window holds the iterable: an intact array
     /// (`Vm::array_iteration_intact`) of present own data elements (`present_dense_elements`)
     /// passes them, which iterating it would yield and the activation copies, as a spread call's argument array
     /// (`list_activation_in_lane`); any other iterable takes the general path, which builds it.
     #[inline(never)]
-    pub(super) fn call_spread_miss<>(cx, r, ip, i, view) {
+    pub(crate) fn call_spread_miss<>(cx, r, ip, i, view) {
         let list = r.get(ImmediateLayout::call_window_base(i.imm()));
         let Some(length) = (unsafe { vm(cx) }).intact_spread_length(list) else {
             if let Some(resumed) = list_calls::spread_set_native_call_in_lane(cx, ip, i, r.get(i.b), r.get(i.c), list) {

@@ -2,7 +2,7 @@
 
 use super::super::*;
 
-/// `GetIndex`'s miss (the general step).
+/// `GetIndex`'s miss (`get_index_miss`): the site's host read past the row's dense arm.
 pub(crate) const GET_INDEX: u8 = 0;
 /// `SetIndex`'s miss (the general step).
 pub(crate) const SET_INDEX: u8 = 1;
@@ -20,6 +20,7 @@ pub(crate) const GET_FIELD_GETTER: u8 = 5;
 /// (`protocol_row!(OP, ACC, { protocol_family::ELEMENT | parameters })`).
 pub(crate) const fn element_miss_of(parameters: u8) -> Handler {
     match parameters {
+        GET_INDEX => get_index_miss as Handler,
         GET_FIELD_NESTED => get_field_nested_miss as Handler,
         GET_FIELD_GETTER => get_field_getter_miss as Handler,
         _ => general_step_in_lane,
