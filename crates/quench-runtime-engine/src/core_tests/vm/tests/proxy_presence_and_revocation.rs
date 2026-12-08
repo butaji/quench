@@ -34,6 +34,37 @@ fn proxy_reads_never_take_a_plain_object_read_cache() {
     assert_eq!(global_text(source, "result"), "Rule,42");
 }
 
+#[test]
+fn proxy_reads_at_general_and_cached_sites_activate_the_get_trap() {
+    // Reads of proxies at sites past their first execution (a loop's, a site that has cached a
+    // plain object): the trap activates on the lane with the receiver, a handler without `get`
+    // reads its target, a trap's result for a frozen data property is checked after it returns,
+    // and a revoked proxy throws. Expected values are Node's (v26).
+    let source = r#"
+      var out = [], s = 0, keys = [];
+      var log = new Proxy({ a: 1, b: 2 }, { get(t, k, r) { keys.push(k); return k in t ? t[k] * 10 : "none"; } });
+      var plain = new Proxy({ a: 3 }, {});
+      var recv = new Proxy({ get g() { return this === recvp; } }, { get(t, k, r) { return Reflect.get(t, k, r); } });
+      var recvp = recv;
+      for (var i = 0; i < 3000; i++) { s += log.a + plain.a; if (i % 1000 == 0) s += log.b; }
+      out.push(s, keys.length, log.zz, recv.g);
+      var frozen = {}; Object.defineProperty(frozen, "k", { value: 1, writable: false, configurable: false });
+      var liar = new Proxy(frozen, { get() { return 2; } });
+      for (var j = 0; j < 3; j++) { try { liar.k; out.push("no"); } catch (e) { out.push(e.constructor.name); } }
+      var rv = Proxy.revocable({ a: 1 }, { get() { return 5; } });
+      out.push(rv.proxy.a); rv.revoke();
+      try { rv.proxy.a; } catch (e) { out.push(e.constructor.name); }
+      function read(o) { return o.a; }
+      for (var m = 0; m < 2000; m++) read(m % 2 ? log : { a: 7 });
+      out.push(read(log), read({ a: 8 }));
+      var result = out.join(" ");
+    "#;
+    assert_eq!(
+        global_text(source, "result"),
+        "39060 3003 none true TypeError TypeError TypeError 5 TypeError 10 8"
+    );
+}
+
 /// The failure phases of the presence and deletion matrix. `coercion` is skipped for
 /// symbol keys, whose key operand is not coerced.
 const PRESENCE_PHASES: [&str; 13] = [
