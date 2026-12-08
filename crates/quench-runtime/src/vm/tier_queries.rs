@@ -95,7 +95,7 @@ impl Vm {
 
     /// An object literal's ordinary object of `shape` holding `values`, with room for the adds
     /// its shape tree predicts (`literal_slots`, `Heap::alloc_literal_object`).
-    #[inline(always)]
+    #[inline]
     pub fn allocate_literal_object(
         &mut self,
         header: crate::heap::InlineObjectHeader,
@@ -108,7 +108,7 @@ impl Vm {
 
     /// The slots a literal of `shape` and `len` values reserves: the size its shape tree predicts
     /// objects of that shape grow to (`predicted_run_capacity`), as a moved run reserves it.
-    #[inline(always)]
+    #[inline]
     pub(in crate::vm) fn literal_slots(&self, shape: u32, len: usize) -> usize {
         self.predicted_run_capacity(shape, len)
     }

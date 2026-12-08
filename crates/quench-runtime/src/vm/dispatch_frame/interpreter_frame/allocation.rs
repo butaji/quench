@@ -29,13 +29,9 @@ pub(super) fn make_allocation(
         } => Ok(object_pair_allocation(
             vm, program, frame, site, first, second,
         )),
-        Allocation::ObjectLiteral { site, window } => Ok(vm.object_literal(
-            program,
-            frame,
-            site as usize,
-            usize::from(window.base),
-            usize::from(window.count),
-        )),
+        Allocation::ObjectLiteral { site, window } => {
+            Ok(vm.object_literal(program, frame, site as usize, window))
+        }
         Allocation::Closure { function } => {
             closure_allocation(vm, program, call_site, frame, function)
         }

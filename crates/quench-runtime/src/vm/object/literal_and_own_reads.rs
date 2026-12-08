@@ -56,7 +56,7 @@ impl Vm {
 
     /// The run header of an ordinary object of literal `site`'s shape (`InlineObjectHeader::of_run`),
     /// derived with the shape once per site, so an allocation interns no layout.
-    #[inline(always)]
+    #[inline]
     pub fn object_site_header(
         &mut self,
         program: &ResidualProgram,

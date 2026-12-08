@@ -49,7 +49,7 @@ impl Heap {
     /// over a young run (`young_literal_run`) of `slots` values, so the adds its shape predicts
     /// append in place (`reserved_room`) rather than move it. Where the nursery lacks the room it
     /// takes `alloc_object_with_properties`.
-    #[inline(always)]
+    #[inline]
     pub(crate) fn alloc_literal_object(
         &mut self,
         header: InlineObjectHeader,

@@ -15,11 +15,11 @@ pub struct InlineObjectHeader {
 /// of the layout table has a null prototype, which no literal's has, so it stores the empty site.
 impl crate::vm::site_table::SiteEntry for InlineObjectHeader {
     type Stored = u32;
-    #[inline(always)]
+    #[inline]
     fn store(self) -> u32 {
         self.layout
     }
-    #[inline(always)]
+    #[inline]
     fn load(layout: u32) -> Self {
         Self { layout }
     }
@@ -27,7 +27,7 @@ impl crate::vm::site_table::SiteEntry for InlineObjectHeader {
 
 impl InlineObjectHeader {
     /// Whether this is no site's header (`EMPTY`, an empty site entry).
-    #[inline(always)]
+    #[inline]
     pub(crate) fn is_empty(self) -> bool {
         self.layout == Self::EMPTY.layout
     }
