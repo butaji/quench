@@ -42,8 +42,9 @@ fn undefined_word(kind: &Val) -> i64 {
 
 impl Emitter<'_, '_> {
     /// The words `tag` writes of a new object of `class`: its class word where the class is tagged.
-    pub(super) fn tagged_words(&self, class: u32) -> usize {
-        usize::from(self.module.analysis.is_tagged(class))
+    pub(super) fn tagged(&self, class: u32) -> impl Fn(usize) -> bool + use<> {
+        let tagged = self.module.analysis.is_tagged(class);
+        move |word| tagged && word == 0
     }
 
     /// Stores `class` in the class word of `object` where the class is tagged.
