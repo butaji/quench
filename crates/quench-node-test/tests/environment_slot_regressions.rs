@@ -26,3 +26,10 @@ fn opened_environment_slots_keep_binding_semantics() {
 fn strict_iteration_bindings_reopen_their_dead_zone() {
     matches_node(include_str!("../../../tests/lanes/strict-iteration-tdz.js"));
 }
+
+/// Closures at different depths taking turns read and write outer captures through their linked
+/// chains (`lane_reads::linked_capture`), keeping per-iteration copies and the dead zone.
+#[test]
+fn alternating_capture_depths_read_through_linked_chains() {
+    matches_node(include_str!("../../../tests/lanes/alternating-capture-depths.js"));
+}

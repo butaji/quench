@@ -131,6 +131,9 @@ fn capture_slot_read(cx: *mut LaneContext, depth: u16, slot: u16, root: bool) ->
     let memo = unsafe { (*cx).walks.outer };
     let slots = if memo.env == env && memo.depth == depth {
         memo.slots
+    } else if let Some(value) = linked_capture(vm, env, depth, slot) {
+        // A chain linked once is `depth` hops: activations taking turns keep their links.
+        return Some(value);
     } else {
         vm.link_capture_chain(env, depth);
         match vm.walked_capture_slots(env, false, depth) {
