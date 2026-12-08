@@ -14,7 +14,8 @@
 //!
 //! Allocation pops its class's free list. A page comes from the pool or the heap's top when the list is empty, and a
 //! collection runs first once the bytes handed out since the last one (its free cells, then pages) reach its budget:
-//! a multiple of the bytes it found live (`LIVE_BUDGET`), at least `LEAST_BUDGET`.
+//! a multiple of the bytes it found live (`LIVE_BUDGET`), at least `LEAST_BUDGET`, and at least what keeps the run's
+//! time a multiple of the collector's (`MUTATOR_PER_COLLECTION`), up to `YOUNG_MOST`.
 
 /// A page's bytes, as a shift: the unit of a size class's cells and of a large object's span.
 const PAGE_SHIFT: u32 = 16;
@@ -28,14 +29,15 @@ const BITMAP_WORD_BITS: usize = 64;
 /// it, so a cell wastes at most a fifth of itself past the smallest ones.
 const CLASS_BYTES: [usize; CLASSES] = [
     16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 384, 448, 512, 640, 768,
-    1024, 1280, 1536, 2048,
+    1024, 1280, 1536, 2048, 2560, 3072, 4096, 5120, 6144, 8192, 10240, 12288, 16384,
 ];
-const CLASSES: usize = 25;
+const CLASSES: usize = 34;
 /// The size classes twice over: those past `CLASSES` hold objects with no pointer in them (a string's bytes), whose
 /// words the marking does not read.
 const KINDS: usize = 2 * CLASSES;
-/// The largest object a size class holds; a larger one takes a span of pages.
-const SMALL_MOST: usize = 2048;
+/// The largest object a size class holds, four to a page; a larger one takes a span of pages. A string of a few
+/// thousand bytes (a `replace` of a long text) shares its page: alone, it held a whole page.
+const SMALL_MOST: usize = CLASS_BYTES[CLASSES - 1];
 /// The page kinds past the class indices: a page of the pool, a large object's first page and one of its others.
 const PAGE_POOLED: u8 = 0xff;
 const PAGE_LARGE: u8 = 0xfe;
@@ -46,13 +48,21 @@ const PAGE_LARGE_BYTES: u8 = 0xfc;
 /// overcommit, or under valgrind) half of it is asked for, down to `LEAST_HEAP_BYTES`.
 const HEAP_BYTES: usize = 1 << 35;
 const LEAST_HEAP_BYTES: usize = 1 << 26;
-/// The least bytes of pages taken between two collections.
+/// The least bytes of pages taken between two collections, a young generation that stays in a core's cache: crypto's
+/// numbers churn through it at 57.9K, through 16 MB at 55.4K.
 const LEAST_BUDGET: usize = 1 << 20;
+/// The most a collection's cost grows the budget past `LEAST_BUDGET` (`Heap::next_budget`): V8's largest semispace.
+const YOUNG_MOST: usize = 1 << 24;
+/// The run's time per unit of collection time that the budget keeps: V8's heap controller's target mutator
+/// utilization, 0.97. A small live set allocated through fast pays each collection's fixed work, the roots, the
+/// marking and the sweep's pages, far more often than its bytes ask for (earley-boyer: 70 KB live, 10.7K
+/// collections at 1 MB, a quarter of its run collecting, 87K; 105-109K at 16 MB).
+const MUTATOR_PER_COLLECTION: f64 = 32.0;
 /// The budget past `LEAST_BUDGET`, as a multiple of the bytes the last collection found live: the heap peaks this many
 /// live sets past the live objects. Marking reads every live word once per collection, so each halving of the budget
-/// doubles its share of the run, and the bound is resident memory below the least peak of a generational engine
-/// (splay: Bun 177 MB at 20-25K, Node 401 MB at 9.4K). With free cells counted as they are taken, splay's image runs
-/// 8.1-8.6K in 36 MB at a quarter, 17-18K in 55 MB at 1, 25-26.5K in 107 MB at 3, 27-30K in 133 MB at 4.
+/// doubles its share of the run. The bound is resident memory below the least peak of a generational engine, at a
+/// score past both (splay: Bun 183 MB at 24.6K, Node 441 MB at 10.3K): splay's image runs 5.2K in 29 MB at an eighth,
+/// 17-18K in 55 MB at one live set, 25-26.5K in 107 MB at three, 27-30K in 133 MB at four.
 const LIVE_BUDGET: usize = 4;
 /// Words of a mark-stack entry: an object's start and its bytes.
 const ENTRY_WORDS: usize = 2;
@@ -63,8 +73,12 @@ const PAGE_MARK_WORDS: usize = PAGE_BYTES / WORD_BYTES / BITMAP_WORD_BITS;
 mod cells;
 /// The sweep: free runs and the pool rebuilt from the marks.
 mod sweep;
+/// Large objects: spans of whole pages.
+mod spans;
+/// The marking of a collection: the words of the roots and of each marked object.
+mod mark;
 pub(super) use cells::class_bytes;
-use cells::{cells, class_index, CLASS_CELLS, CLASS_RECIPROCALS, RECIPROCAL_SHIFT};
+use cells::cells;
 
 /// The collector's state: the reservation and its tables, the free lists and the roots. One thread owns it.
 struct Heap {
@@ -83,9 +97,6 @@ struct Heap {
     /// Each class's free cells, linked through their first word, and the pool's pages, linked the same way.
     free: [usize; KINDS],
     pool: usize,
-    /// Each class's cells not yet handed out of the page it carves: the next one and the end.
-    cursor: [usize; KINDS],
-    end: [usize; KINDS],
     /// Bytes handed out since the last collection (each run of free cells its sweep left as allocation takes it, then
     /// each page taken) less the budget's bytes past `LEAST_BUDGET`, as a signed count: the next collection starts
     /// where it reaches `LEAST_BUDGET`, one compare with a constant on each run or page taken (`budget_spent`). A
@@ -96,6 +107,9 @@ struct Heap {
     spent: isize,
     /// The bytes the marking found live.
     live: usize,
+    /// The last collection's budget in bytes, 0 before the first (`LEAST_BUDGET`), and the monotonic time it ended.
+    budget: usize,
+    mutator_from: u64,
     /// The frame of the residual entry, the last frame the marking reads; the image's root table.
     stack_base: usize,
     roots: *const usize,
@@ -111,13 +125,65 @@ static mut HEAP: Heap = Heap {
     stack: core::ptr::null_mut(),
     free: [0; KINDS],
     pool: 0,
-    cursor: [0; KINDS],
-    end: [0; KINDS],
     spent: 0,
     live: 0,
+    budget: 0,
+    mutator_from: 0,
     stack_base: 0,
     roots: core::ptr::null(),
 };
+
+/// What a site of static size reads to take a cell in line, without the bump row's call (`bump`): the regions open
+/// (`arena`), and each class's cells not yet handed out of the run or page it carves, the next one and the end. A site
+/// takes the next cell where no region is open and the cursor is below the end, else calls the bump row. One record at
+/// one symbol (`BUMP_SYMBOL`), so a site addresses each word as a constant offset from it.
+#[repr(C)]
+pub(super) struct Bump {
+    pub(super) open: usize,
+    cursor: [usize; KINDS],
+    end: [usize; KINDS],
+}
+
+/// The symbol of the bump record, as the residual imports it.
+pub(super) const BUMP_SYMBOL: &str = "quench_bump";
+/// The offsets in the bump record of the open regions, and of the first class's cursor and end: a class's word is
+/// its index's word past them.
+pub(super) const BUMP_OPEN: usize = core::mem::offset_of!(Bump, open);
+pub(super) const BUMP_CURSOR: usize = core::mem::offset_of!(Bump, cursor);
+pub(super) const BUMP_END: usize = core::mem::offset_of!(Bump, end);
+
+#[unsafe(no_mangle)]
+#[allow(non_upper_case_globals)]
+pub(super) static mut quench_bump: Bump = Bump {
+    open: 0,
+    cursor: [0; KINDS],
+    end: [0; KINDS],
+};
+
+/// Each class's cursor and end in the bump record.
+///
+/// # Safety
+/// The run's one thread owns the heap.
+unsafe fn carve(class: usize) -> (*mut usize, *mut usize) {
+    unsafe {
+        let bump = &mut *core::ptr::addr_of_mut!(quench_bump);
+        (
+            bump.cursor.as_mut_ptr().add(class),
+            bump.end.as_mut_ptr().add(class),
+        )
+    }
+}
+
+/// Empties every class's run in the bump record, as the sweep rebuilds the free lists the runs come from.
+///
+/// # Safety
+/// The run's one thread owns the heap.
+unsafe fn empty_runs() {
+    unsafe {
+        let bump = &mut *core::ptr::addr_of_mut!(quench_bump);
+        (bump.cursor, bump.end) = ([0; KINDS], [0; KINDS]);
+    }
+}
 
 /// Records the residual entry's frame, the last frame the marking reads, and the image's root table: a count,
 /// then each writable record's start and end. The entry calls it first (`frames::quench_sites`).
@@ -174,8 +240,8 @@ pub(super) fn allocate_unzeroed(bytes: usize, collects: bool, scanned: bool) -> 
             );
             return (large, 0);
         };
-        let cursor = heap.cursor.as_mut_ptr().add(class);
-        if *cursor >= *heap.end.as_ptr().add(class) && heap.take_run(class) == 0 {
+        let (cursor, end) = carve(class);
+        if *cursor >= *end && heap.take_run(class) == 0 {
             heap.refill(class, collects);
         }
         let (cell, size) = (*cursor, class_bytes(class));
@@ -185,36 +251,12 @@ pub(super) fn allocate_unzeroed(bytes: usize, collects: bool, scanned: bool) -> 
 }
 
 /// The class index (either half of `KINDS`) an object of `bytes` takes, where it is small: what `allocate` reads at
-/// run time, which a site whose size is static knows when it is compiled (`arena::quench_arena_bump`).
+/// run time, which a site whose size is static knows when it is compiled (`quench_bump`).
 #[inline(always)]
 pub(super) fn small_class(bytes: usize, scanned: bool) -> Option<usize> {
     let words = (bytes + WORD_BYTES - 1) >> WORD_SHIFT;
     let class = usize::from(*CLASS_OF.get(words)?);
     Some(if scanned { class } else { class + CLASSES })
-}
-
-/// The next cell of `class` where its cursor has one, else the first of its next run of free cells, else null:
-/// `allocate`'s fast path, which never collects. A swept heap's runs are short where live objects lie between dead
-/// ones (splay's tree after each collection), so taking the next run here keeps the site off the collecting row,
-/// whose entry costs tens of instructions more than this pop. The cell is not zeroed: its site writes every word of
-/// it, as its compile knows the class's bytes (`class_bytes`), which it passes as `size`, so the run reads no table.
-#[inline(always)]
-pub(super) fn bump(class: usize, size: usize) -> *mut u8 {
-    // SAFETY: the run's one thread owns the heap; `class` is a class index and `size` its cell bytes.
-    unsafe {
-        let heap = &mut *core::ptr::addr_of_mut!(HEAP);
-        let cursor = heap.cursor.as_mut_ptr().add(class);
-        let cell = *cursor;
-        if cell < *heap.end.as_ptr().add(class) {
-            *cursor = cell + size;
-            return cell as *mut u8;
-        }
-        let run = heap.take_run(class);
-        if run != 0 {
-            *cursor = run + size;
-        }
-        run as *mut u8
-    }
 }
 
 impl Heap {
@@ -270,8 +312,8 @@ impl Heap {
             let page = self.take_page();
             *self.kinds.add(self.page_index(page)) = class as u8;
             let size = class_bytes(class);
-            *self.cursor.as_mut_ptr().add(class) = page;
-            *self.end.as_mut_ptr().add(class) = page + cells(size) * size;
+            let (cursor, end) = carve(class);
+            (*cursor, *end) = (page, page + cells(size) * size);
         }
     }
 
@@ -289,8 +331,8 @@ impl Heap {
             }
             *list = *(run as *const usize);
             let end = *(run as *const usize).add(1);
-            *self.cursor.as_mut_ptr().add(class) = run;
-            *self.end.as_mut_ptr().add(class) = end;
+            let (cursor, limit) = carve(class);
+            (*cursor, *limit) = (run, end);
             self.spent += (end - run) as isize;
             run
         }
@@ -333,62 +375,18 @@ impl Heap {
         }
     }
 
-    /// `pages` fresh pages at the heap's top.
-    ///
-    /// # Safety
-    /// The run's one thread owns the heap.
-    unsafe fn take_span(&mut self, pages: usize) -> usize {
-        let start = self.top;
-        if self.limit - start < pages << PAGE_SHIFT {
-            super::system::exit(super::arena::OUT_OF_MEMORY);
-        }
-        self.top = start + (pages << PAGE_SHIFT);
-        start
-    }
-
-    /// A large object of `bytes`: a span of whole pages at the heap's top.
-    ///
-    /// # Safety
-    /// The run's one thread owns the heap.
-    #[cold]
-    #[inline(never)]
-    unsafe fn large(&mut self, bytes: usize, collects: bool, scanned: bool) -> *mut u8 {
-        unsafe {
-            let pages = (bytes + PAGE_BYTES - 1) >> PAGE_SHIFT;
-            if self.base == 0 {
-                self.reserve();
-            }
-            if self.budget_spent() {
-                self.collect_where(collects);
-            }
-            self.spent += (pages << PAGE_SHIFT) as isize;
-            let start = self.take_span(pages);
-            let first = self.page_index(start);
-            *self.kinds.add(first) = if scanned {
-                PAGE_LARGE
-            } else {
-                PAGE_LARGE_BYTES
-            };
-            *self.spans.add(first) = pages as u32;
-            for page in first + 1..first + pages {
-                *self.kinds.add(page) = PAGE_SPANNED;
-                *self.spans.add(page) = first as u32;
-            }
-            start as *mut u8
-        }
-    }
-
     fn page_index(&self, address: usize) -> usize {
         (address - self.base) >> PAGE_SHIFT
     }
 
-    /// Marks every object the roots reach, then sweeps; the next collection waits for the bytes found live.
+    /// Marks every object the roots reach, then sweeps; the next collection waits for its budget (`next_budget`).
     ///
     /// # Safety
     /// The run's one thread owns the heap; a collecting row's stub recorded the residual call (`frames`).
     #[inline(never)]
     unsafe fn collect(&mut self) {
         unsafe {
+            let start = super::system::monotonic_nanos();
             self.live = 0;
             super::frames::each_root(self.stack_base, |slot| {
                 self.mark_range(slot, slot + WORD_BYTES)
@@ -404,104 +402,25 @@ impl Heap {
             }
             let (region, region_top) = super::arena::live_range();
             self.mark_range(region, region_top);
-            // The next budget is a multiple of the bytes the marking found live (`LIVE_BUDGET`), at least
-            // `LEAST_BUDGET`: what lies past it starts the count negative, and a free run counts as allocation takes it.
-            self.spent = -((self.live * LIVE_BUDGET).saturating_sub(LEAST_BUDGET) as isize);
             self.sweep();
+            let end = super::system::monotonic_nanos();
+            // What lies past `LEAST_BUDGET` starts the count negative, and a free run counts as allocation takes it.
+            self.budget = self.next_budget(end - start, start - self.mutator_from);
+            self.spent = -((self.budget - LEAST_BUDGET) as isize);
+            self.mutator_from = end;
         }
     }
 
-    /// Marks the objects the words in `start..end` name, and every object they reach.
-    ///
-    /// # Safety
-    /// `start..end` is readable memory; the run's one thread owns the heap.
-    unsafe fn mark_range(&mut self, start: usize, end: usize) {
-        unsafe {
-            let mut depth = 0;
-            let mut at = (start + WORD_BYTES - 1) & !(WORD_BYTES - 1);
-            while at + WORD_BYTES <= end {
-                depth = self.mark_word(*(at as *const usize), depth);
-                at += WORD_BYTES;
-            }
-            while depth > 0 {
-                depth -= 1;
-                let entry = self.stack.add(depth * ENTRY_WORDS);
-                let (object, bytes) = (*entry, *entry.add(1));
-                let mut word = object;
-                while word < object + bytes {
-                    depth = self.mark_word(*(word as *const usize), depth);
-                    word += WORD_BYTES;
-                }
-            }
-        }
-    }
-
-    /// Marks the object `word` points at or into, if it is a heap object not yet marked, and pushes it to be read:
-    /// the stack's new depth.
-    ///
-    /// # Safety
-    /// The run's one thread owns the heap.
-    unsafe fn mark_word(&mut self, word: usize, depth: usize) -> usize {
-        unsafe {
-            if word < self.base || word >= self.top {
-                return depth;
-            }
-            let Some((object, bytes, scanned)) = self.object_at(word) else {
-                return depth;
-            };
-            let bit = (object - self.base) >> WORD_SHIFT;
-            let slot = self.marks.add(bit / BITMAP_WORD_BITS);
-            let mask = 1u64 << (bit % BITMAP_WORD_BITS);
-            if *slot & mask != 0 {
-                return depth;
-            }
-            *slot |= mask;
-            self.live += bytes;
-            if !scanned {
-                return depth;
-            }
-            let entry = self.stack.add(depth * ENTRY_WORDS);
-            *entry = object;
-            *entry.add(1) = bytes;
-            depth + 1
-        }
-    }
-
-    /// The start and bytes of the object holding `address`, a heap address, and whether it may hold pointers: none in
-    /// a pooled page or past a page's last cell.
-    ///
-    /// # Safety
-    /// `address` is between the heap's base and top; the run's one thread owns the heap.
-    unsafe fn object_at(&self, address: usize) -> Option<(usize, usize, bool)> {
-        unsafe {
-            let mut page = self.page_index(address);
-            let mut kind = *self.kinds.add(page);
-            if kind == PAGE_SPANNED {
-                page = *self.spans.add(page) as usize;
-                kind = *self.kinds.add(page);
-            }
-            let page_start = self.base + (page << PAGE_SHIFT);
-            match kind {
-                PAGE_POOLED => None,
-                PAGE_LARGE | PAGE_LARGE_BYTES => Some((
-                    page_start,
-                    (*self.spans.add(page) as usize) << PAGE_SHIFT,
-                    kind == PAGE_LARGE,
-                )),
-                class => {
-                    let (kind, class) = (usize::from(class), class_index(usize::from(class)));
-                    let offset = (address - page_start) as u64;
-                    let cell = (offset * u64::from(*CLASS_RECIPROCALS.get(class)?)
-                        >> RECIPROCAL_SHIFT) as usize;
-                    let size = class_bytes(class);
-                    (cell < usize::from(*CLASS_CELLS.get(class)?)).then_some((
-                        page_start + cell * size,
-                        size,
-                        kind < CLASSES,
-                    ))
-                }
-            }
-        }
+    /// The bytes the next collection waits for: a multiple of the bytes the marking found live (`LIVE_BUDGET`), and
+    /// at least what keeps the run's time `MUTATOR_PER_COLLECTION` times the collection's, as the last budget's bytes
+    /// were allocated in `mutator` nanoseconds and this collection took `collection`, between `LEAST_BUDGET` and
+    /// `YOUNG_MOST`.
+    fn next_budget(&self, collection: u64, mutator: u64) -> usize {
+        // In binary64: the product passes 64 bits, and a strict image links no 128-bit division.
+        let allocated = self.budget.max(LEAST_BUDGET) as f64;
+        let young = allocated * collection as f64 * MUTATOR_PER_COLLECTION / mutator.max(1) as f64;
+        let young = (young.min(YOUNG_MOST as f64) as usize).max(LEAST_BUDGET);
+        (self.live * LIVE_BUDGET).max(young)
     }
 }
 

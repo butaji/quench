@@ -53,4 +53,6 @@ pub(in crate::vm) struct InterpreterFrame<'a> {
     pub(super) allow_inline_calls: bool,
     /// The activation a read's getter pushed, which the row stops the run on (`step_row`).
     pub(super) pushed: Option<StepResult>,
+    /// The record the row runs, whose operands a call's activation reads (`CallFrame::call_activate`).
+    pub(super) instruction: WideInstruction,
 }

@@ -69,6 +69,39 @@ impl Effects {
         }
     }
 
+    /// A check that may throw and touches nothing.
+    pub(super) const THROWS: Self = Self {
+        may_throw: true,
+        ..Self::NONE
+    };
+
+    /// A safepoint: a due collection runs there.
+    pub(super) const COLLECTS: Self = Self {
+        may_collect: true,
+        ..Self::NONE
+    };
+
+    /// An element read: the elements, and a getter or proxy trap its host arm may run.
+    pub(super) const ELEMENT_READ: Self = Self {
+        reads: RegionSet::of(Region::Elements),
+        may_call_js: true,
+        may_throw: true,
+        ..Self::NONE
+    };
+
+    /// A planned field read: the slots, shape, records and payload, the property arena base a
+    /// flat-or-extras slot read loads (an allocation may move it), and a getter it may run.
+    pub(super) const FIELD_READ: Self = Self {
+        reads: RegionSet::of(Region::ObjectSlots)
+            .with(Region::ShapeWord)
+            .with(Region::Records)
+            .with(Region::Payload)
+            .with(Region::HeapMeta),
+        may_call_js: true,
+        may_throw: true,
+        ..Self::NONE
+    };
+
     /// An operation that may run guest code or collect: it reads and writes every region.
     pub(super) const ANY: Self = Self {
         reads: RegionSet(!0),
@@ -116,97 +149,81 @@ impl<W, P> Operation<W, P> {
         let effects = self.effects();
         effects.may_alloc && effects.writes.contains(Region::Frame)
     }
+}
 
-    /// The effect row of the operation, from its variant alone.
-    #[cfg_attr(feature = "test-support", quench_macros::test_visible)]
-    pub(crate) const fn effects(&self) -> Effects {
-        match self.memory_effects() {
-            Some(effects) => effects,
-            None => self.control_effects(),
-        }
-    }
-
-    /// Effects of the field, element and allocation operations.
-    const fn memory_effects(&self) -> Option<Effects> {
-        Some(match self {
-            Self::IndexWrite { .. } => Effects::writes(Region::Elements),
-            Self::ElementRead { .. } => Effects {
-                reads: RegionSet::of(Region::Elements),
-                may_call_js: true,
-                may_throw: true,
-                ..Effects::NONE
-            },
-            Self::ElementWrite { .. } => Effects::ANY,
-            Self::DefineElement { .. } => Effects::writes(Region::Elements),
-            Self::Allocate { allocation, .. } => allocation_effects(allocation),
-            _ => return self.property_effects(),
-        })
-    }
-
-    /// Effects of the property operations: a plan's reads and stores touch object slots and
-    /// shapes; a host callout may run guest code (a getter, a proxy trap) or reshape objects.
-    const fn property_effects(&self) -> Option<Effects> {
-        Some(match self {
-            // A flat-or-extras slot read loads the property arena's base (`Region::HeapMeta`), which
-            // an allocation may move.
-            Self::GetField { .. } => Effects {
-                reads: RegionSet::of(Region::ObjectSlots)
-                    .with(Region::ShapeWord)
-                    .with(Region::Records)
-                    .with(Region::Payload)
-                    .with(Region::HeapMeta),
-                may_call_js: true,
-                may_throw: true,
-                ..Effects::NONE
-            },
-            Self::SetField { .. }
-            | Self::StoreField { .. }
-            | Self::FieldAdd { .. }
-            | Self::Delete { .. } => Effects::ANY,
-            Self::FieldGetHost { .. } | Self::IndexGetHost { .. } => Effects::ANY,
-            _ => return None,
-        })
-    }
-
-    const fn control_effects(&self) -> Effects {
-        match self {
-            Self::Move { .. } | Self::LoadConst { .. } | Self::LoadThis { .. } => Effects::NONE,
-            Self::LoadLocalPlain { .. } => Effects::reads(Region::Frame),
-            Self::StoreLocalPlain { .. } => Effects::writes(Region::Frame),
-            Self::LoadLocalChecked { .. } => Effects::reads(Region::Frame),
-            Self::StoreLocalChecked { .. } | Self::InitializeLocal { .. } => {
-                Effects::writes(Region::Frame)
+/// The effect-row table of `Operation`: one arm per variant and no wildcard, expanded into
+/// `Operation::effects`, so an operation without a row does not compile. An arm whose row is
+/// `Effects::ANY` is one no specializer keeps facts across yet: it may run guest code, collect,
+/// or touch regions its row does not name.
+macro_rules! effect_table {
+    ($($(#[$cfg:meta])* $row:pat => $effects:expr,)+) => {
+        impl<W, P> Operation<W, P> {
+            /// The effect row of the operation, from its variant alone.
+            #[cfg_attr(feature = "test-support", quench_macros::test_visible)]
+            pub(crate) const fn effects(&self) -> Effects {
+                match self {
+                    $($(#[$cfg])* $row => $effects,)+
+                }
             }
-            Self::Jump
-            | Self::JumpIf { .. }
-            | Self::LogicalNot { .. }
-            | Self::Number(_)
-            | Self::Return { .. } => Effects::NONE,
-            Self::CompareJump { comparison, .. } if !comparison.runs_guest_code() => Effects::NONE,
-            _ => self.later_control_effects(),
         }
-    }
+    };
+}
 
-    /// `control_effects` of the throwing, collecting and calling rows, and the suspension.
-    const fn later_control_effects(&self) -> Effects {
-        match self {
-            Self::RequireObjectCoercible { .. } | Self::RequireIteratorResult { .. } => Effects {
-                may_throw: true,
-                ..Effects::NONE
-            },
-            Self::Safepoint { .. } => Effects {
-                may_collect: true,
-                ..Effects::NONE
-            },
-            Self::Call(operation) => operation.effects(),
-            // A suspension resumes the activation after anything: an `await` may run guest code
-            // through PromiseResolve, and the frame's state is the generator's again.
-            #[cfg(not(stencil_build))]
-            Self::Suspend { .. } => Effects::ANY,
-            // The memory operations answered in `memory_effects`; anything else is conservative.
-            _ => Effects::ANY,
-        }
-    }
+effect_table! {
+    Self::Move { .. } | Self::LoadConst { .. } | Self::LoadThis { .. } => Effects::NONE,
+    Self::Jump { .. } | Self::JumpIf { .. } | Self::LogicalNot { .. } => Effects::NONE,
+    Self::Number { .. } | Self::Return { .. } | Self::Nop { .. } => Effects::NONE,
+    Self::LoadLocalPlain { .. } | Self::LoadLocalChecked { .. } => Effects::reads(Region::Frame),
+    Self::StoreLocalPlain { .. } | Self::StoreLocalChecked { .. } => Effects::writes(Region::Frame),
+    Self::InitializeLocal { .. } => Effects::writes(Region::Frame),
+    Self::CompareJump { comparison, .. } => {
+        if comparison.runs_guest_code() { Effects::ANY } else { Effects::NONE }
+    },
+    Self::RequireObjectCoercible { .. } | Self::RequireIteratorResult { .. } => Effects::THROWS,
+    Self::Safepoint { .. } => Effects::COLLECTS,
+    Self::Call(operation) => operation.effects(),
+    Self::IndexWrite { .. } | Self::DefineElement { .. } => Effects::writes(Region::Elements),
+    Self::ElementRead { .. } => Effects::ELEMENT_READ,
+    Self::Allocate { allocation, .. } => allocation_effects(allocation),
+    Self::GetField { .. } => Effects::FIELD_READ,
+    // A suspension resumes the activation after anything: an `await` may run guest code
+    // through PromiseResolve, and the frame's state is the generator's again.
+    #[cfg(not(stencil_build))]
+    Self::Suspend { .. } => Effects::ANY,
+    Self::ElementWrite { .. } | Self::SetField { .. } | Self::StoreField { .. } => Effects::ANY,
+    Self::FieldAdd { .. } | Self::Delete { .. } | Self::FieldGetHost { .. } => Effects::ANY,
+    Self::IndexGetHost { .. } | Self::FieldStoreMiss { .. } => Effects::ANY,
+    Self::LoadCallee { .. } | Self::TypeofIndex { .. } | Self::TypeofTest { .. } => Effects::ANY,
+    Self::TypeofString { .. } | Self::AddSite { .. } | Self::NamingSite { .. } => Effects::ANY,
+    Self::InstanceOf { .. } | Self::DirectArray { .. } | Self::ArrayLength { .. } => Effects::ANY,
+    Self::TypedLength { .. } | Self::ArrayAppend { .. } => Effects::ANY,
+    #[cfg(not(stencil_build))]
+    Self::SuperConstArrayObject2 { .. } => Effects::ANY,
+    Self::GuardIdentity { .. } | Self::GuardLive { .. } | Self::GuardRealm { .. } => Effects::ANY,
+    Self::GuardDeclared { .. } | Self::GuardPrototype { .. } | Self::GuardShape { .. } => {
+        Effects::ANY
+    },
+    Self::GuardStores { .. } | Self::BackEdge { .. } | Self::IndexSetHelper { .. } => Effects::ANY,
+    Self::LoadName { .. } | Self::Void { .. } | Self::Unary { .. } => Effects::ANY,
+    Self::PropertyKey { .. } | Self::Equality { .. } | Self::Binary { .. } => Effects::ANY,
+    Self::LoadEnvLocal { .. } | Self::StoreEnvLocal { .. } => Effects::ANY,
+    Self::ArgumentsLength { .. } | Self::ArgumentGet { .. } | Self::CloneEnv { .. } => Effects::ANY,
+    Self::GlobalTypeof { .. } | Self::SetFunctionName { .. } | Self::GlobalWrite { .. } => {
+        Effects::ANY
+    },
+    Self::GlobalLexicalLoad { .. } | Self::GlobalLexicalStore { .. } => Effects::ANY,
+    Self::Protocol { .. } | Self::ForInNext { .. } | Self::EnumeratedGet { .. } => Effects::ANY,
+    Self::IteratorCleanupPush { .. } | Self::IteratorCleanupPop { .. } => Effects::ANY,
+    Self::StringCaseIndex { .. } | Self::SpreadCall { .. } | Self::SuperCall { .. } => Effects::ANY,
+    Self::Throw { .. } | Self::ElementReadOperand { .. } | Self::IncDecLocal { .. } => Effects::ANY,
+    Self::LoadCapture { .. } | Self::StoreCapture { .. } => Effects::ANY,
+    #[cfg(not(stencil_build))]
+    Self::WasmFloat { .. } | Self::WasmInt { .. } | Self::WasmJump { .. } => Effects::ANY,
+    #[cfg(not(stencil_build))]
+    Self::BranchTable { .. } | Self::WasmState { .. } | Self::WasmAccess { .. } => Effects::ANY,
+    #[cfg(not(stencil_build))]
+    Self::WasmVector { .. } => Effects::ANY,
+    Self::Prologue { .. } | Self::BodyEntry { .. } => Effects::ANY,
 }
 
 /// The effect row of an allocation: a fresh record's writes, widened by what the allocation reads

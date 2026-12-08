@@ -277,19 +277,27 @@ pub(super) fn script_below_floor(cx: *mut LaneContext) -> bool {
 #[inline(always)]
 pub(crate) fn note_allocation(vm: &Vm) {
     if vm.collection_due() {
-        let floor = tls_lane_floor();
-        // SAFETY: as `lane_floor`, while a lane runs; null otherwise.
-        if let Some(floor) = unsafe { floor.as_ref() } {
-            floor.store(COLLECTION_DUE_FLOOR, std::sync::atomic::Ordering::Relaxed);
-        }
-        // SAFETY: as `fuel_out`, while a lane runs; null otherwise.
-        if let Some(fuel) = unsafe { tls_lane_fuel().as_mut() } {
-            *fuel = 0;
-        }
-        vm.lane_stack.activation_limit.set(0);
-        // The proved calls' bound on the plain depth (`PlainFrames::bound`) follows the limit.
-        vm.lane_stack.plain.bound.set(0);
+        raise_collection_floor(vm);
     }
+}
+
+/// `note_allocation` of a due collection, out of line: the floor raised, the fuel spent and the
+/// activation limit closed, so the lane stops at its next poll.
+#[cold]
+#[inline(never)]
+fn raise_collection_floor(vm: &Vm) {
+    let floor = tls_lane_floor();
+    // SAFETY: as `lane_floor`, while a lane runs; null otherwise.
+    if let Some(floor) = unsafe { floor.as_ref() } {
+        floor.store(COLLECTION_DUE_FLOOR, std::sync::atomic::Ordering::Relaxed);
+    }
+    // SAFETY: as `fuel_out`, while a lane runs; null otherwise.
+    if let Some(fuel) = unsafe { tls_lane_fuel().as_mut() } {
+        *fuel = 0;
+    }
+    vm.lane_stack.activation_limit.set(0);
+    // The proved calls' bound on the plain depth (`PlainFrames::bound`) follows the limit.
+    vm.lane_stack.plain.bound.set(0);
 }
 
 /// The running activation's `this`; `None` where the general path decides it (a

@@ -1,9 +1,32 @@
-//! The call-out routes of the lane frame's `vm_step`: constant fields, operators, decisions, protocol steps
-//! and environment slots, each answered by the step that owns it.
+//! The call-out routes of the lane frame's `vm_step` and `protocol`: constant fields, operators, decisions,
+//! protocol steps and environment slots, each answered by the step that owns it.
 
 use super::*;
 
 impl<const ACC: u8> LaneFrame<ACC> {
+    /// `frame_vm_step` out of line, the one place a call-out leaves the row (`Frame::out_of_line`); not cold, as a
+    /// string concatenation's row takes it on its own path.
+    #[inline(never)]
+    pub(super) fn out_of_line_vm_step(
+        &mut self,
+        stage: &mut Concrete,
+        operation: CallOut,
+        result: Option<Register>,
+    ) -> Option<(u64, Boxing)> {
+        self.frame_vm_step(stage, operation, result)
+    }
+
+    /// `frame_protocol` out of line (`Frame::out_of_line`).
+    #[inline(never)]
+    pub(super) fn out_of_line_protocol(
+        &mut self,
+        stage: &mut Concrete,
+        step: Protocol,
+        operands: [Option<Register>; 2],
+    ) -> Option<(u64, Boxing)> {
+        self.frame_protocol(stage, step, operands)
+    }
+
     /// The lane frame's answer to a call-out; `None` when no step of the frame answers it.
     #[inline]
     pub(super) fn frame_vm_step(
@@ -12,16 +35,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
         operation: CallOut,
         _result: Option<Register>,
     ) -> Option<(u64, Boxing)> {
-        let capabilities = self.capabilities();
-        // A receiver's constant fields test reads one cache entry and the receiver's shape in place.
-        if let CallOut::Protocol {
-            step: quench_runtime::staged::Protocol::ConstantFieldsHeld { site },
-            operands: [_, Some(receiver)],
-        } = operation
-        {
-            return self.frame_constant_field_held(capabilities.host()?, receiver, site);
-        }
-        if let Some((context, binary)) = capabilities.binary()
+        if let Some((context, binary)) = self.capabilities().binary()
             && let Some((left, right, operator)) = binary_call(operation)
         {
             let (left, right) = (
@@ -33,15 +47,17 @@ impl<const ACC: u8> LaneFrame<ACC> {
             return unsafe { binary(context, operator, left, right) }
                 .map(|value| (value.to_bits(), Boxing::Value));
         }
-        if let (CallOut::Unary { operator, value }, Some((context, _)), Some(unary)) =
-            (operation, capabilities.binary(), capabilities.unary())
-        {
-            let operand = self.read_value(value);
-            // SAFETY: the running lane's context, live for the row's step.
-            return unsafe { unary(context, operator, operand) }
-                .map(|value| (value.to_bits(), Boxing::Value));
-        }
-        self.frame_operation(stage, &capabilities, operation)
+        self.frame_operation(operation)
+    }
+
+    /// The lane's unary operator of the register `source`, by the running lane's operator (`Frame::general_unary`).
+    #[inline]
+    pub(crate) fn frame_general_unary(&mut self, operator: u32, source: Register) -> Option<(u64, Boxing)> {
+        let capabilities = self.capabilities();
+        let ((context, _), unary) = (capabilities.binary()?, capabilities.unary()?);
+        let operand = self.read_value(source);
+        // SAFETY: the running lane's context, live for the row's step.
+        unsafe { unary(context, operator, operand) }.map(|value| (value.to_bits(), Boxing::Value))
     }
 
     /// Whether a receiver holds the constant fields its site caches, read in place.
@@ -58,100 +74,88 @@ impl<const ACC: u8> LaneFrame<ACC> {
         Some((Value::boolean(held).to_bits(), Boxing::Value))
     }
 
-    /// The decision, Wasm GC and protocol call-outs, and the environment slots and clones the rest of
-    /// the frame answers (`frame_environment_operation`).
+    /// The decision call-out.
     #[inline]
-    fn frame_operation(
-        &mut self,
-        stage: &mut Concrete,
-        capabilities: &Capabilities,
-        operation: CallOut,
-    ) -> Option<(u64, Boxing)> {
+    pub(super) fn frame_operation(&mut self, operation: CallOut) -> Option<(u64, Boxing)> {
         match operation {
             CallOut::Decide {
                 left,
                 right,
                 operator,
-            } => self.frame_decision(capabilities.decisions()?, operator, left, right),
-            // A Wasm GC value step: the interpreter's own (`Vm::wasm_gc_value_step`) over the running
-            // frame's registers, inlined, so a row of one opcode keeps only that opcode's arm. A trap or
-            // miss, which writes nothing, is the row's miss: the general step raises it.
-            // The frame carries `gc_values` only for a GC value row (`row_frame_of`), whose opcode the
-            // step is instantiated for, so the test folds.
-            CallOut::Protocol { step, .. }
-                if let Some((context, next, gc_step)) = capabilities.gc_values()
-                    && let Some(instruction) = step.wasm_instruction() =>
-            {
-                // SAFETY: the running lane's context and register file, live for the row's step.
-                unsafe { gc_step(context.cast(), self.registers, instruction, next) }
-                    .map(|value| (value.to_bits(), Boxing::Value))
+            } => {
+                let Decisions {
+                    context, decide, ..
+                } = self.capabilities().decisions()?;
+                let (left, right) = (self.read_value(left), self.read_value(right));
+                decide(context, operator, left, right)
+                    .map(|holds| (Value::boolean(holds).to_bits(), Boxing::Value))
             }
-            CallOut::Protocol { .. } | CallOut::ForInNext { .. } | CallOut::PropertyKey { .. } => {
-                self.frame_named_step(stage, capabilities.names()?, operation)
-            }
-            _ => self.frame_environment_operation(capabilities, operation),
+            _ => None,
         }
     }
 
-    /// The steady decision of a pair the row's words leave (`Decisions::decide`).
+    /// A protocol step: a receiver's constant fields test, which reads one cache entry and the receiver's
+    /// shape in place; a Wasm GC value step; else the lane's fast arm (`fast_protocol_step`), its operands
+    /// read element by element.
     #[inline]
-    fn frame_decision(
-        &self,
-        Decisions {
-            context, decide, ..
-        }: Decisions,
-        operator: u32,
-        left: Register,
-        right: Register,
-    ) -> Option<(u64, Boxing)> {
-        let (left, right) = (self.read_value(left), self.read_value(right));
-        decide(context, operator, left, right)
-            .map(|holds| (Value::boolean(holds).to_bits(), Boxing::Value))
-    }
-
-    /// A protocol, for-in or property-key step: its operands are read element by element and handed to
-    /// the step with the call-out.
-    #[inline]
-    fn frame_named_step(
+    fn frame_protocol(
         &mut self,
         stage: &mut Concrete,
-        (context, step): (*mut (), NamesStep),
-        operation: CallOut,
+        protocol: Protocol,
+        [first, second]: [Option<Register>; 2],
     ) -> Option<(u64, Boxing)> {
-        let operands = operation.operands().fixed;
+        if let (Protocol::ConstantFieldsHeld { site }, Some(receiver)) = (protocol, second) {
+            return self.frame_constant_field_held(self.capabilities().host()?, receiver, site);
+        }
+        // A Wasm GC value step: the interpreter's own (`Vm::wasm_gc_value_step`) over the running frame's
+        // registers, inlined, so a row of one opcode keeps only that opcode's arm. A trap or miss, which
+        // writes nothing, is the row's miss: the general step raises it. The frame carries `gc_values` only
+        // for a GC value row (`row_frame_of`), whose opcode the step is instantiated for, so the test folds.
+        if let Some((context, next, gc_step)) = self.capabilities().gc_values()
+            && let Some(instruction) = protocol.wasm_instruction()
+        {
+            // SAFETY: the running lane's context and register file, live for the row's step.
+            return unsafe { gc_step(context.cast(), self.registers, instruction, next) }
+                .map(|value| (value.to_bits(), Boxing::Value));
+        }
+        let (context, step) = self.capabilities().names()?;
         // Element by element, not `<[_; 2]>::map`, whose closure left out of line takes the
         // frame's address and keeps every field of the frame in memory on each row entry.
-        let first = match operands[0] {
-            Some(operand) => self.operand_word(stage, operand).map(Value::from_bits),
-            None => None,
-        };
-        let second = match operands[1] {
-            Some(operand) => self.operand_word(stage, operand).map(Value::from_bits),
-            None => None,
-        };
-        let operands = [first, second];
+        let operands = [self.step_operand(stage, first), self.step_operand(stage, second)];
         // SAFETY: the running lane's context, live for the row's step.
-        unsafe { step(context, operation, operands) }.map(|value| (value.to_bits(), Boxing::Value))
+        unsafe { step(context, protocol, operands) }.map(|value| (value.to_bits(), Boxing::Value))
+    }
+
+    /// The value of a protocol step's operand register, where the step names one.
+    #[inline(always)]
+    fn step_operand(&mut self, stage: &mut Concrete, register: Option<Register>) -> Option<Value> {
+        self.operand_word(stage, Operand::register(register?)).map(Value::from_bits)
+    }
+
+    /// `frame_local_step` out of line (`Frame::out_of_line`).
+    #[inline(never)]
+    pub(super) fn out_of_line_local_step(
+        &mut self,
+        step: LocalStep,
+        operand: Option<Register>,
+    ) -> Option<(u64, Boxing)> {
+        self.frame_local_step(step, operand)
     }
 
     /// A slot of a selectively captured or not yet made environment (`environment_slot_read`), or a
     /// store to a slot the frame's whole-storage write declines (`environment_slot_write`), or a clone.
     #[inline]
-    fn frame_environment_operation(
-        &mut self,
-        capabilities: &Capabilities,
-        operation: CallOut,
-    ) -> Option<(u64, Boxing)> {
-        match operation {
-            CallOut::LoadEnvLocal { slot } => {
+    fn frame_local_step(&mut self, step: LocalStep, operand: Option<Register>) -> Option<(u64, Boxing)> {
+        let capabilities = self.capabilities();
+        match step {
+            LocalStep::Load { slot } => {
                 let EnvironmentReads {
                     context, slot_read, ..
                 } = capabilities.environment()?;
                 // SAFETY: the running lane's context, live for the row's step.
                 unsafe { slot_read(context, slot) }.map(|value| (value.to_bits(), Boxing::Value))
             }
-            CallOut::StoreEnvLocal {
-                source,
+            LocalStep::Store {
                 slot,
                 initialize,
             } if capabilities.scope().is_none() => {
@@ -160,14 +164,12 @@ impl<const ACC: u8> LaneFrame<ACC> {
                     slot_write,
                     ..
                 } = capabilities.environment()?;
-                let value = self.registers.get(source);
+                let value = self.registers.get(operand?);
                 // SAFETY: the running lane's context, live for the row's step.
                 unsafe { slot_write(context, slot, value, initialize) }
                     .then_some((value.to_bits(), Boxing::Value))
             }
-            CallOut::CloneEnv { plan } => {
-                self.frame_environment_clone(capabilities.clones()?, plan)
-            }
+            LocalStep::Clone { plan } => self.frame_environment_clone(capabilities.clones()?, plan),
             _ => None,
         }
     }

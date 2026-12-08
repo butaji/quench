@@ -307,29 +307,8 @@ impl Vm {
         i: WideInstruction,
     ) -> Result<(), JsError> {
         let value = self.owner_register(owner, i.register_a());
-        let slot = i.local_slot();
-        let running = self.owner_view(owner).function();
-        let function = &p.function(running as usize);
         let initialize = i.boolean_field(InstructionField::C);
-        if function.is_self_binding_slot(slot) && function.strict {
-            return Err(self.type_error(p, "assignment to function name binding".into()));
-        }
-        if !function.is_self_binding_slot(slot) {
-            self.check_local_assignment_initialized(p, owner, slot, initialize.unwrap_or(false))?;
-            if running == 0
-                && initialize == Some(false)
-                && function
-                    .local_atoms
-                    .get(slot)
-                    .is_some_and(|atom| function.declares_global_immutable(*atom))
-            {
-                return Err(self.type_error(p, "Assignment to constant variable.".into()));
-            }
-            *self
-                .owner_binding_mut(p, owner, slot)
-                .ok_or_else(|| JsError("invalid local slot".into()))? = value;
-            self.mapped_argument_store(p, owner, slot, value);
-        }
+        self.store_local_value(p, owner, i.local_slot(), initialize, value)?;
         if let Some(register) = i.optional_register_b() {
             self.set_owner_register(owner, register, value);
         }

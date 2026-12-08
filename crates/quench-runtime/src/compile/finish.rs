@@ -2,6 +2,9 @@
 //! then the residual program is assembled from its tables, each sized by the first-call room.
 
 use super::*;
+
+#[cfg(feature = "profile-memory")]
+mod report;
 use crate::bytecode::append_vec::AppendVec;
 use crate::dense_map::DenseMap;
 
@@ -119,10 +122,9 @@ impl Compiler<'_> {
     /// The residual program of the lowered functions, with its tables sized by the first-call
     /// room. The program is checked as it is assembled.
     pub(super) fn assemble_program(&mut self, mut lowered: LoweredProgram) -> ResidualProgram {
-        let room = std::mem::take(&mut self.first_call.room);
+        let (room, nested) = self.take_first_call_state();
         let atoms = self.atoms.table();
         let sites = self.site_tables(&room);
-        let nested = std::mem::take(&mut self.first_call.nested);
         let program = ResidualProgram {
             specialized: self.mode == SpecializationMode::Enabled,
             kind: self.program_kind(),
@@ -156,6 +158,20 @@ impl Compiler<'_> {
         };
         Self::check_footprint(&program);
         program
+    }
+
+    /// Takes the first-call room and the nested scopes it stubs out of the compiler, which the program
+    /// assembled from them owns.
+    fn take_first_call_state(
+        &mut self,
+    ) -> (
+        first_call::ChunkRoom,
+        Vec<(u32, std::rc::Rc<first_call::FirstCallScopes>)>,
+    ) {
+        (
+            std::mem::take(&mut self.first_call.room),
+            std::mem::take(&mut self.first_call.nested),
+        )
     }
 
     /// The site tables of the program, each with the headroom its first-call room reserves: the
@@ -427,59 +443,6 @@ impl Compiler<'_> {
                 call_sites: Default::default(),
                 layout: Default::default(),
             })
-    }
-
-    /// Reports the lowered functions and the sites they use to the memory trace.
-    #[cfg(feature = "profile-memory")]
-    fn report_lowered_functions(
-        &self,
-        functions: &[Option<BcFunction>],
-        released: &ReleasedFunctions,
-        lower_at_load: bool,
-        undefined_constant: u32,
-    ) {
-        if crate::trace::Channel::Memory.on() && released.is_empty() {
-            let records = self.report_records(functions, lower_at_load, undefined_constant);
-            register_profile::report(
-                &records,
-                self.sites.method_sites.as_slice(),
-                self.sites.field_sites.as_slice(),
-                self.sites.superinstructions.as_slice(),
-            );
-        }
-    }
-
-    /// The functions the memory trace reports, each lowered for it when it lowers at load only.
-    #[cfg(feature = "profile-memory")]
-    fn report_records(
-        &self,
-        functions: &[Option<BcFunction>],
-        lower_at_load: bool,
-        undefined_constant: u32,
-    ) -> Vec<BcFunction> {
-        functions
-            .iter()
-            .enumerate()
-            .filter_map(|(id, function)| Some((id, function.clone()?)))
-            .map(|(id, mut function)| {
-                if !lowered_here(lower_at_load, id) {
-                    lower_settled(
-                        &mut function,
-                        &LoweringTables {
-                            object_sites: self.sites.object_sites.as_slice(),
-                            methods: self.method_arguments(),
-                            field_sites: self.sites.field_sites.as_slice(),
-                            superinstructions: self.sites.superinstructions.as_slice(),
-                            specialized: self.mode == SpecializationMode::Enabled,
-                            undefined_constant,
-                        },
-                        |atom| self.atoms.get(atom),
-                        &mut CompileScratch::default(),
-                    );
-                }
-                function
-            })
-            .collect()
     }
 
     /// Checks the assembled program and reports its footprint, under the profiling features.

@@ -234,7 +234,7 @@ fn core_has_no_cranelift_symbols() {
 }
 
 /// An ahead body's call writes its value to the call's result register and passes its arguments
-/// (`push_passed_in_lane` reads the record's immediate): neither is register 0 by default.
+/// (`LanePlainEntry` reads the record's immediate): neither is register 0 by default.
 #[test]
 fn core_body_calls_keep_result_registers_and_arguments() {
     let directory = workspace("body-calls");

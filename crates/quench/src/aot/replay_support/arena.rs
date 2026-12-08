@@ -6,8 +6,14 @@
 
 /// The bytes the break grows by at least, so a run of small objects grows it once per chunk.
 const CHUNK_BYTES: usize = 1 << 16;
-/// The alignment of every object: its fields are 8-byte words.
-const ALIGNMENT: usize = 8;
+/// The alignment of every object, which is a word: its fields are words.
+const ALIGNMENT: usize = size_of::<u64>();
+/// The word of a growing array's record that holds the address of its values (its length is word 0).
+const ARRAY_VALUES_WORD: usize = 1;
+/// The word of a growing array's record that holds its capacity.
+const ARRAY_CAPACITY_WORD: usize = 2;
+/// How much a full growing array's capacity doubles by.
+const ARRAY_GROWTH: usize = 2;
 
 /// The exit status of a run the system gives no more memory: Node's on a failed allocation,
 /// which aborts (128 + SIGABRT).
@@ -17,11 +23,16 @@ pub(super) const OUT_OF_MEMORY: i32 = 134;
 static mut BASE: usize = 0;
 static mut TOP: usize = 0;
 static mut END: usize = 0;
-/// The regions open: how many marks no release has closed. A throw past a region's return leaves one open until a
-/// release back to the arena's start, which no open region can have taken a mark above; meanwhile what is allocated
-/// stays in the region arena, which the collector reads as roots, and an outer release frees it only where it was
-/// allocated within that region.
-static mut OPEN: usize = 0;
+/// The regions open (`collector::Bump::open`, where a site reads it in line): how many marks no release has closed. A
+/// throw past a region's return leaves one open until a release back to the arena's start, which no open region can
+/// have taken a mark above; meanwhile what is allocated stays in the region arena, which the collector reads as roots,
+/// and an outer release frees it only where it was allocated within that region.
+///
+/// # Safety
+/// The run's one thread owns the arena.
+unsafe fn open() -> &'static mut usize {
+    unsafe { &mut (*core::ptr::addr_of_mut!(super::collector::quench_bump)).open }
+}
 
 /// `bytes` of memory for a new object, aligned: the region arena's inside an open region (where the break moves
 /// contiguously), else the collected heap's, which may collect first; the process ends where the system gives no
@@ -50,7 +61,7 @@ pub(super) fn grow_unzeroed(bytes: usize, scanned: bool) -> (*mut u8, usize) {
     let size = (bytes + ALIGNMENT - 1) & !(ALIGNMENT - 1);
     // SAFETY: the run's one thread owns the arena.
     unsafe {
-        if !super::system::CONTIGUOUS || OPEN == 0 {
+        if !super::system::CONTIGUOUS || *open() == 0 {
             return super::collector::allocate_unzeroed(size, false, scanned);
         }
         if TOP + size > END {
@@ -68,8 +79,12 @@ fn allocate_in(bytes: usize, collects: bool, scanned: bool) -> *mut u8 {
     let size = (bytes + ALIGNMENT - 1) & !(ALIGNMENT - 1);
     // SAFETY: the run's one thread owns the arena.
     unsafe {
-        if !super::system::CONTIGUOUS || OPEN == 0 {
-            return super::collector::allocate(size, collects, scanned);
+        if !super::system::CONTIGUOUS || *open() == 0 {
+            // Bytes the marking never reads are read only up to the length their caller writes: no zeroing.
+            return match scanned {
+                true => super::collector::allocate(size, collects, scanned),
+                false => super::collector::allocate_unzeroed(size, collects, scanned).0,
+            };
         }
         if TOP + size > END {
             refill(size);
@@ -93,28 +108,6 @@ pub extern "C" fn quench_region_allocate(size: usize) -> *mut u8 {
     unsafe {
         if TOP + size > END {
             refill(size);
-        }
-        let object = TOP;
-        TOP += size;
-        object as *mut u8
-    }
-}
-
-/// `bytes` of memory, the cell bytes of the collected heap's class `class` (`collector::small_class`, which the site's
-/// compile read off its static size), where neither arena must grow: the region arena's next bytes inside an open
-/// region, else the class's next free cell. Neither is zeroed: the site writes each of the cell's words, which its
-/// compile knows. Null where the arena or the class's run is spent: the site then calls `quench_arena_allocate`, which
-/// may collect. This row never collects, so its call is no safepoint.
-#[unsafe(no_mangle)]
-pub extern "C" fn quench_arena_bump(bytes: usize, class: usize) -> *mut u8 {
-    // SAFETY: the run's one thread owns the arena.
-    unsafe {
-        if !super::system::CONTIGUOUS || OPEN == 0 {
-            return super::collector::bump(class, bytes);
-        }
-        let size = (bytes + ALIGNMENT - 1) & !(ALIGNMENT - 1);
-        if TOP + size > END {
-            return core::ptr::null_mut();
         }
         let object = TOP;
         TOP += size;
@@ -153,6 +146,30 @@ unsafe fn start() {
     }
 }
 
+/// The sweeps the collected heap has run: a cell a sweep frees may hold another object after it, so a fact kept by an
+/// object's address holds until the next sweep (`collector::sweep`).
+static mut SWEEPS: u64 = 0;
+
+/// Counts a sweep of the collected heap.
+pub(super) fn swept() {
+    // SAFETY: the run's one thread owns the heap.
+    unsafe { SWEEPS += 1 }
+}
+
+/// The sweeps the collected heap has run. Only this process's matchers read it (an image links none).
+#[allow(dead_code)]
+pub(super) fn sweeps() -> u64 {
+    // SAFETY: the run's one thread owns the heap.
+    unsafe { SWEEPS }
+}
+
+/// Whether `address` lies in the region arena, whose objects a release frees with no sweep (read as `sweeps` is).
+#[allow(dead_code)]
+pub(super) fn holds(address: usize) -> bool {
+    // SAFETY: the run's one thread owns the arena.
+    unsafe { (BASE..END).contains(&address) }
+}
+
 /// The region arena's live bytes, which the collector reads as roots: an object there may hold a heap object.
 pub(super) fn live_range() -> (usize, usize) {
     // SAFETY: the run's one thread owns the arena.
@@ -170,8 +187,8 @@ const FIRST_CAPACITY: usize = 4;
 /// one thread owns the arena.
 unsafe fn move_values(array: *mut usize, room: usize) -> *mut u64 {
     unsafe {
-        let (length, values) = (*array, *array.add(1) as *mut u64);
-        let (moved, unwritten) = grow_unzeroed(room * 8, true);
+        let (length, values) = (*array, *array.add(ARRAY_VALUES_WORD) as *mut u64);
+        let (moved, unwritten) = grow_unzeroed(room * ALIGNMENT, true);
         let moved = moved as *mut u64;
         // Word by word: the support object links no `memcpy`.
         for at in 0..length {
@@ -179,11 +196,11 @@ unsafe fn move_values(array: *mut usize, room: usize) -> *mut u64 {
         }
         // The words past the values, to the end of the memory: the marking reads them, so none may keep an earlier
         // object's address. Memory that starts zeroed (a large span) leaves none unwritten past the values.
-        for at in length..unwritten / 8 {
+        for at in length..unwritten / ALIGNMENT {
             *moved.add(at) = 0;
         }
-        *array.add(1) = moved as usize;
-        *array.add(2) = room;
+        *array.add(ARRAY_VALUES_WORD) = moved as usize;
+        *array.add(ARRAY_CAPACITY_WORD) = room;
         moved
     }
 }
@@ -196,35 +213,15 @@ unsafe fn move_values(array: *mut usize, room: usize) -> *mut u64 {
 pub extern "C" fn quench_array_push(array: *mut usize, value: u64) -> u32 {
     // SAFETY: as `move_values`'s; the run's one thread owns the arena.
     unsafe {
-        let (length, capacity) = (*array, *array.add(2));
+        let (length, capacity) = (*array, *array.add(ARRAY_CAPACITY_WORD));
         let values = if length == capacity {
-            move_values(array, (capacity * 2).max(FIRST_CAPACITY))
+            move_values(array, (capacity * ARRAY_GROWTH).max(FIRST_CAPACITY))
         } else {
-            *array.add(1) as *mut u64
+            *array.add(ARRAY_VALUES_WORD) as *mut u64
         };
         *values.add(length) = value;
         *array = length + 1;
         (length + 1) as u32
-    }
-}
-
-/// Removes the last value of the growing array `array` and answers it, or `absent` (the word its kind holds
-/// `undefined` as) where it holds none: `Array.prototype.pop`.
-#[unsafe(no_mangle)]
-pub extern "C" fn quench_array_pop(array: *mut usize, absent: u64) -> u64 {
-    // SAFETY: `array` is a growing array's record of three words, and its values hold `length` words; the run's one
-    // thread owns the arena.
-    unsafe {
-        let length = *array;
-        if length == 0 {
-            return absent;
-        }
-        *array = length - 1;
-        let slot = (*array.add(1) as *mut u64).add(length - 1);
-        let value = *slot;
-        // A popped value stays alive only while the array's caller holds it.
-        *slot = 0;
-        value
     }
 }
 
@@ -244,14 +241,14 @@ pub extern "C" fn quench_array_reserve(array: *mut usize, key: u64, absent: u64,
     let key = key as usize;
     // SAFETY: as `move_values`'s; the run's one thread owns the arena.
     unsafe {
-        let (length, capacity) = (*array, *array.add(2));
+        let (length, capacity) = (*array, *array.add(ARRAY_CAPACITY_WORD));
         let values = if key < length {
-            *array.add(1) as *mut u64
+            *array.add(ARRAY_VALUES_WORD) as *mut u64
         } else {
             let values = if key >= capacity {
-                move_values(array, (key + 1).max(capacity * 2).max(FIRST_CAPACITY))
+                move_values(array, (key + 1).max(capacity * ARRAY_GROWTH).max(FIRST_CAPACITY))
             } else {
-                *array.add(1) as *mut u64
+                *array.add(ARRAY_VALUES_WORD) as *mut u64
             };
             for at in length..key {
                 *values.add(at) = absent;
@@ -275,7 +272,7 @@ pub extern "C" fn quench_arena_mark() -> usize {
     // SAFETY: the run's one thread owns the arena.
     unsafe {
         start();
-        OPEN += 1;
+        *open() += 1;
         TOP
     }
 }
@@ -286,9 +283,9 @@ pub extern "C" fn quench_arena_release(mark: usize) {
     // SAFETY: the run's one thread owns the arena; memory past a mark in one region stays mapped.
     unsafe {
         TOP = mark;
-        OPEN = match mark == BASE {
+        *open() = match mark == BASE {
             true => 0,
-            false => OPEN.saturating_sub(1),
+            false => open().saturating_sub(1),
         };
     }
 }

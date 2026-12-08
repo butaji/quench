@@ -300,9 +300,6 @@ impl NumericStage for Emit<'_, '_> {
     fn f64_constant(&mut self, value: f64) -> ir::Value {
         self.raw_const(Lane::F64, value.to_bits() as i64)
     }
-    fn f64_from_bits(&mut self, bits: ir::Value) -> ir::Value {
-        self.raw_unary(Unary::Bitcast(Lane::F64), bits)
-    }
     fn narrow(&mut self, a: ir::Value) -> ir::Value {
         self.raw_unary(Unary::Narrow(Lane::I32), a)
     }

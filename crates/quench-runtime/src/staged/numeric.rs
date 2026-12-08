@@ -182,13 +182,12 @@ pub fn step_of<const KIND: u8, S: NumericStage, F: NumericFrame<S>>(
 }
 
 /// The variant `KIND` names, run when `KIND` is `ANY` or `VARIANT`; `if const` leaves the other arms out of a stencil.
-#[inline(always)]
-fn gated<const KIND: u8, const VARIANT: u8, W, C>(step: impl FnOnce() -> Step<W, C>) -> Step<W, C> {
-    if const { KIND == kind::ANY || KIND == VARIANT } {
-        step()
-    } else {
-        Step::Unresolved
-    }
+/// A macro, not a function taking a closure: a closure's body is a function of its own, which the optimizer keeps out
+/// of line in a lane row, so the row's operands and kinds never reach the step (a proven loop step's `i++` ran 64 instructions out of line).
+macro_rules! gated {
+    ($kind:ident, $variant:expr, $step:expr) => {
+        if const { $kind == kind::ANY || $kind == $variant } { $step } else { Step::Unresolved }
+    };
 }
 
 /// The two-operand Number operations (`step_of`'s first route); every other operation falls through to `unary_step`.
@@ -200,24 +199,24 @@ fn binary_step<const KIND: u8, S: NumericStage, F: NumericFrame<S>>(
 ) -> Step<S::Word, F::Control> {
     match operation {
         NumberOperation::Arithmetic(op) => {
-            gated::<KIND, { kind::ARITHMETIC }, _, _>(#[inline(always)] || arithmetic(stage, frame, op))
+            gated!(KIND, kind::ARITHMETIC, arithmetic(stage, frame, op))
         }
         NumberOperation::Relation(op) => {
-            gated::<KIND, { kind::RELATION }, _, _>(#[inline(always)] || relation(stage, frame, op))
+            gated!(KIND, kind::RELATION, relation(stage, frame, op))
         }
         NumberOperation::RelationValue(op) => {
-            gated::<KIND, { kind::RELATION_VALUE }, _, _>(#[inline(always)] || relation_value(stage, frame, op))
+            gated!(KIND, kind::RELATION_VALUE, relation_value(stage, frame, op))
         }
         NumberOperation::Bitwise(op) => {
-            gated::<KIND, { kind::BITWISE }, _, _>(#[inline(always)] || bitwise_value(stage, frame, op))
+            gated!(KIND, kind::BITWISE, bitwise_value(stage, frame, op))
         }
         NumberOperation::Remainder(op) => {
-            gated::<KIND, { kind::REMAINDER }, _, _>(#[inline(always)] || remainder(stage, frame, op))
+            gated!(KIND, kind::REMAINDER, remainder(stage, frame, op))
         }
         NumberOperation::Extreme(op) => {
-            gated::<KIND, { kind::EXTREME }, _, _>(#[inline(always)] || extreme(stage, frame, op))
+            gated!(KIND, kind::EXTREME, extreme(stage, frame, op))
         }
-        NumberOperation::Imul(op) => gated::<KIND, { kind::IMUL }, _, _>(#[inline(always)] || imul(stage, frame, op)),
+        NumberOperation::Imul(op) => gated!(KIND, kind::IMUL, imul(stage, frame, op)),
         other => unary_step::<KIND, S, F>(stage, frame, other),
     }
 }
@@ -232,20 +231,20 @@ fn unary_step<const KIND: u8, S: NumericStage, F: NumericFrame<S>>(
 ) -> Step<S::Word, F::Control> {
     match operation {
         NumberOperation::IncDec(op) => {
-            gated::<KIND, { kind::INC_DEC }, _, _>(#[inline(always)] || increment(stage, frame, op))
+            gated!(KIND, kind::INC_DEC, increment(stage, frame, op))
         }
         NumberOperation::BitwiseNot(op) => {
-            gated::<KIND, { kind::BITWISE_NOT }, _, _>(#[inline(always)] || bitwise_not(stage, frame, op))
+            gated!(KIND, kind::BITWISE_NOT, bitwise_not(stage, frame, op))
         }
         NumberOperation::ToNumeric(op) => {
-            gated::<KIND, { kind::TO_NUMERIC }, _, _>(#[inline(always)] || to_numeric(stage, frame, op))
+            gated!(KIND, kind::TO_NUMERIC, to_numeric(stage, frame, op))
         }
         NumberOperation::Unary(op) => {
-            gated::<KIND, { kind::UNARY }, _, _>(#[inline(always)] || unary(stage, frame, op))
+            gated!(KIND, kind::UNARY, unary(stage, frame, op))
         }
-        NumberOperation::Math(op) => gated::<KIND, { kind::MATH }, _, _>(#[inline(always)] || math(stage, frame, op)),
+        NumberOperation::Math(op) => gated!(KIND, kind::MATH, math(stage, frame, op)),
         NumberOperation::IntCase(op) => {
-            gated::<KIND, { kind::INT_CASE }, _, _>(#[inline(always)] || int_case(stage, frame, op))
+            gated!(KIND, kind::INT_CASE, int_case(stage, frame, op))
         }
         _ => Step::Unresolved,
     }

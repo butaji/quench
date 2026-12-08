@@ -162,6 +162,12 @@ pub const JS_COMPILED_MAX_REGISTERS: usize = 256;
 
 pub const JS_COMPILED_MAX_CODE_BYTES: usize = 64 * 1024;
 
+/// The longest callee the residual compiler unfolds into its caller, in bytecodes (`aot::residual::inline`), apart from
+/// the b-jit stitcher's bound: an unfolded body's frame, moves and return fold away where a stitched one keeps its
+/// rows. Measured on V8-v7 (Dec 7 2026, 3 interleaved runs, default mode): 24 -> 40 moved deltablue 66.4K -> 77.7K,
+/// raytrace and crypto within noise, crypto's compile peak 17.4 -> 18.1 MB; 64 raised that peak to 20.1 MB.
+pub const RESIDUAL_INLINE_MAX_BYTECODES: usize = 40;
+
 /// The analysis work a residual compile may spend per bytecode instruction of the program before it declines
 /// (`aot::residual::kinds::analyze`): a unit is one value of a state the solve visits. A declined compile runs the
 /// engine, so the budget's only purpose is that a refusal costs time and memory linear in the program. Measured on
@@ -169,9 +175,13 @@ pub const JS_COMPILED_MAX_CODE_BYTES: usize = 64 * 1024;
 /// is twice that. earley-boyer spent 96.6K before declining, at 628 MB peak.
 pub const RESIDUAL_WORK_PER_INSTRUCTION: u64 = 32 * 1024;
 
+/// The work budget of the solve that boxes the kinds copies could not make agree (`aot::residual::dynamic`), per
+/// bytecode instruction: it solves the program again from no copies, and its copies split only what boxing cannot
+/// join. Measured on earley-boyer (Dec 7 2026), that solve needs more than the first's budget and settles within four.
+pub const RESIDUAL_BOXED_WORK_PER_INSTRUCTION: u64 = 4 * RESIDUAL_WORK_PER_INSTRUCTION;
+
 /// The state values one function's residual solve may hold, per bytecode instruction of the program: its states
-/// keep a value per slot per pc, so a function with many slots and many pcs (a module body declaring hundreds of
-/// bindings) holds their product, quadratic in the program. Past this the compile declines before it allocates
-/// them. Measured on the V8-v7 programs (Dec 5 2026), the whole program's states hold 2.5 to 54 values per
-/// instruction; earley-boyer's module body alone held 472 (967 slots at 6,848 pcs, 212 MB).
+/// keep a whole state per checkpoint and each other pc's changes (`residual::states`), about the square root of its
+/// slots per pc. Past this the compile declines before it allocates them. Dense, earley-boyer's module body held 472
+/// per instruction (967 slots at 6,848 pcs, 212 MB); sparse, about 63 per pc of the body (Dec 7 2026).
 pub const RESIDUAL_STATE_VALUES_PER_INSTRUCTION: u64 = 128;

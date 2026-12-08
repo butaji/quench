@@ -55,7 +55,7 @@ fn entries(context: &mut NativeContext<'_>, record: RootId) -> Result<Vec<RootId
         .max(0.0) as usize;
     (0..length)
         .map(|index| {
-            let key = context.string_rooted(&index.to_string());
+            let key = context.number(index as f64);
             context.get_property_rooted(record, key)
         })
         .collect()
@@ -169,13 +169,6 @@ pub(crate) fn count(
     Ok(context.number(count as f64))
 }
 
-fn listener_arguments(
-    context: &mut NativeContext<'_>,
-    arguments: RootId,
-) -> Result<Vec<RootId>, RootedError> {
-    context.array_like_values_rooted(arguments)
-}
-
 /// The retained string `"error"` (`SharedNodeState::error_event_name`).
 fn error_event_name(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
     let shared = node_state(context);
@@ -188,24 +181,21 @@ fn error_event_name(context: &mut NativeContext<'_>) -> Result<RootId, RootedErr
     Ok(name)
 }
 
-/// The emitting counter belongs to the listener array, including nested emits.
+/// Calls the listeners of `event` with `arguments`: `record` is one function or the array of
+/// them. The emitting counter belongs to the listener array, including nested emits.
 pub(crate) fn emit_listeners(
     context: &mut NativeContext<'_>,
-    _: RootId,
-    args: &[RootId],
+    target: RootId,
+    event: RootId,
+    arguments: &[RootId],
+    record: RootId,
 ) -> Result<RootId, RootedError> {
-    let missing = context.undefined();
-    let target = args.first().copied().unwrap_or(missing);
-    let event = args.get(1).copied().unwrap_or(missing);
-    let arguments = args.get(2).copied().unwrap_or(missing);
-    let record = args.get(3).copied().unwrap_or(missing);
     if is_undefined(context, record) {
         return Ok(context.boolean(false));
     }
     let data = context.host_function_data()?;
-    let arguments_values = listener_arguments(context, arguments)?;
     if context.is_callable_rooted(record)? {
-        let result = context.call_rooted(record, target, &arguments_values)?;
+        let result = context.call_rooted(record, target, arguments)?;
         super::event_constructor_shared_vm::capture_result(
             context, data, target, result, event, arguments,
         )?;
@@ -223,8 +213,8 @@ pub(crate) fn emit_listeners(
             if !context.greater_than_rooted(length, position)? {
                 break;
             }
-            let listener = get(context, record, &index.to_string())?;
-            let result = context.call_rooted(listener, target, &arguments_values)?;
+            let listener = context.get_property_rooted(record, position)?;
+            let result = context.call_rooted(listener, target, arguments)?;
             super::event_constructor_shared_vm::capture_result(
                 context, data, target, result, event, arguments,
             )?;

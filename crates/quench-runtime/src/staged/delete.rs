@@ -1,9 +1,9 @@
 //! `delete base[key]` as a row: the frame's own deletion answers what runs no guest code and
 //! changes only a configurable property; any other base, key or property (a non-configurable
-//! one, a proxy, an exotic object) is the VM's call-out (`CallOut::Delete`), which throws by
+//! one, a proxy, an exotic object) is the host's (`HostStepFrame::delete_reference`), which throws by
 //! `strict` and the running function's own strictness.
 
-use super::callout::calling;
+use super::callout::defining;
 use super::*;
 
 /// `delete base[key]` into `destination`: the frame's deletion, else the VM's.
@@ -22,11 +22,9 @@ pub(super) fn step<S: NumericStage, F: NumericFrame<S>>(
             frame.write(stage, destination, deleted, fact);
             Step::Value(deleted)
         }
-        None => calling(
-            stage,
-            frame,
-            CallOut::Delete { base, key, strict },
-            Some(destination),
-        ),
+        None => {
+            let answer = frame.delete_reference(stage, base, key, strict);
+            defining(stage, frame, answer, Some(destination))
+        }
     }
 }

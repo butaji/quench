@@ -94,6 +94,18 @@ impl Config {
             SUITES_FLAG => self.suites = true,
             FUNCTIONS_FLAG => self.functions = true,
             name if !name.starts_with('-') => self.only = Some(name.to_owned()),
+            flag => self.apply_valued(flag, args)?,
+        }
+        Ok(())
+    }
+
+    /// Applies a flag that takes its value from the next argument in `args`.
+    fn apply_valued(
+        &mut self,
+        flag: &str,
+        args: &mut impl Iterator<Item = String>,
+    ) -> Result<(), String> {
+        match flag {
             ONLY_FLAG => {
                 self.only = Some(
                     args.next()

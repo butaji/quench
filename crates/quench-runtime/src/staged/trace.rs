@@ -180,6 +180,9 @@ impl Stage for Trace {
         self.reads = self.reads.with(at.region);
         self.word(format!("load_f64 w{base}+{offset}"))
     }
+    fn f64_from_bits(&mut self, bits: u32) -> u32 {
+        self.word(format!("f64_from_bits w{bits}"))
+    }
     fn box_number(&mut self, number: super::Float64<u32>) -> u32 {
         self.word(format!("box_number w{}", number.word()))
     }

@@ -22,6 +22,7 @@ pub const fn writes_element(op: Op) -> bool {
 }
 /// Reads or stores an element by a keyed index (`GetIndex`, `SetIndex`): its key register is read as
 /// a Number index (`element_rows`' `index_key`).
+#[inline]
 pub(crate) const fn keyed_element(op: Op) -> bool {
     reads_element(op) || writes_element(op)
 }
@@ -170,6 +171,7 @@ pub const fn loads_this(op: Op) -> bool {
 }
 /// Makes a call through its callee register with its arguments positional (`Call`) or forwarded
 /// from the caller's `arguments` (`CallForwardingArguments`).
+#[inline]
 pub(crate) const fn calls_positional(op: Op) -> bool {
     op.traits().has(Traits::CALLS_POSITIONAL)
 }
@@ -180,6 +182,7 @@ pub const fn calls_method_site(op: Op) -> bool {
 }
 /// Makes a call in any form that is not a construction (`Call`, `CallArray`, `CallSpread`,
 /// `CallForwardingArguments`, `CallMethod`).
+#[inline]
 pub(crate) const fn makes_call(op: Op) -> bool {
     op.traits().has(Traits::MAKES_CALL)
 }
@@ -254,6 +257,7 @@ pub const fn requires_iterator_result(op: Op) -> bool {
     matches!(op, Op::RequireIteratorResult)
 }
 /// Names a binding (the catalog's name operations).
+#[inline]
 pub(crate) const fn names_binding(op: Op) -> bool {
     op.is_name_operation()
 }

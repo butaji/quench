@@ -191,6 +191,10 @@ pub struct Lower<'func, I: VCodeInst> {
     /// calls and trapping instructions still bump the color and fence them.
     quiet_loads: crate::entity::EntitySet<Inst>,
 
+    /// Quench: the block parameters whose register a target found already zero-extended from 32 bits, computed
+    /// on its first query (`x64::lower::isle::zero_upper32_params`).
+    pub(crate) zero_upper32_params: Option<crate::entity::EntitySet<Value>>,
+
     /// Current color as we scan during lowering. While we are lowering an
     /// instruction, this is equal to the color *at entry to* the instruction.
     cur_scan_entry_color: Option<InstColor>,
@@ -514,6 +518,7 @@ impl<'func, I: VCodeInst> Lower<'func, I> {
             block_end_colors,
             side_effect_inst_entry_colors,
             quiet_loads,
+            zero_upper32_params: None,
             value_ir_uses,
             value_lowered_uses: SecondaryMap::default(),
             opportunistic_defs: FxHashMap::default(),

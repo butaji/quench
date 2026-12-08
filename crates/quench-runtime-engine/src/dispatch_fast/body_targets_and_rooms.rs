@@ -1,6 +1,8 @@
 //! dispatch_fast: body targets and rooms.
 #![allow(unused_imports)]
 use super::*;
+use quench_runtime::staged::Concrete;
+use quench_runtime::staged::call_activation::step_entry_of;
 
 /// The script targets the call record at `pc` of `view` linked (`call_link`), newest first:
 /// its latest and its history (`LaneStack::call_sites`), each where a plain call of it binds
@@ -380,16 +382,7 @@ fn push_inlined_callee(
             .add(usize::from(call.window - parent))
             .cast_const()
     };
-    let (callee, _) = push_passed_in_lane::<false, false>(
-        cx,
-        registers,
-        record,
-        target,
-        passed,
-        call.arguments,
-        this,
-        false,
-    );
+    let (callee, _) = step_entry_of(&mut Concrete::new(std::ptr::null()), &mut LanePlainEntry::<false, false> { cx, r: registers, ip: record, target, passed, this, constructs: false }, (call.arguments, ()));
     callee
 }
 

@@ -121,43 +121,6 @@ pub(crate) fn admits_activation_in_lane(target: &ScriptCallTarget) -> bool {
     )
 }
 
-/// `forEach` at the lane `Call` record `ip`, whose result nothing reads
-/// (`call_result_dead_in_lane`), over a dense array `receiver` whose storage holds one element (the
-/// caller tested it), with `args`: where the element is present, the callback's one call with
-/// it, its index and the array, a plain activation (`Completion::Plain`) whose value the dead
-/// register takes. The method's own value, `undefined`, is never read, and the length it read
-/// bounds its loop to that call. `None` leaves the call to `begin_array_iteration_in_lane`.
-#[inline(never)]
-pub(crate) fn call_for_each_once_in_lane(
-    cx: *mut LaneContext,
-    ip: Ip,
-    receiver: Value,
-    args: &[Value],
-) -> Option<(Registers, Ip)> {
-    let vm = unsafe { vm(cx) };
-    // The callback's target is found through the admission word (`callback_target_in_lane`).
-    if vm.scope.with_entered || vm.own_array_length(receiver) != Some(1) {
-        return None;
-    }
-    let element = dense_element_in_lane(vm, receiver, 0)?;
-    let (callback, this_arg) = array_callback_arguments(Native::ArrayForEach, args)?;
-    let (shape, entry) = array_callback_activation_in_lane(
-        cx,
-        ip,
-        Native::ArrayForEach,
-        callback,
-        this_arg,
-        Completion::Plain,
-    )?;
-    let window = admit_prepared_in_lane(cx, &shape.activation, shape.room)?;
-    // SAFETY: the admission pushed the activation over the window.
-    let start = unsafe {
-        enter_prepared_values_in_lane(cx, &entry, [element, Value::length(0), receiver], window)
-    };
-    // SAFETY: the entry made the callback's registers the context's.
-    Some((unsafe { (*cx).registers }, start))
-}
-
 /// The call of an array callback method `native` at the lane `Call` record `ip` over a dense
 /// array `receiver` with `args`, run in the lane as the bytecode JSC's builtin runs: each
 /// element's callback is an activation of the caller's lane (`Completion::ArrayStep`) whose

@@ -1,6 +1,8 @@
 //! dispatch_fast: field activations.
 #![allow(unused_imports)]
 use super::*;
+use quench_runtime::staged::Concrete;
+use quench_runtime::staged::call_activation::step_activation_of;
 
 #[path = "field_activations/private_names.rs"]
 mod private_names;
@@ -166,14 +168,7 @@ fn environment_getter_in_lane(
     let Some(this) = call_this_in_lane(vm, &target, base) else {
         return Some(Err(exit(ip)));
     };
-    Some(activate_environment_in_lane(
-        cx,
-        r,
-        ip,
-        &target,
-        &[],
-        (this, false),
-    ))
+    Some(step_activation_of(&mut Concrete::new(std::ptr::null()), &mut LaneEnvironmentCall { cx, r, ip, target: &target, passed: &[], this, constructs: false }, ()))
 }
 
 /// A `GetField` record's value where caches answer it (`LaneFrame::cached_read`): one read of a

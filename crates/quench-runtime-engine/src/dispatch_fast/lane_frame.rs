@@ -10,7 +10,7 @@ use quench_runtime::bytecode::RegisterWindow;
 use quench_runtime::bytecode::{Operand, Register};
 use quench_runtime::staged::{
     Allocation, CallOut, Comparison, Concrete, Constant, Edge, EnvironmentFrame, Float64, Form,
-    Frame, GlobalBinding, Int32, IntFact, NumberOperation, NumericFrame, Operation, Protocol, Step,
+    Frame, GlobalBinding, Int32, IntFact, NumberOperation, NumericFrame, LocalStep, Operation, Protocol, Step,
     WasmFrame, WasmRep,
 };
 use quench_runtime::typed_ir::Type;
@@ -31,9 +31,9 @@ type PropertyDeleter = unsafe fn(*mut (), Value, Value) -> Option<Value>;
 /// run resolved, which runs no guest code; `None` leaves the instruction to the residual.
 type NameReader = unsafe fn(*mut (), NameRead, u32) -> Option<Value>;
 
-/// The fast answer of a `Names` row's iteration or for-in call-out over its operands (`fast_names_step`),
-/// which runs no guest code; `None` leaves the call to the row's miss.
-type NamesStep = unsafe fn(*mut (), CallOut, [Option<Value>; 2]) -> Option<Value>;
+/// The fast answer of a `Names` row's protocol step over its operands (`fast_protocol_step`), which runs no
+/// guest code; `None` leaves the step to the row's miss.
+type NamesStep = unsafe fn(*mut (), Protocol, [Option<Value>; 2]) -> Option<Value>;
 
 /// The values a keeping activation kept (`kept_values`).
 type KeptValues = unsafe fn(*mut ()) -> Option<(u16, *const Value)>;
@@ -110,6 +110,9 @@ pub(crate) use row_handlers::*;
 #[path = "lane_frame/jumps.rs"]
 mod jumps;
 pub(crate) use jumps::*;
+#[path = "lane_frame/property_misses.rs"]
+mod property_misses;
+pub(crate) use property_misses::{property_miss_of, reads_this};
 #[path = "lane_frame/target_runs.rs"]
 mod target_runs;
 pub(crate) use target_runs::*;
@@ -166,6 +169,8 @@ pub(crate) struct CallForm {
     argc: u16,
     plain: bool,
     returns: bool,
+    /// The callee runs in a VM frame its activation pushes (`frame_call_activation`), with no lane entry.
+    frame: bool,
 }
 
 /// The call record a call row runs (`protocol_row`), erased of its host so the frame names no `H`:
@@ -269,11 +274,16 @@ pub(crate) struct LaneFrame<const ACC: u8> {
     binary_declined: bool,
     /// Where the row's capabilities come from, derived only where a step reads one (`capabilities`).
     source: CapabilitySource,
+    /// The loop site a backward jump's `BackEdge` row polls and counts at (`at_loop_edge`); none elsewhere.
+    edge: Option<LoopEdge>,
 }
 
 #[path = "lane_frame/staged_ops.rs"]
 pub(crate) mod staged_ops;
 pub(crate) use staged_ops::*;
+#[path = "lane_frame/loop_edge.rs"]
+pub(crate) mod loop_edge;
+pub(crate) use loop_edge::{EdgeAt, LoopEdge};
 #[path = "lane_frame/suspends.rs"]
 pub(crate) mod suspends;
 pub(crate) use suspends::*;

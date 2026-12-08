@@ -58,10 +58,3 @@ fn a_rest_body_gathers_into_its_last_parameter() {
     };
     assert_eq!(fill(view, &[10, 20, 30], U), [10, U, U, 10, 20, 30, 0, 0]);
 }
-
-#[test]
-fn admission_takes_one_more_record_and_the_room() {
-    assert!(concrete_admits_keeping(1, 2, 8, 8));
-    assert!(!concrete_admits_keeping(2, 2, 8, 8));
-    assert!(!concrete_admits_keeping(1, 2, 7, 8));
-}

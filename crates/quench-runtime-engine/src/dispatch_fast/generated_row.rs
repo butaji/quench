@@ -20,10 +20,10 @@ view_handler! {
             requicken(ip, flagged);
             sibling!(flagged, r, ip, view)
         }
-        // Where a planned named read misses: the own read past its record's hint, which reads
-        // through the site's cache and rebinds the hint; a held read, the site's holder entry.
+        // Where a planned named read misses (`property_miss_of`): the own read past its record's hint,
+        // which reads through the site's cache and rebinds the hint; a held read, the site's holder entry.
         macro_rules! property_miss { () => {
-            sibling!(property_miss_row::<OP, ACC, FLAG>, r, ip, view)
+            sibling!(property_miss_of::<OP, ACC, FLAG>(reads_this::<FLAG>(i)), r, ip, Carried::script_in(view.memory.bytes.cast(), view))
         } }
         // A deletion shares the property decoder but reads no named property: its misses and results are
         // the generic ones (the call-out's, below), not a named read's plan.
@@ -99,15 +99,6 @@ view_handler! {
         }
         // The row family's decoder, a constant of the instantiation, so only its arm is compiled.
         let fields = LaneFields::<OP, FLAG>(i);
-        if const { matches!(LaneFields::<OP, FLAG>::OPCODE.staged(), Some(quench_runtime::bytecode::Decoder::Element)) } {
-            // A keyed read's row is installed for a register base and key without result flags
-            // (`element_read_row`): stated so the decode's operand tests fold.
-            unsafe {
-                std::hint::assert_unchecked(i.a <= quench_runtime::bytecode::REGISTER_MASK);
-                std::hint::assert_unchecked(i.b <= quench_runtime::bytecode::REGISTER_MASK);
-                std::hint::assert_unchecked(i.c <= quench_runtime::bytecode::REGISTER_MASK);
-            }
-        }
         // `if const`, not `match const`: rustc compiles only a taken `if const` branch, so each
         // instantiation holds its one decoder (a `match` on a constant compiles every arm).
         // A superinstruction's pair decodes from its parts in the program's table (`super_parts_in_lane`).

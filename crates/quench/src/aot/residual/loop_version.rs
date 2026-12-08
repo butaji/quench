@@ -4,7 +4,8 @@
 //! guard reads: a growing array's or a union of growing arrays' header, or a literal's count (`loop_access`).
 use super::heap;
 use super::kinds::{self, FunctionKinds, Val};
-use super::loop_access::{self, Access, Counter, Guard};
+use super::loop_access::{self, Access, Guard};
+use super::loop_counter::Counter;
 use super::loop_forms;
 use super::lower::Module;
 
@@ -106,7 +107,7 @@ fn version(
 
 /// Whether the access's array holds the same kind at the head and at the access, with a length the guard can read.
 fn covers(module: &Module<'_>, kinds: &FunctionKinds, head: usize, access: &Access) -> bool {
-    let state = |pc: usize| kinds.states.get(pc).and_then(Option::as_ref);
+    let state = |pc: usize| kinds.states.get(pc);
     let (Some(at), Some(entry)) = (state(access.pc), state(head)) else {
         return false;
     };

@@ -12,12 +12,9 @@ use crate::ext_traits::*;
 mod activation_steps;
 #[path = "vm_steps/call_outs.rs"]
 mod call_outs;
-#[path = "vm_steps/comparisons.rs"]
-mod comparisons;
 pub(crate) use activation_steps::raised_step_status;
 use activation_steps::{activation_step_in, owner_record_step};
 pub(crate) use call_outs::vm_operation_step;
-pub(crate) use comparisons::comparison_decision;
 
 /// `step` with the context of the running body, `context` the running lane's (`native_frames::in_innermost_frame`), then the
 /// heap bases its rows and the loop region the lane runs read through their payloads reloaded: the step may have allocated or run guest code.
@@ -316,7 +313,7 @@ unsafe fn allocate_into_lane(cx: *mut LaneContext, call_pc: u64) -> u64 {
     LANE_CALL_COMPLETED
 }
 
-/// The `JumpBinaryFalse` record at `call_pc` of the running body where `comparison_decision` decides it over its
+/// The `JumpBinaryFalse` record at `call_pc` of the running body where its relation plan (`Vm::relation_without_guest`) decides it over its
 /// register and constant operands: `LANE_CALL_COMPLETED` where the comparison holds (the record falls through),
 /// `LANE_CALL_BRANCHED` where it does not (the record jumps); `None` for any other record or pair, which the
 /// general step makes.
@@ -385,7 +382,7 @@ unsafe fn compare_operand_registers(
 }
 
 /// Whether the comparison jump `instruction` holds over its operands in registers `r`, `None` where
-/// `comparison_decision` does not decide it.
+/// its operator's relation plan (`Vm::relation_without_guest`) does not decide.
 ///
 /// # Safety
 /// As `compare_operand_registers`.
@@ -398,10 +395,5 @@ unsafe fn compare_jump_holds(
         operand_value_in_lane(cx, r, instruction.operand_b().0)?,
         operand_value_in_lane(cx, r, instruction.operand_c().0)?,
     );
-    comparison_decision(
-        unsafe { vm(cx) },
-        instruction.binary_operator_field(),
-        left,
-        right,
-    )
+    unsafe { vm(cx) }.relation_without_guest(instruction.binary_operator_field(), left, right)
 }

@@ -1,6 +1,7 @@
 //! Store and loop rows: field stores, binary jumps and loop headers and their miss paths.
 
 use super::*;
+use crate::dispatch_fast::lane_frame::{EdgeAt, LaneFrame};
 
 script_handler! {
     /// `GetField` of a private name (`Vm::is_private_name`) from a register or `this`, which
@@ -163,7 +164,7 @@ script_handler! {
 
 script_handler! {
     /// The comparison jump's miss arm (`Miss::CompareChain`), for a pair its generated row leaves:
-    /// the relations the lane decides without guest code (`relation_other`); any other takes
+    /// the relations its operator's plan decides without guest code (`Vm::relation_without_guest`); any other takes
     /// the general path. Out of line, so the staged case keeps few values live.
     #[inline(never)]
     pub(super) fn binary_false_chain_miss<BACKWARD: bool>(cx, r, ip, i, view) {
@@ -174,7 +175,7 @@ script_handler! {
         };
         // SAFETY: the record is a comparison record of the running view.
         unsafe { note_operands(cx, ip, left, right) };
-        let Some(holds) = relation_other(u32::from(i.a), left, right) else {
+        let Some(holds) = unsafe { vm(cx) }.relation_without_guest(u32::from(i.a), left, right) else {
             return exit(ip);
         };
         jump_on_edge!(cx, r, ip, BACKWARD, holds_edge(holds), Carried::script_in(cx, view))
@@ -186,10 +187,11 @@ pub(super) const STRICT_INEQUALITY_OPERATOR: u32 =
     oxc_ast::ast::BinaryOperator::StrictInequality as u32;
 
 script_handler! {
-    /// A loop's backward jump in compiled execution (`LoopSite`): the jump's safepoint, then
-    /// the loop's native code once the jump is hot and the region compiled. Native code
-    /// resumes the lane where control leaves the region, or leaves to the general path at an
-    /// instruction outside its subset; a run its entry guards decline takes the jump.
+    /// A loop's backward jump in compiled execution (`LoopSite`): its staged `BackEdge` row over the
+    /// lane's frame at the site (`LaneFrame::at_loop_edge`), whose poll is the jump's safepoint and whose
+    /// count the site's turn: the plain jump, or the loop's native code once the jump is hot and the region
+    /// compiled. Native code resumes the lane where control leaves the region, or leaves to the general
+    /// path at an instruction outside its subset; a run its entry guards decline runs the header.
     pub(super) fn loop_jump_miss<>(cx, r, ip, i, view) {
         let site = i.loop_site();
         if site.diagnostics {
@@ -198,78 +200,15 @@ script_handler! {
         }
         // SAFETY: the site records the distance to a validated jump target.
         let header = unsafe { ip.byte_offset(site.jump) };
-        // SAFETY: the region carries its validated header and latch PCs, and
-        // every instruction record remains contiguous in this lane view.
-        let at = |pc: u32| unsafe { header.offset(pc as isize - site.header as isize) };
-        if script_fuel_out(cx) {
+        let mut frame = LaneFrame::<ACC_NONE>::new(r, Carried::script_in(cx, view)).at_loop_edge(cx, ip, EdgeAt::Jump(site));
+        if loop_edge_step(&mut frame) {
+            next!(cx, r, header, Carried::script_in(cx, view))
+        }
+        let Some(attempt) = frame.loop_turn() else {
             return safepoint_at(ip, header, Slot::unset());
-        }
-        // A refused compile (`LoopSite::refuse_warming`) is one epoch compare and a countdown: the back edge is a plain jump.
-        if site.refused_now() {
-            next!(cx, r, header, Carried::script_in(cx, view))
-        }
-        // A loop inside an admitted loop that still enters native code runs as plain jumps there: the outermost
-        // such loop takes the region (`install_loop_sites`), and this one neither warms up nor enters its own.
-        if site.inside_admitted_loop() && loop_tier::defers_to_enclosing(site) {
-            next!(cx, r, header, Carried::script_in(cx, view))
-        }
-        if site.interprets() {
-            next!(cx, r, header, Carried::script_in(cx, view))
-        }
-        // A site backing off after declined entries runs the header as a declined entry does
-        // (`LoopSite::note_decline`).
-        if site.skips_entry() {
-            lane_at_header!(cx, r, header, site)
-        }
-        // The header rule (`enter_loop_body`): a ready body first, then the region.
-        if let Some(attempt) = loop_body::enter_loop_body(cx, r, ip, site) {
-            lane_attempt!(cx, r, attempt);
-        }
-        // A loop whose body is still to come keeps its backward jump, which a loop no region
-        // runs would otherwise retire before the body is planned.
-        if unsafe { vm(cx) }.programs.js_jit_lane_methods_enabled() && site.body.borrow().pending() && site.region.get().is_none() {
-            next!(cx, r, header, Carried::script_in(cx, view))
-        }
-        // A loop no region runs takes its plain jump from now on.
-        if site.promotion_only {
-            loop_retire_in_lane(cx, ip, site);
-            next!(cx, r, header, Carried::script_in(cx, view))
-        }
-        if site.analysis_failure.is_some_and(|failure| !failure.is_call_boundary()) {
-            // An instruction no region runs leaves the loop to a body, which runs what it can
-            // natively and leaves at the rest (`loop_body::offer_body`).
-            if loop_body::offer_body(cx, r, site) { next!(cx, r, header, Carried::script_in(cx, view)) }
-            if quench_runtime::fallback::on() { crate::compiled::fallback_sites::loop_rejected(cx, site); }
-            loop_retire_in_lane(cx, ip, site);
-            next!(cx, r, header, Carried::script_in(cx, view))
-        }
-        if !site.may_run_natively(unsafe { vm(cx) }.heap_reads().memory_policy()) {
-            loop_retire_in_lane(cx, ip, site);
-            next!(cx, r, header, Carried::script_in(cx, view))
-        }
-        let region = match site.region.get() {
-            Some(region) => region,
-            // The calls do not run inlined: the loop leaves at them, as at any other call.
-            None => match loop_tier::method_call_region_in_lane(cx, site) {
-                Some(region) => site.region.get_or_init(|| region),
-                // A call no region runs (a native's, a callee the inliner cannot take) is a
-                // loop body's: the body planner inlines what it knows (`native_calls`) and
-                // starts at the header, so the loop runs natively without a function entry.
-                None if loop_body::offer_body(cx, r, site) => next!(cx, r, header, Carried::script_in(cx, view)),
-                None => {
-                    site.entering.set(false);
-                    loop_retire_in_lane(cx, ip, site);
-                    next!(cx, r, header, Carried::script_in(cx, view))
-                }
-            },
         };
-        match loop_native_in_lane(cx, r, ip, header, site, region) {
-            LoopAttempt::Declined => lane_at_header!(cx, r, header, site),
-            LoopAttempt::At(next) => next!(cx, r, next, Carried::script_in(cx, view)),
-            LoopAttempt::Leave(next) => next,
-            LoopAttempt::Resumed(resumed) => resume!(cx, resumed),
-            LoopAttempt::Carry(registers, next, carried) => next!(cx, registers, next, carried),
-        }
+        lane_attempt!(cx, r, attempt);
+        lane_at_header!(cx, r, header, site)
     }
 }
 
@@ -288,28 +227,17 @@ pub(super) enum LoopAttempt {
 }
 
 script_handler! {
-    /// A loop's header record while its site holds it (`loop_hold_header_in_lane`): arriving at
-    /// the header enters the loop's native code as its backward jump does, and otherwise
-    /// runs the record's own handler.
+    /// A loop's header record while its site holds it (`loop_hold_header_in_lane`): its arrival is the
+    /// site's edge (`LaneFrame::at_loop_edge`), whose staged `BackEdge` row tests the stack floor and takes
+    /// the site's turn, entering the loop's native code as its backward jump does; where it enters none,
+    /// the record's own handler runs.
     pub(super) fn loop_header_miss<>(cx, r, ip, i, view) {
         // SAFETY: a record runs this handler only while a site holds it.
         let site = unsafe { &*header_site_in_lane(ip) };
-        if !script_below_floor(cx)
-            && let Some(attempt) = loop_body::enter_loop_body(cx, r, ip, site)
-        {
+        let mut frame = LaneFrame::<ACC_NONE>::new(r, Carried::script_in(cx, view)).at_loop_edge(cx, ip, EdgeAt::Header(site));
+        loop_edge_step(&mut frame);
+        if let Some(attempt) = frame.loop_turn() {
             lane_attempt!(cx, r, attempt);
-        }
-        if !script_below_floor(cx)
-            && site.enters()
-            && let Some(region) = site.active_region()
-        {
-            match loop_native_in_lane(cx, r, ip, ip, site, region) {
-                LoopAttempt::Declined => {}
-                LoopAttempt::At(next) => next!(cx, r, next, Carried::script_in(cx, view)),
-                LoopAttempt::Leave(next) => return next,
-                LoopAttempt::Resumed(resumed) => resume!(cx, resumed),
-                LoopAttempt::Carry(registers, next, carried) => next!(cx, registers, next, carried),
-            }
         }
         lane_at_header!(cx, r, ip, site)
     }

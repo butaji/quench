@@ -162,18 +162,18 @@ pub(crate) fn encode(
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
     validate(c, this, false)?;
-    let units = match args.first().copied() {
+    // The input's ToString text is already UTF-8 once lone surrogates become U+FFFD.
+    let text = match args.first().copied() {
         Some(input)
             if !c
                 .rooted_value(input)
                 .is_some_and(|value| value.is_undefined()) =>
         {
-            c.to_string_code_units(input)?
+            c.to_string(input)?
         }
-        _ => Vec::new(),
+        _ => String::new(),
     };
-    let bytes = super::buffer_codec::encode_units(&units, "utf8");
-    c.uint8_array_from_rooted(bytes)
+    c.uint8_array_from_rooted(text.into_bytes())
 }
 
 pub(crate) fn encode_into(

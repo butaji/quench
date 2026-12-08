@@ -23,6 +23,7 @@ pub use arith::step_arith;
 #[cfg(stencil_build)]
 pub(crate) use arith::step_arith_of;
 pub use dispatch::{step, step_of};
+pub use guards::step_back_edge_of;
 #[cfg(not(stencil_build))]
 pub use rows::step_wasm_jump;
 pub use rows::{

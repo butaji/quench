@@ -32,11 +32,9 @@ use crate::compiled::{CALLEE_ACTIVATION_PENDING, NO_PENDING_ACTIVATIONS};
 use crate::engine_prelude::*;
 use quench_runtime::bytecode::{
     FieldLayout, FieldStore, Function, ImmediateLayout, ImmediateRole, InstructionField,
-    StoreReceiver, WideInstruction,
+    RegisterList, StoreReceiver, Traits, WideInstruction,
 };
-use quench_runtime::bytecode::{RegisterList, Traits};
-use quench_runtime::staged::Form;
-use quench_runtime::staged::compare::{IN_OPERATOR, INSTANCEOF_OPERATOR};
+use quench_runtime::staged::{Concrete, Form, Step, op_kind::BACK_EDGE, step_back_edge_of};
 use quench_runtime::tier_surface::InlineObjectHeader;
 use quench_runtime::value_vec::INLINE_PROPERTY_COUNT;
 use quench_runtime::vm::dispatch_frame::PendingGeneralCall;
@@ -97,7 +95,7 @@ pub(crate) mod lane_capture_store;
 pub(crate) mod list_calls;
 pub(crate) mod loop_runs;
 pub(crate) mod unary_values;
-use list_calls::{apply_activation_in_lane, list_activation_in_lane, spread_native_call_in_lane};
+use list_calls::{apply_binding_in_lane, list_binding_in_lane, spread_native_call_in_lane};
 use unary_values::{unary_value, unary_values};
 #[cfg(test)]
 #[path = "dispatch_fast/primitive_bench/activations.rs"]
@@ -118,11 +116,9 @@ pub(crate) use body_calls::{body_call_helper, body_construct_helper};
 pub(crate) mod lane_leaves;
 #[path = "operand_feedback.rs"]
 pub(crate) mod operand_feedback;
-#[cfg(feature = "jit")]
-use operand_feedback::Records;
 use operand_feedback::note_operands;
 #[cfg(feature = "jit")]
-use operand_feedback::{has_operand_feedback, seed_declared_feedback};
+use operand_feedback::{Records, has_operand_feedback, seed_declared_feedback};
 #[path = "body_tier_in_lane.rs"]
 pub(crate) mod body_tier_in_lane;
 #[path = "loop_tier.rs"]
@@ -323,6 +319,15 @@ pub use kept_arguments::*;
 mod body_entry;
 #[allow(unused_imports)]
 pub use body_entry::*;
+mod plain_entry;
+#[allow(unused_imports)]
+pub use plain_entry::*;
+mod window_activation;
+mod planned_constructs;
+#[allow(unused_imports)]
+pub use planned_constructs::*;
+#[allow(unused_imports)]
+pub use window_activation::*;
 mod body_targets_and_rooms;
 #[allow(unused_imports)]
 pub use body_targets_and_rooms::*;
@@ -426,33 +431,47 @@ use {
     instruction_words::*, leaf_reads::*, miss_handlers::*, name_resolution_misses::*,
     store_and_loop_rows::*,
 };
+pub(crate) use miss_handlers::general_step;
 pub(crate) use {
     lane_returns::*, lane_thread_state::*, read_memo_rows::*, resumption::*, script_call_misses::*,
     site_ids::*,
 };
 
-/// The read a `CallEntry::reads` body answers with, by the state its records quickened to.
-#[derive(Clone, Copy)]
-pub(super) enum LeafRead {
-    /// Its returning `GetField` (`returning_miss` of `kind`) on the object `base` names: the
-    /// kind's hit (`returning_field_hit`), or for a holder a record prototype's method read
-    /// with no call.
-    Field { base: u16, kind: u8, cache: u16 },
-    /// Its nested own read (`nested_own_field_hit`) of field site `site`.
-    Nested { site: u32 },
-    /// Its field record's hit, then the dense element the parameter `index` names.
-    Element {
-        base: u16,
-        field: FieldHit,
-        index: u16,
-    },
-    /// Its returning private field read (`RETURNING_FIELD_PRIVATE`) of `atom` at its record
-    /// `site`, under the home the callee's environment `environment` finds.
-    Private {
-        base: u16,
-        atom: quench_runtime::bytecode::Atom,
-        site: usize,
-        environment: Value,
-        function: u32,
-    },
+/// The activation of a `passed_target_in_lane` with receiver `this` and the `passed` values:
+/// an environment activation, a plain call's push where the callee keeps nothing past its
+/// parameters, or a keeping one, which keeps them; either may enter another program
+/// (`Completion::Cross`).
+#[inline(always)]
+pub(crate) fn activate_passed_in_lane(
+    cx: *mut LaneContext,
+    r: Registers,
+    ip: Ip,
+    target: &ScriptCallTarget,
+    passed: &[Value],
+    this: Value,
+) -> Result<(Registers, Ip), Ip> {
+    if target.entry == CallEntry::Environment {
+        return quench_runtime::staged::call_activation::step_activation_of(&mut quench_runtime::staged::Concrete::new(std::ptr::null()), &mut LaneEnvironmentCall { cx, r, ip, target, passed, this, constructs: false }, ());
+    }
+    activate_kept_in_lane::<true>(cx, r, ip, target, passed, this)
+}
+
+/// The lane `Call` record `i` completed with `value` (`call_complete::step_call_completed_of` over
+/// `LaneCompleted`): in its result register, or returned from the caller for a call that returns its
+/// result; the general path for `None`.
+#[inline]
+pub(crate) fn native_complete_in_lane(cx: *mut LaneContext, ip: Ip, i: &LaneInstruction, value: Option<Value>) -> Resumed {
+    let Some(value) = value else {
+        return Resumed::Exit(exit(ip));
+    };
+    let mut call = lane_native_calls::LaneCompleted { cx, ip };
+    quench_runtime::staged::call_complete::step_call_completed_of(&mut quench_runtime::staged::Concrete::new(std::ptr::null()), &mut call, i.a, value.to_bits())
+}
+
+/// The staged `BackEdge` row over a frame at a loop's edge (`LaneFrame::at_loop_edge`), which the loop
+/// handlers of this module's children share: whether the edge continues plainly.
+#[inline]
+pub(crate) fn loop_edge_step(frame: &mut lane_frame::LaneFrame<ACC_NONE>) -> bool {
+    let stage = &mut Concrete::new(std::ptr::null());
+    matches!(step_back_edge_of::<BACK_EDGE, _, _>(stage, frame, ()), Step::Value(_))
 }

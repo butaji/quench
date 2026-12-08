@@ -11,6 +11,10 @@ mod limits;
 mod modes;
 mod tables;
 pub use limits::*;
+mod dispatch;
+mod speculation;
+pub use dispatch::ResidualDispatch;
+pub use speculation::{SPECULATION, Speculation};
 use tables::*;
 
 /// The stitch threshold divides the native runs a regexp has run: a thirty-second.
@@ -72,51 +76,25 @@ pub struct Stitch {
 /// bounded into their literals; four leave a margin.
 pub const RESIDUAL_THRESHOLD_ROUNDS: usize = 4;
 
+/// The rounds past the last one that reached a new function before a residual solve's integer joins stop at no
+/// constant, a bound doubling its bits a join (at most five steps to int32's end): a counter joined across many loops
+/// otherwise climbs the program's compared constants one a round, and regexp.js compares with more than its 64-round
+/// budget holds (`kinds::MOST_ROUNDS`). A comparison still narrows a counter where it is tested. Sixteen rounds keep
+/// every ladder the other V8-v7 programs climb.
+pub const RESIDUAL_WIDTH_ROUNDS: usize = 16;
+
+/// The IR instructions past which a residual image's function compiles at `CompileLevel::Large` (one-pass register
+/// allocation): the backtracking allocator's scratch grows with the body, and the bodies past this are straight-line
+/// setup that runs once (earley-boyer's entry, its rule lists' thousands of pair literals: 76K instructions). No
+/// V8-v7 image has another function past 3K.
+pub const RESIDUAL_LARGE_BODY_INSTRUCTIONS: usize = 1 << 14;
+
 /// The Ir-equivalent of one indirect-branch miss, in milli-Ir: the wall time a miss costs at the rate the core
 /// retires Ir. Calibrated on x86_64 (4 cores, Linux 6.18, `taskset -c 2`, 2026-12-05) with p4_poly_dispatch, whose
 /// four-class site rotates its receivers: 100 iterations of 500K calls took 42 ms with compares (21.5 Ir a call,
 /// 25.6 Ir/ns) and 72 ms through the table (20.5 Ir a call, one callgrind indirect miss a call), so a miss costs
 /// 0.6 ns, 15.4 Ir.
 pub const INDIRECT_MISS_MILLI_IR: u64 = 15_400;
-
-/// How a residual method call on a union of classes reaches its method (`aot::residual::union_emit::dispatch`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ResidualDispatch {
-    /// The class word compared with each class but the last, one direct call per arm.
-    Compares,
-    /// One load from a table of the methods by the class word and one indirect call.
-    Table,
-}
-
-impl ResidualDispatch {
-    /// The expected cost of one call through this dispatch on a union of `classes` classes calling `functions`
-    /// distinct methods, in milli-Ir, receivers spread evenly. A compare and its branch are 2 Ir, and the arm of the
-    /// i-th class (from 0) is reached after `min(i + 1, classes - 1)` of them; a history predictor learns the chain
-    /// (p4's compares miss 89 times in 2M calls). The table is its address and entry loads, 2 Ir, plus an indirect
-    /// miss (`INDIRECT_MISS_MILLI_IR`) each time the target changes, `(functions - 1) / functions` of the calls.
-    pub fn cost(self, classes: u64, functions: u64) -> u64 {
-        match self {
-            Self::Compares => {
-                let reached: u64 = (0..classes)
-                    .map(|i| (i + 1).min(classes.saturating_sub(1)))
-                    .sum();
-                2_000 * reached / classes.max(1)
-            }
-            Self::Table => {
-                2_000 + INDIRECT_MISS_MILLI_IR * functions.saturating_sub(1) / functions.max(1)
-            }
-        }
-    }
-
-    /// The cheaper dispatch for a union of `classes` classes calling `functions` distinct methods (pick = argmin cost):
-    /// compares while the chain costs less than the table's misses, which on the calibrated miss is up to 15 classes.
-    pub fn pick(classes: u64, functions: u64) -> Self {
-        [Self::Compares, Self::Table]
-            .into_iter()
-            .min_by_key(|dispatch| dispatch.cost(classes, functions))
-            .unwrap_or(Self::Compares)
-    }
-}
 
 /// Parts per thousand, the unit of a prior's share.
 pub const PER_MILLE: u64 = 1000;
@@ -277,31 +255,6 @@ pub const PROTOTYPE_UNROLL_LINKS: u32 = 4;
 /// the generic case: the width of every polymorphic cache and of each guarded switch a tier
 /// specializes a site into. One bound for every lattice of site feedback.
 pub const POLYMORPHISM: usize = 4;
-/// What a speculated fact costs and saves, in nanoseconds, from which a site's break-even rate
-/// derives (`site_posterior::break_even`) with the posterior's quantile (`tier-decision-rule-v1`
-/// section 4). Per execution a speculating read pays `guard_read_ns` when the fact holds and
-/// `guard_exit_ns` (the leave, the interpreter's replay and the re-entry) when it does not; the
-/// in-place generic read (`field_probe`) pays `probe_read_ns` either way. Speculation wins when
-/// `p (probe - guard) > (1 - p) (exit - probe)`, so the break-even rate is
-/// `(exit - probe) / (exit - guard)`.
-pub struct Speculation {
-    pub guard_read_ns: u32,
-    pub probe_read_ns: u32,
-    pub guard_exit_ns: u32,
-    /// The standard-normal deviate of the posterior's lower 5% quantile: the Beta's quantile is
-    /// taken as mean minus this many standard deviations (conservative for a skewed Beta).
-    pub lower_quantile_z: f64,
-}
-
-/// A guarded read is a load and a compare; the probe is the VM cache's hit path; an exit costs
-/// the region entry and exit plumbing (`Priors::region_entry_ns`, 140 ns) and the replayed
-/// instructions of the leave.
-pub const SPECULATION: Speculation = Speculation {
-    guard_read_ns: 1,
-    probe_read_ns: 6,
-    guard_exit_ns: 200,
-    lower_quantile_z: 1.645,
-};
 /// The trips a loop is assumed to take, in weighing the call sites it holds (`lane_unit`'s
 /// inlining plan), before a native run of it has measured its mean: enough that a site in a loop
 /// outweighs one outside it, and that nesting orders deeper sites first.

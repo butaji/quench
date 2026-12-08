@@ -33,6 +33,7 @@ macro_rules! vacant_frame {
             returns: None,
             binary_declined: false,
             source: CapabilitySource::NONE,
+            edge: None,
         }
     };
 }

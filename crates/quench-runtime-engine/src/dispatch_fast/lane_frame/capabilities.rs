@@ -70,7 +70,7 @@ capabilities! {
     /// The lane's pure unary operation (`unary_values`), which answers a `Unary` call-out a generic
     /// row makes where its words do not decide it (a template part's ToString of a Number).
     unary: Option<unsafe fn(*mut (), u32, Value) -> Option<Value>> = None;
-    /// The lane context and the fast answers of an iteration or for-in call-out (`fast_names_step`), for
+    /// The lane context and the fast answers of a protocol step (`fast_protocol_step`), for
     /// the row that makes one (`Decoder::Names`).
     names: Option<(*mut (), NamesStep)> = None;
     /// The lane context a Wasm GC value row's call-out runs in (`wasm_gc_in_lane`), and the record an

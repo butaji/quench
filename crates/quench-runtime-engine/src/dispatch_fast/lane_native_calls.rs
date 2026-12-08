@@ -1,6 +1,7 @@
 //! dispatch_fast: lane native calls.
 #![allow(unused_imports)]
 use super::*;
+use quench_runtime::staged::Concrete;
 
 /// The values a lane `Call` record passes: its window of the running function's registers.
 ///
@@ -119,48 +120,30 @@ pub(crate) const fn in_place_in_loop(native: Native) -> bool {
     in_place_natives::in_place_in_loop(native)
 }
 
-/// Whether liveness proves the result register of the running function's call record `i`
-/// at `ip` dead once the call completes (`liveness::register_dead` before the next PC), so
-/// its value is never read: what the call writes there is unobservable.
-#[cold]
-pub(super) fn call_result_dead_in_lane(cx: *mut LaneContext, ip: Ip, i: &LaneInstruction) -> bool {
-    // SAFETY: the context's program outlives the lane run.
-    let code = unsafe { &*(*cx).code };
-    // A leaf makes no call, so the innermost activation, or else the frame, runs `i`.
-    let function = running_function_in_lane(cx);
-    // SAFETY: `ip` is a record of the running view, which starts at the context's base.
-    let pc = unsafe { record_pc(cx, ip) } as usize;
-    code.register_root_masks(function)
-        .and_then(|masks| masks.get(pc + 1))
-        .is_some_and(|after| {
-            quench_runtime::liveness::register_dead(
-                after,
-                usize::from(i.a & quench_runtime::bytecode::REGISTER_MASK),
-            )
-        })
-}
-
 /// Whether `callee` is a function whose behavior is the native `native`'s.
 #[inline(always)]
 pub(super) fn callee_is_native(vm: &Vm, callee: Value, native: Native) -> bool {
     matches!(vm.function_record(callee), Some(FunctionRecord { kind: FunctionKind::Native(found), .. }) if *found == native)
 }
 
-/// The lane `Call` record `i` completed with `value`: in its result register, or returned
-/// from the caller for a call that returns its result; the general path for `None`.
-#[inline(always)]
-pub(super) fn native_complete_in_lane(
-    cx: *mut LaneContext,
-    ip: Ip,
-    i: &LaneInstruction,
-    value: Option<Value>,
-) -> Resumed {
-    let Some(value) = value else {
-        return Resumed::Exit(exit(ip));
-    };
-    // The call may have made the lane's activations frames, so the running function's
-    // registers and caller are read again.
-    if i.a & quench_runtime::bytecode::RETURN_REGISTER != 0 {
+/// The lane's side of a call record's completion (`call_complete::CallCompleted`, `native_complete_in_lane`).
+/// The call may have made the lane's activations frames, so the running function's registers and
+/// caller are read again.
+pub(super) struct LaneCompleted {
+    pub(super) cx: *mut LaneContext,
+    pub(super) ip: Ip,
+}
+
+impl quench_runtime::staged::call_complete::CallCompleted<Concrete> for LaneCompleted {
+    type Out = Resumed;
+
+    fn registers(&mut self, _: &mut Concrete) -> u64 {
+        // SAFETY: the running lane's context.
+        unsafe { (*self.cx).registers }.0.expose_provenance() as u64
+    }
+
+    fn returned(&mut self, _: &mut Concrete, value: u64) -> Resumed {
+        let (cx, ip, value) = (self.cx, self.ip, Value::from_bits(value));
         let Some(resumed) = complete_activation_in_lane(cx, ip, value) else {
             // A frame of a script run retires in place, as its `Return` would.
             if unsafe { !(*cx).inline_calls && (*cx).script_calls } {
@@ -168,11 +151,13 @@ pub(super) fn native_complete_in_lane(
             }
             return Resumed::Exit(frame_return(unsafe { vm(cx) }, ip, value));
         };
-        return resumed;
+        resumed
     }
-    let r = unsafe { (*cx).registers };
-    r.set(i.a, value);
-    Resumed::At(r, following(ip), Carried::script(cx))
+
+    fn following(&mut self, _: &mut Concrete) -> Resumed {
+        // SAFETY: the running lane's context.
+        Resumed::At(unsafe { (*self.cx).registers }, following(self.ip), Carried::script(self.cx))
+    }
 }
 
 /// A lane native call that `native_call_miss` does not make inline: a pure string method or

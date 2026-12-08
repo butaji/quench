@@ -371,17 +371,6 @@ fn removal_analysis(
     )
 }
 
-/// The registers that hold a parameter's value, which a dead move must not clobber.
-fn parameter_register_set(function: &BcFunction) -> RegisterSet {
-    function
-        .local_registers
-        .iter()
-        .filter(|entry| entry.local < function.params)
-        .fold(RegisterSet::default(), |mask, entry| {
-            mask | register_bit(entry.register)
-        })
-}
-
 /// Hands `analysis` on to the next pass after the instructions at `changed` were rewritten in
 /// place, and whether any was.
 fn hand_on(

@@ -8,8 +8,9 @@ use quench_runtime::bytecode::unfold::{constant_array, constant_load};
 use quench_runtime::bytecode::{
     for_each_instruction_successor, Constant, Register, ResidualProgram, WideInstruction,
 };
+use quench_runtime::liveness::{register_in, transfer, RegisterSet};
 use quench_runtime::staged::meaning_residual::{
-    is_call_opcode, is_get_field_opcode, is_load_const_opcode, reads_register,
+    is_call_opcode, is_get_field_opcode, is_load_const_opcode,
 };
 
 /// The method name the fold reads.
@@ -56,7 +57,7 @@ fn fold(
         .is_some_and(|name| name == SPLIT);
     if !shaped([receiver, method, separator], call)
         || !named
-        || !dead_after(code, pc, method.result_register())
+        || !dead_after(program, code, pc, method.result_register())
     {
         return None;
     }
@@ -101,29 +102,36 @@ fn text(program: &ResidualProgram, load: WideInstruction) -> Option<String> {
     }
 }
 
-/// Whether every path past `pc` writes `register` before it reads it (or ends).
-fn dead_after(code: &[WideInstruction], pc: usize, register: Register) -> bool {
+/// Whether every path past `pc` writes `register` before it reads it (or ends), each instruction's reads and writes as
+/// the compiler's liveness has them (`liveness::transfer`: a call's argument window included). A register past the
+/// masks' width may be read.
+pub(super) fn dead_after(
+    program: &ResidualProgram,
+    code: &[WideInstruction],
+    pc: usize,
+    register: Register,
+) -> bool {
+    let index = usize::from(register);
+    if index >= RegisterSet::BITS as usize {
+        return false;
+    }
     let mut seen = BitSet::new(code.len());
     let mut work = vec![pc + 1];
     while let Some(at) = work.pop() {
         let Some(instruction) = code.get(at).copied() else {
             continue;
         };
-        if !seen.insert(at) || writes_first(instruction, register) {
+        if !seen.insert(at) {
             continue;
         }
-        if reads_register(instruction, register) {
+        let (uses, definitions) =
+            transfer(instruction, program, &program.field_sites, &program.superinstructions);
+        if register_in(uses, index) {
             return false;
         }
-        for_each_instruction_successor(at, instruction, |target| work.push(target));
+        if !register_in(definitions, index) {
+            for_each_instruction_successor(at, instruction, |target| work.push(target));
+        }
     }
     true
-}
-
-/// Whether `instruction` writes `register` without reading it.
-fn writes_first(instruction: WideInstruction, register: Register) -> bool {
-    !reads_register(instruction, register)
-        && instruction
-            .written_registers()
-            .any(|written| written == register)
 }

@@ -214,7 +214,7 @@ fn gc_frame<const OP: u16, const ACC: u8>(
 }
 
 /// The frame of a name's read, write and call rows: the arguments count, the environment and its window
-/// clones, the iterator cleanups, and the names step (`fast_names_step`).
+/// clones, the iterator cleanups, and the protocol step (`fast_protocol_step`).
 #[inline]
 fn names_frame<const OP: u16, const ACC: u8, const FLAG: u8>(
     cx: *mut LaneContext,
@@ -256,7 +256,7 @@ const fn names_capabilities<const OP: u16, const FLAG: u8>() -> &'static Capabil
             environment: environment_reads_of,
             global_store: global_store_of::<OP, FLAG>,
             names: |cx, _, _| {
-                let names: NamesStep = fast_names_step;
+                let names: NamesStep = fast_protocol_step;
                 Some((cx.cast(), names))
             },
             clones: clone_window_of::<OP>,

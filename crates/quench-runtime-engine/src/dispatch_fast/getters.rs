@@ -5,7 +5,8 @@ use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 use quench_runtime::staged::call_getter::{
-    GetterAnswer, GetterCall, GetterKind, step_getter_call_of, step_getter_invoke_of,
+    GetterAnswer, GetterCall, GetterKind, step_getter_answer_of, step_getter_call_of,
+    step_getter_invoke_of,
 };
 use quench_runtime::staged::{Concrete, Step};
 use quench_runtime::vm::accessor_cache::GetterEntryRead;
@@ -132,11 +133,18 @@ unsafe fn constant_body_value(target: &ScriptCallTarget) -> Option<Value> {
 }
 
 /// The lane's primitives of a getter's call for the read record `i` at `ip` (`step_getter_call_of`).
-struct LaneGetter<'a> {
+pub(crate) struct LaneGetter<'a> {
     answer: LaneGetterAnswer<'a>,
     r: Registers,
     ip: Ip,
     i: &'a LaneInstruction,
+}
+
+impl<'a> LaneGetter<'a> {
+    /// The getter call of the record `i` at `ip`, its answer memoized at `memo`.
+    pub(crate) fn new(cx: *mut LaneContext, (r, ip): (Registers, Ip), i: &'a LaneInstruction, memo: GetterMemo<'a>) -> Self {
+        Self { answer: LaneGetterAnswer { cx, memo }, r, ip, i }
+    }
 }
 
 impl<'a> GetterCall<Concrete> for LaneGetter<'a> {
@@ -186,15 +194,7 @@ pub(crate) fn lane_read_getter(
     base: Value,
 ) -> Result<(Registers, Ip), Ip> {
     let writes = i.a & quench_runtime::bytecode::RETURN_REGISTER == 0;
-    let mut call = LaneGetter {
-        answer: LaneGetterAnswer {
-            cx,
-            memo: GetterMemo::Read(i),
-        },
-        r,
-        ip,
-        i,
-    };
+    let mut call = LaneGetter::new(cx, (r, ip), i, GetterMemo::Read(i));
     step_getter_call_of(
         &mut Concrete::new(std::ptr::null()),
         &mut call,
@@ -437,11 +437,19 @@ unsafe fn enter_getter_leaf(
 script_handler! {
     /// The generated getter read (`GETTER_THIS`, `GETTER_REGISTER`) past its hint: the read the
     /// getter's answer makes (`step_getter_answer_of`), whose getter's own field becomes the
-    /// hint (`AccessorCall::hold_getter_hint`). A getter the answer declines takes `get_field_getter_miss`.
+    /// hint (`AccessorCall::hold_field_hint`). A getter the answer declines takes `get_field_getter_miss`.
     #[inline(never)]
     pub(crate) fn row_get_field_getter_refresh<>(cx, r, ip, i, view) {
         let base = unsafe { field_base_in_lane(cx, r, quench_runtime::bytecode::FieldBase(i.b)) };
-        let Some(value) = base.and_then(|base| unsafe { AccessorCall::of(cx).hold_getter_hint(ip, i, base) }) else {
+        let accessor = AccessorCall::of(cx);
+        let held = base.and_then(|base| {
+            let (site, getter) = unsafe { accessor.site_getter(i, base) }?;
+            let mut answer = LaneGetterAnswer { cx, memo: GetterMemo::Off };
+            let value = step_getter_answer_of(&mut Concrete::new(std::ptr::null()), &mut answer, getter, base)?;
+            accessor.hold_field_hint(ip, i, site, getter, base);
+            Some(value)
+        });
+        let Some(value) = held else {
             requicken(ip, get_field_getter_miss as Handler);
             sibling!(get_field_getter_miss, r, ip, Carried::script(cx))
         };

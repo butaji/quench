@@ -1,7 +1,7 @@
 //! The key and iteration rows: the fast arms of `RequireIteratorResult`, `ToPropertyKey`,
 //! `typeof`, `instanceof` and `for-in`. Each row runs its staged step over the row's places on `StencilStage`
 //! (`stencil_rows/keys.rs` projects the rows; `staged/{steps,generic,control,names,heap}.rs` run them). The frame
-//! methods those steps call on `Places` live in `places_names.rs` (`typeof_entry`, `call_out_fast`).
+//! methods those steps call on `Places` live in `places_names.rs` (`typeof_entry`, `listed_next_key`).
 
 use crate::codes::{
     HELD_LINK_AT, INSTANCEOF_ROW, KEY_ROW, MEM, OBJECT_ROW, SITE_OBJECT_AT, TYPEOF_INDEX_ROW,
@@ -115,8 +115,8 @@ fn typeof_is_row<const NEGATED: bool>(s: S) -> Out {
 }
 
 /// `ForInNext`'s fast arm: the for-in state (hole 1) yields its next key to the destination (hole 0)
-/// where the state's memo proves the snapshot current (`Frame::vm_step` answers `CallOut::ForInNext`
-/// through `Places::call_out_fast`, `iteration::for_in_next`), which moves the state's cursor; a hit
+/// where the state's memo proves the snapshot current (`Frame::for_in_next` answers
+/// through `Places::listed_next_key`, `iteration::for_in_next`), which moves the state's cursor; a hit
 /// continues at TAKEN. `names::for_in_next` branches on the exhausted marker, which the fast arm never yields.
 #[inline(always)]
 fn for_in_row(s: S) -> Out {

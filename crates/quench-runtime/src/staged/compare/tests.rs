@@ -82,6 +82,9 @@ impl Frame<Concrete> for Probe {
     fn boolean(&mut self, _stage: &mut Concrete, condition: bool) -> (u64, ()) {
         (Value::boolean(condition).to_bits(), ())
     }
+}
+
+impl crate::staged::HostStepFrame<Concrete> for Probe {
     fn vm_step(
         &mut self,
         _stage: &mut Concrete,
@@ -93,6 +96,7 @@ impl Frame<Concrete> for Probe {
             .map(|holds| (Value::boolean(holds).to_bits(), ()))
     }
 }
+
 
 impl GlobalFrame<Concrete> for Probe {}
 

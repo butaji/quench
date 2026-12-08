@@ -5,7 +5,7 @@ use super::*;
 use crate::ext_traits::*;
 #[path = "staged_ops/call_plan.rs"]
 mod call_plan;
-use call_plan::{admits_call, cached_target, direct_plan, getter_entry, proved_form};
+use call_plan::{admits_call, cached_target, direct_plan, frame_plan, getter_entry, proved_form};
 
 /// What the staged `await` conversion (`staged::await_source`) asks the lane context, erased of
 /// its host so the frame names no `H`: whether a value is an object, and PromiseResolve where it
@@ -190,6 +190,9 @@ impl<const ACC: u8> quench_runtime::staged::CallFrame<Concrete> for LaneFrame<AC
         let Some((callee_register, count)) = proved_form(call, site) else {
             return quench_runtime::staged::CallEntry::Helper;
         };
+        if call.form.frame {
+            return frame_plan(self.registers.get(callee_register));
+        }
         // SAFETY: the running lane's stack, which nothing below changes.
         let stack = unsafe { &*call.stack };
         let callee = self.registers.get(callee_register);
@@ -277,12 +280,14 @@ impl<const ACC: u8> quench_runtime::staged::CallFrame<Concrete> for LaneFrame<AC
         _miss: (),
     ) -> Option<quench_runtime::staged::Room<u64>> {
         let call = self.call.as_mut()?;
-        // SAFETY: the running lane's stack and the entry `call_entry` admitted.
-        let (stack, target) = unsafe { (&*call.stack, &*call.target.get()) };
+        // SAFETY: the running lane's stack.
+        let stack = unsafe { &*call.stack };
         // The activation count and the values' room in one compare, the depth loaded once for the
         // push past it (`LaneStack::plain_room`); a leaf pushes none, so the bound stands for it too.
+        // A frame call takes no lane room: its push admits the frame (`push_frame_call_in_lane`).
         let depth = stack.plain.depth.get();
-        if !stack.plain_room(depth, target.room) {
+        // SAFETY: the entry `call_entry` admitted, which a frame call names none of.
+        if !call.form.frame && !stack.plain_room(depth, unsafe { (*call.target.get()).room }) {
             return None;
         }
         call.depth = depth;
@@ -305,12 +310,15 @@ impl<const ACC: u8> quench_runtime::staged::CallFrame<Concrete> for LaneFrame<AC
         let call = self.call.as_ref()?;
         // The activation's `this`, checked once where the call bound it: a bound direct object folds
         // with the binding's own test (`bind_this_with`), so only a strict callee's receiver tests here.
+        // A frame call's callee binds its own in its frame.
         // SAFETY: the running lane's context; the entry `call_entry` admitted.
-        unsafe {
-            note_lane_this(vm(call.context.cast()), Value::from_bits(this), || {
-                (*(*call.target.get()).view).this_rows
-            })
-        };
+        if !call.form.frame {
+            unsafe {
+                note_lane_this(vm(call.context.cast()), Value::from_bits(this), || {
+                    (*(*call.target.get()).view).this_rows
+                })
+            };
+        }
         // SAFETY: the hand-off's contract (`CallActivation`): the context, record and registers are
         // the running call's, and the entry, its room at `depth` and `this` what the hooks before
         // admitted and bound.

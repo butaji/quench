@@ -5,10 +5,12 @@
 
 use crate::bytecode::{FieldLookup, Operand, Register, ResidualProgram, WideInstruction};
 use crate::staged::CallFrame as _;
+use crate::staged::Frame as _;
 use crate::staged::invoke::CallForm;
 use crate::staged::protocol_literals::LiteralStep;
+use crate::staged::protocol_values::ValueStep;
 use crate::staged::value::TypeofKind;
-use crate::staged::{Allocation, CallOut, Concrete, Constant, Edge, Operation, Step};
+use crate::staged::{Allocation, CallOut, Concrete, Constant, Edge, GlobalName, Operation, Protocol, Step};
 use crate::vm::call_out::{CallSite, Loaded};
 use crate::vm::var_owner::VarOwner;
 use crate::vm::{ProgramId, StepResult, Suspended, Vm};
@@ -19,6 +21,7 @@ mod call_frame;
 mod call_out_row;
 mod call_out_steps;
 mod frame_types;
+mod host_steps;
 mod load_rows;
 mod numeric_rows;
 mod row_run;
@@ -41,7 +44,7 @@ impl<'a> InterpreterFrame<'a> {
         instruction: WideInstruction,
         form: CallForm,
     ) -> RowRun {
-        let mut interpreted = Self::over(vm, program, frame, pc, allow_inline_calls);
+        let mut interpreted = Self::over(vm, program, frame, pc, allow_inline_calls, instruction);
         let step = interpreted.call_general(form, instruction, pc);
         if let Some(error) = interpreted.raised.take() {
             return RowRun::Stop(Err(error));
@@ -68,7 +71,7 @@ impl<'a> InterpreterFrame<'a> {
         instruction: WideInstruction,
         operation: Operation<u64, ()>,
     ) -> RowRun {
-        let mut interpreted = Self::over(vm, program, frame, pc, allow_inline_calls);
+        let mut interpreted = Self::over(vm, program, frame, pc, allow_inline_calls, instruction);
         let step = crate::staged::step(
             &mut Concrete::new(std::ptr::null()),
             &mut interpreted,
@@ -244,21 +247,9 @@ impl crate::staged::Frame<Concrete> for InterpreterFrame<'_> {
         true
     }
 
-    /// The VM's operation for a name read, a global `typeof` or a store, a for-in step, an async
-    /// iterator and a template object (`CallOut`), at the frame's site. A raise is stashed for the runner.
-    #[inline(always)]
-    fn vm_step(
-        &mut self,
-        _stage: &mut Concrete,
-        operation: CallOut,
-        result: Option<Register>,
-    ) -> Option<(u64, InterpreterFact)> {
-        match operation {
-            CallOut::LoadField { lookup } => self.load_field_row(lookup, result),
-            CallOut::LoadElement { base, key } => self.load_element_row(base, key, result),
-            operation => self.call_out_row(operation),
-        }
-    }
+
+
+
 
     /// Read the capture `slot`, `depth` scopes out, by the VM's binding rules. A raise (a binding in
     /// its temporal dead zone) is stashed for the runner.
@@ -451,3 +442,4 @@ impl crate::staged::Frame<Concrete> for InterpreterFrame<'_> {
         }
     }
 }
+

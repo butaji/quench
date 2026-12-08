@@ -13,6 +13,8 @@ const RECEIVER_SHIFT: u32 = 16;
 #[allow(unused_imports)]
 use super::*;
 use crate::compiled::lane_unit::{InlinedCall, Origin};
+use quench_runtime::staged::Concrete;
+use quench_runtime::staged::call_activation::step_entry_of;
 use quench_runtime::vm::engine_types::{Ip, LaneView};
 
 #[path = "inlined_views/construction.rs"]
@@ -33,103 +35,64 @@ pub(crate) fn leave(
     r: super::Registers,
     ip: Ip,
 ) -> (super::Registers, Ip, super::Carried) {
-    let (origin, original, frames, caller_registers) = with_inlined(ip, |view, index| {
-        (
-            view.origins[index],
-            view.original,
-            view.frames.to_vec(),
-            view.caller_registers,
-        )
-    })
-    .expect("a leave is of an inlined record");
+    let (pc, frames, chain, original) = left_at(ip);
     // SAFETY: the function's own view outlives the run.
-    let records = unsafe { (*original).records() };
+    let (mut records, mut view, mut registers) = (unsafe { (*original).records() }, original, r);
     // SAFETY: the running lane's context.
     unsafe { (*cx).base = records };
-    match origin {
-        // SAFETY: the original view holds a record for each of the function's PCs.
-        Origin::Caller(pc) => (
-            r,
-            unsafe { records.add(pc as usize) },
-            super::carried_at_in_lane(cx, original, r, pc),
-        ),
-        Origin::Inlined { frame, pc } => {
-            let _ = caller_registers;
-            materialize(cx, r, records, original, &frames, frame, pc)
-        }
-    }
-}
-
-/// The activations the calls of inlined `frame` and the frames around it make, outermost first
-/// (`push_passed_in_lane`), each holding its registers as the unit's window `r` holds them; the
-/// innermost's record at `pc`. Each marker proved its callee the frame's.
-fn materialize(
-    cx: *mut super::LaneContext,
-    r: super::Registers,
-    records: Ip,
-    original: *const LaneView,
-    frames: &[InlinedCall],
-    frame: usize,
-    pc: u32,
-) -> (super::Registers, Ip, super::Carried) {
-    let mut chain = vec![frame];
-    while let Some(parent) = frames[*chain.last().expect("a chain has a frame")].parent {
-        chain.push(parent);
-    }
-    // SAFETY: the context's program outlives the lane run.
-    let code = unsafe { &*(*cx).code };
-    let (mut registers, mut records, mut view) = (r, records, original);
-    for &index in chain.iter().rev() {
-        (registers, records, view) =
-            enter_inlined_call(cx, code, frames, index, r, registers, records);
+    // The activations of the inlined frames around `pc`, outermost first, each entered as its
+    // call's (`step_entry_of`) and holding its registers as the unit's window `r` holds them.
+    for index in chain.into_iter().rev() {
+        let call = &frames[index];
+        let (target, at, passed, this) = inlined_binding(cx, &frames, index, registers, records);
+        let mut entry = LanePlainEntry::<false, false>::new(cx, at, &target, passed, this);
+        (registers, _) = step_entry_of(&mut Concrete::new(std::ptr::null()), &mut entry, (call.arguments, ()));
+        copy_inlined_values(registers, r, call);
+        // SAFETY: the running lane's context, whose base the push made the callee's records.
+        (records, view) = (unsafe { (*cx).base }, target.view);
     }
     // SAFETY: the innermost activation's view holds a record for each of its function's PCs.
-    (
-        registers,
-        unsafe { records.add(pc as usize) },
-        super::carried_at_in_lane(cx, view, registers, pc),
-    )
+    (registers, unsafe { records.add(pc as usize) }, super::carried_at_in_lane(cx, view, registers, pc))
 }
 
-/// Pushes the activation of the inlined call `frames[index]`, made from the parent's `records` and
-/// the window `registers` holds. Returns the callee's registers, its records and its view.
-fn enter_inlined_call(
+/// The inlined record at `ip`'s origin: its PC in the innermost function, its view's frames, the
+/// frames around the record, innermost first (none at a caller origin), and the function's own view.
+fn left_at(ip: Ip) -> (u32, Box<[InlinedCall]>, Vec<usize>, *const LaneView) {
+    let (origin, original, frames) =
+        with_inlined(ip, |view, index| (view.origins[index], view.original, view.frames.clone()))
+            .expect("a leave is of an inlined record");
+    let (pc, mut chain) = match origin {
+        Origin::Caller(pc) => (pc, Vec::new()),
+        Origin::Inlined { frame, pc } => (pc, vec![frame]),
+    };
+    while let Some(parent) = chain.last().and_then(|&frame| frames[frame].parent) {
+        chain.push(parent);
+    }
+    (pc, frames, chain, original)
+}
+
+/// The activation the inlined call `frames[index]` makes from the parent's `records` and the window
+/// `registers` holds: its callee's target, the call's place, the values it passes and its `this`.
+fn inlined_binding(
     cx: *mut super::LaneContext,
-    code: &quench_runtime::ResidualProgram,
     frames: &[InlinedCall],
     index: usize,
-    caller: super::Registers,
     registers: super::Registers,
     records: Ip,
-) -> (super::Registers, Ip, *const LaneView) {
+) -> (ScriptCallTarget, (super::Registers, Ip), *const Value, (Value, bool)) {
     let call = frames[index];
     let vm = unsafe { super::vm(cx) };
-    let target = inlined_callee_target(vm, code, &call);
-    // SAFETY: the record is the call's in its parent's records.
-    let record = unsafe { records.add(call.call as usize) };
+    // SAFETY: the context's program outlives the lane run.
+    let target = inlined_callee_target(vm, unsafe { &*(*cx).code }, &call);
     let parent = call.parent_base(frames);
     let this = super::call_this_in_lane(vm, &target, registers.get(call.receiver - parent))
         .expect("a direct-object receiver binds itself");
-    // SAFETY: the call's window of `registers` holds its values.
-    let passed = unsafe {
-        registers
-            .0
-            .add(usize::from(call.window - parent))
-            .cast_const()
-    };
-    let (callee_registers, _) = super::push_passed_in_lane::<false, false>(
-        cx,
-        registers,
-        record,
-        &target,
-        passed,
-        call.arguments,
-        this,
-        false,
-    );
-    copy_inlined_values(callee_registers, caller, &call);
-    // SAFETY: the running lane's context, whose base the push made the callee's records.
-    (callee_registers, unsafe { (*cx).base }, target.view)
+    // SAFETY: the record is the call's in its parent's records; the call's window of `registers`
+    // holds its values.
+    unsafe {
+        let passed = registers.0.add(usize::from(call.window - parent)).cast_const();
+        (target, (registers, records.add(call.call as usize)), passed, (this, false))
+    }
 }
 
 /// Copies the values the inlined `call` passes from the unit's window `caller` into its callee's

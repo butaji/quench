@@ -112,11 +112,7 @@ pub(crate) fn tag_languages<S: Stage>(stage: &mut S, bits: S::Word) -> S::Word {
 /// The Boolean, `null` and `undefined` tests of `bits`: the immediates whose tag alone names their language.
 #[inline(always)]
 fn immediate_classes<S: Stage>(stage: &mut S, bits: S::Word) -> (S::Cond, S::Cond, S::Cond) {
-    let unflagged = stage.and_imm(
-        bits,
-        !(crate::Value::TRUE.to_bits() ^ crate::Value::FALSE.to_bits()),
-    );
-    let boolean = stage.eq_imm(unflagged, crate::Value::FALSE.to_bits());
+    let boolean = is_boolean(stage, bits);
     let null = stage.eq_imm(bits, crate::Value::NULL.to_bits());
     let undefined = stage.eq_imm(bits, crate::Value::UNDEFINED.to_bits());
     (boolean, null, undefined)
@@ -170,8 +166,7 @@ pub fn int_word<S: Stage>(stage: &mut S, payload: S::Word) -> S::Word {
 /// Whether `bits` is a direct string reference (`Value::as_direct_string`).
 #[inline(always)]
 pub fn is_direct_string<S: Stage>(stage: &mut S, bits: S::Word) -> S::Cond {
-    let family = stage.and_imm(bits, ValueLayout::HEAP_FAMILY_MASK);
-    stage.eq_imm(family, ValueLayout::DIRECT_STRING_TAG)
+    family_is(stage, bits, ValueLayout::DIRECT_STRING_TAG)
 }
 
 /// The int32 value word of a `length`: `None` (leaving at `miss`) past int32, which

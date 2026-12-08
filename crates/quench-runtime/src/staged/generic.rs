@@ -105,32 +105,44 @@ impl<W, P> Operation<W, P> {
         if let Some(number) = super::numeric::binary_operation(operator, destination, left, right) {
             return Some(Self::Number(number));
         }
-        Some(match equality_operator(operator) {
-            Some((strict, negated)) => Self::Equality {
-                destination,
-                left,
-                right,
-                strict,
-                negated,
-            },
-            None => Self::Binary {
+        Some(
+            Self::equality_of(instruction, operator).unwrap_or(Self::Binary {
                 destination,
                 left,
                 right,
                 operator,
-            },
+            }),
+        )
+    }
+
+    /// The Equality reading of an equality `Binary` (`==`, `!=`, `===`, `!==`): the row a tier steps where
+    /// the Number relation `decode_binary` gives it leaves the operand pair (a test against `null`,
+    /// `undefined`, a Boolean or an object). `None` for any other operator.
+    #[inline(always)]
+    pub fn decode_equality(instruction: WideInstruction) -> Option<Self> {
+        Self::equality_of(instruction, instruction.binary_operator())
+    }
+
+    /// The Equality operation of `instruction` under equality `operator`; `None` for any other operator.
+    #[inline(always)]
+    fn equality_of(instruction: WideInstruction, operator: u32) -> Option<Self> {
+        let (strict, negated) = equality_operator(operator)?;
+        Some(Self::Equality {
+            destination: instruction.result_register(),
+            left: instruction.operand_b(),
+            right: instruction.operand_c(),
+            strict,
+            negated,
         })
     }
 }
 
 /// Runs `row` where the dispatcher's kind `KIND` admits the row `ROW`; a kind that excludes the row never reaches it.
-#[inline(always)]
-fn admitted_row<const KIND: u16, const ROW: u16, R>(row: impl FnOnce() -> R) -> R {
-    if const { super::op_kind::admits(KIND, &[ROW]) } {
-        row()
-    } else {
-        unreachable!()
-    }
+/// A macro for `numeric::gated`'s reason: a closure's body stays out of line, away from the row's facts.
+macro_rules! admitted_row {
+    ($kind:ident, $row:expr, $step:expr) => {
+        if const { super::op_kind::admits($kind, &[$row]) } { $step } else { unreachable!() }
+    };
 }
 
 /// Run the value step `operation`; the other operations are `Unresolved`.
@@ -142,12 +154,12 @@ pub(super) fn step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
 ) -> Step<S::Word, F::Control> {
     match operation {
         Operation::Void { destination } => {
-            admitted_row::<KIND, { super::op_kind::VOID }, _>(#[inline(always)] || void(stage, frame, destination))
+            admitted_row!(KIND, super::op_kind::VOID, void(stage, frame, destination))
         }
         Operation::PropertyKey {
             destination,
             source,
-        } => admitted_row::<KIND, { super::op_kind::PROPERTY_KEY }, _>(#[inline(always)] || {
+        } => admitted_row!(KIND, super::op_kind::PROPERTY_KEY, {
             property_key(stage, frame, destination, source)
         }),
         Operation::Equality {
@@ -156,11 +168,11 @@ pub(super) fn step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
             right,
             strict,
             negated,
-        } => admitted_row::<KIND, { super::op_kind::EQUALITY }, _>(#[inline(always)] || {
+        } => admitted_row!(KIND, super::op_kind::EQUALITY, {
             equality(stage, frame, destination, [left, right], (strict, negated))
         }),
         Operation::CompareJump { .. } => {
-            admitted_row::<KIND, { super::op_kind::COMPARE_JUMP }, _>(#[inline(always)] || {
+            admitted_row!(KIND, super::op_kind::COMPARE_JUMP, {
                 super::compare::step_of::<KIND, _, _>(stage, frame, operation)
             })
         }
@@ -220,12 +232,12 @@ fn binary_row<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
         right,
         operator,
     };
-    admitted_row::<KIND, { super::op_kind::BINARY }, _>(#[inline(always)] || {
+    admitted_row!(KIND, super::op_kind::BINARY, {
         super::callout::calling(stage, frame, call, Some(destination))
     })
 }
 
-/// The VM's `Unary` callout, as the `UNARY` row admits it.
+/// The VM's unary operator (`Frame::general_unary`), as the `UNARY` row admits it.
 #[inline(always)]
 fn unary_row<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
     stage: &mut S,
@@ -234,12 +246,9 @@ fn unary_row<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
     source: Register,
     operator: u32,
 ) -> Step<S::Word, F::Control> {
-    let call = CallOut::Unary {
-        operator,
-        value: source,
-    };
-    admitted_row::<KIND, { super::op_kind::UNARY }, _>(#[inline(always)] || {
-        super::callout::calling(stage, frame, call, Some(destination))
+    admitted_row!(KIND, super::op_kind::UNARY, {
+        let answer = frame.general_unary(stage, operator, source);
+        super::callout::defining(stage, frame, answer, Some(destination))
     })
 }
 
@@ -292,11 +301,8 @@ fn unary_add_string<S: NumericStage, F: NumericFrame<S>>(
     if !frame.general_operators() {
         return Step::Unresolved;
     }
-    let call = CallOut::Unary {
-        operator,
-        value: source,
-    };
-    super::callout::calling(stage, frame, call, Some(destination))
+    let answer = frame.general_unary(stage, operator, source);
+    super::callout::defining(stage, frame, answer, Some(destination))
 }
 
 /// The runtime test of a string chain's operand: a string, or a primitive other than a heap value,
@@ -359,8 +365,7 @@ fn property_key<S: NumericStage, F: NumericFrame<S>>(
         |_| Some(bits),
         #[inline(always)]
         |stage| {
-            let (key, fact) =
-                frame.vm_step(stage, CallOut::PropertyKey { source }, Some(destination))?;
+            let (key, fact) = frame.property_key(stage, source)?;
             converted = Some(fact);
             Some(key)
         },

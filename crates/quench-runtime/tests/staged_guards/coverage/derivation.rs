@@ -11,8 +11,6 @@ use super::*;
 use quench_runtime::bytecode::Op;
 use std::path::{Path, PathBuf};
 
-const DEBT_FILE: &str = include_str!("../../../src/staged/derivation_debt.txt");
-
 /// The derivation debt of the tree, per (file, token).
 fn derivation_debt() -> DebtMap {
     let root = src_root();
@@ -94,7 +92,7 @@ fn module_wrappers(member: &Path) -> Vec<String> {
 
 /// The source files the scan reads: the walk of each debt root, the debt files, and the staged
 /// files that name opcodes without decoding them.
-fn debt_source_files(root: &Path) -> BTreeSet<String> {
+pub(super) fn debt_source_files(root: &Path) -> BTreeSet<String> {
     let mut pending: Vec<PathBuf> = crate::debt_scope::debt_roots(root)
         .iter()
         .map(|directory| root.join(directory))
@@ -145,28 +143,30 @@ fn unstaged_opcode_debt(debt: &mut DebtMap) {
     }
 }
 
-/// The ledger text of `debt`: a header, the total, then one `file token count` line per entry.
-fn render_debt(debt: &DebtMap) -> String {
-    let total: usize = debt.values().sum();
-    let mut out = format!(
-        "# Derivation debt: each place a tier decides an opcode's meaning outside its staged row\n\
+/// A shrink-only ledger of debt: where it lives under `src`, its header, and what a grown entry asks for.
+pub(super) struct Ledger {
+    pub(super) path: &'static str,
+    pub(super) header: &'static str,
+    pub(super) grown: &'static str,
+}
+
+/// The derivation ledger: each place a tier decides an opcode's meaning outside its staged row.
+const DERIVATION: Ledger = Ledger {
+    path: "staged/derivation_debt.txt",
+    header: "# Derivation debt: each place a tier decides an opcode's meaning outside its staged row\n\
         # (`tests/staged_guards/coverage.rs`, `tiers_derive_opcode_meaning_from_the_interpreter`). Lines are\n\
-        # `file token count`; counts may only shrink, and a new line fails. Goal: an empty file.\n\
-        # total {total}\n"
-    );
+        # `file token count`; counts may only shrink, and a new line fails. Goal: an empty file.\n",
+    grown: "new hand-written opcode meaning; derive it from the opcode's staged row instead",
+};
+
+/// The ledger text of `debt`: `header`, the total, then one `file token count` line per entry.
+fn render_debt(header: &str, debt: &DebtMap) -> String {
+    let total: usize = debt.values().sum();
+    let mut out = format!("{header}# total {total}\n");
     for ((file, token), count) in debt {
         out.push_str(&format!("{file} {token} {count}\n"));
     }
     out
-}
-
-/// Rewrites the ledger `staged/derivation_debt.txt` with `debt`.
-fn write_debt(debt: &DebtMap) {
-    std::fs::write(
-        src_root().join("staged/derivation_debt.txt"),
-        render_debt(debt),
-    )
-    .unwrap();
 }
 
 /// The entries of a ledger text: `file token count` lines, with `#` lines as comments.
@@ -202,32 +202,35 @@ fn grown_debt_lines(found: &DebtMap, allowed: &DebtMap) -> Vec<String> {
         .collect()
 }
 
-/// Futamura's projections, enforced: every tier's meaning of an opcode is its staged row,
-/// specialized. The debt of hand-written decisions only shrinks, and a new one fails here.
-#[test]
-fn tiers_derive_opcode_meaning_from_the_interpreter() {
-    // `QUENCH_DEBT_WRITE=init` records the debt as it stands (the first baseline only).
+/// Holds `ledger` to `found`: a grown or new entry fails; a shrunk one is written down under
+/// `QUENCH_DEBT_WRITE` and fails otherwise, so the ledger never keeps slack. `QUENCH_DEBT_WRITE=init`
+/// records the debt as it stands (a first baseline only).
+pub(super) fn hold_ledger(ledger: &Ledger, found: DebtMap) {
+    let path = src_root().join(ledger.path);
+    let write = || std::fs::write(&path, render_debt(ledger.header, &found)).unwrap();
     if std::env::var("QUENCH_DEBT_WRITE").as_deref() == Ok("init") {
-        write_debt(&derivation_debt());
-        return;
+        return write();
     }
-    let allowed = parse_debt(DEBT_FILE);
-    let found = derivation_debt();
+    let allowed = parse_debt(&std::fs::read_to_string(&path).unwrap_or_default());
     let grew = grown_debt_lines(&found, &allowed);
-    assert!(
-        grew.is_empty(),
-        "new hand-written opcode meaning; derive it from the opcode's staged row instead:\n{}",
-        grew.join("\n")
-    );
+    assert!(grew.is_empty(), "{}:\n{}", ledger.grown, grew.join("\n"));
     if found != allowed {
         if std::env::var_os("QUENCH_DEBT_WRITE").is_some() {
-            write_debt(&found);
+            write();
         } else {
             panic!(
-                "derivation debt shrank ({} -> {}): rerun with QUENCH_DEBT_WRITE=1 to lower staged/derivation_debt.txt",
+                "{} shrank ({} -> {}): rerun with QUENCH_DEBT_WRITE=1 to lower it",
+                ledger.path,
                 allowed.values().sum::<usize>(),
                 found.values().sum::<usize>()
             );
         }
     }
+}
+
+/// Futamura's projections, enforced: every tier's meaning of an opcode is its staged row,
+/// specialized. The debt of hand-written decisions only shrinks, and a new one fails here.
+#[test]
+fn tiers_derive_opcode_meaning_from_the_interpreter() {
+    hold_ledger(&DERIVATION, derivation_debt());
 }

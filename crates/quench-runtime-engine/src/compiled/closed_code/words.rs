@@ -22,8 +22,7 @@ pub const NULL_NUMBER: u64 = quench_runtime::staged::value_encoding::ValueLayout
 /// tells them apart, and on the first page, so a field access through it faults as through `null`.
 pub const UNDEFINED_WORD: i64 = 1;
 
-/// Bytes of a string value's length word, before its bytes.
-pub const STRING_LENGTH_BYTES: i64 = 8;
-
-/// The low bits of a closure set's word that hold its member's tag: a record is word-aligned, so they are free.
-pub const CLOSURE_TAG_MASK: i64 = 7;
+/// What a closure's record is aligned to, and the low bits of a closure set's word that hold its member's tag, which
+/// that alignment frees.
+pub const CLOSURE_RECORD_ALIGN: i64 = 16;
+pub const CLOSURE_TAG_MASK: i64 = CLOSURE_RECORD_ALIGN - 1;

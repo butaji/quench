@@ -5,8 +5,9 @@
 //! plan is total: no PC is "unsupported", so admission is "the plan lowers" and a tier that
 //! cannot specialize a PC calls the step out instead of refusing the function.
 //!
-//! Only the operation is stored. Its binding times (`Operation::operand_times`) and effect row
-//! (`Operation::effects`) are functions of it, read where a tier asks.
+//! Only the operation is stored. Its effect row (`Operation::effects`) is a function of it, read
+//! where a tier asks; its operands' binding times are the instruction layout's
+//! (`bytecode::binding_time`).
 
 use super::decode::DecodeContext;
 use super::{Allocation, Operation};

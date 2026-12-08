@@ -32,7 +32,7 @@ fn loosely(instruction: WideInstruction) -> bool {
 }
 
 /// The binary operator `instruction` applies to its two operands (`operand_b`, `operand_c`), if it has one.
-fn binary_operator_of(instruction: WideInstruction) -> Option<u32> {
+pub(super) fn binary_operator_of(instruction: WideInstruction) -> Option<u32> {
     use quench_runtime::bytecode::{FieldLayout, ImmediateRole, InstructionField};
     let op = instruction.op();
     if op.field_layout(InstructionField::A) == FieldLayout::BinaryOperator {
@@ -141,7 +141,7 @@ pub(super) fn read_slot(
             Held::Bytes(use_key(Key::Bytes(slot)), use_key(Key::Length(slot)))
         }
         kind if kind.is_pointer() => Held::Pointer(use_key(Key::Pointer(slot))),
-        Val::Boolean => Held::Boolean(use_key(Key::Boolean(slot))),
+        Val::Boolean | Val::StringProbe(_) => Held::Boolean(use_key(Key::Boolean(slot))),
         kind => kind.held_rank().map_or(Held::Known, |rank| {
             Held::Number(use_key(Key::Numeric(slot, rank)), rank)
         }),
@@ -182,7 +182,9 @@ pub(super) fn write_slot(
                 define_header(b, vars, slot, value);
             }
         }
-        (Val::Boolean, Held::Boolean(value)) => def(b, vars, Key::Boolean(slot), value),
+        (Val::Boolean | Val::StringProbe(_), Held::Boolean(value)) => {
+            def(b, vars, Key::Boolean(slot), value)
+        }
         _ => {}
     }
 }
@@ -257,7 +259,7 @@ impl Registers<'_> {
             kind if kind.held_pair() => Rep::Static,
             Val::Null => Rep::Word,
             kind if kind.is_pointer() => Rep::Word,
-            Val::Boolean => Rep::Byte,
+            Val::Boolean | Val::StringProbe(_) => Rep::Byte,
             kind => match kind.held_rank() {
                 Some(RANK_INT32) => Rep::Int32,
                 Some(RANK_OPTIONAL) => Rep::Optional,
@@ -432,8 +434,17 @@ impl Homes for Registers<'_> {
     }
     /// The growth edge: its call makes room for the key among the array's words, then the headers it may have grown
     /// reload, as after any edge call (`Emitter::edge_call`).
-    fn grow(&mut self, builder: &mut FunctionBuilder<'_>, grow: closed::ElementGrow, word: ir::Value) {
-        code::quiet_call(builder, grow.edge, &[grow.array, grow.key, grow.absent, word]);
+    fn grow(
+        &mut self,
+        builder: &mut FunctionBuilder<'_>,
+        grow: closed::ElementGrow,
+        word: ir::Value,
+    ) {
+        code::quiet_call(
+            builder,
+            grow.edge,
+            &[grow.array, grow.key, grow.absent, word],
+        );
         reload_headers(builder, self.vars, self.before);
     }
     fn grown_values(&mut self, builder: &mut FunctionBuilder<'_>, register: Register) -> ir::Value {
@@ -537,7 +548,8 @@ impl Emitter<'_, '_> {
             }
             .map(|()| true);
         }
-        let plans = self.plans(pc, state, instruction)?;
+        let mut plans = self.plans(pc, state, instruction)?;
+        plans.trap = self.trap_block();
         // A capture store into a slot every store fills with a whole value (`SlotAt::Known`, `heap_emit::slot_plan`)
         // writes nothing at run time: its reads fold to that value, and the value is no word to hold.
         if matches!(plans.slot, Some(closed::SlotAt::Known))
@@ -571,10 +583,13 @@ impl Emitter<'_, '_> {
         };
         let stepped =
             closed::step(self.b, &mut homes, plans, instruction, context).map_err(|_| {
+                let cx = self.context();
+                let kind = |operand| kinds::operand(&cx, state, operand).ok();
                 format!(
-                    "a {} row that leaves residue on its facts (function {} pc {pc})",
+                    "a {} row that leaves residue on its facts {:?} ({})",
                     quench_runtime::bytecode::Op::NAMES[instruction.op() as usize],
-                    self.index
+                    [kind(instruction.operand_b()), kind(instruction.operand_c())],
+                    self.site(pc)
                 )
             })?;
         if let Some(atom) = self.fields.makes(pc) {
@@ -722,7 +737,7 @@ impl Emitter<'_, '_> {
     fn enters_elsewhere(&self, to: usize, from: usize) -> bool {
         self.code.iter().enumerate().any(|(pc, instruction)| {
             let mut enters = false;
-            if pc != from && self.kinds.states[pc].is_some() {
+            if pc != from && self.kinds.states.reached(pc) {
                 quench_runtime::bytecode::for_each_instruction_successor(
                     pc,
                     *instruction,

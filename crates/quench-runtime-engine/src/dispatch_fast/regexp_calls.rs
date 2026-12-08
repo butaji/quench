@@ -2,6 +2,9 @@
 use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
+use super::native_calls::{in_place_site, kept_outcome, window_at};
+use quench_runtime::staged::Concrete;
+use quench_runtime::staged::call_native::{InPlaceBody, InPlaceCall, step_in_place_call_of};
 
 script_handler! {
     /// A `Call` site whose callee was `String.prototype.replace` and whose result only the
@@ -12,32 +15,45 @@ script_handler! {
     /// result the following `GetField` then reads as itself.
     #[inline(never)]
     fn string_replace_length_miss<>(cx, r, ip, i, view) {
-        let vm = unsafe { vm(cx) };
-        if !matches!(vm.function_record(r.get(i.b)), Some(FunctionRecord { kind: FunctionKind::Native(Native::StringReplace), .. })) {
+        let (vm, callee) = (unsafe { vm(cx) }, r.get(i.b));
+        if !matches!(vm.function_record(callee), Some(FunctionRecord { kind: FunctionKind::Native(Native::StringReplace), .. })) {
             sibling!(native_call_miss, r, ip, Carried::script_in(cx, view))
         }
-        // SAFETY: the context's program outlives the lane run.
-        let code = unsafe { &*(*cx).code };
-        // SAFETY: the call's window is registers of the running function, which the native
-        // call copies before anything can move them.
-        let args = unsafe { call_window_in_lane(r, i) };
-        let Some(outcome) = vm.steady_string_replace_length(code, Native::StringReplace, r.get(i.c), args) else {
+        // SAFETY: the site's next record is the `GetField` that reads this result.
+        let read = unsafe { &*following(ip) };
+        let site = InPlaceCall { result: read.a, ..in_place_site(i) };
+        let mut body = ReplaceLength { cx, i, raised: None };
+        let registers = r.0.expose_provenance() as u64;
+        let length = step_in_place_call_of(&mut Concrete::new(std::ptr::null()), &mut body, registers, callee.to_bits(), site, ());
+        if length.is_none() && body.raised.is_none() {
             sibling!(native_call_miss, r, ip, Carried::script_in(cx, view))
-        };
+        }
         // The call's allocations may make a collection due, which the lane's safepoints take.
         note_allocation(vm);
-        match outcome {
-            Ok(length) => {
-                // SAFETY: the site's next record is the `GetField` that reads this result.
-                let read = unsafe { &*following(ip) };
-                r.set(read.a, length);
-                next!(cx, r, following(following(ip)), Carried::script_in(cx, view))
-            }
-            Err(error) => {
-                vm.lane.completion.raise(error);
-                exit(ip)
-            }
+        if let Some(error) = body.raised {
+            vm.lane.completion.raise(error);
+            return exit(ip);
         }
+        next!(cx, r, following(following(ip)), Carried::script_in(cx, view))
+    }
+}
+
+/// The in-place body of `string_replace_length_miss`: the replacement's length without building it
+/// (`Vm::steady_string_replace_length`); an error it raises is kept in `raised`.
+struct ReplaceLength<'a> {
+    cx: *mut LaneContext,
+    i: &'a LaneInstruction,
+    raised: Option<JsError>,
+}
+
+impl InPlaceBody<Concrete> for ReplaceLength<'_> {
+    fn in_place_value(&mut self, _stage: &mut Concrete, receiver: u64, arguments: u64, _miss: ()) -> Option<u64> {
+        let count = usize::from(ImmediateLayout::argument_count(self.i.imm()));
+        // SAFETY: `step_in_place_call_of`'s window; the running lane's context, whose program
+        // outlives the run.
+        let (args, vm, code) = unsafe { (window_at(arguments, count), vm(self.cx), &*(*self.cx).code) };
+        let outcome = vm.steady_string_replace_length(code, Native::StringReplace, Value::from_bits(receiver), args);
+        kept_outcome(&mut self.raised, outcome)
     }
 }
 

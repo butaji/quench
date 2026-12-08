@@ -23,12 +23,12 @@ lane_handler! {
 /// (`frame_record`), or beside frameless activations; a throw is stashed in `Vm::lane_raised`
 /// for the general path to raise at it. A cache miss its own row does not answer continues here.
 #[inline(never)]
-pub(super) fn general_step(cx: *mut LaneContext, r: Registers, ip: Ip, view: Carried) -> Resumed {
+pub(crate) fn general_step(cx: *mut LaneContext, r: Registers, ip: Ip, view: Carried) -> Resumed {
     let vm = unsafe { vm(cx) };
     // A running leaf becomes the activation its call would have pushed.
     materialize_running_leaf_in_lane(cx);
     if vm.lane_stack.has_frames() {
-        return step_beside_activations_in_lane(cx, r, ip);
+        return step_beside_activations_in_lane(cx, ip);
     }
     let (code, frame, pc, instruction) = frame_record(cx, ip);
     // A return op itself (a raw return such as `WasmReturn64`) completes the frame, which the general path does.
@@ -127,10 +127,9 @@ pub(super) enum InPlaceMade {
 
 script_handler! {
     /// `lane_load_capture` before the running function's slots are known: the walk from
-    /// the frame's cache, or from the activation's environment, which keeps them. The value the
-    /// walk reads is the record's result: only a returning record or a binding the plain read
-    /// declines (a marker, an uninitialized binding) takes the general step, which would
-    /// materialize the lane's activations to run it.
+    /// the frame's cache, or from the activation's environment, which keeps them, completes the read
+    /// with the binding it finds. A returning record, or a binding in its dead zone, takes the
+    /// general step (which throws for the latter).
     #[inline(never)]
     pub(super) fn load_capture_walk_miss<>(cx, r, ip, i, view) {
         let depth = ImmediateLayout::capture_depth(i.imm());

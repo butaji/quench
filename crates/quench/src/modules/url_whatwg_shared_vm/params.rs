@@ -39,10 +39,11 @@ fn load_pairs(c: &mut Context<'_>, list: RootId) -> Result<Pairs, RootedError> {
     Ok(pairs)
 }
 
-/// The receiver's pairs; the receiver check of Node's private fields.
-pub(super) fn this_pairs(c: &mut Context<'_>, this: RootId) -> Result<Pairs, RootedError> {
+/// The receiver's name/value list, the JS array that is the params' authority; the receiver
+/// check of Node's private fields.
+fn this_list(c: &mut Context<'_>, this: RootId) -> Result<RootId, RootedError> {
     match slots::read(c, this, LIST_SLOT)? {
-        Some(list) => load_pairs(c, list),
+        Some(list) => Ok(list),
         None => Err(coded_type_error(
             c,
             "Value of \"this\" must be of type URLSearchParams",
@@ -51,17 +52,72 @@ pub(super) fn this_pairs(c: &mut Context<'_>, this: RootId) -> Result<Pairs, Roo
     }
 }
 
-/// Stores the pairs and, for a URL's params, its query (`#updateURL`).
-fn commit(c: &mut Context<'_>, this: RootId, pairs: &Pairs) -> Result<(), RootedError> {
-    store_pairs(c, this, pairs)?;
-    if let Some(owner) = slots::read(c, this, OWNER_SLOT)? {
-        let mut url = this_url(c, owner)?;
-        let query = serialize_pairs(pairs);
-        url.set_query((!query.is_empty()).then_some(query.as_str()));
-        let href = c.string_rooted(url.as_str());
-        slots::write(c, owner, HREF_SLOT, href)?;
+/// The receiver's pairs, copied out of the list.
+pub(super) fn this_pairs(c: &mut Context<'_>, this: RootId) -> Result<Pairs, RootedError> {
+    let list = this_list(c, this)?;
+    load_pairs(c, list)
+}
+
+/// The number of pairs in a list: its length over the two elements of each pair.
+fn pair_count(c: &mut Context<'_>, list: RootId) -> Result<usize, RootedError> {
+    let length = get(c, list, "length")?;
+    Ok(c.to_number(length)? as usize / NAME_VALUE)
+}
+
+/// The list element at `index`, read in place.
+fn element(c: &mut Context<'_>, list: RootId, index: usize) -> Result<RootId, RootedError> {
+    let key = c.number(index as f64);
+    c.get_property_rooted(list, key)
+}
+
+/// Appends `values` to a list in place.
+fn push_values(c: &mut Context<'_>, list: RootId, values: &[RootId]) -> Result<(), RootedError> {
+    let length = get(c, list, "length")?;
+    let start = c.to_number(length)? as usize;
+    for (offset, value) in values.iter().enumerate() {
+        let key = c.number((start + offset) as f64);
+        c.define_data_property_rooted(list, key, *value, true, true, true)?;
     }
     Ok(())
+}
+
+/// Stores the pairs; a URL's params leave its query to be rebuilt on the URL's next read.
+fn commit(c: &mut Context<'_>, this: RootId, pairs: &Pairs) -> Result<(), RootedError> {
+    store_pairs(c, this, pairs)?;
+    mark_owner_stale(c, this)
+}
+
+/// Marks the URL that owns `params`, if any, as needing its query rebuilt from the list: its
+/// href moves aside, once per run of changes.
+fn mark_owner_stale(c: &mut Context<'_>, params: RootId) -> Result<(), RootedError> {
+    let Some(owner) = slots::read(c, params, OWNER_SLOT)? else {
+        return Ok(());
+    };
+    let Some(href) = slots::read(c, owner, HREF_SLOT)? else {
+        return Ok(());
+    };
+    if crate::modules::js::is_string(c, href) {
+        slots::write(c, owner, QUERY_STALE_SLOT, href)?;
+        let pending = c.undefined();
+        slots::write(c, owner, HREF_SLOT, pending)?;
+    }
+    Ok(())
+}
+
+/// Rebuilds a stale URL's query from its searchParams list, stores the new href and returns
+/// the URL (`#updateURL`, once per run of changes rather than once per mutation).
+pub(super) fn refresh_query(c: &mut Context<'_>, owner: RootId) -> Result<Url, RootedError> {
+    let base = slots::read(c, owner, QUERY_STALE_SLOT)?
+        .ok_or_else(|| RootedError::host("a stale URL keeps its previous href"))?;
+    let mut url = parse_href(c, base)?;
+    let params = slots::read(c, owner, PARAMS_SLOT)?
+        .ok_or_else(|| RootedError::host("a stale URL keeps its searchParams"))?;
+    let pairs = this_pairs(c, params)?;
+    let query = serialize_pairs(&pairs);
+    url.set_query((!query.is_empty()).then_some(query.as_str()));
+    let href = c.string_rooted(url.as_str());
+    slots::write(c, owner, HREF_SLOT, href)?;
+    Ok(url)
 }
 
 fn invalid_tuple(c: &mut Context<'_>) -> Result<RootedError, RootedError> {
@@ -226,6 +282,16 @@ fn required(
     count: usize,
 ) -> Result<(Pairs, Vec<String>), RootedError> {
     let pairs = this_pairs(c, this)?;
+    let strings = required_strings(c, args, count)?;
+    Ok((pairs, strings))
+}
+
+/// The first `count` arguments as strings; `ERR_MISSING_ARGS` when fewer are given.
+fn required_strings(
+    c: &mut Context<'_>,
+    args: &[RootId],
+    count: usize,
+) -> Result<Vec<String>, RootedError> {
     if args.len() < count {
         let names = ["name", "value"];
         return Err(missing_args(c, &names[..count])?);
@@ -234,7 +300,7 @@ fn required(
     for &value in &args[..count] {
         strings.push(usv_string(c, value)?);
     }
-    Ok((pairs, strings))
+    Ok(strings)
 }
 
 /// The optional `value` of `delete` and `has`.
@@ -254,9 +320,11 @@ pub(crate) fn append(
     this: RootId,
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let (mut pairs, strings) = required(c, this, args, NAME_VALUE)?;
-    pairs.push((strings[0].clone(), strings[1].clone()));
-    commit(c, this, &pairs)?;
+    let list = this_list(c, this)?;
+    let strings = required_strings(c, args, NAME_VALUE)?;
+    let values = [c.string_rooted(&strings[0]), c.string_rooted(&strings[1])];
+    push_values(c, list, &values)?;
+    mark_owner_stale(c, this)?;
     Ok(c.undefined())
 }
 
@@ -353,17 +421,18 @@ pub(crate) fn params_to_string(
 }
 
 pub(crate) fn size(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
-    let pairs = this_pairs(c, this)?;
-    Ok(c.number(pairs.len() as f64))
+    let list = this_list(c, this)?;
+    let count = pair_count(c, list)?;
+    Ok(c.number(count as f64))
 }
 
-/// `params.forEach(callback, thisArg)`, reading the live list after each call.
+/// `params.forEach(callback, thisArg)`, reading each pair from the live list as it is reached.
 pub(crate) fn for_each(
     c: &mut Context<'_>,
     this: RootId,
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
-    this_pairs(c, this)?;
+    let list = this_list(c, this)?;
     let callback = arg(c, args, 0);
     if !c.is_callable_rooted(callback)? {
         return Err(crate::modules::util_shared_vm::argument_type_error(
@@ -372,13 +441,9 @@ pub(crate) fn for_each(
     }
     let receiver = arg(c, args, 1);
     let mut index = 0;
-    loop {
-        let pairs = this_pairs(c, this)?;
-        let Some((name, value)) = pairs.get(index) else {
-            break;
-        };
-        let name = c.string_rooted(name);
-        let value = c.string_rooted(value);
+    while index < pair_count(c, list)? {
+        let name = element(c, list, index * NAME_VALUE)?;
+        let value = element(c, list, index * NAME_VALUE + 1)?;
         c.call_rooted(callback, receiver, &[value, name, this])?;
         index += 1;
     }

@@ -13,13 +13,12 @@
 //!   [registers, +argc)     every passed value, kept (keeps only; `ScriptActivation::kept`)
 //! ```
 //!
-//! The steps it shares with a plain call are the protocol's: the room it needs is one
-//! `call::fits` compare (`admit_keeping`), the window's registers are `fill_call`'s. The steps
+//! The steps it shares with a plain call are the protocol's: the room it needs is the
+//! activation's admission (`call_activation::admit_activation`), the window's registers are `fill_call`'s. The steps
 //! of its own are the kept copy (`keep_passed`), the rest register (`fill_keeping`), the size
 //! of the window and the record's words (`keeping_window_words`, `KeepingRecord`). The rest
 //! array itself is made by the tier (it allocates), before the window, and is a word here.
 
-use super::call::fits;
 use super::frame;
 use super::protocol::fill_call;
 use super::region::Region;
@@ -96,44 +95,6 @@ impl KeepingRecord {
     }
 }
 
-/// Continues where the record stack holds one more activation (`depth` below `depth_limit`,
-/// `LaneStack::activation_limit`) and the values' `room` holds `needed` words (`call::fits`);
-/// leaves at `miss` otherwise, where the tier grows the stack and takes the general path.
-/// Reads no memory: the four words are the tier's.
-#[inline(always)]
-pub(crate) fn admit_keeping<S: Stage>(
-    stage: &mut S,
-    depth: S::Word,
-    depth_limit: S::Word,
-    room: S::Word,
-    needed: S::Word,
-    miss: S::Miss,
-) -> Option<()> {
-    let below = stage.ult(depth, depth_limit);
-    let holds = fits(stage, room, needed);
-    let admitted = stage.all(below, holds);
-    stage.guard(admitted, miss)
-}
-
-/// `admit_keeping` on machine words, for the interpreter's own admission.
-#[inline(always)]
-pub fn concrete_admits_keeping(
-    depth: usize,
-    depth_limit: usize,
-    room: usize,
-    needed: usize,
-) -> bool {
-    admit_keeping(
-        &mut super::Concrete::new(core::ptr::null()),
-        depth as u64,
-        depth_limit as u64,
-        room as u64,
-        needed as u64,
-        (),
-    )
-    .is_some()
-}
-
 /// Keep the `argc` passed values at `arguments` in the `argc` words at `kept` (the window's
 /// register `registers` on): one load and one store each. Writes `Region::Frame` words
 /// `kept[0..argc)`; reads `arguments[0..argc)`, which lie outside the window.
@@ -180,6 +141,23 @@ pub fn fill_keeping<S: Stage>(
     }
     if window.gathers {
         store_rest(stage, top, window.params, rest);
+    }
+}
+
+/// A keeping window's entry (`call_activation::EntersWindow`): `fill_keeping` of the `argc` values at
+/// `arguments`, with rest word `rest`.
+#[derive(Clone, Copy)]
+pub struct KeepingFill<W> {
+    pub arguments: W,
+    pub argc: u16,
+    pub shape: KeepingWindow,
+    pub rest: W,
+}
+
+impl<S: Stage> super::call_activation::EntersWindow<S> for KeepingFill<S::Word> {
+    #[inline(always)]
+    fn enter(self, stage: &mut S, registers: S::Word) {
+        fill_keeping(stage, registers, self.arguments, self.argc, self.shape, self.rest);
     }
 }
 

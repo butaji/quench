@@ -82,20 +82,20 @@ fn run_instruction<const SINGLE_OPERATION: bool>(
     is_call: bool,
 ) -> Result<(Result<StepResult, JsError>, bool), JsError> {
     let capture = captured_value(site, instruction);
-    let call = in_loop_call(site, instruction, *next, is_call);
-    // A pushed call is the shared frame transition however it then completes.
-    let pushed = matches!(call, Some(Ok(StepResult::PushFrame { .. })));
-    let in_loop = call.map(|step| {
-        site.vm
-            .complete_pushed_call(site.program, site.dispatch.frame, instruction, step)
-    });
     let step = if let Some(value) = capture {
         write_capture(site, instruction, value)?;
         Ok(StepResult::Continue)
-    } else if let Some(step) = in_loop {
-        step
     } else {
         operation_step::<SINGLE_OPERATION>(site, operation, instruction, next)
+    };
+    // A call the step pushed (the call row's activation, `CallFrame::call_activate`) is the shared
+    // frame transition however it then completes.
+    let pushed = is_call && matches!(step, Ok(StepResult::PushFrame { .. }));
+    let step = if pushed {
+        site.vm
+            .complete_pushed_call(site.program, site.dispatch.frame, instruction, step)
+    } else {
+        step
     };
     Ok((completed_construction(site, instruction, step), pushed))
 }
@@ -131,23 +131,6 @@ fn write_capture(
         })?;
     *destination = value;
     Ok(())
-}
-
-/// The in-loop transition of the call `instruction` at `next`, before its completion, where the
-/// call may take one (`Static AOT helpers and JIT dispatch offer the same guarded frame transition
-/// before falling back to the call's semantic operation`).
-fn in_loop_call(
-    site: &mut Site<'_>,
-    instruction: WideInstruction,
-    next: usize,
-    is_call: bool,
-) -> Option<Result<StepResult, JsError>> {
-    if site.dispatch.allow_inline_calls && is_call {
-        site.vm
-            .try_inline_user_call(site.program, site.dispatch.frame, instruction, next)
-    } else {
-        None
-    }
 }
 
 /// The step of the instruction's semantic operation: the entry's resolved operation, or the one its

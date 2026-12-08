@@ -1,7 +1,7 @@
 view_handler! {
     /// The private and general reads of a field row, out of line: a private read's brand check throws,
     /// and a general read may run a getter, so neither runs in the row (`generated_row`). Its record's
-    /// address is the one the row named; its miss is the row's property miss.
+    /// address is the one the row named; its miss is the row's property miss (`property_miss_of`).
     #[cold]
     #[inline(never)]
     pub(crate) fn field_read_slow_row<OP: u16, ACC: u8, FLAG: u8>(cx, r, ip, i, view) {
@@ -10,7 +10,7 @@ view_handler! {
         let receiver = if const { crate::dispatch_fast::own_site_this(FLAG) } { r.this() } else { r.get(i.b) };
         // A deleted `this` is no object for a private read; the general read takes it as before.
         if const { !crate::dispatch_fast::general_site(FLAG) } && receiver.is_deleted() {
-            sibling!(property_miss_row::<OP, ACC, FLAG>, r, ip, view)
+            sibling!(property_miss_of::<OP, ACC, FLAG>(reads_this::<FLAG>(i)), r, ip, Carried::script_in(script, view))
         }
         // SAFETY: the context's program outlives the lane run.
         let code = unsafe { &*(*script).code };
@@ -26,7 +26,10 @@ view_handler! {
                 r.set(i.a, value);
                 next!(script, r, following(ip), Carried::script_in(script, view))
             }
-            None => sibling!(property_miss_row::<OP, ACC, FLAG>, r, ip, view),
+            // A general read its quick reads leave is the record's general step (`property_miss_of`'s
+            // general arm); a private read's miss is the general private read.
+            None if const { crate::dispatch_fast::general_site(FLAG) } => resume!(script, general_step(script, r, ip, Carried::script_in(script, view))),
+            None => sibling!(property_miss_of::<OP, ACC, FLAG>(reads_this::<FLAG>(i)), r, ip, Carried::script_in(script, view)),
         }
     }
 }

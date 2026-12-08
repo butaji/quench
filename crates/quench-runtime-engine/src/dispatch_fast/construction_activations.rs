@@ -6,10 +6,7 @@ mod forwarded_fields;
 #[path = "construction_activations/forwarded_methods.rs"]
 mod forwarded_methods;
 pub(super) use forwarded_fields::{forwarded_fields_in_lane, record_forwarded_fields_in_lane};
-#[path = "construction_activations/rest_gathering.rs"]
-mod rest_gathering;
 use forwarded_methods::{forwarded_resolution, resolved_forwarding_in_lane};
-pub(super) use rest_gathering::activate_gathering_in_lane;
 
 /// Whether the lane admits a script construction of the running program (`concrete_admits_construct`).
 #[inline]
@@ -53,82 +50,102 @@ pub(super) fn construct_planned_fields_in_lane(
     Some(this)
 }
 
-/// `script_construct_keeping_miss`'s activation, under `script_construct_miss`'s admission:
-/// the callee's registers and first record, or the receiver its body finished; the record
-/// to continue at, or `None` for a construction of any target but a forwarding one. Out of
-/// line: the call target it passes on lives in its own frame, not the handler's.
-#[inline(never)]
-pub(super) fn construct_keeping_activation_in_lane(
+/// `script_construct_keeping_miss`'s binding, under `script_construct_miss`'s admission: the
+/// callee's keeping activation, its target and any forwarded one held in `slots`, or the receiver its
+/// body finished; the record to continue at, or `None` for a construction of any target but a
+/// forwarding one.
+#[inline(always)]
+pub(super) fn construct_keeping_binding_in_lane<'a>(
     cx: *mut LaneContext,
-    r: Registers,
-    ip: Ip,
+    (r, ip): (Registers, Ip),
     i: &LaneInstruction,
-) -> Result<KeepingConstruction, Option<Ip>> {
+    (slot, forwarded): (&'a mut Option<ScriptCallTarget>, &'a mut Option<ScriptCallTarget>),
+) -> Result<KeepingConstruction<'a>, Option<Ip>> {
     let vm = unsafe { vm(cx) };
     let callee = r.get(i.b);
     if !script_construct_admitted_in_lane(cx, vm) {
         return Err(Some(exit(ip)));
     }
     let finishes = finishes_construction_in_lane(cx, i);
-    // A plan holding for `callee` fixes its function, so the plan alone answers before its
-    // target is resolved.
-    if finishes
-        && let Some(this) = forwarded_fields_in_lane(vm, callee, construct_argument_in_lane(r, i))
-    {
-        // Allocating the receiver can make a collection due.
-        note_allocation(vm);
+    if let Some(this) = plan_finished_in_lane(vm, r, i, callee, finishes) {
         return Ok(KeepingConstruction::Finished(this));
     }
-    let Some(target) = constructing_forwarder_in_lane(cx, callee) else {
-        return Err(None);
-    };
-    // One look at the plan serves the receiver and the forwarding: a plan the receiver's
-    // allocation leaves records no resolution yet.
-    let plan = holding_construct_plan(vm, callee);
-    let Some(this) = planned_receiver_in_lane(vm, callee, plan.as_ref()) else {
-        return Err(Some(exit(ip)));
-    };
-    note_allocation(vm);
-    constructed_entry_in_lane(cx, r, ip, i, callee, target, plan, this, finishes)
+    let target = constructing_forwarder_in_lane(cx, callee, slot).ok_or(None)?;
+    let (plan, this) = planned_construction_in_lane(vm, callee).ok_or_else(|| Some(exit(ip)))?;
+    constructed_entry_in_lane(cx, (r, ip), i, (callee, target, plan), this, finishes, forwarded)
 }
 
-/// The script target `callee` constructs with, when it constructs and forwards: matched rather than
-/// filtered, as the combinators moved the target through copies.
-fn constructing_forwarder_in_lane(cx: *mut LaneContext, callee: Value) -> Option<ScriptCallTarget> {
-    let target = script_target_in_lane(cx, callee)?;
+/// The receiver a plan holding for `callee` finishes alone, when the construction finishes in the lane:
+/// the plan fixes its function, so it answers before its target is resolved.
+#[inline(always)]
+fn plan_finished_in_lane(vm: &mut Vm, r: Registers, i: &LaneInstruction, callee: Value, finishes: bool) -> Option<Value> {
+    let this = finishes.then(|| forwarded_fields_in_lane(vm, callee, construct_argument_in_lane(r, i)))??;
+    // Allocating the receiver can make a collection due.
+    note_allocation(vm);
+    Some(this)
+}
+
+/// The plan holding for `callee` and the receiver it allocates: one look at the plan serves the
+/// receiver and the forwarding, as a plan the receiver's allocation leaves records no resolution yet.
+#[inline(always)]
+fn planned_construction_in_lane(vm: &mut Vm, callee: Value) -> Option<(Option<ConstructPlan>, Value)> {
+    let plan = holding_construct_plan(vm, callee);
+    let this = planned_receiver_in_lane(vm, callee, plan.as_ref())?;
+    note_allocation(vm);
+    Some((plan, this))
+}
+
+/// The script target `callee` constructs with, held in `slot`, when it constructs and forwards.
+#[inline(always)]
+fn constructing_forwarder_in_lane<'a>(
+    cx: *mut LaneContext,
+    callee: Value,
+    slot: &'a mut Option<ScriptCallTarget>,
+) -> Option<&'a ScriptCallTarget> {
+    let target = slot.insert(script_target_in_lane(cx, callee)?);
     (target.constructs() && target.forwards()).then_some(target)
 }
 
 /// The activation of `callee`'s construction with the receiver `this`, from its constructing
-/// forwarder `target`: the forwarded method `forwarded_target_in_lane` resolves, else `target` itself.
-fn constructed_entry_in_lane(
+/// forwarder `target`: the forwarded method `forwarded_target_in_lane` resolves, held in `slot`, else
+/// `target` itself.
+#[inline(always)]
+fn constructed_entry_in_lane<'a>(
     cx: *mut LaneContext,
-    r: Registers,
-    ip: Ip,
+    (r, ip): (Registers, Ip),
     i: &LaneInstruction,
-    callee: Value,
-    target: ScriptCallTarget,
-    plan: Option<ConstructPlan>,
+    (callee, target, plan): (Value, &'a ScriptCallTarget, Option<ConstructPlan>),
     this: Value,
     finishes: bool,
-) -> Result<KeepingConstruction, Option<Ip>> {
-    match forwarded_target_in_lane(cx, callee, target, this, plan.as_ref()) {
-        Some((forwarded, forwarder)) => forwarded_construction_entry_in_lane(
-            cx, r, ip, i, forwarder, &forwarded, this, finishes,
-        ),
-        None => activate_keeping_in_lane::<false>(
-            cx,
-            r,
-            ip,
-            &target,
-            ActivationArguments::Window(i.c),
-            this,
-            true,
-            None,
-        )
-        .map(|(registers, base)| KeepingConstruction::Activated(registers, base))
-        .map_err(Some),
+    slot: &'a mut Option<ScriptCallTarget>,
+) -> Result<KeepingConstruction<'a>, Option<Ip>> {
+    let Some(skipped) = forwarded_target_in_lane(cx, callee, target, this, plan.as_ref()) else {
+        let arguments = ActivationArguments::Window(i.c);
+        let call = LaneKeepingCall::new::<false>(cx, (r, ip), target, arguments, (this, true), None);
+        return Ok(KeepingConstruction::Activate(call));
+    };
+    Ok(forwarded_entry_in_lane(cx, (r, ip), i, skipped, (this, finishes), slot))
+}
+
+/// The construction of a forwarding constructor whose forwarded method `forwarded` resolved, held in
+/// `slot`: its initializer's adds may finish the receiver alone, else `forwarded` activates in the
+/// forwarder's place.
+#[inline(always)]
+fn forwarded_entry_in_lane<'a>(
+    cx: *mut LaneContext,
+    (r, ip): (Registers, Ip),
+    i: &LaneInstruction,
+    (forwarded, forwarder): (ScriptCallTarget, SkippedForwarder),
+    (this, finishes): (Value, bool),
+    slot: &'a mut Option<ScriptCallTarget>,
+) -> KeepingConstruction<'a> {
+    let vm = unsafe { vm(cx) };
+    if finish_forwarded_initializer_in_lane(vm, cx, forwarder.callee, &forwarded, this, finishes, construct_argument_in_lane(r, i)) {
+        return KeepingConstruction::Finished(this);
     }
+    note_construct_site(vm, i, forwarder.callee, &forwarded);
+    let arguments = ActivationArguments::Window(i.c);
+    KeepingConstruction::Activate(LaneKeepingCall::new::<false>(cx, (r, ip), slot.insert(forwarded), arguments, (this, false), Some(forwarder)))
 }
 
 /// The method a forwarding constructor's body would call on `this` under `plan` (or read afresh,
@@ -137,7 +154,7 @@ fn constructed_entry_in_lane(
 fn forwarded_target_in_lane(
     cx: *mut LaneContext,
     callee: Value,
-    target: ScriptCallTarget,
+    target: &ScriptCallTarget,
     this: Value,
     plan: Option<&ConstructPlan>,
 ) -> Option<(ScriptCallTarget, SkippedForwarder)> {
@@ -148,7 +165,7 @@ fn forwarded_target_in_lane(
         .get(target.forwarded_method as usize)?;
     let forwarded = match resolved_forwarding_in_lane(cx, callee, plan) {
         Some(forwarded) => forwarded,
-        None => forwarded_construction_in_lane(cx, target, method, this)?,
+        None => forwarded_construction_in_lane(cx, *target, method, this)?,
     };
     let forwarder = SkippedForwarder {
         function: target.function,
@@ -157,46 +174,6 @@ fn forwarded_target_in_lane(
         method,
     };
     Some((forwarded, forwarder))
-}
-
-/// The activation of a forwarding construction whose forwarded method `forwarded` resolved: its
-/// initializer's adds may finish the receiver alone, else `forwarded` activates in the forwarder's place.
-fn forwarded_construction_entry_in_lane(
-    cx: *mut LaneContext,
-    r: Registers,
-    ip: Ip,
-    i: &LaneInstruction,
-    forwarder: SkippedForwarder,
-    forwarded: &ScriptCallTarget,
-    this: Value,
-    finishes: bool,
-) -> Result<KeepingConstruction, Option<Ip>> {
-    let vm = unsafe { vm(cx) };
-    let argument = construct_argument_in_lane(r, i);
-    if finish_forwarded_initializer_in_lane(
-        vm,
-        cx,
-        forwarder.callee,
-        forwarded,
-        this,
-        finishes,
-        argument,
-    ) {
-        return Ok(KeepingConstruction::Finished(this));
-    }
-    note_construct_site(vm, i, forwarder.callee, forwarded);
-    activate_keeping_in_lane::<false>(
-        cx,
-        r,
-        ip,
-        forwarded,
-        ActivationArguments::Window(i.c),
-        this,
-        false,
-        Some(forwarder),
-    )
-    .map(|(registers, base)| KeepingConstruction::Activated(registers, base))
-    .map_err(Some)
 }
 
 /// Whether the adds of the forwarded initializer `forwarded` finish `this`, the receiver of `callee`'s
@@ -330,16 +307,15 @@ fn forwarded_apply_read_in_lane(
     }
 }
 
-/// `forward_call_miss`'s activation: the callee's registers and first record, or the record
-/// to continue at. Out of line: the call target it passes on lives in its own frame, not
-/// the handler's.
-#[inline(never)]
-pub(super) fn forward_activation_in_lane(
+/// `forward_call_miss`'s binding: the callee's target, held in `slot`, the values the running
+/// activation or its frame kept, and the receiver; or the record to continue at.
+#[inline(always)]
+pub(super) fn forward_binding_in_lane<'a>(
     cx: *mut LaneContext,
-    r: Registers,
-    ip: Ip,
+    (r, ip): (Registers, Ip),
     i: &LaneInstruction,
-) -> Result<(Registers, Ip), Ip> {
+    slot: &'a mut Option<ScriptCallTarget>,
+) -> Result<(&'a ScriptCallTarget, ActivationArguments, Value), Ip> {
     let window = ImmediateLayout::call_window_base(i.imm());
     if !unsafe { (*cx).script_calls }
         || ImmediateLayout::argument_count(i.imm()) != FORWARDED_APPLY_ARGUMENTS
@@ -363,9 +339,10 @@ pub(super) fn forward_activation_in_lane(
     let Some(target) = script_target_in_lane(cx, r.get(i.c)) else {
         return Err(exit(ip));
     };
+    let target = slot.insert(target);
     let receiver = r.get(window);
-    let Some(this) = call_this_in_lane(vm, &target, receiver) else {
+    let Some(this) = call_this_in_lane(vm, target, receiver) else {
         return Err(exit(ip));
     };
-    activate_keeping_in_lane::<false>(cx, r, ip, &target, kept, this, false, None)
+    Ok((target, kept, this))
 }

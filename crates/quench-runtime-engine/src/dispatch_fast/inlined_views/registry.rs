@@ -11,7 +11,6 @@ pub(crate) struct InlinedView {
     pub(crate) end: usize,
     pub(crate) origins: Box<[Origin]>,
     pub(crate) frames: Box<[InlinedCall]>,
-    pub(crate) caller_registers: u16,
     pub(crate) view: *const LaneView,
     pub(crate) original: *const LaneView,
 }

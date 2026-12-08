@@ -170,7 +170,7 @@ const GENERIC_CAPABILITIES: CapabilityTable = CapabilityTable {
     },
     decisions: |cx, _, _| Some(Decisions::of(cx)),
     names: |cx, _, _| {
-        let names: NamesStep = fast_names_step;
+        let names: NamesStep = fast_protocol_step;
         Some((cx.cast(), names))
     },
     ..CapabilityTable::NONE

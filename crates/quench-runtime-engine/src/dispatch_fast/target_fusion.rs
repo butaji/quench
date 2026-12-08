@@ -104,8 +104,8 @@ pub(super) fn checked_step(handler: *const ()) -> Option<(Handler, Handler)> {
 /// The comparison jumps whose operands the int32 kinds prove (`lane_frame::proven_compare_jump`): each takes its proven
 /// instance, which reads its register operands untagged. One that reads a speculative register is listed in
 /// `speculating` with its formed instance (`LaneView::retire_int_speculation`), which it takes back once an update
-/// overflows that register. A register pair the kinds do not prove takes its guarded instance (`guarded_compare_jump`),
-/// which tests the tags once per execution. Runs after fusion, so the fused runs and back edges keep the plain rows they were built on.
+/// overflows that register. A pair the kinds do not prove keeps its plain row, whose first run forms it
+/// (`compare_jump_row`). Runs after fusion, so the fused runs and back edges keep the plain rows they were built on.
 pub(super) fn prove_compare_jumps(
     constants: &[Value],
     records: &mut [LaneInstruction],
@@ -128,9 +128,6 @@ pub(super) fn prove_compare_jumps(
         let Some((proven_handler, formed)) =
             lane_frame::proven_compare_jump(record, constants, proven)
         else {
-            if let Some(guarded) = lane_frame::guarded_compare_jump(record) {
-                record.handler = guarded as *const ();
-            }
             continue;
         };
         if speculative(left) || speculative(right) {

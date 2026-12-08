@@ -67,8 +67,8 @@ impl CodePublication {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum CompileLevel {
     Quick,
-    /// A body too large for the backtracking allocator's scratch memory: `Optimized` with
-    /// one-pass register allocation.
+    /// A body too large for the optimizer's and the backtracking allocator's scratch memory: no
+    /// mid-end, one-pass register allocation (`tier_policy::RESIDUAL_LARGE_BODY_INSTRUCTIONS`).
     Large,
     #[default]
     Optimized,
@@ -89,7 +89,7 @@ impl CompileLevel {
     fn settings(self) -> &'static [(&'static str, &'static str)] {
         match self {
             Self::Quick => &[("opt_level", "none")],
-            Self::Large => &[("regalloc_algorithm", "single_pass")],
+            Self::Large => &[("opt_level", "none"), ("regalloc_algorithm", "single_pass")],
             Self::Optimized => &[],
         }
     }

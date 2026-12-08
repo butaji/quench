@@ -32,6 +32,7 @@ impl SharedNodeState {
         self.path_module = None;
         self.timer_handle_api = None;
         self.tick_invocation = None;
+        self.collected_pruned_epoch = None;
         self.error_event_name = None;
         self.stream_high_water_marks = Default::default();
         self.emitter_keys = None;

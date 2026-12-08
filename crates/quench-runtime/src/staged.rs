@@ -69,9 +69,6 @@ pub static QUENCH_NARROW_UPPER_WORDS: [u64; value_encoding::NARROW_LOOKUP_CODES]
 pub(crate) use quench_bjit::shared_words;
 #[cfg_attr(not(feature = "jit"), allow(dead_code))] // a specializer's composition
 pub mod barrier;
-#[cfg_attr(not(test), allow(dead_code))]
-// the division is data the specializers will ask; today only its tests do
-pub mod division;
 pub mod flow;
 mod global;
 mod heap;
@@ -109,6 +106,8 @@ pub use operation::{COMPARE_JUMP_ROW, METHOD_CALL_ROW};
 mod binary_class;
 #[allow(unused_imports)]
 pub use binary_class::BinaryClass;
+mod operator_plan;
+pub use operator_plan::{BinaryProbe, RelationProbe, binary_probes, is_relation, relation_probes};
 mod edge;
 pub use edge::Edge;
 
@@ -122,7 +121,7 @@ pub mod meaning_fast;
 mod meaning_instructions;
 mod meaning_parts;
 pub mod meaning_residual;
-pub use callout::{CallOut, OperandValues};
+pub use callout::{CallOut, HostStep, NumericUpdate, OperandValues};
 #[allow(unused_imports)]
 pub use compare::{Comparison, nullish_of};
 pub use concrete::Concrete;
@@ -130,12 +129,12 @@ pub use decode::{DecodeContext, Fields};
 pub use generic::{decide as equality_decided, number_strict_equal};
 #[allow(unused_imports)]
 pub use global::{GlobalBinding, GlobalFrame, lexical_read};
-pub use names::Protocol;
+pub use names::{GlobalName, LocalStep, Protocol};
 #[cfg(not(stencil_build))]
 pub use names::{GlobalLexicalAccess, global_lexical_access};
 #[allow(unused_imports)]
 pub use numeric::{Domain, NegativeZero, NumberOperation, NumericFrame, NumericStage, Overflow};
-pub use spread::Passing;
+pub use spread::{GatheredCall, Passing};
 pub mod add;
 pub mod add_plan;
 pub mod builtins;
@@ -183,12 +182,14 @@ pub mod array_search;
 /// BigInt small-magnitude arithmetic and comparison: one body.
 pub(crate) mod bigint_small;
 pub mod call;
+pub mod call_activation;
 pub mod call_body;
 pub mod call_callback;
 pub mod call_complete;
 pub mod call_construct;
 pub mod call_environment;
 pub mod call_getter;
+pub mod runtime_activation;
 pub mod call_iteration;
 pub mod call_keeping;
 pub mod call_leaf;
@@ -210,6 +211,7 @@ pub mod protocol;
 pub(crate) mod string_replace;
 /// String search builtins (indexOf, lastIndexOf, includes, startsWith, endsWith) and cuts (slice, substring, substr).
 pub(crate) mod string_search;
+pub use string_search::cut as string_cut;
 /// String.prototype.split with a string separator: the cut offsets, once.
 pub(crate) mod string_split;
 #[allow(unused_imports)]
@@ -235,7 +237,7 @@ pub use suspend::suspend_row;
 #[allow(unused_imports)]
 pub use suspend::{
     SuspendEffect, SuspendRow, Suspending, Suspension, YieldConversion, await_source,
-    suspend as suspension_step,
+    suspend as step_suspension_of,
 };
 mod delegation;
 pub use delegation::DelegationStep;
@@ -254,12 +256,14 @@ pub mod int32;
 pub mod poll;
 mod steps;
 pub mod value;
+/// The residual image's dynamic word (`aot::residual`): boxing and tag rows.
+pub mod residual_word;
 pub use apart::step_apart;
 mod control;
 mod generic;
 #[allow(unused_imports)]
 pub use steps::{
-    RowStep, row_step, step, step_arith, step_flow, step_generic, step_keyed, step_local,
+    RowStep, row_step, step, step_arith, step_back_edge_of, step_flow, step_generic, step_keyed, step_local,
     step_names, step_number, step_of, step_out_of_line, step_property, step_value,
     step_wasm_access, step_wasm_float, step_wasm_int, step_wasm_jump, step_wasm_state,
     step_wasm_vector,
@@ -322,7 +326,7 @@ pub use stage::{
 mod register_frame;
 #[allow(unused_imports)]
 pub use register_frame::{
-    Constant, EnvironmentFrame, Frame, Step, WasmFrame, WasmRep, jump_if, load_this, logical_not,
+    Constant, EnvironmentFrame, Frame, HostStepFrame, Step, WasmFrame, WasmRep, jump_if, load_this, logical_not,
     read_arguments_binding, read_initialized_local, read_local, write_initialized_local,
     write_local,
 };

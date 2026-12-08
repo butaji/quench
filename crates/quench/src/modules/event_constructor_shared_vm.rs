@@ -188,7 +188,7 @@ pub(super) fn capture_result(
     target: RootId,
     result: RootId,
     event: RootId,
-    event_args: RootId,
+    event_args: &[RootId],
 ) -> Result<RootId, RootedError> {
     let undefined = context.undefined();
     if is_nullish(context, result) {
@@ -199,18 +199,7 @@ pub(super) fn capture_result(
     if !context.truthy_rooted(enabled)? {
         return Ok(undefined);
     }
-    let captured: Result<RootId, RootedError> = (|| {
-        let then = get(context, result, "then")?;
-        if context.is_callable_rooted(then)? {
-            let callback_data = context.array_rooted(&[data, target, event, event_args])?;
-            let rejected = context.host_function_with_data(
-                crate::host::shared_vm::operation!("emitterCaptureRejected"),
-                callback_data,
-            )?;
-            context.call_rooted(then, result, &[undefined, rejected])?;
-        }
-        Ok(undefined)
-    })();
+    let captured = attach_rejection(context, [data, target, result, event], event_args);
     match captured {
         Ok(value) => Ok(value),
         Err(error) => {
@@ -224,6 +213,25 @@ pub(super) fn capture_result(
             context.call_rooted(emit, target, &[event, exception])
         }
     }
+}
+/// Subscribes `emitterCaptureRejected` to the promise-like `result` of a listener.
+fn attach_rejection(
+    context: &mut NativeContext<'_>,
+    [data, target, result, event]: [RootId; 4],
+    event_args: &[RootId],
+) -> Result<RootId, RootedError> {
+    let undefined = context.undefined();
+    let then = get(context, result, "then")?;
+    if context.is_callable_rooted(then)? {
+        let arguments = context.array_rooted(event_args)?;
+        let callback_data = context.array_rooted(&[data, target, event, arguments])?;
+        let rejected = context.host_function_with_data(
+            crate::host::shared_vm::operation!("emitterCaptureRejected"),
+            callback_data,
+        )?;
+        context.call_rooted(then, result, &[undefined, rejected])?;
+    }
+    Ok(undefined)
 }
 pub(crate) fn capture_rejected(
     context: &mut NativeContext<'_>,

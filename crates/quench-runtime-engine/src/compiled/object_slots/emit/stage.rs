@@ -293,6 +293,9 @@ impl Stage for Emit<'_, '_> {
         let flags = regions::flags_at(&mut self.builder.func, at, offset);
         self.raw_load(Lane::F64, flags, base, offset)
     }
+    fn f64_from_bits(&mut self, bits: ir::Value) -> ir::Value {
+        self.raw_unary(Unary::Bitcast(Lane::F64), bits)
+    }
     fn box_number(&mut self, number: quench_runtime::staged::Float64<ir::Value>) -> ir::Value {
         super::super::super::emit_js_box_number(self.builder, number)
     }

@@ -237,7 +237,7 @@ fn by_vm<S: NumericStage, F: NumericFrame<S>>(
     if !frame.general_operators() {
         return None;
     }
-    by_vm_operator(stage, frame, comparison, [left, right])
+    frame.out_of_line(|frame| by_vm_operator(stage, frame, comparison, [left, right]))
 }
 
 /// No stencil frame takes the VM's general operators, and the stencil build has no parser's operator codes.

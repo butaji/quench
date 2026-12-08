@@ -4,12 +4,24 @@ use super::*;
 
 #[path = "inline_calls/apply_calls.rs"]
 mod apply_calls;
+#[path = "inline_calls/user_activation.rs"]
+mod user_activation;
 
 impl Vm {
-    /// Whether the dispatch loop may not push a call made by frame `f` as an activation of its
-    /// own: an eval is in progress, `p` is a Wasm program (its calls keep Wasm's own activation
-    /// and exhaustion accounting), `f` is not the top frame, `f` is the root activation, or the
-    /// call is a strict terminal one that the host makes a proper tail call (`call_forms`).
+    /// Whether the dispatch loop may not push an activation for frame `f`: an eval is in progress,
+    /// `p` is a Wasm program (its calls keep Wasm's own activation and exhaustion accounting), `f`
+    /// is not the top frame, or `f` is the root activation.
+    #[inline(always)]
+    pub(in crate::vm) fn push_blocked(&self, p: &ResidualProgram, f: usize) -> bool {
+        self.eval.direct
+            || self.eval.parameter
+            || p.kind == crate::bytecode::ProgramKind::Wasm
+            || f + 1 != self.frames.len()
+            || self.frames[f].function == super::super::ROOT_FUNCTION_ID
+    }
+
+    /// Whether the dispatch loop may not push the call `i` made by frame `f` (`push_blocked`), or
+    /// the call is a strict terminal one that the host makes a proper tail call (`call_forms`).
     #[inline(always)]
     pub(super) fn inline_call_blocked(
         &self,
@@ -17,11 +29,7 @@ impl Vm {
         f: usize,
         i: WideInstruction,
     ) -> bool {
-        self.eval.direct
-            || self.eval.parameter
-            || p.kind == crate::bytecode::ProgramKind::Wasm
-            || f + 1 != self.frames.len()
-            || self.frames[f].function == super::super::ROOT_FUNCTION_ID
+        self.push_blocked(p, f)
             || (self.host.proper_tail_calls()
                 && i.returns_from_frame()
                 && p.function(self.frames[f].function as usize).strict)
@@ -41,67 +49,6 @@ impl Vm {
             && i.returns_from_frame()
             && p.function(self.frames[f].function as usize)
                 .permits_js_tail_call_at(pc.saturating_sub(1) as u32)
-    }
-
-    /// Starts a plain or array-spread call of an eligible same-realm user function as an
-    /// activation of the running dispatch loop, or returns `None` to leave it to `step`. Such a
-    /// call involves no direct eval (its callee is not the eval intrinsic) and neither eval mode
-    /// is set before it, so the frame push leaves both untouched.
-    #[inline(always)]
-    pub fn try_inline_user_call(
-        &mut self,
-        p: &ResidualProgram,
-        f: usize,
-        i: WideInstruction,
-        pc: usize,
-    ) -> Option<Result<StepResult, JsError>> {
-        // A sloppy call that falls into a return of its result is pushed like any other; its
-        // caller then returns the callee's completion (see `PendingGeneralCall::returns`).
-        if !crate::staged::calls_ordinary(i.op())
-            || i.direct_eval()
-            || self.inline_call_blocked(p, f, i)
-        {
-            return None;
-        }
-        let callee = self.read(f, i.register_b());
-        let entry = match self.in_loop_call_entry(p, callee) {
-            Some(entry) if entry.push == super::super::InLoopPush::Body => entry,
-            entry => return self.try_user_call_fallback(p, f, i, pc, callee, entry),
-        };
-        let target = (entry.program, entry.function, entry.env);
-        self.profile.call_source(CallSource::Dynamic);
-        // CallArray's input is an already materialized argument array. Copy its
-        // indexed values before pushing the frame, just as `Vm::step` does. The
-        // copied Values are rooted through activation setup below because the
-        // caller resumes past the temporary array register before its frame is pushed.
-        let array_arguments = match self.call_array_values(f, i) {
-            Ok(arguments) => arguments,
-            Err(error) => return Some(Err(error)),
-        };
-        // Collection happens only at back edges, tail calls and explicit host safepoints, none
-        // of which can run while a frame is pushed; afterwards the new frame itself roots the
-        // callee, receiver and arguments.
-        self.push_in_loop_user_entry(p, f, i, pc, target, callee, array_arguments)
-    }
-
-    /// The user call `try_inline_user_call` does not push in place: a callee with no in-loop entry (a forwarded
-    /// call, `try_forwarded_user_call`), or a settling entry (`try_settling_entry`).
-    #[cold]
-    #[inline(never)]
-    fn try_user_call_fallback(
-        &mut self,
-        p: &ResidualProgram,
-        f: usize,
-        i: WideInstruction,
-        pc: usize,
-        callee: Value,
-        entry: Option<super::super::InLoopCallTarget>,
-    ) -> Option<Result<StepResult, JsError>> {
-        let Some(entry) = entry else {
-            return self.try_forwarded_user_call(p, f, i, pc, callee);
-        };
-        let target = (entry.program, entry.function, entry.env);
-        self.try_settling_entry(p, f, i, pc, callee, target)
     }
 
     /// The frame push of an in-loop user call: the window's arguments, or the copied `CallArray` values, run the
@@ -297,30 +244,6 @@ impl Vm {
             i.result_register(),
             construction.completion,
         )
-    }
-
-    /// A field read's `getter`, a user function the loop may push in place, run as the next
-    /// in-loop activation with receiver `this` and no arguments, writing `destination`.
-    #[inline(never)]
-    pub(in crate::vm) fn try_inline_getter(
-        &mut self,
-        p: &ResidualProgram,
-        f: usize,
-        pc: usize,
-        getter: Value,
-        this: Value,
-        destination: crate::bytecode::Register,
-    ) -> Option<Result<StepResult, JsError>> {
-        if self.eval.direct
-            || self.eval.parameter
-            || p.kind == crate::bytecode::ProgramKind::Wasm
-            || f + 1 != self.frames.len()
-            || self.frames[f].function == super::super::ROOT_FUNCTION_ID
-        {
-            return None;
-        }
-        let target = self.in_loop_call_target(p, getter)?;
-        self.push_in_loop_call(p, f, pc, target, getter, this, &[], destination)
     }
 
     /// The program, function and environment of `callee` when it is a user function of a

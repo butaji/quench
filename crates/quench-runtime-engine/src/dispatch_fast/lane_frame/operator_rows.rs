@@ -92,6 +92,24 @@ script_handler! {
     }
 }
 
+script_handler! {
+    /// An equality `Binary` (`==`, `!=`, `===`, `!==`, `equality_row_of`): the staged Equality row
+    /// (`generic::decide` over the words, else the VM's equality), so a test against `null`, `undefined`,
+    /// a Boolean or an object stays in the lane as a Number pair does.
+    #[inline(never)]
+    pub(crate) fn equality_row<OP: u16, ACC: u8>(cx, r, ip, i, view) {
+        let Some(operation) = Operation::decode_equality(quench_runtime::staged::Fields::wide(LaneFields::<OP>(i))) else {
+            sibling!(general_step_in_lane, r, ip, view)
+        };
+        let mut stage = Concrete::new(std::ptr::null());
+        let mut frame = row_frame::<OP, ACC, FLAG_UNREAD>(cx, r, ip, i, view);
+        match quench_runtime::staged::step_of::<{ quench_runtime::staged::op_kind::EQUALITY }, _, _>(&mut stage, &mut frame, operation) {
+            Step::Value(value) => next!(cx, r, following(ip), Carried { acc: Slot::of(Value::from_bits(value)), ..view }),
+            Step::Control(_) | Step::Unresolved => sibling!(general_step_in_lane, r, ip, view),
+        }
+    }
+}
+
 /// `operator_row`'s operand forms: any operands (`binary_operation`); two registers; a register and a
 /// constant on the right; a register and an int32 constant on the right; an int32 constant with any
 /// other operand (`int32_binary_operation` for the two int32 forms).

@@ -290,7 +290,8 @@ pub use word_runs::{
 /// `Heap::remembered_marks`, `heap/weak.rs`, `heap/snapshot.rs`, `heap/access/remembered.rs`).
 pub(crate) use crate::bitset::slot_bit;
 #[quench_macros::test_visible]
-#[cfg(feature = "test-support")]
+#[cfg(any(test, feature = "test-support"))]
+#[cfg_attr(test, allow(unused_imports))] // the engine's tests read it, not this crate's
 pub(crate) use heap_limits::full_collection_allocation_bound;
 pub(crate) use heap_limits::{ASCII_UNITS, MAX_DENSE_ARRAY_HOLE_LENGTH, UNIT_STRINGS};
 use heap_limits::{

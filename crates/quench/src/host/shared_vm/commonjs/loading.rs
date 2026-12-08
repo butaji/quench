@@ -167,7 +167,7 @@ fn bind_new_record(
     resolution: Option<(RootId, &str)>,
 ) -> Result<(), RootedError> {
     if let Some(parent) = parent {
-        transition_child(context, parent, module, ChildTransition::Attach)?;
+        transition_child(context, parent, module, ChildTransition::Adopt)?;
     }
     context.assign_named_property_rooted(cache, key, module)?;
     if let Some((directory, specifier)) = resolution {

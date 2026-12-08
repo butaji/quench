@@ -1,9 +1,11 @@
 //! dispatch_fast: environment activation.
 #![allow(unused_imports)]
 use super::*;
+use quench_runtime::staged::Concrete;
+use quench_runtime::staged::call_activation::{ActivationCall, EntersCall};
 use quench_runtime::staged::call_environment as environment_row;
 
-/// `activate_in_lane` of an environment target (`CallEntry::Environment`): its window holds
+/// The activation of an environment target (`CallEntry::Environment`): its window holds
 /// its registers, then its environment, made now as the frame's promotion would make it
 /// (each captured slot its parameter's argument or `undefined`, every other slot owned
 /// elsewhere), then its frame locals (each parameter its argument, a captured slot owned
@@ -11,39 +13,99 @@ use quench_runtime::staged::call_environment as environment_row;
 /// promoted in place (`EnvironmentWindow::parameter_registers`) starts in its register and
 /// leaves its local `undefined`, as a frame's promoted parameter does. The
 /// environment is reachable only from the window until the lane leaves, which makes the
-/// activation a frame holding it.
-#[inline(always)]
-pub(super) fn activate_environment_in_lane(
-    cx: *mut LaneContext,
-    r: Registers,
-    ip: Ip,
-    target: &ScriptCallTarget,
-    passed: &[Value],
-    (this, constructs): (Value, bool),
-) -> Result<(Registers, Ip), Ip> {
-    let vm = unsafe { vm(cx) };
-    // Another program's callee enters its program and completes across (`Completion::Cross`).
-    let cross = target.program() != unsafe { (*cx).program };
-    // SAFETY: an environment target's view keeps its window (`ScriptCallTarget::entry`).
-    let layout = unsafe { (*target.view).environment_window.unwrap_unchecked() };
-    let (kept, argc) = environment_arguments(cx, vm, ip, target, layout.rest, passed)?;
-    let arguments = arguments_local(vm, ip, target, layout, passed)?;
-    let needed = environment_room(target, argc);
-    if !environment_room_admitted(vm, needed) {
-        return Err(script_call_frame_in_lane(ip, needed));
+/// activation a frame holding it. The call at `ip` of `target` from registers `r` passes
+/// `passed` with receiver `this` (`staged::call_activation::step_activation_of`).
+pub(super) struct LaneEnvironmentCall<'a> {
+    pub(super) cx: *mut LaneContext,
+    pub(super) r: Registers,
+    pub(super) ip: Ip,
+    pub(super) target: &'a ScriptCallTarget,
+    pub(super) passed: &'a [Value],
+    pub(super) this: Value,
+    pub(super) constructs: bool,
+}
+
+impl LaneEnvironmentCall<'_> {
+    /// The target's window layout: an environment target's view keeps it (`ScriptCallTarget::entry`).
+    fn layout(&self) -> EnvironmentWindow {
+        // SAFETY: as above.
+        unsafe { (*self.target.view).environment_window.unwrap_unchecked() }
     }
-    let callee_registers =
-        enter_environment_window(vm, target, layout, (kept, argc), this, arguments);
-    let base = push_environment_activation(
-        cx,
-        vm,
-        r,
-        ip,
-        target,
-        (argc, constructs, cross),
-        callee_registers,
-    );
-    Ok((callee_registers, base))
+
+    /// Whether the callee runs in another program, completing across (`Completion::Cross`).
+    fn crosses(&self) -> bool {
+        self.target.program() != unsafe { (*self.cx).program }
+    }
+}
+
+impl ActivationCall<Concrete> for LaneEnvironmentCall<'_> {
+    type Entry = Self;
+    type Declined = Ip;
+
+    fn bind(&mut self) -> Result<(u16, Option<(u16, Value)>), Result<(Registers, Ip), Ip>> {
+        let vm = unsafe { vm(self.cx) };
+        let layout = self.layout();
+        let (_, argc) = environment_arguments(self.cx, vm, self.ip, self.target, layout.rest, self.passed).map_err(Err)?;
+        let arguments = arguments_local(vm, self.ip, self.target, layout, self.passed).map_err(Err)?;
+        Ok((argc, arguments))
+    }
+
+    fn room(&mut self, _stage: &mut Concrete, argc: u16) -> [(u64, u64); 2] {
+        lane_room(unsafe { vm(self.cx) }, environment_room(self.target, argc))
+    }
+
+    fn no_room(&mut self, argc: u16) -> Ip {
+        script_call_frame_in_lane(self.ip, environment_room(self.target, argc))
+    }
+
+    fn entry(&mut self) -> &mut Self {
+        self
+    }
+}
+
+impl EntersCall<Concrete> for LaneEnvironmentCall<'_> {
+    type Out = (Registers, Ip);
+    type Bound = Option<(u16, Value)>;
+    type Window = environment_row::EnvironmentEntry<u64>;
+
+    fn window(&mut self, _stage: &mut Concrete, argc: u16) -> (u64, Self::Window) {
+        let vm = unsafe { vm(self.cx) };
+        let (target, layout) = (self.target, self.layout());
+        let kept = &self.passed[..usize::from(argc)];
+        let gathered = rest_array(vm, target, layout.rest, kept);
+        let shape = environment_shape(target, layout);
+        debug_assert!(fill_room::<SCRIPT_FILL_BLOCK>(shape.held()) <= usize::from(target.room));
+        let passed = window_arguments(target, layout, kept, argc, gathered);
+        note_lane_this(vm, self.this, || unsafe { (*target.view).this_rows });
+        let registers = vm.lane_stack.values.top().expose_provenance() as u64;
+        (registers, environment_row::EnvironmentEntry {
+            shape,
+            passed,
+            context: environment_row::WindowContext {
+                this: self.this.to_bits(),
+                env: target.env.to_bits(),
+                capture: target.capture.expose_provenance() as u64,
+            },
+        })
+    }
+
+    fn entered(&mut self, _stage: &mut Concrete, registers: u64, (argc, arguments): (u16, Self::Bound)) -> Self::Out {
+        let vm = unsafe { vm(self.cx) };
+        let target = self.target;
+        let held = environment_shape(target, self.layout()).held();
+        let registers = std::ptr::with_exposed_provenance_mut::<Value>(registers as usize);
+        // SAFETY: capacity holds the window (`ScriptCallTarget::room`), which `window` laid out.
+        unsafe {
+            // The `arguments` local: the marker or the object made before the window, written past the `undefined` locals.
+            if let Some((slot, value)) = arguments {
+                registers.add(usize::from(target.registers) + usize::from(WINDOW_LOCALS) + usize::from(slot)).write(value);
+            }
+            vm.lane_stack.values.set_top(registers.add(held + usize::from(argc) + lane_values::CONTEXT));
+        }
+        let callee_registers = Registers(registers);
+        let base = push_environment_activation(self.cx, vm, self.r, self.ip, target, (argc, self.constructs, self.crosses()), callee_registers);
+        (callee_registers, base)
+    }
 }
 
 /// The values an environment activation binds and their count, or the decline `activate_environment_in_lane`
@@ -136,61 +198,6 @@ fn extra_arguments_kept(
 fn environment_room(target: &ScriptCallTarget, argc: u16) -> usize {
     let extra = usize::from(argc.saturating_sub(target.params));
     usize::from(target.room) + extra
-}
-
-/// Whether both stacks have the room `needed` names (`call_environment::admit_environment`).
-fn environment_room_admitted(vm: &Vm, needed: usize) -> bool {
-    environment_row::concrete_admit_environment(
-        vm.lane_stack.activation_count() as u64,
-        vm.lane_stack.activation_limit.get() as u64,
-        vm.lane_stack.values.room() as u64,
-        needed as u64,
-    )
-}
-
-/// Lays the environment window over the callee's registers (`call_environment::enter_environment`), the rest
-/// array gathered before it is laid out. Returns the callee's registers, past the window.
-fn enter_environment_window(
-    vm: &mut Vm,
-    target: &ScriptCallTarget,
-    layout: EnvironmentWindow,
-    (passed, argc): (&[Value], u16),
-    this: Value,
-    arguments: Option<(u16, Value)>,
-) -> Registers {
-    let gathered = rest_array(vm, target, layout.rest, passed);
-    let shape = environment_shape(target, layout);
-    let held = shape.held();
-    debug_assert!(fill_room::<SCRIPT_FILL_BLOCK>(held) <= usize::from(target.room));
-    let passed = window_arguments(target, layout, passed, argc, gathered);
-    note_lane_this(vm, this, || unsafe { (*target.view).this_rows });
-    let stack: &mut LaneStack = &mut vm.lane_stack;
-    // SAFETY: capacity holds the window (`ScriptCallTarget::room`); each slot is written
-    // before the length covers it, and no activation's window moves.
-    unsafe {
-        let registers = stack.values.top();
-        environment_row::enter_environment(
-            &mut quench_runtime::staged::Concrete::new(std::ptr::null()),
-            registers.expose_provenance() as u64,
-            shape,
-            passed,
-            environment_row::WindowContext {
-                this: this.to_bits(),
-                env: target.env.to_bits(),
-                capture: target.capture.expose_provenance() as u64,
-            },
-        );
-        // The `arguments` local: the marker or the object made before the window, written past the `undefined` locals.
-        if let Some((slot, value)) = arguments {
-            registers
-                .add(usize::from(target.registers) + usize::from(WINDOW_LOCALS) + usize::from(slot))
-                .write(value);
-        }
-        stack
-            .values
-            .set_top(registers.add(held + usize::from(argc) + lane_values::CONTEXT));
-        Registers(registers)
-    }
 }
 
 /// The rest parameter's array, gathered from the values past the other parameters. A plain branch: `bool::then`

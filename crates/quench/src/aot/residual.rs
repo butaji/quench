@@ -5,6 +5,7 @@
 //! with that support object alone (`strict::link_object`). A program outside the forms the
 //! analysis keeps falls back to the engine image, and the report names why.
 mod bodies;
+mod body_compile;
 #[path = "residual/builtins.rs"]
 mod builtins;
 #[path = "residual/call_emit.rs"]
@@ -12,6 +13,8 @@ mod call_emit;
 mod capture_slots;
 mod collects;
 mod constant_copies;
+mod dynamic;
+mod dynamic_emit;
 #[path = "residual/emit.rs"]
 mod emit;
 mod enumerate;
@@ -29,6 +32,7 @@ mod held;
 #[path = "residual/host.rs"]
 mod host;
 mod inline;
+mod instance;
 /// The ranges of `Val::Integer`: integral binary64s, both infinities among them.
 mod integral;
 #[path = "residual/kinds.rs"]
@@ -36,6 +40,7 @@ mod kinds;
 #[path = "residual/loop_access.rs"]
 mod loop_access;
 mod loop_copy;
+mod loop_counter;
 #[path = "residual/loop_forms.rs"]
 mod loop_forms;
 mod loop_guard;
@@ -52,22 +57,28 @@ mod ops;
 mod overwritten;
 /// Access-path identity of field reads: the holder a bound keeps across reads of one path.
 mod paths;
+mod present;
 #[path = "residual/print.rs"]
 mod print;
 mod reals;
 mod refine;
+mod regexp;
 mod regions;
 mod register_emit;
 mod reuse;
 mod splice;
 mod split_fold;
+mod states;
 mod stdin_lines;
+mod string_slices;
 mod text_units;
 mod trails;
 mod unbound;
 mod union;
 mod union_emit;
 mod unroll;
+mod value_tests;
+mod types;
 
 use serde_json::{json, Value};
 use std::path::Path;
