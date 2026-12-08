@@ -87,9 +87,10 @@ impl Vm {
         match (left.as_number().is_some(), right.as_number().is_some()) {
             // Number comparison decides two Numbers (NaN, signed zeros).
             (true, true) => return None,
-            // A Number is strictly equal only to a Number; loose equality converts the other
-            // operand, which can run guest code.
-            (true, false) | (false, true) => return strict.then_some(negated),
+            // A Number is strictly equal only to a Number; loosely, see `number_loosely_unequal`.
+            (true, false) | (false, true) => {
+                return (strict || number_loosely_unequal(left, right)).then_some(negated);
+            }
             (false, false) => {}
         }
         let equal = self.identity_equal_value(strict, left, right)?;
@@ -106,7 +107,6 @@ impl Vm {
             // Distinct words are equal only as strings or BigInts of equal contents.
             return Some(self.strict_equal(left, right));
         }
-        let nullish = |value: Value| value.is_null() || value.is_undefined();
         match (nullish(left), nullish(right)) {
             (true, true) => Some(true),
             (true, false) => Some(self.is_html_dda(right)),
@@ -144,4 +144,19 @@ impl Vm {
             .ok_or_else(|| JsError(format!("unsupported binary operator {op}").into()))?;
         Ok(numeric_number_result(operator, a, b))
     }
+}
+
+/// Whether a loose equality of a Number and another operand is decided unequal without coercion:
+/// the other is `null` or `undefined`, which IsLooselyEqual converts to nothing. Any other operand
+/// it converts, which can run guest code. Out of line, so the hot equalities that inline
+/// `identity_equality` keep their registers.
+#[inline(never)]
+fn number_loosely_unequal(left: Value, right: Value) -> bool {
+    nullish(left) || nullish(right)
+}
+
+/// Whether `value` is `undefined` or `null`, which loose equality equates only with each other
+/// (and [[IsHTMLDDA]] objects).
+fn nullish(value: Value) -> bool {
+    value.is_null() || value.is_undefined()
 }

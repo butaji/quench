@@ -390,7 +390,7 @@ pub(super) fn call_result_marked_in_lane<'live>(
 /// Whether the `Call` at `pc` is an iteration step: no arguments, its result checked by the
 /// `RequireIteratorResult` after it, as the compiler emits a for-of or destructuring step,
 /// whose result register only the step's own `done` and `value` reads take
-/// (the general step).
+/// (`iterator_step_reads_miss`, `iterator_step_binding_miss`).
 pub(super) fn iteration_step_in_lane(decoded: &[WideInstruction], pc: usize) -> bool {
     let call = decoded[pc];
     call.result_flags() == 0

@@ -233,10 +233,13 @@ fn names_frame<const OP: u16, const ACC: u8, const FLAG: u8>(
 }
 
 /// The count of a function's arguments: one the view proved to read its function's kept arguments (`FLAG_SET`)
-/// takes a keeping activation's count without finding the function.
+/// takes a keeping activation's count without finding the function; an environment window's (`FLAG_WINDOW`), its
+/// activation's.
 #[inline(always)]
 fn arguments_count_of<const FLAG: u8>() -> unsafe fn(*mut (), u16) -> Option<Value> {
-    if FLAG == FLAG_SET {
+    if FLAG == FLAG_WINDOW {
+        |context, _| unsafe { super::super::window_arguments_count(context.cast()) }
+    } else if FLAG == FLAG_SET {
         |context, slot| unsafe { super::super::arguments_count::<true>(context.cast(), slot) }
     } else {
         |context, slot| unsafe { super::super::arguments_count::<false>(context.cast(), slot) }

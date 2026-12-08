@@ -14,8 +14,9 @@
 //! - the step's delivery (`step_yielded`, `step_finished`): the `done` word, and the value of a
 //!   step that yielded one, into those registers, with no result object.
 //!
-//! The interpreter runs them on `Concrete` (`generator_windows::lane_resume_generator`); a
-//! step the lane does not resume takes the general step.
+//! The interpreter runs them on `Concrete` (`generator_windows::lane_resume_generator`, and
+//! `step_iteration_reads_of` from the lane's for-of and destructuring steps); a step the lane
+//! neither makes in place nor resumes takes the general step.
 
 use super::call::admit_room;
 use super::region::Region;
@@ -167,6 +168,68 @@ pub fn concrete_step_finished(registers: *mut Value, reads: StepReads) {
         registers.expose_provenance() as u64,
         reads,
     );
+}
+
+/// What an iteration step's body made in place (`IterationBody::step_in_place`): the value it
+/// yielded, or its iterator finished.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Stepped<W> {
+    Yielded(W),
+    Finished,
+}
+
+/// A tier's in-place body of an iteration step: the heap work no row makes, an array's or a
+/// String, Map or Set iterator's step (`Vm::step_in_place`). `None` (leaving at `miss`, before any
+/// write) where the step makes its call: a generator's, a user iterator's, a hole's.
+pub trait IterationBody<S: Stage> {
+    fn step_in_place(
+        &mut self,
+        stage: &mut S,
+        iterator: S::Word,
+        method: S::Word,
+        miss: S::Miss,
+    ) -> Option<Stepped<S::Word>>;
+}
+
+/// The operands of a for-of or destructuring step: the registers of its `next` method and its
+/// iterator, the atoms its `done` and `value` reads name, and the registers they write.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct IterationSite {
+    pub method: Register,
+    pub iterator: Register,
+    pub done_atom: u32,
+    pub value_atom: u32,
+    pub reads: StepReads,
+}
+
+/// The step of an iteration site whose reads take its `done` and `value` (`reads_step`), in the
+/// register file at `registers`: the body's step in place, delivered to the registers those reads
+/// write (`step_yielded`, `step_finished`) with no result object. The tier continues past the last
+/// read of a yielded step and at the exit of a finished one. `None` (leaving at `miss`, before any
+/// write) where the reads name other atoms or the body declines.
+pub fn step_iteration_reads_of<S: Stage, B: IterationBody<S>>(
+    stage: &mut S,
+    body: &mut B,
+    registers: S::Word,
+    site: IterationSite,
+    atoms: StepAtoms,
+    miss: S::Miss,
+) -> Option<Stepped<S::Word>> {
+    let done = stage.constant(u64::from(site.done_atom));
+    let value = stage.constant(u64::from(site.value_atom));
+    let reads = reads_step(stage, done, value, atoms);
+    stage.guard(reads, miss)?;
+    let at = Region::Frame.mutable();
+    let method = stage.load_u64(at, registers, word_bytes(site.method) as i32);
+    let iterator = stage.load_u64(at, registers, word_bytes(site.iterator) as i32);
+    let stepped = body.step_in_place(stage, iterator, method, miss)?;
+    match stepped {
+        Stepped::Yielded(value) => step_yielded(stage, registers, site.reads, value),
+        Stepped::Finished => {
+            step_finished(stage, registers, site.reads);
+        }
+    }
+    Some(stepped)
 }
 
 #[cfg(test)]

@@ -168,8 +168,8 @@ pub(super) fn kept_row_of<const OP: u16>(handler: *const (), object: bool) -> Op
 }
 
 /// Opcode `OP`'s row at `FLAG` for the accumulator field its unread row (`handler`) carries: the
-/// kept rows (`kept_row_of`) and the registers rows (`registers_row`).
-pub(super) fn row_at_flag<const OP: u16, const FLAG: u8>(handler: *const ()) -> Option<Handler> {
+/// kept rows (`kept_row_of`), the registers rows (`registers_row`) and a window's count rows.
+pub(crate) fn row_at_flag<const OP: u16, const FLAG: u8>(handler: *const ()) -> Option<Handler> {
     let unread: [Handler; ACC_POSITIONS] = [
         generated_row!(OP, ACC_NONE, FLAG_UNREAD),
         generated_row!(OP, ACC_A, FLAG_UNREAD),

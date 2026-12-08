@@ -108,7 +108,8 @@ pub(crate) const FLAG_CASE_FILTER: u8 = 8;
 /// `FLAG` of a local-access record of a plain slot (`plain_frame_local`) in an environment window's
 /// function (`specialize_environment_window`): its immediate names the window's register base above
 /// its slot (`staged::window_base`). In a window activation's run the row reads the window's locals;
-/// in a frame's run, the frame's own locals, as an unflagged plain record does.
+/// in a frame's run, the frame's own locals, as an unflagged plain record does. Of a count record of a window
+/// function that reads only the values passed: the row answers its activation's count (`window_arguments_count`).
 pub(crate) const FLAG_WINDOW: u8 = 9;
 /// `FLAG` of a by-name load or store, or a closure, in a window activation whose names resolve through its
 /// scope (`ScopeReads`): the row reads or writes the scope's binding first, and any miss takes the general step.

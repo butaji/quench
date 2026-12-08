@@ -8,7 +8,7 @@ use crate::ext_traits::*;
 pub(crate) const NATIVE: u8 = 0;
 /// A `CallArray` record (the general step).
 pub(crate) const CALL_ARRAY: u8 = 1;
-/// A `CallSpread` record (the general step).
+/// `call_spread_miss`: a `CallSpread` record.
 pub(crate) const CALL_SPREAD: u8 = 2;
 
 /// The miss body of a record of this family with static parameters `parameters`
@@ -16,6 +16,7 @@ pub(crate) const CALL_SPREAD: u8 = 2;
 pub(crate) const fn native_call_miss_of(parameters: u8) -> Handler {
     match parameters {
         NATIVE => native_call_miss as Handler,
+        CALL_SPREAD => call_spread_miss,
         _ => general_step_in_lane,
     }
 }
