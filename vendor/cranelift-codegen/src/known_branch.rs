@@ -43,14 +43,23 @@ pub(crate) fn run(func: &mut Function, cfg: &ControlFlowGraph, domtree: &Dominat
 
 /// Threads every block that only branches (see the module comment); returns whether any edge moved.
 pub(crate) fn thread(func: &mut Function, cfg: &ControlFlowGraph, domtree: &DominatorTree) -> bool {
-    let outside = params_used_outside(func);
+    let mut outside = params_used_outside(func);
     let mut changed = false;
     let blocks: Vec<Block> = func.layout.blocks().collect();
     for join in blocks {
         let Some((inst, index)) = lone_branch(func, join) else { continue };
         let params = func.dfg.block_params(join).to_vec();
         if params.iter().any(|param| outside.contains(*param)) {
-            continue;
+            // Reads past the join are repaired (`known_branch_repair`) where a predecessor decides its branch.
+            let some_decided = index.is_none()
+                && cfg.pred_iter(join).any(|pred| {
+                    let InstructionData::Brif { arg, .. } = func.dfg.insts[inst] else { return false };
+                    decided(func, cfg, domtree, pred.block, arg).is_some()
+                });
+            if !some_decided || !crate::known_branch_repair::repair(func, (cfg, domtree), (join, inst, &params)) {
+                continue;
+            }
+            outside = params_used_outside(func);
         }
         let InstructionData::Brif { arg, blocks: arms, .. } = func.dfg.insts[inst] else { continue };
         if arms.iter().any(|arm| arm.block(&func.dfg.value_lists) == join) {
