@@ -114,7 +114,9 @@ impl Emitter<'_, '_> {
             true => code::call(self.b, callee, arguments),
             false => code::quiet_call(self.b, callee, arguments),
         };
-        self.reload_headers();
+        if edge.returns() {
+            self.reload_headers();
+        }
         results
     }
 

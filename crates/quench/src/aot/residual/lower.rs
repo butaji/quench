@@ -154,6 +154,12 @@ pub(super) enum Edge {
 }
 
 impl Edge {
+    /// Whether a call of the edge row comes back: `Restart` starts the process again as the engine's run, so nothing
+    /// past its call reads what the call may have changed (`Emitter::edge_call`).
+    pub(super) const fn returns(self) -> bool {
+        !matches!(self, Edge::Restart)
+    }
+
     /// Whether the edge row may collect (`replay_support::collector`): it makes a new object, so a call of it is a
     /// safepoint. A row that only grows a buffer (an array's values, a message's text) allocates without collecting:
     /// what growth leaves behind is at most what the buffer holds, and the next new object collects it.
