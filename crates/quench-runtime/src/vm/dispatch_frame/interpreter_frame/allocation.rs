@@ -68,7 +68,7 @@ fn object_literal_allocation(
     window: crate::bytecode::RegisterWindow,
 ) -> Value {
     let shape = vm.object_site_shape(program, site as usize);
-    let prototype = vm.proto.object;
+    let prototype = vm.object_site_prototype(program, site as usize);
     let start = usize::from(window.base);
     let end = start + usize::from(window.count);
     let properties = &vm.frames[frame].registers[start..end];

@@ -28,9 +28,30 @@ impl MethodSite {
 
 const _: () = assert!(size_of::<MethodSite>() == 20);
 
+/// The prototype a literal site's objects are made with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum LiteralPrototype {
+    /// The realm's `Object.prototype`.
+    Object,
+    /// None: a literal led by `__proto__: null`.
+    Null,
+}
+
+impl LiteralPrototype {
+    /// The prototype an encoded record's flag names: set for `Null`.
+    pub(crate) fn from_null(null: bool) -> Self {
+        if null { Self::Null } else { Self::Object }
+    }
+
+    pub(crate) fn is_null(self) -> bool {
+        self == Self::Null
+    }
+}
+
 #[derive(Clone, Debug)]
 pub(crate) struct ObjectSite {
     pub atoms: SmallVec<[Atom; INLINE_OBJECT_SITE_ATOMS]>,
+    pub prototype: LiteralPrototype,
 }
 
 /// One step of a nested literal of constants (`MakeLiteralTemplate`), run in order over a

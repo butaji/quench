@@ -47,7 +47,7 @@ impl FunctionCompiler<'_, '_> {
             }
             Expression::ObjectExpression(object) => {
                 let mut keys = FxHashSet::default();
-                Self::static_object_data_properties(object)?
+                Self::static_object_data_properties(&object.properties)?
                     .iter()
                     .try_fold(1, |count, (property, key)| {
                         keys.insert(*key).then_some(())?;
@@ -71,7 +71,7 @@ impl FunctionCompiler<'_, '_> {
                 steps.push(LiteralStep::Array(array.elements.len() as u32));
             }
             Expression::ObjectExpression(object) => {
-                let properties = Self::static_object_data_properties(object)
+                let properties = Self::static_object_data_properties(&object.properties)
                     .expect("an admitted object has static data properties");
                 let atoms = properties
                     .iter()
@@ -80,8 +80,7 @@ impl FunctionCompiler<'_, '_> {
                 for (property, _) in &properties {
                     self.literal_steps(&property.value, steps);
                 }
-                let site = self.owner.sites.object_sites.len() as u32;
-                self.owner.sites.object_sites.push(ObjectSite { atoms });
+                let site = self.object_site(atoms, LiteralPrototype::Object);
                 steps.push(LiteralStep::Object(site));
             }
             value => steps.push(

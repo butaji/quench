@@ -43,8 +43,16 @@ impl Vm {
         second: Value,
     ) -> Value {
         let shape = self.object_site_shape(program, site);
-        self.heap
-            .alloc_object_pair(self.proto.object, shape, first, second)
+        let prototype = self.object_site_prototype(program, site);
+        self.heap.alloc_object_pair(prototype, shape, first, second)
+    }
+    /// The prototype of literal `site`'s objects (`ObjectSite::prototype`).
+    #[inline]
+    pub fn object_site_prototype(&self, program: &ResidualProgram, site: usize) -> Value {
+        match program.object_sites[site].prototype {
+            crate::bytecode::LiteralPrototype::Object => self.proto.object,
+            crate::bytecode::LiteralPrototype::Null => Value::NULL,
+        }
     }
     #[inline(always)]
     pub fn object_site_shape(&mut self, program: &ResidualProgram, site: usize) -> u32 {

@@ -15,6 +15,7 @@ mod instruction_emission;
 mod iteration;
 mod literal_template;
 mod object;
+mod object_site_literals;
 mod optional;
 mod parameter_bindings;
 mod register_allocation;

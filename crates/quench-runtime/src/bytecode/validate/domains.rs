@@ -478,9 +478,10 @@ pub(super) fn object_site_instruction_valid(
             let window = instruction.register_window();
             let mut atoms = FxHashSet::default();
             // `MakeObject2` holds the two-field literal; any other nonempty width up to the
-            // window is this one's.
+            // window is this one's, and an empty one is a `__proto__: null` literal's.
             (window.count == 1
-                || usize::from(window.count) > super::super::INLINE_OBJECT_SITE_ATOMS)
+                || usize::from(window.count) > super::super::INLINE_OBJECT_SITE_ATOMS
+                || (window.count == 0 && site.prototype == super::super::LiteralPrototype::Null))
                 && site.atoms.len() == usize::from(window.count)
                 && site.atoms.iter().all(|atom| atoms.insert(*atom))
                 && register_window_in_bounds(window.base, u32::from(window.count), registers)

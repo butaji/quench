@@ -72,10 +72,12 @@ impl ResidualProgram {
         u32::try_from(at).ok()
     }
 
-    /// The keys, in order, of object literal `site`'s shape (`MakeObject2`, `MakeObjectLiteral`).
+    /// The keys, in order, of object literal `site`'s shape (`MakeObject2`, `MakeObjectLiteral`), for an
+    /// ordinary literal: none for one led by `__proto__: null`, whose objects inherit nothing.
     pub fn object_site_atoms(&self, site: usize) -> Option<&[Atom]> {
         self.object_sites
             .get(site)
+            .filter(|site| site.prototype == super::LiteralPrototype::Object)
             .map(|site| site.atoms.as_slice())
     }
 

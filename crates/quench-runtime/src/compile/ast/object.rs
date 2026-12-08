@@ -1,10 +1,4 @@
 use super::*;
-use rustc_hash::FxHashSet;
-use smallvec::SmallVec;
-
-/// The most data properties one `MakeObjectLiteral` window of registers holds; a longer
-/// literal defines its fields one by one, so its registers stay within the encoded domain.
-const OBJECT_LITERAL_WINDOW_MAX: usize = SET_THIS_REGISTER as usize / 4;
 
 /// The constant of a string-literal key, when it is UTF-16 units (`Constant::StringUnits`).
 fn wide_string_constant(key: &PropertyKey<'_>) -> Option<Constant> {
@@ -18,7 +12,7 @@ fn wide_string_constant(key: &PropertyKey<'_>) -> Option<Constant> {
 impl FunctionCompiler<'_, '_> {
     pub(super) fn object_expression(&mut self, value: &ObjectExpression<'_>) -> Register {
         let dst = self.reg();
-        if self.two_field_literal(dst, value) || self.data_field_literal(dst, value) {
+        if self.site_literal(dst, value) {
             return dst;
         }
         // A literal led by `__proto__: value` starts as an object of that prototype
@@ -56,77 +50,6 @@ impl FunctionCompiler<'_, '_> {
         }
         self.next_reg = temporaries;
         dst
-    }
-
-    /// A literal of two plain data fields with distinct static keys: `MakeObject2` defines both at once.
-    fn two_field_literal(&mut self, dst: Register, value: &ObjectExpression<'_>) -> bool {
-        let [
-            ObjectPropertyKind::ObjectProperty(first),
-            ObjectPropertyKind::ObjectProperty(second),
-        ] = value.properties.as_slice()
-        else {
-            return false;
-        };
-        let (Some(first_key), Some(second_key)) =
-            (Self::static_key(&first.key), Self::static_key(&second.key))
-        else {
-            return false;
-        };
-        // A shape gains only keys it lacks; `{ a, a }` defines one property.
-        if first_key == second_key || !Self::is_plain_field(first) || !Self::is_plain_field(second)
-        {
-            return false;
-        }
-        let first_value = self.expression(&first.value);
-        let second_value = self.expression(&second.value);
-        let site = self.owner.sites.object_sites.len() as u32;
-        let atoms = smallvec::smallvec![self.owner.atom(first_key), self.owner.atom(second_key)];
-        self.owner.sites.object_sites.push(ObjectSite { atoms });
-        self.emit(Op::MakeObject2, dst, first_value, second_value, site);
-        true
-    }
-
-    /// A field whose value a literal defines by a plain store: an initializer that is not computed, not
-    /// `__proto__`, and not an anonymous function that takes its name from the key.
-    fn is_plain_field(property: &ObjectProperty<'_>) -> bool {
-        property.kind == PropertyKind::Init
-            && !property.computed
-            && !Self::is_object_literal_prototype(property)
-            && !Self::anonymous_function_definition(&property.value)
-    }
-
-    /// A literal of static data fields, one or more than `MakeObject2`'s two: its values are computed into
-    /// registers and defined by one `MakeObjectLiteral`.
-    fn data_field_literal(&mut self, dst: Register, value: &ObjectExpression<'_>) -> bool {
-        if let Some(properties) = Self::static_object_data_properties(value)
-            // One field or more than `MakeObject2`'s two: a one-field literal is the same
-            // allocation of its site's shape, never an empty object and a field definition.
-            && (properties.len() == 1 || properties.len() > crate::bytecode::INLINE_OBJECT_SITE_ATOMS)
-            && properties.len() <= OBJECT_LITERAL_WINDOW_MAX
-            && {
-                let mut keys = FxHashSet::default();
-                properties.iter().all(|(_, key)| keys.insert(*key))
-            }
-        {
-            let atoms = properties
-                .iter()
-                .map(|(_, key)| self.owner.atom(key))
-                .collect::<SmallVec<[_; crate::bytecode::INLINE_OBJECT_SITE_ATOMS]>>();
-            let site = self.owner.sites.object_sites.len() as u32;
-            self.owner.sites.object_sites.push(ObjectSite { atoms });
-            let count = properties.len() as u16;
-            let value_registers = (0..count).map(|_| self.reg()).collect::<Vec<_>>();
-            // Each value's temporaries are dead once it moves into its register.
-            let temporaries = self.next_reg;
-            for ((property, _), destination) in properties.into_iter().zip(value_registers.iter()) {
-                self.next_reg = temporaries;
-                self.expression_into(&property.value, *destination);
-            }
-            self.next_reg = temporaries;
-            self.emit(Op::MakeObjectLiteral, dst, value_registers[0], count, site);
-            return true;
-        }
-        false
     }
 
     /// Starts `dst` as the literal's object: of the prototype its leading `__proto__` names, else a plain
@@ -344,28 +267,7 @@ impl FunctionCompiler<'_, '_> {
         }
     }
 
-    pub(super) fn static_object_data_properties<'property, 'ast>(
-        value: &'property ObjectExpression<'ast>,
-    ) -> Option<Vec<(&'property ObjectProperty<'ast>, &'property str)>> {
-        value
-            .properties
-            .iter()
-            .map(|property| match property {
-                ObjectPropertyKind::ObjectProperty(property)
-                    if property.kind == PropertyKind::Init
-                        && !property.method
-                        && !property.computed
-                        && !Self::is_object_literal_prototype(property)
-                        && !Self::anonymous_function_definition(&property.value) =>
-                {
-                    Some((&**property, Self::static_key(&property.key)?))
-                }
-                _ => None,
-            })
-            .collect()
-    }
-
-    fn is_object_literal_prototype(property: &ObjectProperty<'_>) -> bool {
+    pub(super) fn is_object_literal_prototype(property: &ObjectProperty<'_>) -> bool {
         property.kind == PropertyKind::Init
             && !property.method
             && !property.computed

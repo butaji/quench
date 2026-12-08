@@ -1,8 +1,9 @@
 use crate::bytecode::{
     Atom, Constant, DispatchClass, FieldBase, FieldSite, Function as BcFunction, FunctionSlot,
-    Instr, LexicalBindingKind, MethodSite, ModuleImportBinding, ModuleImportName, ModuleLinkPlan,
-    ModuleRequest, ModuleRequestPhase, ObjectSite, Op, Operand, REGISTER_MOVE, RETURN_OP, Register,
-    ResidualProgram, SET_THIS_REGISTER, Superinstruction, Traits, WideInstruction, the_op,
+    Instr, LexicalBindingKind, LiteralPrototype, MethodSite, ModuleImportBinding, ModuleImportName,
+    ModuleLinkPlan, ModuleRequest, ModuleRequestPhase, ObjectSite, Op, Operand, REGISTER_MOVE,
+    RETURN_OP, Register, ResidualProgram, SET_THIS_REGISTER, Superinstruction, Traits,
+    WideInstruction, the_op,
 };
 use oxc_allocator::Allocator;
 use oxc_ast::ast::*;

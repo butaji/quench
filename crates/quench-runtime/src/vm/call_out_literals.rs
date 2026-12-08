@@ -125,8 +125,8 @@ impl Vm {
         let frame = self.own_frame();
         let shape = self.object_site_shape(p, site);
         let start = usize::from(base);
+        let prototype = self.object_site_prototype(p, site);
         let properties = &self.frames[frame].registers[start..start + usize::from(count)];
-        let prototype = self.proto.object;
         self.heap
             .alloc_object_with_properties(prototype, shape, properties)
     }

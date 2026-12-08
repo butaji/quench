@@ -367,6 +367,7 @@ fn write_object_sites(out: &mut BinaryWriter, program: &crate::bytecode::Residua
         for atom in &site.atoms {
             out.atom(*atom);
         }
+        out.bool(site.prototype.is_null());
     }
 }
 

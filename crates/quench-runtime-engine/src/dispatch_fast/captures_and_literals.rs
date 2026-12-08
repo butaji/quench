@@ -277,13 +277,15 @@ pub(super) fn object_literal_value_in_lane(
 ) -> Value {
     let vm = unsafe { vm(cx) };
     // SAFETY: the context's program outlives the lane run.
-    let shape = vm.object_site_shape(unsafe { &*(*cx).code }, site as usize);
+    let program = unsafe { &*(*cx).code };
+    let shape = vm.object_site_shape(program, site as usize);
+    let prototype = vm.object_site_prototype(program, site as usize);
     // SAFETY: `fields_fit_in_lane` admitted the window inside the register file, and no
     // other reference into it is live while the object is allocated.
     let properties = unsafe {
         std::slice::from_raw_parts(r.0.add(usize::from(window.base)), usize::from(window.count))
     };
-    let value = vm.allocate_object_with_properties(vm.proto.object, shape, properties);
+    let value = vm.allocate_object_with_properties(prototype, shape, properties);
     note_allocation(vm);
     value
 }

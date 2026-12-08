@@ -181,6 +181,7 @@ fn read_site_tables(input: &mut BinaryReader<'_>, functions: usize) -> Result<Si
     let object_sites = input.list(|input| {
         Ok(ObjectSite {
             atoms: input.list(|input| input.atom())?.into(),
+            prototype: crate::bytecode::LiteralPrototype::from_null(input.bool()?),
         })
     })?;
     let regexp_literal_sites = input.list(read_regexp_literal_site)?;
