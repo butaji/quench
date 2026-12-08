@@ -176,11 +176,15 @@ pub fn concrete_step_finished(registers: *mut Value, reads: StepReads) {
 pub enum Stepped<W> {
     Yielded(W),
     Finished,
+    /// The step's call is an activation the tier entered: a generator's `next` resumes the
+    /// generator, whose yield or return delivers the step to the reads' registers itself.
+    Resumed,
 }
 
 /// A tier's in-place body of an iteration step: the heap work no row makes, an array's or a
 /// String, Map or Set iterator's step (`Vm::step_in_place`). `None` (leaving at `miss`, before any
-/// write) where the step makes its call: a generator's, a user iterator's, a hole's.
+/// write) where the step makes its call: a user iterator's, a hole's, or a generator's the tier
+/// does not enter (`Stepped::Resumed` where it does).
 pub trait IterationBody<S: Stage> {
     fn step_in_place(
         &mut self,
@@ -228,6 +232,7 @@ pub fn step_iteration_reads_of<S: Stage, B: IterationBody<S>>(
         Stepped::Finished => {
             step_finished(stage, registers, site.reads);
         }
+        Stepped::Resumed => {}
     }
     Some(stepped)
 }

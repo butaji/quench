@@ -353,11 +353,10 @@ pub(crate) fn initialize_stores_in_lane(
             planned = planned.and_then(|plan| plan_with_store(plan, store, value, &nested));
         },
     );
-    if !added {
-        return Some((this, false));
+    if added {
+        publish_added_plan(vm, callee, planned, this, source_shape);
     }
-    publish_added_plan(vm, callee, planned, this, source_shape);
-    Some((this, true))
+    Some((this, added))
 }
 
 /// `plan` extended by the store `store`, which gives `value`, or for a nested construction
