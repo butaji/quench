@@ -176,6 +176,9 @@ fn clock(id: usize) -> [i64; TIMESPEC_WORDS] {
     time
 }
 
+/// The shortest digits of a Number (`number_shortest`): the exact algorithm, which links no crate.
+pub(super) use super::number_shortest::shortest as shortest_digits;
+
 pub(super) fn exit(status: i32) -> ! {
     // SAFETY: `exit_group` reads only the status and does not return.
     unsafe { syscall(call::EXIT_GROUP, status as usize, 0, 0, 0) };

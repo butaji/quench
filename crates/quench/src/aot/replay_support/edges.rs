@@ -343,7 +343,7 @@ fn to_string(value: f64, text: &mut [u8; super::number_format::FORMAT_BYTES]) ->
         value if value == f64::NEG_INFINITY => b"-Infinity",
         0.0 => b"0",
         value => {
-            let (digits, count, point) = super::number_shortest::shortest(value);
+            let (digits, count, point) = super::system::shortest_digits(value);
             let mut at = 0;
             let mut put = |piece: &[u8]| {
                 if let Some(slot) = text.get_mut(at..at + piece.len()) {
