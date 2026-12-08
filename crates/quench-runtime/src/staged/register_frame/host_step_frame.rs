@@ -1,0 +1,50 @@
+//! The host part of a register frame: the steps a row's words leave to the host, each a typed capability
+//! the frame answers in place by the interpreter's own definition.
+
+use super::{CallOut, Frame, Protocol, Stage};
+use crate::bytecode::Register;
+
+/// A frame's answer to the steps a row leaves to the host; a frame with no host declines each, leaving the
+/// instruction to the interpreter.
+pub trait HostStepFrame<S: Stage>: Frame<S> {
+    /// The VM's own operation `operation` (`CallOut`), run in place where a row's words do not
+    /// decide it, defining `result` where the operation has one: the word it defined with the
+    /// fact the frame keeps of it, or a placeholder word where it defines none. `None` where the
+    /// frame has no host, or the operation raised, leaving the instruction to the interpreter.
+    #[inline(always)]
+    fn vm_step(
+        &mut self,
+        _stage: &mut S,
+        _operation: CallOut,
+        _result: Option<Register>,
+    ) -> Option<(S::Word, Self::Fact)> {
+        None
+    }
+    /// The iteration, spread, literal, class, name or Wasm host step `step` over its operand registers,
+    /// by the interpreter's own definition: the word it defines (a placeholder where it defines none) with
+    /// the fact the frame keeps of it. `None` where the frame has no host or no fast arm of the step, or the
+    /// step raised, leaving the instruction to the interpreter.
+    #[inline(always)]
+    fn protocol(
+        &mut self,
+        _stage: &mut S,
+        _step: Protocol,
+        _operands: [Option<Register>; 2],
+    ) -> Option<(S::Word, Self::Fact)> {
+        None
+    }
+    /// The next key of the for-in state in register `state`, `Value::DELETED` once none is left (which takes the
+    /// loop's exit), with the fact the frame keeps of it. `None` where the frame has no host or its fast arm does
+    /// not prove the snapshot current, or the step raised, leaving the instruction to the interpreter.
+    #[inline(always)]
+    fn for_in_next(&mut self, _stage: &mut S, _state: Register) -> Option<(S::Word, Self::Fact)> {
+        None
+    }
+    /// ToPropertyKey of the register `source` where its word is no direct string (a row decides those): the key
+    /// the frame defines with the fact it keeps of it. `None` where the frame has no host, or the conversion
+    /// raised or would run guest code the frame does not run, leaving the instruction to the interpreter.
+    #[inline(always)]
+    fn property_key(&mut self, _stage: &mut S, _source: Register) -> Option<(S::Word, Self::Fact)> {
+        None
+    }
+}

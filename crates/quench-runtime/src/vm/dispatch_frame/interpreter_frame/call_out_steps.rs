@@ -15,15 +15,6 @@ pub(super) fn answered_by_frame(operation: &CallOut) -> bool {
             | CallOut::DecideOperand { .. }
             | CallOut::StoreField { .. }
             | CallOut::StoreElement { .. }
-            | CallOut::Protocol {
-                step: crate::staged::Protocol::Value(
-                    crate::staged::protocol_values::ValueStep::GetAsyncIterator
-                ) | crate::staged::Protocol::Literal(
-                    crate::staged::protocol_literals::LiteralStep::CacheTemplate { .. }
-                        | crate::staged::protocol_literals::LiteralStep::LoadTemplate { .. }
-                ),
-                ..
-            }
     )
 }
 

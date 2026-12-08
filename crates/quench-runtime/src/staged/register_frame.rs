@@ -3,7 +3,7 @@
 //! and the specializers use.
 
 use super::value::TypeofKind;
-use super::{Allocation, CallOut, Edge, Stage};
+use super::{Allocation, CallOut, Edge, Protocol, Stage};
 use crate::bytecode::Register;
 use crate::typed_ir::Type;
 
@@ -23,6 +23,9 @@ pub use wasm_frame::WasmFrame;
 #[path = "register_frame/environment_frame.rs"]
 mod environment_frame;
 pub use environment_frame::EnvironmentFrame;
+#[path = "register_frame/host_step_frame.rs"]
+mod host_step_frame;
+pub use host_step_frame::HostStepFrame;
 
 /// A register frame: each register's word and the static fact the stage keeps about it. A
 /// stage with no register facts uses `()`.
@@ -298,35 +301,9 @@ pub trait Frame<S: Stage> {
         call_out(self)
     }
 
-    /// The VM's own operation `operation` (`CallOut`), run in place where a row's words do not
-    /// decide it, defining `result` where the operation has one: the word it defined with the
-    /// fact the frame keeps of it, or a placeholder word where it defines none. `None` where the
-    /// frame has no host, or the operation raised, leaving the instruction to the interpreter.
-    #[inline(always)]
-    fn vm_step(
-        &mut self,
-        _stage: &mut S,
-        _operation: CallOut,
-        _result: Option<Register>,
-    ) -> Option<(S::Word, Self::Fact)> {
-        None
-    }
 
-    /// The next key of the for-in state in register `state`, `Value::DELETED` once none is left (which takes the
-    /// loop's exit), with the fact the frame keeps of it. `None` where the frame has no host or its fast arm does
-    /// not prove the snapshot current, or the step raised, leaving the instruction to the interpreter.
-    #[inline(always)]
-    fn for_in_next(&mut self, _stage: &mut S, _state: Register) -> Option<(S::Word, Self::Fact)> {
-        None
-    }
 
-    /// ToPropertyKey of the register `source` where its word is no direct string (a row decides those): the key
-    /// the frame defines with the fact it keeps of it. `None` where the frame has no host, or the conversion
-    /// raised or would run guest code the frame does not run, leaving the instruction to the interpreter.
-    #[inline(always)]
-    fn property_key(&mut self, _stage: &mut S, _source: Register) -> Option<(S::Word, Self::Fact)> {
-        None
-    }
+
 
     /// The `typeof` kind of the heap value `word`, which its cell decides (a string, a BigInt, a
     /// symbol, an object or a function), where the frame proves it; `None` leaves the row at the

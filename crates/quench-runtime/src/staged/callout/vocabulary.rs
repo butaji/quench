@@ -2,13 +2,12 @@
 //! variants passes as a helper-call row's immediate.
 
 use super::super::spread::Passing;
-use super::super::{Arguments, Protocol, Register};
+use super::super::{Arguments, Register};
 use crate::bytecode::{FieldLookup, Operand};
 
 /// The tag byte of each `CallOut`, which a helper-call row passes as its immediate.
 pub(crate) const TAG_EQUALITY: u8 = 0;
 pub(crate) const TAG_BINARY: u8 = 1;
-pub(crate) const TAG_PROTOCOL: u8 = 3;
 pub(crate) const TAG_LOAD_ENV_LOCAL: u8 = 5;
 pub(crate) const TAG_STORE_ENV_LOCAL: u8 = 6;
 pub(crate) const TAG_ARGUMENTS_LENGTH: u8 = 7;
@@ -59,11 +58,6 @@ pub enum CallOut {
         right: Operand,
         operator: u32,
     } = TAG_BINARY,
-    /// An iteration or spread step over its operand registers (`Protocol`).
-    Protocol {
-        step: Protocol,
-        operands: [Option<Register>; 2],
-    } = TAG_PROTOCOL,
     /// The environment local `slot` of the running frame, by the binding rules.
     LoadEnvLocal { slot: u16 } = TAG_LOAD_ENV_LOCAL,
     /// `source` to the environment local `slot` of the running frame, by the binding rules (a

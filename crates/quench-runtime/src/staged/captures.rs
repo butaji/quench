@@ -183,6 +183,7 @@ mod tests {
     impl GlobalFrame<Concrete> for CaptureFrame {}
 
     impl EnvironmentFrame<Concrete> for CaptureFrame {}
+    impl crate::staged::HostStepFrame<Concrete> for CaptureFrame {}
 
     impl crate::staged::CallFrame<Concrete> for CaptureFrame {}
     impl crate::staged::ElementFrame<Concrete> for CaptureFrame {}

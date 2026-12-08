@@ -61,9 +61,9 @@ impl quench_runtime::vm::call_out::HostRegisters for LaneRegisters {
         &mut self,
         vm: &mut Vm,
         _: VarOwner,
-        operation: quench_runtime::staged::CallOut,
+        names_activation: bool,
     ) -> VarOwner {
-        vm.call_out_owner(operation)
+        vm.call_out_owner(names_activation)
     }
 }
 

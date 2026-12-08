@@ -1,5 +1,5 @@
 //! Calls the lane answers in place for their common case (else `native_call_miss`), and
-//! for-in's step (`fast_names_step`, the loop exit's row).
+//! for-in's step (`listed_for_in_next`, the loop exit's row).
 use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;

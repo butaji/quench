@@ -14,8 +14,14 @@ pub struct HostStep {
 impl<W, P> Operation<W, P> {
     /// The host's step of a row it completes in place: a row that calls out, or one whose words
     /// leave the rest to a typed frame capability the host answers (`Frame::property_key`,
-    /// `Frame::for_in_next`).
+    /// `Frame::for_in_next`, `Frame::protocol`).
     pub fn host_step(&self) -> Option<HostStep> {
+        if let Self::Protocol { step, destination, .. } = *self {
+            return Some(HostStep {
+                destination,
+                names_activation: step.names_activation(),
+            });
+        }
         if let Self::PropertyKey { destination, .. } | Self::ForInNext { destination, .. } = *self {
             return Some(HostStep {
                 destination: Some(destination),
@@ -68,11 +74,6 @@ impl<W, P> Operation<W, P> {
     /// The iteration rows of `call_out`: a protocol step, a for-in key and an enumerated read.
     fn iteration_call_out(&self) -> Option<(CallOut, Option<Register>)> {
         Some(match *self {
-            Self::Protocol {
-                step,
-                destination,
-                operands,
-            } => (CallOut::Protocol { step, operands }, destination),
             Self::EnumeratedGet {
                 destination,
                 base,

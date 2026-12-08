@@ -4,29 +4,26 @@ use super::*;
 use quench_runtime::staged::protocol_classes::ClassStep;
 use quench_runtime::staged::protocol_literals::LiteralStep;
 
-/// The fast answer of a `Names` row's iteration or for-in call-out over its operands (`[first, second]`,
-/// the registers the call names in order): the VM's fast arm of the step, which runs no guest code and
-/// allocates at most what the general step would. `None` where the general step decides it.
+/// The fast answer of a `Names` row's protocol step over its operands (`[first, second]`, the registers the
+/// step names in order): the VM's fast arm of the step, which runs no guest code and allocates at most what
+/// the general step would. `None` where the general step decides it.
 ///
 /// # Safety
 /// `cx` is the running lane's context. Called through `LaneFrame::names`, a constant function pointer
 /// in the inlined frame `row_frame` builds, so the call inlines.
 #[inline(always)]
-pub(super) unsafe fn fast_names_step(
+pub(super) unsafe fn fast_protocol_step(
     cx: *mut (),
-    call: CallOut,
+    step: Protocol,
     [first, second]: [Option<Value>; 2],
 ) -> Option<Value> {
     let vm = unsafe { vm(cx.cast::<LaneContext>()) };
-    match call {
-        CallOut::Protocol { step, .. } => fast_protocol_step(cx, vm, step, first, second),
-        _ => None,
-    }
+    fast_protocol_arm(cx, vm, step, first, second)
 }
 
-/// The fast answer of a protocol step over the operands `first` and `second`.
+/// The fast arm of a protocol step over the operands `first` and `second`.
 #[inline]
-fn fast_protocol_step(
+fn fast_protocol_arm(
     cx: *mut (),
     vm: &mut Vm,
     step: Protocol,

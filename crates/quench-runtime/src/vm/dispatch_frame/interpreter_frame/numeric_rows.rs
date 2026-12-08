@@ -1,5 +1,5 @@
 use super::*;
-use crate::staged::{Frame as _, NumericFrame};
+use crate::staged::NumericFrame;
 
 impl NumericFrame<Concrete> for InterpreterFrame<'_> {
     /// The VM's unary operator of the register `source` at the frame's site. A raise is stashed for the runner.

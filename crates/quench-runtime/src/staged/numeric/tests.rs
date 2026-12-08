@@ -81,6 +81,7 @@ impl Frame<Concrete> for NumberFrame {
 impl crate::staged::GlobalFrame<Concrete> for NumberFrame {}
 
 impl crate::staged::EnvironmentFrame<Concrete> for NumberFrame {}
+impl crate::staged::HostStepFrame<Concrete> for NumberFrame {}
 
 impl crate::staged::CallFrame<Concrete> for NumberFrame {}
 
