@@ -259,8 +259,8 @@ impl Vm {
         shape: u32,
         key: Value,
     ) -> Option<Option<bool>> {
-        let atom = self.string_key_atom(key)?;
-        let slot = self.shape_slot(shape, atom);
+        let key = self.plain_property_key(key)?;
+        let slot = self.property_shape_slot(shape, key);
         Some(if ENUMERABLE {
             slot.and_then(|slot| self.shape_slot_attributes(shape, slot))
                 .map(|attributes| attributes.enumerable)

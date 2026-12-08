@@ -22,7 +22,6 @@
 //! its record reused, and remaps their shapes when shapes are compacted
 //! (`remap_object_template_shapes`).
 use super::Vm;
-use super::property_key::PropertyKey;
 use crate::heap::RootId;
 use crate::value::Value;
 use smallvec::SmallVec;
@@ -149,7 +148,7 @@ impl Vm {
     ) -> Option<Vec<u32>> {
         let mut slots = Vec::with_capacity(parameters.len());
         for &key in parameters {
-            let key = self.template_probe_key(key)?;
+            let key = self.plain_property_key(key)?;
             let data = self.heap.object(template)?;
             let shape = data.shape();
             let slot = self.property_shape_slot(shape, key)?;
@@ -170,7 +169,7 @@ impl Vm {
     ) -> Option<Vec<TemplateProbe>> {
         let mut captured = Vec::with_capacity(probes.len());
         for &(holder, key) in probes {
-            let key = self.template_probe_key(key)?;
+            let key = self.plain_property_key(key)?;
             self.guard_template_layout(holder, layouts)?;
             let prototype = self.template_layout_object(holder)?.proto();
             self.guard_template_chain(prototype, layouts)?;
@@ -486,12 +485,5 @@ impl Vm {
                 .heap
                 .sparse_length(value)
                 .is_none_or(|length| length == 0)
-    }
-
-    fn template_probe_key(&mut self, key: Value) -> Option<PropertyKey> {
-        if let Some(atom) = self.string_key_atom(key) {
-            return Some(PropertyKey::string(atom));
-        }
-        self.heap.is_symbol(key).then_some(PropertyKey::symbol(key))
     }
 }

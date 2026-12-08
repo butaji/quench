@@ -192,6 +192,15 @@ impl Vm {
         Some(atom)
     }
 
+    /// The property key of a string or symbol `key`, which ToPropertyKey takes as it is; `None`
+    /// for any other value, whose conversion may run guest code.
+    pub(in crate::vm) fn plain_property_key(&mut self, key: Value) -> Option<PropertyKey> {
+        if let Some(atom) = self.string_key_atom(key) {
+            return Some(PropertyKey::string(atom));
+        }
+        self.heap.is_symbol(key).then_some(PropertyKey::symbol(key))
+    }
+
     /// Whether ToString of `value` runs no guest code and raises nothing: a string, number,
     /// boolean, null or undefined.
     #[inline(always)]
