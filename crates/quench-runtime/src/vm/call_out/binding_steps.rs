@@ -30,6 +30,33 @@ impl Vm {
                 .owner_arguments_read(p, owner, slot, Some(value))
                 .map(Some),
             LocalStep::Clone { plan } => self.clone_environment(p, owner, plan).map(|()| None),
+            rest => self.local_slot_step(p, owner, rest, value),
+        }
+    }
+
+    /// The steps over a local slot wherever the activation keeps it: its frame's slots, or the
+    /// environment of a captured one.
+    fn local_slot_step(
+        &mut self,
+        p: &ResidualProgram,
+        owner: VarOwner,
+        step: LocalStep,
+        value: Value,
+    ) -> Result<Option<Value>, JsError> {
+        match step {
+            LocalStep::Read { slot } => self
+                .load_local_binding(p, owner, usize::from(slot), None)
+                .map(Some),
+            LocalStep::Assign { slot, initialize } => self
+                .store_local_value(p, owner, usize::from(slot), Some(initialize), value)
+                .map(|()| Some(value)),
+            LocalStep::Open { slot } => {
+                *self
+                    .owner_binding_mut(p, owner, usize::from(slot))
+                    .ok_or_else(|| JsError("invalid local slot".into()))? = Value::DELETED;
+                Ok(None)
+            }
+            _ => unreachable!("local_step answers the environment and arguments steps"),
         }
     }
 
@@ -124,6 +151,17 @@ impl Vm {
                 .map(Some),
             _ => self.global_name_store(p, site, name, value).map(|()| None),
         }
+    }
+
+    /// A call's read of the name `atom` through cache `cache` at `site`, by the binding rules of the
+    /// running activation: the callee and its `this`.
+    pub fn name_call_step(
+        &mut self,
+        p: &ResidualProgram,
+        CallSite { owner, resume, .. }: CallSite,
+        (atom, cache): (u32, u16),
+    ) -> Result<(Value, Value), JsError> {
+        self.at_binding_site(owner, resume, |vm| vm.load_name_call(p, owner, atom, Some(cache), false))
     }
 
     /// `global_name_step` of the stores: of `value` to a global name, or to a script-top-level lexical binding.

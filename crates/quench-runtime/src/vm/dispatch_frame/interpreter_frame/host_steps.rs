@@ -22,6 +22,28 @@ impl crate::staged::HostStepFrame<Concrete> for InterpreterFrame<'_> {
         self.answered(value)
     }
 
+    /// The VM's read of a call's name at the frame's site: the callee and its `this`.
+    fn name_call(&mut self, _stage: &mut Concrete, atom: u32, site: u16) -> Option<[(u64, InterpreterFact); 2]> {
+        let (program, call_site) = (self.program, self.site);
+        let read = self.vm().name_call_step(program, call_site, (atom, site));
+        crate::vm::call_out::stash_raise(&mut self.raised, read).map(|(callee, this)| {
+            [(callee.to_bits(), InterpreterFact::Value), (this.to_bits(), InterpreterFact::Value)]
+        })
+    }
+
+    /// The VM's step over the frame's locals and `arguments` by their binding rules, at the frame's site.
+    fn local_step(
+        &mut self,
+        stage: &mut Concrete,
+        step: LocalStep,
+        operand: Option<Register>,
+    ) -> Option<(u64, InterpreterFact)> {
+        let value = operand.map(|register| Value::from_bits(self.read(stage, register)));
+        let (program, site) = (self.program, self.site);
+        let value = self.vm().local_step(program, site, step, value);
+        self.answered(value)
+    }
+
     /// The async iterator and template object steps the frame answers at its site (`protocol_row`).
     #[inline(always)]
     fn protocol(

@@ -34,6 +34,19 @@ pub trait HostStepFrame<S: Stage>: Frame<S> {
         None
     }
 
+    /// A call's read of the name `atom` through cache `site` by the binding rules of the running
+    /// activation (`LoadNameCall`): the callee and its `this` (a `with` object holding the name, else
+    /// `undefined`), each with the fact the frame keeps of it. `None` where the frame has no host, or the
+    /// read raised, leaving the instruction to the interpreter.
+    fn name_call(
+        &mut self,
+        _stage: &mut S,
+        _atom: u32,
+        _site: u16,
+    ) -> Option<[(S::Word, Self::Fact); 2]> {
+        None
+    }
+
     /// The step `step` over the running activation's locals by its binding rules, over the register
     /// `operand` where it takes one (a stored value, an `arguments` index): the word it defines (a
     /// placeholder where it defines none) with the fact the frame keeps of it. `None` where the frame has no
